@@ -101,8 +101,8 @@ fn two_mirrors_on_one_world_each_drain_to_a_fresh_upload() {
         return;
     };
     let table = table();
-    let (_, mut res) = World::new(&table).into_writer();
-    let world = std::sync::Arc::clone(res.world());
+    let (mut writer, mut res) = World::new(&table).into_writer();
+    let world = Arc::clone(writer.world());
     let mut streamer = Streamer::new(
         Arc::new(NoiseSource(Schedule::generate(7, 1).world)),
         StreamConfig {
@@ -148,7 +148,7 @@ fn two_mirrors_on_one_world_each_drain_to_a_fresh_upload() {
         }
         if frame == FILL_AT {
             let op = EditOp::sphere(center_of_voxel([64, 32, 32]), 20 * FIXED_ONE, Mode::Fill(1));
-            touched = world
+            touched = writer
                 .apply(&op)
                 .expect("the fill's chunks are resident")
                 .touched;

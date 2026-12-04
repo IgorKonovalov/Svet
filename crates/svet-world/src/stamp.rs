@@ -424,17 +424,8 @@ impl Pending {
 }
 
 impl World {
-    /// Writes `prefab` turned by `rot`, with the rotated volume's minimum corner at `origin`,
-    /// and reports what changed. Every masked voxel is written whatever the material flags.
-    /// The resident chunks the box meets are written now and reported; the rest the prefab
-    /// writes into are kept as one pending placement, written when the streamer inserts each
-    /// (ADR-0066), and not reported.
-    ///
-    /// Refused with `OutOfRange`, changing nothing, under the world's limits like the other op
-    /// kinds: `EditExtent` when the prefab spans more than `edit_axis_max` voxels on an axis
-    /// (checked before it is turned; a turn permutes the axes), `Coord` when the rotated
-    /// volume's minimum or maximum corner lies past `coord_max`.
-    pub fn stamp(
+    /// The body of [`WorldWriter::stamp`](crate::WorldWriter::stamp).
+    pub(crate) fn stamp(
         &self,
         prefab: &Prefab,
         origin: impl Into<VoxelCoord>,

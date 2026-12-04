@@ -34,7 +34,7 @@ use crate::tally::Tally;
 #[cfg(doc)]
 use crate::store::World;
 
-/// What [`World::drop_region`] and [`World::drop_region_through`] did.
+/// What [`WorldWriter::drop_region`](crate::WorldWriter::drop_region) and [`WorldWriter::drop_region_through`](crate::WorldWriter::drop_region_through) did.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct DropResult {
     /// The region's solid voxels by material, ascending by material, when it moved; empty when
@@ -70,7 +70,7 @@ impl DropResult {
     }
 }
 
-/// What [`World::remove_region`] did.
+/// What [`WorldWriter::remove_region`](crate::WorldWriter::remove_region) did.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct RemoveResult {
     /// The region's solid voxels by material, ascending by material: all carved.
@@ -95,7 +95,7 @@ impl RemoveResult {
     }
 }
 
-/// What [`World::pile_rubble`] did.
+/// What [`WorldWriter::pile_rubble`](crate::WorldWriter::pile_rubble) did.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct PileResult {
     /// Rubble voxels written.

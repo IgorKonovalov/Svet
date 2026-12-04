@@ -14,7 +14,9 @@
 //! let mut table = MaterialTable::new();
 //! let rock = table.push(Material::named("rock"));
 //! let world = World::generate(ChunkExtent::new([-1, -1, -1], [1, 1, 1]), &UniformSource(rock), &table);
-//! let r = world.apply(&EditOp::sphere(center_of_voxel([0, 0, 0]), 2 * FIXED_ONE, Mode::Carve)).unwrap();
+//! // Every edit goes through the world's one writer; readers share `writer.world()`.
+//! let (mut writer, _residency) = world.into_writer();
+//! let r = writer.apply(&EditOp::sphere(center_of_voxel([0, 0, 0]), 2 * FIXED_ONE, Mode::Carve)).unwrap();
 //! assert_eq!(r.changed_from, [(rock, 33)]);
 //! ```
 // A HashMap or HashSet iterates in a per-process random order; an iteration whose order

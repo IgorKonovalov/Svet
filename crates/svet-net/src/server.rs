@@ -550,7 +550,10 @@ mod tests {
         log.record(0, 1, out_of_range());
         log.record(0, 2, carves[1]);
         log.record_boundary(0, 3);
-        let replayed = solid3_world().replay(&log, &PrefabRegistry::new());
+        let replayed = solid3_world()
+            .into_writer()
+            .0
+            .replay(&log, &PrefabRegistry::new());
         assert!(replayed[0].is_ok() && replayed[2].is_ok(), "{replayed:?}");
         assert_eq!(
             replayed[1],

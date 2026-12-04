@@ -40,8 +40,8 @@ engine meets the senses, and the conversion is one number the world carries:
 A world is built from a `WorldSource` (a closure in `FnSource`, a constant in
 `UniformSource`, prefabs stamped over a source in `StampedSource`) over a bounded
 `ChunkExtent`, or streamed around a focus by a `Streamer`. Every edit is an `EditOp` (a shape,
-a mode, the parameters) applied with `World::apply`, and returns an `EditResult`: the voxels
-changed per old material, the chunks touched and the box. The same op on the same world gives
+a mode, the parameters) applied through the world's `WorldWriter`, and returns an `EditResult`:
+the voxels changed per old material, the chunks touched and the box. The same op on the same world gives
 the same voxels and the same result on every machine.
 
 <!-- quoted from crates/svet-world/examples/edit_and_query.rs, from its first use line -->
@@ -69,12 +69,14 @@ fn main() {
         z if z < 32 => rock,
         _ => AIR,
     });
-    let world = World::generate(ChunkExtent::new([0; 3], [1; 3]), &source, &table);
+    let (mut writer, _residency) =
+        World::generate(ChunkExtent::new([0; 3], [1; 3]), &source, &table).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut grid = CoarseGrid::build(&world);
 
     // A ball 16 voxels in radius reaches the shell, which stays: the result counts each
     // material removed and names the box it touched.
-    let dug = world.apply(&EditOp::sphere(
+    let dug = writer.apply(&EditOp::sphere(
         Fixed3::voxels([32, 32, 24]),
         16 * FIXED_ONE,
         Mode::Carve,
@@ -93,7 +95,7 @@ fn main() {
         Fixed3::voxels([44, 22, 32]),
         Mode::Fill(rock),
     );
-    assert_eq!(world.apply(&wall).unwrap().changed_from, [(AIR, 340)]);
+    assert_eq!(writer.apply(&wall).unwrap().changed_from, [(AIR, 340)]);
     let glint = EditOp::box_(
         Fixed3::voxels([0; 3]),
         Fixed3::voxels([64; 3]),
@@ -102,20 +104,18 @@ fn main() {
             to: rock,
         },
     );
-    assert_eq!(world.apply(&glint).unwrap().changed_from, [(ore, 3324)]);
+    assert_eq!(writer.apply(&glint).unwrap().changed_from, [(ore, 3324)]);
 
     // The queries: a box count by material, a point, and a ray down into the crater.
     let counts = world.count_in_box([16, 16, 8], [47, 47, 39]).unwrap();
     assert_eq!(counts, [(AIR, 22408), (rock, 10360)]);
     assert_eq!(world.material_at([32, 32, 4]), Some(shell));
-    let hit = world
-        .raycast(
-            Fixed3::voxels([32, 32, 60]),
-            [0, 0, -FIXED_ONE],
-            64 * FIXED_ONE,
-        )
-        .unwrap();
-    assert_eq!(hit.map(|h| h.voxel.0), Some([32, 32, 7]));
+    let hit = world.raycast(
+        Fixed3::voxels([32, 32, 60]),
+        [0, 0, -FIXED_ONE],
+        64 * FIXED_ONE,
+    );
+    assert_eq!(hit.unwrap().map(|h| h.voxel.0), Some([32, 32, 7]));
     println!(
         "dug {:?}, {} cells changed, {counts:?} in the box",
         dug.changed_from,
@@ -146,21 +146,28 @@ What the game asks, in one line each:
 
 ### Who writes the world
 
-Two writers, and nobody else:
+`World::into_writer` moves a world behind an `Arc` and returns its two writers, one of each,
+neither `Clone`; everything else holds the `Arc<World>` and reads:
 
-- **The server, through ops.** Every change a game makes is an `Op` (or an `EditOp` through
-  `World::apply`) that the `Server` applies at its tick and logs, so the op log replays it.
-- **The streamer, through `poll`.** `Streamer::poll` inserts the chunks its workers built and
-  demotes and evicts the far ones; `wait_idle` blocks until its queue drains (tests, startup).
+- **`WorldWriter`: the voxels.** `apply`, `stamp`, the collapse ops (`drop_region`,
+  `remove_region`, `pile_rubble`) and `replay` take `&mut self`; `Op::apply` takes the writer. A
+  game hands it to its `Server` (`Server::new` takes it), which applies every `Op` at its tick
+  and logs it, so the op log replays it. `Client::owned` makes its own.
+- **`Residency`: which chunks are resident.** `Streamer::poll` inserts the chunks its workers
+  built and demotes and evicts the far ones through it; `wait_idle` blocks until its queue
+  drains (tests, startup).
 
-The chunk store's writers (`ChunkStore::insert`, `remove` and `write_lock`, and
-`World::insert_lod`, `remove_lod`, `insert_clip` and `remove_clip`) are the crate's own. A test
-or a tool that builds a world by hand turns on `svet-world`'s `test-support` feature, as a
-dev-dependency.
+An `Arc<World>`, `Server::world()` or a shared client's world cannot edit: the edit entry points
+are the writer's alone. The chunk store's writers (`ChunkStore::insert`, `remove` and
+`write_lock`, and `World::insert_lod`, `remove_lod`, `insert_clip` and `remove_clip`) are the
+crate's own; a test or a tool that builds a world by hand turns on `svet-world`'s
+`test-support` feature, as a dev-dependency.
 
-- **One `GpuWorld` per `World`.** The mirror learns what changed by draining the world's dirty
-  set on `GpuWorld::sync`; a second mirror over the same world would take chunks the first
-  never uploads.
+- **Every reader follows the changes by its own cursor.** `World::changes` pulls at most `max`
+  entries past a `ChangeCursor` (a chunk's newest state, `Full`, `Lod` or `Gone`, and the bricks
+  an edit changed); any number of mirrors and tools read one world, each at its own pace.
+  `World::with_feed_caps` sets the feed's two bounds (the `Gone` entries kept and the edit
+  ring) before the world takes a writer.
 - **A shared client's world is the server's, to read.** `Client::shared` holds the server's
   `Arc<World>`; a game reads it for queries and rendering, and changes it only by sending
   input the logic turns into ops.
@@ -525,8 +532,8 @@ mapped", maps to these items:
 | Coarse grid updated after edits | `CoarseGrid::build`, `CoarseGrid::update` |
 | HRTF playback, occlusion, reflections, reverb | `Mixer`, `Output`, `occlusion`, `Acoustics` |
 | Seeded, pure generation | `WorldSource`, `svet_world::hash` |
-| Server/client split in process, ops as compact deterministic records | `Server`, `Client`, `mem_pair`, `Logic`, `Op`, `OpLog`, `World::replay` |
-| Prefabs stamped with rotation | `Prefab`, `Rot`, `World::stamp`, `StampedSource` |
+| Server/client split in process, ops as compact deterministic records | `Server`, `Client`, `mem_pair`, `Logic`, `Op`, `OpLog`, `WorldWriter::replay` |
+| Prefabs stamped with rotation | `Prefab`, `Rot`, `WorldWriter::stamp`, `StampedSource` |
 | Additive edits | `Mode::Fill` |
 | Region change notifications, walkable space | `CellChange`, `WalkableMap` |
 | Collapse | `find_unsupported`, `Op::Drop`, `Op::Remove`, `Op::Pile` |

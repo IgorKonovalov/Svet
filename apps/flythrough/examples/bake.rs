@@ -296,13 +296,16 @@ struct ReadRig {
     device: wgpu::Device,
     queue: wgpu::Queue,
     gpu: GpuWorld,
-    world: World,
+    world: std::sync::Arc<World>,
+    /// The world's writer: the edits a run makes.
+    writer: svet_world::WorldWriter,
     frame: Frame,
     adapter: String,
 }
 
 fn read_rig(scene: Scene, eye: [f32; 3], adapter: &str) -> ReadRig {
-    let world = scene_world(scene);
+    let (writer, _) = scene_world(scene).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
     let (device, queue, adapter) = adapter_device(adapter, "--adapter ", pool).expect("a device");
     let cfg = GpuWorldConfig {
@@ -328,6 +331,7 @@ fn read_rig(scene: Scene, eye: [f32; 3], adapter: &str) -> ReadRig {
         queue,
         gpu,
         world,
+        writer,
         frame,
         adapter,
     }
@@ -418,7 +422,8 @@ fn reference_world(scene: Scene) -> World {
 /// A rig on the RTX over `view`'s world at `size`, native and full-resolution lighting, no jitter,
 /// lamp off, exposure 8, an empty store: the rig and the piece.
 fn view_rig(view: &ReadView, size: [u32; 2], adapter: &str) -> (ReadRig, ChunkExtent) {
-    let world = reference_world(view.scene);
+    let (writer, _) = reference_world(view.scene).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
     let (device, queue, adapter) = adapter_device(adapter, "--adapter ", pool).expect("a device");
     let cfg = GpuWorldConfig {
@@ -444,6 +449,7 @@ fn view_rig(view: &ReadView, size: [u32; 2], adapter: &str) -> (ReadRig, ChunkEx
             queue,
             gpu,
             world,
+            writer,
             frame,
             adapter,
         },
@@ -667,7 +673,7 @@ fn glass_readings(args: &Args) {
     min[a] = eye[a] + ahead;
     max[a] = min[a] + 2;
     let r = rig
-        .world
+        .writer
         .apply(&EditOp::box_(
             Fixed3(min.map(|v| v * FIXED_ONE)),
             Fixed3(max.map(|v| v * FIXED_ONE)),
@@ -828,7 +834,7 @@ fn queue_dig_readings(args: &Args) {
         .expect("a hit inside the piece in the view's central half");
     let c = hit.map(|v| i64::from(v.floor() as i32) * FIXED_ONE + FIXED_ONE / 2);
     let op = EditOp::sphere(Fixed3(c), 5 * FIXED_ONE, Mode::Carve);
-    let applied = rig.world.apply(&op).expect("the carve applies");
+    let applied = rig.writer.apply(&op).expect("the carve applies");
     let (min, max) = applied.aabb.expect("the carve changed voxels");
     let dug = [min.0, max.0];
     rig.gpu

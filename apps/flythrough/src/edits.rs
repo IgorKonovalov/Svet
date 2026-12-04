@@ -417,15 +417,17 @@ mod tests {
     /// a rebuild from the edited world gives, and records the changed-cell count.
     #[test]
     fn an_edit_keeps_the_coarse_grid_and_walkable_map_current() {
-        let world = World::generate(
+        let (mut writer, _residency) = World::generate(
             ChunkExtent::new([-1, -1, -1], [1, 1, 1]),
             &svet_world::UniformSource(ROCK),
             &cave_materials(),
-        );
+        )
+        .into_writer();
+        let world = std::sync::Arc::clone(writer.world());
         let mut c = Coarse::build(&world);
         assert_eq!(c.map.count(), 0, "a solid world has no walkable cell");
         // A 2 m box carved out of the solid: 27 bricks touched, a floor under open cells.
-        let r = world
+        let r = writer
             .apply(&EditOp::box_(
                 Fixed3([-8 * FIXED_ONE, -8 * FIXED_ONE, -8 * FIXED_ONE]),
                 Fixed3([16 * FIXED_ONE, 16 * FIXED_ONE, 16 * FIXED_ONE]),
@@ -451,14 +453,14 @@ mod tests {
     #[test]
     fn p_stamps_the_vault_at_the_aim_point() {
         let table = cave_materials();
-        let (writer, _) = World::generate(
+        let (mut writer, _) = World::generate(
             ChunkExtent::new([-1, -1, -1], [1, 1, 1]),
             &svet_world::UniformSource(ROCK),
             &table,
         )
         .into_writer();
         let world = Arc::clone(writer.world());
-        world
+        writer
             .apply(&EditOp::box_(
                 Fixed3([-8 * FIXED_ONE; 3]),
                 Fixed3([8 * FIXED_ONE; 3]),
@@ -517,40 +519,41 @@ mod tests {
     const PILLAR: ([i32; 3], [i32; 3]) = ([32, 32, 8], [40, 40, 40]);
 
     /// One chunk of air holding a rock floor, a pillar and a 3 x 3-cell ledge on it.
-    fn ledge_world() -> World {
-        let world = World::generate(
+    fn ledge_world() -> WorldWriter {
+        let (mut writer, _residency) = World::generate(
             ChunkExtent::new([0, 0, 0], [1, 1, 1]),
             &svet_world::UniformSource(svet_world::AIR),
             &cave_materials(),
-        );
+        )
+        .into_writer();
         for (lo, hi) in [
             ([0, 0, 0], [64, 64, 8]),
             PILLAR,
             ([24, 24, 40], [48, 48, 48]),
         ] {
             let f = |v: [i32; 3]| Fixed3(v.map(|c| i64::from(c) * FIXED_ONE));
-            world
+            writer
                 .apply(&EditOp::box_(f(lo), f(hi), Mode::Fill(ROCK)))
                 .unwrap();
         }
-        world
+        writer
     }
 
     /// [`ledge_world`] with the pillar's top cell cut to a 32-voxel sliver
     /// `[32, 32, 39]..[36, 40, 40]` of `sliver` (the pillar stays full below z = 32), and an
     /// 8-voxel rock lump `[18, 36, 42]..[20, 38, 44]` in cell `(2, 4, 5)`, beside the ledge
     /// without touching it.
-    fn sliver_ledge_world(sliver: MaterialId) -> World {
-        let world = ledge_world();
+    fn sliver_ledge_world(sliver: MaterialId) -> WorldWriter {
+        let mut writer = ledge_world();
         let f = |v: [i32; 3]| Fixed3(v.map(|c| i64::from(c) * FIXED_ONE));
         for (lo, hi, mode) in [
             ([32, 32, 32], [40, 40, 40], Mode::Carve),
             ([32, 32, 39], [36, 40, 40], Mode::Fill(sliver)),
             ([18, 36, 42], [20, 38, 44], Mode::Fill(ROCK)),
         ] {
-            world.apply(&EditOp::box_(f(lo), f(hi), mode)).unwrap();
+            writer.apply(&EditOp::box_(f(lo), f(hi), mode)).unwrap();
         }
-        world
+        writer
     }
 
     /// A dig of radius 2 voxels from the centre of [`sliver_ledge_world`]'s lump: the ray
@@ -571,7 +574,7 @@ mod tests {
     /// the slab's top at z 39, so all 32 are at z 40.
     #[test]
     fn a_ledge_on_a_sliver_falls_through_it_and_piles_what_it_crushed() {
-        let (writer, _) = sliver_ledge_world(ROCK).into_writer();
+        let writer = sliver_ledge_world(ROCK);
         let world = Arc::clone(writer.world());
         let mut net = native_net(writer);
         let (lines, events) = net_tick(&mut net, &[lump_dig()]);
@@ -638,7 +641,18 @@ mod tests {
     /// and it is wedged again.
     #[test]
     fn a_ledge_on_a_shell_sliver_is_wedged_and_reported_again_only_once_changed() {
-        let (writer, _) = sliver_ledge_world(SHELL).into_writer();
+        let mut writer = sliver_ledge_world(SHELL);
+        // A second 8-voxel lump in cell (6, 4, 5), beside the ledge and below the support
+        // query's threshold, written before the server takes the writer: the first dig's query
+        // does not reach it, and a later dig takes it.
+        let f = |v: [i32; 3]| Fixed3(v.map(|c| i64::from(c) * FIXED_ONE));
+        writer
+            .apply(&EditOp::box_(
+                f([50, 36, 42]),
+                f([52, 38, 44]),
+                Mode::Fill(ROCK),
+            ))
+            .unwrap();
         let world = Arc::clone(writer.world());
         let table = world.materials().clone();
         let mut net = native_net(writer);
@@ -660,17 +674,8 @@ mod tests {
             "{lines:?} {events:?}"
         );
 
-        // A second lump in cell (6, 4, 5), beside the ledge, written past the server (its
-        // grid takes the cell back from the dig's aabb): dug, and the ledge the query reports
-        // is the remembered one.
-        let f = |v: [i32; 3]| Fixed3(v.map(|c| i64::from(c) * FIXED_ONE));
-        world
-            .apply(&EditOp::box_(
-                f([50, 36, 42]),
-                f([52, 38, 44]),
-                Mode::Fill(ROCK),
-            ))
-            .unwrap();
+        // The second lump, in cell (6, 4, 5) beside the ledge: dug, and the ledge the query
+        // reports is the remembered one.
         let second = DigInput::Dig {
             origin: Fixed3([51 * FIXED_ONE, 37 * FIXED_ONE, 43 * FIXED_ONE]),
             dir: [FIXED_ONE, 0, 0],
@@ -715,7 +720,7 @@ mod tests {
     /// refused. It crushed nothing, so no pile follows, and no later tick drops it again.
     #[test]
     fn a_ledge_falling_out_of_the_world_is_refused_once() {
-        let (writer, _) = World::generate(
+        let (mut writer, _) = World::generate(
             ChunkExtent::new([0, 0, 0], [1, 1, 1]),
             &svet_world::UniformSource(svet_world::AIR),
             &cave_materials(),
@@ -724,7 +729,7 @@ mod tests {
         let world = Arc::clone(writer.world());
         let f = |v: [i32; 3]| Fixed3(v.map(|c| i64::from(c) * FIXED_ONE));
         for (lo, hi) in [([24, 24, 40], [48, 48, 48]), ([18, 36, 42], [20, 38, 44])] {
-            world
+            writer
                 .apply(&EditOp::box_(f(lo), f(hi), Mode::Fill(ROCK)))
                 .unwrap();
         }
@@ -781,7 +786,7 @@ mod tests {
     /// drop is an op in the log, and the server's grid follows the world.
     #[test]
     fn cutting_the_pillar_drops_the_ledge_a_cell_a_tick() {
-        let (writer, _) = ledge_world().into_writer();
+        let writer = ledge_world();
         let world = Arc::clone(writer.world());
         let table = world.materials().clone();
         let mut net = native_net(writer);
@@ -826,7 +831,7 @@ mod tests {
     /// `R`: the ledge is removed instead, a quarter of it piled as rubble.
     #[test]
     fn with_r_the_ledge_is_removed_leaving_a_quarter_as_rubble() {
-        let (writer, _) = ledge_world().into_writer();
+        let writer = ledge_world();
         let world = Arc::clone(writer.world());
         let table = world.materials().clone();
         let mut net = native_net(writer);

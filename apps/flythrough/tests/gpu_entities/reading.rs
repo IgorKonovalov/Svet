@@ -8,8 +8,9 @@ mod reading {
     use svet_render::{FRAME_PASSES, GpuWorld, GpuWorldConfig, PassTimer, MirrorWindow};
 
     /// [`rig_on`]'s rig on the reading adapter, and the adapter's name.
-    fn reading_rig(world: World) -> Option<(Rig, String)> {
+    fn reading_rig(writer: WorldWriter) -> Option<(Rig, String)> {
         let (device, queue, name) = support::reading_device(64 << 20)?;
+        let world = std::sync::Arc::clone(writer.world());
         let base = GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()));
         let cfg = GpuWorldConfig {
             budget_bytes: 64 << 20,
@@ -27,6 +28,7 @@ mod reading {
                 queue,
                 gpu,
                 world,
+                writer,
                 frame,
                 cfg,
             },
@@ -52,9 +54,9 @@ mod reading {
             emission: [4.0, 2.5, 1.0],
             ..Material::named("glow")
         });
-        let world = entity_box(&t);
-        support::bake::fill(&world, [96, 25, 2], [100, 29, 10], glow);
-        let Some((mut rig, adapter)) = reading_rig(world) else {
+        let mut writer = entity_box(&t);
+        support::bake::fill(&mut writer, [96, 25, 2], [100, 29, 10], glow);
+        let Some((mut rig, adapter)) = reading_rig(writer) else {
             return;
         };
         let camera = level_camera(84.0, 9.0);
@@ -388,9 +390,9 @@ mod reading {
             emission: [4.0, 2.5, 1.0],
             ..Material::named("glow")
         });
-        let world = entity_box(&t);
-        support::bake::fill(&world, [96, 25, 2], [100, 29, 10], glow);
-        let Some((mut rig, adapter)) = reading_rig(world) else {
+        let mut writer = entity_box(&t);
+        support::bake::fill(&mut writer, [96, 25, 2], [100, 29, 10], glow);
+        let Some((mut rig, adapter)) = reading_rig(writer) else {
             return;
         };
         let (body, eye) = walker::rows(rig.world.materials()).expect("the walker's rows");

@@ -504,7 +504,8 @@ mod reading {
     #[test]
     #[ignore = "reading"]
     fn a_moving_shadow_edge_resets_the_history() {
-        let world = floor_world([4, 4, 1], |_| false);
+        let (mut writer, _residency) = floor_world([4, 4, 1], |_| false).into_writer();
+        let world = std::sync::Arc::clone(writer.world());
         let x0 = 100i64;
         let pillar = |x: i64, m: MaterialId| {
             EditOp::box_(
@@ -513,7 +514,7 @@ mod reading {
                 Mode::Fill(m),
             )
         };
-        world.apply(&pillar(x0, ROCK)).expect("resident");
+        writer.apply(&pillar(x0, ROCK)).expect("resident");
         let cam = looking(
             [120.0, 80.0, FLOOR as f32 + 60.0],
             [120.0, 128.0, FLOOR as f32],
@@ -522,13 +523,13 @@ mod reading {
             sky_ray_always: true,
             ..Default::default()
         };
-        let mut edit = |i: u32, w: &World| {
+        let mut edit = |i: u32, _: &World| {
             if !(32..64).contains(&i) {
                 return None;
             }
             let x = x0 + i64::from(i - 32);
-            w.apply(&pillar(x, AIR)).expect("resident");
-            let r = w.apply(&pillar(x + 1, ROCK)).expect("resident");
+            writer.apply(&pillar(x, AIR)).expect("resident");
+            let r = writer.apply(&pillar(x + 1, ROCK)).expect("resident");
             let (min, max) = r.aabb.expect("a change");
             Some([[min.0[0] - 1, min.0[1], min.0[2]], max.0])
         };
@@ -993,7 +994,7 @@ mod reading {
 
     /// [`dug_floor_record`]'s world after the dig, the floor voxel, its record (visibility,
     /// stale) and the landing frame.
-    type DugFloor = (World, [i32; 3], Option<(f32, bool)>, Option<usize>);
+    type DugFloor = (std::sync::Arc<World>, [i32; 3], Option<(f32, bool)>, Option<usize>);
 
     /// The `+z` record the live queue bakes at the floor of `op`'s dig into the dig rig's floor
     /// ([`dig_run`]'s world, queue and frames): the first solid voxel under `(x, y)` after the
@@ -1001,7 +1002,8 @@ mod reading {
     /// the frame the dig job landed.
     fn dug_floor_record(op: &EditOp, xy: [i32; 2]) -> Option<DugFloor> {
         let (device, queue) = device()?;
-        let world = floor_world([3, 3, 1], |_| false);
+        let (mut writer, _residency) = floor_world([3, 3, 1], |_| false).into_writer();
+        let world = std::sync::Arc::clone(writer.world());
         let mut gpu = mirror(&device, &queue, &world, None);
         let mut f = dig_frame(&device, &queue);
         f.light_mut().start_bake_queue(
@@ -1015,7 +1017,7 @@ mod reading {
         let mut landed = None;
         for i in 0..DIG_AT + DIG_READ {
             if i == DIG_AT {
-                let r = world.apply(op).expect("the dig is resident");
+                let r = writer.apply(op).expect("the dig is resident");
                 let (a, b) = r.aabb.expect("the dig changed voxels");
                 let mut enc = device.create_command_encoder(&Default::default());
                 gpu.sync(&world, &mut enc).expect("the mirror fits");

@@ -65,12 +65,16 @@ fn at_chunk(c: [i32; 3]) -> VoxelCoord {
 /// The 7 chunks of a radius-1 residency around `[0, 0, 0]` on a solid material-3 world, with
 /// the radius-10 carve at voxel `[32, 32, 32]` applied. Returns the post-carve hash of
 /// `[0, 0, 0]`.
-fn carve_at_origin(res: &mut svet_world::Residency, s: &mut Streamer) -> u64 {
+fn carve_at_origin(
+    writer: &mut WorldWriter,
+    res: &mut svet_world::Residency,
+    s: &mut Streamer,
+) -> u64 {
     s.update(&[at_chunk([0, 0, 0])]);
     s.wait_idle(res);
-    let world = res.world();
+    let world = Arc::clone(writer.world());
     assert_eq!(world.store().coords(), ball([0, 0, 0], 1));
-    let r = world
+    let r = writer
         .apply(&EditOp::sphere(
             center_of_voxel([32, 32, 32]),
             10 * FIXED_ONE,
@@ -79,7 +83,7 @@ fn carve_at_origin(res: &mut svet_world::Residency, s: &mut Streamer) -> u64 {
         .unwrap();
     assert_eq!(r.changed_from, [(3, 4169)]);
     assert_eq!(r.touched, [ORIGIN]);
-    chunks_hash(world, &[ORIGIN])
+    chunks_hash(&world, &[ORIGIN])
 }
 
 /// Moves the focus to chunk `[10, 0, 0]` and checks that all 7 chunks were evicted.
@@ -94,12 +98,13 @@ fn move_away(res: &mut svet_world::Residency, s: &mut Streamer) -> StreamEvents 
 
 #[test]
 fn an_evicted_edited_chunk_comes_back_from_ram() {
-    let (world, mut res) = resident(World::new(&test_table()));
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
     let mut s = Streamer::new(
         Arc::new(UniformSource(3)),
         config(PersistConfig::default(), 2),
     );
-    let carved = carve_at_origin(&mut res, &mut s);
+    let carved = carve_at_origin(&mut writer, &mut res, &mut s);
 
     move_away(&mut res, &mut s);
     let st = s.stats();
@@ -124,14 +129,15 @@ fn an_evicted_edited_chunk_comes_back_from_ram() {
 #[test]
 fn past_the_cap_an_edited_chunk_spills_to_one_file_and_comes_back() {
     let dir = TempDir::new("spill-roundtrip");
-    let (world, mut res) = resident(World::new(&test_table()));
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
     let persist = PersistConfig {
         ram_cap_bytes: 0,
         spill_dir: Some(dir.0.clone()),
         world_key: 1,
     };
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(persist, 2));
-    let carved = carve_at_origin(&mut res, &mut s);
+    let carved = carve_at_origin(&mut writer, &mut res, &mut s);
 
     move_away(&mut res, &mut s);
     assert_eq!(dir.files().len(), 1);
@@ -151,14 +157,14 @@ fn past_the_cap_an_edited_chunk_spills_to_one_file_and_comes_back() {
 
 #[test]
 fn without_a_spill_dir_the_chunk_stays_in_ram_over_the_cap() {
-    let (_, mut res) = resident(World::new(&test_table()));
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
     let persist = PersistConfig {
         ram_cap_bytes: 0,
         spill_dir: None,
         world_key: 1,
     };
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(persist, 2));
-    carve_at_origin(&mut res, &mut s);
+    carve_at_origin(&mut writer, &mut res, &mut s);
     move_away(&mut res, &mut s);
     let st = s.stats();
     assert_eq!(st.persisted_ram_chunks, 1);
@@ -168,8 +174,9 @@ fn without_a_spill_dir_the_chunk_stays_in_ram_over_the_cap() {
 
 #[test]
 fn a_spill_file_round_trips_byte_exactly_and_checks_its_key() {
-    let world = solid3_world();
-    world
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    writer
         .apply(&EditOp::sphere(
             center_of_voxel([32, 32, 32]),
             10 * FIXED_ONE,
@@ -194,14 +201,15 @@ fn a_spill_file_round_trips_byte_exactly_and_checks_its_key() {
 #[test]
 fn a_corrupt_spill_file_is_reported_and_its_chunk_stays_out() {
     let dir = TempDir::new("spill-corrupt");
-    let (world, mut res) = resident(World::new(&test_table()));
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
     let persist = PersistConfig {
         ram_cap_bytes: 0,
         spill_dir: Some(dir.0.clone()),
         world_key: 1,
     };
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(persist, 2));
-    carve_at_origin(&mut res, &mut s);
+    carve_at_origin(&mut writer, &mut res, &mut s);
     move_away(&mut res, &mut s);
 
     let files = dir.files();
@@ -250,7 +258,8 @@ fn no_ok_edit_is_lost_to_a_racing_eviction() {
         })
         .collect();
 
-    let (world, mut res) = resident(World::new(&test_table()));
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
     let mut s = Streamer::new(
         Arc::new(UniformSource(3)),
         config(PersistConfig::default(), 4),
@@ -260,19 +269,14 @@ fn no_ok_edit_is_lost_to_a_racing_eviction() {
     let barrier = Arc::new(Barrier::new(2));
 
     let editor = {
-        let (world, done_ops, finished, barrier) = (
-            world.clone(),
-            done_ops.clone(),
-            finished.clone(),
-            barrier.clone(),
-        );
+        let (done_ops, finished, barrier) = (done_ops.clone(), finished.clone(), barrier.clone());
         let ops = ops.clone();
         std::thread::spawn(move || {
             let mut ok = Vec::new();
             for round in ops.chunks(ROUND) {
                 barrier.wait();
                 for op in round {
-                    if world.apply(op).is_ok() {
+                    if writer.apply(op).is_ok() {
                         ok.push(*op);
                     }
                     done_ops.fetch_add(1, Ordering::SeqCst);
@@ -314,13 +318,15 @@ fn no_ok_edit_is_lost_to_a_racing_eviction() {
     assert!(ok.len() >= 10 * ROUND / 4, "{} ops succeeded", ok.len());
     assert!(ok.len() < OPS, "every op succeeded");
 
-    let reference = World::generate(
+    let (mut reference_writer, _residency) = World::generate(
         ChunkExtent::new([-1, -1, -1], [2, 2, 2]),
         &UniformSource(3),
         &test_table(),
-    );
+    )
+    .into_writer();
+    let reference = std::sync::Arc::clone(reference_writer.world());
     for op in &ok {
-        reference.apply(op).unwrap();
+        reference_writer.apply(op).unwrap();
     }
     assert_eq!(chunks_hash(&world, &seven), chunks_hash(&reference, &seven));
 }
@@ -432,20 +438,21 @@ fn old_versions_and_non_canonical_boxes_are_refused() {
 #[test]
 fn a_spilled_chunk_reloads_with_the_placements_it_missed() {
     let dir = TempDir::new("spill-placement");
-    let (world, mut res) = resident(World::new(&test_table()));
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
     let persist = PersistConfig {
         ram_cap_bytes: 0,
         spill_dir: Some(dir.0.clone()),
         world_key: 7,
     };
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(persist, 2));
-    carve_at_origin(&mut res, &mut s);
+    carve_at_origin(&mut writer, &mut res, &mut s);
     move_away(&mut res, &mut s);
     assert_eq!(s.stats().spilled_chunks, 1);
 
     // An 8-voxel slab of material 5 across the carve's top, in the spilled chunk only.
     let slab = Prefab::new([8, 8, 2], vec![5; 128], None);
-    let r = world.stamp(&slab, [28, 28, 40], Rot::IDENTITY).unwrap();
+    let r = writer.stamp(&slab, [28, 28, 40], Rot::IDENTITY).unwrap();
     assert!(r.touched.is_empty() && r.changed_from.is_empty());
     assert_eq!(world.store().pending_placements(), 1);
 
@@ -468,7 +475,7 @@ fn a_spilled_chunk_reloads_with_the_placements_it_missed() {
     );
 
     // Carve through the slab, spill, reload: the carve stands, the stamp is not written again.
-    world
+    writer
         .apply(&EditOp::sphere(
             center_of_voxel([30, 30, 41]),
             2 * FIXED_ONE,
@@ -543,7 +550,8 @@ fn the_spill_goes_through_the_callers_io() {
     }
 
     let dir = TempDir::new("spill-io");
-    let (world, mut res) = resident(World::new(&test_table()));
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
     let persist = PersistConfig {
         ram_cap_bytes: 0,
         spill_dir: Some(dir.0.clone()),
@@ -552,7 +560,7 @@ fn the_spill_goes_through_the_callers_io() {
     let io = Arc::new(MemIo::default());
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(persist, 2));
     s.set_spill_io(io.clone());
-    carve_at_origin(&mut res, &mut s);
+    carve_at_origin(&mut writer, &mut res, &mut s);
     move_away(&mut res, &mut s);
     assert!(dir.files().is_empty());
     assert_eq!(io.files.lock().unwrap().len(), 1);

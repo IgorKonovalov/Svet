@@ -99,10 +99,10 @@ pub(crate) fn native_net(writer: WorldWriter) -> Net {
     Net::new(writer, Box::new(crate::logic::DigLogic::default()), 1)
 }
 
-/// A fly-mode run on `world` with no window, GPU, stream or audio, its camera at the
-/// origin voxel's centre looking along +x, the native logic on its server.
-pub(crate) fn bare_run(world: World) -> Run {
-    let (writer, _) = world.into_writer();
+/// A fly-mode run on `writer`'s world with no window, GPU, stream or audio, its camera at the
+/// origin voxel's centre looking along +x, the native logic on its server (which takes the
+/// writer).
+pub(crate) fn bare_run(writer: WorldWriter) -> Run {
     let world = Arc::clone(writer.world());
     let net = native_net(writer);
     let args = parse_args_from(argv(&["--level"])).expect("--level parses");
@@ -167,18 +167,19 @@ pub(crate) fn bare_run(world: World) -> Run {
 }
 
 /// Rock over chunks `[-1, 1)³` with a 16-voxel box carved around the origin.
-pub(crate) fn carved_rock() -> World {
-    let world = World::generate(
+pub(crate) fn carved_rock() -> WorldWriter {
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([-1, -1, -1], [1, 1, 1]),
         &svet_world::UniformSource(ROCK),
         &cave_materials(),
-    );
-    world
+    )
+    .into_writer();
+    writer
         .apply(&EditOp::box_(
             Fixed3([-8 * FIXED_ONE; 3]),
             Fixed3([8 * FIXED_ONE; 3]),
             Mode::Carve,
         ))
         .unwrap();
-    world
+    writer
 }

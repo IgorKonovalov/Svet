@@ -45,8 +45,8 @@ fn axis_runs(steps: &[SurfaceStep]) -> Vec<([i64; 3], u32)> {
 }
 
 /// Carves the voxel box `[lo, hi)`.
-fn carve(world: &World, lo: [i64; 3], hi: [i64; 3]) {
-    world
+fn carve(writer: &mut WorldWriter, lo: [i64; 3], hi: [i64; 3]) {
+    writer
         .apply(&EditOp::box_(
             Fixed3(lo.map(|v| v * 256)),
             Fixed3(hi.map(|v| v * 256)),
@@ -116,15 +116,16 @@ fn a_crawler_climbs_the_wall_it_runs_into() {
 /// then falls to the floor when the whole cube goes, and lands.
 #[test]
 fn a_crawler_falls_when_its_ceiling_is_dug_away() {
-    let world = cube_over_floor();
+    let (mut writer, _residency) = cube_over_floor().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let m = mover();
     let mut st = SurfaceState::new(Fixed3([6144, 6144, 3840]), [0, 0, -256], [256, 0, 0]);
-    carve(&world, [16, 16, 16], [32, 32, 17]);
+    carve(&mut writer, [16, 16, 16], [32, 32, 17]);
     let one = run_surface(&world, &m, &mut st, 1, crawl(0));
     assert_eq!(st.center, Fixed3([6144, 6144, 4096]));
     assert!(st.attached && st.normal == [0, 0, -256]);
     assert_eq!(one[0].r.event, None);
-    carve(&world, [16, 16, 17], [32, 32, 32]);
+    carve(&mut writer, [16, 16, 17], [32, 32, 32]);
     let steps = run_surface(&world, &m, &mut st, 30, crawl(0));
     assert_eq!(steps[0].r.event, Some(SurfaceEvent::Detached));
     // Falling ticks count from the detach, which falls too: after `k` the body has dropped

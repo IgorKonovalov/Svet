@@ -403,29 +403,27 @@ impl Stamps for EditStages {
 }
 
 impl World {
-    /// Applies `op` and reports what changed. Fails, changing nothing, when a parameter of the
-    /// shape lies outside the world's [`WorldLimits`](crate::WorldLimits)
-    /// ([`EditError::OutOfRange`]: coordinates, radius, capsule length, or voxel bounds wider
-    /// than `edit_axis_max`) or the shape reaches a chunk that is not resident.
-    pub fn apply(&self, op: &EditOp) -> Result<EditResult, EditError> {
+    /// The body of [`WorldWriter::apply`](crate::WorldWriter::apply).
+    pub(crate) fn apply(&self, op: &EditOp) -> Result<EditResult, EditError> {
         self.apply_with(op, &mut NoCapture, &mut NoStages, &mut 0)
     }
 
-    /// [`World::apply`] and the row-span entries the op allocated: the rows inside its bounds
+    /// [`WorldWriter::apply`](crate::WorldWriter::apply) and the row-span entries the op allocated: the rows inside its bounds
     /// of each brick row of its bounds that it reached (at most 64 per brick row), all of
     /// the bounds' for a sphere. For the span-allocation test; feature `bench-internals`.
     #[cfg(feature = "bench-internals")]
-    #[doc(hidden)]
-    pub fn apply_counting_spans(&self, op: &EditOp) -> Result<(EditResult, usize), EditError> {
+    pub(crate) fn apply_counting_spans(
+        &self,
+        op: &EditOp,
+    ) -> Result<(EditResult, usize), EditError> {
         let mut spans = 0;
         let r = self.apply_with(op, &mut NoCapture, &mut NoStages, &mut spans)?;
         Ok((r, spans))
     }
 
-    /// [`World::apply`] with each stage's wall time added to `stages`. For the edit bench.
+    /// [`WorldWriter::apply`](crate::WorldWriter::apply) with each stage's wall time added to `stages`. For the edit bench.
     #[cfg(feature = "edit-stages")]
-    #[doc(hidden)]
-    pub fn apply_staged(
+    pub(crate) fn apply_staged(
         &self,
         op: &EditOp,
         stages: &mut EditStages,
@@ -433,12 +431,11 @@ impl World {
         self.apply_with(op, &mut NoCapture, stages, &mut 0)
     }
 
-    /// [`World::apply`], and every brick-edit that reaches the row write pushed onto `out` in
+    /// [`WorldWriter::apply`](crate::WorldWriter::apply), and every brick-edit that reaches the row write pushed onto `out` in
     /// op order: the brick before the op and its row spans. For the kernel bench; feature
     /// `bench-internals`.
     #[cfg(feature = "bench-internals")]
-    #[doc(hidden)]
-    pub fn apply_capturing(
+    pub(crate) fn apply_capturing(
         &self,
         op: &EditOp,
         out: &mut Vec<CapturedBrickEdit>,

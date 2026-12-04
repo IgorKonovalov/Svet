@@ -265,7 +265,7 @@ impl VoxScene {
 
     /// The placements turned `quarters` quarter turns about +z ([`Rot::Z90`] to that power)
     /// about the box's minimum corner, which stays where it is, then moved by `by` voxels, as
-    /// `svet_world::StampedSource` and `World::stamp` take them. Each placement's rotation is
+    /// `svet_world::StampedSource` and `WorldWriter::stamp` take them. Each placement's rotation is
     /// its own then the turn; its origin is the minimum corner of its turned box. Integer
     /// arithmetic throughout; four quarter turns are none.
     pub fn placed_at(&self, by: [i32; 3], quarters: u8) -> Vec<(Arc<Prefab>, VoxelCoord, Rot)> {

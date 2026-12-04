@@ -30,8 +30,8 @@ fn generated_solid_world_is_all_uniform() {
 
 #[test]
 fn sphere_carve_reports_exact_counts_and_touched_chunks() {
-    let world = solid3_world();
-    let r = world.apply(&sphere10(Mode::Carve)).unwrap();
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let r = writer.apply(&sphere10(Mode::Carve)).unwrap();
     assert_eq!(r.changed_from, [(3, 4169)]);
 
     let mut expected = Vec::new();
@@ -52,8 +52,9 @@ fn sphere_carve_reports_exact_counts_and_touched_chunks() {
 
 #[test]
 fn sphere_carve_leaves_the_boundary_and_expands_only_entered_bricks() {
-    let world = solid3_world();
-    world.apply(&sphere10(Mode::Carve)).unwrap();
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    writer.apply(&sphere10(Mode::Carve)).unwrap();
     assert_eq!(world.material_at([0, 0, 10]), Some(0));
     assert_eq!(world.material_at([5, 5, 7]), Some(0));
     assert_eq!(world.material_at([0, 0, 11]), Some(3));
@@ -64,9 +65,9 @@ fn sphere_carve_leaves_the_boundary_and_expands_only_entered_bricks() {
 
 #[test]
 fn repeating_a_carve_changes_nothing() {
-    let world = solid3_world();
-    world.apply(&sphere10(Mode::Carve)).unwrap();
-    let again = world.apply(&sphere10(Mode::Carve)).unwrap();
+    let (mut writer, _residency) = solid3_world().into_writer();
+    writer.apply(&sphere10(Mode::Carve)).unwrap();
+    let again = writer.apply(&sphere10(Mode::Carve)).unwrap();
     assert!(again.changed_from.is_empty());
     assert!(again.touched.is_empty());
     assert_eq!(again.aabb, None);
@@ -75,8 +76,8 @@ fn repeating_a_carve_changes_nothing() {
 #[test]
 fn a_brick_carved_to_air_collapses() {
     // Fixed [0, 2048)^3 holds exactly the centres of voxels [0, 8)^3.
-    let carve_brick = |world: &World| {
-        let r = world
+    let carve_brick = |writer: &mut WorldWriter| {
+        let r = writer
             .apply(&EditOp::box_(
                 Fixed3([0; 3]),
                 Fixed3([8 * FIXED_ONE; 3]),
@@ -87,19 +88,21 @@ fn a_brick_carved_to_air_collapses() {
     };
 
     // Fresh solid world: the brick expands, empties, and collapses back to Uniform(0).
-    let world = solid3_world();
-    assert_eq!(carve_brick(&world), 512);
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    assert_eq!(carve_brick(&mut writer), 512);
     assert_eq!(world.stats().full_bricks, 0);
     let chunk = world.store().get(ChunkCoord([0, 0, 0])).unwrap();
     assert_eq!(*chunk.read().unwrap().brick(0), Brick::Uniform(0));
 
     // After the sphere the brick is Full; emptying it collapses it and the count drops by one.
-    let world = solid3_world();
-    world.apply(&sphere10(Mode::Carve)).unwrap();
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    writer.apply(&sphere10(Mode::Carve)).unwrap();
     assert_eq!(world.stats().full_bricks, 32);
     // The sphere emptied the 480 voxels of the brick with x^2 + y^2 + z^2 <= 100; the box
     // carves the other 32.
-    assert_eq!(carve_brick(&world), 32);
+    assert_eq!(carve_brick(&mut writer), 32);
     assert_eq!(world.stats().full_bricks, 31);
     let chunk = world.store().get(ChunkCoord([0, 0, 0])).unwrap();
     assert_eq!(*chunk.read().unwrap().brick(0), Brick::Uniform(0));
@@ -107,8 +110,8 @@ fn a_brick_carved_to_air_collapses() {
 
 #[test]
 fn box_carve_counts_the_centers_in_the_half_open_box() {
-    let world = solid3_world();
-    let r = world
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let r = writer
         .apply(&EditOp::box_(
             Fixed3([0, 0, 0]),
             Fixed3([1024, 1280, 1536]),
@@ -121,8 +124,9 @@ fn box_carve_counts_the_centers_in_the_half_open_box() {
 
 #[test]
 fn capsule_carve_reports_exact_counts() {
-    let world = solid3_world();
-    let r = world
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let r = writer
         .apply(&EditOp::capsule(
             center_of_voxel([0, 0, 0]),
             center_of_voxel([10, 0, 0]),
@@ -152,8 +156,9 @@ fn split_world() -> World {
 
 #[test]
 fn carve_leaves_indestructible_voxels() {
-    let world = split_world();
-    let r = world.apply(&sphere10(Mode::Carve)).unwrap();
+    let (mut writer, _residency) = split_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let r = writer.apply(&sphere10(Mode::Carve)).unwrap();
     assert_eq!(r.changed_from, [(3, 1926)]);
     assert_eq!(world.material_at([0, 0, 0]), Some(4));
     assert_eq!(world.material_at([-1, 0, 0]), Some(0));
@@ -165,8 +170,9 @@ fn carve_leaves_indestructible_voxels() {
 
 #[test]
 fn replace_ignores_the_indestructible_flag() {
-    let world = split_world();
-    let r = world
+    let (mut writer, _residency) = split_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let r = writer
         .apply(&sphere10(Mode::Replace { from: 4, to: 5 }))
         .unwrap();
     assert_eq!(r.changed_from, [(4, 2243)]);
@@ -177,21 +183,22 @@ fn replace_ignores_the_indestructible_flag() {
 
 #[test]
 fn fill_writes_only_air() {
-    let world = solid3_world();
-    world.apply(&sphere10(Mode::Carve)).unwrap();
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    writer.apply(&sphere10(Mode::Carve)).unwrap();
     // Fixed [-256, 512) holds the centres of voxels -1..=1.
     let cube = EditOp::box_(Fixed3([-256; 3]), Fixed3([512; 3]), Mode::Fill(2));
-    let r = world.apply(&cube).unwrap();
+    let r = writer.apply(&cube).unwrap();
     assert_eq!(r.changed_from, [(0, 27)]);
     assert_eq!(world.material_at([1, 1, 1]), Some(2));
     assert_eq!(world.material_at([2, 0, 0]), Some(0));
 
-    let again = world.apply(&cube).unwrap();
+    let again = writer.apply(&cube).unwrap();
     assert!(again.changed_from.is_empty());
     assert!(again.touched.is_empty());
 
     // A larger fill reaches the rock and the filled cube, and writes only the remaining air.
-    let r = world
+    let r = writer
         .apply(&EditOp::sphere(
             center_of_voxel([0, 0, 0]),
             12 * FIXED_ONE,
@@ -206,14 +213,15 @@ fn fill_writes_only_air() {
 
 #[test]
 fn an_op_reaching_a_non_resident_chunk_changes_nothing() {
-    let world = solid3_world();
-    world.apply(&sphere10(Mode::Carve)).unwrap();
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    writer.apply(&sphere10(Mode::Carve)).unwrap();
     let before = world_hash(&world);
     let stats = world.stats();
 
     let op = EditOp::sphere(center_of_voxel([127, 0, 0]), 10 * FIXED_ONE, Mode::Carve);
     assert_eq!(
-        world.apply(&op),
+        writer.apply(&op),
         Err(EditError::NotResident(ChunkCoord([2, -1, -1])))
     );
     assert_eq!(world_hash(&world), before);
@@ -225,13 +233,13 @@ fn an_op_reaching_a_non_resident_chunk_changes_nothing() {
 fn a_shape_whose_bounds_but_no_center_reach_a_missing_chunk_succeeds() {
     // The sphere's bounding box reaches x = 128 (chunk 2), but only its pole voxel [128, 0, 0]
     // would lie there; at radius 10 voxels minus one fixed unit that pole falls outside.
-    let world = solid3_world();
+    let (mut writer, _residency) = solid3_world().into_writer();
     let op = EditOp::sphere(
         center_of_voxel([118, 0, 0]),
         10 * FIXED_ONE - 1,
         Mode::Carve,
     );
-    let r = world.apply(&op).unwrap();
+    let r = writer.apply(&op).unwrap();
     assert_eq!(r.aabb.unwrap().1, VoxelCoord([127, 9, 9]));
 }
 
@@ -275,8 +283,11 @@ fn results_do_not_depend_on_generation_thread_count() {
         (x.div_euclid(5) + y.div_euclid(7) + z.div_euclid(3)).rem_euclid(6) as MaterialId
     });
     let run = |threads| {
-        let world = World::generate_with_threads(test_extent(), &source, &test_table(), threads);
-        let results: Vec<_> = mixed_ops().iter().map(|op| world.apply(op)).collect();
+        let (mut writer, _residency) =
+            World::generate_with_threads(test_extent(), &source, &test_table(), threads)
+                .into_writer();
+        let world = std::sync::Arc::clone(writer.world());
+        let results: Vec<_> = mixed_ops().iter().map(|op| writer.apply(op)).collect();
         (results, world_hash(&world))
     };
     let (one, h1) = run(1);
@@ -295,7 +306,8 @@ fn results_do_not_depend_on_generation_thread_count() {
 
 #[test]
 fn tool_along_ray_carves_a_capsule_to_the_hit_face() {
-    let world = carved_world();
+    let mut writer = carved_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let origin = center_of_voxel([0, 0, 0]);
     let op = EditOp::tool_along_ray(
         &world,
@@ -313,7 +325,7 @@ fn tool_along_ray_carves_a_capsule_to_the_hit_face() {
             r: 512
         }
     );
-    let r = world.apply(&op).unwrap();
+    let r = writer.apply(&op).unwrap();
     assert_eq!(r.changed_from, [(3, 26)]);
     assert_eq!(r.aabb.unwrap().0.0[2], 10);
     assert_eq!(r.aabb.unwrap().1.0[2], 12);
@@ -321,7 +333,8 @@ fn tool_along_ray_carves_a_capsule_to_the_hit_face() {
 
 #[test]
 fn tool_along_ray_without_a_hit_ends_at_max_t() {
-    let world = carved_world();
+    let mut writer = carved_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let origin = center_of_voxel([0, 0, 0]);
     let op = EditOp::tool_along_ray(
         &world,
@@ -339,7 +352,7 @@ fn tool_along_ray_without_a_hit_ends_at_max_t() {
             r: 512
         }
     );
-    assert_eq!(world.apply(&op).unwrap().changed_from, []);
+    assert_eq!(writer.apply(&op).unwrap().changed_from, []);
 }
 
 /// One op of the oracle run: shape and mode cycle with `i`, sizes and positions come from
@@ -405,22 +418,23 @@ fn assert_canonical(world: &World, touched: &[ChunkCoord], op: usize) {
     }
 }
 
-fn run_seeded_ops_against_the_reference(world: &World) -> (usize, usize) {
+fn run_seeded_ops_against_the_reference(writer: &mut WorldWriter) -> (usize, usize) {
+    let world = std::sync::Arc::clone(writer.world());
     let mut rng = SplitMix64(0x0003_0001);
     let mut changed = 0;
     let mut failed = 0;
     for i in 0..200 {
         let op = seeded_op(i, &mut rng);
-        let expected = reference_apply(world, &op);
-        assert_eq!(world.apply(&op), expected.result, "op {i}: {op:?}");
+        let expected = reference_apply(&world, &op);
+        assert_eq!(writer.apply(&op), expected.result, "op {i}: {op:?}");
         if let Some((lo, hi)) = expected.bounds {
             assert!(
-                materials_in(world, lo, hi) == expected.after,
+                materials_in(&world, lo, hi) == expected.after,
                 "op {i}: voxels differ from the reference after {op:?}"
             );
         }
         if let Ok(r) = &expected.result {
-            assert_canonical(world, &r.touched, i);
+            assert_canonical(&world, &r.touched, i);
         }
         match &expected.result {
             Ok(r) if !r.changed_from.is_empty() => changed += 1,
@@ -432,7 +446,7 @@ fn run_seeded_ops_against_the_reference(world: &World) -> (usize, usize) {
 }
 
 /// 200 seeded ops of every shape and mode on a world where every brick is `Full` and all six
-/// materials occur: `World::apply` returns exactly what the brute-force reference says, and
+/// materials occur: `WorldWriter::apply` returns exactly what the brute-force reference says, and
 /// leaves every voxel in the op's bounds as the reference says.
 #[test]
 fn apply_matches_the_reference_over_seeded_ops() {
@@ -441,7 +455,7 @@ fn apply_matches_the_reference_over_seeded_ops() {
         &FnSource(|v: [i32; 3]| (hash::hash3(0x0003_0001, v) % 6) as MaterialId),
         &test_table(),
     );
-    let (changed, failed) = run_seeded_ops_against_the_reference(&world);
+    let (changed, failed) = run_seeded_ops_against_the_reference(&mut world.into_writer().0);
     println!("{changed} of 200 ops changed voxels; {failed} failed on a non-resident chunk");
     assert!(changed >= 150, "{changed} ops changed voxels");
     assert!(failed >= 5, "{failed} ops reached a non-resident chunk");
@@ -453,13 +467,15 @@ fn apply_matches_the_reference_over_seeded_ops() {
 #[test]
 fn apply_matches_the_reference_on_uniform_worlds() {
     for (name, world) in [("cubes", cubes_world()), ("solid", solid3_world())] {
+        let (mut writer, _residency) = world.into_writer();
+        let world = std::sync::Arc::clone(writer.world());
         let stats = world.stats();
         assert_eq!(
             stats.full_bricks, 0,
             "{name}: a Full brick before the first op"
         );
         assert_eq!(stats.uniform_bricks, 64 * CHUNK_BRICKS, "{name}");
-        let (changed, failed) = run_seeded_ops_against_the_reference(&world);
+        let (changed, failed) = run_seeded_ops_against_the_reference(&mut writer);
         println!(
             "{name}: {changed} of 200 ops changed voxels; {failed} failed on a non-resident chunk"
         );
@@ -483,7 +499,7 @@ fn carving_only_indestructible_bricks_writes_nothing() {
     let mut m6 = Material::named("m6");
     m6.flags = MaterialFlags::INDESTRUCTIBLE;
     assert_eq!(table.push(m6), 6);
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         test_extent(),
         &FnSource(|v: [i32; 3]| {
             let [x, y, z] = v;
@@ -494,14 +510,16 @@ fn carving_only_indestructible_bricks_writes_nothing() {
             }
         }),
         &table,
-    );
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut cursor = svet_world::layout::ChangeCursor::new();
     while world.changes(&mut cursor, usize::MAX).more {}
     let before = world_hash(&world);
     let stats = world.stats();
     assert!(stats.full_bricks > 0 && stats.uniform_bricks > 0);
 
-    let r = world.apply(&sphere10(Mode::Carve)).unwrap();
+    let r = writer.apply(&sphere10(Mode::Carve)).unwrap();
     assert_eq!(r, EditResult::default());
     assert_eq!(world.changes(&mut cursor, usize::MAX), Default::default());
     for c in world.store().coords() {
@@ -518,11 +536,13 @@ fn carving_only_indestructible_bricks_writes_nothing() {
 /// and the results count ids beyond the table.
 #[test]
 fn ids_beyond_the_table_are_counted_like_the_reference() {
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         test_extent(),
         &FnSource(|v: [i32; 3]| (hash::hash3(0x0003_0004, v) % 9) as MaterialId),
         &test_table(),
-    );
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     assert_eq!(world.materials().len(), 6);
     let mut rng = SplitMix64(0x0003_0004);
     let mut beyond = 0;
@@ -543,7 +563,7 @@ fn ids_beyond_the_table_are_counted_like_the_reference() {
             _ => EditOp::capsule(Fixed3(c), Fixed3(c.map(|v| v + 3 * r)), r / 2 + 1, mode),
         };
         let expected = reference_apply(&world, &op);
-        let got = world.apply(&op);
+        let got = writer.apply(&op);
         assert_eq!(got, expected.result, "op {i}: {op:?}");
         if let Some((lo, hi)) = expected.bounds {
             assert!(
@@ -564,11 +584,13 @@ fn ids_beyond_the_table_are_counted_like_the_reference() {
 /// chunks is canonical.
 #[test]
 fn the_planar_kernel_matches_the_reference_over_2000_mixed_ops() {
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([-1, -1, -1], [1, 1, 1]),
         &CubesSource,
         &test_table(),
-    );
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut rng = SplitMix64(0x0021_0004);
     let mut changed = 0;
     for i in 0..2000 {
@@ -594,7 +616,7 @@ fn the_planar_kernel_matches_the_reference_over_2000_mixed_ops() {
             EditOp::sphere(Fixed3(c), r, mode)
         };
         let expected = reference_apply(&world, &op);
-        assert_eq!(world.apply(&op), expected.result, "op {i}: {op:?}");
+        assert_eq!(writer.apply(&op), expected.result, "op {i}: {op:?}");
         if let Some((lo, hi)) = expected.bounds {
             assert!(
                 materials_in(&world, lo, hi) == expected.after,
@@ -646,7 +668,7 @@ fn entries_are_inserted_renamed_and_removed() {
         table.push(Material::named(format!("m{i}")));
     }
     // Brick 0: layers z 0..4 of material 3, the rest air.
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
         &FnSource(|v: [i32; 3]| {
             if v.iter().all(|&c| c < 8) && v[2] < 4 {
@@ -656,14 +678,16 @@ fn entries_are_inserted_renamed_and_removed() {
             }
         }),
         &table,
-    );
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     assert_eq!(
         brick0(&world),
         (Some(svet_world::packed::PackedClass::Mask), vec![3])
     );
 
     // Fill 7 into layer 4: 64 air voxels.
-    let r = world
+    let r = writer
         .apply(&voxel_box([0, 0, 4], [7, 7, 4], Mode::Fill(7)))
         .unwrap();
     assert_eq!(r.changed_from, [(AIR, 64)]);
@@ -675,7 +699,7 @@ fn entries_are_inserted_renamed_and_removed() {
     assert_eq!(s0.class_changes, 1);
 
     // Replace 3 by 2 over the whole brick: a rename, the palette [2, 7].
-    let r = world
+    let r = writer
         .apply(&voxel_box(
             [0, 0, 0],
             [7, 7, 7],
@@ -692,7 +716,7 @@ fn entries_are_inserted_renamed_and_removed() {
     assert_eq!(s1.class_changes, s0.class_changes);
 
     // Carve every 7: the entry goes and the brick is mask-only again.
-    let r = world
+    let r = writer
         .apply(&voxel_box([0, 0, 4], [7, 7, 4], Mode::Carve))
         .unwrap();
     assert_eq!(r.changed_from, [(7, 64)]);
@@ -709,22 +733,23 @@ fn entries_are_inserted_renamed_and_removed() {
 /// and the world is unchanged.
 #[test]
 fn an_out_of_range_radius_is_refused_and_changes_nothing() {
-    let world = solid3_world();
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let before = world_hash(&world);
     assert_eq!(
-        world.apply(&EditOp::sphere(Fixed3([0; 3]), i64::MAX, Mode::Carve)),
+        writer.apply(&EditOp::sphere(Fixed3([0; 3]), i64::MAX, Mode::Carve)),
         Err(EditError::OutOfRange {
             what: Field::Radius
         })
     );
     assert_eq!(
-        world.apply(&EditOp::sphere(Fixed3([0; 3]), i64::MIN, Mode::Carve)),
+        writer.apply(&EditOp::sphere(Fixed3([0; 3]), i64::MIN, Mode::Carve)),
         Err(EditError::OutOfRange {
             what: Field::Radius
         })
     );
     assert_eq!(
-        world.apply(&EditOp::capsule(
+        writer.apply(&EditOp::capsule(
             Fixed3([0; 3]),
             Fixed3([256, 0, i64::MAX]),
             256,
@@ -733,7 +758,7 @@ fn an_out_of_range_radius_is_refused_and_changes_nothing() {
         Err(EditError::OutOfRange { what: Field::Coord })
     );
     assert_eq!(
-        world.apply(&EditOp::box_(
+        writer.apply(&EditOp::box_(
             Fixed3([0; 3]),
             Fixed3([i64::MIN, 0, 0]),
             Mode::Fill(2)
@@ -742,7 +767,7 @@ fn an_out_of_range_radius_is_refused_and_changes_nothing() {
     );
     // In range, but its voxel bounds span 2^23 + 1 voxels per axis.
     assert_eq!(
-        world.apply(&EditOp::sphere(Fixed3([0; 3]), 1 << 30, Mode::Carve)),
+        writer.apply(&EditOp::sphere(Fixed3([0; 3]), 1 << 30, Mode::Carve)),
         Err(EditError::OutOfRange {
             what: Field::EditExtent
         })
@@ -754,7 +779,7 @@ fn an_out_of_range_radius_is_refused_and_changes_nothing() {
 /// the residency walk; one voxel more is refused before it.
 #[test]
 fn the_edit_extent_is_checked_before_the_residency_walk() {
-    let world = World::new(&test_table());
+    let (mut writer, _residency) = World::new(&test_table()).into_writer();
     let box_ = |x: i64| {
         EditOp::box_(
             Fixed3([0; 3]),
@@ -764,14 +789,14 @@ fn the_edit_extent_is_checked_before_the_residency_walk() {
     };
     assert!(
         matches!(
-            world.apply(&box_(1024 * 256)),
+            writer.apply(&box_(1024 * 256)),
             Err(EditError::NotResident(_))
         ),
         "{:?}",
-        world.apply(&box_(1024 * 256))
+        writer.apply(&box_(1024 * 256))
     );
     assert_eq!(
-        world.apply(&box_(1025 * 256)),
+        writer.apply(&box_(1025 * 256)),
         Err(EditError::OutOfRange {
             what: Field::EditExtent
         })
@@ -781,9 +806,10 @@ fn the_edit_extent_is_checked_before_the_residency_walk() {
 /// A reversed box within range is not refused: it holds no centre and changes nothing.
 #[test]
 fn a_reversed_box_in_range_is_an_empty_edit() {
-    let world = solid3_world();
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let before = world_hash(&world);
-    let r = world
+    let r = writer
         .apply(&EditOp::box_(
             Fixed3([10 * 256; 3]),
             Fixed3([-10 * 256; 3]),
@@ -820,14 +846,15 @@ fn worst_ops() -> Vec<EditOp> {
 fn the_worst_ops_capture_the_pinned_row_spans() {
     let mut table = MaterialTable::new();
     let rock = table.push(Material::named("rock"));
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([-2, -2, -2], [2, 2, 2]),
         &UniformSource(rock),
         &table,
-    );
+    )
+    .into_writer();
     let mut captured = Vec::new();
     for op in worst_ops() {
-        world.apply_capturing(&op, &mut captured).unwrap();
+        writer.apply_capturing(&op, &mut captured).unwrap();
     }
     let mut h = Fnv1a::default();
     for edit in &captured {
@@ -847,15 +874,16 @@ fn the_worst_ops_capture_the_pinned_row_spans() {
 /// The diagonal capsule of the span-allocation test: from voxel centre `(4, 4, 4)` along
 /// `(577, 577, 577)` (999.4 voxels), radius 2, carved through solid rock over chunks
 /// `[0, 10)^3`.
-fn long_diagonal() -> (World, EditOp) {
-    let world = World::generate(
+fn long_diagonal() -> (WorldWriter, EditOp) {
+    let (writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [10, 10, 10]),
         &UniformSource(3),
         &test_table(),
-    );
+    )
+    .into_writer();
     let a = center_of_voxel([4, 4, 4]);
     let b = Fixed3(a.0.map(|v| v + 577 * FIXED_ONE));
-    (world, EditOp::capsule(a, b, 2 * FIXED_ONE, Mode::Carve))
+    (writer, EditOp::capsule(a, b, 2 * FIXED_ONE, Mode::Carve))
 }
 
 /// Brick rows `(by, bz)` of `lo..=hi` that the capsule from `a` to `b` (voxel units) of
@@ -892,11 +920,12 @@ fn brick_rows_near(a: [f64; 3], b: [f64; 3], r: f64, lo: [i32; 3], hi: [i32; 3])
 /// (pinned from it).
 #[test]
 fn a_long_diagonal_capsule_allocates_spans_only_for_the_brick_rows_it_reaches() {
-    let (world, op) = long_diagonal();
+    let (mut writer, op) = long_diagonal();
+    let world = std::sync::Arc::clone(writer.world());
     let (lo, hi) = op.shape.voxel_bounds().unwrap();
     let rows = (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1);
     assert_eq!(rows, 582 * 582);
-    let (r, entries) = world.apply_counting_spans(&op).unwrap();
+    let (r, entries) = writer.apply_counting_spans(&op).unwrap();
     let near = brick_rows_near(
         [4.5; 3],
         [581.5; 3],
@@ -949,11 +978,15 @@ fn the_crisp_flag_is_a_row_property_only() {
     }
     assert!(crisp.is_crisp(3));
     let source = FnSource(|v: [i32; 3]| if v[2] < 3 { 3 } else { 0 });
-    let smooth_world = World::generate(test_extent(), &source, &test_table());
-    let crisp_world = World::generate(test_extent(), &source, &crisp);
+    let (mut smooth_world_writer, _residency) =
+        World::generate(test_extent(), &source, &test_table()).into_writer();
+    let smooth_world = std::sync::Arc::clone(smooth_world_writer.world());
+    let (mut crisp_world_writer, _residency) =
+        World::generate(test_extent(), &source, &crisp).into_writer();
+    let crisp_world = std::sync::Arc::clone(crisp_world_writer.world());
     let op = sphere10(Mode::Carve);
-    let a = smooth_world.apply(&op).unwrap();
-    let b = crisp_world.apply(&op).unwrap();
+    let a = smooth_world_writer.apply(&op).unwrap();
+    let b = crisp_world_writer.apply(&op).unwrap();
     assert_eq!(a, b);
     assert!(!a.changed_from.is_empty());
     assert_eq!(world_hash(&smooth_world), world_hash(&crisp_world));

@@ -31,7 +31,9 @@ fn params() -> SupportSettings {
 
 /// The level, its grid, the dig stream's state and the spawn.
 struct Digs {
-    world: World,
+    world: std::sync::Arc<World>,
+    /// The world's writer: the edits a test makes.
+    writer: WorldWriter,
     grid: CoarseGrid,
     state: u64,
     spawn: [i32; 3],
@@ -40,10 +42,12 @@ struct Digs {
 impl Digs {
     fn new() -> Self {
         let source = CaveSource::new(1, ChunkExtent::new([0, 0, 0], LEVEL_CHUNKS));
-        let world = World::generate(source.extent, &source, &cave_materials());
+        let (writer, _) = World::generate(source.extent, &source, &cave_materials()).into_writer();
+        let world = std::sync::Arc::clone(writer.world());
         let grid = CoarseGrid::build(&world);
         Self {
             world,
+            writer,
             grid,
             state: 1,
             spawn: source.spawn().0,
@@ -72,7 +76,7 @@ impl Digs {
         };
         let end = Fixed3([0, 1, 2].map(|k| origin.0[k] + dir[k] * hit.t / FIXED_ONE));
         let Ok(res) = self
-            .world
+            .writer
             .apply(&EditOp::capsule(origin, end, 5 * FIXED_ONE, Mode::Carve))
         else {
             return Vec::new();
@@ -124,7 +128,7 @@ impl Digs {
         let mut out = Fall::default();
         loop {
             match self
-                .world
+                .writer
                 .drop_region_through(&cells, FALL_STEP, YIELD_BELOW)
             {
                 Ok(d) => {
@@ -146,7 +150,7 @@ impl Digs {
         }
         if out.crushed > 0 {
             let p = self
-                .world
+                .writer
                 .pile_rubble(&cells, RUBBLE, out.crushed, RUBBLE_DEPTH)
                 .expect("the pile scans the cells the fall just crossed");
             self.grid.update(&self.world, &p.edit_result());
@@ -182,7 +186,7 @@ fn the_level_repro_finds_a_region_that_falls_through_slivers() {
         (VoxelCoord([553, 794, 80]), VoxelCoord([566, 803, 87]))
     );
     let before = digs.world.voxel_hash();
-    let d = digs.world.drop_region(&region.cells, BRICK_EDGE).unwrap();
+    let d = digs.writer.drop_region(&region.cells, BRICK_EDGE).unwrap();
     assert_eq!(d, DropResult::default());
     assert_eq!(digs.world.voxel_hash(), before);
 

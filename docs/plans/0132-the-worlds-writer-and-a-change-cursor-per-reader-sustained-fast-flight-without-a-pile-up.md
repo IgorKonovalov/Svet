@@ -393,8 +393,8 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
 | 1: the flight's readings on today's feed | dev | done; readings in [logs/0132.md](logs/0132.md); `scans` read 3, not the expected 2; flag rows in a new `cli/flight.rs`; `app.rs` and `test_support.rs` gain `flight: None` | `26e2e2c9` |
 | 2: the change index, the edit ring, the cursor | dev | done; readings in [logs/0132.md](logs/0132.md); census 7.34 MiB at 133 B an entry (guessed 90 B); a demotion's store removal leaves the entry `Full` until its mips or its eviction | `68336a57` |
 | 3: the mirror on its cursor | dev | done; readings in [logs/0132.md](logs/0132.md); `apply_events` still drops the evicted chunks (`gpu_mirror_tiers` asserts it before a sync); the mirror's reader in a new `gpu_world/feed.rs`; `pull changes` self p99 1.29 ms (cave) and 1.43 ms (glide 300), loaded | `85493243` |
-| 4: the writer and the residency handle | dev | done; readings in [logs/0132.md](logs/0132.md); before it `3ec8b771` (hygiene), `dd9ed096` (A1), `25ce1782` (B4); `Server::resimulate` takes a `WorldWriter`; the handle is `svet_world::Residency` beside `stream::Residency`; A2 not taken | committed with this row |
-| 5: the old writers close; the testbed through the server | dev | not started | |
+| 4: the writer and the residency handle | dev | done; readings in [logs/0132.md](logs/0132.md); before it `3ec8b771` (hygiene), `dd9ed096` (A1), `25ce1782` (B4); `Server::resimulate` takes a `WorldWriter`; the handle is `svet_world::Residency` beside `stream::Residency`; A2 not taken | `b25459c7` |
+| 5: the old writers close; the testbed through the server | dev | done; readings in [logs/0132.md](logs/0132.md); the autopilot's dig waits a tick for its result (a `Carve(seq)` leg); `WorldRig` takes `impl Into<Arc<World>>`; `Client::owned_writer` (test-support); `gpu_level_mirror` fails from Phase 3 on (Notes); A2 not taken | committed with this row |
 | 6: the DST's two-cursor shadow | dev | not started | |
 | 7: the sustained-flight soak bar | dev | not started | |
 | 8: the owner's window | human | not started | |
@@ -463,6 +463,41 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
   (feature `test-support`) and examples and benches (`svet-app` `minimal_window`, `svet-world`
   `edit_and_query` and its benches, `svet-net` `benches/tick.rs`, the fly-through's `bake`,
   `hero` and `settle`); Phase 5 moves them.
+- Phase 5, the tree against the plan's text: the runtime digs (`fly.rs`) and `edits.rs`' box went
+  through the server before this phase; the errors in those files were their tests. The
+  autopilot's carve is submitted in `Leg::Settle` and its result comes back a tick later by seq
+  (a new `Leg::Carve(seq)` in `autopilot.rs`, taken from the client's events in
+  `run/edit.rs`' `tick_server`), so it now also reaches `Run::edited` (the streamer's
+  `note_edits` included). `--save` needs `--level` and `--autopilot` refuses it, so the
+  autopilot prints `autopilot: op seq N in the server's op log: true|false` for the done-when;
+  `cli/mod.rs`' doc line on the autopilot's carve changed with it.
+- Phase 5, files outside the phase's list, changed for the new signatures: `svet-world`'s
+  `writer.rs` gains the bench forms (`apply_counting_spans`, `apply_capturing` under
+  `bench-internals`, `apply_staged` under `edit-stages`) and the contracts' doc text moved there
+  from `World`'s now-private methods; `svet-net`'s `Client::owned_writer` (feature
+  `test-support`, `#[doc(hidden)]`) for `tests/owned.rs`' deliberate divergence;
+  `svet_render::test_support::WorldRig::{new, with_config, on}` take `impl Into<Arc<World>>` and
+  its `world` field is an `Arc<World>`; the fly-through's `test_support::bare_run` takes a
+  `WorldWriter`; `README.md` and `svet-world`'s crate doc (both doctests) edit through the writer;
+  `svet-assets`' `scene.rs` doc names `WorldWriter::stamp`.
+- Phase 5, test worlds generated instead of edited where a `World` must be handed over by value:
+  `svet_net::test_logic::slab_world`, `svet-net`'s `tests/kinds.rs` `sliver_world` and the
+  fly-through's `structure_tests::rock_box_generated` (the limit test narrows `edit_axis_max`
+  under the carve's extent) write the same voxels from a `FnSource` of disjoint boxes.
+- Phase 5: the guide's quoted `edit_and_query` example writes its raycast on one call (its
+  `unwrap` in the assert) to stay under `check-guide-examples`' 60 consumer lines.
+- Phase 5, one test's order: `edits.rs`' `a_ledge_on_a_shell_sliver_is_wedged_and_reported_again_only_once_changed`
+  wrote its second lump on the world past the server after three ticks; with no writer left
+  outside the server it is written by the writer before `native_net` takes it. Its assertions
+  are unchanged: the first dig's support query still does not reach the lump.
+- Phase 5: the `compile_fail` doctest names its error (`E0624`, a private method), so it does
+  not pass on an unrelated one; it passes with and without `test-support`.
+- Phase 5, a finding from Phase 3, not fixed here: `flythrough::gpu_level_mirror
+  syncs_past_one_belt_chunk_build_the_same_mirror` (a 16 MiB-budgeted sync's mirror read back
+  byte for byte against one unbudgeted sync's) fails `buffer 0 differs` from `85493243` on and
+  passes at `68336a57`; no gpu run of Phases 3 and 4 named that binary. Whether the budgeted
+  cursor sync loses or stales a brick, or only places slots in another order (the test reads
+  the pool by slot), is for the architect; the gate fails on it until then.
 - Phase 4, A1: `rekey_left` is read at the end of the sync (selection can take chunks out of
   `rekey` after the slice); the `held check` scope is entered only while a check is in
   progress; `gpu_world/readings.rs` is unchanged (`SyncStats` is in `gpu_world/mod.rs`).

@@ -57,8 +57,9 @@ fn host_queries_answer_from_the_server_world() {
     let world = Arc::clone(writer.world());
     let server = Server::new(writer, Box::new(Probe(seen.clone())), 0);
 
-    let reference = solid3_world();
-    let r = reference.apply(&EditOp::sphere(
+    let (mut reference_writer, _residency) = solid3_world().into_writer();
+    let reference = std::sync::Arc::clone(reference_writer.world());
+    let r = reference_writer.apply(&EditOp::sphere(
         center_of_voxel([0, 0, 0]),
         10 * FIXED_ONE,
         Mode::Carve,

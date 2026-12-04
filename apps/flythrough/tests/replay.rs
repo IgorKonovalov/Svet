@@ -58,7 +58,8 @@ fn file_of(ops: OpLog, inputs: InputLog) -> LogFile {
 
 #[test]
 fn the_determinism_vector_replays_from_a_log_file_to_its_hash() {
-    let direct = generate();
+    let (mut direct_writer, _residency) = generate().into_writer();
+    let direct = std::sync::Arc::clone(direct_writer.world());
     let before = direct.voxel_hash();
     let ops = vector_ops(&direct);
     let mut log = OpLog::new();
@@ -68,7 +69,7 @@ fn the_determinism_vector_replays_from_a_log_file_to_its_hash() {
     let mut lh = Fnv1a::default();
     lh.write(&log.encode());
     assert_eq!(lh.finish(), 0x5ac8_737d_db0f_ccec, "the copied ops drifted");
-    let results: Vec<_> = ops.iter().map(|op| direct.apply(op)).collect();
+    let results: Vec<_> = ops.iter().map(|op| direct_writer.apply(op)).collect();
 
     let path = write(&file_of(log, InputLog::new()), "vector.log");
     let (world, hash) = replay_file(&path, Replay::Ops, extent()).unwrap();
@@ -568,7 +569,7 @@ fn a_save_leaves_no_tmp_and_a_cut_save_keeps_its_whole_entries() {
     );
     let kept = OpLog::decode(&bytes[head..starts[k]]).unwrap();
     assert_eq!(kept.entries(), &file.ops.entries()[..k]);
-    let results = level().replay(&kept, &file.prefabs);
+    let results = level().into_writer().0.replay(&kept, &file.prefabs);
     assert!(results.iter().all(Result::is_ok), "{results:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

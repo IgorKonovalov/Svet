@@ -122,7 +122,7 @@ mod dig_depth {
             let t = rig.world.raycast(Fixed3(origin), dir, reach).ok().flatten().map_or(reach, |h| h.t);
             let end = Fixed3([0, 1, 2].map(|k| origin[k] + dir[k] * t / FIXED_ONE));
             let r = rig
-                .world
+                .writer
                 .apply(&EditOp::capsule(Fixed3(origin), end, radius * FIXED_ONE, Mode::Carve))
                 .expect("the dig is resident");
             let (lo, hi) = r.aabb?;

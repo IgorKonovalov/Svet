@@ -62,16 +62,17 @@ impl Drop for TempDir {
 /// sphere carved at voxel (32, 32, 32) and its touched chunks noted, settled again. Returns
 /// the streamer and the poll's events after the note.
 fn carved(
+    writer: &mut WorldWriter,
     res: &mut svet_world::Residency,
     rule: MipRule,
     persist: PersistConfig,
 ) -> (Streamer, StreamEvents) {
-    let world = Arc::clone(res.world());
+    let world = Arc::clone(writer.world());
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(rule, persist));
     s.update(&[at_chunk([0, 0, 0])]);
     s.wait_idle(res);
     assert_eq!(s.stats().resident_clip, [257; 3]);
-    let r = world
+    let r = writer
         .apply(&EditOp::sphere(
             center_of_voxel([32, 32, 32]),
             10 * FIXED_ONE,
@@ -118,8 +119,9 @@ fn a_carve_folds_into_every_level() {
         (MipRule::Half, [492, 53, 7]),
         (MipRule::HalfVolume, [492, 60, 8]),
     ] {
-        let (world, mut res) = resident(World::new(&test_table()));
-        let (s, ev) = carved(&mut res, rule, PersistConfig::default());
+        let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+        let world = Arc::clone(writer.world());
+        let (s, ev) = carved(&mut writer, &mut res, rule, PersistConfig::default());
         let got = [1, 2, 3].map(|level| air_cells(&world, level));
         println!("{rule:?}: air cells at levels 1 to 3 {got:?}");
         assert_eq!(got, want, "{rule:?}");
@@ -171,8 +173,9 @@ fn a_regenerated_clip_chunk_equals_the_patched_one() {
             } else {
                 PersistConfig::default()
             };
-            let (world, mut res) = resident(World::new(&test_table()));
-            let (mut s, _) = carved(&mut res, rule, persist);
+            let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+            let world = Arc::clone(writer.world());
+            let (mut s, _) = carved(&mut writer, &mut res, rule, persist);
             let ats = [1, 2, 3].map(|level| ClipCoord::new(level, [0, 0, 0]));
             let patched = ats.map(|at| world.clip(at).unwrap());
             assert!(patched.iter().all(|c| matches!(**c, ClipChunk::Cells(_))));
@@ -248,10 +251,16 @@ fn no_edit_leaves_the_overlay_empty() {
 /// the chunk end as its final state's mips, whatever order the builds finish in.
 #[test]
 fn the_newest_build_wins() {
-    let (world, mut res) = resident(World::new(&test_table()));
-    let (mut s, _) = carved(&mut res, MipRule::Half, PersistConfig::default());
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
+    let (mut s, _) = carved(
+        &mut writer,
+        &mut res,
+        MipRule::Half,
+        PersistConfig::default(),
+    );
     for z in [12, 20, 44, 52] {
-        let r = world
+        let r = writer
             .apply(&EditOp::sphere(
                 center_of_voxel([32, 32, z]),
                 6 * FIXED_ONE,

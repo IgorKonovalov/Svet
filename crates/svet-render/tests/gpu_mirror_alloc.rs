@@ -196,7 +196,8 @@ fn a_collapsed_brick_frees_its_slot_for_the_next_expansion() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let world = world();
+    let (mut writer, _residency) = world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut gpu =
         GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(world.extent())));
     gpu.sync_now(&world, &device, &queue).unwrap();
@@ -204,7 +205,7 @@ fn a_collapsed_brick_frees_its_slot_for_the_next_expansion() {
     let k = bin_of(2);
 
     // Carve the floor voxels of brick [0, 8)^3: it collapses to air.
-    let r = world
+    let r = writer
         .apply(&EditOp::box_(
             Fixed3([0; 3]),
             Fixed3([2048; 3]),
@@ -220,7 +221,7 @@ fn a_collapsed_brick_frees_its_slot_for_the_next_expansion() {
 
     // Fill a voxel of an air brick in another chunk: it expands into the freed slot.
     let target = brick_slot([0, 0, 1]);
-    let r = world
+    let r = writer
         .apply(&EditOp::box_(
             center_of_voxel([64, 0, 8]),
             center_of_voxel([65, 1, 9]),
@@ -263,7 +264,9 @@ fn an_edit_in_an_empty_chunk_toggles_its_empty_bit() {
     // The Floor world over two layers of chunks: the z = 1 layer is all air.
     let mut t = MaterialTable::new();
     t.push(Material::named("floor"));
-    let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 2]), &Floor, &t);
+    let (mut writer, _residency) =
+        World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 2]), &Floor, &t).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut gpu =
         GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(world.extent())));
     gpu.sync_now(&world, &device, &queue).unwrap();
@@ -275,11 +278,11 @@ fn an_edit_in_an_empty_chunk_toggles_its_empty_bit() {
         svet_render::debug::record_index(&gpu, floor).unwrap()
     );
 
-    fill_voxel(&world, [5, 6, 70], 1);
+    fill_voxel(&mut writer, [5, 6, 70], 1);
     gpu.sync_now(&world, &device, &queue).unwrap();
     assert_eq!(table_entry(&device, &queue, &gpu, air), rec);
 
-    let r = world
+    let r = writer
         .apply(&EditOp::box_(
             center_of_voxel([5, 6, 70]),
             center_of_voxel([6, 7, 71]),
@@ -327,11 +330,13 @@ fn bricks_past_sixteen_materials_store_their_ids_beside_planar_neighbors() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let world = World::generate(
+    let (writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [2, 1, 1]),
         &ManyAndTwo,
         &numbered_table(300),
-    );
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let (many, two) = (ChunkCoord([0, 0, 0]), ChunkCoord([1, 0, 0]));
     let mut gpu =
         GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(world.extent())));
@@ -356,8 +361,8 @@ fn bricks_past_sixteen_materials_store_their_ids_beside_planar_neighbors() {
 }
 
 /// Fills one voxel `v` with `m`.
-fn fill_voxel(world: &World, v: [i32; 3], m: MaterialId) {
-    let r = world
+fn fill_voxel(writer: &mut WorldWriter, v: [i32; 3], m: MaterialId) {
+    let r = writer
         .apply(&EditOp::box_(
             center_of_voxel(v),
             center_of_voxel(v.map(|c| c + 1)),
@@ -380,14 +385,16 @@ fn belt_copies_count_the_belts_allocations_of_a_sync() {
     };
     let mut t = MaterialTable::new();
     t.push(Material::named("floor"));
-    let world = World::generate(ChunkExtent::new([0, 0, 0], [3, 1, 1]), &Floor, &t);
+    let (mut writer, _residency) =
+        World::generate(ChunkExtent::new([0, 0, 0], [3, 1, 1]), &Floor, &t).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut gpu =
         GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(world.extent())));
     let first = gpu.sync_now(&world, &device, &queue).unwrap();
     assert_eq!((first.chunks, first.bricks), (3, 192));
     assert_eq!(first.belt_copies, first.writes);
     assert_eq!(first.belt_copies, 4);
-    fill_voxel(&world, [3, 1, 3], 1);
+    fill_voxel(&mut writer, [3, 1, 3], 1);
     let edit = gpu.sync_now(&world, &device, &queue).unwrap();
     assert_eq!(edit.bricks, 1);
     assert_eq!((edit.belt_copies, edit.writes), (2, 2));
@@ -402,21 +409,22 @@ fn submitted_syncs_reuse_one_belt_chunk() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let world = world();
+    let (mut writer, _residency) = world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut gpu =
         GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(world.extent())));
     assert_eq!(gpu.belt_chunks(), 0);
     gpu.sync_now(&world, &device, &queue).unwrap();
     assert_eq!(gpu.belt_chunks(), 1);
     for x in 0..8 {
-        fill_voxel(&world, [x * 3, 1, 3], 1);
+        fill_voxel(&mut writer, [x * 3, 1, 3], 1);
         let st = gpu.sync_now(&world, &device, &queue).unwrap();
         assert_eq!(st.bricks, 1, "edit {x}");
         assert_eq!(gpu.belt_chunks(), 1, "edit {x}");
     }
     let mut encs = Vec::new();
     for x in 0..2 {
-        fill_voxel(&world, [x * 3, 5, 3], 1);
+        fill_voxel(&mut writer, [x * 3, 5, 3], 1);
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         gpu.sync(&world, &mut enc).unwrap();
         encs.push(enc.finish());
@@ -435,15 +443,17 @@ fn a_brick_gaining_a_material_moves_to_the_next_bin_in_one_sync() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
         &Floor,
         &numbered_table(3),
-    );
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let c = ChunkCoord([0, 0, 0]);
     // Material 2 above the floor of bricks 0 and 1: two materials, one plane; brick 1 keeps
     // the 3-unit page live.
-    let r = world
+    let r = writer
         .apply(&EditOp::box_(
             center_of_voxel([0, 0, 4]),
             center_of_voxel([16, 8, 6]),
@@ -460,7 +470,7 @@ fn a_brick_gaining_a_material_moves_to_the_next_bin_in_one_sync() {
     let (three, four) = (bin_of(3), bin_of(4));
     assert!(svet_render::debug::free_slots(&gpu, three).is_empty());
 
-    fill_voxel(&world, [3, 3, 7], 3);
+    fill_voxel(&mut writer, [3, 3, 7], 3);
     let st = gpu.sync_now(&world, &device, &queue).unwrap();
     assert_eq!((st.chunks, st.bricks), (1, 1));
     let after = gpu.entry(c, 0).unwrap();

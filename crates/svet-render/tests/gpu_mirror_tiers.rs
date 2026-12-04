@@ -355,7 +355,9 @@ fn a_dug_chunk_uploads_ahead_of_farther_promotions() {
         return;
     };
     let extent = ChunkExtent::new([0, 0, 0], [10, 1, 1]);
-    let world = World::generate(extent, &FloorAndChecker, &numbered_table(2));
+    let (mut writer, _residency) =
+        World::generate(extent, &FloorAndChecker, &numbered_table(2)).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut held = Vec::new();
     for x in 1..6 {
         let c = ChunkCoord([x, 0, 0]);
@@ -376,7 +378,7 @@ fn a_dug_chunk_uploads_ahead_of_farther_promotions() {
     assert_eq!(gpu.live_bricks(), 64 + 4 * 512);
     assert_eq!(gpu.pages_issued(), 3);
 
-    let r = world
+    let r = writer
         .apply(&EditOp::box_(
             center_of_voxel([0, 0, 8]),
             center_of_voxel([16, 8, 10]),
@@ -479,7 +481,7 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
         .iter()
         .max_by_key(|&&c| svet_render::debug::record_index(&probe, c))
         .unwrap();
-    let edit = |w: &mut World| {
+    let edit = |w: &mut WorldWriter| {
         let v = last.min_voxel().0;
         let r = w
             .apply(&EditOp::box_(
@@ -491,12 +493,14 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
         assert_eq!(r.changed_from, [(0, 18)]);
     };
 
-    let mut whole_world = fresh();
-    edit(&mut whole_world);
+    let mut whole_writer = fresh().into_writer().0;
+    edit(&mut whole_writer);
+    let whole_world = Arc::clone(whole_writer.world());
     let mut whole = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(extent)));
     whole.sync_now(&whole_world, &device, &queue).unwrap();
 
-    let mut split_world = fresh();
+    let mut split_writer = fresh().into_writer().0;
+    let split_world = Arc::clone(split_writer.world());
     let mut split = GpuWorld::with_config(
         &device,
         &queue,
@@ -513,7 +517,7 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
         None,
         "the edited chunk is still deferred"
     );
-    edit(&mut split_world);
+    edit(&mut split_writer);
     let s = split.sync_now(&split_world, &device, &queue).unwrap();
     assert_eq!(
         (s.sized_chunks, s.kept_sizes),

@@ -88,7 +88,11 @@ fn a_result_that_differs_raises_desync_and_the_client_stops_applying() {
     assert_eq!(client.world().voxel_hash(), server.world().voxel_hash());
 
     // After 10 ops the client's world diverges: the fault sphere is carved on it alone.
-    let local = client.world().apply(&fault).unwrap();
+    let local = client
+        .owned_writer()
+        .expect("an owned client")
+        .apply(&fault)
+        .unwrap();
     assert!(!local.changed_from.is_empty());
 
     // Input 10 is an ordinary carve, input 11 the fault sphere, then inputs 12 to 19.

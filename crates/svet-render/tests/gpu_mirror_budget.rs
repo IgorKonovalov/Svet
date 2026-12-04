@@ -326,7 +326,9 @@ fn a_chunk_whose_bricks_move_past_the_pool_is_deferred_whole() {
         return;
     };
     let extent = ChunkExtent::new([0, 0, 0], [3, 1, 1]);
-    let world = World::generate(extent, &FloorAndChecker, &numbered_table(3));
+    let (mut writer, _residency) =
+        World::generate(extent, &FloorAndChecker, &numbered_table(3)).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut gpu = GpuWorld::with_config(
         &device,
         &queue,
@@ -352,7 +354,7 @@ fn a_chunk_whose_bricks_move_past_the_pool_is_deferred_whole() {
     let before = snapshot(&gpu);
 
     for (m, z) in [(2, 4), (3, 5)] {
-        let r = world
+        let r = writer
             .apply(&EditOp::box_(
                 center_of_voxel([0, 0, z]),
                 center_of_voxel([64, 64, z + 1]),
@@ -746,7 +748,8 @@ fn first_sync_light_hash(device: &wgpu::Device, queue: &wgpu::Queue) -> (u64, u6
     lamp.emission = [1.0, 0.8, 0.5];
     t.push(lamp);
     let extent = ChunkExtent::new([0, 0, 0], [4, 4, 4]);
-    let world = World::generate(extent, &Mixed, &t);
+    let (writer, _residency) = World::generate(extent, &Mixed, &t).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut gpu = GpuWorld::with_config(device, queue, small(MirrorWindow::Fixed(extent)));
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     let s = gpu.sync(&world, &mut enc).unwrap();
@@ -816,9 +819,9 @@ fn the_light_walks_skip_only_what_did_not_change() {
         t
     };
     let extent = ChunkExtent::new([0, 0, 0], [6, 2, 6]);
-    let worlds = [
-        World::generate(extent, &Mixed, &table()),
-        World::generate(extent, &Mixed, &table()),
+    let mut writers = [
+        World::generate(extent, &Mixed, &table()).into_writer().0,
+        World::generate(extent, &Mixed, &table()).into_writer().0,
     ];
     let mut mirrors = [false, true].map(|force| {
         let mut g = GpuWorld::with_config(
@@ -857,13 +860,14 @@ fn the_light_walks_skip_only_what_did_not_change() {
     let mut waited = 0;
     for (k, step) in script.iter().enumerate() {
         let mut stats = Vec::new();
-        for (gpu, world) in mirrors.iter_mut().zip(&worlds) {
+        for (gpu, writer) in mirrors.iter_mut().zip(&mut writers) {
+            let world = Arc::clone(writer.world());
             match *step {
                 Idle => {}
                 Focus(c) => gpu.set_focus(VoxelCoord(c.map(|v| v * 64 + 32))),
                 Carve(c) => {
                     let lo = c.map(|v| v * 64 + 8);
-                    world
+                    writer
                         .apply(&EditOp::box_(
                             center_of_voxel(lo),
                             center_of_voxel(lo.map(|v| v + 40)),
@@ -874,7 +878,7 @@ fn the_light_walks_skip_only_what_did_not_change() {
                 Hold(r) => gpu.hold_lights(r),
             }
             let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-            let s = gpu.sync(world, &mut enc).unwrap();
+            let s = gpu.sync(&world, &mut enc).unwrap();
             queue.submit([enc.finish()]);
             stats.push(s);
         }
@@ -1038,7 +1042,9 @@ fn the_light_notes_delta_reads_as_the_whole() {
     let mut lamp = Material::named("two");
     lamp.emission = [1.0, 0.8, 0.5];
     t.push(lamp);
-    let world = World::generate(ChunkExtent::new([0, 0, 0], [10, 2, 10]), &Mixed, &t);
+    let (mut writer, _residency) =
+        World::generate(ChunkExtent::new([0, 0, 0], [10, 2, 10]), &Mixed, &t).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut gpu = GpuWorld::with_config(
         &device,
         &queue,
@@ -1079,7 +1085,7 @@ fn the_light_notes_delta_reads_as_the_whole() {
             Focus(c) => gpu.set_focus(VoxelCoord(c.map(|v| v * 64 + 32))),
             Carve(c, edge) => {
                 let lo = c.map(|v| v * 64 + if edge < 64 { 8 } else { 0 });
-                world
+                writer
                     .apply(&EditOp::box_(
                         center_of_voxel(lo),
                         center_of_voxel(lo.map(|v| v + edge - 1)),

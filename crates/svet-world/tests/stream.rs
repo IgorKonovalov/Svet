@@ -183,7 +183,9 @@ fn residency_hash_does_not_depend_on_worker_count() {
 
 #[test]
 fn a_carve_on_an_evicted_chunk_is_refused_and_changes_nothing() {
-    let (world, mut res, mut s) = solid3_streamer(2);
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
+    let mut s = Streamer::new(Arc::new(UniformSource(3)), config(2, 2, 1, 2));
     s.update(&[VoxelCoord([0, 0, 0])]);
     s.wait_idle(&mut res);
     s.update(&[VoxelCoord([192, 0, 0])]);
@@ -193,7 +195,7 @@ fn a_carve_on_an_evicted_chunk_is_refused_and_changes_nothing() {
 
     let before = world_hash(&world);
     let op = EditOp::sphere(center_of_voxel([-96, 32, 32]), 4 * FIXED_ONE, Mode::Carve);
-    assert_eq!(world.apply(&op), Err(EditError::NotResident(gone)));
+    assert_eq!(writer.apply(&op), Err(EditError::NotResident(gone)));
     assert_eq!(world_hash(&world), before);
 }
 
@@ -211,7 +213,8 @@ fn air_cells(mips: &ChunkMips, n: usize) -> usize {
 
 #[test]
 fn a_lod_ring_holds_26_mip_only_chunks_that_edits_and_queries_cannot_see() {
-    let (world, mut res) = resident(World::new(&test_table()));
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(1, 2, 0, 4));
     s.update(&[at_chunk([0, 0, 0])]);
     let ev = s.wait_idle(&mut res);
@@ -236,19 +239,20 @@ fn a_lod_ring_holds_26_mip_only_chunks_that_edits_and_queries_cannot_see() {
         let v = c.min_voxel().0.map(|v| v + 5);
         assert_eq!(world.material_at(v), None, "{c:?}");
         let op = EditOp::sphere(center_of_voxel(v), 2 * FIXED_ONE, Mode::Carve);
-        assert_eq!(world.apply(&op), Err(EditError::NotResident(c)));
+        assert_eq!(writer.apply(&op), Err(EditError::NotResident(c)));
         assert!(world.count_in_box(v, v).unwrap().is_empty());
     }
 }
 
 #[test]
 fn a_carved_chunk_demotes_to_its_mips_and_promotes_back_from_persistence() {
-    let (world, mut res) = resident(World::new(&test_table()));
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(1, 2, 0, 4));
     s.update(&[at_chunk([0, 0, 0])]);
     s.wait_idle(&mut res);
     let carved = ChunkCoord([1, 0, 0]);
-    let r = world
+    let r = writer
         .apply(&EditOp::sphere(
             center_of_voxel([96, 32, 32]),
             10 * FIXED_ONE,
@@ -342,7 +346,8 @@ fn an_evicted_chunk_held_elsewhere_keeps_its_bricks() {
 /// comes back from persistence with the hash it had before the round trip.
 #[test]
 fn set_radii_demotes_the_full_edge_and_promotes_it_back() {
-    let (world, mut res) = resident(World::new(&test_table()));
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(2, 3, 0, 4));
     let focus = VoxelCoord([0, 0, 0]);
     s.update(&[focus]);
@@ -358,7 +363,7 @@ fn set_radii_demotes_the_full_edge_and_promotes_it_back() {
     assert_eq!(edge.len(), 26);
     let edited = ChunkCoord([2, 0, 0]);
     assert!(edge.contains(&edited));
-    let r = world
+    let r = writer
         .apply(&EditOp::sphere(
             center_of_voxel([160, 32, 32]),
             10 * FIXED_ONE,
@@ -647,7 +652,8 @@ fn a_stamp_past_residency_finishes_when_the_chunk_arrives() {
     let p = wide_prefab();
     let origin = [128, 3, 3];
 
-    let (world, mut res) = resident(World::new(&test_table()));
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(2, 2, 1, 2));
     s.update(&ends);
     s.wait_idle(&mut res);
@@ -655,7 +661,7 @@ fn a_stamp_past_residency_finishes_when_the_chunk_arrives() {
     assert!(world.store().contains(ChunkCoord([2, 0, 0])));
     assert!(world.store().contains(ChunkCoord([4, 0, 0])));
     assert!(!world.store().contains(middle));
-    let r = world.stamp(&p, origin, Rot::IDENTITY).unwrap();
+    let r = writer.stamp(&p, origin, Rot::IDENTITY).unwrap();
     assert_eq!(r.touched, [ChunkCoord([2, 0, 0]), ChunkCoord([4, 0, 0])]);
     // Every written voxel of the two end chunks changes rock (3) into material 2.
     let written_in = |cx: i32| {
@@ -681,11 +687,12 @@ fn a_stamp_past_residency_finishes_when_the_chunk_arrives() {
     assert_eq!(world.store().pending_placements(), 0);
     assert_eq!(world.store().placement_writes(), 1);
 
-    let (whole, mut whole_res) = resident(World::new(&test_table()));
+    let (mut whole_writer, mut whole_res) = resident_writer(World::new(&test_table()));
+    let whole = Arc::clone(whole_writer.world());
     let mut t = Streamer::new(Arc::new(UniformSource(3)), config(2, 2, 1, 2));
     t.update(&all);
     t.wait_idle(&mut whole_res);
-    whole.stamp(&p, origin, Rot::IDENTITY).unwrap();
+    whole_writer.stamp(&p, origin, Rot::IDENTITY).unwrap();
     assert_eq!(whole.store().pending_placements(), 0);
     assert_eq!(world.store().coords(), whole.store().coords());
     assert_eq!(world.voxel_hash(), whole.voxel_hash());

@@ -209,14 +209,15 @@ fn a_missing_seq_raises_lost_and_the_owned_client_applies_nothing_after() {
     ));
     assert!(client.desynced());
     // The client's world is the server's after seq 0 only.
-    let replayed = solid3_world();
+    let (mut replayed_writer, _residency) = solid3_world().into_writer();
+    let replayed = std::sync::Arc::clone(replayed_writer.world());
     let first: OpLog = {
         let mut log = OpLog::new();
         let e = &server.ops().entries()[0];
         log.record(e.tick(), e.seq(), e.op().expect("an op").clone());
         log
     };
-    let _ = replayed.replay(&first, &PrefabRegistry::new());
+    let _ = replayed_writer.replay(&first, &PrefabRegistry::new());
     assert_eq!(client.world().voxel_hash(), replayed.voxel_hash());
     assert_ne!(client.world().voxel_hash(), server.world().voxel_hash());
 }

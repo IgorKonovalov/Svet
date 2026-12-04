@@ -212,8 +212,8 @@
 //! world's hash; `--replay` rebuilds a saved session's world by re-simulating its inputs before the
 //! first frame and prints the same hash. Everything the session changes is in the log: digs,
 //! fills, the bench, the stamps (the save's header carries the room's content, ADR-0014) and
-//! the collapse's drops and removals. Only the autopilot's carve (streaming only) applies to the
-//! world directly. `--vault` combines with both, but the room placed at generation is not an
+//! the collapse's drops and removals. The autopilot's carve (streaming only) goes through the
+//! server too and prints whether its op is in the server's log. `--vault` combines with both, but the room placed at generation is not an
 //! op and the save does not record it: a session saved with `--vault` replays to its world
 //! with `--replay PATH --vault`.
 //!

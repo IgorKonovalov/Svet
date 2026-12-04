@@ -230,8 +230,8 @@ mod reading {
         let placements = castle::castle_prefabs(&file).expect("mapped");
         let table = flythrough::castle_materials(&flythrough::cave_materials());
         for r_full in [16, 6] {
-            let (_, mut res) = World::new(&table).into_writer();
-            let world = std::sync::Arc::clone(res.world());
+            let (mut writer, mut res) = World::new(&table).into_writer();
+            let world = std::sync::Arc::clone(writer.world());
             let mut s = Streamer::new(
                 Arc::new(HallSource::new(1)),
                 StreamConfig {
@@ -254,7 +254,7 @@ mod reading {
             let mut touched = std::collections::BTreeSet::new();
             let mut changed = 0u64;
             for (p, o, r) in &placements {
-                let res = world.stamp(p, *o, *r).expect("a stamp applies");
+                let res = writer.stamp(p, *o, *r).expect("a stamp applies");
                 touched.extend(res.touched);
                 changed += res
                     .changed_from
@@ -355,9 +355,9 @@ mod reading {
             air.bytes(),
             ms(t)
         );
-        let (_, mut res) =
+        let (mut writer, mut res) =
             World::new(&flythrough::castle_materials(&flythrough::cave_materials())).into_writer();
-        let world = std::sync::Arc::clone(res.world());
+        let world = std::sync::Arc::clone(writer.world());
         let mut s = Streamer::new(
             Arc::new(HallSource::new(1)),
             StreamConfig {
@@ -379,7 +379,7 @@ mod reading {
             castle::ORIGIN[2] - 100,
         ];
         let t = flythrough::now();
-        let r = world
+        let r = writer
             .stamp(&air, at, svet_world::Rot::IDENTITY)
             .expect("applies");
         println!(

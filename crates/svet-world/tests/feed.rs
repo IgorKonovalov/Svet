@@ -79,8 +79,8 @@ fn unions(c: &Changes) -> BTreeMap<ChunkCoord, [u64; 8]> {
     out
 }
 
-fn carve(world: &World, at: [i32; 3], r: i64) -> EditResult {
-    world
+fn carve(writer: &mut WorldWriter, at: [i32; 3], r: i64) -> EditResult {
+    writer
         .apply(&EditOp::sphere(
             center_of_voxel(at),
             r * FIXED_ONE,
@@ -95,20 +95,21 @@ fn touched(r: &EditResult) -> BTreeSet<ChunkCoord> {
 
 #[test]
 fn two_cursors_read_the_carves_each_at_its_own_pace() {
-    let world = solid3_world();
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let (mut a, mut b) = (ChangeCursor::new(), ChangeCursor::new());
     assert_eq!(drain(&world, &mut a).entries.len(), 64);
     assert_eq!(drain(&world, &mut b).entries.len(), 64);
     let before = snapshot(&world);
 
-    let first = carve(&world, [0, 0, 0], 10);
+    let first = carve(&mut writer, [0, 0, 0], 10);
     assert_eq!(first.touched.len(), 8);
     let a1 = unions(&drain(&world, &mut a));
     let after1 = snapshot(&world);
     assert_eq!(a1.keys().copied().collect::<BTreeSet<_>>(), touched(&first));
     assert_eq!(a1, diff(&before, &world));
 
-    let second = carve(&world, [70, 20, -30], 6);
+    let second = carve(&mut writer, [70, 20, -30], 6);
     let a2 = unions(&drain(&world, &mut a));
     assert_eq!(
         a2.keys().copied().collect::<BTreeSet<_>>(),
@@ -125,12 +126,13 @@ fn two_cursors_read_the_carves_each_at_its_own_pace() {
 
 #[test]
 fn ten_edits_of_one_chunk_between_pulls_are_one_entry() {
-    let world = solid3_world();
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut cur = ChangeCursor::new();
     drain(&world, &mut cur);
     let before = snapshot(&world);
     for i in 0..10 {
-        let r = carve(&world, [8 + 4 * i, 30, 30], 1);
+        let r = carve(&mut writer, [8 + 4 * i, 30, 30], 1);
         assert_eq!(r.touched, vec![ChunkCoord([0, 0, 0])]);
     }
     let pulled = unions(&drain(&world, &mut cur));
@@ -140,17 +142,20 @@ fn ten_edits_of_one_chunk_between_pulls_are_one_entry() {
 
 #[test]
 fn an_overwritten_ring_span_reads_whole_and_the_rest_as_unions() {
-    let world = solid3_world().with_feed_caps(FeedCaps {
-        ring: 4,
-        ..FeedCaps::DEFAULT
-    });
+    let (mut writer, _residency) = solid3_world()
+        .with_feed_caps(FeedCaps {
+            ring: 4,
+            ..FeedCaps::DEFAULT
+        })
+        .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut cur = ChangeCursor::new();
     drain(&world, &mut cur);
     let before = snapshot(&world);
     let chunks: Vec<ChunkCoord> = (0..6).map(|i| ChunkCoord([i % 2, i / 2 - 1, 0])).collect();
     for c in &chunks {
         let at = c.min_voxel().0.map(|v| v + 32);
-        assert_eq!(carve(&world, at, 5).touched, vec![*c]);
+        assert_eq!(carve(&mut writer, at, 5).touched, vec![*c]);
     }
     assert_eq!(world.feed_stats().ring, 4);
     let pulled = drain(&world, &mut cur);
@@ -261,10 +266,12 @@ fn a_chunk_loaded_and_evicted_between_pulls_is_one_gone_entry() {
 #[test]
 fn the_gone_cap_bounds_the_unread_entries_and_reports_its_trims() {
     const CAP: usize = 64;
-    let (world, mut res) = resident(World::new(&test_table()).with_feed_caps(FeedCaps {
-        gone: CAP,
-        ..FeedCaps::DEFAULT
-    }));
+    let (mut writer, mut res) =
+        resident_writer(World::new(&test_table()).with_feed_caps(FeedCaps {
+            gone: CAP,
+            ..FeedCaps::DEFAULT
+        }));
+    let world = std::sync::Arc::clone(writer.world());
     let mut s = streamer(1, 3);
     let (mut fast, mut slow) = (ChangeCursor::new(), ChangeCursor::new());
     let mut rng = SplitMix64(0x0132_FEED);
@@ -282,7 +289,7 @@ fn the_gone_cap_bounds_the_unread_entries_and_reports_its_trims() {
         let ev = s.wait_idle(&mut res);
         evicted += ev.evicted.len();
         if rng.range(0, 1) == 1 {
-            let r = carve(&world, focus.0, 4);
+            let r = carve(&mut writer, focus.0, 4);
             assert_eq!(r.touched, vec![focus.chunk()]);
         }
         let resident = world.store().len() + world.lod_coords().len();

@@ -6,6 +6,18 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+- **Breaking (`svet-world`, ADR-0106):** a world is edited only through its `WorldWriter`.
+  `World::into_writer` returns the writer and the streamer's `Residency` handle; `apply`,
+  `stamp`, `drop_region`, `drop_region_through`, `remove_region`, `pile_rubble` and `replay`
+  moved from `World` (`&self`) to the writer (`&mut self`), so an `Arc<World>` reads only.
+  `Op::apply`, `Server::new`, `Server::with_prefabs` and `Server::resimulate` take a writer;
+  `Streamer::poll` and `wait_idle` take the `Residency`.
+- **Breaking (`svet-world`):** the dirty set is gone (`ChunkStore::{mark_dirty, take_dirty,
+  dirty_len}`, `Chunk::{is_dirty, any_dirty, dirty_slots, clear_dirty}`). Each reader follows
+  the changes by its own `ChangeCursor` through `World::changes`; any number of mirrors may read
+  one world. `World::with_feed_caps` bounds the feed.
+- **Fly-through:** the autopilot's carve goes through the server and is logged.
+
 ## [0.95.0] - 2026-12-04
 
 Plan 0128 (a minor bump for the one default that moved; otherwise tests and scripts): the gate

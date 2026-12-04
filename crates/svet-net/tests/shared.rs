@@ -207,9 +207,10 @@ fn submissions_from_two_threads_are_logged_once_each_in_seq_order() {
     want.sort_by_key(|op| format!("{op:?}"));
     assert_eq!(all, want);
 
-    let fresh = solid3_world();
+    let (mut fresh_writer, _residency) = solid3_world().into_writer();
+    let fresh = std::sync::Arc::clone(fresh_writer.world());
     for (_, op) in &logged {
-        fresh.apply(op).unwrap();
+        fresh_writer.apply(op).unwrap();
     }
     assert_eq!(fresh.voxel_hash(), server.world().voxel_hash());
     assert_ne!(fresh.voxel_hash(), solid3_world().voxel_hash());

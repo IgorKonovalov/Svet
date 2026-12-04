@@ -169,6 +169,17 @@ impl Client {
         }
     }
 
+    /// An owned client's writer, so a test can make its world diverge from the server's; a
+    /// shared client has none. Feature `test-support`.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn owned_writer(&mut self) -> Option<&mut svet_world::WorldWriter> {
+        match &mut self.world {
+            ClientWorld::Shared(_) => None,
+            ClientWorld::Owned(w) => Some(w),
+        }
+    }
+
     /// The server's world, when this client shares it.
     pub fn shared_world(&self) -> Option<&Arc<World>> {
         match &self.world {

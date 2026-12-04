@@ -2,6 +2,7 @@
 //! save.
 
 use crate::app::ms_since;
+use crate::autopilot::Leg;
 use crate::cave::{ROCK, vault};
 use crate::edits::{
     BenchSum, FILL_RADIUS, edit_record, removed_line, unsupported_line, wedged_terminal_line,
@@ -183,7 +184,18 @@ impl Run {
         for event in events {
             let (tick, bytes) = match event {
                 Event::Logic { tick, bytes } => (tick, bytes),
-                Event::Applied { tick, .. } | Event::Refused { tick, .. } => {
+                Event::Applied { tick, seq, .. } | Event::Refused { tick, seq, .. } => {
+                    // The autopilot's dig: its result goes back to the autopilot, and an
+                    // applied one still reaches `edited` below as an op no logic line names.
+                    if let Some(p) = self.pilot.as_mut()
+                        && p.leg == Leg::Carve(seq)
+                    {
+                        p.carved = Some(match &event {
+                            Event::Applied { result, .. } => Ok(result.edit_result()),
+                            Event::Refused { error, .. } => Err(*error),
+                            _ => unreachable!("matched as applied or refused"),
+                        });
+                    }
                     ticks.push(tick);
                     ops.push(Some(event));
                     continue;

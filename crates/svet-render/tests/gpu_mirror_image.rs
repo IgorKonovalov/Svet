@@ -75,6 +75,8 @@ impl WorldSource for Rich {
 /// [`Arm::with_ring`]) with the workers' hook, its images under `hook`, mirrored by `gpu`.
 struct Arm {
     world: Arc<World>,
+    /// The world's writer: the edits a test makes.
+    writer: WorldWriter,
     /// The world's residency handle, which the streamer polls through.
     res: svet_world::Residency,
     streamer: Streamer,
@@ -120,8 +122,8 @@ impl Arm {
         r_lod: i32,
     ) -> Self {
         let table = rich_table();
-        let (_, res) = World::new(&table).into_writer();
-        let world = Arc::clone(res.world());
+        let (writer, res) = World::new(&table).into_writer();
+        let world = Arc::clone(writer.world());
         let hook = ImageHook::new(hook_table, packing, ImageHook::DEFAULT_IMAGE_CAP_BYTES);
         let mut streamer = Streamer::new(
             Arc::new(Rich),
@@ -150,6 +152,7 @@ impl Arm {
         };
         Self {
             world,
+            writer,
             res,
             streamer,
             gpu,
@@ -432,7 +435,7 @@ fn an_edited_chunk_ignores_its_image() {
     for arm in [&mut inline, &mut workers] {
         arm.stream(focus);
         let r = arm
-            .world
+            .writer
             .apply(&EditOp::box_(
                 center_of_voxel([1, 1, 1]),
                 center_of_voxel([20, 20, 20]),

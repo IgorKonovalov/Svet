@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use super::structure_tests::{
-    EYE, click, enter_slot, frame_keys, look, notice, rock_box, run_in, stamps, structure,
-    world_table,
+    EYE, click, enter_slot, frame_keys, look, notice, rock_box_generated, run_in, stamps,
+    structure, world_table,
 };
 use super::*;
 use crate::entities::belt::{self, BELT_ROWS};
@@ -66,7 +66,12 @@ fn a_structure_over_the_edit_limit_is_refused_on_the_hud() {
         edit_axis_max: 100,
         ..WorldLimits::DEFAULT
     };
-    let mut run = run_in(rock_box(&world_table()).with_limits(limits));
+    let mut run = run_in(
+        rock_box_generated(&world_table())
+            .with_limits(limits)
+            .into_writer()
+            .0,
+    );
     look(&mut run, EYE, -40.0);
     enter_slot(&mut run, 2);
     let chapel = structure(&run, "chapel");

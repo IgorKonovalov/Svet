@@ -67,10 +67,10 @@ fn replay(c: &mut Criterion) {
             b.iter_custom(|iters| {
                 let mut total = Duration::ZERO;
                 for _ in 0..iters {
-                    let world = solid_world();
+                    let (mut writer, _residency) = solid_world().into_writer();
                     let (results, dt) = timed(|| {
                         let file = LogFile::decode(&bytes).unwrap();
-                        world.replay(&file.ops, &file.prefabs)
+                        writer.replay(&file.ops, &file.prefabs)
                     });
                     assert_eq!(results.len(), CARVES);
                     assert!(results.iter().all(Result::is_ok));

@@ -28,14 +28,15 @@ fn generate(seed: u64) -> World {
 
 #[test]
 fn determinism_vector() {
-    let world = generate(0x5EED_0001);
+    let (mut writer, _residency) = generate(0x5EED_0001).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut h = Fnv1a::default();
     h.write(&world.voxel_hash().to_le_bytes());
     let ops = vector_ops(&world);
     assert_eq!(ops.len(), 24);
     let mut results = Vec::new();
     for op in &ops {
-        let r = world.apply(op);
+        let r = writer.apply(op);
         hash_result(&mut h, &r);
         results.push(r);
     }
@@ -80,10 +81,14 @@ fn vector_log(world: &World) -> OpLog {
 /// and voxels hash to the vector's constant, and the log's bytes hash to their own.
 #[test]
 fn determinism_vector_replays_from_its_log_bytes() {
-    let live = generate(0x5EED_0001);
+    let (mut live_writer, _residency) = generate(0x5EED_0001).into_writer();
+    let live = std::sync::Arc::clone(live_writer.world());
     let log = vector_log(&live);
     assert_eq!(log.len(), 24);
-    let direct: Vec<_> = vector_ops(&live).iter().map(|op| live.apply(op)).collect();
+    let direct: Vec<_> = vector_ops(&live)
+        .iter()
+        .map(|op| live_writer.apply(op))
+        .collect();
 
     let bytes = log.encode();
     let mut lh = Fnv1a::default();
@@ -94,10 +99,11 @@ fn determinism_vector_replays_from_its_log_bytes() {
 
     let decoded = OpLog::decode(&bytes).unwrap();
     assert_eq!(decoded, log);
-    let world = generate(0x5EED_0001);
+    let (mut writer, _residency) = generate(0x5EED_0001).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut h = Fnv1a::default();
     h.write(&world.voxel_hash().to_le_bytes());
-    let results: Vec<_> = world
+    let results: Vec<_> = writer
         .replay(&decoded, &PrefabRegistry::new())
         .into_iter()
         .map(|r| r.map(|r| r.edit_result()))

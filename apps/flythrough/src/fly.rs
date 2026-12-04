@@ -520,7 +520,8 @@ mod tests {
     #[test]
     fn a_body_falls_into_a_dug_hole_and_climbs_out_with_w_and_space() {
         use svet_world::{EditOp, Mode};
-        let world = floor_world();
+        let (mut writer, _residency) = floor_world().into_writer();
+        let world = std::sync::Arc::clone(writer.world());
         let mut walk = Walk {
             controller: CharacterController::new(walk_params()),
             state: CharacterState::new(Fixed3([128, 128, 0])),
@@ -533,7 +534,7 @@ mod tests {
         }
         assert!(walk.state.grounded);
         // A 1 m (10 voxel) deep, 1 m wide hole under the feet.
-        let r = world
+        let r = writer
             .apply(&EditOp::box_(
                 Fixed3([-5 * 256, -5 * 256, -10 * 256]),
                 Fixed3([5 * 256, 5 * 256, 0]),
@@ -573,8 +574,9 @@ mod tests {
     #[test]
     fn w_and_space_climb_out_of_a_trench_facing_its_wall_at_an_angle() {
         use svet_world::{EditOp, Mode};
-        let world = floor_world();
-        world
+        let (mut writer, _residency) = floor_world().into_writer();
+        let world = std::sync::Arc::clone(writer.world());
+        writer
             .apply(&EditOp::box_(
                 Fixed3([-10 * 256, -60 * 256, -10 * 256]),
                 Fixed3([10 * 256, 60 * 256, 0]),
@@ -621,7 +623,9 @@ mod tests {
         use crate::cave::{CaveSource, LEVEL_CHUNKS};
         use svet_sim::sweep;
         let source = CaveSource::new(1, svet_world::ChunkExtent::new([0, 0, 0], LEVEL_CHUNKS));
-        let world = World::generate(source.extent, &source, &crate::cave_materials());
+        let (mut writer, _residency) =
+            World::generate(source.extent, &source, &crate::cave_materials()).into_writer();
+        let world = std::sync::Arc::clone(writer.world());
         let c = CharacterController::new(walk_params());
         let mut st = CharacterState::new(Fixed3(source.spawn().0.map(|v| i64::from(v) * 256)));
         let mut rng = 1u64;
@@ -642,7 +646,7 @@ mod tests {
         for walk in 0..800 {
             if walk % 50 == 0 {
                 let f = st.foot.0;
-                let r = world.apply(&svet_world::EditOp::sphere(
+                let r = writer.apply(&svet_world::EditOp::sphere(
                     Fixed3([f[0], f[1], f[2] + 256]),
                     768,
                     svet_world::Mode::Fill(crate::cave::ROCK),
@@ -666,7 +670,7 @@ mod tests {
                     f[2] + off(30, 10) * 256,
                 ];
                 let radius = (5 + next() % 11) as i64 * 256;
-                let r = world.apply(&svet_world::EditOp::sphere(
+                let r = writer.apply(&svet_world::EditOp::sphere(
                     Fixed3(at),
                     radius,
                     svet_world::Mode::Carve,

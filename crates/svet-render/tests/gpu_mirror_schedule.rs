@@ -76,8 +76,8 @@ fn run(
 ) -> Result<Reading, String> {
     let schedule = Schedule::generate(seed, steps);
     let table = table();
-    let (_, mut res) = World::new(&table).into_writer();
-    let world = std::sync::Arc::clone(res.world());
+    let (mut writer, mut res) = World::new(&table).into_writer();
+    let world = Arc::clone(writer.world());
     let mut streamer = Streamer::new(
         Arc::new(NoiseSource(schedule.world)),
         StreamConfig {
@@ -131,7 +131,7 @@ fn run(
         match *step {
             StreamStep::Edit { .. } => {
                 let op = step.edit_op(&world).expect("an edit step");
-                match world.apply(&op) {
+                match writer.apply(&op) {
                     Ok(_) => r.edits_applied += 1,
                     Err(_) => r.edits_refused += 1,
                 }
@@ -227,7 +227,7 @@ fn the_mirror_after_a_schedule_is_a_fresh_upload_seed_2() {
 /// after the drain, which the change feed does not name, fails the oracle, naming that chunk
 /// and that brick.
 #[test]
-fn a_brick_written_without_mark_dirty_fails_naming_it() {
+fn a_brick_written_outside_the_feed_fails_naming_it() {
     let Some((device, queue)) = device() else {
         return;
     };

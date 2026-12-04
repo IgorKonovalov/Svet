@@ -19,7 +19,7 @@ use svet_app::{Input, KeyCode, MouseButton};
 use svet_assets::VoxScene;
 use svet_world::{
     AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, MaterialTable, Mode, Op, Prefab, Rot, VoxelCoord,
-    World,
+    World, WorldWriter,
 };
 
 /// The cave's table with the walker's rows: the table before the library's rows.
@@ -36,25 +36,44 @@ pub(super) fn world_table() -> MaterialTable {
 
 /// A rock box of `table` hollow over `[-8, 120) x [-40, 40) x [-8, 60)`: the floor's top at
 /// z = -8, room for the chapel's box and its margin 2.6 m ahead.
-pub(super) fn rock_box(table: &MaterialTable) -> World {
-    let world = World::generate(
+pub(super) fn rock_box(table: &MaterialTable) -> WorldWriter {
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([-1, -1, -1], [2, 1, 1]),
         &svet_world::UniformSource(crate::cave::ROCK),
         table,
-    );
-    world
+    )
+    .into_writer();
+    writer
         .apply(&EditOp::box_(
             Fixed3([-8, -40, -8].map(|v: i64| v * FIXED_ONE)),
             Fixed3([120, 40, 60].map(|v: i64| v * FIXED_ONE)),
             Mode::Carve,
         ))
         .expect("resident");
-    world
+    writer
 }
 
-/// A run in `world` with the committed libraries, the entities built against its table.
-pub(super) fn run_in(world: World) -> Run {
-    let mut run = bare_run(world);
+/// [`rock_box`]'s voxels generated rather than carved (a box carve empties the rock voxels
+/// whose centres lie in the box, here those in the box's voxel bounds), for a test that
+/// narrows the world's limits below the carve's extent before it takes a writer.
+pub(super) fn rock_box_generated(table: &MaterialTable) -> World {
+    let (lo, hi) = ([-8, -40, -8], [120, 40, 60]);
+    World::generate(
+        ChunkExtent::new([-1, -1, -1], [2, 1, 1]),
+        &svet_world::FnSource(move |v: [i32; 3]| {
+            if (0..3).all(|k| lo[k] <= v[k] && v[k] < hi[k]) {
+                AIR
+            } else {
+                crate::cave::ROCK
+            }
+        }),
+        table,
+    )
+}
+
+/// A run in `writer`'s world with the committed libraries, the entities built against its table.
+pub(super) fn run_in(writer: WorldWriter) -> Run {
+    let mut run = bare_run(writer);
     let lib = library::scan(Path::new(library::DEFAULT_DIR));
     run.modes.walkers = crate::entities::Walkers::default().with_library(lib);
     let table = run.world.materials().clone();
@@ -341,7 +360,7 @@ fn a_structure_stands_by_the_box_rule() {
         &svet_world::UniformSource(AIR),
         &world_table(),
     );
-    let mut dark = run_in(air);
+    let mut dark = run_in(air.into_writer().0);
     look(&mut dark, [0.5, 0.5, 0.5], 0.0);
     let c = dark.aim_corner([48, 32, 40]);
     assert_eq!(c[0], (0.5 + belt::NEAR_MIN).floor() as i32, "{c:?}");
@@ -582,7 +601,7 @@ fn a_placed_structure_is_logged_stamps() {
         "{n}"
     );
 
-    let (mut fresh, _) = rock_box(&world_table()).into_writer();
+    let mut fresh = rock_box(&world_table());
     let net = run.net.as_ref().unwrap();
     for e in net.server.ops().entries() {
         if let Some(op) = e.op() {

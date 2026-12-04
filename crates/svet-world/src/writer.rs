@@ -20,6 +20,27 @@ use crate::{CellCoord, VoxelCoord, World};
 
 /// The one writer of a world's voxels: every edit entry point, on `&mut self`. Made with its
 /// [`Residency`] by [`World::into_writer`].
+///
+/// ```
+/// use svet_world::*;
+/// let (mut writer, _residency) = World::new(&MaterialTable::new()).into_writer();
+/// let world = std::sync::Arc::clone(writer.world());
+/// let op = EditOp::sphere(Fixed3([0; 3]), FIXED_ONE, Mode::Carve);
+/// // No chunk is resident: the op is refused and changes nothing.
+/// assert!(writer.apply(&op).is_err());
+/// assert_eq!(world.store().len(), 0);
+/// ```
+///
+/// A reader cannot edit: the edit entry points are the writer's alone, so the same op on the
+/// shared world does not compile, with or without the feature `test-support`.
+///
+/// ```compile_fail,E0624
+/// use svet_world::*;
+/// let (writer, _residency) = World::new(&MaterialTable::new()).into_writer();
+/// let world: std::sync::Arc<World> = std::sync::Arc::clone(writer.world());
+/// let op = EditOp::sphere(Fixed3([0; 3]), FIXED_ONE, Mode::Carve);
+/// let _ = world.apply(&op);
+/// ```
 #[derive(Debug)]
 pub struct WorldWriter {
     world: Arc<World>,
@@ -60,13 +81,24 @@ impl WorldWriter {
         &self.world
     }
 
-    /// Applies `op` and reports what changed: [`World::apply`]'s contract.
+    /// Applies `op` and reports what changed. Fails, changing nothing, when a parameter of the
+    /// shape lies outside the world's [`WorldLimits`](crate::WorldLimits)
+    /// ([`EditError::OutOfRange`]: coordinates, radius, capsule length, or voxel bounds wider
+    /// than `edit_axis_max`) or the shape reaches a chunk that is not resident.
     pub fn apply(&mut self, op: &EditOp) -> Result<EditResult, EditError> {
         self.world.apply(op)
     }
 
-    /// Writes `prefab` turned by `rot` with its minimum corner at `origin`: [`World::stamp`]'s
-    /// contract.
+    /// Writes `prefab` turned by `rot`, with the rotated volume's minimum corner at `origin`,
+    /// and reports what changed. Every masked voxel is written whatever the material flags.
+    /// The resident chunks the box meets are written now and reported; the rest the prefab
+    /// writes into are kept as one pending placement, written when the streamer inserts each
+    /// (ADR-0066), and not reported.
+    ///
+    /// Refused with `OutOfRange`, changing nothing, under the world's limits like the other op
+    /// kinds: `EditExtent` when the prefab spans more than `edit_axis_max` voxels on an axis
+    /// (checked before it is turned; a turn permutes the axes), `Coord` when the rotated
+    /// volume's minimum or maximum corner lies past `coord_max`.
     pub fn stamp(
         &mut self,
         prefab: &Prefab,
@@ -76,7 +108,27 @@ impl WorldWriter {
         self.world.stamp(prefab, origin, rot)
     }
 
-    /// Drops the region `cells` names: [`World::drop_region`]'s contract.
+    /// Moves the solid voxels of `cells`' bricks straight down, as one rigid piece, by the
+    /// smallest air gap under the region's columns, at most `max_drop`:
+    /// [`WorldWriter::drop_region_through`] with a yield threshold of 0, which crushes nothing.
+    ///
+    /// Per voxel column of the footprint, the gap is the run of air below the column's lowest
+    /// region voxel down to the first solid voxel, capped at `max_drop`. A column whose region
+    /// voxels are split by a solid voxel outside the region is also scanned below each upper
+    /// run, the region's own voxels counting as free (they move too), so no landed voxel ever
+    /// overwrites a solid voxel outside the region. Every solid voxel moves, an `INDESTRUCTIBLE`
+    /// one included: a rigid move destroys nothing. Fails with `NotResident`, changing nothing,
+    /// when a cell's chunk, or a voxel a scan reaches, is not resident.
+    ///
+    /// The op moves every solid voxel of the named cells' bricks, including voxels that were
+    /// not part of the region the caller had in mind. A caller dropping a piece tick by tick
+    /// names its cells again on every call: after a drop by a multiple of `BRICK_EDGE` the
+    /// piece's voxels lie in its cells shifted down by `dropped / BRICK_EDGE`; after any other
+    /// drop they straddle two cell layers, and the caller re-derives the cells (for example from
+    /// a [`crate::CoarseGrid`] updated with [`DropResult::edit_result`]).
+    ///
+    /// Refused with `OutOfRange { what: RegionCells }`, changing nothing, when `cells` holds
+    /// more than the world's `region_cells_max`.
     pub fn drop_region(
         &mut self,
         cells: &[CellCoord],
@@ -85,8 +137,21 @@ impl WorldWriter {
         self.world.drop_region(cells, max_drop)
     }
 
-    /// Drops the region through the voxels that yield: [`World::drop_region_through`]'s
-    /// contract.
+    /// [`WorldWriter::drop_region`] through the voxels that yield (ADR-0016): a solid voxel outside
+    /// the region yields when its cell held fewer than `yield_below` solid voxels when the op
+    /// started and its material is not `INDESTRUCTIBLE`.
+    ///
+    /// The gap scan passes through a yielding voxel as if it were air, and stops at a voxel of
+    /// a cell at or above the threshold, at an `INDESTRUCTIBLE` voxel and at a chunk that is not
+    /// resident, as [`WorldWriter::drop_region`] does. Once the drop `dropped` is known, every
+    /// yielding voxel in the span a region run swept (in each column of the footprint, from
+    /// each run's lowest voxel down by `dropped`) is crushed: it becomes air, or the landed
+    /// region overwrites it. The crushed voxels are [`DropResult::crushed`], and `touched` and
+    /// `aabb` include them. A drop crushes at most `dropped` voxels per run.
+    ///
+    /// `yield_below == 0` yields nothing and is exactly [`WorldWriter::drop_region`]. With
+    /// `yield_below` equal to the support query's `solid_min`, the drop agrees with the query:
+    /// a cell the query calls load-free does not stop it.
     pub fn drop_region_through(
         &mut self,
         cells: &[CellCoord],
@@ -96,8 +161,24 @@ impl WorldWriter {
         self.world.drop_region_through(cells, max_drop, yield_below)
     }
 
-    /// Carves the region and piles a fraction of it as rubble: [`World::remove_region`]'s
-    /// contract.
+    /// Carves every solid voxel of `cells`' bricks and piles a fraction of the carved volume as
+    /// rubble of material `rubble`, column by column, on the first solid voxel below each.
+    ///
+    /// As `Mode::Carve` does, the carve spares voxels of an `INDESTRUCTIBLE` material: they stay
+    /// in place, are not in `removed` and do not count toward a column's `n`, and they are solid
+    /// to the rubble scan and the rubble run. The voxel columns of the footprint are taken in a
+    /// fixed order (cell stacks ascending by `(cx, cy)`, then local `y`, then local `x`), and one
+    /// integer accumulator runs across them: a column with `n` carved voxels adds
+    /// `n * fraction.0`, takes `h` = the accumulator's whole multiples of `fraction.1`, and
+    /// keeps the remainder for the next column (`h` is 0 when `fraction.1 == 0` or `rubble` is
+    /// air). The region so piles `floor(N * fraction.0 / fraction.1)` voxels for `N` carved,
+    /// less only what finds no ground or no air. The scan goes down from the column's lowest
+    /// carved voxel through air to the first solid voxel within `max_depth`; `h` rubble voxels
+    /// are written upward from it, fewer where the air above it (after the carve) runs out. A
+    /// column with no solid voxel within `max_depth` loses its `h`; the remainder still
+    /// carries. Fails with `NotResident`, changing nothing, when a cell's chunk, or a
+    /// voxel a scan reaches, is not resident, and with `OutOfRange { what: RegionCells }`
+    /// when `cells` holds more than the world's `region_cells_max`.
     pub fn remove_region(
         &mut self,
         cells: &[CellCoord],
@@ -108,7 +189,22 @@ impl WorldWriter {
         self.world.remove_region(cells, rubble, fraction, max_depth)
     }
 
-    /// Piles `count` rubble voxels over the cells' columns: [`World::pile_rubble`]'s contract.
+    /// Spreads `count` rubble voxels of material `rubble` over the footprint columns of
+    /// `cells`, on top of what the cells hold: [`WorldWriter::remove_region`]'s rubble stage without
+    /// its carve.
+    ///
+    /// The `C` voxel columns of the footprint that hold a solid voxel of the named cells are
+    /// taken in `remove_region`'s order (cell stacks ascending by `(cx, cy)`, then local `y`,
+    /// then local `x`), each of weight 1 with the fraction `(count, C)`: one integer
+    /// accumulator adds `count` per column and the column takes `h` = the accumulator's whole
+    /// multiples of `C`, so the columns pile `count` voxels in all, less only what finds no
+    /// ground or no air. Each column scans down from the top voxel of its stack's highest named
+    /// cell, through air, to the first solid voxel within `max_depth`, and writes `h` rubble
+    /// voxels upward into air from the voxel above it. A column with no solid voxel within
+    /// `max_depth` loses its `h`; the remainder still carries. `count == 0`, or `rubble` air,
+    /// places nothing. Fails with `NotResident`, changing nothing, when a cell's chunk, or a
+    /// voxel a scan reaches, is not resident, and with `OutOfRange { what: RegionCells }` when
+    /// `cells` holds more than the world's `region_cells_max`.
     pub fn pile_rubble(
         &mut self,
         cells: &[CellCoord],
@@ -119,7 +215,8 @@ impl WorldWriter {
         self.world.pile_rubble(cells, rubble, count, max_depth)
     }
 
-    /// Applies the log's op entries in `seq` order: [`World::replay`]'s contract.
+    /// Applies the log's op entries in `seq` order, resolving stamps in `prefabs`, and
+    /// returns each result, in that order. Boundaries are skipped and have no result.
     pub fn replay(
         &mut self,
         log: &OpLog,
@@ -134,7 +231,25 @@ impl WorldWriter {
 #[cfg(feature = "bench-internals")]
 #[doc(hidden)]
 impl WorldWriter {
-    /// [`World::drop_region_decoded`].
+    /// [`WorldWriter::apply`] and the row-span entries the op allocated: the rows inside its
+    /// bounds of each brick row of its bounds that it reached (at most 64 per brick row), all
+    /// of the bounds' for a sphere. For the span-allocation test.
+    pub fn apply_counting_spans(&mut self, op: &EditOp) -> Result<(EditResult, usize), EditError> {
+        self.world.apply_counting_spans(op)
+    }
+
+    /// [`WorldWriter::apply`], and every brick-edit that reaches the row write pushed onto
+    /// `out` in op order: the brick before the op and its row spans. For the kernel bench.
+    pub fn apply_capturing(
+        &mut self,
+        op: &EditOp,
+        out: &mut Vec<crate::edit::CapturedBrickEdit>,
+    ) -> Result<EditResult, EditError> {
+        self.world.apply_capturing(op, out)
+    }
+
+    /// [`WorldWriter::drop_region`] composed over decoded voxels, written id by id: the
+    /// reference the native path is tested against.
     pub fn drop_region_decoded(
         &mut self,
         cells: &[CellCoord],
@@ -143,7 +258,7 @@ impl WorldWriter {
         self.world.drop_region_decoded(cells, max_drop)
     }
 
-    /// [`World::drop_region_through_decoded`].
+    /// [`WorldWriter::drop_region_through`] over decoded voxels.
     pub fn drop_region_through_decoded(
         &mut self,
         cells: &[CellCoord],
@@ -154,7 +269,7 @@ impl WorldWriter {
             .drop_region_through_decoded(cells, max_drop, yield_below)
     }
 
-    /// [`World::remove_region_decoded`].
+    /// [`WorldWriter::remove_region`] over decoded voxels.
     pub fn remove_region_decoded(
         &mut self,
         cells: &[CellCoord],
@@ -166,7 +281,7 @@ impl WorldWriter {
             .remove_region_decoded(cells, rubble, fraction, max_depth)
     }
 
-    /// [`World::pile_rubble_decoded`].
+    /// [`WorldWriter::pile_rubble`] over decoded voxels.
     pub fn pile_rubble_decoded(
         &mut self,
         cells: &[CellCoord],
@@ -176,5 +291,19 @@ impl WorldWriter {
     ) -> Result<PileResult, EditError> {
         self.world
             .pile_rubble_decoded(cells, rubble, count, max_depth)
+    }
+}
+
+/// The edit bench's staged form. Feature `edit-stages`.
+#[cfg(feature = "edit-stages")]
+#[doc(hidden)]
+impl WorldWriter {
+    /// [`WorldWriter::apply`] with each stage's wall time added to `stages`.
+    pub fn apply_staged(
+        &mut self,
+        op: &EditOp,
+        stages: &mut crate::edit::EditStages,
+    ) -> Result<EditResult, EditError> {
+        self.world.apply_staged(op, stages)
     }
 }

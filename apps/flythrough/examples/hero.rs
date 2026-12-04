@@ -492,19 +492,20 @@ fn exposure_words(exposure: Exposure) -> String {
 }
 
 /// With `--carve R`, carves a sphere of radius `R` voxels just past where the first still's view ray meets rock.
-fn carve(args: &Args, world: &World, camera: &Camera) -> Result<(), String> {
+fn carve(args: &Args, writer: &mut WorldWriter, camera: &Camera) -> Result<(), String> {
     if args.carve > 0 {
         let eye = VoxelCoord(camera.position.to_array().map(|v| v.floor() as i32));
         let (dir, _, _) = camera.basis();
         let dir = Fixed3([dir.x, dir.y, dir.z].map(|c| (c * FIXED_ONE as f32).round() as i64));
         let o = center_of_voxel(eye);
-        let hit = world
+        let hit = writer
+            .world()
             .raycast(o, dir.0, 400 * FIXED_ONE)
             .map_err(|e| format!("the view ray is refused: {e}"))?
             .ok_or("the view ray meets no rock within 40 m")?;
         let t = hit.t + args.carve * FIXED_ONE / 2;
         let center = Fixed3([0, 1, 2].map(|k| o.0[k] + dir.0[k] * t / FIXED_ONE));
-        let r = world
+        let r = writer
             .apply(&EditOp::sphere(center, args.carve * FIXED_ONE, Mode::Carve))
             .map_err(|e| format!("carve: {e:?}"))?;
         let removed: u64 = r.changed_from.iter().map(|&(_, n)| u64::from(n)).sum();
@@ -562,9 +563,11 @@ fn main() -> Result<(), String> {
         return Ok(());
     }
     let (world, level_spawn, light_radius) = still::build_world(args.source, args.seed, |t| t);
+    let (mut writer, _residency) = world.into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let light_radius = args.light.radius.unwrap_or(light_radius);
     let stills = args.stills(level_spawn);
-    carve(&args, &world, &stills[0].camera)?;
+    carve(&args, &mut writer, &stills[0].camera)?;
     let field = args.look.normal_mode == svet_render::settings::NormalMode::Contour;
     let (device, queue, adapter_name) = still::open_device(args.adapter.as_deref(), field, &world)?;
     let mut gpu = still::fill_mirror(

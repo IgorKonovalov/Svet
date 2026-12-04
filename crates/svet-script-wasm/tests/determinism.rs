@@ -421,9 +421,10 @@ fn edits_applied_before_a_failure_stay_and_resimulate() {
         ]
     );
 
-    let direct = solid3_world();
+    let (mut direct_writer, _residency) = solid3_world().into_writer();
+    let direct = std::sync::Arc::clone(direct_writer.world());
     for op in &carves {
-        direct.apply(op).expect("the carve applies");
+        direct_writer.apply(op).expect("the carve applies");
     }
     assert_eq!(server.world().voxel_hash(), direct.voxel_hash());
 
