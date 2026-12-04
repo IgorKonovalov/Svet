@@ -309,7 +309,7 @@ impl Run {
         if let Some(q) = frame.light().bake_queue() {
             let qs = q.stats();
             println!(
-                "pre-roll: column wait {}, {} jobs opened provisional, {} catch-ups queued, {} chunks provisional",
+                "pre-roll: column wait {}, {} jobs opened provisional, {} catch-ups queued, {} marks cleared with no job, {} chunks provisional",
                 if frame.settings().lighting.column_wait {
                     "on"
                 } else {
@@ -317,6 +317,7 @@ impl Run {
                 },
                 qs.provisional_opened,
                 qs.provisional_requeued,
+                qs.provisional_cleared,
                 qs.provisional
             );
         }

@@ -214,6 +214,9 @@ pub struct QueueStats {
     pub provisional_opened: u64,
     /// Provisional chunks re-queued for their catch-up since the queue started.
     pub provisional_requeued: u64,
+    /// Provisional marks cleared with no job since the queue started: the chunk's columns
+    /// turned final with no top over its reach footprint moved since its job's check.
+    pub provisional_cleared: u64,
     /// Key-only re-bakes (ADR-0079) waiting or in a job, now: blocks whose key visibilities
     /// were baked under a key light turned past [`crate::settings::Lighting::key_step`] since.
     pub keys: u64,

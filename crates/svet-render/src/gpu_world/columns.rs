@@ -44,6 +44,9 @@ pub(super) struct ColumnSheets {
     /// Per tile slot, the tile's lowest top as written: [`ColumnSheets::lowest_top`]'s answer
     /// for the column the slot holds while it is not dirty.
     slot_lows: Vec<i32>,
+    /// Per tile slot, a hash of the tile's texels as written ([`texels_version`]):
+    /// [`ColumnSheets::version`]'s answer for the column the slot holds while it is not dirty.
+    slot_versions: Vec<u64>,
     /// The window's size in chunks along x and y: the tiles per axis.
     tiles: [i32; 2],
     /// The sheets of the mirrored chunks that hold an opaque voxel.
@@ -120,6 +123,7 @@ impl ColumnSheets {
         Self {
             slot_tops: vec![0; n],
             slot_lows: vec![COLUMN_NONE; n],
+            slot_versions: vec![0; n],
             tiles,
             sheets: HashMap::new(),
             dirty: HashSet::new(),
@@ -204,6 +208,23 @@ impl ColumnSheets {
         self.lowest_of(col, z_range)
     }
 
+    /// The version of chunk column `col`'s tops as the map last wrote them: a hash of the
+    /// tile's texels ([`texels_version`]), so two writes of the same tops give the same
+    /// version and a write that moves any texel gives another (but for a 64-bit collision).
+    /// 0, unknown, for a column whose texels the texture may not hold yet: one that is dirty
+    /// (a sheet changed since the flush) or whose tile slot holds another column. A bake that
+    /// read the column's tops through the texture is stamped with these versions (ADR-0103's
+    /// amendment of 2026-12-04): an unknown one never matches a later version, so the stamp
+    /// errs toward the catch-up.
+    pub(super) fn version(&self, col: [i32; 2]) -> u64 {
+        let s = self.slot(col);
+        if self.held[s] == Some(col) && !self.dirty.contains(&col) {
+            self.slot_versions[s]
+        } else {
+            0
+        }
+    }
+
     /// The lowest top over chunk column `col`'s footprint, read from the sheets.
     fn lowest_of(&self, col: [i32; 2], z_range: std::ops::Range<i32>) -> i32 {
         let mut texels = [COLUMN_NONE; SHEET_CELLS];
@@ -245,6 +266,7 @@ impl ColumnSheets {
             let tile = [0, 1].map(|k| (c[k].rem_euclid(t[k]) * COLUMN_CELLS) as u32);
             self.slot_tops[s] = tile_top(&texels);
             self.slot_lows[s] = texels.iter().copied().min().unwrap_or(COLUMN_NONE);
+            self.slot_versions[s] = texels_version(&texels);
             write(tile, &texels);
             n += 1;
         }
@@ -255,6 +277,14 @@ impl ColumnSheets {
         let t = self.tiles;
         (c[0].rem_euclid(t[0]) + t[0] * c[1].rem_euclid(t[1])) as usize
     }
+}
+
+/// A tile's version ([`ColumnSheets::version`]): a hash of its texels, never 0 (unknown).
+pub(super) fn texels_version(texels: &[i32; SHEET_CELLS]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    texels.hash(&mut h);
+    h.finish().max(1)
 }
 
 /// Writes `texels` (`size` texels, x fastest) at texel `origin` of `texture`.
