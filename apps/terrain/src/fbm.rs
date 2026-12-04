@@ -53,13 +53,34 @@ pub struct Height2 {
 /// The gradient-noise sum of `octaves` (all of `seed`) at column `p`, shifted by `shift`, with
 /// its analytic gradient: the octaves' gradients weighted and shifted alike.
 pub fn fbm2(seed: u64, octaves: &[Octave], shift: u32, p: [i32; 2]) -> Height2 {
+    fbm2_damped(seed, octaves, shift, 0, p)
+}
+
+/// [`fbm2`] with slope damping, Quilez's derivative fBm: each octave's weight is divided by
+/// `1 + damping * |g|^2`, `g` the gradient of the octaves before it (voxels per voxel) and
+/// `damping` Q16, so detail thins on steep ground. `damping == 0` is [`fbm2`] exactly.
+///
+/// The returned gradient weights each octave's gradient by its damping factor and leaves out
+/// the factor's own derivative (it would take the noise's second derivative), so with damping
+/// on it is the gradient of the undamped sum's shape, not the exact derivative of the height.
+pub fn fbm2_damped(
+    seed: u64,
+    octaves: &[Octave],
+    shift: u32,
+    damping: i64,
+    p: [i32; 2],
+) -> Height2 {
     let mut sum = 0i64;
     let mut grad = [0i64; 2];
     for o in octaves {
         let s = GradientNoise::new(seed, o.cell_log2).sample2(p);
-        sum += o.amplitude * i64::from(s.value);
+        // The octaves so far: |g|^2 in Q16 voxels per voxel, squared.
+        let g = grad.map(|g| g >> shift);
+        let g2 = (g[0] * g[0] + g[1] * g[1]) >> 16;
+        let weight = (o.amplitude << 32) / ((1 << 16) + ((damping * g2) >> 16));
+        sum += (weight * i64::from(s.value)) >> 16;
         for (g, sg) in grad.iter_mut().zip(s.grad) {
-            *g += o.amplitude * sg;
+            *g += (weight * sg) >> 16;
         }
     }
     Height2 {
@@ -76,4 +97,37 @@ pub fn value_fbm2(seed: u64, octaves: &[Octave], shift: u32, p: [i32; 2]) -> i64
         .map(|o| o.amplitude * ValueNoise::new(seed, o.cell_log2).sample([p[0], p[1], 0]))
         .sum();
     (sum << 16) >> shift
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn damping_thins_the_fine_octaves_on_steep_ground() {
+        let (mut thinner, mut columns) = (0, 0);
+        for k in 0..4096 {
+            let p = [(k % 64) * 37 - 1200, (k / 64) * 41 - 1300];
+            let plain = fbm2(5, &HILLS, HILLS_SHIFT, p);
+            assert_eq!(fbm2_damped(5, &HILLS, HILLS_SHIFT, 0, p), plain);
+            // The coarsest octave is never damped; past it, steep ground thins the next one.
+            let two = &HILLS[..2];
+            let coarse = fbm2(5, &HILLS[..1], HILLS_SHIFT, p);
+            let fine = fbm2(5, two, HILLS_SHIFT, p).height - coarse.height;
+            let fine_damped = fbm2_damped(5, two, HILLS_SHIFT, 4 << 16, p).height - coarse.height;
+            assert!(
+                fine_damped.abs() <= fine.abs() + 2,
+                "{p:?}: {fine_damped} vs {fine}"
+            );
+            let g = coarse.grad;
+            if g[0].abs().max(g[1].abs()) > 1 << 15 {
+                columns += 1;
+                thinner += i32::from(fine_damped.abs() < fine.abs());
+            }
+        }
+        assert!(
+            columns > 0 && thinner * 10 >= columns * 9,
+            "{thinner} of {columns}"
+        );
+    }
 }

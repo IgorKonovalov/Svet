@@ -1,0 +1,279 @@
+//! An erosion filter on a height and its gradient: branching gullies and ridges, each column
+//! computed alone, integer throughout.
+//!
+//! Implemented from the published description in runevision's "Fast and Gorgeous Erosion
+//! Filter" (March 2026); no code from it or its ports is used. Per octave, every cell of a square
+//! lattice holds one pivot, jittered inside the cell. Each pivot carries stripes, a cosine wave
+//! that varies along the contour, so its crests run downhill: alternating ridges and gullies, a
+//! ridge through the pivot. A column blends the stripes of the pivots around it, weighted by a
+//! falloff with distance. The stripes fade out where the ground is flat. An octave's slope is
+//! added to the slope the next, finer octave reads, so the finer gullies branch off the coarser
+//! ones at an angle.
+//!
+//! The choices the description leaves open, as made here:
+//! - A pivot lies in the central half of its cell on each axis. The falloff is
+//!   `(R^2 - d^2)^3` with `R` 1.25 cells, so the 3 x 3 cells around a column hold every pivot
+//!   that reaches it, its own cell's pivot always does, and the weight has two continuous
+//!   derivatives. The stripes' wavelength is one cell.
+//! - The stripes' direction and the fade are read once a pivot, at the pivot: from the base
+//!   slope there plus the slope of the octaves before. Constant over a pivot's reach, they make
+//!   the returned gradient the exact derivative of the returned change.
+//! - The fade is `1 - (1 - s)^2` of the slope `s` over [`Erosion::full_slope`], clamped to 1,
+//!   toward a zero change.
+//! - The cosine is a Taylor polynomial on a quarter period, Q30.
+
+use std::collections::HashMap;
+
+use svet_world::hash::hash3;
+
+use crate::fbm::Height2;
+
+const ONE: i64 = 1 << 16;
+
+/// One octave of the filter: its pivot lattice and the height of its stripes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ErosionOctave {
+    /// `1 << cell_log2` voxels between pivots, and the stripes' wavelength; in `2..=14`.
+    pub cell_log2: u32,
+    /// The stripes' half-height, voxels: the octave changes a column by at most this.
+    pub amplitude: i64,
+}
+
+/// The filter's parameters.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Erosion {
+    /// The pivots' seed.
+    pub seed: u64,
+    /// The octaves, coarse to fine.
+    pub octaves: Vec<ErosionOctave>,
+    /// The slope at which the stripes stand at their full height, Q16 voxels per voxel.
+    pub full_slope: i64,
+}
+
+impl Erosion {
+    /// The filter for the fly-through's hills at `strength` 1, 2 or 3: pivots every 256, 128
+    /// and 64 voxels, stripes of 0.8, 0.4 and 0.2 m times the strength, full height from a
+    /// slope of 1 in 4.
+    ///
+    /// # Panics
+    /// If `strength` is outside `1..=3`.
+    pub fn hills(seed: u64, strength: i64) -> Self {
+        assert!(
+            (1..=3).contains(&strength),
+            "Erosion::hills: strength in 1..=3"
+        );
+        let octaves = [(8, 8), (7, 4), (6, 2)]
+            .map(|(cell_log2, a)| ErosionOctave {
+                cell_log2,
+                amplitude: a * strength,
+            })
+            .to_vec();
+        Self {
+            seed: seed ^ 0xE205_1000_0000_0000,
+            octaves,
+            full_slope: ONE / 4,
+        }
+    }
+
+    /// The largest change the filter makes to any column, Q16 voxels: the sum of its octaves'
+    /// amplitudes.
+    pub fn max_delta(&self) -> i64 {
+        self.octaves.iter().map(|o| o.amplitude << 16).sum()
+    }
+
+    /// The filter over the height function `base`, with an empty cache of pivots.
+    ///
+    /// # Panics
+    /// If an octave's `cell_log2` is outside `2..=14`.
+    pub fn over<F: Fn([i32; 2]) -> Height2>(&self, base: F) -> Eroder<'_, F> {
+        for o in &self.octaves {
+            assert!(
+                (2..=14).contains(&o.cell_log2),
+                "Erosion: cell_log2 in 2..=14"
+            );
+        }
+        Eroder {
+            erosion: self,
+            base,
+            pivots: HashMap::new(),
+        }
+    }
+}
+
+/// A pivot, as its stripes need it.
+#[derive(Clone, Copy, Debug)]
+struct Pivot {
+    /// Its column.
+    at: [i64; 2],
+    /// The unit contour direction (across the downhill one), Q16.
+    dir: [i64; 2],
+    /// The fade, Q16 in `0..=ONE`.
+    fade: i64,
+}
+
+/// The filter applied over one height function. Pivots are cached as they are read, so a run
+/// of nearby columns (a chunk, an image) computes each pivot once.
+pub struct Eroder<'a, F> {
+    erosion: &'a Erosion,
+    base: F,
+    pivots: HashMap<(usize, [i32; 2]), Pivot>,
+}
+
+impl<F: Fn([i32; 2]) -> Height2> Eroder<'_, F> {
+    /// The filter's change at column `p`: Q16 voxels, and its gradient, Q16 voxels per voxel.
+    pub fn delta(&mut self, p: [i32; 2]) -> Height2 {
+        self.delta_below(self.erosion.octaves.len(), p)
+    }
+
+    /// The base height at `p` with the filter's change added.
+    pub fn eroded(&mut self, p: [i32; 2]) -> Height2 {
+        let (b, d) = ((self.base)(p), self.delta(p));
+        Height2 {
+            height: b.height + d.height,
+            grad: [b.grad[0] + d.grad[0], b.grad[1] + d.grad[1]],
+        }
+    }
+
+    /// The change of the octaves before `k`.
+    fn delta_below(&mut self, k: usize, p: [i32; 2]) -> Height2 {
+        let mut sum = Height2 {
+            height: 0,
+            grad: [0; 2],
+        };
+        for j in 0..k {
+            let d = self.octave(j, p);
+            sum.height += d.height;
+            sum.grad[0] += d.grad[0];
+            sum.grad[1] += d.grad[1];
+        }
+        sum
+    }
+
+    /// The pivot of octave `k`'s cell `cell`, from the cache or computed.
+    fn pivot(&mut self, k: usize, cell: [i32; 2]) -> Pivot {
+        if let Some(p) = self.pivots.get(&(k, cell)) {
+            return *p;
+        }
+        let s = self.erosion.octaves[k].cell_log2;
+        let h = hash3(self.erosion.seed, [cell[0], cell[1], k as i32]);
+        // A quarter cell plus up to half a cell, on each axis.
+        let jitter = |bits: u64| (1i64 << (s - 2)) + (((bits & 0xFFFF) as i64) << (s - 1) >> 16);
+        let at = [
+            (i64::from(cell[0]) << s) + jitter(h),
+            (i64::from(cell[1]) << s) + jitter(h >> 16),
+        ];
+        let q = at.map(|v| v as i32);
+        let below = self.delta_below(k, q);
+        let base = (self.base)(q);
+        let g = [base.grad[0] + below.grad[0], base.grad[1] + below.grad[1]];
+        let len = (g[0] * g[0] + g[1] * g[1]).isqrt();
+        let pivot = if len == 0 {
+            Pivot {
+                at,
+                dir: [0; 2],
+                fade: 0,
+            }
+        } else {
+            let s = ((len << 16) / self.erosion.full_slope).min(ONE);
+            Pivot {
+                at,
+                dir: [(-g[1] << 16) / len, (g[0] << 16) / len],
+                fade: ONE - (((ONE - s) * (ONE - s)) >> 16),
+            }
+        };
+        self.pivots.insert((k, cell), pivot);
+        pivot
+    }
+
+    /// Octave `k`'s change at `p`: the falloff-weighted mean of its pivots' faded stripes, times
+    /// its amplitude, and that mean's exact gradient by the quotient rule.
+    fn octave(&mut self, k: usize, p: [i32; 2]) -> Height2 {
+        let o = self.erosion.octaves[k];
+        let s = o.cell_log2;
+        // R^2 = (5/4 cell)^2, exact since the cell is at least 4.
+        let r2 = (25i64 << (2 * s)) >> 4;
+        let cell = [p[0] >> s, p[1] >> s];
+        let (mut w_sum, mut v_sum) = (0i128, 0i128);
+        let (mut w_grad, mut v_grad) = ([0i128; 2], [0i128; 2]);
+        for n in 0..9 {
+            let c = [cell[0] + n % 3 - 1, cell[1] + n / 3 - 1];
+            let pv = self.pivot(k, c);
+            let d = [i64::from(p[0]) - pv.at[0], i64::from(p[1]) - pv.at[1]];
+            let e = r2 - (d[0] * d[0] + d[1] * d[1]);
+            if e <= 0 {
+                continue;
+            }
+            // The weight e^3 and its gradient -6 e^2 d.
+            let e = i128::from(e);
+            let w = e * e * e;
+            // The phase along the contour, Q16 wavelengths.
+            let u = d[0] * pv.dir[0] + d[1] * pv.dir[1];
+            let (cos, slope) = wave((u >> s).rem_euclid(ONE));
+            let v = i128::from((pv.fade * cos) >> 16);
+            // d(v)/dp: the fade times the wave's slope per wavelength, along dir, per voxel.
+            let vs = (pv.fade * slope) >> 16;
+            for i in 0..2 {
+                let wg = -6 * e * e * i128::from(d[i]);
+                w_grad[i] += wg;
+                v_grad[i] += wg * v + ((w * i128::from(vs * pv.dir[i])) >> (16 + s));
+            }
+            w_sum += w;
+            v_sum += w * v;
+        }
+        // The pivot of p's own cell always reaches it, so w_sum > 0.
+        let mean = v_sum.div_euclid(w_sum);
+        let grad: [i64; 2] =
+            std::array::from_fn(|i| (v_grad[i] - mean * w_grad[i]).div_euclid(w_sum) as i64);
+        Height2 {
+            height: o.amplitude * mean as i64,
+            grad: grad.map(|g| o.amplitude * g),
+        }
+    }
+}
+
+/// `2 pi` in Q14.
+const TWO_PI_Q14: i64 = 102_944;
+/// 1 in Q30.
+const ONE_Q30: i64 = 1 << 30;
+
+/// The cosine of the phase `t` (Q16 wavelengths in `0..ONE`) and its slope per wavelength,
+/// `-2 pi sin`, both Q16. Folded onto a quarter period and evaluated as Taylor polynomials
+/// through `z^10` and `z^11`, whose error there is under `5e-7`.
+fn wave(t: i64) -> (i64, i64) {
+    // cos is even about 0 and 1/2 wavelengths, sin odd: fold to [0, 1/4].
+    let (x, sin_sign) = if t <= ONE / 2 { (t, 1) } else { (ONE - t, -1) };
+    let (y, cos_sign) = if x <= ONE / 4 {
+        (x, 1)
+    } else {
+        (ONE / 2 - x, -1)
+    };
+    let z = y * TWO_PI_Q14; // Q30 radians, at most pi / 2
+    let w = (z * z) >> 30;
+    let horner = |divisors: [i64; 5]| {
+        divisors
+            .iter()
+            .fold(ONE_Q30, |acc, &d| ONE_Q30 - ((w * acc) >> 30) / d)
+    };
+    let cos = horner([90, 56, 30, 12, 2]);
+    let sin = (z * horner([110, 72, 42, 20, 6])) >> 30;
+    (
+        cos_sign * (cos >> 14),
+        -sin_sign * ((sin * TWO_PI_Q14) >> 28),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_wave_is_a_cosine() {
+        for t in (0..ONE).step_by(97) {
+            let a = t as f64 / ONE as f64 * std::f64::consts::TAU;
+            let (c, s) = wave(t);
+            assert!((c as f64 / ONE as f64 - a.cos()).abs() < 1e-4, "cos at {t}");
+            let want = -std::f64::consts::TAU * a.sin();
+            assert!((s as f64 / ONE as f64 - want).abs() < 1e-3, "slope at {t}");
+        }
+    }
+}

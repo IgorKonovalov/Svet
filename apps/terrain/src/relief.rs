@@ -7,12 +7,27 @@
 //! ([`crate::value_fbm2`]), at Q16 voxels so the voxel steps do not show. The shading is
 //! float: it writes an image, not a vector.
 //!
-//! A [`Curve`] remaps the height in voxels; the gradient follows by the chain rule. [`parse_curve`]
-//! reads one from text, and [`plot`] draws one.
+//! A [`Shape`] warps the gradient-noise hills, erodes them and remaps the height in voxels
+//! through a [`Curve`], in that order; the gradient follows by the chain rule. [`parse_curve`]
+//! reads a curve from text, and [`plot`] draws one.
 
 use svet_world::curve::{Curve, CurveKind};
 
-use crate::fbm::{HILLS, HILLS_SHIFT, fbm2, hills_seed, value_fbm2};
+use crate::erosion::Erosion;
+use crate::fbm::{HILLS, HILLS_SHIFT, Height2, fbm2, hills_seed, value_fbm2};
+use crate::warp::Warp;
+
+/// What happens to the hills' height before it is shaded. The warp and the erosion apply to
+/// [`Noise::Gradient`] only: value noise has no gradient to carry.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Shape<'a> {
+    /// The domain warp of the octaves' columns.
+    pub warp: Option<Warp>,
+    /// The erosion filter on the warped height.
+    pub erosion: Option<&'a Erosion>,
+    /// The remap of the eroded height, voxels in and out.
+    pub curve: Option<&'a Curve>,
+}
 
 /// Which noise draws the hills.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,15 +106,33 @@ fn remap(curve: Option<&Curve>, height: i64) -> (i64, i64) {
 /// The hillshade of the hills of `seed` drawn with `noise`, over the columns `x..x + w`,
 /// `y..y + h` of `region` (`[x, y, w, h]`), the height remapped through `curve` if given.
 pub fn draw(noise: Noise, seed: u64, region: [i32; 4], curve: Option<&Curve>) -> Relief {
+    let shape = Shape {
+        curve,
+        ..Shape::default()
+    };
+    draw_shaped(noise, seed, region, &shape)
+}
+
+/// The hills' height at column `p` for a [`Shape`]'s warp, before the erosion and the curve.
+pub fn hills_height(seed: u64, warp: Option<Warp>, p: [i32; 2]) -> Height2 {
+    let fbm = |q| fbm2(hills_seed(seed), &HILLS, HILLS_SHIFT, q);
+    warp.map_or_else(|| fbm(p), |w| w.height(p, fbm))
+}
+
+/// [`draw`] with the hills shaped by `shape`.
+pub fn draw_shaped(noise: Noise, seed: u64, region: [i32; 4], shape: &Shape<'_>) -> Relief {
     let [x0, y0, w, h] = region;
     let (wu, hu) = (w.max(0) as usize, h.max(0) as usize);
     let mut pixels = vec![0u8; wu * hu];
+    let curve = shape.curve;
     match noise {
         Noise::Gradient => {
+            let base = |p| hills_height(seed, shape.warp, p);
+            let mut eroder = shape.erosion.map(|e| e.over(base));
             for j in 0..hu {
                 for i in 0..wu {
                     let p = [x0 + i as i32, y0 + j as i32];
-                    let h = fbm2(hills_seed(seed), &HILLS, HILLS_SHIFT, p);
+                    let h = eroder.as_mut().map_or_else(|| base(p), |e| e.eroded(p));
                     let slope = remap(curve, h.height).1 as f64 / 65536.0;
                     let grad = h.grad.map(|g| g as f64 / 65536.0 * slope);
                     pixels[i + wu * (hu - 1 - j)] = shade(grad);
