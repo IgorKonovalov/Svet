@@ -1,6 +1,6 @@
 # 0124: Unbaked faces and the near wait: a graded sky answer for a face with no record, and the light reach streamed first
 
-> **Status:** in-progress (2026-12-04; Phases 1-6 done; the window's runs 9 and 10 to the architect before Phase 7)
+> **Status:** in-progress (2026-12-04)
 > **Owner answers (2026-12-02):** the loading review's four questions, all recommended:
 > 1. An unbaked face reads the chain (own chunk, neighbours, level 1, level 2), then a graded
 >    column horizon instead of the binary seed, with a fade at the landing; measured before
@@ -314,14 +314,82 @@ chain answer can be too bright.
 - **Done when:** the owner has picked the sky arm and hold, the near radius, and the
   footprint on or off, or has named what is wrong. A refusal goes to the architect before
   Phase 7.
+- **Closed 2026-12-04.** The picks, which Phase 7 sets as defaults: sky arm `parents`, hold
+  `held`, near 1, the footprint on, `full_first` 1 (it overturns question 1's (A) and
+  ADR-0046's "keep 2"), `--coarse` at its default. Two runs were named wrong, and neither is
+  the candidate's (readings log, "Runs 9 and 10 read headless" and "The amendment after the
+  window"):
+  - **Run 9** (the castle nave, too bright) is provisional sky bakes, the cost ADR-0070's
+    amendment of 2026-11-18 accepted. Phase 6b shortens it. What is left of it is the
+    backlog's "A provisional sky glows in a closed hall".
+  - **Run 10** (the streamed cave, too dark) was the sky-anchored exposure ceiling, -2.75 EV
+    against the cave's +2. The owner has since chosen exposure strength 0.5, the sky anchor
+    and the highlight off, and one +4 EV ceiling (ADR-0033's amendment on main), which
+    removes that cause. No change here.
+
+### Phase 6b: Catch-ups that change nothing go, the rest bake first in view
+- **Owner skill:** dev
+- **What:** A provisional block remembers the column tops over its reach footprint. When its
+  columns turn final and no top moved, its mark clears with no job. A catch-up that is due,
+  in the near shell or the view cone, opens ahead of the first bakes. The column wait stays
+  off.
+- **Why this shape** (the readings log has the long form): a column not final is unknown,
+  not blocked. Blocked would bake the outdoor start's near set dark until its catch-up. The
+  wait doubles the first frame. Order alone would put a catch-up job for every provisional
+  chunk in view ahead of the first bakes outdoors, where almost none changes a record.
+- **First step, a code read:** confirm a bake reads the not-final state only through the
+  column map's tops over the reach footprint (`above_column`, `walk.wgsl`; `buried`,
+  `bake/queue/rule.rs`). The stamp is taken from the tops the job's dispatch reads: at the
+  opening no chunk of those columns waits to upload, and a top that moves while the job is
+  open makes the stamps differ. If another input is found, stop: nothing lands, to the
+  architect.
+- **Files touched:** `crates/svet-render/src/bake/queue/mod.rs` (`catch_up`, the stamp),
+  `open.rs` (the order), `stats.rs` (a counter of marks cleared with no job), the mirror's
+  column books for a change count per chunk column, `bake/queue/split_tests/start.rs`,
+  `apps/flythrough/tests/gpu_queue_reach.rs`, `docs/flythrough.md` (`--column-wait`'s row),
+  the readings log.
+- **Done when:**
+  - Exact, CPU (`split_tests/start.rs`, on `provisional_c`'s rig): `C`'s columns turn final
+    with no top over its footprint moved since its bake: the mark clears, the cleared counter
+    reads 1, `provisional_requeued` 0, no job opens, and `C`'s block is the same words. With
+    one top raised in the footprint first: `provisional_requeued` 1 and the cleared counter 0.
+  - Exact, CPU (same file): a due catch-up in the view cone and a first bake in the cone,
+    one chunk nearer the eye, both ready: the catch-up's job opens first. A due catch-up
+    outside the cone and the near shell opens behind that first bake, as today.
+  - `gpu_queue_reach` (lavapipe, `support::queue` at test counts, 3 to 6 s; the stream held
+    as `gpu_shutdown`'s `Gated` source holds it): a floor under open air with a roof slab's
+    chunk above its reach, held back. Before the release the floor's stored sky visibility is
+    over 0.5 and its chunk is provisional, so the leak is in the test. After the release the
+    floor's stored sky is 0 before any first bake in the cone that was ready at the release
+    lands. The twin with air where the roof was: the released chunk clears the mark with no
+    job, and the block is bit-identical to the one before.
+  - The identity holds: `gpu_queue_reach`'s and `gpu_queue`'s bit-identical tests pass
+    unchanged (the end state equals a one-shot bake, wait on or off).
+  - Run 9's pose, noisy, a ratio (flags `C` with `parents held`, headless, RTX, the base
+    binary and this one in one batch, three runs each, glowing starts only: provisional
+    chunks over 0 and the mean grey at frame 60 over .05; other starts listed apart; stills
+    at 60, 300, 600, 900, 1 200, 1 800, 2 700, 4 500 and the last): the first still under .01
+    comes at most half as many frames in as the base's. Read beside it: the frame the
+    columns turn final, the catch-up jobs, the marks cleared.
+  - The outdoor poses, noisy, against the base in the same batch (G2 and FF, three runs
+    each): the stills at frame 60 and drained differ from the base's by no more than two
+    base runs differ from each other, and `in view landed after the first world frame` is no
+    later than the base's slowest run. Read beside it: catch-up jobs, which should fall.
+  - If run 9's ratio misses while the CPU and GPU tests hold, the phase lands with its
+    reading and Phase 7 goes on. The residue is the backlog entry's, not a stop.
+
 
 ### Phase 7: The picks as defaults, tests and docs
 - **Owner skill:** dev
-- **What:** The window's picks become defaults. The bars Phase 3 read become tests. The
-  unpicked arms that cost nothing when off stay as settings (owner, 2026-11-12).
+- **What:** Phase 6's picks become defaults. The bars Phase 3 read become tests. The
+  unpicked arms stay as settings until the next plan in their area closes (owner,
+  2026-12-04), and the close lists them.
+- **The defaults:** `NoRecordSky::Parents` with `NoRecordHold::Held`; `DEFAULT_NEAR` 1, which
+  is also `full_first`'s default (`settings.rs` reads the same constant), so the flight's
+  shell moves with it; the footprint `{ 1, 4 }` on; `--coarse` and the column wait untouched.
 - **Files touched:** `crates/svet-render/src/settings.rs` (the profiles' defaults),
-  `crates/svet-render/src/bake/queue/mod.rs` (`DEFAULT_NEAR` if 1 is picked),
-  `apps/flythrough/src/setup.rs` (the footprint on by default if picked), a new
+  `crates/svet-render/src/bake/queue/mod.rs` (`DEFAULT_NEAR` 1),
+  `apps/flythrough/src/setup.rs` (the footprint on by default), a new
   `apps/flythrough/tests/gpu_no_record.rs` with `support::queue` rigs,
   `apps/flythrough/tests/gpu_loading.rs` and `gpu_queue_reach.rs` where a default moved a pin,
   goldens that move (listed in the readings log), `docs/flythrough.md`, `docs/nfr.md` and
@@ -336,9 +404,16 @@ chain answer can be too bright.
       `|e - r| / 16 + 2 / 255`.
     - A closed box's inner floor, unbaked, reads at most its record + 0.25 under the pick.
     - Each test is 3 to 6 s on lavapipe, under the 10 s line.
-  - The footprint's CPU tests from Phase 4 hold under the picked defaults. With `--near 1`
-    picked, `gpu_loading`'s stage list and its near count (27) are updated, with the count
-    stated in the test.
+  - The footprint's CPU tests from Phase 4 hold under the picked defaults. With near 1
+    the default, `gpu_loading`'s stage list and its near count (27) are updated, with the
+    count stated in the test.
+  - **Wrong baked records have their own guard, and it is Phase 6b's.** The candidate rule's
+    CS margin and `gpu_no_record`'s closed box read only pixels with no record, so neither
+    sees a record baked under a false sky. Phase 6b's gated `gpu_queue_reach` test is that
+    guard in the gate tier. It must pass under this phase's defaults (near 1, the footprint
+    on); if a default moves one of its pins, the pin is restated in the test, not dropped.
+    The soak test `the_underground_eye_streamed` stays as it is, and its causal form stays
+    the backlog's.
   - Goldens that move are re-blessed on lavapipe, each named with the reason in the readings
     log.
   - The gate tier runs at the tip. Every `nfr.md` reading Phase 4 or 5 took on the picked
@@ -400,6 +475,10 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
   does. No new thread.
 - **The reach owed** is computed on the bake thread's books (ADR-0083) and sent with the
   pre-roll's state. It is not read from the mirror on the render thread.
+- **A provisional sky still shows until its columns are final** (Phase 6b). The glow of run 9
+  lasts until the streamer has mirrored the hall's roof and the catch-ups in view land. By
+  arithmetic on the loaded readings (the first frame with the wait on against off) that is
+  about 8 s after the first frame, a guess until Phase 6b reads it. Removing it needs tops the mirror has not seen, which is the backlog's.
 - **The 48-run reading's time** (Phase 3) is about an hour in batches. If the first batch
   projects past 20 minutes a batch, the poses shrink to G2, FF, CS and DW first (the owner's
   rule on hours-long runs).
@@ -417,6 +496,9 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
 - **The flight's near shell** (`full_first`, Chebyshev 2, owner "keep 2" in ADR-0046's
   Outcome) stays unless the owner answers question 1 otherwise.
 - **The workers' image cap** (the backlog's "A long pre-roll fills the workers' image cap").
+- **Remove the provisional sky.** Phase 6b shortens it. Tops seeded ahead of the mirror, or
+  a re-bake as each top arrives, is the backlog's "A provisional sky glows in a closed hall".
+- **Change the exposure.** Run 10's cause is ADR-0033's amendment's, on main.
 - **Windows.** No Windows run is planned (owner, 2026-11-15).
 
 ## Owner questions (answered at the go)
@@ -426,6 +508,17 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
    as a side run. (B) Shrink both to 1 together.
    **Answered 2026-12-02 (owner, at the go): (A).** `full_first` stays 2 in flight; the
    window tries `--full-first 1` as a side run.
+
+## Amendments
+
+An amendment rewrites its phase in place and leaves a row here; its reasoning is in the
+readings log. The dated sections at the end of this plan are from before this rule.
+
+| date | who | phase | what changed |
+|---|---|---|---|
+| 2026-12-04 | architect | 6 | Closed with the owner's picks; run 9 named as provisional sky bakes, run 10 as the exposure ceiling the owner has since removed. |
+| 2026-12-04 | architect | 6b (new) | A catch-up whose column tops did not move is dropped, and a due one in view bakes ahead of the first bakes; the column wait stays off. |
+| 2026-12-04 | architect | 7 | Names the picked defaults (`full_first` follows `DEFAULT_NEAR`), the arms' expiry rule of 2026-12-04, and Phase 6b's gated test as the guard for wrong baked records. |
 
 ## Implementation log
 
@@ -441,6 +534,7 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
 | 4: the light reach streamed first, the loading screen | dev | done but one reading over its bar: with the footprint the G2 runs read it whole at full load 2 048 to 2 052 (bar 2 041; FS 2 034 to 2 040), to the architect; deviations in Notes | 5c90fa4c |
 | 5: the near set at Chebyshev 1, and the flight | dev | done (exploration); K(near 1) on fast starts 1 203 (G2), 1 205 and 1 196 (FS) against 1 255, take max 1 191 in all six; every timed run loaded; deviations in Notes | 29bdc56a |
 | 6: the owner's window | human | done 2026-12-04; picks: `parents held`, near 1, footprint on, full-first 1, `--coarse` default; runs 9 (castle nave too bright) and 10 (streamed cave too dark) named wrong, to the architect | committed with this row |
+| 6b: catch-ups that change nothing go, the rest first in view | dev | not started | |
 | 7: the picks as defaults, tests and docs | dev | not started | |
 
 ### Notes
