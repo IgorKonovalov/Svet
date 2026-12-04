@@ -222,6 +222,7 @@ impl Flythrough {
             loading: None,
             switch: false,
             retree: false,
+            flight: None,
         });
     }
 

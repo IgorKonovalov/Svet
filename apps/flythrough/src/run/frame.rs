@@ -694,7 +694,8 @@ impl Run {
             }
             return Flow::Exit;
         }
-        if self.args.frames.is_some_and(|n| self.frame >= n) {
+        if self.args.frames.is_some_and(|n| self.frame >= n) || self.flight_frame(dt) == Flow::Exit
+        {
             self.print_exit_readings(gpu);
             return Flow::Exit;
         }

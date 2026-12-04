@@ -92,7 +92,10 @@ pub(crate) fn sections() -> [Section<Parsing>; 2] {
         },
         Section {
             title: "Diagnostics",
-            flags: diagnostic_flags(),
+            flags: diagnostic_flags()
+                .into_iter()
+                .chain(super::flight::flight_flags())
+                .collect(),
         },
     ]
 }

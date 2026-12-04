@@ -1,6 +1,6 @@
 # 0132: The world's writer and a change cursor per reader: sustained fast flight without a pile-up
 
-> **Status:** approved (owner, 2026-12-03: Q1 (a) Phases 1 to 4 beside 0124, Q2 (a) the window kept, Q3 (a) 4096 each, set by Phase 7's readings).
+> **Status:** in-progress (approved by the owner, 2026-12-03: Q1 (a) Phases 1 to 4 beside 0124, Q2 (a) the window kept, Q3 (a) 4096 each, set by Phase 7's readings).
 > **Created:** 2026-12-03, from ADR-0106 (proposed; the owner accepted the reworked change
 > feed's direction on 2026-12-03 and asked for sustained fast flight: "if we want a fast
 > loading without lag ... I move fast, engine is adding more than can process and amount is
@@ -390,7 +390,7 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the flight's readings on today's feed | dev | not started | |
+| 1: the flight's readings on today's feed | dev | done; readings in [logs/0132.md](logs/0132.md); `scans` read 3, not the expected 2; flag rows in a new `cli/flight.rs`; `app.rs` and `test_support.rs` gain `flight: None` | committed with this row |
 | 2: the change index, the edit ring, the cursor | dev | not started | |
 | 3: the mirror on its cursor | dev | not started | |
 | 4: the writer and the residency handle | dev | not started | |
@@ -400,6 +400,17 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
 | 8: the owner's window | human | not started | |
 
 ### Notes
+
+- Phase 1, the tree's names against the plan's: the flag rows live in a new
+  `apps/flythrough/src/cli/flight.rs`, chained into the Diagnostics section from
+  `cli/loading.rs` (`cli/flags.rs` sits at the 1200-line cap), not in `cli/flags.rs`;
+  `run/mod.rs`'s `Run` gains `flight`, so its two constructors (`apps/flythrough/src/app.rs`,
+  `apps/flythrough/src/test_support.rs`) set `flight: None`. The `resident` and `queued` columns
+  read `Streamer::stats()` (no walk), so `World` gains only `scans()`. The counter is an
+  `AtomicU64` on `ChunkStore`.
+- Phase 1's reading: `scans` read 3 where the plan expected 2; the third is unattributed by a
+  run (by reading, `svet_net::Server::new`'s `CoarseGrid::build`). The in-view landing read none
+  in the headless glide (bake thread off headless).
 
 ### Close triggers
 

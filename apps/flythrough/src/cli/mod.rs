@@ -308,6 +308,7 @@ use svet_world::stream::Residency;
 
 mod color;
 pub mod flags;
+mod flight;
 mod light;
 mod loading;
 mod model;
@@ -322,6 +323,7 @@ pub mod table;
 pub use flags::{
     GONE_SINCE_0057, GONE_SINCE_0102, gone_since_0057, gone_since_0102, help, lighting_flags,
 };
+pub(crate) use flight::{FlightArgs, Jump};
 pub(crate) use light::beacon_share_draw;
 pub use light::{DEFAULT_LAMP_KELVIN, LampColor};
 pub(crate) use loading::LoadingArgs;
@@ -787,6 +789,8 @@ pub struct Args {
     pub(crate) look: LookArgs,
     pub(crate) bake: BakeArgs,
     pub(crate) loading: LoadingArgs,
+    /// `--flight-trace`, `--exit-after` and `--jump-at` (`run::flight_trace`).
+    pub(crate) flight: FlightArgs,
 }
 
 /// The internal scale by default (`--internal-scale`): 1.5, so the fly-through starts in our

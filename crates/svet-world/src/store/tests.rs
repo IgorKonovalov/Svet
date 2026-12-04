@@ -62,6 +62,38 @@ fn mip_bricks_are_counted_apart_from_bricks() {
     assert!(m.full() > 0);
 }
 
+/// `World::scans` counts one per `coords()` and `lod_coords()` call, and nothing for the
+/// lookups `contains` and `get`, the length, an insert or a removal.
+#[test]
+fn scans_count_the_walks_and_not_the_lookups() {
+    let world = World::new(&table());
+    assert_eq!(world.scans(), 0);
+    let (a, b) = (ChunkCoord([0, 0, 0]), ChunkCoord([1, 0, 0]));
+    world.store().insert(a, Chunk::default());
+    let mut chunk = Chunk::default();
+    SixSlots.chunk(b, &mut chunk);
+    world.insert_lod(b, ChunkMips::build(&chunk).into());
+    for _ in 0..5 {
+        assert!(world.store().contains(a));
+        assert!(world.store().get(a).is_some());
+        assert!(world.store().get(b).is_none());
+        assert!(world.lod(b).is_some());
+        assert_eq!(world.store().len(), 1);
+    }
+    assert_eq!(world.scans(), 0);
+    assert_eq!(world.store().coords(), vec![a]);
+    assert_eq!(world.scans(), 1);
+    assert_eq!(world.lod_coords(), vec![b]);
+    assert_eq!(world.scans(), 2);
+    world.store().coords();
+    world.lod_coords();
+    world.lod_coords();
+    assert_eq!(world.scans(), 5);
+    world.store().remove(a);
+    world.remove_lod(b);
+    assert_eq!(world.scans(), 5);
+}
+
 // The clip chunks.
 
 /// The world's clip chunks: inserted, listed level first in chunk order, removed; a clip

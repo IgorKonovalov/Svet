@@ -34,6 +34,7 @@ use svet_world::{MaterialTable, VoxelCoord, World};
 pub(crate) mod dump_black;
 pub(crate) mod edit;
 pub(crate) mod fade;
+pub(crate) mod flight_trace;
 pub(crate) mod frame;
 pub(crate) mod hud_feed;
 pub(crate) mod hud_lines;
@@ -142,6 +143,8 @@ pub(crate) struct Run {
     /// Start-up still stepping behind loading frames; `None` once the first world frame may
     /// draw.
     pub(crate) loading: Option<loading::Loading>,
+    /// `--flight-trace`, `--exit-after` or `--jump-at`'s state, from the first drawn frame.
+    pub(crate) flight: Option<flight_trace::FlightTrace>,
 }
 
 /// The features and limits the fly-through asks of `adapter` for a brick pool of
@@ -550,6 +553,9 @@ impl Drop for Run {
         }
         if let Some(line) = self.queue.split_line() {
             println!("frames: {line}");
+        }
+        for line in self.flight_lines() {
+            println!("{line}");
         }
         if let Some(line) = self.queue.fed.line() {
             println!("frames: queue fed: while in view waits {line}");

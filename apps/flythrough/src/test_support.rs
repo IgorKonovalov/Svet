@@ -161,6 +161,7 @@ pub(crate) fn bare_run(world: World) -> Run {
         loading: None,
         switch: false,
         retree: false,
+        flight: None,
     }
 }
 

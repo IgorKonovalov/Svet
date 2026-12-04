@@ -78,6 +78,8 @@ pub struct ChunkStore {
     /// under its read lock and by an insert under its write lock, so no chunk can be inserted
     /// between a stamp finding it missing and the stamp keeping its placement.
     pub(crate) pending: Mutex<crate::stamp::Pending>,
+    /// [`World::scans`]: calls of [`ChunkStore::coords`] and [`World::lod_coords`].
+    scans: AtomicU64,
 }
 
 impl ChunkStore {
@@ -161,8 +163,10 @@ impl ChunkStore {
         self.len() == 0
     }
 
-    /// Resident coordinates in ascending order.
+    /// Resident coordinates in ascending order. A walk of the whole store: each call counts
+    /// one in [`World::scans`].
     pub fn coords(&self) -> Vec<ChunkCoord> {
+        self.scans.fetch_add(1, Ordering::Relaxed);
         let mut v: Vec<_> = read(&self.chunks).keys().copied().collect();
         v.sort_unstable();
         v
@@ -483,11 +487,21 @@ impl World {
         }
     }
 
-    /// LOD-only chunks, ascending.
+    /// LOD-only chunks, ascending. A walk of every LOD-only chunk: each call counts one in
+    /// [`World::scans`].
     pub fn lod_coords(&self) -> Vec<ChunkCoord> {
+        self.store.scans.fetch_add(1, Ordering::Relaxed);
         let mut v: Vec<_> = read(&self.lods).keys().copied().collect();
         v.sort_unstable();
         v
+    }
+
+    /// Calls of [`ChunkStore::coords`] and [`World::lod_coords`] over the world's life, each a
+    /// walk of every resident chunk of its tier (and of [`World::stats`], which calls the
+    /// first). A reading of who rescans the world, read with relaxed ordering; the lookups
+    /// [`ChunkStore::get`] and [`ChunkStore::contains`] count nothing.
+    pub fn scans(&self) -> u64 {
+        self.store.scans.load(Ordering::Relaxed)
     }
 
     /// The resident clip chunk at `at`, if any.
