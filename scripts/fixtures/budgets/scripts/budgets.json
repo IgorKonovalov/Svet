@@ -1,0 +1,13 @@
+{
+  "_about": "Seeded for check-budgets.mjs; scripts/fixtures/README.md names the four findings.",
+  "budgets": {
+    "flythrough flags": { "base": 3, "cap": 3 },
+    "render settings rows": { "base": 3, "cap": 3 },
+    "Lighting fields": { "base": 2, "cap": 3, "raised": "2026-12-04 a seeded raise, owner" },
+    "AutoExposure fields": { "base": 1, "cap": 2 },
+    "WGSL code lines": { "base": 5, "cap": 5 },
+    "code lines: apps/flythrough": { "base": 23, "cap": 23 },
+    "code lines: crates/svet-render": { "base": 20, "cap": 20 },
+    "code lines: crates/svet-gone": { "base": 10, "cap": 10 }
+  }
+}

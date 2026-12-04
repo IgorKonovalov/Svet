@@ -260,6 +260,28 @@ Expect **exit 1 and exactly two findings**, then the count line `2 finding(s) ac
 | a short log that names resume notes in prose | `0098-seeded-within-cap.md`: "Resume notes" in a bullet, never a heading | not reported |
 | a plan numbered before 0055 | none seeded; the repository's own plans up to 0054 are the case | not scanned; their readings stay inline |
 
+## `budgets/`: for `check-budgets.mjs`
+
+```
+node scripts/check-budgets.mjs scripts/fixtures/budgets
+```
+
+Expect **exit 1 and exactly four findings**, then the count line `4 budget finding(s)`. The tree
+holds the counted sources at the repository's paths and its own `scripts/budgets.json`:
+
+| Case | Seeded as | Expected |
+|------|-----------|----------|
+| a count over its cap | four flags (`--one`, `--two` with the alias `--deux`, `--three` with its names on the next line, `--four` through a `NAMES` const) against a cap of 3 | `flythrough flags -> 4, over its cap of 3` |
+| a crate with no budget | `crates/seeded-new/src/lib.rs`, one code line | `code lines: crates/seeded-new -> 1, no budget in scripts/budgets.json: add one` |
+| a raise without its note | `AutoExposure fields` at base 1, cap 2, no `raised` | `AutoExposure fields -> cap 2 over its base 1 without a "raised": ... note` |
+| a budget for nothing | `code lines: crates/svet-gone` | `code lines: crates/svet-gone -> budget for nothing the gate counts: remove it` |
+| a raise with its note | `Lighting fields` at base 2, cap 3, `raised` dated with a reason and a name; three fields, one private and one `pub(crate)` | not reported |
+| rows that are not flags | a refused row, a row inside `#[cfg(test)]`, a row in `cli/tests.rs` | not counted |
+| a count at its cap | five WGSL code lines among comments and blank lines, cap 5 | not reported |
+
+`node --test scripts/check-budgets.test.mjs` asserts every count and finding, and floors on the
+repository's own counts.
+
 ## `images/`: for `check-images.mjs`
 
 ```
