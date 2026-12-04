@@ -14,7 +14,10 @@
 //
 // `--clippy` runs `cargo clippy -p <each> --all-targets -- -D warnings` over the same package
 // set instead of a test tier. A lint that fires only in a package outside the set is the tip
-// gate's and CI's to catch: both keep `--workspace`.
+// gate's and CI's to catch: both keep `--workspace`. It turns on the `pkg/feature`s CI's
+// clippy step names (read from .github/workflows/ci.yml) of the packages in the set, so a
+// target behind `required-features` (the fly-through's profiler and component tests) is linted
+// and compiled here as it is in CI, not skipped.
 //
 // A narrowed set unifies features over fewer packages than `--workspace` does, so its first
 // build may compile a dependency once more with a smaller feature set; cargo keeps both.
@@ -398,11 +401,20 @@ export function runEnv({ profile, clippy = false, allowSkip = false, env = proce
   return { env: required ? { ...env, [REQUIRE_SOFTWARE]: "1" } : { ...env }, required };
 }
 
+// The `pkg/feature` list of CI's workspace clippy step (`cargo clippy --workspace --all-targets
+// --features a/x,b/y`), or [] when ci.yml has no such line.
+export function ciClippyFeatures(root = ROOT) {
+  const ci = resolve(root, ".github/workflows/ci.yml");
+  if (!existsSync(ci)) return [];
+  const m = readFileSync(ci, "utf8").match(/cargo clippy --workspace --all-targets --features (\S+)/);
+  return m ? m[1].split(",") : [];
+}
+
 // The cargo arguments for a change. Returns { args, notes } or { args: null, notes } when
 // nothing changed that a crate covers. `files` is a Set of repo-relative paths.
 // `picked` (gpu targets, with `binaries` only) are the binaries the change picks on top of the
 // named ones ([`binariesNaming`], [`binariesMapped`]).
-export function buildCommand({ metadata, files, profile = "quick", binaries, picked = [], clippy = false, passthrough = [], root = ROOT }) {
+export function buildCommand({ metadata, files, profile = "quick", binaries, picked = [], clippy = false, passthrough = [], root = ROOT, clippyFeatures = ciClippyFeatures(root) }) {
   const notes = [];
   const { everything, selected, read } = selectPackages(metadata, files, root);
   for (const r of read) notes.push(`${r.file} is read by ${r.pkg}`);
@@ -445,7 +457,11 @@ export function buildCommand({ metadata, files, profile = "quick", binaries, pic
   }
 
   if (clippy) {
-    return { args: ["clippy", ...packageArgs, "--all-targets", ...passthrough, "--", "-D", "warnings"], notes };
+    const inSet = (f) => packageArgs[0] === "--workspace" || packageArgs.includes(f.split("/")[0]);
+    const features = clippyFeatures.filter(inSet);
+    const featureArgs = features.length ? ["--features", features.join(",")] : [];
+    if (features.length) notes.push(`CI's clippy features ${features.join(", ")}`);
+    return { args: ["clippy", ...packageArgs, "--all-targets", ...featureArgs, ...passthrough, "--", "-D", "warnings"], notes };
   }
 
   const args = ["nextest", "run", ...packageArgs, "--profile", profile];
