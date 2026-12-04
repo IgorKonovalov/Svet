@@ -1,7 +1,6 @@
 # 0133: The removals: the light history, the field look, the unread GPU work, the bake slice as three numbers
 
-> **Status:** draft (2026-12-04). Needs the owner's go and his answers to the questions at the
-> end before any lane.
+> **Status:** approved (2026-12-04).
 > **Created:** 2026-12-04, from
 > [the engine overcomplication review](../reviews/2026-12-04-overcomplication-engine.md),
 > findings 1, 2, 3 and 7, and the owner's picks of the same day: Q2 (a), Q1 (b), Q4 (a), Q7 (b).
@@ -360,3 +359,9 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 4. **A golden that moves by draw order alone.** (a) Re-blessed on your eye from one sheet of
    before and after, per golden. (b) The dead draws are kept so that no golden moves.
    **Recommended: (a).**
+
+## Amendments
+
+| date | who | change |
+|---|---|---|
+| 2026-12-04 | owner | Approved as drafted. Q1 **(c)**: if Phase 5 shows grain on an entity's sun shadow with the history off, the history stays for entity hits alone (Phase 6 then removes it for world hits only, and its entity path stays with a named question); with no grain it leaves whole. Q2 (a): `key far baked` stays, gated. Q3 (a): after 0124, before 0131's Phase 2. Q4 (a): a golden moved by draw order alone is re-blessed on the owner's eye from a before/after sheet. |
