@@ -372,3 +372,28 @@ written.
    questions, and little else. If that is right, a draft could be judged by those two
    sections alone and the rest written for the dev agent, more tersely still. If you read
    the phases, say so, and finding 2's rule keeps them readable alone.
+
+## Owner answers (2026-12-04)
+
+1. **(a)** The plans index is cut now to the roster, one sequence, the next number and the
+   conventions, under a 2,000-word cap; the ADR index likewise.
+2. **Not adopted as a rule** (one home per fact). The gate's warning on a phase `What` over 60
+   words is wanted.
+3. **(a)** Short headers and titles: the status is one word and a date, related ADRs are
+   numbers, a new title is at most eight words, and the plan-size gate checks the status
+   line's length.
+4. **(a)** One docs chore now for the roadmap's roster headings and a word cap on `nfr.md`;
+   the `flythrough.md` cut after Plan 0129; both in the backlog today.
+5. Changelog entries are consumer-facing only, about 150 words, written at release tags.
+6. **Not adopted** (the close-review leftovers rule).
+7. The memory index is trimmed; the orchestrator does it.
+8. **(a)** No condensing pass on the skills.
+9. The owner reads the TL;DR and the owner questions only.
+
+**What carries them.** 1: done with these answers (the plans index from 11,719 words to under
+1,500; the ADR index's "next free" line a number); the cap itself in
+`scripts/check-index-rows.mjs` is a dev chore. The ADR index's roster alone is over 2,000
+words, one row an ADR, so its cap is set by that chore, not here. 2 and 3: the architect
+skill and its plan template; the two checks in `scripts/check-plan-size.mjs` are a dev
+chore. 4: the roadmap's headings done with these answers; the `nfr.md` cap and the
+`flythrough.md` cut are backlog entries of this date. 5 and 9: the architect skill.
