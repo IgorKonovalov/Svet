@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0109.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0110.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -127,6 +127,7 @@ the status.
 | [0106](0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) | The world is written through a writer it was moved into; each reader follows its changes by its own cursor | proposed; direction accepted (owner, 12-03); plan owed after 0125 |
 | [0107](0107-the-engines-run-time-policy-lives-in-a-svet-runtime-crate-of-parts-the-game-calls-from-its-own-loop.md) | The engine's run-time policy lives in a `svet-runtime` crate of parts the game calls from its own loop | proposed (Plan 0129); the crate is the owner's answer |
 | [0108](0108-a-landing-fades-in-the-light-pass-from-fade-words-in-the-block-head-the-old-block-kept-in-the-pool-until-the-fade-ends.md) | A landing fades in the light pass from fade words in the block's head, the old block kept until the fade ends | proposed (Plan 0131) |
+| [0109](0109-the-light-pass-keeps-one-path-the-screen-history-the-field-look-and-the-per-second-bake-budget-leave-the-tree.md) | The light pass keeps one path: the screen history, the field look and the per-second bake budget leave the tree | proposed (Plan 0133) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded
