@@ -117,6 +117,28 @@ rays wherever a canopy's shadow is right today.
 
 This is the status quo, which the window refused.
 
+## Amendment 2026-12-04, after Plan 0124's window: the catch-up's order and its skip
+
+Written while this ADR is `proposed`. It changes one clause of ADR-0070's amendment of
+2026-11-18 ("re-baked once, behind the first bakes"), which this ADR already supersedes in
+part.
+
+**Decision.** A provisional block is re-baked only if a column top over its reach footprint
+moved between its bake and its columns turning final; otherwise its mark clears with no job.
+A catch-up that is due, in the near shell or the view cone, opens ahead of the first bakes.
+The column wait stays off by default. The end state is unchanged (ADR-0046's identity).
+
+**Why.** The window's run 9 showed a closed hall glowing for up to 90 s: records baked under
+a roof not yet mirrored, corrected at the queue's tail. A wrong record in view is worse than
+a face with no record, which now shows this ADR's held answer.
+
+**Rejected:** a not-final column read as blocked (the mirror cannot tell an unloaded roof
+from unloaded air, so the outdoor start's near set would bake dark); the column wait on by
+default (the first frame doubles; the owner picked against it on 2026-11-18); the order
+alone (outdoors it re-bakes unchanged records ahead of first bakes in view). Not decided
+here: removing the provisional sky before its tops arrive (the backlog, "A provisional sky
+glows in a closed hall").
+
 ## Outcome
 
 _(Added at acceptance.)_

@@ -153,6 +153,18 @@ videos' first camera path, or when the owner asks for a trailer.
 
 ## Look and light
 
+### A provisional sky glows in a closed hall (owner, 2026-12-04)
+
+Plan 0124's window, run 9: the castle nave in the closed cave hall under `--sky on` glowed
+pale blue for up to 90 s. With the column wait off, a chunk bakes before the hall's roof is
+mirrored and its sky rays read open (`docs/plans/logs/0124.md`, "Runs 9 and 10 read headless"
+and "The amendment after the window"). Plan 0124 Phase 6b drops the catch-ups that change
+nothing and bakes the rest first in view; the glow then lasts until the roof's tops arrive
+(about 8 s, loaded). **What it takes:** a spike that reads which of three removes it at what
+cost: tops seeded by the source for columns the mirror has not seen (ADR-0070's Alternative
+G as a seed), a re-bake as each top arrives, the footprint's columns streamed upward first.
+**Pick up** if the owner still sees the glow after Plan 0124 closes.
+
 ### Distant trees that do not wobble, and sunlit crowns that sparkle (owner, 2026-11-22, 2026-11-26)
 
 Sparse leaves at 15 to 60 m flip between jitter positions under FSR 2 in motion, and lit crowns
@@ -637,7 +649,9 @@ waiting reach 16, hit chunks with no block 35`. **What it takes:** the queue's p
 this rig for 240 frames (why 924 chunks stay unbaked; Plan 0109's blocked mark is a candidate);
 then the causal form of the claim (the stream held behind a gate the test releases, as
 `gpu_shutdown`'s `Gated` source). Not a simpler scene, no bound moved. **Pick up** before the next
-plan that touches the column wait or the young visibility pair.
+plan that touches the column wait or the young visibility pair. Plan 0124 Phase 6b touches the
+catch-up and adds a gated rig to `gpu_queue_reach` (the leak asserted before the release); this
+soak test's own causal form is still owed.
 ### A second `Frame` on one rig does not drain its bake queue, and the dig rig's queue never drains
 
 Two sightings, read in this order. **The dig rig** (Plan 0098's close): with the window's queue
