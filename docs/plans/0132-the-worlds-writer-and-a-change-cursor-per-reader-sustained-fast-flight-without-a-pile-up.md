@@ -394,8 +394,8 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
 | 2: the change index, the edit ring, the cursor | dev | done; readings in [logs/0132.md](logs/0132.md); census 7.34 MiB at 133 B an entry (guessed 90 B); a demotion's store removal leaves the entry `Full` until its mips or its eviction | `68336a57` |
 | 3: the mirror on its cursor | dev | done; readings in [logs/0132.md](logs/0132.md); `apply_events` still drops the evicted chunks (`gpu_mirror_tiers` asserts it before a sync); the mirror's reader in a new `gpu_world/feed.rs`; `pull changes` self p99 1.29 ms (cave) and 1.43 ms (glide 300), loaded | `85493243` |
 | 4: the writer and the residency handle | dev | done; readings in [logs/0132.md](logs/0132.md); before it `3ec8b771` (hygiene), `dd9ed096` (A1), `25ce1782` (B4); `Server::resimulate` takes a `WorldWriter`; the handle is `svet_world::Residency` beside `stream::Residency`; A2 not taken | `b25459c7` |
-| 5: the old writers close; the testbed through the server | dev | done; readings in [logs/0132.md](logs/0132.md); the autopilot's dig waits a tick for its result (a `Carve(seq)` leg); `WorldRig` takes `impl Into<Arc<World>>`; `Client::owned_writer` (test-support); `gpu_level_mirror` fails from Phase 3 on (Notes); A2 not taken | committed with this row |
-| 6: the DST's two-cursor shadow | dev | not started | |
+| 5: the old writers close; the testbed through the server | dev | done; readings in [logs/0132.md](logs/0132.md); the autopilot's dig waits a tick for its result (a `Carve(seq)` leg); `WorldRig` takes `impl Into<Arc<World>>`; `Client::owned_writer` (test-support); `gpu_level_mirror` fails from Phase 3 on (Notes); A2 not taken | `65696c40` |
+| 6: the DST's two-cursor shadow | dev | done; readings in [logs/0132.md](logs/0132.md); before it `d70d03b6` (`gpu_level_mirror`, option 2); the storm, its shrink and its `.dst` text in a new `svet-dst/src/storm.rs`; the mutant's switch `World::plant_skip_gone` (test-support) in `svet-world` (Notes) | committed with this row |
 | 7: the sustained-flight soak bar | dev | not started | |
 | 8: the owner's window | human | not started | |
 
@@ -501,6 +501,27 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
   (log, finding 1): the same bricks, another slot order (a budgeted sync ranks only its first
   `pull_max` pull). 2026-12-04, orchestrator: option 2, the test's budgeted mirror pulls past
   the level's chunks; its byte-for-byte assertion stays.
+- Phase 6, files outside the phase's list: the mutant's switch is `svet-world`'s
+  `World::plant_skip_gone` (feature `test-support`; `store.rs`, `store/feed.rs`): while on,
+  `ChangeFeed::gone` returns, so every removal (an eviction at either tier, a dropped demotion)
+  keeps its entry. `svet-dst/Cargo.toml` gains a `svet-world` dev-dependency with the feature;
+  the library never calls it (`storm::run` takes a `setup` the test plants it through).
+  `lib.rs` gains `pub mod storm`.
+- Phase 6, the tree against the plan's text: the storm (generation, runner, shrink, `.dst`
+  text) is a new `svet-dst/src/storm.rs`; `scenario.rs` and `disk.rs` are unchanged (the
+  scenarios and the disk streamer own the writer and the residency since Phase 5).
+  `stream_steps.rs` only makes `draw_move` and `draw_edit` `pub(crate)`. The storm shrinks with
+  its own `ddmin` and writes its own text (`storm seed`, `world noise seed`, the streamed
+  steps' grammar, `paused ` before a step the second reader skips), not `shrink.rs` and
+  `scenario_text.rs`, whose `Scenario` holds no streamed step; its failure names a check
+  (`pull`, `unread`, `shadow`), not a `report::Invariant`.
+- Phase 6, choices the plan leaves open: a caught-up reader is compared with the world only
+  at a step it pulled with nothing in flight (`StreamStats::in_flight` 0): a demoting chunk has
+  left the store while its entry reads `Full`, and the reader keeps its copy meanwhile. Pulls
+  of 16 entries, caps `gone` 8 and `ring` 16, residency `r_full` 1 and `r_lod` 2. The first
+  reader, pulling every step, also reads `removals_lost` (5 times on the gate seed): a settle's
+  changes outrun 16 entries a step. The mutant test runs a 24-step storm (the gate's 48) so its
+  shrink stays under the soak line.
 - Phase 4, A1: `rekey_left` is read at the end of the sync (selection can take chunks out of
   `rekey` after the slice); the `held check` scope is entered only while a check is in
   progress; `gpu_world/readings.rs` is unchanged (`SyncStats` is in `gpu_world/mod.rs`).

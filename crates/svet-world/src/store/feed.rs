@@ -306,6 +306,10 @@ impl Feed {
 #[derive(Debug, Default)]
 pub(crate) struct ChangeFeed {
     feed: Mutex<Feed>,
+    /// A planted bug for the simulation tests' mutant: a chunk that leaves residency keeps
+    /// its index entry ([`crate::World::plant_skip_gone`]).
+    #[cfg(feature = "test-support")]
+    pub(crate) skip_gone: std::sync::atomic::AtomicBool,
 }
 
 impl ChangeFeed {
@@ -318,6 +322,10 @@ impl ChangeFeed {
     }
 
     pub(crate) fn gone(&self, c: ChunkCoord) {
+        #[cfg(feature = "test-support")]
+        if self.skip_gone.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
         lock(&self.feed).gone(c);
     }
 

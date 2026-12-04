@@ -519,6 +519,17 @@ impl World {
         self
     }
 
+    /// A planted bug, for the simulation tests' mutant (feature `test-support`): while `on`, a
+    /// chunk that leaves residency (an eviction at either tier, a dropped demotion) leaves its
+    /// change index entry where it was, so no reader learns of the removal.
+    #[cfg(feature = "test-support")]
+    pub fn plant_skip_gone(&self, on: bool) {
+        self.store
+            .feed
+            .skip_gone
+            .store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// LOD-only chunks, ascending. A walk of every LOD-only chunk: each call counts one in
     /// [`World::scans`].
     pub fn lod_coords(&self) -> Vec<ChunkCoord> {

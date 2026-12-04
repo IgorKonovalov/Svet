@@ -25,6 +25,7 @@ pub mod scenario;
 pub mod scenario_text;
 pub mod shrink;
 pub mod sim_steps;
+pub mod storm;
 pub mod stream_steps;
 pub mod world_steps;
 
