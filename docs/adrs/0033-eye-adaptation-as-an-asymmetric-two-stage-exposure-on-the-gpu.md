@@ -169,3 +169,29 @@ values near the key either way.
   `[min, max]` is the hard bound this ADR states in every view and hour, and the anchor only
   lowers the ceiling where open sky is in view (ADR-0076 rule 5 carries the clause and the
   rejected alternatives). A game's darker night is `compensation_ev` or `max`, as here.
+
+## Amendment (2026-12-04, owner): the eye compensates in part
+
+The auto exposure cancels half of a metered change, not all of it. In log2 the adapted level
+steps toward `target = pivot + k (metered - pivot)` with `k` 0.5 by default. The pivot is the
+luminance of a sunlit horizontal face of albedo 0.5 while the frame holds a sky, else the key.
+The time constants, the rate cap and `[min, max]` stand.
+
+The limits that full compensation needed are off by default and leave the tree (Plan 0133):
+the sky anchor with its share, floor, read-back, tau and lift (ADR-0081, and the ceiling
+bullet above), highlight protection and its pull bound, and the per-scene ceilings. One
+constant ceiling stays, `max` at +4 EV.
+
+**Why.** Vision and engine sources put intended compensation at 0.5 to 0.85, never 1
+([the collected sources](../references/eye-adaptation-partial-compensation.md)). At the
+owner's window (2026-12-04, eight arms) he took 0.5 at the pit and, at the cave and overall,
+0.5 with the limits off. Each limit patched a consequence of full compensation
+([the review](../reviews/2026-12-04-overcomplication-engine.md), finding 4).
+
+**Rejected or deferred.**
+
+- **`k` 0.75**, the reference's one-number recommendation: shown at both scenes, not picked.
+- **Two strengths about the pivot**, dark and bright: deferred; no arm showed it.
+- **An artist's metered-to-target curve** (Unreal, Unity HDRP): rejected; a table to
+  author where one number answers.
+- **Narrower clamps at full compensation**: full inside the range, a hard stop at its edge.
