@@ -7,7 +7,7 @@
 //! `--erosion` cuts `terrain::Erosion::hills` at that strength into the gradient hills, and
 //! `--warp N` moves each column by up to `N` voxels along noise of 512-voxel cells before the
 //! octaves read it (gradient only). `--time` prints, instead of drawing, ns per column over the
-//! region for `fbm2` at the canyon's four octaves with and without damping, and for the eroded
+//! region for `fbm2` at the canyon's four octaves with and without damping and `value_fbm2` at them, and for the eroded
 //! hills at each strength. The seed defaults to 1 and the region to the 2048 x 2048
 //! columns centred on the origin. `--curve` remaps the height through a curve file
 //! (`terrain::parse_curve`'s grammar; `apps/terrain/assets/terraces.txt` is one) and also
@@ -71,6 +71,8 @@ fn time(seed: u64, region: [i32; 4]) {
         });
         println!("relief: fbm2 canyon octaves, damping {damping} (Q16): {ns:.1} ns/column");
     }
+    let ns = per_column(region, |p| terrain::value_fbm2(seed, &CANYON, 15, p));
+    println!("relief: value_fbm2 canyon octaves: {ns:.1} ns/column");
     let base = |p| relief::hills_height(seed, None, p);
     let ns = per_column(region, |p| base(p).height);
     println!("relief: hills, no erosion: {ns:.1} ns/column");

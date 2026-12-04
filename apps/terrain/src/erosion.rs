@@ -12,7 +12,7 @@
 //!
 //! The choices the description leaves open, as made here:
 //! - A pivot lies in the central half of its cell on each axis. The falloff is
-//!   `(R^2 - d^2)^3` with `R` 1.25 cells, so the 3 x 3 cells around a column hold every pivot
+//!   `(R^2 - d^2)^3` with `R` 1.25 cells (`R^2 - d^2` floored to 1/4096 of a cell squared), so the 3 x 3 cells around a column hold every pivot
 //!   that reaches it, its own cell's pivot always does, and the weight has two continuous
 //!   derivatives. The stripes' wavelength is one cell.
 //! - The stripes' direction and the fade are read once a pivot, at the pivot: from the base
@@ -51,8 +51,8 @@ pub struct Erosion {
 }
 
 impl Erosion {
-    /// The filter for the fly-through's hills at `strength` 1, 2 or 3: pivots every 256, 128
-    /// and 64 voxels, stripes of 0.8, 0.4 and 0.2 m times the strength, full height from a
+    /// The filter for the fly-through's hills at `strength` 1, 2 or 3: pivots every 256 and
+    /// 128 voxels, stripes of 0.8 and 0.4 m times the strength, full height from a
     /// slope of 1 in 4.
     ///
     /// # Panics
@@ -62,7 +62,7 @@ impl Erosion {
             (1..=3).contains(&strength),
             "Erosion::hills: strength in 1..=3"
         );
-        let octaves = [(8, 8), (7, 4), (6, 2)]
+        let octaves = [(8, 8), (7, 4)]
             .map(|(cell_log2, a)| ErosionOctave {
                 cell_log2,
                 amplitude: a * strength,
@@ -96,6 +96,7 @@ impl Erosion {
             erosion: self,
             base,
             pivots: HashMap::new(),
+            held: vec![None; self.octaves.len()],
         }
     }
 }
@@ -117,6 +118,9 @@ pub struct Eroder<'a, F> {
     erosion: &'a Erosion,
     base: F,
     pivots: HashMap<(usize, [i32; 2]), Pivot>,
+    /// Per octave, the cell of the last column read and its 3 x 3 pivots: a run of columns in
+    /// one cell (a chunk's, in every octave) fetches them once.
+    held: Vec<Option<([i32; 2], [Pivot; 9])>>,
 }
 
 impl<F: Fn([i32; 2]) -> Height2> Eroder<'_, F> {
@@ -185,6 +189,25 @@ impl<F: Fn([i32; 2]) -> Height2> Eroder<'_, F> {
         pivot
     }
 
+    /// The 3 x 3 pivots around octave `k`'s cell `cell`, row by row from its lower corner.
+    fn near(&mut self, k: usize, cell: [i32; 2]) -> [Pivot; 9] {
+        if let Some((c, near)) = self.held[k]
+            && c == cell
+        {
+            return near;
+        }
+        let mut near = [Pivot {
+            at: [0; 2],
+            dir: [0; 2],
+            fade: 0,
+        }; 9];
+        for (n, pv) in (0i32..).zip(near.iter_mut()) {
+            *pv = self.pivot(k, [cell[0] + n % 3 - 1, cell[1] + n / 3 - 1]);
+        }
+        self.held[k] = Some((cell, near));
+        near
+    }
+
     /// Octave `k`'s change at `p`: the falloff-weighted mean of its pivots' faded stripes, times
     /// its amplitude, and that mean's exact gradient by the quotient rule.
     fn octave(&mut self, k: usize, p: [i32; 2]) -> Height2 {
@@ -193,29 +216,29 @@ impl<F: Fn([i32; 2]) -> Height2> Eroder<'_, F> {
         // R^2 = (5/4 cell)^2, exact since the cell is at least 4.
         let r2 = (25i64 << (2 * s)) >> 4;
         let cell = [p[0] >> s, p[1] >> s];
-        let (mut w_sum, mut v_sum) = (0i128, 0i128);
-        let (mut w_grad, mut v_grad) = ([0i128; 2], [0i128; 2]);
-        for n in 0..9 {
-            let c = [cell[0] + n % 3 - 1, cell[1] + n / 3 - 1];
-            let pv = self.pivot(k, c);
+        let (mut w_sum, mut v_sum) = (0i64, 0i64);
+        let (mut w_grad, mut v_grad) = ([0i64; 2], [0i64; 2]);
+        for pv in self.near(k, cell) {
             let d = [i64::from(p[0]) - pv.at[0], i64::from(p[1]) - pv.at[1]];
             let e = r2 - (d[0] * d[0] + d[1] * d[1]);
             if e <= 0 {
                 continue;
             }
-            // The weight e^3 and its gradient -6 e^2 d.
-            let e = i128::from(e);
+            // The weight e'^3, `e'` the reach in units of cell^2 / 4096 (at most 6,400, so
+            // `e'^3` is under 2^38 and every sum below fits `i64`), and its gradient
+            // `-6 e'^2 d 4096 / cell^2`, unfloored.
+            let e = (e << 12) >> (2 * s);
             let w = e * e * e;
             // The phase along the contour, Q16 wavelengths.
             let u = d[0] * pv.dir[0] + d[1] * pv.dir[1];
             let (cos, slope) = wave((u >> s).rem_euclid(ONE));
-            let v = i128::from((pv.fade * cos) >> 16);
+            let v = (pv.fade * cos) >> 16;
             // d(v)/dp: the fade times the wave's slope per wavelength, along dir, per voxel.
             let vs = (pv.fade * slope) >> 16;
             for i in 0..2 {
-                let wg = -6 * e * e * i128::from(d[i]);
+                let wg = ((-6 * e * e * d[i]) << 12) >> (2 * s);
                 w_grad[i] += wg;
-                v_grad[i] += wg * v + ((w * i128::from(vs * pv.dir[i])) >> (16 + s));
+                v_grad[i] += wg * v + ((w * ((vs * pv.dir[i]) >> 16)) >> s);
             }
             w_sum += w;
             v_sum += w * v;
@@ -223,9 +246,9 @@ impl<F: Fn([i32; 2]) -> Height2> Eroder<'_, F> {
         // The pivot of p's own cell always reaches it, so w_sum > 0.
         let mean = v_sum.div_euclid(w_sum);
         let grad: [i64; 2] =
-            std::array::from_fn(|i| (v_grad[i] - mean * w_grad[i]).div_euclid(w_sum) as i64);
+            std::array::from_fn(|i| (v_grad[i] - mean * w_grad[i]).div_euclid(w_sum));
         Height2 {
-            height: o.amplitude * mean as i64,
+            height: o.amplitude * mean,
             grad: grad.map(|g| o.amplitude * g),
         }
     }

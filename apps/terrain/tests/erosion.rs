@@ -32,7 +32,7 @@ fn erosion_is_pinned() {
             f.write(&h.grad[1].to_le_bytes());
         }
     }
-    assert_eq!(f.finish(), 0xbf1f_a481_42ab_b85a);
+    assert_eq!(f.finish(), 0x77c6_6698_3c91_165b);
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn erosion_stays_in_its_band() {
     for strength in [1, 3] {
         let e = erosion(strength);
         let max = e.max_delta();
-        assert_eq!(max, (14 * strength) << 16);
+        assert_eq!(max, (12 * strength) << 16);
         let d = deltas(&e, [-256, -256], 512);
         let worst = d.iter().map(|h| h.height.abs()).max().unwrap_or(0);
         assert!(worst <= max, "strength {strength}: |delta| {worst} > {max}");
@@ -55,7 +55,7 @@ fn erosion_stays_in_its_band() {
 #[test]
 fn the_erosion_gradient_is_the_derivative() {
     const N: i32 = 512;
-    const H: i32 = 4;
+    const H: i32 = 2;
     let e = erosion(3);
     // The window with an H-column border, for the central differences.
     let m = N + 2 * H;
@@ -73,8 +73,10 @@ fn the_erosion_gradient_is_the_derivative() {
         .max()
         .unwrap_or(0);
     assert!(largest > 1 << 15, "the stripes' slope is used: {largest}");
-    // 8 g against h(p + 4) - h(p - 4): 2 % of the largest slope, plus 0.25 Q16 units of flooring.
-    let tolerance = 8 * largest / 50 + 2;
+    // 2H g against h(p + H) - h(p - H): 2 % of the largest slope, plus 0.25 Q16 units a voxel
+    // of flooring. Over +-4 the stencil's own truncation used 98 % of this tolerance.
+    let span = i64::from(2 * H);
+    let tolerance = span * largest / 50 + span / 4;
     let mut worst = 0;
     for y in 0..N {
         for x in 0..N {
@@ -88,12 +90,12 @@ fn the_erosion_gradient_is_the_derivative() {
                 worst = worst.max(err);
                 assert!(
                     err <= tolerance,
-                    "({x}, {y}) axis {i}: 8 g {} vs {} (tolerance {tolerance})",
-                    8 * g[i],
+                    "({x}, {y}) axis {i}: {span} g {} vs {} (tolerance {tolerance})",
+                    span * g[i],
                     cd[i]
                 );
             }
         }
     }
-    println!("largest slope {largest} Q16, worst 8 x error {worst}, tolerance {tolerance}");
+    println!("largest slope {largest} Q16, worst {span} x error {worst}, tolerance {tolerance}");
 }
