@@ -283,6 +283,18 @@ flowchart LR
   filter. Nothing gets ported.
 
   The relief example gains `--erosion off|1|2|3` (three strengths) and `--warp N`.
+
+  **The cost pass** (the first reading put the erosion at 870 to 1,150 ns a column, loaded;
+  the count behind it is in the readings log). Two steps, implementation only:
+  1. The eroder holds, per octave, the 3 x 3 pivots of the last column's cell and re-reads them
+     only when the cell changes; the `HashMap` stays behind it. A chunk's 64 x 64 columns lie
+     in one cell of every octave, so the lookups fall from 27 a column to 27 a chunk. Heights
+     and the pin do not move.
+  2. Only if the erosion still reads over 350 ns a column in done-when 6's batch: the falloff
+     weights narrowed so each octave's three divisions are `i64`, not `i128`. The pin is
+     re-pinned; tests 2 to 4 hold as written.
+
+  A coarser finest octave is not a lever: an octave costs the same at any cell size.
 - **Files touched:** `apps/terrain/src/fbm.rs`, `apps/terrain/src/warp.rs` (new),
   `apps/terrain/src/erosion.rs` (new), `apps/terrain/src/bound.rs` (new), `apps/terrain/src/lib.rs`,
   `apps/terrain/src/relief.rs`, `apps/terrain/examples/relief.rs`, `apps/terrain/tests/erosion.rs`
@@ -295,16 +307,26 @@ flowchart LR
      with zero exceptions.
   3. `the_erosion_gradient_is_the_derivative` (CPU, about 1 s): over the same window, the
      returned gradient is within 2 % of the largest slope read in the window, plus 0.25 units
-     for flooring, of the central difference over +-4.
+     for flooring, of the central difference over +-2. (Over +-4 the stencil's own truncation
+     used 98 % of the tolerance; it falls 3.6x at +-2, the gradient's error does not.)
   4. `the_bound_brackets_every_column` (CPU, about 1 s at opt-level 2): for 64 footprints on
      the steepest 8 x 8 chunks of a 2,048 x 2,048 window of the eroded hills' heights at seed
      1, the bound's `[lo, hi]` contains every one of the footprint's 4,096 exact heights.
   5. **Readings:** ns per column for `fbm2` at the canyon's 4 octaves, with and without
      damping, and for the erosion at each strength (release, RTX host CPU, quiet-gated); relief
      PNGs of the hills off, 1, 2 and 3; the bound's mean `hi - lo` per footprint.
-  6. **The bar of Phase 4 is checked against this phase's reading.** If the projected eroded
-     canyon goes over 4x the terraced one per chunk (Budgets), the lane stops with the reading
-     and options: fewer octaves, a coarser finest octave, or no erosion.
+  6. **The cost check: a ratio read in one batch (noisy).** `relief --time` gains a line, the
+     canyon's 4 octaves through `value_fbm2`. One batch under the perf lock: `relief --time`
+     twice and Plan 0114's `reading::generation` (ruins off) twice, quiet-gated if the gate
+     passes within 300 s, else loaded with the load line stamped on each (both sides slow
+     together). The projection is `1 + 4,096 x (E + G - V) / T`: `E` the erosion's ns a column
+     (eroded less the hills), `G` and `V` the canyon octaves' gradient and value ns a column,
+     `T` the terraced ns a chunk. The owner's bar stands: at most 4x.
+     - At most 4x: Phase 4 starts.
+     - Over, after both steps of the cost pass: `Erosion::hills` drops its finest octave (the
+       owner's order, question 5: fewer octaves, then none), re-read in a new batch, and
+       Phase 4 starts either way; a ratio still over 4x is disclosed for Phase 5, where "none"
+       is the owner's call with both shapes on screen.
 
 ### Phase 4: The canyon on the primitives, as an opt-in shape (exploration)
 - **Owner skill:** dev
@@ -312,6 +334,11 @@ flowchart LR
   default, so every Plan 0114 vector and golden holds byte for byte. `Eroded` takes:
   - the same octave cells and amplitudes through `fbm2`, and the channel from `GradientNoise`
     (the same cells);
+  - every octave after the first rotated: `Octave` gains `rotated`, which samples
+    `(3x + 4y, -4x + 3y)` at four times the cell (an exact integer rotation; the octave's
+    wavelength is 0.8 of its cell) and carries the gradient back through the matrix;
+    `ColumnBound` takes 5/4 of such an octave's slope. The hills stay unrotated, bit for bit.
+    The relief of the canyon's octaves both ways goes to the log;
   - the erosion before the terraces;
   - the terraces from a repeating `Curve`: a flat tread and a riser whose steepness is a
     constant, linear or smooth, kept for the window;
@@ -355,8 +382,8 @@ flowchart LR
        and 306.6 s overgrown, loaded);
      - preview PNGs (height, slope, slice) of both shapes over the lake region.
 
-     **Bar:** `Eroded` per chunk at most 4x `Terraced` per chunk, bare (ruins on, overgrowth
-     off). An unmet bar is disclosed, and the owner decides at Phase 5 (question 5).
+     **Bar (noisy):** `Eroded` per chunk at most 4x `Terraced` per chunk, bare (ruins on,
+     overgrowth off), both read in one batch. An unmet bar is disclosed, and the owner decides at Phase 5 (question 5).
 
 ### Phase 5: The owner's canyon window
 - **Owner skill:** human
@@ -503,9 +530,9 @@ impl Curve {
 
 | `nfr.md` figure | projection (a guess; arithmetic in the cell) | how it is measured |
 |---|---|---|
-| §5 generation per chunk, the canyon | The terraced canyon read 0.54 to 0.85 ms per chunk, ruins off, over 1,232 chunks (0114's log). Per column, the eroded canyon adds about 4 octaves x 30 ns of gradient noise, plus erosion of about 4 octaves x 9 cells x 10 ns = 360 ns, for about 0.5 µs a column, or 2.0 ms per chunk that computes all 4,096 columns. That is 3x to 5x. **Bar 4x, bare**, checked at Phases 3 and 4 | Phase 4's `reading::generation`, RTX host, quiet-gated |
+| §5 generation per chunk, the canyon | The terraced canyon read 0.54 to 0.85 ms per chunk, ruins off, over 1,232 chunks (0114's log). Per column, the eroded canyon adds about 4 octaves x 30 ns of gradient noise, plus erosion of about 4 octaves x 9 cells x 10 ns = 360 ns, for about 0.5 µs a column, or 2.0 ms per chunk that computes all 4,096 columns. That is 3x to 5x. **Phase 3 read** 165 ns for the 4 octaves and 870 to 1,150 ns for 3 erosion octaves (loaded), 27 hashed lookups a column among them; its cost pass and ratio check answer it. **Bar 4x, bare**, a ratio in one batch, checked at Phases 3 and 4 | Phase 4's `reading::generation`, RTX host, quiet-gated |
 | §5 residency to idle | The canyon read 21.7 s plain (loaded), and the eroded one scales with the generation ratio on surface chunks only. A reading | Phase 4, Phase 7 |
-| §5 generation, the mountains | The bound's band is `64 + 2 * (L * 45 + A_hi)` voxels. With a composed slope `L` of 2 and `A_hi` of 50, that is about 344 voxels, or 5.4 chunk layers that compute columns out of about 140, so about 96 % of a column's chunks are `Uniform` without work. A surface chunk costs about 2.7 ms (the erosion and about 8 octaves). A reading | Phase 7 |
+| §5 generation, the mountains | The bound's band is `64 + 2 * (L * 45 + A_hi)` voxels. With a composed slope `L` of 2 and `A_hi` of 50, that is about 344 voxels, or 5.4 chunk layers that compute columns out of about 140, so about 96 % of a column's chunks are `Uniform` without work. A surface chunk costs about 2.7 ms (the erosion and about 8 octaves). **Phase 3 read the hills' limit at 6.57, not 2,** and a band 14x the footprint's true span: the limit sums every octave's worst slope. So `L` here is a floor, and most chunks in the band compute 4,096 columns to find themselves uniform. Phase 7 reads that share; if those chunks outweigh the surface ones, the lever is the footprint's exact lowest and highest column, computed once and shared by its layers (exhaustive, so still no sampled maximum), by amendment then. A reading | Phase 7 |
 | §3 mirror, the mountains | Surface per unit of ground grows by `1 / cos(slope)`: x1.15 at 30 degrees, more on cliffs. Projected x1.2 to x1.5 the hills' 0.30 GB live at the same radii; a guess | Phase 7 `world_budget --source mountains --stream` |
 | §2 frame, the mountains at Floor | Not projected (the far field's march over tall relief is new). A reading, with the dump's scopes against `--source outdoor` | Phase 7 |
 | §6 determinism | new vectors: 2D and 3D noise, the curve, the erosion, the eroded canyon, the mountains, each on both CI arms | Phases 1 to 4, 7 and 9 |
@@ -556,6 +583,15 @@ Plan 0035's fitted fog hides, and what the backlog's fifth level would extend.
   0113 rule), no trees on the mountains, and no 3D density with overhangs. The 3D noise
   ships for later.
 - No GPU generation, and no float noise anywhere a vector pins.
+
+## Amendments
+
+An amendment rewrites its phase in place and leaves a row here; its reasoning is in the
+readings log.
+
+| date | who | phase | what changed |
+|---|---|---|---|
+| 2026-12-04 | architect | 3, 4, 7, Budgets | Phase 3 gains a cost pass (pivots held per cell, then `i64` weights) and its done-when 6 becomes a same-batch ratio with the fallback order; the derivative test's stencil is +-2; octave rotation moves to Phase 4's eroded shape; Phase 7 reads the bound's wasted chunks. |
 
 ## Implementation log
 
@@ -766,7 +802,9 @@ the fog; it does not judge the horizon or the peaks whole.
   far limit) window around the valley spawn, sampled every 64 columns (640 x 640 = 409,600
   columns), the highest surface minus the lowest is at least `0.8 x RELIEF` (12,000 voxels at
   15,000). A 2 km window holds about half a `2^15` cell, which may not reach a peak.
-- **Done when 6** gains three readings: the census of the mountains per clip level, at levels 1
+- **Done when 6** gains a reading for the bound's looseness (Budgets): of the chunks that
+  compute columns, the share that come out uniform, and their time against the surface chunks'.
+- **Done when 6** also gains three readings: the census of the mountains per clip level, at levels 1
   to 3 and at 4 if Plan 0033 kept it (clip chunks by kind, `Cells` against the reservation of
   4,096 records a level, bytes a level); the bound's mean band in layers against 6.8 to 8.2;
   and this section's five-level table recomputed from those readings in the log, marked a
