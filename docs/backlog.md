@@ -125,9 +125,9 @@ videos' first camera path, or when the owner asks for a trailer.
   ADR-0095 (proposed); leaves with the spike's pick.
 - **LOD-only chunks pay the whole decoration pass**: Plan 0124 (a `WorldSource` LOD hook, ADR
   owed); readings in `docs/plans/logs/0121.md`.
-- **Weather thickens the haze**: Plan 0036's "Amended 2026-12-02 (owner, video reviews)".
-- **The view's end: a haze fitted to the far limit**: Plan 0035's "Amended 2026-12-02", brief 5a.
-- **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's "Amended 2026-12-02".
+- **Weather thickens the haze**: Plan 0036's Decision, the weather haze (amended 2026-12-02).
+- **The view's end: a haze fitted to the far limit**: Plan 0035's brief 5a in Phase 5 (amended 2026-12-02).
+- **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's Phases 3 and 4 (amended 2026-12-02).
 - **The view distance shown in metres**: Plan 0073's "Amended 2026-12-02 (owner, Far Lands
   review)", Phase 3.
 - **The perf and memory pages as ranked top passes and pools used of capacity**: Plan 0118
