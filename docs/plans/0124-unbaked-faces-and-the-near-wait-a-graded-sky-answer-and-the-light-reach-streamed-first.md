@@ -437,9 +437,9 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the per-part spike and the workers' pace | dev | done; verdict: parts named (roots by ms; leaves, trunk and scaffold, thin branches by surface bricks), to the architect; deviations in Notes | committed with this row |
-| 2: the no-record reading and today's baseline | dev | done; stop rule fired (black where lit 0.2382 at G2, 0.3750 at G3, of the landed rows), to the architect; deviations in Notes | committed with this row |
-| 3: the sky chain and the graded horizon as arms | dev | not started | |
+| 1: the per-part spike and the workers' pace | dev | done; verdict: parts named (roots by ms; leaves, trunk and scaffold, thin branches by surface bricks), to the architect; deviations in Notes | 613b8cc3 |
+| 2: the no-record reading and today's baseline | dev | done; stop rule fired (black where lit 0.2382 at G2, 0.3750 at G3, of the landed rows), to the architect; deviations in Notes | 280d2451 |
+| 3: the sky chain and the graded horizon as arms | dev | done (exploration, under the amendment of 2026-12-04); candidate by the rule: `parents held`; floor stop not fired; the landing bar and the held-change line read over, to the architect; deviations in Notes | committed with this row |
 | 4: the light reach streamed first, the loading screen | dev | not started | |
 | 5: the near set at Chebyshev 1, and the flight | dev | not started | |
 | 6: the owner's window | human | not started | |
@@ -485,6 +485,31 @@ Readings: [`logs/0124.md`](logs/0124.md).
   pitch (270, -15) were picked from four probe stills; DW's dig landed before frame 60 at
   `--dig-at 30` and was re-read at `--dig-at 58` (0 rows both times). The CPU unit test lives
   in the module (`run::no_record::tests::figures_by_hand`).
+
+- Phase 3 deviations: files beyond the list: `crates/svet-render/src/horizon.rs` (the Rust
+  mirror of the walk and the graded form, compiled for the tests alone), `src/layout_tests.rs`
+  (its constants checked against the shaders), `src/frame/compose.rs` (the prelude's rows),
+  `src/settings/fields.rs` (the re-exports), `apps/flythrough/src/hud/modes/sky_words.rs` (new:
+  `hud/modes.rs` stood at its 1 200-line cap, `write_key_far` moved there beside the new
+  words), `apps/flythrough/src/run/no_record.rs`, `run/frame.rs`, `run/hud_live_tests.rs`,
+  `cli/mod.rs`, `cli/tests/outdoor.rs` (the rig's arms and steps, the flags' wiring and
+  tests). `frame/settings.rs` at its cap: the `LIGHTING2_*` bits and `flags2` moved to
+  `frame/settings/sky_light.rs`; the arm takes `Params::lighting2` bits 7 to 9, the hold bit 10.
+  No key: the debug page's `no record sky` (cycles the arm) and `no record hold`; their row
+  text is `sky n/r chain held` (no colon); the menu's palette types no `/`, so the names spell
+  it out. The default hold is `seeded` (`binary seeded` is today's picture); `binary held` is
+  the column held. Under the `parent` missing-light mode no arm holds (the mode's exclusion
+  kept). The source word rides the moments' w over 32, not 16 (words 7 to 11 added). The
+  reset pair's seed weight picks SEED_COLUMN by "no record" instead of "no estimate" (the same
+  pixels before the arms). At a record pixel with no history inside a landing's source fade the
+  pair's r now holds the faded visibility (the shown value the reading reads); with light
+  history on that r is the next frame's history. The rig: `--read-no-record-arms` (the five
+  arms drawn on frame F's one state before its own encode), `--read-no-record-steps` (every
+  drain frame read; `.steps.tsv` beside the rows), the drained read at F's jitter phase. OH and
+  FF at F 60 read 0 and 3 rows; F 5 reads (FF5, OH5) are added beside them. The landing line
+  and the held-change line read over their bars (readings log); not split. The CPU
+  horizon test of the wall reads the facing half's terms under 1e-3 and the whole at the two
+  sectors along the wall, 0.0381.
 
 ### Close triggers
 

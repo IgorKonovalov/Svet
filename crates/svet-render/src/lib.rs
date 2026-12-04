@@ -27,6 +27,8 @@ mod frame;
 mod fsr2;
 mod gpu_util;
 mod gpu_world;
+#[cfg(test)]
+mod horizon;
 pub mod hud;
 #[cfg(test)]
 mod layout_tests;

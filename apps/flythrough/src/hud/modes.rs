@@ -800,21 +800,6 @@ impl Modes {
         };
     }
 
-    /// The key light's far source in words, as the banner names it where it is not the
-    /// default (`key far baked, key far mix blend`): `key far ray, `, `key far column, `, or
-    /// `key far baked, key far mix step, `; empty for the default.
-    pub fn write_key_far(&self, out: &mut String) {
-        let l = &self.lighting;
-        let d = svet_render::settings::Lighting::default();
-        if (l.key_far, l.key_far_mix) == (d.key_far, d.key_far_mix) {
-            return;
-        }
-        let _ = write!(out, "key far {}, ", l.key_far.name());
-        if l.key_far_mix != d.key_far_mix {
-            let _ = write!(out, "key far mix {}, ", l.key_far_mix.name());
-        }
-    }
-
     /// The light's resolution and its filters in words, as the aliasing row names them:
     /// `store read face, weights normal, lighting half`.
     pub fn write_filter_words(&self, out: &mut String) {
@@ -861,6 +846,7 @@ impl Modes {
             let _ = write!(out, ", sky rays {}, ", l.sky_rays);
             out.push_str(self.leaf_shadow.words());
             self.write_key_far(out);
+            self.write_no_record(out);
             if l.key_cover != svet_render::settings::KeyCover::default() {
                 let _ = write!(out, "key cover {}, ", l.key_cover.name());
             }
@@ -1196,5 +1182,6 @@ impl std::fmt::Display for LampWords {
     }
 }
 
+mod sky_words;
 #[cfg(test)]
 mod tests;

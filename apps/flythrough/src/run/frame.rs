@@ -562,6 +562,7 @@ impl Run {
             return Flow::Exit;
         }
         self.configure_frame(gpu, dt, hud);
+        self.no_record_arms(gpu);
         let Some(gfx) = self.gfx.as_mut() else {
             return Flow::Exit;
         };

@@ -80,6 +80,12 @@ pub struct OutdoorArgs {
     /// `--read-no-record F`: the frame whose no-record pixels `Run::no_record_step` reads
     /// against their records after the drain (headless only).
     pub(crate) read_no_record: Option<u32>,
+    /// `--read-no-record-arms`: at frame F the lighting drawn once per no-record arm on the one
+    /// state, each arm's `e` beside the run's (`run::no_record`).
+    pub(crate) read_no_record_arms: bool,
+    /// `--read-no-record-steps`: every frame of the drain read, for the rows' one-frame changes
+    /// while unbaked and at their landing.
+    pub(crate) read_no_record_steps: bool,
     /// `--sky-anchor N|none`: the auto exposure's ceiling anchored `N` EV over the sunlit
     /// ground's exposure while a sky is set (`AutoExposure::sky_anchor_ev`), `Some(None)` for
     /// none; unset, the preset's (`svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_EV`).
@@ -115,6 +121,12 @@ pub struct OutdoorArgs {
     /// `--key-cover off|ray`: the source that adds the key light back where
     /// the horizon reads shadow (`Lighting::key_cover`).
     pub(crate) key_cover: svet_render::settings::KeyCover,
+    /// `--no-record-sky binary|chain|parents|horizon|floor`: the sky visibility a face with no
+    /// record shows (`Lighting::no_record_sky`).
+    pub(crate) no_record_sky: svet_render::settings::NoRecordSky,
+    /// `--no-record-hold held|seeded`: held with no sky ray, or the ray seeded from it
+    /// (`Lighting::no_record_hold`).
+    pub(crate) no_record_hold: svet_render::settings::NoRecordHold,
 }
 
 impl OutdoorArgs {
@@ -622,18 +634,48 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
 /// The section's flags of the key light on a cube face (Plan 0100): the source that adds it back
 /// under cover.
 fn key_face_flags() -> Vec<Flag<Parsing>> {
-    vec![Flag::value(
-        &["--key-cover"],
-        "off|ray",
-        "the source that adds the key light back on a cube face where its horizon reads \
+    vec![
+        Flag::value(
+            &["--key-cover"],
+            "off|ray",
+            "the source that adds the key light back on a cube face where its horizon reads \
                  shadow, the larger of the two shown: one ray from the face's centre toward \
                  the sun's disc centre, near [off]",
-        |p: &mut Parsing, v| {
-            p.args.outdoor.key_cover =
-                v.named(svet_render::settings::KeyCover::from_name, "off or ray")?;
-            Ok(())
-        },
-    )]
+            |p: &mut Parsing, v| {
+                p.args.outdoor.key_cover =
+                    v.named(svet_render::settings::KeyCover::from_name, "off or ray")?;
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--no-record-sky"],
+            "binary|chain|parents|horizon|floor",
+            "the sky visibility a face whose chunk holds no record shows (ADR-0103): the column \
+                 test's 0 or 1; the neighbours' summaries, the parents', then the graded \
+                 column horizon; the parents then the horizon; the horizon alone; the chain \
+                 then a fixed 0.3 [binary]",
+            |p: &mut Parsing, v| {
+                p.args.outdoor.no_record_sky = v.named(
+                    svet_render::settings::NoRecordSky::from_name,
+                    "binary, chain, parents, horizon or floor",
+                )?;
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--no-record-hold"],
+            "held|seeded",
+            "that value shown with no sky ray until the record lands (the landing faded under \
+                 --source-fade on), or the sky ray cast and seeded from it [seeded]",
+            |p: &mut Parsing, v| {
+                p.args.outdoor.no_record_hold = v.named(
+                    svet_render::settings::NoRecordHold::from_name,
+                    "held or seeded",
+                )?;
+                Ok(())
+            },
+        ),
+    ]
 }
 
 /// The section's flags after the sky's light at a hit: the slow adapter's two levers on the
@@ -705,6 +747,25 @@ fn no_record_flags() -> Vec<Flag<Parsing>> {
             |p: &mut Parsing, v| {
                 p.args.read_no_record_rows = Some(v.text.into());
                 Ok(())
+            },
+        ),
+        Flag::switch(
+            &["--read-no-record-arms"],
+            "with --read-no-record: at frame F draw the lighting once per no-record sky arm \
+                 (binary seeded; chain, parents, horizon and floor held) on the one state, the \
+                 queue and the stream not stepped between them, and print every arm's five \
+                 figures over the same rows",
+            |p: &mut Parsing| {
+                p.args.outdoor.read_no_record_arms = true;
+            },
+        ),
+        Flag::switch(
+            &["--read-no-record-steps"],
+            "with --read-no-record: read the rows every frame of the drain and print the \
+                 largest one-frame change of the shown visibility while a row stays unbaked \
+                 and at its landing, against |e - r| / 16 + 2 / 255",
+            |p: &mut Parsing| {
+                p.args.outdoor.read_no_record_steps = true;
             },
         ),
     ]
@@ -858,6 +919,10 @@ impl OutdoorArgs {
     pub(crate) fn check_read_no_record(&self, headless: bool, rows: bool) -> Result<(), String> {
         if self.read_no_record.is_some() && !headless {
             return Err("--read-no-record reads a headless run; it needs --headless".to_owned());
+        }
+        if (self.read_no_record_arms || self.read_no_record_steps) && self.read_no_record.is_none()
+        {
+            return Err("--read-no-record-arms and -steps read beside --read-no-record".to_owned());
         }
         if rows && self.read_no_record.is_none() {
             return Err(

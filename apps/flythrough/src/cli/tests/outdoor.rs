@@ -201,10 +201,22 @@ fn the_no_record_reading_is_headless_only() {
         r.read_no_record_rows.as_deref(),
         Some(std::path::Path::new("rows.tsv"))
     );
+    assert!(!r.outdoor.read_no_record_arms && !r.outdoor.read_no_record_steps);
+    let r = parse_args_from(argv(&[
+        "--headless",
+        "--read-no-record",
+        "60",
+        "--read-no-record-arms",
+        "--read-no-record-steps",
+    ]))
+    .unwrap();
+    assert!(r.outdoor.read_no_record_arms && r.outdoor.read_no_record_steps);
     for bad in [
         &["--read-no-record", "60"][..],
         &["--headless", "--read-no-record-rows", "rows.tsv"],
         &["--headless", "--read-no-record", "soon"],
+        &["--headless", "--read-no-record-arms"],
+        &["--headless", "--read-no-record-steps"],
     ] {
         assert!(parse_args_from(argv(bad)).is_err(), "{bad:?}");
     }
@@ -942,4 +954,53 @@ fn eye_places_the_outdoor_camera() {
     assert!(parse_args_from(argv(&["--eye", "1,2,3,4"])).is_err());
     assert!(parse_args_from(argv(&["--eye", "1,2,3,4,90"])).is_err());
     assert!(parse_args_from(argv(&["--eye", "1,2,x,4,5"])).is_err());
+}
+
+/// Plan 0124 Phase 3: `--no-record-sky` and `--no-record-hold` reach the lighting, binary seeded
+/// unless named, which the lighting row leaves out; a named arm shows there as `sky n/r chain
+/// held, `, and the debug page's `no record sky` cycles the arm; an unknown arm is refused.
+#[test]
+fn no_record_arms_reach_the_lighting_and_the_row() {
+    use crate::hud::HudRow;
+    use svet_render::settings::{NoRecordHold, NoRecordSky};
+    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
+    let l = r.start_lighting();
+    assert_eq!(
+        (l.no_record_sky, l.no_record_hold),
+        (NoRecordSky::Binary, NoRecordHold::Seeded)
+    );
+    assert!(!r.start_modes(0.0).row(HudRow::Lighting).contains("sky n/r"));
+    for arm in NoRecordSky::ALL {
+        let r = parse_args_from(argv(&[
+            "--source",
+            "outdoor",
+            "--no-record-sky",
+            arm.name(),
+            "--no-record-hold",
+            "held",
+        ]))
+        .unwrap();
+        let l = r.start_lighting();
+        assert_eq!(
+            (l.no_record_sky, l.no_record_hold),
+            (arm, NoRecordHold::Held)
+        );
+        let row = r.start_modes(0.0).row(HudRow::Lighting);
+        assert!(
+            row.contains(&format!("sky n/r {} held, ", arm.name())),
+            "{row}"
+        );
+    }
+    assert!(parse_args_from(argv(&["--no-record-sky", "column"])).is_err());
+    assert!(parse_args_from(argv(&["--no-record-hold", "both"])).is_err());
+    let tog = crate::toggles::TOGGLES
+        .iter()
+        .find(|t| t.name == "no record sky")
+        .expect("the no record sky toggle");
+    let mut m = parse_args_from(argv(&["--source", "outdoor"]))
+        .unwrap()
+        .start_modes(0.0);
+    (tog.flip)(&mut m, 0.0);
+    assert_eq!(m.lighting.no_record_sky, NoRecordSky::Chain);
+    assert_eq!((tog.get)(&m), "sky n/r chain seeded");
 }

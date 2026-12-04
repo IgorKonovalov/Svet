@@ -1064,6 +1064,24 @@ pub static TOGGLES: &[Toggle] = &[
         |m| format!("key cover {}", m.lighting.key_cover.name()),
         |m| m.lighting.key_cover = m.lighting.key_cover.next()
     ),
+    diag!(
+        "no record sky",
+        |m| format!(
+            "sky n/r {} {}",
+            m.lighting.no_record_sky.name(),
+            m.lighting.no_record_hold.name()
+        ),
+        |m| m.lighting.no_record_sky = m.lighting.no_record_sky.next()
+    ),
+    diag!(
+        "no record hold",
+        |m| format!(
+            "sky n/r {} {}",
+            m.lighting.no_record_sky.name(),
+            m.lighting.no_record_hold.name()
+        ),
+        |m| m.lighting.no_record_hold = m.lighting.no_record_hold.next()
+    ),
     Toggle {
         press: Press::Menu,
         name: "time",
