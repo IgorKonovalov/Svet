@@ -1,26 +1,10 @@
 # 0123: Terrain primitives: integer gradient noise with derivatives and a fixed-point curve in `svet-world`, erosion in `apps/`, proved on the canyon, then a mountain trial
 
-> **Status:** in-progress (2026-12-04; Phases 1-3 landed). **Amended 2026-12-02 (owner): 1.5 km
-> of relief**; Part B's errata are this file's last two sections.
-> **Guesses (each one the owner can overturn at the go):**
-> - **Shape:** one plan in two parts. Part A (Phases 1 to 6) is the primitives, the erosion
->   filter and the canyon. It merges into main after a mid-plan review, as Plan 0033's world
->   half did. Part B (Phases 7 to 9) is the mountain trial and waits on its blockers (question 1).
-> - **The canyon:** the primitives arrive as an opt-in shape, `--canyon eroded`. Plan 0114's
->   terraced canyon stays the default, byte for byte, until the owner's window picks
->   (question 2).
-> - **Home:** a new library crate `apps/terrain` holds the consumer-side recipes, the erosion
->   filter, the relief preview and the mountain source (question 3).
-> - **Relief:** 800 m from valley floor to peak (question 4).
-> - **Generation bar:** the eroded canyon costs at most 4x the terraced canyon per chunk
->   (question 5). It is a guess from the arithmetic under Budgets, and Phase 3's reading may
->   move it by amendment.
-> - **Erosion:** a clean reimplementation from runevision's published description, or none
->   (owner, 2026-11-28). The dev never opens the MPL-2.0 sources.
-> - **3D noise** lands in Phase 2, though the mountain is a heightfield. It is small, and it
->   is what caves and overhangs will ask for.
-> - **The curve** is both piecewise linear (the backlog's polyline) and monotone cubic, since
->   the owner wants a smooth look and the linear form creases at every knot.
+> **Status:** in-progress (2026-12-04)
+> **Shape (owner, 2026-12-02):** one plan in two parts. Part A (Phases 1 to 6: the primitives,
+> the erosion filter, the canyon) merges into main after a mid-plan review. Part B (Phases 7
+> to 9: the mountain trial, 1.5 km of relief) waits on its blockers. The owner's questions and
+> answers are this file's last section.
 > **Created:** 2026-12-02
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md) (terrain stays the game's
 > `WorldSource`; the engine supplies mechanisms)
@@ -36,14 +20,10 @@
 > [the terrain reading](../references/procedural-terrain-and-vegetation.md) (gaps 2, 3 and 6,
 > the owner's 2026-11-28 answers) and from the backlog's "Terrain noise gaps", "A two-stage
 > world source" (the remap and decoration by slope) and "A mountain source in the testbed".
-> **Starts after:** the current lanes (owner). **Phases 1 to 3** touch `svet-world` and a
-> new `apps/terrain`, and branch from main. **Phase 4** needs `apps/ruins`. Plan 0114 sits on
-> `plan-0114`, stacked under the world lane (0115, 0121, 0116, 0122), and is not on main. If
-> 0114 has not merged when Phase 3 ends, the lane merges the world lane's tip at that point
-> (a merge, never a rebase). **Phases 7 to 9** wait on Plan 0033's render half and Plan
-> 0035's brief 5a on main (owner, 2026-12-02, the landscapes review). Phase 4 serialises with
-> 0114 Phase 6 and Plan 0120 on the fly-through's `cli/*`, and Phase 7 does the same on
-> `scene.rs` and `setup.rs`.
+> **Starts after:** **Phase 4** needs `apps/ruins` (Plan 0114, in the lane's tree).
+> **Phases 7 to 9** wait on Plan 0033's render half and Plan 0035's brief 5a on main (owner,
+> 2026-12-02, the landscapes review). Phase 4 serialises with 0114 Phase 6 and Plan 0120 on
+> the fly-through's `cli/*`, and Phase 7 does the same on `scene.rs` and `setup.rs`.
 > **Exploration (lane rules 2b):** Phases 3, 4 and 7 are exploration, gated by the owner's
 > windows in Phases 5 and 8. Every phase lands its CPU tests of data, determinism and API.
 > The goldens wait for Phases 6 and 9.
@@ -66,8 +46,10 @@ The proof comes in two steps.
 1. **The canyon.** Plan 0114's canyon gains an eroded shape behind `--canyon eroded`, and the
    owner judges it against the terraced one in a window.
 2. **The mountains.** After Plan 0033's render half and Plan 0035's haze, `--source
-   mountains` gives the testbed 800 m of relief with rock on steep faces and snow above a line.
-   The far field, the fitted fog and low cloud need that much relief to be judged.
+   mountains` gives the testbed 1.5 km of relief (owner; the draft had 800 m) with rock on
+   steep faces and snow above a line. The far field, the fitted fog and low cloud need that
+   much relief to be judged. The peaks stand whole only with a fifth clip level, a plan of
+   its own, which Phase 8b waits on.
 
 ## Context & problem
 
@@ -98,6 +80,9 @@ integer gradient noise with a quintic fade and analytic Q16 derivatives, in 2D a
 published slope bound. `Curve` is a fixed-point remap, linear or monotone cubic, optionally
 repeating, that returns its slope and bounds its output over an interval. Both sit beside
 `ValueNoise`, and nothing migrates off `ValueNoise` here.
+The 3D form ships though the mountain is a heightfield: it is small, and it is what caves and
+overhangs will ask for. The curve is both piecewise linear (the backlog's polyline) and
+monotone cubic, since the owner wants a smooth look and the linear form creases at every knot.
 
 Everything composed from them is the consumer's, in a new `apps/terrain` crate: fBm recipes,
 warp, the erosion filter, the column bound and the mountain source. The erosion filter is
@@ -330,35 +315,56 @@ flowchart LR
 
 ### Phase 4: The canyon on the primitives, as an opt-in shape (exploration)
 - **Owner skill:** dev
-- **What:** `RuinsSource` gains `shape: CanyonShape::{Terraced, Eroded}`, `Terraced` by
-  default, so every Plan 0114 vector and golden holds byte for byte. `Eroded` takes:
-  - the same octave cells and amplitudes through `fbm2`, and the channel from `GradientNoise`
-    (the same cells);
-  - every octave after the first rotated: `Octave` gains `rotated`, which samples
-    `(3x + 4y, -4x + 3y)` at four times the cell (an exact integer rotation; the octave's
-    wavelength is 0.8 of its cell) and carries the gradient back through the matrix;
-    `ColumnBound` takes 5/4 of such an octave's slope. The hills stay unrotated, bit for bit.
-    The relief of the canyon's octaves both ways goes to the log;
-  - the erosion before the terraces;
-  - the terraces from a repeating `Curve`: a flat tread and a riser whose steepness is a
-    constant, linear or smooth, kept for the window;
-  - the lake, berm and bowl rules of `canyon.rs` unchanged;
-  - the coarse path, the `Column::coarse` rule at the cell's test column, with the eroded
+- **What:** `Canyon` gains `shape: CanyonShape::{Terraced, Eroded { strength }}` (`Copy`;
+  `RuinsSource` sets it), `Terraced` by default, so every Plan 0114 vector and golden holds
+  byte for byte. `Eroded` is a field of its own (`GradientNoise`, so its hills and channel
+  lie elsewhere than the terraced ones); its raw height is a base plus the erosion:
+  - **The base,** a `Height2`: `BASE_Z` plus `fbm2` over the same octave cells and amplitudes,
+    less the channel's carve. The channel is `channel`'s rule on two `GradientNoise` octaves
+    (the same cells and salts); its gradient is the chain rule's, zero outside the channel
+    and on its floor.
+  - **Rotation:** every octave of the `fbm2` after the first is rotated. `Octave` gains
+    `rotated`, which samples `(3x + 4y, -4x + 3y)` at four times the cell (an exact integer
+    rotation; the octave's wavelength is 0.8 of its cell) and carries the gradient back
+    through the matrix; `ColumnBound` takes 5/4 of such an octave's slope. The hills stay
+    unrotated, bit for bit. The relief example draws the canyon's octaves both ways
+    (`--octaves hills|canyon|canyon-rotated`), and the PNGs go to the log.
+  - **The erosion:** `Erosion::hills(seed, strength)` over the base, before the terraces.
+    `--canyon eroded` is strength 2 (at 1 the hills' relief read as off; a guess).
+  - **The pivots:** a column function has no walker to carry an `Eroder`. `terrain` splits
+    the pivot store out of `Eroder` as `Pivots` (the map and the held 3 x 3), and `canyon.rs`
+    keeps one in a `thread_local!`, tagged with the `(seed, strength)` that filled it and
+    cleared whole when the tag differs or it passes 4,096 pivots (about 0.3 MB a thread, a
+    guess from a pivot's 40 bytes and its key's 24). A pivot is a pure function of the seed,
+    the shape and its cell, so the store changes no result. The base never reads the store
+    (no re-entry). `Canyon` stays `Copy`; `column_in`'s signature and `sites.rs` do not move.
+  - **The terraces** from a repeating `Curve` of period and rise `RISER`: a flat tread, then
+    a riser (its width and kind, linear or smooth, constants kept for the window), monotone,
+    with `eval(k * RISER).0 == k * RISER`, so `eval(x) <= x` like the floor it replaces.
+  - **The lake, berm and bowl rules of `canyon.rs` unchanged,** over the eroded raw height.
+    A lake's level stays `terrace(rim)`, a multiple of `RISER`, so the berm's ground
+    (`eval(max(raw, level))`) is at least the level. The sites are a hash of the seed and the
+    region: the same centres and radii in both shapes, their levels differ.
+  - **`Z_LOW` and `Z_HIGH` become the shape's:** `Eroded`'s widen by `max_delta` in voxels.
+    The coarse path's `Uniform` answers and the preview's grey scale read them.
+  - **The coarse path,** the `Column::coarse` rule at the cell's test column, with the eroded
     column function.
 
   The fly-through takes `--canyon terraced|eroded` and the banner shows it; the testbed toggle
   shows its mode. The preview takes `--canyon`.
-- **Files touched:** `apps/ruins/Cargo.toml` (depends on `terrain`), `apps/ruins/src/canyon.rs`,
-  `apps/ruins/src/lib.rs`, `apps/ruins/src/preview.rs`, `apps/ruins/examples/preview.rs`,
-  `apps/ruins/tests/canyon.rs`, `apps/ruins/tests/far_field.rs`, `apps/ruins/tests/ruins.rs`,
-  `apps/flythrough/src/cli/parse.rs`, `apps/flythrough/src/cli/mod.rs`,
-  `apps/flythrough/src/cli/tests.rs`, `apps/flythrough/src/setup.rs`, `docs/flythrough.md`.
+- **Files touched:** `apps/terrain/src/{fbm,bound,erosion,relief}.rs`,
+  `apps/terrain/examples/relief.rs`, `apps/terrain/tests/{erosion,bound}.rs`,
+  `apps/ruins/Cargo.toml` (depends on `terrain`), `apps/ruins/src/{canyon,lib,preview}.rs`,
+  `apps/ruins/examples/preview.rs`, `apps/ruins/tests/{canyon,far_field,ruins}.rs`,
+  `apps/flythrough/src/cli/{parse,mod,tests}.rs`, `apps/flythrough/src/setup.rs`,
+  `docs/flythrough.md`. Not `apps/ruins/src/sites.rs`: if it must change, the lane stops
+  with that.
 - **Done when:**
   1. Plan 0114's tests run over both shapes, parameterised:
      - `the_canyon_is_the_same_in_any_order` (about 2 s each), with a new 8-chunk vector for
-       `Eroded` on both arms, and `Terraced`'s vector unchanged;
-     - `the_lake_fills_to_its_level` (under 1 s);
-     - `no_ruin_voxel_floats` (about 3 s);
+       `Eroded` on both arms, and `Terraced`'s vector unchanged. Its 4-thread arm is the
+       thread-local store's order check;
+     - `the_lake_fills_to_its_level` (under 1 s) and `no_ruin_voxel_floats` (about 3 s);
      - `coarse_cells_sit_within_a_cell_of_the_downsample` (about 5 s; levels 1 to 3; Plan 0114
        Phase 3's bar and its flattened-margin exemption, the exempt cells counted and
        printed);
@@ -366,14 +372,29 @@ flowchart LR
 
      `a_terrace_riser_is_at_least_the_minimum` stays `Terraced`'s alone, because the eroded
      riser is a slope by design.
-  2. `the_eroded_canyon_keeps_its_band` (CPU, under 1 s): over 256 x 256 columns at seed 1,
-     every eroded column's raw height (before the terraces) differs from the terraced shape's
-     raw height by at most `Erosion::max_delta()` plus the difference of the two noises'
-     amplitude sums, which is zero with equal amplitudes. The canyon keeps its layout, so a
-     lake site still lies in a basin.
-  3. `flythrough --source ruins --canyon eroded --shot lake --headless --frames 20` exits 0,
+  2. `the_eroded_canyon_keeps_its_band` (CPU, under 1 s, exact): over 256 x 256 columns at
+     seed 1, at strengths 1 and 3, the eroded raw height (before the lakes and the terraces)
+     differs from the same shape's base by at most `Erosion::max_delta()` (12 and 36 voxels),
+     with zero exceptions, and by over half of it somewhere. Every column's ground lies in
+     the shape's `[Z_LOW, Z_HIGH]`. Nothing compares `Eroded` with `Terraced`: they are
+     independent noise fields.
+  3. `an_eroded_lake_is_held` (CPU, under 1 s, exact): for the first lake at seed 1 under
+     `Eroded`, the centre column's ground is at most `level - LAKE_DEPTH`; every column of
+     the berm ring has its ground at or over the level; every fourth column of the disc whose
+     ground is under the level has its water at the level.
+  4. `the_pivot_store_changes_no_column` (CPU, under 1 s, exact, in `canyon.rs`): 1,024
+     seeded columns within +-100,000 voxels (far apart, so the store passes its cap and
+     clears) read through `Canyon::column` equal the same columns each read with a fresh
+     `Pivots`; columns of seeds 1 and 2 read alternately on one thread equal each seed's read
+     alone (the tag's bite).
+  5. In `apps/terrain` (CPU, under 1 s each): the rotated canyon octaves' gradient is the
+     derivative, a case of `the_erosion_gradient_is_the_derivative`'s check with its
+     tolerance and no erosion; `the_bound_brackets_every_column` gains the rotated canyon
+     octaves with the erosion; `erosion_is_pinned` holds unchanged (the hills and `Pivots`
+     move no bit).
+  6. `flythrough --source ruins --canyon eroded --shot lake --headless --frames 20` exits 0,
      and its mode text names `canyon eroded`.
-  4. **Readings** (Plan 0114's `reading::generation`, release, one thread, exclusive perf
+  7. **Readings** (Plan 0114's `reading::generation`, release, one thread, exclusive perf
      lock, quiet-gated, RTX host):
      - ms per chunk for `Terraced` and `Eroded`, with the ruins on and the overgrowth off and
        on;
@@ -418,7 +439,9 @@ flowchart LR
 - **What:** `terrain::MountainSource`. Its height is built in four steps:
   1. A low-frequency massif field (`GradientNoise` at cell `2^15`, 3.3 km) through a `Smooth`
      curve gives the base: valley floors near `VALLEY_Z`, and peaks up to `VALLEY_Z +
-     RELIEF`, with `RELIEF` 8,000 voxels (800 m).
+     RELIEF`, with `RELIEF` 15,000 voxels (1.5 km; owner, 2026-12-02), the floor of the range
+     Phase 8b picks in. The relief example also renders the height with the massif at cell
+     `2^16` (PNGs in the readings log; an arm, not a setting), for Phase 8's pick.
   2. Ridged octaves (`32767 - |n|`) add ridges and spires.
   3. Slope-damped `fbm2` adds detail.
   4. The erosion filter runs at the canyon's picked strength.
@@ -453,10 +476,13 @@ flowchart LR
      `hi` layer, a chunk the bound answers `Uniform` equals its full generation. Only the
      layer next to the band on each side is generated in full, because the bound's claim for
      layers farther out follows from the exact heights of the footprint, which the test also
-     checks against `[lo, hi]`.
-  3. `the_relief_reaches_its_target` (CPU, about 1 s): over a 20,480-column (2,048 m) window
-     around the valley spawn, sampled every 32 columns (640 x 640 = 409,600 columns), the
-     highest surface minus the lowest is at least `0.8 * RELIEF` (6,400 voxels).
+     checks against `[lo, hi]`. Up to 8.2 plus 2 layers over 64 chunk columns is about 650
+     full chunks at about 2.7 ms, so 2 to 3 s.
+  3. `the_relief_reaches_its_target` (CPU, about 1 s): over a 40,960-column (4,096 m, level
+     5's far limit) window around the valley spawn, sampled every 64 columns (640 x 640 =
+     409,600 columns), the highest surface minus the lowest is at least `0.8 * RELIEF`
+     (12,000 voxels). A 2 km window holds about half a `2^15` cell, which may not reach a
+     peak.
   4. `snow_lies_above_the_line_on_gentle_slopes` (CPU, about 1 s): every snow voxel over the
      test 1's extent and a 4 x 4 x 2 extent at the `ridge` spawn has `z` of at least
      `SNOWLINE - 200` and its column's slope under `S_SNOW`, with zero exceptions. Every top
@@ -473,58 +499,68 @@ flowchart LR
        live;
      - the frame at Floor with `--profiler-dump` from the `valley` shot, ranked by
        `profile-top.mjs`: the frame total, the far-field scopes Plan 0033's render half names,
-       and the main thread's sync scope, each against the same run on `--source outdoor`.
+       and the main thread's sync scope, each against the same run on `--source outdoor`;
+     - the bound's looseness (Budgets): of the chunks that compute columns, the share that
+       come out uniform, and their time against the surface chunks'; the bound's mean band
+       in layers against Budgets' 6.8 to 8.2;
+     - the census of the mountains per clip level, at levels 1 to 3 and at 4 if Plan 0033
+       kept it: clip chunks by kind, `Cells` against the reservation of 4,096 records a
+       level, bytes a level; and Budgets' five-level table recomputed from those readings in
+       the log, marked a projection.
 
 ### Phase 8: The owner's mountain window
 - **Owner skill:** human
-- **What:** on Linux, the owner flies `--source mountains` at Floor, and at Rich with Plan
-  0033's fourth level if that plan kept it. He has Plan 0035's haze and its fitted fog on.
-  He judges the relief, the cliffs, the snowline, the erosion at this scale, and how far
-  peaks stand whole. He picks `RELIEF`, `SNOWLINE`, `S_CLIFF`, `S_SNOW` and the erosion
-  strength. He also says whether the backlog's "A horizon past 2 km" and the landscapes
-  review's clouds among peaks are wanted now.
-- **Done when:** the picks and the two verdicts are in the readings log (with the
-  `== owner note` lines read).
+- **What:** as soon as Plan 0033's render half and Plan 0035's brief 5a are on main, the
+  owner flies `--source mountains` on Linux at Floor, and at Rich with Plan 0033's fourth
+  level if that plan kept it, the haze and its fitted fog on. He judges the cliffs, the
+  snowline, the erosion at this scale and the relief inside the fog, and picks:
+  - `SNOWLINE`, `S_CLIFF`, `S_SNOW` and the erosion strength;
+  - the massif cell, `2^15` or `2^16`;
+  - whether the landscapes review's clouds among peaks are wanted now.
+
+  `RELIEF` stays 15,000 until Phase 8b. The horizon past 2 km is already answered (wanted,
+  owner 2026-12-02). **What this window cannot show:** at Floor no 1.5 km peak is whole from
+  the valley: the cut runs across every flank at 1,024 m, and the fitted fog hides it there.
+  From the `ridge` and `summit` shots the camera stands near the peaks' height, so
+  neighbouring peaks stand whole out to about 1 km at Floor and 2 km at Rich's fourth level.
+  The window does not judge the horizon or the peaks whole.
+- **Done when:** the picks and the clouds verdict are in the readings log, with the
+  `== owner note` lines read; the log says the peaks were judged fog-limited.
+
+### Phase 8b: The mountains seen whole
+- **Owner skill:** human
+- **Starts after:** the fifth-level plan (Risks) merges into main.
+- **What:** on Linux at Rich with five levels and the fitted fog at 4,096 m, the owner flies
+  `--source mountains` from the `valley`, `ridge` and `summit` shots. The dev sets `RELIEF` by
+  flag or constant at 15,000, 17,500 and 20,000 for the flight. He picks `RELIEF` in
+  `15,000..=20,000` and says whether the peaks stand whole and the level-5 band holds still.
+- **Done when:** the pick and the verdict are in the readings log, with the `== owner note`
+  lines read.
 
 ### Phase 9: The mountain picks as defaults, vectors and a golden
 - **Owner skill:** dev
-- **What:** the picks become `MountainSource`'s constants, its vectors are re-pinned, and a
-  golden is taken of the `valley` shot at Floor on lavapipe.
+- **Starts after:** Phase 8b, so `RELIEF` is final before any vector is pinned.
+- **What:** the picks of Phases 8 and 8b become `MountainSource`'s constants, its vectors are
+  re-pinned, and a golden is taken of the `valley` shot at Floor on lavapipe (three levels,
+  so it does not depend on the fifth).
 - **Files touched:** `apps/terrain/src/mountains.rs`, `apps/terrain/tests/mountains.rs`,
   `apps/flythrough/tests/gpu_mountains.rs` (new).
-- **Done when:** Phase 7's tests and vector pass on both CI arms at the picks, and
+- **Done when:** Phase 7's tests and vector pass on both CI arms at the picks
+  (`the_relief_reaches_its_target` at the picked `RELIEF`), and
   `gpu_mountains` passes at an SSIM floor of 0.98 (`--binaries gpu_mountains`). Its expected
   time on lavapipe is about 6 to 8 s, a guess from `gpu_ruins`' 6 s, since the far field adds
   clip chunks. If the first read is over 10 s, it is born `#[ignore = "soak"]` and disclosed.
 
 ## Data shapes
 
-```rust
-// illustrative
-pub struct GradientNoise { pub seed: u64, pub cell_log2: u32 }      // cell_log2 in 1..=20
-pub struct Sample2 { pub value: i32, pub grad: [i64; 2] }           // grad: Q16 units/voxel
-pub struct Sample3 { pub value: i32, pub grad: [i64; 3] }
-impl GradientNoise {
-    pub const MAX_SLOPE: i64 = /* derived in the doc comment */ 0;  // units per cell
-    pub fn sample2(&self, p: [i32; 2]) -> Sample2;
-    pub fn sample3(&self, p: [i32; 3]) -> Sample3;
-    pub fn corners2(&self, cell: [i32; 2]) -> [u8; 4];              // gradient indices
-    pub fn interpolate2(&self, corners: &[u8; 4], p: [i32; 2]) -> Sample2;
-}
-pub enum CurveKind { Linear, Smooth }
-pub struct Curve { knots: Vec<(i32, i32)>, tangents: Vec<i64>, kind: CurveKind,
-                   repeat: Option<(i32, i32)> }                     // (period, rise)
-impl Curve {
-    pub fn eval(&self, x: i32) -> (i32, i64);                       // value, Q16 slope
-    pub fn range(&self, lo: i32, hi: i32) -> (i32, i32);
-}
-```
+The types landed in Phases 1 and 2 as `svet_world::noise::{GradientNoise, Sample2, Sample3}`
+and `svet_world::curve::{Curve, CurveKind}`; their doc comments are the source.
 
 - **Fixed-point ranges:** the fraction `t` is in `0..=65536` (Q16), so `t^5` is evaluated
   as successive `>> 16` products in `i64` and never exceeds 2^33. A gradient in Q16 per voxel
-  is at most `MAX_SLOPE * 65536 >> cell_log2`. With `MAX_SLOPE` under 2^18 (8x the 2D
-  value range; the derivation gives about 5.2x), that is under 2^34 at cell `2^1`, inside `i64`. Heights to 12,000 voxels
-  and amplitude sums are `i64`.
+  is at most `MAX_SLOPE * 65536 >> cell_log2`. With `MAX_SLOPE` under 2^18 (8x the 2D value
+  range; the draft's derivation gave about 5.2x, Phase 1 landed 6.73x), that is under 2^34 at
+  cell `2^1`, inside `i64`. Heights to 25,000 voxels fit `i32`; amplitude sums are `i64`.
 
 ## Budgets
 
@@ -532,17 +568,84 @@ impl Curve {
 |---|---|---|
 | §5 generation per chunk, the canyon | The terraced canyon read 0.54 to 0.85 ms per chunk, ruins off, over 1,232 chunks (0114's log). Per column, the eroded canyon adds about 4 octaves x 30 ns of gradient noise, plus erosion of about 4 octaves x 9 cells x 10 ns = 360 ns, for about 0.5 µs a column, or 2.0 ms per chunk that computes all 4,096 columns. That is 3x to 5x. **Phase 3 read** 165 ns for the 4 octaves and 870 to 1,150 ns for 3 erosion octaves (loaded), 27 hashed lookups a column among them; its cost pass and ratio check answer it. **Bar 4x, bare**, a ratio in one batch, checked at Phases 3 and 4 | Phase 4's `reading::generation`, RTX host, quiet-gated |
 | §5 residency to idle | The canyon read 21.7 s plain (loaded), and the eroded one scales with the generation ratio on surface chunks only. A reading | Phase 4, Phase 7 |
-| §5 generation, the mountains | The bound's band is `64 + 2 * (L * 45 + A_hi)` voxels. With a composed slope `L` of 2 and `A_hi` of 50, that is about 344 voxels, or 5.4 chunk layers that compute columns out of about 140, so about 96 % of a column's chunks are `Uniform` without work. A surface chunk costs about 2.7 ms (the erosion and about 8 octaves). **Phase 3 read the hills' limit at 6.57, not 2,** and a band 14x the footprint's true span: the limit sums every octave's worst slope. So `L` here is a floor, and most chunks in the band compute 4,096 columns to find themselves uniform. Phase 7 reads that share; if those chunks outweigh the surface ones, the lever is the footprint's exact lowest and highest column, computed once and shared by its layers (exhaustive, so still no sampled maximum), by amendment then. A reading | Phase 7 |
-| §3 mirror, the mountains | Surface per unit of ground grows by `1 / cos(slope)`: x1.15 at 30 degrees, more on cliffs. Projected x1.2 to x1.5 the hills' 0.30 GB live at the same radii; a guess | Phase 7 `world_budget --source mountains --stream` |
+| §5 generation, the mountains | The bound's band is `64 + 2 * (L * 45 + A_hi)` voxels (the 45 is the footprint's half-diagonal, `32 x sqrt 2`); the table below puts it at 6.8 to 8.2 chunk layers that compute columns, about 97 % of the relief's span `Uniform` without work. A surface chunk costs about 2.7 ms (the erosion and about 8 octaves). **Phase 3 read the hills' limit at 6.57, not 2,** and a band 14x the footprint's true span: the limit sums every octave's worst slope. So `L` here is a floor, and most chunks in the band compute 4,096 columns to find themselves uniform. Phase 7 reads that share; if those chunks outweigh the surface ones, the lever is the footprint's exact lowest and highest column, computed once and shared by its layers (exhaustive, so still no sampled maximum), by amendment then. A reading | Phase 7 |
+| §3 mirror, the mountains | Surface per unit of ground grows by `1 / cos(slope)`: x1.15 at 30 degrees, more on cliffs. Projected x1.3 to x1.8 the hills' 0.30 GB live at the same radii, 0.39 to 0.54 GB (the draft's 800 m had x1.2 to x1.5); a guess | Phase 7 `world_budget --source mountains --stream` |
 | §2 frame, the mountains at Floor | Not projected (the far field's march over tall relief is new). A reading, with the dump's scopes against `--source outdoor` | Phase 7 |
 | §6 determinism | new vectors: 2D and 3D noise, the curve, the erosion, the eroded canyon, the mountains, each on both CI arms | Phases 1 to 4, 7 and 9 |
 
-**What the far field shows of 800 m (arithmetic).** Floor's three levels reach 22 level-3
-clip chunks of 51.2 m, about 1,126 m in a ball (ADR-0028's residency). A peak 800 m over the
-camera stands whole while `sqrt(d^2 + 800^2) <= 1,126`, that is out to `d` of about 792 m.
-Plan 0033's fourth level, a Rich candidate of 22 x 102.4 m = 2,253 m, extends that to
-`sqrt(2,253^2 - 800^2)`, about 2,106 m. Peaks farther out are cut at the ball. That is what
-Plan 0035's fitted fog hides, and what the backlog's fifth level would extend.
+### Part B's arithmetic at 1.5 km (owner, 2026-12-02; guesses until Phase 7 reads them)
+
+**The target.** `RELIEF` is at least 15,000 voxels (1.5 km at 10 cm). The owner's "or more"
+is read as a range picked at a window: Phase 7 builds at 15,000 and Phase 8b picks in
+`15,000..=20,000` with the peaks seen whole. The cap of 2 km is arithmetic, not taste: with
+five levels a 2 km peak stands whole to about 3.6 km and a 3 km peak only to about 2.8 km, so
+relief past 2 km asks for a sixth level, which nothing plans. Heights reach about `VALLEY_Z +
+20,000` plus the detail's amplitudes, about 25,000 voxels: still `i32`, amplitude sums `i64`,
+no new overflow case.
+
+**The massif's slope.** A `GradientNoise` sample's slope is at most about 3.75 value ranges per
+cell by sampling (Phase 1's arithmetic: 120 units per voxel at cell `2^10`) and `MAX_SLOPE`'s
+5.2 by the published bound (Data shapes). A massif of amplitude `RELIEF / 2` = 7,500 at cell
+`2^15` has a largest base slope of `3.75 x 7,500 / 32,768` = 0.86 (about 41 degrees) sampled,
+and `5.2 x 7,500 / 32,768` = 1.19 bounded, before the curve; the draft's 800 m gave 0.63
+bounded. At cell `2^16` (6.6 km) the figures halve to 0.43 and 0.60, which is Phase 7's arm.
+Phase 1 landed `MAX_SLOPE` at 6.73, not 5.2, which makes the bounded slope 1.54 at `2^15`; the
+`L` guesses below were made at 1.19 and are not redone: Phase 7 reads the band.
+
+**The column bound's air and rock share.** The composed slope `L` grows with the base: the
+bounded base slope 1.19 through a smooth curve whose steepest segment is 1.5 to 2 times its
+mean, plus the ridged and detail octaves, puts `L` at 3 to 4 (the draft had 2). With `A_hi`
+50:
+
+| `L` | band (voxels) | chunk layers that compute | of the relief's span (243 layers) | of the near ball's centre column (33 layers) |
+|---|---|---|---|---|
+| 2 (the draft, 800 m) | 344 | 5.4 | 96 % uniform of about 140 | 84 % uniform |
+| 3 | 434 | 6.8 | 97.2 % uniform | 79 % uniform |
+| 4 | 524 | 8.2 | 96.6 % uniform | 75 % uniform |
+
+The span is `(15,000 + 524) / 64`, about 243 layers. The share answered `Uniform` without work
+holds near 97 %, but a surface column computes 1.26 to 1.52 times the draft's layers, which is
+the generation cost that grows. At clip level `k` the band in level-`k` layers is about
+`1 + 1.41 L`, 5.2 to 6.6 layers of a ball 45 layers through its centre (85 to 88 % uniform).
+The relief spans 117, 59, 29, 14.6 and 7.3 level-`k` layers at levels 1 to 5, against balls of
+282 m, 563 m, 1,126 m, 2,253 m and 4,506 m radius (22 clip chunks of `6.4 x 2^k` m), so at
+levels 1 and 2 the mountains leave their level's ball vertically and the finer levels hold
+only a slice of them.
+
+**What each far field shows.** The primary ray ends at the far limit, `(r_clip - 2)` clip
+chunks: 1,024 m at three levels, 2,048 m at four and 4,096 m at five (level 5 takes over at
+`s_5 = 20 x 64 x 16` = 20,480 voxels, 2,048 m). A peak `h` over the camera stands whole out
+to `sqrt(R^2 - h^2)`. (The draft measured an 800 m peak to the ball's edge, 1,126 m: whole to
+792 m, and to 2,106 m inside the fourth level's 2,253 m.) Peaks farther out are cut, which is
+what Plan 0035's fitted fog hides.
+
+| far field | far limit `R` | 1.5 km peak whole to | 2 km peak whole to |
+|---|---|---|---|
+| Floor, three levels | 1,024 m | never: its top is 1,500 m away even straight overhead | never |
+| Rich, four levels (Plan 0033's candidate) | 2,048 m | 1,394 m | 441 m |
+| five levels | 4,096 m | 3,811 m | 3,575 m |
+
+A level-5 cell is one internal pixel (720p, FSR 2 at 1.5) at `65.9 x 32` = 2,109 m, so it is
+1.03 px where level 5 starts and 0.51 px at 4,096 m: the same scale every other level has, so
+the fifth level asks for no new stability rule.
+
+**Mirror, VRAM and clip chunks with five levels** (the hills' readings are Plan 0033's
+census).
+
+| item | per level | five levels | basis |
+|---|---|---|---|
+| clip chunks resident | 44,473 (50,883 with the hysteresis) | 222,365 (254,415) | `chunks_in_ball(22)`, `(23)`; independent of `k` |
+| table window | 47^3 entries, 415,292 B | 2.1 MB | Plan 0033's Context |
+| `Cells` clip chunks | 3,200 to 5,900 | 16,000 to 29,500 | the hills read 2,460 to 2,972; x1.3 to x2 for slopes of 0.6 to 1 against the hills' 0.1 to 0.2 (a guess) |
+| clip records | 4,096 reserved, 8.65 MB | 43 MB, or 86 MB at 8,192 a level | the upper `Cells` guess exceeds Plan 0033's reservation of 4,096: a Phase 7 reading |
+| marched clip pool (arm A, or Rich under Plan 0033's answer 1) | 55 to 96 MB | 0.27 to 0.48 GB | the hills' 42 to 48 MB a level, x1.3 to x2 |
+| raster quads (arm B, ADR-0095) | 24 to 48 MB | 0.12 to 0.24 GB | the hills' 16 MB a level by arithmetic, x1.5 to x3 for risers on steep ground |
+| near ball (`r_full` 16) | | 0.39 to 0.54 GB | the hills' 0.30 GB x1.3 to x1.8 |
+| RAM, clip chunks | 68 to 105 MB | 0.34 to 0.52 GB | the hills' 0.157 GB for three, x1.3 to x2 |
+| first fill, `Cells` coarse paths | 9 to 16 worker-s | 43 to 80 worker-s | 2.7 ms a clip chunk (4,096 test columns at the surface chunk's 0.66 µs a column) |
+
+The worst case at Rich with five levels and both representations is about 0.54 + 0.48 + 0.09 +
+0.24 = 1.35 GB of world VRAM against `docs/nfr.md` section 3's 3 GB line: inside it, unmeasured.
 
 ## Risks & open questions
 
@@ -555,14 +658,37 @@ Plan 0035's fitted fog hides, and what the backlog's fifth level would extend.
 - **Overgrowth on the eroded canyon.** Plan 0114's rules read tops and lips. An eroded riser
   that is a slope, not a wall, changes where moss and stain land. Phase 5 judges it with the
   overgrowth on.
-- **Tall relief and the residency ball.** Peaks are cut at about 1.1 km at Floor
-  (arithmetic above). The pick of `RELIEF` and the fitted fog are judged together at Phase 8.
+- **Tall relief and the far limit.** Peaks are cut at 1,024 m at Floor (Budgets), so Phase 8
+  judges the mountains fog-limited and `RELIEF` is picked at Phase 8b, with five levels.
+- **The fifth clip level is a prerequisite plan of its own** (recommended; no fifth level
+  here, as "does NOT do" says). It needs, in the engine:
+  - `ClipResidency` levels 1 to 5 (today 1 to 3; Plan 0033 reads a fourth as a Rich candidate
+    in its Phase 8 and lists "more than three levels" out of scope);
+  - the edit overlay at levels 4 and 5: two more `ChunkMips` levels (16- and 32-voxel cells,
+    4^3 and 2^3 cells a chunk), or a recorded limit that edits fold in to level 3 only. That
+    is a choice with a rejected alternative, so an ADR or an amendment of ADR-0028;
+  - the mirror's tables, the record reservation per level and its pressure term (ADR-0013),
+    and, under whichever arm Plan 0033's brief 0 picks, a fifth indirect draw (ADR-0095) or a
+    fifth level in the march's rule (ADR-0028);
+  - the far limit at 4,096 m and Plan 0035's fitted fog to it;
+  - a profile row: five levels as a Rich setting (ADR-0090), Floor staying at three.
+
+  It is drafted at Plan 0033's brief 0 verdict and lands after Plan 0033 closes. Its
+  mechanism depends on brief 0's pick (march or raster), unknown today; it is `svet-world`
+  and `svet-render` work with a design choice and its own section 3 and Rich frame readings,
+  while Part B is an apps trial with no engine change; and Plan 0033, in its render half,
+  should not grow a level it lists as out of scope. The cost: this plan's close waits on it
+  (Phase 8b). The owner's lever, if that wait grows long: close at Phase 8 with `RELIEF` at
+  15,000 and hand Phase 8b's pick to the level plan's window.
 - **The bound must never lie.** A wrong `Uniform` is a hole or a slab in the world.
   `the_bound_never_lies` is a gate test, and the bound is computed from published constants
   (`MAX_SLOPE`, `Curve::range`, `Erosion::max_delta`), never from a sampled maximum.
 - **Determinism:** `apps/terrain` is integer-only, like `apps/ruins`, so its vectors hold on
   both arms. The relief example's shading may use floats, since it writes an image, not a
-  vector.
+  vector. `check-determinism.mjs` reads neither crate (only the engine's deterministic
+  crates and the fly-through's generation files), and it does not look for a thread-local:
+  the eroded canyon's guards are its order test on 4 threads, its vector on both arms and
+  `the_pivot_store_changes_no_column`.
 - **Drift found while drafting:** the backlog's "A horizon past 2 km" called the fifth clip
   level "1.6 m cells, about 4 km". Level `k` has `2^k`-voxel cells, so 1.6 m is the fourth
   level (reaching about 2.25 km), and the fifth is 3.2 m cells (about 4.5 km). Corrected in
@@ -591,7 +717,9 @@ readings log.
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-02 | owner | 7, 8, 8b, 9, Budgets, Risks | Relief is 1.5 km (answer 4c), not 800 m: `RELIEF` 15,000, picked in `15,000..=20,000` at a new Phase 8b that waits on a fifth-clip-level plan of its own. Folded into the phases 2026-12-04. |
 | 2026-12-04 | architect | 3, 4, 7, Budgets | Phase 3 gains a cost pass (pivots held per cell, then `i64` weights) and its done-when 6 becomes a same-batch ratio with the fallback order; the derivative test's stencil is +-2; octave rotation moves to Phase 4's eroded shape; Phase 7 reads the bound's wasted chunks. |
+| 2026-12-04 | architect | 4, Risks | `Eroded` is its own gradient-noise field, so its band test compares it with its own base, not with `Terraced`, and the lake claim is its own test; the pivots live in a thread-local store in `canyon.rs` (`sites.rs` untouched), with a test that it changes no column; the phase names its `apps/terrain` files, the terrace curve's fixed points and the shape's `Z_LOW`/`Z_HIGH`. |
 
 ## Implementation log
 
@@ -620,220 +748,43 @@ readings log.
 - Promote the erosion filter into `svet-world` when a consumer outside these scenes asks
   (ADR-0102).
 - Snow by altitude and exposure as a Plan 0113 decoration rule, over trees and ledges.
+- `check-determinism.mjs` over `apps/ruins` and `apps/terrain`'s generation files, as it reads
+  the fly-through's.
 
-## Owner questions (2026-12-02, drafted without the interview)
+## Owner questions and answers (2026-12-02)
 
-1. **One plan or two, and when Part A merges.**
-   - (a) One plan. Part A (Phases 1 to 6) gets a mid-plan review and merges into main, as
-     0033's world half did on 2026-12-01. Part B starts when its blockers land, and the close
-     review follows Phase 9.
-   - (b) Close the plan at Phase 6, and redraft Part B as its own plan then.
-   - (c) One lane held open, with nothing merged until Phase 9.
+Drafted without the interview; all five answered 2026-12-02, which was the go (`approved`
+that day). ADR-0102 stays `proposed` until the close. Question 3 was not asked and takes the
+recommendation under the owner's standing rule.
 
-   **Recommended: (a).** The canyon pick lands in the demo without waiting weeks on 0033's
-   render half, and Part B keeps the readings and the crate.
-2. **How the canyon takes the primitives.**
-   - (a) An opt-in shape (`--canyon eroded`) beside 0114's terraced canyon, which becomes the
-     default only if the window picks it (0114's vectors re-pinned then).
-   - (b) Replace 0114's canyon in place.
-   - (c) A separate copy source.
-
-   **Recommended: (a).** Nothing of 0114 moves before the owner has seen both, and the
-   unpicked shape costs nothing as a setting.
-3. **Where the consumer's terrain code lives.**
-   - (a) A new `apps/terrain` crate (the recipes, the erosion, the relief preview, the
-     mountain source), used by `ruins` and the fly-through.
-   - (b) Inside `apps/ruins`, with the mountains as a second demo source.
-   - (c) The mountains in the fly-through beside `outdoor.rs`, and the erosion in `ruins`.
-
-   **Recommended: (a).** The testbed does not depend on the demo for a filter, and promoting
-   the filter later is one file moving into `svet-world`.
-4. **How tall are the mountains?**
-   - (a) 800 m from valley to peak, whole out to about 0.8 km at Floor and 2.1 km with the
-     fourth level.
-   - (b) 400 m, whole at almost any distance inside Floor's ball.
-   - (c) 1.5 km or more, as in the video, which needs the backlog's fifth level to be seen
-     whole.
-
-   **Recommended: (a).** It is the most relief the far field we are building can show, and
-   (c) is judged at Phase 8 as a want, not built.
-5. **What the erosion may cost.**
-   - (a) At most 4x the terraced canyon per chunk, bare. Over that, fewer octaves first, then
-     none.
-   - (b) No bar, judged only by the fill time at the window.
-   - (c) At most 2x, which likely means one or two erosion octaves.
-
-   **Recommended: (a).** The arithmetic puts it at 3x to 5x, and 0114's window already
-   weighs a slow fill with the overgrowth on.
-
-### Owner answers 2026-12-02
-
-1. **Plan shape: (a)**, the recommendation. One plan; Part A (Phases 1 to 6) gets a mid-plan
-   review and merges into main; Part B starts when its blockers land; the close review follows
-   Phase 9.
-2. **The canyon: (a)**, the recommendation. `--canyon eroded` is opt-in beside 0114's terraced
-   canyon, and becomes the default only if the Phase 5 window picks it.
-3. **Code location:** not asked; (a), the recommendation, under the owner's standing rule (the
-   recommended option): a new `apps/terrain` crate.
-4. **Relief: (c) 1.5 km or more, not the recommended 800 m.** Mountains this tall need the
-   fifth clip level (3.2 m cells; far limit 4,096 m, ball 4.5 km) to be seen whole. Part B is
-   re-derived in the next section, which overturns the Relief guess in the header and the
-   800 m figures in the TL;DR, Phase 7, Budgets and Risks.
-5. **Erosion cost bar: (a)**, the recommendation. At most 4x the terraced canyon per chunk,
-   bare; over that, fewer octaves first, then none.
-
-All five answered: this is the go. Status `approved` 2026-12-02. ADR-0102 stays `proposed`
-until the close.
-
-### Amended 2026-12-02 (owner): 1.5 km of relief
-
-Part A (Phases 1 to 6) is unchanged. This section is Part B's errata: where it and Phases 7 to
-9, the Budgets or the Risks disagree, this section wins.
-
-**The target.** `RELIEF` is at least 15,000 voxels (1.5 km at 10 cm). "Or more" is read as a
-range the owner picks at a window: Phase 7 builds at 15,000, the floor of the answer, and
-Phase 8b picks `RELIEF` in `15,000..=20,000` (1.5 to 2 km) with the peaks seen whole. The cap
-of 2 km is arithmetic, not taste: with five levels a 2 km peak stands whole to about 3.6 km,
-and a 3 km peak only to about 2.8 km (below), so relief past 2 km asks for a sixth level, which
-nothing plans. Heights reach about `VALLEY_Z + 20,000` plus the detail's amplitudes, about
-25,000 voxels against the Data shapes' 12,000: still `i32`, amplitude sums `i64`, no new
-overflow case.
-
-**The massif's slope.** A `GradientNoise` sample's slope is at most about 3.75 value ranges per
-cell by sampling (Phase 1's arithmetic: 120 units per voxel at cell `2^10`) and `MAX_SLOPE`'s
-5.2 by the published bound (Data shapes). A massif of amplitude `RELIEF / 2` = 7,500 at cell
-`2^15` has a largest base slope of `3.75 x 7,500 / 32,768` = 0.86 (about 41 degrees) sampled,
-and `5.2 x 7,500 / 32,768` = 1.19 bounded, before the curve; the draft's 800 m gave 0.63
-bounded. At cell `2^16` (6.6 km) the figures halve to 0.43 and 0.60. Phase 7 keeps `2^15` and
-reads `2^16` as an arm (below).
-
-**The column bound's air and rock share.** The band stays `64 + 2 x (L x 45 + A_hi)` voxels
-(the 45 is the footprint's half-diagonal, `32 x sqrt 2`). The composed slope `L` grows with the
-base: the bounded base slope 1.19 through a smooth curve whose steepest segment is 1.5 to 2
-times its mean, plus the ridged and detail octaves, puts `L` at 3 to 4 (a guess; the draft
-had 2). With `A_hi` 50:
-
-| `L` | band (voxels) | chunk layers that compute | of the relief's span (243 layers) | of the near ball's centre column (33 layers) |
-|---|---|---|---|---|
-| 2 (the draft, 800 m) | 344 | 5.4 | 96 % uniform of about 140 | 84 % uniform |
-| 3 | 434 | 6.8 | 97.2 % uniform | 79 % uniform |
-| 4 | 524 | 8.2 | 96.6 % uniform | 75 % uniform |
-
-The span is `(15,000 + 524) / 64`, about 243 layers. The share answered `Uniform` without work
-holds near 97 %, but a surface column computes 1.26 to 1.52 times the draft's layers, which is
-the generation cost that grows. At clip level `k` the band in level-`k` layers is about
-`1 + 1.41 L`, 5.2 to 6.6 layers of a ball 45 layers through its centre (85 to 88 % uniform).
-The relief spans 117, 59, 29, 14.6 and 7.3 level-`k` layers at levels 1 to 5, against balls of
-282 m, 563 m, 1,126 m, 2,253 m and 4,506 m radius (22 clip chunks of `6.4 x 2^k` m), so at
-levels 1 and 2 the mountains leave their level's ball vertically and the finer levels hold
-only a slice of them.
-
-**What each far field shows (arithmetic, redone).** The draft measured to the ball's edge
-(1,126 m); the primary ray ends at the far limit, `(r_clip - 2)` clip chunks, which is 1,024 m
-at three levels, 2,048 m at four and 4,096 m at five (level 5 takes over at `s_5 = 20 x 64 x
-16` = 20,480 voxels, 2,048 m). A peak `h` over the camera stands whole out to `sqrt(R^2 -
-h^2)`:
-
-| far field | far limit `R` | 1.5 km peak whole to | 2 km peak whole to |
-|---|---|---|---|
-| Floor, three levels | 1,024 m | never: its top is 1,500 m away even straight overhead | never |
-| Rich, four levels (Plan 0033's candidate) | 2,048 m | 1,394 m | 441 m |
-| five levels | 4,096 m | 3,811 m | 3,575 m |
-
-A level-5 cell is one internal pixel (720p, FSR 2 at 1.5) at `65.9 x 32` = 2,109 m, so it is
-1.03 px where level 5 starts and 0.51 px at 4,096 m: the same scale every other level has, so
-the fifth level asks for no new stability rule.
-
-**Mirror, VRAM and clip chunks with five levels (guesses; the hills' readings are Plan 0033's
-census).**
-
-| item | per level | five levels | basis |
-|---|---|---|---|
-| clip chunks resident | 44,473 (50,883 with the hysteresis) | 222,365 (254,415) | `chunks_in_ball(22)`, `(23)`; independent of `k` |
-| table window | 47^3 entries, 415,292 B | 2.1 MB | Plan 0033's Context |
-| `Cells` clip chunks | 3,200 to 5,900 | 16,000 to 29,500 | the hills read 2,460 to 2,972; x1.3 to x2 for slopes of 0.6 to 1 against the hills' 0.1 to 0.2 (a guess) |
-| clip records | 4,096 reserved, 8.65 MB | 43 MB, or 86 MB at 8,192 a level | the upper `Cells` guess exceeds Plan 0033's reservation of 4,096: a Phase 7 reading |
-| marched clip pool (arm A, or Rich under Plan 0033's answer 1) | 55 to 96 MB | 0.27 to 0.48 GB | the hills' 42 to 48 MB a level, x1.3 to x2 |
-| raster quads (arm B, ADR-0095) | 24 to 48 MB | 0.12 to 0.24 GB | the hills' 16 MB a level by arithmetic, x1.5 to x3 for risers on steep ground |
-| near ball (`r_full` 16) | | 0.39 to 0.54 GB | the hills' 0.30 GB x1.3 to x1.8 (the draft's x1.2 to x1.5, steeper now) |
-| RAM, clip chunks | 68 to 105 MB | 0.34 to 0.52 GB | the hills' 0.157 GB for three, x1.3 to x2 |
-| first fill, `Cells` coarse paths | 9 to 16 worker-s | 43 to 80 worker-s | 2.7 ms a clip chunk (4,096 test columns at the surface chunk's 0.66 µs a column) |
-
-The worst case at Rich with five levels and both representations is about 0.54 + 0.48 + 0.09 +
-0.24 = 1.35 GB of world VRAM against `docs/nfr.md` section 3's 3 GB line: inside it, unmeasured.
-
-**The fifth level: where it is built.** It needs, in the engine:
-- `ClipResidency` levels 1 to 5 (today 1 to 3; Plan 0033 reads a fourth as a Rich candidate
-  in its Phase 8 and lists "more than three levels" out of scope);
-- the edit overlay at levels 4 and 5: two more `ChunkMips` levels (16- and 32-voxel cells, 4^3
-  and 2^3 cells a chunk), or a recorded limit that edits fold in to level 3 only. That is a
-  choice with a rejected alternative, so an ADR or an amendment of ADR-0028;
-- the mirror's tables, the record reservation per level and its pressure term (ADR-0013),
-  and, under whichever arm Plan 0033's brief 0 picks, a fifth indirect draw (ADR-0095) or a
-  fifth level in the march's rule (ADR-0028);
-- the far limit at 4,096 m and Plan 0035's fitted fog to it;
-- a profile row: five levels as a Rich setting (ADR-0090), Floor staying at three.
-
-**Recommended: a prerequisite plan of its own**, drafted at Plan 0033's brief 0 verdict and
-landing after Plan 0033 closes, not a phase of this plan. Its mechanism depends on brief 0's
-pick (march or raster), which nobody knows today; it is `svet-world` and `svet-render` work
-with a design choice in it (deeper mips or an overlay limit) and its own section 3 and Rich
-frame readings, while Part B is an apps trial with no engine change; and Plan 0033, already
-in its render half, should not grow a level it lists as out of scope. The cost is that this
-plan's close waits on that plan (Phase 8b below). The owner's lever, if that wait grows long:
-close at Phase 8 with `RELIEF` at 15,000 and hand Phase 8b's pick to the level plan's window.
-"What this plan does NOT do" stands: no fifth clip level here.
-
-**What the mountain window shows before the fifth level.** At Floor no 1.5 km peak is whole from
-the valley: the cut runs across every flank at 1,024 m, and Plan 0035's fitted fog hides it
-there. From the `ridge` and `summit` shots the camera stands near the peaks' height, so
-neighbouring peaks stand whole out to about 1 km at Floor and 2 km at Rich's fourth level.
-The window judges the cliffs, the snowline, the erosion at this scale and the relief inside
-the fog; it does not judge the horizon or the peaks whole.
-
-#### Phase 7, amended
-
-- **What:** `RELIEF` is 15,000 voxels, not 8,000. The massif stays at cell `2^15`; the relief
-  example renders the mountain height at `2^15` and at `2^16` (PNGs in the readings log, an
-  arm, not a setting), and the owner picks at Phase 8.
-- **Done when 2** (`the_bound_never_lies`): about 2 to 3 s at opt-level 2, not 2 s: up to 8.2
-  plus 2 layers over 64 chunk columns is about 650 full chunks at about 2.7 ms.
-- **Done when 3** (`the_relief_reaches_its_target`): over a 40,960-column (4,096 m, level 5's
-  far limit) window around the valley spawn, sampled every 64 columns (640 x 640 = 409,600
-  columns), the highest surface minus the lowest is at least `0.8 x RELIEF` (12,000 voxels at
-  15,000). A 2 km window holds about half a `2^15` cell, which may not reach a peak.
-- **Done when 6** gains a reading for the bound's looseness (Budgets): of the chunks that
-  compute columns, the share that come out uniform, and their time against the surface chunks'.
-- **Done when 6** also gains three readings: the census of the mountains per clip level, at levels 1
-  to 3 and at 4 if Plan 0033 kept it (clip chunks by kind, `Cells` against the reservation of
-  4,096 records a level, bytes a level); the bound's mean band in layers against 6.8 to 8.2;
-  and this section's five-level table recomputed from those readings in the log, marked a
-  projection.
-
-#### Phase 8, amended
-
-- **What:** the window runs as soon as Plan 0033's render half and Plan 0035's brief 5a are on
-  main, at Floor and at Rich with the fourth level if Plan 0033 kept it, fitted fog on. The
-  owner picks `SNOWLINE`, `S_CLIFF`, `S_SNOW`, the erosion strength and the massif cell (`2^15`
-  or `2^16`); `RELIEF` stays 15,000 until Phase 8b. The horizon past 2 km is already answered
-  (wanted, owner 2026-12-02), so the window asks only about clouds among peaks.
-- **Done when:** those picks and the clouds verdict are in the readings log, with the `== owner
-  note` lines read; the log says the peaks were judged fog-limited.
-
-#### Phase 8b: The mountains seen whole (new)
-
-- **Owner skill:** human
-- **Starts after:** the fifth-level plan (recommended above) merges into main.
-- **What:** on Linux at Rich with five levels and the fitted fog at 4,096 m, the owner flies
-  `--source mountains` from the `valley`, `ridge` and `summit` shots. The dev sets `RELIEF` by
-  flag or constant at 15,000, 17,500 and 20,000 for the flight. He picks `RELIEF` in
-  `15,000..=20,000` and says whether the peaks stand whole and the level-5 band holds still.
-- **Done when:** the pick and the verdict are in the readings log, with the `== owner note`
-  lines read.
-
-#### Phase 9, amended
-
-- **Starts after** Phase 8b, so `RELIEF` is final before any vector is pinned.
-- **Done when:** as written, at Phase 8's and 8b's picks; `the_relief_reaches_its_target` uses
-  the picked `RELIEF`. The `gpu_mountains` golden stays the `valley` shot at Floor (three
-  levels), so it does not depend on the fifth level; its time guess stands.
+1. **One plan or two, and when Part A merges.** (a) One plan: Part A (Phases 1 to 6) gets a
+   mid-plan review and merges into main, as 0033's world half did on 2026-12-01; Part B
+   starts when its blockers land; the close review follows Phase 9. (b) Close the plan at
+   Phase 6, and redraft Part B as its own plan then. (c) One lane held open, with nothing
+   merged until Phase 9. **Answer: (a), the recommendation.** The canyon pick lands in the
+   demo without waiting weeks on 0033's render half, and Part B keeps the readings and the
+   crate.
+2. **How the canyon takes the primitives.** (a) An opt-in shape (`--canyon eroded`) beside
+   0114's terraced canyon, which becomes the default only if the Phase 5 window picks it
+   (0114's vectors re-pinned then). (b) Replace 0114's canyon in place. (c) A separate copy
+   source. **Answer: (a), the recommendation.** Nothing of 0114 moves before the owner has
+   seen both, and the unpicked shape costs nothing as a setting.
+3. **Where the consumer's terrain code lives.** (a) A new `apps/terrain` crate (the recipes,
+   the erosion, the relief preview, the mountain source), used by `ruins` and the
+   fly-through. (b) Inside `apps/ruins`, with the mountains as a second demo source. (c) The
+   mountains in the fly-through beside `outdoor.rs`, and the erosion in `ruins`. **Answer:
+   (a), the recommendation (not asked).** The testbed does not depend on the demo for a
+   filter, and promoting the filter later is one file moving into `svet-world`.
+4. **How tall are the mountains?** (a) 800 m from valley to peak, whole out to about 0.8 km
+   at Floor and 2.1 km with the fourth level. (b) 400 m, whole at almost any distance inside
+   Floor's ball. (c) 1.5 km or more, as in the video, which needs the backlog's fifth level
+   to be seen whole. **Answer: (c), not the recommended (a)** (the most relief the far field
+   we are building can show). Mountains this tall need the fifth clip level (3.2 m cells; far
+   limit 4,096 m, ball 4.5 km) to be seen whole; Part B's phases, Budgets and Risks are
+   written for it (Amendments).
+5. **What the erosion may cost.** (a) At most 4x the terraced canyon per chunk, bare; over
+   that, fewer octaves first, then none. (b) No bar, judged only by the fill time at the
+   window. (c) At most 2x, which likely means one or two erosion octaves. **Answer: (a), the
+   recommendation.** The draft's arithmetic put it at 3x to 5x (a guess that Phase 3's
+   reading could move by amendment), and 0114's window already weighs a slow fill with the
+   overgrowth on.
