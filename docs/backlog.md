@@ -776,8 +776,11 @@ From [Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-
   b53fc86f): `flicker::a_fresh_hole_holds_its_value_until_its_light_lands` (1.68 % against
   0.10 %), `the_forest_after_a_turn` (the sunlit floor settles in 60 frames, the headlamp's in
   33), `gpu_wobble::the_far_moves_no_worse_than_the_before` (hold +30: 98.77 % against 97.58 %
-  + 1). **Pick up:** the next soak run bisects each to its commit; a regression goes to its
-  plan's area, a stale bar to the architect.
+  + 1). Triaged in [the soak failures triage](reviews/2026-12-04-soak-failures-triage.md)
+  (2026-12-04): all three passed CI's weekly soak at `11e4ee5a` and share the forest of seed 1,
+  re-planted in the window (Plans 0116 and 0122); none is attributed yet. **Pick up:** that
+  review's `chore-soak-forest` lane, first the pair at `c0aee08f` and `6e4cfba7`; its owner
+  questions 1 and 2 wait on the pair.
 - **The lavapipe threads' question stays open** (three against two; the owner's): the gate's
   wall is the lavapipe group's serial sum over its two threads.
 - **`--sky-anchor-floor` takes decimals only** (`0.0625`, not `1/16`), while ADR-0081 and the
