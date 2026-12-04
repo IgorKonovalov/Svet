@@ -1,6 +1,8 @@
 # 0124: Unbaked faces and the near wait: a graded sky answer for a face with no record, and the light reach streamed first
 
-> **Status:** in-progress (Phases 1 and 2 landed 2026-12-04; Phase 2's stop rule fired, to the architect)
+> **Status:** in-progress (Phases 1 and 2 landed 2026-12-04; Phase 2's stop rule fired, answered
+> by the architect's amendment of 2026-12-04 at the end: Phase 3 runs on the restated bars, the
+> owner confirms in the morning)
 > **Owner answers 2026-12-02** (the loading review's four questions, all recommended):
 > 1. An unbaked face reads the chain (own chunk, neighbours, level 1, level 2), then a graded
 >    column horizon instead of the binary seed, with a fade at the landing; measured before
@@ -498,3 +500,149 @@ the rejected alternative is decorated mips; the cost is vines appearing at promo
 (2) **The vines' default flip** (`--vines`, off since 2026-12-03) as a verdict of this plan's
 window, against a wall-time bar on the switched pre-roll, read with the reach streamed first.
 Also read the start's fast/slow race (backlog, "A race in the start") before pinning the order.
+
+## Amended 2026-12-04 (architect, pending the owner's confirmation in the morning)
+
+**Choice (a): Phase 2's expectation and Phase 3's bars are restated on what the readings show,
+and the lane may run Phase 3 tonight.** ADR-0103's decision stands (the chain, then a graded
+column horizon, held with no ray, the landing faded). What the stop rule caught is a mis-set
+bar and two mechanism facts the review and the ADR's context read wrong, not a different
+defect. This reading is of the code at `280d2451` and of the rows under `live/p2/`.
+
+**What the code shows.**
+
+- **No pixel shows a ray's value.** `Lighting::light_history` is off by default (ADR-0082), so
+  `Params::history` bit 0 is clear, no lighting pixel takes history, and `pair_step`
+  (`pair.wgsl`) returns its reset branch every frame: the pair is `column_estimate`'s 0 or 1,
+  and the frame's sky-ray sample is discarded. The light pass still casts that ray. This is why
+  every `e` is exactly 0 or 1. The review's "the live sky rays then pull it toward the truth"
+  and ADR-0103's "the short reprojected history keeps the seed" have the mechanism wrong; the
+  seed is all that shows, at a still camera too. The ADR's Context is corrected in its Outcome
+  at acceptance; the decision is untouched.
+- **"ray (no value)" is the right word, read literally.** `store_sky_fallback`
+  (`temporal.wgsl`) is the chunk's own summary only: Plan 0094 took the neighbours out of the
+  sky, the parents were never in it, and `LightHooks::column_prior` is off. A face in an
+  unbaked chunk has no summary, so its source is `SOURCE_NO_VALUE` and the ray is cast. The
+  full chain (`store_fallback`: own, neighbours, L1, L2) exists and is read for the stored part
+  (the emissive and lamp light), not for the sky. The reading does not misattribute; the word
+  names the ray that is cast, not the value that is shown, which is the column's.
+- **No landing fades today.** `no_ray_fade` fades only where the pair's history is taken, and
+  with no light history it never is. The only fade that works without pixel history is
+  `source_faded` (`Lighting::source_fade`, `Params::history` bit 4, off by default): it mixes
+  from `column_estimate` to the record over `FADE_F` frames from the block's
+  `STORE_LANDED_AT`. A held chain value changing (a neighbour's summary or a parent landing)
+  is a step today.
+- **The record's estimator is cosine-weighted about the face's normal, below the horizon
+  blocked** (`bake.wgsl`: `cosine_direction(nf, ..)`, `open = d.z > 0.0 && sky_ray_open(..)`).
+  A vertical face on open flat ground records 0.5, not 1. `above_column` ignores the face's
+  orientation, so it shows 1 there.
+
+**The three questions, answered.**
+
+1. **Yes, the defect is ADR-0103's: a binary answer where a graded one is needed.** It is
+   symmetric, and the binary carries almost no information: over the landed rows the faces
+   shown 1 have a mean record of 0.217 (G2), 0.197 (G3), 0.257 (TN), and those shown 0 of
+   0.148, 0.164, 0.170. Of G2's faces shown 1, 193 of 3 430 have a record over 0.5. Of its
+   faces shown 0, 77.6 % have a record of at least 0.05 (78.4 % at G3, 86.7 % at TN). Black
+   where the drained frame is visibly grey, and white where it is dim, in about the shares the
+   column test splits the rows (63 % and 37 % at G2).
+2. **Every row reads "ray (no value)" because the sky's chain is the own summary alone and an
+   unbaked chunk has none;** the chain's further steps are not consulted for the sky, by Plan
+   0094's rule. The shown value is the column's seed because no pixel keeps history (above).
+3. **The reading is sound in kind; three things in it are mis-set for Phase 3.**
+   - **The 0.15 cut.** Black where lit (`e < 0.05`, `r >= 0.15`) is bounded by the share
+     shown 0 (0.63 at G2), so "well over half" could not be reached, and these scenes' records
+     sit under it (mean `r` 0.17; by tenths most rows under 0.2). The trunk's drained grey is
+     0.05 to 0.15 at 2 368 of G2's 5 923 rows shown 0. The bar was the guess that failed, not
+     the review's reading of the black.
+   - **The landed criterion.** At G2, 14 679 rows read a fresh record at the drained read, but
+     only 9 353 count as landed: 5 326 rows' hits moved over 1.5 voxels under a still camera.
+     The likely causes are the lighting grid's jitter phase at silhouettes and grazing faces
+     (leaves, trunk edges) and LOD-to-full promotions between the reads (a guess; not split).
+     G2b's every-record line (black where lit 0.197 against 0.151 landed) says the bias is of
+     the same order as the figures. The drain rule (30 idle frames, residency full, coarse left
+     out) is sound.
+   - **The state at F depends on the load.** G2 read 14 942 no-record pixels and G2b 5 048
+     with the same flags: the stream workers' progress by frame 60 differs. Arms read in
+     separate runs are compared on different pixel sets.
+
+**One consequence for the horizon's form (inside the ADR, which leaves the form to Phase 3).**
+The graded horizon must estimate what the record estimates: the cosine-weighted share about
+the face's normal of directions above both the horizontal and that azimuth's column-map
+horizon. For an up-facing face under a horizon at elevation `t` on every azimuth that is
+`cos^2(t)`; for a vertical face it is `1/2 - t/pi - sin(2t)/(2 pi)`. ADR-0103's worked trunk
+case (`t` = atan(300 / 130) = 66.6 degrees, the face vertical) reads **0.014**, not the
+ADR's 0.0825 (which is `1 - sin t`, an unweighted share for an up face). So under a giant's
+crown the horizon alone is black by the 0.05 cut. The trunk's grey must come from the chain's
+parents. This is the ADR's own stated risk ("under a crown it stays dark"), sharper; the
+window judges it, and the floor arm below says what a constant would have done.
+
+**Phase 2, restated (done; no re-run).** Read: today's binary seed is shown at every no-record
+pixel at every frame (no light history), exactly 0 or 1. Its error is symmetric, with mean
+`|e - r|` 0.35 to 0.47 and p95 0.91 to 0.94 at G2, G2b, G3 and TN. The column test barely
+separates bright records from dim ones. These rows are context. Phase 3 re-reads the baseline
+as its `binary` arm on the corrected rig.
+
+**Phase 3, restated.** Phase 3's text holds except where this list changes it.
+
+- **The rig reads every arm on the same state.** With no light history each frame's lighting
+  is its own, and headless the live queue runs in lockstep. So, at frame F, the reading renders
+  the lighting under each arm in turn with the queue and the stream not stepped between them.
+  It keeps one row set and one `e` column per arm, and reads `r` once after the drain. If that
+  cannot be wired in the frame loop at a reasonable cost, each arm runs three times per pose
+  and the log gives the spread. The drained read is taken at a frame with F's jitter phase
+  (frame count congruent to F modulo the phase count), so the 1.5-voxel test checks, rather
+  than filters. The log still prints the every-record line beside it.
+- **A fifth figure, dark where lit:** the share with `r >= 0.05` and `e < r / 2`. The four
+  figures stay as written. Today's values from the Phase 2 rows: G2 0.491, G2b 0.463, G3
+  0.497, TN 0.416, CS 0.
+- **The form is the bake's estimator** (above). The CPU test's cases become: a face on open
+  flat ground facing up reads 1.0; a vertical face there reads 0.5; a face at the foot of an
+  infinite wall facing it reads 0.0 on that azimuth's half; an up face under a uniform horizon
+  at 45 degrees reads 0.5 (`cos^2`); ADR-0103's trunk case, vertical, reads 0.014 within 0.01.
+  N stays 8 (the guess).
+- **The arms:** `binary`, `chain`, `parents`, `horizon`, and **`floor`** (the chain, then a
+  fixed 0.3: ADR-0103 Alternative A) as a reference arm read always, not only on a cost miss.
+  It tells whether the horizon carries information a constant does not.
+- **The hold:** `held` only in the matrix. Under the defaults `seeded` is the same image as
+  `held` plus the ray's cost, since no history keeps the ray's sample. The `seeded` setting
+  stays. It is read once, at G2 with `--light-history on`, as a side line.
+- **The landing fade works without pixel history.** The held arm's landing rides the
+  store-side fade from the block's `STORE_LANDED_AT` (`source_faded`'s mechanism), its
+  `before` the arm's value at the hit instead of `column_estimate`. It is read with that fade
+  on. Plan 0131 later moves the landing fade into the light pass; this phase does not
+  pre-empt it. A change of a held chain value while the face stays unbaked (a neighbour's
+  summary or a parent landing) is read, not barred: the largest one-frame change among rows
+  that stay no-record over the drain, and how many rows step by more than 0.1. Over 0.1 at
+  more than 1 % of rows goes to the architect with the window's notes.
+- **The poses:** G2, G3 as before. **FF at `--pre-roll off`** (at `near` it read no rows: the
+  pre-roll baked everything in view). TN as before. **CS at both `near` and `off`** (55 landed
+  rows at `near` is too few to guard). **DW is dropped:** a dig's chunks keep ADR-0082's path,
+  which none of the arms changes, and both reads gave no rows. **OH**, new: the bare hills
+  (`--trees none`, the forest spawn's eye, pitch -20, `--pre-roll off`), an open pose where a
+  constant is too dark.
+- **The candidate rule:** among `chain`, `parents` and `horizon`, those whose bright where
+  dark at CS (both reads) and TN is at most `binary`'s plus 0.01, and whose dark where lit at
+  OH is at most `binary`'s plus 0.01. The candidate is the one with the lowest mean `|e - r|`
+  summed over G2, G3 and FF. Within 0.01 of that sum, the lower dark where lit over the same
+  poses wins. It must also read mean `|e - r|` under `binary`'s at G2, G3 and FF. If no arm
+  passes, the window shows the best two with their figures and the architect is told.
+  **If `floor` passes the same guards and beats the candidate's sum by more than 0.02, the
+  lane stops and goes to the architect** (the ADR's rejected alternative winning reopens the
+  decision for the owner).
+- **The cost line** is unchanged. It is read against `binary` as built today, which casts the
+  ray.
+- **The runs:** 7 pose reads with every arm in each, about 1 to 4 minutes each (G3's drain is
+  the longest, 3 min 41 s at Phase 2), under 20 minutes a batch. Plus the G2 side line and the
+  cost dumps.
+
+**Phase 5's and the close's uses of "Phase 2's black where lit"** read dark where lit beside it.
+
+**Phase 1's named parts** (roots by ms; leaves, trunk and scaffold, thin branches by surface
+bricks) are not answered here. They go to the Plan 0122 or Plan 0116 amendment the phase
+names. Nothing in Phases 3 to 7 waits on them.
+
+**For the owner in the morning:** confirm (a) as written. **The recommended option is to
+confirm.** The alternative (b) is to stop and reopen ADR-0103 for the fixed floor now, on the
+rows' evidence that the binary is near noise in the forest. Phase 3's `floor` arm measures
+exactly that, with the enclosed and open guards, so the reopening waits on its reading.
