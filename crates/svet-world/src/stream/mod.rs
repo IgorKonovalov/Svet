@@ -761,6 +761,7 @@ impl Streamer {
                     } else {
                         // Wanted full again, or out of range: the mirror still holds the
                         // full chunk it had, so report it gone.
+                        world.store.feed.gone(coord);
                         self.plan.unset_resident(coord);
                         ev.evicted.push(coord);
                         requeue.push(coord);
@@ -882,7 +883,8 @@ impl Streamer {
                 }
                 map.insert(coord, chunk);
                 self.plan.set_resident(coord, Tier::Full);
-                world.remove_lod(coord);
+                // A promotion: the insert moved the chunk's index entry to `Full`.
+                world.drop_lod(coord);
             }
             for &(coord, tier) in &evict {
                 if tier == Tier::Full {
@@ -895,7 +897,7 @@ impl Streamer {
                 self.plan.unset_resident(coord);
             }
             for &coord in &demote {
-                if let Some(chunk) = map.remove(coord) {
+                if let Some(chunk) = map.take(coord) {
                     demoting.push((coord, chunk));
                 }
             }

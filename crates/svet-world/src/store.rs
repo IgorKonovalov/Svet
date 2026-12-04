@@ -23,6 +23,11 @@ use crate::mips::ChunkMips;
 use crate::packed::PackedStats;
 use crate::source::WorldSource;
 
+mod feed;
+
+pub(crate) use feed::ChangeFeed;
+pub use feed::{Bricks, Change, ChangeCursor, Changes, ChunkState, FeedCaps, FeedStats};
+
 /// Emits one item `pub` under the feature `test-support` and `pub(crate)` without it: the
 /// store's writers, which only the streamer and the edit ops call, and which tests that build a
 /// world by hand reach through the feature.
@@ -80,6 +85,8 @@ pub struct ChunkStore {
     pub(crate) pending: Mutex<crate::stamp::Pending>,
     /// [`World::scans`]: calls of [`ChunkStore::coords`] and [`World::lod_coords`].
     scans: AtomicU64,
+    /// The change index and the edit ring ([`World::changes`]).
+    pub(crate) feed: ChangeFeed,
 }
 
 impl ChunkStore {
@@ -99,7 +106,7 @@ impl ChunkStore {
     test_support_pub! {
         /// Removes the chunk at `coord` and hands it back.
         #[cfg_attr(
-            not(feature = "test-support"),
+            not(any(test, feature = "test-support")),
             expect(dead_code, reason = "the streamer removes through `write_lock`; tests call it")
         )]
         fn remove(&self, coord: ChunkCoord) -> Option<Arc<RwLock<Chunk>>> {
@@ -114,17 +121,27 @@ impl ChunkStore {
             StoreWriteGuard {
                 map: write(&self.chunks),
                 dirty: &self.dirty,
+                feed: &self.feed,
             }
         }
     }
 
-    /// Adds `coord` to the dirty-chunk set.
+    /// Adds `coord` to the dirty-chunk set, and moves its change index entry as a change of the
+    /// whole chunk (the caller names no bricks).
     ///
     /// The set has one reader, the GPU mirror (`GpuWorld::sync` drains it); a second drain
     /// takes chunks the mirror would then never upload. Public for the mirror only.
     #[doc(hidden)]
     pub fn mark_dirty(&self, coord: ChunkCoord) {
         lock(&self.dirty).insert(coord);
+        self.feed.touched(coord);
+    }
+
+    /// An op changed `bricks` of resident chunk `coord`: the dirty-chunk set, the change index
+    /// and the edit ring.
+    pub(crate) fn note_edit(&self, coord: ChunkCoord, bricks: [u64; 8]) {
+        lock(&self.dirty).insert(coord);
+        self.feed.edited(coord, bricks);
     }
 
     /// Empties the dirty-chunk set and returns its coordinates, ascending.
@@ -249,18 +266,33 @@ test_support_pub! {
     struct StoreWriteGuard<'a> {
         map: RwLockWriteGuard<'a, HashMap<ChunkCoord, Arc<RwLock<Chunk>>>>,
         dirty: &'a Mutex<HashSet<ChunkCoord>>,
+        feed: &'a ChangeFeed,
     }
 }
 
 impl StoreWriteGuard<'_> {
-    /// Inserts or replaces the chunk at `coord`, and marks it dirty.
+    /// Inserts or replaces the chunk at `coord`, marks it dirty and moves its change index
+    /// entry to `Full`, read whole.
     pub fn insert(&mut self, coord: ChunkCoord, chunk: Arc<RwLock<Chunk>>) {
         self.map.insert(coord, chunk);
         lock(self.dirty).insert(coord);
+        self.feed.resident(coord, ChunkState::Full);
     }
 
-    /// Removes the chunk at `coord`, and drops it from the dirty-chunk set.
+    /// Removes the chunk at `coord`, drops it from the dirty-chunk set and moves its change
+    /// index entry to `Gone`.
     pub fn remove(&mut self, coord: ChunkCoord) -> Option<Arc<RwLock<Chunk>>> {
+        let chunk = self.take(coord);
+        if chunk.is_some() {
+            self.feed.gone(coord);
+        }
+        chunk
+    }
+
+    /// Takes the chunk at `coord` out of the map for a demotion: its change index entry stays
+    /// `Full` until its mips arrive (`Lod`) or the streamer drops it (`Gone`), so a reader keeps
+    /// the full chunk it holds meanwhile.
+    pub(crate) fn take(&mut self, coord: ChunkCoord) -> Option<Arc<RwLock<Chunk>>> {
         lock(self.dirty).remove(&coord);
         self.map.remove(&coord)
     }
@@ -471,20 +503,59 @@ impl World {
     }
 
     test_support_pub! {
-        /// Makes `c` LOD-only with `mips`, and marks it in the dirty-chunk set so the mirror
-        /// uploads it. The streamer calls it; tests call it to build LOD scenes. A full chunk at
-        /// `c` should be removed from the store first: the mirror prefers the full chunk.
+        /// Makes `c` LOD-only with `mips`, marks it in the dirty-chunk set so the mirror
+        /// uploads it, and moves its change index entry to `Lod`. The streamer calls it; tests
+        /// call it to build LOD scenes. A full chunk at `c` should be removed from the store
+        /// first: the mirror prefers the full chunk.
         fn insert_lod(&self, c: ChunkCoord, mips: Arc<ChunkMips>) {
             write(&self.lods).insert(c, mips);
-            self.store.mark_dirty(c);
+            lock(&self.store.dirty).insert(c);
+            self.store.feed.resident(c, ChunkState::Lod);
         }
     }
 
     test_support_pub! {
-        /// Drops `c`'s mips.
+        /// Drops `c`'s mips and moves its change index entry to `Gone`.
         fn remove_lod(&self, c: ChunkCoord) -> Option<Arc<ChunkMips>> {
-            write(&self.lods).remove(&c)
+            let mips = self.drop_lod(c);
+            if mips.is_some() {
+                self.store.feed.gone(c);
+            }
+            mips
         }
+    }
+
+    /// Drops `c`'s mips, leaving the change index alone: the streamer's promotion, whose
+    /// insert moved the entry to `Full`.
+    pub(crate) fn drop_lod(&self, c: ChunkCoord) -> Option<Arc<ChunkMips>> {
+        write(&self.lods).remove(&c)
+    }
+
+    /// The changes past `cursor`, at most `max` entries in generation order, one per chunk at
+    /// its latest state, and moves the cursor past them (ADR-0106). Each pull costs at most
+    /// `max` index steps under the index's lock and one pass over the edit ring past the
+    /// cursor; no pull walks the world. A `Full` chunk reads as the union of the bricks its
+    /// edits changed when every change since the cursor is an edit still in the ring, and
+    /// whole otherwise. Readers keep their own cursors; the world keeps nothing per reader.
+    pub fn changes(&self, cursor: &mut ChangeCursor, max: usize) -> Changes {
+        self.store.feed.pull(cursor, max)
+    }
+
+    /// Entries past `cursor`: a reading, which counts them under the index's lock (`O(unread)`).
+    pub fn unread(&self, cursor: &ChangeCursor) -> usize {
+        self.store.feed.unread(cursor)
+    }
+
+    /// The change index's and the edit ring's size.
+    pub fn feed_stats(&self) -> FeedStats {
+        self.store.feed.stats()
+    }
+
+    /// This world with `caps` in place of [`FeedCaps::DEFAULT`]; entries past the new caps are
+    /// trimmed at once.
+    pub fn with_feed_caps(self, caps: FeedCaps) -> Self {
+        self.store.feed.set_caps(caps);
+        self
     }
 
     /// LOD-only chunks, ascending. A walk of every LOD-only chunk: each call counts one in

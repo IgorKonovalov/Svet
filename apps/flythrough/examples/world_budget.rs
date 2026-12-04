@@ -14,7 +14,8 @@
 //! default, is the cave). Both print the fly-through's bounded mirror budget
 //! (`flythrough::level_mirror_budget`, contour, dig headroom included). `--stream
 //! R_FULL,R_LOD` builds the residency the fly-through streams around the unbounded cave's
-//! spawn (hysteresis 1), on one worker per core, and waits until it is complete. `--census` adds the brick census
+//! spawn (hysteresis 1), on one worker per core, and waits until it is complete; its `feed:` line
+//! is the change index's and the edit ring's size (`World::feed_stats`, ADR-0106). `--census` adds the brick census
 //! (`World::brick_census`): the `Full` bricks and mip-bricks by count of non-air materials, and
 //! their payload bytes today, under the packed class ladder and under exact planes (ADR-0012).
 //! `--veins N` generates, over the `--chunks` extent, a synthetic world of `N - 1` materials in
@@ -542,6 +543,17 @@ fn streamed(seed: u64, r: Residency, census: bool, surface: bool) {
         mib(cpu_full + cpu_lod),
         cpu_full,
         cpu_lod
+    );
+    let feed = world.feed_stats();
+    println!(
+        "{:LABEL$}{} entries ({} gone), {} ring, {} bytes ({:.2} MiB, {:.1} B an entry)",
+        "feed:",
+        feed.entries,
+        feed.gone,
+        feed.ring,
+        feed.bytes,
+        mib(feed.bytes as u64),
+        feed.bytes as f64 / feed.entries.max(1) as f64
     );
     println!(
         "mirror bytes:      {} ({:.1} MiB): full {}, LOD {}",

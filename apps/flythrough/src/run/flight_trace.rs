@@ -3,12 +3,18 @@
 //! mirror's pending chunks, the world's scans, the resident chunks and the streamer's queued
 //! jobs; at the end a `flight summary:` line whose maxima say whether the backlog plateaus
 //! under sustained flight (the second minute's against the last 60 s's). `--jump-at` moves the
-//! camera once and reads the in-view landing again from the jump.
+//! camera once and reads the in-view landing again from the jump. The trace holds a change
+//! cursor of its own (ADR-0106), pulled every frame at [`FEED_PULL_MAX`]: a second reader of
+//! the world's changes beside the mirror, whose `unread` and `pulled` the line prints.
 
 use super::Run;
 use crate::cli::{FlightArgs, Jump};
 use svet_app::Flow;
 use svet_render::glam::Vec3;
+use svet_world::layout::ChangeCursor;
+
+/// The trace's pull limit a frame: the mirror's default pull limit (ADR-0106).
+pub(crate) const FEED_PULL_MAX: usize = 2048;
 
 /// `docs/nfr.md` section 2's frame lines: the RTX 3080 Laptop's and the RENOIR's, in ms.
 pub(crate) const FRAME_LINES_MS: [f64; 2] = [16.6, 33.3];
@@ -26,8 +32,8 @@ pub(crate) struct Sample {
     pub(crate) max_ms: f64,
     /// Chunks waiting for the mirror's upload.
     pub(crate) pending: u64,
-    /// A second reader's unread entries and those it pulled this second; `None` until the
-    /// world has a change feed.
+    /// The trace's change cursor's unread entries at the second's end and the entries it
+    /// pulled over the second; `None` in a hand-built sample.
     pub(crate) unread: Option<u64>,
     pub(crate) pulled: Option<u64>,
     /// `World::scans` at the second's end, over the run.
@@ -178,7 +184,7 @@ fn p99_max(ms: &mut [f64]) -> (f64, f64) {
 }
 
 /// The in-view landing being read: armed at the first world frame and again at the jump, read
-/// as landed at the first frame whose live queue step no longer drains after one that did
+/// as landed at the first frame whose live queue step does not drain after one that did
 /// (`QueueStats::draining`: a chunk in view waits for its tier's light).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Landing {
@@ -204,6 +210,10 @@ pub(crate) struct FlightTrace {
     landing: Option<Landing>,
     /// The in-view landings read: what armed each and its seconds.
     pub(crate) landings: Vec<(&'static str, f64)>,
+    /// The trace's own reader of the world's changes.
+    cursor: ChangeCursor,
+    /// Entries the cursor pulled since the last sample.
+    pulled: u64,
 }
 
 /// What a frame of the flight asks of the run.
@@ -230,6 +240,8 @@ impl FlightTrace {
             jumped: false,
             landing: None,
             landings: Vec::new(),
+            cursor: ChangeCursor::new(),
+            pulled: 0,
         }
     }
 
@@ -322,6 +334,8 @@ impl Run {
         let trace = self
             .flight
             .get_or_insert_with(|| FlightTrace::new(self.args.flight));
+        let pulled = self.world.changes(&mut trace.cursor, FEED_PULL_MAX);
+        trace.pulled += pulled.entries.len() as u64;
         if self.frame == 1 {
             trace.start(now_ms);
             return Flow::Continue;
@@ -341,7 +355,11 @@ impl Run {
             println!("{line}");
         }
         if let Some(t_s) = due.second {
-            let sample = self.flight_sample(t_s);
+            let mut sample = self.flight_sample(t_s);
+            if let Some(f) = self.flight.as_mut() {
+                sample.unread = Some(self.world.unread(&f.cursor) as u64);
+                sample.pulled = Some(std::mem::take(&mut f.pulled));
+            }
             if let Some(line) = self.flight.as_mut().and_then(|f| f.push(sample)) {
                 println!("{line}");
             }

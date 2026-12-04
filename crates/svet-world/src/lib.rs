@@ -64,8 +64,9 @@ mod walkable;
 pub mod wire;
 
 /// The storage layout (ADR-0002): bricks and chunks, the chunk store and its write guard, the
-/// slot and in-brick index functions, and the brick census. For tools, sources and tests that
-/// build or read chunks directly.
+/// slot and in-brick index functions, the brick census, and the change feed's types
+/// (ADR-0106, [`World::changes`]). For tools, sources and tests that build or read chunks
+/// directly.
 pub mod layout {
     pub use crate::brick::Brick;
     pub use crate::census::{BrickCensus, WorldCensus, solid_mask, surface_mask};
@@ -77,6 +78,9 @@ pub mod layout {
     pub use crate::store::ChunkStore;
     #[cfg(feature = "test-support")]
     pub use crate::store::StoreWriteGuard;
+    pub use crate::store::{
+        Bricks, Change, ChangeCursor, Changes, ChunkState, FeedCaps, FeedStats,
+    };
 }
 
 /// The level of detail: a chunk's mips (ADR-0003) and the far field's clip chunks (ADR-0028).

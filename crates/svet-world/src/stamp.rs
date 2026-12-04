@@ -247,7 +247,7 @@ impl Voxels for Turned {
 /// uniform is stored `Uniform`. Per world brick, the prefab bricks it meets decide the path:
 /// all writing nothing, the brick is passed over; all writing one material, a uniform world
 /// brick of it is passed over and a whole world brick is replaced by one word; otherwise each
-/// voxel is read. Returns whether any voxel changed.
+/// voxel is read. Returns the slots it changed (bit `s` of word `s / 64` is slot `s`).
 fn blit<V: Voxels>(
     chunk: &mut Chunk,
     coord: ChunkCoord,
@@ -256,12 +256,12 @@ fn blit<V: Voxels>(
     lo: [i64; 3],
     hi: [i64; 3],
     mut tally: Option<&mut Tally>,
-) -> bool {
+) -> [u64; 8] {
     let be = i64::from(BRICK_EDGE);
     let base = coord.min_voxel().0.map(i64::from);
     let blo = [0, 1, 2].map(|k| (lo[k] - base[k]) / be);
     let bhi = [0, 1, 2].map(|k| (hi[k] - base[k]) / be);
-    let mut changed_any = false;
+    let mut changed_any = [0u64; 8];
     for bz in blo[2]..=bhi[2] {
         for by in blo[1]..=bhi[1] {
             for bx in blo[0]..=bhi[0] {
@@ -288,7 +288,7 @@ fn blit<V: Voxels>(
                             t.bound(elo, ehi);
                         }
                         chunk.set_brick(slot, Brick::Uniform(m));
-                        changed_any = true;
+                        changed_any[slot / 64] |= 1 << (slot % 64);
                         continue;
                     }
                 }
@@ -321,7 +321,7 @@ fn blit<V: Voxels>(
                 });
                 if changed {
                     chunk.mark_dirty(slot);
-                    changed_any = true;
+                    changed_any[slot / 64] |= 1 << (slot % 64);
                 }
             }
         }
@@ -344,7 +344,7 @@ pub(crate) fn blit_into(
     if (0..3).any(|k| clo[k] > chi[k]) {
         return false;
     }
-    blit(chunk, coord, prefab, lo, clo, chi, None)
+    blit(chunk, coord, prefab, lo, clo, chi, None) != [0; 8]
 }
 
 /// [`blit_into`] of `turned` read through its turn: the same voxels as its materialised copy
@@ -364,7 +364,7 @@ pub(crate) fn blit_turned_into(
     if (0..3).any(|k| clo[k] > chi[k]) {
         return false;
     }
-    blit(chunk, coord, turned, lo, clo, chi, None)
+    blit(chunk, coord, turned, lo, clo, chi, None) != [0; 8]
 }
 
 /// [`blit_into`] of any [`Voxels`] covering the voxel box `lo..=hi` with its minimum corner at
@@ -381,7 +381,7 @@ pub(crate) fn blit_voxels_into<V: Voxels>(
     if (0..3).any(|k| clo[k] > chi[k]) {
         return false;
     }
-    blit(chunk, coord, voxels, lo, clo, chi, None)
+    blit(chunk, coord, voxels, lo, clo, chi, None) != [0; 8]
 }
 
 /// A stamp's part the world has not written: the rotated prefab, its inclusive voxel box
@@ -486,9 +486,9 @@ impl World {
         for (coord, clo, chi, chunk) in chunks {
             let mut chunk = write(chunk);
             let changed = blit(&mut chunk, coord, prefab, o, clo, chi, Some(&mut tally));
-            if changed {
+            if changed != [0; 8] {
                 chunk.mark_edited();
-                self.store.mark_dirty(coord);
+                self.store.note_edit(coord, changed);
                 touched.push(coord);
             }
         }

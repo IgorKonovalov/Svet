@@ -504,6 +504,7 @@ impl World {
             let blo = [0, 1, 2].map(|k| (vlo[k] - base[k]) / be);
             let bhi = [0, 1, 2].map(|k| (vhi[k] - base[k]) / be);
             let mut chunk_changed = false;
+            let mut mask = [0u64; 8];
             let mut covs = [Coverage::Outside; CHUNK_EDGE_BRICKS as usize];
             for bz in blo[2]..=bhi[2] {
                 for by in blo[1]..=bhi[1] {
@@ -540,6 +541,7 @@ impl World {
                         };
                         if edit_brick(brick, edit, &mut op_rows, cx, st) {
                             chunk.mark_dirty(slot);
+                            mask[slot / 64] |= 1 << (slot % 64);
                             chunk_changed = true;
                         }
                         st.at(Stage::Tally);
@@ -548,7 +550,7 @@ impl World {
             }
             if chunk_changed {
                 chunk.mark_edited();
-                self.store.mark_dirty(coord);
+                self.store.note_edit(coord, mask);
                 touched.push(coord);
             }
             drop(chunk);

@@ -391,7 +391,7 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the flight's readings on today's feed | dev | done; readings in [logs/0132.md](logs/0132.md); `scans` read 3, not the expected 2; flag rows in a new `cli/flight.rs`; `app.rs` and `test_support.rs` gain `flight: None` | committed with this row |
-| 2: the change index, the edit ring, the cursor | dev | not started | |
+| 2: the change index, the edit ring, the cursor | dev | done; readings in [logs/0132.md](logs/0132.md); census 7.34 MiB at 133 B an entry (guessed 90 B); a demotion's store removal leaves the entry `Full` until its mips or its eviction | committed with this row |
 | 3: the mirror on its cursor | dev | not started | |
 | 4: the writer and the residency handle | dev | not started | |
 | 5: the old writers close; the testbed through the server | dev | not started | |
