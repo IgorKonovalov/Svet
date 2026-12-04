@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use ruins::canyon::{BERM, region_of};
+use ruins::canyon::{BERM, CanyonShape, region_of};
 use ruins::{MAX_WADE, RuinsSource, Site, Structure, materials};
 use svet_world::hash::Fnv1a;
 use svet_world::{
@@ -76,7 +76,17 @@ fn two_ruin_window(source: &RuinsSource) -> ([i32; 2], Vec<Structure>) {
 
 #[test]
 fn no_ruin_voxel_floats() {
-    let source = RuinsSource::standalone(1);
+    for shape in [CanyonShape::Terraced, CanyonShape::ERODED] {
+        let mut source = RuinsSource::standalone(1);
+        source.canyon.shape = shape;
+        floats_none(&source);
+    }
+}
+
+/// The first two-ruin window's structures stand on the ground: no ruin voxel lies in a region
+/// the support query finds unsupported, and every one is reached from its base.
+fn floats_none(source: &RuinsSource) {
+    let source = *source;
     let (c, held) = two_ruin_window(&source);
     assert!(held.len() >= 2, "{held:?}");
     let low = held.iter().map(|s| s.base).min().expect("two") - BRICK_EDGE;
@@ -132,7 +142,8 @@ fn no_ruin_voxel_floats() {
     }
     let ruin_voxels = voxel_flood(&world, &held, (cz + 4) * CHUNK_EDGE - 1);
     println!(
-        "window chunks {:?}, {} structures {:?}, {} regions, {} ruin voxels checked by voxel",
+        "{:?}: window chunks {:?}, {} structures {:?}, {} regions, {} ruin voxels checked by voxel",
+        source.canyon.shape,
         extent,
         held.len(),
         held.iter()
@@ -355,10 +366,11 @@ mod reading {
         }
     }
 
-    /// Generation time per chunk and the share of mixed bricks, ruins on and off, over the
-    /// chunks of the first site with the most structures (rings 0 to 2), on one thread.
+    /// Generation time per chunk and the share of mixed bricks over the chunks of the first
+    /// site with the most structures (rings 0 to 2) of the terraced canyon, on one thread: for
+    /// each shape, the ruins off, on, and on and overgrown.
     #[test]
-    #[ignore = "a reading: generation time and mixed bricks, ruins on and off"]
+    #[ignore = "a reading: generation time and mixed bricks, by shape, ruins and overgrowth"]
     #[allow(
         clippy::disallowed_methods,
         reason = "a reading times the generation's wall"
@@ -397,26 +409,35 @@ mod reading {
             extent,
             coords.len()
         );
-        for ruins in [false, true] {
-            let mut s = source;
-            s.ruins = ruins;
-            let mut chunk = Chunk::default();
-            let (mut full, mut total) = (0u64, 0u64);
-            let t = std::time::Instant::now();
-            for &c in &coords {
-                s.chunk(c, &mut chunk);
-                for b in chunk.bricks() {
-                    total += 1;
-                    full += u64::from(matches!(b, Brick::Full(_)));
+        for shape in [CanyonShape::Terraced, CanyonShape::ERODED] {
+            for (ruins, deco) in [(false, false), (true, false), (true, true)] {
+                let mut s = source;
+                s.ruins = ruins;
+                s.canyon.shape = shape;
+                let decorated = ruins::overgrown(s);
+                let mut chunk = Chunk::default();
+                let (mut full, mut total) = (0u64, 0u64);
+                let t = std::time::Instant::now();
+                for &c in &coords {
+                    if deco {
+                        decorated.chunk(c, &mut chunk);
+                    } else {
+                        s.chunk(c, &mut chunk);
+                    }
+                    for b in chunk.bricks() {
+                        total += 1;
+                        full += u64::from(matches!(b, Brick::Full(_)));
+                    }
                 }
+                let ms = t.elapsed().as_secs_f64() * 1e3;
+                println!(
+                    "canyon {} ruins {ruins} overgrown {deco}: {:.3} ms a chunk ({:.1} ms total), mixed bricks {full} of {total} ({:.3} %)",
+                    shape.name(),
+                    ms / coords.len() as f64,
+                    ms,
+                    100.0 * full as f64 / total as f64
+                );
             }
-            let ms = t.elapsed().as_secs_f64() * 1e3;
-            println!(
-                "ruins {ruins}: {:.3} ms a chunk ({:.1} ms total), mixed bricks {full} of {total} ({:.3} %)",
-                ms / coords.len() as f64,
-                ms,
-                100.0 * full as f64 / total as f64
-            );
         }
     }
 }

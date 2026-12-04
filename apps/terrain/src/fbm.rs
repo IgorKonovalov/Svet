@@ -5,33 +5,80 @@
 //! here shares one seed, as the fly-through's outdoor hills do.
 
 use svet_world::hash::ValueNoise;
-use svet_world::noise::GradientNoise;
+use svet_world::noise::{GradientNoise, Sample2};
 
-/// One octave: its noise's cell and its weight.
+/// One octave: its noise's cell and its weight, optionally rotated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Octave {
     /// `1 << cell_log2` voxels between lattice points.
     pub cell_log2: u32,
     /// The weight of the octave's noise units in the sum.
     pub amplitude: i64,
+    /// Sample the noise at `(3x + 4y, -4x + 3y)` on a lattice of four times the cell: an exact
+    /// integer rotation by `atan(4 / 3)` and a scale of 5, so the lattice's axes do not line up
+    /// with the other octaves' and the wavelength is 0.8 of the cell. Its slope is 5/4 of the
+    /// unrotated octave's bound.
+    pub rotated: bool,
 }
+
+impl Octave {
+    /// The column the noise reads for `p`, and that noise's cell.
+    fn at(&self, p: [i32; 2]) -> ([i32; 2], u32) {
+        if !self.rotated {
+            return (p, self.cell_log2);
+        }
+        let [x, y] = p;
+        let q = [
+            x.wrapping_mul(3).wrapping_add(y.wrapping_mul(4)),
+            y.wrapping_mul(3).wrapping_sub(x.wrapping_mul(4)),
+        ];
+        (q, self.cell_log2 + 2)
+    }
+
+    /// The octave's gradient noise of `seed` at column `p`, its gradient per voxel of `p`
+    /// (through the rotation's transpose when rotated).
+    pub fn sample(&self, seed: u64, p: [i32; 2]) -> Sample2 {
+        let (q, cell_log2) = self.at(p);
+        let s = GradientNoise::new(seed, cell_log2).sample2(q);
+        if !self.rotated {
+            return s;
+        }
+        let [a, b] = s.grad;
+        Sample2 {
+            value: s.value,
+            grad: [3 * a - 4 * b, 4 * a + 3 * b],
+        }
+    }
+}
+
+const fn octave(cell_log2: u32, amplitude: i64, rotated: bool) -> Octave {
+    Octave {
+        cell_log2,
+        amplitude,
+        rotated,
+    }
+}
+
+/// The ruins canyon's terrain octaves: cells 2048, 512, 128 and 32 at amplitudes 180, 80, 30
+/// and 10 over a shift of 15, as its value noise draws them.
+pub const CANYON: [Octave; 4] = [
+    octave(11, 180, false),
+    octave(9, 80, false),
+    octave(7, 30, false),
+    octave(5, 10, false),
+];
+
+/// [`CANYON`] with every octave after the first rotated, for the eroded canyon.
+pub const CANYON_ROTATED: [Octave; 4] = [
+    CANYON[0],
+    octave(9, 80, true),
+    octave(7, 30, true),
+    octave(5, 10, true),
+];
 
 /// The fly-through's outdoor hills: cells 512, 128 and 32 at amplitudes 140, 50 and 10, about
 /// +-20 m after [`HILLS_SHIFT`].
-pub const HILLS: [Octave; 3] = [
-    Octave {
-        cell_log2: 9,
-        amplitude: 140,
-    },
-    Octave {
-        cell_log2: 7,
-        amplitude: 50,
-    },
-    Octave {
-        cell_log2: 5,
-        amplitude: 10,
-    },
-];
+pub const HILLS: [Octave; 3] = [octave(9, 140, false), octave(7, 50, false), octave(5, 10, false)];
 
 /// The hills' shift from the octave sum to voxels.
 pub const HILLS_SHIFT: u32 = 15;
@@ -73,7 +120,7 @@ pub fn fbm2_damped(
     let mut sum = 0i64;
     let mut grad = [0i64; 2];
     for o in octaves {
-        let s = GradientNoise::new(seed, o.cell_log2).sample2(p);
+        let s = o.sample(seed, p);
         // The octaves so far: |g|^2 in Q16 voxels per voxel, squared.
         let g = grad.map(|g| g >> shift);
         let g2 = (g[0] * g[0] + g[1] * g[1]) >> 16;
@@ -90,11 +137,15 @@ pub fn fbm2_damped(
 }
 
 /// The value-noise sum of `octaves` (all of `seed`) at column `p` (`z = 0`), shifted by
-/// `shift`: the height alone, Q16 voxels. Value noise has no usable derivative.
+/// `shift`: the height alone, Q16 voxels, a rotated octave read at its rotated column. Value
+/// noise has no usable derivative.
 pub fn value_fbm2(seed: u64, octaves: &[Octave], shift: u32, p: [i32; 2]) -> i64 {
     let sum: i64 = octaves
         .iter()
-        .map(|o| o.amplitude * ValueNoise::new(seed, o.cell_log2).sample([p[0], p[1], 0]))
+        .map(|o| {
+            let (q, cell_log2) = o.at(p);
+            o.amplitude * ValueNoise::new(seed, cell_log2).sample([q[0], q[1], 0])
+        })
         .sum();
     (sum << 16) >> shift
 }

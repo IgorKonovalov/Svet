@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use ruins::canyon::{RISER, Z_HIGH, Z_LOW, region_of};
+use ruins::canyon::{CanyonShape, RISER, Z_HIGH, Z_LOW, region_of};
 use ruins::{MAX_HEIGHT, RuinsSource, Site};
 use svet_world::{
     AIR, BRICK_EDGE, ChunkCoord, ChunkExtent, MaterialId, WorldSource, decorate::Halo,
@@ -183,6 +183,12 @@ impl Grid {
 /// surface (level 540), its terraced shores and two blocks of the region's ruins.
 const GATE: ([i32; 3], [i32; 3]) = ([9, 8, 4], [13, 12, 6]);
 
+/// `Eroded`'s gate box (strength 2): x `[7, 11)`, y `[9, 13)`, z `[2, 5)`, voxels x
+/// `[896, 1408)`, y `[1152, 1664)`, z `[256, 640)`. At seed 1 it holds the west half of the
+/// first lake's surface (level 300), its shores and the region's one structure, a wall on
+/// ground 540.
+const GATE_ERODED: ([i32; 3], [i32; 3]) = ([7, 9, 2], [11, 13, 5]);
+
 /// One slab's or the whole grid's counts.
 #[derive(Debug, Default)]
 struct Tally {
@@ -205,8 +211,10 @@ struct Held {
     ruin_voxels: usize,
 }
 
-/// The 4-neighbour column pairs of the box from `vmin`, `vdim` voxels, whose grounds differ by
-/// a riser or more.
+/// The 4-neighbour column pairs of the box from `vmin`, `vdim` voxels whose grounds lie on
+/// different terraces (`ground / RISER` differs): for `Terraced`, whose grounds are multiples
+/// of a riser, the pairs a riser or more apart; for `Eroded`, the columns a riser's slope
+/// crosses a multiple.
 fn riser_pairs(source: &RuinsSource, site: &Site, vmin: [i32; 3], vdim: [i32; 3]) -> usize {
     let mut n = 0;
     let rows: Vec<i32> = (0..vdim[1]).collect();
@@ -221,7 +229,7 @@ fn riser_pairs(source: &RuinsSource, site: &Site, vmin: [i32; 3], vdim: [i32; 3]
         for x in 0..w - 1 {
             let g = ground[x + w * y];
             for q in [ground[x + 1 + w * y], ground[x + w * (y + 1)]] {
-                n += usize::from((q - g).abs() >= RISER);
+                n += usize::from(q.div_euclid(RISER) != g.div_euclid(RISER));
             }
         }
     }
@@ -265,14 +273,31 @@ fn in_margin(site: &Site, x: i32, y: i32) -> bool {
 /// exempt. At levels 1 to 3 every coarse cell is the point sample of its test voxel
 /// `lo + e / 2 - 1`. Prints, per level, the differing, far, exempt and exposed cells and the
 /// share of exposed cells whose material differs; the box must hold the lake's surface, a
-/// riser and ruin voxels.
+/// riser and ruin voxels. Both shapes, each over its own [`gate`] box; for `Eroded` the level-1
+/// count of far cells is printed, not asserted: its terraces turn a raw dip of a voxel or two
+/// under a multiple of `RISER` on flat ground into a pit a riser's run deeper and a column or
+/// two wide, a sub-cell trench the downsample closes and the centre sample opens.
 #[test]
 fn coarse_cells_sit_within_a_cell_of_the_downsample() {
-    let source = RuinsSource::standalone(1);
-    let (lo, hi) = GATE;
+    for (shape, gate) in [
+        (CanyonShape::Terraced, GATE),
+        (CanyonShape::ERODED, GATE_ERODED),
+    ] {
+        let mut source = RuinsSource::standalone(1);
+        source.canyon.shape = shape;
+        within_a_cell(&source, gate, shape == CanyonShape::Terraced);
+    }
+}
+
+/// [`coarse_cells_sit_within_a_cell_of_the_downsample`] on `source` over `gate`, the far
+/// cells asserted when `bar`.
+fn within_a_cell(source: &RuinsSource, gate: ([i32; 3], [i32; 3]), bar: bool) {
+    let source = *source;
+    let (lo, hi) = gate;
+    println!("{:?}: gate {lo:?}..{hi:?}", source.canyon.shape);
     let full = ChunkExtent::new(lo.map(|v| v * 2), hi.map(|v| v * 2));
     let coords = full.coords();
-    assert_eq!(coords.len(), 256);
+    assert_eq!(coords.len(), [0, 1, 2].map(|k| 2 * (hi[k] - lo[k])).iter().product::<i32>() as usize);
     let generated: Vec<(Chunk, ChunkMips)> = par_map(&coords, |&c| {
         let mut chunk = Chunk::default();
         source.chunk(c, &mut chunk);
@@ -373,6 +398,9 @@ fn coarse_cells_sit_within_a_cell_of_the_downsample() {
         } = t;
         if level == 1 {
             held.water_surface = water_surface;
+            if !bar && far_count > 0 {
+                println!("level 1, a reading: the far cells {far:?}");
+            }
         }
         println!(
             "level {level}: {} judged cells, {differ} differ in occupancy, {far_count} of them farther \
@@ -386,7 +414,7 @@ fn coarse_cells_sit_within_a_cell_of_the_downsample() {
             point_fail, 0,
             "level {level}: a coarse cell is not its test voxel's"
         );
-        if level == 1 {
+        if level == 1 && bar {
             assert!(
                 far_count == 0,
                 "{far_count} level 1 cells farther than one cell from the downsample's surface, \

@@ -1,16 +1,17 @@
 //! Draws the ruins world's preview: `height.png`, `slope.png` and `slice.png` of a region
 //! (`ruins::preview`).
 //!
-//! `cargo run -p ruins --example preview -- [--seed N] [--region X,Y,W,H] [--z Z] --out DIR`
+//! `cargo run -p ruins --example preview -- [--seed N] [--canyon terraced|eroded] [--region X,Y,W,H] [--z Z] --out DIR`
 //!
 //! The region defaults to the 1024 x 1024 columns centred on the first lake site, the slice's
-//! `z` to that lake's level.
+//! `z` to that lake's level. `--canyon` picks the canyon's shape as the fly-through's does
+//! (`terraced` by default; `eroded` at strength 2).
 
 use std::path::PathBuf;
 
-use ruins::{RuinsSource, materials, preview};
+use ruins::{CanyonShape, RuinsSource, materials, preview};
 
-const USAGE: &str = "usage: preview [--seed N] [--region X,Y,W,H] [--z Z] --out DIR (region and z default to the first lake)";
+const USAGE: &str = "usage: preview [--seed N] [--canyon terraced|eroded] [--region X,Y,W,H] [--z Z] --out DIR (region and z default to the first lake)";
 
 fn main() {
     if let Err(e) = run(std::env::args().skip(1).collect()) {
@@ -24,6 +25,7 @@ fn run(argv: Vec<String>) -> Result<(), String> {
     let mut region: Option<[i32; 4]> = None;
     let mut z: Option<i32> = None;
     let mut out: Option<PathBuf> = None;
+    let mut shape = CanyonShape::Terraced;
     let mut it = argv.into_iter();
     while let Some(flag) = it.next() {
         let mut value = || it.next().ok_or_else(|| format!("{flag} takes a value"));
@@ -46,6 +48,13 @@ fn run(argv: Vec<String>) -> Result<(), String> {
                 }
                 region = Some(r);
             }
+            "--canyon" => {
+                shape = match value()?.as_str() {
+                    "terraced" => CanyonShape::Terraced,
+                    "eroded" => CanyonShape::ERODED,
+                    v => return Err(format!("--canyon takes terraced or eroded, not {v}")),
+                }
+            }
             "--z" => z = Some(value()?.parse().map_err(|e| format!("--z: {e}"))?),
             "--out" => out = Some(PathBuf::from(value()?)),
             "--help" | "-h" => {
@@ -56,7 +65,8 @@ fn run(argv: Vec<String>) -> Result<(), String> {
         }
     }
     let out = out.ok_or("--out DIR is required")?;
-    let source = RuinsSource::standalone(seed);
+    let mut source = RuinsSource::standalone(seed);
+    source.canyon.shape = shape;
     let lake = source.canyon.first_lake();
     let region = region
         .or_else(|| lake.map(|l| [l.center[0] - 512, l.center[1] - 512, 1024, 1024]))
@@ -67,7 +77,8 @@ fn run(argv: Vec<String>) -> Result<(), String> {
         .write(&out)
         .map_err(|e| format!("{}: {e}", out.display()))?;
     println!(
-        "preview: seed {seed}, region {:?}, slice z {z}, first lake {lake:?}",
+        "preview: seed {seed}, canyon {}, region {:?}, slice z {z}, first lake {lake:?}",
+        shape.name(),
         region
     );
     for w in written {

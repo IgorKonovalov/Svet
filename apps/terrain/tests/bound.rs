@@ -1,9 +1,9 @@
 //! The column bound brackets every column of a footprint from the footprint's center column
-//! alone, on the steepest chunks of the eroded hills.
+//! alone, on the steepest chunks of the eroded hills and of the eroded canyon's rotated octaves.
 
 use terrain::bound::{CHUNK, ColumnBound};
 use terrain::relief::hills_height;
-use terrain::{Erosion, HILLS, HILLS_SHIFT, hills_seed};
+use terrain::{CANYON_ROTATED, Erosion, HILLS, HILLS_SHIFT, Octave, fbm2, hills_seed};
 
 const SEED: u64 = 1;
 /// The window: 2,048 x 2,048 columns from here, 32 x 32 chunks.
@@ -17,10 +17,17 @@ fn chunks() -> impl Iterator<Item = [i32; 2]> {
 
 #[test]
 fn the_bound_brackets_every_column() {
+    brackets(&HILLS, HILLS_SHIFT);
+    brackets(&CANYON_ROTATED, 15);
+}
+
+/// The bound of `octaves` (of the hills' seed) under erosion 3 brackets every column of the 64
+/// steepest footprints of the window.
+fn brackets(octaves: &[Octave], shift: u32) {
     let e = Erosion::hills(hills_seed(SEED), 3);
-    let base = |p| hills_height(SEED, None, p);
+    let base = |p| fbm2(hills_seed(SEED), octaves, shift, p);
     let mut eroder = e.over(base);
-    let bound = ColumnBound::new(&HILLS, HILLS_SHIFT, Some(&e));
+    let bound = ColumnBound::new(octaves, shift, Some(&e));
     // Each chunk's steepness: the largest eroded gradient on every 8th column.
     let mut steep: Vec<(i64, [i32; 2])> = chunks()
         .map(|o| {

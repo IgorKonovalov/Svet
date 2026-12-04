@@ -14,13 +14,15 @@
 use svet_world::curve::{Curve, CurveKind};
 
 use crate::erosion::Erosion;
-use crate::fbm::{HILLS, HILLS_SHIFT, Height2, fbm2, hills_seed, value_fbm2};
+use crate::fbm::{HILLS, HILLS_SHIFT, Height2, Octave, fbm2, hills_seed, value_fbm2};
 use crate::warp::Warp;
 
 /// What happens to the hills' height before it is shaded. The warp and the erosion apply to
 /// [`Noise::Gradient`] only: value noise has no gradient to carry.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Shape<'a> {
+    /// The octaves drawn, all of the hills' seed and shift; `None` is [`HILLS`].
+    pub octaves: Option<&'a [Octave]>,
     /// The domain warp of the octaves' columns.
     pub warp: Option<Warp>,
     /// The erosion filter on the warped height.
@@ -115,7 +117,12 @@ pub fn draw(noise: Noise, seed: u64, region: [i32; 4], curve: Option<&Curve>) ->
 
 /// The hills' height at column `p` for a [`Shape`]'s warp, before the erosion and the curve.
 pub fn hills_height(seed: u64, warp: Option<Warp>, p: [i32; 2]) -> Height2 {
-    let fbm = |q| fbm2(hills_seed(seed), &HILLS, HILLS_SHIFT, q);
+    octaves_height(seed, &HILLS, warp, p)
+}
+
+/// [`hills_height`] with `octaves` in place of the hills'.
+fn octaves_height(seed: u64, octaves: &[Octave], warp: Option<Warp>, p: [i32; 2]) -> Height2 {
+    let fbm = |q| fbm2(hills_seed(seed), octaves, HILLS_SHIFT, q);
     warp.map_or_else(|| fbm(p), |w| w.height(p, fbm))
 }
 
@@ -125,9 +132,10 @@ pub fn draw_shaped(noise: Noise, seed: u64, region: [i32; 4], shape: &Shape<'_>)
     let (wu, hu) = (w.max(0) as usize, h.max(0) as usize);
     let mut pixels = vec![0u8; wu * hu];
     let curve = shape.curve;
+    let octaves = shape.octaves.unwrap_or(&HILLS);
     match noise {
         Noise::Gradient => {
-            let base = |p| hills_height(seed, shape.warp, p);
+            let base = |p| octaves_height(seed, octaves, shape.warp, p);
             let mut eroder = shape.erosion.map(|e| e.over(base));
             for j in 0..hu {
                 for i in 0..wu {
@@ -147,7 +155,7 @@ pub fn draw_shaped(noise: Noise, seed: u64, region: [i32; 4], shape: &Shape<'_>)
             for j in 0..hu + 2 {
                 for i in 0..stride {
                     let p = [x0 + i as i32 - 1, y0 + j as i32 - 1];
-                    z[i + stride * j] = remap(curve, value_fbm2(s, &HILLS, HILLS_SHIFT, p)).0;
+                    z[i + stride * j] = remap(curve, value_fbm2(s, octaves, HILLS_SHIFT, p)).0;
                 }
             }
             for j in 0..hu {

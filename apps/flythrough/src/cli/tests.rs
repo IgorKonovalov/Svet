@@ -1187,3 +1187,26 @@ fn the_outdoor_path_needs_its_scene_and_leaves_the_sun_free() {
         Some("--path cave flies the cave scene; it needs --source cave")
     );
 }
+
+/// `--canyon` picks the ruins canyon's shape (terraced unless given), the banner's source row
+/// names it, and another source or another shape is refused.
+#[test]
+fn canyon_picks_the_ruins_shape_and_the_banner_names_it() {
+    let row = |a: &Args| a.start_modes(0.0).banner(0.0).expect("a banner").replace('\n', ", ");
+    let plain = parse_args_from(argv(&["--source", "ruins"])).expect("parses");
+    assert_eq!(plain.canyon, None);
+    assert!(row(&plain).contains("source ruins, canyon terraced"));
+    let eroded = parse_args_from(argv(&["--source", "ruins", "--canyon", "eroded"])).unwrap();
+    assert_eq!(eroded.canyon, Some(ruins::CanyonShape::ERODED));
+    assert!(row(&eroded).contains("source ruins, canyon eroded"), "{}", row(&eroded));
+    assert_eq!(
+        parse_args_from(argv(&["--source", "ruins", "--canyon", "smooth"]))
+            .err()
+            .as_deref(),
+        Some("--canyon takes terraced or eroded, not smooth")
+    );
+    assert_eq!(
+        parse_args_from(argv(&["--canyon", "eroded"])).err().as_deref(),
+        Some("--canyon shapes the ruins' canyon; it needs --source ruins")
+    );
+}

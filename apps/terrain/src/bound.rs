@@ -21,7 +21,7 @@ pub const RADIUS: i64 = 46;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ColumnBound {
     /// The base's slope limit, Q16 voxels per voxel: each octave's
-    /// `amplitude * MAX_SLOPE / cell`, shifted, rounded up.
+    /// `amplitude * MAX_SLOPE / cell` (5/4 of it rotated), shifted, rounded up.
     pub slope: i64,
     /// The fixed-point floors' slack: each octave's value is within a few noise units of the
     /// exact noise, at the two columns compared, plus a unit of the Q16 height's own floor.
@@ -35,12 +35,18 @@ impl ColumnBound {
     pub fn new(octaves: &[Octave], shift: u32, erosion: Option<&Erosion>) -> Self {
         let up = |num: i64, log2: u32| (num + (1 << log2) - 1) >> log2;
         Self {
+            // A rotated octave reads a lattice of four times the cell, 5 voxels a voxel.
             slope: octaves
                 .iter()
                 .map(|o| {
+                    let (k, cell_log2) = if o.rotated {
+                        (5, o.cell_log2 + 2)
+                    } else {
+                        (1, o.cell_log2)
+                    };
                     up(
-                        (o.amplitude * GradientNoise::MAX_SLOPE) << 16,
-                        o.cell_log2 + shift,
+                        (k * o.amplitude * GradientNoise::MAX_SLOPE) << 16,
+                        cell_log2 + shift,
                     )
                 })
                 .sum(),

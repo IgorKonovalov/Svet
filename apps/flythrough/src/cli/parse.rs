@@ -66,6 +66,7 @@ impl Args {
             mode: RunMode::Cave,
             shot: SHOTS[0],
             ruins_shot: ruins::SHOT_NAMES[0],
+            canyon: None,
             pose: None,
             eye: None,
             autopilot: false,
@@ -305,6 +306,9 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     }
     if mode.is_ruins() && (saves || args.vault || args.castle) {
         return Err(RUINS_REFUSES.to_owned());
+    }
+    if args.canyon.is_some() && !mode.is_ruins() {
+        return Err("--canyon shapes the ruins' canyon; it needs --source ruins".to_owned());
     }
     args.look.preset.tuning.face_mix = given.face_mix.unwrap_or(args.look.preset.tuning.face_mix);
     args.look.preset.far_normal = given.far_normal.unwrap_or(args.look.preset.far_normal);

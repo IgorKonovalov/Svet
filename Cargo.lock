@@ -2684,6 +2684,7 @@ dependencies = [
  "png",
  "svet-assets",
  "svet-world",
+ "terrain",
 ]
 
 [[package]]

@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use ruins::canyon::CanyonShape;
 use ruins::overgrowth::{Moss, SKY};
 use ruins::{RuinsSource, overgrown};
 use svet_world::decorate::order_check;
@@ -73,6 +74,10 @@ fn extent() -> ChunkExtent {
     ChunkExtent::new(EXTENT.0, EXTENT.1)
 }
 
+/// `Eroded`'s extent (strength 2): x `[960, 1216)`, y `[1408, 1664)`, z `[512, 640)`, around
+/// region (0, 0)'s one structure there, a wall on ground 540.
+const EXTENT_ERODED: ([i32; 3], [i32; 3]) = ([15, 22, 8], [19, 26, 10]);
+
 /// What the decoration wrote over `inner`, by kind: moss on ground, moss in air (spill),
 /// stain, foliage.
 fn tally(
@@ -100,7 +105,19 @@ fn tally(
 
 #[test]
 fn the_overgrowth_is_the_same_in_any_order() {
-    let source = RuinsSource::standalone(1);
+    for (shape, extent) in [
+        (CanyonShape::Terraced, extent()),
+        (CanyonShape::ERODED, ChunkExtent::new(EXTENT_ERODED.0, EXTENT_ERODED.1)),
+    ] {
+        let mut source = RuinsSource::standalone(1);
+        source.canyon.shape = shape;
+        in_any_order(source, extent);
+    }
+}
+
+/// The decorated `source` passes `order_check` over `extent` on 4 threads, and every rule
+/// wrote in it.
+fn in_any_order(source: RuinsSource, extent: ChunkExtent) {
     let deco = overgrown(source);
     // Moss reads 1 down and 6 up and across, the tufts reach back 6 x 6 x 3, stain reads its
     // sides and 10 up and anchors nothing (ADR-0100's worked boxes).
@@ -112,15 +129,18 @@ fn the_overgrowth_is_the_same_in_any_order() {
         deco.second_input_box(ChunkCoord([0, 0, 0])),
         Some((VoxelCoord([-1, -1, 0]), [66, 66, 74]))
     );
-    assert_eq!(order_check(extent(), &deco, 4), Ok(()));
+    assert_eq!(order_check(extent, &deco, 4), Ok(()));
     // Every rule wrote in the extent, so the check judged each of them.
-    let coords = extent().coords();
+    let coords = extent.coords();
     let [moss, spill, stain, foliage] = tally(
         &source.rows,
         &generate(&source, &coords),
         &generate(&deco, &coords),
     );
-    println!("moss {moss}, spill {spill}, stain {stain}, foliage {foliage}");
+    println!(
+        "{:?}: moss {moss}, spill {spill}, stain {stain}, foliage {foliage}",
+        source.canyon.shape
+    );
     assert!(moss > 0 && spill > 0 && stain > 0 && foliage > 0);
 }
 

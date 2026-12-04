@@ -1,7 +1,7 @@
-//! The canyon's bars: generation in any order, the lake's flat fill, the exact terracing and
-//! the preview drawing what the source holds.
+//! The canyon's bars: generation in any order and the lake's flat fill in both shapes, the
+//! eroded lake held, the exact terracing and the preview drawing what the source holds.
 
-use ruins::canyon::{Canyon, Columns, RISER, region_of};
+use ruins::canyon::{BERM, Canyon, CanyonShape, Columns, LAKE_DEPTH, RISER, region_of};
 use ruins::{RuinsSource, materials, preview};
 use svet_world::hash::Fnv1a;
 use svet_world::{
@@ -32,6 +32,16 @@ fn chunk_hash(source: &RuinsSource, c: ChunkCoord) -> u64 {
     h.finish()
 }
 
+/// The demo source of seed 1 in `shape`.
+fn source(shape: CanyonShape) -> RuinsSource {
+    let mut s = RuinsSource::standalone(1);
+    s.canyon.shape = shape;
+    s
+}
+
+/// The shapes the bars run over, `Eroded` at the fly-through's strength.
+const SHAPES: [CanyonShape; 2] = [CanyonShape::Terraced, CanyonShape::ERODED];
+
 /// The lower layer's chunks of the extent on a checkerboard (`x + y` even), ascending, and
 /// their hashes at seed 1: the layer the lake's surface and the hills' tops cross.
 const VECTOR: [([i32; 3], u64); 8] = [
@@ -45,9 +55,30 @@ const VECTOR: [([i32; 3], u64); 8] = [
     ([23, 21, 8], 0x080aaab91c39a325),
 ];
 
+/// [`VECTOR`] for `Eroded` (strength 2), whose first lake lies at level 300.
+const VECTOR_ERODED: [([i32; 3], u64); 8] = [
+    ([20, 20, 4], 0xf120689f9eb901dc),
+    ([20, 22, 4], 0x4904731b1933dd03),
+    ([21, 19, 4], 0x3e623046adf9d4f9),
+    ([21, 21, 4], 0x26866d08ea800055),
+    ([22, 20, 4], 0x51b95403788f03a2),
+    ([22, 22, 4], 0x9b3b93e24011a325),
+    ([23, 19, 4], 0x67e77846dd3c2c8c),
+    ([23, 21, 4], 0x5a32f1a0187f6ac5),
+];
+
 #[test]
 fn the_canyon_is_the_same_in_any_order() {
-    let source = RuinsSource::standalone(1);
+    for (shape, vector) in SHAPES.into_iter().zip([VECTOR, VECTOR_ERODED]) {
+        in_any_order(&source(shape), &vector);
+    }
+}
+
+/// The lake's extent generated ascending, descending and on 4 threads (new threads, so each
+/// eroded store starts empty) gives the same chunks, whose checkerboard of the lower layer is
+/// `want`.
+fn in_any_order(source: &RuinsSource, want: &[([i32; 3], u64)]) {
+    let source = *source;
     let coords = lake_extent(&source).coords();
     assert_eq!(coords.len(), 32);
     let ascending: Vec<u64> = coords.iter().map(|&c| chunk_hash(&source, c)).collect();
@@ -89,12 +120,20 @@ fn the_canyon_is_the_same_in_any_order() {
     for (c, h) in &vector {
         println!("    ({c:?}, 0x{h:016x}),");
     }
-    assert_eq!(vector, VECTOR);
+    println!("{:?}", source.canyon.shape);
+    assert_eq!(vector, want);
 }
 
 #[test]
 fn the_lake_fills_to_its_level() {
-    let source = RuinsSource::standalone(1);
+    for shape in SHAPES {
+        fills_to_its_level(&source(shape));
+    }
+}
+
+/// The first lake's centre column is water from its ground to the level, and no voxel of the
+/// lake's extent holds water over the level.
+fn fills_to_its_level(source: &RuinsSource) {
     let rows = source.rows;
     let lake = source.canyon.first_lake().expect("a lake");
     let [cx, cy] = lake.center;
@@ -126,6 +165,36 @@ fn the_lake_fills_to_its_level() {
         }
     }
     assert!(wet > 0);
+}
+
+#[test]
+fn an_eroded_lake_is_held() {
+    let canyon = source(CanyonShape::ERODED).canyon;
+    let lake = canyon.first_lake().expect("a lake");
+    let [cx, cy] = lake.center;
+    let centre = canyon.column(cx, cy);
+    assert!(centre.ground <= lake.level - LAKE_DEPTH as i32, "{centre:?} {lake:?}");
+    let mut columns = Columns::new(&canyon);
+    let (r, outer) = (lake.radius, lake.radius + BERM);
+    let (mut ring, mut wet) = (0, 0);
+    for y in -outer..outer {
+        for x in -outer..outer {
+            let d2 = x * x + y * y;
+            if d2 >= outer * outer || (d2 < r * r && (x % 2 != 0 || y % 2 != 0)) {
+                continue;
+            }
+            let c = columns.column(cx + x, cy + y);
+            if d2 >= r * r {
+                ring += 1;
+                assert!(c.ground >= lake.level, "berm ({x}, {y}): {c:?} {lake:?}");
+            } else if c.ground < lake.level {
+                wet += 1;
+                assert_eq!(c.water, lake.level, "disc ({x}, {y}): {c:?}");
+            }
+        }
+    }
+    println!("{lake:?}: {ring} berm columns, {wet} wet columns of every fourth");
+    assert!(ring > 0 && wet > 0);
 }
 
 #[test]
@@ -198,7 +267,7 @@ fn the_preview_draws_the_source() {
     };
     assert_eq!(
         pixel("height.png", cx, cy),
-        vec![preview::height_gray(lake.level)]
+        vec![preview::height_gray(&source.canyon, lake.level)]
     );
     assert_eq!(
         pixel("slice.png", cx, cy),

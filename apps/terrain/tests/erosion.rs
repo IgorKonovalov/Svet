@@ -1,9 +1,10 @@
 //! The erosion filter on the gradient hills: pinned, inside its band at every column, and its
-//! returned gradient the derivative of its returned change.
+//! returned gradient the derivative of its returned change. The canyon's rotated octaves'
+//! gradient is their derivative too.
 
 use svet_world::hash::Fnv1a;
 use terrain::relief::hills_height;
-use terrain::{Erosion, Height2, hills_seed};
+use terrain::{CANYON_ROTATED, Erosion, Height2, fbm2, hills_seed};
 
 const SEED: u64 = 1;
 
@@ -52,14 +53,17 @@ fn erosion_stays_in_its_band() {
     }
 }
 
-#[test]
-fn the_erosion_gradient_is_the_derivative() {
-    const N: i32 = 512;
-    const H: i32 = 2;
-    let e = erosion(3);
-    // The window with an H-column border, for the central differences.
+/// The window of the derivative checks: `N x N` columns from `(-256, -256)`, read with an
+/// `H`-column border for the central differences.
+const N: i32 = 512;
+const H: i32 = 2;
+
+/// Over the window, `2H g` against `h(p + H) - h(p - H)` within 2 % of the largest slope read
+/// in the window, plus 0.25 Q16 units a voxel of flooring, for heights `d` read over the
+/// bordered window row by row. Over +-4 the stencil's own truncation used 98 % of this
+/// tolerance on the eroded hills.
+fn assert_gradient_is_the_derivative(what: &str, d: &[Height2]) {
     let m = N + 2 * H;
-    let d = deltas(&e, [-256 - H, -256 - H], m);
     let at = |x: i32, y: i32| d[(x + H + m * (y + H)) as usize];
     let largest = (0..N * N)
         .map(|k| {
@@ -72,9 +76,7 @@ fn the_erosion_gradient_is_the_derivative() {
         })
         .max()
         .unwrap_or(0);
-    assert!(largest > 1 << 15, "the stripes' slope is used: {largest}");
-    // 2H g against h(p + H) - h(p - H): 2 % of the largest slope, plus 0.25 Q16 units a voxel
-    // of flooring. Over +-4 the stencil's own truncation used 98 % of this tolerance.
+    assert!(largest > 1 << 15, "{what}: the slope is used: {largest}");
     let span = i64::from(2 * H);
     let tolerance = span * largest / 50 + span / 4;
     let mut worst = 0;
@@ -86,16 +88,33 @@ fn the_erosion_gradient_is_the_derivative() {
                 at(x, y + H).height - at(x, y - H).height,
             ];
             for i in 0..2 {
-                let err = (i64::from(2 * H) * g[i] - cd[i]).abs();
+                let err = (span * g[i] - cd[i]).abs();
                 worst = worst.max(err);
                 assert!(
                     err <= tolerance,
-                    "({x}, {y}) axis {i}: {span} g {} vs {} (tolerance {tolerance})",
+                    "{what} ({x}, {y}) axis {i}: {span} g {} vs {} (tolerance {tolerance})",
                     span * g[i],
                     cd[i]
                 );
             }
         }
     }
-    println!("largest slope {largest} Q16, worst {span} x error {worst}, tolerance {tolerance}");
+    println!(
+        "{what}: largest slope {largest} Q16, worst {span} x error {worst}, tolerance {tolerance}"
+    );
+}
+
+#[test]
+fn the_erosion_gradient_is_the_derivative() {
+    let d = deltas(&erosion(3), [-256 - H, -256 - H], N + 2 * H);
+    assert_gradient_is_the_derivative("erosion 3", &d);
+}
+
+#[test]
+fn the_rotated_octaves_gradient_is_the_derivative() {
+    let m = N + 2 * H;
+    let d: Vec<Height2> = (0..m * m)
+        .map(|k| fbm2(hills_seed(SEED), &CANYON_ROTATED, 15, [k % m - 256 - H, k / m - 256 - H]))
+        .collect();
+    assert_gradient_is_the_derivative("canyon, rotated", &d);
 }

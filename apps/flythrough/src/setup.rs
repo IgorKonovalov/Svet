@@ -426,7 +426,9 @@ fn ruins_source(args: &Args, table: &svet_world::MaterialTable) -> ruins::RuinsS
         eprintln!("flythrough: {e}");
         std::process::exit(1)
     });
-    ruins::RuinsSource::new(args.seed, rows)
+    let mut source = ruins::RuinsSource::new(args.seed, rows);
+    source.canyon.shape = args.canyon.unwrap_or_default();
+    source
 }
 
 /// `--shot`'s ruins shot on the ruins of `args.seed`: its eye voxel's centre looking at its
@@ -436,7 +438,8 @@ pub(crate) fn ruins_camera(args: &Args) -> Camera {
     if let Some(eye) = args.eye {
         return eye_camera(eye);
     }
-    let source = ruins::RuinsSource::standalone(args.seed);
+    let mut source = ruins::RuinsSource::standalone(args.seed);
+    source.canyon.shape = args.canyon.unwrap_or_default();
     let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
     match source.shot(args.ruins_shot) {
         Some(s) => crate::camera_looking_at(center(s.eye), center(s.target)),
@@ -463,8 +466,9 @@ fn ruins_world(args: &Args) -> (VoxelCoord, Pending) {
         persist: PersistConfig::default(),
     };
     println!(
-        "streaming the ruins, seed {}, shot {}: spawn at {:?}, first lake {:?}, r_full {}, r_lod {}, {workers} workers",
+        "streaming the ruins, seed {}, canyon {}, shot {}: spawn at {:?}, first lake {:?}, r_full {}, r_lod {}, {workers} workers",
         args.seed,
+        source.canyon.shape.name(),
         args.ruins_shot,
         spawn.0,
         source.canyon.first_lake(),

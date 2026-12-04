@@ -22,6 +22,7 @@
 //!   toward a zero change.
 //! - The cosine is a Taylor polynomial on a quarter period, Q30.
 
+use std::borrow::BorrowMut;
 use std::collections::HashMap;
 
 use svet_world::hash::hash3;
@@ -81,11 +82,25 @@ impl Erosion {
         self.octaves.iter().map(|o| o.amplitude << 16).sum()
     }
 
-    /// The filter over the height function `base`, with an empty cache of pivots.
+    /// The filter over the height function `base`, with an empty store of pivots.
     ///
     /// # Panics
     /// If an octave's `cell_log2` is outside `2..=14`.
     pub fn over<F: Fn([i32; 2]) -> Height2>(&self, base: F) -> Eroder<'_, F> {
+        self.over_with(base, Pivots::default())
+    }
+
+    /// The filter over `base`, its pivots kept in `pivots` (owned, or a `&mut` that outlives
+    /// the eroder). A store must only ever see one filter over one base: a pivot is a function
+    /// of both, and the store does not know them.
+    ///
+    /// # Panics
+    /// If an octave's `cell_log2` is outside `2..=14`.
+    pub fn over_with<F: Fn([i32; 2]) -> Height2, P: BorrowMut<Pivots>>(
+        &self,
+        base: F,
+        pivots: P,
+    ) -> Eroder<'_, F, P> {
         for o in &self.octaves {
             assert!(
                 (2..=14).contains(&o.cell_log2),
@@ -95,9 +110,36 @@ impl Erosion {
         Eroder {
             erosion: self,
             base,
-            pivots: HashMap::new(),
-            held: vec![None; self.octaves.len()],
+            pivots,
         }
+    }
+}
+
+/// The pivots an [`Eroder`] has computed: a map by octave and cell, and per octave the 3 x 3
+/// around the last column's cell, so a run of columns in one cell (a chunk's, in every octave)
+/// fetches them once. A pivot is a pure function of the filter, the base and its cell, so a
+/// store only saves work.
+#[derive(Clone, Debug, Default)]
+pub struct Pivots {
+    map: HashMap<(usize, [i32; 2]), Pivot>,
+    held: Vec<Option<([i32; 2], [Pivot; 9])>>,
+}
+
+impl Pivots {
+    /// The pivots in the map.
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    /// Whether the map holds no pivot.
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+
+    /// Forgets every pivot.
+    pub fn clear(&mut self) {
+        self.map.clear();
+        self.held.clear();
     }
 }
 
@@ -112,18 +154,15 @@ struct Pivot {
     fade: i64,
 }
 
-/// The filter applied over one height function. Pivots are cached as they are read, so a run
-/// of nearby columns (a chunk, an image) computes each pivot once.
-pub struct Eroder<'a, F> {
+/// The filter applied over one height function. Pivots are kept in a [`Pivots`] store as they
+/// are read, so a run of nearby columns (a chunk, an image) computes each pivot once.
+pub struct Eroder<'a, F, P = Pivots> {
     erosion: &'a Erosion,
     base: F,
-    pivots: HashMap<(usize, [i32; 2]), Pivot>,
-    /// Per octave, the cell of the last column read and its 3 x 3 pivots: a run of columns in
-    /// one cell (a chunk's, in every octave) fetches them once.
-    held: Vec<Option<([i32; 2], [Pivot; 9])>>,
+    pivots: P,
 }
 
-impl<F: Fn([i32; 2]) -> Height2> Eroder<'_, F> {
+impl<F: Fn([i32; 2]) -> Height2, P: BorrowMut<Pivots>> Eroder<'_, F, P> {
     /// The filter's change at column `p`: Q16 voxels, and its gradient, Q16 voxels per voxel.
     pub fn delta(&mut self, p: [i32; 2]) -> Height2 {
         self.delta_below(self.erosion.octaves.len(), p)
@@ -155,7 +194,7 @@ impl<F: Fn([i32; 2]) -> Height2> Eroder<'_, F> {
 
     /// The pivot of octave `k`'s cell `cell`, from the cache or computed.
     fn pivot(&mut self, k: usize, cell: [i32; 2]) -> Pivot {
-        if let Some(p) = self.pivots.get(&(k, cell)) {
+        if let Some(p) = self.pivots.borrow().map.get(&(k, cell)) {
             return *p;
         }
         let s = self.erosion.octaves[k].cell_log2;
@@ -185,16 +224,16 @@ impl<F: Fn([i32; 2]) -> Height2> Eroder<'_, F> {
                 fade: ONE - (((ONE - s) * (ONE - s)) >> 16),
             }
         };
-        self.pivots.insert((k, cell), pivot);
+        self.pivots.borrow_mut().map.insert((k, cell), pivot);
         pivot
     }
 
     /// The 3 x 3 pivots around octave `k`'s cell `cell`, row by row from its lower corner.
     fn near(&mut self, k: usize, cell: [i32; 2]) -> [Pivot; 9] {
-        if let Some((c, near)) = self.held[k]
-            && c == cell
+        if let Some(Some((c, near))) = self.pivots.borrow().held.get(k)
+            && *c == cell
         {
-            return near;
+            return *near;
         }
         let mut near = [Pivot {
             at: [0; 2],
@@ -204,7 +243,11 @@ impl<F: Fn([i32; 2]) -> Height2> Eroder<'_, F> {
         for (n, pv) in (0i32..).zip(near.iter_mut()) {
             *pv = self.pivot(k, [cell[0] + n % 3 - 1, cell[1] + n / 3 - 1]);
         }
-        self.held[k] = Some((cell, near));
+        let held = &mut self.pivots.borrow_mut().held;
+        if held.len() <= k {
+            held.resize(k + 1, None);
+        }
+        held[k] = Some((cell, near));
         near
     }
 

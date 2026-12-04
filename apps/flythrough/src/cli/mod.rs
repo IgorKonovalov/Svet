@@ -646,6 +646,9 @@ pub struct Args {
     /// `--shot NAME` under `--source ruins`: the ruins shot the camera starts at
     /// (`ruins::SHOT_NAMES`).
     pub(crate) ruins_shot: &'static str,
+    /// `--canyon terraced|eroded` under `--source ruins`: the canyon's shape; `None` is
+    /// `Terraced`.
+    pub(crate) canyon: Option<ruins::CanyonShape>,
     /// `--pose NAME`: the settle rig's still camera the bounded level starts at (its exposure
     /// is not applied).
     pub(crate) pose: Option<crate::Pose>,
@@ -948,6 +951,11 @@ impl Args {
         let mut m = hud::Modes::new(self.start_lighting(), self.light.resolution, now_ms)
             .with_source(if self.mode.is_outdoor() {
                 Some(self.outdoor.source_words())
+            } else if self.mode.is_ruins() {
+                Some(match self.canyon.unwrap_or_default() {
+                    ruins::CanyonShape::Terraced => "ruins, canyon terraced",
+                    ruins::CanyonShape::Eroded { .. } => "ruins, canyon eroded",
+                })
             } else {
                 self.mode.source_name()
             })
