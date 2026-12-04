@@ -773,3 +773,115 @@ machine (Plan 0128's quiet gate has priority).
 `FADE_CHAIN` must carry the arm's store part (`parents`: level 1, then level 2) as read before
 the block's summary joined, with the horizon per hit where neither holds the direction. Today's
 `store.light.chain` is the mode's chain (own, neighbours, level 1, level 2), not the arm's.
+
+## Amended 2026-12-04 (architect), after Phase 4's footprint reading
+
+**Decision: the footprint's order is right, and the "+8" bar was mis-derived. The proposal is
+to move the bar onto the order the workers take jobs, and to judge the completion count as a
+ratio against the run without the footprint (owner to pick, question 2 below). The near stage's
+0.70 ratio is read only on runs where the streamer still paces the pre-roll. The slow pre-rolls
+are the backlog's "race in the start", not this phase's defect.** This reads the code at
+`a1c84e2a` and `live/p4/`. No GPU run was taken for it.
+
+**The cause, confirmed from the code and the rows.**
+
+- A worker takes one load at a time, under the queue's lock, in key order (`stream/workers.rs`:
+  `q.jobs.pop()`). The results channel keeps the send order, `absorb_done` pushes `ev.loaded`
+  in that order, and `ReachWatch` counts in it. So K is the ordinal of the load in completion
+  order. On a still start nothing re-keys a job that is already taken.
+- The "+8" holds only if every job takes the same time. While the last footprint load runs,
+  the other 7 workers each finish about `t_last / t_mean` loads. With a mean of 2.7 ms and
+  single calls of 14 to 31 ms, that is up to about 36 to 80 loads, not 8.
+- The overshoot belongs to the pose, not to the footprint. With the footprint it was G2 18, 19
+  and 15 and FS 7, 2 and 1. Without it, past the pure order's last footprint job (2 889), it was
+  G2 7, 8 and 11 and FS 2, 1 and 1. G2's tail chunks (crowns) are the slow ones in both arms.
+- K_on / K_off by rep: G2 .708, .708 and .706; FS .706, .704 and .704. The arithmetic gives
+  2 033 / 2 889 = .704.
+- In 10 of the 12 runs the player saw no K at all. The first poll of the residency stage took
+  the whole flood in one batch: K's time is within 85 to 154 ms of `near residency`, and the
+  pre-roll's first step found 17 077 (FS on 3: 12 621) chunks resident.
+
+**Phase 4's bar, restated (owner to pick; recommended (a)).**
+
+- **(a)** Two parts:
+  - **The take order, the bar.** `svet-world` numbers each full job as a worker takes it (an
+    ordinal on the full load in `StreamEvents`, beside `loaded`). In every run at both poses,
+    the footprint's last job is taken at ordinal at most 2 033, and no outside load is taken
+    before a footprint load.
+  - **The completion count.** It is a bar as a ratio: K_on / K_off is at most 0.75 at each
+    pose, as the median of three. The run also prints, for the footprint's last-completing
+    load, its take ordinal and the take ordinals of the outside loads that completed before it
+    (expected: all over 2 033). This confirms the cause in the run itself.
+- **(b)** Widen the margin to 2 033 + 64. This is a number taken from this machine's chunk
+  times, and it moves with the planting.
+- **(c)** The CPU tests are the bar, and K is a reading.
+
+Phase 5's "at most 1 191 + 8 = 1 199 against at most 2 041" is restated the same way: taken at
+most 1 191, and K(near 1) / K(near 2) at most 0.65 (the arithmetic gives 1 191 / 2 033 = .586).
+The re-read takes the batch's 12 runs again with the counter. Under (a) the re-read's bar
+replaces the old one. The counter is a reading tool whatever the owner picks, so the lane builds
+it now.
+
+**The slow pre-rolls (the dev's second note).** These are the start's fast and slow modes
+(backlog, "A long pre-roll fills the workers' image cap, and a race in the start"; Plan 0122's
+log, "Why the profiler build's steps are long"). In the slow mode the pre-roll's unbudgeted
+mirror sync and the queue's scoring work through the whole flood each step. Here the trigger is
+device creation and pipeline build under load (1.1 to 26.8 s, with a cold pipeline cache in rep
+1), which lets the streamer finish the ball first. The two fast runs had the device ready in
+1.43 and 1.11 s, with the frame's pipelines in 79 and 76 ms.
+
+The slow runs, against the fast ones:
+
+| | slow runs | fast runs |
+|---|---|---|
+| Candidates scored a step | 41 to 63 thousand | 8.6 and 9.8 thousand |
+| Mirror changes a step | 57 to 103 thousand | 9 and 19 thousand |
+
+Both counts come from the first frame after the pre-roll, an indication only. No dump covers the
+loading. The slow mode is not this phase's defect, since both arms show it alike. It is a
+start-up defect a player meets: a first start on a cold pipeline cache, or a slow machine, gets
+the slow mode, at 8 to 15 times the fast mode's near wait. That is more than Phases 4 and 5 can
+save.
+
+- **The 0.70 ratio** stays a reading. It is read only on fast-mode runs: runs whose pre-roll's
+  first step finds fewer than 2 897 chunks resident full. Slow-mode runs are listed apart and
+  not counted. If three tries per arm and pose find no fast run, the log says the ratio is not
+  readable and the lane moves on.
+- **One split run** (owner question 3 below decides where the fix lives): one profiler build
+  run at G2 with the footprint, `--profiler-dump-all`, that loses the race. Retry up to three
+  times, judged by the resident count at the first step. `profile-top.mjs` ranks the loading's
+  scopes against Plan 0122's slow dump (sync, `write bricks`, `pack slot`, `note columns`, open
+  jobs, score candidates). The reading goes to the readings log and the backlog entry. This
+  plan builds no fix.
+
+**The still-hit batch (`live/p4/still.sh`) can run now**, before the owner's pick and before
+Phase 5. It reads Phase 3's rig with the footprint off (the default), so this bar does not touch
+it. It reads image values, so a loaded machine is disclosed, not waited out. Two conditions:
+
+- **Rebuild first.** `live/p4/flythrough-p4` was built at 04:54, before `a1c84e2a` was committed
+  at 06:01, as a profiler build. Rebuild a plain release at `a1c84e2a` and point the script at
+  it. The profiler build loses the start's race more often, which moves the state at F.
+- **The proxy for "chunks a refade landed in"** (the chunks whose control value moved by more
+  than 2/255 between F and the drained read) is accepted with a guard. The proxy cannot tell a
+  refade from a noisy rig inside a chunk. So the validity line prints with and without the
+  exclusion, with the chunks and the control rows excluded. If the excluded rows are over 10 %
+  of the control set, the validity line is not judged, and the lane stops and goes to the
+  architect with the split, as the stop rule of the amendment after Phase 3 says.
+
+**What the lane can run next, in order:** the rebuild and the still-hit batch (about 8 minutes,
+one batch under the perf lock). Then the take-order counter (CPU tests: a fresh queue's
+footprint loads carry ordinals 1 to 2 033, under 1 s). Then the 12-run re-read with the
+counter, with the fast-mode rule above. Then the one split run, then Phase 5. None of these
+waits on the owner's picks.
+
+**For the owner:**
+
+2. **Phase 4's footprint bar.** **(a), recommended:** the take order as the exact bar, and the
+   completion count as a ratio of at most 0.75 against no footprint. (b) 2 033 + 64. (c) The
+   CPU tests only.
+3. **The slow-mode start's fix.** **(A), recommended:** this plan takes the one split run
+   only. The fix goes to a start-up plan drafted after this plan's window, which takes the
+   backlog entry and likely extends ADR-0104's idea to the pre-roll's sync and scoring (the
+   footprint's chunks first, the rest under a budget). (B) Add a mechanism phase to this plan
+   now, with an ADR beside ADR-0104. This delays the window and commits to a mechanism before
+   the split run names a scope.
