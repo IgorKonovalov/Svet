@@ -1,8 +1,9 @@
 # 0124: Unbaked faces and the near wait: a graded sky answer for a face with no record, and the light reach streamed first
 
-> **Status:** in-progress (Phases 1 and 2 landed 2026-12-04; Phase 2's stop rule fired, answered
-> by the architect's amendment of 2026-12-04 at the end: Phase 3 runs on the restated bars, the
-> owner confirms in the morning)
+> **Status:** in-progress (Phases 1 to 3 landed 2026-12-04; Phase 2's stop rule fired, answered
+> by the architect's amendment of 2026-12-04: Phase 3 runs on the restated bars, the owner
+> confirms in the morning; Phase 3's landing and held-change lines answered by the second
+> amendment of 2026-12-04 at the end: re-read on still hits before Phase 5)
 > **Owner answers 2026-12-02** (the loading review's four questions, all recommended):
 > 1. An unbaked face reads the chain (own chunk, neighbours, level 1, level 2), then a graded
 >    column horizon instead of the binary seed, with a fade at the landing; measured before
@@ -671,3 +672,89 @@ names. Nothing in Phases 3 to 7 waits on them.
 confirm.** The alternative (b) is to stop and reopen ADR-0103 for the fixed floor now, on the
 rows' evidence that the binary is near noise in the forest. Phase 3's `floor` arm measures
 exactly that, with the enclosed and open guards, so the reopening waits on its reading.
+
+## Amended 2026-12-04 (architect), after Phase 3's landing and held-change lines
+
+**Decision: the two lines read mostly FSR 2's jitter, not the landing. Their bars are
+restated on still hits and re-read once before Phase 5. ADR-0103's decision and Phase 3's
+candidate (`parents held`) stand.** What is left after the jitter is two parent-record effects
+that Plan 0131 already owns. This amendment rides on the earlier one (option (a)), which the
+owner has not yet confirmed. If the owner picks (b), this one is moot. This is a reading of
+the code at `52a14043` and of the rows under `live/p3/`. No GPU run was taken for it.
+
+**What the lines measure.** `Steps::push` (`run/no_record.rs`) compares a lighting pixel's
+shown value on consecutive frames. Each frame sits at a different FSR 2 jitter phase (18 here).
+The hit may move up to 1.5 voxels, and the rows lie 416 to 1 243 voxels out (median 576), where
+a lighting pixel spans a few voxels. With no light history, each frame shows the record or the
+held value at wherever that phase's hit lands, which is a different cell, face or chunk from
+the frame before. FSR 2 accumulates those jittered samples, so the screen does not show them
+as steps. The rows say so (`G2land2`/`G2land3.steps.tsv`):
+
+- The frame of a row's largest change is spread across the 18-frame window (91 to 285 rows a
+  frame, of 3 396). One landing step would sit at +0.
+- Over the rows over the bar, the largest change divided by `|before - r|` has a median of 1.2
+  and a p90 of 7.4 to 7.9. Half of them move by more than the whole landing difference, which a
+  fade cannot do.
+- 1 009 of the 1 333 rows (`G2land3`) whose `before` is within 0.02 of `r` still move by more
+  than 2/255.
+- Among adjacent lighting pixels whose hits lie within 1.5 voxels (115 pairs, indicative), the
+  drained baked records differ by more than 0.1 at 25 %. The held values differ at 16 % with no
+  source change. That is the same order as the unbaked line's 32 %: a baked pixel under the
+  same test would read over it too.
+
+**What is left, read from the code (not yet split by a reading).**
+
+1. **The landing's `before` moves at +0.** `no_record_before` (`pair.wgsl`) is re-read every
+   frame of the fade. From the landing frame on, the chunk's own summary is in its level-1 and
+   level-2 parents. So under `parents` the value the fade starts from jumps, or switches from
+   the horizon to level 1 where the chunk is its parent's first baked child. The jump carries a
+   weight of 15/16. Rows over the bar peaking at +0: 399, against about 179 if spread evenly.
+   ADR-0053's rule (the from is read before the block's summary joins the chain) is what Plan
+   0131 Phase 3's `FADE_CHAIN` stores.
+2. **A held parents value steps while unbaked** when a child of its parent lands: a new mean,
+   or the horizon switching to level 1. Today this is unfaded by design. Plan 0131's owner
+   question 2 decides the parents' `step` or `fade` by measurement near no-record faces.
+3. **A later block of another layout lands unfaded** (`LANDED_UNFADED`, the landing word
+   kept), and `source_fade_weight` is per chunk. The logs do not count either.
+
+**Phase 3's bars, re-read on still hits.** This is dev work and exploration. It goes before
+Phase 5, and Phase 4's CPU work may go first. The GPU runs wait for the perf lock and a quiet
+machine (Plan 0128's quiet gate has priority).
+
+- **Files touched:** `apps/flythrough/src/run/no_record.rs` (its tests beside it), and the
+  readings log.
+- **The rig:**
+  - The steps read counts the row-frames whose hit moved more than 0.01 voxel and does not read
+    them.
+  - A **control set**: the lit pixels holding a fresh record at F, every 4th one, at most
+    20 000. They are read by the same steps: largest one-frame change, and counts over 2/255
+    and over 0.1.
+  - While unbaked, a change is counted apart where the source word switched at that frame and
+    where it did not.
+  - At the landing, rows over the bar are counted at +0 apart from +1..+18.
+  - The drain prints the queue's `landings` counters (refaded, fallback, unfaded, bare).
+- **The runs:** G2 as `G2land3` (`--no-record-sky parents --no-record-hold held --source-fade
+  on --read-no-record-steps`) plus `--jitter-phases 1` (one constant offset, so a still camera
+  holds every hit), three times. Then once at the default phases with the control set, which
+  reads the jitter's baseline on baked pixels directly. That is about 2 minutes a run, one
+  batch.
+- **Bars (still hits):**
+  - **Validity:** the control set has at most 1 % of its rows over 2/255, apart from rows in
+    chunks a refade landed in. Over that, the rig is not reading what it claims: stop.
+  - **The landing:** over the landed rows, those whose largest change at +1..+18 exceeds
+    `|before - r| / 16 + 2 / 255` are at most 1 %. Rows over it at +0 are read, not barred
+    (residue 1). Their count and largest excess go to Plan 0131's Phase 3 reading.
+  - **While unbaked:** not a bar of this plan (residue 2). The split by word switch goes to
+    Plan 0131's Phase 3 reading as its traces near no-record faces, and into the window's
+    notes.
+- **Stop rule:** if the validity line or the landing bar misses in any of the three still-hit
+  runs, the lane stops and goes to the architect with the split (the per-offset counts, the
+  `landings` counters, ten example rows). No variant is tried. If both hold, `parents held`
+  goes to Phase 5 and the window as Phase 3 picked it.
+- **Phase 7's landing test** (`gpu_no_record`, the slab's floor) reads with the jitter phases
+  at 1. On jittered frames its bar would read the floor's cells, not the fade.
+
+**Owed to Plan 0131 (its architect, at its start; not this lane):** under a held no-record arm,
+`FADE_CHAIN` must carry the arm's store part (`parents`: level 1, then level 2) as read before
+the block's summary joined, with the horizon per hit where neither holds the direction. Today's
+`store.light.chain` is the mode's chain (own, neighbours, level 1, level 2), not the arm's.
