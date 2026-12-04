@@ -108,11 +108,6 @@ videos' first camera path, or when the owner asks for a trailer.
   `Leaf` and `Hang`; the wind of "Methods worth copying"; grass per region**:
   [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
   (approved, 2026-12-03).
-- **The gate tier's slowest tests; the gate's tests over the 10 s line; the replay save's
-  timeout; GPU tests that skip as passes; the soak tier's two open readings; the test items of
-  Plans 0071, 0097, 0112, 0121 and 0122's leftovers**:
-  [Plan 0128](plans/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-shared-fixtures-or-soak-marked-and-no-gpu-test-passes-by-skipping.md)
-  (approved, 2026-12-03).
 - **An engine runtime layer out of the testbed; the mirror pressure's record term; `RadiusRule`
   as an engine type (Plan 0044's leftovers); the fly-through's tick once a frame**:
   [Plan 0129](plans/0129-an-engine-runtime-layer-out-of-the-testbed-the-streaming-radius-the-queue-step-the-start-up-stages-and-the-entity-pool.md)
@@ -543,8 +538,10 @@ tolerance (an architect's ruling); the noise sets (`--noise N`) with the next re
 owner's glance at the page on GitHub; the Tracy still (`manual`); the `hud` still after Plan
 0107's row. **A new hero** (owner, 2026-12-03): composed from a current render with its pose in
 `shots.json`, after the ore beacons or tall grass give a better scene (the banner shows the
-dropped Plan 0081 grass). **Pick up:** the next re-shoot, before a release tag. Long form in the
-archive.
+dropped Plan 0081 grass). **`castle` over its tolerance after Plan 0128** (the close's `--check`
+at v0.95.0, 2026-12-04: cell share 0.003142 against 0.003, load1 6.72 at the hold; the sky
+anchor's floor moved to 1/16, or noise at the margin: re-shoot it, or read its noise set).
+**Pick up:** the next re-shoot, before a release tag. Long form in the archive.
 
 ### Plan 0090 owes a stamp scene and a reading of the key mean's fade-in (2026-11-18)
 
@@ -710,6 +707,51 @@ Small items a close review found, none blocking, each a reading or a fix when it
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
 
+### Plan 0128's leftovers (close review, 2026-12-04)
+
+From [Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-shared-fixtures-or-soak-marked-and-no-gpu-test-passes-by-skipping.md)
+(readings in `docs/plans/logs/0128.md`; the close gate's undisturbed reading, 958.6 s, in
+`docs/nfr/07-startup-and-build.md`).
+- **Tests at the 10 s line alone.** `gpu_golden::primary_golden_shows_the_carve` 9.76 s and
+  `gpu_bake::a_piece_reads_what_the_whole_world_reads` 9.54 s quiet; `gpu_fsr2`'s
+  `locks_form_on_the_stripe_edges` 9.9, `gpu_walk`'s `a_ray_past_the_full_brick_...` 9.9 and
+  `gpu_sun`'s `the_open_floor_reads_pi_...` 9.8 loaded (11.4 to 11.7 s in the close gate). One
+  more test or a slower Mesa puts them over. **Pick up:** read the last three alone and quiet,
+  and cut by a shared frame or a smaller rig the first time any of them grows.
+- **The CPU tests over the line that Phase 3 left:** `determinism::castle_vector` and
+  `biomes_vector` (23.8 and 23.6 s in the close gate), `castle::the_castle_loads_through_the_scene`
+  22.0, `path::the_castle_path_flies_in_air` 18.2, `structure_tests`'
+  `the_ghost_is_a_coarse_copy_in_its_frame` 16.7 and `the_built_castle_has_an_icon` 14.7,
+  `planted::a_giant_survives_the_far_levels` 13.2, `the_forests_direct_halo_is_the_default`
+  12.6, `tiled_far_copies_are_the_cube_ones` 10.8. They stay in the gate (the SOAK rule's
+  Windows arm), 3.6 to 4.2 s alone where read. **Pick up:** the disk fixture of
+  `apps/flythrough/tests/support/fixtures.rs` for the castle's build, if the quick tier times
+  them out under load again.
+- **`gpu_shutdown`'s 34.6 s on the RTX is unexplained.** Before Phase 4 its spawned children
+  took the machine's default adapter: 1.4 s alone, 34.6 s in Phase 2's gate. On lavapipe
+  (`--adapter llvmpipe`, Phase 4) the quitting test reads 5.96 s alone and 8.0 s in the close
+  gate, so the gate no longer pays it, but why an RTX child slowed 25 times beside the lavapipe
+  group is not read. **Pick up:** if a test or the tester launcher spawns a child on the RTX
+  beside other GPU work again (a context contention on the NVIDIA driver is the guess).
+- **The three `sole:` marks were not re-read quiet** after the mark
+  (`fsr_follows_the_eyes_moving_exposure`, `a_benchmark_warms_up_from_the_first_world_frame`,
+  `a_source_switch_shows_the_loading_frames_before_the_new_world`; Phase 2's 12.4 to 12.8 s).
+  **Pick up:** with the next quiet gpu-tier reading.
+- **`gpu_sun`'s `reading::a_thin_far_wall_does_not_leak` compares nothing** under the default
+  far source (`KeyFar::Column` casts no key ray to lift), as Phase 5 found for the staircase.
+  **Pick up:** set `KeyFar::Ray` there as the staircase test now does, the next time `gpu_sun`
+  is open.
+- **Three soak tests fail before and after the floor's change alike** (Phase 5, under
+  b53fc86f): `flicker::a_fresh_hole_holds_its_value_until_its_light_lands` (1.68 % against
+  0.10 %), `the_forest_after_a_turn` (the sunlit floor settles in 60 frames, the headlamp's in
+  33), `gpu_wobble::the_far_moves_no_worse_than_the_before` (hold +30: 98.77 % against 97.58 %
+  + 1). **Pick up:** the next soak run bisects each to its commit; a regression goes to its
+  plan's area, a stale bar to the architect.
+- **The lavapipe threads' question stays open** (three against two; the owner's): the gate's
+  wall is the lavapipe group's serial sum over its two threads.
+- **`--sky-anchor-floor` takes decimals only** (`0.0625`, not `1/16`), while ADR-0081 and the
+  owner speak in fractions. A nit for the next CLI pass.
+
 ### Plan 0126's leftovers (close review, 2026-12-03)
 
 From [Plan 0126](plans/done/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)
@@ -860,8 +902,6 @@ outdoor's main-thread mean, one boot, both binaries quiet; in view landed in the
   `a_key_ray_that_ends_in_air_under_a_roof_is_not_lit` (18.6 to 19.7 s on lavapipe); the gate's
   sibling passes with or without the clause. Owed: the same claim on a rig small enough for the
   gate (one settle, a cave a few chunks wide, air taller than a light radius of 1), under 10 s.
-- **Plan 0100's own GPU test** (`gpu_sun`'s `the_approach_penumbra_under_the_column_scores_the_cover_ray_alone`,
-  8.8 s loaded) is read against the 10 s line with Plan 0128's quiet reading.
 
 ### Plan 0098's, 0097's and 0094's leftovers (2026-11-20 to 2026-11-24)
 

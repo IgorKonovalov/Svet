@@ -718,7 +718,13 @@ a cheap query.
   plan's tip, its close and in CI, `soak` weekly and on request, `full` only when the owner
   asks (re-cut 2026-11-03), kept true by `scripts/check-test-tiers.mjs` (Plan 0043, v0.29.1). The soak
   line is 10 s on lavapipe, and a phase runs only the `gpu_*` binaries it names
-  (`test-changed.mjs --binaries`; Plan 0066, 2026-11-11).
+  (`test-changed.mjs --binaries`; Plan 0066, 2026-11-11). No GPU test passes by skipping:
+  `test-changed.mjs` sets `SVET_REQUIRE_SOFTWARE_ADAPTER=1` for every tier that opens a device,
+  and the tests that spawn the fly-through ask for lavapipe before the spawn; the CPU tests that
+  timed out under load share a fixture cached under `target/test-fixtures/`, keyed by its
+  sources and parameters
+  ([Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-shared-fixtures-or-soak-marked-and-no-gpu-test-passes-by-skipping.md),
+  closed 2026-12-04, v0.95.0).
 
 ### M8: Volumetrics, debris and collapse (support query and collapse ops shipped in Plan 0009, v0.8.0; volumetrics, debris and the cosmetic rigid-body layer remain open, the last after M6)
 

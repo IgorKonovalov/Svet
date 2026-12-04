@@ -6,10 +6,32 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
-- **Changed (`svet-render`, Plan 0128 Phase 5):** `AutoExposure::sky_anchor_floor`'s default
-  (`AutoExposure::DEFAULT_SKY_ANCHOR_FLOOR`) is 1/16, was 1/8 (the owner's pick at a window,
-  ADR-0081): a forest floor that sees 1/16 of its sky keeps the daylight ceiling in full. The
-  fly-through's `--sky-anchor-floor` default follows (`0.0625`). No golden moved.
+## [0.95.0] - 2026-12-04
+
+Plan 0128 (a minor bump for the one default that moved; otherwise tests and scripts): the gate
+tier's slowest tests read quiet and cut or marked, and no GPU test passes by skipping.
+
+- **Changed (`svet-render`):** `AutoExposure::sky_anchor_floor`'s default
+  (`AutoExposure::DEFAULT_SKY_ANCHOR_FLOOR`) is 1/16, was 1/8 (the owner's pick at a window;
+  ADR-0081's Outcome of 2026-12-04): a forest floor that sees 1/16 of its sky keeps the daylight
+  ceiling in full. The fly-through's `--sky-anchor-floor` default follows (`0.0625`). No golden
+  moved.
+- **No GPU test passes by skipping.** `scripts/test-changed.mjs` sets
+  `SVET_REQUIRE_SOFTWARE_ADAPTER=1` for the gpu, gate, soak and full tiers (`--allow-skip`
+  leaves it to the caller), so a test that finds no lavapipe fails and names itself, as on CI.
+  The fly-through's tests that spawn a child ask for lavapipe in their own process before the
+  spawn (`support::has_software_adapter`); the old skip on the child's "no adapter" message is
+  gone, and `gpu_shutdown`'s children run on lavapipe (`--adapter llvmpipe`).
+- **Fly-through:** `--switch-to cave|level|showcase|outdoor|ruins` names the source every
+  in-process switch goes to (unset steps the list), so the source-switch tests name the cave.
+- **Tests:** a disk fixture cache under `target/test-fixtures/`, keyed by the hash of the
+  build's sources and parameters (the grown items, the replay session); the castle structure
+  tests read the castle's table without its build; the budget test split per world; the vines'
+  order test over 18 chunks; five GPU tests share one frame across arms that differ in
+  settings, three split in two with each arm's assertions as written, three take a `sole:`
+  mark; the far staircase soak test reads the key ray's lift, the vein pose meters inside
+  `max`'s range, and the canopy test holds at its W2 poses under the new floor, each with a
+  bite run in `docs/plans/logs/0128.md`.
 
 ## [0.94.0] - 2026-12-03
 

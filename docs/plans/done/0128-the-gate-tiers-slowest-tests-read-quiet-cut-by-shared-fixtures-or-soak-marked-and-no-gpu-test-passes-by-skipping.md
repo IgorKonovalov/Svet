@@ -1,7 +1,11 @@
 # 0128: The gate tier's slowest tests: read quiet, cut by shared fixtures and smaller scenes or soak-marked, and no GPU test passes by skipping
 
-> **Status:** implemented, awaiting the fresh close review (all phases done 2026-12-04; approved by
-> the owner, 2026-12-03, backlog review Q1 (a)). Drafted 2026-12-03 by the backlog review.
+> **Status:** done, closed 2026-12-04 (v0.95.0): no GPU test passes by skipping in any tier
+> `test-changed.mjs` runs, the CPU tests that timed out under load are cut by a disk fixture or a
+> skipped build, the GPU tests over the line share a frame, split or take a `sole:` mark, and the
+> sky anchor's floor is 1/16 (the owner's pick; ADR-0081's Outcome); the gate's undisturbed
+> close reading is in `docs/nfr/07-startup-and-build.md` (approved by the owner, 2026-12-03,
+> backlog review Q1 (a)). Drafted 2026-12-03 by the backlog review.
 > **Created:** 2026-12-03, from the backlog's "The gate tier's slowest tests, cut or
 > soak-marked" (owner, 2026-12-02), "The gate tier's tests over the 10 s line, and its wall
 > time", "`replay::a_save_leaves_no_tmp_...` times out under load", "GPU tests skip as passes
@@ -239,7 +243,7 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
 
 ## Implementation log
 
-> Written by `dev`. Readings and resume notes go to [the readings log](logs/0128.md).
+> Written by `dev`. Readings and resume notes go to [the readings log](../logs/0128.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
