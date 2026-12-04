@@ -44,8 +44,9 @@ fn tick(c: &mut Criterion) {
             b.iter_custom(|iters| {
                 let mut total = Duration::ZERO;
                 for _ in 0..iters {
-                    let world = Arc::new(solid3_world());
-                    let mut server = Server::new(world.clone(), Box::new(EchoLogic), 0);
+                    let (writer, _) = solid3_world().into_writer();
+                    let world = Arc::clone(writer.world());
+                    let mut server = Server::new(writer, Box::new(EchoLogic), 0);
                     let (near, far) = mem_pair();
                     server.attach(far);
                     let mut client = Client::shared(world, near);

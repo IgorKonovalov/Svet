@@ -130,7 +130,7 @@ pub fn run<S: WorldSource + Send + Sync + 'static>(
         inner: source,
         meters: Default::default(),
     });
-    let world = World::new(table);
+    let (_, mut res) = World::new(table).into_writer();
     let cfg = StreamConfig {
         residency: Residency {
             r_full: R_FULL,
@@ -154,7 +154,7 @@ pub fn run<S: WorldSource + Send + Sync + 'static>(
     );
     let start = now();
     s.update(&[VoxelCoord(f.eye)]);
-    let ev = s.wait_idle(&world);
+    let ev = s.wait_idle(&mut res);
     let fill_wall = (now() - start).as_secs_f64();
     let fill = snapshot(&timed.meters);
     let st = s.stats();
@@ -186,7 +186,7 @@ pub fn run<S: WorldSource + Send + Sync + 'static>(
         let eye = [f.eye[0], y, f.eye[2]];
         let fc = ChunkCoord(eye.map(|v| v.div_euclid(CHUNK_EDGE)));
         s.update(&[VoxelCoord(eye)]);
-        let ev = s.poll(&world);
+        let ev = s.poll(&mut res);
         near_lat.extend(&ev.latency_ticks);
         for (at, &l) in ev.clip_loaded.iter().zip(&ev.clip_latency_ticks) {
             let i = usize::from(at.level - 1);

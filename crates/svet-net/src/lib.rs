@@ -16,11 +16,11 @@
 //! let mut table = MaterialTable::new();
 //! let rock = table.push(Material::named("rock"));
 //! let extent = ChunkExtent::new([-1, -1, -1], [1, 1, 1]);
-//! let world = Arc::new(World::generate(extent, &UniformSource(rock), &table));
-//! let mut server = Server::new(world.clone(), Box::new(NoLogic), 0);
+//! let (writer, _residency) = World::generate(extent, &UniformSource(rock), &table).into_writer();
+//! let mut server = Server::new(writer, Box::new(NoLogic), 0);
 //! let (near, far) = mem_pair();
 //! server.attach(far);
-//! let mut client = Client::shared(world, near);
+//! let mut client = Client::shared(Arc::clone(server.world()), near);
 //! server.submit(EditOp::sphere(center_of_voxel([0, 0, 0]), 2 * FIXED_ONE, Mode::Carve));
 //! server.tick();
 //! let events = client.poll();

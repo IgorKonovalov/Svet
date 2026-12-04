@@ -224,11 +224,11 @@ fn far(x: i32) -> VoxelCoord {
 
 #[test]
 fn a_chunk_loaded_and_evicted_between_pulls_is_one_gone_entry() {
-    let world = World::new(&test_table());
+    let (world, mut res) = resident(World::new(&test_table()));
     let mut s = streamer(2, 2);
     let mut cur = ChangeCursor::new();
     s.update(&[far(0)]);
-    s.wait_idle(&world);
+    s.wait_idle(&mut res);
     let home: BTreeSet<_> = drain(&world, &mut cur)
         .entries
         .iter()
@@ -238,11 +238,11 @@ fn a_chunk_loaded_and_evicted_between_pulls_is_one_gone_entry() {
 
     // Out to 100 chunks and on to 200 before the next pull.
     s.update(&[far(100)]);
-    s.wait_idle(&world);
+    s.wait_idle(&mut res);
     let passed: BTreeSet<_> = world.store().coords().into_iter().collect();
     assert_eq!(passed, ball([100, 0, 0], 4).into_iter().collect());
     s.update(&[far(200)]);
-    s.wait_idle(&world);
+    s.wait_idle(&mut res);
 
     let pulled = drain(&world, &mut cur);
     let mut by_chunk: HashMap<ChunkCoord, Vec<ChunkState>> = HashMap::new();
@@ -261,16 +261,16 @@ fn a_chunk_loaded_and_evicted_between_pulls_is_one_gone_entry() {
 #[test]
 fn the_gone_cap_bounds_the_unread_entries_and_reports_its_trims() {
     const CAP: usize = 64;
-    let world = World::new(&test_table()).with_feed_caps(FeedCaps {
+    let (world, mut res) = resident(World::new(&test_table()).with_feed_caps(FeedCaps {
         gone: CAP,
         ..FeedCaps::DEFAULT
-    });
+    }));
     let mut s = streamer(1, 3);
     let (mut fast, mut slow) = (ChangeCursor::new(), ChangeCursor::new());
     let mut rng = SplitMix64(0x0132_FEED);
     let mut at = [0i32; 3];
     s.update(&[VoxelCoord(at.map(|c| c * CHUNK_EDGE))]);
-    s.wait_idle(&world);
+    s.wait_idle(&mut res);
     drain(&world, &mut slow);
     let mut evicted = 0;
     for step in 0..40 {
@@ -279,7 +279,7 @@ fn the_gone_cap_bounds_the_unread_entries_and_reports_its_trims() {
         }
         let focus = VoxelCoord(at.map(|c| c * CHUNK_EDGE + 32));
         s.update(&[focus]);
-        let ev = s.wait_idle(&world);
+        let ev = s.wait_idle(&mut res);
         evicted += ev.evicted.len();
         if rng.range(0, 1) == 1 {
             let r = carve(&world, focus.0, 4);

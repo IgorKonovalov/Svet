@@ -48,6 +48,7 @@ use crate::material::MaterialId;
 use crate::prefab::{Prefab, PrefabRegistry, Rot};
 use crate::store::World;
 use crate::wire::{KIND_BOUNDARY, Reader, WireError, Writer, decode_op, encode_op};
+use crate::writer::WorldWriter;
 
 /// Magic at the start of a log file.
 pub const LOG_MAGIC: [u8; 4] = *b"VXEL";
@@ -111,9 +112,22 @@ pub enum Op {
 }
 
 impl Op {
-    /// Applies the op to `world`, resolving a stamp's prefab in `prefabs`; a stamp of an id
-    /// not there is refused with [`EditError::UnknownPrefab`] and changes nothing.
-    pub fn apply(&self, world: &World, prefabs: &PrefabRegistry) -> Result<OpResult, EditError> {
+    /// Applies the op through `writer`, resolving a stamp's prefab in `prefabs`; a stamp of an
+    /// id not there is refused with [`EditError::UnknownPrefab`] and changes nothing.
+    pub fn apply(
+        &self,
+        writer: &mut WorldWriter,
+        prefabs: &PrefabRegistry,
+    ) -> Result<OpResult, EditError> {
+        self.apply_to(writer.world(), prefabs)
+    }
+
+    /// [`Op::apply`] on `world` itself, for the writer's own entry points.
+    pub(crate) fn apply_to(
+        &self,
+        world: &World,
+        prefabs: &PrefabRegistry,
+    ) -> Result<OpResult, EditError> {
         match self {
             Self::Edit(e) => world.apply(e).map(OpResult::Edit),
             Self::Stamp {
@@ -654,7 +668,7 @@ impl World {
         entries.sort_by_key(|(seq, _)| *seq);
         entries
             .iter()
-            .map(|(_, op)| op.apply(self, prefabs))
+            .map(|(_, op)| op.apply_to(self, prefabs))
             .collect()
     }
 }

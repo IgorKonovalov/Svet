@@ -16,7 +16,7 @@ use std::sync::Arc;
 use svet_net::Event;
 use svet_render::Camera;
 use svet_render::glam::Vec3;
-use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, OpResult, World};
+use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, OpResult, World, WorldWriter};
 
 /// Bytes allocated on each thread, counted for the HUD's no-allocation test.
 pub(crate) mod counting {
@@ -95,15 +95,16 @@ pub(crate) fn applied(events: &[Event]) -> Vec<OpResult> {
         .collect()
 }
 
-pub(crate) fn native_net(world: &Arc<World>) -> Net {
-    Net::new(world, Box::new(crate::logic::DigLogic::default()), 1)
+pub(crate) fn native_net(writer: WorldWriter) -> Net {
+    Net::new(writer, Box::new(crate::logic::DigLogic::default()), 1)
 }
 
 /// A fly-mode run on `world` with no window, GPU, stream or audio, its camera at the
 /// origin voxel's centre looking along +x, the native logic on its server.
 pub(crate) fn bare_run(world: World) -> Run {
-    let world = Arc::new(world);
-    let net = native_net(&world);
+    let (writer, _) = world.into_writer();
+    let world = Arc::clone(writer.world());
+    let net = native_net(writer);
     let args = parse_args_from(argv(&["--level"])).expect("--level parses");
     let mut modes = args.start_modes(0.0);
     let light = args.headlamp(&world);

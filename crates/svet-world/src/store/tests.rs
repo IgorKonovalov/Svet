@@ -166,9 +166,11 @@ fn config(r_full: i32, r_lod: i32, hysteresis: i32, workers: usize) -> StreamCon
     }
 }
 
-fn solid3_streamer(workers: usize) -> (World, Streamer) {
+fn solid3_streamer(workers: usize) -> (Arc<World>, crate::Residency, Streamer) {
+    let (_, res) = World::new(&test_table()).into_writer();
     (
-        World::new(&test_table()),
+        Arc::clone(res.world()),
+        res,
         Streamer::new(Arc::new(UniformSource(3)), config(2, 2, 1, workers)),
     )
 }
@@ -178,10 +180,9 @@ fn solid3_streamer(workers: usize) -> (World, Streamer) {
 /// residency without waiting would have succeeded; one that waited is refused.
 #[test]
 fn apply_waits_for_the_store_write_lock() {
-    let (world, mut s) = solid3_streamer(2);
+    let (world, mut res, mut s) = solid3_streamer(2);
     s.update(&[VoxelCoord([0, 0, 0])]);
-    s.wait_idle(&world);
-    let world = Arc::new(world);
+    s.wait_idle(&mut res);
     let target = ChunkCoord([0, 0, 0]);
 
     let barrier = Arc::new(Barrier::new(2));
@@ -225,10 +226,9 @@ fn apply_waits_for_the_store_write_lock() {
 /// locker would get in there and find the first chunk carved while the op is still stalled.
 #[test]
 fn the_store_write_lock_never_sees_half_an_op() {
-    let (world, mut s) = solid3_streamer(2);
+    let (world, mut res, mut s) = solid3_streamer(2);
     s.update(&[VoxelCoord([0, 0, 0])]);
-    s.wait_idle(&world);
-    let world = Arc::new(world);
+    s.wait_idle(&mut res);
     let second = world.store().get(ChunkCoord([1, 0, 0])).unwrap();
     let held = second.write().unwrap();
     let released = Arc::new(AtomicBool::new(false));

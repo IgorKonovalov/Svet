@@ -3,15 +3,13 @@
 
 mod support;
 
-use std::sync::Arc;
-
 use support::*;
 use svet_net::*;
 use svet_world::*;
 
 /// A server with `EchoLogic` on one `solid3_world()` and an owned client on another.
 fn owned_session() -> (Server, Client) {
-    let mut server = Server::new(Arc::new(solid3_world()), Box::new(EchoLogic), 0);
+    let mut server = Server::new(solid3_world().into_writer().0, Box::new(EchoLogic), 0);
     let (near, far) = mem_pair();
     server.attach(far);
     (server, Client::owned(solid3_world(), near))
@@ -142,7 +140,7 @@ fn a_result_that_differs_raises_desync_and_the_client_stops_applying() {
 
 #[test]
 fn an_op_the_owned_world_refuses_is_a_desync() {
-    let mut server = Server::new(Arc::new(solid3_world()), Box::new(EchoLogic), 0);
+    let mut server = Server::new(solid3_world().into_writer().0, Box::new(EchoLogic), 0);
     let (near, far) = mem_pair();
     server.attach(far);
     // The client's world lacks the server's chunks on +x.
@@ -171,4 +169,52 @@ fn an_op_the_owned_world_refuses_is_a_desync() {
         "{events:?}"
     );
     assert!(client.desynced());
+}
+
+/// An owned client applies each announced op through its own world's writer, so its world's
+/// change index records the op: a cursor read to the head before the carve pulls, after it,
+/// exactly the carve's 8 touched chunks, each `Full` with a non-empty brick union (an edit the
+/// ring holds), and nothing else.
+#[test]
+fn an_owned_client_writes_through_its_own_writer_and_its_index_names_the_carve() {
+    use svet_world::layout::{Bricks, ChangeCursor, ChunkState};
+    let (mut server, mut client) = owned_session();
+    let mut cursor = ChangeCursor::new();
+    let resident = client.world().changes(&mut cursor, usize::MAX);
+    assert_eq!(resident.entries.len(), 64);
+    assert!(!resident.more);
+
+    let carve = EditOp::sphere(center_of_voxel([0, 0, 0]), 10 * FIXED_ONE, Mode::Carve);
+    let events = drive(&mut server, &mut client, &[carve]);
+    let applied: Vec<&EditResult> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Applied {
+                result: OpResult::Edit(r),
+                ..
+            } => Some(r),
+            _ => None,
+        })
+        .collect();
+    let [r] = applied[..] else {
+        panic!("one applied carve, got {events:?}");
+    };
+    let touched = r.touched.clone();
+    assert!(!client.desynced());
+    assert_eq!(touched.len(), 8);
+
+    let after = client.world().changes(&mut cursor, usize::MAX);
+    assert!(!after.more);
+    let mut named: Vec<ChunkCoord> = after.entries.iter().map(|e| e.chunk).collect();
+    named.sort_unstable();
+    assert_eq!(named, touched);
+    for e in &after.entries {
+        assert_eq!(e.state, ChunkState::Full, "{:?}", e.chunk);
+        assert!(
+            matches!(e.bricks, Bricks::Union(u) if u.iter().any(|&w| w != 0)),
+            "{:?}: {:?}",
+            e.chunk,
+            e.bricks
+        );
+    }
 }

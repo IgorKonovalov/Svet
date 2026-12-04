@@ -74,7 +74,9 @@ impl WorldSource for Rich {
 /// One arm: a world streamed from [`Rich`] (at r_full 2, r_lod 2 unless built
 /// [`Arm::with_ring`]) with the workers' hook, its images under `hook`, mirrored by `gpu`.
 struct Arm {
-    world: World,
+    world: Arc<World>,
+    /// The world's residency handle, which the streamer polls through.
+    res: svet_world::Residency,
     streamer: Streamer,
     gpu: GpuWorld,
     hook: ImageHook,
@@ -118,7 +120,8 @@ impl Arm {
         r_lod: i32,
     ) -> Self {
         let table = rich_table();
-        let world = World::new(&table);
+        let (_, res) = World::new(&table).into_writer();
+        let world = Arc::clone(res.world());
         let hook = ImageHook::new(hook_table, packing, ImageHook::DEFAULT_IMAGE_CAP_BYTES);
         let mut streamer = Streamer::new(
             Arc::new(Rich),
@@ -147,6 +150,7 @@ impl Arm {
         };
         Self {
             world,
+            res,
             streamer,
             gpu,
             hook,
@@ -157,7 +161,7 @@ impl Arm {
     /// Streams around `focus` until the workers are idle and hands the events to the mirror.
     fn stream(&mut self, focus: VoxelCoord) {
         self.streamer.update(&[focus]);
-        let ev = self.streamer.wait_idle(&self.world);
+        let ev = self.streamer.wait_idle(&mut self.res);
         self.gpu.apply_events(&ev);
         self.gpu.set_focus(focus);
     }

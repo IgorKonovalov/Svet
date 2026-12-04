@@ -64,6 +64,8 @@ use crate::mips::ChunkMips;
 use crate::persist::{PersistConfig, Persisted, SpillError, SpillIo, StdIo, mips_bytes};
 use crate::source::WorldSource;
 use crate::store::{World, read};
+// The world's residency handle; this module's own `Residency` is the radii it keeps.
+use crate::writer::Residency as ResidencyHandle;
 use clip::ClipPlan;
 use residency::{Job, Key, Refocus, ResidencyPlan, shell_offsets};
 pub use workers::{ChunkPrep, Prepared};
@@ -542,9 +544,13 @@ impl Streamer {
         self.shared.wake.notify_one();
     }
 
-    /// Inserts every finished chunk and performs demotions and evictions. Never blocks on a
-    /// worker.
-    pub fn poll(&mut self, world: &World) -> StreamEvents {
+    /// Inserts every finished chunk and performs demotions and evictions, through the world's
+    /// `residency` handle. Never blocks on a worker.
+    pub fn poll(&mut self, residency: &mut ResidencyHandle) -> StreamEvents {
+        self.poll_world(residency.world())
+    }
+
+    fn poll_world(&mut self, world: &World) -> StreamEvents {
         let mut done = Vec::new();
         while let Ok(d) = self.results.try_recv() {
             done.push(d);
@@ -555,11 +561,12 @@ impl Streamer {
     /// Blocks until no job is queued or running, every result is applied and no eviction or
     /// demotion waits past [`EVICT_PER_POLL`]; returns what changed meanwhile. For tests and
     /// startup.
-    pub fn wait_idle(&mut self, world: &World) -> StreamEvents {
-        let mut events = self.poll(world);
+    pub fn wait_idle(&mut self, residency: &mut ResidencyHandle) -> StreamEvents {
+        let world: &World = residency.world();
+        let mut events = self.poll_world(world);
         loop {
             if self.plan.deferred() > 0 {
-                events.append(self.poll(world));
+                events.append(self.poll_world(world));
                 continue;
             }
             if self.plan.in_flight.is_empty()

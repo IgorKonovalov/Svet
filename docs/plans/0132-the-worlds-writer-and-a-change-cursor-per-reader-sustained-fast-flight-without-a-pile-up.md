@@ -392,8 +392,8 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
 |---|---|---|---|
 | 1: the flight's readings on today's feed | dev | done; readings in [logs/0132.md](logs/0132.md); `scans` read 3, not the expected 2; flag rows in a new `cli/flight.rs`; `app.rs` and `test_support.rs` gain `flight: None` | `26e2e2c9` |
 | 2: the change index, the edit ring, the cursor | dev | done; readings in [logs/0132.md](logs/0132.md); census 7.34 MiB at 133 B an entry (guessed 90 B); a demotion's store removal leaves the entry `Full` until its mips or its eviction | `68336a57` |
-| 3: the mirror on its cursor | dev | done; readings in [logs/0132.md](logs/0132.md); `apply_events` still drops the evicted chunks (`gpu_mirror_tiers` asserts it before a sync); the mirror's reader in a new `gpu_world/feed.rs`; `pull changes` self p99 1.29 ms (cave) and 1.43 ms (glide 300), loaded | committed with this row |
-| 4: the writer and the residency handle | dev | not started | |
+| 3: the mirror on its cursor | dev | done; readings in [logs/0132.md](logs/0132.md); `apply_events` still drops the evicted chunks (`gpu_mirror_tiers` asserts it before a sync); the mirror's reader in a new `gpu_world/feed.rs`; `pull changes` self p99 1.29 ms (cave) and 1.43 ms (glide 300), loaded | `85493243` |
+| 4: the writer and the residency handle | dev | done; readings in [logs/0132.md](logs/0132.md); before it `3ec8b771` (hygiene), `dd9ed096` (A1), `25ce1782` (B4); `Server::resimulate` takes a `WorldWriter`; the handle is `svet_world::Residency` beside `stream::Residency`; A2 not taken | committed with this row |
 | 5: the old writers close; the testbed through the server | dev | not started | |
 | 6: the DST's two-cursor shadow | dev | not started | |
 | 7: the sustained-flight soak bar | dev | not started | |
@@ -435,6 +435,37 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
   freed slots' order then does not follow the workers' timing; `gpu_mirror_image` compares two
   worlds streamed apart); `queued_bricks` and `feed_backlog` are `svet_render::debug` readings,
   not `GpuWorld` methods (`tests/surface.rs` pins `GpuWorld`'s pub fns).
+
+- Phase 4, against the plan's text: `Server::resimulate` takes a `WorldWriter`, not a `World`
+  (its callers read the re-simulated world afterwards through `WorldWriter::world`, and
+  `svet-net`'s and the fly-through's tests assert its hash); `svet_dst::fault_steps::replayed_below`
+  returns `Arc<World>`; `ClientWorld::Owned` holds a `WorldWriter` (was `Box<World>`), and
+  `Client::owned` drops the residency handle it mints.
+- Phase 4, names: the residency handle is `svet_world::Residency` (the crate root), and
+  `svet_world::stream::Residency` (the radii, `StreamConfig::residency`) keeps its name; the
+  stream module imports the handle as `ResidencyHandle`, and the tests that import the radii
+  name the handle `svet_world::Residency`.
+- Phase 4, the tree's names against the plan's: `WorldHost` holds `&mut WorldWriter` and is no
+  longer `Copy`; its queries moved into a `pub(crate)` `WorldView` (`world_host.rs`) that the
+  server's tick host reads through. `svet-dst`'s `Runner::world` is a method over a private
+  writer (was a public `World` field), so `svet-dst/src/lib.rs` changes; `sim_steps.rs` and
+  `fault_steps.rs` change for their replays. The fly-through's `Stream` holds the residency
+  handle (`Stream::poll`); `start_run` takes the streamer's parts and builds the `Stream` after
+  `into_writer`, so `app.rs`, `run/{frame,loading,mod,switch}.rs`, `run/loading/pre_roll.rs`,
+  `replay.rs` and `test_support.rs` change. Files outside the phase's list changed only for the
+  new signatures: `svet-script-wasm`'s `tests/{determinism,equality}.rs` and `benches/boundary.rs`
+  (`WorldHost::new`, `Op::apply`, `Server::new`), `svet-net`'s `benches/tick.rs`, the tests of
+  `svet-world`, `svet-net`, `svet-render` (`gpu_mirror_{image,schedule,tiers,two_views}`) and
+  the fly-through that poll a streamer, build a server or apply an `Op`, and
+  `docs/consumer-guide.md` (the `solo_server` quote, by `check-guide-examples --write`).
+- Phase 4: the `&self` edit entry points on `World` are still called outside tests by
+  `apps/flythrough/src/run/pilot.rs` (the autopilot's carve), `svet-net`'s `test_logic::slab_world`
+  (feature `test-support`) and examples and benches (`svet-app` `minimal_window`, `svet-world`
+  `edit_and_query` and its benches, `svet-net` `benches/tick.rs`, the fly-through's `bake`,
+  `hero` and `settle`); Phase 5 moves them.
+- Phase 4, A1: `rekey_left` is read at the end of the sync (selection can take chunks out of
+  `rekey` after the slice); the `held check` scope is entered only while a check is in
+  progress; `gpu_world/readings.rs` is unchanged (`SyncStats` is in `gpu_world/mod.rs`).
 
 ### Close triggers
 

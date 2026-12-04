@@ -604,7 +604,7 @@ impl Run {
         let mirror = &mut gfx.mirror;
         stream.streamer.update(&[self.spawn]);
         stream.tick_ms.push(ms_since(self.start));
-        let ev = stream.streamer.poll(&self.world);
+        let ev = stream.poll();
         mirror.apply_events(&ev);
         self.queue.prepared.extend(ev.prepared.iter().cloned());
         let mut enc = gpu

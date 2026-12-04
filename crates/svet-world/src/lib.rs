@@ -62,6 +62,7 @@ mod support;
 mod tally;
 mod walkable;
 pub mod wire;
+mod writer;
 
 /// The storage layout (ADR-0002): bricks and chunks, the chunk store and its write guard, the
 /// slot and in-brick index functions, the brick census, and the change feed's types
@@ -124,3 +125,4 @@ pub use support::{
     Anchors, Region, SupportSettings, find_unsupported, find_unsupported_with_stats,
 };
 pub use walkable::{WalkableMap, WalkableSettings, WalkableStats};
+pub use writer::{Residency, WorldWriter};

@@ -38,9 +38,9 @@ use clock::now;
 fn component(name: &str) -> WasmLogic {
     let mut logic =
         WasmLogic::load(&guest(name), &WasmConfig::default()).expect("the component loads");
-    let world = solid3_world();
+    let (mut world_w, _) = solid3_world().into_writer();
     logic
-        .try_init(&mut WorldHost::new(&world), 0)
+        .try_init(&mut WorldHost::new(&mut world_w), 0)
         .expect("the component's init returns");
     logic
 }
@@ -56,8 +56,9 @@ fn time_ticks(
 ) -> Duration {
     let mut total = Duration::ZERO;
     for _ in 0..iters {
-        let world = solid3_world();
-        let mut host = WorldHost::new(&world);
+        let (mut world_w, _) = solid3_world().into_writer();
+        let world = std::sync::Arc::clone(world_w.world());
+        let mut host = WorldHost::new(&mut world_w);
         let t = now();
         let out = logic.tick(&mut host, *tick, inputs);
         total += now() - t;

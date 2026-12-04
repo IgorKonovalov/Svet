@@ -140,7 +140,7 @@ impl Run {
             // Each tick's time, as the frame loop records it: `track` reads a chunk's wanted
             // tick through it.
             stream.tick_ms.push(ms_since(self.start));
-            let ev = stream.streamer.poll(&self.world);
+            let ev = stream.poll();
             mirror.apply_events(&ev);
             frame.light_mut().take_prepared(&ev.prepared, &self.world);
             stream.track(&ev, mirror);

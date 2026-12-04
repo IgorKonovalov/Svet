@@ -101,7 +101,8 @@ fn two_mirrors_on_one_world_each_drain_to_a_fresh_upload() {
         return;
     };
     let table = table();
-    let world = World::new(&table);
+    let (_, mut res) = World::new(&table).into_writer();
+    let world = std::sync::Arc::clone(res.world());
     let mut streamer = Streamer::new(
         Arc::new(NoiseSource(Schedule::generate(7, 1).world)),
         StreamConfig {
@@ -136,9 +137,9 @@ fn two_mirrors_on_one_world_each_drain_to_a_fresh_upload() {
         streamer.update(&[focus_voxel(focus)]);
         // The fill waits for its chunks: the frame before it settles the streamer.
         let ev = if frame + 1 == FILL_AT {
-            streamer.wait_idle(&world)
+            streamer.wait_idle(&mut res)
         } else {
-            streamer.poll(&world)
+            streamer.poll(&mut res)
         };
         assert!(ev.errors.is_empty(), "frame {frame}: {:?}", ev.errors);
         evicted += ev.evicted.len();
@@ -169,7 +170,7 @@ fn two_mirrors_on_one_world_each_drain_to_a_fresh_upload() {
             }
         }
     }
-    let ev = streamer.wait_idle(&world);
+    let ev = streamer.wait_idle(&mut res);
     assert!(ev.errors.is_empty(), "the settle: {:?}", ev.errors);
     evicted += ev.evicted.len();
     loaded_after_move += ev.loaded.len();

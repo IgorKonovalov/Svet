@@ -153,7 +153,7 @@ fn execute(
         Ok(Summary {
             steps: n,
             ops: runner.log.len(),
-            voxel_hash: runner.world.voxel_hash(),
+            voxel_hash: runner.world().voxel_hash(),
             log_bytes: runner.log.encode(),
             net: NetReading::default(),
         })

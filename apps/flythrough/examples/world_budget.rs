@@ -472,7 +472,8 @@ fn streamed(seed: u64, r: Residency, census: bool, surface: bool) {
     let source = CaveSource::unbounded(seed);
     let table = cave_materials();
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
-    let world = World::new(&table);
+    let (_, mut res) = World::new(&table).into_writer();
+    let world = std::sync::Arc::clone(res.world());
     let mut streamer = Streamer::new(
         Arc::new(source),
         StreamConfig {
@@ -483,7 +484,7 @@ fn streamed(seed: u64, r: Residency, census: bool, surface: bool) {
     );
     let start = now();
     streamer.update(&[source.spawn()]);
-    streamer.wait_idle(&world);
+    streamer.wait_idle(&mut res);
     let secs = (now() - start).as_secs_f64();
 
     let st = streamer.stats();

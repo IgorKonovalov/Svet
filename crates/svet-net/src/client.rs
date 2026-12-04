@@ -19,7 +19,9 @@
 
 use std::sync::Arc;
 
-use svet_world::{EditError, Op, OpResult, Prefab, PrefabRegistry, World, prefab::PrefabCollision};
+use svet_world::{
+    EditError, Op, OpResult, Prefab, PrefabRegistry, World, WorldWriter, prefab::PrefabCollision,
+};
 
 use crate::channel::Channel;
 use crate::message::Message;
@@ -29,8 +31,8 @@ use crate::message::Message;
 pub enum ClientWorld {
     /// The server's world itself.
     Shared(Arc<World>),
-    /// A copy the client keeps in step by applying every announced op.
-    Owned(Box<World>),
+    /// A copy the client keeps in step by applying every announced op through its own writer.
+    Owned(WorldWriter),
 }
 
 /// What a client learns from one message.
@@ -145,8 +147,11 @@ impl Client {
 
     /// A client that keeps its own `world` in step with the server's: it must start equal to
     /// the server's world, and every applied op is applied to it and its result compared.
+    /// The client makes the world's own writer and applies the ops through it; nothing streams
+    /// its residency (the handle is dropped).
     pub fn owned(world: World, endpoint: impl Channel + Send + Sync + 'static) -> Self {
-        Self::new(ClientWorld::Owned(Box::new(world)), endpoint)
+        let (writer, _) = world.into_writer();
+        Self::new(ClientWorld::Owned(writer), endpoint)
     }
 
     /// Registers `prefab` for the stamps an owned client applies, and returns its id; a
@@ -160,7 +165,7 @@ impl Client {
     pub fn world(&self) -> &World {
         match &self.world {
             ClientWorld::Shared(w) => w,
-            ClientWorld::Owned(w) => w,
+            ClientWorld::Owned(w) => w.world(),
         }
     }
 
@@ -303,14 +308,14 @@ impl Client {
     /// For an owned, in-step client: applies `op` to its world and returns `Some` of its own
     /// result when that differs from `theirs`, or `Some(None)` when its world refuses the op.
     /// `None` otherwise, and always for a shared or desynced client.
-    fn check(&self, op: &Op, theirs: &OpResult) -> Option<Option<OpResult>> {
-        let ClientWorld::Owned(world) = &self.world else {
+    fn check(&mut self, op: &Op, theirs: &OpResult) -> Option<Option<OpResult>> {
+        let ClientWorld::Owned(writer) = &mut self.world else {
             return None;
         };
         if self.desynced {
             return None;
         }
-        match op.apply(world, &self.prefabs) {
+        match op.apply(writer, &self.prefabs) {
             Ok(ours) => (ours != *theirs).then_some(Some(ours)),
             // The server applied what this world refuses: the worlds differ in residency, or
             // this client lacks the stamp's prefab.

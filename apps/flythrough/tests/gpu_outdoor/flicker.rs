@@ -657,7 +657,8 @@ mod flicker {
             };
             let source = flythrough::outdoor::OutdoorSource::new(1);
             let (eye, facing) = source.spawn(flythrough::outdoor::Spawn::Outside);
-            let world = World::new(&flythrough::outdoor_materials());
+            let (_, mut res) = World::new(&flythrough::outdoor_materials()).into_writer();
+            let world = std::sync::Arc::clone(res.world());
             let streamer = RefCell::new(Streamer::new(
                 std::sync::Arc::new(source),
                 StreamConfig {
@@ -680,7 +681,7 @@ mod flicker {
                 let mut st = streamer.borrow_mut();
                 st.set_radii(1, 1);
                 st.update(&[eye]);
-                gpu.apply_events(&st.wait_idle(&world));
+                gpu.apply_events(&st.wait_idle(&mut res));
                 gpu.set_focus(eye);
                 gpu.sync_now(&world, &device, &queue).expect("the mirror fits");
                 st.set_radii(residency.r_full, residency.r_lod);
@@ -690,7 +691,7 @@ mod flicker {
                 queue,
                 gpu,
                 adapter,
-                world: std::sync::Arc::new(world),
+                world,
             };
             let p = eye.0.map(|v| v as f32 + 0.5);
             let d = facing.map(|v| v as f32);
@@ -701,7 +702,7 @@ mod flicker {
             let mut tick = |rig: &mut Rig, f: &mut svet_render::Frame, cam: &Camera| {
                 let mut st = streamer.borrow_mut();
                 st.update(&[eye]);
-                rig.gpu.apply_events(&st.poll(&rig.world));
+                rig.gpu.apply_events(&st.poll(&mut res));
                 rig.gpu.set_focus(eye);
                 let mut enc = rig.device.create_command_encoder(&Default::default());
                 rig.gpu

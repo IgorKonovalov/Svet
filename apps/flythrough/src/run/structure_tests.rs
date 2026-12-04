@@ -582,14 +582,14 @@ fn a_placed_structure_is_logged_stamps() {
         "{n}"
     );
 
-    let fresh = rock_box(&world_table());
+    let (mut fresh, _) = rock_box(&world_table()).into_writer();
     let net = run.net.as_ref().unwrap();
     for e in net.server.ops().entries() {
         if let Some(op) = e.op() {
-            op.apply(&fresh, net.server.prefabs()).expect("applies");
+            op.apply(&mut fresh, net.server.prefabs()).expect("applies");
         }
     }
-    assert_eq!(fresh.voxel_hash(), run.world.voxel_hash());
+    assert_eq!(fresh.world().voxel_hash(), run.world.voxel_hash());
 
     let mut off = structure_run();
     off.modes.clear_box = false;

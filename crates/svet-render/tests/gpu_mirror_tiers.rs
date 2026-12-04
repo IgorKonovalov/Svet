@@ -50,7 +50,8 @@ fn a_following_window_mirrors_the_streamed_residency() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let world = World::new(&mixed_table());
+    let (_, mut res) = World::new(&mixed_table()).into_writer();
+    let world = std::sync::Arc::clone(res.world());
     let mut s = Streamer::new(
         Arc::new(Mixed),
         StreamConfig {
@@ -78,7 +79,7 @@ fn a_following_window_mirrors_the_streamed_residency() {
 
     let focus = VoxelCoord([0, 0, 0]);
     s.update(&[focus]);
-    let ev = s.wait_idle(&world);
+    let ev = s.wait_idle(&mut res);
     gpu.apply_events(&ev);
     gpu.set_focus(focus);
     let st = gpu.sync_now(&world, &device, &queue).unwrap();
@@ -95,7 +96,7 @@ fn a_following_window_mirrors_the_streamed_residency() {
 
     let focus = VoxelCoord([192, 0, 0]);
     s.update(&[focus]);
-    let ev = s.wait_idle(&world);
+    let ev = s.wait_idle(&mut res);
     assert_eq!(ev.evicted.len(), 22);
     let evicted_units: HashSet<u32> = ev
         .evicted
@@ -169,7 +170,8 @@ fn lod_records_decode_to_the_mips_and_demotion_frees_the_full_slots() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let world = World::new(&mixed_table());
+    let (_, mut res) = World::new(&mixed_table()).into_writer();
+    let world = std::sync::Arc::clone(res.world());
     let mut s = Streamer::new(
         Arc::new(Mixed),
         StreamConfig {
@@ -184,9 +186,9 @@ fn lod_records_decode_to_the_mips_and_demotion_frees_the_full_slots() {
         },
     );
     let mut gpu = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Follow { side: 7 }));
-    let step = |s: &mut Streamer, gpu: &mut GpuWorld, focus: VoxelCoord| {
+    let mut step = |s: &mut Streamer, gpu: &mut GpuWorld, focus: VoxelCoord| {
         s.update(&[focus]);
-        let ev = s.wait_idle(&world);
+        let ev = s.wait_idle(&mut res);
         gpu.apply_events(&ev);
         gpu.set_focus(focus);
         gpu.sync_now(&world, &device, &queue).unwrap();
@@ -551,7 +553,8 @@ fn a_column_lowest_top_changes_only_with_a_named_chunk() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let world = World::new(&mixed_table());
+    let (_, mut res) = World::new(&mixed_table()).into_writer();
+    let world = std::sync::Arc::clone(res.world());
     let mut s = Streamer::new(
         Arc::new(Mixed),
         StreamConfig {
@@ -621,7 +624,7 @@ fn a_column_lowest_top_changes_only_with_a_named_chunk() {
     ] {
         let focus = VoxelCoord(focus);
         s.update(&[focus]);
-        let ev = s.wait_idle(&world);
+        let ev = s.wait_idle(&mut res);
         gpu.apply_events(&ev);
         gpu.set_focus(focus);
         let st = gpu.sync_now(&world, &device, &queue).unwrap();

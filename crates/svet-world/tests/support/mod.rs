@@ -250,3 +250,10 @@ pub fn materials_in(world: &World, lo: [i64; 3], hi: [i64; 3]) -> Vec<Option<Mat
     }
     out
 }
+
+/// `world` behind its residency handle: the world its readers share and the handle a
+/// streamer polls through. The writer is dropped; the tests edit through the world.
+pub fn resident(world: World) -> (std::sync::Arc<World>, svet_world::Residency) {
+    let (_, res) = world.into_writer();
+    (std::sync::Arc::clone(res.world()), res)
+}

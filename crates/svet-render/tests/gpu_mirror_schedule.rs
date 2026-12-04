@@ -76,7 +76,8 @@ fn run(
 ) -> Result<Reading, String> {
     let schedule = Schedule::generate(seed, steps);
     let table = table();
-    let world = World::new(&table);
+    let (_, mut res) = World::new(&table).into_writer();
+    let world = std::sync::Arc::clone(res.world());
     let mut streamer = Streamer::new(
         Arc::new(NoiseSource(schedule.world)),
         StreamConfig {
@@ -140,14 +141,14 @@ fn run(
                 streamer.update(&[focus_voxel(focus)]);
                 gpu.set_focus(focus_voxel(focus));
             }
-            StreamStep::Poll => take(&mut gpu, &streamer.poll(&world), &at)?,
-            StreamStep::Settle => take(&mut gpu, &streamer.wait_idle(&world), &at)?,
+            StreamStep::Poll => take(&mut gpu, &streamer.poll(&mut res), &at)?,
+            StreamStep::Settle => take(&mut gpu, &streamer.wait_idle(&mut res), &at)?,
             StreamStep::Sync => {
                 sync(&mut gpu, &mut r, &at)?;
             }
         }
     }
-    take(&mut gpu, &streamer.wait_idle(&world), "the drain")?;
+    take(&mut gpu, &streamer.wait_idle(&mut res), "the drain")?;
     let mut drained = false;
     for _ in 0..DRAIN_SYNCS {
         if sync(&mut gpu, &mut r, "the drain")?.pending_chunks == 0 {

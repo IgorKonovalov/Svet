@@ -87,9 +87,10 @@ fn the_determinism_vector_replays_from_a_log_file_to_its_hash() {
 
 #[test]
 fn twenty_digs_rebuild_to_the_same_hash_from_ops_and_from_inputs() {
-    let world = Arc::new(generate());
+    let (writer, _) = generate().into_writer();
+    let world = Arc::clone(writer.world());
     let fresh_hash = world.voxel_hash();
-    let mut server = Server::new(world.clone(), Box::new(DigLogic::default()), SEED);
+    let mut server = Server::new(writer, Box::new(DigLogic::default()), SEED);
     let (near, far) = mem_pair();
     server.attach(far);
     let mut client = Client::shared(world.clone(), near);
@@ -150,8 +151,9 @@ fn a_save_of_another_cave_version_is_refused() {
 /// Twenty digs on the cave of `kinds` with `table`, saved: the save and the live world's hash.
 fn dig_session(kinds: OreKinds, table: &MaterialTable, name: &str) -> (PathBuf, u64) {
     let source = CaveSource::new(SEED, extent()).with_ore_kinds(kinds);
-    let world = Arc::new(World::generate(extent(), &source, table));
-    let mut server = Server::new(world.clone(), Box::new(DigLogic::default()), SEED);
+    let (writer, _) = World::generate(extent(), &source, table).into_writer();
+    let world = Arc::clone(writer.world());
+    let mut server = Server::new(writer, Box::new(DigLogic::default()), SEED);
     let (near, far) = mem_pair();
     server.attach(far);
     let mut client = Client::shared(world.clone(), near);
@@ -250,8 +252,9 @@ fn inputs_round_trip_and_a_bench_applies_its_carves() {
         assert_eq!(DigInput::decode(&i.encode()), Ok(i));
     }
 
-    let world = Arc::new(generate());
-    let mut server = Server::new(world.clone(), Box::new(DigLogic::default()), SEED);
+    let (writer, _) = generate().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut server = Server::new(writer, Box::new(DigLogic::default()), SEED);
     let (near, far) = mem_pair();
     server.attach(far);
     let mut client = Client::shared(world, near);
@@ -348,12 +351,13 @@ fn session_ticks() -> Vec<Vec<DigInput>> {
 /// (the vault registered, the default support), with the log file `--save` writes, and the
 /// logic's broadcast lines by tick.
 fn run_session(logic: Box<dyn svet_net::Logic>) -> (World, LogFile, Vec<(usize, String)>) {
-    let world = Arc::new(level());
+    let (writer, _) = level().into_writer();
+    let world = Arc::clone(writer.world());
     let mut prefabs = PrefabRegistry::new();
     prefabs
         .register(Arc::new(flythrough::cave::vault()))
         .unwrap();
-    let mut server = Server::with_prefabs(world.clone(), prefabs, logic, LEVEL_SEED);
+    let mut server = Server::with_prefabs(writer, prefabs, logic, LEVEL_SEED);
     server.set_support(SupportSettings::default(), &[]);
     let (near, far) = mem_pair();
     server.attach(far);

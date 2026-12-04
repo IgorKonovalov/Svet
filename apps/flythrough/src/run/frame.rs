@@ -42,7 +42,7 @@ impl Run {
         scoped!("stream: request chunks", stream.streamer.update(&[cam]));
         let update_ms = ms_since(t);
         let tp = now();
-        let ev = scoped!("stream: take arrivals", stream.streamer.poll(&self.world));
+        let ev = scoped!("stream: take arrivals", stream.poll());
         let poll_ms = ms_since(tp);
         let ta = now();
         gfx.mirror.apply_events(&ev);

@@ -27,8 +27,9 @@ fn session(vault_id: u64) -> Vec<Op> {
     reason = "one case per op kind, applied and replayed in one session so the replay covers them all"
 )]
 fn every_kind_applies_through_the_server_and_replays() {
-    let world = Arc::new(slab_world());
-    let mut server = Server::new(world.clone(), Box::new(NoLogic), 0);
+    let (writer, _) = slab_world().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut server = Server::new(writer, Box::new(NoLogic), 0);
     let id = server.register_prefab(vault()).unwrap();
     let (near, far) = mem_pair();
     server.attach(far);
@@ -195,9 +196,10 @@ fn every_kind_applies_through_the_server_and_replays() {
     );
     assert_eq!(replayed.voxel_hash(), world.voxel_hash());
     // And re-simulated from the seed with the save's table.
-    let fresh = Arc::new(slab_world());
+    let (fresh_writer, _) = slab_world().into_writer();
+    let fresh = Arc::clone(fresh_writer.world());
     let resim = Server::resimulate(
-        fresh.clone(),
+        fresh_writer,
         Box::new(NoLogic),
         0,
         &file.prefabs,
@@ -248,8 +250,9 @@ fn sliver_slab_cells(z: i32) -> Vec<CellCoord> {
 /// client, and replayed from the log to the live world; the server's grid follows.
 #[test]
 fn a_drop_through_a_sliver_and_its_pile_go_through_the_server() {
-    let world = Arc::new(sliver_world());
-    let mut server = Server::new(world.clone(), Box::new(NoLogic), 0);
+    let (writer, _) = sliver_world().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut server = Server::new(writer, Box::new(NoLogic), 0);
     let (near, far) = mem_pair();
     server.attach(far);
     let mut shared = Client::shared(world.clone(), near);
@@ -334,7 +337,7 @@ fn a_drop_through_a_sliver_and_its_pile_go_through_the_server() {
 /// A client registry that lacks the stamp's prefab refuses the op on its side: a desync.
 #[test]
 fn an_owned_client_without_the_prefab_desyncs() {
-    let mut server = Server::new(Arc::new(slab_world()), Box::new(NoLogic), 0);
+    let mut server = Server::new(slab_world().into_writer().0, Box::new(NoLogic), 0);
     let id = server.register_prefab(vault()).unwrap();
     let (near, far) = mem_pair();
     server.attach(far);
@@ -358,7 +361,7 @@ fn an_owned_client_without_the_prefab_desyncs() {
 /// Registering an equal prefab again is a no-op under the same id.
 #[test]
 fn registering_the_same_prefab_twice_keeps_one() {
-    let mut server = Server::new(Arc::new(slab_world()), Box::new(NoLogic), 0);
+    let mut server = Server::new(slab_world().into_writer().0, Box::new(NoLogic), 0);
     let id = server.register_prefab(vault()).unwrap();
     assert_eq!(server.register_prefab(vault()), Ok(id));
     assert_eq!(server.prefabs().len(), 1);
