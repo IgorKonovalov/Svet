@@ -265,8 +265,8 @@ mod ceiling {
         let (h, _) = read_with(&mut rig, &shade, sun, false, leaf, AutoExposure { sky_anchor_share: 0.0, ..on }, false);
         let c_a = h.ceiling;
         println!("on {}: c_a {c_a:+.3} EV, floor shade {fs:?}, floor 1 % sky {fk:?}", rig.adapter);
-        row("W2 shade, floor 1/8", 1.0 / 256.0, &s);
-        row("W2 1 % sky, floor 1/8", 1.0 / 256.0, &k);
+        row("W2 shade, floor default", 1.0 / 256.0, &s);
+        row("W2 1 % sky, floor default", 1.0 / 256.0, &k);
         row("W2 shade, floor off (the before)", 1.0 / 256.0, &b);
         row("W2 shade, floor off, lift off", 1.0 / 256.0, &u);
         println!("reading: the eyes apart {:+.3} EV, the before's {:+.3} EV", s.eye - k.eye, b.eye - k.eye);
@@ -703,6 +703,103 @@ mod ceiling {
                 }
             }
         }
+        /// Plan 0128 Phase 5: the W2 poses' criteria searched in the current forest of
+        /// [`w2_rig`] (the store baked once at radius 1 and 256 samples about the rig's centre;
+        /// no exposure frames). Per eye on an 8-voxel grid over the baked chunks, at the old
+        /// pose's height over the first solid voxel under it (in this forest): the misses of
+        /// one native 160 x 90 frame of the pose's view (the shade's facing -x pitched 30 degrees
+        /// down, the 1 %-sky spot's pitched 10 down) and the sky over the floor under the eye
+        /// (`svet_render::bake::sky_over_floor`). Prints the old poses, every candidate with no
+        /// sky in the shade view or 0.5 % to 1.5 % in the 1 %-sky view, and the shade
+        /// candidates' floor shares by quantile. `SVET_TEST_ADAPTER` picks the adapter
+        /// (unset: lavapipe).
+        #[test]
+        #[ignore = "reading"]
+        fn the_w2_poses_in_the_forest() {
+            let Some(mut rig) = w2_rig() else {
+                return;
+            };
+            let sun = clock(720.0, Some([10.0, 180.0]));
+            let mut f = Frame::new(&rig.device, &rig.queue, 16, 9);
+            f.set_sky(Some(sun));
+            let mid = [0, 1, 2].map(|k| ((W2_SHADE[k] + W2_SKY[k]) / 2.0).floor() as i32);
+            support::bake_around(&mut rig.gpu, &mut f, &rig.world, mid, 1, 256);
+            let c = mid.map(|v| v.div_euclid(64));
+            let (lo, hi) = ([0, 1, 2].map(|k| (c[k] - 1) * 64), [0, 1, 2].map(|k| (c[k] + 2) * 64));
+            // The ground in column `(x, y)` at or under `z`: the first solid voxel that is not a
+            // tree's (bark and leaves, materials 7 to 29), its z and material.
+            let ground = |x: i32, y: i32, z: i32| {
+                (lo[2]..=z).rev().find_map(|zz| {
+                    let m = rig.world.material_at([x, y, zz])?;
+                    (m != svet_world::AIR && !(7..=29).contains(&m)).then_some((zz, m))
+                })
+            };
+            let height = |p: [f32; 3]| {
+                let (z, m) = ground(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32).expect("ground");
+                (p[2] - (z + 1) as f32, z, m)
+            };
+            let mut r = Frame::new(&rig.device, &rig.queue, 160, 90);
+            r.set_lighting(flythrough::default_lighting());
+            r.set_sky(Some(sun));
+            let mut misses = |p: [f32; 3], pitch: f32| {
+                let cam = Camera { pitch: pitch.to_radians(), ..w2_camera(p) };
+                r.render_once(&rig.gpu, &cam, &LightSettings::default());
+                let rec = svet_render::debug::read_rgba16u(&rig.device, &rig.queue, svet_render::debug::hit_records(&r));
+                rec.iter().filter(|h| h[3] & 1 == 0).count() as f64 / rec.len() as f64
+            };
+            let store_floor = |p: [f32; 3]| svet_render::bake::sky_over_floor(f.light().store(), p);
+            let mut hs = [0.0f32; 2];
+            for (k, (name, p, pitch)) in [("W2 shade", W2_SHADE, -30.0f32), ("W2 1 % sky", W2_SKY, -10.0)].into_iter().enumerate() {
+                let (h, z, m) = height(p);
+                hs[k] = h;
+                println!(
+                    "reading: {name} {p:?}: {h:.1} voxels over material {m} at z {z}, sky in view {:.4}, floor {:?}",
+                    misses(p, pitch),
+                    store_floor(p)
+                );
+            }
+            let dist = |a: [f32; 3], b: [f32; 3]| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt();
+            let mut shade: Vec<(f32, [f32; 3])> = Vec::new();
+            let (mut tried, mut solid) = (0, 0);
+            for y in (lo[1] + 4..hi[1]).step_by(8) {
+                for x in (lo[0] + 4..hi[0]).step_by(8) {
+                    for (k, pitch) in [(0usize, -30.0f32), (1, -10.0)] {
+                        let Some((gz, _)) = ground(x, y, hi[2] - 1) else {
+                            continue;
+                        };
+                        let p = [x as f32 + 0.5, y as f32 + 0.5, (gz + 1) as f32 + hs[k]];
+                        if p[2] >= hi[2] as f32 || rig.world.material_at([x, y, p[2].floor() as i32]) != Some(svet_world::AIR) {
+                            solid += usize::from(k == 0);
+                            continue;
+                        }
+                        tried += usize::from(k == 0);
+                        let sky = misses(p, pitch);
+                        let fl = store_floor(p);
+                        if k == 0 && sky == 0.0 {
+                            let v = fl.map_or(-1.0, |(v, _)| v);
+                            shade.push((v, p));
+                            println!("reading: shade candidate {p:?}: floor {fl:?}, {:.1} from the old", dist(p, W2_SHADE));
+                        }
+                        if k == 1 && (0.005..=0.015).contains(&sky) {
+                            println!("reading: 1 % candidate {p:?}: sky {sky:.4}, floor {fl:?}, {:.1} from the old", dist(p, W2_SKY));
+                        }
+                    }
+                }
+            }
+            shade.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let q = |t: f64| shade.get(((shade.len() as f64 - 1.0) * t).round() as usize).map_or(-1.0, |s| s.0);
+            println!(
+                "reading: shade candidates {} of {tried} eyes in air ({solid} in a solid): floor min {:.4} p25 {:.4} median {:.4} p75 {:.4} max {:.4}; at 1/8 and over {}",
+                shade.len(),
+                q(0.0),
+                q(0.25),
+                q(0.5),
+                q(0.75),
+                q(1.0),
+                shade.iter().filter(|s| s.0 >= 0.125).count()
+            );
+        }
+
         /// Plan 0097 Phase 1 bars 2 and 4: per scene, [`read_with`] under the default share
         /// and the floor's term off (Phase 7b's exposure) with the store baked at radius 1 and 256 samples about the
         /// eye: the sky over the floor (`svet_render::bake::sky_over_floor`) and its source beside
@@ -837,7 +934,7 @@ mod ceiling {
         #[ignore = "reading"]
         fn the_anchor_by_the_floor() {
             let on = auto(svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_SHARE);
-            let arms = [("floor off", AutoExposure { sky_anchor_floor: 0.0, ..on }), ("floor 1/8", on)];
+            let arms = [("floor off", AutoExposure { sky_anchor_floor: 0.0, ..on }), ("floor default", on)];
             let leaf = flythrough::LeafShadow::default();
             let go = |rig: &mut Rig, scene: &str, cam: &Camera, sky: svet_render::sky::Sky, lamp: bool| {
                 for (arm, a) in arms {

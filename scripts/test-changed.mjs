@@ -60,9 +60,15 @@
 // workspace with its package and mechanism, read from the marks: the list docs/nfr.md section
 // 7 points at.
 //
+// No GPU test passes by skipping: a tier that runs GPU tests (gpu, gate, soak, full) runs with
+// `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, so a test that finds no software Vulkan adapter (lavapipe)
+// fails and names itself, as on CI, instead of printing "skipped" and passing. `--allow-skip`
+// leaves the variable as the caller's environment has it (a machine that has no lavapipe on
+// purpose). The quick tier and `--clippy` open no device and take nothing.
+//
 // Usage:  node scripts/test-changed.mjs [--profile quick|gpu|gate|soak|full] [--since <rev>]
-//                                       [--binaries gpu_a,gpu_b] [--clippy] [--sole] [--dry-run]
-//                                       [-- <more nextest or clippy arguments>]
+//                                       [--binaries gpu_a,gpu_b] [--clippy] [--sole] [--allow-skip]
+//                                       [--dry-run] [-- <more nextest or clippy arguments>]
 //         node scripts/test-changed.mjs --list-sole
 // Exit: nextest's or clippy's exit code; 0 with a message when nothing changed that a crate
 //       covers; 2 on a usage error (an unknown argument, a flag missing its value,
@@ -317,6 +323,17 @@ export function soleCommand({ metadata, files, profile, sole, passthrough = [], 
   };
 }
 
+// The variable that turns a GPU test's missing software adapter from a skip into a failure
+// (`svet_render::test_support::REQUIRE_SOFTWARE`).
+export const REQUIRE_SOFTWARE = "SVET_REQUIRE_SOFTWARE_ADAPTER";
+
+// The environment the runs take: `env` with [`REQUIRE_SOFTWARE`] set to 1 for a tier that runs
+// GPU tests, unless `allowSkip` or `clippy`. Returns { env, required }.
+export function runEnv({ profile, clippy = false, allowSkip = false, env = process.env }) {
+  const required = !clippy && !allowSkip && ["gpu", "gate", "soak", "full"].includes(profile);
+  return { env: required ? { ...env, [REQUIRE_SOFTWARE]: "1" } : { ...env }, required };
+}
+
 // The cargo arguments for a change. Returns { args, notes } or { args: null, notes } when
 // nothing changed that a crate covers. `files` is a Set of repo-relative paths.
 // `picked` (gpu targets, with `binaries` only) are the binaries the change picks on top of the
@@ -422,6 +439,7 @@ function main(argv) {
   let clippy = false;
   let soleOnly = false;
   let listSole = false;
+  let allowSkip = false;
   let binaries;
   const passthrough = [];
   // The value after a flag; a flag that ends the arguments is a usage error.
@@ -446,6 +464,7 @@ function main(argv) {
     else if (a === "--clippy") clippy = true;
     else if (a === "--sole") soleOnly = true;
     else if (a === "--list-sole") listSole = true;
+    else if (a === "--allow-skip") allowSkip = true;
     else if (a === "--dry-run") dryRun = true;
     else {
       console.error(`test-changed: unknown argument ${a}`);
@@ -530,11 +549,15 @@ function main(argv) {
   } else if (soleOnly) {
     console.error(`test-changed: no sole test of the ${profile} tier in reach`);
   }
+  const { env, required } = runEnv({ profile, clippy, allowSkip });
+  if (required) {
+    console.error(`test-changed: ${REQUIRE_SOFTWARE}=1: a GPU test without a software adapter fails (--allow-skip lets it skip)`);
+  }
   let status = 0;
   for (const args of runs) {
-    console.error(`test-changed: cargo ${args.join(" ")}`);
+    console.error(`test-changed: ${required ? `${REQUIRE_SOFTWARE}=1 ` : ""}cargo ${args.join(" ")}`);
     if (dryRun) continue;
-    const run = spawnSync("cargo", args, { cwd: ROOT, stdio: "inherit" });
+    const run = spawnSync("cargo", args, { cwd: ROOT, stdio: "inherit", env });
     if ((run.status ?? 1) !== 0 && status === 0) status = run.status ?? 1;
   }
   process.exit(status);

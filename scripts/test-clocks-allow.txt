@@ -24,9 +24,6 @@ crates/svet-render/src/bake/stages.rs | a_lap_takes_the_calls_inside_it | sleep 
 # A clock compared with itself within a tick (Plan 0106's Decision, form 2), not a bound.
 crates/svet-render/src/bake/queue/split_tests/thread/cycle.rs | the_cycle_parts_sum_to_the_time_between_two_steps | span | the parts' sum against the same instants' span, within TICK_MS (a nanosecond)
 
-# The bake thread on where no count beside it is asserted.
-apps/flythrough/tests/gpu_shutdown.rs | the_headless_flythrough_with_the_bake_thread_exits_within_bound | --bake-thread on | a headless child with the thread on; asserts the exit status, the teardown's stages in order (one line a stage, causal) and DROP_BOUND (its own row), no frame or step count (Plan 0106 Ruling 9)
-
 # Test-only waits with nothing to block on.
 crates/svet-render/src/bake/queue/lister.rs | wait_listed | sleep | #[cfg(test)]; polls the lister pool every 100 us until it has listed, the pool has no condition variable; unbounded, asserts nothing
 

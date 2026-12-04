@@ -245,18 +245,47 @@ fn the_moon_lights_the_floor_at_night() {
 /// Plan 0032 Phase 10 bar 1, an absent chunk is sky, the sun's half: on a mirror whose window
 /// holds the chunk above the floor's but whose world does not (absent, never synced), the floor
 /// under a noon sun reads the noon value of bar 1 within 1 %, as it does where that chunk is
-/// synced as all-air (`EMPTY_BIT`). 16-frame means.
+/// synced as all-air (`EMPTY_BIT`, [`a_synced_air_chunk_is_sky_to_the_sun`]). A 16-frame mean.
+/// The two worlds are two tests: each read builds its own mirror and frame, and one test
+/// holding both is over the 10 s line on lavapipe.
 #[test]
 fn an_absent_chunk_is_sky_to_the_sun() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let noon = sky(dir(90.0, 0.0), dir(-90.0, 0.0), [[1.0; 3], [0.0; 3]]);
-    let absent = upper_chunk_read(&device, &queue, &floor_world([1, 1, 1], |_| false), noon, 0);
-    let synced = upper_chunk_read(&device, &queue, &floor_world([1, 1, 2], |_| false), noon, 0);
-    println!("sun: absent {absent:?}, synced air {synced:?}");
+    let absent = upper_chunk_read(
+        &device,
+        &queue,
+        &floor_world([1, 1, 1], |_| false),
+        noon(),
+        0,
+    );
+    println!("sun: absent {absent:?}");
     assert!(within(absent, T_ZENITH, 0.01), "{absent:?}");
+}
+
+/// [`an_absent_chunk_is_sky_to_the_sun`]'s floor with the chunk above it synced as all-air:
+/// the noon value of bar 1 within 1 %. A 16-frame mean.
+#[test]
+fn a_synced_air_chunk_is_sky_to_the_sun() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let synced = upper_chunk_read(
+        &device,
+        &queue,
+        &floor_world([1, 1, 2], |_| false),
+        noon(),
+        0,
+    );
+    println!("sun: synced air {synced:?}");
     assert!(within(synced, T_ZENITH, 0.01), "{synced:?}");
+}
+
+/// The noon sky of [`an_absent_chunk_is_sky_to_the_sun`]: the sun at the zenith, the moon
+/// down.
+fn noon() -> Sky {
+    sky(dir(90.0, 0.0), dir(-90.0, 0.0), [[1.0; 3], [0.0; 3]])
 }
 
 /// Plan 0032 Phase 10 bar 1, an absent chunk is sky, the sky ray's half: under
@@ -1243,11 +1272,25 @@ fn the_open_floor_reads_pi_under_a_uniform_sky() {
 }
 
 /// Plan 0032 Phase 6 bar 3: a closed rock box with 5-voxel walls on the floor under
-/// `Sky::uniform(1.0)` (one sky ray, a 64-frame mean), once near the floor's origin and once
-/// 400 voxels along +x from it, the camera inside each: its interior floor reads under 2 % of
-/// `pi`. Both boxes are resident, so their walls, not any absent chunk, keep the sky out.
+/// `Sky::uniform(1.0)` (one sky ray, a 64-frame mean), near the floor's origin, the camera
+/// inside it: its interior floor reads under 2 % of `pi`. The box 400 voxels along +x is
+/// [`a_far_closed_box_takes_no_sky_light`]'s: each read builds its own mirror and frame, and
+/// one test holding both is over the 10 s line on lavapipe.
 #[test]
 fn a_closed_box_takes_no_sky_light() {
+    closed_box_reads_no_sky(100.0);
+}
+
+/// [`a_closed_box_takes_no_sky_light`] for the box 400 voxels along +x from the first.
+#[test]
+fn a_far_closed_box_takes_no_sky_light() {
+    closed_box_reads_no_sky(500.0);
+}
+
+/// Two closed boxes on the floor, at x 100 and 500, both resident, so their walls, not any
+/// absent chunk, keep the sky out; the camera inside the one at `x0` reads its interior floor
+/// under 2 % of `pi`.
+fn closed_box_reads_no_sky(x0: f32) {
     let Some((device, queue)) = device() else {
         return;
     };
@@ -1262,15 +1305,13 @@ fn a_closed_box_takes_no_sky_light() {
         })
     };
     let world = floor_world([16, 16, 1], walls);
-    for x0 in [100.0, 500.0] {
-        let cam = north_at([x0 + 20.0, 110.0, FLOOR as f32 + 12.0], -45.0);
-        let got = under_uniform_sky(&device, &queue, &world, &cam);
-        println!("inside the box at x {x0}: {got:?}");
-        assert!(
-            got.iter().all(|&c| c < 0.02 * std::f32::consts::PI),
-            "{got:?}"
-        );
-    }
+    let cam = north_at([x0 + 20.0, 110.0, FLOOR as f32 + 12.0], -45.0);
+    let got = under_uniform_sky(&device, &queue, &world, &cam);
+    println!("inside the box at x {x0}: {got:?}");
+    assert!(
+        got.iter().all(|&c| c < 0.02 * std::f32::consts::PI),
+        "{got:?}"
+    );
 }
 
 // The readings' module, `reading`, kept in its own file for the file-size cap.

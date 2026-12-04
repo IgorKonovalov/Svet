@@ -456,7 +456,8 @@ mod reading {
         );
         let s = sky(dir(20.0, 90.0), dir(-20.0, 270.0), [[1.0; 3], [0.0; 3]]);
         for no_stair in [true, false] {
-            let Some((_, lum, hits)) = far_run(&world, &cam, s, no_stair) else {
+            let key_far = svet_render::settings::KeyFar::default();
+            let Some((_, lum, hits)) = far_run(&world, &cam, s, no_stair, key_far) else {
                 return;
             };
             let floor = |h: &[f32; 4]| h[3] < 1.0e30 && (h[2] - FLOOR as f32).abs() < 1e-2;

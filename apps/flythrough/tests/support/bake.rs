@@ -50,6 +50,18 @@ pub fn air_world(size: [i32; 3], table: &MaterialTable) -> World {
 /// `world` mirrored whole under a frame at `size` (full-resolution lighting, no jitter, lamp and
 /// probes off, exposure 8).
 pub fn rig_on(world: World, size: [u32; 2], light_radius: Option<i32>) -> Option<Rig> {
+    rig_with(world, light_radius, |device, queue| {
+        new_frame(device, queue, size)
+    })
+}
+
+/// [`rig_on`] with the frame `make` builds on the rig's device: one `Frame::new` (its
+/// pipelines' compile, about 3 s on lavapipe) for a test whose frame is not [`new_frame`]'s.
+pub fn rig_with(
+    world: World,
+    light_radius: Option<i32>,
+    make: impl FnOnce(&wgpu::Device, &wgpu::Queue) -> Frame,
+) -> Option<Rig> {
     let (device, queue) = super::software_device(64 << 20)?;
     let base = GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()));
     let cfg = GpuWorldConfig {
@@ -62,7 +74,7 @@ pub fn rig_on(world: World, size: [u32; 2], light_radius: Option<i32>) -> Option
         gpu.sync_now(&world, &device, &queue)
             .expect("the mirror fits");
     }
-    let frame = new_frame(&device, &queue, size);
+    let frame = make(&device, &queue);
     Some(Rig {
         device,
         queue,

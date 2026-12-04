@@ -18,9 +18,12 @@ use svet_world::*;
 const LAMP_ON: usize = 600;
 const LAMP_OFF: usize = 900;
 
-/// A pose on the level out from an ore vein along its normal, looking at it: position, yaw and
-/// pitch in degrees. Its lamp-off meter (about -4.9 EV) settles above `max`'s clamp (-6.47 EV).
-const VEIN_POSE: ([f32; 3], f32, f32) = ([727.5, 644.3, 208.5], 153.4, 0.0);
+/// A pose on the level out from an ore vein along its normal, looking at it from 1.5 voxels:
+/// position, yaw and pitch in degrees. Its lamp-off meter (-5.53 EV on lavapipe) settles above
+/// `max`'s clamp (-6.47 EV); from the fly-through's vein pose (`flythrough::scene::VEIN_POSE`,
+/// 3.5 voxels further back on the same heading) it meters -11.07 EV, under the clamp
+/// (`reading::vein_meter` prints the approach).
+const VEIN_POSE: ([f32; 3], f32, f32) = ([724.37, 645.87, 208.5], 153.4, 0.0);
 
 /// The level (seed 1, the ore emissive) mirrored whole on the software adapter.
 struct Level {
@@ -213,4 +216,84 @@ fn the_curve_facing_a_vein_follows_the_stepped_model() {
         }),
     );
     check_curve("vein", &states);
+}
+
+/// Readings run by hand (`--run-ignored only -E 'test(=reading::<name>)'`).
+mod reading {
+    use super::*;
+
+    /// The first voxel the view ray of `pose` enters within 200 voxels: its material and
+    /// distance, as a CPU raycast on the level's world.
+    fn view_hit(world: &World, pose: ([f32; 3], f32, f32)) -> Option<(MaterialId, f32)> {
+        let (p, yaw, pitch) = pose;
+        let (yaw, pitch) = (yaw.to_radians(), pitch.to_radians());
+        let d = [
+            yaw.cos() * pitch.cos(),
+            yaw.sin() * pitch.cos(),
+            pitch.sin(),
+        ];
+        let origin = Fixed3(p.map(|v| (v * 256.0) as i64));
+        let dir = d.map(|v| (v * 256.0) as i64);
+        let hit = world.raycast(origin, dir, 256 * 200).expect("in range")?;
+        Some((hit.material, hit.t as f32 / 256.0))
+    }
+
+    /// The lamp-off meter along the vein's approach: from `VEIN_POSE`'s position stepped back
+    /// 3.5 voxels along its heading (the pose before 2026-12-03) to it, the view ray's first
+    /// voxel (a CPU raycast) and the metered level after 300 frames with the lamp off (the
+    /// eye's auto exposure, highlight protection off, as the vein test runs), against `max`'s
+    /// meter.
+    #[test]
+    #[ignore = "reading"]
+    fn vein_meter() {
+        let source = flythrough::cave::CaveSource::new(
+            1,
+            ChunkExtent::new([0, 0, 0], flythrough::cave::LEVEL_CHUNKS),
+        );
+        let world = World::generate(
+            source.extent,
+            &source,
+            &flythrough::with_emissive_ore(&flythrough::cave_materials()),
+        );
+        let Some(level) = level() else {
+            return;
+        };
+        let eye = AutoExposure::eye();
+        println!(
+            "max's meter {:.3} EV",
+            f64::from(eye.key).log2() - f64::from(eye.max).log2()
+        );
+        let (p, yaw, pitch) = VEIN_POSE;
+        let d = [yaw.to_radians().cos(), yaw.to_radians().sin(), 0.0];
+        for back in [3.5f32, 2.0, 0.5, 0.0] {
+            let at = [0, 1, 2].map(|k| p[k] - back * d[k]);
+            let mut frame = Frame::new(&level.device, &level.queue, 128, 72);
+            frame.set_lighting(Lighting {
+                lamp: false,
+                lamp_bounce: true,
+                exposure: Exposure::Auto(AutoExposure {
+                    highlight_percentile: 0.0,
+                    ..eye
+                }),
+                ..Lighting::default()
+            });
+            frame.set_dt(1.0 / 60.0);
+            let cam = camera(at, yaw, pitch);
+            for _ in 0..300 {
+                frame.render_once(&level.gpu, &cam, &LightSettings::default());
+            }
+            let s = ExposureState::from_bytes(&svet_render::debug::read_buffer(
+                &level.device,
+                &level.queue,
+                svet_render::debug::exposure_state(&frame),
+                0,
+                32,
+            ));
+            println!(
+                "{back} voxels back: {at:.2?}, view hit {:?}, lamp-off meter {:.3} EV",
+                view_hit(&world, (at, yaw, pitch)),
+                s.metered_log2
+            );
+        }
+    }
 }

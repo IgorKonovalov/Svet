@@ -496,7 +496,14 @@ fn doubling_the_exposure_reaches_fsr_the_same_frame() {
 /// and after the lamp's intensity drops to 1/16 (the eye adapting over the next frames) the tone
 /// pass's output stays within 2/255 mean of Plan 0024's frame under the same eye, at 5, 15, 30
 /// and 60 frames after the drop: FSR's history follows the moving pre-exposure.
+///
+/// About 12.5 s alone on lavapipe, most of it the two frames' compile (the FSR 2 frame's
+/// about 7 s, the native one's 3 s, at a load of 4), which its claim needs both of, side by
+/// side; over the 10 s soak line and the gate's only test of the eye's pre-exposure under FSR 2
+/// (`doubling_the_exposure_reaches_fsr_the_same_frame` is soak), so it runs whenever the
+/// package changes rather than in the gate.
 #[test]
+#[ignore = "sole: FSR 2's history follows the eye's moving pre-exposure (ADR-0033)"]
 fn fsr_follows_the_eyes_moving_exposure() {
     let Some(rig) = stripe_rig() else {
         return;
@@ -1584,20 +1591,20 @@ fn dropped() -> Light {
 /// FSR 2 at 1.5 with the lamp off: after 8 still frames a still list light leaves the reactive
 /// mask byte-for-byte as it is with no list light; on the frame a light is dropped every floor
 /// hit within half its reach is marked, every hit beyond its reach is not, and every hit
-/// follows the CPU's threshold test. Returns the frame after the drop.
-fn the_mask_marks_a_dropped_light(rig: &support::bake::Rig) -> Frame {
+/// follows the CPU's threshold test. Returns the frame after the drop. The held light's frame
+/// is the rig's own ([`fsr_box_rig`]).
+fn the_mask_marks_a_dropped_light(rig: &mut support::bake::Rig) -> Frame {
     let camera = lbox::box_long_camera();
     let light = dropped();
     let mut bare = light_frame(rig, false);
-    let mut held = light_frame(rig, false);
-    held.set_lights(&[light]);
+    rig.frame.set_lights(&[light]);
     for _ in 0..8 {
         lbox::step_frame(rig, &mut bare, &camera);
-        lbox::step_frame(rig, &mut held, &camera);
+        lbox::step(rig, &camera);
     }
-    assert!(!svet_render::debug::lights_changed(&held));
+    assert!(!svet_render::debug::lights_changed(&rig.frame));
     assert_eq!(
-        box_reactive(rig, &held),
+        box_reactive(rig, &rig.frame),
         box_reactive(rig, &bare),
         "a still list light leaves the mask as it is with none"
     );
@@ -1613,14 +1620,23 @@ fn the_mask_marks_a_dropped_light(rig: &support::bake::Rig) -> Frame {
     bare
 }
 
+/// The lit box mirrored whole under [`light_frame`]'s FSR 2 frame: the rig's frame is one of
+/// the frames a test compares, so the test pays no `Frame::new` (its compile, about 3 s on
+/// lavapipe) for a frame it does not read.
+fn fsr_box_rig() -> Option<support::bake::Rig> {
+    support::bake::rig_with(lbox::light_box(), None, |device, queue| {
+        lbox::box_frame(device, queue, BOX_IN, BOX_OUT, Some(fsr2_kind()))
+    })
+}
+
 /// Phase 1 done-when 7's mask half, the gate's variant of
 /// `fsr2_marks_a_changed_list_light_and_keeps_pace`.
 #[test]
 fn fsr2_marks_a_dropped_list_light() {
-    let Some(rig) = lbox::box_rig() else {
+    let Some(mut rig) = fsr_box_rig() else {
         return;
     };
-    the_mask_marks_a_dropped_light(&rig);
+    the_mask_marks_a_dropped_light(&mut rig);
 }
 
 /// The frames from a list light's drop until the 5 x 5 output pixels under it are within 10 %
@@ -1651,10 +1667,10 @@ fn drop_settles(rig: &support::bake::Rig, native: bool, at: [usize; 2]) -> Optio
 #[test]
 #[ignore = "soak"]
 fn fsr2_marks_a_changed_list_light_and_keeps_pace() {
-    let Some(rig) = lbox::box_rig() else {
+    let Some(mut rig) = fsr_box_rig() else {
         return;
     };
-    the_mask_marks_a_dropped_light(&rig);
+    the_mask_marks_a_dropped_light(&mut rig);
     let mut native = light_frame(&rig, true);
     lbox::step_frame(&rig, &mut native, &lbox::box_long_camera());
     let at = output_pixel(&rig, &native, dropped().pos[0], dropped().pos[1]);
