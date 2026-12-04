@@ -44,6 +44,7 @@ mod limits;
 pub mod log;
 mod material;
 mod mips;
+pub mod noise;
 #[doc(hidden)]
 pub mod packed;
 pub mod persist;

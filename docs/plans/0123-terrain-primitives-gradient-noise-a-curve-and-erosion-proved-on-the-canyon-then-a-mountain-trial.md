@@ -1,6 +1,6 @@
 # 0123: Terrain primitives: integer gradient noise with derivatives and a fixed-point curve in `svet-world`, erosion in `apps/`, proved on the canyon, then a mountain trial
 
-> **Status:** approved (2026-12-02, the owner's answers to all five questions are the go; drafted
+> **Status:** in-progress (Phase 1 landed 2026-12-04; approved 2026-12-02, the owner's answers to all five questions are the go; drafted
 > the same day without the interview). **Amended 2026-12-02 (owner): 1.5 km of relief**, which
 > overturns the Relief guess below; the last two sections of this file ("Owner answers
 > 2026-12-02" and "Amended 2026-12-02 (owner): 1.5 km of relief") are Part B's errata.
@@ -562,12 +562,11 @@ Plan 0035's fitted fog hides, and what the backlog's fifth level would extend.
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to `docs/plans/logs/0123.md`, which this section links once it
-> exists.
+> attempts and resume notes go to [`docs/plans/logs/0123.md`](logs/0123.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: gradient noise in 2D, the hills both ways | dev | not started | |
+| 1: gradient noise in 2D, the hills both ways | dev | done; deviations: `MAX_SLOPE` 6.73x the value range (plan: about 5.2x); the relief test's oracle wording read as "faces away" ([log](logs/0123.md#phase-1-gradient-noise-in-2d-and-the-hills-drawn-both-ways)) | committed with this row |
 | 2: 3D noise and the curve | dev | not started | |
 | 3: fBm, warp, erosion, the bound | dev | not started | |
 | 4: the canyon's eroded shape | dev | not started | |
