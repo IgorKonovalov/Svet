@@ -13,7 +13,8 @@
 > [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md) (the
 > source's coarse path, which every new terrain function answers),
 > [ADR-0101](../adrs/0101-regions-are-seeded-sites-on-a-warped-jittered-lattice-and-what-a-region-plants-is-the-consumers-mix.md)
-> (regions; this plan does not shape terrain by region)
+> (regions; this plan does not shape terrain by region), [ADR-0110](../adrs/0110-a-bounded-simulated-basin-sampled-by-columns.md)
+> (proposed 2026-12-04: Phase 4c's basin)
 > **Source:** the owner's "yes lets draft" (2026-12-02) to a terrain plan that takes smooth
 > noise, erosion and shaping curves, proves them on Plan 0114's canyon and leads to the
 > mountain trial, after the current lanes. Taken from
@@ -24,7 +25,7 @@
 > **Phases 7 to 9** wait on Plan 0033's render half and Plan 0035's brief 5a on main (owner,
 > 2026-12-02, the landscapes review). Phase 4 serialises with 0114 Phase 6 and Plan 0120 on
 > the fly-through's `cli/*`, and Phase 7 does the same on `scene.rs` and `setup.rs`.
-> **Exploration (lane rules 2b):** Phases 3, 4, 4b, 4c and 7 are exploration, gated by the owner's
+> **Exploration (lane rules 2b):** Phases 3, 4, 4c and 7 are exploration, gated by the owner's
 > windows in Phases 5 and 8. Every phase lands its CPU tests of data, determinism and API.
 > The goldens wait for Phases 6 and 9.
 
@@ -45,9 +46,9 @@ octaves drawn with gradient noise (smooth).
 The proof comes in two steps.
 1. **The canyon.** Plan 0114's canyon gains an eroded shape behind `--canyon eroded`, and the
    owner judges it against the terraced one in a window. The first window (2026-12-04) took
-   the direction and then found the whole "not natural at all". Phase 4b (variety by column
-   tweaks) is paused; **proposed, awaiting the owner (question 8):** Phase 4c, a canyon carved
-   by a small erosion simulation over a bounded basin, which the columns then sample.
+   the direction and then found the whole "not natural at all". The owner then picked, from
+   prototype pictures, a canyon carved by a small erosion simulation over a bounded basin
+   (2 km square, about 120 m deep), which the columns sample: Phase 4c, ADR-0110.
 2. **The mountains.** After Plan 0033's render half and Plan 0035's haze, `--source
    mountains` gives the testbed 1.5 km of relief (owner; the draft had 800 m) with rock on
    steep faces and snow above a line. The far field, the fitted fog and low cloud need that
@@ -409,71 +410,85 @@ flowchart LR
      **Bar (noisy):** `Eroded` per chunk at most 4x `Terraced` per chunk, bare (ruins on,
      overgrowth off), both read in one batch. An unmet bar is disclosed, and the owner decides at Phase 5 (question 5).
 
-### Phase 4b: Variety: beds, rolling bedding and a warped channel (paused 2026-12-04)
+### Phase 4b: Variety by column tweaks (superseded by Phase 4c, 2026-12-04)
 - **Owner skill:** dev
-- **What:** three cumulative arms of `Eroded` as column tweaks (`bedded`, `folded`, `ragged`).
-  **Paused, not built:** the owner's verdict after the whole window was "doesn't look natural
-  at all", and the decision memo's pictures show these arms keep the channel a closed loop. The
-  phase as written is kept verbatim in
-  [the readings log](logs/0123.md#phase-4b-as-written-paused-2026-12-04); it returns here if
-  the owner picks option A of question 8.
-- **Done when:** as written in the log, if it returns.
+- **What:** not built; superseded by Phase 4c (owner, question 8). Its per-seed bed table
+  lives on in 4c; its text is in [the readings log](logs/0123.md#phase-4b-as-written-paused-2026-12-04).
+- **Done when:** nothing to do.
 
-### Phase 4c: The carved canyon: a simulated basin the columns sample (exploration; PROPOSED 2026-12-04, awaiting owner)
+### Phase 4c: The carved canyon: a simulated basin the columns sample (exploration)
 - **Owner skill:** dev
-- **What:** `terrain::basin`: an integer heightfield over a bounded square, eroded once per
-  seed (stream power, a talus rise per bed, a trunk whose base level falls) and shared
-  read-only. `--canyon carved` samples it at a warped position, adds two fine octaves and
-  takes a voxel's row from the bed table. It replaces Phase 4b if question 8 is answered B.
-  The memo, the pictures and the design notes are in
-  [the readings log](logs/0123.md#decision-memo-why-the-canyon-reads-unnatural-and-three-ways-on-2026-12-04).
+- **What:** `terrain::basin` ([ADR-0110](../adrs/0110-a-bounded-simulated-basin-sampled-by-columns.md)):
+  an integer heightfield over a bounded square, eroded once per seed (stream power, a talus
+  rise per bed, a trunk cut from one pinned exit) and shared read-only. `--canyon carved`
+  samples it at a warped position, adds two fine octaves and takes a voxel's row from the
+  per-seed bed table. Design notes:
+  [the memo](logs/0123.md#decision-memo-why-the-canyon-reads-unnatural-and-three-ways-on-2026-12-04).
+- **The owner's numbers (questions 9 to 11):** the demo's basin is 1,024 x 1,024 cells of 2 m
+  (20 voxels), 2,048 m a side, the first lake and the shots near its middle, blended over its
+  last 128 m into the plain plateau that runs on beyond. Rim to floor is about 120 m (1,200
+  voxels). It is built from the seed when the source is made, before the first chunk.
+- **Rules (ADR-0110):** integer only (`i32` heights in voxels, stored `i16`; `isqrt`; one
+  `i64` division a step); one thread, a fixed order (the flood keyed by (height, index)),
+  coarse to fine (8 m, 4 m, 2 m cells); at most 4 bytes a cell once built (heights plus lowest
+  and highest mips, 4 MiB at the demo's size). The size is a parameter: tests build 128 cells.
 - **Files touched:** `apps/terrain/src/basin.rs` (new), `apps/terrain/src/lib.rs`,
   `apps/terrain/tests/basin.rs` (new), `apps/terrain/examples/relief.rs` (`--basin`),
-  `apps/ruins/src/{canyon,lib,preview}.rs`, `apps/ruins/assets/materials.txt`,
-  `apps/ruins/examples/preview.rs`, `apps/ruins/tests/{canyon,far_field,ruins,overgrowth}.rs`,
+  `apps/ruins/src/{canyon,lib,preview}.rs` (the shots re-aimed for the depth),
+  `apps/ruins/assets/materials.txt`, `apps/ruins/examples/preview.rs`,
+  `apps/ruins/tests/{canyon,far_field,ruins,overgrowth}.rs`,
   `apps/flythrough/src/cli/outdoor.rs`, `docs/flythrough.md`. Not `sites.rs`: the lake rule
   stays as it is, over the sampled height.
-- **Done when** (exploration: no bar on a look; the details are written on the owner's yes):
-  1. `the_basin_is_pinned` (CPU, under 1 s, exact): the hash of a 128 x 128 basin at seed 1,
-     on both arms; built from 1 thread and from 4 racing ones, the same bytes.
+- **Done when** (exploration: no bar on a look; the exact tests are of deterministic things):
+  1. `the_basin_is_pinned` (CPU, under 1 s, exact): the hashes of a 128 x 128 basin at seeds 1
+     and 2, pinned on both arms and different; built by 1 thread and by 4 racing, the same bytes.
   2. `every_cell_drains` (CPU, under 1 s, exact): following receivers from any cell reaches
      an outlet, and no cell stands over a neighbour by more than its bed's talus rise.
-  3. `a_column_stays_in_its_cells_band` (CPU, under 1 s, exact): a column's ground lies within
+  3. `the_basin_is_bounded` (CPU, under 1 s, exact): the 128-cell basin holds at most
+     `4 * 128 * 128` bytes and the demo's size computes to at most 4 MiB; a column past the
+     square and its blend equals the plain plateau's column, for both seeds.
+  4. `a_column_stays_in_its_cells_band` (CPU, under 1 s, exact): a column's ground lies within
      the lowest and highest of the cells its warped sample can reach, widened by the fine
      octaves' amplitude; the shape's `Uniform` answers come from that band's mips.
-  4. Phase 4's order, lake, floating-ruin and overgrowth-order tests run over `carved`;
-     `Eroded`'s and `Terraced`'s vectors hold byte for byte.
-  5. `flythrough --source ruins --canyon carved --shot overlook --headless --frames 20` exits
+  5. Phase 4's order, lake, floating-ruin and overgrowth-order tests run over `carved` (on a
+     test-sized basin); `Eroded`'s and `Terraced`'s vectors hold byte for byte.
+  6. `flythrough --source ruins --canyon carved --shot overlook --headless --frames 20` exits
      0 and its mode text names `carved`.
-  6. **Readings:** the basin's build time at the demo's size (one thread, the dev box, quiet
-     gate) and its bytes; Phase 4's `reading::generation` batch with the ratio to `terraced`;
-     previews; far cells per level; lines added per crate.
+  7. **Readings (no bar):** the build time at the demo's size for seeds 1 to 5 (one thread,
+     the dev box, quiet gate, three runs each) with its peak memory; the cost per column of
+     `carved`, `eroded` and `terraced` in one `reading::generation` batch, and the per-chunk
+     ratios; previews for three seeds; far cells per level; lines added per crate.
+  8. **Start-up (the owner's line, question 11):** if seed 1's median build reads over 2 s,
+     this phase adds the cache: the basin's bytes in a file headed by seed, size, version and
+     hash, with `a_cached_basin_is_the_built_one` (exact: a round trip gives the pinned hash;
+     a wrong head or a flipped byte is refused and rebuilt). Where the fly-through keeps the
+     file is proposed in the log first; no new flag. Under 2 s, no cache code is written.
 
 ### Phase 5: The owner's canyon window
 - **Owner skill:** human
-- **What:** the first window (2026-12-04) picked `eroded` over `terraced` and asked for
-  variety. The window re-runs after Phase 4b or 4c (question 8) on Linux at Floor: `eroded` (the
-  before), then the phase's arms, from the `overlook`, `lake` and `canyon` shots, with the
-  overgrowth on once. The owner picks:
-  - the arm, or what it still lacks (the reading's parked levers: a fault, a dither, nested
-    warp);
-  - by eye, the beds (thicknesses, cliff shares, colours), the roll and dip, the warp, the
-    wall's ramp; the dev rebuilds a constant between runs;
-  - the erosion strength (off, 1, 2 or 3), if the first window's answer moved;
-  - whether the fill time is acceptable.
+- **What:** the first window (2026-12-04) picked `eroded` at strength 2 over `terraced`, then
+  found the whole unnatural; the basin supersedes that pick. The window re-runs after Phase 4c
+  on Linux at the default render profile: today's `eroded` (the before), then `carved`, from
+  the `overlook`, `lake` and `canyon` shots, with the overgrowth on once. The owner's
+  reference photos (`live/verdicts/owner-reference-canyon-river.png` and `-haze.png`) are
+  named beside the runs. The owner picks:
+  - `carved`, or what it still lacks (parked: a jointed rim, a river along the trunk, pools at
+    the spill levels, nested warp);
+  - by eye, the depth, the beds (thicknesses, hardness, colours), the passes, the warp and the
+    fine octaves; the dev rebuilds a constant between runs;
+  - whether the start-up and fill times are acceptable.
 - **Done when:** the picks are in the readings log, with the `== owner note` lines from the
   live log read before the verdict is recorded.
 
 ### Phase 6: The canyon picks as defaults, and Part A's merge
 - **Owner skill:** dev
 - **What:** the picks become the crate's constants.
-  - **The picked arm becomes the default** and takes the name `eroded`; its vector is
-    pinned on both arms. The unpicked variety arms, the uniform riser (`RISER_RUN`,
-    `TERRACES`) if a bedded arm is picked, and their `--canyon` values are deleted. Plan
-    0114's vectors are re-pinned once and disclosed. If 0114's Phase 8 golden exists by
-    then, it is re-blessed (`gpu_ruins`, about 6 s on lavapipe).
+  - **The picked shape becomes the default** and its vector is pinned on both arms. If
+    that is `carved`, `Eroded` leaves with its `--canyon` value and the pieces "What this
+    removes" lists. Plan 0114's vectors are re-pinned once and disclosed. If 0114's Phase 8
+    golden exists by then, it is re-blessed (`gpu_ruins`, about 6 s on lavapipe).
   - **`Terraced`** is deleted with `value_fbm2` and its test arms (owner, question 6).
-  - **The far-cell bar** (Notes) is asserted for the picked arm, or its exemption is named.
+  - **The far-cell bar** (Notes) is asserted for the picked shape, or its exemption is named.
 
   The readings log records the Part A tip for the mid-plan review (question 1).
 - **Files touched:** `apps/ruins/src/canyon.rs`, `apps/ruins/tests/*.rs` (vectors),
@@ -616,6 +631,7 @@ and `svet_world::curve::{Curve, CurveKind}`; their doc comments are the source.
 | `nfr.md` figure | projection (a guess; arithmetic in the cell) | how it is measured |
 |---|---|---|
 | §5 generation per chunk, the canyon | The terraced canyon read 0.54 to 0.85 ms per chunk, ruins off, over 1,232 chunks (0114's log). Per column, the eroded canyon adds about 4 octaves x 30 ns of gradient noise, plus erosion of about 4 octaves x 9 cells x 10 ns = 360 ns, for about 0.5 µs a column, or 2.0 ms per chunk that computes all 4,096 columns. That is 3x to 5x. **Phase 3 read** 165 ns for the 4 octaves and 870 to 1,150 ns for 3 erosion octaves (loaded), 27 hashed lookups a column among them; its cost pass and ratio check answer it. **Bar 4x, bare**, a ratio in one batch, checked at Phases 3 and 4 | Phase 4's `reading::generation`, RTX host, quiet-gated |
+| §5 generation and start-up, the carved canyon | Per column a bilinear read, two warp samples and two fine octaves, no filter: under `eroded`'s 2.79x, a guess. The build: 1 to 3 s at 1,024 x 1,024 cells, a guess (the float prototype read 17 to 21 s unoptimised); the owner's line is 2 s, then a cache file. Held: at most 4 MiB. Readings | Phase 4c, done-whens 7 and 8 |
 | §5 residency to idle | The canyon read 21.7 s plain (loaded), and the eroded one scales with the generation ratio on surface chunks only. A reading | Phase 4, Phase 7 |
 | §5 generation, the mountains | The bound's band is `64 + 2 * (L * 45 + A_hi)` voxels (the 45 is the footprint's half-diagonal, `32 x sqrt 2`); the log's arithmetic puts it at 6.8 to 8.2 chunk layers that compute columns, about 97 % of the relief's span `Uniform` without work. A surface chunk costs about 2.7 ms (the erosion and about 8 octaves). **Phase 3 read the hills' limit at 6.57, not 2,** and a band 14x the footprint's true span: the limit sums every octave's worst slope. So `L` here is a floor, and most chunks in the band compute 4,096 columns to find themselves uniform. Phase 7 reads that share; if those chunks outweigh the surface ones, the lever is the footprint's exact lowest and highest column, computed once and shared by its layers (exhaustive, so still no sampled maximum), by amendment then. A reading | Phase 7 |
 | §3 mirror, the mountains | Surface per unit of ground grows by `1 / cos(slope)`: x1.15 at 30 degrees, more on cliffs. Projected x1.3 to x1.8 the hills' 0.30 GB live at the same radii, 0.39 to 0.54 GB (the draft's 800 m had x1.2 to x1.5); a guess | Phase 7 `world_budget --source mountains --stream` |
@@ -660,6 +676,8 @@ Phase 7 reads them.
   should not grow a level it lists as out of scope. The cost: this plan's close waits on it
   (Phase 8b). The owner's lever, if that wait grows long: close at Phase 8 with `RELIEF` at
   15,000 and hand Phase 8b's pick to the level plan's window.
+- **The basin is one tuned picture so far** (seed 1, a toy shader). At 10 cm a hard bed is a
+  ramp until the bed curve sharpens it, and the grid's eight directions may show. Phase 5 judges.
 - **The bound must never lie.** A wrong `Uniform` is a hole or a slab in the world.
   `the_bound_never_lies` is a gate test, and the bound is computed from published constants
   (`MAX_SLOPE`, `Curve::range`, `Erosion::max_delta`), never from a sampled maximum.
@@ -692,18 +710,15 @@ Phase 7 reads them.
 
 ## What this removes
 
-- **Phase 4b:** `RISER_KIND` and the smooth-riser arm; the window's riser question (width
-  and kind are per bed now) and its two sed-built binaries.
-- **Phase 6:** the unpicked variety arms and their `--canyon` values; the uniform riser, if a
-  bedded arm is picked; `Terraced` with `value_fbm2` and its test arms (question 6).
-- **Phase 4c, if taken (proposed):** Phase 4b's `folded` and `ragged` arms are never built. At
-  Phase 6 the canyon loses the channel noise and `carve`, `eroded_base`, the thread-local pivot
-  store, the uniform riser and its curve, and its use of `Erosion`, which stays for Part B's
-  slopes only and goes at Phase 9 unless that window picks it. A guess: `apps/terrain` +250 to
-  +300 code lines, `apps/ruins` about -60 net by Phase 6 (against 4b's +150).
-- **Growth (a guess):** Phase 4b adds about 150 code lines to `apps/ruins`, already 98 over
-  its cap of 1,303 after Phase 4; Phase 6 gives back the unpicked arms. The close proposes
-  the raise from `loc.mjs`.
+- **Phase 4c:** Phase 4b whole: its `bedded`, `folded` and `ragged` arms are never built.
+- **Phase 6, if the window takes `carved`:** `Eroded` and its `--canyon` value, the channel
+  noise and `carve`, `eroded_base`, the thread-local pivot store, the uniform riser and its
+  curve, and the canyon's use of `Erosion` (which stays for Part B's slopes only and goes at
+  Phase 9 unless that window picks it); `Terraced` with `value_fbm2` and its test arms
+  (question 6) either way.
+- **Growth (a guess):** `apps/terrain` +250 to +300 code lines; `apps/ruins`, 98 over its cap
+  of 1,303 after Phase 4, stays over until Phase 6 and lands about 60 under today's count.
+  The close proposes the raise from `loc.mjs`.
 
 ## Amendments
 
@@ -718,6 +733,7 @@ readings log.
 | 2026-12-04 | owner | 4b, 6 | Answers 6 and 7: `Terraced` goes at Phase 6; the bed table is drawn per seed. |
 | 2026-12-04 | owner | 4b (new), 5, 6 | The first canyon window took `eroded` and found it mechanical: a new Phase 4b builds three variety arms (beds, rolling bedding, a warped channel), the window re-runs with today's `eroded` as the before, and Phase 6 deletes the unpicked arms. Part B's arithmetic moved to the readings log and the answered questions were shortened, for the size cap. |
 | 2026-12-04 | architect | 4b, 4c (new), 5 | **Proposed, awaiting owner (questions 8 to 11), not decided:** after the owner's "doesn't look natural at all" and their two reference photos, Phase 4b is paused (its text moved to the readings log) and Phase 4c proposes a canyon carved by an erosion simulation over a bounded basin. The memo and its pictures (`live/proto/index.md`) are in the readings log. |
+| 2026-12-04 | owner | 4b, 4c, 5, 6 | Answers 8 to 11, after the prototype pictures (picture 5): the simulated basin (ADR-0110), a 2 km square at 2 m cells in a plain plateau, about 120 m deep, built at world start from the seed, a cache file if that reads over 2 s. Phase 4c is the next dev phase and 4b is superseded; the window re-runs at the default profile beside the reference photos; the first window's `eroded` strength 2 is superseded by the basin. |
 
 ## Implementation log
 
@@ -730,9 +746,9 @@ readings log.
 | 2: 3D noise and the curve | dev | done; deviations: the tangent limiter is Fritsch-Carlson's `[0, 3]^2` square, not the circle; held ends have zero tangents; a repeating curve's knots span under its period and a wrap segment joins the last knot to the first's image; no 3D slope constant; the test run narrowed to svet-world's lib and terrain ([log](logs/0123.md#phase-2-3d-gradient-noise-and-the-curve)) | 2f6330e5 |
 | 3: fBm, warp, erosion, the bound | dev | done; deviations: the filter's open constants chosen and the post's fade target, stacked fading, normalized and straight gullies, gully weight, rounding and ridge map left out; direction and fade read per pivot; no octave rotation; the bound takes `Curve::range`, not the curve's largest slope; the timing reading is the example's `--time`; cost pass (amended): pivots held per cell, `i64` weights, then the finest erosion octave dropped (ratio 4.004 to 4.008, then 2.37 and 3.56, loaded) ([log](logs/0123.md#phase-3-the-cost-pass-and-the-ratio-amended-2026-12-04)) | c757e7dd |
 | 4: the canyon's eroded shape | dev | done; deviations: done-when 1's far-cell bar unmet for `Eroded` (61 / 25 / 14 far cells at levels 1 to 3, terrace trenches on the channel floor) and kept a printed reading (Notes); the banner reads `ruins, eroded` (done-when 6 greps it), not `canyon eroded`, under the 9-row cap; `riser_pairs` counts pairs on different terraces; per-shape far-field box and overgrowth extent; files outside the list: `flythrough/src/cli/outdoor.rs` (the flag beside `--source`), `ruins/tests/overgrowth.rs`, `terrain/src/lib.rs`; bar 2.79x; the overgrown residency read loaded ([log](logs/0123.md#phase-4-the-eroded-canyon-2026-12-04)) | committed with this row |
-| 4b: variety: beds, rolling bedding, a warped channel (amended 12-04) | dev | paused 12-04, not built | |
-| 4c: the carved canyon (proposed 12-04, awaiting owner) | dev | not started | |
-| 5: the owner's canyon window | human | first window 2026-12-04: `eroded` over `terraced`, more variety asked ([log](logs/0123.md#phase-5-the-first-canyon-window-and-the-variety-amendment-2026-12-04)); re-runs after 4b | |
+| 4b: variety by column tweaks | dev | superseded by 4c (owner, 12-04), not built | |
+| 4c: the carved canyon (owner's yes 12-04) | dev | not started | |
+| 5: the owner's canyon window | human | first window 2026-12-04: `eroded` over `terraced`, more variety asked ([log](logs/0123.md#phase-5-the-first-canyon-window-and-the-variety-amendment-2026-12-04)); re-runs after 4c | |
 | 6: the canyon picks, Part A's merge | dev | not started | |
 | 7: the mountain source | dev | not started | |
 | 8: the owner's mountain window | human | not started | |
@@ -774,12 +790,10 @@ Drafted without the interview; answered 2026-12-02, which was the go. ADR-0102 s
 6. **`Terraced` once a bedded shape is the default:** deleted at Phase 6 (owner, 2026-12-04).
 7. **The bed table:** drawn per world seed, not one authored constant (owner, 2026-12-04).
 
-**Open (2026-12-04, the decision memo; the recommended option first):**
-
-8. **How the canyon gets its shape:** (B) a simulated basin the columns sample, Phase 4c;
-   (A) Phase 4b's column tweaks as written; (A then B) build 4b's beds now, the basin later.
-9. **The demo canyon becomes bounded:** a 2 km square at 2 m cells with plain plateau beyond;
-   or 4 km at 4 m cells (the same memory, coarser carving); or stay unbounded, which rules B out.
-10. **How deep:** about 120 m rim to floor; or 60 m; or today's 25 m (the pictures say no).
+8. **How the canyon gets its shape:** (B) a simulated basin the columns sample, Phase 4c
+   (owner, 2026-12-04, from picture 5 of the prototypes); the first window's `eroded`
+   strength 2 is superseded by it.
+9. **The demo canyon becomes bounded:** a 2 km square at 2 m cells, plain plateau beyond.
+10. **How deep:** about 120 m rim to floor.
 11. **When the basin is made:** at world start from the seed, measured, with a cache file as
-    the fallback over 2 s; or baked once into a file the demo ships (one seed).
+    the fallback over 2 s.
