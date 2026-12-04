@@ -89,52 +89,65 @@ impl GpuWorld {
         let drain = self.unbudgeted();
         let max = self.cfg.pull_max.max(1);
         let slice = if drain { usize::MAX } else { max };
-        let mut more = true;
-        while more {
-            let changes = world.changes(&mut self.feed.cursor, max);
-            st.pulled_changes += changes.entries.len() as u64;
-            if changes.removals_lost {
-                st.removals_lost += 1;
-                let held = self
-                    .recs
-                    .mirrored
-                    .keys()
-                    .chain(self.window.pending_d2.keys());
-                self.feed
-                    .held
-                    .start(held.copied().collect::<Vec<_>>(), self.window.focus);
-            }
-            // A pull's removals are dropped in coordinate order, not the feed's: the order of
-            // the freed slots and records, which later allocations follow, is then the same
-            // whichever order the stream's workers finished in.
-            let mut gone = Vec::new();
-            for e in &changes.entries {
-                match e.state {
-                    ChunkState::Gone => gone.push(e.chunk),
-                    _ => self.take_change(e.chunk, e.state, e.bricks),
+        // The four parts each run inside a scope nested in `mirror sync: pull changes`.
+        {
+            profiling::scope!("mirror sync: pull");
+            let mut more = true;
+            while more {
+                let changes = world.changes(&mut self.feed.cursor, max);
+                st.pulled_changes += changes.entries.len() as u64;
+                if changes.removals_lost {
+                    st.removals_lost += 1;
+                    let held = self
+                        .recs
+                        .mirrored
+                        .keys()
+                        .chain(self.window.pending_d2.keys());
+                    self.feed
+                        .held
+                        .start(held.copied().collect::<Vec<_>>(), self.window.focus);
+                }
+                // A pull's removals are dropped in coordinate order, not the feed's: the order of
+                // the freed slots and records, which later allocations follow, is then the same
+                // whichever order the stream's workers finished in.
+                let mut gone = Vec::new();
+                for e in &changes.entries {
+                    match e.state {
+                        ChunkState::Gone => gone.push(e.chunk),
+                        _ => self.take_change(e.chunk, e.state, e.bricks),
+                    }
+                }
+                gone.sort_unstable();
+                for c in gone {
+                    self.drop_chunk(c);
+                }
+                more = changes.more;
+                if !drain {
+                    break;
                 }
             }
-            gone.sort_unstable();
+            st.unread_changes = if more {
+                world.unread(&self.feed.cursor) as u64
+            } else {
+                0
+            };
+        }
+        {
+            profiling::scope!("mirror sync: rekey");
+            self.rekey(slice);
+        }
+        {
+            profiling::scope!("mirror sync: enter");
+            self.enter(world, slice, st);
+        }
+        if self.feed.held.left() > 0 {
+            profiling::scope!("mirror sync: held check");
+            let gone = self.feed.held.step(slice, |c| {
+                world.store().contains(c) || world.lod(c).is_some()
+            });
             for c in gone {
                 self.drop_chunk(c);
             }
-            more = changes.more;
-            if !drain {
-                break;
-            }
-        }
-        st.unread_changes = if more {
-            world.unread(&self.feed.cursor) as u64
-        } else {
-            0
-        };
-        self.rekey(slice);
-        self.enter(world, slice, st);
-        let gone = self.feed.held.step(slice, |c| {
-            world.store().contains(c) || world.lod(c).is_some()
-        });
-        for c in gone {
-            self.drop_chunk(c);
         }
     }
 

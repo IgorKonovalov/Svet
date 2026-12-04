@@ -155,7 +155,8 @@ pub struct RunReport {
 /// those still pending after the sync, and the light placement's churn counts (the chunks
 /// written by what they were, the free samples and longest free range, the refusals with the
 /// samples free, the samples the placed and the waiting wanted chunks would take), and the
-/// change feed's entries the sync pulled and those it left unread (ADR-0106).
+/// change feed's entries the sync pulled and those it left unread (ADR-0106), and the pending
+/// chunks still keyed to an older focus after it.
 pub const SYNC_FIELDS: [&str; SYNC_N] = [
     "sync_us",
     "select_us",
@@ -193,10 +194,11 @@ pub const SYNC_FIELDS: [&str; SYNC_N] = [
     "light_demand",
     "pulled_changes",
     "unread_changes",
+    "rekey_left",
 ];
 
 /// Entries of [`SYNC_FIELDS`].
-pub const SYNC_N: usize = 36;
+pub const SYNC_N: usize = 37;
 
 /// The first of [`SYNC_FIELDS`]' light counters, and their short names on the `sync:` line.
 const LIGHT_FIELDS: usize = 13;
@@ -265,6 +267,7 @@ pub fn sync_values(s: &SyncStats) -> [f64; SYNC_N] {
         s.light_demand,
         s.pulled_changes,
         s.unread_changes,
+        s.rekey_left,
     ];
     for (k, x) in tail.into_iter().enumerate() {
         v[LIGHT_FIELDS + LIGHT_NAMES.len() + k] = x as f64;

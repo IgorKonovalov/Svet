@@ -571,7 +571,7 @@ fn the_sync_line_names_its_slowest_sync() {
                     chunks 0/0, time deferred chunks 0/0, pending chunks 0/0, light replaced 0/0, \
                     light rewritten 0/0, light first 0/0, light free samples 0/0, light longest \
                     free 0/0, light refused free 0/0, light demand 0/0, pulled changes 0/0, \
-                    unread changes 0/0";
+                    unread changes 0/0, rekey left 0/0";
     let slowest = "; slowest 40000 us: select 5000, size 8000, pack 0, light 20000, copy 1000, \
                    alloc 6000; light place 12000, note 8000; packed bricks 4; lock wait 6; \
                    rescan inserts 3000; light bricks 900, emitter bricks 640, fresh records 12, \

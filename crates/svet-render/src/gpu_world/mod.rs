@@ -233,6 +233,9 @@ pub struct SyncStats {
     pub removals_lost: u64,
     /// Chunks of the window's entering slabs looked up in the world.
     pub entering_looked_up: u64,
+    /// Chunks still keyed to an older focus after the sync: the pending set's re-key, which
+    /// runs `pull_max` a sync, has not reached them.
+    pub rekey_left: u64,
     /// Sizing chunks' solid masks, bands and slots, in microseconds.
     pub size_us: u64,
     /// The band repair's pass, in microseconds.
@@ -1121,6 +1124,7 @@ impl GpuWorld {
             .flush(&self.queue, self.window.min, self.window.size) as u64;
 
         st.pending_chunks = self.window.pending_d2.len() as u64;
+        st.rekey_left = self.window.rekey.len() as u64;
         st.light_free_ranges = self.lights.ranges.free_count() as u64;
         let l = &mut self.lights;
         l.churn.end_sync(l.syncs, &l.ranges, &mut st);
