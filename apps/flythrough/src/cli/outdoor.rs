@@ -483,11 +483,12 @@ fn dig_estimate_flag() -> Flag<Parsing> {
     Flag::value(
         &["--dig-estimate"],
         "surface|depth",
-        "the record a dig holds under --dig-hold on until its re-bake lands: surface, the \
-             surface's sky visibility times the root of a near openness, at least 0.02 of the \
-             open sky; depth, the same with no floor, so a dug face no ray of which leaves \
-             the hole holds 0 and rises to its light at the landing; surface flashes at depth \
-             [depth]",
+        "the record a dig holds under --dig-hold on until its re-bake lands, on the faces \
+             the dig made: surface, the removed surface's sky visibility times the root of a \
+             near openness, at least 0.02 of the open sky; depth, no floor, a ray counting \
+             open only where it climbs to the surface's height, the share slid toward its \
+             root, so a dug face no ray of which climbs out holds 0 and rises to its light \
+             at the landing; surface flashes at depth [depth]",
         |p: &mut Parsing, v| {
             p.args.outdoor.dig_estimate = Some(v.named(
                 svet_render::settings::DigEstimate::from_name,

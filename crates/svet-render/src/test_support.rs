@@ -358,14 +358,10 @@ pub fn pool_bytes_for(world: &World) -> u64 {
     ((full + 4096) * 512).max(64 << 20)
 }
 
-/// A sync outside a frame: recorded into an encoder of its own, submitted and waited for, so
-/// the belt's chunks come back before the next sync.
-pub fn sync_now(
-    gpu: &mut GpuWorld,
-    world: &World,
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-) -> Result<SyncStats, crate::GpuWorldError> {
+/// A sync outside a frame: recorded into an encoder of its own on the mirror's device,
+/// submitted to its queue and waited for, so the belt's chunks come back before the next sync.
+pub fn sync_now(gpu: &mut GpuWorld, world: &World) -> Result<SyncStats, crate::GpuWorldError> {
+    let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     let r = gpu.sync(world, &mut enc);
     queue.submit([enc.finish()]);
@@ -530,8 +526,7 @@ impl WorldRig {
     /// window's budget takes every chunk. The last sync's stats.
     pub fn sync(&mut self) -> SyncStats {
         for _ in 0..1024 {
-            let st = sync_now(&mut self.gpu, &self.world, &self.device, &self.queue)
-                .expect("the mirror fits");
+            let st = sync_now(&mut self.gpu, &self.world).expect("the mirror fits");
             if self.gpu.pending_chunks() == 0 {
                 return st;
             }
@@ -596,7 +591,7 @@ impl WorldRig {
         let eye = self.camera.position.to_array();
         self.gpu
             .set_focus(VoxelCoord(eye.map(|v| v.floor() as i32)));
-        sync_now(&mut self.gpu, &self.world, &self.device, &self.queue).expect("the mirror fits");
+        sync_now(&mut self.gpu, &self.world).expect("the mirror fits");
         let st = self
             .frame
             .light_mut()

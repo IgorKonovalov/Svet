@@ -1,7 +1,7 @@
 # 0116: Planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs, and their far copies
 
 > **Status:** in-progress (approved 2026-12-01, the owner, after the Fable second pass)
-> **Drafted on Opus 2026-11-28; the Fable second pass of 2026-12-01 rewrote it in place** (the
+> **Drafting:** on Opus 2026-11-28; the Fable second pass of 2026-12-01 rewrote it in place (the
 > owner's roots, review notes and impostor question honoured; the ground read, the far rule
 > for the classic trees and the dependencies changed; the arithmetic redone).
 > **Created:** 2026-11-28
@@ -34,6 +34,7 @@
 > Phase 7 is their gate. Every phase lands its CPU tests of data, determinism and API.
 >
 > **Amended 2026-12-03 (Plan 0125 names):** `rasterise` is `grow::rasterize`; the grower's `Params` is `GrowSettings`.
+> **Amended 2026-12-04 (architect):** the roots' generation cost (Plan 0124 Phase 1: 92 % of a giant's); Phase 3b and owner question 1, after Phase 8.
 
 ## TL;DR
 
@@ -380,6 +381,138 @@ more variety. Maybe this could be a good start for biomes."
 - **Done when:** the vector passes on Linux and Windows CI (under 3 s); the golden passes
   (under 10 s on lavapipe); the nfr readings name machine and commit.
 
+### Amended 2026-12-04 (architect): the roots' generation cost
+
+**Recommendation: a new Phase 3b. Each chunk lays only the part of a drape that can reach it:
+a z band and a per-subtree xy prune. The chunks stay bit-identical, and nothing about the look
+changes.** A direct ground read and a per-plant memo follow only if the bar misses. The owner
+asked for options ("tree roots: amend with architect, give options"); question 1 below picks.
+
+**The reading.** Plan 0124 Phase 1 (`docs/plans/logs/0124.md`, the per-part table; the dev box,
+main `abf015ff`, runs 2 and 3) measured the roots of the giant broadleaf's variant 0 (roots
+radius 80 to 120, `species.rs`'s giant broadleaf row). The roots cost 617.5 / 622.0 ms of the
+tree's 669.0 / 677.4 ms over bare ground, or 92 %. They make 5 % of its bricks listing a face.
+Over the grove's 8 x 8 core they cost 759.0 / 791.2 ms of 1 491.7 / 1 509.4, or 51 / 52 %.
+
+**The cause in the code.**
+- `PlantedSource::plant_into` (`crates/svet-world/src/plant.rs`, the drape branch of its plant
+  loop) calls `drape::lay` for every plant whose xy box meets the chunk. That box is the prefab
+  grown to the drape's reach (`xy_box`).
+- `lay` walks every node and every column between nodes. For each one, `ground_of` reads the
+  65 voxels of the window through the source's direct `column`, which is one `height` and 65
+  `material_at` calls in `OutdoorSource`. The sink then keeps only the voxels inside the chunk.
+- There is no z test. A chunk 500 voxels over the ground lays the whole drape and writes
+  nothing. The far path has the test: `plant_far_into` checks `cz ± (DRAPE_WINDOW +
+  max_thickness)`. The footing's `drape::fill` skips columns outside the bounds before any read.
+- There is no xy prune either. Each of the 16 to 25 chunks a giant's box meets in a layer lays
+  all of its strands.
+- The reading shows this directly. The column has 12 chunk layers (z 7 to 18), and the roots
+  cost 617.5 ms over the column against 51.2 ms over the surface layer alone: 617.5 / 51.2 =
+  12.06. The grove gives 759.0 / 64.0 = 11.9. Every layer pays the same, whether or not the
+  roots are in it.
+- Phase 3's `drape_cost` reading timed only z-0 chunks, so it could not see this.
+- `halo` goes through the same `plant_into`, so a decoration pass over a planted source pays
+  the same cost. The drape is built once per variant at load (`species.rs`'s `grow`), so
+  nothing is regrown. The cost is the repeated laying.
+
+**Options.** The savings are estimates, worked from the reading. The xy chunk count and the
+giant's root-node thickness are guesses, labelled where they are used.
+
+- **A (recommended): lay only what can reach the chunk.**
+  - *What changes.* `plant_into` skips a plant's drape when the chunk's z range misses the
+    band `base - DRAPE_WINDOW - sink ..= base + DRAPE_WINDOW + max_thickness`, the same test
+    the far path already makes. At registration, `Item::with_drape` also stores each drape
+    node's subtree xy box: the columns of its edges and of every edge under it, grown by one
+    column for the face fill. `lay` takes the sink's xy box and skips any child whose
+    turned subtree box misses it. It still reads the ancestor path that decides whether a node
+    is laid. `plant_far_into`'s level-1 drape gets the same prune.
+  - *Expected saving (estimate).* The band is about 66 + 2 + t voxels. The giant's root-node
+    thickness t is a guess of 15 to 25 voxels (the pipe over a tip of 2 to 3 voxels), so the
+    band spans 2 or 3 of the column's 12 layers. The z band alone saves 9 or 10 layers of
+    51.2 ms: 460 to 515 ms of the 617.5. The prune cuts each remaining layer from 16 to 25
+    full lays to about 1 or 2 lays of 2 to 3 ms each. That leaves about 4 to 18 ms for the
+    roots on the giant's column, against 617.5 today. For the grove, about 10 to 40 ms
+    against 759 today.
+  - *What it costs.* The look does not change: every chunk's voxels are bit-identical, because
+    a skipped strand writes no voxel inside the chunk. Determinism holds: integer boxes, no
+    clock, pure in the plant and the inner source. Memory is one xy box (16 B) per drape node
+    per variant, a few KB per giant variant. The code change is about 60 lines in
+    `plant.rs` and `plant/drape.rs`.
+  - *Risk.* `Laid::fill` merges ranges per column (minimum lo, maximum hi). The prune keeps
+    every strand that touches a column inside the chunk, so each kept column merges the same
+    strands.
+- **B: a direct ground answer.**
+  - *What changes.* `WorldSource` gets an optional `ground(xy, z, is_ground) -> Option<i32>`.
+    Its default is today's 65-voxel read. `OutdoorSource` answers it from its `height` and one
+    or two `material_at` calls, instead of 65 `material_at` calls.
+  - *Expected saving (unread).* It cuts the per-column cost of whatever lays remain, by up to
+    the share `material_at` holds in it. No reading splits `height` from `material_at`.
+  - *What it costs.* It adds a trait method to the consumer's API (ADR-0105's surface), with an
+    equality test against the default. The look does not change.
+  - *When.* Only if A misses the bar.
+- **C: a per-plant memo of the laid drape across chunk calls.**
+  - *What changes.* `PlantedSource` holds a bounded, locked map from plant to `Arc<Laid>`.
+  - *Expected saving (estimate).* About one lay per plant per residency, roughly 2 to 3 ms for a
+    giant.
+  - *What it costs.* It puts shared mutable state in a pure source, which 8 workers contend on.
+    The eviction makes the cost depend on pull order, though the voxels do not. It also adds
+    about 50 KB per resident giant (a guess: 1 to 3 thousand columns at 16 B), bounded.
+  - *When.* A gets most of this saving without shared state, so C is a fallback after B.
+- **D: cheaper roots (the look changes).** Fewer attraction points (120 to 60), or a smaller
+  giant radius (80 to 120 down to 50 to 80). The walked columns drop roughly in proportion, so
+  this saves about half of whatever remains (an estimate). The cost is the look: the owner did
+  not object to the roots at the Phase 7 window, and Plan 0122 set the giant's radius. This is
+  the owner's call, and is offered only if A, B and C miss the bar.
+- **Not offered: roots only in the near tiers.** The far tiers already work this way: levels 2
+  and 3 drop the drape, and level 1 lays a halved one. A near chunk's voxels are a pure
+  function of its coordinate (ADR-0091, pull-safe), so dropping roots by camera distance would
+  make the same chunk differ depending on the camera.
+- **Not offered: roots precomputed at prefab build.** ADR-0091's Alternative D rejected roots
+  inside the prefab, because a rigid root floats on any slope. The ground is read per plant.
+  The part of this that can move to build time is A's subtree boxes.
+
+### Phase 3b: The drape laid only where it can reach the chunk
+- **Owner skill:** dev
+- **Runs:** now, ahead of 6b, 7's far half and 8. It is headless and waits on nothing from
+  Plan 0033. Its timing reading reuses Plan 0124 Phase 1's `parts::reading::giant_parts`
+  (`apps/flythrough/tests/planted/parts.rs`, `613b8cc3` on `plan-0124`). The lane stacks on
+  `plan-0124`, or starts from main once 0124 merges.
+- **What:** option A in `plant_into` and `plant_far_into` at level 1. B, then C, follow only
+  through the stop rule.
+- **Files touched:** `crates/svet-world/src/plant.rs`, `crates/svet-world/src/plant/drape.rs`,
+  their tests, `docs/plans/logs/0116.md`. Also `crates/svet-world/src/source.rs` and
+  `apps/flythrough/src/outdoor.rs` if B is taken.
+- **Done when:**
+  1. `a_pruned_lay_equals_the_whole` (CPU, under 2 s). The test runs on Phase 3's six grounds
+     under 64 seeds each, with a drape of 3 by 3 chunks at all four z turns. For every chunk
+     and every halo box that meets the plant, the pruned writes equal the full `lay`'s writes
+     clipped to that box, voxel for voxel. A test-only full `lay` stays as the reference. The
+     test counts mismatches and asserts 0.
+  2. `planting_is_the_same_with_drapes`, `drapes_never_float`, `far_drapes_never_float` and the
+     order test hold unchanged.
+  3. The reading, which is also the bar: `giant_parts` at seed 1 on the dev box, under the perf
+     lock and the quiet gate. The roots' left-out column ms must be at most 62 ms on the giant
+     broadleaf (a tenth of 617.5) and at most 76 ms on the grove core (a tenth of 759). The
+     surface layer's figure and the control row are printed beside them. The level-1 coarse
+     generation is read with and without drapes, as in Phase 5.
+- **Stop rule:**
+  - If done-when 3 misses after A, the lane takes B and reads again, then C and reads again.
+  - If it still misses after C, it stops and returns to the architect with the three readings.
+    D is an owner question and is never taken by the lane.
+  - If done-when 1 shows any mismatch that a fix cannot clear inside the phase, A is reverted
+    and the lane comes back.
+
+**Owner question 1 (2026-12-04): how to bring down the roots' generation cost**
+1. **(recommended) Phase 3b as written.** The lay is culled to what can reach the chunk: a z
+   band and a per-subtree xy prune. Chunks stay bit-identical. About 600 ms of the giant's
+   617.5 ms is expected to go (an estimate). B, then C, only if the bar misses.
+2. The per-plant memo (C) first. One lay per plant per residency, at the price of shared
+   state in the source.
+3. Cheaper roots (D): fewer or shorter strands on the giants. About half the cost goes, and
+   the roots' look changes.
+4. A direct ground read (B) only. It cuts the cost per column but leaves the 12 times
+   repetition in place.
+
 ## Data shapes
 
 ```rust
@@ -477,3 +610,10 @@ the roughly 5 × 5 cells within `F` then compares priorities with its 5 × 5 nei
 ### Close triggers
 
 ## Followups
+
+## Amended 2026-12-04 (owner)
+
+Owner question 1 (the roots' generation cost): **option 1, Phase 3b as written** (the lay culled
+to what can reach the chunk; chunks bit-identical; the bar a tenth of today's; on a miss B, then
+C, then the architect). Phase 3b runs now in a lane stacked on `plan-0124` (it reuses that
+lane's `giant_parts` harness) and merges into main after Plan 0124.

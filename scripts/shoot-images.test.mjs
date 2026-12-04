@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
@@ -125,7 +126,7 @@ test("--print gives the clear, the locked render and the encode, copy-pasteable"
 });
 
 test("the CLI prints an entry of a manifest file and refuses an unknown one", () => {
-  const dir = fs.mkdtempSync(path.join(ROOT, "target", "shoot-test-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "shoot-test-"));
   try {
     const file = path.join(dir, "shots.json");
     fs.writeFileSync(file, JSON.stringify(FIXTURE));
@@ -202,7 +203,7 @@ test("--print ID --candidate N prints the commands that make that tile alone", (
 });
 
 test("the CLI prints a candidate's commands and refuses a number past the list", () => {
-  const dir = fs.mkdtempSync(path.join(ROOT, "target", "shoot-test-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "shoot-test-"));
   try {
     const file = path.join(dir, "shots.json");
     fs.writeFileSync(file, JSON.stringify({ ...FIXTURE, shots: { ...FIXTURE.shots, still: WITH_CANDIDATES } }));

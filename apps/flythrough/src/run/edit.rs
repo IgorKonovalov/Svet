@@ -146,6 +146,21 @@ impl Run {
         }
     }
 
+    /// The autopilot's dig: an applied or refused op of sequence `seq` that is the autopilot's
+    /// carve goes back to it as its result. An applied one still reaches `edited` as an op no
+    /// logic line names.
+    fn pilot_carved(&mut self, seq: u32, event: &Event) {
+        if let Some(p) = self.pilot.as_mut()
+            && p.leg == Leg::Carve(seq)
+        {
+            p.carved = Some(match event {
+                Event::Applied { result, .. } => Ok(result.edit_result()),
+                Event::Refused { error, .. } => Err(*error),
+                _ => unreachable!("matched as applied or refused"),
+            });
+        }
+    }
+
     /// One server tick and the client's events: says the logic's lines (`Run::say`), keeps the coarse
     /// grid and the frame's history current with every applied op (those a logic line names
     /// and those none does, such as the ops a logic applied in a tick it then failed), and
@@ -171,6 +186,10 @@ impl Run {
             .filter_map(|e| net.logic_failure(&e))
             .collect();
         let events = net.client.poll();
+        let placed = self
+            .structure_placed
+            .take()
+            .map(|p| (placed_tally(&events, &p.seqs), p.words));
         for line in failures {
             self.say(line);
         }
@@ -185,17 +204,7 @@ impl Run {
             let (tick, bytes) = match event {
                 Event::Logic { tick, bytes } => (tick, bytes),
                 Event::Applied { tick, seq, .. } | Event::Refused { tick, seq, .. } => {
-                    // The autopilot's dig: its result goes back to the autopilot, and an
-                    // applied one still reaches `edited` below as an op no logic line names.
-                    if let Some(p) = self.pilot.as_mut()
-                        && p.leg == Leg::Carve(seq)
-                    {
-                        p.carved = Some(match &event {
-                            Event::Applied { result, .. } => Ok(result.edit_result()),
-                            Event::Refused { error, .. } => Err(*error),
-                            _ => unreachable!("matched as applied or refused"),
-                        });
-                    }
+                    self.pilot_carved(seq, &event);
                     ticks.push(tick);
                     ops.push(Some(event));
                     continue;
@@ -301,12 +310,16 @@ impl Run {
                 self.edited(&r);
             }
         }
-        if let Some((words, n)) = self.structure_placed.take() {
+        if let Some((tally, words)) = placed {
             let pending = self.world.store().pending_placements();
-            let words = format!(
-                "{words}: {n} ops, {} chunks now, {pending} pending",
+            let mut words = format!(
+                "{words}: {} ops, {} chunks now, {pending} pending",
+                tally.applied,
                 chunks.len()
             );
+            if let Some(why) = &tally.first_refusal {
+                words.push_str(&format!(", {} refused ({why})", tally.refused));
+            }
             self.modes.show_lights(words.clone(), ms_since(self.start));
             self.say(words);
         }
@@ -364,4 +377,29 @@ impl Run {
             Err(e) => eprintln!("save to {} failed: {e}", path.display()),
         }
     }
+}
+
+/// A placement's ops among a tick's events ([`crate::run::PlacedNotice::seqs`]): how many the
+/// server applied and refused, and the first refusal's reason.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct PlacedTally {
+    pub(crate) applied: usize,
+    pub(crate) refused: usize,
+    pub(crate) first_refusal: Option<String>,
+}
+
+/// [`PlacedTally`] of the ops `seqs` names in `events`.
+pub(crate) fn placed_tally(events: &[Event], seqs: &[u32]) -> PlacedTally {
+    let mut t = PlacedTally::default();
+    for e in events {
+        match e {
+            Event::Applied { seq, .. } if seqs.contains(seq) => t.applied += 1,
+            Event::Refused { seq, error, .. } if seqs.contains(seq) => {
+                t.refused += 1;
+                t.first_refusal.get_or_insert_with(|| error.to_string());
+            }
+            _ => {}
+        }
+    }
+    t
 }

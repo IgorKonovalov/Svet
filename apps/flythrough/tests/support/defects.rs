@@ -81,7 +81,7 @@ impl Stepper {
             t.resolve(&mut enc);
         }
         rig.queue.submit([enc.finish()]);
-        let passes = self.timer.as_ref()?.read_all_ms(&rig.device);
+        let passes = self.timer.as_ref()?.read_all_ms();
         svet_render::FRAME_PASSES
             .iter()
             .position(|&n| n == "light")
@@ -102,7 +102,7 @@ impl Stepper {
         let passes = self
             .timer
             .as_ref()
-            .map(|t| t.read_all_ms(&rig.device))
+            .map(|t| t.read_all_ms())
             .unwrap_or_default();
         let light_ms = svet_render::FRAME_PASSES
             .iter()

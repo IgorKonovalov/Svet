@@ -49,8 +49,9 @@ fn component() -> Box<dyn Logic> {
 /// A server on a fresh cave running `logic`, fed `ticks` of inputs by one shared client;
 /// returns the server and every event the client received.
 fn drive(logic: Box<dyn Logic>, ticks: &[Vec<DigInput>]) -> (Server, Vec<Event>) {
-    let world = Arc::new(generate());
-    let mut server = Server::new(world.clone(), logic, SEED);
+    let (writer, _residency) = generate().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut server = Server::new(writer, logic, SEED);
     assert_eq!(server.init_error(), None);
     let (near, far) = mem_pair();
     server.attach(far);

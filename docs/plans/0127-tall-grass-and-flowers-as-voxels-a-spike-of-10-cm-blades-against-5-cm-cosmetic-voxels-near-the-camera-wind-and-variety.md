@@ -1,9 +1,10 @@
 # 0127: Tall grass and flowers as voxels: a spike of 10 cm blades against 5 cm cosmetic voxels near the camera, then wind with a direction and noise, variety, and the rich leaf and strand forms
 
-> **Status:** approved (owner, 2026-12-03, backlog review Q1 (a): on the look track where the
-> tall-grass plan stood; Q2 and Q3 answered, see "Owner's answers 2026-12-03" below). Drafted
-> 2026-12-03 by the backlog review. Phases 3 to 7 are provisional: the architect rewrites them,
-> and writes the ADR the pick needs, after the Phase 2 window.
+> **Status:** approved (owner, 2026-12-03)
+> **Approval:** backlog review Q1 (a): on the look track where the tall-grass plan stood; Q2
+> and Q3 answered, see "Owner's answers 2026-12-03" below. Drafted 2026-12-03 by the backlog
+> review. Phases 3 to 7 are provisional: the architect rewrites them, and writes the ADR the
+> pick needs, after the Phase 2 window.
 > **Created:** 2026-12-03, from the backlog's "Tall grass, wind and variety" and "Finer than 10
 > cm where it shows" (owner, 2026-11-29, 2026-12-01 and 2026-12-03), and Plan 0115's Phase 6
 > (the rich forms `Leaf` and `Hang`, moved here by the owner on 2026-12-01).

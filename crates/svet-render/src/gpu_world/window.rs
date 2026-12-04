@@ -461,7 +461,7 @@ impl GpuWorld {
 
     /// The chunks whose mirror state changed since the last call: mirrored, dropped, turned
     /// LOD-only or full, queued for an upload or uploaded, in no order and possibly repeated.
-    /// `None` at the first call, and after more than [`CHANGES_MAX`] changes went untaken:
+    /// `None` at the first call, and after more than `CHANGES_MAX` changes went untaken:
     /// anything may have changed.
     pub fn take_changes(&self) -> Option<Vec<ChunkCoord>> {
         self.window

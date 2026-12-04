@@ -202,7 +202,7 @@ impl GpuWorld {
         }
     }
 
-    /// Takes the slot images among `events`' prepared results ([`GpuWorld::take_images`]),
+    /// Takes the slot images among `events`' prepared results (`GpuWorld::take_images`),
     /// then drops the chunks `events` evicted, with their images, at once. The chunks `events`
     /// loaded and demoted reach the mirror through the world's change feed at the next `sync`,
     /// and so do the evictions of a caller that passes no events: their `Gone` entries drop

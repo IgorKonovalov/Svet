@@ -18,6 +18,46 @@ SemVer 0.x (any minor may break the API until 1.0).
   one world. `World::with_feed_caps` bounds the feed.
 - **Fly-through:** the autopilot's carve goes through the server and is logged.
 
+## [0.96.0] - 2026-12-04
+
+Plan 0130 (chores; a minor bump for the breaking signatures below): the loose ends the close
+reviews and the codebase review of 2026-12-02 left. Nothing moves on screen; no golden or
+pinned hash changed.
+
+- **Added (`svet-world`):** `hash::ChunkHasher` and `ChunkBuildHasher` (moved from the bake
+  queue): the world's chunk map, dirty set, LOD and clip maps iterate in the same order on
+  every run. Every determinism vector is unchanged.
+- **Fixed (`svet-render`):** the entity instance's scale word is `coarse / detail` in one
+  division (one ulp off before at coarse 7, 13, 14 and 15); `Frame::reset_exposure` also
+  forgets the floor's smoothed sky share; the entity walk stack is `ENTITY_STACK`, tied to
+  `MAX_ENTITIES` by a const assert; `cargo doc -p svet-render` builds with no warning and CI
+  runs it with `-D warnings`.
+- **Fixed (`svet-assets`):** a hidden layer on any layered transform of a `.vox` path hides it,
+  not only the outermost.
+- **Fly-through:** the profile row's `restart for:` names only `Rebuild` fields the fly-through
+  does not set itself; the `frames: queue split` line keeps its newest 7200 frames a class; the
+  placed notice counts the ops applied and names a refusal; `hero` writes under `target/hero/`
+  by default; `bake` and `strip` start from `default_lighting()` (store read `normal`, weights
+  `face`), so their readings differ from those before. Five flags joined `docs/flythrough.md`.
+- **Examples:** `one_frame` and `knock` write beside their binary under `target/`, not into the
+  working directory.
+- **Scripts:** `test-changed.mjs` selects a package that reads a changed file by path
+  (`include_str!`, `CARGO_MANIFEST_DIR`, `#[path]`); `check-determinism.mjs` reads iterator
+  chains over `RandomState` maps and covers `svet-net`.
+- **Changed (`svet-render`, breaking):** ADR-0105's rule reaches `PassTimer`: it keeps the
+  device it was made on, and `read_ms`, `try_read_ms`, `read_all_ms`, `try_read_all_ms` and
+  `try_read_all_ms_aged` take no device (`timer.read_all_ms()`). `debug::encoded_voxel_size`
+  takes the frame alone and reads through its device and queue;
+  `test_support::sync_now(gpu, world)` syncs on the mirror's own pair. `Bloom::output` is an
+  `Option` (`None` while the chain is off): the chain's textures are dropped when its level count
+  goes to 0 or FSR 2 is off, and made again when it is back on. `debug::column_top_max` is gone
+  (no pass read it).
+- **Changed (`svet-app`, breaking):** `pick_adapter(names, want)` returns `Result<usize, String>`
+  and matches ignoring case, with `fallback` and `lavapipe` naming the software adapter; a name
+  no adapter matches is an error that lists the adapters. `ShellConfig::adapter` and
+  `HeadlessConfig::adapter` no longer fall back to the power preference on no match: `run` and
+  `run_headless` return the error (the fly-through's `--adapter` exits 1).
+
 ## [0.95.0] - 2026-12-04
 
 Plan 0128 (a minor bump for the one default that moved; otherwise tests and scripts): the gate

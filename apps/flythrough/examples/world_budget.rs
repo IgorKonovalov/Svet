@@ -12,48 +12,46 @@
 //! `--chunks` (`AxBxC` or `A,B,C`) generates the bounded cave over an extent; `--source
 //! showcase` generates the showcase cavern over its own extent instead (`--source level`, the
 //! default, is the cave). Both print the fly-through's bounded mirror budget
-//! (`flythrough::level_mirror_budget`, contour, dig headroom included). `--stream
-//! R_FULL,R_LOD` builds the residency the fly-through streams around the unbounded cave's
-//! spawn (hysteresis 1), on one worker per core, and waits until it is complete; its `feed:` line
-//! is the change index's and the edit ring's size (`World::feed_stats`, ADR-0106). `--census` adds the brick census
-//! (`World::brick_census`): the `Full` bricks and mip-bricks by count of non-air materials, and
-//! their payload bytes today, under the packed class ladder and under exact planes (ADR-0012).
-//! `--veins N` generates, over the `--chunks` extent, a synthetic world of `N - 1` materials in
-//! 2^3 cells with about a third of the voxels air, and prints its census.
+//! (`flythrough::level_mirror_budget` with `field` on, so the field surface's band slots and
+//! the dig headroom included). `--stream R_FULL,R_LOD` builds the residency the fly-through
+//! streams around the unbounded cave's spawn (hysteresis 1), on one worker per core, and waits
+//! until it is complete; its `feed:` line is the change index's and the edit ring's size
+//! (`World::feed_stats`, ADR-0106). `--census` adds the brick census (`World::brick_census`):
+//! the `Full` bricks and mip-bricks by count of non-air materials, and their payload bytes
+//! today, under the packed class ladder and under exact planes (ADR-0012). `--veins N`
+//! generates, over the `--chunks` extent, a synthetic world of `N - 1` materials in 2^3 cells
+//! with about a third of the voxels air, and prints its census.
 //!
 //! Mirror bytes use the uploader's layout (ADR-0012, `gpu_world::slot_units`): each `Full`
-//! brick or mip-brick takes a slot of its bin's 64-byte units (mask, header, planes or raw
-//! ids, a translucent unit when it has glass), each mirrored chunk (full or LOD-only) a
-//! 2112-byte record (16 words of brick bits, 512 entries), each chunk-table entry 4 bytes (the
-//! window's `W^3` when streaming), and each material row `MATERIAL_FLOATS` `f32`s. CPU bytes
-//! count a full
-//! chunk's slot array and its `Full` bricks' class boxes, and a LOD-only chunk's mip-brick slots
-//! and `Full` mip-bricks' boxes.
+//! brick or mip-brick takes a slot of 64-byte units (the opaque mask, a header, then 0, 1, 2 or
+//! 4 palette plane units for one, two, three to four, five to sixteen materials, or 16 units of
+//! raw ids, and a translucent unit when it holds glass), allocated from the smallest bin of
+//! `gpu_world::BINS` units that holds it; each mirrored chunk (full or LOD-only) a 2112-byte
+//! record (16 words of brick bits, 512 entries), each chunk-table entry 4 bytes (the window's
+//! `W^3` when streaming), and each material row `MATERIAL_FLOATS` `f32`s. CPU bytes count a
+//! full chunk's slot array and its `Full` bricks' class boxes, and a LOD-only chunk's mip-brick
+//! slots and `Full` mip-bricks' boxes.
 //!
-//! The budget lines are the smallest `--mirror-budget` (ADR-0013) that reserves this content
-//! at rest (`gpu_world::budget_for`): each bin's slots in whole pages of that bin and a record
-//! for every chunk of the extent, or when streaming the records the fly-through reserves for
-//! the residency's ball (`flythrough::stream_record_chunks`). Contour adds the attribute units
-//! to full chunks' bricks. Neither counts the streamer's hysteresis or the dig headroom.
+//! The `budget (face)` line is the smallest `--mirror-budget` (ADR-0013) that reserves this
+//! content at rest (`gpu_world::budget_for`): each bin's slots in whole pages of that bin and a
+//! record for every chunk of the extent, or when streaming the records the fly-through
+//! reserves for the residency's ball (`flythrough::stream_record_chunks`). It counts neither
+//! the streamer's hysteresis nor the dig headroom, nor the field surface's band slots
+//! (`MirrorBudget::for_world` counts those for the level line).
 //!
-//! `--surface` (with `--stream`) adds the contour-attribute census of the `Full` bricks of
-//! full chunks: their count, their *plane voxels* (solid voxels with at least one air face
-//! neighbour, neighbours read across chunk edges from the resident chunk or, past the
-//! residency, from the source; an upper bound on the attribute pass's planes, which also drop
-//! voxels whose occupancy gradient vanishes), the plane voxels per brick in 32-voxel bins, the
-//! 2 x 2 x 2 blocks holding a plane voxel, and the attribute bytes of each footprint layout.
-//!
-//! The size-classed slot projection (ADR-0012's mirror format) follows `--census` and
-//! `--surface`. A `Full` brick's slot is a run of 64-byte units: the opaque mask, a header,
-//! then 0, 1, 2 or 4 plane units (one, two, three to four, five to sixteen materials) or 16
-//! units of raw ids, so 2, 3, 4, 6 or 18 units; it is allocated from the smallest bin of
-//! `gpu_world::BINS` units that holds it. A record is 2112 B (no palette). With contour
-//! attributes a full chunk's brick with `n > 0` *chunk-local surface* voxels
-//! (`svet_world::layout::surface_mask`: non-air voxels with an air face neighbour inside the chunk, a
-//! chunk face counting as air) adds a unit of surface mask and `ceil(n / 32)` units of `u16`
-//! attributes. `--surface` prints, per packed class, its units, bricks, exact plane voxels,
-//! chunk-local surface voxels and attribute units, then the projected mirror of each look:
-//! pool by bin, records, table and material rows.
+//! The mirror holds no per-voxel attribute (ADR-0041 replaced ADR-0011's contour planes with
+//! the field's band slots). The `budget (attrs)` line, `--surface` and the projections after
+//! `--census` are arithmetic over that removed layout, kept so the size-classed slots compare
+//! with the readings of Plans 0005 and 0028: a full chunk's brick with `n > 0` *chunk-local
+//! surface* voxels (`svet_world::layout::surface_mask`: non-air voxels with an air face
+//! neighbour inside the chunk, a chunk face counting as air) adds a unit of surface mask and
+//! `ceil(n / 32)` units of `u16` attributes. `--surface` (with `--stream`) counts the `Full`
+//! bricks of full chunks, their *plane voxels* (solid voxels with at least one air face
+//! neighbour, read across chunk edges from the resident chunk or, past the residency, from the
+//! source), the plane voxels per brick in 32-voxel bins, the 2 x 2 x 2 blocks holding one, and
+//! the attribute bytes of each footprint layout; then, per packed class, its units, bricks,
+//! plane voxels, chunk-local surface voxels and attribute units, and the projected mirror of
+//! each look: pool by bin, records, table and material rows.
 //!
 //! `--source outdoor` is the far field's census (ADR-0028), in `world_budget/far.rs`: the clip
 //! levels' clip chunks around a spawn of the outdoor hills, by kind, with their bricks,
@@ -428,7 +426,7 @@ fn bounded(seed: u64, chunks: [i32; 3], census: bool, showcase: bool) {
     budget_lines(&face, &contour, s.chunks as u64);
     let level_budget = flythrough::level_mirror_budget(&world, s.chunks as u64, true);
     println!(
-        "level budget:      {level_budget} ({:.1} MiB): level_mirror_budget(world, {}, contour), dig headroom included",
+        "level budget:      {level_budget} ({:.1} MiB): level_mirror_budget(world, {}, field: true), dig headroom included",
         mib(level_budget),
         s.chunks
     );
@@ -605,7 +603,8 @@ fn streamed(seed: u64, r: Residency, census: bool, surface: bool) {
     }
 }
 
-/// The per-class table of the full chunks' `Full` bricks and the contour look's projection:
+/// The per-class table of the full chunks' `Full` bricks and the projection of ADR-0011's
+/// attributes:
 /// their slots with attributes, plus the mip-bricks' plain slots.
 fn sized_contour(t: &Census, c: &WorldCensus, records: u64, table: u64, materials: usize) {
     println!(
@@ -652,7 +651,7 @@ fn sized_contour(t: &Census, c: &WorldCensus, records: u64, table: u64, material
     for (a, b) in bins.iter_mut().zip(mips) {
         *a += b;
     }
-    projection("contour", &bins, records, table, materials);
+    projection("attrs", &bins, records, table, materials);
 }
 
 /// Bytes of the contour attribute per `Full` brick of a full chunk in attribute pages, before
@@ -950,12 +949,13 @@ fn surface_census(world: &World, source: &CaveSource, threads: usize, face_mirro
 }
 
 /// Prints the budget the slots of each look need, by bin (`face` without attributes,
-/// `contour` with them on full chunks' bricks), with a record for each of `records` chunks.
+/// `attrs` with ADR-0011's attribute units on full chunks' bricks), with a record for each of
+/// `records` chunks.
 fn budget_lines(face: &[u64; BIN_COUNT], contour: &[u64; BIN_COUNT], records: u64) {
     let face = budget_for(page_units(face), records);
     let contour = budget_for(page_units(contour), records);
     println!("budget (face):     {face} B ({:.1} MiB)", mib(face));
-    println!("budget (contour):  {contour} B ({:.1} MiB)", mib(contour));
+    println!("budget (attrs):    {contour} B ({:.1} MiB)", mib(contour));
 }
 
 fn mib(b: u64) -> f64 {

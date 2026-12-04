@@ -7,7 +7,7 @@ pub(super) const QUERY_BYTES: u64 = 8;
 
 /// GPU durations of one or more passes through a query set of two timestamps per pass: pass
 /// `i` writes its start and end into timestamps `2 i` and `2 i + 1`, [`PassTimer::resolve`]
-/// copies them out after the passes into a [`ReadbackRing`], [`PassTimer::try_read_all_ms`]
+/// copies them out after the passes into a `ReadbackRing`, [`PassTimer::try_read_all_ms`]
 /// hands over the newest set that has finished without waiting, and
 /// [`PassTimer::read_all_ms`] waits for the last.
 ///
@@ -15,8 +15,10 @@ pub(super) const QUERY_BYTES: u64 = 8;
 /// MAP_READ`) are separate because wgpu forbids one buffer carrying both usages. One query set
 /// and one resolve buffer serve every frame: the queue runs a frame's resolve and copy before
 /// the next frame's passes write the queries again. The timestamp period is read off the queue
-/// once, at construction.
+/// once, at construction, and the timer keeps the device it was made on for its reads
+/// (ADR-0105).
 pub struct PassTimer {
+    pub(super) device: wgpu::Device,
     pub(super) queries: wgpu::QuerySet,
     pub(super) resolve: wgpu::Buffer,
     pub(super) ring: ReadbackRing,
@@ -48,6 +50,7 @@ impl PassTimer {
         }
         let bytes = 2 * QUERY_BYTES * u64::from(passes);
         Some(Self {
+            device: device.clone(),
             queries: device.create_query_set(&wgpu::QuerySetDescriptor {
                 label: Some("pass timer"),
                 ty: wgpu::QueryType::Timestamp,
@@ -112,25 +115,25 @@ impl PassTimer {
     }
 
     /// Milliseconds of pass 0 of the last resolve, waiting; see [`PassTimer::read_all_ms`].
-    pub fn read_ms(&self, device: &wgpu::Device) -> f64 {
-        self.read_all_ms(device)[0]
+    pub fn read_ms(&self) -> f64 {
+        self.read_all_ms()[0]
     }
 
     /// Milliseconds of pass 0 of the newest finished resolve, without waiting; see
     /// [`PassTimer::try_read_all_ms`].
-    pub fn try_read_ms(&self, device: &wgpu::Device) -> Option<f64> {
-        self.try_read_all_ms(device).map(|ms| ms[0])
+    pub fn try_read_ms(&self) -> Option<f64> {
+        self.try_read_all_ms().map(|ms| ms[0])
     }
 
     /// Milliseconds between each pass's two timestamps of the last resolve, by pass; zero
     /// when they are out of order, and every pass zero before any resolve. Blocks until the
     /// GPU has finished the submission that resolved them, and counts in
     /// [`PassTimer::blocking_reads`].
-    pub fn read_all_ms(&self, device: &wgpu::Device) -> Vec<f64> {
+    pub fn read_all_ms(&self) -> Vec<f64> {
         self.blocking_reads
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.ring
-            .read(device, |b| self.to_ms(b))
+            .read(&self.device, |b| self.to_ms(b))
             .map_or_else(|| vec![0.0; self.passes as usize], |(ms, _)| ms)
     }
 
@@ -138,14 +141,14 @@ impl PassTimer {
     /// without waiting: a non-blocking poll, then the set if it is newer than the last this
     /// call handed over, else `None` (none finished yet, or none new since). With the GPU
     /// keeping up the set is one or two frames old.
-    pub fn try_read_all_ms(&self, device: &wgpu::Device) -> Option<Vec<f64>> {
-        self.try_read_all_ms_aged(device).map(|(ms, _)| ms)
+    pub fn try_read_all_ms(&self) -> Option<Vec<f64>> {
+        self.try_read_all_ms_aged().map(|(ms, _)| ms)
     }
 
     /// As [`PassTimer::try_read_all_ms`], with the set's age in resolves: 0 for the last
     /// [`PassTimer::resolve`] recorded, 1 for the one before it.
-    pub fn try_read_all_ms_aged(&self, device: &wgpu::Device) -> Option<(Vec<f64>, u64)> {
-        let (ms, age) = self.ring.try_read(device, |b| self.to_ms(b))?;
+    pub fn try_read_all_ms_aged(&self) -> Option<(Vec<f64>, u64)> {
+        let (ms, age) = self.ring.try_read(&self.device, |b| self.to_ms(b))?;
         let next = self.ring.lock().copies - age;
         let handed = self
             .handed

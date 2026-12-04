@@ -105,6 +105,60 @@ fn hidden_layers_and_nodes_are_not_placed() {
         ]
     );
     assert_eq!(all.bounds, ([10, 0, 0], [30, 0, 0]));
+
+    // Nested: a transform on a hidden layer under one on a shown layer hides its subtree too;
+    // the placement's layer stays the outermost's.
+    let mut nodes = BTreeMap::new();
+    nodes.insert(0, trn(1, [0; 3]));
+    nodes.insert(1, Node::Group { children: vec![2] });
+    nodes.insert(2, trn(3, [0; 3]));
+    nodes.insert(
+        3,
+        Node::Group {
+            children: vec![4, 6],
+        },
+    );
+    nodes.insert(4, trn(5, [10, 0, 0]));
+    nodes.insert(5, shp(0));
+    nodes.insert(6, trn(7, [20, 0, 0]));
+    nodes.insert(7, shp(1));
+    let mut file = VoxFile {
+        models: vec![dot(), dot()],
+        nodes,
+        ..VoxFile::default()
+    };
+    file.node_layers.insert(2, 0);
+    file.node_layers.insert(4, 3);
+    file.layers.insert(0, VoxLayer::default());
+    file.layers.insert(
+        3,
+        VoxLayer {
+            name: "scaffold".into(),
+            hidden: true,
+        },
+    );
+    let file = VoxFile::parse(&encode(&file)).expect("parses");
+    assert_eq!(file.layer_of(4), 3);
+    let shown = VoxScene::load(&file, &map(), SceneOptions::default()).unwrap();
+    let corners: Vec<[i32; 3]> = shown.placements.iter().map(|p| p.1.0).collect();
+    assert_eq!(
+        corners,
+        [[20, 0, 0]],
+        "the inner hidden layer hides its model"
+    );
+    assert_eq!(shown.layers, [("layer 0".to_owned(), vec![0])]);
+    let all = VoxScene::load(
+        &file,
+        &map(),
+        SceneOptions {
+            honor_hidden: false,
+            ..SceneOptions::default()
+        },
+    )
+    .unwrap();
+    let corners: Vec<[i32; 3]> = all.placements.iter().map(|p| p.1.0).collect();
+    assert_eq!(corners, [[10, 0, 0], [20, 0, 0]]);
+    assert_eq!(all.layers, [("layer 0".to_owned(), vec![0, 1])]);
 }
 
 /// The L: four voxels of index 1 at x 0..3 on y 0, and x 0 on y 1, z 0 and 1 at x 0 (an

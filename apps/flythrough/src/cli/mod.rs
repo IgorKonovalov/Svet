@@ -327,7 +327,10 @@ pub(crate) use flight::{FlightArgs, Jump};
 pub(crate) use light::beacon_share_draw;
 pub use light::{DEFAULT_LAMP_KELVIN, LampColor};
 pub(crate) use loading::LoadingArgs;
-pub use outdoor::{OUTDOOR_MAX, OUTDOOR_MIN, OutdoorArgs, SOURCES, next_source};
+pub use outdoor::{
+    CAVE_EXPOSURE_MAX_EV, CAVE_HIGHLIGHT_PULL_EV, OUTDOOR_MAX, OUTDOOR_MIN, OutdoorArgs, SOURCES,
+    next_source,
+};
 pub use parse::*;
 pub use run_mode::RunMode;
 pub use settings::settings_lines;
@@ -653,8 +656,9 @@ pub struct Args {
     pub(crate) eye: Option<[f32; 5]>,
     pub(crate) autopilot: bool,
     pub(crate) headless: bool,
-    /// `--adapter SUBSTRING`: the run takes the first adapter whose name contains it (in a
-    /// window, of those that present to it).
+    /// `--adapter NAME`: the run takes the first adapter whose name contains it, ignoring case,
+    /// or the one a short name stands for (`svet_app::pick_adapter`; in a window, of those that
+    /// present to it); a name none matches ends the run with the adapters listed.
     pub(crate) adapter: Option<String>,
     pub(crate) walk: bool,
     /// `--vault`: the cave generates with the vault room ahead of the spawn.

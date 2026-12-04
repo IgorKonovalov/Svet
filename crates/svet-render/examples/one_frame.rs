@@ -1,7 +1,8 @@
 //! One frame, headless: a closed rock room lit only by a glowing panel in its ceiling, rendered
-//! with the renderer's floor profile and written to `one_frame.png`. This is the path a
-//! consumer follows from a `World` to an image (ADR-0057): a device, the world's GPU mirror, a
-//! frame, its settings, the light store's bake, then frames encoded and read back.
+//! with the renderer's floor profile and written to `one_frame.png` beside the example's binary
+//! (`target/debug/examples/`). This is the path a consumer follows from a `World` to an image
+//! (ADR-0057): a device, the world's GPU mirror, a frame, its settings, the light store's bake,
+//! then frames encoded and read back.
 //!
 //!     cargo run -p svet-render --example one_frame
 //!
@@ -79,8 +80,8 @@ pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<V
 fn main() -> Result<(), Error> {
     let (device, queue) = svet_render::headless_device(DevicePreference::Software)?;
     let rgba = render(&device, &queue, 7)?;
-    let file = std::io::BufWriter::new(std::fs::File::create("one_frame.png")?);
-    let mut png = png::Encoder::new(file, SIZE[0], SIZE[1]);
+    let file = std::fs::File::create(std::env::current_exe()?.with_file_name("one_frame.png"))?;
+    let mut png = png::Encoder::new(std::io::BufWriter::new(file), SIZE[0], SIZE[1]);
     png.set_color(png::ColorType::Rgba);
     png.write_header()?.write_image_data(&rgba)?;
     Ok(())

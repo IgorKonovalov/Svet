@@ -168,8 +168,7 @@ fn a_slab_between_the_light_and_the_floor_casts_a_hard_shadow() {
         ))
         .expect("resident");
     for _ in 0..2 {
-        support::SyncNow::sync_now(&mut rig.gpu, &rig.world, &rig.device, &rig.queue)
-            .expect("fits");
+        svet_render::test_support::sync_now(&mut rig.gpu, &rig.world).expect("fits");
     }
     let far = Camera {
         position: [120.0, 32.0, 45.0].into(),
@@ -615,8 +614,7 @@ fn add_steps(rig: &mut Rig) {
             .expect("resident");
     }
     for _ in 0..2 {
-        support::SyncNow::sync_now(&mut rig.gpu, &rig.world, &rig.device, &rig.queue)
-            .expect("fits");
+        svet_render::test_support::sync_now(&mut rig.gpu, &rig.world).expect("fits");
     }
 }
 
@@ -975,7 +973,7 @@ mod reading {
         let shot = SHOTS[0];
         gpu.set_focus(shot.eye);
         for _ in 0..64 {
-            support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("fits");
+            svet_render::test_support::sync_now(&mut gpu, &world).expect("fits");
         }
         let dir = shot.ray_milli.map(|c| i64::from(c) * FIXED_ONE / 1000);
         let eye = Fixed3(shot.eye.0.map(|v| i64::from(v) * FIXED_ONE + FIXED_ONE / 2));
@@ -1095,8 +1093,7 @@ mod reading {
                 .expect("resident");
         }
         for _ in 0..2 {
-            support::SyncNow::sync_now(&mut rig.gpu, &rig.world, &rig.device, &rig.queue)
-                .expect("fits");
+            svet_render::test_support::sync_now(&mut rig.gpu, &rig.world).expect("fits");
         }
         // (scene, the surface point the light faces, its outward normal, the camera)
         let pillar_cam = Camera {
@@ -1845,8 +1842,7 @@ mod reading {
         };
         let sync = |rig: &mut Rig| {
             for _ in 0..2 {
-                support::SyncNow::sync_now(&mut rig.gpu, &rig.world, &rig.device, &rig.queue)
-                    .expect("fits");
+                svet_render::test_support::sync_now(&mut rig.gpu, &rig.world).expect("fits");
             }
         };
         let kinds = [None, Some(support::rigs::fsr2_kind())];

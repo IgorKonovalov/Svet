@@ -410,7 +410,7 @@ impl GpuWorldConfig {
 
 impl GpuWorldConfig {
     /// A window with no sync budget, no shard cap, the default budget,
-    /// [`DEFAULT_BUDGET_BYTES`], clamped to what the device can bind. The workers' slot images
+    /// `DEFAULT_BUDGET_BYTES`, clamped to what the device can bind. The workers' slot images
     /// are used wherever the stream's [`crate::bake::ChunkWork`] makes them (its hook's
     /// [`Packing`]); with none, every record is packed inline. The time budget is the caller's
     /// share of its frame, so none here.
@@ -433,11 +433,11 @@ impl GpuWorldConfig {
 
 /// The mirror: a composition of its parts, each owning its own state.
 pub struct GpuWorld {
-    device: wgpu::Device,
+    pub(crate) device: wgpu::Device,
     cfg: GpuWorldConfig,
     /// The queue the mirror was built with (ADR-0105): the field pass's uniform and work
     /// list, the material rewrite and the column flush write through it.
-    queue: wgpu::Queue,
+    pub(crate) queue: wgpu::Queue,
     /// The voxel edge in metres of the world the last `sync` read ([`GpuWorld::voxel_size`]).
     voxel_size: f32,
     clock: SyncTimer,
@@ -931,7 +931,7 @@ impl GpuWorld {
     }
 
     /// Records into `encoder` the field pass over the band slots `sync` placed since the last
-    /// call ([`GpuWorld::field_items`]), and empties that list. Returns the slots filled; 0
+    /// call (`GpuWorld::field_items`), and empties that list. Returns the slots filled; 0
     /// records nothing, and so does a mirror without the field. The pass reads the pool,
     /// records, table and material rows as earlier submissions and the `sync` copies recorded
     /// ahead of it in `encoder` leave them.
