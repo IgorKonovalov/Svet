@@ -22,7 +22,9 @@
 // THE TWO INDEXES ARE ALSO CAPPED WHOLE. docs/plans/README.md and docs/adrs/README.md are
 // read at the start of every session, and a row cap does not stop the prose around the
 // rosters from growing (docs/reviews/2026-12-04-verbosity-docs.md, owner's answer 1 (a)). Each
-// is at most WORD_CAP words, counted as whitespace-separated tokens of the whole file. Over
+// is at most WORD_CAP words, counted as whitespace-separated tokens OUTSIDE its roster regions:
+// the lines from `roster:begin` to `roster:end`, markers included, are left out, since the
+// per-row cap above already bounds them and the roster grows by one row per document. Over
 // the cap is a warning until WORD_FAIL_FROM and a failure from that date, so the indexes are
 // cut in that week; `--today YYYY-MM-DD` stands in for the date. A tree without those two
 // files (the row fixtures) measures nothing; scripts/fixtures/index-words is the seeded one.
@@ -145,12 +147,30 @@ function measureWords(root, today) {
     } catch {
       continue;
     }
-    const words = text.split(/\s+/).filter(Boolean).length;
+    const words = outsideRosters(text).split(/\s+/).filter(Boolean).length;
     measured.push({ file, words });
-    if (words > WORD_CAP) over.push(`${file} -> ${words} words, over the index cap of ${WORD_CAP}: cut it to the roster`);
+    if (words > WORD_CAP) over.push(`${file} -> ${words} words outside its roster, over the index cap of ${WORD_CAP}`);
   }
   const failing = today >= WORD_FAIL_FROM;
   return { measured, findings: failing ? over : [], warnings: failing ? [] : over };
+}
+
+/**
+ * The text of `text` with every roster region's lines dropped, markers included. A marker
+ * inside a fence is an example, as in `scan`; an unclosed region runs to the end (the row
+ * scan reports it).
+ */
+function outsideRosters(text) {
+  let inFence = false;
+  let inRoster = false;
+  const kept = [];
+  for (const line of text.split("\n")) {
+    if (!inRoster && /^\s*(```|~~~)/.test(line)) inFence = !inFence;
+    if (!inFence && !inRoster && BEGIN.test(line)) inRoster = true;
+    else if (inRoster && END.test(line)) inRoster = false;
+    else if (!inRoster) kept.push(line);
+  }
+  return kept.join("\n");
 }
 
 const BEGIN = /^\s*<!--\s*roster:begin(?:\s+cap=(\d+))?\s*-->\s*$/;
@@ -504,9 +524,9 @@ function selfTest() {
 
   const early = measureWords(WORDS_FIXTURE, "2026-12-10");
   const late = measureWords(WORDS_FIXTURE, WORD_FAIL_FROM);
-  const OVER_WORDS = "docs/plans/README.md -> 2001 words, over the index cap of 2000: cut it to the roster";
+  const OVER_WORDS = "docs/plans/README.md -> 2001 words outside its roster, over the index cap of 2000";
   record(
-    "words fixture: 2001 and 2000 words measured, the one over cap a warning before the date",
+    "words fixture: 2001 and 2000 words outside the rosters, the one over cap a warning before the date",
     early.measured.map((m) => m.words).join(",") === "2001,2000" &&
       early.findings.length === 0 &&
       early.warnings.length === 1 &&
@@ -552,7 +572,7 @@ const words = measureWords(REPO, TODAY);
 
 console.log("index rows: regions found");
 for (const s of summary) console.log(s);
-for (const m of words.measured) console.log(`  ${m.file}: ${m.words} words (cap ${WORD_CAP})`);
+for (const m of words.measured) console.log(`  ${m.file}: ${m.words} words outside the roster (cap ${WORD_CAP})`);
 for (const w of words.warnings) console.log(`warning: ${w} (fails from ${WORD_FAIL_FROM})`);
 
 if (enumeration !== "git") {
