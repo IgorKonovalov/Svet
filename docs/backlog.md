@@ -161,6 +161,17 @@ exposure's settle is a smaller part. **A plan reads first:** render scale 1 and 
 8 and 32, FSR 2's history reset at the turn against kept; then the owner's eye on a clip pair.
 **Pick up:** when he names it again, or with the crowns' plan if it takes the upscaler's inputs.
 
+### Auto exposure moves too hard (owner, 2026-12-04)
+
+The owner: auto exposure changes the exposure too hard and should be softer. Seen with the
+soak triage's wobble reading (`gpu_wobble`'s hold reads ~98 % changed in both arms, likely the
+eye still adapting after a turn; docs/reviews/2026-12-04-soak-failures-triage.md). Softer could
+mean a slower adaptation rate, a narrower EV range, a dead band before it moves, or a different
+rate up than down; the pit-mouth entry below is the same eye from the other side. **A plan
+reads first:** the eye's EV trace through a turn and a pit mouth at today's settings, then arms
+of rate and range in the owner's window. **Pick up:** with the next look plan, or when he names
+it again.
+
 ### The exposure at a pit's mouth, and how dug interiors should look (owner, 2026-11-20, 2026-11-27)
 
 Looking down a pit he had dug (forest, 15:00): "exposure is too bright on beginning of tunnel",

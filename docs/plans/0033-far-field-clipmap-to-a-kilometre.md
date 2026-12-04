@@ -2127,3 +2127,11 @@ The questions as asked:
 3. **The spike's scope.** Recommended: **the static skeleton with both arms, 36 runs**, as
    written. Alternative: arm A alone first (brief 1b as written) and B as a later arm, cheaper
    now and paid twice if B wins.
+
+## Amended 2026-12-04 (owner): brief 0 starts beside Plan 0129
+
+**Brief 0 (the spike) starts as soon as Plan 0132 merges into main, beside Plan 0129,** not
+after it: brief 0 needs nothing of 0129 (Plan 0132's ADR-0106 notes the far field keeps learning
+of clip chunks from `StreamEvents`), and it collides only with 0132's mirror files. **Only brief
+0:** the render half's later briefs (1b, 4a, 4b, 6, 7, 8a to 8c, 9, 10) keep their place after
+Plan 0129, and the pick brief 0 makes waits there for them.
