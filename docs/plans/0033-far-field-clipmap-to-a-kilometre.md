@@ -1,6 +1,6 @@
 # 0033: The far field: a clipmap of three coarse chunk levels to about 1 km
 
-> **Status:** in-progress (2026-11-26; the world half on main 2026-12-01, brief 0 is next)
+> **Status:** in-progress (2026-11-26; brief 0 read 2026-12-05, stopped for the architect's pick)
 > **Cut 2026-12-04 (architect):** the errata sections are folded into the text and listed under Amendments; the world
 > half's phases, rulings and notes moved verbatim to [logs/0033.md](logs/0033.md) ("Moved from the plan"); the file
 > before the cut is at `a7fba72b`. **One rewrite follows brief 0's pick** (owner, 2026-12-04), to the phases still to
@@ -780,7 +780,7 @@ Readings, gate counts, attempts and the notes on briefs 1a to 5: [logs/0033.md](
 | 2c: the sampled tree arm, the rock bound, the census by CPU time (architect, 2026-11-26) | dev | done: readings in logs/0033.md; no stop; deviations in the log's notes | cec8488f, bcaa6325, b9877bd7, ae5b1c95 |
 | 3: Clip residency on the streamer (after the merge of main, adb4252f) | dev | done: bars 1 to 5 pass; bar 6 read (logs/0033.md); deviations in the log's notes | b7c1f022 |
 | 5: Edits fold into the far field, and the sampled default (orchestrator, 2026-11-27) | dev | done: both bars pass, Phase 3's pinned hash unchanged; deviations in the log's notes | committed with this row |
-| 0: the spike, march against raster (2026-12-01) | dev | not started | |
+| 0: the spike, march against raster (2026-12-01) | dev | stopped for the architect: readings in logs/0033.md; agreement 100 %; the pick rules' letter gives the fallback on two few-pixel regions; deviations in the log | ab01cc36, 5d433974, 5524ba0e, a8e4932e |
 | 1b: the render half of the skeleton: a box at 150 m | dev | not started | |
 | 4a: three levels in the mirror, scrolling | dev | not started | |
 | 4b: the band, the bounds and the clip normals | dev | not started | |
