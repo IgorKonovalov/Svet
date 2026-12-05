@@ -29,6 +29,19 @@ plan, Later apps. Reviews of this file: `docs/reviews/*-backlog-review.md` (the 
 
 ## Next up
 
+### A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
+
+"It feels that there is a lot more to cut. We need to keep engine and development lean." When
+the plans in progress on 2026-12-05 have merged (0132, 0134, 0123 Part A, 0116 Phase 3b, 0035's
+brief 5 set, 0033's Phases 11 to 14, the soak and exposure chores), fresh reviewers that wrote
+none of the code read three things again, each against the first round
+([engine](reviews/2026-12-04-overcomplication-engine.md),
+[process](reviews/2026-12-04-overcomplication-process.md),
+[docs](reviews/2026-12-04-verbosity-docs.md)): the code to cut (mechanisms, knobs, flags, arms
+and tests nobody reads), the build's time and files (profiles, debug info, test binaries,
+examples, the `target/` size per lane), and the documentation's length (plans, logs, ADRs, the
+skills). Each writes numbered owner questions with a recommended answer and the net lines.
+
 ### The world's write capability and change feed (owner, 2026-12-03)
 
 Taken by [ADR-0106](adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) (proposed 2026-12-03; owner answered Q1, Q2, Q4, Q5 (a) and reopened Q3, amended the same day to a change feed coalesced per chunk for sustained fast flight; the owner accepts that direction, 2026-12-03); its plan is [Plan 0132](plans/0132-the-worlds-writer-and-a-change-cursor-per-reader-sustained-fast-flight-without-a-pile-up.md) (drafted 2026-12-03), before the runtime-layer plan (0129).
@@ -200,7 +213,9 @@ Plan 0093's hero candidate 9 (20 m above the forest at sunset, lamp off; command
 `docs/plans/logs/0093.md`): a black band across the width between canopy top and sky. Unread:
 the residency's edge, the far normal's band, the fog's lower bound, the sky's horizon term.
 **What it takes:** the still, the same pose at noon and with `--far-normal` off, a strip across
-the band. **Pick up:** with Plan 0033's render half.
+the band. **Pick up:** with Plan 0033's render half. **2026-12-05:** the owner saw a black band
+below the horizon over the ruins' carved canyon too (Plan 0123's second canyon window, its
+readings log); read both scenes in the same strip.
 
 ### A mip by majority can drop a roof one or two voxels thick
 
@@ -480,6 +495,15 @@ biasing a site's kind; Plan 0114's ruin sites on `Regions`; a consumer-side cach
 if giants push the first frame past 3 s; a size weight per region kind (some kinds larger, as
 Minecraft's snow biomes run larger than its deserts). Grass per region is Plan 0127's. **Pick
 up:** by the owner's word.
+
+### The carved canyon's rock reads less red than the reference (owner, 2026-12-05)
+
+At Plan 0123's second canyon window the owner took the carved canyon ("so much better, still
+need work") and found its rock beds less red than their reference photos
+(`docs/references/local/canyon/`). The bed rows are `apps/ruins/assets/materials.txt`'s
+`rock-*` rows, drawn per seed by the basin's bed table. **What it takes:** the reference beside a
+still of the `overlook` and `canyon` shots at noon, then the rows' colours tuned at a window.
+**Pick up:** with Plan 0114's next phase or any look pass over the ruins.
 
 ### Rivers and lakes by drainage at generation (2026-12-02)
 

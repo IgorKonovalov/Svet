@@ -66,10 +66,7 @@ fn run(argv: Vec<String>) -> Result<(), String> {
     let written = p
         .write(&out)
         .map_err(|e| format!("{}: {e}", out.display()))?;
-    println!(
-        "preview: seed {seed}, region {:?}, slice z {z}, first lake {lake:?}",
-        region
-    );
+    println!("preview: seed {seed}, region {region:?}, slice z {z}, first lake {lake:?}");
     for w in written {
         println!("preview: wrote {}", w.display());
     }

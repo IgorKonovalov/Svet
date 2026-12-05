@@ -12,7 +12,7 @@
 //! (`flythrough::outdoor`) under a sky whose time of day the run's clock keeps
 //! (`flythrough::daylight`): `--spawn`, `--time`, `--day-length`, `--sky`; it does not take
 //! `--level`, `--castle`, `--vault`, `--room` or a rig. `--source ruins` streams the ruins demo
-//! world (the `ruins` crate: a canyon of terraced cliffs with lakes) under the same sky,
+//! world (the `ruins` crate: a canyon carved by erosion, with lakes) under the same sky,
 //! started at its `lake` shot; it takes what the outdoor hills refuse less `--spawn`. The
 //! menu's `source` entry switches it in process,
 //! through `cave`, `level`, `showcase`, `outdoor` and `ruins`, each with its own start settings. The

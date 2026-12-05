@@ -35,6 +35,7 @@ mod clip;
 mod coarse;
 mod collapse;
 mod coords;
+pub mod curve;
 pub mod decorate;
 mod edit;
 pub mod fixed;
@@ -44,6 +45,7 @@ mod limits;
 pub mod log;
 mod material;
 mod mips;
+pub mod noise;
 #[doc(hidden)]
 pub mod packed;
 pub mod persist;
