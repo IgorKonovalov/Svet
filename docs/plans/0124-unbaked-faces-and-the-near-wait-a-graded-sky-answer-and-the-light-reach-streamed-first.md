@@ -607,7 +607,8 @@ readings log. The dated sections written before this rule are in the readings lo
 | 6: the owner's window | human | done 2026-12-04; picks: `parents held`, near 1, footprint on, full-first 1, `--coarse` default; runs 9 (castle nave too bright) and 10 (streamed cave too dark) named wrong, to the architect | f8a56915 |
 | 6b: catch-ups that change nothing go, the rest first in view | dev | done; run 9: first still under .01 at frame 300 in 3 of 3 against the base's 8 999, 8 999 and none; roof test does not bite on the order; one inherited `gpu_sun` failure; deviations in Notes | a0c59178 |
 | 7: the picks as defaults, tests and docs | dev | stopped at bar 3 (the closed box read its level-2 parent, 0.50 over 0); decoder `f813a1a8`, roof test `8d231cc1` | 8ad9f2c9 (wip) |
-| 7 (as amended 2026-12-05): the cover cap, bars 1 and 3, the sky-ray rows | dev | done; slab 0.1499 and room 0.1499 over 0 at level 2, the bite fails at 1.0 and 0.5020; gpu tier 371 of 372 then `gpu_queue`'s near pin restated; no golden moved; deviations in Notes | committed with this row |
+| 7 (as amended 2026-12-05): the cover cap, bars 1 and 3, the sky-ray rows | dev | done; slab 0.1499 and room 0.1499 over 0 at level 2, the bite fails at 1.0 and 0.5020; gpu tier 371 of 372 then `gpu_queue`'s near pin restated; no golden moved; deviations in Notes | 0637168c |
+| close-review fix pass (2026-12-05): findings 1 to 3 | dev | done; the no-record rig, `ReachWatch`, the arms `chain`, `horizon` and `floor`, `--reach-first` deleted (flythrough -1 256 net, svet-render -54 net of which WGSL -34); readings and deviations in the log, "Close-review fix pass" | 1ba5653a, 41cac10d, ee766841, e7c7d07c, 8eed747a |
 
 ### Notes
 
