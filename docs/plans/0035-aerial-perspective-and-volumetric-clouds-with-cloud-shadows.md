@@ -1,24 +1,17 @@
 # 0035: Aerial perspective over the near and far field, and volumetric clouds that shadow the ground
 
-> **Status:** in-progress (brief 5e done, its stills with the orchestrator, 2026-12-05); approved 2026-10-22; amended in place, see Amendments
+> **Status:** in-progress (2026-12-05)
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md)
 > (proposed with this plan), ADR-0018, ADR-0026, ADR-0027, ADR-0028, ADR-0031, ADR-0044, ADR-0046, ADR-0055, ADR-0061,
 > ADR-0070, ADR-0076, ADR-0090
-> **Source:** the owner's interview answers of 2026-10-22 (outdoors as a general engine
-> capability; Hillaire 2020 atmosphere; volumetric Nubis-style clouds at reduced resolution
-> with temporal accumulation, casting shadows, coverage from weather; the 2.5D layer
-> rejected); the roadmap's M8 note on fog, dust and smoke as a separate coarse volume.
-> **Starts after:** **brief 5a runs first**, on main after Plan 0112's close and before Plan
-> 0033's render half (2026-11-28). The cloud phases start after Plan 0034 closes and merges;
-> their base is main after that merge. `dev` re-reads every path at its base commit: the
-> tree's names win, and the log says where they differ.
+> **Source:** the owner's interview of 2026-10-22; the roadmap's M8 note on fog, dust and smoke (long form in the log).
+> **Starts after:** the brief 5 set is first and merges to main before Plan 0033's render half; the cloud phases start
+> on main after Plan 0034 merges. `dev` re-reads every path at its base: the tree's names win.
 > **Written against:** [Plan 0032](done/0032-sun-and-sky-hillaire-atmosphere-time-of-day-and-an-outdoor-testbed.md)'s
-> section "Interface for Plans 0033 to 0037", Plan 0058's direct target, Plan 0086's
-> Interface, and the tree at main 3b3986d0 (the 2026-11-17 re-read). The probe volume is the
-> lamp's bounce channel (ADR-0043) and takes no sky, sun or cloud term. Readings go in
-> `docs/plans/logs/0035.md`.
+> section "Interface for Plans 0033 to 0037", Plan 0058's direct target, Plan 0086's Interface, and main 3b3986d0 (the
+> 2026-11-17 re-read). The probe volume (ADR-0043) takes no sky, sun or cloud term. Readings: `docs/plans/logs/0035.md`.
 
 ## TL;DR
 
@@ -254,7 +247,7 @@ A name here is a contract; `dev` may add to it and does not rename it without an
 ## Implementation phases
 
 Each phase ships as its own commit. The architect reviews once at the end, in a fresh session. **Run order:** brief 5a,
-then 5c, 5a-w, 5d and 5e, then Phases 1 to 4, brief 5b, Phases 6 to 9.
+then 5c, 5a-w, 5d, 5e and 5f, the part review and the merge, 5g on main; then Phases 1 to 4, brief 5b, Phases 6 to 9.
 
 **Exploration (owner, 2026-11-10; lane rules 2b).** Phases 1 to 7 are exploration and the owner's window in Phase 8 is
 their gate. Each lands its CPU tests of data, determinism and API. Every test that judges the image (goldens, SSIM or
@@ -414,49 +407,58 @@ that word, and the banner test drives the entry's `flip`.
 
 - **Owner skill:** dev
 
-Split into briefs on 2026-11-28; the bars keep their numbers. The files, deviations, readings and owner's words of the
-done briefs are in the readings log. **5a (dev; done, e89c4842):** `sky_aerial.wgsl` and its volume, the composite's
-`media` section, `--aerial`; bars 1 to 6. **5c (dev; done, a13a8219):** the far fit, the height-fog term and the slice
-count removed; `Sky::haze`, `Sky::mist`, `--mist`, `a_level_ray_reads_beer_lambert`. **5a-w (human; done 2026-12-04):**
-run 2 kept haze 1000 and the forest's dawn mist, "tied to time and optional". **5d (dev; done, a4da0bc5):** the weight
-`w = max(open_hit, open_cam)`, the sun share in `Media::on`, the defaults; bars 5d-1 to 5d-3
-(`an_enclosed_camera_sees_no_medium`, `the_media_follow_the_sun`, `the_media_entries_name_their_mode`). The
-orchestrator's verdicts on 5d's stills (2026-12-05): the canyon and the tunnel fail.
+Split into briefs on 2026-11-28; the bars keep their numbers. The done briefs' texts, files, deviations, readings and
+the owner's words are in the readings log. **Done:** 5a (e89c4842: `sky_aerial.wgsl`, the composite's `media` section,
+`--aerial`, bars 1 to 6), 5c (a13a8219: the far fit out; `Sky::haze`, `Sky::mist`, `--mist`), 5a-w (human; haze 1000
+and the forest's dawn mist kept), 5d (a4da0bc5: the enclosure weight, the sun share, the defaults; bars 5d-1 to 5d-3).
+**5e (dev; done, 82a478d3):** `open_hit = smoothstep(1/8, 1/2, x)`; the dawn mist the default under
+`--source outdoor` only; `the_default_mist_is_the_forests`, `a_tunnel_wall_takes_no_medium`. **The owner passed the
+set on 5e's stills (2026-12-05): "haze and mist also good".** Brief 5e's text is in the readings log.
 
-**Brief 5e (Owner skill: dev; next; look by stills the orchestrator judges, data by exact tests): the mist is the
-forest's, the hit's share is a ramp.**
-- **What:** The dawn mist is the default in the outdoor hills only; the ruins start with the haze alone, the picture
-  the owner kept. The hit's open share becomes a ramp that starts above a tunnel wall's share. The causes and the
-  options weighed are in the readings log.
-- **Files touched:** `composite.wgsl`, `svet-render`'s `gpu_aerial.rs`, the fly-through's `hud/media.rs`,
-  `cli/outdoor.rs`, `cli/mod.rs`, `cli/tests.rs`, `docs/flythrough.md`, `docs/plans/logs/0035.md`.
-- **First, the readings** (no bar; `x` written to the still by an edit that is not committed). (a) `x` on the tunnel's
-  walls 5, 15 and 30 m in (30 m is `--eye 300,0,474,0,-16`), its largest value over frames 2 to 60; on the hills'
-  dawn pose at hits under a crown, the lowest tenth; on the chamber's walls beside the mouth. (b) The canyon shot at
-  17:20 with the exposure held at the physical arm's: physical, haze x1000, dawn mist, both; the mean RGB of a near lit
-  wall, the floor, the farthest wall and the sky.
-- **The ramp.** `open_hit = smoothstep(X0, 4 X0, x)` in place of `saturate(8 x)`. `X0` is twice the largest share
-  reading (a) finds 15 m in and deeper, at least 1/16 and at most 1/8 (an open wall reads 0.5 and must reach 1). The
-  log says where the crown's lowest tenth falls on the ramp. The rest of `open_weight` stands.
-- **The mist's place.** With no `--mist` given, the mist is the dawn mist under `--source outdoor` and none under any
-  other source; the haze stays x1000 everywhere. `--mist dawn`, `--mist D,F[,B]` and the `mist` entry work in every
-  scene as before. The row names a mist that differs from its source's default.
+**Brief 5f (Owner skill: dev; next): the pick as a golden, the arms that expire, the budgets, main merged in.**
+- **What:** What is left before the brief 5 set merges to main: one golden of the picked look, the testbed arms no
+  default uses removed, the budgets read on the tree with main merged in.
+- **Files touched:** the fly-through's `cli/outdoor.rs`, `cli/mod.rs`, `cli/tests/outdoor.rs`, `hud/media.rs`,
+  `docs/flythrough.md`, `apps/flythrough/tests/gpu_outdoor_golden.rs`, a new `golden/media_dawn.png`,
+  `docs/plans/logs/0035.md`.
+- **The arms.** `--aerial` keeps `on|off`, `on` the haze at x1000; `--mist` keeps `off|dawn`. `--aerial S`,
+  `--mist D,F[,B]`, the `aerial` entry's physical step and the code only they reach leave. `Sky::haze` and `Sky::mist`
+  keep their numbers: they are the consumer's API and the bars' physical control (`gpu_aerial.rs`).
 - **Done when:**
-  1. `the_default_mist_is_the_forests` (`cli/tests.rs`, a unit test; exact): `--source ruins` resolves to haze 1000 and
-     no mist, and its `Media::on(sky)` equals `--aerial 1000 --mist off`'s; `--source outdoor` resolves to the dawn
-     mist; `--source ruins --mist dawn` to the dawn mist.
-  2. `a_tunnel_wall_takes_no_medium` (`gpu_aerial.rs`, about 6 s, a guess; exact): bar 5d-1's box with a slot in the
-     wall behind the camera, sized so the wall facing it reads a share between `X0 / 4` and `X0 / 2` at the frame
-     compared (the test asserts the share): the frame equals the frame with `aerial` off, byte for byte. Run once
-     on a4da0bc5's `open_weight` it fails, and the log holds that run.
-  3. The sheets in `live/rehearsal5e/`, 5d beside 5e at one pose, the named photo beside them; **the orchestrator
-     judges them by eye, no figure passes them**. `side-tunnel` (5, 15 and 30 m in, the defaults at 17:20, with
-     `--aerial off`): no voxel-sized bright block; at 15 and 30 m 5e reads as `--aerial off`. `side-canyon` (the canyon
-     shot and one pose turned toward the sun, against `owner-canyon-haze.png`): near rock warm and saturated, each
-     farther wall paler, the floor in colour, no lilac wash. `side-dawn` (run 3's pose and one under a crown, against
-     `owner-morning-mist.png`) and `side-cave`: as 5d's to the eye.
-  4. The log holds readings (a) and (b) and `check-budgets.mjs` before and after. Bars 1 to 6 and 5d-1 to 5d-3 stay
-     green (`gpu_aerial`, `gpu_media_tone`).
+  1. `media_dawn_golden` (`gpu_outdoor_golden.rs`, about 8 s on lavapipe, a guess; noisy, by the harness floor): the
+     `Hills` rig at 06:30 facing the sun with the media's defaults, 16 frames, matches its blessed image within the
+     floor, and the same frame with `aerial` off fails that floor against it (the golden shows the media).
+  2. `the_media_flags_take_their_picks` (`cli/tests/outdoor.rs`; exact): `--aerial 300` and `--mist 30,8` are refused
+     with the usage's words, `--aerial on` resolves to haze 1000, the `aerial` entry steps on and off only.
+  3. Main is merged into the lane first. The log holds `check-budgets.mjs` and `loc.mjs` before and after on that
+     tree: net lines by crate, flags, settings rows, each cap still over with its excess. The fly-through's code
+     lines fall (a guess: 60 to 120). Bars 1 to 6, 5d-1 to 5d-3 and 5e's two stay green (`gpu_aerial`,
+     `gpu_media_tone`, `gpu_outdoor_golden`); the gate tier passes at the tip.
+
+**The part review and the merge (no phase).** A fresh architect session reviews the set (d143c162 to 5f's tip) by the
+close review's lenses and proposes the caps' raise; no close ceremony, as Plan 0033's world half. Then the merge.
+
+**Brief 5g (Owner skill: dev; on main after that merge, a chore beside any lane): the README's dawn pictures.**
+- **What:** The owner, 2026-12-05: "we should add some of this misty forest and sunrise into readme pics". Two stills
+  join `shots.json` and the README's outdoor section; the rows `--check` finds stale are re-shot in the same hold.
+- **Files touched:** `docs/images/shots.json`, new `docs/images/sunrise.webp` and `mist-forest.webp`, the re-shot
+  files, `README.md` (two references with alt text), `docs/plans/logs/0035.md`.
+- **The rows** (as `canopy`'s: a still, width 1600, quality 82, seed 1, `cap_bytes` 300000, `--headless
+  --settled-start --render 1920x1080 --frames 96`, `still_at` 95, the default profile).
+  `sunrise`: `--source outdoor --time 06:30`, the rehearsal's `dawn-5e` (the spawn outside, facing the mouth and the
+  sun over the ridge); candidates `--time 06:20`, `--time 06:45`. `mist-forest`: `--source outdoor --trees forest
+  --spawn forest --time 06:30`; no rehearsal pose shows a forest (its hills are sparse), so this is a guess with
+  candidates `--spawn grove`, `--spawn edge`, `--eye 0,640,579,0,5` and `--eye 0,640,579,180,0` (`canopy`'s point,
+  level, toward and away from the sun). `dev` renders every candidate to a sheet in `live/readme5g/`; the orchestrator
+  picks by eye (trunks fading into a lit mist; the sun's glow over the ridge) and the owner sees the page.
+- **Done when:**
+  1. `node scripts/check-images.mjs` exits 0: both files under their caps, alt text on both, the README's total
+     printed (1 560 110 of 5 000 000 bytes before; the two add at most 600 000).
+  2. Each new row's `tolerance` is read from six renders, every pair, as the guide says, and `note` names the
+     reading; a row whose runs spread too far is `null` with `unjudged`.
+  3. `node scripts/shoot-images.mjs --check` runs first on main; each row over its tolerance (`castle` since Plan
+     0128; `canopy` and `skylight` are outdoor rows the media may move) is re-shot with `--only`, its share before in
+     the log, and `--check` then exits 0.
 
 **Brief 5b (Owner skill: dev; in Phase 5's place after Phase 4).** Cloud samples through the volume (`clouds.wgsl`), bar
 4's overcast half, and bar 3 with the far field at the smallest clip radius Plan 0033 accepts. Clouds seen from under
@@ -721,17 +723,11 @@ Lundqvist 2013 (Oz). Hillaire 2020 and 2015 are in [the media reference](../refe
 
 ## What this removes
 
-Brief 5c (2026-12-04, done; the budget readings are in the log): the far fit whole (`media`'s blend, `far_limit_m`,
-the `SKY_FAR_FIT` bit, `aerial.far_fit` and `aerial.far_fit_start` with their `PROFILE_PICKS` and `RICH_FIELDS` rows,
-`--far-fit`, the `far fit` entry, `the_far_fit_meets_the_sky_at_the_limit`, `the_far_limit_leaves_no_edge`); the
-volume's height-fog term and `aerial.height_fog`; `aerial.slices` and the 64-slice atlas (it returns if the raised haze
-bands in the window). The cloud phases are new work and remove nothing.
-
-Brief 5d (2026-12-04, done; the budget readings are in the log): the `lake` preset, the haze steps 30, 100 and 300
-(`HAZE_STEPS`), the mist without the `aerial` setting, the lake and light-haze rows of `the_arms_transmittance`.
-Brief 5e (2026-12-05): the `saturate(8 x)` ramp (replaced in its line) and the dawn mist as the ruins' default; little
-else, the fix is two lines and their tests. Guesses: flags, settings rows and WGSL lines unchanged, tests about +60.
-The five caps the branch is over stay over; the close proposes the raise.
+Briefs 5c, 5d and 5e (done; their lists and budget readings are in the log): the far fit whole, the height-fog term,
+the slice count, the `lake` preset, the haze steps, the `saturate(8 x)` ramp. The cloud phases are new work and remove
+nothing. Brief 5f: the arms no default uses (`--aerial S`, `--mist D,F[,B]`, the `aerial` entry's physical step) with
+the code only they reach, a guess of 60 to 120 fly-through lines. Brief 5g removes nothing (two images). The five caps
+the branch is over (flags, settings rows, WGSL, two crates' lines) stay over; the part review proposes the raise.
 
 ## Amendments
 
@@ -749,6 +745,7 @@ An amendment rewrites its phase in place and leaves a row here; its reasoning is
 | 2026-12-04 | owner | 5a, 5c, 5a-w | The window's verdict on 5a: "it doesn't look right at all", far fit "all not good", "it's transparency, not haze". The far fit leaves; brief 5c adds a distance haze and a ground mist as lit media the owner tunes, against three photographs; bars 7 and 8 leave with the far fit. |
 | 2026-12-04 | owner | 5a-w, 5d | Run 2's verdict: the dawn mist and haze 1000 kept, "tied to time and optional"; the bug "haze is visible inside cave or over the walls". Brief 5d adds the enclosure weight, the sun curve, the defaults, and removes the unpicked presets. |
 | 2026-12-05 | orchestrator (stills by eye, the window waived) | 5d, 5e | 5d's cave, dawn and noon pass; the canyon fails against the owner's photo (a cold flat wash: the default mist) and the tunnel shows a checker (the hit's share times 8). Brief 5e keeps the default mist to the forest scene and makes the hit's share a ramp. |
+| 2026-12-05 | owner | 5e, 5f, 5g | 5e's stills pass: "haze and mist also good"; "add some of this misty forest and sunrise into readme pics". Brief 5f readies the set for main (a golden, the unpicked arms out, the budgets), a part review and the merge follow, brief 5g adds the two README stills on main. |
 
 ## Implementation log
 
@@ -765,7 +762,9 @@ An amendment rewrites its phase in place and leaves a row here; its reasoning is
 | 5 brief 5c: the two media, the far fit removed ([log](logs/0035.md)) | dev | done; deviations: the setting `aerial` one bool, the mist entry on the look page, `--mist`'s B over the scene's level and taken at start-up, the mist's light model, flythrough lines +115, the runner's haze arms retuned (log) | a13a8219 |
 | 5 brief 5a-w: the owner's look | human | run 1 rejected 5a's look (2026-12-04); run 2 (2026-12-04, [log](logs/0035.md)): haze kept at x1000; "mist in run 4, for forest was good" (dawn 30/km 8 m); not said: the lake mist, whether outdoor starts with a medium on | |
 | 5 brief 5d: the enclosed camera, the media by the sun, the defaults ([log](logs/0035.md)) | dev | done; the owner waived the window (2026-12-04), the orchestrator reviews the rehearsal's stills; deviations: the row names only non-default media, the share in the entries' words (banner rows), `hud/modes.rs` and `tests/menu.rs` touched, the box test's floor arm at its own exposure (log) | a4da0bc5 |
-| 5 brief 5e: the mist is the forest's, the hit's share is a ramp ([log](logs/0035.md)) | dev | done; X0 1/8 (the cap); the orchestrator judges the stills; deviations: the mist test in `cli/tests/outdoor.rs`, the tunnel test with the light history on and 4 sky rays, the crown pose faces the trunk (log) | committed with this row |
+| 5 brief 5e: the mist is the forest's, the hit's share is a ramp ([log](logs/0035.md)) | dev | done; X0 1/8 (the cap); the owner passed the stills (2026-12-05); deviations: the mist test in `cli/tests/outdoor.rs`, the tunnel test with the light history on and 4 sky rays, the crown pose faces the trunk (log) | committed with this row |
+| 5 brief 5f: the pick as a golden, the arms that expire, the budgets | dev | not started | |
+| 5 brief 5g: the README's dawn pictures (on main) | dev | not started | |
 | 1: The shell, a flat layer, and its front depth | dev | not started | |
 | 2: Seeded noise, the weather map, the density and the weather input | dev | not started | |
 | 3: Light: cone march, octaves, phase, ambient, moon | dev | not started | |

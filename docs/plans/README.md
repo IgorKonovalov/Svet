@@ -16,7 +16,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 |------|-------|--------|-----------------|
 | [0033](0033-far-field-clipmap-to-a-kilometre.md) | The far field: a clipmap of three coarse chunk levels to about 1 km | approved | M10, ADR-0028, ADR-0095 (proposed). World half on main 12-01; brief 0 (march vs raster) when 0132 merges, beside 0129; later briefs after 0129 (owner 12-04). |
 | [0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md) | Liquid surfaces: analytic waves, traced reflection and refraction, absorption under the surface | approved | M10, ADR-0029 (proposed). Re-read 2026-11-17 (the reflected hit reads 0086's baked sky). After Plan 0033. |
-| [0035](0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md) | Aerial perspective over the near and far field, and volumetric clouds that shadow the ground | approved | M10, ADR-0030 (proposed). Re-read 2026-11-17: `E_sky` reads `cloud_sky`; questions answered. After 0034. |
+| [0035](0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md) | Aerial perspective over the near and far field, and volumetric clouds that shadow the ground | in-progress | M10, ADR-0030 (proposed). Brief 5 set passed by the owner 12-05: 5f, part review, merge, 5g on main. Clouds after 0127. |
 | [0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) | Weather: rain, snow, wind, wet surfaces and snow cover, lightning | approved | M10, ADR-0031 (proposed). Re-read 2026-11-17, questions answered. After Plan 0037. |
 | [0037](0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) | The night sky: stars, the moon's phases, sky bodies, an aurora that lights the ground, a night tint | approved | M10, ADR-0032 (proposed). Re-read 2026-11-17: the night's light through `E_sky` (Phase 7 rewritten). After Plan 0035, before 0036. |
 | [0073](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) | A settings menu and a settings file for the fly-through and the tester | approved | ADR-0058. Apps only. After 0069, 0071 and 0080; amended 2026-11-16 (owner). |
@@ -53,7 +53,8 @@ others are mostly headless and run beside it.
 1. **Now:** 0132 (Phases 1 to 4 beside 0124, its wide move after 0124 merges) and 0124.
 2. **After 0124:** 0131, beside 0129. **After 0132 closes:** 0129. 0033's brief 0 (march
    against raster) starts when 0132 merges, beside 0129.
-3. **Look track (serial, M10):** 0035 brief 5a → 0033's render half (the briefs brief 0's pick
+3. **Look track (serial, M10):** 0035's brief 5 set (5f, the part review, the merge; 5g on
+   main, 2026-12-05) → 0033's render half (the briefs brief 0's pick
    keeps, after 0129; the plan is rewritten once after that pick, owner 2026-12-04) → 0034 →
    0115 Phases 3 to 5 → 0127 → 0035's cloud phases → 0037 → 0036 → 0110.
 4. **World lane beside it:** 0114 Phases 5 and 6 → 0123 (Phases 1 to 3 from main, Part B after
