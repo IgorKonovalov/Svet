@@ -781,7 +781,7 @@ Readings, gate counts, attempts and the notes on briefs 1a to 5: [logs/0033.md](
 | 3: Clip residency on the streamer (after the merge of main, adb4252f) | dev | done: bars 1 to 5 pass; bar 6 read (logs/0033.md); deviations in the log's notes | b7c1f022 |
 | 5: Edits fold into the far field, and the sampled default (orchestrator, 2026-11-27) | dev | done: both bars pass, Phase 3's pinned hash unchanged; deviations in the log's notes | committed with this row |
 | 0: the spike, march against raster (2026-12-01) | dev | stopped for the architect: readings in logs/0033.md; agreement 100 %; the pick rules' letter gives the fallback on two few-pixel regions; deviations in the log | ab01cc36, 5d433974, 5524ba0e, a8e4932e |
-| 11a: the stillness split, both arms | dev | not started | |
+| 11a: the stillness split, both arms | dev | done: every cell read on both adapters (logs/0033.md); the jitter carries the share, the clip normal its largest named source; a residual at High unsplit; deviations in the log | committed with this row |
 | 11b: the stillness levers, both arms | dev | not started | |
 | 12: the window's build: the canyon, the live arm switch, the reach | dev | not started | |
 | 13: The owner's arm window | human | not started | |

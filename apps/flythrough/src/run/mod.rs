@@ -43,6 +43,8 @@ pub(crate) mod dump_black;
 pub(crate) mod edit;
 pub(crate) mod fade;
 pub(crate) mod far;
+#[cfg(feature = "far-read")]
+pub(crate) mod far_read;
 pub(crate) mod flight_trace;
 pub(crate) mod frame;
 pub(crate) mod hud_feed;
@@ -108,7 +110,8 @@ pub(crate) struct Run {
     /// Whether the far field is placed in the mirror (`--far-draw`).
     pub(crate) far_placed: bool,
     /// `--far-read`'s running sums.
-    pub(crate) far_reading: far::FarReading,
+    #[cfg(feature = "far-read")]
+    pub(crate) far_reading: far_read::FarReading,
     pub(crate) stream: Option<Stream>,
     pub(crate) pilot: Option<Autopilot>,
     /// Walk mode's body, `None` in fly mode.

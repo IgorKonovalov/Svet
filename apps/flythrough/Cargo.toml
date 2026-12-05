@@ -24,6 +24,10 @@ profiler = ["dep:puffin", "profiling/profile-with-puffin"]
 # Excludes `profiler`: the facade takes one collector. Compiles Tracy's C++ client.
 profiler-tracy = ["dep:tracy-client", "dep:tracy-client-sys", "profiling/profile-with-tracy"]
 
+# `--far-read`: the far field's readings (Plan 0033): the change between frames per region,
+# the draws' agreement, the far pixels' steps and the split of the change into its sources.
+far-read = []
+
 [dependencies]
 env_logger.workspace = true
 gilrs.workspace = true

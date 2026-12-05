@@ -278,6 +278,7 @@ impl Run {
         }
         if self.frame > drawn {
             self.write_still_at(gpu, drawn);
+            #[cfg(feature = "far-read")]
             self.far_read_step(gpu, drawn);
         }
         self.hud.run.slow.mark(Mark::End);

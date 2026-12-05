@@ -28,7 +28,9 @@ macro_rules! named_enum {
 }
 pub(crate) use named_enum;
 
+mod hooks;
 mod sky_light;
+pub use self::hooks::LightHooks;
 pub use self::sky_light::*;
 
 /// Workgroup edge in pixels; must match `@workgroup_size` in every frame shader.
@@ -300,99 +302,25 @@ pub(crate) const LIGHTING_KEY_STEP: u32 = 1 << 26;
 /// points down.
 pub(crate) const LIGHTING2_SKY_DOWN_SKIP: u32 = 1;
 
-// `Params::lighting2` bits 1 to 4 (`1 << 1` to `1 << 4`) and 6 (`1 << 6`) are free: no setting
-// sets them and no shader reads them. They are not reused for another meaning, so a bit keeps
-// its number.
+/// `Params::lighting2` bit, a reading hook ([`LightHooks::far_normal_up`]): a clip level's hit
+/// (ADR-0028) takes the normal +z and the face of the z axis, whatever its cell's face.
+pub(crate) const LIGHTING2_HOOK_FAR_NORMAL_UP: u32 = 1 << 1;
+
+/// `Params::lighting2` bit, a reading hook ([`LightHooks::far_lit`]): the key light's
+/// visibility sample at a clip level's hit is 1 wherever the key light reaches the face.
+pub(crate) const LIGHTING2_HOOK_FAR_LIT: u32 = 1 << 2;
+
+/// `Params::lighting2` bit, a reading hook ([`LightHooks::far_material`]): a clip level's hit
+/// takes material 1, whatever its cell's.
+pub(crate) const LIGHTING2_HOOK_FAR_MATERIAL: u32 = 1 << 3;
+
+// `Params::lighting2` bits 4 (`1 << 4`) and 6 (`1 << 6`) are free: no setting sets them and no
+// shader reads them. They are not reused for another meaning, so a bit keeps its number.
 
 /// `Params::lighting2` bit ([`KeyCover::Ray`]): near a cube face the
 /// horizon reads under 1 at, the light pass casts one ray from the face's centre toward the key
 /// light's disc centre and the shown visibility is the larger of the two.
 pub(crate) const LIGHTING2_KEY_COVER_RAY: u32 = 1 << 5;
-
-/// The light passes' reading hooks ([`LightStoreMut::set_light_hooks`]): switches that take a term or a
-/// test out of the frame to attribute what the image does to it. All off by default; each is
-/// a uniform branch on a `Params::lighting` bit.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct LightHooks {
-    /// The light pass adds no key light sample.
-    pub key_off: bool,
-    /// The temporal pass's history test drops its material and normal tests.
-    pub any_history: bool,
-    /// The far normal's stair rules are off: the history test and the key and sky rays'
-    /// origins as at a near hit.
-    pub no_stair: bool,
-    /// The sky rays run at every hit, a face with a fresh baked sky visibility too, and the
-    /// sky term there is the visibility pair's.
-    pub sky_ray_always: bool,
-    /// The visibility pair's firefly clamp is off.
-    pub no_clamp: bool,
-    /// A sky ray that ends without a hit (its cap, an absent chunk, the window's face) has
-    /// reached the sky, with no column-map test, in the light pass and the bake: the rule
-    /// before ADR-0070's amendment of 2026-11-18.
-    pub sky_end_is_sky: bool,
-    /// The key light's shadow ray runs along the disc's centre: no jitter over the sun's disc.
-    pub key_no_jitter: bool,
-    /// The no-record prior's arm B: a face with no record and no fresh own summary holds the
-    /// column's answer with no sky ray, until its bake (arm A, the default, casts the ray seeded
-    /// from the column).
-    pub column_prior: bool,
-    /// A no-ray sky value's change shows at once: no fade.
-    pub no_fade: bool,
-    /// A young pixel's pair means are pooled with its neighbours' by age: the age-weighted
-    /// pool (off by default).
-    pub pool: bool,
-    /// A reset pair seeded from a stale record (a ring face casting the sky ray) counts 16
-    /// samples (the fade's frames) instead of 8.
-    pub seed_stale_f: bool,
-}
-
-impl LightHooks {
-    /// The hooks' `Params::lighting` bits.
-    pub(super) fn bits(self) -> u32 {
-        (if self.key_off {
-            LIGHTING_HOOK_KEY_OFF
-        } else {
-            0
-        }) | if self.any_history {
-            LIGHTING_HOOK_ANY_HISTORY
-        } else {
-            0
-        } | if self.no_stair {
-            LIGHTING_HOOK_NO_STAIR
-        } else {
-            0
-        } | if self.sky_ray_always {
-            LIGHTING_HOOK_SKY_RAY_ALWAYS
-        } else {
-            0
-        } | if self.no_clamp {
-            LIGHTING_HOOK_NO_CLAMP
-        } else {
-            0
-        } | if self.sky_end_is_sky {
-            LIGHTING_HOOK_SKY_END_IS_SKY
-        } else {
-            0
-        } | if self.key_no_jitter {
-            LIGHTING_HOOK_KEY_NO_JITTER
-        } else {
-            0
-        } | if self.column_prior {
-            LIGHTING_HOOK_COLUMN_PRIOR
-        } else {
-            0
-        } | if self.no_fade {
-            LIGHTING_HOOK_NO_FADE
-        } else {
-            0
-        } | if self.pool { LIGHTING_HOOK_POOL } else { 0 }
-            | if self.seed_stale_f {
-                LIGHTING_HOOK_SEED_STALE_F
-            } else {
-                0
-            }
-    }
-}
 
 /// `Params::flags` bit: trace the shadow ray.
 pub(crate) const FLAG_SHADOWS: u32 = 1;

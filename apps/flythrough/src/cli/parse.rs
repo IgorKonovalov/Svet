@@ -94,6 +94,7 @@ impl Args {
             mirror_budget: None,
             residency: RESIDENCY,
             far_draw: svet_render::FarDraw::Off,
+            #[cfg(feature = "far-read")]
             far_read: None,
             hud: false,
             census: false,

@@ -248,10 +248,19 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     if (!f.hit.found) {
         return out;
     }
-    let h = f.hit;
+    var h = f.hit;
+    var n = face_normal(d, h);
+    // The reading hooks (LightHooks): the face's normal and the cell's material held fixed.
+    if ((params.lighting2 & LIGHTING2_HOOK_FAR_NORMAL_UP) != 0u) {
+        h.axis = 2;
+        n = vec3<f32>(0.0, 0.0, 1.0);
+    }
+    if ((params.lighting2 & LIGHTING2_HOOK_FAR_MATERIAL) != 0u) {
+        h.material = 1u;
+    }
     let flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT) | (f.level << FAR_LEVEL_SHIFT);
     out.pos = vec4<f32>(o + d * h.t, h.t);
-    out.info = vec4<u32>(octa16_encode(face_normal(d, h)), h.material, flags);
+    out.info = vec4<u32>(octa16_encode(n), h.material, flags);
     out.found = true;
     return out;
 }
