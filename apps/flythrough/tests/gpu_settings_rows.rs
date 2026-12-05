@@ -166,6 +166,7 @@ const INERT: &[(&str, Why)] = &[
         "build.workers",
         Why::Rebuild("the streamer's generation threads"),
     ),
+    ("build.far_draw", Why::Absent("clip levels in the mirror")),
     (
         "output_hint",
         Why::Rebuild("a size the consumer reads; the engine never applies it"),
