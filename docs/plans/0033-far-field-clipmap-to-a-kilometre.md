@@ -1,6 +1,6 @@
 # 0033: The far field: a clipmap of three coarse chunk levels to about 1 km
 
-> **Status:** in-progress (2026-11-26; brief 0 read 2026-12-05, stopped for the architect's pick)
+> **Status:** in-progress (2026-12-05)
 > **Cut 2026-12-04 (architect):** the errata sections are folded into the text and listed under Amendments; the world
 > half's phases, rulings and notes moved verbatim to [logs/0033.md](logs/0033.md) ("Moved from the plan"); the file
 > before the cut is at `a7fba72b`. **One rewrite follows brief 0's pick** (owner, 2026-12-04), to the phases still to
@@ -597,8 +597,7 @@ ADR-0028's Alternatives A to C and the backlog's "global lattice".
   - *Agreement under 99 %* at any pose is a stop before any pick.
   - If B is picked `far_field.draw` stays (A is then the arm that costs nothing when off); if A is picked it goes with
     the arm. An unpicked arm expires under the owner's rule of 2026-12-04, which the rewrite applies.
-- **The architect's expectation** is B on cost (the RENOIR's hit pass already misses its line with no far field);
-  stillness is unread for either arm. The numbers pick.
+- **Read 2026-12-05: no pick by the letter; the architect recommends A** (answer 10; the reasons in the readings log).
 
 ### Briefs 1b, 4a, 4b, 6 and 7 under each outcome
 
@@ -742,6 +741,12 @@ adapter fits only at the low end: Portable's two levels are the lever.
    runs.
 9. **2026-12-04 (owner).** Brief 0 starts beside Plan 0129 once Plan 0132 merges; one rewrite of this plan after brief
    0's pick.
+10. **2026-12-05 (architect; the owner confirms).** Brief 0's rules fired on noise: both stillness exclusions are one
+    level-2 region of 5 to 12 pixels a frame, and the 3.0 ms bar is missed with no far field (3.65 to 4.46 ms). Set
+    aside, stillness ties and time splits by pose. **Which arm draws the far field? (1) A, the march, recommended:** at
+    most 12 % over the no-far-field hit pass at every pose, one representation, reflections see it; arm B and ADR-0095
+    go. (2) B, the raster: 0.74 to 0.91 of A at vista and forest, 1.21 to 1.31 at the grazing pose, 55 MB lighter. (3)
+    Both to Phase 9's window. The rewrite follows the answer; its list is in the log ("The architect's pick").
 
 ## Amendments
 
@@ -760,6 +765,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-03 | architect | all | Plan 0125's names (`LodSettings`, `GpuWorldConfig`, `MirrorWindow`). |
 | 2026-12-04 | owner | brief 0 | Brief 0 beside Plan 0129; one rewrite after its pick. |
 | 2026-12-04 | architect | all | The cut to the plan cap: errata folded, the world half's text to the readings log. |
+| 2026-12-05 | architect | brief 0 | Brief 0 read; the pick rules set aside as noise-fired; A recommended, the owner's question in answer 10. |
 
 ## Implementation log
 

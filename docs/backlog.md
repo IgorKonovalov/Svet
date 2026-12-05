@@ -293,6 +293,15 @@ form (the frames pass, the scenes for its readings) in the archive.
 
 ## Performance and the frame
 
+### The hit pass with no far field reads over its 3.0 ms line outdoors on the RTX (2026-12-05)
+
+Plan 0033's brief 0 read the hit pass with the far field off at 3.65 to 4.46 ms on the RTX 3080
+Laptop at Floor 1920 x 1080 (vista, outside and forest, `5524ba0e`; `docs/plans/logs/0033.md`),
+against section 2's "met" at 2.33 and 1.21 ms (`f8cbcb2d`, other poses). Not the far field's
+cost: the near march holds it. It would take a re-read at the old poses and a profiler diff to
+say whether the pass grew or the poses differ. Pick up at Plan 0129's close or Plan 0033's
+brief 8b, whichever reads the hit pass first.
+
 ### A LOD chunk is a full generation, mipped: the LOD shell from the coarse path (2026-12-02)
 
 From [the loading review](reviews/2026-12-02-loading-and-black-trunks.md), Finding 3. Each LOD
