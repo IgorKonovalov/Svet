@@ -82,8 +82,8 @@ Facts the design uses:
 - **Two lit media the owner tunes** (owner, 2026-12-04; targets and sources in
   [the reference](../references/aerial-perspective-and-mist.md)). The far fit is removed: it replaced a far hit with the
   sky behind it, which is transparency. Both media are `c T + S` and are scene input on `Sky`, like the atmosphere (a
-  game drives them by time of day and weather), not settings rows. They bind nothing new: the sky uniform's `fog` and
-  `far_fit_start` words carry them.
+  game drives them by time of day and weather), not settings rows. They bind nothing new: the sky uniform's `haze` word
+  and `mist` vector carry them, in its old padding.
   - **Distance haze.** `Sky::haze: f32` (1 is physical) multiplies the Mie scattering and extinction inside
     `sky_aerial.wgsl`'s march only. The sun's own path and the sky LUTs stay physical, so a low sun keeps its warm light
     and the haze takes it through the Mie phase the march already has. A far hit converges on the haze's colour.
@@ -233,7 +233,7 @@ A name here is a contract; `dev` may add to it and does not rename it without an
   type, A unused and 0. Plan 0036 drives G through `CloudWeather::precipitation` or a supplied map. No glow slot.
 - **WGSL.** `cloud_segment` (the shell's ray segment), `cloud_sun_transmittance(p)` and `cloud_sky_radiance(d)` in
   `cloud_light.wgsl`, and the `media` section of `composite.wgsl` with its far-to-near order: aerial perspective,
-  clouds, then a later medium's term.
+  the ground mist, clouds, then a later medium's term.
 - **Passes.** `sky_aerial`, `clouds`, `cloud_reconstruct` and `cloud_shadow` in `FRAME_PASSES`; the cloud buffer's front
   depth and mean depth per texel, for a plan that draws behind or in front of cloud.
 - **Miss pixels.** A plan that draws on miss pixels behind the clouds (stars, an aurora) adds its radiance to `c` before
@@ -437,6 +437,7 @@ set on 5e's stills (2026-12-05): "haze and mist also good".** Brief 5e's text is
 
 **The part review and the merge (no phase).** A fresh architect session reviews the set (d143c162 to 5f's tip) by the
 close review's lenses and proposes the caps' raise; no close ceremony, as Plan 0033's world half. Then the merge.
+**Done 2026-12-05 at c5ed7e17: clean** (gate 1905 of 1905; five caps raised; two minors and a nit to a fix pass; log).
 
 **Brief 5g (Owner skill: dev; on main after that merge, a chore beside any lane): the README's dawn pictures.**
 - **What:** The owner, 2026-12-05: "we should add some of this misty forest and sunrise into readme pics". Two stills
@@ -746,6 +747,7 @@ An amendment rewrites its phase in place and leaves a row here; its reasoning is
 | 2026-12-04 | owner | 5a-w, 5d | Run 2's verdict: the dawn mist and haze 1000 kept, "tied to time and optional"; the bug "haze is visible inside cave or over the walls". Brief 5d adds the enclosure weight, the sun curve, the defaults, and removes the unpicked presets. |
 | 2026-12-05 | orchestrator (stills by eye, the window waived) | 5d, 5e | 5d's cave, dawn and noon pass; the canyon fails against the owner's photo (a cold flat wash: the default mist) and the tunnel shows a checker (the hit's share times 8). Brief 5e keeps the default mist to the forest scene and makes the hit's share a ramp. |
 | 2026-12-05 | owner | 5e, 5f, 5g | 5e's stills pass: "haze and mist also good"; "add some of this misty forest and sunrise into readme pics". Brief 5f readies the set for main (a golden, the unpicked arms out, the budgets), a part review and the merge follow, brief 5g adds the two README stills on main. |
+| 2026-12-05 | architect (part review) | Decision, Interface | The media's uniform words are `haze` and `mist` (not `fog`, `far_fit_start`); the mist sits between the aerial perspective and the clouds. |
 
 ## Implementation log
 

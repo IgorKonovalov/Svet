@@ -3,13 +3,13 @@
   "budgets": {
     "flythrough flags": {
       "base": 212,
-      "cap": 214,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 216,
+      "raised": "2026-12-05 Plan 0035's brief 5 set: the aerial perspective, the haze and the ground mist (--aerial, --mist, the aerial row), recommended at the 0035 part review, owner to confirm; over Plan 0124's raise of the same day (owner), which Plan 0133 takes back"
     },
     "render settings rows": {
       "base": 99,
-      "cap": 101,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 102,
+      "raised": "2026-12-05 Plan 0035's brief 5 set: the aerial perspective, the haze and the ground mist (--aerial, --mist, the aerial row), recommended at the 0035 part review, owner to confirm; over Plan 0124's raise of the same day (owner), which Plan 0133 takes back"
     },
     "Lighting fields": {
       "base": 40,
@@ -22,13 +22,13 @@
     },
     "WGSL code lines": {
       "base": 8079,
-      "cap": 8191,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 8395,
+      "raised": "2026-12-05 Plan 0035's brief 5 set: the aerial perspective, the haze and the ground mist (--aerial, --mist, the aerial row), recommended at the 0035 part review, owner to confirm; over Plan 0124's raise of the same day (owner), which Plan 0133 takes back"
     },
     "code lines: apps/flythrough": {
       "base": 52626,
-      "cap": 52830,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 53016,
+      "raised": "2026-12-05 Plan 0035's brief 5 set: the aerial perspective, the haze and the ground mist (--aerial, --mist, the aerial row), recommended at the 0035 part review, owner to confirm; over Plan 0124's raise of the same day (owner), which Plan 0133 takes back"
     },
     "code lines: apps/flythrough/logic": {
       "base": 530,
@@ -74,8 +74,8 @@
     },
     "code lines: crates/svet-render": {
       "base": 40261,
-      "cap": 40790,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 40958,
+      "raised": "2026-12-05 Plan 0035's brief 5 set: the aerial perspective, the haze and the ground mist (--aerial, --mist, the aerial row), recommended at the 0035 part review, owner to confirm; over Plan 0124's raise of the same day (owner), which Plan 0133 takes back"
     },
     "code lines: crates/svet-script-wasm": {
       "base": 1011,
