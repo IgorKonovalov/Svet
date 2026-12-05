@@ -210,7 +210,7 @@ struct PairRow {
 struct SrcRow {
     moved: u64,
     coarse: u64,
-    word: [u64; 7],
+    word: [u64; support::defects::SOURCE_WORDS],
     switched: u64,
     crossed: u64,
     by: [u64; 3],
@@ -302,7 +302,7 @@ fn state_line(name: &str, rows: &[PairRow]) -> String {
         }
         let m = s.moved.max(1) as f64;
         let pct = |v: u64| 100.0 * v as f64 / m;
-        let words: Vec<String> = (0..7)
+        let words: Vec<String> = (0..support::defects::SOURCE_WORDS)
             .filter(|&k| s.word[k] > 0)
             .map(|k| format!("{} {:.0} %", SOURCE_NAMES[k], pct(s.word[k])))
             .collect();

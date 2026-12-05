@@ -197,12 +197,14 @@ fn no_ray_fade(t: f32, hp: vec4<f32>, accepted: bool, cap: f32) -> vec2<f32> {
 const FADE_EPS: f32 = 1.0 / 255.0;
 
 // The sky term's source at a hit, a reading's word (COUNT_STORE only), added to the moments'
-// w as `source / 16` (`source_fraction`): every reader of that w compares it against 0.5 or
+// w as `source / 32` (`source_fraction`): every reader of that w compares it against 0.5 or
 // 1.5, which a fraction under 0.5 leaves as it was. SOURCE_NONE: no store face, an entity or
 // the sky off; RECORD: the face's own cell holds a fresh record (no ray); RECORD_STALE: it
 // holds one marked stale (the ray cast); OWN_SUMMARY and COLUMN: no record, the prior's value
 // from the chunk's own summary or the column held (`store_sky_fallback`; no ray); NO_VALUE: no
-// record and no prior's value (the ray cast); MISMATCH: a prior's value where the ray was cast.
+// record and no prior's value (the ray cast); MISMATCH: a prior's value where the ray was cast;
+// LEVEL1, LEVEL2 and HORIZON: a held arm's value from that step of its chain
+// (`no_record_value`; no ray). Words 7 and 11 are unused.
 const SOURCE_NONE: u32 = 0u;
 const SOURCE_RECORD: u32 = 1u;
 const SOURCE_RECORD_STALE: u32 = 2u;
@@ -210,10 +212,16 @@ const SOURCE_OWN_SUMMARY: u32 = 3u;
 const SOURCE_COLUMN: u32 = 4u;
 const SOURCE_NO_VALUE: u32 = 5u;
 const SOURCE_MISMATCH: u32 = 6u;
+const SOURCE_LEVEL1: u32 = 8u;
+const SOURCE_LEVEL2: u32 = 9u;
+const SOURCE_HORIZON: u32 = 10u;
+// The divisor of the word in the moments' w (`source_fraction`).
+const SOURCE_SCALE: f32 = 32.0;
 
-// The source word of face `face` of voxel `v`: `record` its own cell holds a record, `chained`
-// the chain gave a value, `ray` the light pass cast the sky ray there.
-fn sky_source(head: StoreHead, v: vec3<i32>, face: u32, record: bool, chained: bool, ray: bool) -> u32 {
+// The source word of face `face` of voxel `v` at hit `p` with face normal `nf`: `record` its
+// own cell holds a record, `chained` the prior gave a value, `ray` the light pass cast the sky
+// ray there.
+fn sky_source(head: StoreHead, v: vec3<i32>, face: u32, p: vec3<f32>, nf: vec3<f32>, record: bool, chained: bool, ray: bool) -> u32 {
     if (record) {
         return select(SOURCE_RECORD, SOURCE_RECORD_STALE, ray);
     }
@@ -221,8 +229,10 @@ fn sky_source(head: StoreHead, v: vec3<i32>, face: u32, record: bool, chained: b
         if (ray) {
             return SOURCE_MISMATCH;
         }
-        return select(SOURCE_COLUMN, SOURCE_OWN_SUMMARY,
-            store_summary_sky(head, v >> vec3<u32>(6u), face).y > 0.0);
+        if (store_summary_sky(head, v >> vec3<u32>(6u), face).y > 0.0) {
+            return SOURCE_OWN_SUMMARY;
+        }
+        return u32(no_record_value(head, v >> vec3<u32>(6u), face, p, nf).y);
     }
     return SOURCE_NO_VALUE;
 }
@@ -231,32 +241,177 @@ fn source_fraction(source: u32, on_entity: bool) -> f32 {
     if (!COUNT_STORE || on_entity) {
         return 0.0;
     }
-    return f32(source) / 16.0;
+    return f32(source) / SOURCE_SCALE;
+}
+
+// The no-record sky arm (`Lighting::no_record_sky`, ADR-0103): `params.lighting2` bits 7 to 9.
+// Any other arm is `parents`.
+const NO_RECORD_BINARY: u32 = 0u;
+// The most a covered face's no-record value from summaries reads (`no_record_value`).
+const COVER_CAP: f32 = 0.15;
+
+fn no_record_arm() -> u32 {
+    return (params.lighting2 >> LIGHTING2_NO_RECORD_SHIFT) & 7u;
+}
+
+// Whether a no-record face holds its arm's value with no sky ray (`NoRecordHold::Held`).
+fn no_record_held() -> bool {
+    return (params.lighting2 & LIGHTING2_NO_RECORD_HELD) != 0u;
+}
+
+// The record at word `rec`'s sky visibility for `face` in x, with a 1 in y; 0 where its mask
+// lacks the direction, it was baked with no sky (VIS_BAKED clear) or is SKY_STALE.
+fn record_sky(rec: u32, face: u32) -> vec2<f32> {
+    if (((store[rec + 6u] >> (16u + face)) & 1u) == 0u
+        || (store[rec + VIS_WORD + 1u] & VIS_BAKED) == 0u
+        || (store[rec + VIS_WORD + 1u] & SKY_STALE) != 0u) {
+        return vec2<f32>(0.0);
+    }
+    let byte = (store[rec + VIS_WORD + face / 4u] >> (8u * (face % 4u))) & 255u;
+    return vec2<f32>(f32(byte) / 255.0, 1.0);
+}
+
+// The first word of the level-`level` (1 or 2) parent record over chunk `c`
+// (`bake::ParentTable`): after the chunk table, level 1 over cells of 2 chunks a side,
+// `(size + 1) / 2 + 1` cells a side from the window origin's cell, then level 2 over 4,
+// `(size + 3) / 4 + 1`; cells world-aligned. 0 outside the table.
+fn parent_record_at(head: StoreHead, c: vec3<i32>, level: u32) -> u32 {
+    let first = STORE_TABLE + u32(head.size.x * head.size.y * head.size.z);
+    let s1 = ((head.size + vec3<i32>(1)) >> vec3<u32>(1u)) + vec3<i32>(1);
+    var base = first;
+    var side = s1;
+    if (level == 2u) {
+        base = first + u32(s1.x * s1.y * s1.z) * BRICK_WORDS;
+        side = ((head.size + vec3<i32>(3)) >> vec3<u32>(2u)) + vec3<i32>(1);
+    }
+    let w = (c >> vec3<u32>(level)) - (head.origin >> vec3<u32>(level));
+    if (any(w < vec3<i32>(0)) || any(w >= side)) {
+        return 0u;
+    }
+    return base + u32(w.x + side.x * (w.y + side.y * w.z)) * BRICK_WORDS;
+}
+
+// Whether chunk `c` holds a block whose summary is SKY_STALE (a dig's job queued): its faces
+// keep the sky ray under every arm.
+fn summary_stale(head: StoreHead, c: vec3<i32>) -> bool {
+    let block = store_table(head, c) & ~TABLE_COARSE;
+    return block != 0u && (store[block + STORE_SUMMARY_AT + VIS_WORD + 1u] & SKY_STALE) != 0u;
+}
+
+// The no-record arm's sky visibility for face `face` of a voxel of chunk `c` (hit `p`, face
+// normal `nf`) in x, its source word (`SOURCE_*`) in y, the chunk's own summary not consulted:
+// `binary` the column test (`column_estimate`); `parents` the level-1 and level-2 parents'
+// records, then the graded horizon (`horizon_sky`). A value from a parent's record is at most
+// COVER_CAP where the face is covered (its hit lifted SEED_LIFT along `nf` under its own
+// column's top, the test `horizon_sky` makes): a summary is one mean by direction over its
+// cell, so a roof's upper face and the floor under it count alike.
+fn no_record_value(head: StoreHead, c: vec3<i32>, face: u32, p: vec3<f32>, nf: vec3<f32>) -> vec2<f32> {
+    let arm = no_record_arm();
+    if (arm == NO_RECORD_BINARY) {
+        return vec2<f32>(column_estimate(p, nf), f32(SOURCE_COLUMN));
+    }
+    let cap = select(1.0, COVER_CAP, under_own_column(p + nf * SEED_LIFT));
+    for (var level = 1u; level <= 2u; level++) {
+        let rec = parent_record_at(head, c, level);
+        if (rec != 0u) {
+            let r = record_sky(rec, face);
+            if (r.y > 0.0) {
+                return vec2<f32>(min(r.x, cap), f32(SOURCE_LEVEL1 + level - 1u));
+            }
+        }
+    }
+    return vec2<f32>(horizon_sky(p, nf), f32(SOURCE_HORIZON));
+}
+
+// The graded column horizon (ADR-0103; `horizon.rs` mirrors it): the bake's estimator, the
+// cosine-weighted share about face normal `nf` of the directions above the horizontal and
+// above the column map's horizon, read on HORIZON_AZIMUTHS azimuths `phi_k = 2 pi k / N` from
+// the hit `p` lifted SEED_LIFT voxels along `nf` (`column_horizon_tan`), each azimuth's
+// horizon `t_k` (at least 0) standing for its sector of width `2 pi / N`. An up face reads the
+// mean of `cos^2 t_k`; a vertical face `sum_k W_k (pi / 4 - t_k / 2 - sin(2 t_k) / 4) / pi`,
+// `W_k` the integral of `max(0, cos)` of the azimuth from the face's normal over the sector
+// (an azimuth of weight 0 is not walked); a down face, and a lifted point under its own
+// column's top, 0.
+fn horizon_sky(p: vec3<f32>, nf: vec3<f32>) -> f32 {
+    if (nf.z < -0.5) {
+        return 0.0;
+    }
+    let q = p + nf * SEED_LIFT;
+    if (under_own_column(q)) {
+        return 0.0;
+    }
+    let up = nf.z > 0.5;
+    let n = f32(HORIZON_AZIMUTHS);
+    let half = PI / n;
+    let phi_n = atan2(nf.y, nf.x);
+    var sum = 0.0;
+    for (var k = 0u; k < HORIZON_AZIMUTHS; k++) {
+        let phi = 2.0 * PI * f32(k) / n;
+        var w = 2.0 * half;
+        if (!up) {
+            // The azimuth from the normal, wrapped to [-pi, pi].
+            let d = phi - phi_n - 2.0 * PI * round((phi - phi_n) / (2.0 * PI));
+            w = sin(clamp(d + half, -0.5 * PI, 0.5 * PI)) - sin(clamp(d - half, -0.5 * PI, 0.5 * PI));
+            if (w <= 1.0e-6) {
+                continue;
+            }
+        }
+        let t = max(atan(column_horizon_tan(q, vec2<f32>(cos(phi), sin(phi)))), 0.0);
+        if (up) {
+            sum += w * cos(t) * cos(t) / (2.0 * PI);
+        } else {
+            sum += w * (0.25 * PI - 0.5 * t - 0.25 * sin(2.0 * t)) / PI;
+        }
+    }
+    return clamp(sum, 0.0, 1.0);
 }
 
 // A landing's switch of source fades (`Params::history` bit 4, `Lighting::source_fade`; ADR-0076
 // rule 3): a face whose sky term comes from its own cell's record with no ray, at a pixel that
 // takes no light history, shows `term` (the record's baked term) mixed from what it showed
-// before its chunk held a block, the column's answer at the hit lifted along `n`
-// (`column_estimate`) times the sky's irradiance about the shading normal, by `(d + 1) /
-// FADE_F`, `d` the frames since the chunk's first block landed (its block's word at
+// before its chunk held a block (`no_record_before`: a held arm's value, else the column's
+// answer at the hit lifted along `n`) times the sky's irradiance about the shading normal, by
+// `(d + 1) / FADE_F` (`source_fade_weight`), `d` the frames since the chunk's first block landed (its block's word at
 // STORE_LANDED_AT, that frame plus one; 0 none); `term` alone from FADE_F frames on, with no
 // word, or with the bit clear.
 fn source_faded(term: vec3<f32>, head: StoreHead, v: vec3<i32>, rec: HitRecord, n: vec3<f32>) -> vec3<f32> {
-    if ((params.history & 16u) == 0u) {
+    let w = source_fade_weight(head, v);
+    if (w >= 1.0) {
         return term;
+    }
+    let before = no_record_before(head, v, rec, n) * sky_open_by_normal(rec.n);
+    return mix(before, term, w);
+}
+
+// `source_faded`'s weight of the record at voxel `v`'s chunk: `(d + 1) / FADE_F` inside its
+// block's fade, else 1.
+fn source_fade_weight(head: StoreHead, v: vec3<i32>) -> f32 {
+    if ((params.history & 16u) == 0u) {
+        return 1.0;
     }
     let block = store_table(head, v >> vec3<u32>(6u)) & ~TABLE_COARSE;
     if (block == 0u) {
-        return term;
+        return 1.0;
     }
     let w = store[block + STORE_LANDED_AT];
     let d = params.frame - (w - 1u);
     if (w == 0u || d >= u32(FADE_F) - 1u) {
-        return term;
+        return 1.0;
     }
-    let before = column_estimate(rec.p, n) * sky_open_by_normal(rec.n);
-    return mix(before, term, f32(d + 1u) / FADE_F);
+    return f32(d + 1u) / FADE_F;
+}
+
+// The sky visibility a face showed before its chunk's first block landed, for the landing's
+// fade (`source_faded`): under a held arm its value at hit `rec` lifted along `n` with the
+// chunk's own summary not consulted (`no_record_value`), else the column's (`column_estimate`).
+fn no_record_before(head: StoreHead, v: vec3<i32>, rec: HitRecord, n: vec3<f32>) -> f32 {
+    if (!no_record_held()) {
+        return column_estimate(rec.p, n);
+    }
+    // The hit face's direction: `n` is its face normal.
+    let a = select(select(2u, 1u, abs(n.y) > 0.5), 0u, abs(n.x) > 0.5);
+    let face = 2u * a + select(0u, 1u, n[a] > 0.0);
+    return no_record_value(head, v >> vec3<u32>(6u), face, rec.p, n).x;
 }
 
 // A dig holds its light (`Params::history` bit 5, `Lighting::dig_hold`; ADR-0082 with no light

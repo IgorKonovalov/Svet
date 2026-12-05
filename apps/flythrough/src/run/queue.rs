@@ -646,9 +646,8 @@ impl Run {
             let d2: f32 = (0..3).map(|k| (h[k] - eye[k]).powi(2)).sum();
             if d2.sqrt() >= far_voxels {
                 far += 1;
-                // The moments' w: the kind plus the source word over 16; word 1 is `record`.
-                let word = ((m[3] - m[3].floor()) * 16.0).round() as u8;
-                far_baked += usize::from(word == 1);
+                let word = svet_render::debug::source_word(m[3]);
+                far_baked += usize::from(word == svet_render::debug::SOURCE_RECORD);
             }
         }
         let n = hits.len().max(1) as f64;
@@ -726,7 +725,7 @@ impl Run {
             );
             self.queue.line_class = (st.class_samples, st.class_ms);
             println!(
-                "bake queue: at {:.1} s, frame {}, depth {}, jobs {}, waiting reach {} lights {}, baked {} (+{} in {:.1} s, {} from the workers), {:.3e} samples/s, slice p50 {:.2} max {:.2} ms over {} submits, {:.1} ns a sample (price {:.2} ms a dispatch + {:.1} ns), fading {}, coarse {} chunks, {}, eye {:.0} {:.0} {:.0}, step CPU p50 {:.3} max {:.3} ms, provisional {} (opened {}, catch-ups {}), key {} (landed {}), zero by rule {} (re-listed {}) border re-listed {}, sealed by the workers {} ({} shells, {} B), {}, {}",
+                "bake queue: at {:.1} s, frame {}, depth {}, jobs {}, waiting reach {} lights {}, baked {} (+{} in {:.1} s, {} from the workers), {:.3e} samples/s, slice p50 {:.2} max {:.2} ms over {} submits, {:.1} ns a sample (price {:.2} ms a dispatch + {:.1} ns), fading {}, coarse {} chunks, {}, eye {:.0} {:.0} {:.0}, step CPU p50 {:.3} max {:.3} ms, provisional {} (opened {}, catch-ups {}, cleared {}), key {} (landed {}), zero by rule {} (re-listed {}) border re-listed {}, sealed by the workers {} ({} shells, {} B), {}, {}",
                 t / 1e3,
                 self.frame,
                 st.depth,
@@ -755,6 +754,7 @@ impl Run {
                 st.provisional,
                 st.provisional_opened,
                 st.provisional_requeued,
+                st.provisional_cleared,
                 st.keys,
                 st.keys_baked,
                 st.zeroed,
