@@ -834,9 +834,18 @@ From [Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-
   33), `gpu_wobble::the_far_moves_no_worse_than_the_before` (hold +30: 98.77 % against 97.58 %
   + 1). Triaged in [the soak failures triage](reviews/2026-12-04-soak-failures-triage.md)
   (2026-12-04): all three passed CI's weekly soak at `11e4ee5a` and share the forest of seed 1,
-  re-planted in the window (Plans 0116 and 0122); none is attributed yet. **Pick up:** that
-  review's `chore-soak-forest` lane, first the pair at `c0aee08f` and `6e4cfba7`; its owner
-  questions 1 and 2 wait on the pair.
+  re-planted in the window (Plans 0116 and 0122). `chore-soak-forest` attributed all three to
+  `6e4cfba7` and restated the turn and the wobble; the fresh hole is still red. **Pick up:**
+  "The fresh hole's pose rules" in [the chore's log](plans/logs/chore-soak-forest.md) (owner,
+  2026-12-05: the architect sets the pose's rules; no looser bar).
+  - **The forest's spawn now whitens a fresh hole on lavapipe** (A's white over 8 levels
+    1.68 % against 0.07 % before the re-planting, the size `DigEstimate::Surface` read). The
+    test moves to a pose that frames the old conditions, so the spawn's own look is undefended
+    and nobody has looked at it in a window. **Pick up:** once the rules' step 1 names the
+    input that carries the white, an owner look at the spawn's dig at `--sun 10,180`.
+  - **`the_forest_after_a_turn`'s pose (`TURN_EYE`) has criteria in the log but no assertion**:
+    a re-planting would fail it as a bar miss again. **Pick up:** the fresh hole's
+    `above_frame` pattern, when that test is next open.
 - **The lavapipe threads' question stays open** (three against two; the owner's): the gate's
   wall is the lavapipe group's serial sum over its two threads.
 - **`--sky-anchor-floor` takes decimals only** (`0.0625`, not `1/16`), while ADR-0081 and the

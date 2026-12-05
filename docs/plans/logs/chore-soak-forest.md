@@ -164,3 +164,101 @@ change; undrained +60 picks 4.57 %, before 13.95 %; far 5.3 % of the display.
 is not restated: the one pose the old scene's footprint criteria pick in today's forest fails
 A's white bar (2.73 % against 0.10 %), worse than the spawn's 1.68 %. It stays red under its
 soak mark. The owner's (b) or (c), or criteria the architect names, are its next step.
+
+### The fresh hole's pose rules (architect, 2026-12-05; the dev brief)
+
+**The owner's answers (2026-12-05).** (1) The fresh-hole test is neither loosened nor left red:
+the architect sets the rules its pose is chosen by, below. (2) `.github/workflows/soak.yml`
+(the manual soak dispatch) stays.
+
+**What the test measures** (read from `flicker.rs`, `dig_line.rs` and `bake/held.rs` at
+`3828cd6c`). For the display pixels of a fresh hole, from each dig's frame to its ring-1
+landing plus `DIG_FADE`, the record the edit wrote on the CPU (`held_cells`,
+`DigEstimate::Depth`) against the pixel's own `before` and `after`. That record is the removed
+surface's up visibility (the nearest record above the cell, else the chunk's summary, else no
+base and 0) times `depth_form` of the rays that reach the base's height; the key light has
+`KEY_BAKED` clear, so the sun on a held face is the column map's horizon, not a bake. White is
+the held value over both `before` and `after`. So the figure has inputs that are the scene's
+and the queue's, not the mechanism's: whether the dig's chunk held a record when the edit came,
+the sky over the hole, and whether the sun at `10,180` reaches the hole's ground before, on the
+held faces, and after the landing.
+
+**Why the re-planting broke it.** The pose is the spawn (from `OutdoorSource` alone), so the
+eye, the view (100 % ground) and the dig's box did not move; the trees about them did (the
+footprint's sky 14.2 % -> 27.1 %, the turn test's sunlit floor at the same spawn 4.2 % ->
+25.2 %, the reference dig's landing D+4 -> D+1, which says the dig's chunk bakes in a quarter
+of the frames). A's white over 8 levels went 0.07 % -> 1.68 %, the size `DigEstimate::Surface`
+read at the old pose (1.89 %, `docs/plans/logs/0105.md`, Phase 7a). The step-2 search matched
+the view and the footprint's sky only, and its pose failed (2.73 %) with the reference still at
+D+1: those two conditions are shown not to be the frame. **Not read:** which input carries the
+white. The sun on the hole is the leading guess (a guess: nothing read it at `10,180`; the
+unrun print is in `live/scratch_spawn.rs`).
+
+**Bars.** Unchanged, every one (`white_bar`, `RING_AT`, `RING_WORST`, `BLACK_32`, the 2 %
+clauses, the landing bounds). Nothing here shows a bar measured the wrong thing: each is a
+reading of the mechanism at one frame of the scene, and the rules restore that frame.
+
+#### The frame: five conditions, each a number read from the world or the queue
+
+| | condition | where it is read | the old scene (`c0aee08f`, the spawn) | band |
+|---|---|---|---|---|
+| F1 | the view holds ground only: no tree and no sky ray; the centre ray ends on grass | CPU, the step-2 census (64 x 36 rays) | 100 % ground, grass at 19.5 voxels | exact; the distance within 1 voxel |
+| F2 | every dig of A and B removes ground only, and no tree voxel stands within 16 voxels (`HELD_REACH`) of a dug box | CPU: the edits' per-material results on a copy of the world, the boxes dilated | to read | exact |
+| F3 | the sky open over the footprint (5 x 5 points, 96 cosine rays) | CPU, the step-2 census | 14.2 % | within 5 points |
+| F4 | the sun at `10,180` on the footprint: the share of its ground points a ray toward the sun leaves unoccluded, and the same for the centre's hit | CPU (`scratch_spawn.rs`' print) | to read | within 5 points; the centre's verdict exact |
+| F5 | the queue at the first waiting dig: the store's word for the dig's chunk in N - 1 (none, coarse, block), the dug cells' base by source (`HeldBase`: above, summary, none), and the reference dig's landing | GPU, one run of sequence A (the head line, the held trace, `Claims::land`) | to read; the reference D+4 | the word and the leading base source exact; the reference within 1 frame |
+
+A condition is **binding** when its reading separates the passing frame from both failing ones
+(the spawn and `[-96, 784, 587]` on the tip). F1 and F3 are binding by the owner's pose and
+stay. F2, F4 and F5 are read first (step 1) and bind where they separate.
+
+#### Steps (dev)
+
+1. **Read F2, F4 and F5 at three frames:** `c0aee08f` at the spawn (pass), the tip at the
+   spawn (fail), the tip at `[-96, 784, 587]` (fail). F2 and F4 are CPU censuses at both
+   commits; F5 is one hold of sequence A at each frame (scratch prints, not committed). Table
+   in this log. **Stop, to the architect,** if none of the three separates the pass from both
+   fails: the frame is then not the scene's and the white is a code question.
+2. **Pick the pose by the binding conditions alone.** Candidates as in step 2's rig (a
+   16-voxel grid within 160 voxels of the spawn's column, then 320; the spawn's height over
+   the ground, heading and pitch). Keep those inside every CPU band; rank by the sum of each
+   condition's distance from the old value over its band; write the ranked list here before
+   any GPU run. Take them in rank order: the first whose F5 reads inside its band (one
+   sequence-A hold, bars not read) is the pose. **No candidate is dropped for a bar.** The
+   test's bars are then read once at that pose. A pose inside every band that misses a bar
+   stays red and goes to the architect with its figures: that is the mechanism, not the
+   planting.
+3. **The pose is one constant** (`ABOVE_EYE`, as `TURN_EYE`), which `line_run`'s scene `above`
+   and `above_rig` both take, so every reading on `above` moves with the test. Any other soak
+   test on `above` is run by name once at the new pose and its line logged; a red one goes to
+   the architect, no bar edited.
+4. **The frame is asserted, twice, from one function.** `above_frame` returns the first
+   condition out of its band as `the pose no longer frames <condition>: <read> against <old>
+   within <band>`.
+   - A CPU test in the gate tier (no device; expected under 5 s on the dev box, the census
+     read 0.2 to 1.3 s) asserts F1 to F4 on the generated forest, so a re-planting or a
+     scatter change fails the gate by name the day it lands.
+   - The soak test asserts F1 to F4 before it opens the device and F5 after sequence A's
+     run, before any bar. A bar miss can then only mean the mechanism.
+5. The test's doc comment names the frame (the five conditions) in place of "the forest's
+   spawn"; the comment carries the mechanism, the record is this log.
+
+**Done when** (behavioural):
+- Step 1's table is here and names the binding conditions.
+- `flicker::a_fresh_hole_holds_its_value_until_its_light_lands` passes by name on lavapipe
+  (`--run-ignored only`, the perf lock; about 180 to 320 s loaded, soak-marked as now) with
+  no bar constant changed (`git diff 3828cd6c` over `flicker.rs` and `dig_line.rs` shows none), its
+  `hole A` and `hole B` lines logged.
+- The bite: with `ABOVE_EYE` set to the spawn (scratch), the gate test and the soak test both
+  fail with `the pose no longer frames ...` naming a binding condition, the soak test before
+  any bar is read. Logged.
+- `node scripts/test-changed.mjs --profile quick` and `--clippy`, `cargo fmt --all --check`,
+  the file-size, test-tier, comment-hygiene, test-clock and budget scripts: exit 0.
+
+**What this removes.** Nothing: the spawn's pose is replaced, not kept beside the new one. It
+adds one helper and one CPU test (a guess: 80 to 120 test lines), the price of the gate naming
+the cause.
+
+**Not in this chore.** The turn test's criteria (`TURN_EYE`, step 2 above) get the same
+assertion later (backlog). What the spawn itself now shows on a fresh dig is a look question,
+not this test's (backlog).
