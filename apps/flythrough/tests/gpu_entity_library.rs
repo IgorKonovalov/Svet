@@ -46,19 +46,20 @@ fn instance_at(rec: &[[u16; 4]], i: usize) -> Option<u16> {
 #[test]
 fn two_models_draw_from_one_mirror() {
     let table = walker::with_walker(&showcase_materials());
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [3, 2, 1]),
         &UniformSource(ROCK),
         &table,
-    );
-    world
+    )
+    .into_writer();
+    writer
         .apply(&EditOp::box_(
             Fixed3([2, 2, 2].map(|v: i64| v * FIXED_ONE)),
             Fixed3([190, 126, 62].map(|v: i64| v * FIXED_ONE)),
             Mode::Carve,
         ))
         .expect("the box is resident");
-    let Some(mut rig) = rig_on(world, [W, H], None) else {
+    let Some(mut rig) = rig_on(writer, [W, H], None) else {
         return;
     };
     rig.frame.set_lighting(support::lights::box_lighting());
@@ -163,19 +164,20 @@ struct Marked {
 /// walker marked by `mark`.
 fn two_walkers(feet: [[f32; 3]; 2], mark: svet_render::Mark) -> Option<[Marked; 2]> {
     let table = walker::with_walker(&showcase_materials());
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [3, 2, 1]),
         &UniformSource(ROCK),
         &table,
-    );
-    world
+    )
+    .into_writer();
+    writer
         .apply(&EditOp::box_(
             Fixed3([2, 2, 2].map(|v: i64| v * FIXED_ONE)),
             Fixed3([190, 126, 62].map(|v: i64| v * FIXED_ONE)),
             Mode::Carve,
         ))
         .expect("the box is resident");
-    let mut rig = rig_on(world, [W, H], None)?;
+    let mut rig = rig_on(writer, [W, H], None)?;
     rig.frame.set_lighting(support::lights::box_lighting());
     let mut look = rig.frame.look();
     look.view = ViewMode::Albedo;
@@ -435,12 +437,14 @@ mod reading {
     #[ignore = "reading"]
     fn the_composite_cost_with_marks() {
         let table = walker::with_walker(&showcase_materials());
-        let world = World::generate(
+        let (mut writer, _residency) = World::generate(
             ChunkExtent::new([0, 0, 0], [3, 2, 1]),
             &UniformSource(ROCK),
             &table,
-        );
-        world
+        )
+        .into_writer();
+        let world = std::sync::Arc::clone(writer.world());
+        writer
             .apply(&EditOp::box_(
                 Fixed3([2, 2, 2].map(|v: i64| v * FIXED_ONE)),
                 Fixed3([190, 126, 62].map(|v: i64| v * FIXED_ONE)),

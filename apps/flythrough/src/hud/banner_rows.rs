@@ -1,7 +1,6 @@
 //! The start-up banner's rows of the mirror and the bake thread.
 
-/// The mirror's packing row of the HUD and the banner: `mirror pack inline` or
-/// `mirror pack workers`.
+/// The mirror's packing row of the HUD and the banner: `mirror pack inline` or `... workers`.
 pub fn mirror_pack_row(p: svet_render::Packing) -> String {
     format!("mirror pack {}", p.name())
 }

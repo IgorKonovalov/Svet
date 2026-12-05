@@ -32,8 +32,8 @@
 //! Edits fold into the far field through the *overlay*: [`Streamer::note_edits`] takes an
 //! edit's touched chunks and a worker builds each one's mips under the far field's rule, under
 //! the chunk's read lock. `poll` keeps the newest build per chunk, writes it over the cells of
-//! every resident clip chunk whose footprint holds the chunk ([`ClipChunk::patch`], which marks
-//! the written bricks dirty; [`StreamEvents::clip_patched`] names them), and writes it into
+//! every resident clip chunk whose footprint holds the chunk ([`ClipChunk::patch`];
+//! [`StreamEvents::clip_patched`] names them), and writes it into
 //! every clip chunk the coarse path answers before insertion, so a clip chunk regenerated
 //! after its eviction equals the patched one. An entry lives while its chunk is resident or
 //! held by persistence, which for an edited chunk is always; a chunk leaving residency
@@ -67,6 +67,8 @@ use crate::mips::ChunkMips;
 use crate::persist::{PersistConfig, Persisted, SpillError, SpillIo, StdIo, mips_bytes};
 use crate::source::WorldSource;
 use crate::store::{World, read};
+// The world's residency handle; this module's own `Residency` is the radii it keeps.
+use crate::writer::Residency as ResidencyHandle;
 use clip::ClipPlan;
 use residency::{Job, Key, Refocus, ResidencyPlan, shell_offsets};
 pub use workers::{ChunkPrep, Prepared};
@@ -569,9 +571,13 @@ impl Streamer {
         self.shared.wake.notify_one();
     }
 
-    /// Inserts every finished chunk and performs demotions and evictions. Never blocks on a
-    /// worker.
-    pub fn poll(&mut self, world: &World) -> StreamEvents {
+    /// Inserts every finished chunk and performs demotions and evictions, through the world's
+    /// `residency` handle. Never blocks on a worker.
+    pub fn poll(&mut self, residency: &mut ResidencyHandle) -> StreamEvents {
+        self.poll_world(residency.world())
+    }
+
+    fn poll_world(&mut self, world: &World) -> StreamEvents {
         let mut done = Vec::new();
         while let Ok(d) = self.results.try_recv() {
             done.push(d);
@@ -582,11 +588,12 @@ impl Streamer {
     /// Blocks until no job is queued or running, every result is applied and no eviction or
     /// demotion waits past [`EVICT_PER_POLL`]; returns what changed meanwhile. For tests and
     /// startup.
-    pub fn wait_idle(&mut self, world: &World) -> StreamEvents {
-        let mut events = self.poll(world);
+    pub fn wait_idle(&mut self, residency: &mut ResidencyHandle) -> StreamEvents {
+        let world: &World = residency.world();
+        let mut events = self.poll_world(world);
         loop {
             if self.plan.deferred() > 0 {
-                events.append(self.poll(world));
+                events.append(self.poll_world(world));
                 continue;
             }
             if self.plan.in_flight.is_empty()
@@ -790,6 +797,7 @@ impl Streamer {
                     } else {
                         // Wanted full again, or out of range: the mirror still holds the
                         // full chunk it had, so report it gone.
+                        world.store.feed.gone(coord);
                         self.plan.unset_resident(coord);
                         ev.evicted.push(coord);
                         requeue.push(coord);
@@ -911,7 +919,8 @@ impl Streamer {
                 }
                 map.insert(coord, chunk);
                 self.plan.set_resident(coord, Tier::Full);
-                world.remove_lod(coord);
+                // A promotion: the insert moved the chunk's index entry to `Full`.
+                world.drop_lod(coord);
             }
             for &(coord, tier) in &evict {
                 if tier == Tier::Full {
@@ -924,7 +933,7 @@ impl Streamer {
                 self.plan.unset_resident(coord);
             }
             for &coord in &demote {
-                if let Some(chunk) = map.remove(coord) {
+                if let Some(chunk) = map.take(coord) {
                     demoting.push((coord, chunk));
                 }
             }

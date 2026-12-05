@@ -147,7 +147,7 @@ pub const FAR: f32 = 88.0;
 
 /// Air over chunks `[0, 3)^3` with the stripe wall over y and z `[0, 192)`: material
 /// `BRIGHT` on even y, `DARK` on odd.
-pub fn stripe_world() -> World {
+pub fn stripe_world() -> std::sync::Arc<World> {
     let mut table = MaterialTable::new();
     for (name, albedo) in [("bright", 0.8f32), ("dark", 0.1)] {
         table.push(Material {
@@ -155,18 +155,20 @@ pub fn stripe_world() -> World {
             ..Material::named(name)
         });
     }
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [3, 3, 3]),
         &UniformSource(AIR),
         &table,
-    );
-    let fill = |y0: i64, y1: i64, m: u16| {
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let mut fill = |y0: i64, y1: i64, m: u16| {
         let op = EditOp::box_(
             Fixed3([WALL_X * FIXED_ONE, y0 * FIXED_ONE, 0]),
             Fixed3([(WALL_X + 2) * FIXED_ONE, y1 * FIXED_ONE, 192 * FIXED_ONE]),
             Mode::Fill(m),
         );
-        world.apply(&op).expect("the wall is resident");
+        writer.apply(&op).expect("the wall is resident");
     };
     for y in 0..192 {
         fill(y, y + 1, if y % 2 == 0 { BRIGHT } else { DARK });
@@ -492,10 +494,10 @@ pub fn fsr2_kind() -> UpscalerKind {
     UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings::default())
 }
 
-/// A radius-6 carve where the view axis of `camera` (looking +x) meets rock, applied to
-/// `world`: the carve's `aabb` and its distance along the axis in voxels.
+/// A radius-6 carve where the view axis of `camera` (looking +x) meets rock, applied through
+/// `writer`: the carve's `aabb` and its distance along the axis in voxels.
 pub fn carve_in_view(
-    world: &World,
+    writer: &mut WorldWriter,
     camera: &svet_render::Camera,
 ) -> ((VoxelCoord, VoxelCoord), f64) {
     let o = Fixed3(
@@ -504,7 +506,8 @@ pub fn carve_in_view(
             .to_array()
             .map(|c| (c * FIXED_ONE as f32) as i64),
     );
-    let hit = world
+    let hit = writer
+        .world()
         .raycast(o, [FIXED_ONE, 0, 0], 400 * FIXED_ONE)
         .expect("the view ray is in range")
         .expect("the view ray meets rock");
@@ -513,7 +516,7 @@ pub fn carve_in_view(
         6 * FIXED_ONE,
         Mode::Carve,
     );
-    let aabb = world
+    let aabb = writer
         .apply(&carve)
         .expect("the carve applies")
         .aabb
@@ -546,20 +549,22 @@ pub fn glass_table() -> (MaterialTable, MaterialId) {
 
 /// `translucent.png`'s scene: air over chunks `[0, 2)^3`, a rock wall at x `[44, 46)` and a
 /// glass slab at x `[36, 38)`, y and z `[56, 72)`; seen from [`translucent_camera`].
-pub fn translucent_world() -> World {
+pub fn translucent_world() -> std::sync::Arc<World> {
     let (table, glass) = glass_table();
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [2, 2, 2]),
         &UniformSource(0),
         &table,
-    );
-    let fill = |min: [i64; 3], max: [i64; 3], m: MaterialId| {
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let mut fill = |min: [i64; 3], max: [i64; 3], m: MaterialId| {
         let op = EditOp::box_(
             Fixed3(min.map(|v| v * FIXED_ONE)),
             Fixed3(max.map(|v| v * FIXED_ONE)),
             Mode::Fill(m),
         );
-        world.apply(&op).expect("the box is resident");
+        writer.apply(&op).expect("the box is resident");
     };
     fill([44, 0, 0], [46, 128, 128], flythrough::cave::ROCK);
     fill([36, 56, 56], [38, 72, 72], glass);
@@ -920,12 +925,14 @@ pub fn still_vein_flicker_with(
 ) -> Option<(f64, f64, Vec<u8>)> {
     assert!(kind.is_fsr2(), "the still vein renders at 1.5 under FSR 2");
     let source = scene_source();
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         source.extent,
         &source,
         &flythrough::with_emissive_ore(&flythrough::cave_materials()),
-    );
-    world.apply(&scene_carve(&world)).unwrap();
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    writer.apply(&scene_carve(&world)).unwrap();
     let output = [WIDTH, HEIGHT];
     let internal = svet_render::settings::RenderScale::OneHalf.internal(output);
     assert_eq!(internal, [213, 120]);

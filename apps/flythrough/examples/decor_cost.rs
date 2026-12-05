@@ -842,7 +842,8 @@ fn stream_to_idle<S: WorldSource + Send + Sync + 'static>(
     workers: usize,
     label: &str,
 ) {
-    let world = World::new(&outdoor_materials());
+    let (_, mut res) = World::new(&outdoor_materials()).into_writer();
+    let world = std::sync::Arc::clone(res.world());
     let mut streamer = Streamer::new(
         Arc::new(source),
         StreamConfig {
@@ -854,7 +855,7 @@ fn stream_to_idle<S: WorldSource + Send + Sync + 'static>(
     let spawn = hills.spawn(Spawn::Outside).0;
     let t = now();
     streamer.update(&[spawn]);
-    streamer.wait_idle(&world);
+    streamer.wait_idle(&mut res);
     let secs = (now() - t).as_secs_f64();
     let st = streamer.stats();
     let census = world.brick_census();
@@ -880,7 +881,7 @@ fn order(path: &str, workers: usize) {
         hills,
         log: Arc::clone(&log),
     };
-    let world = World::new(&outdoor_materials());
+    let (_, mut res) = World::new(&outdoor_materials()).into_writer();
     let mut streamer = Streamer::new(
         Arc::new(source),
         StreamConfig {
@@ -892,7 +893,7 @@ fn order(path: &str, workers: usize) {
     let spawn = hills.spawn(Spawn::Outside).0;
     let t = now();
     streamer.update(&[spawn]);
-    streamer.wait_idle(&world);
+    streamer.wait_idle(&mut res);
     let secs = (now() - t).as_secs_f64();
     let st = streamer.stats();
     let log = log.lock().expect("the log");

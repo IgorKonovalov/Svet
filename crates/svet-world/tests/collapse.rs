@@ -21,20 +21,21 @@ fn box_op(lo: [i32; 3], hi: [i32; 3], mode: Mode) -> EditOp {
 }
 
 /// One chunk of air with each part filled by a box op, in order.
-fn build(parts: &[([i32; 3], [i32; 3], MaterialId)]) -> World {
-    let world = World::generate(
+fn build(parts: &[([i32; 3], [i32; 3], MaterialId)]) -> WorldWriter {
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
         &UniformSource(AIR),
         &test_table(),
-    );
+    )
+    .into_writer();
     for &(lo, hi, m) in parts {
-        world.apply(&box_op(lo, hi, Mode::Fill(m))).unwrap();
+        writer.apply(&box_op(lo, hi, Mode::Fill(m))).unwrap();
     }
-    world
+    writer
 }
 
 /// Fixture `F`.
-fn fixture() -> World {
+fn fixture() -> WorldWriter {
     build(&[
         (FLOOR.0, FLOOR.1, 3),
         (PILLAR.0, PILLAR.1, 3),
@@ -50,9 +51,14 @@ fn params() -> SupportSettings {
     }
 }
 
-fn carve(world: &World, grid: &mut CoarseGrid, lo: [i32; 3], hi: [i32; 3]) -> Vec<CellChange> {
-    let r = world.apply(&box_op(lo, hi, Mode::Carve)).unwrap();
-    grid.update(world, &r)
+fn carve(
+    writer: &mut WorldWriter,
+    grid: &mut CoarseGrid,
+    lo: [i32; 3],
+    hi: [i32; 3],
+) -> Vec<CellChange> {
+    let r = writer.apply(&box_op(lo, hi, Mode::Carve)).unwrap();
+    grid.update(writer.world(), &r)
 }
 
 fn query(
@@ -82,11 +88,11 @@ fn slab_cells() -> Vec<CellCoord> {
 }
 
 /// The state after the pillar carve, its grid and the changes.
-fn carved() -> (World, CoarseGrid, Vec<CellChange>) {
-    let world = fixture();
-    let mut grid = CoarseGrid::build(&world);
-    let changes = carve(&world, &mut grid, PILLAR.0, PILLAR.1);
-    (world, grid, changes)
+fn carved() -> (WorldWriter, CoarseGrid, Vec<CellChange>) {
+    let mut writer = fixture();
+    let mut grid = CoarseGrid::build(writer.world());
+    let changes = carve(&mut writer, &mut grid, PILLAR.0, PILLAR.1);
+    (writer, grid, changes)
 }
 
 #[test]
@@ -103,7 +109,8 @@ fn cell_coords_round_trip_through_chunk_and_slot() {
 
 #[test]
 fn the_pillar_carve_changes_four_cells_from_512_to_0() {
-    let (world, _, changes) = carved();
+    let (writer, _, changes) = carved();
+    let world = std::sync::Arc::clone(writer.world());
     let _ = world;
     let cells: Vec<_> = changes.iter().map(CellChange::cell).collect();
     assert_eq!(
@@ -130,7 +137,7 @@ fn the_pillar_carve_changes_four_cells_from_512_to_0() {
 
 #[test]
 fn an_initial_sweep_of_the_fixture_finds_no_region() {
-    let world = fixture();
+    let world = std::sync::Arc::clone(fixture().world());
     let grid = CoarseGrid::build(&world);
     let mut all = Vec::new();
     for c in grid.chunks() {
@@ -149,7 +156,8 @@ fn an_initial_sweep_of_the_fixture_finds_no_region() {
 
 #[test]
 fn the_pillar_carve_leaves_the_slab_as_one_region_of_4608_voxels() {
-    let (world, grid, changes) = carved();
+    let (writer, grid, changes) = carved();
+    let world = std::sync::Arc::clone(writer.world());
     let regions = query(&world, &grid, params(), &changes);
     assert_eq!(
         regions,
@@ -163,9 +171,10 @@ fn the_pillar_carve_leaves_the_slab_as_one_region_of_4608_voxels() {
 
 #[test]
 fn a_floor_hole_finds_no_region_because_the_floor_is_boundary_anchored() {
-    let world = fixture();
+    let mut writer = fixture();
+    let world = std::sync::Arc::clone(writer.world());
     let mut grid = CoarseGrid::build(&world);
-    let changes = carve(&world, &mut grid, [8, 8, 0], [16, 16, 8]);
+    let changes = carve(&mut writer, &mut grid, [8, 8, 0], [16, 16, 8]);
     assert_eq!(changes.len(), 1);
     assert_eq!(changes[0].cell(), [1, 1, 0]);
     assert_eq!(query(&world, &grid, params(), &changes), []);
@@ -174,17 +183,18 @@ fn a_floor_hole_finds_no_region_because_the_floor_is_boundary_anchored() {
 #[test]
 fn a_second_pillar_holds_the_slab_until_it_is_carved_too() {
     let second = ([24, 24, 8], [32, 32, 40]);
-    let world = build(&[
+    let mut writer = build(&[
         (FLOOR.0, FLOOR.1, 3),
         (PILLAR.0, PILLAR.1, 3),
         (SLAB.0, SLAB.1, 3),
         (second.0, second.1, 3),
     ]);
+    let world = std::sync::Arc::clone(writer.world());
     let mut grid = CoarseGrid::build(&world);
-    let first = carve(&world, &mut grid, PILLAR.0, PILLAR.1);
+    let first = carve(&mut writer, &mut grid, PILLAR.0, PILLAR.1);
     assert_eq!(first.len(), 4);
     assert_eq!(query(&world, &grid, params(), &first), []);
-    let both = carve(&world, &mut grid, second.0, second.1);
+    let both = carve(&mut writer, &mut grid, second.0, second.1);
     assert_eq!(both.len(), 4);
     let regions = query(&world, &grid, params(), &both);
     assert_eq!(
@@ -199,7 +209,8 @@ fn a_second_pillar_holds_the_slab_until_it_is_carved_too() {
 
 #[test]
 fn a_region_over_the_cap_counts_as_supported() {
-    let (world, grid, changes) = carved();
+    let (writer, grid, changes) = carved();
+    let world = std::sync::Arc::clone(writer.world());
     let p = SupportSettings {
         max_region: 8,
         ..params()
@@ -214,9 +225,10 @@ fn a_region_over_the_cap_counts_as_supported() {
 
 #[test]
 fn a_thinned_pillar_cell_holds_or_drops_by_the_threshold() {
-    let world = fixture();
+    let mut writer = fixture();
+    let world = std::sync::Arc::clone(writer.world());
     let mut grid = CoarseGrid::build(&world);
-    let r = world
+    let r = writer
         .apply(&box_op([32, 32, 16], [40, 36, 24], Mode::Carve))
         .unwrap();
     assert_eq!(r.changed_from, [(3, 256)]);
@@ -258,7 +270,8 @@ fn a_thinned_pillar_cell_holds_or_drops_by_the_threshold() {
 
 #[test]
 fn explicit_and_indestructible_anchors_hold_the_slab() {
-    let (world, grid, changes) = carved();
+    let (writer, grid, changes) = carved();
+    let world = std::sync::Arc::clone(writer.world());
     let anchor = [CellCoord([5, 5, 5])];
     let regions = find_unsupported(
         &world,
@@ -270,12 +283,13 @@ fn explicit_and_indestructible_anchors_hold_the_slab() {
     assert_eq!(regions, []);
 
     // Material 4 is indestructible: one slab cell of it anchors the rest.
-    let world = build(&[
+    let mut writer = build(&[
         (FLOOR.0, FLOOR.1, 3),
         (PILLAR.0, PILLAR.1, 3),
         (SLAB.0, SLAB.1, 3),
     ]);
-    world
+    let world = std::sync::Arc::clone(writer.world());
+    writer
         .apply(&box_op(
             [40, 40, 40],
             [48, 48, 48],
@@ -283,23 +297,25 @@ fn explicit_and_indestructible_anchors_hold_the_slab() {
         ))
         .unwrap();
     let mut grid = CoarseGrid::build(&world);
-    let changes = carve(&world, &mut grid, PILLAR.0, PILLAR.1);
+    let changes = carve(&mut writer, &mut grid, PILLAR.0, PILLAR.1);
     assert_eq!(query(&world, &grid, params(), &changes), []);
 }
 
 #[test]
 fn boundary_anchors_off_lets_the_floor_go_and_a_missing_chunk_anchors() {
     // Two chunks side by side along x; the slab reaches into the second.
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [2, 1, 1]),
         &UniformSource(AIR),
         &test_table(),
-    );
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     for (lo, hi) in [FLOOR, PILLAR, ([24, 24, 40], [72, 48, 48])] {
-        world.apply(&box_op(lo, hi, Mode::Fill(3))).unwrap();
+        writer.apply(&box_op(lo, hi, Mode::Fill(3))).unwrap();
     }
     let mut grid = CoarseGrid::build(&world);
-    let changes = carve(&world, &mut grid, PILLAR.0, PILLAR.1);
+    let changes = carve(&mut writer, &mut grid, PILLAR.0, PILLAR.1);
     let off = SupportSettings {
         boundary_anchors: false,
         ..params()
@@ -344,13 +360,14 @@ fn boundary_anchors_off_lets_the_floor_go_and_a_missing_chunk_anchors() {
 
 /// The world's hash after building `parts` on a fresh fixture chunk.
 fn direct(parts: &[([i32; 3], [i32; 3], MaterialId)]) -> u64 {
-    build(parts).voxel_hash()
+    build(parts).world().voxel_hash()
 }
 
 #[test]
 fn the_carved_slab_drops_32_voxels_onto_the_floor() {
-    let (world, _, _) = carved();
-    let r = world.drop_region(&slab_cells(), 64).unwrap();
+    let (mut writer, _, _) = carved();
+    let world = std::sync::Arc::clone(writer.world());
+    let r = writer.drop_region(&slab_cells(), 64).unwrap();
     assert_eq!(
         r,
         DropResult {
@@ -365,7 +382,7 @@ fn the_carved_slab_drops_32_voxels_onto_the_floor() {
         world.voxel_hash(),
         direct(&[(FLOOR.0, FLOOR.1, 3), ([24, 24, 8], [48, 48, 16], 3)])
     );
-    let again = world.drop_region(&slab_cells(), 64).unwrap();
+    let again = writer.drop_region(&slab_cells(), 64).unwrap();
     assert_eq!(again.dropped, 0);
     assert_eq!(again.moved, []);
     assert_eq!(again, DropResult::default());
@@ -373,7 +390,8 @@ fn the_carved_slab_drops_32_voxels_onto_the_floor() {
 
 #[test]
 fn four_drops_of_ten_fall_10_10_10_2_and_end_where_one_drop_of_64_does() {
-    let (world, _, _) = carved();
+    let (mut writer, _, _) = carved();
+    let world = std::sync::Arc::clone(writer.world());
     // The slab's cells move with it: after each drop, the next call names the cells it fell to.
     // A drop of 10 leaves the slab straddling two cell layers, so the region is the cells
     // holding its voxels, read from the grid.
@@ -381,7 +399,7 @@ fn four_drops_of_ten_fall_10_10_10_2_and_end_where_one_drop_of_64_does() {
     let mut cells = slab_cells();
     let mut falls = Vec::new();
     for _ in 0..5 {
-        let r = world.drop_region(&cells, 10).unwrap();
+        let r = writer.drop_region(&cells, 10).unwrap();
         falls.push(r.dropped);
         grid.update(&world, &r.edit_result());
         cells = occupied_cells(&grid, [3, 3, 0], [5, 5, 7]);
@@ -389,8 +407,9 @@ fn four_drops_of_ten_fall_10_10_10_2_and_end_where_one_drop_of_64_does() {
     }
     assert_eq!(falls, [10, 10, 10, 2, 0]);
 
-    let (reference, _, _) = carved();
-    reference.drop_region(&slab_cells(), 64).unwrap();
+    let (mut reference_writer, _, _) = carved();
+    let reference = std::sync::Arc::clone(reference_writer.world());
+    reference_writer.drop_region(&slab_cells(), 64).unwrap();
     assert_eq!(world.voxel_hash(), reference.voxel_hash());
 }
 
@@ -412,9 +431,10 @@ fn occupied_cells(grid: &CoarseGrid, lo: [i32; 3], hi: [i32; 3]) -> Vec<CellCoor
 
 #[test]
 fn an_uneven_bottom_drops_by_the_stub_gap() {
-    let world = fixture();
+    let mut writer = fixture();
+    let world = std::sync::Arc::clone(writer.world());
     let mut grid = CoarseGrid::build(&world);
-    let changes = carve(&world, &mut grid, [32, 32, 8], [40, 40, 32]);
+    let changes = carve(&mut writer, &mut grid, [32, 32, 8], [40, 40, 32]);
     assert_eq!(changes.len(), 3);
     let regions = query(&world, &grid, params(), &changes);
     assert_eq!(regions.len(), 1);
@@ -424,7 +444,7 @@ fn an_uneven_bottom_drops_by_the_stub_gap() {
     assert_eq!(regions[0].cells, cells);
     assert_eq!(regions[0].counts, [(3, 5120)]);
 
-    let r = world.drop_region(&regions[0].cells, 64).unwrap();
+    let r = writer.drop_region(&regions[0].cells, 64).unwrap();
     assert_eq!(r.dropped, 24);
     assert_eq!(r.moved, [(3, 5120)]);
     assert_eq!(
@@ -444,29 +464,33 @@ fn an_uneven_bottom_drops_by_the_stub_gap() {
 #[test]
 fn a_drop_scanning_into_a_non_resident_chunk_changes_nothing() {
     // The floor's chunk is gone: chunk [0, 0, 0] alone stands on chunk [0, 0, -1], absent.
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
         &UniformSource(AIR),
         &test_table(),
-    );
-    world.apply(&box_op(SLAB.0, SLAB.1, Mode::Fill(3))).unwrap();
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    writer
+        .apply(&box_op(SLAB.0, SLAB.1, Mode::Fill(3)))
+        .unwrap();
     let before = world.voxel_hash();
     assert_eq!(
-        world.drop_region(&slab_cells(), 64),
+        writer.drop_region(&slab_cells(), 64),
         Err(EditError::NotResident(ChunkCoord([0, 0, -1])))
     );
     assert_eq!(world.voxel_hash(), before);
     // Within the chunk the slab falls 40 to the chunk's floor.
-    assert_eq!(world.drop_region(&slab_cells(), 40).unwrap().dropped, 40);
+    assert_eq!(writer.drop_region(&slab_cells(), 40).unwrap().dropped, 40);
     assert_eq!(
-        world.drop_region(&[CellCoord([0, 0, 8])], 4),
+        writer.drop_region(&[CellCoord([0, 0, 8])], 4),
         Err(EditError::NotResident(ChunkCoord([0, 0, 1])))
     );
 }
 
 /// A piece on local layers 4..8 of cell `(0, 0, 0)`, in brick row 0 of the lone chunk
 /// `[0, 0, 0]`, with air under it inside the chunk and chunk `[0, 0, -1]` absent.
-fn a_piece_over_a_missing_chunk() -> World {
+fn a_piece_over_a_missing_chunk() -> WorldWriter {
     build(&[([0, 0, 4], [8, 8, 8], 3)])
 }
 
@@ -474,10 +498,11 @@ fn a_piece_over_a_missing_chunk() -> World {
 fn a_part_cell_drop_lands_without_reading_the_empty_cell_below() {
     // Dropped by 4, the piece's layers 4..8 land on layers 0..4 of its own cell; its layers
     // 0..4 are air and land nowhere, so the cell under it (in the absent chunk) is not read.
-    let world = a_piece_over_a_missing_chunk();
+    let mut writer = a_piece_over_a_missing_chunk();
+    let world = std::sync::Arc::clone(writer.world());
     let count = |w: &World| w.count_in_box([0, 0, 0], [63, 63, 63]).unwrap();
     let before = count(&world);
-    let r = world.drop_region(&[CellCoord([0, 0, 0])], 4).unwrap();
+    let r = writer.drop_region(&[CellCoord([0, 0, 0])], 4).unwrap();
     assert_eq!(r.dropped, 4);
     assert_eq!(r.moved, [(3, 256)]);
     assert_eq!(world.voxel_hash(), direct(&[([0, 0, 0], [8, 8, 4], 3)]));
@@ -490,10 +515,11 @@ fn a_part_cell_drop_lands_without_reading_the_empty_cell_below() {
 fn a_part_cell_drop_that_reaches_the_missing_chunk_changes_nothing() {
     // With `max_drop = 8` the scan runs through the cell's four air layers into chunk
     // `[0, 0, -1]`, which is absent.
-    let world = a_piece_over_a_missing_chunk();
+    let mut writer = a_piece_over_a_missing_chunk();
+    let world = std::sync::Arc::clone(writer.world());
     let before = world.voxel_hash();
     assert_eq!(
-        world.drop_region(&[CellCoord([0, 0, 0])], 8),
+        writer.drop_region(&[CellCoord([0, 0, 0])], 8),
         Err(EditError::NotResident(ChunkCoord([0, 0, -1])))
     );
     assert_eq!(world.voxel_hash(), before);
@@ -513,13 +539,14 @@ fn a_solid_voxel_between_two_region_runs_wedges_the_piece() {
         (upper.0, upper.1, 3),
     ];
 
-    let world = build(&parts);
-    world
+    let mut writer = build(&parts);
+    let world = std::sync::Arc::clone(writer.world());
+    writer
         .apply(&box_op([32, 32, 39], [33, 33, 40], Mode::Fill(5)))
         .unwrap();
     let before = world.voxel_hash();
     assert_eq!(
-        world.drop_region(&cells, 64).unwrap(),
+        writer.drop_region(&cells, 64).unwrap(),
         DropResult::default()
     );
     assert_eq!(world.voxel_hash(), before);
@@ -530,19 +557,21 @@ fn a_solid_voxel_between_two_region_runs_wedges_the_piece() {
         ([32, 32, 20], [40, 40, 28], 3),
         ([32, 32, 36], [40, 40, 44], 3),
     ]);
-    let world = build(&parts);
-    let r = world.drop_region(&cells, 64).unwrap();
+    let mut writer = build(&parts);
+    let world = std::sync::Arc::clone(writer.world());
+    let r = writer.drop_region(&cells, 64).unwrap();
     assert_eq!(r.dropped, 4);
     assert_eq!(r.moved, [(3, 1024)]);
     assert_eq!(world.voxel_hash(), without);
 
     // With a yield threshold of 64 the voxel's cell, holding 1, yields: the upper run sweeps
     // z 36..=39 and crushes it, and the piece falls as if it were not there.
-    let world = build(&parts);
-    world
+    let mut writer = build(&parts);
+    let world = std::sync::Arc::clone(writer.world());
+    writer
         .apply(&box_op([32, 32, 39], [33, 33, 40], Mode::Fill(5)))
         .unwrap();
-    let r = world.drop_region_through(&cells, 64, 64).unwrap();
+    let r = writer.drop_region_through(&cells, 64, 64).unwrap();
     assert_eq!(r.dropped, 4);
     assert_eq!(r.moved, [(3, 1024)]);
     assert_eq!(r.crushed, [(5, 1)]);
@@ -552,16 +581,17 @@ fn a_solid_voxel_between_two_region_runs_wedges_the_piece() {
 /// Fixture F after the two sliver carves: the whole pillar but its top layer, then half of
 /// that layer, leaving cell `(4, 4, 4)` with the 32 voxels `[32, 32, 39]..[36, 40, 40]`, half
 /// the threshold. Returns the world, its grid and the second carve's changes.
-fn sliver() -> (World, CoarseGrid, Vec<CellChange>) {
-    let world = fixture();
+fn sliver() -> (WorldWriter, CoarseGrid, Vec<CellChange>) {
+    let mut writer = fixture();
+    let world = std::sync::Arc::clone(writer.world());
     let mut grid = CoarseGrid::build(&world);
-    carve(&world, &mut grid, [32, 32, 8], [40, 40, 39]);
-    let changes = carve(&world, &mut grid, [36, 32, 39], [40, 40, 40]);
+    carve(&mut writer, &mut grid, [32, 32, 8], [40, 40, 39]);
+    let changes = carve(&mut writer, &mut grid, [36, 32, 39], [40, 40, 40]);
     assert_eq!(
         world.count_in_box([32, 32, 32], [39, 39, 39]).unwrap(),
         [(AIR, 480), (3, 32)]
     );
-    (world, grid, changes)
+    (writer, grid, changes)
 }
 
 /// The slab rests on a sliver the query calls too weak to hold it: the query reports the
@@ -572,7 +602,8 @@ fn sliver() -> (World, CoarseGrid, Vec<CellChange>) {
 /// of 512.
 #[test]
 fn a_slab_on_a_sliver_is_unsupported_and_falls_through_it() {
-    let (world, grid, changes) = sliver();
+    let (mut writer, grid, changes) = sliver();
+    let world = std::sync::Arc::clone(writer.world());
     let regions = query(&world, &grid, params(), &changes);
     assert_eq!(
         regions,
@@ -584,14 +615,17 @@ fn a_slab_on_a_sliver_is_unsupported_and_falls_through_it() {
     );
     let cells = &regions[0].cells;
     let before = world.voxel_hash();
-    assert_eq!(world.drop_region(cells, 64).unwrap(), DropResult::default());
     assert_eq!(
-        world.drop_region_through(cells, 64, 0).unwrap(),
+        writer.drop_region(cells, 64).unwrap(),
+        DropResult::default()
+    );
+    assert_eq!(
+        writer.drop_region_through(cells, 64, 0).unwrap(),
         DropResult::default()
     );
     assert_eq!(world.voxel_hash(), before);
 
-    let r = world.drop_region_through(cells, 64, 64).unwrap();
+    let r = writer.drop_region_through(cells, 64, 64).unwrap();
     assert_eq!(
         r,
         DropResult {
@@ -612,16 +646,17 @@ fn a_slab_on_a_sliver_is_unsupported_and_falls_through_it() {
 /// An `INDESTRUCTIBLE` sliver (material 4) does not yield: the slab cannot move.
 #[test]
 fn an_indestructible_sliver_does_not_yield() {
-    let world = fixture();
-    world
+    let mut writer = fixture();
+    let world = std::sync::Arc::clone(writer.world());
+    writer
         .apply(&box_op(PILLAR.0, PILLAR.1, Mode::Carve))
         .unwrap();
-    world
+    writer
         .apply(&box_op([32, 32, 39], [36, 40, 40], Mode::Fill(4)))
         .unwrap();
     let before = world.voxel_hash();
     assert_eq!(
-        world.drop_region_through(&slab_cells(), 64, 64).unwrap(),
+        writer.drop_region_through(&slab_cells(), 64, 64).unwrap(),
         DropResult::default()
     );
     assert_eq!(world.voxel_hash(), before);
@@ -634,20 +669,21 @@ fn an_indestructible_sliver_does_not_yield() {
 /// local y 2, x 1: `(25, 26, 16)`.
 #[test]
 fn a_pile_spreads_its_count_over_the_landed_slab() {
-    let (world, _, _) = sliver();
-    world.drop_region_through(&slab_cells(), 64, 64).unwrap();
+    let (mut writer, _, _) = sliver();
+    let world = std::sync::Arc::clone(writer.world());
+    writer.drop_region_through(&slab_cells(), 64, 64).unwrap();
     let landed: Vec<CellCoord> = slab_cells()
         .into_iter()
         .map(|c| CellCoord([c.0[0], c.0[1], 1]))
         .collect();
     let before = world.voxel_hash();
     assert_eq!(
-        world.pile_rubble(&landed, 5, 0, 64).unwrap(),
+        writer.pile_rubble(&landed, 5, 0, 64).unwrap(),
         PileResult::default()
     );
     assert_eq!(world.voxel_hash(), before);
 
-    let r = world.pile_rubble(&landed, 5, 32, 64).unwrap();
+    let r = writer.pile_rubble(&landed, 5, 32, 64).unwrap();
     assert_eq!(
         r,
         PileResult {
@@ -672,8 +708,9 @@ fn a_pile_spreads_its_count_over_the_landed_slab() {
 
 #[test]
 fn removing_the_slab_piles_a_quarter_of_it_as_rubble_on_the_floor() {
-    let (world, _, _) = carved();
-    let r = world.remove_region(&slab_cells(), 7, (1, 4), 64).unwrap();
+    let (mut writer, _, _) = carved();
+    let world = std::sync::Arc::clone(writer.world());
+    let r = writer.remove_region(&slab_cells(), 7, (1, 4), 64).unwrap();
     assert_eq!(r.removed, [(3, 4608)]);
     // 576 columns of 8 carved voxels, 2 rubble voxels each.
     assert_eq!(r.placed, 1152);
@@ -696,8 +733,9 @@ fn removing_the_slab_piles_a_quarter_of_it_as_rubble_on_the_floor() {
 #[test]
 fn remove_region_spares_indestructible_voxels() {
     // Fixture F with the slab voxel [30, 30, 40] of material 4 (indestructible).
-    let world = fixture();
-    world
+    let mut writer = fixture();
+    let world = std::sync::Arc::clone(writer.world());
+    writer
         .apply(&box_op(
             [30, 30, 40],
             [31, 31, 41],
@@ -706,7 +744,7 @@ fn remove_region_spares_indestructible_voxels() {
         .unwrap();
     assert_eq!(world.material_at([30, 30, 40]), Some(4));
     let mut grid = CoarseGrid::build(&world);
-    let changes = carve(&world, &mut grid, PILLAR.0, PILLAR.1);
+    let changes = carve(&mut writer, &mut grid, PILLAR.0, PILLAR.1);
     let regions = query(&world, &grid, params(), &changes);
     assert_eq!(
         regions,
@@ -717,7 +755,7 @@ fn remove_region_spares_indestructible_voxels() {
         }]
     );
 
-    let r = world.remove_region(&slab_cells(), 7, (1, 4), 64).unwrap();
+    let r = writer.remove_region(&slab_cells(), 7, (1, 4), 64).unwrap();
     assert_eq!(r.removed, [(3, 4607)]);
     assert_eq!(world.material_at([30, 30, 40]), Some(4));
     // Column (30, 30) carved 7 voxels: the accumulator, 0 before it, reaches 7, so h = 1,
@@ -728,13 +766,14 @@ fn remove_region_spares_indestructible_voxels() {
     assert_eq!(world.material_at([30, 30, 41]), Some(7));
     assert_eq!(world.material_at([30, 30, 8]), Some(AIR));
 
-    let expected = build(&[
+    let mut expected_writer = build(&[
         (FLOOR.0, FLOOR.1, 3),
         ([24, 24, 8], [48, 48, 10], 7),
         ([30, 30, 40], [31, 31, 41], 4),
         ([30, 30, 41], [31, 31, 42], 7),
     ]);
-    expected
+    let expected = std::sync::Arc::clone(expected_writer.world());
+    expected_writer
         .apply(&box_op([30, 30, 8], [31, 31, 10], Mode::Carve))
         .unwrap();
     assert_eq!(world.voxel_hash(), expected.voxel_hash());
@@ -742,14 +781,16 @@ fn remove_region_spares_indestructible_voxels() {
 
 #[test]
 fn no_fraction_leaves_the_floor_alone_and_a_whole_one_piles_the_slab() {
-    let (world, _, _) = carved();
-    let r = world.remove_region(&slab_cells(), 7, (0, 1), 64).unwrap();
+    let (mut writer, _, _) = carved();
+    let world = std::sync::Arc::clone(writer.world());
+    let r = writer.remove_region(&slab_cells(), 7, (0, 1), 64).unwrap();
     assert_eq!(r.removed, [(3, 4608)]);
     assert_eq!(r.placed, 0);
     assert_eq!(world.voxel_hash(), direct(&[(FLOOR.0, FLOOR.1, 3)]));
 
-    let (world, _, _) = carved();
-    let r = world.remove_region(&slab_cells(), 7, (1, 1), 64).unwrap();
+    let (mut writer, _, _) = carved();
+    let world = std::sync::Arc::clone(writer.world());
+    let r = writer.remove_region(&slab_cells(), 7, (1, 1), 64).unwrap();
     assert_eq!(r.placed, 4608);
     assert_eq!(
         world.voxel_hash(),
@@ -763,8 +804,9 @@ fn no_fraction_leaves_the_floor_alone_and_a_whole_one_piles_the_slab() {
 /// land on the floor at local `x` 3 and 7 of every row; per-column rounding piled none.
 #[test]
 fn a_thin_sheet_piles_a_quarter_by_carrying_the_remainder() {
-    let world = build(&[(FLOOR.0, FLOOR.1, 3), ([8, 8, 18], [16, 16, 19], 3)]);
-    let r = world
+    let mut writer = build(&[(FLOOR.0, FLOOR.1, 3), ([8, 8, 18], [16, 16, 19], 3)]);
+    let world = std::sync::Arc::clone(writer.world());
+    let r = writer
         .remove_region(&[CellCoord([1, 1, 2])], 7, (1, 4), 64)
         .unwrap();
     assert_eq!(r.removed, [(3, 64)]);
@@ -794,28 +836,31 @@ fn a_thin_sheet_piles_a_quarter_by_carrying_the_remainder() {
             [15, 15, 8],
         ]
     );
-    let expected = build(&[
-        (FLOOR.0, FLOOR.1, 3),
-        ([11, 8, 8], [12, 16, 9], 7),
-        ([15, 8, 8], [16, 16, 9], 7),
-    ]);
+    let expected = std::sync::Arc::clone(
+        build(&[
+            (FLOOR.0, FLOOR.1, 3),
+            ([11, 8, 8], [12, 16, 9], 7),
+            ([15, 8, 8], [16, 16, 9], 7),
+        ])
+        .world(),
+    );
     assert_eq!(world.voxel_hash(), expected.voxel_hash());
 }
 
 #[test]
 fn rubble_needs_ground_within_max_depth_and_a_resident_scan() {
     // The floor is 32 below the slab: within 33 voxels, not within 32.
-    let (world, _, _) = carved();
+    let (mut writer, _, _) = carved();
     assert_eq!(
-        world
+        writer
             .remove_region(&slab_cells(), 7, (1, 4), 32)
             .unwrap()
             .placed,
         0
     );
-    let (world, _, _) = carved();
+    let (mut writer, _, _) = carved();
     assert_eq!(
-        world
+        writer
             .remove_region(&slab_cells(), 7, (1, 4), 33)
             .unwrap()
             .placed,
@@ -823,10 +868,11 @@ fn rubble_needs_ground_within_max_depth_and_a_resident_scan() {
     );
 
     // No floor: the scan leaves the chunk through its bottom face.
-    let world = build(&[(SLAB.0, SLAB.1, 3)]);
+    let mut writer = build(&[(SLAB.0, SLAB.1, 3)]);
+    let world = std::sync::Arc::clone(writer.world());
     let before = world.voxel_hash();
     assert_eq!(
-        world.remove_region(&slab_cells(), 7, (1, 4), 64),
+        writer.remove_region(&slab_cells(), 7, (1, 4), 64),
         Err(EditError::NotResident(ChunkCoord([0, 0, -1])))
     );
     assert_eq!(world.voxel_hash(), before);
@@ -876,9 +922,10 @@ fn the_collapse_course_hashes_to_its_pinned_constant() {
     let mut h = Fnv1a::default();
 
     // Carve the pillar, query, drop the slab in four steps of 10 (and a fifth that lands).
-    let world = fixture();
+    let mut writer = fixture();
+    let world = std::sync::Arc::clone(writer.world());
     let mut grid = CoarseGrid::build(&world);
-    let r = world
+    let r = writer
         .apply(&box_op(PILLAR.0, PILLAR.1, Mode::Carve))
         .unwrap();
     feed(&mut h, &r.changed_from, &r.touched, r.aabb);
@@ -889,7 +936,7 @@ fn the_collapse_course_hashes_to_its_pinned_constant() {
     let mut cells = regions[0].cells.clone();
     let mut falls = Vec::new();
     for _ in 0..4 {
-        let d = world.drop_region(&cells, 10).unwrap();
+        let d = writer.drop_region(&cells, 10).unwrap();
         h.write(&d.dropped.to_le_bytes());
         feed(&mut h, &d.moved, &d.touched, d.aabb);
         feed_world(&mut h, &world);
@@ -900,9 +947,10 @@ fn the_collapse_course_hashes_to_its_pinned_constant() {
     assert_eq!(falls, [10, 10, 10, 2]);
 
     // On a fresh fixture: carve the pillar, query, remove the slab with rubble at 1/4.
-    let world = fixture();
+    let mut writer = fixture();
+    let world = std::sync::Arc::clone(writer.world());
     let mut grid = CoarseGrid::build(&world);
-    let r = world
+    let r = writer
         .apply(&box_op(PILLAR.0, PILLAR.1, Mode::Carve))
         .unwrap();
     feed(&mut h, &r.changed_from, &r.touched, r.aabb);
@@ -910,7 +958,7 @@ fn the_collapse_course_hashes_to_its_pinned_constant() {
     let changes = grid.update(&world, &r);
     let regions = query(&world, &grid, params(), &changes);
     feed_regions(&mut h, &regions);
-    let rm = world
+    let rm = writer
         .remove_region(&regions[0].cells, 7, (1, 4), 64)
         .unwrap();
     h.write(&rm.placed.to_le_bytes());
@@ -923,7 +971,8 @@ fn the_collapse_course_hashes_to_its_pinned_constant() {
 
     // The sliver: carve the pillar but its top layer, then half of that layer, query, and
     // drop the slab through the sliver a cell a tick; then pile the crushed volume on it.
-    let (world, grid, changes) = sliver();
+    let (mut writer, grid, changes) = sliver();
+    let world = std::sync::Arc::clone(writer.world());
     feed_world(&mut h, &world);
     let regions = query(&world, &grid, params(), &changes);
     feed_regions(&mut h, &regions);
@@ -931,7 +980,7 @@ fn the_collapse_course_hashes_to_its_pinned_constant() {
     let mut falls = Vec::new();
     let mut crushed = Vec::new();
     loop {
-        let d = world.drop_region_through(&cells, 8, 64).unwrap();
+        let d = writer.drop_region_through(&cells, 8, 64).unwrap();
         h.write(&d.dropped.to_le_bytes());
         feed(&mut h, &d.moved, &d.touched, d.aabb);
         feed(&mut h, &d.crushed, &[], None);
@@ -951,7 +1000,7 @@ fn the_collapse_course_hashes_to_its_pinned_constant() {
         [vec![(3, 32)], vec![], vec![], vec![], vec![]] as [Vec<(MaterialId, u32)>; 5]
     );
     assert!(cells.iter().all(|c| c.0[2] == 1));
-    let p = world.pile_rubble(&cells, 7, 32, 64).unwrap();
+    let p = writer.pile_rubble(&cells, 7, 32, 64).unwrap();
     assert_eq!(p.placed, 32);
     assert_eq!(
         p.aabb,
@@ -967,8 +1016,8 @@ fn the_collapse_course_hashes_to_its_pinned_constant() {
 
 /// The cubes world of the edit tests, dressed by seeded edits so its bricks hold one to four
 /// materials (an indestructible 4 among them), built twice for the two paths.
-fn dressed_cubes() -> World {
-    let world = cubes_world();
+fn dressed_cubes() -> WorldWriter {
+    let (mut writer, _residency) = cubes_world().into_writer();
     let mut rng = SplitMix64(0x0021_0008);
     for i in 0..120 {
         let c = [0; 3].map(|_| rng.range(-100, 99) * FIXED_ONE);
@@ -979,9 +1028,9 @@ fn dressed_cubes() -> World {
             2 => Mode::Replace { from: 1, to: 4 },
             _ => Mode::Fill(3),
         };
-        world.apply(&EditOp::sphere(Fixed3(c), r, mode)).unwrap();
+        writer.apply(&EditOp::sphere(Fixed3(c), r, mode)).unwrap();
     }
-    world
+    writer
 }
 
 fn assert_same_bricks(a: &World, b: &World, what: &str) {
@@ -1001,8 +1050,8 @@ fn assert_same_bricks(a: &World, b: &World, what: &str) {
 /// voxels on another: equal results and equal bricks after every op.
 #[test]
 fn the_native_collapse_matches_the_decoded_one() {
-    let (native, decoded) = (dressed_cubes(), dressed_cubes());
-    assert_same_bricks(&native, &decoded, "before");
+    let (mut native, mut decoded) = (dressed_cubes(), dressed_cubes());
+    assert_same_bricks(native.world(), decoded.world(), "before");
     let mut rng = SplitMix64(0x0021_0009);
     let mut moved = 0;
     for i in 0..64 {
@@ -1028,7 +1077,7 @@ fn the_native_collapse_matches_the_decoded_one() {
             assert_eq!(a, b, "op {i}: remove {cells:?}");
             moved += usize::from(a.is_ok_and(|r| !r.removed.is_empty()));
         }
-        assert_same_bricks(&native, &decoded, &format!("after op {i}"));
+        assert_same_bricks(native.world(), decoded.world(), &format!("after op {i}"));
     }
     println!("{moved} of 64 ops moved or removed voxels");
     assert!(moved >= 30, "{moved} ops did something");
@@ -1043,7 +1092,7 @@ fn the_native_collapse_matches_the_decoded_one() {
 /// do not yield.
 #[test]
 fn the_native_yielding_drop_and_pile_match_the_decoded_ones() {
-    let (native, decoded) = (dressed_cubes(), dressed_cubes());
+    let (mut native, mut decoded) = (dressed_cubes(), dressed_cubes());
     let mut rng = SplitMix64(0x0022_0002);
     let (mut fell, mut crushed, mut placed) = (0, 0, 0);
     for i in 0..96 {
@@ -1095,14 +1144,14 @@ fn the_native_yielding_drop_and_pile_match_the_decoded_ones() {
         if yield_below == 0 {
             assert!(a.is_ok_and(|r| r.crushed.is_empty()), "op {i}");
         }
-        assert_same_bricks(&native, &decoded, &format!("after drop {i}"));
+        assert_same_bricks(native.world(), decoded.world(), &format!("after drop {i}"));
 
         let count = [1, 100, 5000][i / 3 % 3];
         let a = native.pile_rubble(&cells, 5, count, 24);
         let b = decoded.pile_rubble_decoded(&cells, 5, count, 24);
         assert_eq!(a, b, "op {i}: pile {count} on {cells:?}");
         placed += usize::from(a.is_ok_and(|r| r.placed > 0));
-        assert_same_bricks(&native, &decoded, &format!("after pile {i}"));
+        assert_same_bricks(native.world(), decoded.world(), &format!("after pile {i}"));
     }
     println!("of 96: {fell} drops fell, {crushed} crushed, {placed} piles placed");
     assert!(fell >= 50, "{fell} drops fell");
@@ -1125,24 +1174,25 @@ fn many_cells(n: usize) -> Vec<CellCoord> {
 /// cells reaching past the fixture's one chunk).
 #[test]
 fn region_ops_over_the_cell_cap_are_refused() {
-    let world = fixture();
+    let mut writer = fixture();
+    let world = std::sync::Arc::clone(writer.world());
     assert_eq!(world.limits().region_cells_max, 4096);
     let before = world.voxel_hash();
     let refused = Err(EditError::OutOfRange {
         what: Field::RegionCells,
     });
-    assert_eq!(world.drop_region(&many_cells(4097), 8), refused);
+    assert_eq!(writer.drop_region(&many_cells(4097), 8), refused);
     assert_eq!(
-        world.remove_region(&many_cells(4097), 5, (1, 4), 16),
+        writer.remove_region(&many_cells(4097), 5, (1, 4), 16),
         refused.map(|_: DropResult| RemoveResult::default())
     );
     assert_eq!(world.voxel_hash(), before);
     assert!(matches!(
-        world.drop_region(&many_cells(4096), 8),
+        writer.drop_region(&many_cells(4096), 8),
         Err(EditError::NotResident(_))
     ));
     assert!(matches!(
-        world.remove_region(&many_cells(4096), 5, (1, 4), 16),
+        writer.remove_region(&many_cells(4096), 5, (1, 4), 16),
         Err(EditError::NotResident(_))
     ));
     assert_eq!(world.voxel_hash(), before);
@@ -1156,7 +1206,8 @@ fn region_ops_over_the_cell_cap_are_refused() {
 /// the region. The rest are air or settled: `22 + 1 + 9 = 32`.
 #[test]
 fn the_support_query_counts_its_candidates_and_flood_cells() {
-    let (world, grid, changes) = carved();
+    let (writer, grid, changes) = carved();
+    let world = std::sync::Arc::clone(writer.world());
     assert_eq!(changes.len(), 4);
     let (regions, steps) = find_unsupported_with_stats(
         &world,

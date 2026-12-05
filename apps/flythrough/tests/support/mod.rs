@@ -336,17 +336,27 @@ pub const CAVITY_RADIUS: i64 = 40;
 
 /// Solid material 3 over chunks `[-2, 2)^3`, carved by a radius-40 sphere centred on voxel
 /// `[0, 0, 0]`.
-pub fn cavity_world() -> World {
+pub fn cavity_world() -> std::sync::Arc<World> {
     cavity_world_with(look_table())
 }
 
-pub fn cavity_world_with(table: MaterialTable) -> World {
-    let world = World::generate(
+/// [`cavity_world`]'s writer, for a test that edits the cavity.
+pub fn cavity_writer() -> WorldWriter {
+    cavity_writer_with(look_table())
+}
+
+pub fn cavity_world_with(table: MaterialTable) -> std::sync::Arc<World> {
+    std::sync::Arc::clone(cavity_writer_with(table).world())
+}
+
+pub fn cavity_writer_with(table: MaterialTable) -> WorldWriter {
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([-2, -2, -2], [2, 2, 2]),
         &UniformSource(3),
         &table,
-    );
-    let r = world
+    )
+    .into_writer();
+    let r = writer
         .apply(&EditOp::sphere(
             center_of_voxel([0, 0, 0]),
             CAVITY_RADIUS * FIXED_ONE,
@@ -354,7 +364,7 @@ pub fn cavity_world_with(table: MaterialTable) -> World {
         ))
         .expect("the cavity is resident");
     assert!(!r.changed_from.is_empty());
-    world
+    writer
 }
 
 /// At the cavity's centre looking +x.
@@ -373,13 +383,15 @@ pub const PILLAR_RADIUS: f32 = 20.0;
 
 /// Air over chunks `[0, 2)^3` under `table`, with a rock sphere of radius 20 filled at the
 /// centre of voxel `[96, 64, 64]`.
-pub fn pillar_world_with(table: MaterialTable) -> World {
-    let world = World::generate(
+pub fn pillar_world_with(table: MaterialTable) -> std::sync::Arc<World> {
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [2, 2, 2]),
         &UniformSource(AIR),
         &table,
-    );
-    world
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    writer
         .apply(&EditOp::sphere(
             center_of_voxel([96, 64, 64]),
             20 * FIXED_ONE,
@@ -389,7 +401,7 @@ pub fn pillar_world_with(table: MaterialTable) -> World {
     world
 }
 
-pub fn pillar_world() -> World {
+pub fn pillar_world() -> std::sync::Arc<World> {
     pillar_world_with(cave_materials())
 }
 
@@ -405,19 +417,21 @@ pub fn pillar_camera() -> Camera {
 
 /// The occluder scene: air over chunks `[0, 2)^3`, a rock wall at x `[44, 46)` and a slab at
 /// x `[28, 30)`, y and z `[56, 68)`, both facing -x toward the camera.
-pub fn occluder_world() -> World {
-    let world = World::generate(
+pub fn occluder_world() -> std::sync::Arc<World> {
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [2, 2, 2]),
         &UniformSource(AIR),
         &cave_materials(),
-    );
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     for (min, max) in [([44, 0, 0], [46, 128, 128]), ([28, 56, 56], [30, 68, 68])] {
         let op = EditOp::box_(
             Fixed3(min.map(|v: i64| v * FIXED_ONE)),
             Fixed3(max.map(|v: i64| v * FIXED_ONE)),
             Mode::Fill(ROCK),
         );
-        world.apply(&op).expect("the occluder scene is resident");
+        writer.apply(&op).expect("the occluder scene is resident");
     }
     world
 }
@@ -500,16 +514,17 @@ pub fn make_lod(world: &World, lod: impl Fn(ChunkCoord) -> bool) {
 }
 
 /// The golden scene with its carve.
-pub fn carved_world() -> World {
-    let world = scene_world();
-    let r = world.apply(&scene_carve(&world)).unwrap();
+pub fn carved_world() -> std::sync::Arc<World> {
+    let (mut writer, _residency) = scene_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let r = writer.apply(&scene_carve(&world)).unwrap();
     assert!(!r.changed_from.is_empty(), "the carve removes rock");
     world
 }
 
 /// The carved golden scene with every chunk farther than squared distance 1 from the
 /// camera's chunk LOD-only (`lod.png`'s scene).
-pub fn lod_scene() -> World {
+pub fn lod_scene() -> std::sync::Arc<World> {
     let world = carved_world();
     let cam = VoxelCoord(scene_source().spawn().0).chunk();
     make_lod(&world, |c| {

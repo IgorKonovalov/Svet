@@ -22,8 +22,9 @@ const ECHO_HASH: u64 = 0x8f7d_4016_15d9_5c4d;
 /// Ten ticks of ten inputs, each a wire-encoded 1 m carve at a seeded centre, sent by one
 /// shared client; returns the server and every event the client received.
 fn drive(logic: Box<dyn Logic>) -> (Server, Vec<Event>) {
-    let world = Arc::new(solid3_world());
-    let mut server = Server::new(world.clone(), logic, 0);
+    let (writer, _) = solid3_world().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut server = Server::new(writer, logic, 0);
     let (near, far) = mem_pair();
     server.attach(far);
     let mut client = Client::shared(world, near);
@@ -60,9 +61,10 @@ fn echo_component_equals_native_echo_logic() {
     assert_eq!(wasm.world().voxel_hash(), ECHO_HASH);
 
     // Re-simulating the component's session through the component reproduces it.
-    let fresh = Arc::new(solid3_world());
+    let (fresh_writer, _) = solid3_world().into_writer();
+    let fresh = Arc::clone(fresh_writer.world());
     let ops = Server::resimulate(
-        fresh.clone(),
+        fresh_writer,
         Box::new(echo_component()),
         0,
         &PrefabRegistry::new(),
@@ -77,8 +79,9 @@ fn echo_component_equals_native_echo_logic() {
 /// cells after its carve, then a stamp of an id nobody registered; returns the server and
 /// every event the client received.
 fn drive_kinds(logic: Box<dyn Logic>) -> (Server, Vec<Event>) {
-    let world = Arc::new(slab_world());
-    let mut server = Server::new(world.clone(), logic, 0);
+    let (writer, _) = slab_world().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut server = Server::new(writer, logic, 0);
     let id = server.register_prefab(slab_vault()).unwrap();
     let (near, far) = mem_pair();
     server.attach(far);
@@ -148,7 +151,8 @@ fn echo_component_equals_native_echo_logic_on_every_kind() {
         (VoxelCoord([64, 16, 40]), VoxelCoord([87, 39, 47]))
     );
     // The same query straight on a world in that state.
-    let direct = slab_world();
+    let (mut direct_w, _) = slab_world().into_writer();
+    let direct = std::sync::Arc::clone(direct_w.world());
     let mut ops = slab_session(slab_vault().id());
     ops.truncate(2);
     let reg = {
@@ -159,7 +163,7 @@ fn echo_component_equals_native_echo_logic_on_every_kind() {
     let mut changes = Vec::new();
     let mut grid = CoarseGrid::build(&direct);
     for op in &ops {
-        let r = op.apply(&direct, &reg).unwrap();
+        let r = op.apply(&mut direct_w, &reg).unwrap();
         changes = grid.update_aabb(&direct, r.aabb());
     }
     let changed: Vec<CellChange> = changes;
@@ -187,10 +191,11 @@ fn echo_component_equals_native_echo_logic_on_every_kind() {
     );
 
     // Re-simulating through the component, with the save's table, reproduces it.
-    let fresh = Arc::new(slab_world());
+    let (fresh_writer, _) = slab_world().into_writer();
+    let fresh = Arc::clone(fresh_writer.world());
     let table = wasm.prefabs().subset(wasm.ops().prefab_ids());
     let ops = Server::resimulate(
-        fresh.clone(),
+        fresh_writer,
         Box::new(echo_component()),
         0,
         &table,

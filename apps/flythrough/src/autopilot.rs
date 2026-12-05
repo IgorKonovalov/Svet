@@ -22,15 +22,17 @@ pub(crate) const PILOT_LIFT: f32 = 300.0;
 /// The autopilot's legs (`--autopilot`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Leg {
-    /// Waiting for full residency, then digging.
+    /// Waiting for full residency, then submitting the dig to the server.
     Settle,
+    /// Waiting for the server's tick to apply the dig of this seq.
+    Carve(u32),
     Out,
     Back,
     /// Waiting for the dug chunks to be full and mirrored again.
     Return,
 }
 
-/// `--autopilot`: waits for full residency, carves 1 m at the first solid voxel within 30 m
+/// `--autopilot`: waits for full residency, carves 1 m through the server (logged as any op) at the first solid voxel within 30 m
 /// along +x (outdoors, with none there, at the ground straight below) and records the touched
 /// chunks' hash, flies +x at 10 m/s for 30 s (beyond the eviction radius; outdoors
 /// [`PILOT_LIFT`] over the spawn) and back, waits for the touched chunks to be full again, and compares the hash.
@@ -44,6 +46,8 @@ pub(crate) struct Autopilot {
     pub(crate) settle: SettleClock,
     pub(crate) origin: Vec3,
     pub(crate) touched: Vec<ChunkCoord>,
+    /// The dig's outcome, as the server's tick reported it to the client.
+    pub(crate) carved: Option<Result<svet_world::EditResult, svet_world::EditError>>,
     pub(crate) hash: u64,
     pub(crate) near: NearRing,
     pub(crate) flight_frames: u64,
@@ -94,6 +98,7 @@ impl Autopilot {
             settle: SettleClock::default(),
             origin,
             touched: Vec::new(),
+            carved: None,
             hash: 0,
             near: NearRing::new(r_full),
             flight_frames: 0,

@@ -212,8 +212,8 @@
 //! world's hash; `--replay` rebuilds a saved session's world by re-simulating its inputs before the
 //! first frame and prints the same hash. Everything the session changes is in the log: digs,
 //! fills, the bench, the stamps (the save's header carries the room's content, ADR-0014) and
-//! the collapse's drops and removals. Only the autopilot's carve (streaming only) applies to the
-//! world directly. `--vault` combines with both, but the room placed at generation is not an
+//! the collapse's drops and removals. The autopilot's carve (streaming only) goes through the
+//! server too and prints whether its op is in the server's log. `--vault` combines with both, but the room placed at generation is not an
 //! op and the save does not record it: a session saved with `--vault` replays to its world
 //! with `--replay PATH --vault`.
 //!
@@ -308,6 +308,7 @@ use svet_world::stream::Residency;
 
 mod color;
 pub mod flags;
+mod flight;
 mod light;
 mod loading;
 mod model;
@@ -322,6 +323,7 @@ pub mod table;
 pub use flags::{
     GONE_SINCE_0057, GONE_SINCE_0102, gone_since_0057, gone_since_0102, help, lighting_flags,
 };
+pub(crate) use flight::FlightArgs;
 pub(crate) use light::beacon_share_draw;
 pub use light::{DEFAULT_LAMP_KELVIN, LampColor};
 pub(crate) use loading::LoadingArgs;
@@ -793,6 +795,8 @@ pub struct Args {
     pub(crate) look: LookArgs,
     pub(crate) bake: BakeArgs,
     pub(crate) loading: LoadingArgs,
+    /// `--flight-trace` and `--exit-after` (`run::flight_trace`).
+    pub(crate) flight: FlightArgs,
 }
 
 /// The internal scale by default (`--internal-scale`): 1.5, so the fly-through starts in our

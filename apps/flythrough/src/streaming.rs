@@ -143,6 +143,8 @@ pub(crate) const SYNC_LINE_SYNCS: usize = 4096;
 /// The streaming state of the default mode.
 pub(crate) struct Stream {
     pub(crate) streamer: Streamer,
+    /// The world's residency handle: the streamer writes residency only through it.
+    pub(crate) residency: svet_world::Residency,
     /// The full radius under mirror pressure, and the changes it made.
     pub(crate) rule: RadiusRule,
     pub(crate) radius_changes: u32,
@@ -293,10 +295,17 @@ impl ExitTally {
 }
 
 impl Stream {
-    /// A stream over `streamer` with `workers` generation workers and the workers' `images`:
-    /// the radius rule at its configured `r_full`, and every reading empty.
-    pub(crate) fn new(streamer: Streamer, workers: usize, images: svet_render::ImageHook) -> Self {
+    /// A stream over `streamer`, writing residency through `residency`, with `workers`
+    /// generation workers and the workers' `images`: the radius rule at its configured
+    /// `r_full`, and every reading empty.
+    pub(crate) fn new(
+        streamer: Streamer,
+        residency: svet_world::Residency,
+        workers: usize,
+        images: svet_render::ImageHook,
+    ) -> Self {
         Stream {
+            residency,
             rule: RadiusRule::new(streamer.config().residency.r_full),
             radius_changes: 0,
             deferrals: Deferrals::default(),
@@ -320,6 +329,11 @@ impl Stream {
             stats: None,
             tally: ExitTally::default(),
         }
+    }
+
+    /// The streamer's poll: every finished chunk inserted, demotions and evictions done.
+    pub(crate) fn poll(&mut self) -> svet_world::StreamEvents {
+        self.streamer.poll(&mut self.residency)
     }
 
     /// Records every chunk `loaded` full with its wanted tick, and moves the ones the mirror

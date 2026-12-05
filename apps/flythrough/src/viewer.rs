@@ -544,7 +544,7 @@ mod tests {
             &svet_world::UniformSource(ROCK),
             &table,
         );
-        let mut run = bare_run(world);
+        let mut run = bare_run(world.into_writer().0);
         let viewer = Viewer::open(&dir.join("walker.rig"), None).expect("opens");
         run.modes.walkers = std::mem::take(&mut run.modes.walkers).with_viewer(Some(viewer));
         run.poll_viewer(0.0);

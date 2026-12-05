@@ -52,10 +52,11 @@ fn the_floor_world_is_walkable_on_one_layer() {
 
 #[test]
 fn a_pillar_moves_the_walkable_cell_to_its_top() {
-    let world = floor_world();
+    let (mut writer, _residency) = floor_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut grid = CoarseGrid::build(&world);
     let mut map = WalkableMap::build(&grid, PARAMS);
-    let r = world
+    let r = writer
         .apply(&EditOp::box_(
             Fixed3([0, 0, 0]),
             Fixed3([2048, 2048, 6144]),
@@ -80,11 +81,12 @@ fn a_pillar_moves_the_walkable_cell_to_its_top() {
 
 #[test]
 fn an_update_recomputes_only_the_cells_a_change_can_flip() {
-    let world = floor_world();
+    let (mut writer, _residency) = floor_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut grid = CoarseGrid::build(&world);
     let mut map = WalkableMap::build(&grid, PARAMS);
     // One isolated changed cell: a sphere carved inside brick (5, 5, -1).
-    let r = world
+    let r = writer
         .apply(&EditOp::sphere(
             center_of_voxel([44, 44, -4]),
             2 * FIXED_ONE,
@@ -101,7 +103,8 @@ fn an_update_recomputes_only_the_cells_a_change_can_flip() {
 fn incremental_updates_equal_a_full_rebuild_on_seeded_sequences() {
     let mut flips = 0;
     for seed in 0..32u64 {
-        let world = floor_world();
+        let (mut writer, _residency) = floor_world().into_writer();
+        let world = std::sync::Arc::clone(writer.world());
         let mut grid = CoarseGrid::build(&world);
         let mut map = WalkableMap::build(&grid, PARAMS);
         let mut rng = SplitMix64(seed);
@@ -118,7 +121,7 @@ fn incremental_updates_equal_a_full_rebuild_on_seeded_sequences() {
                 Mode::Fill(rng.range(1, 2) as MaterialId)
             };
             let center = Fixed3(c.map(|v| v * FIXED_ONE + rng.range(0, 255)));
-            let result = world.apply(&EditOp::sphere(center, r, mode)).unwrap();
+            let result = writer.apply(&EditOp::sphere(center, r, mode)).unwrap();
             let changes = grid.update(&world, &result);
             flips += map.update(&grid, &changes).len();
             assert_eq!(

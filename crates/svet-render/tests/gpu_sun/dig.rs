@@ -106,7 +106,7 @@ fn to_dig(h: [f32; 4], d: f32) -> f32 {
 /// block, else the rig is at fault (a dig into baked ground is the case read). Every frame
 /// waits on the device after its step, so which step reads a bake read-back is the same on
 /// every run. The queue's whole-dig count after the dig's step is printed.
-fn dig_run() -> Option<(Vec<DigShot>, World)> {
+fn dig_run() -> Option<(Vec<DigShot>, std::sync::Arc<World>)> {
     dig_run_with(None, |_, _, _, _| {})
 }
 
@@ -117,9 +117,10 @@ fn dig_run() -> Option<(Vec<DigShot>, World)> {
 fn dig_run_with(
     hold: Option<svet_render::settings::DigHold>,
     mut each: impl FnMut(usize, &wgpu::Device, &wgpu::Queue, &Frame),
-) -> Option<(Vec<DigShot>, World)> {
+) -> Option<(Vec<DigShot>, std::sync::Arc<World>)> {
     let (device, queue) = device()?;
-    let world = floor_world([3, 3, 1], |_| false);
+    let (mut writer, _residency) = floor_world([3, 3, 1], |_| false).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut gpu = mirror(&device, &queue, &world, None);
     let mut f = dig_frame(&device, &queue);
     if let Some(dig_hold) = hold {
@@ -140,7 +141,7 @@ fn dig_run_with(
         if i == DIG_AT {
             let lo = DIG_LO.map(|v| i64::from(v) * FIXED_ONE);
             let hi = DIG_HI.map(|v| i64::from(v) * FIXED_ONE);
-            let r = world
+            let r = writer
                 .apply(&EditOp::box_(Fixed3(lo), Fixed3(hi), Mode::Carve))
                 .expect("the dig is resident");
             let (a, b) = r.aabb.expect("the dig changed voxels");
@@ -683,8 +684,9 @@ fn a_reset_pixel_starts_from_its_record() {
     // did not cast the sky ray (a summary answered them).
     let (mut summary_stale, mut unanswered) = (None, 0usize);
     // The rig's world after its dig, for the column test.
-    let dug = floor_world([3, 3, 1], |_| false);
-    dug.apply(&EditOp::box_(
+    let (mut dug_writer, _residency) = floor_world([3, 3, 1], |_| false).into_writer();
+    let dug = std::sync::Arc::clone(dug_writer.world());
+    dug_writer.apply(&EditOp::box_(
         Fixed3(DIG_LO.map(|v| i64::from(v) * FIXED_ONE)),
         Fixed3(DIG_HI.map(|v| i64::from(v) * FIXED_ONE)),
         Mode::Carve,
@@ -775,7 +777,8 @@ fn a_stamp_into_air_is_a_dig() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let world = floor_world([2, 1, 2], |_| false);
+    let (mut writer, _residency) = floor_world([2, 1, 2], |_| false).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut gpu = mirror(&device, &queue, &world, None);
     let mut f = dig_frame(&device, &queue);
     let (air, neighbor, empty) = (
@@ -799,8 +802,8 @@ fn a_stamp_into_air_is_a_dig() {
         svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
     );
     let cam = camera([64.0, 32.0]);
-    let stamp = |lo: [i32; 3], hi: [i32; 3]| {
-        let r = world
+    let mut stamp = |lo: [i32; 3], hi: [i32; 3]| {
+        let r = writer
             .apply(&EditOp::box_(
                 Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
                 Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),

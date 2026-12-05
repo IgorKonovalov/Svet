@@ -130,12 +130,12 @@ fn long_tool_ops() -> Vec<EditOp> {
 fn run(c: &mut Criterion, name: &str, setup: fn() -> World, ops: &[EditOp]) {
     c.bench_function(name, |b| {
         b.iter_batched(
-            setup,
-            |world| {
+            || setup().into_writer().0,
+            |mut writer| {
                 for op in ops {
-                    std::hint::black_box(world.apply(op).unwrap());
+                    std::hint::black_box(writer.apply(op).unwrap());
                 }
-                world
+                writer
             },
             BatchSize::LargeInput,
         )
@@ -247,14 +247,14 @@ fn stages(c: &mut Criterion, ops: &[EditOp]) {
         b.iter_custom(|iters| {
             let mut total = std::time::Duration::ZERO;
             for _ in 0..iters {
-                let world = solid_world();
+                let (mut writer, _residency) = solid_world().into_writer();
                 let t = std::time::Instant::now();
                 for op in ops {
-                    std::hint::black_box(world.apply_staged(op, &mut sum).unwrap());
+                    std::hint::black_box(writer.apply_staged(op, &mut sum).unwrap());
                 }
                 total += t.elapsed();
                 runs += 1;
-                drop(world);
+                drop(writer);
             }
             total
         })

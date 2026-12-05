@@ -1590,3 +1590,15 @@ to 37.9 s (14.7 to 19.7), on the base and at the tip alike; like against like th
 separable in lockstep and reads about 4.5 s sooner with the thread on, two runs a side
 (indicative). The zeroed chunks' blocks are equal chunk by chunk across the six runs (3 589
 chunks). The RENOIR and the hills were not read again.
+
+## The change feed's pull (Plan 0132)
+
+`mirror sync: pull` (the mirror's pulls through its cursor and their entries), p99 per frame
+over a `--profiler-dump`'s last 240 frames, `--source outdoor --lamp off --exit-after 300
+--flight-trace`, headless, every run loaded (indicative): RTX 3080 Laptop (default profile,
+1280x720) 0.26 ms at `--glide 300` and 0.25 ms at `--glide 120`; RADV RENOIR (Portable) 0.29
+and 0.26 ms (`ace4c15a` plus the trace's columns, Plan 0132 Phase 7). ADR-0106's claim, under
+0.5 ms: **met**. The moved passes, `select chunks` self plus `pull changes` total, read 0.19 to
+0.50 of the base's `select chunks` p99 on the glides. `unread` 0 after every pull and `scans`
+flat on every run; in the owner's window at about 30 m/s `pending` at most 450 and the largest
+pull 618 of 2 048 (`8f9524e1`, RTX, `--profile high`).

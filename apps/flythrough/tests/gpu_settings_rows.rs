@@ -8,7 +8,7 @@ mod support;
 
 use flythrough::inert::INERT_WHEN;
 use svet_render::{Camera, Frame, GpuWorld, Light, LightSettings, RenderSettings, wgpu};
-use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialFlags, World};
+use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialFlags, World, WorldWriter};
 
 /// The output size: FSR 2 at the defaults' 1.5 renders 128 x 72 into it.
 const OUT: [u32; 2] = [192, 108];
@@ -224,7 +224,9 @@ struct Fixture {
     device: wgpu::Device,
     queue: wgpu::Queue,
     gpu: GpuWorld,
-    world: World,
+    world: std::sync::Arc<World>,
+    /// The world's writer: the edits a test makes.
+    writer: WorldWriter,
     camera: Camera,
 }
 
@@ -272,7 +274,9 @@ fn fixture() -> Option<Fixture> {
         }
         AIR
     });
-    let world = World::generate(ChunkExtent::new([0, 0, 0], [2, 1, 1]), &src, &table);
+    let (writer, _) =
+        World::generate(ChunkExtent::new([0, 0, 0], [2, 1, 1]), &src, &table).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let (device, queue) = support::software_device(256 << 20)?;
     let cfg = svet_render::GpuWorldConfig {
         budget_bytes: 128 << 20,
@@ -292,6 +296,7 @@ fn fixture() -> Option<Fixture> {
         queue,
         gpu,
         world,
+        writer,
         camera,
     })
 }
@@ -361,7 +366,7 @@ fn new_frame(fx: &mut Fixture, s: &RenderSettings) -> Frame {
         4 * svet_world::FIXED_ONE,
         svet_world::Mode::Carve,
     );
-    let dug = fx.world.apply(&carve).expect("the dig is resident");
+    let dug = fx.writer.apply(&carve).expect("the dig is resident");
     while svet_render::test_support::sync_now(&mut fx.gpu, &fx.world)
         .expect("the mirror fits")
         .pending_chunks

@@ -2,12 +2,14 @@
 //! changes can hide outside the box it reports.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::PoisonError;
+use std::sync::{Arc, PoisonError};
 
+use svet_world::layout::{Brick, Bricks, ChangeCursor, ChunkState};
+use svet_world::lod::ChunkMips;
 use svet_world::{
     AIR, BRICK_EDGE, CHUNK_EDGE, CellCoord, ChunkCoord, CoarseCell, CoarseGrid, MaterialId,
-    MaterialTable, Mode, SupportSettings, VoxelCoord, layout::BRICK_VOXELS, layout::CHUNK_BRICKS,
-    layout::CHUNK_EDGE_BRICKS, layout::brick_of_slot,
+    MaterialTable, Mode, SupportSettings, VoxelCoord, World, layout::BRICK_VOXELS,
+    layout::CHUNK_BRICKS, layout::CHUNK_EDGE_BRICKS, layout::brick_of_slot,
 };
 
 use crate::report::Invariant;
@@ -404,4 +406,152 @@ pub fn same_cells(query: &[CellCoord], brute: &[CellCoord]) -> Check {
         return fail(Invariant::Support, d);
     }
     Ok(())
+}
+
+/// A reader's copy of the world kept only from the change feed (ADR-0106): its cursor's pulls
+/// copy what an entry names (the whole chunk, the bricks of its union, its mips) and drop what
+/// went, and a pull that reports `removals_lost` checks what it holds against the world. Once
+/// it has read the feed to its end it equals the world, when no demotion is in flight (a
+/// demoting chunk has left the store while its entry still reads `Full`, and a reader keeps
+/// its full copy meanwhile).
+#[derive(Clone, Debug, Default)]
+pub struct Shadow {
+    cursor: ChangeCursor,
+    full: BTreeMap<ChunkCoord, Box<[Brick; CHUNK_BRICKS]>>,
+    lod: BTreeMap<ChunkCoord, Arc<ChunkMips>>,
+    /// The last pull reported nothing left past the cursor.
+    pub caught_up: bool,
+    /// Entries pulled.
+    pub pulled: u64,
+    /// Pulls that reported `removals_lost`.
+    pub removals_lost: u64,
+    /// Comparisons with the world that passed.
+    pub compared: u64,
+}
+
+impl Shadow {
+    /// One pull of at most `max` entries, applied: fails when the pull returned more than
+    /// `max`, or an entry names what the reader cannot apply (a brick union for a chunk it does
+    /// not hold, a `Lod` entry for a chunk the world holds no mips for).
+    pub fn pull(&mut self, world: &World, max: usize) -> Result<(), String> {
+        let changes = world.changes(&mut self.cursor, max);
+        if changes.entries.len() > max {
+            return Err(format!(
+                "a pull of at most {max} returned {} entries",
+                changes.entries.len()
+            ));
+        }
+        if changes.removals_lost {
+            self.removals_lost += 1;
+            self.full.retain(|&c, _| world.store().contains(c));
+            self.lod.retain(|&c, _| world.lod(c).is_some());
+        }
+        self.pulled += changes.entries.len() as u64;
+        for e in &changes.entries {
+            let c = e.chunk;
+            match e.state {
+                ChunkState::Full => {
+                    // Absent from the store: a demotion in flight, whose copy the reader keeps.
+                    let Some(chunk) = world.store().get(c) else {
+                        continue;
+                    };
+                    let chunk = chunk.read().unwrap_or_else(PoisonError::into_inner);
+                    match e.bricks {
+                        Bricks::WholeChunk => {
+                            self.full.insert(c, Box::new(chunk.bricks().clone()));
+                        }
+                        Bricks::Union(mask) => {
+                            let Some(held) = self.full.get_mut(&c) else {
+                                return Err(format!(
+                                    "chunk {:?}: a brick union for a chunk the reader does not hold",
+                                    c.0
+                                ));
+                            };
+                            for s in (0..CHUNK_BRICKS).filter(|s| mask[s / 64] >> (s % 64) & 1 != 0)
+                            {
+                                held[s] = chunk.brick(s).clone();
+                            }
+                        }
+                    }
+                    self.lod.remove(&c);
+                }
+                ChunkState::Lod => {
+                    let mips = world.lod(c).ok_or_else(|| {
+                        format!("chunk {:?}: a `Lod` entry the world holds no mips for", c.0)
+                    })?;
+                    self.lod.insert(c, mips);
+                    self.full.remove(&c);
+                }
+                ChunkState::Gone => {
+                    self.full.remove(&c);
+                    self.lod.remove(&c);
+                }
+            }
+        }
+        self.caught_up = !changes.more;
+        Ok(())
+    }
+
+    /// Entries past the cursor.
+    pub fn unread(&self, world: &World) -> usize {
+        world.unread(&self.cursor)
+    }
+
+    /// The reader's copy against the world: the same full chunks with the same bricks, and the
+    /// same LOD-only chunks with the same mips. Call it once [`Self::caught_up`] with no
+    /// demotion in flight.
+    pub fn equals_world(&mut self, world: &World) -> Result<(), String> {
+        let full = world.store().coords();
+        let held: Vec<ChunkCoord> = self.full.keys().copied().collect();
+        if full != held {
+            return Err(set_difference("full", &held, &full));
+        }
+        for c in full {
+            let chunk = world.store().get(c).expect("listed above");
+            let chunk = chunk.read().unwrap_or_else(PoisonError::into_inner);
+            if let Some(s) = (0..CHUNK_BRICKS).find(|&s| chunk.brick(s) != &self.full[&c][s]) {
+                return Err(format!(
+                    "chunk {:?} brick {s}: the reader's copy is not the world's",
+                    c.0
+                ));
+            }
+        }
+        let lod = world.lod_coords();
+        let held: Vec<ChunkCoord> = self.lod.keys().copied().collect();
+        if lod != held {
+            return Err(set_difference("LOD-only", &held, &lod));
+        }
+        for c in lod {
+            if world.lod(c).as_deref() != self.lod.get(&c).map(|m| &**m) {
+                return Err(format!(
+                    "chunk {:?}: the reader's mips are not the world's",
+                    c.0
+                ));
+            }
+        }
+        self.compared += 1;
+        Ok(())
+    }
+}
+
+/// The first chunk of `tier` the reader holds and the world does not, or the other way.
+fn set_difference(tier: &str, held: &[ChunkCoord], world: &[ChunkCoord]) -> String {
+    if let Some(c) = held.iter().find(|c| world.binary_search(c).is_err()) {
+        return format!(
+            "chunk {:?}: {tier} in the reader's copy, not in the world ({} held, {} in the world)",
+            c.0,
+            held.len(),
+            world.len()
+        );
+    }
+    let c = world
+        .iter()
+        .find(|c| held.binary_search(c).is_err())
+        .expect("the sets differ");
+    format!(
+        "chunk {:?}: {tier} in the world, not in the reader's copy ({} held, {} in the world)",
+        c.0,
+        held.len(),
+        world.len()
+    )
 }

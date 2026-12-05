@@ -3,8 +3,8 @@
   "budgets": {
     "flythrough flags": {
       "base": 212,
-      "cap": 216,
-      "raised": "2026-12-05 Plan 0035's brief 5 set: the aerial perspective, the haze and the ground mist (--aerial, --mist, the aerial row), recommended at the 0035 part review, owner to confirm; over Plan 0124's raise of the same day (owner), which Plan 0133 takes back"
+      "cap": 218,
+      "raised": "2026-12-05 Plan 0132 writer and change feed (0132 close) plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review); summed at the merge, recommended, owner to confirm"
     },
     "render settings rows": {
       "base": 99,
@@ -27,8 +27,8 @@
     },
     "code lines: apps/flythrough": {
       "base": 52626,
-      "cap": 53016,
-      "raised": "2026-12-05 Plan 0035's brief 5 set: the aerial perspective, the haze and the ground mist (--aerial, --mist, the aerial row), recommended at the 0035 part review, owner to confirm; over Plan 0124's raise of the same day (owner), which Plan 0133 takes back"
+      "cap": 53515,
+      "raised": "2026-12-05 Plan 0132 writer and change feed (0132 close) plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review); summed at the merge, recommended, owner to confirm"
     },
     "code lines: apps/flythrough/logic": {
       "base": 530,
@@ -50,7 +50,8 @@
     },
     "code lines: crates/svet-app": {
       "base": 912,
-      "cap": 912
+      "cap": 916,
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner to confirm"
     },
     "code lines: crates/svet-assets": {
       "base": 3044,
@@ -62,7 +63,8 @@
     },
     "code lines: crates/svet-dst": {
       "base": 3504,
-      "cap": 3504
+      "cap": 3982,
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner to confirm"
     },
     "code lines: crates/svet-entity": {
       "base": 1091,
@@ -70,12 +72,13 @@
     },
     "code lines: crates/svet-net": {
       "base": 1456,
-      "cap": 1456
+      "cap": 1514,
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner to confirm"
     },
     "code lines: crates/svet-render": {
       "base": 40261,
-      "cap": 40958,
-      "raised": "2026-12-05 Plan 0035's brief 5 set: the aerial perspective, the haze and the ground mist (--aerial, --mist, the aerial row), recommended at the 0035 part review, owner to confirm; over Plan 0124's raise of the same day (owner), which Plan 0133 takes back"
+      "cap": 41253,
+      "raised": "2026-12-05 Plan 0132 writer and change feed (0132 close) plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review); summed at the merge, recommended, owner to confirm"
     },
     "code lines: crates/svet-script-wasm": {
       "base": 1011,
@@ -91,8 +94,8 @@
     },
     "code lines: crates/svet-world": {
       "base": 17063,
-      "cap": 17542,
-      "raised": "2026-12-05 Plan 0123 Part A's carved canyon and noise primitives, recommended at the part review, owner to confirm"
+      "cap": 17996,
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner to confirm"
     }
   }
 }

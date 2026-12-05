@@ -8,7 +8,7 @@ use svet_world::hash::mix64;
 use svet_world::{
     AIR, Anchors, BRICK_EDGE, CellChange, CellCoord, ChunkCoord, CoarseGrid, EditError, InputLog,
     LogFile, MaterialId, Op, OpLog, OpResult, PrefabRegistry, Region, SupportSettings, VoxelCoord,
-    World, WorldSource, find_unsupported, layout::Chunk,
+    World, WorldSource, WorldWriter, find_unsupported, layout::Chunk,
 };
 
 use crate::invariants::{
@@ -131,8 +131,8 @@ pub enum Arm {
 pub struct Runner {
     /// The spec the world was generated from.
     pub spec: WorldSpec,
-    /// The world the steps run on.
-    pub world: World,
+    /// The writer of the world the steps run on.
+    writer: WorldWriter,
     grid: CoarseGrid,
     prefabs: PrefabRegistry,
     ids: Vec<u64>,
@@ -152,11 +152,16 @@ pub struct Runner {
 }
 
 impl Runner {
+    /// The world the steps run on.
+    pub fn world(&self) -> &World {
+        self.writer.world()
+    }
+
     /// A runner on a copy of `start`'s world, with `plant` armed.
     pub fn new(start: &Start, plant: Option<Arm>) -> Self {
         Self {
             spec: start.spec,
-            world: start.world(),
+            writer: start.world().into_writer().0,
             grid: start.grid.clone(),
             prefabs: start.prefabs.clone(),
             ids: start.ids.clone(),
@@ -188,7 +193,7 @@ impl Runner {
     pub fn run(&mut self, step: &Step) -> Result<String, (Invariant, String)> {
         match *step {
             Step::Edit { .. } => {
-                let op = step.edit_op(&self.world).expect("an edit step");
+                let op = step.edit_op(self.writer.world()).expect("an edit step");
                 let r = self.apply(Op::Edit(op))?;
                 Ok(summary(&r))
             }
@@ -210,10 +215,10 @@ impl Runner {
 
     /// Applies `op`, logs it and its result, and checks it.
     fn apply(&mut self, op: Op) -> Result<Result<OpResult, EditError>, (Invariant, String)> {
-        let r = op.apply(&self.world, &self.prefabs);
+        let r = op.apply(&mut self.writer, &self.prefabs);
         self.log.push(self.step as u64, op.clone());
         self.results.push(r.clone());
-        let after = Snapshot::take(&self.world);
+        let after = Snapshot::take(self.writer.world());
         let before = mem::replace(&mut self.snap, after);
         let mut d = diff(&before, &self.snap);
         match &r {
@@ -227,7 +232,7 @@ impl Runner {
                 }
                 locality(&d, &er.touched, er.aabb)?;
                 self.check_op(&op, res, &d, &before)?;
-                let changes = self.grid.update(&self.world, &er);
+                let changes = self.grid.update(self.writer.world(), &er);
                 self.pending.extend(changes);
             }
         }
@@ -236,7 +241,7 @@ impl Runner {
 
     /// The counts each kind of op owes, against the diff.
     fn check_op(&mut self, op: &Op, res: &OpResult, d: &[Change], before: &Snapshot) -> Check {
-        let table = self.world.materials().clone();
+        let table = self.writer.world().materials().clone();
         match (op, res) {
             (Op::Edit(e), OpResult::Edit(r)) => {
                 canonical("changed_from", &r.changed_from)?;
@@ -297,11 +302,11 @@ impl Runner {
     fn collapse(&mut self, choice: u64) -> Result<String, (Invariant, String)> {
         let (mut n_regions, ops) = (0, self.log.len());
         for round in 0..ROUNDS {
-            let cells = invariants::cells(&self.world);
+            let cells = invariants::cells(self.writer.world());
             invariants::grid_matches(&self.grid, &cells)?;
             let changes = mem::take(&mut self.pending);
             let regions = find_unsupported(
-                &self.world,
+                self.writer.world(),
                 &self.grid,
                 &PARAMS,
                 &Anchors::default(),
@@ -312,7 +317,7 @@ impl Runner {
             if !q.is_empty() && self.fire(Plant::Support) {
                 q.pop();
             }
-            let brute = unsupported(&cells, self.world.materials(), &PARAMS);
+            let brute = unsupported(&cells, self.writer.world().materials(), &PARAMS);
             same_cells(&q, &brute)?;
             if regions.is_empty() {
                 break;
@@ -342,8 +347,8 @@ impl Runner {
                 }
             }
         }
-        let cells = invariants::cells(&self.world);
-        let left = unsupported(&cells, self.world.materials(), &PARAMS);
+        let cells = invariants::cells(self.writer.world());
+        let left = unsupported(&cells, self.writer.world().materials(), &PARAMS);
         if let Some(c) = left.first() {
             let d = format!("cell {} still unsupported after the collapse", v3(c.0));
             return Err((Invariant::Support, d));
@@ -437,8 +442,9 @@ impl Runner {
             let d = format!("the log file names noise seed {:#x}", back.seed);
             return Err((Invariant::Replay, d));
         }
-        let fresh = start.world();
+        let (mut fresh, _) = start.world().into_writer();
         let results = fresh.replay(&back.ops, &back.prefabs);
+        let fresh = fresh.world();
         if let Some(i) = (0..results.len().max(self.results.len()))
             .find(|&i| results.get(i) != self.results.get(i))
         {
@@ -449,7 +455,7 @@ impl Runner {
             );
             return Err((Invariant::Replay, d));
         }
-        let (h, live) = (fresh.voxel_hash(), self.world.voxel_hash());
+        let (h, live) = (fresh.voxel_hash(), self.writer.world().voxel_hash());
         if h != live {
             let d = format!("replayed hash {h:#018x}, live {live:#018x}");
             return Err((Invariant::Replay, d));

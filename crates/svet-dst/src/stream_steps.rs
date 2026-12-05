@@ -143,7 +143,7 @@ pub fn focus_voxel(c: ChunkCoord) -> VoxelCoord {
 
 /// A one-chunk move along one axis: `x` or `y` with odds 3 in 8 each, else `z`, turned back
 /// where it would leave [`FOCUS_Z`].
-fn draw_move(rng: &mut SplitMix64, focus: [i32; 3]) -> [i32; 3] {
+pub(crate) fn draw_move(rng: &mut SplitMix64, focus: [i32; 3]) -> [i32; 3] {
     let axis = match rng.range(0, 7) {
         0..=2 => 0,
         3..=5 => 1,
@@ -162,7 +162,7 @@ fn draw_move(rng: &mut SplitMix64, focus: [i32; 3]) -> [i32; 3] {
 /// face neighbours at `r_full` 1, so a shape that reaches an edge or corner neighbour is
 /// refused): a sphere, a box or a capsule of 1 to 12 voxels, carving with odds 5 in 8, else a fill or a replace of a
 /// generated material.
-fn draw_edit(rng: &mut SplitMix64, focus: [i32; 3]) -> StreamStep {
+pub(crate) fn draw_edit(rng: &mut SplitMix64, focus: [i32; 3]) -> StreamStep {
     let c = focus.map(|f| {
         let lo = f * CHUNK_EDGE;
         rng.range(i64::from(lo), i64::from(lo + CHUNK_EDGE - 1)) as i32

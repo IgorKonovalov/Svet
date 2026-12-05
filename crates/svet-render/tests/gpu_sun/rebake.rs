@@ -316,7 +316,8 @@ fn a_dig_rebakes_the_key_words_with_the_sky_ring() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let world = floor_world([1, 1, 1], |_| false);
+    let (mut writer, _residency) = floor_world([1, 1, 1], |_| false).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut gpu = mirror(&device, &queue, &world, None);
     let mut f = frame(&device, &queue, SIZE, ShadowWalk::Full);
     f.set_sky(Some(west_sky(40.0)));
@@ -337,7 +338,7 @@ fn a_dig_rebakes_the_key_words_with_the_sky_ring() {
     assert_eq!(st.keys, 0, "a 1-degree turn");
     let lo = [28, 28, 4].map(|v: i64| v * FIXED_ONE);
     let hi = [36, 36, 8].map(|v: i64| v * FIXED_ONE);
-    let r = world
+    let r = writer
         .apply(&EditOp::box_(Fixed3(lo), Fixed3(hi), Mode::Carve))
         .expect("the dig is resident");
     let (a, b) = r.aabb.expect("the dig changed voxels");
