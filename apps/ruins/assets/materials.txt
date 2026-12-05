@@ -21,3 +21,17 @@ material water
   color #2f5f7a
   flags translucent
   opacity 0.5
+
+# The carved canyon's beds (ruins::canyon::ROCK_ROWS), in the order the bed table indexes.
+material rock-red
+  color #a5573a
+material rock-orange
+  color #c27d4e
+material rock-buff
+  color #d4ae85
+material rock-cream
+  color #e2cdb0
+material rock-maroon
+  color #7d4030
+material rock-tan
+  color #a98468
