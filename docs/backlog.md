@@ -213,7 +213,9 @@ Plan 0093's hero candidate 9 (20 m above the forest at sunset, lamp off; command
 `docs/plans/logs/0093.md`): a black band across the width between canopy top and sky. Unread:
 the residency's edge, the far normal's band, the fog's lower bound, the sky's horizon term.
 **What it takes:** the still, the same pose at noon and with `--far-normal` off, a strip across
-the band. **Pick up:** with Plan 0033's render half.
+the band. **Pick up:** with Plan 0033's render half. **2026-12-05:** the owner saw a black band
+below the horizon over the ruins' carved canyon too (Plan 0123's second canyon window, its
+readings log); read both scenes in the same strip.
 
 ### A mip by majority can drop a roof one or two voxels thick
 
@@ -493,6 +495,15 @@ biasing a site's kind; Plan 0114's ruin sites on `Regions`; a consumer-side cach
 if giants push the first frame past 3 s; a size weight per region kind (some kinds larger, as
 Minecraft's snow biomes run larger than its deserts). Grass per region is Plan 0127's. **Pick
 up:** by the owner's word.
+
+### The carved canyon's rock reads less red than the reference (owner, 2026-12-05)
+
+At Plan 0123's second canyon window the owner took the carved canyon ("so much better, still
+need work") and found its rock beds less red than their reference photos
+(`docs/references/local/canyon/`). The bed rows are `apps/ruins/assets/materials.txt`'s
+`rock-*` rows, drawn per seed by the basin's bed table. **What it takes:** the reference beside a
+still of the `overlook` and `canyon` shots at noon, then the rows' colours tuned at a window.
+**Pick up:** with Plan 0114's next phase or any look pass over the ruins.
 
 ### Rivers and lakes by drainage at generation (2026-12-02)
 

@@ -1,6 +1,6 @@
 # ADR-0110: A bounded, simulated basin, sampled by columns
 
-> **Status:** proposed
+> **Status:** accepted (2026-12-05, at Plan 0123 Part A's review; see Outcome). Was: proposed (2026-12-04)
 > **Date:** 2026-12-04
 > **Related plan(s):** [Plan 0123](../plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
 > (Phase 4c); builds on [ADR-0102](0102-the-engines-terrain-primitives-are-integer-gradient-noise-with-derivatives-and-a-fixed-point-curve.md)
@@ -73,3 +73,21 @@ alternative kept as a fallback, never as the source of truth.
 ### Alternative D: simulating per chunk with a halo while streaming
 It keeps the world endless. It lost on rule 1 of the reading: flow needs the whole catchment,
 so a halo wide enough is the bounded map again, rebuilt per chunk.
+
+## Outcome (2026-12-05, Plan 0123 Part A's review)
+
+Built as `terrain::basin` (Plan 0123 Phase 4c) and picked at the owner's window; Phase 6 made
+the basin the canyon's only shape. Each rule held, with these readings and departures:
+
+- **Rule 1:** heights erode as Q8 voxels in `i32` and are kept as `i16` voxels; the flood runs
+  in FIFO buckets of one voxel of filled height, a fixed order on one thread rather than a
+  literal (height, index) key; routing is refreshed every fourth pass. The hashes of a
+  128-cell basin at seeds 1 and 2 are pinned, and four racing builders give the same bytes.
+- **Rule 2:** the basin is built on its first read, under a process-wide lock, and kept for
+  the process's life; in the fly-through the start shot's columns read it before the first
+  chunk.
+- **Rule 3:** 3,495,252 bytes at the demo's 1,024 cells (the cap 4 MiB).
+- **Rule 4:** the bed rows sharpen a column's height only where its cells span a steep wall,
+  so a hard bed does not read as a flat lid over the plateau.
+- **Rule 5:** seed 1 builds in 1,116 ms median (seeds 1 to 5 within 1,071 to 1,118 ms, one
+  thread, RTX 3080 Laptop host, loaded), under the 2 s line, so no cache was written.

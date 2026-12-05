@@ -36,11 +36,13 @@
     },
     "code lines: apps/ruins": {
       "base": 1303,
-      "cap": 1303
+      "cap": 1519,
+      "raised": "2026-12-05 Plan 0123 Part A's carved canyon and noise primitives, recommended at the part review, owner to confirm"
     },
     "code lines: apps/terrain": {
       "base": 1375,
-      "cap": 1375
+      "cap": 1375,
+      "raised": "2026-12-05 Plan 0123 Part A's carved canyon and noise primitives, recommended at the part review, owner to confirm"
     },
     "code lines: apps/tester": {
       "base": 1413,
@@ -89,8 +91,8 @@
     },
     "code lines: crates/svet-world": {
       "base": 17063,
-      "cap": 17179,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 17542,
+      "raised": "2026-12-05 Plan 0123 Part A's carved canyon and noise primitives, recommended at the part review, owner to confirm"
     }
   }
 }
