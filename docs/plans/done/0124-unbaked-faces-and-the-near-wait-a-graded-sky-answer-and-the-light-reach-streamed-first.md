@@ -1,6 +1,8 @@
 # 0124: Unbaked faces and the near wait: a graded sky answer for a face with no record, and the light reach streamed first
 
-> **Status:** in-progress (2026-12-04); every dev phase landed 2026-12-05, to the close review
+> **Status:** done, closed 2026-12-05: `parents held` under a cover cap, near 1 and the reach
+> streamed first are the defaults; gate green after one fix pass. Open, the code
+> runs on (A): owner questions 2 and 3.
 > **Owner answers (2026-12-02):** the loading review's four questions, all recommended:
 > 1. An unbaked face reads the chain (own chunk, neighbours, level 1, level 2), then a graded
 >    column horizon instead of the binary seed, with a fade at the landing; measured before
@@ -17,20 +19,20 @@
 > the candidate rule in Phase 3 (its two margins); `full_first` (the flight's near shell)
 > stays at 2 while only the pre-roll's near set goes to 1 (question 1 below).
 > **Created:** 2026-12-02
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md) (the giants' start-up and
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md) (the giants' start-up and
 > flight); the light rules are M2's
-> **Related ADRs:** [ADR-0103](../adrs/0103-a-face-with-no-record-reads-its-sky-through-the-missing-light-chain-then-a-graded-column-horizon-held-and-faded.md)
+> **Related ADRs:** [ADR-0103](../../adrs/0103-a-face-with-no-record-reads-its-sky-through-the-missing-light-chain-then-a-graded-column-horizon-held-and-faded.md)
 > (proposed with this plan: the no-record sky answer),
-> [ADR-0104](../adrs/0104-the-streamer-loads-a-priority-footprint-first-within-the-full-tier.md)
+> [ADR-0104](../../adrs/0104-the-streamer-loads-a-priority-footprint-first-within-the-full-tier.md)
 > (proposed with this plan: the streamer's footprint first),
-> [ADR-0076](../adrs/0076-light-stability-rules-world-history-per-source-a-fade-per-transition-and-a-ratcheted-pop-counter.md)
+> [ADR-0076](../../adrs/0076-light-stability-rules-world-history-per-source-a-fade-per-transition-and-a-ratcheted-pop-counter.md)
 > (rules 3 and 6),
-> [ADR-0070](../adrs/0070-sky-light-is-baked-visibility-coloured-at-read-with-a-long-history-ray-where-stale.md)
+> [ADR-0070](../../adrs/0070-sky-light-is-baked-visibility-coloured-at-read-with-a-long-history-ray-where-stale.md)
 > (superseded in part by ADR-0103),
-> [ADR-0003](../adrs/0003-sphere-residency-with-lod-ring-and-edit-persistence.md) (its
+> [ADR-0003](../../adrs/0003-sphere-residency-with-lod-ring-and-edit-persistence.md) (its
 > order superseded in part by ADR-0104), ADR-0046 (the reach rule), ADR-0053 (the chain),
 > ADR-0059 (the pre-roll), ADR-0079 and ADR-0082 (the key's horizon), ADR-0083 (the bake thread)
-> **Source:** [the loading review](../reviews/2026-12-02-loading-and-black-trunks.md) (Plan
+> **Source:** [the loading review](../../reviews/2026-12-02-loading-and-black-trunks.md) (Plan
 > 0122's window, 2026-12-02). Takes the backlog's "The near shell's cost in a flight, and the
 > streaming edge".
 
@@ -557,7 +559,7 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
 - **Change the exposure.** Run 10's cause is ADR-0033's amendment's, on main.
 - **Windows.** No Windows run is planned (owner, 2026-11-15).
 
-## Owner questions (answered at the go)
+## Owner questions
 
 1. **The flight's near shell.** The owner's answer 2 shrinks the pre-roll's near set.
    **(A, recommended)** Leave `full_first` at 2 in flight; the window can try `--full-first 1`
@@ -576,6 +578,14 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
    (C) Bake two means per direction, covered and open, so a room reads its own kind: the right
    answer, a record-format change and its own plan (the backlog's "A parent's sky mean mixes
    covered and open faces").
+
+3. **The outdoor poses of Phase 6b's done-when 5** (asked at the close review 2026-12-05,
+   open; the code runs on (A)). In 1 800 frames at G2 and FF the columns never turned final in
+   either binary, so no catch-up ran and none was cleared; the dev read the stills and `near 0
+   waiting` instead.
+   **(A, recommended)** Accept the stand-in: the stills show no harm, and the outdoor drop of
+   unchanged catch-ups stays unread (backlog).
+   (B) Re-read G2 and FF to the frame their columns turn final, before the merge.
 
 ## Amendments
 
@@ -612,7 +622,7 @@ readings log. The dated sections written before this rule are in the readings lo
 
 ### Notes
 
-Readings: [`logs/0124.md`](logs/0124.md).
+Readings: [`logs/0124.md`](../logs/0124.md).
 
 - Phase 1, names and drift: the face listing is `svet_render::internals::{face_classes,
   list_world_chunk}`; the reading writes its worlds through `svet-world`'s `test-support`
@@ -742,3 +752,9 @@ Readings: [`logs/0124.md`](logs/0124.md).
 ### Close triggers
 
 ## Followups
+
+The close review and its fix pass are in the readings log ("Close review", "Close-review fix
+pass"). The backlog takes "Plan 0124's leftovers": the outdoor catch-up drop unread, the two
+items routed here on 2026-12-03 (the LOD-only `WorldSource` hook, the vines' default bar), the
+budget raises the owner holds, and the README's stale images. Plan 0133 Phase 6 takes `binary`,
+`seeded` and the `sky_rays`/`sky_history` rows with the sky ray; Plan 0131 takes the landing.
