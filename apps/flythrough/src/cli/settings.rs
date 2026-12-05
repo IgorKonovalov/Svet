@@ -85,18 +85,16 @@ fn sections() -> Vec<Section<Parsing>> {
             Flag::value(
                 &["--light-hooks"],
                 "NAME[,NAME]",
-                "the light passes' reading hooks (a reading lever): keyoff (no key light ray), \
-                 skyalways (the sky ray cast whatever the record) [none]",
+                "the light passes' reading hooks: keyoff, skyalways, liftshading, liftwallown \
+                 (the key horizon lifted by the shading normal; own cell only facing up) [none]",
                 |p: &mut Parsing, v| {
                     for name in v.string().split(',') {
                         match name {
                             "keyoff" => p.args.light_hooks.key_off = true,
                             "skyalways" => p.args.light_hooks.sky_ray_always = true,
-                            _ => {
-                                return Err(format!(
-                                    "--light-hooks takes keyoff or skyalways, not {name}"
-                                ));
-                            }
+                            "liftshading" => p.args.light_hooks.key_lift |= 1,
+                            "liftwallown" => p.args.light_hooks.key_lift |= 2,
+                            _ => return Err(format!("--light-hooks: no hook {name}")),
                         }
                     }
                     Ok(())

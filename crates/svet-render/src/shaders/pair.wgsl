@@ -39,14 +39,14 @@ fn column_estimate(p: vec3<f32>, n: vec3<f32>) -> f32 {
 
 // The far estimate where no record answers (ADR-0084, `Lighting::key_cover`), its source
 // (KEY_SRC_HORIZON) in y: the column horizon at hit `p` with face normal `nf`
-// (`key_horizon_at`), or, where the light pass read a near cover answer (`near`, from
-// `key_cover_near`, already the larger of the horizon and its ray; -1 where it read none), that
-// answer.
-fn key_cover_far(p: vec3<f32>, nf: vec3<f32>, near: f32) -> vec2<f32> {
+// and shading normal `ns` (`column_key_visibility`), or, where the light pass read a near
+// cover answer (`near`, from `key_cover_near`, already the larger of the horizon and its ray;
+// -1 where it read none), that answer.
+fn key_cover_far(p: vec3<f32>, nf: vec3<f32>, ns: vec3<f32>, near: f32) -> vec2<f32> {
     if (near >= 0.0) {
         return vec2<f32>(near, f32(KEY_SRC_HORIZON));
     }
-    return vec2<f32>(key_horizon_at(p, nf), f32(KEY_SRC_HORIZON));
+    return vec2<f32>(column_key_visibility(p, nf, ns), f32(KEY_SRC_HORIZON));
 }
 
 // The key slot (the pair's g) at a pixel where the light pass cast no key ray holds the far

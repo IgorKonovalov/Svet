@@ -45,6 +45,7 @@ mod canopy {
                     no_fade: false,
                     pool: false,
                     seed_stale_f: false,
+                    key_lift: 0,
                 },
             },
             Arm {
@@ -62,6 +63,7 @@ mod canopy {
                     no_fade: false,
                     pool: false,
                     seed_stale_f: false,
+                    key_lift: 0,
                 },
             },
             Arm {
@@ -79,6 +81,7 @@ mod canopy {
                     no_fade: false,
                     pool: false,
                     seed_stale_f: false,
+                    key_lift: 0,
                 },
             },
             Arm {
@@ -96,6 +99,7 @@ mod canopy {
                     no_fade: false,
                     pool: false,
                     seed_stale_f: false,
+                    key_lift: 0,
                 },
             },
         ];

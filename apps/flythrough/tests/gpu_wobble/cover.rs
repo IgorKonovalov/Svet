@@ -196,6 +196,22 @@ fn face_rows(
     l: [f32; 3],
     radius: f32,
 ) -> Vec<FaceRow> {
+    face_rows_lifted(faces, &[], 0, solid, cols, rec, l, radius)
+}
+
+/// [`face_rows`] with the horizon rows under the lift arm `arm` (`support::cover::lift_of`),
+/// face `k`'s shading normal `ns[k]` (its face normal where `ns` is short).
+#[allow(clippy::too_many_arguments, reason = "a reading's one call site")]
+fn face_rows_lifted(
+    faces: &[([i32; 3], u8)],
+    ns: &[[f32; 3]],
+    arm: u32,
+    solid: &Solid,
+    cols: &Columns,
+    rec: &Records,
+    l: [f32; 3],
+    radius: f32,
+) -> Vec<FaceRow> {
     let tan_r = radius.tan().max(1.0e-4);
     let dirs: Vec<[f32; 3]> = (0..STRATA * STRATA)
         .map(|i| {
@@ -208,8 +224,9 @@ fn face_rows(
             )
         })
         .collect();
-    let row = |&(v, face): &([i32; 3], u8)| {
+    let row = |(k, &(v, face)): (usize, &([i32; 3], u8))| {
         let nf = face_normal(face);
+        let n = [nf, ns.get(k).copied().unwrap_or(nf)];
         let center = [0, 1, 2].map(|k| v[k] as f32 + 0.5 + 0.5 * nf[k]);
         let o = [0, 1, 2].map(|k| center[k] + 0.01 * nf[k]);
         let lit = dirs
@@ -227,17 +244,20 @@ fn face_rows(
                 .trace(o, l, true, tan_r)
                 .unwrap_or(0.0)
                 .clamp(0.0, 1.0),
-            horizon: cols.horizon(center, nf, l, radius),
-            exact: cols.horizon_exact(center, nf, l, radius),
-            under_top: cols.under_own_top(center, nf),
+            horizon: cols.horizon_lifted(center, n, arm, l, radius).0,
+            exact: cols
+                .walk_lifted(center, n, arm, l, radius, support::cover::SEED_LIFT)
+                .0,
+            under_top: cols.under_own_top_lifted(center, n[0], n[1], arm),
             own: rec.key_cell(v.map(|x| x >> 3), face),
         }
     };
     let per = faces.len().div_ceil(THREADS).max(1);
+    let indexed: Vec<(usize, &([i32; 3], u8))> = faces.iter().enumerate().collect();
     std::thread::scope(|s| {
-        let hs: Vec<_> = faces
+        let hs: Vec<_> = indexed
             .chunks(per)
-            .map(|part| s.spawn(move || part.iter().map(row).collect::<Vec<_>>()))
+            .map(|part| s.spawn(move || part.iter().copied().map(row).collect::<Vec<_>>()))
             .collect();
         hs.into_iter()
             .flat_map(|h| h.join().expect("a face thread"))
@@ -298,6 +318,27 @@ mod reading {
         let var = std::env::var("SVET_COVER").unwrap_or_else(|_| "w3".into());
         let (pose, spec) = var.split_once('+').unwrap_or((&var, "default"));
         let pose = pose.to_owned();
+        // `lift=shading|wallown|both`: the key horizon's lift arm (`LightHooks::key_lift`) on
+        // the GPU and in the CPU rows; the other tokens are the frame's arm.
+        let mut lift = 0u32;
+        let rest: Vec<&str> = spec
+            .split(',')
+            .filter(|t| match t.strip_prefix("lift=") {
+                Some(v) => {
+                    lift = ["face", "shading", "wallown", "both"]
+                        .iter()
+                        .position(|n| *n == v)
+                        .expect("lift=face|shading|wallown|both") as u32;
+                    false
+                }
+                None => true,
+            })
+            .collect();
+        let frame_spec = if rest.is_empty() {
+            "default".to_owned()
+        } else {
+            rest.join(",")
+        };
         let tag = if spec == "default" {
             pose.clone()
         } else {
@@ -313,8 +354,17 @@ mod reading {
             return;
         };
         let rig = &mut rig;
-        let arm = Arm::from_spec(spec);
+        let arm = Arm::from_spec(&frame_spec);
         let mut f = frame_for(rig, &arm);
+        let hooks = svet_render::settings::LightHooks {
+            any_history: arm.any_history,
+            key_off: arm.key_off,
+            no_stair: arm.no_stair,
+            key_no_jitter: arm.key_no_jitter,
+            key_lift: lift,
+            ..Default::default()
+        };
+        f.light_mut().set_light_hooks(hooks);
         let sky = flythrough::daylight::Clock {
             minutes,
             ..Default::default()
@@ -429,7 +479,7 @@ mod reading {
             .light_mut()
             .set_light_hooks(svet_render::settings::LightHooks {
                 key_off: true,
-                ..Default::default()
+                ..hooks
             });
         for _ in 0..svet_render::internals::FADE as usize + 8 {
             s.run(rig, &cam);
@@ -468,7 +518,8 @@ mod reading {
                 continue;
             }
             let (gpu, src) = support::defects::key_slot(pair[g][1]);
-            let cpu = cols.horizon(p, nf, l, radius);
+            // The shading normal is not read at these pixels: the port takes the face's.
+            let cpu = cols.horizon_lifted(p, [nf, nf], lift & 2, l, radius).0;
             checked += 1;
             agree += usize::from((gpu - cpu).abs() <= 2.0 / 255.0);
             let t = (0..3).map(|k| (p[k] - eye[k]).powi(2)).sum::<f32>().sqrt();
@@ -509,7 +560,14 @@ mod reading {
             .collect();
         let t = std::time::Instant::now();
         let solid = Solid::of(&rig.world);
-        let rows = face_rows(&faces, &solid, &cols, &rec, l, radius);
+        // Each face's shading normal: the mean of its pixels'.
+        let mut ns = vec![[0.0f32; 3]; faces.len()];
+        for (p, f) in px.iter().zip(&px_face) {
+            if let (Some((.., n)), Some(f)) = (p, f) {
+                (0..3).for_each(|k| ns[*f][k] += n[k]);
+            }
+        }
+        let rows = face_rows_lifted(&faces, &ns, lift, &solid, &cols, &rec, l, radius);
         out.push_str(&format!(
             "key-lit faces {} over {} px; the CPU pass {:.1} s\n",
             faces.len(),
@@ -529,7 +587,7 @@ mod reading {
         for (i, p) in px.iter().enumerate() {
             let Some((v, face, hit, n)) = p else { continue };
             let nf = face_normal(*face);
-            h_hit[i] = cols.horizon(*hit, nf, l, radius);
+            h_hit[i] = cols.horizon_lifted(*hit, [nf, *n], lift, l, radius).0;
             blend[i] = rec.key_visibility(*v, *face, *n);
             if h_hit[i] >= 0.999 {
                 let d = disp(i);

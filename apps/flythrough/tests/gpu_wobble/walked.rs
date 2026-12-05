@@ -100,12 +100,13 @@ pub(super) fn read(i: &Input<'_>) -> String {
     let lit_px: usize = px_of.iter().sum();
 
     out.push_str(&format!(
-        "  march ({} key-lit faces, {lit_px} px): breaks (march 1, reference under 0.5, centre ray blocked) faces / px / share of key-lit px; ramp faces; new dark (march under 0.5, exact 1, reference 0.5 or more) faces / px\n",
+        "  march ({} key-lit faces, {lit_px} px): breaks (march 1, reference under 0.5, centre ray blocked) faces / px / share of key-lit px; ramp faces; new dark (march under 0.5, exact 1, reference 0.5 or more) faces / px; dark where lit (march under 0.5, reference 0.5 or more) faces / px\n",
         i.rows.len()
     ));
     let mut breaks_march = std::collections::HashSet::new();
     {
         let (mut bf, mut bp, mut ramp, mut df, mut dp) = (0, 0, 0, 0, 0);
+        let (mut lf, mut lp) = (0, 0);
         for (k, r) in i.rows.iter().enumerate() {
             let v = r.horizon;
             if v >= 1.0 && r.reference < 0.5 && r.disc <= 0.0 {
@@ -114,13 +115,17 @@ pub(super) fn read(i: &Input<'_>) -> String {
                 breaks_march.insert(k);
             }
             ramp += usize::from(v > 0.0 && v < 1.0);
+            if v < 0.5 && r.reference >= 0.5 {
+                lf += 1;
+                lp += px_of[k];
+            }
             if v < 0.5 && r.exact >= 1.0 && r.reference >= 0.5 {
                 df += 1;
                 dp += px_of[k];
             }
         }
         out.push_str(&format!(
-            "    march              breaks {bf} / {bp} / {:.2} %; ramp {ramp}; new dark {df} / {dp}\n",
+            "    march              breaks {bf} / {bp} / {:.2} %; ramp {ramp}; new dark {df} / {dp}; dark where lit {lf} / {lp}\n",
             100.0 * bp as f64 / lit_px.max(1) as f64
         ));
     }

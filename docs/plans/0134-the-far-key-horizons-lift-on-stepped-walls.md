@@ -1,6 +1,6 @@
 # 0134: The far key horizon's lift on stepped walls
 
-> **Status:** approved (2026-12-05)
+> **Status:** in-progress (2026-12-05)
 > **Created:** 2026-12-05
 > **Milestone:** cross-cutting (the light path); found on M10's canyon
 > **Related ADRs:** ADR-0079, ADR-0082, ADR-0084, ADR-0109
@@ -190,7 +190,7 @@ last question with this fix and leaves under Plan 0133 Phase 6, not here.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the arms read | dev | not started | |
+| 1: the arms read | dev | done; readings in [`logs/0134.md`](logs/0134.md) Phase 1; arms on `--light-hooks liftshading,liftwallown` (deviation); `face` against main not bit-identical (main against itself is not) | committed with this row |
 | 2: the picked arm becomes the rule | dev | not started | |
 | 3: the owner's window | human | not started | |
 
