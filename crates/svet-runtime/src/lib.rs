@@ -24,3 +24,4 @@ pub mod entities;
 pub mod light;
 pub mod startup;
 pub mod streaming;
+pub mod tick;
