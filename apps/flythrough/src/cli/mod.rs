@@ -963,10 +963,7 @@ impl Args {
         m.sky = self.sky_on();
         m.clock = self.outdoor.clock;
         m.leaf_shadow = self.outdoor.leaf_shadow;
-        m.media = crate::hud::Media {
-            level_z: self.mist_level_z(),
-            ..self.outdoor.media
-        };
+        m.media = self.media();
         self.color_modes(&mut m);
         m.dump_black = self.outdoor.dump_black;
         m.vines = self.mode.is_outdoor() && self.outdoor.vines;

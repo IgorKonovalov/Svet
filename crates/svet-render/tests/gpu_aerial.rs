@@ -340,12 +340,17 @@ const OPEN_EX: f32 = 1.0 / 64.0;
 
 /// The world of [`an_enclosed_camera_sees_no_medium`], 2 chunks of 10 cm voxels an edge: with
 /// `walls`, a rock box 10 m across, 1 m thick, from voxel 14 to 114 on each axis (hollow from 24
-/// to 104); without, rock below z 24.
-fn sealed(device: &wgpu::Device, queue: &wgpu::Queue, walls: bool) -> GpuWorld {
+/// to 104), and through its north wall (y 104 to 114) a slot `[half, low]`: x within `half` of
+/// 64, z from `low` to the hollow's top (none at `low` 104); without, rock below z 24.
+fn sealed(device: &wgpu::Device, queue: &wgpu::Queue, walls: bool, slot: [i32; 2]) -> GpuWorld {
     let table: MaterialTable = [Material::named("rock")].into_iter().collect();
+    let [half, low] = slot;
     let f = move |p: [i32; 3]| {
-        let shell =
-            p.iter().all(|v| (14..114).contains(v)) && !p.iter().all(|v| (24..104).contains(v));
+        let cut =
+            p[1] >= 104 && (64 - half..64 + half).contains(&p[0]) && (low..104).contains(&p[2]);
+        let shell = p.iter().all(|v| (14..114).contains(v))
+            && !p.iter().all(|v| (24..104).contains(v))
+            && !cut;
         if (walls && shell) || (!walls && p[2] < 24) {
             1
         } else {
@@ -413,7 +418,7 @@ fn an_enclosed_camera_sees_no_medium() {
             .count();
         n as f64 / (a.len() / 4) as f64
     };
-    let [on, off] = images(&sealed(&device, &queue, true), BOX_EX);
+    let [on, off] = images(&sealed(&device, &queue, true, [0, 104]), BOX_EX);
     let lit = on
         .chunks(4)
         .filter(|p| p[..3].iter().any(|&v| v > 8))
@@ -433,7 +438,7 @@ fn an_enclosed_camera_sees_no_medium() {
         "the box's frame moved by the media: {:.4}",
         moved(&on, &off)
     );
-    let [on, off] = images(&sealed(&device, &queue, false), OPEN_EX);
+    let [on, off] = images(&sealed(&device, &queue, false, [0, 104]), OPEN_EX);
     let share = moved(&on, &off);
     println!("floor: {share:.4} of the pixels moved by the media");
     assert!(share > 0.5, "{share}");
@@ -594,4 +599,89 @@ mod reading {
             println!("reading: {name}: {}", t.join(" "));
         }
     }
+}
+
+/// The foot of the hit's ramp in composite.wgsl's `open_weight` (`OPEN_X0`): a hit whose sky
+/// share is at or under it takes no medium of its own.
+const OPEN_X0: f32 = 0.125;
+
+/// [`a_tunnel_wall_takes_no_medium`]'s slot (`sealed`'s: half its width, its lowest voxel z, up
+/// to the hollow's top at 104) and the frame compared.
+const SLOT: [i32; 2] = [30, 70];
+const SLOT_FRAMES: usize = 48;
+
+/// [`an_enclosed_camera_sees_no_medium`]'s box and sky with a slot 6 m wide and 3.4 m tall cut
+/// through the top of the wall behind the camera, so the wall the camera faces sees the sky
+/// through it as a tunnel's wall sees its mouth. The sky rays (4 a lighting pixel) feed the
+/// visibility pair with the light history on; at the frame compared ([`SLOT_FRAMES`]) the mean
+/// sky share of the lighting texels over the frame's middle half of columns (the facing wall)
+/// lies between `OPEN_X0 / 4` and `OPEN_X0 / 2`, and the frame equals the frame with the aerial
+/// perspective off byte for byte, over half its pixels lit.
+#[test]
+fn a_tunnel_wall_takes_no_medium() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let el = 10f32.to_radians();
+    let sun = [0.0, -el.cos(), el.sin()];
+    let sky = Sky {
+        altitude_zero_z: 24.0,
+        haze: 1000.0,
+        mist: Mist {
+            density_per_km: 30.0,
+            falloff_m: 8.0,
+            base_m: 10.0,
+            g: 0.6,
+        },
+        ..Sky::new(Body::sun(sun), Body::moon(sun.map(|c| -c)))
+    };
+    let cam = Camera {
+        position: Vec3::new(64.0, 64.0, 64.0),
+        ..south(0.0, 0.0)
+    };
+    let gpu = sealed(&device, &queue, true, SLOT);
+    let image = |aerial: bool| {
+        let mut f = Frame::new(&device, &queue, 160, 90);
+        f.set_lighting(Lighting {
+            exposure: Exposure::Manual(BOX_EX),
+            light_history: true,
+            sky_rays: 4,
+            ..Lighting::default()
+        });
+        f.set_sky(Some(sky));
+        set_aerial(&mut f, aerial);
+        for _ in 0..SLOT_FRAMES {
+            f.render_once(&gpu, &cam, &LightSettings::at_eye());
+        }
+        let pair = svet_render::debug::visibility_pair(&f);
+        let w = pair.width() as usize;
+        let texels = svet_render::debug::read_rgba16f(&device, &queue, pair);
+        let wall: Vec<f32> = texels
+            .chunks(w)
+            .flat_map(|row| row[w / 4..3 * w / 4].iter().map(|p| p[0]))
+            .collect();
+        let largest = texels.iter().map(|p| p[0]).fold(0.0, f32::max);
+        let share = wall.iter().sum::<f32>() / wall.len() as f32;
+        println!("aerial {aerial}: the wall's share {share:.4}, the largest {largest:.4}");
+        let rgba = svet_render::debug::read_rgba8(&device, &queue, f.target());
+        (rgba, share)
+    };
+    let (on, share) = image(true);
+    let (off, _) = image(false);
+    assert!(
+        (OPEN_X0 / 4.0..=OPEN_X0 / 2.0).contains(&share),
+        "the facing wall's share {share} lies between X0 / 4 and X0 / 2"
+    );
+    let lit = on
+        .chunks(4)
+        .filter(|p| p[..3].iter().any(|&v| v > 8))
+        .count();
+    let moved = on
+        .chunks(4)
+        .zip(off.chunks(4))
+        .filter(|(p, q)| p != q)
+        .count();
+    println!("slot: {lit} of {} pixels lit, {moved} moved", on.len() / 4);
+    assert!(lit > on.len() / 8, "the box's walls are lit: {lit}");
+    assert!(on == off, "the frame moved by the media: {moved} pixels");
 }

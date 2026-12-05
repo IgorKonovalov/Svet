@@ -35,13 +35,16 @@ const fn mist(d: f32, f: f32, b: f32) -> Mist {
     }
 }
 
-/// The sky's media at their peaks: the haze's strength (1 physical), the mist (none off), and
-/// the scene's level the mist's base stands on (world voxel z: the ruins' first lake's water,
-/// else the hills' base).
+/// The sky's media at their peaks: the haze's strength (1 physical), the mist (none off), the
+/// mist the scene starts with when `--mist` is not given (the row names a mist that differs
+/// from it), and the scene's level the mist's base stands on (world voxel z: the ruins' first
+/// lake's water, else the hills' base). The default is the outdoor hills': haze x1000 and the
+/// dawn mist.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Media {
     pub haze: f32,
     pub mist: Option<MistPick>,
+    pub source_mist: Option<MistPick>,
     pub level_z: f32,
 }
 
@@ -50,6 +53,7 @@ impl Default for Media {
         Self {
             haze: HAZE_PEAK,
             mist: Some(DAWN),
+            source_mist: Some(DAWN),
             level_z: crate::outdoor::BASE_Z as f32,
         }
     }
@@ -147,10 +151,10 @@ pub fn parse_mist(s: &str) -> Option<Option<MistPick>> {
 }
 
 /// Appends the lighting row's media words where they differ from the defaults (haze x1000 and
-/// the dawn mist, on), each entry's word ([`aerial_word`], [`mist_word`]):
-/// `aerial off, ` while off (the mist goes with it), else the haze and the mist that are not
-/// their picks, with their share under a sky at `sun_z`. The defaults write nothing: the
-/// start-up banner has no row to spare.
+/// the source's mist, on), each entry's word ([`aerial_word`], [`mist_word`]):
+/// `aerial off, ` while off (the mist goes with it), else the haze that is not its pick and the
+/// mist that is not the source's, with their share under a sky at `sun_z`. The defaults write
+/// nothing: the start-up banner has no row to spare.
 pub fn write_media_words(out: &mut String, on: bool, media: &Media, sun_z: Option<f32>) {
     if !on {
         out.push_str("aerial off, ");
@@ -159,7 +163,7 @@ pub fn write_media_words(out: &mut String, on: bool, media: &Media, sun_z: Optio
     if media.haze != HAZE_PEAK {
         let _ = write!(out, "{}, ", aerial_word(on, media.haze, sun_z));
     }
-    if media.mist != Some(DAWN) {
+    if media.mist != media.source_mist {
         let _ = write!(out, "{}, ", mist_word(media.mist, sun_z));
     }
 }

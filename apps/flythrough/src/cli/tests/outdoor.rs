@@ -915,3 +915,29 @@ fn eye_places_the_outdoor_camera() {
     assert!(parse_args_from(argv(&["--eye", "1,2,3,4,90"])).is_err());
     assert!(parse_args_from(argv(&["--eye", "1,2,x,4,5"])).is_err());
 }
+
+/// The default mist is the forest's: with no `--mist`, `--source ruins` starts with haze x1000
+/// and no mist, and the sky it carries at 17:20 equals `--aerial 1000 --mist off`'s;
+/// `--source outdoor` starts with the dawn mist; `--source ruins --mist dawn` with the dawn mist.
+#[test]
+fn the_default_mist_is_the_forests() {
+    let modes = |a: &[&str]| {
+        let mut v = vec!["--time", "17:20"];
+        v.extend_from_slice(a);
+        parse_args_from(argv(&v)).expect("parses").start_modes(0.0)
+    };
+    let sky = |m: &crate::hud::Modes| m.media.on(m.clock.sky(crate::outdoor::BASE_Z as f32));
+    let ruins = modes(&["--source", "ruins"]);
+    assert_eq!(ruins.media.haze, 1000.0);
+    assert_eq!(ruins.media.mist, None);
+    let given = modes(&["--source", "ruins", "--aerial", "1000", "--mist", "off"]);
+    assert_eq!(sky(&ruins), sky(&given));
+    assert_eq!(sky(&ruins).mist.density_per_km, 0.0);
+    let hills = modes(&["--source", "outdoor"]);
+    assert_eq!(hills.media.haze, 1000.0);
+    assert_eq!(hills.media.mist, Some(crate::hud::DAWN));
+    assert_eq!(
+        modes(&["--source", "ruins", "--mist", "dawn"]).media.mist,
+        Some(crate::hud::DAWN)
+    );
+}

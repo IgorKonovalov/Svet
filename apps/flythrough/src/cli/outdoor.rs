@@ -39,8 +39,10 @@ pub struct OutdoorArgs {
     pub(crate) woods: Woods,
     /// `--leaf-shadow brick|voxel|absorb`: how the canopy shadows.
     pub(crate) leaf_shadow: crate::LeafShadow,
-    /// `--aerial S` and `--mist`: the haze and the mist the sky carries.
-    pub(crate) media: crate::hud::Media,
+    /// `--aerial S`: the haze's peak; unset, [`crate::hud::HAZE_PEAK`].
+    pub(crate) haze: Option<f32>,
+    /// `--mist`: the mist, none for `off`; unset, the source's ([`super::Args::media`]).
+    pub(crate) mist: Option<Option<crate::hud::MistPick>>,
     /// `--penumbra disc|approach`: how the key light's shadow ray makes its penumbra; unset,
     /// [`crate::DEFAULT_PENUMBRA`].
     pub(crate) penumbra: Option<svet_render::settings::Penumbra>,
@@ -235,13 +237,14 @@ fn media_flags() -> Vec<Flag<Parsing>> {
                 p.args.look.aerial = match v.on_off() {
                     Ok(on) => {
                         if on {
-                            p.args.outdoor.media.haze = 1.0;
+                            p.args.outdoor.haze = Some(1.0);
                         }
                         on
                     }
                     Err(_) => {
-                        p.args.outdoor.media.haze =
-                            v.parse_if(|s: &f32| *s >= 1.0, "on, off or a strength of 1 or more")?;
+                        p.args.outdoor.haze = Some(
+                            v.parse_if(|s: &f32| *s >= 1.0, "on, off or a strength of 1 or more")?,
+                        );
                         true
                     }
                 };
@@ -256,10 +259,12 @@ fn media_flags() -> Vec<Flag<Parsing>> {
              metres over the scene's level (the ruins' first lake, else the hills' base) [0], \
              the density scaled by the sun's height as the haze is; dawn is 30,8; lit by the \
              sky and the key light, with no shadow; the menu's mist entry steps off, dawn \
-             [dawn]",
+             [dawn under --source outdoor, else off]",
             |p: &mut Parsing, v| {
-                p.args.outdoor.media.mist = crate::hud::parse_mist(v.text)
-                    .ok_or_else(|| v.takes("off, dawn or D,F[,B] (D and F over 0)"))?;
+                p.args.outdoor.mist = Some(
+                    crate::hud::parse_mist(v.text)
+                        .ok_or_else(|| v.takes("off, dawn or D,F[,B] (D and F over 0)"))?,
+                );
                 Ok(())
             },
         ),
@@ -267,6 +272,19 @@ fn media_flags() -> Vec<Flag<Parsing>> {
 }
 
 impl super::Args {
+    /// The media the run starts with: `--aerial S`'s haze, else x1000; `--mist`'s mist, else
+    /// the source's, the dawn mist under `--source outdoor` (the hills, the forest) and none
+    /// under any other; its base over [`Self::mist_level_z`].
+    pub(crate) fn media(&self) -> crate::hud::Media {
+        let source_mist = self.mode.is_outdoor().then_some(crate::hud::DAWN);
+        crate::hud::Media {
+            haze: self.outdoor.haze.unwrap_or(crate::hud::HAZE_PEAK),
+            mist: self.outdoor.mist.unwrap_or(source_mist),
+            source_mist,
+            level_z: self.mist_level_z(),
+        }
+    }
+
     /// The scene's level a mist's base stands on, in world voxel z: the water of the ruins'
     /// first lake (its top voxel's top), else the outdoor hills' base.
     pub(crate) fn mist_level_z(&self) -> f32 {

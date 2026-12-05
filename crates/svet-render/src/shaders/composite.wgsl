@@ -390,9 +390,14 @@ fn mist_light(h_m: f32, d: vec3<f32>) -> vec3<f32> {
     return j;
 }
 
+// The foot of the hit's ramp in `open_weight`: a hit whose sky share is at or under it takes
+// no medium of its own; an open wall (about 0.5) reaches the top, 4 OPEN_X0.
+const OPEN_X0: f32 = 0.125;
+
 // The share of the sky that ends the media (ADR-0030): neither the volume nor the mist is
 // shadowed by terrain, so both stop where the sky does. `max(open_hit, open_cam)`: a miss is
-// open; a hit's `open_hit` is `saturate(8 x)`, `x` the visibility pair's sky mean at its
+// open; a hit's `open_hit` is `smoothstep(OPEN_X0, 4 OPEN_X0, x)`, 0 at and under the foot so
+// a wall that glimpses a tunnel's mouth takes nothing, `x` the visibility pair's sky mean at its
 // lighting texel (cosine-weighted about the face, so an open wall reads about 0.5 and a face
 // looking down 0; a canopy keeps a share, a cave none), or where the pair holds no sample the
 // column map's answer at the hit lifted into its air (pair.wgsl's `column_estimate`).
@@ -410,7 +415,7 @@ fn open_weight(px: vec2<i32>, rec: HitRecord) -> f32 {
         let pair = textureLoad(pair_in, q, 0);
         x = select(x, pair.x, pair.a > 0.0);
     }
-    let open_hit = saturate(8.0 * x);
+    let open_hit = smoothstep(OPEN_X0, 4.0 * OPEN_X0, x);
     if (open_hit >= 1.0) {
         return 1.0;
     }
