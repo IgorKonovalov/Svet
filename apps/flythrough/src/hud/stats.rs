@@ -486,15 +486,22 @@ pub struct ExposureRow {
     /// The highlight cap in force in EV (`ExposureReadout::highlight`), `None` while off or
     /// not yet read back.
     pub highlight: Option<f32>,
+    /// In auto, how far the eye compensates (`AutoExposure::strength`) while it is not 1;
+    /// `None` hides it.
+    pub strength: Option<f32>,
 }
 
 impl fmt::Display for ExposureRow {
-    /// `exposure manual +0.00 EV  scene -7.9 EV`, with `  settles +5.53 EV  ceiling +2.00 EV
+    /// `exposure manual +0.00 EV  scene -7.9 EV`, with `  strength 0.50` after the EV in auto
+    /// while it is not 1, and `  settles +5.53 EV  ceiling +2.00 EV
     /// (anchor 4, lift 4, sky 23 %, floor 12 %)  hi +0.80 EV` in auto (`lift off` without the
     /// lift, `floor -` while the floor's share is absent; `hi` the highlight cap, while it is
     /// on).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "exposure {} {:+.2} EV", self.mode, self.ev)?;
+        if let Some(k) = self.strength {
+            write!(f, "  strength {k:.2}")?;
+        }
         match self.scene_ev {
             Some(v) => write!(f, "  scene {v:+.1} EV")?,
             None => f.write_str("  scene n/a")?,

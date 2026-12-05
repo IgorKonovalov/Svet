@@ -3,8 +3,8 @@
   "budgets": {
     "flythrough flags": {
       "base": 212,
-      "cap": 216,
-      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner to confirm"
+      "cap": 217,
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner to confirm; plus the auto exposure strength chore (2026-12-05), summed at its merge, recommended, owner to confirm"
     },
     "render settings rows": {
       "base": 99,
@@ -18,17 +18,18 @@
     },
     "AutoExposure fields": {
       "base": 17,
-      "cap": 17
+      "cap": 18,
+      "raised": "2026-12-05 the auto exposure strength chore (AutoExposure::strength), recommended, owner to confirm"
     },
     "WGSL code lines": {
       "base": 8079,
-      "cap": 8191,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 8206,
+      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner; plus the auto exposure strength chore (2026-12-05), summed at its merge, recommended, owner to confirm"
     },
     "code lines: apps/flythrough": {
       "base": 52626,
-      "cap": 53329,
-      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner to confirm"
+      "cap": 53360,
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner to confirm; plus the auto exposure strength chore (2026-12-05), summed at its merge, recommended, owner to confirm"
     },
     "code lines: apps/flythrough/logic": {
       "base": 530,
@@ -77,8 +78,8 @@
     },
     "code lines: crates/svet-render": {
       "base": 40261,
-      "cap": 41085,
-      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner to confirm"
+      "cap": 41211,
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner to confirm; plus the auto exposure strength chore (2026-12-05), summed at its merge, recommended, owner to confirm"
     },
     "code lines: crates/svet-script-wasm": {
       "base": 1011,

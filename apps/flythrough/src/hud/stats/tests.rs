@@ -500,6 +500,7 @@ fn the_exposure_row_names_the_mode_and_the_scene() {
         floor_share: None,
         lift: None,
         highlight: None,
+        strength: None,
     });
     s.write_rows(&mut out, &mut colors);
     let lines: Vec<&str> = out.lines().collect();
@@ -515,6 +516,7 @@ fn the_exposure_row_names_the_mode_and_the_scene() {
         floor_share: None,
         lift: None,
         highlight: None,
+        strength: None,
     });
     s.write_rows(&mut out, &mut colors);
     assert_eq!(

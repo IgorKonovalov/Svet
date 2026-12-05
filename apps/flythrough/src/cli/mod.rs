@@ -900,6 +900,9 @@ impl Args {
         if let Some(p) = self.outdoor.exposure_highlight {
             a.highlight_percentile = p;
         }
+        if let Some(k) = self.outdoor.exposure_strength {
+            a.strength = k;
+        }
         a
     }
 
