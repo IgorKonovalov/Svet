@@ -42,9 +42,17 @@ and tests nobody reads), the build's time and files (profiles, debug info, test 
 examples, the `target/` size per lane), and the documentation's length (plans, logs, ADRs, the
 skills). Each writes numbered owner questions with a recommended answer and the net lines.
 
-### The world's write capability and change feed (owner, 2026-12-03)
+### A read-only chunk handle: the last write path past the world's writer (Plan 0132 close, 2026-12-05)
 
-Taken by [ADR-0106](adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) (proposed 2026-12-03; owner answered Q1, Q2, Q4, Q5 (a) and reopened Q3, amended the same day to a change feed coalesced per chunk for sustained fast flight; the owner accepts that direction, 2026-12-03); its plan is [Plan 0132](plans/0132-the-worlds-writer-and-a-change-cursor-per-reader-sustained-fast-flight-without-a-pile-up.md) (drafted 2026-12-03), before the runtime-layer plan (0129).
+ADR-0106 (accepted at Plan 0132's close, its Outcome) moved every edit entry point onto
+`WorldWriter`, and one path past it remains: `ChunkStore::get` hands any `&World` holder an
+`Arc<RwLock<Chunk>>`, and `.write()` with the public `Chunk::set_brick` changes voxels that no
+reader's change cursor ever reports (the dirty bit that used to catch it is gone).
+`gpu_mirror_schedule`'s `a_brick_written_outside_the_feed_fails_naming_it` writes through it on
+purpose. `set_brick` stays public, since a `WorldSource` fills a fresh chunk with it. **What it
+takes:** `get` returning a read guard or a read-only handle (the mirror, the bake thread and the
+queries read through it; a wide signature change), the test's planted write behind
+`test-support`. **Pick up:** with Plan 0129, which composes the writer and the readers.
 
 ### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
 
@@ -466,22 +474,14 @@ budget uploads more chunks a sync and the frame is no faster. Left: Phase 2 (a)'
 a throughput item (source under the lane's `live/p2-reverted/`); the stream refocus applied on
 the workers (`poll` writes `ResidencyPlan`'s `in_flight` and `wanted_since`: a threading change
 in `svet-world`, an ADR and a plan; scopes inside `svet-world` would reverse ADR-0077, an owner
-question). **Pick up:** with the next streaming plan after Plan 0124.
+question). **Pick up:** the throughput item with Plan 0135; the refocus on the workers is its
+arm W's stop.
 
 ### Fast flight outruns generation (owner's window, 2026-12-05)
 
-Plan 0132 Phase 8 (`docs/plans/logs/0132.md`, "Phase 8: the window and the architect's
-reading"): at 30 m/s over the outdoor hills the change feed holds and the mirror keeps up, and
-the owner still sees loading lag ("after some time its not loading fast enough"). The
-streamer's queue waits on its workers: full loads sort before every LOD load, an LOD-only load
-is a whole generation and the chunk is generated again at promotion, so the glide asks for
-about four times what 8 workers land and the LOD shell never arrives. **What it takes**
-(candidates, none picked): the shell from the coarse path or from kept mips so a chunk is
-generated once ("A LOD chunk is a full generation, mipped" above; "LOD-only chunks pay the
-whole decoration pass" below), the wanted set biased along the flight, the thread plan's split
-between workers and listers; first the brief in that log (workers 4, 8, 12). **Pick up:** a
-plan of its own, drafted when Plan 0132 closes, beside 0129; its LOD half is read against
-Plan 0033's brief 0. Takes "Plan 0117's followups" and the entry below with it.
+Taken by [Plan 0135](plans/0135-generation-that-keeps-up-with-fast-flight.md) (ADR-0111): the
+window, the code reading and the measurement brief are in `docs/plans/logs/0132.md`, "Phase 8:
+the window and the architect's reading". This entry leaves when Plan 0135 closes.
 
 ### The streamed mirror uploads a fraction of what a fast flight lands (2026-12-04)
 
@@ -493,7 +493,8 @@ glide's frames sit over section 2's lines (16.6 and 33.3 ms), and a 50-chunk jum
 after 66 s (RTX) and 36 s (RENOIR) against 10 and 30 s. Plan 0132 only keeps the feed out of
 the way. **What it takes:** the upload's cost per chunk (`alloc` near 1.5 ms a chunk on the
 default profile), fewer chunks made resident before they can be seen, or both; a quiet reading
-first. **Pick up:** with the next streaming plan after Plan 0124, beside "Plan 0117's followups".
+first. **Pick up:** Plan 0135's Phase 4 reads it beside its generation fix and keeps or drops
+this entry.
 
 ## World, streaming and structures
 
