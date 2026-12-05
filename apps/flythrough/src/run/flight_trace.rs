@@ -1,18 +1,16 @@
-//! The flight's readings (`--flight-trace`, `--exit-after`, `--jump-at`): once a wall second
+//! The flight's readings (`--flight-trace`, `--exit-after`): once a wall second
 //! after the first world frame a `flight:` line with that second's frame p99 and max, the
 //! mirror's pending chunks, the world's scans, the resident chunks and the streamer's queued
 //! jobs; at the end a `flight summary:` line whose maxima say whether the backlog plateaus
-//! under sustained flight (the second minute's against the last 60 s's). `--jump-at` moves the
-//! camera once and reads the in-view landing again from the jump. `unread` and `pulled` are
-//! the mirror's own reader of the world's changes (ADR-0106): its entries left after the
+//! under sustained flight (the second minute's against the last 60 s's), and the in-view
+//! landing from the first world frame. `unread` and `pulled` are the mirror's own reader of the world's changes (ADR-0106): its entries left after the
 //! second's last sync and the entries its syncs pulled over the second. `in flight` (the
 //! streamer's jobs queued or running, demotions included) bounds `unread` with the resident
 //! chunks and the `Gone` cap.
 
 use super::Run;
-use crate::cli::{FlightArgs, Jump};
+use crate::cli::FlightArgs;
 use svet_app::Flow;
-use svet_render::glam::Vec3;
 
 /// `docs/nfr.md` section 2's frame lines: the RTX 3080 Laptop's and the RENOIR's, in ms.
 pub(crate) const FRAME_LINES_MS: [f64; 2] = [16.6, 33.3];
@@ -222,13 +220,11 @@ fn p99_max(ms: &mut [f64]) -> (f64, f64) {
     (p99, ms.last().copied().unwrap_or(f64::NAN))
 }
 
-/// The in-view landing being read: armed at the first world frame and again at the jump, read
-/// as landed at the first frame whose live queue step does not drain after one that did
+/// The in-view landing being read: armed at the first world frame, read as landed at the first frame whose live queue step does not drain after one that did
 /// (`QueueStats::draining`: a chunk in view waits for its tier's light).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Landing {
     from_ms: f64,
-    what: &'static str,
     drained: bool,
 }
 
@@ -245,10 +241,9 @@ pub(crate) struct FlightTrace {
     pub(crate) samples: Vec<Sample>,
     all: Counts,
     settled: Counts,
-    jumped: bool,
     landing: Option<Landing>,
-    /// The in-view landings read: what armed each and its seconds.
-    pub(crate) landings: Vec<(&'static str, f64)>,
+    /// The in-view landing's seconds after the first world frame, once read.
+    pub(crate) landed: Option<f64>,
     /// Entries the mirror's syncs pulled since the last sample, and its unread entries after
     /// the last; `None` before a streamed sync.
     pulled: Option<u64>,
@@ -262,8 +257,6 @@ pub(crate) struct FlightTrace {
 pub(crate) struct Due {
     /// A second ended: the run reads a [`Sample`] for it.
     pub(crate) second: Option<u32>,
-    /// `--jump-at`'s time came: the camera moves by the offset.
-    pub(crate) jump: Option<[i32; 3]>,
     /// `--exit-after`'s time came.
     pub(crate) exit: bool,
 }
@@ -278,9 +271,8 @@ impl FlightTrace {
             samples: Vec::new(),
             all: Counts::default(),
             settled: Counts::default(),
-            jumped: false,
             landing: None,
-            landings: Vec::new(),
+            landed: None,
             pulled: None,
             unread: None,
             pull_max: None,
@@ -292,7 +284,6 @@ impl FlightTrace {
         self.origin_ms = Some(now_ms);
         self.landing = Some(Landing {
             from_ms: now_ms,
-            what: "the first world frame",
             drained: false,
         });
     }
@@ -315,18 +306,6 @@ impl FlightTrace {
             due.second = Some(s);
             self.next_s = s + 1;
         }
-        if let Some(Jump { at_s, by }) = self.args.jump
-            && !self.jumped
-            && t_s >= at_s
-        {
-            self.jumped = true;
-            due.jump = Some(by);
-            self.landing = Some(Landing {
-                from_ms: now_ms,
-                what: "the jump",
-                drained: false,
-            });
-        }
         due.exit = self.args.exit_after_s.is_some_and(|s| t_s >= s);
         due
     }
@@ -348,10 +327,11 @@ impl FlightTrace {
             true => l.drained = true,
             false if l.drained => {
                 let s = (now_ms - l.from_ms) / 1e3;
-                let what = l.what;
                 self.landing = None;
-                self.landings.push((what, s));
-                return Some(format!("flight: in view landed {s:.1} s after {what}"));
+                self.landed = Some(s);
+                return Some(format!(
+                    "flight: in view landed {s:.1} s after the first world frame"
+                ));
             }
             false => {}
         }
@@ -365,9 +345,8 @@ impl FlightTrace {
 
 impl Run {
     /// The flight's step after a drawn frame (`dt` its wall seconds): the first world frame
-    /// starts the clock; later frames file their time, print a second's line when one ended,
-    /// move the camera at `--jump-at`'s time and read the in-view landing. `Flow::Exit` at
-    /// `--exit-after`'s time.
+    /// starts the clock; later frames file their time, print a second's line when one ended
+    /// and read the in-view landing. `Flow::Exit` at `--exit-after`'s time.
     pub(crate) fn flight_frame(&mut self, dt: f32) -> Flow {
         if !self.args.flight.any() {
             return Flow::Continue;
@@ -386,16 +365,6 @@ impl Run {
             return Flow::Continue;
         }
         let due = trace.frame(now_ms, f64::from(dt) * 1e3);
-        if let Some(by) = due.jump {
-            self.fly.camera.position += Vec3::new(by[0] as f32, by[1] as f32, by[2] as f32);
-            println!(
-                "flight: jump at {:.1} s by {},{},{} voxels",
-                (now_ms - trace.origin_ms.unwrap_or(now_ms)) / 1e3,
-                by[0],
-                by[1],
-                by[2]
-            );
-        }
         if let Some(line) = trace.queue(now_ms, self.queue.stats.as_ref().map(|s| s.draining)) {
             println!("{line}");
         }
@@ -444,21 +413,16 @@ impl Run {
         }
     }
 
-    /// The `flight summary:` line and the landings, at the run's end.
+    /// The `flight summary:` line and the landing, at the run's end.
     pub(crate) fn flight_lines(&self) -> Vec<String> {
         let Some(f) = &self.flight else {
             return Vec::new();
         };
-        let mut out = vec![f.summary().line()];
-        if f.landings.is_empty() {
-            out.push("flight summary: in view landed: none read".to_owned());
-        }
-        for (what, s) in &f.landings {
-            out.push(format!(
-                "flight summary: in view landed {s:.1} s after {what}"
-            ));
-        }
-        out
+        let landed = f.landed.map_or_else(
+            || "flight summary: in view landed: none read".to_owned(),
+            |s| format!("flight summary: in view landed {s:.1} s after the first world frame"),
+        );
+        vec![f.summary().line(), landed]
     }
 }
 
@@ -526,18 +490,12 @@ mod tests {
     }
 
     /// The trace files a line a wall second from the first world frame, with that second's
-    /// frame p99 and max, counts frames over each line, jumps once at its time and ends at
-    /// `--exit-after`'s.
+    /// frame p99 and max, counts frames over each line and ends at `--exit-after`'s.
     #[test]
-    fn the_trace_files_a_second_jumps_once_and_exits() {
+    fn the_trace_files_a_second_and_exits() {
         let mut f = FlightTrace::new(FlightArgs {
             trace: true,
             exit_after_s: Some(3.0),
-            jump: Some(Jump {
-                at_s: 1.5,
-                by: [64, 0, 0],
-            }),
-            feed_max: None,
         });
         assert_eq!(
             f.frame(5.0, 99.0),
@@ -546,7 +504,6 @@ mod tests {
         );
         f.start(1000.0);
         let mut seconds = Vec::new();
-        let mut jumps = Vec::new();
         let mut exit_at = None;
         // 10 ms frames, one of 40 ms at 1.2 s and one of 20 ms at 2.5 s.
         let mut t = 1000.0;
@@ -565,13 +522,11 @@ mod tests {
                 });
                 seconds.push((s, line.expect("--flight-trace prints")));
             }
-            jumps.extend(due.jump);
             if due.exit {
                 exit_at = Some(t);
             }
         }
         assert_eq!(exit_at, Some(4000.0));
-        assert_eq!(jumps, vec![[64, 0, 0]]);
         let ts: Vec<u32> = seconds.iter().map(|(s, _)| *s).collect();
         assert_eq!(ts, vec![1, 2, 3]);
         assert!(
@@ -600,8 +555,6 @@ mod tests {
         let mut f = FlightTrace::new(FlightArgs {
             trace: false,
             exit_after_s: None,
-            jump: None,
-            feed_max: None,
         });
         f.start(0.0);
         let mut t = 0.0;
@@ -630,17 +583,12 @@ mod tests {
     }
 
     /// The in-view landing is read once the queue stops draining after it drained, from the
-    /// first world frame and again from the jump.
+    /// first world frame, once.
     #[test]
-    fn the_landing_reads_from_the_start_and_from_the_jump() {
+    fn the_landing_reads_once_from_the_start() {
         let mut f = FlightTrace::new(FlightArgs {
             trace: false,
             exit_after_s: None,
-            jump: Some(Jump {
-                at_s: 10.0,
-                by: [0, 0, 0],
-            }),
-            feed_max: None,
         });
         f.start(0.0);
         assert_eq!(f.queue(100.0, Some(false)), None, "not drained yet");
@@ -650,17 +598,9 @@ mod tests {
             f.queue(2500.0, Some(false)).as_deref(),
             Some("flight: in view landed 2.5 s after the first world frame")
         );
-        assert_eq!(f.queue(2600.0, Some(true)), None, "disarmed until the jump");
-        assert!(f.frame(10_000.0, 10.0).jump.is_some());
-        f.queue(10_100.0, Some(true));
-        assert_eq!(
-            f.queue(14_000.0, Some(false)).as_deref(),
-            Some("flight: in view landed 4.0 s after the jump")
-        );
-        assert_eq!(
-            f.landings,
-            vec![("the first world frame", 2.5), ("the jump", 4.0)]
-        );
+        assert_eq!(f.queue(2600.0, Some(true)), None, "disarmed once landed");
+        assert_eq!(f.queue(4000.0, Some(false)), None, "read once");
+        assert_eq!(f.landed, Some(2.5));
         assert_eq!(
             f.push(Sample::default()),
             None,

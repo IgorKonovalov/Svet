@@ -498,8 +498,9 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
 | 6: the DST's two-cursor shadow | dev | done; readings in [logs/0132.md](logs/0132.md); before it `d70d03b6` (`gpu_level_mirror`, option 2); the storm, its shrink and its `.dst` text in a new `svet-dst/src/storm.rs`; the mutant's switch `World::plant_skip_gone` (test-support) in `svet-world` (Notes) | `ace4c15a` |
 | 7: the sustained-flight soak bar | dev | done with bars missed (Notes); readings in [logs/0132.md](logs/0132.md), all loaded; the trace gains `in flight`, `rekey left`, the from-10 s count and `largest pull`; base rebuilt with the count; A3's variant read and reverted; no constant moved; A2 not taken | `ba2a7ef4` |
 | 7b: the pending set by place; the re-key goes | dev | done, frames unresolved (Notes); readings in [logs/0132.md](logs/0132.md), loaded; `PendingSet` and `PendingWalk` in `window.rs`; the entering list re-sorts by its focus (`focus_moved` goes) | `2f5884be` |
-| 7c: the frames' gap placed | dev | done; readings in [logs/0132.md](logs/0132.md), loaded; body tip over base 1.0014 under the capture (no gap: the rule's unresolved branch, 7b stands; within question 4's 1.05), stalls on both arms | committed with this row |
+| 7c: the frames' gap placed | dev | done; readings in [logs/0132.md](logs/0132.md), loaded; body tip over base 1.0014 under the capture (no gap: the rule's unresolved branch, 7b stands; within question 4's 1.05), stalls on both arms | `e6443786` |
 | 8: the owner's window | human | done 2026-12-05; verdict in Phase 8: near first yes, loading lag recurs (generation, not the feed); readings in [logs/0132.md](logs/0132.md) | recorded by the architect |
+| review fix: the reading rigs go | dev | done; `--feed-max` and `--jump-at` deleted with their parse tests and doc rows; `mirror_sync_row` takes the budget alone, the `--path` refusal goes, the landing reads from the first world frame only; `GpuWorldConfig::pull_max` stays (API, default 2048) | committed with this row |
 
 ### Notes
 
@@ -536,7 +537,6 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
   freed slots' order then does not follow the workers' timing; `gpu_mirror_image` compares two
   worlds streamed apart); `queued_bricks` and `feed_backlog` are `svet_render::debug` readings,
   not `GpuWorld` methods (`tests/surface.rs` pins `GpuWorld`'s pub fns).
-
 - Phase 4, against the plan's text: `Server::resimulate` takes a `WorldWriter`, not a `World`
   (its callers read the re-simulated world afterwards through `WorldWriter::world`, and
   `svet-net`'s and the fly-through's tests assert its hash); `svet_dst::fault_steps::replayed_below`
