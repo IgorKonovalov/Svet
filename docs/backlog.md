@@ -29,6 +29,19 @@ plan, Later apps. Reviews of this file: `docs/reviews/*-backlog-review.md` (the 
 
 ## Next up
 
+### A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
+
+"It feels that there is a lot more to cut. We need to keep engine and development lean." When
+the plans in progress on 2026-12-05 have merged (0132, 0134, 0123 Part A, 0116 Phase 3b, 0035's
+brief 5 set, 0033's Phases 11 to 14, the soak and exposure chores), fresh reviewers that wrote
+none of the code read three things again, each against the first round
+([engine](reviews/2026-12-04-overcomplication-engine.md),
+[process](reviews/2026-12-04-overcomplication-process.md),
+[docs](reviews/2026-12-04-verbosity-docs.md)): the code to cut (mechanisms, knobs, flags, arms
+and tests nobody reads), the build's time and files (profiles, debug info, test binaries,
+examples, the `target/` size per lane), and the documentation's length (plans, logs, ADRs, the
+skills). Each writes numbered owner questions with a recommended answer and the net lines.
+
 ### The world's write capability and change feed (owner, 2026-12-03)
 
 Taken by [ADR-0106](adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) (proposed 2026-12-03; owner answered Q1, Q2, Q4, Q5 (a) and reopened Q3, amended the same day to a change feed coalesced per chunk for sustained fast flight; the owner accepts that direction, 2026-12-03); its plan is [Plan 0132](plans/0132-the-worlds-writer-and-a-change-cursor-per-reader-sustained-fast-flight-without-a-pile-up.md) (drafted 2026-12-03), before the runtime-layer plan (0129).
