@@ -982,6 +982,72 @@ fn eye_places_the_outdoor_camera() {
     assert!(parse_args_from(argv(&["--eye", "1,2,x,4,5"])).is_err());
 }
 
+/// The default mist is the forest's: with no `--mist`, `--source ruins` starts with no mist,
+/// and the sky it carries at 17:20 equals `--aerial on --mist off`'s;
+/// `--source outdoor` starts with the dawn mist; `--source ruins --mist dawn` with the dawn mist.
+#[test]
+fn the_default_mist_is_the_forests() {
+    let modes = |a: &[&str]| {
+        let mut v = vec!["--time", "17:20"];
+        v.extend_from_slice(a);
+        parse_args_from(argv(&v)).expect("parses").start_modes(0.0)
+    };
+    let sky = |m: &crate::hud::Modes| m.media.on(m.clock.sky(crate::outdoor::BASE_Z as f32));
+    let ruins = modes(&["--source", "ruins"]);
+    assert_eq!(ruins.media.mist, None);
+    let given = modes(&["--source", "ruins", "--aerial", "on", "--mist", "off"]);
+    assert_eq!(sky(&ruins), sky(&given));
+    assert_eq!(sky(&ruins).mist.density_per_km, 0.0);
+    let hills = modes(&["--source", "outdoor"]);
+    assert_eq!(hills.media.mist, Some(crate::hud::DAWN));
+    assert_eq!(
+        modes(&["--source", "ruins", "--mist", "dawn"]).media.mist,
+        Some(crate::hud::DAWN)
+    );
+}
+
+/// `--aerial` takes `on|off` and `--mist` `off|dawn`: `--aerial 300` and `--mist 30,8` are
+/// refused with the usage's words; `--aerial on` resolves to haze 1000 (the sky's haze with
+/// the sun on the horizon, where the sun leaves the whole pick); the menu's `aerial` entry
+/// steps off and on only, the media unchanged.
+#[test]
+fn the_media_flags_take_their_picks() {
+    use svet_render::sky::{Body, Sky};
+    let refused = |a: &[&str]| parse_args_from(argv(a)).err();
+    assert_eq!(
+        refused(&["--aerial", "300"]).as_deref(),
+        Some("--aerial takes on or off, not 300")
+    );
+    assert_eq!(
+        refused(&["--mist", "30,8"]).as_deref(),
+        Some("--mist takes off or dawn, not 30,8")
+    );
+    let args = ["--source", "outdoor", "--sun", "10,180", "--aerial", "on"];
+    let mut m = parse_args_from(argv(&args))
+        .expect("parses")
+        .start_modes(0.0);
+    let horizon = Sky::new(Body::sun([1.0, 0.0, 0.0]), Body::moon([-1.0, 0.0, 0.0]));
+    assert!(m.aerial);
+    assert_eq!(m.media.on(horizon).haze, 1000.0);
+    let media = m.media;
+    let aerial = crate::toggles::TOGGLES
+        .iter()
+        .find(|t| t.name == "aerial")
+        .expect("the entry");
+    let steps: Vec<(bool, String)> = (0..4)
+        .map(|_| {
+            (aerial.flip)(&mut m, 0.0);
+            (m.aerial, (aerial.get)(&m))
+        })
+        .collect();
+    let (off, on) = (
+        (false, "aerial off".to_owned()),
+        (true, "haze x1000 at 0.94".to_owned()),
+    );
+    assert_eq!(steps, [off.clone(), on.clone(), off, on]);
+    assert_eq!(m.media, media);
+}
+
 /// Plan 0124 Phases 3 and 7: `--no-record-sky` and `--no-record-hold` reach the lighting,
 /// parents held unless named (the default), which the lighting row leaves out; an
 /// arm off the default shows there in the flags' words (`no record sky binary, no record hold

@@ -636,8 +636,11 @@ owner's glance at the page on GitHub; the Tracy still (`manual`); the `hud` stil
 `shots.json`, after the ore beacons or tall grass give a better scene (the banner shows the
 dropped Plan 0081 grass). **`castle` over its tolerance after Plan 0128** (the close's `--check`
 at v0.95.0, 2026-12-04: cell share 0.003142 against 0.003, load1 6.72 at the hold; the sky
-anchor's floor moved to 1/16, or noise at the margin: re-shoot it, or read its noise set; Plan 0124's close read 0.003230 on 2026-12-05, every other judged entry within).
-**Pick up:** the next re-shoot, before a release tag. Long form in the archive.
+anchor's floor moved to 1/16, or noise at the margin; Plan 0124's close read 0.003230 on
+2026-12-05, every other judged entry within): taken by Plan 0035's brief 5g, which re-shoots
+every row `--check` names when it adds the dawn stills (owner, 2026-12-05: a sunrise and a
+misty forest). **Pick up:** the rest with the next re-shoot, before a release tag. Long form in
+the archive.
 
 ### Plan 0090 owes a stamp scene and a reading of the key mean's fade-in (2026-11-18)
 

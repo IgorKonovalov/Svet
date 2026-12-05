@@ -106,6 +106,7 @@ pub(super) fn composite_hdr_pass(
             Io::Float,
             Io::ReadStorage,
             Io::ReadStorage,
+            Io::Float,
         ],
     );
     let pipeline = compute_pipeline(

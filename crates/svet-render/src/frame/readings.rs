@@ -212,6 +212,27 @@ pub fn sky_luts(frame: &Frame) -> Option<[&wgpu::Texture; 3]> {
         .map(|l| [&l.transmittance, &l.view, &l.multiscatter])
 }
 
+/// The aerial-perspective volume (rgba16float, an atlas of 32 x 32 froxels over view 0 a
+/// depth slice, slice k at x from 32 k and ending at 32 km ((k + 1) / 32)^2: the light
+/// scattered toward the camera times the sky's view scale in rgb, the mean transmittance in
+/// a), `None` before the first sky.
+pub fn aerial_volume(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame.sky.luts.as_ref().map(|l| &l.aerial)
+}
+
+/// The sky uniform the last encode wrote (`SkyUniform` in `sky_atmosphere.wgsl`), for a probe
+/// that calls the sky's functions.
+pub fn sky_uniform(frame: &Frame) -> &wgpu::Buffer {
+    &frame.sky.uniform
+}
+
+/// The aerial perspective's brute-force hook: with `on`, the aerial term integrated along
+/// each internal pixel's ray to its hit with the volume's step in place of the volume (the
+/// volume's reference), into a target of the internal size now.
+pub fn set_aerial_brute_force(frame: &mut Frame, on: bool) {
+    frame.set_aerial_brute_force(on);
+}
+
 /// `E_sky` (ADR-0070): six `vec4<f32>`, the sky's cosine-weighted irradiance about each
 /// axis in face order (2 k toward -k, 2 k + 1 toward +k) in xyz, written by the last encode
 /// with a sky set; zero before the first. `+z`'s w is the key light's irradiance on a
