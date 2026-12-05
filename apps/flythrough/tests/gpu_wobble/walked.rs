@@ -20,14 +20,14 @@ const MAP_CELL: f32 = 2.0;
 
 /// The map cell that decides the horizon at `p` on a face of normal `n` toward the key light
 /// `l`, as a distance bin: the point lifted by `SEED_LIFT` along the face's normal, "own cell"
-/// where its own column tops it, else the cell of the steepest elevation over the lifted point
+/// where its own column tops it and the face looks up, else the cell of the steepest elevation over the lifted point
 /// walked in half-cell steps along the sun's azimuth to 512 voxels, binned by its distance;
 /// "none above" where no cell rises over the point.
 fn decider(cols: &Columns, p: [f32; 3], n: [f32; 3], l: [f32; 3]) -> &'static str {
     let q = [0, 1, 2].map(|k| p[k] + n[k] * support::cover::SEED_LIFT);
     let cell = |x: f32, y: f32| [(x / MAP_CELL).floor() as i32, (y / MAP_CELL).floor() as i32];
     let own = cols.cell_height(cell(q[0], q[1]));
-    if own < 1.0e38 && own > q[2] {
+    if n[2] > 0.5 && own < 1.0e38 && own > q[2] {
         return "own cell";
     }
     let flat = (l[0] * l[0] + l[1] * l[1]).sqrt().max(1.0e-6);

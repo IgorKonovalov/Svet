@@ -246,9 +246,6 @@ pub(crate) const LIGHTING2_KEY_COVER_RAY: u32 = 1 << 5;
 /// this.
 pub(crate) const LIGHTING2_NO_RECORD_SHIFT: u32 = 7;
 
-/// `Params::lighting2` bits 11 and 12, a reading hook: [`super::LightHooks::key_lift`].
-pub(crate) const LIGHTING2_KEY_LIFT_SHIFT: u32 = 11;
-
 /// `Params::lighting2` bit ([`NoRecordHold::Held`]): a no-record face shows its arm's value with
 /// no sky ray.
 pub(crate) const LIGHTING2_NO_RECORD_HELD: u32 = 1 << 10;

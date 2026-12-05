@@ -1012,16 +1012,6 @@ impl Modes {
         if h.no_stair {
             out.push_str("stair rules off, ");
         }
-        if h.key_lift != 0 {
-            out.push_str(
-                [
-                    "",
-                    "key lift shading, ",
-                    "key lift wall-own, ",
-                    "key lift both, ",
-                ][h.key_lift as usize & 3],
-            );
-        }
         if self.diag.queue_frozen {
             out.push_str("queue freeze on, ");
         }

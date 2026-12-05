@@ -107,29 +107,30 @@ fn under_own_column(q: vec3<f32>) -> bool {
     return own < 1.0e38 && own > q.z;
 }
 
-// The key light's visibility at hit `p` with face normal `nf` and shading normal `ns` from the
-// column map's tops (ADR-0079's horizon, no state): the hit lifted SEED_LIFT voxels along `nf`
-// to `q`; the horizon's tangent toward the sun along the sun's horizontal direction
-// (`column_horizon_tan`). A point under its own cell's top reads 0 (inside the heightfield).
+// The key light's visibility at hit `p` with face normal `n` from the column map's tops
+// (ADR-0079's horizon, no state): the hit lifted SEED_LIFT voxels along `n` to `q`; the
+// horizon's tangent toward the sun along the sun's horizontal direction
+// (`column_horizon_tan`). Where `n` faces up, a point under its own cell's top reads 0
+// (inside the heightfield).
 // The visibility is `clamp((tan e - tan h) / (2 tan r) + 1/2, 0, 1)`, `e` the sun's
 // elevation, `h` the horizon's, `r` the disc's radius: 1 above every top, 0 under one, the
-// disc's width of ramp between. 0 where the sun is at or under the horizon. The reading hook
-// `LightHooks::key_lift` lifts along `ns` (bit 1) and keeps the own-cell rule to a lift that
-// faces up (bit 2).
-fn column_key_visibility(p: vec3<f32>, nf: vec3<f32>, ns: vec3<f32>) -> f32 {
+// disc's width of ramp between. 0 where the sun is at or under the horizon.
+fn column_key_visibility(p: vec3<f32>, n: vec3<f32>) -> f32 {
     let l = sky.key_dir;
     if (l.z <= 0.0) {
         return 0.0;
     }
-    let arm = (params.lighting2 >> LIGHTING2_KEY_LIFT_SHIFT) & 3u;
-    let n = select(nf, normalize(ns), (arm & 1u) != 0u);
     let q = p + n * SEED_LIFT;
     let flat = length(l.xy);
     let tan_e = l.z / max(flat, 1.0e-6);
     let u = select(vec2<f32>(1.0, 0.0), l.xy / flat, flat > 1.0e-6);
-    // Under its own column's top the lifted point is inside the heightfield: shadowed at any
-    // elevation, as the sky's column test reads it (`column_estimate`).
-    if (((arm & 2u) == 0u || n.z > 0.5) && under_own_column(q)) {
+    // Under its own column's top a point lifted up is inside the heightfield: shadowed at any
+    // elevation, as the sky's column test reads it (`column_estimate`). A wall face skips the
+    // rule and reads the march alone: lifted sideways off a wall that steps across in plan, the
+    // point lands in the next step's cell, under its top, while the face (and the smoothed
+    // normal that shades it) looks at the sun. A grid-aligned wall lifts into open air, where
+    // the march reads the same.
+    if (n.z > 0.5 && under_own_column(q)) {
         return 0.0;
     }
     let tan_h = column_horizon_tan(q, u);
@@ -140,5 +141,5 @@ fn column_key_visibility(p: vec3<f32>, nf: vec3<f32>, ns: vec3<f32>) -> f32 {
 // The column horizon of a cube face's hit `p` with face normal `nf`, read at the hit
 // (`column_key_visibility`).
 fn key_horizon_at(p: vec3<f32>, nf: vec3<f32>) -> f32 {
-    return column_key_visibility(p, nf, nf);
+    return column_key_visibility(p, nf);
 }

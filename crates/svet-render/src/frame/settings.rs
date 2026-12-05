@@ -331,9 +331,6 @@ pub struct LightHooks {
     /// A reset pair seeded from a stale record (a ring face casting the sky ray) counts 16
     /// samples (the fade's frames) instead of 8.
     pub seed_stale_f: bool,
-    /// The key horizon's lift (`column_key_visibility`), two bits: 1 lifts along the shading
-    /// normal instead of the face's, 2 applies the own-cell rule only where the lift faces up.
-    pub key_lift: u32,
 }
 
 impl LightHooks {

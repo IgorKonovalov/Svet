@@ -190,8 +190,8 @@ last question with this fix and leaves under Plan 0133 Phase 6, not here.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the arms read | dev | done; readings in [`logs/0134.md`](logs/0134.md) Phase 1; arms on `--light-hooks liftshading,liftwallown` (deviation); `face` against main not bit-identical (main against itself is not) | committed with this row |
-| 2: the picked arm becomes the rule | dev | not started | |
+| 1: the arms read | dev | done; readings in [`logs/0134.md`](logs/0134.md) Phase 1; arms on `--light-hooks liftshading,liftwallown` (deviation); `face` against main not bit-identical (main against itself is not) | 26f9064e, 7b037586 |
+| 2: the picked arm becomes the rule | dev | done; `wall-own` picked by the orchestrator under Q2(a); the new test's wall steps one across per two along, not 45 degrees (deviation: a 45-degree wall does not bite); no golden moved | committed with this row |
 | 3: the owner's window | human | not started | |
 
 ### Notes

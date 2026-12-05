@@ -319,16 +319,10 @@ impl Columns {
         }
     }
 
-    /// Whether `p` lifted [`SEED_LIFT`] along `n` lies under its own map cell's top.
+    /// Whether `p` lifted [`SEED_LIFT`] along `n` lies under its own map cell's top, where
+    /// `n` faces up (key_horizon.wgsl's own-cell rule; a wall face never reads it).
     pub fn under_own_top(&self, p: [f32; 3], n: [f32; 3]) -> bool {
-        self.under_own_top_lifted(p, n, n, 0)
-    }
-
-    /// [`Columns::under_own_top`] under the lift arm `arm` ([`lift_of`]), shading normal `ns`:
-    /// false where the arm takes the own-cell rule off.
-    pub fn under_own_top_lifted(&self, p: [f32; 3], nf: [f32; 3], ns: [f32; 3], arm: u32) -> bool {
-        let (n, own_rule) = lift_of(arm, nf, ns);
-        if !own_rule {
+        if n[2] <= 0.5 {
             return false;
         }
         let q = [0, 1, 2].map(|k| p[k] + n[k] * SEED_LIFT);
@@ -371,23 +365,9 @@ impl Columns {
         l: [f32; 3],
         radius: f32,
     ) -> (f32, u32) {
-        self.horizon_lifted(p, [n, n], 0, l, radius)
-    }
-
-    /// [`Columns::horizon_counted`] at face normal `n[0]` and shading normal `n[1]` under the
-    /// lift arm `arm` ([`lift_of`]).
-    pub fn horizon_lifted(
-        &self,
-        p: [f32; 3],
-        n: [[f32; 3]; 2],
-        arm: u32,
-        l: [f32; 3],
-        radius: f32,
-    ) -> (f32, u32) {
         if l[2] <= 0.0 {
             return (0.0, 0);
         }
-        let (n, own_rule) = lift_of(arm, n[0], n[1]);
         let mut reads = 1u32;
         let q = [0, 1, 2].map(|k| p[k] + n[k] * SEED_LIFT);
         let flat = (l[0] * l[0] + l[1] * l[1]).sqrt();
@@ -404,7 +384,7 @@ impl Columns {
             ]
         };
         let own = self.cell_height(cell(q[0], q[1]));
-        if own_rule && own < 1.0e38 && own > q[2] {
+        if n[2] > 0.5 && own < 1.0e38 && own > q[2] {
             return (0.0, reads);
         }
         let mut tan_h = -3.0e38f32;
@@ -491,24 +471,9 @@ impl Columns {
         radius: f32,
         lift: f32,
     ) -> (f32, u32) {
-        self.walk_lifted(p, [n, n], 0, l, radius, lift)
-    }
-
-    /// [`Columns::walk_at`] at face normal `n[0]` and shading normal `n[1]` under the lift arm
-    /// `arm` ([`lift_of`]).
-    pub fn walk_lifted(
-        &self,
-        p: [f32; 3],
-        n: [[f32; 3]; 2],
-        arm: u32,
-        l: [f32; 3],
-        radius: f32,
-        lift: f32,
-    ) -> (f32, u32) {
         if l[2] <= 0.0 {
             return (0.0, 0);
         }
-        let (n, own_rule) = lift_of(arm, n[0], n[1]);
         let q = [0, 1, 2].map(|k| p[k] + n[k] * lift);
         let flat = (l[0] * l[0] + l[1] * l[1]).sqrt();
         let tan_e = l[2] / flat.max(1.0e-6);
@@ -520,7 +485,7 @@ impl Columns {
         let cs = COLUMN_CELL as f32;
         let mut c = [(q[0] / cs).floor() as i32, (q[1] / cs).floor() as i32];
         let own = self.cell_height(c);
-        if own_rule && own < 1.0e38 && own > q[2] {
+        if n[2] > 0.5 && own < 1.0e38 && own > q[2] {
             return (0.0, 1);
         }
         let s = u.map(|x| if x > 0.0 { 1 } else { -1 });
@@ -553,14 +518,6 @@ impl Columns {
         let r = radius.tan().max(1.0e-4);
         (((tan_e - tan_h) / (2.0 * r) + 0.5).clamp(0.0, 1.0), reads)
     }
-}
-
-/// key_horizon.wgsl's lift under `LightHooks::key_lift` arm `arm` at face normal `nf` and
-/// shading normal `ns`: the direction the hit is lifted along (bit 1: `ns`, else `nf`) and
-/// whether the own-cell rule applies (bit 2: only where that direction faces up).
-pub fn lift_of(arm: u32, nf: [f32; 3], ns: [f32; 3]) -> ([f32; 3], bool) {
-    let n = if arm & 1 != 0 { normalize(ns) } else { nf };
-    (n, arm & 2 == 0 || n[2] > 0.5)
 }
 
 /// Store blocks read back by chunk, read at cells of 8 voxels (`BRICK_CELL`).
