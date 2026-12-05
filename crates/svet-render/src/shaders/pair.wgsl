@@ -217,6 +217,8 @@ const SOURCE_LEVEL1: u32 = 8u;
 const SOURCE_LEVEL2: u32 = 9u;
 const SOURCE_HORIZON: u32 = 10u;
 const SOURCE_FLOOR: u32 = 11u;
+// The divisor of the word in the moments' w (`source_fraction`).
+const SOURCE_SCALE: f32 = 32.0;
 
 // The source word of face `face` of voxel `v` at hit `p` with face normal `nf`: `record` its
 // own cell holds a record, `chained` the prior gave a value, `ray` the light pass cast the sky
@@ -241,7 +243,7 @@ fn source_fraction(source: u32, on_entity: bool) -> f32 {
     if (!COUNT_STORE || on_entity) {
         return 0.0;
     }
-    return f32(source) / 32.0;
+    return f32(source) / SOURCE_SCALE;
 }
 
 // The no-record sky arm (`Lighting::no_record_sky`, ADR-0103): `params.lighting2` bits 7 to 9.

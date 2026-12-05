@@ -22,6 +22,11 @@
 use crate::run::Run;
 use crate::run::queue::PRE_ROLL_DRAIN_MS;
 use svet_app::Gpu;
+use svet_render::debug::{
+    SOURCE_COLUMN, SOURCE_FLOOR, SOURCE_HORIZON, SOURCE_LEVEL1, SOURCE_LEVEL2, SOURCE_MISMATCH,
+    SOURCE_NEIGHBORS, SOURCE_NO_VALUE, SOURCE_OWN_SUMMARY, SOURCE_RECORD, SOURCE_RECORD_STALE,
+    source_word,
+};
 use svet_render::settings::{NoRecordHold, NoRecordSky};
 use svet_render::wgpu;
 
@@ -34,19 +39,6 @@ pub(crate) const DRAIN_FRAMES_MAX: u32 = 30_000;
 /// Voxels a pixel's hit may move between the two reads (the lighting grid's jitter) and still
 /// count as the same face.
 const HIT_MOVE_MAX: f32 = 1.5;
-
-/// The source words (`pair.wgsl`'s `SOURCE_*`) as the moments' w carries them.
-const SOURCE_RECORD: u8 = 1;
-const SOURCE_RECORD_STALE: u8 = 2;
-const SOURCE_OWN_SUMMARY: u8 = 3;
-const SOURCE_COLUMN: u8 = 4;
-const SOURCE_NO_VALUE: u8 = 5;
-const SOURCE_MISMATCH: u8 = 6;
-const SOURCE_NEIGHBORS: u8 = 7;
-const SOURCE_LEVEL1: u8 = 8;
-const SOURCE_LEVEL2: u8 = 9;
-const SOURCE_HORIZON: u8 = 10;
-const SOURCE_FLOOR: u8 = 11;
 
 /// The arms `--read-no-record-arms` draws: today's (binary seeded), then the four held arms.
 const ARMS: [(NoRecordSky, NoRecordHold); 5] = [
@@ -73,11 +65,6 @@ fn source_name(word: u8) -> &'static str {
         SOURCE_FLOOR => "floor",
         _ => "none",
     }
-}
-
-/// The source word in a moments texel's w: the kind (0, 1 or 2) plus the word over 32.
-fn source_word(w: f32) -> u8 {
-    ((w - w.floor()) * 32.0).round() as u8
 }
 
 /// Whether source word `w` names no record (the rows' test).

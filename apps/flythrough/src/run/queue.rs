@@ -619,9 +619,8 @@ impl Run {
             let d2: f32 = (0..3).map(|k| (h[k] - eye[k]).powi(2)).sum();
             if d2.sqrt() >= far_voxels {
                 far += 1;
-                // The moments' w: the kind plus the source word over 16; word 1 is `record`.
-                let word = ((m[3] - m[3].floor()) * 16.0).round() as u8;
-                far_baked += usize::from(word == 1);
+                let word = svet_render::debug::source_word(m[3]);
+                far_baked += usize::from(word == svet_render::debug::SOURCE_RECORD);
             }
         }
         let n = hits.len().max(1) as f64;

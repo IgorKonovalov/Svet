@@ -311,13 +311,6 @@ fn under_roof(p: [i32; 3]) -> bool {
     p[2] == FLOOR + ROOF_UP && (64..96).contains(&p[0]) && (64..128).contains(&p[1])
 }
 
-/// The sky term's source word in a moments' `w` with the store counted (temporal.wgsl's
-/// `SOURCE_*`: the word over 16 added to the kind).
-fn source_of(w: f32) -> u8 {
-    ((w - w.floor()) * 16.0).round() as u8
-}
-const SOURCE_OWN_SUMMARY: u8 = 3;
-
 /// Plan 0094 Phase 5 bar 1 (ADR-0070's no-record prior; this rig is Plan 0086 Phase 10 bar 2's,
 /// whose neighbour rule it replaces): a no-record face reads no neighbour. An open floor of
 /// 3 x 3 chunks under `Sky::uniform(1.0)`, the key light off, one sky ray, a roof
@@ -360,8 +353,11 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
     // arm (B with `column_prior`) steps `frames` frames after a reset and reads, over the
     // read pixels, the mean light over `pi` and the source words.
     let mut f = frame(&device, &queue, DIG_SIZE, ShadowWalk::Full);
+    // Arm A is the column test's ray, seeded: the no-record arm the claim reads.
     f.set_lighting(Lighting {
         sky_rays: 1,
+        no_record_sky: svet_render::settings::NoRecordSky::Binary,
+        no_record_hold: svet_render::settings::NoRecordHold::Seeded,
         ..f.lighting()
     });
     f.set_sky(Some(uniform));
@@ -407,7 +403,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
             // `pair_sky_term`'s E_sky(+z), green.
             let bytes = debug::read_buffer(&device, &queue, debug::sky_irradiance(&f), 0, 96);
             let e_up = f32::from_le_bytes([bytes[84], bytes[85], bytes[86], bytes[87]]);
-            let (mut sum, mut n, mut words) = (0.0f64, 0usize, [0usize; 7]);
+            let (mut sum, mut n, mut words) = (0.0f64, 0usize, [0usize; 12]);
             for (i, h) in hits.iter().enumerate() {
                 let deep = h[3] < 1e30
                     && (h[2] - FLOOR as f32).abs() < 1e-3
@@ -421,7 +417,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
                 let lit = f64::from(d[i][1]) + f64::from(a[i][1]) + f64::from(ray);
                 sum += lit / f64::from(pi);
                 n += 1;
-                words[usize::from(source_of(m[i][3])).min(6)] += 1;
+                words[usize::from(debug::source_word(m[i][3])).min(11)] += 1;
             }
             arms.push((sum / n.max(1) as f64, n, words));
         }
@@ -456,7 +452,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
     );
     assert!(arms[0].1 > 100, "rig fault: few read pixels");
     assert_eq!(
-        arms[0].2[usize::from(SOURCE_OWN_SUMMARY)],
+        arms[0].2[usize::from(debug::SOURCE_OWN_SUMMARY)],
         arms[0].1,
         "{:?}",
         arms[0].2

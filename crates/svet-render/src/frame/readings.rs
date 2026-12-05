@@ -67,6 +67,42 @@ pub fn moments(frame: &Frame) -> &wgpu::Texture {
     &frame.targets.moments[frame.cur]
 }
 
+/// The sky term's source words at a hit (`pair.wgsl`'s `SOURCE_*`, written into the
+/// [`moments`]' w while the store's reads are counted). This one: no store face, an entity or
+/// the sky off.
+pub const SOURCE_NONE: u8 = 0;
+/// The face's own cell holds a fresh record (no ray).
+pub const SOURCE_RECORD: u8 = 1;
+/// The face's own cell holds a record marked stale (the ray cast).
+pub const SOURCE_RECORD_STALE: u8 = 2;
+/// No record: the prior's value from the chunk's own summary (no ray).
+pub const SOURCE_OWN_SUMMARY: u8 = 3;
+/// No record: the prior's value from the column (no ray).
+pub const SOURCE_COLUMN: u8 = 4;
+/// No record and no prior's value (the ray cast).
+pub const SOURCE_NO_VALUE: u8 = 5;
+/// A prior's value where the ray was cast.
+pub const SOURCE_MISMATCH: u8 = 6;
+/// A held no-record arm's value from the face neighbours' summaries.
+pub const SOURCE_NEIGHBORS: u8 = 7;
+/// A held no-record arm's value from the level-1 parent's record.
+pub const SOURCE_LEVEL1: u8 = 8;
+/// A held no-record arm's value from the level-2 parent's record.
+pub const SOURCE_LEVEL2: u8 = 9;
+/// A held no-record arm's value from the graded horizon.
+pub const SOURCE_HORIZON: u8 = 10;
+/// A held no-record arm's value from the fixed floor.
+pub const SOURCE_FLOOR: u8 = 11;
+
+/// The divisor of the source word in the moments' w (`pair.wgsl`'s `source_fraction`): the w
+/// is the pixel's kind (0, 1 or 2) plus the word over this, a fraction under 0.5 for every word.
+pub const SOURCE_SCALE: f32 = 32.0;
+
+/// The source word in a [`moments`] texel's w: its fraction times [`SOURCE_SCALE`].
+pub fn source_word(w: f32) -> u8 {
+    ((w - w.floor()) * SOURCE_SCALE).round() as u8
+}
+
 /// The temporal pass's visibility pair (rgba16float, ADR-0070): the sky visibility's
 /// running mean in r, the key light's in g (0), the sky's short mean in b, its age in a.
 pub fn visibility_pair(frame: &Frame) -> &wgpu::Texture {
