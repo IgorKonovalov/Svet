@@ -1,6 +1,6 @@
 # 0135: Generation that keeps up with fast flight
 
-> **Status:** approved (2026-12-05)
+> **Status:** in-progress
 > **Created:** 2026-12-05
 > **Milestone:** cross-cutting (streaming); found on M10's outdoor hills
 > **Related ADRs:** ADR-0111 (proposed), ADR-0003, ADR-0104, ADR-0089
@@ -318,7 +318,7 @@ readings log.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the flight read by worker count | dev | not started | |
+| 1: the flight read by worker count | dev | waiting for an idle machine ([readings](logs/0135.md)) | |
 | 2: the cut the reading names | dev | not started | |
 | 3: one generation a chunk (the keep) | dev | not started | |
 | 4: the flight's bars, the readings, the removals | dev | not started | |
