@@ -280,12 +280,14 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
 11. Phase 4 follow-up: the module is `svet_runtime::entity_pool`, not `entities`:
     `check-surface.mjs` refuses a root name shared with `svet_render::entities`.
     `scripts/test-changed.test.mjs`'s svet-sim dependents list gains `svet-runtime`.
-12. Phase 5, the guide quotes `examples/streamed.rs` but it is not in
-    `check-guide-examples.mjs`'s `EXAMPLES`: it holds 82 lines of consumer code against the
-    list's cap of 60 (a streamed world, its mirror, the light queue and the loop). The fence is
-    still held equal to the file (the script checks every quote); the cap's raise or a split is
-    the owner's. The example uses `streaming`, `light` and `tick`; `startup::Stages` and
-    `entity_pool` are in the section's prose, not its code (each about 8 more lines).
+12. Phase 5, the guide does not quote `examples/streamed.rs`: it holds 82 lines of consumer
+    code against `check-guide-examples.mjs`'s cap of 60 for a quote (and the script's test holds
+    every quote to its `EXAMPLES` list). "The runtime's parts" names the file and walks its
+    frame in prose; the test runs it. Owner's pick: (a) leave it so (recommended: no gate
+    moves), or (b) a cap of 85 for this example and the quote. The example uses `streaming`,
+    `light` and `tick`; `startup::Stages` and `entity_pool` are in the section's prose. The
+    example's 93 lines take the crate's code-lines count to 633, so `budgets.json`'s cap for
+    `svet-runtime` reads 633 (dated, owner to confirm).
 13. Phase 5, outside `Files touched`: the call site is `run/frame.rs` (`prepare_frame`) and
     the tick loop `run/edit.rs` (`Run::tick`), with the `FixedStep` on `Run` (`run/mod.rs`,
     `app.rs`, `test_support.rs`); the test `crates/svet-runtime/tests/gpu_runtime_example.rs`

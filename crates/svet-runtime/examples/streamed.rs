@@ -6,7 +6,7 @@
 //!
 //!     cargo run -p svet-runtime --example streamed
 //!
-//! `docs/consumer-guide.md`'s "The runtime's parts" quotes this file, and
+//! `docs/consumer-guide.md`'s "The runtime's parts" walks its frame, and
 //! `tests/gpu_runtime_example.rs` mounts it as a module and runs `run` on the software adapter.
 
 use std::sync::Arc;

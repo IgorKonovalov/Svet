@@ -12,7 +12,7 @@ SemVer 0.x (any minor may break the API until 1.0).
   the pre-roll and drain constants), `startup` (`Stages`, `Stage`, `Progress`, `near_chunks`,
   `pre_roll_limits`, `Build`), `entity_pool` (`ModelPool`, `ModelSet`, `sync_models`) and
   `tick::FixedStep`. Its example `streamed` steps a streamed world headless with them; the
-  consumer guide's "The runtime's parts" quotes it.
+  consumer guide's "The runtime's parts" walks its frame.
 - **Fixed (`svet-runtime`, fly-through):** the radius rule lowers the full radius for the
   mirror's record term only when a smaller radius lowers the records the reservation lacks;
   on lavapipe the outdoor start's radius no longer walks from 16 to its floor of 6 at 0.909
