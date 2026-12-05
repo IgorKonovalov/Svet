@@ -50,8 +50,8 @@ fn shader_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-/// The files read alone are exactly the three render sources that join no module: every other
-/// shader file is held by a composed source.
+/// The files read alone are exactly the four render sources that join no module (the far
+/// field's raster among them, ADR-0095): every other shader file is held by a composed source.
 #[test]
 fn every_shader_file_is_composed_or_read_alone() {
     let composed = svet_render::internals::shader_sources().len();
@@ -66,7 +66,15 @@ fn every_shader_file_is_composed_or_read_alone() {
                 .into_owned()
         })
         .collect();
-    assert_eq!(alone, ["hud.wgsl", "loading.wgsl", "present.wgsl"]);
+    assert_eq!(
+        alone,
+        [
+            "far_raster.wgsl",
+            "hud.wgsl",
+            "loading.wgsl",
+            "present.wgsl"
+        ]
+    );
 }
 
 /// FXC, the D3D12 HLSL compiler, rejects a store to a vector component chosen at run time

@@ -67,10 +67,12 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ci: u32) -> VOut 
     let v = (axis + 2u) % 3u;
     let w = ((q.x >> 21u) & 63u) + 1u;
     let h = ((q.y >> 16u) & 63u) + 1u;
-    var c = vec3<u32>(q.x & 63u, (q.x >> 6u) & 63u, (q.x >> 12u) & 63u);
-    c[axis] += face & 1u;
-    c[u] += corner.x * w;
-    c[v] += corner.y * h;
+    // Per-axis offsets by whole-vector selects: no store through a run-time component index.
+    let lane = vec3<u32>(0u, 1u, 2u);
+    let c = vec3<u32>(q.x & 63u, (q.x >> 6u) & 63u, (q.x >> 12u) & 63u)
+        + select(vec3<u32>(0u), vec3<u32>(face & 1u), lane == vec3<u32>(axis))
+        + select(vec3<u32>(0u), vec3<u32>(corner.x * w), lane == vec3<u32>(u))
+        + select(vec3<u32>(0u), vec3<u32>(corner.y * h), lane == vec3<u32>(v));
     let p = vec3<f32>(ch.xyz + vec3<i32>(c << vec3<u32>(k)));
     let rel = vec4<f32>(p - raster.origin.xyz, 1.0);
     var out: VOut;

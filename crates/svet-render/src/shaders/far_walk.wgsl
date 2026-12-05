@@ -280,7 +280,6 @@ fn far_raster_hit(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarHit {
         return miss;
     }
     let t = (plane - o[axis]) / d[axis];
-    var p = o + d * t;
-    p[axis] = plane;
+    let p = select(o + d * t, vec3<f32>(plane), vec3<i32>(0, 1, 2) == vec3<i32>(axis));
     return FarHit(Hit(true, voxel_at(p, d), axis, t, r & 0xFFFFu), (r >> 19u) & 3u);
 }
