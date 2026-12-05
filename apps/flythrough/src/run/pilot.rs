@@ -9,11 +9,11 @@ use crate::now;
 use crate::run::Run;
 use crate::run::hud_lines::{belt_line, probe_bytes_line};
 use crate::setup::Gfx;
-use crate::streaming::pressure_terms;
 use crate::{chunks_hash, percentile};
 use svet_app::Flow;
 use svet_render::FRAME_PASSES;
 use svet_render::glam::Vec3;
+use svet_runtime::streaming::PressureTerms;
 use svet_world::{EditOp, FIXED_ONE, Mode, stream::Tier};
 
 impl Run {
@@ -206,8 +206,8 @@ impl Run {
         p.peak_allocated = p.peak_allocated.max(gfx.mirror.allocated_bytes());
         p.peak_pressure = p.peak_pressure.max(gfx.mirror.pressure());
         p.peak_belt = p.peak_belt.max(gfx.mirror.belt_chunks());
-        let terms = pressure_terms(&gfx.mirror);
-        p.peak_terms = [0, 1].map(|k| p.peak_terms[k].max(terms[k]));
+        let terms = PressureTerms::of(&gfx.mirror);
+        p.peak_terms = [0, 1].map(|k| p.peak_terms[k].max([terms.pool, terms.record][k]));
         p.peak_persisted = p.peak_persisted.max(
             stream
                 .stats
@@ -328,7 +328,7 @@ impl Run {
             p.peak_terms[0],
             p.peak_terms[1],
             stream.radius_changes,
-            stream.rule.r_full,
+            stream.rule.r_full(),
             r.r_full,
             stream.deferrals.syncs
         );

@@ -14,6 +14,7 @@ compiles against today's API.
 | [Movement](#movement) | `svet-sim` | `walk` | `cargo run -p svet-sim --example walk` |
 | [Audio](#audio) | `svet-audio` | `knock` | `cargo run -p svet-audio --example knock` |
 | [Server, client and logic](#server-client-and-logic) | `svet-net`, `svet-script-wasm` | `solo_server` | `cargo run -p svet-net --example solo_server` |
+| [The runtime's parts](#the-runtimes-parts) | `svet-runtime` | `streamed` | `cargo run -p svet-runtime --example streamed` |
 
 The crates are not on crates.io yet; depend on the repository, as the
 [README](../README.md#use-it-as-a-library) shows. The API is 0.x: any minor may break it, and
@@ -515,6 +516,47 @@ fn main() {
   (`scripts/build-guests.sh` builds the test components).
 - **A remote client** owns a copy of the world (`Client::owned`) and checks each result against
   the server's; `Event::Desync` reports a mismatch.
+
+## The runtime's parts
+
+`svet-runtime` holds the policy a frame loop runs around the world and the renderer, as parts
+the game calls from its own loop (ADR-0107); none owns the loop, a window or an input, and a
+game with its own rule for one part keeps the others:
+
+- **`streaming`:** `RadiusRule` lowers the streamed full radius while the mirror's pool stays
+  full (`PressureTerms::of` reads the mirror) and raises it back when the pressure falls;
+  the game hands each change to `Streamer::set_radii`.
+- **`light`:** `queue_view` builds the view the live light queue steps under each frame
+  (`LightStoreMut::bake_queue_step`), and `QueueStep` holds the interval between steps and the
+  drain, which bakes the view at a larger slice while the game holds the camera.
+- **`startup`:** `Stages` orders and weighs start-up for a loading bar (the near residency
+  `near_chunks` lists, the light pre-roll's near chunks and coarse pass); `Build` runs the
+  pipelines' build on a worker.
+- **`entity_pool`:** `sync_models` uploads a game's voxel models through `ModelSet` and frees,
+  retries and resets a full or fragmented pool.
+- **`tick`:** `FixedStep` turns frame time into whole ticks at a set rate, capped a frame, so
+  the game's simulation keeps its rate whatever the frame rate.
+
+The example, `crates/svet-runtime/examples/streamed.rs`, streams a world around a still camera
+headless and stops when the camera's chunk is resident and lit. Its frame, in order: the fixed
+step's ticks; `Streamer::update` and `poll`; `GpuWorld::apply_events`, `take_prepared` and
+`set_focus`; `GpuWorld::sync`, submitted, and a device poll (a window's present does it);
+`RadiusRule::step` on `PressureTerms::of`, its change handed to `Streamer::set_radii`;
+`QueueStep::begin`, `queue_view`, `bake_queue_step` and `QueueStep::end`. A game's frame adds its
+own encode and present after the queue's step. The file is not quoted here: at about 80 lines of
+consumer code it is past the guide's cap for a quote, and `tests/gpu_runtime_example.rs` runs it
+on the software adapter.
+
+What the game asks:
+
+- **A window's frame time.** Feed `FixedStep::advance` the frame's elapsed microseconds; the
+  example feeds a headless frame one period, so it ticks once a frame.
+- **A loading screen.** `Stages::new(true, ..)` with `Stages::set` and `Stages::enter` as the
+  near chunks arrive and the pre-roll (`svet_render::bake::PreRoll`) steps;
+  `Stages::progress` is the bar.
+- **A drain at start.** `QueueStep::begin(now_ms, Some(seconds))` starts one; set the queue's
+  budget to `light::PRE_ROLL_DRAIN_MS` while it runs and back when `QueueStep::end` reports
+  its end.
 
 ## The first consumer's needs, mapped
 

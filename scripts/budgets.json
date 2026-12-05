@@ -81,6 +81,11 @@
       "cap": 41379,
       "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05; plus the auto exposure strength chore (2026-12-05), summed at its merge, recommended, owner confirmed 2026-12-05; plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review, 2026-12-05), summed at the merge, recommended, owner confirmed 2026-12-05"
     },
+    "code lines: crates/svet-runtime": {
+      "base": 119,
+      "cap": 633,
+      "raised": "2026-12-05 the new crate of Plan 0129 (ADR-0107), its cap set at each phase to the policy moved out of apps/flythrough, 540 owner confirmed 2026-12-05; 540 to 633 at Phase 5 for examples/streamed.rs (93 lines), recommended at the 0129 close, owner to confirm"
+    },
     "code lines: crates/svet-script-wasm": {
       "base": 1011,
       "cap": 1011

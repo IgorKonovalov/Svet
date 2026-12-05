@@ -52,7 +52,8 @@ reader's change cursor ever reports (the dirty bit that used to catch it is gone
 purpose. `set_brick` stays public, since a `WorldSource` fills a fresh chunk with it. **What it
 takes:** `get` returning a read guard or a read-only handle (the mirror, the bake thread and the
 queries read through it; a wide signature change), the test's planted write behind
-`test-support`. **Pick up:** with Plan 0129, which composes the writer and the readers.
+`test-support`. **Pick up:** with the next plan that changes the world's readers; Plan 0129
+(closed 2026-12-05) composed the writer and the readers without it.
 
 ### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
 
@@ -129,11 +130,6 @@ videos' first camera path, or when the owner asks for a trailer.
   `Leaf` and `Hang`; the wind of "Methods worth copying"; grass per region**:
   [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
   (approved, 2026-12-03).
-- **An engine runtime layer out of the testbed; the mirror pressure's record term; `RadiusRule`
-  as an engine type (Plan 0044's leftovers); the fly-through's tick once a frame**:
-  [Plan 0129](plans/0129-an-engine-runtime-layer-out-of-the-testbed-the-streaming-radius-the-queue-step-the-start-up-stages-and-the-entity-pool.md)
-  (approved, 2026-12-03) with ADR-0107 (proposed; the `svet-runtime` crate is the owner's
-  answer).
 - **The landing fade rewrites every fading block each step for 16 frames** (2026-11-28):
   [Plan 0131](plans/0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) with ADR-0108 (drafts, 2026-12-03).
 - **The castle: a Gothic church lit from above, and a crusader fortress** (owner, 2026-11-29),
@@ -751,6 +747,16 @@ or a dig into a shaft's wall from inside. **What it takes:** a forest rig that d
 inside the soak tier's time (unread: the drain's frame count there, whether a hole 7 m down holds
 enough pixels at a quarter size); not an edited forest. **Until then** a plan that touches the held
 estimate, the dig's hold or the temporal pass's dig path names those two readings on the RTX.
+### `svet-dst`'s storm shrink fails under load (Plan 0129 close, 2026-12-05)
+
+`storm::a_feed_that_skips_the_eviction_is_caught_and_shrunk_to_a_file` (Plan 0132) failed two
+of three workspace quick runs at a 1-minute load of 16 to 19 during Plan 0129's tip check: the
+shrunk file's replay read `pull` where the first run read `shadow`. It passed 3 of 3 alone, and
+neither `svet-dst` nor `svet-world` differs from main there (`docs/plans/logs/0129.md`, Phase 5).
+A deterministic shrink should not follow the load; something in the storm's run reads timing or
+thread order. **What it takes:** the failing seed's two runs side by side, the check each step
+reads, and the source of the order. **Pick up:** before the next plan in `svet-dst`.
+
 ### `the_underground_eye_streamed` passes without its leak, and its queue bakes one chunk in 240 frames (2026-11-26)
 
 From Plan 0106's close (`docs/plans/logs/0106.md`, Phase 6b). The soak test bounds the direct
@@ -843,6 +849,17 @@ the key table; not dropped in favour of the inspector alone.
 Small items a close review found, none blocking, each a reading or a fix when its area is next
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
+
+### Plan 0129's leftovers (close review, 2026-12-05)
+
+From [Plan 0129](plans/done/0129-an-engine-runtime-layer-out-of-the-testbed-the-streaming-radius-the-queue-step-the-start-up-stages-and-the-entity-pool.md)
+(readings in `docs/plans/logs/0129.md`).
+- **The quiet RTX start-up pair is owed.** The plan's before and after of the first frame ran
+  loaded (three lanes): one binary spread 7.3 to 26.8 s, so section 7's line is unread for the
+  move. **Pick up:** the next quiet window; the base binary is main `d2fae043`, the tip the merge.
+- **`entity_pool::MirrorPool::queue` is read by nothing** (`crates/svet-runtime/src/entity_pool.rs`,
+  carried over from the fly-through's type): `EntityMirror` writes through its own queue. Drop
+  the field and its pin at the crate's next surface change.
 
 ### Plan 0124's leftovers (close review, 2026-12-05)
 
