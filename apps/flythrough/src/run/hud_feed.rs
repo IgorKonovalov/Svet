@@ -513,7 +513,7 @@ pub(crate) fn write_queue_banner_row(out: &mut String, args: &Args, words: &str)
     }
     let _ = write!(
         out,
-        ", full-first {}, budget {}, missing light {}, reach {}, digs +{} ms{}, ring 3 {}, pre-roll {}, bake thread {}; {words} (Tab: the light queue page)",
+        ", full first {}, budget {}, missing light {}, reach {}, digs +{} ms{}, ring 3 {}, pre-roll {}, bake thread {}; {words} (Tab: the light queue page)",
         FullFirstWords(args.full_first()),
         args.bake.budget,
         args.bake.missing_light.name(),
@@ -697,9 +697,9 @@ impl Run {
         queue.push_str(words);
         match args.full_first() {
             Some(r) => {
-                let _ = write!(queue, "; full-first {r}");
+                let _ = write!(queue, "; full first {r}");
             }
-            None => queue.push_str("; full-first off"),
+            None => queue.push_str("; full first off"),
         }
         write_reach_note(
             queue,
@@ -1072,15 +1072,14 @@ fn sky_row(modes: &crate::hud::Modes, pass_ms: Option<&[f64]>) -> Option<hud::Sk
 /// the live queue's last step, to the profiler's GPU lanes.
 pub(crate) fn read_passes(
     timer: Option<&svet_render::PassTimer>,
-    device: &svet_render::wgpu::Device,
     exact: bool,
     queue: Option<&svet_render::bake::QueueStats>,
 ) -> Option<Vec<f64>> {
     let read = timer.and_then(|t| {
         if exact {
-            Some((t.read_all_ms(device), 0))
+            Some((t.read_all_ms(), 0))
         } else {
-            t.try_read_all_ms_aged(device)
+            t.try_read_all_ms_aged()
         }
     });
     crate::profiler::gpu::hand_over(crate::profiler::gpu::HandOver {

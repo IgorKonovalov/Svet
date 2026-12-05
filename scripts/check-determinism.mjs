@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // The deterministic crates' sources hold no thread spawn whose order could reach a result, no
 // environment read, and no floating point in the integer paths (ADR-0073; the rules CLAUDE.md
-// names for svet-world). clippy carries the other half: `iter_over_hash_type` is denied in the
-// same four crates, and `clippy.toml` bans the wall clock.
+// names for svet-world), and no iteration over a std `RandomState` map or set whose order could
+// reach a result. clippy carries the other half: `iter_over_hash_type` is denied in the same
+// four crates (it sees `for` loops only; the `hash` rule below reads method chains), and
+// `clippy.toml` bans the wall clock.
 //
 // Read: the tracked `.rs` files under `crates/svet-world/src`, `crates/svet-net/src`,
 // `crates/svet-sim/src` and `crates/svet-entity/src`, plus the fly-through's generation
@@ -19,10 +21,23 @@
 //          marker naming a test that is gone is itself a finding, so it cannot outlive its proof.
 //   env    `std::env` and `env::<name>` (a runtime environment read), in the four crates.
 //          `env!` and `option_env!` are compile-time and not read as a use.
+//   hash   `.iter()`, `.iter_mut()`, `.keys()`, `.values()`, `.values_mut()`, `.drain()`,
+//          `.into_iter()`, `.into_keys()` or `.into_values()` on a name whose type is a std
+//          `HashMap` or `HashSet` on `RandomState` (no hasher parameter, or a `type` alias of
+//          one), in the four crates. std seeds `RandomState` per process, so such an order
+//          differs from run to run. A bare name takes the type of its nearest declaration above
+//          in the file (`name: T`, `let name = ..`); a field (`x.name`) is read only when every
+//          `name:` in its crate declares such a map, so a name the crate also gives another
+//          type is not read. Not a finding: a chain that ends in an order-free reduction (`any`,
+//          `all`, `count`, `sum`, `product`, `min`, `max`); one collected into a name (`let v =
+//          ..` or `v.extend(..)`) that is sorted (`v.sort..(`) before the next `fn`; and a site
+//          whose comment block above (or its line) carries the marker
+//            determinism: hash order not read
+//          A map on a fixed hasher (`svet_world::hash::ChunkHasher`) is not read: its order is
+//          the same on every run.
 //   float  the words `f32`, `f64`, `sin`, `cos`, `exp`, `powf` and `sqrt`, and a float literal
 //          (`1.5`, `2e3`, `1f32`), in every file of svet-world's src except FLOAT_EXEMPT, in
-//          all of svet-sim's and svet-entity's, and in FLY_GENERATION. svet-net is not read for
-//          floats.
+//          all of svet-sim's, svet-entity's and svet-net's, and in FLY_GENERATION.
 //
 // Usage:  node scripts/check-determinism.mjs [root]
 // Exit 0 = no finding. Exit 1 = one line a finding, then a count line. The optional `root`
@@ -39,7 +54,12 @@ export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SEEDED = resolve(REPO_ROOT, "scripts", "fixtures");
 
 const CRATES = ["svet-world", "svet-net", "svet-sim", "svet-entity"].map((c) => `crates/${c}/`);
-const FLOAT_CRATES = ["crates/svet-world/src/", "crates/svet-sim/src/", "crates/svet-entity/src/"];
+const FLOAT_CRATES = [
+  "crates/svet-world/src/",
+  "crates/svet-sim/src/",
+  "crates/svet-entity/src/",
+  "crates/svet-net/src/",
+];
 // Albedo, census statistics and the residency's ratios are not edit math.
 const FLOAT_EXEMPT = [
   "crates/svet-world/src/material.rs",
@@ -68,6 +88,11 @@ const FLOAT_WORD = /\b(?:f32|f64|sin|cos|exp|powf|sqrt)\b/g;
 const FLOAT_LITERAL =
   /(?<![\w.])\d[\d_]*(?:\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?(?:_?f(?:32|64))?|[eE][+-]?\d[\d_]*(?:_?f(?:32|64))?|_?f(?:32|64))(?!\w)/g;
 const MARKER = /determinism: results independent of thread order, asserted by (\S+?)::(\w+)/;
+const HASH_MARKER = /determinism: hash order not read/;
+const HASH_ITER = /(\.\s*)?\b(\w+)\s*\)?\s*\.\s*(iter|iter_mut|keys|values|values_mut|drain|into_iter|into_keys|into_values)\s*\(/g;
+const ORDER_FREE = new Set(["any", "all", "count", "sum", "product", "min", "max"]);
+// `name: T` (a field, a parameter, an annotated `let`, a struct literal's field) and `let name =`.
+const DECL = /(?<![\w:])(\w+)\s*:(?!:)\s*|\blet\s+(?:mut\s+)?(\w+)\s*=\s*/g;
 
 /** Tracked files under `root`, relative to it, skipping seeded trees that are not the root. */
 function trackedFiles(root) {
@@ -144,6 +169,85 @@ function commentAbove(lines, n) {
   return parts.map((p) => p.trim()).join(" ");
 }
 
+/** The text of a type or an expression from `at`, up to a `,`, `;`, `=`, `{` or `}` at depth 0, or
+ * a bracket that closes one opened before `at`. */
+function itemAt(src, at) {
+  let d = 0;
+  let i = at;
+  for (; i < src.length; i++) {
+    const c = src[i];
+    if (c === "<" || c === "(" || c === "[") d++;
+    else if (c === ">" && src[i - 1] === "-") continue;
+    else if (c === ">" || c === ")" || c === "]") {
+      if (d === 0) break;
+      d--;
+    } else if (d === 0 && ",;={}".includes(c)) break;
+  }
+  return src.slice(at, i);
+}
+
+/** Whether the type or expression `t` holds a std `HashMap` or `HashSet` on `RandomState`: one
+ * without its hasher parameter, one naming `RandomState`, a `new` or `with_capacity` (which
+ * only `RandomState` has), or one of `aliases`. */
+function onRandomState(t, aliases) {
+  for (const m of t.matchAll(/\bHash(Map|Set)\s*</g)) {
+    let d = 0;
+    let commas = 0;
+    let last = m.index + m[0].length;
+    let i = last;
+    for (; i < t.length; i++) {
+      const c = t[i];
+      if (c === "<" || c === "(" || c === "[") d++;
+      else if ((c === ">" || c === ")" || c === "]") && d-- === 0) break;
+      else if (c === "," && d === 0) (commas++, (last = i + 1));
+    }
+    if (commas < (m[1] === "Map" ? 2 : 1) || /\bRandomState\s*$/.test(t.slice(last, i))) return true;
+  }
+  if (/\bHash(?:Map|Set)\s*::\s*(?:new|with_capacity)\s*\(/.test(t)) return true;
+  return aliases.some((a) => new RegExp(`\\b${a}\\b`).test(t));
+}
+
+/** Every declaration in `src`: its name, offset, whether it is a `let` and whether it is a
+ * `RandomState` map or set. */
+function declarations(src, aliases) {
+  const out = [];
+  for (const m of src.matchAll(DECL)) {
+    const name = m[1] ?? m[2];
+    const local = m[2] !== undefined || /\blet\s+(?:mut\s+)?$/.test(src.slice(Math.max(0, m.index - 12), m.index));
+    out.push({ name, at: m.index, local, random: onRandomState(itemAt(src, m.index + m[0].length), aliases) });
+  }
+  return out;
+}
+
+/** The last method a chain calls, from just inside the parentheses of its first call at `at`. */
+function lastCall(src, at, first) {
+  let d = 1;
+  let last = first;
+  for (let i = at; i < src.length; i++) {
+    const c = src[i];
+    if ("([{".includes(c)) d++;
+    else if (")]}".includes(c)) {
+      if (--d < 0) break;
+    } else if (d === 0 && ";,".includes(c)) break;
+    else if (d === 0 && c === ".") {
+      const m = /^\.\s*(\w+)\s*(?:::<[^>]*>\s*)?\(/.exec(src.slice(i, i + 80));
+      if (m) last = m[1];
+    }
+  }
+  return last;
+}
+
+/** Whether the chain at `at` is collected into a name that is sorted before the next `fn`. */
+function sortedAfter(src, at) {
+  const start = Math.max(src.lastIndexOf(";", at), src.lastIndexOf("{", at), src.lastIndexOf("}", at)) + 1;
+  const head = src.slice(start, at);
+  const m = /^\s*let\s+(?:mut\s+)?(\w+)/.exec(head) ?? /\b(\w+)\s*\.\s*extend\s*\([\w\s.&()]*$/.exec(head);
+  if (!m) return false;
+  const next = src.slice(at).search(/\bfn\b/);
+  const rest = src.slice(at, next < 0 ? src.length : at + next);
+  return new RegExp(`\\b${m[1]}\\s*\\.\\s*sort\\w*\\s*\\(`).test(rest);
+}
+
 /** Every finding of `root`, sorted by file and line, and the number of files read. */
 export function scan(root = REPO_ROOT) {
   const files = trackedFiles(root).filter((f) => f.endsWith(".rs"));
@@ -151,6 +255,27 @@ export function scan(root = REPO_ROOT) {
   const floatScope = (f) =>
     FLY_GENERATION.includes(f) ||
     (FLOAT_CRATES.some((c) => f.startsWith(c)) && !FLOAT_EXEMPT.some((e) => f === e || (e.endsWith("/") && f.startsWith(e))));
+  const crateOf = (f) => CRATES.find((c) => f.startsWith(c));
+  const crateSrc = new Map(
+    files.filter(inCrateSrc).map((f) => [f, blanked(readFileSync(resolve(root, f), "utf8"))]),
+  );
+  // `type` aliases of a `RandomState` map or set, across the four crates.
+  const aliases = [];
+  for (const src of crateSrc.values()) {
+    for (const m of src.matchAll(/\btype\s+(\w+)\s*(?:<[^=;]*>)?\s*=\s*/g)) {
+      if (onRandomState(itemAt(src, m.index + m[0].length), [])) aliases.push(m[1]);
+    }
+  }
+  // Per crate, each name declared outside a `let`: whether every such declaration of it is a
+  // `RandomState` map or set.
+  const fields = new Map();
+  for (const [f, src] of crateSrc) {
+    const names = fields.get(crateOf(f)) ?? new Map();
+    fields.set(crateOf(f), names);
+    for (const d of declarations(src, aliases)) {
+      if (!d.local) names.set(d.name, (names.get(d.name) ?? true) && d.random);
+    }
+  }
   const findings = [];
   let read = 0;
   for (const file of files) {
@@ -197,6 +322,22 @@ export function scan(root = REPO_ROOT) {
         }
       }
       for (const m of src.matchAll(ENV)) add(m.index, `an environment read \`${m[0]}\``);
+      const decls = declarations(src, aliases);
+      for (const m of src.matchAll(HASH_ITER)) {
+        const [whole, dot, name, method] = m;
+        const at = m.index + (dot?.length ?? 0);
+        const random = dot
+          ? fields.get(crateOf(file)).get(name) === true
+          : (decls.findLast((d) => d.name === name && d.at < at) ?? decls.find((d) => d.name === name))?.random;
+        if (!random) continue;
+        if (ORDER_FREE.has(lastCall(src, m.index + whole.length, method))) continue;
+        if (sortedAfter(src, at)) continue;
+        const line = lineOf(src, at);
+        const stmt = lineOf(src, Math.max(src.lastIndexOf(";", at), src.lastIndexOf("{", at), src.lastIndexOf("}", at)) + 1);
+        const firstCode = lines.findIndex((l, k) => k + 1 >= stmt && l.trim() && !l.trim().startsWith("//")) + 1;
+        if (HASH_MARKER.test(commentAbove(lines, line)) || HASH_MARKER.test(commentAbove(lines, firstCode || line))) continue;
+        add(at, `\`.${method}()\` over \`${name}\`, a RandomState map or set: its order differs per process`);
+      }
     }
     if (floats) {
       for (const m of src.matchAll(FLOAT_WORD)) add(m.index, `floating point \`${m[0]}\``);
@@ -217,7 +358,9 @@ function main(args) {
     console.error(`${findings.length} finding(s) across ${read} files`);
     process.exit(1);
   }
-  console.log(`determinism: ${read} files read, no spawn without its marker, no environment read, no float`);
+  console.log(
+    `determinism: ${read} files read, no spawn without its marker, no environment read, no RandomState order, no float`,
+  );
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

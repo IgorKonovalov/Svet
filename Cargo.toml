@@ -27,7 +27,7 @@ default-members = [
 [workspace.package]
 # Single source of truth for the engine version. Member crates inherit it via
 # `version.workspace = true`; bumped once per plan at the architect close.
-version = "0.95.0"
+version = "0.96.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/IgorKonovalov/Svet"
@@ -72,9 +72,8 @@ profiling = { version = "=1.0.18", default-features = false }
 # The fly-through's collector under its `profiler` feature (ADR-0077).
 puffin = { version = "=0.20.0", default-features = false }
 # Tracy, the frame profiler's deep view, under the fly-through's `profiler-tracy` feature
-# (ADR-0092 Alternative A, kept by the owner's Phase 12b pick). `profiling` 1.0.18 takes
-# `tracy-client ^0.18` with its default features (sampling, system tracing, the crash handler,
-# broadcast), which this table cannot turn off; it adds `only-localhost`, `manual-lifetime`
+# (ADR-0099). `profiling` 1.0.18 takes `tracy-client ^0.18` with its default features
+# (sampling, system tracing, the crash handler, broadcast), which this table cannot turn off; it adds `only-localhost`, `manual-lifetime`
 # (the client starts in `main`, after the fly-through sets Tracy's runtime switches: no
 # sampling or system tracing unless asked) and `demangle` (sampled Rust symbols read
 # demangled; `rustc-demangle` is in the lockfile already). The sys crate vendors Tracy's
@@ -87,17 +86,17 @@ tracy-client-sys = { version = "=0.29.0", default-features = false }
 sofar = { version = "=0.4.0", default-features = false }
 # Engine crates other engine crates depend on. The exact version tracks
 # [workspace.package].version above; bump both together.
-svet-app = { path = "crates/svet-app", version = "=0.95.0" }
-svet-assets = { path = "crates/svet-assets", version = "=0.95.0" }
-svet-audio = { path = "crates/svet-audio", version = "=0.95.0" }
-svet-dst = { path = "crates/svet-dst", version = "=0.95.0" }
-svet-entity = { path = "crates/svet-entity", version = "=0.95.0" }
-svet-net = { path = "crates/svet-net", version = "=0.95.0" }
-svet-render = { path = "crates/svet-render", version = "=0.95.0" }
-svet-sim = { path = "crates/svet-sim", version = "=0.95.0" }
+svet-app = { path = "crates/svet-app", version = "=0.96.0" }
+svet-assets = { path = "crates/svet-assets", version = "=0.96.0" }
+svet-audio = { path = "crates/svet-audio", version = "=0.96.0" }
+svet-dst = { path = "crates/svet-dst", version = "=0.96.0" }
+svet-entity = { path = "crates/svet-entity", version = "=0.96.0" }
+svet-net = { path = "crates/svet-net", version = "=0.96.0" }
+svet-render = { path = "crates/svet-render", version = "=0.96.0" }
+svet-sim = { path = "crates/svet-sim", version = "=0.96.0" }
 # Without its default `host` feature, so a guest takes only the bindings (`guest`).
-svet-script-wasm = { path = "crates/svet-script-wasm", version = "=0.95.0", default-features = false }
-svet-world = { path = "crates/svet-world", version = "=0.95.0" }
+svet-script-wasm = { path = "crates/svet-script-wasm", version = "=0.96.0", default-features = false }
+svet-world = { path = "crates/svet-world", version = "=0.96.0" }
 # The Windows readers of the tester's system report and the fly-through's peak memory: the OS
 # version, the processor and memory facts, the registry and the process's memory counters. A
 # Windows-only dependency, at the version the lockfile already carries.
@@ -110,10 +109,12 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_System_Threading",
 ] }
 # The WebAssembly host for the logic component (ADR-0010) and the guest bindings. The three
-# move together (wit-bindgen at the release on wasmtime's wasm-tools, 0.258): a bump is its
-# own commit, gated by the native-versus-component equality test.
-wasmtime = { version = "=49.0.7", default-features = false, features = ["runtime", "cranelift", "component-model", "std"] }
-wasmtime-wasi = { version = "=49.0.7", default-features = false }
+# move together (wit-bindgen at the release on wasmtime's wasm-tools when one exists): a bump is
+# its own commit, gated by the native-versus-component equality test. wasmtime 50 is on
+# wasm-tools 0.261, which no wit-bindgen release takes (0.61 is on 0.258, 0.62 on 0.259), so
+# wit-bindgen stays at 0.61 and the lockfile carries both wasm-tools lines.
+wasmtime = { version = "=50.0.4", default-features = false, features = ["runtime", "cranelift", "component-model", "std"] }
+wasmtime-wasi = { version = "=50.0.4", default-features = false }
 # The trait the WASI random interfaces take, at wasmtime-wasi's version.
 rand_core = { version = "=0.10.1", default-features = false }
 wit-bindgen = { version = "=0.61.1", default-features = false, features = ["macros", "realloc"] }

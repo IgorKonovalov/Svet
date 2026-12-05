@@ -389,7 +389,7 @@ fn preset_look(p: flythrough::LookPreset, view: ViewMode) -> LookSettings {
     }
 }
 
-// ---- The field surface (ADR-0040 Alternative B, Plan 0054's scratch) ----
+// ---- The field surface (ADR-0041, Plan 0054's scratch) ----
 
 /// The field look (`LookPreset::FIELD`) in `view`.
 fn field_look(view: ViewMode) -> LookSettings {

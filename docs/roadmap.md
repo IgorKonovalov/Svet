@@ -211,7 +211,7 @@ layout.
   primary-ray frame time at 1080p on the dev box and on the baseline when available.
 - **ADRs expected:** storage layout and world access model (one ADR, Plan 0001).
 
-### M2: Lighting that holds in the dark (in progress: Plans 0005, 0013, 0015, 0017, 0021, 0023, 0024, 0027, 0028, 0029, 0030, 0038, 0039, 0040, 0041, 0047, 0050, 0051, 0053, 0054, 0055, 0056, 0057, 0059, 0060, 0061, 0067, 0070, 0074 and 0058 closed; 0049 abandoned)
+### M2: Lighting that holds in the dark (in progress)
 
 Plan 0067, the frame's CPU, closed 2026-11-12 (v0.49.0; Outcomes on ADR-0052, ADR-0053, ADR-0048 and
 ADR-0046): the live queue's step is split into stages and read per regime (A starved, B keeping up). At
@@ -663,7 +663,7 @@ a cheap query.
 - **ADRs:** ADR-0007 (log, channel, client modes) and ADR-0010 (logic as a component), both
   accepted at their plans' closes.
 
-### M6: Entities as voxel models (Plan 0008 closed the `.vox` import; Plan 0062 closed the render half's entities, v0.56.0: posed voxel models traced with the world, lit and shadowed by the list lights, a headless ray query; Plan 0063 closed rigs and clips, v0.57.0: keyframe clips sampled by tick in fixed point, a `.rig` text file beside the `.vox`, the fly-through as a model viewer that reloads on save, voxels drawn as text; Plan 0078 closed the pool's free, v0.59.0: models freed by handle into a coalescing free list, stable instance slots with a generation, a removed entity's shadow gone on the next frame; Plan 0077 closed the entity picker, v0.64.0: the entities library, a chooser with still icons, a belt of nine slots, a placement mode with a marked ghost, an outline and a tint per instance in the composite and image tiles in the overlay, ADR-0074 and ADR-0075; Plan 0079 closed entities aware of the floor and the walls, v0.65.0: a sphere surface mover beside the cylinder controller in `svet-sim`, the solid-count gradient as the smoothed normal, `Quat::from_frame`, a `body` and a clip `stride` in the `.rig`, the fly-through's movers at a 60 Hz tick with a seeded wander, ADR-0062; Plan 0083 added a coarse grain per part, 1 to 16 world voxels per model voxel in the same integer arithmetic, v0.66.0, ADR-0078)
+### M6: Entities as voxel models (in progress)
 
 - `svet-assets`: `.vox` import with material mapping. Done in Plan 0008 (v0.6.0).
 - `svet-render`: instanced voxel volumes with transforms traced in the same pipeline (a small
@@ -681,7 +681,7 @@ a cheap query.
   Per-entity voxel damage stays out (`docs/backlog.md`).
 - **ADRs:** ADR-0050 (entity representation; accepted at Plan 0062's close, with an Outcome), ADR-0051 (rigs and clips; accepted at Plan 0063's close, with an Outcome), ADR-0062 (surface locomotion as a kinematic sphere in `svet-sim`; accepted at Plan 0079's close, with an Outcome); ADR-0064 (a part's scale and its children) with Plan 0082; ADR-0068 (variants as recipes) and ADR-0069 (the bake and the stamp) with Plan 0085.
 
-### M7: Tooling (Plan 0008 closed prefab stamping (runtime and generation time); Plan 0010 closed the stats HUD, v0.9.0, and Plan 0016 its allocation-free refresh, v0.13.0; Plan 0025 closed the cutaway view, v0.20.0; the other debug views remain, and Plan 0068 closed the benchmark lane's first form, the tester build (camera paths, run reports, Linux and Windows archives; shipped in v0.54.0, the first release, 2026-11-15); Plan 0088 added its fourth scene, the outdoor hills, trees and tunnel on a computed path, v0.63.0, 2026-11-17; Plan 0026 closed gamepad flight, v0.21.0; Plan 0043 closed the test tiers, v0.29.1; Plan 0042 closed the generated castle, v0.30.0; Plan 0066 closed the 10 s soak line, 2026-11-11; Plan 0075 closed the loading screen, v0.58.0: start-up stepped on the app's frame loop behind an engine loading frame, 2026-11-16; Plan 0083 closed structures from any `.vox`, v0.66.0, 2026-11-19: every palette entry a material row and the table a text file reloaded live (ADR-0065), prefabs as bricks and a stamp that outlives residency as a placement (ADR-0066), a structure as a belt item placed under a coarse ghost of itself (ADR-0078); Plan 0093 closed the README rewrite, v0.79.1, 2026-11-27: every README image a row of `docs/images/shots.json` shot by one script, an image gate in CI, the README's two code examples checked by tests; Plan 0089 closed deterministic simulation testing, v0.85.0, 2026-11-30: seeded scenarios over the world, the server and the walker with invariants after every step and a shrinker to a scenario file, `SimNet` and the owned client's `Lost` rule, a mirror oracle, a simulated disk under the spill, and the determinism gates (ADR-0073); Plan 0091 closed the frame profiler, v0.86.0, 2026-12-01: scopes across the threads, a GPU lane, the puffin dump agents rank, budget scopes, allocation counts, Tracy as the deep view behind `profiler-tracy` and a one-row overlay with an `F3` freeze (ADR-0077, ADR-0099))
+### M7: Tooling (in progress)
 
 - Prefab stamping with rotation and masks; debug views (material ids, acoustic properties,
   coarse grids, flags); an in-app profiler overlay with GPU timestamps; a benchmark lane
@@ -726,7 +726,7 @@ a cheap query.
   ([Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-shared-fixtures-or-soak-marked-and-no-gpu-test-passes-by-skipping.md),
   closed 2026-12-04, v0.95.0).
 
-### M8: Volumetrics, debris and collapse (support query and collapse ops shipped in Plan 0009, v0.8.0; volumetrics, debris and the cosmetic rigid-body layer remain open, the last after M6)
+### M8: Volumetrics, debris and collapse (collapse shipped; volumetrics and debris open)
 
 - Dust, fog, mist and smoke as a separate coarse volume (a froxel grid or a per-brick density
   grid, marched at half resolution with a fixed step count and composited over the opaque
@@ -777,7 +777,7 @@ a cheap query.
   positional voice as an audio source through M4's occlusion.
 - **ADRs expected:** transport; voice codec.
 
-### M10: Outdoors (Plans 0032 to 0037 approved 2026-10-22; its first plan, Plan 0069 the render profiles, closed 2026-11-17, v0.60.0; Plan 0032 closed 2026-11-17, v0.61.0; Plan 0086 closed 2026-11-19, v0.67.0; Plan 0094 closed 2026-11-20, v0.68.0; Plan 0095 closed 2026-11-21, v0.69.0; Plan 0097 closed 2026-11-23, v0.70.0; Plan 0096 closed 2026-11-23, v0.71.0; Plan 0098 closed 2026-11-24, v0.72.0; Plan 0100 closed 2026-11-25, v0.75.0; Plan 0099 closed 2026-11-26, v0.76.0; Plan 0104 closed 2026-11-26, v0.77.0; Plan 0101 closed 2026-11-26, v0.78.0; Plan 0105 closed 2026-11-27, v0.80.0; Plan 0109 closed 2026-11-27, v0.81.0; Plan 0108 closed 2026-11-27, v0.82.0; Plan 0107 closed 2026-11-27, v0.83.0; Plan 0111 closed 2026-11-28, v0.84.0; Plan 0113 closed 2026-12-01, v0.86.0 on its lane; Plan 0112 closed 2026-12-01, v0.87.0; Plan 0119 closed 2026-12-02, v0.89.0; Plan 0121 closed 2026-12-03, v0.90.0, landing Plan 0113 and Plans 0114 Phases 1 to 4 and 0115 Phases 1 and 2 on main; Plan 0122 closed 2026-12-03, v0.91.0, landing Plan 0116 Phases 1 to 6 on main)
+### M10: Outdoors (in progress)
 
 The open-sky half of the "Floor, profiles and scene scale" decision, as general engine
 mechanisms: the first consumer is underground, so nothing here is on its P0 list, and terrain
@@ -1006,7 +1006,12 @@ against the baked store: no probe or store term takes sun or sky light.
   half, 6b, 7 and 8 wait on Plan 0033's render half), then
   [Plan 0122](plans/done/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md)
   (tree models from shrubs to 35-60 m giants and a first region map, ADR-0101; **closed
-  2026-12-03, v0.91.0**, `--woods sizes` and `biomes` as settings beside the default `first`).
+  2026-12-03, v0.91.0**, `--woods sizes` and `biomes` as settings beside the default `first`),
+  then
+  [Plan 0124](plans/done/0124-unbaked-faces-and-the-near-wait-a-graded-sky-answer-and-the-light-reach-streamed-first.md)
+  (**closed 2026-12-05**: a face with no record holds its parents' sky under a cover cap, then a
+  graded column horizon, ADR-0103; the streamer loads the near set's light footprint first,
+  ADR-0104; the pre-roll's near set at Chebyshev 1).
   `docs/plans/README.md` holds the order.
 - **The far field** (Plan 0033; ADR-0028, the founding interview's far-field clipmap): up to
   three coarse chunk levels to about 1 km, generated by the source directly, edits folded in

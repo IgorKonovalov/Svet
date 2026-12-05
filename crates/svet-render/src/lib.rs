@@ -10,7 +10,7 @@
 //! The `one_frame` example, whole (`cargo run -p svet-render --example one_frame`): a closed
 //! rock room lit by a glowing panel, rendered headless on the software adapter
 //! ([`headless_device`]) with the floor profile ([`RenderSettings::profile`]) and written to
-//! `one_frame.png`.
+//! `one_frame.png` beside the example's binary.
 //!
 #![doc = concat!("```no_run\n", include_str!("../examples/one_frame.rs"), "```")]
 #![deny(unreachable_pub, unnameable_types)]
@@ -27,6 +27,8 @@ mod frame;
 mod fsr2;
 mod gpu_util;
 mod gpu_world;
+#[cfg(test)]
+mod horizon;
 pub mod hud;
 #[cfg(test)]
 mod layout_tests;

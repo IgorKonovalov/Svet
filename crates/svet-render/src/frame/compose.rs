@@ -19,6 +19,7 @@ use crate::bake::{
     VIS_WORD,
 };
 use crate::color::COLOR_WORDS;
+use crate::entities::ENTITY_STACK;
 use crate::exposure::{STATE_HELD, TAIL_BINS};
 use crate::field::{BAND_CUBES_BIT, CRISP_COUNT_BIT, SMOOTH_COUNT_BIT};
 use crate::gpu_world::{
@@ -120,6 +121,9 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_HOOK_KEY_OFF", LIGHTING_HOOK_KEY_OFF),
     ("LIGHTING2_SKY_DOWN_SKIP", LIGHTING2_SKY_DOWN_SKIP),
     ("LIGHTING2_KEY_COVER_RAY", LIGHTING2_KEY_COVER_RAY),
+    ("LIGHTING2_NO_RECORD_SHIFT", LIGHTING2_NO_RECORD_SHIFT),
+    ("LIGHTING2_NO_RECORD_HELD", LIGHTING2_NO_RECORD_HELD),
+    ("HORIZON_AZIMUTHS", HORIZON_AZIMUTHS),
     ("LIGHTING_HOOK_ANY_HISTORY", LIGHTING_HOOK_ANY_HISTORY),
     ("LIGHTING_SHADOW_STYLES", LIGHTING_SHADOW_STYLES),
     ("LIGHTING_HOOK_NO_STAIR", LIGHTING_HOOK_NO_STAIR),
@@ -147,6 +151,7 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
         crate::entities::TREE_HEADER_WORD as u32,
     ),
     ("ENTITY_NODE_WORDS", crate::entities::NODE_WORDS as u32),
+    ("ENTITY_STACK", ENTITY_STACK as u32),
     ("ENTITY_LEAF_BIT", crate::entities::LEAF_BIT),
     ("ENTITY_LEAF_MOVED", crate::entities::LEAF_MOVED),
     (
@@ -250,7 +255,7 @@ pub struct ShaderSource {
 }
 
 /// Every compute source the renderer compiles: the hit pass's two entry points, each of
-/// [`PASSES`], the composite's FSR 2 variant, FSR 2's passes (the accumulate pass in both its
+/// `PASSES`, the composite's FSR 2 variant, FSR 2's passes (the accumulate pass in both its
 /// variants), the bloom's four entry points, the bake, the field pass and the exposure pass,
 /// each composed as its pipeline composes it. The HUD's and the present pass's render sources
 /// join no module and are not listed.

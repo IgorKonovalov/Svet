@@ -65,11 +65,20 @@ impl Default for BloomKnobs {
 /// The entry points in the order [`Bloom::pipes`] holds them.
 const ENTRIES: [&str; 4] = ["bloom_threshold", "bloom_down", "bloom_up", "bloom_add"];
 
-/// The chain's pipelines and its textures at one output size.
+/// The chain's pipelines, kept once made, and its textures while it is on.
 pub struct Bloom {
     layout: wgpu::BindGroupLayout,
     pipes: [wgpu::ComputePipeline; 4],
     uniform: wgpu::Buffer,
+    /// The textures at one output size; `None` while the chain is off (no levels or no
+    /// FSR 2), so an off chain holds no texture memory.
+    chain: Option<Chain>,
+    /// The [`BLOOM_PASSES`] the last encoded frame dispatched.
+    dispatched: std::sync::Mutex<Vec<&'static str>>,
+}
+
+/// The chain's textures at one output size.
+struct Chain {
     /// Levels 1 to [`MAX_BLOOM_LEVELS`], the downsamples (rgba16float).
     down: Vec<wgpu::Texture>,
     /// Levels 1 to [`MAX_BLOOM_LEVELS`] - 1, each level's sum with the ones below it.
@@ -77,8 +86,6 @@ pub struct Bloom {
     /// The bloomed image at the output size (rgba16float): the tone pass's input.
     out: wgpu::Texture,
     size: [u32; 2],
-    /// The [`BLOOM_PASSES`] the last encoded frame dispatched.
-    dispatched: std::sync::Mutex<Vec<&'static str>>,
 }
 
 fn level_size(size: [u32; 2], level: u32) -> [u32; 2] {
@@ -104,16 +111,21 @@ fn chain_texture(device: &wgpu::Device, label: &str, [width, height]: [u32; 2]) 
     })
 }
 
-type Textures = (Vec<wgpu::Texture>, Vec<wgpu::Texture>, wgpu::Texture);
-
-fn chain_textures(device: &wgpu::Device, size: [u32; 2]) -> Textures {
-    let down = (1..=MAX_BLOOM_LEVELS)
-        .map(|i| chain_texture(device, "bloom down", level_size(size, i)))
-        .collect();
-    let up = (1..MAX_BLOOM_LEVELS)
-        .map(|i| chain_texture(device, "bloom up", level_size(size, i)))
-        .collect();
-    (down, up, chain_texture(device, "bloom out", size))
+impl Chain {
+    fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
+        let down = (1..=MAX_BLOOM_LEVELS)
+            .map(|i| chain_texture(device, "bloom down", level_size(size, i)))
+            .collect();
+        let up = (1..MAX_BLOOM_LEVELS)
+            .map(|i| chain_texture(device, "bloom up", level_size(size, i)))
+            .collect();
+        Self {
+            down,
+            up,
+            out: chain_texture(device, "bloom out", size),
+            size,
+        }
+    }
 }
 
 impl Bloom {
@@ -145,30 +157,31 @@ impl Bloom {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let (down, up, out) = chain_textures(device, size);
         Self {
             layout,
             pipes,
             uniform,
-            down,
-            up,
-            out,
-            size,
+            chain: Some(Chain::new(device, size)),
             dispatched: std::sync::Mutex::new(Vec::new()),
         }
     }
 
-    /// Replaces the textures with ones for an output of `size` pixels.
-    pub(super) fn resize(&mut self, device: &wgpu::Device, size: [u32; 2]) {
-        if size != self.size {
-            (self.down, self.up, self.out) = chain_textures(device, size);
-            self.size = size;
+    /// Fits the textures to an output of `size` pixels, made anew when the size changes;
+    /// `None` drops them (the chain is off).
+    pub(super) fn fit(&mut self, device: &wgpu::Device, size: Option<[u32; 2]>) {
+        match size {
+            None => self.chain = None,
+            Some(size) if self.chain.as_ref().is_none_or(|c| c.size != size) => {
+                self.chain = Some(Chain::new(device, size));
+            }
+            Some(_) => {}
         }
     }
 
-    /// The bloomed image of the last frame that ran the chain (rgba16float, output size).
-    pub fn output(&self) -> &wgpu::Texture {
-        &self.out
+    /// The bloomed image of the last frame that ran the chain (rgba16float, output size);
+    /// `None` while the chain is off and holds no textures.
+    pub fn output(&self) -> Option<&wgpu::Texture> {
+        self.chain.as_ref().map(|c| &c.out)
     }
 
     /// The [`BLOOM_PASSES`] the last encoded frame dispatched (none with the chain off).
@@ -179,27 +192,33 @@ impl Bloom {
             .clone()
     }
 
-    fn record(&self, names: &[&'static str]) {
+    /// Records the passes named in `names` as the last frame's; the record's storage is
+    /// kept, so a frame allocates nothing.
+    fn record<'n>(&self, names: impl IntoIterator<Item = &'n &'static str>) {
         let mut d = self
             .dispatched
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         d.clear();
-        d.extend_from_slice(names);
+        d.extend(names);
     }
 
-    /// Bytes the chain's textures occupy: every level, the sums and the bloomed image.
+    /// Bytes the chain's textures occupy: every level, the sums and the bloomed image; 0 while
+    /// it is off.
     pub fn bytes(&self) -> u64 {
-        self.down
-            .iter()
-            .chain(&self.up)
-            .chain([&self.out])
-            .map(|t| u64::from(t.width()) * u64::from(t.height()) * 8)
-            .sum()
+        self.chain.as_ref().map_or(0, |c| {
+            c.down
+                .iter()
+                .chain(&c.up)
+                .chain([&c.out])
+                .map(|t| u64::from(t.width()) * u64::from(t.height()) * 8)
+                .sum()
+        })
     }
 
     /// The bind groups of one frame of `knobs.levels` levels over `input`, its uniform
     /// written; `hits` is the frame's hit records, which keep the sky out of the threshold.
+    /// `None` while the chain holds no textures.
     fn prepare(
         &self,
         device: &wgpu::Device,
@@ -208,7 +227,8 @@ impl Bloom {
         input: &wgpu::Texture,
         hits: &wgpu::Texture,
         knobs: &BloomKnobs,
-    ) -> BloomBinds {
+    ) -> Option<BloomBinds> {
+        let chain = self.chain.as_ref()?;
         let levels = knobs.levels.clamp(1, MAX_BLOOM_LEVELS) as usize;
         queue.write_buffer(
             &self.uniform,
@@ -240,25 +260,25 @@ impl Bloom {
         // The sum at level index j (level j + 1): the deepest level is its own sum.
         let sum = |j: usize| {
             if j + 1 == levels {
-                &self.down[j]
+                &chain.down[j]
             } else {
-                &self.up[j]
+                &chain.up[j]
             }
         };
-        let threshold = group(input, input, &self.down[0]);
+        let threshold = group(input, input, &chain.down[0]);
         let down = (1..levels)
-            .map(|j| group(&self.down[j - 1], &self.down[j - 1], &self.down[j]))
+            .map(|j| group(&chain.down[j - 1], &chain.down[j - 1], &chain.down[j]))
             .collect();
         let mut up: Vec<_> = (0..levels - 1)
             .rev()
-            .map(|j| group(&self.down[j], sum(j + 1), &self.up[j]))
+            .map(|j| group(&chain.down[j], sum(j + 1), &chain.up[j]))
             .collect();
-        up.push(group(input, sum(0), &self.out));
-        BloomBinds {
+        up.push(group(input, sum(0), &chain.out));
+        Some(BloomBinds {
             threshold,
             down,
             up,
-        }
+        })
     }
 }
 
@@ -289,13 +309,13 @@ impl BloomBinds {
             up.push(d(if i == last { 3 } else { 2 }, b));
         }
         let passes = [Dispatches::one(d(0, &self.threshold)), down, up];
-        let names: Vec<&'static str> = BLOOM_PASSES
-            .iter()
-            .zip(&passes)
-            .filter(|(_, p)| !p.is_empty())
-            .map(|(n, _)| *n)
-            .collect();
-        bloom.record(&names);
+        bloom.record(
+            BLOOM_PASSES
+                .iter()
+                .zip(&passes)
+                .filter(|(_, p)| !p.is_empty())
+                .map(|(n, _)| n),
+        );
         passes
     }
 }
@@ -303,7 +323,8 @@ impl BloomBinds {
 impl Frame {
     /// The bloom's level count, 0 (off) to [`MAX_BLOOM_LEVELS`] (clamped), from the next frame
     /// on (`RenderSettings::bloom_levels`). The chain runs under FSR 2 alone and in the shaded
-    /// view; its textures are made at the output size the first time it is on.
+    /// view; its pipelines are made the first time it is on and kept, its textures are made
+    /// at the output size while it is on and dropped while it is off.
     pub(crate) fn set_bloom_levels(&mut self, levels: u32) {
         self.up.bloom_knobs.levels = levels.min(MAX_BLOOM_LEVELS);
         self.sync_bloom();
@@ -342,14 +363,15 @@ impl Frame {
         self.up.tone_input = texture;
     }
 
-    /// Makes the chain when FSR 2 runs and the level count is above 0, and fits its textures
-    /// to the output size.
+    /// Makes the chain when FSR 2 runs and the level count is above 0 and fits its textures
+    /// to the output size; drops its textures (not its pipelines) when either is not so.
     pub(super) fn sync_bloom(&mut self) {
         let device = &self.device.clone();
-        let size = self.output;
+        let on = self.up.fsr.is_some() && self.up.bloom_knobs.levels > 0;
+        let size = on.then_some(self.output);
         if let Some(b) = self.up.bloom.as_mut() {
-            b.resize(device, size);
-        } else if self.up.fsr.is_some() && self.up.bloom_knobs.levels > 0 {
+            b.fit(device, size);
+        } else if let Some(size) = size {
             self.up.bloom = Some(Bloom::new(device, size));
         }
     }
@@ -365,17 +387,17 @@ impl Frame {
         let on = knobs.levels > 0 && self.state.look.view == ViewMode::Shaded;
         let fsr = self.up.fsr.as_ref().filter(|_| on);
         let Some(fsr) = fsr else {
-            bloom.record(&[]);
+            bloom.record(std::iter::empty());
             return None;
         };
-        Some(bloom.prepare(
+        bloom.prepare(
             device,
             queue,
             &self.binds,
             fsr.tone_input(self.cur),
             &self.targets.hit_info[self.cur],
             knobs,
-        ))
+        )
     }
 
     /// Copies [`Frame::set_tone_input`]'s texture over the tone input, when one is set and

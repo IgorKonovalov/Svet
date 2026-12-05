@@ -89,7 +89,7 @@ pub struct QueueSettings {
     pub dig_reach: bool,
     /// The ring-1 stretch, 1.0 to 2.0: how far over
     /// its priced cap a submit goes to send a dig's ring 1 whole; 1.0 is the cap alone. 1.5 in
-    /// every profile ([`crate::bake::DEFAULT_RING1_STRETCH`]).
+    /// every profile (`crate::bake::DEFAULT_RING1_STRETCH`).
     pub ring1_stretch: f64,
     /// The sample tiers a brick direction by band, near, mid and far (ADR-0080).
     pub tiers: [u32; 3],
@@ -511,7 +511,7 @@ impl RenderSettings {
     ];
 
     /// The fields whose [`Profile::Rich`] value differs from [`Profile::Floor`]'s: the rows of
-    /// [`RenderSettings::PROFILE_PICKS`] whose fifth column differs from its first (ADR-0090,
+    /// `RenderSettings::PROFILE_PICKS` (test support) whose fifth column differs from its first (ADR-0090,
     /// the rich forms). Every other field is the floor's.
     pub const RICH_FIELDS: &'static [&'static str] = &["color.ao_ramp", "bloom_levels"];
 
@@ -558,6 +558,8 @@ impl RenderSettings {
         ("lighting.column_wait", Live),
         ("lighting.key_step", Live),
         ("lighting.key_cover", Live),
+        ("lighting.no_record_sky", Live),
+        ("lighting.no_record_hold", Live),
         ("look.normal_mode", Live),
         ("look.view", Settle),
         ("look.translucent_layers", Live),
@@ -1093,6 +1095,8 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
             crate::frame::KeyCover::Off,
             crate::frame::KeyCover::Ray,
         ),
+        "no_record_sky" => l.no_record_sky = l.no_record_sky.next(),
+        "no_record_hold" => l.no_record_hold = l.no_record_hold.next(),
         "filter" => flip(&mut l.filter),
         "atrous_iterations" => l.atrous_iterations = if l.atrous_iterations == 2 { 4 } else { 2 },
         "history" => other(&mut l.history, HistoryKill::Edits, HistoryKill::Gradient),

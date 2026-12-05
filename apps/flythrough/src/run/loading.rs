@@ -114,6 +114,8 @@ pub(crate) struct PreRollRun {
     center: ChunkCoord,
     work_ms: f64,
     longest_ms: f64,
+    /// The near chunks' light footprint has been whole on a streamed world (its line printed).
+    reach_whole: bool,
 }
 
 /// The run's GPU objects building on a worker thread ([`build_gfx`], the entity pipelines
@@ -278,7 +280,12 @@ impl Loading {
             Stage::Upload(u) => format!("{} chunks", u.stats.chunks),
             Stage::Residency(r) => format!("{} / {} chunks", r.mirrored, r.near.len()),
             Stage::PreRoll(p) => match p.pre.state() {
-                PreRollState::Near { settled, of } => format!("{settled} / {of} chunks"),
+                PreRollState::Near {
+                    settled,
+                    of,
+                    reach_owed,
+                    reach_of,
+                } => near_detail(*settled, *of, *reach_owed, *reach_of),
                 PreRollState::Coarse { passed, of } => format!("{passed} / {of} chunks"),
                 PreRollState::Done(s) => format!("{} chunks", s.baked),
             },
@@ -803,6 +810,34 @@ pub(crate) fn fade_loading(slot: &mut Option<Loading>, gpu: &Gpu, surface: &wgpu
 }
 
 /// The loading frames' intervals as `interval p50 .. p95 .. max .. ms over n`.
+/// The near stage's count: the near chunks settled and, while a streamed world owes chunks of
+/// their light footprint, how many it still streams of the footprint's
+/// (`22 / 125, streaming 840 of 2 033 reach chunks`).
+fn near_detail(settled: usize, of: usize, reach_owed: usize, reach_of: usize) -> String {
+    if reach_owed == 0 {
+        format!("{settled} / {of} chunks")
+    } else {
+        format!(
+            "{settled} / {of}, streaming {} of {} reach chunks",
+            grouped(reach_owed),
+            grouped(reach_of)
+        )
+    }
+}
+
+/// `n` with its thousands apart by a space (`2 033`).
+fn grouped(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(' ');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 fn interval_line(intervals: &[f64]) -> String {
     if intervals.is_empty() {
         return "no intervals".to_owned();
@@ -864,7 +899,27 @@ pub(crate) fn draw_view(
 
 #[cfg(test)]
 mod tests {
-    use super::{ARMS, COARSE, FIELD, NEAR, PIPELINES, RESIDENCY, UPLOAD, load_stages};
+    use super::{
+        ARMS, COARSE, FIELD, NEAR, PIPELINES, RESIDENCY, UPLOAD, grouped, load_stages, near_detail,
+    };
+
+    /// The near stage's row (`stage: detail`, as the loading screen draws it) names the reach
+    /// chunks still owed, and drops that clause once none are.
+    #[test]
+    fn the_near_row_names_the_reach_chunks_owed() {
+        assert_eq!(
+            format!("{NEAR}: {}", near_detail(22, 125, 840, 2033)),
+            "lighting the near chunks: 22 / 125, streaming 840 of 2 033 reach chunks"
+        );
+        assert_eq!(
+            format!("{NEAR}: {}", near_detail(22, 125, 0, 2033)),
+            "lighting the near chunks: 22 / 125 chunks"
+        );
+        assert_eq!(
+            [0, 999, 1000, 12_345, 1_234_567].map(grouped),
+            ["0", "999", "1 000", "12 345", "1 234 567"]
+        );
+    }
 
     /// A run first builds the entity pipelines, then the light pass arms when the settings at
     /// start pick one; then a level loads through its upload, a streamed world through its near

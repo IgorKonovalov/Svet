@@ -4,29 +4,29 @@
 //!
 //! The buffer's words, from 0:
 //!
-//! - the tree: [`ENTITY_NODES`] nodes of [`NODE_WORDS`] words, the root at node 0. A node is
+//! - the tree: `ENTITY_NODES` nodes of `NODE_WORDS` words, the root at node 0. A node is
 //!   its box's minimum and maximum in world voxels (six `f32`), then for an inner node its two
-//!   children's indices, for a leaf its first instance with [`LEAF_BIT`] set and its instance
-//!   count, with [`LEAF_MOVED`] set when any of the entity's parts moved (a ghost leaf, over
+//!   children's indices, for a leaf its first instance with `LEAF_BIT` set and its instance
+//!   count, with `LEAF_MOVED` set when any of the entity's parts moved (a ghost leaf, over
 //!   the box of an entity that left at this write, has no instance and the bit set). The last
-//!   node's slot is the header ([`TREE_HEADER_WORD`]): the leaves (the entities drawn and the
+//!   node's slot is the header (`TREE_HEADER_WORD`): the leaves (the entities drawn and the
 //!   ghosts), the nodes, the instances drawn, and whether any instance moved.
-//! - the instances from [`INSTANCE_WORD`]: [`MAX_ENTITY_PARTS`] of [`INSTANCE_WORDS`] words. An
+//! - the instances from `INSTANCE_WORD`: [`MAX_ENTITY_PARTS`] of `INSTANCE_WORDS` words. An
 //!   instance is its world-to-part transform (3 x 4 `f32`, row-major, model voxels from world
 //!   voxels), the part-to-world transform of the frame before (3 x 4 `f32`), the word its
 //!   volume starts at, its slot and its slot's generation (`slot | generation << 9`, the
-//!   instances module's docs), its flags ([`INSTANCE_MOVED`]),
+//!   instances module's docs), its flags (`INSTANCE_MOVED`),
 //!   world voxels per model voxel (`coarse / detail`) as `f32`, and the volume's size in model
 //!   voxels.
-//! - the pool from [`POOL_WORD`]: each volume once, keyed by its prefab's id. A volume is a
-//!   header of [`VOLUME_HEADER_WORDS`] words (its size, then the word offsets of its
+//! - the pool from `POOL_WORD`: each volume once, keyed by its prefab's id. A volume is a
+//!   header of `VOLUME_HEADER_WORDS` words (its size, then the word offsets of its
 //!   occupancy bits, block bits, palette indices and palette from the volume's start), one
 //!   occupancy bit a voxel (x fastest), one bit per 4 x 4 x 4 block that holds a voxel, one
 //!   palette byte a voxel, and a palette of 256 material ids. A 16-voxel cube is
 //!   `32 + 512 + 8 + 4096 + 1024` = 5672 bytes.
 //!
-//! The marks (ADR-0074) are a buffer of their own, [`MARK_BUFFER_BYTES`], that the composite
-//! binds: two words per instance slot, the slot's owner and its mark ([`Mark::words`]),
+//! The marks (ADR-0074) are a buffer of their own, `MARK_BUFFER_BYTES`, that the composite
+//! binds: two words per instance slot, the slot's owner and its mark (`Mark::words`),
 //! rewritten from the runs and the kept marks at each write.
 //!
 //! The pool frees (ADR-0060): the consumer that uploaded a model frees it by its handle
@@ -60,6 +60,15 @@ pub const MAX_ENTITIES: usize = 64;
 pub const MAX_ENTITY_PARTS: usize = 512;
 /// The pool's bytes by default.
 pub(crate) const DEFAULT_ENTITY_POOL_BYTES: u64 = 8 << 20;
+
+/// The entries of `entity.wgsl`'s fixed walk stack. The tree is built by median split, so over
+/// at most [`MAX_ENTITIES`] leaves it is `ceil(log2(MAX_ENTITIES))` deep, and a depth-first
+/// walk that pops a node and pushes its two children holds at most that plus one entries.
+pub(crate) const ENTITY_STACK: usize = 8;
+const _: () = assert!(
+    (MAX_ENTITIES.next_power_of_two().ilog2() as usize) < ENTITY_STACK,
+    "entity.wgsl's walk stack is too small for MAX_ENTITIES leaves"
+);
 
 /// Tree nodes the buffer holds room for: `2 * MAX_ENTITIES - 1` nodes and the header.
 pub(crate) const ENTITY_NODES: usize = 2 * MAX_ENTITIES;
@@ -232,7 +241,7 @@ impl EntityMirror {
     }
 
     /// Bytes the mirror's buffer occupies: the tree, the instances and the pool. The marks
-    /// buffer is [`MARK_BUFFER_BYTES`] beside it.
+    /// buffer is `MARK_BUFFER_BYTES` beside it.
     pub fn bytes(&self) -> u64 {
         self.buffer.size()
     }

@@ -390,7 +390,7 @@ mod reading {
     /// `SVET_TEST_ADAPTER` picks the adapter (unset: lavapipe).
     #[test]
     #[ignore = "reading"]
-    fn a_drift_lags_under_half_a_voxel() {
+    fn reads_the_drift_lag() {
         use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
         use svet_render::{Frame, GpuWorld, settings::LightingResolution};
         let Some((device, queue, adapter, gpus, camera)) = tree_rig() else {
@@ -621,7 +621,7 @@ mod reading {
     /// `SVET_TEST_ADAPTER` picks the adapter (unset: lavapipe).
     #[test]
     #[ignore = "reading"]
-    fn a_tree_shadow_travels_with_the_sun_under_the_coarse_walk() {
+    fn reads_the_tree_shadow_under_the_coarse_walk() {
         tree_shadow(&[svet_render::settings::ShadowWalk::Coarse], [640, 360]);
     }
 
@@ -637,7 +637,7 @@ mod reading {
     /// bar. `SVET_TEST_ADAPTER` picks the adapter (unset: lavapipe).
     #[test]
     #[ignore = "reading"]
-    fn the_far_ground_is_lit_while_the_stream_fills() {
+    fn reads_the_far_ground_while_the_stream_fills() {
         use flythrough::outdoor::{OutdoorSource, Spawn};
         use std::sync::Arc;
         use support::SyncNow;

@@ -10,7 +10,7 @@ const DIG_HOLD_FADE: u32 = 17;
 /// Passes of a frame in encode order, as [`Frame::encode`] times them: pass `i` writes
 /// timestamps `2 i` and `2 i + 1` of the timer it is given.
 /// The twelve before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
-/// ([`BLOOM_PASSES`]) between its accumulate pass and RCAS, empty without FSR 2.
+/// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
 pub const FRAME_PASSES: [&str; 25] = [
     "sky transmittance",
@@ -256,7 +256,6 @@ impl Frame {
             key_cap: self.state.lighting.key_cap.max(0.0),
             lighting2: self.state.lighting.flags2(),
             window_size: e.size(),
-            column_top: crate::debug::column_top_max(world),
             lamp: Light::headlamp(camera, light),
             lamp_pose: [light.offset_right, light.offset_down, light.turn],
             size: [self.targets.width, self.targets.height],
@@ -856,7 +855,7 @@ impl Frame {
                         cur: c,
                         dt: self.dt,
                         binds: &self.binds,
-                        bloomed: self.bloom().filter(|_| bloom).map(Bloom::output),
+                        bloomed: self.bloom().filter(|_| bloom).and_then(Bloom::output),
                         voxel_size,
                     },
                 ),

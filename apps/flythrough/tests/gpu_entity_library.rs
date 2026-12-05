@@ -460,7 +460,7 @@ mod reading {
         };
         let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         for _ in 0..2 {
-            support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("fits");
+            svet_render::test_support::sync_now(&mut gpu, &world).expect("fits");
         }
         let mut frame = svet_render::Frame::with_sizes(&device, &queue, [1280, 720], [1920, 1080]);
         frame.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
@@ -510,7 +510,7 @@ mod reading {
                 frame.encode(&mut enc, &gpu, &params, Some(&timer));
                 timer.resolve(&mut enc);
                 queue.submit([enc.finish()]);
-                let t = timer.read_all_ms(&device)[slot];
+                let t = timer.read_all_ms()[slot];
                 if k >= 16 {
                     ms.push(t);
                 }

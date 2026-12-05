@@ -54,6 +54,10 @@ pub struct Viewer {
     /// The files read at [`Viewer::open`], built against the world's table on first use.
     pending: Option<(String, Vec<u8>)>,
     pub loaded: Option<Loaded>,
+    /// The model a reload replaced, until [`Viewer::take_replaced`] takes it: the placed
+    /// instances of the rig rebind their clips by its names. The next reload drops one not
+    /// taken.
+    replaced: Option<Loaded>,
     /// The built rig's `body` line: which mover a placement of it gets (`None` for a rig
     /// that stands still). A reload changes it for the next placement only.
     pub body: Option<RigBody>,
@@ -152,6 +156,7 @@ impl Viewer {
             vox_path,
             pending: Some((text, bytes)),
             loaded: None,
+            replaced: None,
             body: None,
             handle: None,
             stale: None,
@@ -213,7 +218,7 @@ impl Viewer {
             .unwrap_or(Path::new("."))
             .join(&rig.vox);
         self.body = built.body;
-        self.loaded = Some(Loaded {
+        self.replaced = self.loaded.replace(Loaded {
             model: Arc::new(built.model),
             part_names: built.part_names,
             rest: built.rest,
@@ -259,6 +264,12 @@ impl Viewer {
             Err(e) => self.keep(Err(e)),
         };
         Some(words.map_or_else(|e| e, |()| "reloaded".to_owned()))
+    }
+
+    /// The model the last reload replaced, once: `None` when no reload replaced one since the
+    /// last take.
+    pub fn take_replaced(&mut self) -> Option<Loaded> {
+        self.replaced.take()
     }
 
     /// The playing clip's name, once built and when the rig has a clip.

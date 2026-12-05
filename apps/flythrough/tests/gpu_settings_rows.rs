@@ -367,7 +367,7 @@ fn new_frame(fx: &mut Fixture, s: &RenderSettings) -> Frame {
         svet_world::Mode::Carve,
     );
     let dug = fx.writer.apply(&carve).expect("the dig is resident");
-    while support::SyncNow::sync_now(&mut fx.gpu, &fx.world, &fx.device, &fx.queue)
+    while svet_render::test_support::sync_now(&mut fx.gpu, &fx.world)
         .expect("the mirror fits")
         .pending_chunks
         > 0
@@ -413,7 +413,7 @@ fn differing(a: &[u8], b: &[u8]) -> usize {
 /// `MIN_PIXELS` pixels there, where its condition does not hold, so the window's mark and
 /// the walk cannot disagree. The defaults' image repeats to the byte from a reset, before and
 /// after the walk, and each `live_under` image after its row's (key far ray, the light
-/// history), so a difference is the row's and not the order of the walk's. Each `LIVE_UNDER`
+/// history, the seeded no-record hold), so a difference is the row's and not the order of the walk's. Each `LIVE_UNDER`
 /// row, listed in `INERT` as `Why::Absent`, is walked the same way: from the defaults with its
 /// arrangement set, its flip changes at least `MIN_PIXELS` pixels and the reference repeats to
 /// the byte after, so a row absent from this frame is still shown to act.

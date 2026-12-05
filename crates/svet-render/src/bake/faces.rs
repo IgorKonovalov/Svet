@@ -12,7 +12,7 @@ pub(crate) const CLASS_OPAQUE: u8 = 1;
 /// filter to the view.
 pub(crate) const CLASS_TRANSLUCENT: u8 = 2;
 
-/// Each material id's class: [`CLASS_AIR`], [`CLASS_OPAQUE`] or [`CLASS_TRANSLUCENT`].
+/// Each material id's class: `CLASS_AIR`, `CLASS_OPAQUE` or `CLASS_TRANSLUCENT`.
 pub fn face_classes(materials: &MaterialTable) -> Vec<u8> {
     let mut t = vec![CLASS_AIR; 1 << 16];
     for (id, m) in materials.rows().iter().enumerate() {
@@ -193,8 +193,8 @@ impl ChunkMasks {
 }
 
 /// The bake's part of the stream workers' hook ([`ChunkWork`]; ADR-0017): each full chunk's
-/// [`ChunkMasks`] under the material classes it was made with, for [`list_faces_by`], and its
-/// no-face verdict and its neighbours' from the shared shells (ADR-0080, [`super::seal`]).
+/// `ChunkMasks` under the material classes it was made with, for `list_faces_by`, and its
+/// no-face verdict and its neighbours' from the shared shells (ADR-0080, `super::seal`).
 /// Set alone as a `svet_world::stream::ChunkPrep`, it is a [`ChunkWork`] with no image.
 pub struct FacePrep {
     pub(crate) classes: Arc<Vec<u8>>,
@@ -255,7 +255,7 @@ pub struct ChunkWork {
 
 impl ChunkWork {
     /// The hook over `materials`' face classes, its images on ([`crate::Packing::Workers`])
-    /// under [`crate::gpu_world::DEFAULT_IMAGE_CAP_BYTES`].
+    /// under `crate::gpu_world::DEFAULT_IMAGE_CAP_BYTES`.
     pub fn new(materials: &MaterialTable) -> Self {
         let images = crate::ImageHook::new(
             materials,

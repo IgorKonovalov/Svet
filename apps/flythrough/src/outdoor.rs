@@ -647,6 +647,7 @@ impl WorldSource for OutdoorSource {
     /// less, so no viewer outside sees one (ADR-0028: an interior left out is sealed). The rule
     /// is not read: a column's half count is the same under both readings.
     fn coarse_chunk(&self, at: ClipCoord, _rule: MipRule, out: &mut Chunk) -> ClipFill {
+        profiling::scope!("source: hills clip chunk");
         if self.rock_bound(at) {
             return ClipFill::Uniform(ROCK);
         }
@@ -718,6 +719,7 @@ impl WorldSource for OutdoorSource {
     }
 
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+        profiling::scope!("source: hills chunk");
         let base = coord.min_voxel().0;
         let edge = CHUNK_EDGE as usize;
         let mut cols = vec![0i32; edge * edge];

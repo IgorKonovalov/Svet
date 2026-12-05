@@ -55,8 +55,8 @@ pub(crate) struct Params {
     /// [`SurfaceTuning::face_mix`].
     pub(crate) face_mix: f32,
     pub(crate) window_size: [i32; 3],
-    /// The window's highest column top ([`crate::debug::column_top_max`]); no pass reads it.
-    pub(crate) column_top: i32,
+    /// Pads `window_size` to 16 bytes (WGSL's `vec3<i32>` alignment for `size` after it).
+    pub(crate) _pad_window: i32,
     pub(crate) size: [u32; 2],
     /// [`Lighting::light_floor`]: a list light reaches `sqrt(intensity / light_floor)` voxels;
     /// the slot rule copies it into each list light's slot (the headlamp's slot takes 0).
@@ -295,19 +295,6 @@ pub(crate) const LIGHTING_KEY_COLUMN: u32 = 1 << 31;
 /// `Params::lighting` bit: inside the far normal's band the store's key visibility steps in at
 /// the weight's half ([`KeyFarMix::Step`]); clear, it blends by the weight.
 pub(crate) const LIGHTING_KEY_STEP: u32 = 1 << 26;
-
-/// `Params::lighting2` bit ([`Lighting::sky_down_skip`]): no sky ray from a face whose normal
-/// points down.
-pub(crate) const LIGHTING2_SKY_DOWN_SKIP: u32 = 1;
-
-// `Params::lighting2` bits 1 to 4 (`1 << 1` to `1 << 4`) and 6 (`1 << 6`) are free: no setting
-// sets them and no shader reads them. They are not reused for another meaning, so a bit keeps
-// its number.
-
-/// `Params::lighting2` bit ([`KeyCover::Ray`]): near a cube face the
-/// horizon reads under 1 at, the light pass casts one ray from the face's centre toward the key
-/// light's disc centre and the shown visibility is the larger of the two.
-pub(crate) const LIGHTING2_KEY_COVER_RAY: u32 = 1 << 5;
 
 /// The light passes' reading hooks ([`LightStoreMut::set_light_hooks`]): switches that take a term or a
 /// test out of the frame to attribute what the image does to it. All off by default; each is
@@ -871,7 +858,7 @@ pub struct Lighting {
     /// part the store's value, which the light pass's irradiance does not hold).
     pub filter: bool,
     /// The a-trous iterations a frame runs while the filter is on, at strides 1, 2, 4, 8 in
-    /// turn, clamped to 1 ..= [`ATROUS_ITERATIONS`] (default 4); the composite reads the
+    /// turn, clamped to 1 ..= `ATROUS_ITERATIONS` (default 4); the composite reads the
     /// target the last one wrote.
     pub atrous_iterations: u32,
     /// What kills the temporal pass's history.
@@ -891,22 +878,22 @@ pub struct Lighting {
     /// (default 8): more slices cost less and lag longer.
     pub probe_slices: u32,
     /// A probe blends as a running mean over this many visits since its restart, 1 ..=
-    /// `probes::MAX_AGE` (default [`DEFAULT_PROBE_FREEZE`]), then stops tracing and blending
+    /// `probes::MAX_AGE` (default `DEFAULT_PROBE_FREEZE`), then stops tracing and blending
     /// until a restart: the channel's first fill (the lamp switched on, its parameters changed,
     /// or the channel turned on), an edit touching it, a scroll bringing a new probe into its
     /// slot, the probe entering the lamp's reach, or the lamp moving. A probe inside rock
     /// returns at once from the probe passes until a restart.
     pub probe_freeze: u32,
-    /// The lamp's reach in voxels (default [`crate::probes::LAMP_REACH`]): only the probes
+    /// The lamp's reach in voxels (default `crate::probes::LAMP_REACH`): only the probes
     /// within it of the lamp are updated, and the gather reads the others as zero. The volume's
     /// side is the smallest power of two whose half covers it
-    /// ([`crate::probes::probes_per_axis`]); 0 or less is no cut.
+    /// (`crate::probes::probes_per_axis`); 0 or less is no cut.
     pub lamp_reach: f32,
     /// A probe's blend in reach while the lamp moves, `h old + (1 - h) new` (default
-    /// [`crate::probes::DEFAULT_H_MOVE`]); its running mean restarts once the lamp is still.
+    /// `crate::probes::DEFAULT_H_MOVE`); its running mean restarts once the lamp is still.
     pub probe_move_blend: f32,
     /// The store's pool (ADR-0046), clamped to the device's storage binding (default
-    /// [`crate::bake::DEFAULT_BAKE_POOL_BYTES`]): allocated by the first bake or live queue
+    /// `crate::bake::DEFAULT_BAKE_POOL_BYTES`): allocated by the first bake or live queue
     /// ([`LightStoreMut::bake_until`], [`LightStoreMut::start_bake_queue`]); a minimal one until then, which
     /// holds no light.
     pub bake_pool_bytes: u64,
@@ -926,15 +913,15 @@ pub struct Lighting {
     pub entity_light: EntityLight,
     /// Cosine-weighted sky rays a lighting pixel casts while a sky is set where its face holds
     /// no fresh baked sky visibility (ADR-0070), 0 (none: bake only) to [`MAX_SKY_RAYS`]
-    /// (default [`DEFAULT_SKY_RAYS`]): the share that reaches the sky above the horizon feeds
+    /// (default `DEFAULT_SKY_RAYS`): the share that reaches the sky above the horizon feeds
     /// the visibility pair, whose mean is coloured by the sky's irradiance about the normal.
     pub sky_rays: u32,
     /// The visibility pair's running mean's cap in frames (ADR-0070), 1 to
-    /// [`MAX_SKY_HISTORY`] (default [`DEFAULT_SKY_HISTORY`]): the sky rays' visibility at a
+    /// [`MAX_SKY_HISTORY`] (default `DEFAULT_SKY_HISTORY`): the sky rays' visibility at a
     /// pixel with no fresh baked value is their mean over up to this many frames.
     pub sky_history: u32,
     /// The key light's visibility mean's cap in frames (the visibility pair's `g`), 1 to
-    /// [`MAX_SKY_HISTORY`] (default [`DEFAULT_KEY_HISTORY`]): its own cap, so the key light's
+    /// [`MAX_SKY_HISTORY`] (default `DEFAULT_KEY_HISTORY`): its own cap, so the key light's
     /// mean through a canopy holds four times the sky rays' frames while a 10-degree jump
     /// still resets it at once (the sky-change bit).
     pub key_history: u32,
@@ -991,11 +978,15 @@ pub struct Lighting {
     pub column_wait: bool,
     /// Degrees the key light turns past a block's baked direction, beyond its disc's angular
     /// radius, before the live queue re-bakes the block's key visibilities alone (ADR-0079;
-    /// default [`DEFAULT_KEY_STEP`]).
+    /// default `DEFAULT_KEY_STEP`).
     pub key_step: f32,
     /// The source that adds the key light back where the horizon reads shadow ([`KeyCover`];
     /// default `Off`).
     pub key_cover: KeyCover,
+    /// The sky visibility a face with no record shows ([`NoRecordSky`]; default `Parents`).
+    pub no_record_sky: NoRecordSky,
+    /// Whether that value is held or seeds the sky ray ([`NoRecordHold`]; default `Held`).
+    pub no_record_hold: NoRecordHold,
 }
 
 /// [`Lighting::key_step`] by default, in degrees (Plan 0095 Phase 8, a guess: 10 s of the
@@ -1059,12 +1050,14 @@ impl Default for Lighting {
             column_wait: false,
             key_step: DEFAULT_KEY_STEP,
             key_cover: KeyCover::Off,
+            no_record_sky: NoRecordSky::default(),
+            no_record_hold: NoRecordHold::default(),
         }
     }
 }
 
 impl Lighting {
-    /// [`Lighting::atrous_iterations`] clamped to 1 ..= [`ATROUS_ITERATIONS`].
+    /// [`Lighting::atrous_iterations`] clamped to 1 ..= `ATROUS_ITERATIONS`.
     pub fn atrous_count(&self) -> usize {
         (self.atrous_iterations as usize).clamp(1, ATROUS_ITERATIONS)
     }
@@ -1157,18 +1150,6 @@ impl Lighting {
             } else {
                 0
             }
-    }
-
-    /// The bits of `Params::lighting2`.
-    pub fn flags2(&self) -> u32 {
-        (if self.sky_down_skip {
-            LIGHTING2_SKY_DOWN_SKIP
-        } else {
-            0
-        }) | match self.key_cover {
-            KeyCover::Off => 0,
-            KeyCover::Ray => LIGHTING2_KEY_COVER_RAY,
-        }
     }
 
     /// The manual exposure, or 1.0 in auto.

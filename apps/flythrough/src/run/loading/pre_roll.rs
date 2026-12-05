@@ -25,10 +25,11 @@ impl Run {
         gfx.mirror.set_sync_budget_time(None);
         // The pre-roll's bakes read the sky and the canopy's style as the frame loop sets them,
         // so a pre-rolled block holds its sky visibility and a column's finality marks it.
-        crate::run::frame::set_sky_and_styles(
+        crate::run::tables::set_sky_and_styles(
             &self.modes,
             self.args.mode.is_outdoor(),
             &mut gfx.frame,
+            &mut gfx.tables,
         );
         let frame = &mut gfx.frame;
         let settings = svet_render::bake::queue_settings();
@@ -113,6 +114,7 @@ impl Run {
             center,
             work_ms: 0.0,
             longest_ms: 0.0,
+            reach_whole: false,
         }))
     }
 
@@ -183,7 +185,33 @@ impl Run {
             }
         };
         match state {
-            PreRollState::Near { settled, of } => {
+            PreRollState::Near {
+                settled,
+                of,
+                reach_owed,
+                reach_of,
+            } => {
+                if reach_owed == 0
+                    && reach_of > 0
+                    && !p.reach_whole
+                    && let Some(st) = self.stream.as_ref().map(|s| s.streamer.stats())
+                {
+                    p.reach_whole = true;
+                    println!(
+                        "pre-roll reach: the near chunks' light reach ({reach_of} chunks) whole at step {}, {:.0} ms of steps, {settled} / {of} near chunks settled; {} chunks resident full, {} generated; reach first {}",
+                        p.pre.steps(),
+                        p.work_ms,
+                        st.resident_full,
+                        st.generated_chunks,
+                        self.stream
+                            .as_ref()
+                            .and_then(|s| s.streamer.priority())
+                            .map_or("off".to_owned(), |f| format!(
+                                "on (near {}, reach {})",
+                                f.half, f.reach
+                            )),
+                    );
+                }
                 l.progress.set(settled as u64, Some(of as u64));
                 Stage::PreRoll(p)
             }
@@ -282,7 +310,7 @@ impl Run {
         if let Some(q) = frame.light().bake_queue() {
             let qs = q.stats();
             println!(
-                "pre-roll: column wait {}, {} jobs opened provisional, {} catch-ups queued, {} chunks provisional",
+                "pre-roll: column wait {}, {} jobs opened provisional, {} catch-ups queued, {} marks cleared with no job, {} chunks provisional",
                 if frame.settings().lighting.column_wait {
                     "on"
                 } else {
@@ -290,6 +318,7 @@ impl Run {
                 },
                 qs.provisional_opened,
                 qs.provisional_requeued,
+                qs.provisional_cleared,
                 qs.provisional
             );
         }

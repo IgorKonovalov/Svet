@@ -19,7 +19,7 @@ wasm = ["dep:svet-script-wasm"]
 # (ADR-0077), for the dump and `run.json`'s `scopes_top` and the profiler page. Off by default:
 # without it no collector is linked and the scopes compile out.
 profiler = ["dep:puffin", "profiling/profile-with-puffin"]
-# The Tracy trial (ADR-0092 Alternative A): the same scopes go to Tracy's client, which
+# Tracy, the profiler's deep view (ADR-0099): the same scopes go to Tracy's client, which
 # `tracy-profiler` or `tracy-capture` reads on localhost; built by `scripts/install-tracy.sh`.
 # Excludes `profiler`: the facade takes one collector. Compiles Tracy's C++ client.
 profiler-tracy = ["dep:tracy-client", "dep:tracy-client-sys", "profiling/profile-with-tracy"]

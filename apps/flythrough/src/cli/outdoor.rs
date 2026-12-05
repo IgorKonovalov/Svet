@@ -112,6 +112,12 @@ pub struct OutdoorArgs {
     /// `--key-cover off|ray`: the source that adds the key light back where
     /// the horizon reads shadow (`Lighting::key_cover`).
     pub(crate) key_cover: svet_render::settings::KeyCover,
+    /// `--no-record-sky binary|chain|parents|horizon|floor`: the sky visibility a face with no
+    /// record shows (`Lighting::no_record_sky`).
+    pub(crate) no_record_sky: svet_render::settings::NoRecordSky,
+    /// `--no-record-hold held|seeded`: held with no sky ray, or the ray seeded from it
+    /// (`Lighting::no_record_hold`).
+    pub(crate) no_record_hold: svet_render::settings::NoRecordHold,
 }
 
 impl OutdoorArgs {
@@ -483,11 +489,12 @@ fn dig_estimate_flag() -> Flag<Parsing> {
     Flag::value(
         &["--dig-estimate"],
         "surface|depth",
-        "the record a dig holds under --dig-hold on until its re-bake lands: surface, the \
-             surface's sky visibility times the root of a near openness, at least 0.02 of the \
-             open sky; depth, the same with no floor, so a dug face no ray of which leaves \
-             the hole holds 0 and rises to its light at the landing; surface flashes at depth \
-             [depth]",
+        "the record a dig holds under --dig-hold on until its re-bake lands, on the faces \
+             the dig made: surface, the removed surface's sky visibility times the root of a \
+             near openness, at least 0.02 of the open sky; depth, no floor, a ray counting \
+             open only where it climbs to the surface's height, the share slid toward its \
+             root, so a dug face no ray of which climbs out holds 0 and rises to its light \
+             at the landing; surface flashes at depth [depth]",
         |p: &mut Parsing, v| {
             p.args.outdoor.dig_estimate = Some(v.named(
                 svet_render::settings::DigEstimate::from_name,
@@ -629,18 +636,47 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
 /// The section's flags of the key light on a cube face (Plan 0100): the source that adds it back
 /// under cover.
 fn key_face_flags() -> Vec<Flag<Parsing>> {
-    vec![Flag::value(
-        &["--key-cover"],
-        "off|ray",
-        "the source that adds the key light back on a cube face where its horizon reads \
+    vec![
+        Flag::value(
+            &["--key-cover"],
+            "off|ray",
+            "the source that adds the key light back on a cube face where its horizon reads \
                  shadow, the larger of the two shown: one ray from the face's centre toward \
                  the sun's disc centre, near [off]",
-        |p: &mut Parsing, v| {
-            p.args.outdoor.key_cover =
-                v.named(svet_render::settings::KeyCover::from_name, "off or ray")?;
-            Ok(())
-        },
-    )]
+            |p: &mut Parsing, v| {
+                p.args.outdoor.key_cover =
+                    v.named(svet_render::settings::KeyCover::from_name, "off or ray")?;
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--no-record-sky"],
+            "binary|parents",
+            "the sky visibility a face whose chunk holds no record shows (ADR-0103): the column \
+                 test's 0 or 1, or the parents' records then the graded column horizon \
+                 [parents]",
+            |p: &mut Parsing, v| {
+                p.args.outdoor.no_record_sky = v.named(
+                    svet_render::settings::NoRecordSky::from_name,
+                    "binary or parents",
+                )?;
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--no-record-hold"],
+            "held|seeded",
+            "that value shown with no sky ray until the record lands (the landing faded under \
+                 --source-fade on), or the sky ray cast and seeded from it [seeded]",
+            |p: &mut Parsing, v| {
+                p.args.outdoor.no_record_hold = v.named(
+                    svet_render::settings::NoRecordHold::from_name,
+                    "held or seeded",
+                )?;
+                Ok(())
+            },
+        ),
+    ]
 }
 
 /// The section's flags after the sky's light at a hit: the slow adapter's two levers on the

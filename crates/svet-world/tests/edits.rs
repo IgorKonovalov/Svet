@@ -991,3 +991,61 @@ fn the_crisp_flag_is_a_row_property_only() {
     assert!(!a.changed_from.is_empty());
     assert_eq!(world_hash(&smooth_world), world_hash(&crisp_world));
 }
+
+/// Two carves on one chunk between two pulls give a reader one chunk to upload: the change
+/// feed (`World::changes`) holds the chunk once, and its bricks are the union of what each
+/// carve changes alone on a fresh world, so the one upload carries both.
+#[test]
+fn two_carves_on_one_chunk_upload_once() {
+    use svet_world::layout::{Bricks, ChangeCursor, ChunkState};
+    let at = |v: [i32; 3]| EditOp::sphere(center_of_voxel(v), 5 * FIXED_ONE, Mode::Carve);
+    let carves = [at([20, 20, 20]), at([30, 24, 20])];
+    let fresh = || {
+        let (writer, _residency) = solid3_world().into_writer();
+        let mut cursor = ChangeCursor::new();
+        while writer.world().changes(&mut cursor, usize::MAX).more {}
+        (writer, cursor)
+    };
+    let one = ChunkCoord([0, 0, 0]);
+    let slots = |bricks: Bricks| -> Vec<usize> {
+        let Bricks::Union(mask) = bricks else {
+            panic!("an edit's change names its bricks: {bricks:?}");
+        };
+        (0..mask.len() * 64)
+            .filter(|&s| mask[s / 64] & (1 << (s % 64)) != 0)
+            .collect()
+    };
+
+    let mut union = Vec::new();
+    for op in &carves {
+        let (mut alone, mut cursor) = fresh();
+        let r = alone.apply(op).unwrap();
+        assert_eq!(r.touched, [one], "each carve stays in chunk 0");
+        let ch = alone.world().changes(&mut cursor, usize::MAX);
+        assert_eq!(ch.entries.len(), 1, "{ch:?}");
+        union.extend(slots(ch.entries[0].bricks));
+    }
+    union.sort_unstable();
+    let distinct = union.len();
+    union.dedup();
+    assert!(distinct > union.len(), "the carves share a brick");
+
+    let (mut writer, mut cursor) = fresh();
+    for op in &carves {
+        writer.apply(op).unwrap();
+    }
+    let ch = writer.world().changes(&mut cursor, usize::MAX);
+    assert_eq!(ch.entries.len(), 1, "one pull holds the chunk once: {ch:?}");
+    assert!(!ch.more && !ch.removals_lost, "{ch:?}");
+    let e = ch.entries[0];
+    assert_eq!((e.chunk, e.state), (one, ChunkState::Full));
+    assert_eq!(
+        slots(e.bricks),
+        union,
+        "the one upload carries both carves' bricks"
+    );
+    assert_eq!(
+        writer.world().changes(&mut cursor, usize::MAX),
+        Default::default()
+    );
+}

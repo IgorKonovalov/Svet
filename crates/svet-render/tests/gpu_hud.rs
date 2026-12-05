@@ -490,7 +490,7 @@ mod reading {
             hud.encode_timed(&mut enc, &view, w, h, Some(timer.render_writes()));
             timer.resolve(&mut enc);
             queue.submit([enc.finish()]);
-            ms.push(timer.read_ms(&device));
+            ms.push(timer.read_ms());
         }
         ms.sort_by(f64::total_cmp);
         println!(

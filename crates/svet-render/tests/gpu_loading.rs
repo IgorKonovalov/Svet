@@ -460,7 +460,7 @@ mod reading {
             screen.encode_timed(&mut enc, &tv, size, &v, Some(timer.render_writes()));
             timer.resolve(&mut enc);
             queue.submit([enc.finish()]);
-            let t = timer.read_ms(&device);
+            let t = timer.read_ms();
             if i >= 20 {
                 ms.push(t);
             }

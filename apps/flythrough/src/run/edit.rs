@@ -171,6 +171,10 @@ impl Run {
             .filter_map(|e| net.logic_failure(&e))
             .collect();
         let events = net.client.poll();
+        let placed = self
+            .structure_placed
+            .take()
+            .map(|p| (placed_tally(&events, &p.seqs), p.words));
         for line in failures {
             self.say(line);
         }
@@ -301,16 +305,25 @@ impl Run {
                 self.edited(&r);
             }
         }
-        if let Some((words, n)) = self.structure_placed.take() {
-            let pending = self.world.store().pending_placements();
-            let words = format!(
-                "{words}: {n} ops, {} chunks now, {pending} pending",
-                chunks.len()
-            );
-            self.modes.show_lights(words.clone(), ms_since(self.start));
-            self.say(words);
+        if let Some((tally, words)) = placed {
+            self.placed_notice(&tally, &words, chunks.len());
         }
         (benches.0, benches.1, ms)
+    }
+
+    /// The placed notice of a structure's click: what the tick applied and refused of its ops,
+    /// the chunks they touched and the placements still pending, on the HUD and in the log.
+    fn placed_notice(&mut self, tally: &PlacedTally, words: &str, chunks: usize) {
+        let pending = self.world.store().pending_placements();
+        let mut words = format!(
+            "{words}: {} ops, {chunks} chunks now, {pending} pending",
+            tally.applied
+        );
+        if let Some(why) = &tally.first_refusal {
+            words.push_str(&format!(", {} refused ({why})", tally.refused));
+        }
+        self.modes.show_lights(words.clone(), ms_since(self.start));
+        self.say(words);
     }
 
     /// The mirror sync after a bench, timed, with the bench line; with the field's band slots,
@@ -364,4 +377,29 @@ impl Run {
             Err(e) => eprintln!("save to {} failed: {e}", path.display()),
         }
     }
+}
+
+/// A placement's ops among a tick's events ([`crate::run::PlacedNotice::seqs`]): how many the
+/// server applied and refused, and the first refusal's reason.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct PlacedTally {
+    pub(crate) applied: usize,
+    pub(crate) refused: usize,
+    pub(crate) first_refusal: Option<String>,
+}
+
+/// [`PlacedTally`] of the ops `seqs` names in `events`.
+pub(crate) fn placed_tally(events: &[Event], seqs: &[u32]) -> PlacedTally {
+    let mut t = PlacedTally::default();
+    for e in events {
+        match e {
+            Event::Applied { seq, .. } if seqs.contains(seq) => t.applied += 1,
+            Event::Refused { seq, error, .. } if seqs.contains(seq) => {
+                t.refused += 1;
+                t.first_refusal.get_or_insert_with(|| error.to_string());
+            }
+            _ => {}
+        }
+    }
+    t
 }

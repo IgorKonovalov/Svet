@@ -25,7 +25,7 @@ pub enum Refine {
 /// The order the live queue opens its candidates in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum QueueOrder {
-    /// ADR-0048's score ([`queue_score`]), ties by the view cosine then the coordinate.
+    /// ADR-0048's score (`queue_score`), ties by the view cosine then the coordinate.
     Score {
         /// The angle term's weight in the score.
         angle: f32,
