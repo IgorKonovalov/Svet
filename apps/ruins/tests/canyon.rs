@@ -1,10 +1,7 @@
-//! The canyon's bars: generation in any order and the lake's flat fill in every shape, the
-//! eroded lake held, the exact terracing, the carved basin's bounds and the preview drawing
-//! what the source holds.
+//! The canyon's bars: generation in any order, the lake's flat fill and its berm, the basin's
+//! bounds and the preview drawing what the source holds.
 
-use ruins::canyon::{
-    BERM, Canyon, CanyonShape, Columns, FINE_AMP, LAKE_DEPTH, RISER, WARP, region_of,
-};
+use ruins::canyon::{BERM, Canyon, Columns, FINE_AMP, LAKE_DEPTH, WARP, region_of};
 use ruins::{RuinsSource, materials, preview};
 use svet_world::hash::Fnv1a;
 use svet_world::hash::SplitMix64;
@@ -37,46 +34,24 @@ fn chunk_hash(source: &RuinsSource, c: ChunkCoord) -> u64 {
     h.finish()
 }
 
-/// The demo source of seed 1 in `shape`.
-fn source(shape: CanyonShape) -> RuinsSource {
+/// A test's basin: 256 cells, 512 m a side.
+const CELLS: u32 = 256;
+
+/// The demo source of seed 1 on a test's basin.
+fn source() -> RuinsSource {
     let mut s = RuinsSource::standalone(1);
-    s.canyon.shape = shape;
+    s.canyon.cells = CELLS;
     s
 }
 
-/// `Carved` at a test's size: 256 cells, 512 m a side.
-const CARVED: CanyonShape = CanyonShape::Carved { cells: 256 };
-
-/// The shapes the bars run over, `Eroded` at the fly-through's strength.
-const SHAPES: [CanyonShape; 3] = [CanyonShape::Terraced, CanyonShape::ERODED, CARVED];
+/// The canyon of `seed` on a test's basin.
+fn canyon(seed: u64) -> Canyon {
+    Canyon { seed, cells: CELLS }
+}
 
 /// The lower layer's chunks of the extent on a checkerboard (`x + y` even), ascending, and
-/// their hashes at seed 1: the layer the lake's surface and the hills' tops cross.
+/// their hashes at seed 1: the first lake lies on the basin's floor.
 const VECTOR: [([i32; 3], u64); 8] = [
-    ([20, 20, 8], 0xba3f634c4306f202),
-    ([20, 22, 8], 0xf9e350828eca3dc2),
-    ([21, 19, 8], 0x4c0b5d3dcb414f1a),
-    ([21, 21, 8], 0x080aaab91c39a325),
-    ([22, 20, 8], 0xed900c5ff941502d),
-    ([22, 22, 8], 0x080aaab91c39a325),
-    ([23, 19, 8], 0x00aac5a76bbfba65),
-    ([23, 21, 8], 0x080aaab91c39a325),
-];
-
-/// [`VECTOR`] for `Eroded` (strength 2), whose first lake lies at level 300.
-const VECTOR_ERODED: [([i32; 3], u64); 8] = [
-    ([20, 20, 4], 0xf120689f9eb901dc),
-    ([20, 22, 4], 0x4904731b1933dd03),
-    ([21, 19, 4], 0x3e623046adf9d4f9),
-    ([21, 21, 4], 0x26866d08ea800055),
-    ([22, 20, 4], 0x51b95403788f03a2),
-    ([22, 22, 4], 0x9b3b93e24011a325),
-    ([23, 19, 4], 0x67e77846dd3c2c8c),
-    ([23, 21, 4], 0x5a32f1a0187f6ac5),
-];
-
-/// [`VECTOR`] for [`CARVED`], whose first lake lies on the basin's floor.
-const VECTOR_CARVED: [([i32; 3], u64); 8] = [
     ([20, 20, -10], 0xba1940d35288baee),
     ([20, 22, -10], 0x1e6bf1495b740791),
     ([21, 19, -10], 0xd9e626f330708a38),
@@ -89,19 +64,9 @@ const VECTOR_CARVED: [([i32; 3], u64); 8] = [
 
 #[test]
 fn the_canyon_is_the_same_in_any_order() {
-    for (shape, vector) in SHAPES
-        .into_iter()
-        .zip([VECTOR, VECTOR_ERODED, VECTOR_CARVED])
-    {
-        in_any_order(&source(shape), &vector);
-    }
-}
-
-/// The lake's extent generated ascending, descending and on 4 threads (new threads, so each
-/// eroded store starts empty) gives the same chunks, whose checkerboard of the lower layer is
-/// `want`.
-fn in_any_order(source: &RuinsSource, want: &[([i32; 3], u64)]) {
-    let source = *source;
+    // The lake's extent generated ascending, descending and on 4 threads gives the same chunks,
+    // whose checkerboard of the lower layer is the vector.
+    let source = source();
     let coords = lake_extent(&source).coords();
     assert_eq!(coords.len(), 32);
     let ascending: Vec<u64> = coords.iter().map(|&c| chunk_hash(&source, c)).collect();
@@ -143,20 +108,14 @@ fn in_any_order(source: &RuinsSource, want: &[([i32; 3], u64)]) {
     for (c, h) in &vector {
         println!("    ({c:?}, 0x{h:016x}),");
     }
-    println!("{:?}", source.canyon.shape);
-    assert_eq!(vector, want);
-}
-
-#[test]
-fn the_lake_fills_to_its_level() {
-    for shape in SHAPES {
-        fills_to_its_level(&source(shape));
-    }
+    assert_eq!(vector, VECTOR);
 }
 
 /// The first lake's centre column is water from its ground to the level, and no voxel of the
 /// lake's extent holds water over the level.
-fn fills_to_its_level(source: &RuinsSource) {
+#[test]
+fn the_lake_fills_to_its_level() {
+    let source = &source();
     let rows = source.rows;
     let lake = source.canyon.first_lake().expect("a lake");
     let [cx, cy] = lake.center;
@@ -190,9 +149,12 @@ fn fills_to_its_level(source: &RuinsSource) {
     assert!(wet > 0);
 }
 
+/// The first lake's centre column lies at least the bowl's depth under the level, every column
+/// of the berm ring at or over it, and every fourth column of the disc under it holds water to
+/// the level.
 #[test]
-fn an_eroded_lake_is_held() {
-    let canyon = source(CanyonShape::ERODED).canyon;
+fn a_lake_is_held() {
+    let canyon = canyon(1);
     let lake = canyon.first_lake().expect("a lake");
     let [cx, cy] = lake.center;
     let centre = canyon.column(cx, cy);
@@ -223,14 +185,9 @@ fn an_eroded_lake_is_held() {
     assert!(ring > 0 && wet > 0);
 }
 
-/// The basin of a carved canyon of `seed`.
+/// The basin of the canyon of `seed` on a test's basin.
 fn basin(seed: u64) -> &'static Basin {
-    Canyon {
-        seed,
-        shape: CARVED,
-    }
-    .basin()
-    .expect("a carved canyon has a basin")
+    canyon(seed).basin()
 }
 
 #[test]
@@ -241,10 +198,7 @@ fn the_basin_is_bounded() {
         Basin::bytes_for(1024)
     );
     for seed in [1, 2] {
-        let canyon = Canyon {
-            seed,
-            shape: CARVED,
-        };
+        let canyon = canyon(seed);
         let b = basin(seed);
         assert_eq!(b.bytes(), Basin::bytes_for(256));
         let n = b.spec().cells as i32;
@@ -275,10 +229,7 @@ fn the_basin_is_bounded() {
 /// vector reads only the lake's floor): every 40th column's raw height and floor flag.
 #[test]
 fn the_carved_columns_are_pinned() {
-    let canyon = Canyon {
-        seed: 1,
-        shape: CARVED,
-    };
+    let canyon = canyon(1);
     let b = basin(1);
     let [ox, oy] = b.spec().origin;
     let side = (b.spec().cells as i32 - 1) * b.spec().cell;
@@ -296,10 +247,7 @@ fn the_carved_columns_are_pinned() {
 
 #[test]
 fn a_column_stays_in_its_cells_band() {
-    let canyon = Canyon {
-        seed: 1,
-        shape: CARVED,
-    };
+    let canyon = canyon(1);
     let b = basin(1);
     let thick = b
         .beds()
@@ -358,40 +306,6 @@ fn a_column_stays_in_its_cells_band() {
     assert!(checked > 2000);
 }
 
-#[test]
-fn a_terrace_riser_is_at_least_the_minimum() {
-    let canyon = Canyon::new(1);
-    let lake = canyon.first_lake().expect("a lake");
-    // The 256 x 256 columns from the lake's centre toward +x and +y: the bowl, the shore,
-    // the berm and the hills past it.
-    let [x0, y0] = lake.center;
-    let mut columns = Columns::new(&canyon);
-    let n = 256usize;
-    let ground: Vec<i32> = (0..(n + 1) * (n + 1))
-        .map(|k| {
-            let (i, j) = (k % (n + 1), k / (n + 1));
-            columns.column(x0 + i as i32, y0 + j as i32).ground
-        })
-        .collect();
-    let at = |i: usize, j: usize| ground[i + (n + 1) * j];
-    let (mut steps, mut flats) = (0u32, 0u32);
-    for j in 0..n {
-        for i in 0..n {
-            for d in [at(i + 1, j) - at(i, j), at(i, j + 1) - at(i, j)] {
-                assert!(d == 0 || d.abs() >= RISER, "a step of {d} at {i} {j}");
-                if d == 0 {
-                    flats += 1;
-                } else {
-                    steps += 1;
-                }
-            }
-        }
-    }
-    println!("terraces: {flats} flat pairs, {steps} risers");
-    assert!(steps > 0 && flats > 0);
-    assert_eq!(region_of(x0, y0), region_of(x0 + n as i32, y0 + n as i32));
-}
-
 /// Decodes a PNG into its pixels and channel count.
 fn decode(bytes: &[u8]) -> (Vec<u8>, usize, u32) {
     let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
@@ -410,7 +324,7 @@ fn decode(bytes: &[u8]) -> (Vec<u8>, usize, u32) {
 
 #[test]
 fn the_preview_draws_the_source() {
-    let source = RuinsSource::standalone(1);
+    let source = source();
     let table = materials();
     let lake = source.canyon.first_lake().expect("a lake");
     let [cx, cy] = lake.center;
@@ -435,12 +349,15 @@ fn the_preview_draws_the_source() {
         preview::row_color(&table, source.rows.water).to_vec()
     );
     assert_eq!(pixel("slope.png", cx, cy), vec![0]);
-    // A cliff: the first column of the region with one riser to +x and none to +y.
+    // A step: the first column of the region whose surface steps to +x and not to +y.
     let mut columns = Columns::new(&source.canyon);
     let mut s = |x: i32, y: i32| columns.column(x, y).surface();
-    let cliff = (region[1]..region[1] + h)
+    let (x, y, d) = (region[1]..region[1] + h)
         .flat_map(|y| (region[0]..region[0] + w).map(move |x| (x, y)))
-        .find(|&(x, y)| (s(x + 1, y) - s(x, y)).abs() == RISER && s(x, y + 1) == s(x, y))
-        .expect("a riser in the region");
-    assert_eq!(pixel("slope.png", cliff.0, cliff.1), vec![RISER as u8]);
+        .find_map(|(x, y)| {
+            let d = (s(x + 1, y) - s(x, y)).abs();
+            (d > 0 && s(x, y + 1) == s(x, y)).then_some((x, y, d))
+        })
+        .expect("a step in the region");
+    assert_eq!(pixel("slope.png", x, y), vec![d.min(255) as u8]);
 }

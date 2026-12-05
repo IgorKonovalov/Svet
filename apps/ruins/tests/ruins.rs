@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use ruins::canyon::{BERM, CanyonShape, region_of};
+use ruins::canyon::{BERM, region_of};
 use ruins::{MAX_WADE, RuinsSource, Site, Structure, materials};
 use svet_world::hash::Fnv1a;
 use svet_world::{
@@ -11,6 +11,14 @@ use svet_world::{
     CoarseCell, CoarseGrid, SupportSettings, VoxelCoord, World, find_unsupported,
     layout::BRICK_VOXELS, layout::CHUNK_BRICKS,
 };
+
+/// The demo source of seed 1 on a basin of 512 cells, 1 km a side, so the windows near the
+/// origin lie inside it.
+fn source() -> RuinsSource {
+    let mut s = RuinsSource::standalone(1);
+    s.canyon.cells = 512;
+    s
+}
 
 /// The sites of the regions within `rings` of region `(0, 0)`, ring by ring.
 fn sites(source: &RuinsSource, rings: i32) -> Vec<Site> {
@@ -74,21 +82,11 @@ fn two_ruin_window(source: &RuinsSource) -> ([i32; 2], Vec<Structure>) {
     panic!("no 4 x 4 chunk window near the origin holds two whole structures");
 }
 
-#[test]
-fn no_ruin_voxel_floats() {
-    // 1 km a side, so the window near the origin lies inside the basin.
-    let carved = CanyonShape::Carved { cells: 512 };
-    for shape in [CanyonShape::Terraced, CanyonShape::ERODED, carved] {
-        let mut source = RuinsSource::standalone(1);
-        source.canyon.shape = shape;
-        floats_none(&source);
-    }
-}
-
 /// The first two-ruin window's structures stand on the ground: no ruin voxel lies in a region
 /// the support query finds unsupported, and every one is reached from its base.
-fn floats_none(source: &RuinsSource) {
-    let source = *source;
+#[test]
+fn no_ruin_voxel_floats() {
+    let source = source();
     let (c, held) = two_ruin_window(&source);
     assert!(held.len() >= 2, "{held:?}");
     let low = held.iter().map(|s| s.base).min().expect("two") - BRICK_EDGE;
@@ -144,8 +142,7 @@ fn floats_none(source: &RuinsSource) {
     }
     let ruin_voxels = voxel_flood(&world, &held, (cz + 4) * CHUNK_EDGE - 1);
     println!(
-        "{:?}: window chunks {:?}, {} structures {:?}, {} regions, {} ruin voxels checked by voxel",
-        source.canyon.shape,
+        "window chunks {:?}, {} structures {:?}, {} regions, {} ruin voxels checked by voxel",
         extent,
         held.len(),
         held.iter()
@@ -175,21 +172,21 @@ fn chunk_hash(source: &RuinsSource, c: [i32; 3]) -> u64 {
 }
 
 /// The first 8 chunks of the two-ruin window's 4 x 4 x 4 (ascending, x fastest) whose box
-/// meets a held structure's box, and their hashes at seed 1.
+/// meets a held structure's box, and their hashes at seed 1 on a basin of 512 cells.
 const RUIN_VECTOR: [([i32; 3], u64); 8] = [
-    ([20, 16, 8], 0x07c601e851762065),
-    ([20, 17, 8], 0xc2c0d933afb200e4),
-    ([20, 16, 9], 0x2135ef863170c4ec),
-    ([20, 17, 9], 0xea07c967ab7396e4),
-    ([19, 18, 9], 0x950e37656719df94),
-    ([20, 18, 9], 0x042b9fbfc96282b4),
-    ([19, 19, 9], 0xef5c9e6d53882664),
-    ([20, 19, 9], 0xa112ec9f37909f95),
+    ([20, 16, -10], 0x9db259e8d12c5c44),
+    ([20, 17, -10], 0x86f8b750eee5b75c),
+    ([19, 18, -10], 0x3136037e82093fcd),
+    ([20, 18, -10], 0xd2c7c19c8cc3cf9c),
+    ([19, 19, -10], 0x47f6b33bc077d0b5),
+    ([20, 19, -10], 0x2080213d0b55e9bd),
+    ([20, 16, -9], 0xc217d7643a953844),
+    ([20, 17, -9], 0x108ad1dd7d2a2374),
 ];
 
 #[test]
 fn the_ruins_vector_holds() {
-    let source = RuinsSource::standalone(1);
+    let source = source();
     let (c, held) = two_ruin_window(&source);
     let cz = held
         .iter()
@@ -296,7 +293,7 @@ fn voxel_flood(world: &World, held: &[Structure], z_max: i32) -> u64 {
 
 #[test]
 fn no_ruin_stands_in_deep_water() {
-    let source = RuinsSource::standalone(1);
+    let source = source();
     let (mut structures, mut wading, mut near) = (0u32, 0u32, 0u32);
     for site in sites(&source, 3) {
         for s in &site.structures {
@@ -369,10 +366,10 @@ mod reading {
     }
 
     /// Generation time per chunk and the share of mixed bricks over the chunks of the first
-    /// site with the most structures (rings 0 to 2) of the terraced canyon, on one thread: for
-    /// each shape, the ruins off, on, and on and overgrown.
+    /// site with the most structures (rings 0 to 2), on one thread: the ruins off, on, and on
+    /// and overgrown.
     #[test]
-    #[ignore = "a reading: generation time and mixed bricks, by shape, ruins and overgrowth"]
+    #[ignore = "a reading: generation time and mixed bricks, by ruins and overgrowth"]
     #[allow(
         clippy::disallowed_methods,
         reason = "a reading times the generation's wall"
@@ -411,55 +408,44 @@ mod reading {
             extent,
             coords.len()
         );
-        for shape in [
-            CanyonShape::Terraced,
-            CanyonShape::ERODED,
-            CanyonShape::CARVED,
-        ] {
-            let canyon = ruins::Canyon {
-                shape,
-                ..source.canyon
-            };
-            // The basin is built before the clock starts.
-            let _ = canyon.basin();
-            let mut columns = ruins::Columns::new(&canyon);
+        let canyon = source.canyon;
+        // The basin is built before the clock starts.
+        let _ = canyon.basin();
+        let mut columns = ruins::Columns::new(&canyon);
+        let t = std::time::Instant::now();
+        let mut sum = 0i64;
+        for y in lo[1]..lo[1] + 256 {
+            for x in lo[0]..lo[0] + 256 {
+                sum += i64::from(columns.column(x, y).ground);
+            }
+        }
+        let ns = t.elapsed().as_secs_f64() * 1e9 / 65536.0;
+        println!("canyon: {ns:.1} ns a column ({sum})");
+        for (ruins, deco) in [(false, false), (true, false), (true, true)] {
+            let mut s = source;
+            s.ruins = ruins;
+            let decorated = ruins::overgrown(s);
+            let mut chunk = Chunk::default();
+            let (mut full, mut total) = (0u64, 0u64);
             let t = std::time::Instant::now();
-            let mut sum = 0i64;
-            for y in lo[1]..lo[1] + 256 {
-                for x in lo[0]..lo[0] + 256 {
-                    sum += i64::from(columns.column(x, y).ground);
+            for &c in &coords {
+                if deco {
+                    decorated.chunk(c, &mut chunk);
+                } else {
+                    s.chunk(c, &mut chunk);
+                }
+                for b in chunk.bricks() {
+                    total += 1;
+                    full += u64::from(matches!(b, Brick::Full(_)));
                 }
             }
-            let ns = t.elapsed().as_secs_f64() * 1e9 / 65536.0;
-            println!("canyon {}: {ns:.1} ns a column ({sum})", shape.name());
-            for (ruins, deco) in [(false, false), (true, false), (true, true)] {
-                let mut s = source;
-                s.ruins = ruins;
-                s.canyon.shape = shape;
-                let decorated = ruins::overgrown(s);
-                let mut chunk = Chunk::default();
-                let (mut full, mut total) = (0u64, 0u64);
-                let t = std::time::Instant::now();
-                for &c in &coords {
-                    if deco {
-                        decorated.chunk(c, &mut chunk);
-                    } else {
-                        s.chunk(c, &mut chunk);
-                    }
-                    for b in chunk.bricks() {
-                        total += 1;
-                        full += u64::from(matches!(b, Brick::Full(_)));
-                    }
-                }
-                let ms = t.elapsed().as_secs_f64() * 1e3;
-                println!(
-                    "canyon {} ruins {ruins} overgrown {deco}: {:.3} ms a chunk ({:.1} ms total), mixed bricks {full} of {total} ({:.3} %)",
-                    shape.name(),
-                    ms / coords.len() as f64,
-                    ms,
-                    100.0 * full as f64 / total as f64
-                );
-            }
+            let ms = t.elapsed().as_secs_f64() * 1e3;
+            println!(
+                "canyon ruins {ruins} overgrown {deco}: {:.3} ms a chunk ({:.1} ms total), mixed bricks {full} of {total} ({:.3} %)",
+                ms / coords.len() as f64,
+                ms,
+                100.0 * full as f64 / total as f64
+            );
         }
     }
 }

@@ -1,4 +1,4 @@
-//! A demo world on the engine: a seeded canyon of terraced cliffs with lakes and ruins, every
+//! A demo world on the engine: a seeded canyon carved by erosion, with lakes and ruins, every
 //! voxel an integer function of the seed and the voxel coordinate. The engine sees a
 //! [`svet_world::WorldSource`], voxels and material rows; the world's rules live here.
 //!
@@ -20,7 +20,7 @@ pub mod preview;
 pub mod ruins;
 pub mod sites;
 
-pub use canyon::{Canyon, CanyonShape, Column, Columns, Lake, ROW_NAMES, Rows};
+pub use canyon::{Canyon, Column, Columns, Lake, ROW_NAMES, Rows};
 pub use overgrowth::{Moss, Overgrown, Stain, overgrown};
 pub use ruins::{Kind, MAX_HEIGHT, Structure};
 pub use sites::{MAX_WADE, Site, Sites};
@@ -112,56 +112,18 @@ impl RuinsSource {
     }
 
     /// The shot named `name` ([`SHOT_NAMES`]), placed by the first lake site
-    /// ([`Canyon::first_lake`]); `None` for another name or a seed without a lake near the
-    /// origin.
+    /// ([`Canyon::first_lake`]), which lies on the basin's floor near its middle: `lake` 15 m
+    /// past its rim and 8 m over the ground, looking at its centre; `canyon` 40 m east of the
+    /// rim, 15 m over the lowest column within 60 m north or south, looking 80 m on east;
+    /// `overlook` from the rim 230 m south-west of the lake and 50 m over the plateau. `None`
+    /// for another name or a seed without a lake near the origin.
     pub fn shot(&self, name: &str) -> Option<Shot> {
         let name = SHOT_NAMES.into_iter().find(|&n| n == name)?;
         let lake = self.canyon.first_lake()?;
         let [cx, cy] = lake.center;
-        let center = [cx, cy, lake.level];
-        let surface = |x: i32, y: i32| self.sites().top(x, y);
         let shot = |eye, target| Shot { name, eye, target };
-        if let CanyonShape::Carved { .. } = self.canyon.shape {
-            return Some(self.carved_shot(name, &lake, shot));
-        }
-        Some(match name {
-            "lake" => {
-                let x = cx + lake.radius + 150;
-                shot([x, cy, surface(x, cy).max(lake.level) + 80], center)
-            }
-            "canyon" => {
-                // The first column on the channel's floor along +x from the lake, dry.
-                let floor = (0..2 * canyon::REGION / 4)
-                    .map(|i| [cx + lake.radius + canyon::BERM + 4 * i, cy])
-                    .find(|&[x, y]| {
-                        let c = self.canyon.column(x, y);
-                        self.canyon.channel(x, y).1 && c.water == c.ground
-                    });
-                match floor {
-                    Some([x, y]) => {
-                        let g = surface(x, y);
-                        shot([x - 300, y - 300, g + 250], [x, y, g])
-                    }
-                    None => shot([cx - 300, cy - 300, lake.level + 250], center),
-                }
-            }
-            _ => shot([cx - 1500, cy - 1500, lake.level + 700], center),
-        })
-    }
-
-    /// [`RuinsSource::shot`] on a `Carved` canyon, whose first lake lies on the basin's floor
-    /// near its middle: `lake` as on the other shapes; `canyon` 40 m east of the lake's rim,
-    /// 15 m over the lowest column within 60 m north or south, looking 80 m on east;
-    /// `overlook` from the rim 230 m south-west of the lake and 50 m over the plateau.
-    fn carved_shot(
-        &self,
-        name: &'static str,
-        lake: &Lake,
-        shot: impl Fn([i32; 3], [i32; 3]) -> Shot,
-    ) -> Shot {
-        let [cx, cy] = lake.center;
         let mut sites = self.sites();
-        match name {
+        Some(match name {
             "lake" => {
                 let x = cx + lake.radius + 150;
                 let z = sites.top(x, cy).max(lake.level) + 80;
@@ -181,7 +143,7 @@ impl RuinsSource {
                 [cx - 800, cy - 2200, canyon::BASE_Z + 500],
                 [cx, cy, lake.level],
             ),
-        }
+        })
     }
 
     /// The sites of the regions `regions` names, each built once, for a pass over a box's

@@ -21,7 +21,6 @@ pub use bound::ColumnBound;
 pub use erosion::{Eroder, Erosion, ErosionOctave, Pivots};
 pub use fbm::{
     CANYON, CANYON_ROTATED, HILLS, HILLS_SHIFT, Height2, Octave, fbm2, fbm2_damped, hills_seed,
-    value_fbm2,
 };
-pub use relief::{Noise, Relief, Shape, parse_curve, plot};
+pub use relief::{Relief, Shape, parse_curve, plot};
 pub use warp::Warp;

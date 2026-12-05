@@ -1,17 +1,17 @@
-//! Draws the fly-through's hills as a hillshade PNG, with value noise as the fly-through does or
-//! with gradient noise at the same octaves (`terrain::relief`).
+//! Draws the fly-through's hills as a hillshade PNG, with gradient noise at the hills' octaves
+//! (`terrain::relief`).
 //!
-//! `cargo run --release -p terrain --example relief -- --noise value|gradient [--seed N] [--region X,Y,W,H] [--octaves hills|canyon|canyon-rotated] [--curve FILE] [--erosion off|1|2|3] [--warp N] [--time] --out DIR`
+//! `cargo run --release -p terrain --example relief -- [--seed N] [--region X,Y,W,H] [--octaves hills|canyon|canyon-rotated] [--curve FILE] [--erosion off|1|2|3] [--warp N] [--time] --out DIR`
 //! `cargo run --release -p terrain --example relief -- --basin CELLS [--seed N] [--out DIR]`
 //!
-//! Writes `DIR/relief-<noise>.png` (`relief-gradient-e<strength>.png` when eroded; the
-//! octaves' name follows the noise's unless they are the hills'). `--octaves` draws the hills'
+//! Writes `DIR/relief.png` (`relief-e<strength>.png` when eroded; the octaves' name follows
+//! `relief` unless they are the hills'). `--octaves` draws the hills'
 //! octaves (the default), the ruins canyon's, or the canyon's with every octave after the
 //! first rotated (`terrain::CANYON_ROTATED`).
 //! `--erosion` cuts `terrain::Erosion::hills` at that strength into the gradient hills, and
 //! `--warp N` moves each column by up to `N` voxels along noise of 512-voxel cells before the
-//! octaves read it (gradient only). `--time` prints, instead of drawing, ns per column over the
-//! region for `fbm2` at the canyon's four octaves with and without damping and `value_fbm2` at them, and for the eroded
+//! octaves read it. `--time` prints, instead of drawing, ns per column over the
+//! region for `fbm2` at the canyon's four octaves with and without damping, and for the eroded
 //! hills at each strength. The seed defaults to 1 and the region to the 2048 x 2048
 //! columns centred on the origin. `--curve` remaps the height through a curve file
 //! (`terrain::parse_curve`'s grammar; `apps/terrain/assets/terraces.txt` is one) and also
@@ -26,10 +26,10 @@ use std::path::PathBuf;
 
 use std::time::Instant;
 
-use terrain::relief::{self, Noise, Shape};
+use terrain::relief::{self, Shape};
 use terrain::{CANYON, CANYON_ROTATED, Erosion, HILLS, Warp};
 
-const USAGE: &str = "usage: relief --noise value|gradient [--seed N] [--region X,Y,W,H] [--octaves hills|canyon|canyon-rotated] [--curve FILE] [--erosion off|1|2|3] [--warp N] [--time] --out DIR | relief --basin CELLS [--seed N] [--out DIR]";
+const USAGE: &str = "usage: relief [--seed N] [--region X,Y,W,H] [--octaves hills|canyon|canyon-rotated] [--curve FILE] [--erosion off|1|2|3] [--warp N] [--time] --out DIR | relief --basin CELLS [--seed N] [--out DIR]";
 
 /// The `--basin` reading: the build timed, and its hillshade into `out`.
 #[allow(
@@ -114,8 +114,6 @@ fn time(seed: u64, region: [i32; 4]) {
         });
         println!("relief: fbm2 canyon octaves, damping {damping} (Q16): {ns:.1} ns/column");
     }
-    let ns = per_column(region, |p| terrain::value_fbm2(seed, &CANYON, 15, p));
-    println!("relief: value_fbm2 canyon octaves: {ns:.1} ns/column");
     let base = |p| relief::hills_height(seed, None, p);
     let ns = per_column(region, |p| base(p).height);
     println!("relief: hills, no erosion: {ns:.1} ns/column");
@@ -135,7 +133,6 @@ fn main() {
 }
 
 fn run(argv: Vec<String>) -> Result<(), String> {
-    let mut noise: Option<Noise> = None;
     let mut seed = 1u64;
     let mut region = [-1024, -1024, 2048, 2048];
     let mut out: Option<PathBuf> = None;
@@ -149,7 +146,6 @@ fn run(argv: Vec<String>) -> Result<(), String> {
     while let Some(flag) = it.next() {
         let mut value = || it.next().ok_or_else(|| format!("{flag} takes a value"));
         match flag.as_str() {
-            "--noise" => noise = Some(value()?.parse()?),
             "--seed" => seed = value()?.parse().map_err(|e| format!("--seed: {e}"))?,
             "--region" => {
                 let v = value()?;
@@ -213,11 +209,7 @@ fn run(argv: Vec<String>) -> Result<(), String> {
         time(seed, region);
         return Ok(());
     }
-    let noise = noise.ok_or("--noise value|gradient is required")?;
     let out = out.ok_or("--out DIR is required")?;
-    if noise == Noise::Value && (erosion.is_some() || warp.is_some()) {
-        return Err("--erosion and --warp take --noise gradient".into());
-    }
     let eroded = erosion.map(|s| Erosion::hills(terrain::hills_seed(seed), s));
     let shape = Shape {
         octaves: Some(octaves.1),
@@ -229,7 +221,7 @@ fn run(argv: Vec<String>) -> Result<(), String> {
         erosion: eroded.as_ref(),
         curve: curve.as_ref(),
     };
-    let r = relief::draw_shaped(noise, seed, region, &shape);
+    let r = relief::draw_shaped(seed, region, &shape);
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     if let Some(c) = &curve {
         let (first, last) = (c.knots()[0].0, c.knots()[c.knots().len() - 1].0);
@@ -249,11 +241,10 @@ fn run(argv: Vec<String>) -> Result<(), String> {
     if octaves.0 != "hills" {
         suffix = format!("-{}{suffix}", octaves.0);
     }
-    let path = out.join(format!("relief-{}{suffix}.png", noise.name()));
+    let path = out.join(format!("relief{suffix}.png"));
     std::fs::write(&path, r.png()).map_err(|e| format!("{}: {e}", path.display()))?;
     println!(
-        "relief: {} noise, seed {seed}, region {region:?}, wrote {}",
-        noise.name(),
+        "relief: seed {seed}, region {region:?}, wrote {}",
         path.display()
     );
     Ok(())

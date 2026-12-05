@@ -38,6 +38,10 @@
       "base": 1303,
       "cap": 1303
     },
+    "code lines: apps/terrain": {
+      "base": 1375,
+      "cap": 1375
+    },
     "code lines: apps/tester": {
       "base": 1413,
       "cap": 1413

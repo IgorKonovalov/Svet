@@ -4,7 +4,6 @@
 //! shifted down by `shift`, so the height is `(sum_k A_k n_k) >> shift` voxels. Every octave
 //! here shares one seed, as the fly-through's outdoor hills do.
 
-use svet_world::hash::ValueNoise;
 use svet_world::noise::{GradientNoise, Sample2};
 
 /// One octave: its noise's cell and its weight, optionally rotated.
@@ -60,7 +59,7 @@ const fn octave(cell_log2: u32, amplitude: i64, rotated: bool) -> Octave {
 }
 
 /// The ruins canyon's terrain octaves: cells 2048, 512, 128 and 32 at amplitudes 180, 80, 30
-/// and 10 over a shift of 15, as its value noise draws them.
+/// and 10 over a shift of 15.
 pub const CANYON: [Octave; 4] = [
     octave(11, 180, false),
     octave(9, 80, false),
@@ -68,7 +67,7 @@ pub const CANYON: [Octave; 4] = [
     octave(5, 10, false),
 ];
 
-/// [`CANYON`] with every octave after the first rotated, for the eroded canyon.
+/// [`CANYON`] with every octave after the first rotated: the canyon's plain plateau.
 pub const CANYON_ROTATED: [Octave; 4] = [
     CANYON[0],
     octave(9, 80, true),
@@ -138,20 +137,6 @@ pub fn fbm2_damped(
         height: (sum << 16) >> shift,
         grad: grad.map(|g| g >> shift),
     }
-}
-
-/// The value-noise sum of `octaves` (all of `seed`) at column `p` (`z = 0`), shifted by
-/// `shift`: the height alone, Q16 voxels, a rotated octave read at its rotated column. Value
-/// noise has no usable derivative.
-pub fn value_fbm2(seed: u64, octaves: &[Octave], shift: u32, p: [i32; 2]) -> i64 {
-    let sum: i64 = octaves
-        .iter()
-        .map(|o| {
-            let (q, cell_log2) = o.at(p);
-            o.amplitude * ValueNoise::new(seed, cell_log2).sample([q[0], q[1], 0])
-        })
-        .sum();
-    (sum << 16) >> shift
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@
 //! (`flythrough::outdoor`) under a sky whose time of day the run's clock keeps
 //! (`flythrough::daylight`): `--spawn`, `--time`, `--day-length`, `--sky`; it does not take
 //! `--level`, `--castle`, `--vault`, `--room` or a rig. `--source ruins` streams the ruins demo
-//! world (the `ruins` crate: a canyon of terraced cliffs with lakes) under the same sky,
+//! world (the `ruins` crate: a canyon carved by erosion, with lakes) under the same sky,
 //! started at its `lake` shot; it takes what the outdoor hills refuse less `--spawn`. The
 //! menu's `source` entry switches it in process,
 //! through `cave`, `level`, `showcase`, `outdoor` and `ruins`, each with its own start settings. The
@@ -646,9 +646,6 @@ pub struct Args {
     /// `--shot NAME` under `--source ruins`: the ruins shot the camera starts at
     /// (`ruins::SHOT_NAMES`).
     pub(crate) ruins_shot: &'static str,
-    /// `--canyon terraced|eroded` under `--source ruins`: the canyon's shape; `None` is
-    /// `Terraced`.
-    pub(crate) canyon: Option<ruins::CanyonShape>,
     /// `--pose NAME`: the settle rig's still camera the bounded level starts at (its exposure
     /// is not applied).
     pub(crate) pose: Option<crate::Pose>,
@@ -960,12 +957,6 @@ impl Args {
         let mut m = hud::Modes::new(self.start_lighting(), self.light.resolution, now_ms)
             .with_source(if self.mode.is_outdoor() {
                 Some(self.outdoor.source_words())
-            } else if self.mode.is_ruins() {
-                Some(match self.canyon.unwrap_or_default() {
-                    ruins::CanyonShape::Terraced => "ruins, terraced",
-                    ruins::CanyonShape::Eroded { .. } => "ruins, eroded",
-                    ruins::CanyonShape::Carved { .. } => "ruins, carved",
-                })
             } else {
                 self.mode.source_name()
             })

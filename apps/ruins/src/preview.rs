@@ -1,6 +1,6 @@
 //! The authoring preview: a source drawn as three images without a GPU, one pixel per column
 //! of a region. `height` is grey by the top voxel's z (water and ruins included) between
-//! the shape's [`Canyon::z_range`] (black to white); `slope` grey by the surface's
+//! the canyon's [`Canyon::z_range`] (black to white); `slope` grey by the surface's
 //! height difference to the `+x` and `+y` neighbours, `|dx| + |dy|` voxels, capped at 255;
 //! `slice` the material at one `z`, each row its albedo in sRGB and air black. Row `j` of an
 //! image is column `y = Y + H - 1 - j`, so `+y` points up as on a map.

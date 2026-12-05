@@ -2,10 +2,8 @@
 //! a GPU. Row `j` of an image is column `y = Y + H - 1 - j`, so `+y` (north) points up as on a
 //! map, and the light comes from the north-west at 45 degrees over the horizon.
 //!
-//! [`Noise::Gradient`] shades each column from its analytic gradient ([`crate::fbm2`]);
-//! [`Noise::Value`] from the central difference of the value-noise height
-//! ([`crate::value_fbm2`]), at Q16 voxels so the voxel steps do not show. The shading is
-//! float: it writes an image, not a vector.
+//! Each column is shaded from its analytic gradient ([`crate::fbm2`]). The shading is float:
+//! it writes an image, not a vector.
 //!
 //! A [`Shape`] warps the gradient-noise hills, erodes them and remaps the height in voxels
 //! through a [`Curve`], in that order; the gradient follows by the chain rule. [`parse_curve`]
@@ -14,11 +12,10 @@
 use svet_world::curve::{Curve, CurveKind};
 
 use crate::erosion::Erosion;
-use crate::fbm::{HILLS, HILLS_SHIFT, Height2, Octave, fbm2, hills_seed, value_fbm2};
+use crate::fbm::{HILLS, HILLS_SHIFT, Height2, Octave, fbm2, hills_seed};
 use crate::warp::Warp;
 
-/// What happens to the hills' height before it is shaded. The warp and the erosion apply to
-/// [`Noise::Gradient`] only: value noise has no gradient to carry.
+/// What happens to the hills' height before it is shaded.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Shape<'a> {
     /// The octaves drawn, all of the hills' seed and shift; `None` is [`HILLS`].
@@ -29,36 +26,6 @@ pub struct Shape<'a> {
     pub erosion: Option<&'a Erosion>,
     /// The remap of the eroded height, voxels in and out.
     pub curve: Option<&'a Curve>,
-}
-
-/// Which noise draws the hills.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Noise {
-    /// `ValueNoise`, as the fly-through draws its hills.
-    Value,
-    /// `GradientNoise` at the same cells, amplitudes and shift.
-    Gradient,
-}
-
-impl std::str::FromStr for Noise {
-    type Err = String;
-    fn from_str(s: &str) -> Result<Self, String> {
-        match s {
-            "value" => Ok(Self::Value),
-            "gradient" => Ok(Self::Gradient),
-            other => Err(format!("--noise takes value or gradient, not {other}")),
-        }
-    }
-}
-
-impl Noise {
-    /// The name the example's flag takes.
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Value => "value",
-            Self::Gradient => "gradient",
-        }
-    }
 }
 
 /// The light's direction, toward the light: north-west (`-x`, `+y`) at 45 degrees over the
@@ -105,14 +72,14 @@ fn remap(curve: Option<&Curve>, height: i64) -> (i64, i64) {
     }
 }
 
-/// The hillshade of the hills of `seed` drawn with `noise`, over the columns `x..x + w`,
+/// The hillshade of the gradient-noise hills of `seed`, over the columns `x..x + w`,
 /// `y..y + h` of `region` (`[x, y, w, h]`), the height remapped through `curve` if given.
-pub fn draw(noise: Noise, seed: u64, region: [i32; 4], curve: Option<&Curve>) -> Relief {
+pub fn draw(seed: u64, region: [i32; 4], curve: Option<&Curve>) -> Relief {
     let shape = Shape {
         curve,
         ..Shape::default()
     };
-    draw_shaped(noise, seed, region, &shape)
+    draw_shaped(seed, region, &shape)
 }
 
 /// The hills' height at column `p` for a [`Shape`]'s warp, before the erosion and the curve.
@@ -127,47 +94,21 @@ fn octaves_height(seed: u64, octaves: &[Octave], warp: Option<Warp>, p: [i32; 2]
 }
 
 /// [`draw`] with the hills shaped by `shape`.
-pub fn draw_shaped(noise: Noise, seed: u64, region: [i32; 4], shape: &Shape<'_>) -> Relief {
+pub fn draw_shaped(seed: u64, region: [i32; 4], shape: &Shape<'_>) -> Relief {
     let [x0, y0, w, h] = region;
     let (wu, hu) = (w.max(0) as usize, h.max(0) as usize);
     let mut pixels = vec![0u8; wu * hu];
     let curve = shape.curve;
     let octaves = shape.octaves.unwrap_or(&HILLS);
-    match noise {
-        Noise::Gradient => {
-            let base = |p| octaves_height(seed, octaves, shape.warp, p);
-            let mut eroder = shape.erosion.map(|e| e.over(base));
-            for j in 0..hu {
-                for i in 0..wu {
-                    let p = [x0 + i as i32, y0 + j as i32];
-                    let h = eroder.as_mut().map_or_else(|| base(p), |e| e.eroded(p));
-                    let slope = remap(curve, h.height).1 as f64 / 65536.0;
-                    let grad = h.grad.map(|g| g as f64 / 65536.0 * slope);
-                    pixels[i + wu * (hu - 1 - j)] = shade(grad);
-                }
-            }
-        }
-        Noise::Value => {
-            // The heights over a one-column border, for the central differences.
-            let s = hills_seed(seed);
-            let stride = wu + 2;
-            let mut z = vec![0i64; stride * (hu + 2)];
-            for j in 0..hu + 2 {
-                for i in 0..stride {
-                    let p = [x0 + i as i32 - 1, y0 + j as i32 - 1];
-                    z[i + stride * j] = remap(curve, value_fbm2(s, octaves, HILLS_SHIFT, p)).0;
-                }
-            }
-            for j in 0..hu {
-                for i in 0..wu {
-                    let at = |di: usize, dj: usize| z[i + di + stride * (j + dj)] as f64;
-                    let grad = [
-                        (at(2, 1) - at(0, 1)) / 2.0 / 65536.0,
-                        (at(1, 2) - at(1, 0)) / 2.0 / 65536.0,
-                    ];
-                    pixels[i + wu * (hu - 1 - j)] = shade(grad);
-                }
-            }
+    let base = |p| octaves_height(seed, octaves, shape.warp, p);
+    let mut eroder = shape.erosion.map(|e| e.over(base));
+    for j in 0..hu {
+        for i in 0..wu {
+            let p = [x0 + i as i32, y0 + j as i32];
+            let h = eroder.as_mut().map_or_else(|| base(p), |e| e.eroded(p));
+            let slope = remap(curve, h.height).1 as f64 / 65536.0;
+            let grad = h.grad.map(|g| g as f64 / 65536.0 * slope);
+            pixels[i + wu * (hu - 1 - j)] = shade(grad);
         }
     }
     Relief {

@@ -2,7 +2,7 @@
 //! pixel is shaded by its column's analytic gradient, darker than a flat where the surface
 //! faces away from the light. The example curve repeats by its rise, and plots.
 
-use terrain::relief::{self, LIGHT, Noise};
+use terrain::relief::{self, LIGHT};
 
 const REGION: [i32; 4] = [-128, -128, 256, 256];
 
@@ -22,13 +22,9 @@ fn decode(bytes: &[u8]) -> (Vec<u8>, u32, u32) {
 #[test]
 fn the_relief_draws_the_hills() {
     let [x0, y0, w, h] = REGION;
-    for noise in [Noise::Value, Noise::Gradient] {
-        let (pixels, pw, ph) = decode(&relief::draw(noise, 1, REGION, None).png());
-        assert_eq!((pw, ph), (w as u32, h as u32), "{noise:?}");
-        assert_eq!(pixels.len(), (w * h) as usize, "{noise:?}");
-    }
-
-    let (pixels, ..) = decode(&relief::draw(Noise::Gradient, 1, REGION, None).png());
+    let (pixels, pw, ph) = decode(&relief::draw(1, REGION, None).png());
+    assert_eq!((pw, ph), (w as u32, h as u32));
+    assert_eq!(pixels.len(), (w * h) as usize);
     let flat = relief::shade([0.0, 0.0]);
     assert_eq!(flat, 180);
     // The oracle: the gradient's component along the light's horizontal direction. Uphill
