@@ -578,6 +578,7 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
    (C) Bake two means per direction, covered and open, so a room reads its own kind: the right
    answer, a record-format change and its own plan (the backlog's "A parent's sky mean mixes
    covered and open faces").
+   **Answered 2026-12-05 (owner, at the merge): (A).** `COVER_CAP` stays 0.15.
 
 3. **The outdoor poses of Phase 6b's done-when 5** (asked at the close review 2026-12-05,
    open; the code runs on (A)). In 1 800 frames at G2 and FF the columns never turned final in
@@ -586,6 +587,7 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
    **(A, recommended)** Accept the stand-in: the stills show no harm, and the outdoor drop of
    unchanged catch-ups stays unread (backlog).
    (B) Re-read G2 and FF to the frame their columns turn final, before the merge.
+   **Answered 2026-12-05 (owner, at the merge): (A).** The stand-in stands.
 
 ## Amendments
 
