@@ -298,30 +298,6 @@ pub(crate) const LIGHTING_KEY_COLUMN: u32 = 1 << 31;
 /// the weight's half ([`KeyFarMix::Step`]); clear, it blends by the weight.
 pub(crate) const LIGHTING_KEY_STEP: u32 = 1 << 26;
 
-/// `Params::lighting2` bit ([`Lighting::sky_down_skip`]): no sky ray from a face whose normal
-/// points down.
-pub(crate) const LIGHTING2_SKY_DOWN_SKIP: u32 = 1;
-
-/// `Params::lighting2` bit, a reading hook ([`LightHooks::far_normal_up`]): a clip level's hit
-/// (ADR-0028) takes the normal +z and the face of the z axis, whatever its cell's face.
-pub(crate) const LIGHTING2_HOOK_FAR_NORMAL_UP: u32 = 1 << 1;
-
-/// `Params::lighting2` bit, a reading hook ([`LightHooks::far_lit`]): the key light's
-/// visibility sample at a clip level's hit is 1 wherever the key light reaches the face.
-pub(crate) const LIGHTING2_HOOK_FAR_LIT: u32 = 1 << 2;
-
-/// `Params::lighting2` bit, a reading hook ([`LightHooks::far_material`]): a clip level's hit
-/// takes material 1, whatever its cell's.
-pub(crate) const LIGHTING2_HOOK_FAR_MATERIAL: u32 = 1 << 3;
-
-// `Params::lighting2` bits 4 (`1 << 4`) and 6 (`1 << 6`) are free: no setting sets them and no
-// shader reads them. They are not reused for another meaning, so a bit keeps its number.
-
-/// `Params::lighting2` bit ([`KeyCover::Ray`]): near a cube face the
-/// horizon reads under 1 at, the light pass casts one ray from the face's centre toward the key
-/// light's disc centre and the shown visibility is the larger of the two.
-pub(crate) const LIGHTING2_KEY_COVER_RAY: u32 = 1 << 5;
-
 /// `Params::flags` bit: trace the shadow ray.
 pub(crate) const FLAG_SHADOWS: u32 = 1;
 
@@ -924,6 +900,10 @@ pub struct Lighting {
     /// The source that adds the key light back where the horizon reads shadow ([`KeyCover`];
     /// default `Off`).
     pub key_cover: KeyCover,
+    /// The sky visibility a face with no record shows ([`NoRecordSky`]; default `Parents`).
+    pub no_record_sky: NoRecordSky,
+    /// Whether that value is held or seeds the sky ray ([`NoRecordHold`]; default `Held`).
+    pub no_record_hold: NoRecordHold,
 }
 
 /// [`Lighting::key_step`] by default, in degrees (Plan 0095 Phase 8, a guess: 10 s of the
@@ -987,6 +967,8 @@ impl Default for Lighting {
             column_wait: false,
             key_step: DEFAULT_KEY_STEP,
             key_cover: KeyCover::Off,
+            no_record_sky: NoRecordSky::default(),
+            no_record_hold: NoRecordHold::default(),
         }
     }
 }
@@ -1085,18 +1067,6 @@ impl Lighting {
             } else {
                 0
             }
-    }
-
-    /// The bits of `Params::lighting2`.
-    pub fn flags2(&self) -> u32 {
-        (if self.sky_down_skip {
-            LIGHTING2_SKY_DOWN_SKIP
-        } else {
-            0
-        }) | match self.key_cover {
-            KeyCover::Off => 0,
-            KeyCover::Ray => LIGHTING2_KEY_COVER_RAY,
-        }
     }
 
     /// The manual exposure, or 1.0 in auto.

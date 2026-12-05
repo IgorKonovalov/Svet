@@ -12,13 +12,14 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The twelve before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 26] = [
+pub const FRAME_PASSES: [&str; 27] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
     "sky irradiance",
     "far raster",
     "hit",
+    "sky aerial",
     "gradient",
     "light",
     "temporal",
@@ -122,7 +123,7 @@ fn cam_chunk(view: &View) -> [i32; 3] {
 }
 
 /// A frame pass's dispatch with the world's group 0 and its own group `group`.
-fn frame_pass<'a>(
+pub(super) fn frame_pass<'a>(
     world: &'a wgpu::BindGroup,
     pipeline: &'a wgpu::ComputePipeline,
     bind: &'a wgpu::BindGroup,
@@ -796,19 +797,14 @@ impl Frame {
             _ => Default::default(),
         };
         let out = &binds.out;
-        let sky_groups = self.sky.prepare(
-            device,
-            queue,
-            &self.binds,
-            [p.views[0].origin[2], binds.voxel_size],
-            &self.state,
-        );
-        let sky = self.sky.dispatches(device, sky_groups.as_ref());
+        let sky_binds = self.sky_binds([p.views[0].origin[2], binds.voxel_size], &t.hit_pos[c]);
+        let (sky, aerial) = self.sky_dispatches(world, sky_binds.as_ref());
         let passes = sky
             .into_iter()
             .chain([
                 Dispatches::default(),
                 hit,
+                aerial,
                 gradient,
                 Dispatches::one(frame_pass(
                     world,

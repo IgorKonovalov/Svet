@@ -67,6 +67,43 @@ pub fn moments(frame: &Frame) -> &wgpu::Texture {
     &frame.targets.moments[frame.cur]
 }
 
+/// The sky term's source words at a hit (`pair.wgsl`'s `SOURCE_*`, written into the
+/// [`moments`]' w while the store's reads are counted). This one: no store face, an entity or
+/// the sky off.
+pub const SOURCE_NONE: u8 = 0;
+/// The face's own cell holds a fresh record (no ray).
+pub const SOURCE_RECORD: u8 = 1;
+/// The face's own cell holds a record marked stale (the ray cast).
+pub const SOURCE_RECORD_STALE: u8 = 2;
+/// No record: the prior's value from the chunk's own summary (no ray).
+pub const SOURCE_OWN_SUMMARY: u8 = 3;
+/// No record: the prior's value from the column (no ray).
+pub const SOURCE_COLUMN: u8 = 4;
+/// No record and no prior's value (the ray cast).
+pub const SOURCE_NO_VALUE: u8 = 5;
+/// A prior's value where the ray was cast.
+pub const SOURCE_MISMATCH: u8 = 6;
+/// A held no-record arm's value from the level-1 parent's record.
+pub const SOURCE_LEVEL1: u8 = 8;
+/// A held no-record arm's value from the level-2 parent's record.
+pub const SOURCE_LEVEL2: u8 = 9;
+/// A held no-record arm's value from the graded horizon.
+pub const SOURCE_HORIZON: u8 = 10;
+
+/// The most a covered face's no-record value from summaries reads (`pair.wgsl`'s
+/// `no_record_value`): a face whose hit, lifted along its normal, lies under its own column's
+/// top. A summary is one mean by direction over its cell, roof and floor alike.
+pub const COVER_CAP: f32 = 0.15;
+
+/// The divisor of the source word in the moments' w (`pair.wgsl`'s `source_fraction`): the w
+/// is the pixel's kind (0, 1 or 2) plus the word over this, a fraction under 0.5 for every word.
+pub const SOURCE_SCALE: f32 = 32.0;
+
+/// The source word in a [`moments`] texel's w: its fraction times [`SOURCE_SCALE`].
+pub fn source_word(w: f32) -> u8 {
+    ((w - w.floor()) * SOURCE_SCALE).round() as u8
+}
+
 /// The temporal pass's visibility pair (rgba16float, ADR-0070): the sky visibility's
 /// running mean in r, the key light's in g (0), the sky's short mean in b, its age in a.
 pub fn visibility_pair(frame: &Frame) -> &wgpu::Texture {
@@ -173,6 +210,27 @@ pub fn sky_luts(frame: &Frame) -> Option<[&wgpu::Texture; 3]> {
         .luts
         .as_ref()
         .map(|l| [&l.transmittance, &l.view, &l.multiscatter])
+}
+
+/// The aerial-perspective volume (rgba16float, an atlas of 32 x 32 froxels over view 0 a
+/// depth slice, slice k at x from 32 k and ending at 32 km ((k + 1) / 32)^2: the light
+/// scattered toward the camera times the sky's view scale in rgb, the mean transmittance in
+/// a), `None` before the first sky.
+pub fn aerial_volume(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame.sky.luts.as_ref().map(|l| &l.aerial)
+}
+
+/// The sky uniform the last encode wrote (`SkyUniform` in `sky_atmosphere.wgsl`), for a probe
+/// that calls the sky's functions.
+pub fn sky_uniform(frame: &Frame) -> &wgpu::Buffer {
+    &frame.sky.uniform
+}
+
+/// The aerial perspective's brute-force hook: with `on`, the aerial term integrated along
+/// each internal pixel's ray to its hit with the volume's step in place of the volume (the
+/// volume's reference), into a target of the internal size now.
+pub fn set_aerial_brute_force(frame: &mut Frame, on: bool) {
+    frame.set_aerial_brute_force(on);
 }
 
 /// `E_sky` (ADR-0070): six `vec4<f32>`, the sky's cosine-weighted irradiance about each

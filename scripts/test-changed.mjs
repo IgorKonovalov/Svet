@@ -495,6 +495,18 @@ export function lastCommit(root = ROOT) {
   return { files, described: "the last commit (the working tree is clean)", range: ["HEAD~1", "HEAD"] };
 }
 
+// The text of `path` at commit `rev`, or "" when `rev` has no such path (the range deleted it;
+// a merge's first-parent diff names the files it removed), as `changedItems` takes a deleted file.
+function textAt(rev, path, root) {
+  const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    git("cat-file", "-e", `${rev}:${path}`);
+  } catch {
+    return "";
+  }
+  return git("show", `${rev}:${path}`);
+}
+
 // The gpu targets the change picks: those whose own files name a public item the diff over
 // `range` touched in a package's `src/`, and those the path map gives.
 function pickBinaries(metadata, files, range, root = ROOT) {
@@ -512,7 +524,7 @@ function pickBinaries(metadata, files, range, root = ROOT) {
       ? publicItems(after)
       : changedItems(
           execFileSync("git", ["diff", "-U0", ...range, "--", f], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }),
-          range.length === 2 ? execFileSync("git", ["show", `${range[1]}:${f}`], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }) : after,
+          range.length === 2 ? textAt(range[1], f, root) : after,
         );
     for (const n of found) items.add(n);
   }

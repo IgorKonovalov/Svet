@@ -74,13 +74,13 @@ fn the_sync_ms_flag_parses_and_zero_is_no_budget() {
     let row = crate::hud::mirror_sync_row;
     let a = parse_args_from(argv(&[])).expect("no flags parse");
     assert_eq!(a.sync_time, Some(ms(6)));
-    assert_eq!(row(a.sync_time, None), "mirror sync 6 ms a frame");
+    assert_eq!(row(a.sync_time), "mirror sync 6 ms a frame");
     assert_eq!(a.render_settings().build.sync_budget_time, Some(ms(6)));
     let a = parse_args_from(argv(&["--sync-ms", "5"])).expect("--sync-ms 5 parses");
     assert_eq!(a.sync_time, Some(ms(5)));
     let a = parse_args_from(argv(&["--sync-ms", "0"])).expect("--sync-ms 0 parses");
     assert_eq!(a.sync_time, None);
-    assert_eq!(row(None, None), "mirror sync unbudgeted");
+    assert_eq!(row(None), "mirror sync unbudgeted");
     assert!(parse_args_from(argv(&["--sync-ms", "-1"])).is_err());
     assert!(parse_args_from(argv(&["--sync-ms"])).is_err());
 }
@@ -583,7 +583,7 @@ fn the_outdoor_source_and_its_flags_parse() {
     // The outdoor start exposure, unless `--exposure` or `--adaptation` is given.
     let outdoor = AutoExposure {
         min: 1e-4,
-        max: 4.0,
+        max: 16.0,
         ..AutoExposure::eye()
     };
     let start = |v: &[&str]| parse_args_from(argv(v)).unwrap().start_lighting().exposure;

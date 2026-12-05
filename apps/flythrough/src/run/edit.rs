@@ -311,19 +311,24 @@ impl Run {
             }
         }
         if let Some((tally, words)) = placed {
-            let pending = self.world.store().pending_placements();
-            let mut words = format!(
-                "{words}: {} ops, {} chunks now, {pending} pending",
-                tally.applied,
-                chunks.len()
-            );
-            if let Some(why) = &tally.first_refusal {
-                words.push_str(&format!(", {} refused ({why})", tally.refused));
-            }
-            self.modes.show_lights(words.clone(), ms_since(self.start));
-            self.say(words);
+            self.placed_notice(&tally, &words, chunks.len());
         }
         (benches.0, benches.1, ms)
+    }
+
+    /// The placed notice of a structure's click: what the tick applied and refused of its ops,
+    /// the chunks they touched and the placements still pending, on the HUD and in the log.
+    fn placed_notice(&mut self, tally: &PlacedTally, words: &str, chunks: usize) {
+        let pending = self.world.store().pending_placements();
+        let mut words = format!(
+            "{words}: {} ops, {chunks} chunks now, {pending} pending",
+            tally.applied
+        );
+        if let Some(why) = &tally.first_refusal {
+            words.push_str(&format!(", {} refused ({why})", tally.refused));
+        }
+        self.modes.show_lights(words.clone(), ms_since(self.start));
+        self.say(words);
     }
 
     /// The mirror sync after a bench, timed, with the bench line; with the field's band slots,

@@ -137,14 +137,15 @@ pub struct HandOver<'a> {
     pub bake: Option<(u64, u64, f64)>,
 }
 
-/// A set waiting for its frame to close: `ago` frames before the frame in flight.
+/// A set waiting for its frame to close: `ago` frames before the frame in flight. The pass
+/// times are boxed: a pass array is far larger than the bake's one time.
 #[derive(Clone, Debug, PartialEq)]
 #[allow(
     clippy::large_enum_variant,
     reason = "a few sets in flight; a pass's times stay inline"
 )]
 pub enum Pending {
-    Passes { ago: u64, ms: [f64; PASSES] },
+    Passes { ago: u64, ms: Box<[f64; PASSES]> },
     Bake { ms: f64 },
 }
 
@@ -196,7 +197,7 @@ impl Feed {
         {
             out.push(Pending::Passes {
                 ago: self.calls - at,
-                ms,
+                ms: Box::new(ms),
             });
         }
         if let Some((step, read, ms)) = h.bake
@@ -229,7 +230,7 @@ pub fn file(frames: &mut std::collections::VecDeque<FrameRecord>, pending: Vec<P
             continue;
         };
         match p {
-            Pending::Passes { ms, .. } => f.gpu_ms = Some(ms),
+            Pending::Passes { ms, .. } => f.gpu_ms = Some(*ms),
             Pending::Bake { ms } => f.bake_gpu_ms = Some(ms),
         }
     }
@@ -287,7 +288,13 @@ mod tests {
         // Resolves at hand-overs 1, 3, 4: age 2 is hand-over 1, three frames back.
         assert_eq!(
             got,
-            [Pending::Passes { ago: 3, ms }, Pending::Bake { ms: 4.0 }]
+            [
+                Pending::Passes {
+                    ago: 3,
+                    ms: Box::new(ms)
+                },
+                Pending::Bake { ms: 4.0 }
+            ]
         );
         assert_eq!(
             feed.take(h(true, Some((&s[..3], 0)), Some((2, 3, 4.0)))),

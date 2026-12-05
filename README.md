@@ -290,11 +290,20 @@ cargo run --release -p flythrough -- --source cave --lamp on --eye 32,32,32,180,
 - Sun and moon, with shadows across the hills.
 - Sky light baked per chunk, like the light of glowing voxels.
 - Exposure follows the sky, so a tunnel at noon stays dark.
+- Aerial haze and a dawn ground mist, lit by the sun and the sky.
 - A forest on rolling hills to fly through in the testbed.
 
 ![Looking up through a forest of round voxel crowns on dark trunks at a blue afternoon sky](docs/images/canopy.webp)
 
 <sub>The forest canopy at 15:00, seen from under the trees.</sub>
+
+![The sun just under a grassy ridge at dawn, a wide golden glow through the mist over the crest, round tree crowns dim and pink in the haze](docs/images/sunrise.webp)
+
+<sub>Sunrise at 06:20: the sun's glow over the ridge through the ground mist.</sub>
+
+![Inside a grove at dawn: tall dark trunks under round crowns, the far trunks fading into a pale mist, a sunlit valley beyond the trees on the right](docs/images/mist-forest.webp)
+
+<sub>A grove at 06:30, its far trunks fading into the mist.</sub>
 
 Try it:
 

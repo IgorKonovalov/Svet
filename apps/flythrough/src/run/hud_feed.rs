@@ -513,7 +513,7 @@ pub(crate) fn write_queue_banner_row(out: &mut String, args: &Args, words: &str)
     }
     let _ = write!(
         out,
-        ", full-first {}, budget {}, missing light {}, reach {}, digs +{} ms{}, ring 3 {}, pre-roll {}, bake thread {}; {words} (Tab: the light queue page)",
+        ", full first {}, budget {}, missing light {}, reach {}, digs +{} ms{}, ring 3 {}, pre-roll {}, bake thread {}; {words} (Tab: the light queue page)",
         FullFirstWords(args.full_first()),
         args.bake.budget,
         args.bake.missing_light.name(),
@@ -697,9 +697,9 @@ impl Run {
         queue.push_str(words);
         match args.full_first() {
             Some(r) => {
-                let _ = write!(queue, "; full-first {r}");
+                let _ = write!(queue, "; full first {r}");
             }
-            None => queue.push_str("; full-first off"),
+            None => queue.push_str("; full first off"),
         }
         write_reach_note(
             queue,

@@ -158,6 +158,7 @@ impl Args {
                     drift_amount: crate::PRESET_DRIFT_AMOUNT,
                 },
                 bloom: super::settings::BloomArgs::of(&floor),
+                aerial: floor.aerial,
             },
             bake: BakeArgs {
                 budget: svet_render::bake::Budget::default(),
@@ -349,7 +350,6 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     check_path(args, given.path_mode)?;
     args.still.check(args.headless, args.frames)?;
     args.loading.check(args.headless)?;
-    args.flight.check(args.path.is_some())?;
     if let Some(m) = args.bake.pre_roll
         && m != super::PreRollMode::Full
         && args.bake.pre_roll_drain.is_some()

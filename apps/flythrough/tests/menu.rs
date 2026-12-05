@@ -188,7 +188,8 @@ fn entry_row(words: &str, keys: &str) -> String {
 /// row per group with the first selected (yellow) and `audio` grey with `needs --audio` (the
 /// run has no audio), a blank row and the footer. `Down` five
 /// times and `Enter` open `lighting`: its twelve toggles' words and binds, `lamp off` and
-/// `filter 2` among them, `F7` in the lamp's key column and the menu-only rows with none.
+/// `filter 2` among them, `F7` in the lamp's key column and the menu-only rows with none,
+/// `aerial` grey with `needs --sky on`.
 #[test]
 fn the_root_and_a_group_draw_their_rows() {
     let mut m = modes(false);
@@ -228,6 +229,8 @@ fn the_root_and_a_group_draw_their_rows() {
         ("key far column", ""),
         ("key far mix step", ""),
         ("light weights normal", ""),
+        // The media's defaults: haze x1000 (with no sky, no share of it named).
+        ("aerial: haze x1000  needs --sky on", ""),
         ("young filter: young luma", ""),
         ("entity light world", ""),
     ];
@@ -237,8 +240,9 @@ fn the_root_and_a_group_draw_their_rows() {
     want.push(String::new());
     want.push("Enter acts  Esc back  Tab closes  type to search".to_owned());
     assert_eq!(text, want.join("\n"));
-    let mut want_colors = vec![HudColor::White; 17];
+    let mut want_colors = vec![HudColor::White; 18];
     want_colors[1] = HudColor::Yellow;
+    want_colors[13] = HudColor::Gray;
     assert_eq!(colors, want_colors);
 }
 

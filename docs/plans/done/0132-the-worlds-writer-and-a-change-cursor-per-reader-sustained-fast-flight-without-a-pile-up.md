@@ -1,13 +1,13 @@
 # 0132: The world's writer and a change cursor per reader: sustained fast flight without a pile-up
 
-> **Status:** in-progress (approved by the owner, 2026-12-03). Phases 1 to 7b done; Phase 8, the owner's window, is next.
+> **Status:** done (2026-12-05). Close review clean after one fix pass (`be49d2c5`, two reading rigs out); the feed's bars held, the owner's fast-flight lag is generation (Plan 0135).
 > **Created:** 2026-12-03, from ADR-0106 (proposed; the owner accepted the reworked change
 > feed's direction on 2026-12-03 and asked for sustained fast flight: "if we want a fast
 > loading without lag ... I move fast, engine is adding more than can process and amount is
 > piled up"). Drafted on main `3560f27a` (v0.93.0, Plan 0125's names).
 > **Milestone:** cross-cutting (the first consumer's hand-off; `docs/roadmap.md`, "The first
 > consumer's needs, mapped"), with M10's streaming in flight.
-> **Related ADRs:** [ADR-0106](../adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md)
+> **Related ADRs:** [ADR-0106](../../adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md)
 > (proposed; accepted at this plan's close), ADR-0002 (per-chunk locks, refined), ADR-0007 (the
 > shared client, refined), ADR-0089 (the mirror's 6 ms sync budget, kept), ADR-0003 and
 > ADR-0104 (the streamer's order, untouched), ADR-0083 (the bake thread, untouched), ADR-0105.
@@ -342,6 +342,42 @@ is off in every reading (`--lamp off`). Readings go to `docs/plans/logs/0132.md`
     than the bar's margin, the reading is written as unresolved, not as a miss.
   - A miss goes to the architect with the runs' `sync:` lines; no variant.
 
+### Phase 7c: the frames' gap placed (amended 2026-12-04, architect reading)
+- **Owner skill:** dev
+- **What:** One measurement, no code change. Phase 7b's frames miss is a body gap (tip 1.056
+  of the base's frame interval, six pairs of six) plus machine stalls; the dumps put the gap
+  in the shell's GPU wait, not in the sync (readings log, "the architect's reading of the
+  frames miss"). A whole-run Tracy capture of both arms says which.
+- **Hypotheses, ranked:** (1) the GPU finishes the tip's frame later (`svet-app/src/shell.rs:433`
+  waits for it outside every scope), from what Phases 2 to 5 changed in the mirror or from the
+  GPU's own clock state, not from 7b's diff; (2) a CPU cost outside the dump's last 240
+  frames; (3) noise inside the bases' 6 % spread.
+- **Files touched:** `docs/plans/logs/0132.md`; outputs under `live/p7c/`.
+- **Done when:**
+  - Outside the lock: both trees built `--release --features profiler-tracy` (the tip at
+    `2f5884be`; the base `live/base-p1` plus `live/p7-base.patch`).
+  - One exclusive perf-lock hold, four runs, tip, base, tip, base (about 15 min): `--headless
+    --adapter RTX --source outdoor --lamp off --glide 300 --exit-after 120 --flight-trace
+    --hud` (`--hud` runs the pass timer every frame), each under `tracy-capture -o
+    live/p7c/<arm><k>.tracy -a 127.0.0.1 -f` started first and waited on by PID, with
+    `nvidia-smi --query-gpu=utilization.gpu,clocks.gr,pstate,power.draw --format=csv -l 1`
+    logged beside it.
+  - The log holds, per run, over the events from 10 s after the first world frame
+    (`tracy-csvexport -u`, and `-g` for the GPU spans): the body's mean frame interval (the
+    `mark: frame` lines, intervals up to 100 ms) and the stalls' sum; the `frame` zone's mean;
+    the wait (interval less `frame`); each `gpu:<pass>` mean; the five zones with the largest
+    tip-less-base time a frame; the GPU clock's and utilisation's mean.
+- **The rule after it** (the body ratio is read on intervals up to 100 ms; a stalled run is
+  named, not averaged in):
+  - The wait holds two thirds or more of the gap in both pairs and the GPU clock is level:
+    the `gpu:` passes that grew name the cause. It is not 7b's; the architect reads what the
+    mirror holds on each arm, and the frames bar goes to the owner (Owner questions).
+  - The wait holds it and the GPU clock differs by arm: the machine's; unresolved, 7b stands.
+  - The `frame` zone holds it: the zones named get one fix phase from the architect.
+  - No gap under the capture (body ratio at most 1.02): unresolved; 7b stands.
+  - Phase 7's `unread` 0 is read on seconds with no frame over 1 s in them or in the 2 s
+    before; a second after such a frame shows one `pull_max` pull and a remainder by design.
+
 ### Phase 8: the owner's window
 - **Owner skill:** human
 - **What:** On Linux, in a window, the owner flies the outdoor hills fast with the keys'
@@ -351,6 +387,14 @@ is off in every reading (`--lamp off`). Readings go to `docs/plans/logs/0132.md`
 - **Files touched:** none (the orchestrator records the verdict in the readings log, after
   grepping the live log's `== owner note` lines).
 - **Done when:** the owner's verdict is recorded with the runs' `flight summary:` lines.
+- **Verdict (owner, 2026-12-05; tip only, `--profile high`, RTX, two runs of about 30 s):**
+  the land arrives near first: yes. Loading lag recurs: yes (keys), and at `--glide 300`
+  "after some time its not loading fast enough". The feed's bars held in the window
+  (`unread` 0, `pending` at most 450, `scans` flat, largest pull 618 of 2 048), so this
+  plan's mechanism passes and the owner's requirement is not met: what lags is the
+  streamer's generation, which this plan does not touch (the readings log, "Phase 8: the
+  window and the architect's reading"). No amendment phase: the plan closes on its bars, and
+  the lag goes to `docs/backlog.md`, "Fast flight outruns generation", for a plan of its own.
 - **When:** after Phase 7b (recommended): the window judges loading lag in fast flight, and
   the tip before 7b uploads about a tenth fewer chunks a sync than the base it is compared
   with. The session is ready (`live/session0132.sh`); it takes 7b's binary.
@@ -422,6 +466,13 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
    readings; (b) a `Gone` cap of 65 536 (about 5.6 MiB) so a reader paused up to about 7.7 s
    at `--glide 300` never runs the held-set check. **Recommended (a):** the only reader that
    pauses today is a test's; a larger cap is a constant change if a second view needs it.
+4. **The frames bar (2026-12-04, after Phase 7b).** Frames from 10 s on with a 2 % margin
+   reads CPU frame, GPU wait and machine stalls as one number, under bases that differ by
+   6 %. (a) Read it as the body's frame interval (intervals up to 100 ms), tip over base at
+   most 1.05, stalls listed beside it, and decide a GPU-side gap on Phase 7c's capture; (b)
+   keep 0.98 on the frame count and re-run until a quiet batch. **Recommended (a):** today's
+   body reads 1.056 on both batches, so the effect is real and stays visible; (b) cannot
+   resolve under the lanes' load. **Owner, 2026-12-04: (a).**
 
 ## What this plan does NOT do
 
@@ -439,15 +490,17 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the flight's readings on today's feed | dev | done; readings in [logs/0132.md](logs/0132.md); `scans` read 3, not the expected 2; flag rows in a new `cli/flight.rs`; `app.rs` and `test_support.rs` gain `flight: None` | `26e2e2c9` |
-| 2: the change index, the edit ring, the cursor | dev | done; readings in [logs/0132.md](logs/0132.md); census 7.34 MiB at 133 B an entry (guessed 90 B); a demotion's store removal leaves the entry `Full` until its mips or its eviction | `68336a57` |
-| 3: the mirror on its cursor | dev | done; readings in [logs/0132.md](logs/0132.md); `apply_events` still drops the evicted chunks (`gpu_mirror_tiers` asserts it before a sync); the mirror's reader in a new `gpu_world/feed.rs`; `pull changes` self p99 1.29 ms (cave) and 1.43 ms (glide 300), loaded | `85493243` |
-| 4: the writer and the residency handle | dev | done; readings in [logs/0132.md](logs/0132.md); before it `3ec8b771` (hygiene), `dd9ed096` (A1), `25ce1782` (B4); `Server::resimulate` takes a `WorldWriter`; the handle is `svet_world::Residency` beside `stream::Residency`; A2 not taken | `b25459c7` |
-| 5: the old writers close; the testbed through the server | dev | done; readings in [logs/0132.md](logs/0132.md); the autopilot's dig waits a tick for its result (a `Carve(seq)` leg); `WorldRig` takes `impl Into<Arc<World>>`; `Client::owned_writer` (test-support); `gpu_level_mirror` fails from Phase 3 on (Notes); A2 not taken | `65696c40` |
-| 6: the DST's two-cursor shadow | dev | done; readings in [logs/0132.md](logs/0132.md); before it `d70d03b6` (`gpu_level_mirror`, option 2); the storm, its shrink and its `.dst` text in a new `svet-dst/src/storm.rs`; the mutant's switch `World::plant_skip_gone` (test-support) in `svet-world` (Notes) | `ace4c15a` |
-| 7: the sustained-flight soak bar | dev | done with bars missed (Notes); readings in [logs/0132.md](logs/0132.md), all loaded; the trace gains `in flight`, `rekey left`, the from-10 s count and `largest pull`; base rebuilt with the count; A3's variant read and reverted; no constant moved; A2 not taken | `ba2a7ef4` |
-| 7b: the pending set by place; the re-key goes | dev | done, frames unresolved (Notes); readings in [logs/0132.md](logs/0132.md), loaded; `PendingSet` and `PendingWalk` in `window.rs`; the entering list re-sorts by its focus (`focus_moved` goes) | committed with this row |
-| 8: the owner's window | human | not started | |
+| 1: the flight's readings on today's feed | dev | done; readings in [logs/0132.md](../logs/0132.md); `scans` read 3, not the expected 2; flag rows in a new `cli/flight.rs`; `app.rs` and `test_support.rs` gain `flight: None` | `26e2e2c9` |
+| 2: the change index, the edit ring, the cursor | dev | done; readings in [logs/0132.md](../logs/0132.md); census 7.34 MiB at 133 B an entry (guessed 90 B); a demotion's store removal leaves the entry `Full` until its mips or its eviction | `68336a57` |
+| 3: the mirror on its cursor | dev | done; readings in [logs/0132.md](../logs/0132.md); `apply_events` still drops the evicted chunks (`gpu_mirror_tiers` asserts it before a sync); the mirror's reader in a new `gpu_world/feed.rs`; `pull changes` self p99 1.29 ms (cave) and 1.43 ms (glide 300), loaded | `85493243` |
+| 4: the writer and the residency handle | dev | done; readings in [logs/0132.md](../logs/0132.md); before it `3ec8b771` (hygiene), `dd9ed096` (A1), `25ce1782` (B4); `Server::resimulate` takes a `WorldWriter`; the handle is `svet_world::Residency` beside `stream::Residency`; A2 not taken | `b25459c7` |
+| 5: the old writers close; the testbed through the server | dev | done; readings in [logs/0132.md](../logs/0132.md); the autopilot's dig waits a tick for its result (a `Carve(seq)` leg); `WorldRig` takes `impl Into<Arc<World>>`; `Client::owned_writer` (test-support); `gpu_level_mirror` fails from Phase 3 on (Notes); A2 not taken | `65696c40` |
+| 6: the DST's two-cursor shadow | dev | done; readings in [logs/0132.md](../logs/0132.md); before it `d70d03b6` (`gpu_level_mirror`, option 2); the storm, its shrink and its `.dst` text in a new `svet-dst/src/storm.rs`; the mutant's switch `World::plant_skip_gone` (test-support) in `svet-world` (Notes) | `ace4c15a` |
+| 7: the sustained-flight soak bar | dev | done with bars missed (Notes); readings in [logs/0132.md](../logs/0132.md), all loaded; the trace gains `in flight`, `rekey left`, the from-10 s count and `largest pull`; base rebuilt with the count; A3's variant read and reverted; no constant moved; A2 not taken | `ba2a7ef4` |
+| 7b: the pending set by place; the re-key goes | dev | done, frames unresolved (Notes); readings in [logs/0132.md](../logs/0132.md), loaded; `PendingSet` and `PendingWalk` in `window.rs`; the entering list re-sorts by its focus (`focus_moved` goes) | `2f5884be` |
+| 7c: the frames' gap placed | dev | done; readings in [logs/0132.md](../logs/0132.md), loaded; body tip over base 1.0014 under the capture (no gap: the rule's unresolved branch, 7b stands; within question 4's 1.05), stalls on both arms | `e6443786` |
+| 8: the owner's window | human | done 2026-12-05; verdict in Phase 8: near first yes, loading lag recurs (generation, not the feed); readings in [logs/0132.md](../logs/0132.md) | recorded by the architect |
+| review fix: the reading rigs go | dev | done; `--feed-max` and `--jump-at` deleted with their parse tests and doc rows; `mirror_sync_row` takes the budget alone, the `--path` refusal goes, the landing reads from the first world frame only; `GpuWorldConfig::pull_max` stays (API, default 2048) | committed with this row |
 
 ### Notes
 
@@ -484,7 +537,6 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
   freed slots' order then does not follow the workers' timing; `gpu_mirror_image` compares two
   worlds streamed apart); `queued_bricks` and `feed_backlog` are `svet_render::debug` readings,
   not `GpuWorld` methods (`tests/surface.rs` pins `GpuWorld`'s pub fns).
-
 - Phase 4, against the plan's text: `Server::resimulate` takes a `WorldWriter`, not a `World`
   (its callers read the re-simulated world afterwards through `WorldWriter::world`, and
   `svet-net`'s and the fly-through's tests assert its hash); `svet_dst::fault_steps::replayed_below`
@@ -575,16 +627,17 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
   beside each: frames on every glide (base too; RENOIR tip over base at 33.3 ms); RTX `pending`
   rising (base too; no `--feed-max` fixes it); teleport landing past the lines (base too; RENOIR
   tip 3.5 s later); C's teleport passes. A3's variant read and reverted. No constant changed.
-- Phase 4, A1: `rekey_left` read at the sync's end (gone in 7b); `held check` entered only while
-  a check runs; `gpu_world/readings.rs` unchanged (`SyncStats` is in `gpu_world/mod.rs`).
-- Phase 7b: rtx-g300's frames from 10 s, tips over bases 0.947 (bar 0.98), bases 4.0 % apart:
-  unresolved by the phase's rule, as are the frames (renoir) and renoir-g300's `select` and chunks.
+- Phase 7b: rtx-g300's frames 0.947 (bar 0.98, bases 4.0 % apart), unresolved by its rule; read again in 7c.
 
 ### Close triggers
 
+In the readings log, "Close review" (2026-12-05).
+
 ## Followups
 
-- ADR-0106 accepted at the close.
+- ADR-0106 accepted with an Outcome; the read-only chunk handle in `docs/backlog.md`.
+- Unpicked arms for the next close here: `World::with_feed_caps`, `World::scans()`.
+- The owner's fast-flight lag: Plan 0135 (Phase 8's verdict).
 
 ## Amended 2026-12-04 (architect): after Phases 1 to 3
 
@@ -720,3 +773,5 @@ replaced by Phases 7 and 7b as written.
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-04 | architect | 7, 7b, 8 | Phase 7's bars restated as same-batch ratios against the base, the lines the base misses too moved to the backlog; Phase 7b added (the pending set by place, the re-key removed); Phase 8 after 7b. |
+| 2026-12-04 | architect | 7c | Phase 7c added after 7b missed its frames bar: one Tracy capture of both arms places the gap (GPU wait or CPU zone) before any fix; the frames bar and `unread` 0 get their reading rules; no existing phase text changed. |
+| 2026-12-05 | architect | 8 | The window ran tip only at `--profile high`, two runs of about 30 s; the verdict is recorded in the phase: the feed's bars held, loading lag recurs from generation, routed to the backlog with no fix phase here. |

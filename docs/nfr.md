@@ -114,7 +114,8 @@ mirror's slot images under `--mirror-pack workers` (capped at 64 MiB, 103e6715),
 colour rows (64 B a row up to the highest id set, 16 KiB for 256 materials; arithmetic, Plan
 0112), the decoration pass's
 mirror +13.5 % on the hills at the default residency (290.5 to 329.7 MiB, f3bd8fe3), the grown item
-tables 3.1 MB under `--woods first` and 53.9 MB under `sizes` and `biomes` (73677f10). Every reading is
+tables 3.1 MB under `--woods first` and 53.9 MB under `sizes` and `biomes` (73677f10), the change
+feed's index 7.34 MiB at `--stream 16,24` (68336a57). Every reading is
 in [`docs/nfr/03-memory.md`](nfr/03-memory.md). No open miss.
 
 ## 4. Edits
@@ -122,8 +123,8 @@ in [`docs/nfr/03-memory.md`](nfr/03-memory.md). No open miss.
 Every reading, with its machine, bench and commit, is in [`docs/nfr/04-edits.md`](nfr/04-edits.md).
 
 - **Cost:** 100 sphere carves of radius 1 m (4169 voxels each at 10 cm) in one frame at most
-  2.0 ms of CPU on the dev reference, result counting and dirty marking included: **met**
-  0.99-1.00 ms (8dad5ca; `cargo bench -p svet-world --bench edits`, the fly-through's `--bench
+  2.0 ms of CPU on the dev reference, result counting and the change feed included: **met**
+  0.86 ms (85493243, the feed in place of the dirty set), 0.99-1.00 ms before (8dad5ca; `cargo bench -p svet-world --bench edits`, the fly-through's `--bench
   1`). Their upload (up to about 6400 bricks, 6.4 MB) fits in §2's streaming line. No baseline
   reading.
 - **Results** are returned synchronously with the edit, per material, exact.
@@ -214,6 +215,8 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   every cold start, 12.4 to 37.3 s (e6bba08b; `flythrough --headless --frames 8`, the `first
   frame after` line). The table, the in-view wait after the first frame and the cold starts:
   [the readings file](nfr/07-startup-and-build.md#time-to-the-first-frame-and-the-in-view-wait-after-it-by-the-pre-rolls-default-plan-0108-phase-4-2026-11-27).
+  Since Plan 0124 Phase 7 (near 1, the reach streamed first): the grown forest's fast starts
+  1.8 to 2.0 s to the first frame on the RTX, loaded (f5655dd8; [the readings file](nfr/07-startup-and-build.md#the-near-set-at-chebyshev-1-and-the-reach-streamed-first-plan-0124-the-defaults-since-its-phase-7)).
 - **The grown items' build** (Plan 0122): every `--woods sizes` variant in 3.38 s on 4 threads,
   over the 3 s first-frame line on its own: **a loaded miss** under `sizes` and `biomes`; the
   default `first` builds in 72 ms ([the readings file](nfr/07-startup-and-build.md#the-grown-items-build-at-load-plan-0122)).

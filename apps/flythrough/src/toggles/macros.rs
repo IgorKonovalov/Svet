@@ -63,3 +63,20 @@ macro_rules! color {
         }
     };
 }
+
+/// A menu entry of the outdoor media (ADR-0030) on page `$group`, named on the lighting row
+/// by `$get` and stepped by `$flip`; it needs a sky.
+macro_rules! media {
+    ($name:literal, $group:ident, $get:expr, $flip:expr) => {
+        Toggle {
+            press: Press::Menu,
+            name: $name,
+            group: Group::$group,
+            row: HudRow::Lighting,
+            get: $get,
+            flip: $flip,
+            needs: Some(Needs::Sky),
+            number: None,
+        }
+    };
+}

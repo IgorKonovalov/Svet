@@ -1327,3 +1327,217 @@ const FULL_FIRST_ORDER: ([i32; 8], [bool; 8]) = (
     [2, 3, 1, 4, 0, 5, 6, 7],
     [false, false, false, false, false, true, true, true],
 );
+
+/// [`held_roof`]'s floor chunk, in the middle of the window.
+const ROOF_FLOOR: [i32; 3] = [2, 2, 0];
+/// The floor's top: rock under this `z` in every column.
+const FLOOR_TOP: i32 = 16;
+
+/// The chunks [`held_roof`] holds back: the layer at chunk `z` 3 over the floor chunk's reach
+/// footprint (its nine chunk columns), above its reach at light radius 1.
+fn roof_chunks() -> Vec<ChunkCoord> {
+    (1..=3)
+        .flat_map(|y| (1..=3).map(move |x| ChunkCoord([x, y, 3])))
+        .collect()
+}
+
+/// Plan 0124 Phase 6b's rig: 5 x 5 x 6 chunks (`z` -1 to 4) at light radius 1, rock under
+/// [`FLOOR_TOP`] everywhere, and with `roof` a slab of rock at voxel `z` 200..204 over the floor
+/// chunk's nine footprint columns (voxels 64..256 in x and y), all of it in the
+/// [`roof_chunks`]. Those chunks are taken out of the world and handed back, held as a streamer
+/// holds a chunk it owes (residency on, the LOD radius 8, so their columns are not final until
+/// they arrive). The sky is uniform, the camera in the floor chunk pitched up so the roof
+/// chunks lie in the view cone, the column wait off (the default).
+fn held_roof(roof: bool) -> Option<(Q, Vec<(ChunkCoord, svet_world::layout::Chunk)>)> {
+    let over = |v: i32| (64..256).contains(&v);
+    let f = move |p: [i32; 3]| {
+        if p[2] < FLOOR_TOP || (roof && (200..204).contains(&p[2]) && over(p[0]) && over(p[1])) {
+            ROCK
+        } else {
+            AIR
+        }
+    };
+    let world = World::generate(
+        svet_world::ChunkExtent::new([0, 0, -1], [5, 5, 5]),
+        &svet_world::FnSource(f),
+        &support::cave_table(),
+    );
+    let held: Vec<(ChunkCoord, svet_world::layout::Chunk)> = roof_chunks()
+        .into_iter()
+        .map(|c| {
+            let chunk = world.store().remove(c).expect("the rig's roof chunk");
+            let chunk = chunk.read().expect("the chunk's lock").clone();
+            (c, chunk)
+        })
+        .collect();
+    let setup = Setup {
+        light_radius: 1,
+        ..Setup::at([160.0, 160.0, 40.0])
+    };
+    let (writer, _residency) = world.into_writer();
+    let mut q = rig(writer, &setup)?;
+    q.resident = Some(|_| true);
+    q.lod_radius = Some(8);
+    q.full_radius = Some(8);
+    q.camera.pitch = 1.2;
+    q.frame.set_sky(Some(svet_render::sky::Sky {
+        altitude_zero_z: FLOOR_TOP as f32,
+        ..svet_render::sky::Sky::uniform(1.0)
+    }));
+    Some((q, held))
+}
+
+/// The floor chunk's stored sky visibility: the mean over its floor's `+z` faces (the store's
+/// own block, ADR-0070's baked visibility).
+fn floor_sky(q: &Q) -> f32 {
+    let block = q.target(ROOF_FLOOR).expect("the floor's block");
+    let (cells, _) = support::bake::sky_cells_of(&BTreeMap::from([(ROOF_FLOOR, block)]));
+    let v: Vec<f32> = cells
+        .iter()
+        .filter(|((_, f), _)| *f == 5)
+        .filter_map(|(_, v)| *v)
+        .collect();
+    assert!(!v.is_empty(), "the floor holds +z sky cells");
+    v.iter().sum::<f32>() / v.len() as f32
+}
+
+/// Steps until the floor chunk holds its provisional block and no job of it is in the loop.
+fn floor_provisional(q: &mut Q) {
+    for _ in 0..MAX_STEPS {
+        q.step();
+        let t = q.q().tracks(ChunkCoord(ROOF_FLOOR));
+        if q.target(ROOF_FLOOR).is_some()
+            && t.contains(&"provisional")
+            && !t.contains(&"job_coarse")
+        {
+            return;
+        }
+    }
+    panic!("no provisional floor block: {:?}", q.q().stats());
+}
+
+/// Plan 0124 Phase 6b, done-when (3), and Phase 7's guard for a record baked under a false sky:
+/// a provisional record is replaced when its column tops move. The floor chunk bakes while the
+/// roof's chunks are held: its stored sky visibility is over 0.5 and its block provisional (the
+/// leak, in the test). The roof arrives: the tops over the floor's footprint move, so its mark
+/// is not cleared as unchanged (the cleared counter stays 0) and its catch-up is queued (the
+/// catch-up counter rises), and its stored sky reads 0 (every sky ray of it ends under the
+/// roof's column tops) no later than the first block of a roof chunk in the view cone lands.
+/// Nothing ready competes with the catch-up here (the roof's chunks wait on their reach), so
+/// this guards the replacement, not the catch-up's place in the order.
+#[test]
+fn a_roof_that_arrives_over_a_provisional_floor_replaces_its_sky_record() {
+    let Some((mut q, held)) = held_roof(true) else {
+        return;
+    };
+    floor_provisional(&mut q);
+    let leak = floor_sky(&q);
+    assert!(leak > 0.5, "the provisional floor's sky {leak}");
+    let st0 = q.q().stats();
+    assert_eq!(
+        st0.provisional_cleared, 0,
+        "no mark cleared before the release"
+    );
+    let eye = q.camera.position.to_array();
+    let e = eye.map(|v| (v / 64.0).floor() as i32);
+    let forward = q.camera.basis().0.to_array();
+    let [w, h] = q.frame.output_size();
+    let half = svet_render::internals::view_half_angle(q.camera.vfov, w as f32 / h as f32);
+    let near = svet_render::settings::QueueSettings::DEFAULT_NEAR;
+    let in_cone: Vec<[i32; 3]> = roof_chunks()
+        .into_iter()
+        .map(|c| c.0)
+        .filter(|c| {
+            let o = [0, 1, 2].map(|k| c[k] - e[k]);
+            svet_render::internals::angle_term(o, forward, half, near) <= 0.0
+        })
+        .collect();
+    assert!(!in_cone.is_empty(), "a roof chunk in the view cone");
+    for (c, chunk) in held {
+        q.world.store().insert(c, chunk);
+    }
+    for step in 1..=MAX_STEPS {
+        q.step();
+        let landed: Vec<[i32; 3]> = in_cone
+            .iter()
+            .copied()
+            .filter(|c| q.target(*c).is_some())
+            .collect();
+        if landed.is_empty() {
+            continue;
+        }
+        let sky = floor_sky(&q);
+        println!(
+            "the provisional floor's sky {leak:.4}; at step {step} after the release roof chunks {landed:?} of {in_cone:?} in the cone landed, the floor's sky {sky:.4}, its tracks {:?}; {:?}",
+            q.q().tracks(ChunkCoord(ROOF_FLOOR)),
+            q.q().stats()
+        );
+        assert_eq!(
+            sky, 0.0,
+            "the floor's stored sky when the first roof block in the cone lands"
+        );
+        let st = q.q().stats();
+        assert!(
+            st.provisional_requeued > st0.provisional_requeued,
+            "the floor's catch-up queued: {} -> {}",
+            st0.provisional_requeued,
+            st.provisional_requeued
+        );
+        assert_eq!(
+            st.provisional_cleared, 0,
+            "no mark cleared across the release"
+        );
+        return;
+    }
+    panic!("no roof chunk in the cone landed: {:?}", q.q().stats());
+}
+
+/// Plan 0124 Phase 6b, done-when (3), the twin: air where the roof was. The released chunks move
+/// no top over the floor's footprint, so the floor's mark clears with no job (the cleared
+/// counter counts it, no catch-up is queued) and its block is bit for bit the one it held.
+#[test]
+fn air_that_arrives_over_a_provisional_floor_clears_its_mark_with_no_job() {
+    let Some((mut q, held)) = held_roof(false) else {
+        return;
+    };
+    floor_provisional(&mut q);
+    let before = q.target(ROOF_FLOOR);
+    let st0 = q.q().stats();
+    for (c, chunk) in held {
+        q.world.store().insert(c, chunk);
+    }
+    let mut cleared_at = None;
+    for step in 1..=60 {
+        q.step();
+        let t = q.q().tracks(ChunkCoord(ROOF_FLOOR));
+        assert!(
+            !t.contains(&"job_coarse"),
+            "no job of the floor, step {step}: {t:?}"
+        );
+        if cleared_at.is_none() && !t.contains(&"provisional") {
+            cleared_at = Some(step);
+        }
+    }
+    let st = q.q().stats();
+    println!(
+        "the floor's mark cleared at step {cleared_at:?} after the release; cleared {} -> {}, catch-ups {} -> {}",
+        st0.provisional_cleared,
+        st.provisional_cleared,
+        st0.provisional_requeued,
+        st.provisional_requeued
+    );
+    assert!(cleared_at.is_some(), "the floor's mark cleared: {st:?}");
+    assert!(
+        st.provisional_cleared > st0.provisional_cleared,
+        "the cleared counter"
+    );
+    assert_eq!(
+        st.provisional_requeued, st0.provisional_requeued,
+        "no catch-up queued"
+    );
+    assert_eq!(
+        q.target(ROOF_FLOOR),
+        before,
+        "the floor's block, bit for bit"
+    );
+}

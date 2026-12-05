@@ -340,11 +340,11 @@ impl Stream {
     /// now holds full into `latency_ms`.
     pub(crate) fn track(&mut self, ev: &svet_world::StreamEvents, mirror: &GpuWorld) {
         let tick = self.streamer.ticks();
+        let now_ms = self.tick_ms.last().copied().unwrap_or(0.0);
         let full = ev.loaded.iter().filter(|(_, t)| *t == Tier::Full);
         for (&(c, _), &lat) in full.zip(&ev.latency_ticks) {
             self.awaiting.insert(c, tick.saturating_sub(u64::from(lat)));
         }
-        let now_ms = self.tick_ms.last().copied().unwrap_or(0.0);
         let tick_ms = &self.tick_ms;
         let latency = &mut self.latency_ms;
         self.awaiting.retain(|&c, &mut wanted| {

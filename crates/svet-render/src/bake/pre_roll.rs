@@ -9,7 +9,7 @@
 
 use svet_world::{ChunkCoord, World};
 
-use crate::bake::{BakeError, QueueView};
+use crate::bake::{BakeError, QueueView, reach_footprint, reach_owed};
 use crate::frame::Frame;
 use crate::gpu_world::GpuWorld;
 
@@ -37,6 +37,12 @@ pub enum PreRollState {
         settled: usize,
         /// The near chunks.
         of: usize,
+        /// The chunks of the near chunks' light footprint a streamed world does not hold full
+        /// yet; 0 for a bounded world.
+        reach_owed: usize,
+        /// The chunks of the near chunks' light footprint: those within the mirror's light
+        /// radius of a near chunk (ADR-0104).
+        reach_of: usize,
     },
     /// `passed` of the `of` chunks the coarse pass covers have had it.
     Coarse {
@@ -89,6 +95,10 @@ pub struct PreRoll {
     near_done: Option<(f64, u64, u64)>,
     /// The full chunks mirrored at the near chunks' moment.
     first_pass: Vec<ChunkCoord>,
+    /// The near chunks' light footprint at the light radius it was listed for.
+    footprint: Option<(i32, Vec<ChunkCoord>)>,
+    /// The last step's footprint chunks owed and the footprint's chunks.
+    reach: (usize, usize),
     state: PreRollState,
 }
 
@@ -102,7 +112,14 @@ impl PreRoll {
             time_deferred_chunks: 0,
             near_done: None,
             first_pass: Vec::new(),
-            state: PreRollState::Near { settled: 0, of },
+            footprint: None,
+            reach: (0, 0),
+            state: PreRollState::Near {
+                settled: 0,
+                of,
+                reach_owed: 0,
+                reach_of: 0,
+            },
         }
     }
 
@@ -114,6 +131,11 @@ impl PreRoll {
     /// The state after the last step.
     pub fn state(&self) -> &PreRollState {
         &self.state
+    }
+
+    /// The steps taken so far.
+    pub fn steps(&self) -> u32 {
+        self.steps
     }
 
     /// The work time at which the near chunks settled; `None` before.
@@ -184,6 +206,14 @@ impl PreRoll {
                     .bake_held_for_start(c, bounded && world.store().get(c).is_none())
             })
             .count();
+        if self.near_done.is_none() {
+            let lr = mirror.light_radius();
+            if self.footprint.as_ref().is_none_or(|(r, _)| *r != lr) {
+                self.footprint = Some((lr, reach_footprint(&self.cfg.near, lr)));
+            }
+            let fp = self.footprint.as_ref().map_or(&[][..], |(_, f)| f);
+            self.reach = (reach_owed(fp, view.resident.as_ref()), fp.len());
+        }
         let st = frame
             .light()
             .bake_queue()
@@ -205,7 +235,8 @@ impl PreRoll {
 
     /// The decision after a step, a function of its arguments: `settled` near chunks, the
     /// queue's chunks baked and samples so far, the full chunks mirrored (read once, at the near
-    /// chunks' moment) and how many of them have passed. Boxes the coarse pass once `work_ms` is
+    /// chunks' moment) and how many of them have passed; the `Near` state carries the last
+    /// step's light footprint owed ([`PreRoll::step`]; none before a step). Boxes the coarse pass once `work_ms` is
     /// over [`PreRollConfig::box_ms`] past the near chunks' moment, and caps the pre-roll at
     /// [`PreRollConfig::cap_ms`].
     pub fn decide(
@@ -227,7 +258,12 @@ impl PreRoll {
         }
         let mut end = None;
         self.state = match self.near_done {
-            None => PreRollState::Near { settled, of },
+            None => PreRollState::Near {
+                settled,
+                of,
+                reach_owed: self.reach.0,
+                reach_of: self.reach.1,
+            },
             Some((near_ms, _, _)) => {
                 let passed = if self.cfg.coarse == 0 {
                     self.first_pass.len()
@@ -315,7 +351,12 @@ mod tests {
         let mut p = pre_roll(2, 16);
         assert_eq!(
             p.decide(500.0, 1, (1, 10), || unreachable!(), |_| unreachable!()),
-            PreRollState::Near { settled: 1, of: 2 }
+            PreRollState::Near {
+                settled: 1,
+                of: 2,
+                reach_owed: 0,
+                reach_of: 0
+            }
         );
         assert_eq!(
             p.decide(1000.0, 2, (2, 20), || chunks(4), |_| 1),
@@ -368,11 +409,21 @@ mod tests {
         p.cfg.box_ms = 0.0;
         assert_eq!(
             p.decide(40.0, 0, (0, 10), || unreachable!(), |_| unreachable!()),
-            PreRollState::Near { settled: 0, of: 2 }
+            PreRollState::Near {
+                settled: 0,
+                of: 2,
+                reach_owed: 0,
+                reach_of: 0
+            }
         );
         assert_eq!(
             p.decide(80.0, 1, (1, 20), || unreachable!(), |_| unreachable!()),
-            PreRollState::Near { settled: 1, of: 2 }
+            PreRollState::Near {
+                settled: 1,
+                of: 2,
+                reach_owed: 0,
+                reach_of: 0
+            }
         );
         assert_eq!(
             p.decide(120.0, 2, (2, 30), || chunks(4), |_| 0),

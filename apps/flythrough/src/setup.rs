@@ -471,10 +471,7 @@ fn ruins_world(args: &Args) -> (VoxelCoord, Pending) {
         args.residency.r_full,
         args.residency.r_lod,
     );
-    println!(
-        "{}",
-        crate::hud::mirror_sync_row(args.sync_time, args.flight.feed_max)
-    );
+    println!("{}", crate::hud::mirror_sync_row(args.sync_time));
     let streamer = Streamer::new(Arc::new(source), cfg);
     (
         spawn,
@@ -483,7 +480,7 @@ fn ruins_world(args: &Args) -> (VoxelCoord, Pending) {
             streamer,
             workers,
             spawn,
-            args.mirror_pack,
+            (args.mirror_pack, args.footprint()),
         ))),
     )
 }
@@ -743,7 +740,7 @@ fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
     let placed_at = source.spawn();
     let spawn = eye_voxel(args).unwrap_or(placed_at);
     let workers = args.workers.unwrap_or_else(default_workers);
-    let pack = args.mirror_pack;
+    let pack = (args.mirror_pack, args.footprint());
     let table = world_table(args, &scene);
     let world = World::new(&table);
     let cfg = StreamConfig {
@@ -758,10 +755,7 @@ fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
         args.residency.hysteresis,
         crate::window_side(args.residency)
     );
-    println!(
-        "{}",
-        crate::hud::mirror_sync_row(args.sync_time, args.flight.feed_max)
-    );
+    println!("{}", crate::hud::mirror_sync_row(args.sync_time));
     if args.castle {
         // The castle's prefabs build on a thread of their own, so the window, the device and
         // the first loading frame do not wait for them; the run joins it after the device.
@@ -799,7 +793,7 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
     let spawn = eye_voxel(args).unwrap_or_else(|| hills.spawn(args.outdoor.spawn).0);
     let trees = args.outdoor.trees();
     let workers = args.workers.unwrap_or_else(default_workers);
-    let pack = args.mirror_pack;
+    let pack = (args.mirror_pack, args.footprint());
     let world = World::new(&world_table(args, &materials(args)));
     let cfg = StreamConfig {
         residency: args.residency,
@@ -819,10 +813,7 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
         args.residency.r_full,
         args.residency.r_lod,
     );
-    println!(
-        "{}",
-        crate::hud::mirror_sync_row(args.sync_time, args.flight.feed_max)
-    );
+    println!("{}", crate::hud::mirror_sync_row(args.sync_time));
     let vines = args.outdoor.vines();
     let streamer = if trees == crate::trees::TreeDensity::None {
         if vines {
@@ -890,13 +881,18 @@ fn start_streaming(
     mut streamer: Streamer,
     workers: usize,
     spawn: VoxelCoord,
-    pack: svet_render::Packing,
+    (pack, footprint): (svet_render::Packing, svet_world::stream::Footprint),
 ) -> Streamed {
     let work = svet_render::bake::ChunkWork::new(world.materials());
     work.images().set_packing(pack);
     let images = work.images().clone();
-    streamer.set_prep(Some(Arc::new(work)));
+    streamer.set_prep(Some(Arc::new(ScopedPrep(work))));
     println!("{}", crate::hud::mirror_pack_row(pack));
+    streamer.set_priority(Some(footprint));
+    println!(
+        "streamer: reach first (the near chunks within {} dilated by a light reach of {})",
+        footprint.half, footprint.reach
+    );
     streamer.update(&[spawn]);
     (world, streamer, workers, images)
 }
@@ -965,6 +961,21 @@ pub fn flythrough(start: Instant, mut args: Args) -> Flythrough {
         failure,
         splash: None,
         switching: None,
+    }
+}
+
+/// The stream workers' per-chunk work ([`svet_render::bake::ChunkWork`]) under a profiler
+/// scope, so a dump reads a worker's time apart from the source's generation.
+struct ScopedPrep(svet_render::bake::ChunkWork);
+
+impl svet_world::stream::ChunkPrep for ScopedPrep {
+    fn prepare(
+        &self,
+        coord: svet_world::ChunkCoord,
+        chunk: &svet_world::layout::Chunk,
+    ) -> svet_world::stream::Prepared {
+        profiling::scope!("stream: prepare chunk");
+        self.0.prepare(coord, chunk)
     }
 }
 

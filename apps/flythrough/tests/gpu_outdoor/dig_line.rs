@@ -1644,7 +1644,7 @@ mod dig_line {
                     let src: Vec<String> = g
                         .src
                         .iter()
-                        .map(|(&(a, b), &m)| format!("{} -> {} {m}", defects::SOURCE_NAMES[usize::from(a.min(6))], defects::SOURCE_NAMES[usize::from(b.min(6))]))
+                        .map(|(&(a, b), &m)| format!("{} -> {} {m}", defects::SOURCE_NAMES[defects::source_slot(a)], defects::SOURCE_NAMES[defects::source_slot(b)]))
                         .collect();
                     let tri = |v: &[f64; 3]| format!("{:.4} / {:.4} / {:.4}", v[0] / n, v[1] / n, v[2] / n);
                     let _ = writeln!(

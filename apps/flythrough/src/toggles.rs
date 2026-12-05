@@ -688,6 +688,8 @@ pub static TOGGLES: &[Toggle] = &[
         "weights {}",
         m.lighting.light_weights.name()
     )),
+    media!("aerial", Lighting, |m| m.aerial_word(), |m, _| m.aerial ^=
+        true),
     lighting!("young filter", YoungFilter, |m| format!(
         "young {}",
         m.lighting.young_filter.name()
@@ -706,6 +708,12 @@ pub static TOGGLES: &[Toggle] = &[
         get: |m| format!("look {}", m.preset.name),
         flip: next_look,
     },
+    media!(
+        "mist",
+        Look,
+        |m| hud::mist_word(m.media.mist, m.sun_z()),
+        |m, _| { hud::next_mist(&mut m.media.mist) }
+    ),
     Toggle {
         press: Press::Menu,
         name: "far normal",
@@ -874,8 +882,8 @@ pub static TOGGLES: &[Toggle] = &[
         number: None,
         row: HudRow::Queue,
         get: |m| match m.queue.full_first {
-            Some(r) => format!("full-first {r}"),
-            None => "full-first off".to_owned(),
+            Some(r) => format!("full first {r}"),
+            None => "full first off".to_owned(),
         },
         flip: |m, _| {
             m.queue.full_first = match m.queue.full_first {
@@ -1063,6 +1071,16 @@ pub static TOGGLES: &[Toggle] = &[
         "key cover",
         |m| format!("key cover {}", m.lighting.key_cover.name()),
         |m| m.lighting.key_cover = m.lighting.key_cover.next()
+    ),
+    diag!(
+        "no record sky",
+        |m| crate::hud::no_record_words(&m.lighting),
+        |m| m.lighting.no_record_sky = m.lighting.no_record_sky.next()
+    ),
+    diag!(
+        "no record hold",
+        |m| crate::hud::no_record_words(&m.lighting),
+        |m| m.lighting.no_record_hold = m.lighting.no_record_hold.next()
     ),
     Toggle {
         press: Press::Menu,

@@ -484,3 +484,12 @@ under the plan's 192 MB cap (its projection about 125 MB). A giant broadleaf var
 on the brick-sparse builder. Not read: the near census and the far mirror under `biomes`
 (`world_budget` has no `--woods` arm). Every figure: [Plan 0122's readings log](../plans/logs/0122.md),
 Phases 1, 3 and 4.
+
+## The change feed: the index and the edit ring (Plan 0132)
+
+`world_budget --stream 16,24 --seed 1` (release, the cave's unbounded source, the outdoor
+residency): `feed: 57777 entries (0 gone), 0 ring, 7699684 bytes (7.34 MiB, 133.3 B an
+entry)` (68336a57). The hash map sits just past a doubling (114 688 slots), so the figure is
+its high side. With both caps full (4 096 `Gone` entries, 4 096 ring entries) about 8.3 MiB,
+by arithmetic. The per-chunk brick masks it replaced held about 1.0 MiB at the same residency
+(arithmetic). Against section 3's 4 GB of RAM: 0.2 %.

@@ -581,7 +581,7 @@ mod flicker {
                 let px = region.iter().filter(|&&r| r).count();
                 // The pairs ending at N .. N + 4.
                 let (mut over, mut cast, mut seed, mut age0) = (0u64, 0u64, 0u64, 0u64);
-                let mut words = [0u64; 7];
+                let mut words = [0u64; support::defects::SOURCE_WORDS];
                 for e in MEAN_FRAMES..MEAN_FRAMES + 5 {
                     let (a, (sh, pair)) = (&shots[e - 1].0, &shots[e]);
                     for i in (0..n_px).filter(|&i| region[i]) {
@@ -593,7 +593,7 @@ mod flicker {
                         cast += u64::from(sh.cast[g]);
                         seed += u64::from((pair[g][3] - 8.0).abs() < 0.5);
                         age0 += u64::from(sh.age[g] < 0.5);
-                        words[usize::from(sh.source[g]).min(6)] += 1;
+                        words[support::defects::source_slot(sh.source[g])] += 1;
                     }
                 }
                 let pc = |v: u64| 100.0 * v as f64 / over.max(1) as f64;
@@ -1813,7 +1813,7 @@ mod flicker {
                         let class = if lv * (ratio - 1.0).abs() > f32::from(bar) {
                             "exposure".to_string()
                         } else if sa != sb {
-                            format!("switch {}>{}", SOURCE_NAMES[usize::from(sa).min(6)], SOURCE_NAMES[usize::from(sb).min(6)])
+                            format!("switch {}>{}", SOURCE_NAMES[support::defects::source_slot(sa)], SOURCE_NAMES[support::defects::source_slot(sb)])
                         } else {
                             let ds = (pb.stored[g] - pa.stored[g] * ratio).abs();
                             let dd = (pb.direct[g] - pa.direct[g] * ratio).abs();
@@ -1833,7 +1833,7 @@ mod flicker {
                         } else {
                             "steady"
                         };
-                        let tl = format!("{} {t}", SOURCE_NAMES[usize::from(sb).min(6)]);
+                        let tl = format!("{} {t}", SOURCE_NAMES[support::defects::source_slot(sb)]);
                         *trans.entry((tl, wall)).or_default() += 1;
                     }
                     per_pair.push(c);

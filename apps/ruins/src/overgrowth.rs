@@ -97,9 +97,14 @@ pub fn tufts(foliage: MaterialId) -> (PrefabRegistry, [u64; 3]) {
     (table, ids)
 }
 
-/// Whether `m` is ground the overgrowth grows on: stone or sand.
+/// Whether `m` is ground the overgrowth grows on: rock or sand.
 fn ground(rows: &Rows, m: MaterialId) -> bool {
-    m == rows.stone || m == rows.sand
+    rows.is_rock(m) || m == rows.sand
+}
+
+/// Whether `present` holds a rock row.
+fn has_rock(rows: &Rows, present: Present) -> bool {
+    present.has(rows.stone) || rows.rock.iter().any(|&r| present.has(r))
 }
 
 /// Pass 1: moss on open tops, spills under mossed lips, tufts anchored on mossed tops.
@@ -187,7 +192,7 @@ impl Decoration for Moss {
 
     /// No moss, spill or tuft without air over ground, and stone or sand for the ground.
     fn skips(&self, present: Present) -> bool {
-        !present.has(AIR) || !(present.has(self.rows.stone) || present.has(self.rows.sand))
+        !present.has(AIR) || !(has_rock(&self.rows, present) || present.has(self.rows.sand))
     }
 
     fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
@@ -229,7 +234,7 @@ impl Decoration for Moss {
     }
 }
 
-/// Pass 2: stain on stone faces under moss.
+/// Pass 2: stain on rock faces under moss.
 #[derive(Clone, Copy, Debug)]
 pub struct Stain {
     rows: Rows,
@@ -256,12 +261,12 @@ impl Decoration for Stain {
 
     /// No stain without stone, the air across its face and the moss above it together.
     fn skips(&self, present: Present) -> bool {
-        !(present.has(AIR) && present.has(self.rows.stone) && present.has(self.rows.moss))
+        !(present.has(AIR) && has_rock(&self.rows, present) && present.has(self.rows.moss))
     }
 
     fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         let m = n.material();
-        if m != self.rows.stone || !SIDES.iter().any(|&[x, y]| n.get([x, y, 0]) == AIR) {
+        if !self.rows.is_rock(m) || !SIDES.iter().any(|&[x, y]| n.get([x, y, 0]) == AIR) {
             return m;
         }
         let at = n.at().0;

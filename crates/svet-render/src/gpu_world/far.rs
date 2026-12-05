@@ -187,8 +187,8 @@ impl GpuWorld {
         for k in 1..=levels.min(svet_world::lod::CLIP_LEVELS) {
             let li = usize::from(k) - 1;
             let span = 64i64 << k;
-            let centre = focus.0.map(|v| i64::from(v).div_euclid(span) as i32);
-            min[li] = centre.map(|c| c - r);
+            let center = focus.0.map(|v| i64::from(v).div_euclid(span) as i32);
+            min[li] = center.map(|c| c - r);
             let mut table = vec![ABSENT; cube];
             for at in world.clip_coords().into_iter().filter(|c| c.level == k) {
                 let rel = [0, 1, 2].map(|a| at.chunk.0[a] - min[li][a]);
