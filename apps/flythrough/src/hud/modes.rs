@@ -138,6 +138,10 @@ pub struct Modes {
     pub drift_amount: f32,
     /// The bloom's settings (`--bloom` and its knobs; the menu's `bloom` entry), on the look row.
     pub bloom: crate::cli::settings::BloomArgs,
+    /// The aerial perspective (`--aerial` and its entry), a render setting, on the lighting row.
+    pub aerial: bool,
+    /// The sky's haze (on with `--aerial`) and mist (`--mist` and its entry), on the lighting row.
+    pub media: super::media::Media,
     /// `--dump-black` is on: the line names `dump black` after the sky's words.
     pub(crate) dump_black: bool,
     /// `--vines on` on the outdoor hills: the line names `vines on` after the sky's words.
@@ -296,27 +300,6 @@ pub enum HudRow {
     Mirror,
 }
 
-/// The mirror's packing row of the HUD and the banner: `mirror pack inline` or
-/// `mirror pack workers`.
-pub fn mirror_pack_row(p: svet_render::Packing) -> String {
-    format!("mirror pack {}", p.name())
-}
-
-/// The streamed mirror's sync budget in the start-up banner (`--sync-ms`):
-/// `mirror sync 6 ms a frame`, or `mirror sync unbudgeted` under `--sync-ms 0`.
-pub fn mirror_sync_row(t: Option<std::time::Duration>) -> String {
-    match t {
-        Some(d) => format!("mirror sync {} ms a frame", d.as_millis()),
-        None => "mirror sync unbudgeted".to_owned(),
-    }
-}
-
-/// The bake thread's apply cap in the start-up banner (`--apply-mib`):
-/// `bake apply 2 MiB a frame`.
-pub fn bake_apply_row(mib: usize) -> String {
-    format!("bake apply {mib} MiB a frame")
-}
-
 impl HudRow {
     pub const ALL: [Self; 8] = [
         Self::Look,
@@ -366,6 +349,8 @@ impl Modes {
             leaf_shadow: crate::LeafShadow::default(),
             color: svet_render::settings::ColorLayers::default(),
             bloom: crate::cli::settings::BloomArgs::of(&svet_render::RenderSettings::default()),
+            aerial: svet_render::RenderSettings::default().aerial,
+            media: super::media::Media::default(),
             color_rows: Vec::new(),
             speckle: None,
             drift_amount: crate::PRESET_DRIFT_AMOUNT,
@@ -593,21 +578,20 @@ impl Modes {
         }
     }
 
-    /// The auto symmetric preset `Q` passes through, with the start's metering and ceiling.
+    /// The auto symmetric preset `Q` passes through: its key, floor and time constants over
+    /// the start's auto (metering, ceiling, anchor, highlight, rate and strength kept).
     fn symmetric(&self) -> svet_render::exposure::AutoExposure {
+        let s = Adaptation::Symmetric.preset();
+        let (key, min, cone_floor) = (s.key, s.min, s.cone_floor);
+        let (tau_light, tau_cone, tau_rod) = (s.tau_light, s.tau_cone, s.tau_rod);
         svet_render::exposure::AutoExposure {
-            metering: self.auto.1.metering,
-            max: self.auto.1.max,
-            sky_anchor_ev: self.auto.1.sky_anchor_ev,
-            compensation_ev: self.auto.1.compensation_ev,
-            sky_anchor_share: self.auto.1.sky_anchor_share,
-            sky_anchor_floor: self.auto.1.sky_anchor_floor,
-            sky_around_tau: self.auto.1.sky_around_tau,
-            sky_anchor_lift: self.auto.1.sky_anchor_lift,
-            highlight_percentile: self.auto.1.highlight_percentile,
-            highlight_max_pull_ev: self.auto.1.highlight_max_pull_ev,
-            rate_ev_s: self.auto.1.rate_ev_s,
-            ..Adaptation::Symmetric.preset()
+            key,
+            min,
+            cone_floor,
+            tau_light,
+            tau_cone,
+            tau_rod,
+            ..self.auto.1
         }
     }
 
@@ -733,73 +717,6 @@ impl Modes {
         self.banner_at = now_ms;
     }
 
-    /// The exposure's mode in words, as the banner and the exposure row name it: `auto eye`,
-    /// `auto symmetric`, `auto instant` or `manual`.
-    pub fn exposure_mode(&self) -> String {
-        let mut out = String::new();
-        self.write_exposure_mode(&mut out);
-        out
-    }
-
-    /// Appends [`Modes::exposure_mode`]'s words to `out`.
-    pub fn write_exposure_mode(&self, out: &mut String) {
-        match self.lighting.exposure {
-            svet_render::exposure::Exposure::Manual(_) => out.push_str("manual"),
-            svet_render::exposure::Exposure::Auto(a) if a == self.auto.1 => {
-                out.push_str("auto ");
-                out.push_str(self.auto.0.name());
-            }
-            svet_render::exposure::Exposure::Auto(_) => out.push_str("auto symmetric"),
-        }
-    }
-
-    /// The exposure row: the mode, the exposure in EV, the metered scene, and in auto the
-    /// exposure the meter settles at.
-    pub fn exposure_row(&self) -> ExposureRow {
-        let mut row = ExposureRow::default();
-        self.fill_exposure_row(&mut row);
-        row
-    }
-
-    /// Writes [`Modes::exposure_row`] into `row` in place, reusing its mode's string.
-    pub fn fill_exposure_row(&self, row: &mut ExposureRow) {
-        let scene = self.readout.filter(|r| !r.held).map(|r| r.metered_log2);
-        row.mode.clear();
-        self.write_exposure_mode(&mut row.mode);
-        row.ev = self.exposure_ev();
-        row.scene_ev = scene;
-        let ceiling = self.readout.map(|r| r.ceiling).filter(|&c| c > 0.0);
-        (row.target_ev, row.ceiling) = match self.lighting.exposure {
-            svet_render::exposure::Exposure::Auto(a) => {
-                let c = ceiling.unwrap_or(a.max);
-                (
-                    scene.map(|t| a.exposure_under(f64::from(t), c).log2() as f32),
-                    Some((c.log2(), a.sky_anchor_ev.filter(|_| self.sky))),
-                )
-            }
-            svet_render::exposure::Exposure::Manual(_) => (None, None),
-        };
-        (row.sky_share, row.floor_share) = match row.ceiling {
-            Some((_, Some(_))) => self
-                .readout
-                .filter(|r| r.ceiling > 0.0)
-                .map_or((None, None), |r| (Some(r.sky_share), Some(r.sky_floor))),
-            _ => (None, None),
-        };
-        row.lift = match (row.ceiling, self.lighting.exposure) {
-            (Some((_, Some(_))), svet_render::exposure::Exposure::Auto(a)) => {
-                Some(a.sky_anchor_lift)
-            }
-            _ => None,
-        };
-        row.highlight = match self.lighting.exposure {
-            svet_render::exposure::Exposure::Auto(a) if a.highlight_percentile > 0.0 => {
-                self.readout.and_then(|r| r.highlight).map(f32::log2)
-            }
-            _ => None,
-        };
-    }
-
     /// The light's resolution and its filters in words, as the aliasing row names them:
     /// `store read face, weights normal, lighting half`.
     pub fn write_filter_words(&self, out: &mut String) {
@@ -844,6 +761,7 @@ impl Modes {
         if self.sky {
             self.clock.write_words(out);
             let _ = write!(out, ", sky rays {}, ", l.sky_rays);
+            super::media::write_media_words(out, self.aerial, &self.media, self.sun_z());
             out.push_str(self.leaf_shadow.words());
             self.write_key_far(out);
             self.write_no_record(out);
@@ -881,12 +799,8 @@ impl Modes {
                 out.push_str("vines on, ");
             }
             if let svet_render::exposure::Exposure::Auto(a) = l.exposure {
-                match a.sky_anchor_ev {
-                    None => out.push_str("sky anchor none, "),
-                    Some(n) if n != svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_EV => {
-                        let _ = write!(out, "sky anchor {n}, ");
-                    }
-                    Some(_) => {}
+                if let Some(n) = a.sky_anchor_ev {
+                    let _ = write!(out, "sky anchor {n}, ");
                 }
                 if a.sky_anchor_ev.is_some()
                     && a.sky_anchor_share
@@ -922,20 +836,18 @@ impl Modes {
                 }
             }
         }
-        if let svet_render::exposure::Exposure::Auto(a) = l.exposure
-            && a.rate_ev_s != svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S
-        {
-            let _ = write!(out, "exposure rate {} EV/s, ", a.rate_ev_s);
+        if let svet_render::exposure::Exposure::Auto(a) = l.exposure {
+            if a.rate_ev_s != svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S {
+                let _ = write!(out, "exposure rate {} EV/s, ", a.rate_ev_s);
+            }
+            if a.strength != svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_STRENGTH {
+                let _ = write!(out, "exposure strength {}, ", a.strength);
+            }
         }
         if let svet_render::exposure::Exposure::Auto(a) = l.exposure
-            && a.highlight_percentile
-                != svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_HIGHLIGHT
+            && a.highlight_percentile > 0.0
         {
-            if a.highlight_percentile > 0.0 {
-                let _ = write!(out, "exposure highlight {}, ", a.highlight_percentile);
-            } else {
-                out.push_str("exposure highlight off, ");
-            }
+            let _ = write!(out, "exposure highlight {}, ", a.highlight_percentile);
         }
         self.write_diag(out);
         let _ = write!(
@@ -1182,6 +1094,7 @@ impl std::fmt::Display for LampWords {
     }
 }
 
+mod exposure;
 mod sky_words;
 pub(crate) use sky_words::no_record_words;
 #[cfg(test)]

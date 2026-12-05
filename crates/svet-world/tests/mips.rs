@@ -96,12 +96,14 @@ fn a_uniform_chunk_has_only_uniform_mip_bricks() {
 
 #[test]
 fn the_carved_sphere_leaves_410_32_and_0_air_cells() {
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
         &UniformSource(3),
         &test_table(),
-    );
-    let r = world
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let r = writer
         .apply(&EditOp::sphere(
             center_of_voxel([32, 32, 32]),
             10 * FIXED_ONE,

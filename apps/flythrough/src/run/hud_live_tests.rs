@@ -188,6 +188,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     }
     a.set_color_layers(s.color);
     a.look.bloom = crate::cli::settings::BloomArgs::of(s);
+    a.look.aerial = s.aerial;
     a.light_cap = s.light_cap;
     let b = &mut a.bake;
     b.budget = s.bake.budget;

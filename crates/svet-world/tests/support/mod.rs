@@ -122,23 +122,33 @@ pub fn ball(center: [i32; 3], r2: i32) -> Vec<ChunkCoord> {
     v
 }
 
-/// The solid material-3 world after the radius-10 carve at the origin.
-pub fn carved_world() -> World {
-    let world = solid3_world();
-    world
+/// The solid material-3 world after the radius-10 carve at the origin, for a test that reads it.
+pub fn carved_world() -> std::sync::Arc<World> {
+    std::sync::Arc::clone(carved_writer().world())
+}
+
+/// [`carved_world`]'s writer, for a test that edits it further.
+pub fn carved_writer() -> WorldWriter {
+    carved_writer_with(WorldLimits::DEFAULT)
+}
+
+/// [`carved_writer`] on a world under `limits` (set before the carve, which is inside them).
+pub fn carved_writer_with(limits: WorldLimits) -> WorldWriter {
+    let (mut writer, _residency) = solid3_world().with_limits(limits).into_writer();
+    writer
         .apply(&EditOp::sphere(
             center_of_voxel([0, 0, 0]),
             10 * FIXED_ONE,
             Mode::Carve,
         ))
         .unwrap();
-    world
+    writer
 }
 
-/// What [`reference_apply`] says `World::apply` must do with one op.
+/// What [`reference_apply`] says `WorldWriter::apply` must do with one op.
 #[derive(Debug)]
 pub struct Expected {
-    /// The result or error `World::apply` must return.
+    /// The result or error `WorldWriter::apply` must return.
     pub result: Result<EditResult, EditError>,
     /// The op's inclusive voxel bounds; `None` for an empty shape.
     pub bounds: Option<([i64; 3], [i64; 3])>,
@@ -163,10 +173,10 @@ fn reference_target(mode: Mode, old: MaterialId, table: &MaterialTable) -> Optio
     (new != old).then_some(new)
 }
 
-/// A brute-force model of `World::apply`: every voxel centre in the shape's voxel bounds is
+/// A brute-force model of `WorldWriter::apply`: every voxel centre in the shape's voxel bounds is
 /// tested with `Shape::contains`, the mode is applied by a direct `MaterialTable` lookup, and
 /// the op fails on the least non-resident chunk holding an inside centre. Reads `world` one
-/// voxel at a time and never calls `World::apply`.
+/// voxel at a time and never calls `WorldWriter::apply`.
 pub fn reference_apply(world: &World, op: &EditOp) -> Expected {
     let Some((lo, hi)) = op.shape.voxel_bounds() else {
         return Expected {
@@ -249,4 +259,17 @@ pub fn materials_in(world: &World, lo: [i64; 3], hi: [i64; 3]) -> Vec<Option<Mat
         }
     }
     out
+}
+
+/// `world` behind its residency handle: the world its readers share and the handle a
+/// streamer polls through. The writer is dropped, so the world takes no edit; a test that
+/// edits takes [`resident_writer`].
+pub fn resident(world: World) -> (std::sync::Arc<World>, svet_world::Residency) {
+    let (_, res) = world.into_writer();
+    (std::sync::Arc::clone(res.world()), res)
+}
+
+/// `world`'s writer and its residency handle, for a test that edits a streamed world.
+pub fn resident_writer(world: World) -> (WorldWriter, svet_world::Residency) {
+    world.into_writer()
 }

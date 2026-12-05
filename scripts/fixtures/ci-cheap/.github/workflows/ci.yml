@@ -1,0 +1,35 @@
+# Seeded workflow for scripts/ci-cheap.mjs: scripts/fixtures/README.md lists what each step is for.
+name: CI
+
+env:
+  SEEDED_GLOBAL: from-workflow
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Passes
+        run: node scripts/pass.mjs
+      - name: Fails
+        run: node scripts/fail.mjs
+      - name: Reads its env
+        run: node scripts/env.mjs
+        env:
+          SEEDED_STEP: from-step
+          SEEDED_OS: ${{ runner.os == 'Nowhere' && 'matched' || 'unmatched' }}
+      - name: Script tests
+        run: node --test "scripts/*.test.mjs"
+      - name: Another OS only
+        if: runner.os == 'Nowhere'
+        run: node scripts/fail.mjs
+      - name: A manual run only
+        if: github.event_name == 'workflow_dispatch'
+        run: node scripts/fail.mjs
+      - name: Gate tier
+        shell: bash
+        run: |
+          set -o pipefail
+          node scripts/fail.mjs
+      - run: cargo nextest run --workspace
+      - run: cargo fmt --all --check

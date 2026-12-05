@@ -26,6 +26,9 @@ fn level() -> (World, CaveSource) {
     )
 }
 
+/// The level's chunks: 3200.
+const LEVEL_CHUNK_COUNT: usize = (LEVEL_CHUNKS[0] * LEVEL_CHUNKS[1] * LEVEL_CHUNKS[2]) as usize;
+
 /// The reservation the level's mirrors make: 256 MiB.
 const LEVEL_BUDGET: u64 = 256 << 20;
 
@@ -186,11 +189,16 @@ fn syncs_past_one_belt_chunk_build_the_same_mirror() {
 
     // A second world: the first one's dirty bits were taken by the unbudgeted sync.
     let (world, _) = level();
+    // The claim is the belt's staging, so the budgeted mirror pulls the whole feed at once:
+    // under a pull budget below the resident count a sync ranks only what it has pulled
+    // (ADR-0106 rule 3), and the slots go out in another order. The by-position equality
+    // under the default pull is `compare_mirrors`' (svet-render's `gpu_mirror_two_views`).
     let mut gpu = GpuWorld::with_config(
         &device,
         &queue,
         GpuWorldConfig {
             sync_budget_bytes: BUDGET,
+            pull_max: 2 * LEVEL_CHUNK_COUNT,
             ..level_config(&world)
         },
     );

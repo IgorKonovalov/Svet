@@ -12,8 +12,9 @@ use svet_world::*;
 
 /// A server on a fresh `solid3_world()` with one attached shared client.
 fn session(logic: Box<dyn Logic>, seed: u64) -> (Server, Client) {
-    let world = Arc::new(solid3_world());
-    let mut server = Server::new(world.clone(), logic, seed);
+    let (writer, _) = solid3_world().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut server = Server::new(writer, logic, seed);
     let (near, far) = mem_pair();
     assert_eq!(server.attach(far), 0);
     (server, Client::shared(world, near))
@@ -52,11 +53,13 @@ impl Logic for Probe {
 #[test]
 fn host_queries_answer_from_the_server_world() {
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let world = Arc::new(solid3_world());
-    let server = Server::new(world.clone(), Box::new(Probe(seen.clone())), 0);
+    let (writer, _) = solid3_world().into_writer();
+    let world = Arc::clone(writer.world());
+    let server = Server::new(writer, Box::new(Probe(seen.clone())), 0);
 
-    let reference = solid3_world();
-    let r = reference.apply(&EditOp::sphere(
+    let (mut reference_writer, _residency) = solid3_world().into_writer();
+    let reference = std::sync::Arc::clone(reference_writer.world());
+    let r = reference_writer.apply(&EditOp::sphere(
         center_of_voxel([0, 0, 0]),
         10 * FIXED_ONE,
         Mode::Carve,
@@ -133,9 +136,10 @@ fn echo_logic_applies_inputs_in_order_and_resimulates_to_equal_bytes() {
         assert_eq!(e.bytes, op_bytes(carves[i]));
     }
 
-    let fresh = Arc::new(solid3_world());
+    let (fresh_writer, _) = solid3_world().into_writer();
+    let fresh = Arc::clone(fresh_writer.world());
     let ops = Server::resimulate(
-        fresh.clone(),
+        fresh_writer,
         Box::new(EchoLogic),
         0,
         &PrefabRegistry::new(),
@@ -187,9 +191,10 @@ fn seeded_logic_resimulates_from_its_seed_and_a_different_seed_differs() {
         .collect();
     assert_eq!(logic, want);
 
-    let same = Arc::new(solid3_world());
+    let (same_writer, _) = solid3_world().into_writer();
+    let same = Arc::clone(same_writer.world());
     let ops7 = Server::resimulate(
-        same.clone(),
+        same_writer,
         Box::new(SeededLogic::default()),
         7,
         &PrefabRegistry::new(),
@@ -199,9 +204,10 @@ fn seeded_logic_resimulates_from_its_seed_and_a_different_seed_differs() {
     assert_eq!(ops7.encode(), server.ops().encode());
     assert_eq!(same.voxel_hash(), server.world().voxel_hash());
 
-    let other = Arc::new(solid3_world());
+    let (other_writer, _) = solid3_world().into_writer();
+    let other = Arc::clone(other_writer.world());
     let ops8 = Server::resimulate(
-        other.clone(),
+        other_writer,
         Box::new(SeededLogic::default()),
         8,
         &PrefabRegistry::new(),
@@ -263,9 +269,9 @@ fn a_refused_host_apply_is_announced_not_logged_and_returned_to_the_logic() {
     );
 
     // Re-simulation reproduces the gap the refused op left.
-    let fresh = Arc::new(solid3_world());
+    let (fresh_writer, _) = solid3_world().into_writer();
     let ops = Server::resimulate(
-        fresh,
+        fresh_writer,
         Box::new(EchoLogic),
         0,
         &PrefabRegistry::new(),
@@ -387,9 +393,10 @@ fn submitted_ops_interleave_with_the_logic_and_resimulate_to_equal_bytes() {
     assert_eq!(first_logic.len(), 1, "{first_logic:?}");
     assert_eq!(first_logic[0].0, 2);
 
-    let fresh = Arc::new(solid3_world());
+    let (fresh_writer, _) = solid3_world().into_writer();
+    let fresh = Arc::clone(fresh_writer.world());
     let ops = Server::resimulate(
-        fresh.clone(),
+        fresh_writer,
         Box::new(EchoLogic),
         0,
         &PrefabRegistry::new(),
@@ -400,9 +407,10 @@ fn submitted_ops_interleave_with_the_logic_and_resimulate_to_equal_bytes() {
     assert_eq!(fresh.voxel_hash(), server.world().voxel_hash());
 
     // Without the boundary the submitted ops are lost and the world differs.
-    let fresh = Arc::new(solid3_world());
+    let (fresh_writer, _) = solid3_world().into_writer();
+    let fresh = Arc::clone(fresh_writer.world());
     Server::resimulate(
-        fresh.clone(),
+        fresh_writer,
         Box::new(EchoLogic),
         0,
         &PrefabRegistry::new(),
@@ -466,9 +474,10 @@ fn submissions_at_tick_0_after_init_ops_and_a_refused_only_tick_resimulate() {
         ]
     );
 
-    let fresh = Arc::new(solid3_world());
+    let (fresh_writer, _) = solid3_world().into_writer();
+    let fresh = Arc::clone(fresh_writer.world());
     let ops = Server::resimulate(
-        fresh.clone(),
+        fresh_writer,
         Box::new(InitThenEcho),
         0,
         &PrefabRegistry::new(),

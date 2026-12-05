@@ -42,9 +42,17 @@ and tests nobody reads), the build's time and files (profiles, debug info, test 
 examples, the `target/` size per lane), and the documentation's length (plans, logs, ADRs, the
 skills). Each writes numbered owner questions with a recommended answer and the net lines.
 
-### The world's write capability and change feed (owner, 2026-12-03)
+### A read-only chunk handle: the last write path past the world's writer (Plan 0132 close, 2026-12-05)
 
-Taken by [ADR-0106](adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) (proposed 2026-12-03; owner answered Q1, Q2, Q4, Q5 (a) and reopened Q3, amended the same day to a change feed coalesced per chunk for sustained fast flight; the owner accepts that direction, 2026-12-03); its plan is [Plan 0132](plans/0132-the-worlds-writer-and-a-change-cursor-per-reader-sustained-fast-flight-without-a-pile-up.md) (drafted 2026-12-03), before the runtime-layer plan (0129).
+ADR-0106 (accepted at Plan 0132's close, its Outcome) moved every edit entry point onto
+`WorldWriter`, and one path past it remains: `ChunkStore::get` hands any `&World` holder an
+`Arc<RwLock<Chunk>>`, and `.write()` with the public `Chunk::set_brick` changes voxels that no
+reader's change cursor ever reports (the dirty bit that used to catch it is gone).
+`gpu_mirror_schedule`'s `a_brick_written_outside_the_feed_fails_naming_it` writes through it on
+purpose. `set_brick` stays public, since a `WorldSource` fills a fresh chunk with it. **What it
+takes:** `get` returning a read guard or a read-only handle (the mirror, the bake thread and the
+queries read through it; a wide signature change), the test's planted write behind
+`test-support`. **Pick up:** with Plan 0129, which composes the writer and the readers.
 
 ### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
 
@@ -213,7 +221,9 @@ Plan 0093's hero candidate 9 (20 m above the forest at sunset, lamp off; command
 `docs/plans/logs/0093.md`): a black band across the width between canopy top and sky. Unread:
 the residency's edge, the far normal's band, the fog's lower bound, the sky's horizon term.
 **What it takes:** the still, the same pose at noon and with `--far-normal` off, a strip across
-the band. **Pick up:** with Plan 0033's render half.
+the band. **Pick up:** with Plan 0033's render half. **2026-12-05:** the owner saw a black band
+below the horizon over the ruins' carved canyon too (Plan 0123's second canyon window, its
+readings log); read both scenes in the same strip.
 
 ### A mip by majority can drop a roof one or two voxels thick
 
@@ -464,7 +474,27 @@ budget uploads more chunks a sync and the frame is no faster. Left: Phase 2 (a)'
 a throughput item (source under the lane's `live/p2-reverted/`); the stream refocus applied on
 the workers (`poll` writes `ResidencyPlan`'s `in_flight` and `wanted_since`: a threading change
 in `svet-world`, an ADR and a plan; scopes inside `svet-world` would reverse ADR-0077, an owner
-question). **Pick up:** with the next streaming plan after Plan 0124.
+question). **Pick up:** the throughput item with Plan 0135; the refocus on the workers is its
+arm W's stop.
+
+### Fast flight outruns generation (owner's window, 2026-12-05)
+
+Taken by [Plan 0135](plans/0135-generation-that-keeps-up-with-fast-flight.md) (ADR-0111): the
+window, the code reading and the measurement brief are in `docs/plans/logs/0132.md`, "Phase 8:
+the window and the architect's reading". This entry leaves when Plan 0135 closes.
+
+### The streamed mirror uploads a fraction of what a fast flight lands (2026-12-04)
+
+Plan 0132 Phase 7, base and tip alike, loaded readings (`docs/plans/logs/0132.md`, "Phase 7: the
+architect's reading"): at `--glide 120` and `300` over the outdoor hills a sync uploads 4 chunks
+at the median on the RTX (default profile) and 12 on the RENOIR (Portable) while thousands
+become resident a second, so the mirror's pending set runs toward the resident count, every
+glide's frames sit over section 2's lines (16.6 and 33.3 ms), and a 50-chunk jump lands in view
+after 66 s (RTX) and 36 s (RENOIR) against 10 and 30 s. Plan 0132 only keeps the feed out of
+the way. **What it takes:** the upload's cost per chunk (`alloc` near 1.5 ms a chunk on the
+default profile), fewer chunks made resident before they can be seen, or both; a quiet reading
+first. **Pick up:** Plan 0135's Phase 4 reads it beside its generation fix and keeps or drops
+this entry.
 
 ## World, streaming and structures
 
@@ -493,6 +523,15 @@ biasing a site's kind; Plan 0114's ruin sites on `Regions`; a consumer-side cach
 if giants push the first frame past 3 s; a size weight per region kind (some kinds larger, as
 Minecraft's snow biomes run larger than its deserts). Grass per region is Plan 0127's. **Pick
 up:** by the owner's word.
+
+### The carved canyon's rock reads less red than the reference (owner, 2026-12-05)
+
+At Plan 0123's second canyon window the owner took the carved canyon ("so much better, still
+need work") and found its rock beds less red than their reference photos
+(`docs/references/local/canyon/`). The bed rows are `apps/ruins/assets/materials.txt`'s
+`rock-*` rows, drawn per seed by the basin's bed table. **What it takes:** the reference beside a
+still of the `overlook` and `canyon` shots at noon, then the rows' colours tuned at a window.
+**Pick up:** with Plan 0114's next phase or any look pass over the ruins.
 
 ### Rivers and lakes by drainage at generation (2026-12-02)
 
@@ -597,8 +636,11 @@ owner's glance at the page on GitHub; the Tracy still (`manual`); the `hud` stil
 `shots.json`, after the ore beacons or tall grass give a better scene (the banner shows the
 dropped Plan 0081 grass). **`castle` over its tolerance after Plan 0128** (the close's `--check`
 at v0.95.0, 2026-12-04: cell share 0.003142 against 0.003, load1 6.72 at the hold; the sky
-anchor's floor moved to 1/16, or noise at the margin: re-shoot it, or read its noise set; Plan 0124's close read 0.003230 on 2026-12-05, every other judged entry within).
-**Pick up:** the next re-shoot, before a release tag. Long form in the archive.
+anchor's floor moved to 1/16, or noise at the margin; Plan 0124's close read 0.003230 on
+2026-12-05, every other judged entry within): taken by Plan 0035's brief 5g, which re-shoots
+every row `--check` names when it adds the dawn stills (owner, 2026-12-05: a sunrise and a
+misty forest). **Pick up:** the rest with the next re-shoot, before a release tag. Long form in
+the archive.
 
 ### Plan 0090 owes a stamp scene and a reading of the key mean's fade-in (2026-11-18)
 

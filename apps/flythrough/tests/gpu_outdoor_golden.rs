@@ -1,6 +1,7 @@
 //! Plan 0032's goldens: the sky of an empty world at noon, sunset and night, the outdoor
 //! hills of seed 1 at noon, sunset and night and in the cave mouth, the forest at sunset, and
-//! (Plan 0095) the forest at 15:00 under ADR-0079's key light, each at the testbed's picks
+//! (Plan 0095) the forest at 15:00 under ADR-0079's key light, (Plan 0035) the hills at dawn
+//! under the media's defaults, each at the testbed's picks
 //! (both bodies at `daylight::BODY_RADIUS_DEG`, one sky ray, the half lighting tier, the
 //! outdoor auto exposure, `--trees sparse` at `LEAF_FILL` unless a test names another).
 //! Lavapipe, 320 x 180, blessed with `SVET_BLESS=1`.
@@ -496,6 +497,51 @@ fn planted_biomes_golden() {
     }
     let img = svet_render::debug::read_rgba8(&grove.device, &grove.queue, frame.target());
     support::assert_golden_ssim("planted_biomes.png", &img, 0.98);
+}
+
+/// Plan 0035 brief 5f bar 1 (ADR-0030): `media_dawn.png`, the `outside` spawn facing the mouth
+/// and the sun at 06:30 over the chunks within 2 of the spawn's (1 in z), under the media's
+/// defaults (the aerial perspective on, `flythrough::hud::Media::default()`: the haze at x1000
+/// and the dawn mist, scaled by the sun's height), no bake, 16 frames, matches the bless within
+/// the harness floor (`assert_golden`: at most 0.1 % of pixels off by more than 2/255); the same
+/// frame with the aerial perspective off differs from the bless in more than that floor, so the
+/// golden shows the media.
+#[test]
+fn media_dawn_golden() {
+    let Some(mut h) = Hills::new(Spawn::Outside, TreeDensity::Sparse, 2) else {
+        return;
+    };
+    let camera = h.camera();
+    let dawn = at([6, 30]);
+    let sun = dawn.sky(BASE_Z as f32).sun.direction;
+    let mut image = |aerial: bool| {
+        let mut frame = h.frame(dawn, |l| l);
+        frame.set_sky(Some(
+            flythrough::hud::Media::default().on(dawn.sky(BASE_Z as f32)),
+        ));
+        let mut s = frame.settings();
+        s.aerial = aerial;
+        frame.apply_settings(&s);
+        for _ in 0..16 {
+            frame.render_once(&h.gpu, &camera, &LightSettings::default());
+        }
+        svet_render::debug::read_rgba8(&h.device, &h.queue, frame.target())
+    };
+    let (on, off) = (image(true), image(false));
+    let f = fraction_differing(&off, &on, 2);
+    println!(
+        "media dawn: sun {sun:?}, camera forward {:?}; aerial off against on: {:.2} % of pixels differ by more than 2/255",
+        camera.basis().0,
+        f * 100.0
+    );
+    assert_golden("media_dawn.png", &on);
+    let (golden, _, _) = support::read_png(&support::golden_path("media_dawn.png"));
+    let f = fraction_differing(&off, &golden, 2);
+    assert!(
+        f > 0.001,
+        "aerial off against the bless: {:.4} %",
+        f * 100.0
+    );
 }
 
 mod reading {

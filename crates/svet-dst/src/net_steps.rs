@@ -197,9 +197,10 @@ impl<'a> NetRunner<'a> {
     /// draws seeded from it too, and the three clients attached.
     pub fn new(start: &'a Start, logic_seed: u64, plant: Option<Arm>) -> Self {
         let (prefabs, ids) = start.registry();
-        let world = Arc::new(start.world());
+        let (writer, _) = start.world().into_writer();
+        let world = Arc::clone(writer.world());
         let mut server = Server::with_prefabs(
-            Arc::clone(&world),
+            writer,
             prefabs.clone(),
             Box::new(DstLogic::default()),
             logic_seed,
@@ -561,7 +562,7 @@ impl<'a> NetRunner<'a> {
             Err(e) => return fail(format!("the log file does not decode: {e}")),
         };
         let again = Server::resimulate(
-            Arc::new(start.world()),
+            start.world().into_writer().0,
             Box::new(DstLogic::default()),
             self.logic_seed,
             &back.prefabs,
@@ -581,9 +582,9 @@ impl<'a> NetRunner<'a> {
                 b.get(i).map(|e| (e.tick(), e.seq()))
             ));
         }
-        let fresh = start.world();
+        let (mut fresh, _) = start.world().into_writer();
         let _ = fresh.replay(&back.ops, &back.prefabs);
-        let (h, live) = (fresh.voxel_hash(), self.server.world().voxel_hash());
+        let (h, live) = (fresh.world().voxel_hash(), self.server.world().voxel_hash());
         if h != live {
             return fail(format!("replayed hash {h:#018x}, live {live:#018x}"));
         }

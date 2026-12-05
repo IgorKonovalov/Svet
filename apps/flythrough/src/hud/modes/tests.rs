@@ -324,7 +324,7 @@ fn the_banner_names_each_change_and_fades_after_three_seconds() {
     }
     assert_eq!(
         q.exposure_row().to_string(),
-        "exposure auto eye +3.53 EV  scene -6.0 EV  settles +3.53 EV  ceiling +4.00 EV"
+        "exposure auto eye +3.53 EV  strength 0.50  scene -6.0 EV  settles +1.76 EV  ceiling +4.00 EV"
     );
     m.press(ModeKey::Lamp, changed + 10_000.0);
     let again = m
@@ -415,8 +415,8 @@ fn the_banner_names_the_view() {
     );
 }
 
-/// The sky anchor: with a sky set the banner names `sky anchor N` for an `N` other than the
-/// default 4 (and nothing for 4) and `sky anchor floor X` for a floor share other than the
+/// The sky anchor (at strength 1, so the row's `settles` shows): with a sky set the banner
+/// names `sky anchor N` for any `N` (the default is none) and `sky anchor floor X` for a floor share other than the
 /// default (`off` for 0) and `sky anchor lift L` for a lift other than the default 4 (`off`
 /// for none), and the exposure row the ceiling the read-back carries with its `N`, the lift,
 /// the read-back's sky share and the floor's share (`floor -` while absent); `Q`'s symmetric
@@ -427,6 +427,7 @@ fn the_banner_and_row_name_the_sky_anchor() {
     let auto = svet_render::exposure::AutoExposure {
         max: 4.0,
         sky_anchor_ev: Some(4.0),
+        strength: 1.0,
         ..svet_render::exposure::AutoExposure::eye()
     };
     let mut m = Modes::new(
@@ -439,7 +440,7 @@ fn the_banner_and_row_name_the_sky_anchor() {
     );
     m.set_auto(Adaptation::Eye, auto);
     m.sky = true;
-    assert!(!m.line().contains("sky anchor"), "{}", m.line());
+    assert!(m.line().contains("sky anchor 4, "), "{}", m.line());
     let mut two = m.clone();
     two.set_auto(
         Adaptation::Eye,

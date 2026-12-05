@@ -6,6 +6,26 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+- **Breaking (`svet-world`, ADR-0106):** a world is edited only through its `WorldWriter`.
+  `World::into_writer` returns the writer and the streamer's `Residency` handle; `apply`,
+  `stamp`, `drop_region`, `drop_region_through`, `remove_region`, `pile_rubble` and `replay`
+  moved from `World` (`&self`) to the writer (`&mut self`), so an `Arc<World>` reads only.
+  `Op::apply`, `Server::new`, `Server::with_prefabs` and `Server::resimulate` take a writer;
+  `Streamer::poll` and `wait_idle` take the `Residency`.
+- **Breaking (`svet-world`):** the dirty set is gone (`ChunkStore::{mark_dirty, take_dirty,
+  dirty_len}`, `Chunk::{is_dirty, any_dirty, dirty_slots, clear_dirty}`). Each reader follows
+  the changes by its own `ChangeCursor` through `World::changes`; any number of mirrors may read
+  one world. `World::with_feed_caps` bounds the feed.
+- **Fly-through:** the autopilot's carve goes through the server and is logged.
+- **Added (`svet-render`, fly-through):** `AutoExposure::strength` (default 0.5)
+  pulls the auto exposure's target toward a pivot in log2, `pivot + k (meter - pivot)`, before
+  the step and every clamp (`AutoExposure::pivot_log2`, `AutoExposure::target`); the
+  fly-through's `--exposure-strength K`, named in the banner and the HUD's exposure row.
+- **Changed (`svet-render`, fly-through):** the default auto exposure is milder: strength 0.5,
+  no sky anchor (`sky_anchor_ev` `None`), highlight protection off (`highlight_percentile` 0)
+  and a constant +4 EV ceiling everywhere (the fly-through's outdoor and cave starts were +2).
+  Dark places read darker and bright ones brighter; the goldens under auto exposure moved.
+
 ## [0.96.0] - 2026-12-04
 
 Plan 0130 (chores; a minor bump for the breaking signatures below): the loose ends the close

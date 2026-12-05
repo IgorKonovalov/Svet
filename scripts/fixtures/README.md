@@ -406,6 +406,26 @@ The wide check (no flag) reads every identifier token and the machine-like strin
 
 Each wide tree's silences are a comment, a block comment and a sentence string beside the seed.
 
+## `ci-cheap/`: for `ci-cheap.mjs`
+
+```
+node scripts/ci-cheap.mjs scripts/fixtures/ci-cheap
+```
+
+Expect **exit 1**, four step lines and the summary `3/4 cheap steps passed ...; 6 skipped`. The
+seeded `.github/workflows/ci.yml` holds:
+
+| Step | Seeded as | Expected |
+|------|-----------|----------|
+| `Passes` | `node scripts/pass.mjs` | `ok` |
+| `Fails` | `node scripts/fail.mjs`, exit 3 | `FAIL`, then `exit 3` and its one output line |
+| `Reads its env` | the workflow's and the step's `env:`, one an `${{ runner.os ... }}` expression | `ok` only when all three values arrive |
+| `Script tests` | `node --test "scripts/*.test.mjs"` over `ok.test.mjs` | `ok` |
+| `Another OS only`, `A manual run only` | an `if:` for no runner, and one it cannot read | skipped, each failing if run |
+| `Gate tier`, `cargo nextest`, `cargo fmt` | a multi-line `run:` and two cargo commands | skipped, not cheap |
+
+`scripts/ci-cheap.test.mjs` asserts the picks, the reasons and the printed lines.
+
 ## `--self-test`: the counts are asserted, not printed
 
 ```

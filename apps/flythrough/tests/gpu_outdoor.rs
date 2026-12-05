@@ -660,7 +660,8 @@ mod reading {
         };
         let source = OutdoorSource::new(1);
         let (eye, _) = source.spawn(Spawn::Outside);
-        let world = World::new(&flythrough::outdoor_materials());
+        let (_, mut res) = World::new(&flythrough::outdoor_materials()).into_writer();
+        let world = std::sync::Arc::clone(res.world());
         let mut streamer = Streamer::new(
             Arc::new(source),
             StreamConfig {
@@ -681,7 +682,7 @@ mod reading {
         // full radii from frame 0, so the frames see the shell arrive.
         streamer.set_radii(1, 1);
         streamer.update(&[eye]);
-        let ev = streamer.wait_idle(&world);
+        let ev = streamer.wait_idle(&mut res);
         gpu.apply_events(&ev);
         gpu.set_focus(eye);
         gpu.sync_now(&world, &device, &queue)
@@ -689,7 +690,7 @@ mod reading {
         streamer.set_radii(residency.r_full, residency.r_lod);
         let mut stream = |gpu: &mut GpuWorld| {
             streamer.update(&[eye]);
-            let ev = streamer.poll(&world);
+            let ev = streamer.poll(&mut res);
             gpu.apply_events(&ev);
             gpu.set_focus(eye);
             let mut enc = device.create_command_encoder(&Default::default());

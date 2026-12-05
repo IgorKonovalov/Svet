@@ -19,7 +19,7 @@ use svet_render::glam::Vec3;
 use svet_render::{Camera, EntityMirror, settings::ViewMode};
 use svet_world::{
     ChunkExtent, EditOp, FIXED_ONE, Fixed3, Material, MaterialId, MaterialTable, Mode, Prefab,
-    UniformSource, World,
+    UniformSource, World, WorldWriter,
 };
 
 const W: u32 = 192;
@@ -40,20 +40,21 @@ fn table() -> (MaterialTable, MaterialId) {
 
 /// A closed rock box over chunks `[0, 2) x [0, 1) x [0, 1)`, hollow over `[2, 126) x [2, 62) x
 /// [2, 50)`.
-fn entity_box(table: &MaterialTable) -> World {
-    let world = World::generate(
+fn entity_box(table: &MaterialTable) -> WorldWriter {
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [2, 1, 1]),
         &UniformSource(ROCK),
         table,
-    );
-    world
+    )
+    .into_writer();
+    writer
         .apply(&EditOp::box_(
             Fixed3([2, 2, 2].map(|v: i64| v * FIXED_ONE)),
             Fixed3([126, 62, 50].map(|v: i64| v * FIXED_ONE)),
             Mode::Carve,
         ))
         .expect("the box is resident");
-    world
+    writer
 }
 
 /// The box under a 192 x 108 frame (no jitter, full lighting grid, lamp off) and the red row.

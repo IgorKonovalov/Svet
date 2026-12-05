@@ -204,12 +204,12 @@ fn settle_and_step<S: WorldSource + Send + Sync + 'static>(
     hills: Option<&Hills>,
 ) {
     {
-        let world = World::new(&test_table());
+        let (world, mut res) = resident(World::new(&test_table()));
         let mut s = Streamer::new(source.clone(), config(1, Some(clip(3, 6)), 4));
         s.set_incremental_oracle(true);
         let mut at = [64, 32, 32];
         s.update(&[VoxelCoord(at)]);
-        let ev = s.wait_idle(&world);
+        let ev = s.wait_idle(&mut res);
         let st = s.stats();
         assert_eq!(st.resident_clip, [925; 3], "{name}");
         assert_eq!(ev.clip_loaded.len(), 3 * 925, "{name}");
@@ -235,7 +235,7 @@ fn settle_and_step<S: WorldSource + Send + Sync + 'static>(
             let before: Vec<BTreeSet<ChunkCoord>> = (1..=3).map(|l| level_set(&world, l)).collect();
             at[0] += 128;
             s.update(&[VoxelCoord(at)]);
-            let ev = s.wait_idle(&world);
+            let ev = s.wait_idle(&mut res);
             for level in 1..=3u8 {
                 let i = usize::from(level - 1);
                 let f = focus_of(at, level);
@@ -338,12 +338,12 @@ fn jobs_order_full_then_ring_then_fallback() {
         inner: Hills { seed: 3 },
         calls: Mutex::new(Vec::new()),
     });
-    let world = World::new(&test_table());
+    let (_, mut res) = resident(World::new(&test_table()));
     let (r_full, r_clip) = (5, 5);
     let mut s = Streamer::new(source.clone(), config(r_full, Some(clip(3, r_clip)), 1));
     let at = [32, 32, 32];
     s.update(&[VoxelCoord(at)]);
-    let ev = s.wait_idle(&world);
+    let ev = s.wait_idle(&mut res);
     assert!(ev.loaded.iter().all(|&(_, t)| t == Tier::Full));
     let calls = source.calls.lock().unwrap().clone();
     let first_clip = calls
@@ -389,7 +389,7 @@ fn jobs_order_full_then_ring_then_fallback() {
     let resident = s.stats().resident_clip;
     source.calls.lock().unwrap().clear();
     s.set_radii(r_full - 1, r_full - 1);
-    let ev = s.wait_idle(&world);
+    let ev = s.wait_idle(&mut res);
     assert!(ev.loaded.iter().all(|&(_, t)| t == Tier::Full));
     assert!(ev.demoted.is_empty() && ev.clip_loaded.is_empty() && ev.clip_evicted.is_empty());
     assert_eq!(s.stats().resident_lod, 0);
@@ -397,7 +397,7 @@ fn jobs_order_full_then_ring_then_fallback() {
     assert!(source.calls.lock().unwrap().is_empty());
     for x in 1..=4 {
         s.update(&[VoxelCoord([32 + 64 * x, 32, 32])]);
-        let ev = s.wait_idle(&world);
+        let ev = s.wait_idle(&mut res);
         assert!(ev.loaded.iter().all(|&(_, t)| t == Tier::Full));
         assert!(ev.demoted.is_empty());
         assert_eq!(s.stats().resident_lod, 0);
@@ -456,13 +456,13 @@ fn the_hills_clip_hash_is_the_same_at_1_and_7_workers() {
     let hashes: Vec<u64> = [1, 7]
         .into_iter()
         .map(|workers| {
-            let world = World::new(&test_table());
+            let (world, mut res) = resident(World::new(&test_table()));
             let mut s = Streamer::new(
                 Arc::new(Hills { seed: 11 }),
                 config(1, Some(clip(3, 6)), workers),
             );
             s.update(&[VoxelCoord([-100, 200, 40])]);
-            s.wait_idle(&world);
+            s.wait_idle(&mut res);
             assert_eq!(s.stats().resident_clip, [925; 3]);
             clip_hash(&world)
         })
@@ -479,13 +479,13 @@ fn the_hills_clip_hash_is_the_same_at_1_and_7_workers() {
 /// and says so in one `StreamStats` flag; the near tier streams as before.
 #[test]
 fn an_unsupported_source_has_no_far_field() {
-    let world = World::new(&test_table());
+    let (world, mut res) = resident(World::new(&test_table()));
     let source = Arc::new(FnSource(|v: [i32; 3]| if v[2] < 0 { BEDROCK } else { AIR }));
     let mut s = Streamer::new(source, config(1, Some(clip(3, 3)), 2));
     s.update(&[VoxelCoord([0, 0, 0])]);
-    let ev = s.wait_idle(&world);
+    let ev = s.wait_idle(&mut res);
     s.update(&[VoxelCoord([64, 0, 0])]);
-    let ev2 = s.wait_idle(&world);
+    let ev2 = s.wait_idle(&mut res);
     let st = s.stats();
     assert!(st.far_field_unsupported);
     assert_eq!(st.resident_clip, [0; 3]);

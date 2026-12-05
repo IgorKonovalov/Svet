@@ -3,13 +3,13 @@
   "budgets": {
     "flythrough flags": {
       "base": 212,
-      "cap": 214,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 219,
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05; plus the auto exposure strength chore (2026-12-05), summed at its merge, recommended, owner confirmed 2026-12-05; plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review, 2026-12-05), summed at the merge, recommended, owner confirmed 2026-12-05"
     },
     "render settings rows": {
       "base": 99,
-      "cap": 101,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 102,
+      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner; plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review, 2026-12-05), summed at the merge, recommended, owner confirmed 2026-12-05"
     },
     "Lighting fields": {
       "base": 40,
@@ -18,17 +18,18 @@
     },
     "AutoExposure fields": {
       "base": 17,
-      "cap": 17
+      "cap": 18,
+      "raised": "2026-12-05 the auto exposure strength chore (AutoExposure::strength), recommended, owner confirmed 2026-12-05"
     },
     "WGSL code lines": {
       "base": 8079,
-      "cap": 8191,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 8410,
+      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner; plus the auto exposure strength chore (2026-12-05), summed at its merge, recommended, owner confirmed 2026-12-05; plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review, 2026-12-05), summed at the merge, recommended, owner confirmed 2026-12-05"
     },
     "code lines: apps/flythrough": {
       "base": 52626,
-      "cap": 52830,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 53546,
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05; plus the auto exposure strength chore (2026-12-05), summed at its merge, recommended, owner confirmed 2026-12-05; plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review, 2026-12-05), summed at the merge, recommended, owner confirmed 2026-12-05"
     },
     "code lines: apps/flythrough/logic": {
       "base": 530,
@@ -36,7 +37,13 @@
     },
     "code lines: apps/ruins": {
       "base": 1303,
-      "cap": 1303
+      "cap": 1519,
+      "raised": "2026-12-05 Plan 0123 Part A's carved canyon and noise primitives, recommended at the part review, owner confirmed 2026-12-05"
+    },
+    "code lines: apps/terrain": {
+      "base": 1375,
+      "cap": 1375,
+      "raised": "2026-12-05 Plan 0123 Part A's carved canyon and noise primitives, recommended at the part review, owner confirmed 2026-12-05"
     },
     "code lines: apps/tester": {
       "base": 1413,
@@ -44,7 +51,8 @@
     },
     "code lines: crates/svet-app": {
       "base": 912,
-      "cap": 912
+      "cap": 916,
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05"
     },
     "code lines: crates/svet-assets": {
       "base": 3044,
@@ -56,7 +64,8 @@
     },
     "code lines: crates/svet-dst": {
       "base": 3504,
-      "cap": 3504
+      "cap": 3982,
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05"
     },
     "code lines: crates/svet-entity": {
       "base": 1091,
@@ -64,12 +73,13 @@
     },
     "code lines: crates/svet-net": {
       "base": 1456,
-      "cap": 1456
+      "cap": 1514,
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05"
     },
     "code lines: crates/svet-render": {
       "base": 40261,
-      "cap": 40790,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 41379,
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05; plus the auto exposure strength chore (2026-12-05), summed at its merge, recommended, owner confirmed 2026-12-05; plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review, 2026-12-05), summed at the merge, recommended, owner confirmed 2026-12-05"
     },
     "code lines: crates/svet-script-wasm": {
       "base": 1011,
@@ -85,8 +95,8 @@
     },
     "code lines: crates/svet-world": {
       "base": 17063,
-      "cap": 17179,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 17996,
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05"
     }
   }
 }

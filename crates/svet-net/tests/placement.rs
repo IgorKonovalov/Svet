@@ -15,8 +15,8 @@ fn table() -> MaterialTable {
         .collect()
 }
 
-fn streamed(foci: &[VoxelCoord]) -> (World, Streamer) {
-    let world = World::new(&table());
+fn streamed(foci: &[VoxelCoord]) -> (WorldWriter, svet_world::Residency, Streamer) {
+    let (writer, mut res) = World::new(&table()).into_writer();
     let mut s = Streamer::new(
         Arc::new(UniformSource(1)),
         StreamConfig {
@@ -31,8 +31,8 @@ fn streamed(foci: &[VoxelCoord]) -> (World, Streamer) {
         },
     );
     s.update(foci);
-    s.wait_idle(&world);
-    (world, s)
+    s.wait_idle(&mut res);
+    (writer, res, s)
 }
 
 /// Plan 0083 Phase 5 done-when 4: a stamp over a half-resident world (its middle chunk left
@@ -47,10 +47,10 @@ fn a_replayed_placement_is_one_op() {
         ((x * 7 + y * 3 + z) % 5 != 0).then_some(2)
     }));
 
-    let (world, mut s) = streamed(&ends);
+    let (writer, mut res, mut s) = streamed(&ends);
+    let world = Arc::clone(writer.world());
     assert!(!world.store().contains(ChunkCoord([3, 0, 0])));
-    let world = Arc::new(world);
-    let mut server = Server::new(world.clone(), Box::new(NoLogic), 0);
+    let mut server = Server::new(writer, Box::new(NoLogic), 0);
     let id = server.register_prefab(prefab.clone()).unwrap();
     server.submit(Op::Stamp {
         prefab: id,
@@ -73,12 +73,13 @@ fn a_replayed_placement_is_one_op() {
     assert_eq!(world.store().pending_placements(), 1);
 
     s.update(&all);
-    s.wait_idle(&world);
+    s.wait_idle(&mut res);
     assert_eq!(world.store().pending_placements(), 0);
 
-    let (replayed, _t) = streamed(&all);
-    let results = replayed.replay(server.ops(), server.prefabs());
+    let (mut replay_writer, _r, _t) = streamed(&all);
+    let results = replay_writer.replay(server.ops(), server.prefabs());
     assert!(results.iter().all(Result::is_ok), "{results:?}");
+    let replayed = replay_writer.world();
     assert_eq!(replayed.store().pending_placements(), 0);
     assert_eq!(replayed.store().coords(), world.store().coords());
     assert_eq!(replayed.voxel_hash(), world.voxel_hash());

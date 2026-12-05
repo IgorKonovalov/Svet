@@ -293,16 +293,13 @@ fn load_full<S: WorldSource + ?Sized>(
     taken: u64,
 ) -> Done {
     match find_persisted(shared, coord, false) {
-        Some(Found::Ram(chunk)) => {
-            crate::store::write(&chunk).mark_all_dirty();
-            Done::Full {
-                coord,
-                chunk,
-                restored: true,
-                prepared: None,
-                taken,
-            }
-        }
+        Some(Found::Ram(chunk)) => Done::Full {
+            coord,
+            chunk,
+            restored: true,
+            prepared: None,
+            taken,
+        },
         Some(Found::File(path)) => match read_spill(shared, coord, &path) {
             Ok(chunk) => {
                 lock(&shared.persisted).spilled.remove(&coord);

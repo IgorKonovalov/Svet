@@ -61,8 +61,9 @@ impl WorldSource for Gated {
 
 /// The fly-through's streamer: the cave at seed 1 behind [`Gated`], residency 16/24/1, half
 /// the logical cores as workers (at least 1), no spill directory; the gate kept to open
-/// before the drop.
-fn streaming_world(seed: u64) -> (World, Streamer, VoxelCoord, Arc<Gated>) {
+/// before the drop. The world comes as its residency handle and its writer, which hold its
+/// last references: dropping both drops the world.
+fn streaming_world(seed: u64) -> (Residency, WorldWriter, Streamer, VoxelCoord, Arc<Gated>) {
     let source = CaveSource::unbounded(seed);
     let spawn = source.spawn();
     let gate = Arc::new(Gated {
@@ -72,7 +73,7 @@ fn streaming_world(seed: u64) -> (World, Streamer, VoxelCoord, Arc<Gated>) {
         opened: Condvar::new(),
     });
     let workers = (std::thread::available_parallelism().map_or(1, usize::from) / 2).max(1);
-    let world = World::new(&cave_materials());
+    let (writer, res) = World::new(&cave_materials()).into_writer();
     let streamer = Streamer::new(
         gate.clone(),
         StreamConfig {
@@ -81,22 +82,28 @@ fn streaming_world(seed: u64) -> (World, Streamer, VoxelCoord, Arc<Gated>) {
             persist: PersistConfig::default(),
         },
     );
-    (world, streamer, spawn, gate)
+    (res, writer, streamer, spawn, gate)
 }
 
 /// Flies `steps` chunks along +x from the spawn, one `update` and `poll` per chunk, carving
 /// a 1 m sphere at the focus each step (where its chunk has landed); returns without waiting
 /// for the workers. The source's gate holds every job past its first [`FREE_CHUNKS`], so
 /// jobs are queued and running when it does.
-fn fly_and_dig(world: &World, streamer: &mut Streamer, spawn: VoxelCoord, steps: i32) {
+fn fly_and_dig(
+    res: &mut Residency,
+    writer: &mut WorldWriter,
+    streamer: &mut Streamer,
+    spawn: VoxelCoord,
+    steps: i32,
+) {
     let mut carved = 0u64;
     for i in 0..steps {
         let focus = VoxelCoord([spawn.0[0] + i * CHUNK_EDGE, spawn.0[1], spawn.0[2]]);
         streamer.update(&[focus]);
-        let ev = streamer.poll(world);
+        let ev = streamer.poll(res);
         assert!(ev.errors.is_empty(), "stream errors: {:?}", ev.errors);
         let op = EditOp::sphere(center_of_voxel(focus), 10 * FIXED_ONE, Mode::Carve);
-        if let Ok(r) = world.apply(&op) {
+        if let Ok(r) = writer.apply(&op) {
             carved += r
                 .changed_from
                 .iter()
@@ -127,11 +134,11 @@ fn timed_drop<T: Send + 'static>(value: T, bound: Duration) -> Option<Duration> 
 
 #[test]
 fn dropping_the_streamer_mid_flight_returns_within_bound() {
-    let (world, mut streamer, spawn, gate) = streaming_world(1);
-    fly_and_dig(&world, &mut streamer, spawn, 24);
+    let (mut res, mut writer, mut streamer, spawn, gate) = streaming_world(1);
+    fly_and_dig(&mut res, &mut writer, &mut streamer, spawn, 24);
     // The held workers go on: the drop meets jobs running and queued.
     gate.open();
-    let took = timed_drop((world, streamer), DROP_BOUND)
+    let took = timed_drop((res, writer, streamer), DROP_BOUND)
         .unwrap_or_else(|| panic!("dropping the world and streamer took over {DROP_BOUND:?}"));
     println!("dropped in {took:?}");
 }
@@ -140,13 +147,13 @@ fn dropping_the_streamer_mid_flight_returns_within_bound() {
 /// would: the workers' results still reference the store's chunks.
 #[test]
 fn dropping_the_streamer_before_the_world_returns_within_bound() {
-    let (world, mut streamer, spawn, gate) = streaming_world(1);
-    fly_and_dig(&world, &mut streamer, spawn, 24);
+    let (mut res, mut writer, mut streamer, spawn, gate) = streaming_world(1);
+    fly_and_dig(&mut res, &mut writer, &mut streamer, spawn, 24);
     gate.open();
     let took = timed_drop(streamer, DROP_BOUND)
         .unwrap_or_else(|| panic!("dropping the streamer took over {DROP_BOUND:?}"));
     println!("streamer dropped in {took:?}");
-    let took = timed_drop(world, DROP_BOUND)
+    let took = timed_drop((res, writer), DROP_BOUND)
         .unwrap_or_else(|| panic!("dropping the world took over {DROP_BOUND:?}"));
     println!("world dropped in {took:?}");
 }

@@ -14,6 +14,11 @@ const SKY_TRANSMITTANCE_WGSL: &str = include_str!("../shaders/sky_transmittance.
 const SKY_MULTISCATTER_WGSL: &str = include_str!("../shaders/sky_multiscatter.wgsl");
 const SKY_VIEW_WGSL: &str = include_str!("../shaders/sky_view.wgsl");
 const SKY_IRRADIANCE_WGSL: &str = include_str!("../shaders/sky_irradiance.wgsl");
+pub(crate) const SKY_AERIAL_WGSL: &str = include_str!("../shaders/sky_aerial.wgsl");
+
+/// The aerial-perspective volume's froxels across view 0 on an edge and its depth slices
+/// (`sky.wgsl`'s `AERIAL_XY`).
+pub(super) const AERIAL_XY: u32 = 32;
 
 /// Bytes of `E_sky` (ADR-0070): six `vec4<f32>`, the sky's irradiance about each axis.
 pub(crate) const SKY_E_BYTES: u64 = 6 * 16;
@@ -87,18 +92,25 @@ pub(super) struct SkyLuts {
     pub(super) transmittance: wgpu::Texture,
     pub(super) multiscatter: wgpu::Texture,
     pub(super) view: wgpu::Texture,
+    /// The aerial-perspective volume, [`AERIAL_XY`] by [`AERIAL_XY`] froxels by as many slices.
+    pub(super) aerial: wgpu::Texture,
 }
 
 impl SkyLuts {
     fn bytes(&self) -> u64 {
-        [&self.transmittance, &self.multiscatter, &self.view]
-            .iter()
-            .map(|t| {
-                u64::from(t.format().block_copy_size(None).unwrap_or(8))
-                    * u64::from(t.width())
-                    * u64::from(t.height())
-            })
-            .sum()
+        [
+            &self.transmittance,
+            &self.multiscatter,
+            &self.view,
+            &self.aerial,
+        ]
+        .iter()
+        .map(|t| {
+            u64::from(t.format().block_copy_size(None).unwrap_or(8))
+                * u64::from(t.width())
+                * u64::from(t.height())
+        })
+        .sum()
     }
 }
 
@@ -129,6 +141,10 @@ pub(super) struct SkyState {
     keys: Mutex<(Option<SkyKey>, Option<SkyKey>)>,
     /// The last encode with history raised [`LIGHTING_SKY_CHANGED`].
     pub(super) changed: AtomicBool,
+    /// The aerial perspective ([`crate::RenderSettings::aerial`]).
+    pub(super) aerial: bool,
+    /// The brute-force hook's per-pixel target ([`Frame::set_aerial_brute_force`]).
+    brute: Option<wgpu::Texture>,
 }
 
 impl SkyState {
@@ -157,6 +173,18 @@ impl SkyState {
             pipes: OnceLock::new(),
             keys: Mutex::new((None, None)),
             changed: AtomicBool::new(false),
+            aerial: false,
+            brute: None,
+        }
+    }
+
+    /// The texture the composite binds at 15: the brute-force target, the volume, or the
+    /// placeholder.
+    pub(super) fn bound_aerial(&self) -> &wgpu::Texture {
+        match (&self.brute, &self.luts) {
+            (Some(b), _) => b,
+            (None, Some(l)) => &l.aerial,
+            (None, None) => &self.placeholder,
         }
     }
 
@@ -245,7 +273,8 @@ impl SkyState {
                 state.lighting.sky_rays.min(MAX_SKY_RAYS),
                 state.lighting.sky_history.clamp(1, MAX_SKY_HISTORY),
                 state.lighting.key_history.clamp(1, MAX_SKY_HISTORY),
-            );
+            )
+            .with_media(self.aerial, self.brute.is_some());
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
         let (_, luts) = (self.sky.as_ref()?, self.luts.as_ref()?);
         let p = self.pipes(device);
@@ -336,6 +365,11 @@ impl Frame {
                     transmittance: lut(&self.device, "sky transmittance", TRANSMITTANCE_SIZE),
                     multiscatter: lut(&self.device, "sky multiscatter", MULTISCATTER_SIZE),
                     view: lut_of(&self.device, "sky view", SKY_VIEW_SIZE, F32),
+                    aerial: lut(
+                        &self.device,
+                        "sky aerial",
+                        [AERIAL_XY * AERIAL_XY, AERIAL_XY],
+                    ),
                 });
                 s.dirty.store(true, Ordering::Relaxed);
             }
@@ -356,4 +390,79 @@ impl Frame {
     pub fn sky(&self) -> Option<&Sky> {
         self.sky.sky.as_ref()
     }
+
+    /// Sets the aerial perspective ([`crate::RenderSettings::aerial`]).
+    pub(crate) fn set_aerial(&mut self, on: bool) {
+        self.sky.aerial = on;
+    }
+
+    /// The brute-force hook: with `on`, the aerial term integrated along each internal
+    /// pixel's ray to its hit with the volume's step (`sky_aerial_brute`) in place of the
+    /// volume, into a target of the internal size now (set it again after a resize).
+    pub(super) fn set_aerial_brute_force(&mut self, on: bool) {
+        self.sky.brute = on.then(|| lut(&self.device, "sky aerial brute", self.internal_size()));
+    }
+
+    /// The sky's bind groups at a frame over voxels `voxel_size` metres on an edge, its view 0
+    /// at world z `camera_z`: the LUT passes' ([`SkyState::prepare`]) and the aerial pass's on
+    /// the hit positions `hit_pos`; `None` with no sky.
+    pub(super) fn sky_binds(
+        &self,
+        [camera_z, voxel_size]: [f32; 2],
+        hit_pos: &wgpu::Texture,
+    ) -> Option<([wgpu::BindGroup; 4], wgpu::BindGroup)> {
+        let s = &self.sky;
+        let luts = s.prepare(
+            &self.device,
+            &self.queue,
+            &self.binds,
+            [camera_z, voxel_size],
+            &self.state,
+        )?;
+        let ms = &s.luts.as_ref()?.multiscatter;
+        let aerial = self.binds.io(
+            &self.device,
+            self.pipes.layout(P_SKY_AERIAL),
+            &[Res::Tex(ms), Res::Tex(s.bound_aerial()), Res::Tex(hit_pos)],
+        );
+        Some((luts, aerial))
+    }
+
+    /// The LUT passes' dispatches ([`SkyState::dispatches`]) and the aerial pass's, on
+    /// `binds` ([`Frame::sky_binds`]): the volume's with the aerial perspective on, the
+    /// brute-force pass's over the internal size under the hook; empty with no sky.
+    pub(super) fn sky_dispatches<'a>(
+        &'a self,
+        world: &'a wgpu::BindGroup,
+        binds: Option<&'a ([wgpu::BindGroup; 4], wgpu::BindGroup)>,
+    ) -> ([Dispatches<'a>; 4], Dispatches<'a>) {
+        let luts = self.sky.dispatches(&self.device, binds.map(|b| &b.0));
+        let mut aerial = Dispatches::default();
+        if let Some((_, b)) = binds
+            && self.sky.aerial
+        {
+            let (p, size) = match self.sky.brute {
+                Some(_) => (P_SKY_AERIAL_BRUTE, self.internal_size()),
+                None => (P_SKY_AERIAL, [AERIAL_XY; 2]),
+            };
+            let pipe = self.pipes.pipeline(&self.device, p);
+            aerial.push(frame_pass(
+                world,
+                pipe,
+                b,
+                2,
+                size.map(|n| n.div_ceil(WORKGROUP)),
+            ));
+        }
+        (luts, aerial)
+    }
+}
+
+/// A probe's source: the composite's modules then `entry`, a compute entry point that calls
+/// the media section's functions. A test compiles it with an automatic layout, which binds
+/// only what `entry` uses.
+pub fn media_probe_source(entry: &str) -> String {
+    let mut modules = PASSES[P_COMPOSITE].modules.to_vec();
+    modules.push(entry);
+    compose(&modules)
 }

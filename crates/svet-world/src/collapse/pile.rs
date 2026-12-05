@@ -16,23 +16,8 @@ use crate::store::{ChunkReader, World, read};
 use crate::tally::Tally;
 
 impl World {
-    /// Spreads `count` rubble voxels of material `rubble` over the footprint columns of
-    /// `cells`, on top of what the cells hold: [`World::remove_region`]'s rubble stage without
-    /// its carve.
-    ///
-    /// The `C` voxel columns of the footprint that hold a solid voxel of the named cells are
-    /// taken in `remove_region`'s order (cell stacks ascending by `(cx, cy)`, then local `y`,
-    /// then local `x`), each of weight 1 with the fraction `(count, C)`: one integer
-    /// accumulator adds `count` per column and the column takes `h` = the accumulator's whole
-    /// multiples of `C`, so the columns pile `count` voxels in all, less only what finds no
-    /// ground or no air. Each column scans down from the top voxel of its stack's highest named
-    /// cell, through air, to the first solid voxel within `max_depth`, and writes `h` rubble
-    /// voxels upward into air from the voxel above it. A column with no solid voxel within
-    /// `max_depth` loses its `h`; the remainder still carries. `count == 0`, or `rubble` air,
-    /// places nothing. Fails with `NotResident`, changing nothing, when a cell's chunk, or a
-    /// voxel a scan reaches, is not resident, and with `OutOfRange { what: RegionCells }` when
-    /// `cells` holds more than the world's `region_cells_max`.
-    pub fn pile_rubble(
+    /// The body of [`WorldWriter::pile_rubble`](crate::WorldWriter::pile_rubble).
+    pub(crate) fn pile_rubble(
         &self,
         cells: &[CellCoord],
         rubble: MaterialId,
@@ -42,11 +27,10 @@ impl World {
         self.pile_rubble_with::<Brick>(cells, rubble, count, max_depth)
     }
 
-    /// [`World::pile_rubble`] composed over decoded voxels, written id by id: the reference
+    /// [`WorldWriter::pile_rubble`](crate::WorldWriter::pile_rubble) composed over decoded voxels, written id by id: the reference
     /// the native path is tested against. Feature `bench-internals`.
     #[cfg(feature = "bench-internals")]
-    #[doc(hidden)]
-    pub fn pile_rubble_decoded(
+    pub(crate) fn pile_rubble_decoded(
         &self,
         cells: &[CellCoord],
         rubble: MaterialId,

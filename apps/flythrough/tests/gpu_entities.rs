@@ -17,7 +17,7 @@ use svet_render::glam::Vec3;
 use svet_render::{Camera, EntityMirror, EntityUploadError, ModelHandle, settings::ViewMode};
 use svet_world::{
     ChunkExtent, EditOp, FIXED_ONE, Fixed3, Material, MaterialId, MaterialTable, Mode, Prefab,
-    UniformSource, World,
+    UniformSource, World, WorldWriter,
 };
 
 const W: u32 = 192;
@@ -38,20 +38,21 @@ fn table() -> (MaterialTable, MaterialId) {
 
 /// A closed rock box over chunks `[0, 2) x [0, 1) x [0, 1)`, hollow over `[2, 126) x [2, 62) x
 /// [2, 50)`, of `table`'s rows.
-fn entity_box(table: &MaterialTable) -> World {
-    let world = World::generate(
+fn entity_box(table: &MaterialTable) -> WorldWriter {
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [2, 1, 1]),
         &UniformSource(ROCK),
         table,
-    );
-    world
+    )
+    .into_writer();
+    writer
         .apply(&EditOp::box_(
             Fixed3([2, 2, 2].map(|v: i64| v * FIXED_ONE)),
             Fixed3([126, 62, 50].map(|v: i64| v * FIXED_ONE)),
             Mode::Carve,
         ))
         .expect("the box is resident");
-    world
+    writer
 }
 
 /// The box under a 192 x 108 frame (no jitter, full lighting grid, lamp off) and the red row.
@@ -269,7 +270,7 @@ fn a_world_voxel_in_front_hides_the_entity() {
     let Some((mut rig, red)) = rig() else {
         return;
     };
-    support::bake::fill(&rig.world, [96, 28, 22], [98, 36, 30], ROCK);
+    support::bake::fill(&mut rig.writer, [96, 28, 22], [98, 36, 30], ROCK);
     for _ in 0..2 {
         svet_render::test_support::sync_now(&mut rig.gpu, &rig.world).expect("fits");
     }
@@ -757,7 +758,7 @@ fn an_entity_emitter_shows_as_a_world_emitter_does() {
         return;
     };
     rig.frame.set_lighting(support::lights::box_lighting());
-    support::bake::fill(&rig.world, [56, 40, 24], [60, 44, 28], glow);
+    support::bake::fill(&mut rig.writer, [56, 40, 24], [60, 44, 28], glow);
     for _ in 0..2 {
         svet_render::test_support::sync_now(&mut rig.gpu, &rig.world).expect("fits");
     }
@@ -947,12 +948,13 @@ fn an_entity_reads_the_baked_light_of_the_world_face_behind_it() {
         emission: [4.0, 4.0, 4.0],
         ..Material::named("glow")
     });
-    let world = entity_box(&t);
+    let mut writer = entity_box(&t);
+    let world = std::sync::Arc::clone(writer.world());
     // A fill writes air only: the plate first, then the rock around and above it.
-    support::bake::fill(&world, [48, 16, 24], [80, 48, 26], glow);
-    support::bake::fill(&world, [2, 2, 24], [126, 62, 50], ROCK);
+    support::bake::fill(&mut writer, [48, 16, 24], [80, 48, 26], glow);
+    support::bake::fill(&mut writer, [2, 2, 24], [126, 62, 50], ROCK);
     assert_eq!(world.material_at([60, 30, 25]), Some(glow));
-    let Some(mut rig) = rig_on(world, [W, H], None) else {
+    let Some(mut rig) = rig_on(writer, [W, H], None) else {
         return;
     };
     rig.frame.set_lighting(support::lights::box_lighting());

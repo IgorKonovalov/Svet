@@ -261,6 +261,11 @@ pub struct RenderSettings {
     /// The halo's share of the thresholded energy;
     /// `Live`.
     pub bloom_strength: f32,
+    /// The aerial perspective (ADR-0030): a hit's light through the air between it and the
+    /// camera, read from a volume of the atmosphere built each frame, and the sky's media
+    /// ([`crate::sky::Sky::haze`], [`crate::sky::Sky::mist`]) applied; `Live`. Every profile
+    /// turns it on; a [`crate::Frame`] starts with it off, so a frame renders as without it.
+    pub aerial: bool,
 }
 
 impl Default for RenderSettings {
@@ -377,6 +382,7 @@ impl RenderSettings {
             bloom_threshold: crate::frame::DEFAULT_BLOOM_THRESHOLD,
             bloom_knee: crate::frame::DEFAULT_BLOOM_KNEE,
             bloom_strength: crate::frame::DEFAULT_BLOOM_STRENGTH,
+            aerial: true,
         };
         match p {
             Profile::Floor => floor,
@@ -428,93 +434,6 @@ impl RenderSettings {
 use ApplyClass::{Live, Rebuild, Settle};
 
 impl RenderSettings {
-    /// The owner's picks (Plan 0069 Phase 5), one row per field a profile sets, each value
-    /// as [`RenderSettings::table`] prints it, in [`Profile::ALL`]'s order. Every field not
-    /// listed is the floor's in every profile. The profiles' tests and the fly-through's
-    /// `--settings` test read it.
-    #[cfg(any(test, feature = "test-support"))]
-    pub const PROFILE_PICKS: &'static [(&'static str, [&'static str; Profile::ALL.len()])] = &[
-        ("scale", ["OneHalf", "OneHalf", "Two", "One", "OneHalf"]),
-        ("upscaler", ["Fsr2", "Fsr2", "Fsr2", "Fsr2", "Fsr2"]),
-        ("look.translucent_layers", ["4", "2", "4", "4", "4"]),
-        ("light_cap", ["16", "4", "16", "16", "16"]),
-        (
-            "lighting.lamp_bounce",
-            ["true", "false", "true", "true", "true"],
-        ),
-        ("lod.r_full", ["16", "12", "16", "16", "16"]),
-        (
-            "build.residency",
-            [
-                "Residency { r_full: 16, r_lod: 24, hysteresis: 1, clip: None }",
-                "Residency { r_full: 12, r_lod: 18, hysteresis: 1, clip: None }",
-                "Residency { r_full: 16, r_lod: 24, hysteresis: 1, clip: None }",
-                "Residency { r_full: 16, r_lod: 24, hysteresis: 1, clip: None }",
-                "Residency { r_full: 16, r_lod: 24, hysteresis: 1, clip: None }",
-            ],
-        ),
-        (
-            "build.mirror_budget_bytes",
-            [
-                "3221225472",
-                "1358954496",
-                "3221225472",
-                "3221225472",
-                "3221225472",
-            ],
-        ),
-        (
-            "bake.budget",
-            [
-                "PerFrame { ms: 1.5 }",
-                "PerFrame { ms: 0.75 }",
-                "PerFrame { ms: 1.5 }",
-                "PerFrame { ms: 1.5 }",
-                "PerFrame { ms: 1.5 }",
-            ],
-        ),
-        (
-            "bake.tiers",
-            [
-                "[4096, 1024, 256]",
-                "[1024, 256, 256]",
-                "[4096, 1024, 256]",
-                "[4096, 1024, 256]",
-                "[4096, 1024, 256]",
-            ],
-        ),
-        (
-            "bake.drain",
-            [
-                "Some(Drain { drain_ms: 1.5, line_ms: 1.0 })",
-                "Some(Drain { drain_ms: 6.0, line_ms: 1.0 })",
-                "Some(Drain { drain_ms: 1.5, line_ms: 1.0 })",
-                "Some(Drain { drain_ms: 1.5, line_ms: 1.0 })",
-                "Some(Drain { drain_ms: 1.5, line_ms: 1.0 })",
-            ],
-        ),
-        (
-            "output_hint",
-            [
-                "Some([1920, 1080])",
-                "Some([1280, 720])",
-                "None",
-                "Some([1920, 1080])",
-                "Some([1920, 1080])",
-            ],
-        ),
-        (
-            "color.ao_ramp",
-            ["false", "false", "false", "false", "true"],
-        ),
-        ("bloom_levels", ["3", "0", "3", "3", "5"]),
-    ];
-
-    /// The fields whose [`Profile::Rich`] value differs from [`Profile::Floor`]'s: the rows of
-    /// `RenderSettings::PROFILE_PICKS` (test support) whose fifth column differs from its first (ADR-0090,
-    /// the rich forms). Every other field is the floor's.
-    pub const RICH_FIELDS: &'static [&'static str] = &["color.ao_ramp", "bloom_levels"];
-
     /// Each setting's name, a leaf of the struct (an enum, an `Option` or an array counts as
     /// one), and its apply class.
     pub const FIELDS: &'static [(&'static str, ApplyClass)] = &[
@@ -619,6 +538,7 @@ impl RenderSettings {
         ("bloom_threshold", Live),
         ("bloom_knee", Live),
         ("bloom_strength", Live),
+        ("aerial", Live),
     ];
 
     /// Each `set_*` of the crate (public or behind [`crate::Frame::apply_settings`]) that sets a field, and the fields it sets: a name, or a
@@ -656,6 +576,7 @@ impl RenderSettings {
         ("set_bloom_threshold", &["bloom_threshold"]),
         ("set_bloom_knee", &["bloom_knee"]),
         ("set_bloom_strength", &["bloom_strength"]),
+        ("set_aerial", &["aerial"]),
     ];
 
     /// Each `pub fn set_*` of the crate that is not a setting, and why.
@@ -698,6 +619,10 @@ impl RenderSettings {
         (
             "set_sky_multiscatter",
             "a test hook: the sky-view LUT without its multiple-scattering term",
+        ),
+        (
+            "set_aerial_brute_force",
+            "a test hook: the aerial term integrated per pixel, the volume's reference",
         ),
         (
             "set_frame_index",
@@ -974,6 +899,7 @@ impl RenderSettings {
             "bloom_knee" => s.bloom_knee /= 2.0,
             "bloom_strength" => s.bloom_strength *= 2.0,
             "bake_thread" => flip(&mut s.bake_thread),
+            "aerial" => flip(&mut s.aerial),
             _ => return None,
         }
         Some(s)
@@ -1195,5 +1121,6 @@ impl SettingsChange {
 }
 
 mod fields;
+mod picks;
 #[cfg(test)]
 mod tests;

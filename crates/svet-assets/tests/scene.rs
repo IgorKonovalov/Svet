@@ -239,8 +239,10 @@ fn a_reflected_frame_loads_as_a_mirrored_model() {
                 &UniformSource(AIR),
                 &table,
             )
+            .into_writer()
+            .0
         };
-        let want = world();
+        let mut want = world();
         for &[x, y, z, i] in &ell().voxels {
             let l = [x, y, z].map(u32::from);
             let d = [0, 1, 2].map(|k| {
@@ -251,16 +253,24 @@ fn a_reflected_frame_loads_as_a_mirrored_model() {
             let p = svet_world::Prefab::new([1, 1, 1], vec![u16::from(i)], None);
             want.stamp(&p, VoxelCoord(d), Rot::IDENTITY).unwrap();
         }
-        let got = world();
+        let mut got = world();
         for (p, o, r) in scene.placed_at([0; 3], 0) {
             got.stamp(&p, o, r).unwrap();
         }
-        assert_eq!(got.voxel_hash(), want.voxel_hash(), "byte {byte}");
+        assert_eq!(
+            got.world().voxel_hash(),
+            want.world().voxel_hash(),
+            "byte {byte}"
+        );
         for z in 0..6 {
             for y in 0..6 {
                 for x in 0..6 {
                     let v = VoxelCoord([corner[0] - 1 + x, corner[1] - 1 + y, corner[2] - 1 + z]);
-                    assert_eq!(got.material_at(v), want.material_at(v), "{v:?}");
+                    assert_eq!(
+                        got.world().material_at(v),
+                        want.world().material_at(v),
+                        "{v:?}"
+                    );
                 }
             }
         }
@@ -350,8 +360,10 @@ fn a_quarter_turn_turns_the_scene() {
             &UniformSource(AIR),
             &MaterialTable::new(),
         )
+        .into_writer()
+        .0
     };
-    let (a, b) = (world(), world());
+    let (mut a, mut b) = (world(), world());
     for (p, o, r) in &plain {
         a.stamp(p, *o, *r).unwrap();
     }
@@ -362,8 +374,8 @@ fn a_quarter_turn_turns_the_scene() {
     for z in 0..size[2] {
         for y in 0..size[1] {
             for x in 0..size[0] {
-                let want = a.material_at(VoxelCoord([x, y, z]));
-                let got = b.material_at(VoxelCoord([size[1] - 1 - y, x, z]));
+                let want = a.world().material_at(VoxelCoord([x, y, z]));
+                let got = b.world().material_at(VoxelCoord([size[1] - 1 - y, x, z]));
                 assert_eq!(got, want, "({x}, {y}, {z})");
                 solid += usize::from(want != Some(AIR));
             }

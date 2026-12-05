@@ -829,12 +829,14 @@ mod tests {
 
     /// The world the tests size a mirror for by `name`: the golden cave with its carve
     /// (`tests/support`'s `carved_world`), the castle gate golden's world, the showcase hall.
-    fn budget_world(name: &str) -> svet_world::World {
+    fn budget_world(name: &str) -> std::sync::Arc<svet_world::World> {
         use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, World, center_of_voxel};
         match name {
             "cave" => {
                 let source = cave::CaveSource::new(7, ChunkExtent::new([0, 0, 0], [6, 6, 6]));
-                let cave = World::generate(source.extent, &source, &cave_materials());
+                let (mut cave_writer, _residency) =
+                    World::generate(source.extent, &source, &cave_materials()).into_writer();
+                let cave = std::sync::Arc::clone(cave_writer.world());
                 let o = center_of_voxel(source.spawn());
                 let hit = cave
                     .raycast(o, [FIXED_ONE, 0, 0], 400 * FIXED_ONE)
@@ -845,7 +847,7 @@ mod tests {
                     10 * FIXED_ONE,
                     Mode::Carve,
                 );
-                cave.apply(&carve).expect("the carve applies");
+                cave_writer.apply(&carve).expect("the carve applies");
                 cave
             }
             "castle" => {
@@ -854,11 +856,11 @@ mod tests {
                 let file = castle::castle_vox_where(4, castle::tiles_meeting(lo, hi));
                 let src = castle::castle_source(1, castle::castle_prefabs(&file).expect("mapped"));
                 let table = castle_materials(&with_emissive_ore(&cave_materials()));
-                World::generate(extent, &src, &table)
+                std::sync::Arc::new(World::generate(extent, &src, &table))
             }
             _ => {
                 let hall = showcase::ShowcaseSource::new(1);
-                World::generate(hall.extent(), &hall, &showcase_materials())
+                std::sync::Arc::new(World::generate(hall.extent(), &hall, &showcase_materials()))
             }
         }
     }
