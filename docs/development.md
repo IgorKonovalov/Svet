@@ -46,6 +46,9 @@ cargo build
 cargo run --release -p flythrough
 ```
 
+The dev profile keeps line tables only (a backtrace names file and line); for a debugger's
+variables, `cargo build --profile debugging` builds with full debug info into `target/debugging/`.
+
 To run the fly-through's logic as a WebAssembly component, add the target once and build the
 components first:
 
