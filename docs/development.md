@@ -114,9 +114,16 @@ the list; Windows runs the CPU tests and DX12 pipeline creation on WARP). Locall
 
 ```sh
 node scripts/test-changed.mjs --profile quick    # the crates a change touched, no GPU
-cargo nextest run --profile gate                 # the gate tier, at a plan's tip and close
+node scripts/test-changed.mjs --profile gpu --binaries gpu_one_frame   # named GPU binaries
+SVET_REQUIRE_SOFTWARE_ADAPTER=1 cargo nextest run --profile gate   # the gate tier, at a plan's tip and close
 cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check && cargo deny check
 ```
+
+A GPU test that finds no software Vulkan adapter fails, naming itself, wherever
+`SVET_REQUIRE_SOFTWARE_ADAPTER=1` is set: on CI, in `test-changed.mjs`'s gpu, gate, soak and full
+tiers, and in the gate command above. Without it the test prints `skipped` and passes, a green
+run that tested nothing; `test-changed.mjs --allow-skip` asks for that on a machine without
+lavapipe.
 
 GPU tests run headless on a software Vulkan adapter (a pinned build of Mesa's lavapipe) on
 CI's Linux arm, where the golden baselines are blessed, so every feature has a test that needs

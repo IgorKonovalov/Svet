@@ -131,7 +131,7 @@ impl BakeQueue {
 
     /// Sets [`BakeQueue::reach_mode`]. A change drops the cached reach verdicts: under
     /// [`ReachMode::Full`] a walk stops at the first chunk not resident full, so its
-    /// [`Reach::Partial`] does not say that nothing in the reach waits to upload.
+    /// `Reach::Partial` does not say that nothing in the reach waits to upload.
     pub fn set_reach_mode(&mut self, mode: ReachMode) {
         if mode != self.reach_mode {
             self.reach_mode = mode;

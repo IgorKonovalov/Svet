@@ -360,8 +360,9 @@ fn model_prefab(model: &VoxModel, map: &VoxMap, mirror: bool, k: u32) -> Result<
 
 /// Every placement of `file`'s scene graph with its composed frame, depth first in child
 /// order as [`VoxFile::placements`], reflections allowed, leaving out (when `honor_hidden`)
-/// every node whose `_hidden` is 1 and every transform on a hidden layer. A placement's layer
-/// is that of the first transform on its path, from the root, with a layer id of 0 or more.
+/// every node whose `_hidden` is 1 and every transform on a hidden layer, at any depth of the
+/// path. A placement's layer is that of the first transform on its path, from the root, with a
+/// layer id of 0 or more.
 fn walk(file: &VoxFile, honor_hidden: bool) -> Result<Vec<Found>, SceneError> {
     let mut out = Vec::new();
     if file.nodes.is_empty() {
@@ -394,14 +395,12 @@ fn walk(file: &VoxFile, honor_hidden: bool) -> Result<Vec<Found>, SceneError> {
                 if !places(child) {
                     continue;
                 }
-                let mut layer = layer;
-                if layer.is_none() && file.layer_of(id) >= 0 {
-                    let l = file.layer_of(id);
-                    if honor_hidden && hidden_layer(l) {
-                        continue;
-                    }
-                    layer = Some(l);
+                // Every layered transform on the path can hide it; the outermost names it.
+                let l = file.layer_of(id);
+                if l >= 0 && honor_hidden && hidden_layer(l) {
+                    continue;
                 }
+                let layer = layer.or((l >= 0).then_some(l));
                 let d = frame.apply(*translation);
                 let mut sum = [0; 3];
                 for k in 0..3 {

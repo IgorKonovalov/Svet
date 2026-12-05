@@ -30,7 +30,7 @@ pub(crate) const SUBMIT_SAMPLES: u64 = 10_000_000;
 
 /// The bake's settings. The default is the brick level the owner picked (Plan 0059 Phase 7b):
 /// cells of [`BRICK_CELL`] voxels, [`QUEUE_BRICK_SAMPLES`] a brick direction,
-/// [`KEPT_CANDIDATES`] candidates, the clamp as [`KEPT_CLAMP`].
+/// `KEPT_CANDIDATES` candidates, the clamp as `KEPT_CLAMP`.
 #[derive(Clone)]
 pub struct BakeSettings {
     /// Emissive candidates a sample resamples.
@@ -44,7 +44,7 @@ pub struct BakeSettings {
     /// The stop's standard error, in display levels.
     pub se: f32,
     /// Entries (one round of one face) a submit holds at most; `SUBMIT_SAMPLES / round` and
-    /// [`BAKE_BATCH_FACES`] cap it too.
+    /// `BAKE_BATCH_FACES` cap it too.
     pub batch_faces: usize,
     /// Rounds one face takes in a submit at most; 0 is as many as the submit's room allows.
     pub submit_rounds: u32,

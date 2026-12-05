@@ -824,7 +824,9 @@ impl Run {
     /// belt's quarter turns, with its box's minimum corner at [`Run::aim_corner`], submitted
     /// to the server as ops (`structures::ops`: the air box's stamp when `clear box` is on,
     /// then a stamp per placement), its prefabs registered first. The tick that applies them
-    /// says the notice (`placed chapel 4.8 x 3.2 x 4.0 m: 5 ops, 4 chunks now, 0 pending`);
+    /// says the notice (`placed chapel 4.8 x 3.2 x 4.0 m: 5 ops, 4 chunks now, 0 pending`, the
+    /// ops it applied, and `, 1 refused (<why>)` when the server refused any); a prefab whose
+    /// registration collides refuses the placement;
     /// the mode stays and the ghost stands anew. A box the scale refuses
     /// (`structures::words::refusal`) places nothing and says why ([`Run::refuse`]).
     fn place_structure(&mut self, j: usize) {
@@ -851,17 +853,25 @@ impl Run {
         let Some(net) = self.net.as_mut() else {
             return self.refuse("structure: no server in this run".to_owned());
         };
-        for p in &v.prefabs {
-            // A prefab named twice registers once; a collision is a 64-bit accident.
-            let _ = net.server.register_prefab(p.clone());
-            let _ = net.client.register_prefab(p.clone());
+        // A prefab named twice registers once; a collision (a 64-bit accident) would stamp
+        // another prefab's voxels, so it refuses the placement before any op goes in.
+        let collision = v.prefabs.iter().find_map(|p| {
+            net.server
+                .register_prefab(p.clone())
+                .and_then(|_| net.client.register_prefab(p.clone()))
+                .err()
+        });
+        if let Some(e) = collision {
+            return self.refuse(format!("{name}: {e}"));
         }
-        for op in &v.ops {
-            net.server.submit(op.clone());
-        }
+        let seqs = v
+            .ops
+            .iter()
+            .map(|op| net.server.submit(op.clone()))
+            .collect();
         let mut words = format!("placed {name} ");
         crate::structures::words::meters(size, &mut words);
-        self.structure_placed = Some((words, v.ops.len()));
+        self.structure_placed = Some(crate::run::PlacedNotice { words, seqs });
         self.sync_ghost();
     }
 

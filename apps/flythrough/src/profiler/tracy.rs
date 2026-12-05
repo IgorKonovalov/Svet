@@ -1,4 +1,4 @@
-//! The Tracy trial (ADR-0092 Alternative A): under the `profiler-tracy` feature the `profiling`
+//! Tracy, the profiler's deep view (ADR-0099): under the `profiler-tracy` feature the `profiling`
 //! facade's scopes, the engine's, the fly-through's and wgpu's, go to Tracy's client, which a
 //! Tracy viewer (`tracy-profiler`) or `tracy-capture` reads over TCP on localhost (port 8086,
 //! Tracy's default). Tracy marks each frame at `profiling::finish_frame!`. Beside the scopes this

@@ -245,18 +245,47 @@ fn the_moon_lights_the_floor_at_night() {
 /// Plan 0032 Phase 10 bar 1, an absent chunk is sky, the sun's half: on a mirror whose window
 /// holds the chunk above the floor's but whose world does not (absent, never synced), the floor
 /// under a noon sun reads the noon value of bar 1 within 1 %, as it does where that chunk is
-/// synced as all-air (`EMPTY_BIT`). 16-frame means.
+/// synced as all-air (`EMPTY_BIT`, [`a_synced_air_chunk_is_sky_to_the_sun`]). A 16-frame mean.
+/// The two worlds are two tests: each read builds its own mirror and frame, and one test
+/// holding both is over the 10 s line on lavapipe.
 #[test]
 fn an_absent_chunk_is_sky_to_the_sun() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let noon = sky(dir(90.0, 0.0), dir(-90.0, 0.0), [[1.0; 3], [0.0; 3]]);
-    let absent = upper_chunk_read(&device, &queue, &floor_world([1, 1, 1], |_| false), noon, 0);
-    let synced = upper_chunk_read(&device, &queue, &floor_world([1, 1, 2], |_| false), noon, 0);
-    println!("sun: absent {absent:?}, synced air {synced:?}");
+    let absent = upper_chunk_read(
+        &device,
+        &queue,
+        &floor_world([1, 1, 1], |_| false),
+        noon(),
+        0,
+    );
+    println!("sun: absent {absent:?}");
     assert!(within(absent, T_ZENITH, 0.01), "{absent:?}");
+}
+
+/// [`an_absent_chunk_is_sky_to_the_sun`]'s floor with the chunk above it synced as all-air:
+/// the noon value of bar 1 within 1 %. A 16-frame mean.
+#[test]
+fn a_synced_air_chunk_is_sky_to_the_sun() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let synced = upper_chunk_read(
+        &device,
+        &queue,
+        &floor_world([1, 1, 2], |_| false),
+        noon(),
+        0,
+    );
+    println!("sun: synced air {synced:?}");
     assert!(within(synced, T_ZENITH, 0.01), "{synced:?}");
+}
+
+/// The noon sky of [`an_absent_chunk_is_sky_to_the_sun`]: the sun at the zenith, the moon
+/// down.
+fn noon() -> Sky {
+    sky(dir(90.0, 0.0), dir(-90.0, 0.0), [[1.0; 3], [0.0; 3]])
 }
 
 /// Plan 0032 Phase 10 bar 1, an absent chunk is sky, the sky ray's half: under
@@ -311,13 +340,6 @@ fn under_roof(p: [i32; 3]) -> bool {
     p[2] == FLOOR + ROOF_UP && (64..96).contains(&p[0]) && (64..128).contains(&p[1])
 }
 
-/// The sky term's source word in a moments' `w` with the store counted (temporal.wgsl's
-/// `SOURCE_*`: the word over 16 added to the kind).
-fn source_of(w: f32) -> u8 {
-    ((w - w.floor()) * 16.0).round() as u8
-}
-const SOURCE_OWN_SUMMARY: u8 = 3;
-
 /// Plan 0094 Phase 5 bar 1 (ADR-0070's no-record prior; this rig is Plan 0086 Phase 10 bar 2's,
 /// whose neighbour rule it replaces): a no-record face reads no neighbour. An open floor of
 /// 3 x 3 chunks under `Sky::uniform(1.0)`, the key light off, one sky ray, a roof
@@ -360,8 +382,11 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
     // arm (B with `column_prior`) steps `frames` frames after a reset and reads, over the
     // read pixels, the mean light over `pi` and the source words.
     let mut f = frame(&device, &queue, DIG_SIZE, ShadowWalk::Full);
+    // Arm A is the column test's ray, seeded: the no-record arm the claim reads.
     f.set_lighting(Lighting {
         sky_rays: 1,
+        no_record_sky: svet_render::settings::NoRecordSky::Binary,
+        no_record_hold: svet_render::settings::NoRecordHold::Seeded,
         ..f.lighting()
     });
     f.set_sky(Some(uniform));
@@ -407,7 +432,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
             // `pair_sky_term`'s E_sky(+z), green.
             let bytes = debug::read_buffer(&device, &queue, debug::sky_irradiance(&f), 0, 96);
             let e_up = f32::from_le_bytes([bytes[84], bytes[85], bytes[86], bytes[87]]);
-            let (mut sum, mut n, mut words) = (0.0f64, 0usize, [0usize; 7]);
+            let (mut sum, mut n, mut words) = (0.0f64, 0usize, [0usize; 12]);
             for (i, h) in hits.iter().enumerate() {
                 let deep = h[3] < 1e30
                     && (h[2] - FLOOR as f32).abs() < 1e-3
@@ -421,7 +446,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
                 let lit = f64::from(d[i][1]) + f64::from(a[i][1]) + f64::from(ray);
                 sum += lit / f64::from(pi);
                 n += 1;
-                words[usize::from(source_of(m[i][3])).min(6)] += 1;
+                words[usize::from(debug::source_word(m[i][3])).min(11)] += 1;
             }
             arms.push((sum / n.max(1) as f64, n, words));
         }
@@ -456,7 +481,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
     );
     assert!(arms[0].1 > 100, "rig fault: few read pixels");
     assert_eq!(
-        arms[0].2[usize::from(SOURCE_OWN_SUMMARY)],
+        arms[0].2[usize::from(debug::SOURCE_OWN_SUMMARY)],
         arms[0].1,
         "{:?}",
         arms[0].2
@@ -652,11 +677,12 @@ fn the_column_map_is_the_top_of_solid() {
     assert_eq!(stamped, top + 5, "the stamp raises the texel at its sync");
 }
 
-/// `column_top_max` is the column map's maximum. Read back after each sync, it equals the
-/// largest texel of the map's tiles: after the first sync, after a dig and a stamp, and at
-/// every sync of a following window's move across a 6 x 6 x 3-chunk terrain.
+/// The column map read back after each sync holds a texel a cell of every tile: after the
+/// first sync, after a dig and a stamp, and at every sync of a following window's move across
+/// a 6 x 6 x 3-chunk terrain; the terrain tops the first map, and the stamp at voxel z 150
+/// tops the map after its sync.
 #[test]
-fn the_column_top_max_is_the_maps_maximum() {
+fn the_column_maps_highest_top_follows_a_stamp() {
     let Some((device, queue)) = device() else {
         return;
     };
@@ -686,17 +712,10 @@ fn the_column_top_max_is_the_maps_maximum() {
             column_map_texels(tiles),
             "{when}: the texture's texels"
         );
-        let top = map
-            .iter()
+        map.iter()
             .copied()
             .max()
-            .unwrap_or(svet_render::internals::COLUMN_NONE);
-        assert_eq!(
-            debug::column_top_max(gpu),
-            top,
-            "{when}: the window's highest top"
-        );
-        top
+            .unwrap_or(svet_render::internals::COLUMN_NONE)
     };
     sync(&mut gpu);
     let first = check(&gpu, "first sync");
@@ -1243,11 +1262,25 @@ fn the_open_floor_reads_pi_under_a_uniform_sky() {
 }
 
 /// Plan 0032 Phase 6 bar 3: a closed rock box with 5-voxel walls on the floor under
-/// `Sky::uniform(1.0)` (one sky ray, a 64-frame mean), once near the floor's origin and once
-/// 400 voxels along +x from it, the camera inside each: its interior floor reads under 2 % of
-/// `pi`. Both boxes are resident, so their walls, not any absent chunk, keep the sky out.
+/// `Sky::uniform(1.0)` (one sky ray, a 64-frame mean), near the floor's origin, the camera
+/// inside it: its interior floor reads under 2 % of `pi`. The box 400 voxels along +x is
+/// [`a_far_closed_box_takes_no_sky_light`]'s: each read builds its own mirror and frame, and
+/// one test holding both is over the 10 s line on lavapipe.
 #[test]
 fn a_closed_box_takes_no_sky_light() {
+    closed_box_reads_no_sky(100.0);
+}
+
+/// [`a_closed_box_takes_no_sky_light`] for the box 400 voxels along +x from the first.
+#[test]
+fn a_far_closed_box_takes_no_sky_light() {
+    closed_box_reads_no_sky(500.0);
+}
+
+/// Two closed boxes on the floor, at x 100 and 500, both resident, so their walls, not any
+/// absent chunk, keep the sky out; the camera inside the one at `x0` reads its interior floor
+/// under 2 % of `pi`.
+fn closed_box_reads_no_sky(x0: f32) {
     let Some((device, queue)) = device() else {
         return;
     };
@@ -1262,15 +1295,13 @@ fn a_closed_box_takes_no_sky_light() {
         })
     };
     let world = floor_world([16, 16, 1], walls);
-    for x0 in [100.0, 500.0] {
-        let cam = north_at([x0 + 20.0, 110.0, FLOOR as f32 + 12.0], -45.0);
-        let got = under_uniform_sky(&device, &queue, &world, &cam);
-        println!("inside the box at x {x0}: {got:?}");
-        assert!(
-            got.iter().all(|&c| c < 0.02 * std::f32::consts::PI),
-            "{got:?}"
-        );
-    }
+    let cam = north_at([x0 + 20.0, 110.0, FLOOR as f32 + 12.0], -45.0);
+    let got = under_uniform_sky(&device, &queue, &world, &cam);
+    println!("inside the box at x {x0}: {got:?}");
+    assert!(
+        got.iter().all(|&c| c < 0.02 * std::f32::consts::PI),
+        "{got:?}"
+    );
 }
 
 // The readings' module, `reading`, kept in its own file for the file-size cap.
@@ -1388,8 +1419,9 @@ fn caught_up_queue(
 /// chunk's reach and inside its columns), the slab's chunk (1, 1, 3) held back from the world
 /// and so from the mirror. With the column wait off the floor chunk (1, 1, 0) bakes before the
 /// slab arrives, its block provisional; once the slab's chunk is inserted and mirrored, the
-/// queue re-bakes it once, and its record then equals bit for bit the same world's baked with
-/// the wait on and the slab present from the start. The provisional block's `+z` visibility
+/// queue re-bakes it once (its stored block changes once after the arrival), and its record
+/// then equals bit for bit the same world's baked with the wait on and the slab present from
+/// the start. The provisional block's `+z` visibility
 /// under the slab is printed (the leak the catch-up closes).
 #[test]
 fn a_provisional_bake_is_caught_up() {
@@ -1435,21 +1467,25 @@ fn a_provisional_bake_is_caught_up() {
     let slab_chunk = slab_chunk.read().expect("lock").clone();
     let mut provisional = None;
     let mut arrived = None;
-    let (mut due, mut was_due, mut requeued) = (0u32, false, 0u64);
+    // The floor's re-bakes after the slab's arrival: each step whose stored block differs from
+    // the step before's. A due catch-up in view opens and lands inside one step (ADR-0103's
+    // amendment of 2026-12-04), so the due mark and the job may never show between steps.
+    let (mut due, mut last, mut requeued) = (0u32, None::<Vec<u32>>, 0u64);
     let (_, got) = caught_up_queue(&device, &queue, &held, extent, false, |i, _, f| {
         let q = f.light().bake_queue().expect("the queue");
         let tracks = q.tracks(floor);
         if arrived.is_none() {
             if tracks.contains(&"provisional") {
                 provisional = f.light().store().block_words(floor).map(<[u32]>::to_vec);
+                last.clone_from(&provisional);
                 held.store().insert(high, slab_chunk.clone());
                 arrived = Some(i);
             }
             return false;
         }
-        let is_due = tracks.contains(&"provisional_due");
-        due += u32::from(is_due && !was_due);
-        was_due = is_due;
+        let now = f.light().store().block_words(floor).map(<[u32]>::to_vec);
+        due += u32::from(now.is_some() && last.is_some() && now != last);
+        last = now;
         requeued = q.stats().provisional_requeued;
         due > 0
             && !tracks
@@ -1477,7 +1513,7 @@ fn a_provisional_bake_is_caught_up() {
         up_visibility_under(&got, slab),
         up_visibility_under(&want, slab),
     );
-    assert_eq!(due, 1, "one catch-up of the floor");
+    assert_eq!(due, 1, "one re-bake of the floor after the arrival");
     assert_eq!(got, want, "the end state is the wait's");
 }
 

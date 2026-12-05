@@ -1,4 +1,4 @@
-//! The patch bar's rig (ADR-0036): the level with its ore emissive, a still camera facing a
+//! The patch bar's rig (ADR-0046): the level with its ore emissive, a still camera facing a
 //! vein, the lamp switched off, and the statistics of the light's tile means while it should
 //! hold still.
 //!

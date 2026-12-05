@@ -18,7 +18,7 @@
 > not depend on the machine's pace (steps that sent nothing, samples drawn, chunks waiting).
 
 > **Routed 2026-12-02:** the owner answered the four questions below, all (A). The new plan is
-> [Plan 0124](../plans/0124-unbaked-faces-and-the-near-wait-a-graded-sky-answer-and-the-light-reach-streamed-first.md)
+> [Plan 0124](../plans/done/0124-unbaked-faces-and-the-near-wait-a-graded-sky-answer-and-the-light-reach-streamed-first.md)
 > with ADR-0103 and ADR-0104. One drift in point 3 of Finding 1: the default far key is
 > `KeyFar::Column` (ADR-0082), the horizon at every far face, record or not, so the key term
 > does not change at a landing; the plan leaves it alone.

@@ -62,8 +62,9 @@ fn bloom_rich_hall_golden() {
 }
 
 /// The level's ore vein at `VEIN_POSE`, the lamp on or off (`lamp`), at the floor profile with the cave's start
-/// exposure set by hand (ceiling +2 EV, highlight protection's pull at most 1.5 EV; the
-/// fly-through's `OutdoorArgs::set_ceiling_and_pull`), the bloom at the profile's levels or
+/// exposure the fly-through sets (its ceiling and highlight protection's bound on the pull,
+/// `flythrough::cli::CAVE_EXPOSURE_MAX_EV` and `CAVE_HIGHLIGHT_PULL_EV`, as
+/// `OutdoorArgs::set_ceiling_and_pull` reads them), the bloom at the profile's levels or
 /// off: the 320 x 180 still after [`VEIN_FRAMES`] frames, and the ore's own pixels (the output
 /// pixels whose internal hit record is a hit on any of the ore's kinds' rows).
 fn vein_still(
@@ -79,8 +80,8 @@ fn vein_still(
     }
     match &mut s.lighting.exposure {
         Exposure::Auto(a) => {
-            a.max = 4.0;
-            a.highlight_max_pull_ev = Some(1.5);
+            a.max = flythrough::cli::CAVE_EXPOSURE_MAX_EV.exp2();
+            a.highlight_max_pull_ev = Some(flythrough::cli::CAVE_HIGHLIGHT_PULL_EV);
         }
         Exposure::Manual(_) => panic!("the floor profile meters"),
     }

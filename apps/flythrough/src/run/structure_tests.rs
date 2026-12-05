@@ -686,8 +686,15 @@ fn escape_leaves_a_structure_slot() {
 }
 
 /// The table of the world `flags` start (`setup::build_world`, one worker): the run's own
-/// table, the generation or the castle's build joined.
+/// table, the generation or the castle's build joined. `--castle` streams over an empty world
+/// of [`crate::setup::world_table`] made before its source's build (`setup::streamed_world`;
+/// the castle's prefabs are mapped to that table, not added to it), so its table is read
+/// there and the castle is not built.
 fn table_of_run(flags: &[&str]) -> MaterialTable {
+    if flags.contains(&"--castle") {
+        let args = crate::cli::parse_args_from(crate::test_support::argv(flags)).expect("parses");
+        return crate::setup::world_table(&args, &crate::setup::materials(&args));
+    }
     let mut v = flags.to_vec();
     v.extend(["--workers", "1"]);
     let mut args = crate::cli::parse_args_from(crate::test_support::argv(&v)).expect("parses");

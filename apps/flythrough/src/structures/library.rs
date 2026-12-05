@@ -114,15 +114,19 @@ impl Entry {
     }
 
     /// Why the entry cannot be placed at `scale` in a world whose edits span at most `limit`
-    /// voxels an axis: its box with [`super::CLEAR_MARGIN`] each side over the limit
-    /// (`castle x2: 1200 x 1200 x 1000 voxels, over the edit limit of 1024`), or a scale over 1
+    /// voxels an axis: the largest box its placement stamps over the limit, named by its size
+    /// (`castle x2: 1220 x 1220 x 1010 voxels, over the edit limit of 1024`), or a scale over 1
     /// of an entry with no file to scale (`castle: scale 1 only`); `None` when it can be, and
-    /// for an entry in error or still building (their own words say why). The reason follows the
-    /// words' first `: `.
-    pub fn refusal(&self, scale: u32, limit: u32) -> Option<String> {
-        let size = self.size(scale, 0)?;
-        let m = 2 * super::CLEAR_MARGIN as u32;
-        if size.iter().any(|&v| v + m > limit) {
+    /// for an entry in error or still building (their own words say why). With `clear` that box
+    /// is the air box ([`super::clear_box`]: [`super::CLEAR_MARGIN`] on each side and above);
+    /// without it, the scene's own box. The reason follows the words' first `: `.
+    pub fn refusal(&self, scale: u32, limit: u32, clear: bool) -> Option<String> {
+        let mut size = self.size(scale, 0)?;
+        if clear {
+            let m = super::CLEAR_MARGIN as u32;
+            size = [size[0] + 2 * m, size[1] + 2 * m, size[2] + m];
+        }
+        if size.iter().any(|&v| v > limit) {
             return Some(format!(
                 "{} x{scale}: {} x {} x {} voxels, over the edit limit of {limit}",
                 self.name, size[0], size[1], size[2]
@@ -397,7 +401,9 @@ impl Library {
     }
 
     /// Entry `i`'s scene at `scale`, made from its file at that scale on first use against
-    /// `table` (the castle's at scale 1 only).
+    /// `table` (the castle's at scale 1 only). While the ghost body's worker makes that scale
+    /// ([`Library::body_at`]), the scene it makes with it is not made again here: the call is
+    /// refused with `<name> x<scale>: building` until the worker hands it over.
     pub fn scene_at(
         &mut self,
         i: usize,
@@ -421,6 +427,12 @@ impl Library {
         let Ok(Source::File(f, _)) = &e.source else {
             return Err(format!("{}: scale 1 only", e.name));
         };
+        if e.bodies
+            .iter()
+            .any(|(k, b)| *k == scale && matches!(b, BodyState::Making(_)))
+        {
+            return Err(format!("{} x{scale}: {}", e.name, super::words::BUILDING));
+        }
         let s = Arc::new(super::scene(f, table, scale)?);
         e.scaled.push((scale, s.clone()));
         Ok(s)

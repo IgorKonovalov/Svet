@@ -295,7 +295,7 @@ pub fn compute_pipelines_created() -> u64 {
 /// ([`set_pipeline_cache`]): a reading's or a test's, never the frame's own.
 static PIPELINE_CACHE: std::sync::Mutex<Option<wgpu::PipelineCache>> = std::sync::Mutex::new(None);
 
-/// Sets (or with `None` clears) the pipeline cache [`compute_pipeline_with`] passes to every
+/// Sets (or with `None` clears) the pipeline cache `compute_pipeline_with` passes to every
 /// compute pipeline it creates. The cache must be of the device every later pipeline is
 /// created on until it is cleared: one device at a time, as a test process holds it.
 pub fn set_pipeline_cache(cache: Option<wgpu::PipelineCache>) {

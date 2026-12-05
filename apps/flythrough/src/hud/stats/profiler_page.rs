@@ -1,4 +1,4 @@
-//! The profiler page (ADR-0092), the menu's `profiler page` entry: the stat overlay an engine
+//! The profiler page (ADR-0099), the menu's `profiler page` entry: the stat overlay an engine
 //! keeps always on, in the stats overlay's place over its strip (the frame-time strip of the
 //! last [`super::STRIP_MS`], [`super::write_ticker`], against the 16.6 ms line, which is the
 //! frame's budget line). Two rows:

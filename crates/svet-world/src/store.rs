@@ -17,6 +17,7 @@ use crate::chunk::Chunk;
 use crate::clip::{ClipChunk, ClipCoord};
 use crate::coarse::CellCoord;
 use crate::coords::{ChunkCoord, ChunkExtent, VoxelCoord};
+use crate::hash::ChunkBuildHasher;
 use crate::limits::WorldLimits;
 use crate::material::{MaterialId, MaterialTable, WorldScale};
 use crate::mips::ChunkMips;
@@ -73,7 +74,7 @@ pub(crate) fn write<T>(l: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
 #[derive(Default, Debug)]
 pub struct ChunkStore {
     pub(crate) chunks: RwLock<ChunkMap>,
-    dirty: Mutex<HashSet<ChunkCoord>>,
+    dirty: Mutex<ChunkSet>,
     /// The stamps' parts not yet written (ADR-0066): taken after the map's lock, by a stamp
     /// under its read lock and by an insert under its write lock, so no chunk can be inserted
     /// between a stamp finding it missing and the stamp keeping its placement.
@@ -182,8 +183,12 @@ impl ChunkStore {
     }
 }
 
-/// The store's map from coordinate to chunk.
-pub(crate) type ChunkMap = HashMap<ChunkCoord, Arc<RwLock<Chunk>>>;
+/// The store's map from coordinate to chunk. The world's maps and sets take
+/// [`ChunkHasher`](crate::hash::ChunkHasher), whose iteration order is the same on every run.
+pub(crate) type ChunkMap = HashMap<ChunkCoord, Arc<RwLock<Chunk>>, ChunkBuildHasher>;
+
+/// A set of chunk coordinates under [`ChunkHasher`](crate::hash::ChunkHasher).
+type ChunkSet = HashSet<ChunkCoord, ChunkBuildHasher>;
 
 #[cfg(test)]
 thread_local! {
@@ -243,8 +248,8 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 test_support_pub! {
     /// The store map under its write lock; see [`ChunkStore::write_lock`].
     struct StoreWriteGuard<'a> {
-        map: RwLockWriteGuard<'a, HashMap<ChunkCoord, Arc<RwLock<Chunk>>>>,
-        dirty: &'a Mutex<HashSet<ChunkCoord>>,
+        map: RwLockWriteGuard<'a, ChunkMap>,
+        dirty: &'a Mutex<ChunkSet>,
     }
 }
 
@@ -308,8 +313,8 @@ pub struct WorldStats {
 #[derive(Debug)]
 pub struct World {
     pub(crate) store: ChunkStore,
-    lods: RwLock<HashMap<ChunkCoord, Arc<ChunkMips>>>,
-    clips: RwLock<HashMap<ClipCoord, Arc<ClipChunk>>>,
+    lods: RwLock<HashMap<ChunkCoord, Arc<ChunkMips>, ChunkBuildHasher>>,
+    clips: RwLock<HashMap<ClipCoord, Arc<ClipChunk>, ChunkBuildHasher>>,
     extent: ChunkExtent,
     pub(crate) materials: MaterialTable,
     /// [`World::packed_stats`]: class changes, entry removals and renames, in that order.

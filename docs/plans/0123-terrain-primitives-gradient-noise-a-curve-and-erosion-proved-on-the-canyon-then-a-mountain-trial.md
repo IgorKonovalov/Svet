@@ -590,48 +590,33 @@ Plan 0035's fitted fog hides, and what the backlog's fifth level would extend.
 
 ## Owner questions (2026-12-02, drafted without the interview)
 
-1. **One plan or two, and when Part A merges.**
-   - (a) One plan. Part A (Phases 1 to 6) gets a mid-plan review and merges into main, as
-     0033's world half did on 2026-12-01. Part B starts when its blockers land, and the close
-     review follows Phase 9.
-   - (b) Close the plan at Phase 6, and redraft Part B as its own plan then.
-   - (c) One lane held open, with nothing merged until Phase 9.
-
-   **Recommended: (a).** The canyon pick lands in the demo without waiting weeks on 0033's
-   render half, and Part B keeps the readings and the crate.
-2. **How the canyon takes the primitives.**
-   - (a) An opt-in shape (`--canyon eroded`) beside 0114's terraced canyon, which becomes the
-     default only if the window picks it (0114's vectors re-pinned then).
-   - (b) Replace 0114's canyon in place.
-   - (c) A separate copy source.
-
-   **Recommended: (a).** Nothing of 0114 moves before the owner has seen both, and the
-   unpicked shape costs nothing as a setting.
-3. **Where the consumer's terrain code lives.**
-   - (a) A new `apps/terrain` crate (the recipes, the erosion, the relief preview, the
-     mountain source), used by `ruins` and the fly-through.
-   - (b) Inside `apps/ruins`, with the mountains as a second demo source.
-   - (c) The mountains in the fly-through beside `outdoor.rs`, and the erosion in `ruins`.
-
-   **Recommended: (a).** The testbed does not depend on the demo for a filter, and promoting
-   the filter later is one file moving into `svet-world`.
-4. **How tall are the mountains?**
-   - (a) 800 m from valley to peak, whole out to about 0.8 km at Floor and 2.1 km with the
-     fourth level.
-   - (b) 400 m, whole at almost any distance inside Floor's ball.
-   - (c) 1.5 km or more, as in the video, which needs the backlog's fifth level to be seen
-     whole.
-
-   **Recommended: (a).** It is the most relief the far field we are building can show, and
-   (c) is judged at Phase 8 as a want, not built.
-5. **What the erosion may cost.**
-   - (a) At most 4x the terraced canyon per chunk, bare. Over that, fewer octaves first, then
-     none.
-   - (b) No bar, judged only by the fill time at the window.
-   - (c) At most 2x, which likely means one or two erosion octaves.
-
-   **Recommended: (a).** The arithmetic puts it at 3x to 5x, and 0114's window already
-   weighs a slow fill with the overgrowth on.
+1. **One plan or two, and when Part A merges.** (a) One plan. Part A (Phases 1 to 6) gets a
+   mid-plan review and merges into main, as 0033's world half did on 2026-12-01. Part B starts
+   when its blockers land, and the close review follows Phase 9. (b) Close the plan at Phase 6,
+   and redraft Part B as its own plan then. (c) One lane held open, with nothing merged until
+   Phase 9. **Recommended: (a).** The canyon pick lands in the demo without waiting weeks on
+   0033's render half, and Part B keeps the readings and the crate.
+2. **How the canyon takes the primitives.** (a) An opt-in shape (`--canyon eroded`) beside
+   0114's terraced canyon, which becomes the default only if the window picks it (0114's vectors
+   re-pinned then). (b) Replace 0114's canyon in place. (c) A separate copy source.
+   **Recommended: (a).** Nothing of 0114 moves before the owner has seen both, and the unpicked
+   shape costs nothing as a setting.
+3. **Where the consumer's terrain code lives.** (a) A new `apps/terrain` crate (the recipes, the
+   erosion, the relief preview, the mountain source), used by `ruins` and the fly-through. (b)
+   Inside `apps/ruins`, with the mountains as a second demo source. (c) The mountains in the
+   fly-through beside `outdoor.rs`, and the erosion in `ruins`. **Recommended: (a).** The
+   testbed does not depend on the demo for a filter, and promoting the filter later is one file
+   moving into `svet-world`.
+4. **How tall are the mountains?** (a) 800 m from valley to peak, whole out to about 0.8 km at
+   Floor and 2.1 km with the fourth level. (b) 400 m, whole at almost any distance inside
+   Floor's ball. (c) 1.5 km or more, as in the video, which needs the backlog's fifth level to
+   be seen whole. **Recommended: (a).** It is the most relief the far field we are building can
+   show, and (c) is judged at Phase 8 as a want, not built.
+5. **What the erosion may cost.** (a) At most 4x the terraced canyon per chunk, bare. Over that,
+   fewer octaves first, then none. (b) No bar, judged only by the fill time at the window. (c)
+   At most 2x, which likely means one or two erosion octaves. **Recommended: (a).** The
+   arithmetic puts it at 3x to 5x, and 0114's window already weighs a slow fill with the
+   overgrowth on.
 
 ### Owner answers 2026-12-02
 

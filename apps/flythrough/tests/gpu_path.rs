@@ -1,6 +1,8 @@
 //! A camera path run end to end: the fly-through headless on the software adapter (`--adapter
 //! llvmpipe`) with a tester benchmark's flags writes its `run.json`. Skipped where the machine
-//! has no software adapter.
+//! has no software adapter, and failed there under `SVET_REQUIRE_SOFTWARE_ADAPTER=1`.
+
+mod support;
 
 use std::process::Command;
 
@@ -15,6 +17,9 @@ use flythrough::report::json::{self, Value};
 #[test]
 #[ignore = "soak"]
 fn a_path_run_writes_its_report() {
+    if !support::has_software_adapter() {
+        return;
+    }
     let dir = std::env::temp_dir().join(format!("svet-gpu-path-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let scene = Scene::Outdoor;
@@ -45,10 +50,6 @@ fn a_path_run_writes_its_report() {
         .output()
         .expect("the fly-through runs");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    if !out.status.success() && stderr.contains("no adapter") {
-        println!("skipped: no adapter ({})", stderr.trim());
-        return;
-    }
     assert!(out.status.success(), "{}: stderr:\n{stderr}", out.status);
     let text = std::fs::read_to_string(dir.join("run.json")).expect("run.json");
     let v = json::parse(&text).expect("run.json parses");

@@ -2,10 +2,14 @@
 // `cargo metadata --no-deps` (read once; no build). Run: node --test scripts/test-changed.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
-  binariesMapped, binariesNaming, buildCommand, changedItems, enclosingItems, gpuTargets, publicItems, readMetadata, readOwnFiles,
-  soleCommand, soleTests, withDependents,
+  binariesMapped, binariesNaming, buildCommand, changedItems, ciClippyFeatures, crossReads, enclosingItems, gpuTargets, lastCommit, publicItems, readMetadata,
+  readOwnFiles, REQUIRE_SOFTWARE, runEnv, selectPackages, soleCommand, soleTests, withDependents,
 } from "./test-changed.mjs";
 
 const metadata = readMetadata();
@@ -25,7 +29,7 @@ test("a_sim_change_builds_sim_and_its_dependents_only", () => {
   const lint = buildCommand({ metadata, files, clippy: true }).args;
   assert.deepEqual(lint, [
     "clippy", "-p", "flythrough", "-p", "svet-app", "-p", "svet-dst", "-p", "svet-render", "-p", "svet-sim", "-p", "svet-tester",
-    "--all-targets", "--", "-D", "warnings",
+    "--all-targets", "--features", "flythrough/wasm,flythrough/profiler", "--", "-D", "warnings",
   ]);
 });
 
@@ -36,13 +40,52 @@ test("a_root_manifest_change_selects_the_workspace", () => {
   assert.equal(tests.indexOf("-p"), -1);
   assert.equal(tests.indexOf("-E"), -1);
   const lint = buildCommand({ metadata, files, clippy: true }).args;
-  assert.deepEqual(lint, ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]);
+  assert.deepEqual(lint, ["clippy", "--workspace", "--all-targets", "--features", "flythrough/wasm,flythrough/profiler", "--", "-D", "warnings"]);
+});
+
+// CI lints the fly-through's `required-features` targets (tests/profiler.rs, tests/component.rs)
+// by turning the features on; `--clippy` reads the same list, and passes only the features of
+// packages in its set (cargo refuses a `pkg/feature` of an unselected package).
+test("clippy_turns_on_ci_features_of_the_packages_in_the_set", () => {
+  assert.deepEqual(ciClippyFeatures(), ["flythrough/wasm", "flythrough/profiler"]);
+  const files = new Set(["apps/tester/src/menu.rs"]);
+  const lint = buildCommand({ metadata, files, clippy: true }).args;
+  assert.deepEqual(pFlags(lint), ["svet-tester"]);
+  assert.ok(!lint.includes("--features"));
 });
 
 test("a_docs_only_change_runs_nothing", () => {
   const files = new Set(["docs/nfr.md", "scripts/test-changed.mjs"]);
   assert.equal(buildCommand({ metadata, files, profile: "quick" }).args, null);
   assert.equal(buildCommand({ metadata, files, clippy: true }).args, null);
+});
+
+test("an_asset_another_package_reads_selects_that_package", () => {
+  // svet-assets' tests read the fly-through's material table and chapel by path; svet-assets
+  // is no dependent of flythrough, so only the read itself can select it.
+  const reads = crossReads(metadata);
+  assert.ok(reads.some((r) => r.path === "apps/flythrough/assets/materials.txt" && r.pkg === "svet-assets"));
+  assert.ok(reads.some((r) => r.path === "apps/flythrough/assets/structures/chapel/chapel.vox" && r.pkg === "svet-assets"));
+  assert.ok(!reads.some((r) => r.path === "." || r.path.startsWith("target/") || r.path.startsWith("live/")));
+
+  const files = new Set(["apps/flythrough/assets/materials.txt"]);
+  const args = buildCommand({ metadata, files, profile: "quick" }).args;
+  assert.deepEqual(pFlags(args), ["flythrough", "ruins", "svet-assets", "svet-tester"]);
+  assert.deepEqual(args.slice(args.indexOf("-E"), args.indexOf("-E") + 2), ["-E", "rdeps(flythrough) | rdeps(svet-assets)"]);
+  // A sibling asset nobody outside the fly-through reads stays the fly-through's.
+  const other = selectPackages(metadata, new Set(["apps/flythrough/assets/entities/walker/walker.rig"]));
+  assert.deepEqual([...other.selected], ["flythrough"]);
+});
+
+test("a_read_marks_a_docs_file_and_reaches_only_its_reader", () => {
+  const reads = [{ path: "docs/quoted", pkg: "svet-sim" }];
+  const hit = selectPackages(metadata, new Set(["docs/quoted/a.txt", "docs/nfr.md"]), undefined, reads);
+  assert.deepEqual([...hit.selected], ["svet-sim"]);
+  assert.equal(hit.everything, false);
+  assert.deepEqual(hit.ignored, ["docs/nfr.md"]);
+  assert.deepEqual(hit.read, [{ file: "docs/quoted/a.txt", pkg: "svet-sim" }]);
+  // A prefix of a path segment is no read: `docs/quotedness` is not under `docs/quoted`.
+  assert.equal(selectPackages(metadata, new Set(["docs/quotedness.txt"]), undefined, reads).selected.size, 0);
 });
 
 test("named_gpu_binaries_build_their_owning_packages_only", () => {
@@ -176,4 +219,65 @@ test("a_renderer_item_picks_the_gpu_binaries_that_name_it_on_top_of_the_named_on
   // one is named by its id.
   assert.ok(expr.includes("binary_id(=flythrough::gpu_queue)"), expr);
   assert.ok(pFlags(args).includes("flythrough") && pFlags(args).includes("svet-render"));
+});
+
+test("a_tier_with_gpu_tests_requires_the_software_adapter_unless_skips_are_allowed", () => {
+  const env = { PATH: "/bin", [REQUIRE_SOFTWARE]: "0" };
+  for (const profile of ["gpu", "gate", "soak", "full"]) {
+    const run = runEnv({ profile, env });
+    assert.equal(run.required, true, profile);
+    assert.equal(run.env[REQUIRE_SOFTWARE], "1", profile);
+    assert.equal(run.env.PATH, "/bin", profile);
+    const allowed = runEnv({ profile, allowSkip: true, env });
+    assert.equal(allowed.required, false, profile);
+    assert.equal(allowed.env[REQUIRE_SOFTWARE], "0", `${profile}: the caller's value stands`);
+  }
+  assert.equal(runEnv({ profile: "quick", env: {} }).env[REQUIRE_SOFTWARE], undefined);
+  assert.equal(runEnv({ profile: "gpu", clippy: true, env: {} }).env[REQUIRE_SOFTWARE], undefined);
+  assert.equal(env[REQUIRE_SOFTWARE], "0", "the caller's environment is not mutated");
+});
+
+// The script's own run line: the gpu tier's cargo command carries the variable, and with
+// `--allow-skip` it does not (a dry run; nothing builds).
+test("the_gpu_tier_runs_with_the_variable_and_allow_skip_runs_without_it", () => {
+  const script = fileURLToPath(new URL("./test-changed.mjs", import.meta.url));
+  const env = { ...process.env };
+  delete env[REQUIRE_SOFTWARE];
+  const run = (...extra) => {
+    const out = spawnSync(process.execPath, [script, "--profile", "gpu", "--binaries", "gpu_one_frame", "--dry-run", ...extra], {
+      encoding: "utf8",
+      env,
+    });
+    assert.equal(out.status, 0, out.stderr);
+    return out.stderr.split("\n").filter((l) => l.startsWith("test-changed: ") && l.includes("cargo nextest run"));
+  };
+  const required = run();
+  assert.ok(required.length > 0);
+  for (const l of required) assert.ok(l.startsWith(`test-changed: ${REQUIRE_SOFTWARE}=1 cargo nextest run`), l);
+  const allowed = run("--allow-skip");
+  assert.ok(allowed.length > 0);
+  for (const l of allowed) assert.ok(!l.includes(REQUIRE_SOFTWARE), l);
+});
+
+test("a_head_without_a_parent_takes_no_files_and_a_second_commit_takes_its_own", () => {
+  const dir = mkdtempSync(join(tmpdir(), "test-changed-root-"));
+  try {
+    const git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: dir, stdio: "ignore" });
+    git("init", "-q");
+    writeFileSync(join(dir, "a.txt"), "a\n");
+    git("add", "a.txt");
+    git("commit", "-q", "-m", "root");
+    const root = lastCommit(dir);
+    assert.equal(root.files.size, 0);
+    assert.deepEqual(root.range, ["HEAD"]);
+    assert.match(root.described, /no parent/);
+    writeFileSync(join(dir, "b.txt"), "b\n");
+    git("add", "b.txt");
+    git("commit", "-q", "-m", "second");
+    const second = lastCommit(dir);
+    assert.deepEqual([...second.files], ["b.txt"]);
+    assert.deepEqual(second.range, ["HEAD~1", "HEAD"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

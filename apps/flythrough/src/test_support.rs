@@ -146,7 +146,6 @@ pub(crate) fn bare_run(world: World) -> Run {
         audio: None,
         room_probe: None,
         exposure_print: None,
-        no_record: Default::default(),
         queue: QueueRun::default(),
         player: None,
         recorder: None,

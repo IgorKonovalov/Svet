@@ -213,6 +213,8 @@ notes below the table are the readings as recorded, in the same order.
 | 2026-11-26 | Plan 0104 Phase 6c | `7cd1f816` | 1439 | 1173.2 (four parts summed) | 10.2 to 11.7, loaded | over 19 min by 33 s as a sum of parts, indicative |
 | 2026-11-26 | Plan 0106 | `40fbb9fa` | 1452 | 958.9 | 6.60, loaded | under 19 min, indicative |
 | 2026-11-27 | Plan 0093 | `35772be5` | 1464 | 1038.7 | 30.67, loaded | under 19 min, indicative |
+| 2026-12-04 | Plan 0128 Phase 6 | `89c957d7` | 1835 | 1076.1 | 1.91 at the start, a lane building mid-run | under 19 min; over 849.9 s by 226 s (about 985 s quiet-equivalent, an estimate) |
+| 2026-12-04 | Plan 0128 close | `0ae0a4df` | 1835 | 958.6 | 0.23, quiet, no lane building | under 19 min by 181 s; over 849.9 s by 109 s (472 more tests) |
 | 2026-11-27 | Plan 0105 | `89f04227` | 1476 | 1090.8 | 11.0, loaded | under 19 min, indicative |
 | 2026-11-27 | Plans 0109 and 0108 | `c879115c` | 1491 | 1310.7 | 25.9, loaded | over 19 min by 171 s, not a reading against the line |
 | 2026-11-27 | Plan 0107 | `c3f71262` | 1506 | 923.5 | 3.41, quiet | under 19 min |
@@ -265,6 +267,10 @@ notes below the table are the readings as recorded, in the same order.
 **Reading (Plan 0122 re-close review, 2026-12-03, the lane's tip `fa24f407` (main `5e10b165`, v0.90.0, merged at `5c321b89`; Plan 0116 Phases 1 to 6 in it; only documents and the version changed after it), dev reference on lavapipe, exclusive perf lock with no wait, 16G cap, 12 build jobs and 12 test threads, the guests and the gate's binaries built before the lock, the cores capped at 3.30 of 4.68 GHz (the backlog's "The slow regime's CPU half")):** 1801 run, 1801 passed, 294 skipped, **1216.6 s, over the 19 min line by 77 s; load1 1.5 at the lock, 2.2 at the end, 18.5 at one sample mid-run: clock-capped, so indicative and not a reading against the line.** 83 tests over the 10 s line. The plan's and its lineage's gate tests over it are CPU tests in `flythrough::planted`, which stay by the owner's rule: `a_giant_is_one_piece` 28.5 s, `giants_never_float_on_the_hills` 25.7 s, `the_kinds_read_apart` 25.3 s, `the_biomes_are_the_same_in_any_order` 25.1 s, `the_sizes_are_the_same_in_any_order` 24.1 s (the backlog's "Plan 0122's leftovers"). `gpu_loading::a_source_switch_shows_the_loading_frames_before_the_new_world` 16.2 s, passed.
 
 **Reading (Plan 0071 close review, 2026-12-03, the lane's tip `259a144f` (main `040a52c2`, v0.91.0, merged; only documents and the version changed after it), dev reference on lavapipe, exclusive perf lock with no wait, 16G cap, 12 build jobs and 12 test threads, the guests and the gate's binaries built before the lock, the cores **uncapped** at 4.68 GHz and on mains power for the whole run (`asusd` switched to battery and the 3.30 GHz cap at 09:36, after it)):** 1818 run, 1818 passed (2 slow), 294 skipped, **1027.6 s, under the 19 min line by 112 s; load1 1.1 at the lock, 3.0 at the end: quiet by load, uncapped, the first uncapped gate reading since the cap of 2026-12-02.** 64 tests over the 10 s line (83 in the capped run above). The plan's gate tests over it: `flythrough scene::tests::budget_matches_the_apps_arithmetic` 11.6 s (CPU, stays by the owner's rule; the backlog's "Plan 0071's leftovers"); `gpu_one_frame` and `world_rig_is_deterministic` under it. No start-commit reading at the same clock exists (the one above is capped), so the plan's 10 s growth line is not judged. `gpu_shutdown`'s two spawn tests read 41.3 s and 35.1 s (`slow`, passed; known since Plan 0106).
+
+**Reading (Plan 0128 Phase 6, 2026-12-04, the merge of main `abf015ff` (v0.94.0) into plan-0128 at `89c957d7`, dev reference on lavapipe, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, exclusive perf lock after Plan 0124's batch, 16G cap, 12 build jobs, guests and the gate's binaries built before the lock, `quiet_wait` passed, `--status-level pass`):** 1835 run, 1835 passed (2 slow), 306 skipped, **1076.1 s, under the 19 min line by 64 s, over Plan 0087's 849.9 s by 226 s; quiet at the start (load1 1.91, Tctl 49 C, GPU P0), load1 2.91 and 80 C at the end, but Plan 0124's lane built and ran its quick tier beside it from about 03:08 to 03:12, so the reading is loaded in that window.** The tests in it (`gpu_indirect`'s and `gpu_golden`'s) read 2 to 6 times their quiet alone times (4.6 to 9.8 s); with those two binaries at Phase 2's figures the wall is about 985 s, an estimate. The wall is the lavapipe group's serial sum over its two threads (1064 s of 2129); no GPU test reads over 10 s alone, so the difference to 849.9 s is the group's size, not one test (`docs/plans/logs/0128.md`, Phase 6, names the binaries). Phase 2's quiet gate on `7ca07ad6` read 1820 run, 1030.6 s, load1 1.94. 45.8 min serial; 56 tests over 10 s in the tier (13.6 min), 11 of them CPU tests, which stay.
+
+**Reading (Plan 0128 close review, 2026-12-04, the lane's tip `0ae0a4df` (main `abf015ff`, v0.94.0, merged at `89c957d7`; only documents and the version changed after it), dev reference on lavapipe, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, exclusive perf lock with no wait, 16G cap, guests and the gate's binaries built before the lock, `quiet_wait` passed, `--status-level pass`, every other lane's build held off by the orchestrator):** 1835 run, 1835 passed, 306 skipped, **958.6 s (nextest's summary), under the 19 min line by 181 s, over Plan 0087's 849.9 s by 109 s with 472 more tests; quiet: `quiet before: load 0.23 1.55 4.39 cpu 60C mhz 3997 gpu 39,1245MHz,P0 at 03:28:02`, `quiet after: load 2.73 3.45 4.34 cpu 81C mhz 3848 gpu 49,210MHz,P8 at 03:44:01`.** The plan's undisturbed wall: 117.5 s under Phase 6's disturbed 1076.1 s and 26 s under its 985 s estimate. 41.9 min serial; 39 tests over 10 s in the tier (8.4 min): the CPU vectors and castle builds Phase 3 left (`determinism::castle_vector` 23.8, `biomes_vector` 23.6, `castle::the_castle_loads_through_the_scene` 22.0, `path::the_castle_path_flies_in_air` 18.2, two `structure_tests`), which stay by the SOAK rule, and GPU tests that read under 10 s alone (`docs/plans/logs/0128.md`, Phases 2 and 6), over it here by the tier's contention (`gpu_bake`'s `a_baked_view_is_final_on_its_first_frame` 22.6 and `a_dug_emitter_leaves_the_near_ring_at_once` 21.7 ran beside the CPU group; 5.0 and 4.1 s alone).
 
 ## CI's walls, the tiers' first readings and the control renders (Plans 0043 to 0072)
 
@@ -354,6 +360,37 @@ reads under 3 s on the forest on both adapters headless (1.2 and 1.4 s) and in t
 RTX (1.9 s), and on the hall on the RTX (1.6 s headless); it reads over it on the cave (4.5 s on
 both adapters headless), the tunnel (3.9 s, window), the hall on the RENOIR (3.5 s headless) and
 every cold start (12.4 to 37.3 s at the default thread count).
+
+## The near set at Chebyshev 1 and the reach streamed first (Plan 0124, the defaults since its Phase 7)
+
+The defaults since Plan 0124 Phase 7: the pre-roll's near set is Chebyshev 1 (`--near 1`, 27
+chunks; it was 2, 125 chunks), the streamer loads the near chunks' light footprint first
+(`--reach-first on`, ADR-0104: 1 191 chunks at near 1 and light radius 4, against 2 033 at near
+2), and a face with no record shows `parents held` (ADR-0103). The readings below are Plan 0124
+Phase 5's start runs on those settings (`docs/plans/logs/0124.md`, Phase 5, "The start"):
+release build of `f5655dd8` plus that phase's rig change; dev host, Ryzen 9 5900HS, RTX 3080
+Laptop by `--adapter RTX`; exclusive perf lock; every run **loaded** (1-minute load 2.96 to 56.37,
+the quiet gate timed out). Flags: `--headless --lamp off --time 12:00 --source outdoor --trees
+forest --tree-form grown --woods sizes --pre-roll near --frames 30 --reach-first on --full-first
+2 --no-record-sky parents --no-record-hold held --near 1|2`; G2 is `--eye
+568.6,684.0,744.0,270,-15`, FS `--spawn forest`. K is the full load (in completion order) that
+made the footprint whole; a start is **fast** when the pre-roll's first step finds fewer than
+2 897 chunks resident full (the owner's rule, 2026-12-04). `--full-first` acts after the
+pre-roll, so it moves none of these figures.
+
+| pose | near | fast runs: K | near stage ms | first frame ms | slow runs: K, first frame ms |
+|---|---|---|---|---|---|
+| G2 | 1 | 1 203 | 230 | 1 818 | 1 198, 14 090; 1 203, 7 795 |
+| G2 | 2 | 2 050, 2 057 | 711, 523 | 3 593, 1 806 | 2 045, 8 499 |
+| FS | 1 | 1 205, 1 196 | 321, 313 | 1 814, 1 968 | 1 195, 3 080 |
+| FS | 2 | 2 039 | 1 023 | 2 611 | 2 034, 12 014; 2 041, 13 496 |
+
+- K at near 1 is within the owner's bar (1 191 + 64 = 1 255) on every fast start; K(near 1) /
+  K(near 2) reads 0.586 (G2) and 0.589 (FS), the footprints' ratio 1 191 / 2 033 = 0.586.
+- The near stage on fast starts: G2 0.37 and FS 0.31 of near 2's (medians).
+- Against the 3 s proposal: the fast starts at near 1 read 1.8 to 2.0 s to the first frame
+  (met); the slow starts, 3.1 to 14.1 s, are the start-up plan's (the slow-mode start, Plan
+  0124's amendment of 2026-12-04, question 3).
 
 ## Time to the first frame: the readings in order (Plans 0001 to 0108)
 
@@ -503,10 +540,10 @@ delta is not read: the merge run's cache key changed with the lockfile.
 ## The weekly soak on the dev box
 
 Since 2026-12-01 (owner) the soak tier runs weekly on the dev reference under the perf lock,
-by the commands in `../nfr.md` section 7, and not on CI's schedule. One reading a run, newest
+by `scripts/soak-night.sh` (`../nfr.md` section 7), and not on CI's schedule. One reading a run, newest
 last: the date, main's commit, tests run, passed and failed (by name), nextest's wall, the
 1-minute load at the lock and at the end, and the tests `node scripts/test-times.mjs` names.
-The whole log is `live/soak/<date>-<commit>.log` in the main checkout (untracked).
+The whole log is `~/Work/svet-soak-logs/<date>.log`.
 
 No run yet.
 

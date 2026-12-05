@@ -38,7 +38,7 @@ pub use highlight::{ExposureHighlight, HIGHLIGHT_WHITE, white_exposed};
 
 /// The GPU contract the white-box tests read (re-exported from `internals`).
 pub(crate) mod contract {
-    /// The exposure pass, compiled after the prelude ([`super::exposure_source`]).
+    /// The exposure pass, compiled after the prelude (`super::exposure_source`).
     pub const EXPOSURE_WGSL: &str = include_str!("shaders/exposure.wgsl");
     /// The log2 luminance a pixel adds to its tile is clamped to `[-METER_LOG2_LIMIT,
     /// METER_LOG2_LIMIT]`.
@@ -157,32 +157,32 @@ pub struct AutoExposure {
     /// The ceiling anchored to the sky, `N` EV: while the frame holds a sky, the exposure
     /// opens at most `2^N` times the one that puts a sunlit horizontal face of albedo 0.5 at
     /// the key ([`AutoExposure::ceiling`]); `None` keeps `max`. The default is
-    /// [`DEFAULT_SKY_ANCHOR_EV`]; with no sky set the ceiling is `max` whatever it holds.
+    /// `DEFAULT_SKY_ANCHOR_EV`; with no sky set the ceiling is `max` whatever it holds.
     pub sky_anchor_ev: Option<f32>,
     /// The share of the view that is sky (`F`, under the meter's weights) at and over which
     /// the anchor holds in full; under it the anchor releases toward `max`, log2-linear in
     /// the share, to `max` with no sky in view ([`AutoExposure::ceiling_target`]). 0 holds the
-    /// anchor whatever is in view. The default is [`DEFAULT_SKY_ANCHOR_SHARE`].
+    /// anchor whatever is in view. The default is `DEFAULT_SKY_ANCHOR_SHARE`.
     pub sky_anchor_share: f32,
     /// The share of the hemisphere over the camera's floor that is open sky (`F_floor`, the
     /// baked `+z` sky visibility of the record under the eye, ADR-0081) at and over which the
     /// anchor holds in full; the anchor holds by the larger of this share and the view's
     /// ([`AutoExposure::ceiling_target`]). 0 drops the term (the view's share alone). The
-    /// default is [`DEFAULT_SKY_ANCHOR_FLOOR`].
+    /// default is `DEFAULT_SKY_ANCHOR_FLOOR`.
     pub sky_anchor_floor: f32,
     /// The time constant in seconds the floor's share is smoothed at before it reaches the
-    /// exposure ([`SkyAround::step`]); 0 jumps. The default is [`DEFAULT_SKY_AROUND_TAU`].
+    /// exposure (`SkyAround::step`); 0 jumps. The default is `DEFAULT_SKY_AROUND_TAU`.
     pub sky_around_tau: f32,
     /// The lift `L` in EV (ADR-0081, amended): where the shares release the anchor, the
     /// ceiling's target opens at most `L` EV over the anchored ceiling, `c_top = min(max, c_a
     /// 2^L)` instead of `max` ([`AutoExposure::ceiling_target`]), so by day a dark place stays
     /// at most `L` EV over the daylight anchor; a dark sky (`c_a` at `max`) is untouched.
-    /// `None` releases to `max`. The default is [`DEFAULT_SKY_ANCHOR_LIFT`].
+    /// `None` releases to `max`. The default is `DEFAULT_SKY_ANCHOR_LIFT`.
     pub sky_anchor_lift: Option<f32>,
     /// Highlight protection's percentile `P` in `(0, 100]`: the exposure is also capped so
     /// the level over which `100 - P` percent of the view's pixels lie (their brightest
     /// channel, per meter tile) maps at or under [`HIGHLIGHT_WHITE`] after the tone curve
-    /// (`highlight.rs`); 0 is off. The default is [`DEFAULT_EXPOSURE_HIGHLIGHT`].
+    /// (`highlight.rs`); 0 is off. The default is `DEFAULT_EXPOSURE_HIGHLIGHT`.
     pub highlight_percentile: f32,
     /// The most highlight protection may pull the exposure under the one it would hold with
     /// the protection off, `K` in EV: the clamp is `max(cap, min(e, ceiling) 2^-K)` with `e`
@@ -212,11 +212,12 @@ pub(crate) const DEFAULT_SKY_ANCHOR_EV: f32 = 4.0;
 /// meters under 1/128 of sky, a deep tunnel 0).
 pub(crate) const DEFAULT_SKY_ANCHOR_SHARE: f32 = 1.0 / 256.0;
 
-/// [`AutoExposure::sky_anchor_floor`]'s default: the anchor holds in full while 1/8 of the
-/// floor's hemisphere is open sky (Plan 0097 Phase 1's reading: the forest floor at window W2's
-/// two poses 0.14 and 0.20, the deep noon tunnel's 0.012; the largest power of two between),
-/// kept at window 97 (the forest's deep shade "better" than with the view's share alone).
-pub(crate) const DEFAULT_SKY_ANCHOR_FLOOR: f32 = 1.0 / 8.0;
+/// [`AutoExposure::sky_anchor_floor`]'s default: the anchor holds in full while 1/16 of the
+/// floor's hemisphere is open sky (Plan 0097 Phase 1's rule, the largest power of two under the
+/// forest floor's shares at window W2's two poses and over the deep noon tunnel's 0.012, read on
+/// the forest Plan 0116 regrew: 0.10 and 0.17), picked at the window of Plan 0128 Phase 5 over
+/// 1/8.
+pub(crate) const DEFAULT_SKY_ANCHOR_FLOOR: f32 = 1.0 / 16.0;
 
 /// [`AutoExposure::sky_around_tau`]'s default in seconds (ADR-0081's guess; window 97 left
 /// it unanswered, and the canopy walk of Plan 0097 Phase 4 reads the eye's steps under it).
@@ -239,10 +240,11 @@ impl AutoExposure {
     pub const DEFAULT_EXPOSURE_RATE_EV_S: f32 = DEFAULT_EXPOSURE_RATE_EV_S;
     /// [`AutoExposure::sky_anchor_ev`]'s default, in EV over the sunlit ground's exposure.
     pub const DEFAULT_SKY_ANCHOR_EV: f32 = DEFAULT_SKY_ANCHOR_EV;
-    /// [`AutoExposure::sky_anchor_floor`]'s default: the anchor holds in full while 1/8 of the
-    /// floor's hemisphere is open sky (Plan 0097 Phase 1's reading: the forest floor at window W2's
-    /// two poses 0.14 and 0.20, the deep noon tunnel's 0.012; the largest power of two between),
-    /// kept at window 97 (the forest's deep shade "better" than with the view's share alone).
+    /// [`AutoExposure::sky_anchor_floor`]'s default: the anchor holds in full while 1/16 of the
+    /// floor's hemisphere is open sky (Plan 0097 Phase 1's rule, the largest power of two under
+    /// the forest floor's shares at window W2's two poses and over the deep noon tunnel's 0.012,
+    /// read on the forest Plan 0116 regrew: 0.10 and 0.17), picked at the window of Plan 0128
+    /// Phase 5 over 1/8.
     pub const DEFAULT_SKY_ANCHOR_FLOOR: f32 = DEFAULT_SKY_ANCHOR_FLOOR;
     /// [`AutoExposure::sky_anchor_lift`]'s default in EV (ADR-0081's amendment: the pupil's 2 to
     /// 8 mm, 16 times), kept at window 97c (the noon tunnel with the lamp on "looks great" at 4;
@@ -262,7 +264,7 @@ impl Default for AutoExposure {
 
 impl AutoExposure {
     /// The eye: key 0.18, limits 2^-6 and 2^4, constants 0.15, 2 and 10 s, floor 2^-6,
-    /// centre-weighted, the step capped at [`DEFAULT_EXPOSURE_RATE_EV_S`].
+    /// centre-weighted, the step capped at `DEFAULT_EXPOSURE_RATE_EV_S`.
     pub fn eye() -> Self {
         Self {
             key: 0.18,
@@ -547,7 +549,7 @@ pub struct ExposureReadout {
     /// The read pass's metered share of sky ([`ExposureState::sky`]).
     pub sky_share: f32,
     /// The sky share over the camera's floor the frame last fed the exposure, smoothed
-    /// ([`SkyAround`]), `None` while absent or off: set by the frame on the CPU, not read
+    /// (`SkyAround`), `None` while absent or off: set by the frame on the CPU, not read
     /// back.
     pub sky_floor: Option<f32>,
     /// The highlight cap the read pass clamped the exposure under

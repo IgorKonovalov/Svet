@@ -6,6 +6,73 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+## [0.96.0] - 2026-12-04
+
+Plan 0130 (chores; a minor bump for the breaking signatures below): the loose ends the close
+reviews and the codebase review of 2026-12-02 left. Nothing moves on screen; no golden or
+pinned hash changed.
+
+- **Added (`svet-world`):** `hash::ChunkHasher` and `ChunkBuildHasher` (moved from the bake
+  queue): the world's chunk map, dirty set, LOD and clip maps iterate in the same order on
+  every run. Every determinism vector is unchanged.
+- **Fixed (`svet-render`):** the entity instance's scale word is `coarse / detail` in one
+  division (one ulp off before at coarse 7, 13, 14 and 15); `Frame::reset_exposure` also
+  forgets the floor's smoothed sky share; the entity walk stack is `ENTITY_STACK`, tied to
+  `MAX_ENTITIES` by a const assert; `cargo doc -p svet-render` builds with no warning and CI
+  runs it with `-D warnings`.
+- **Fixed (`svet-assets`):** a hidden layer on any layered transform of a `.vox` path hides it,
+  not only the outermost.
+- **Fly-through:** the profile row's `restart for:` names only `Rebuild` fields the fly-through
+  does not set itself; the `frames: queue split` line keeps its newest 7200 frames a class; the
+  placed notice counts the ops applied and names a refusal; `hero` writes under `target/hero/`
+  by default; `bake` and `strip` start from `default_lighting()` (store read `normal`, weights
+  `face`), so their readings differ from those before. Five flags joined `docs/flythrough.md`.
+- **Examples:** `one_frame` and `knock` write beside their binary under `target/`, not into the
+  working directory.
+- **Scripts:** `test-changed.mjs` selects a package that reads a changed file by path
+  (`include_str!`, `CARGO_MANIFEST_DIR`, `#[path]`); `check-determinism.mjs` reads iterator
+  chains over `RandomState` maps and covers `svet-net`.
+- **Changed (`svet-render`, breaking):** ADR-0105's rule reaches `PassTimer`: it keeps the
+  device it was made on, and `read_ms`, `try_read_ms`, `read_all_ms`, `try_read_all_ms` and
+  `try_read_all_ms_aged` take no device (`timer.read_all_ms()`). `debug::encoded_voxel_size`
+  takes the frame alone and reads through its device and queue;
+  `test_support::sync_now(gpu, world)` syncs on the mirror's own pair. `Bloom::output` is an
+  `Option` (`None` while the chain is off): the chain's textures are dropped when its level count
+  goes to 0 or FSR 2 is off, and made again when it is back on. `debug::column_top_max` is gone
+  (no pass read it).
+- **Changed (`svet-app`, breaking):** `pick_adapter(names, want)` returns `Result<usize, String>`
+  and matches ignoring case, with `fallback` and `lavapipe` naming the software adapter; a name
+  no adapter matches is an error that lists the adapters. `ShellConfig::adapter` and
+  `HeadlessConfig::adapter` no longer fall back to the power preference on no match: `run` and
+  `run_headless` return the error (the fly-through's `--adapter` exits 1).
+
+## [0.95.0] - 2026-12-04
+
+Plan 0128 (a minor bump for the one default that moved; otherwise tests and scripts): the gate
+tier's slowest tests read quiet and cut or marked, and no GPU test passes by skipping.
+
+- **Changed (`svet-render`):** `AutoExposure::sky_anchor_floor`'s default
+  (`AutoExposure::DEFAULT_SKY_ANCHOR_FLOOR`) is 1/16, was 1/8 (the owner's pick at a window;
+  ADR-0081's Outcome of 2026-12-04): a forest floor that sees 1/16 of its sky keeps the daylight
+  ceiling in full. The fly-through's `--sky-anchor-floor` default follows (`0.0625`). No golden
+  moved.
+- **No GPU test passes by skipping.** `scripts/test-changed.mjs` sets
+  `SVET_REQUIRE_SOFTWARE_ADAPTER=1` for the gpu, gate, soak and full tiers (`--allow-skip`
+  leaves it to the caller), so a test that finds no lavapipe fails and names itself, as on CI.
+  The fly-through's tests that spawn a child ask for lavapipe in their own process before the
+  spawn (`support::has_software_adapter`); the old skip on the child's "no adapter" message is
+  gone, and `gpu_shutdown`'s children run on lavapipe (`--adapter llvmpipe`).
+- **Fly-through:** `--switch-to cave|level|showcase|outdoor|ruins` names the source every
+  in-process switch goes to (unset steps the list), so the source-switch tests name the cave.
+- **Tests:** a disk fixture cache under `target/test-fixtures/`, keyed by the hash of the
+  build's sources and parameters (the grown items, the replay session); the castle structure
+  tests read the castle's table without its build; the budget test split per world; the vines'
+  order test over 18 chunks; five GPU tests share one frame across arms that differ in
+  settings, three split in two with each arm's assertions as written, three take a `sole:`
+  mark; the far staircase soak test reads the key ray's lift, the vein pose meters inside
+  `max`'s range, and the canopy test holds at its W2 poses under the new floor, each with a
+  bite run in `docs/plans/logs/0128.md`.
+
 ## [0.94.0] - 2026-12-03
 
 Plan 0126 (a minor bump; `apps/flythrough` only, no engine change): the cave's ore at several
@@ -31,6 +98,7 @@ brightnesses, a few veins as beacons.
 - **Goldens:** `ore_beacon.png` new (soak); `dark_cave.png`, `dark_cave_half.png` and
   `bloom_vein.png` re-blessed under the three kinds. The README's `lamp-cave`, `dig` and
   `chapel` images re-shot.
+
 ## [0.93.0] - 2026-12-03
 
 Plan 0125 (a minor bump, breaking in 0.x; ADR-0105 accepted): the API surface after Plan 0071. Each consumer crate's root holds

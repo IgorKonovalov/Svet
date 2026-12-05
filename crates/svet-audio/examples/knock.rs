@@ -1,5 +1,6 @@
 //! Two knocks heard through the world, headless: one in the listener's room, one behind half a
-//! metre of rock. The mixer renders without a device; the result is written to `knock.wav`.
+//! metre of rock. The mixer renders without a device; the result is written to
+//! `knock.wav` beside the example's binary (`target/debug/examples/`), whose path it prints.
 //!
 //!     cargo run -p svet-audio --example knock
 //!
@@ -58,8 +59,10 @@ fn main() -> std::io::Result<()> {
     let peak = |s: &[f32]| s.iter().fold(0.0f32, |m, s| m.max(s.abs()));
     let (near_peak, far_peak) = (peak(&out[..half]), peak(&out[half..]));
     assert!(far_peak < near_peak);
-    std::fs::write("knock.wav", wav(&out))?;
+    let path = std::env::current_exe()?.with_file_name("knock.wav");
+    std::fs::write(&path, wav(&out))?;
     println!("behind the wall: {behind:?}; peaks {near_peak} near, {far_peak} far");
+    println!("{}", path.display());
     Ok(())
 }
 

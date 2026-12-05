@@ -191,13 +191,22 @@ mod tests {
         };
         let (w, r) = row("sizes");
         assert_eq!(w, Woods::Sizes);
-        assert!(r.contains("source outdoor, sizes forest,"), "{r}");
+        assert!(
+            r.contains("source outdoor, trees forest, tree form grown, woods sizes,"),
+            "{r}"
+        );
         let (w, r) = row("biomes");
         assert_eq!(w, Woods::Biomes);
-        assert!(r.contains("source outdoor, biomes forest,"), "{r}");
+        assert!(
+            r.contains("source outdoor, trees forest, tree form grown, woods biomes,"),
+            "{r}"
+        );
         let (w, r) = row("first");
         assert_eq!(w, Woods::First);
-        assert!(r.contains("source outdoor, grown forest,"), "{r}");
+        assert!(
+            r.contains("source outdoor, trees forest, tree form grown,"),
+            "{r}"
+        );
         assert!(parse_args_from(argv(&["--woods", "jungle"])).is_err());
         use crate::outdoor::Spawn;
         for (w, s) in [("grove", Spawn::Grove), ("edge", Spawn::Edge)] {

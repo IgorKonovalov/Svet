@@ -201,7 +201,7 @@ impl QueueRead<'_> {
 
     /// Whether `c` counts as holding its light for the start's pre-roll: [`Self::settled`], or
     /// a block at the full count whose only work is the catch-up it is owed, due or in a job
-    /// ([`BakeQueue::only_catching_up`]). A catch-up opens behind every ready first bake
+    /// (`BakeQueue::only_catching_up`). A catch-up opens behind every ready first bake
     /// (ADR-0070's amendment), so a start that waited for one would wait on the first-bake
     /// backlog. Under the column wait no block is provisional, and this reads as `settled`.
     pub fn held_for_start(&self, c: ChunkCoord, absent: bool) -> bool {

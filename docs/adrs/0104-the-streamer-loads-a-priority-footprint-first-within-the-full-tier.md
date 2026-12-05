@@ -1,9 +1,8 @@
 # ADR-0104: The streamer loads a priority footprint first within the full tier: a box around the focus chunk dilated by a reach, set by the caller
 
-> **Status:** proposed (2026-12-02, with Plan 0124; the owner's answer to the loading review's
-> question 2, option A)
+> **Status:** accepted 2026-12-05 (Plan 0124's close), with an Outcome
 > **Date:** 2026-12-02
-> **Related plan(s):** [Plan 0124](../plans/0124-unbaked-faces-and-the-near-wait-a-graded-sky-answer-and-the-light-reach-streamed-first.md)
+> **Related plan(s):** [Plan 0124](../plans/done/0124-unbaked-faces-and-the-near-wait-a-graded-sky-answer-and-the-light-reach-streamed-first.md)
 > **Supersedes in part:** [ADR-0003](0003-sphere-residency-with-lod-ring-and-edit-persistence.md)'s
 > queue order ("ordered by squared distance to the nearest focus with ties broken by
 > coordinate"), within the full tier only, where a caller sets a footprint. The resident set,
@@ -83,4 +82,12 @@ pace first, and any cut there follows that reading.
 
 ## Outcome
 
-_(Added at acceptance.)_
+Plan 0124's close, 2026-12-05 (readings in `docs/plans/logs/0124.md`; the start figures in
+`docs/nfr/07-startup-and-build.md`). The key, the shift and `Streamer::set_priority` hold as
+decided, and with no footprint the order is ADR-0003's job for job (`svet-world`'s
+`tests/stream.rs`). The fly-through always sets the footprint `{ half: near, reach: 4 }`; its
+`--reach-first off` arm was deleted at the close. With the pre-roll's near set at Chebyshev 1
+(`DEFAULT_NEAR`, the owner's window) the footprint is 1 191 chunks; on fast starts it was whole
+by full load 1 196 to 1 205, within the owner's bar of 1 255, and the first frame came at 1.8
+to 2.0 s on the RTX 3080 Laptop, loaded. Slow starts (the ball already landed before the first
+step) are the start-up plan's.

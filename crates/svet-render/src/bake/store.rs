@@ -90,7 +90,7 @@ pub(super) fn free_place(
 
 /// Where the pool's blocks lie, with a copy of every block's words for a dig's kept records and
 /// its provisional blocks. The pool buffer is the render half's (ADR-0083): the store holds its
-/// size and hands every write out, in a write list or as a direct write ([`Store::take_direct`]).
+/// size and hands every write out, in a write list or as a direct write (`Store::take_direct`).
 pub struct Store {
     /// The pool's size in bytes.
     pub(super) capacity: u64,

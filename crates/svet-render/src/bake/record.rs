@@ -29,7 +29,7 @@ pub(crate) const FACE_WORDS: usize = 22;
 pub(crate) const FACE_BYTES: u64 = FACE_WORDS as u64 * 4;
 
 /// The display's level, 0 to 255, of luminance `l` at unit exposure: `tone.wgsl`'s ACES and 2.2
-/// encode at [`BAKE_EXPOSURE`], unrounded.
+/// encode at `BAKE_EXPOSURE`, unrounded.
 pub fn tone_level(l: f64) -> f64 {
     let x = (l * f64::from(BAKE_EXPOSURE)).max(0.0);
     let m = ((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0);
@@ -74,13 +74,13 @@ pub fn rgb9e5_unpack(w: u32) -> [f32; 3] {
     [w & 511, (w >> 9) & 511, (w >> 18) & 511].map(|m| (f64::from(m) * scale) as f32)
 }
 
-/// Words of a brick-level cell's record: six direction values in [`rgb9e5_pack`], face order, then
+/// Words of a brick-level cell's record: six direction values in `rgb9e5_pack`, face order, then
 /// `material | direction mask << 16`, the mask's bit `face` set where the cell has a face
 /// of that direction, then two words of sky visibility (ADR-0070): direction `face`'s `u8` at
-/// byte `face % 4` of word `7 + face / 4`, and [`VIS_BAKED`] in the second; then two words of
-/// the key light's visibility over its disc (ADR-0079) in the same form from [`KEY_WORD`], with
-/// [`KEY_BAKED`] in the second. A brick's record is its cells' records in cell order
-/// ([`record_words`]): one cell of 8 voxels, or eight of 4 (`x + 2 y + 4 z`).
+/// byte `face % 4` of word `7 + face / 4`, and `VIS_BAKED` in the second; then two words of
+/// the key light's visibility over its disc (ADR-0079) in the same form from `KEY_WORD`, with
+/// `KEY_BAKED` in the second. A brick's record is its cells' records in cell order
+/// (`record_words`): one cell of 8 voxels, or eight of 4 (`x + 2 y + 4 z`).
 pub const BRICK_WORDS: usize = 11;
 
 /// A record's first sky visibility word.
@@ -108,7 +108,7 @@ pub(crate) const TIER_MID: u8 = 1;
 /// [`TIER_SHIFT`]'s far tier.
 pub(crate) const TIER_FAR: u8 = 2;
 
-/// The tier bits of the cell record `r` ([`TIER_SHIFT`]).
+/// The tier bits of the cell record `r` (`TIER_SHIFT`).
 pub fn record_tier(r: &[u32]) -> u8 {
     ((r[VIS_WORD + 1] >> TIER_SHIFT) & 3) as u8
 }
@@ -122,7 +122,7 @@ pub(crate) const KEY_BAKED: u32 = 1 << 16;
 pub const KEY_BAKE_RAYS: u32 = 64;
 
 /// A block's word holding the key light's direction its key visibilities were baked under
-/// ([`pack_direction`]): the summary record's first key word, whose [`KEY_BAKED`] stays clear,
+/// (`pack_direction`): the summary record's first key word, whose `KEY_BAKED` stays clear,
 /// so no reader takes it for a visibility. 0 where the block was baked with no key light.
 pub const KEY_SUN_AT: u64 = SUMMARY_AT + KEY_WORD as u64;
 
@@ -143,7 +143,7 @@ pub(crate) fn pack_direction(d: [f32; 3]) -> u32 {
     q(x) | q(y) << 16
 }
 
-/// The unit direction of a [`pack_direction`] word; `None` for 0.
+/// The unit direction of a `pack_direction` word; `None` for 0.
 pub fn unpack_direction(w: u32) -> Option<[f32; 3]> {
     if w == 0 {
         return None;
@@ -186,8 +186,8 @@ pub(crate) const DIG_HELD: u32 = 0x3F;
 
 /// Direction `face`'s sky visibility of record `r` as a dig's face inside a held dig box reads
 /// it (the boxes `Lighting::dig_hold` keeps, dilated by one voxel): [`record_visibility`], else
-/// the dig's held value where [`DIG_HELD`] marks the direction (with [`KEY_BAKED`] clear), also in
-/// a record a later dig's ring marks [`SKY_STALE`]; `None` for neither.
+/// the dig's held value where `DIG_HELD` marks the direction (with `KEY_BAKED` clear), also in
+/// a record a later dig's ring marks `SKY_STALE`; `None` for neither.
 pub fn record_dig_visibility(r: &[u32], face: usize) -> Option<f32> {
     if let Some(v) = record_visibility(r, face) {
         return Some(v);
@@ -196,7 +196,7 @@ pub fn record_dig_visibility(r: &[u32], face: usize) -> Option<f32> {
     marked.then(|| ((r[VIS_WORD + face / 4] >> (8 * (face % 4))) & 255) as f32 / 255.0)
 }
 
-/// Whether record `r`'s visibilities are marked [`SKY_STALE`] (a dig's ring before its
+/// Whether record `r`'s visibilities are marked `SKY_STALE` (a dig's ring before its
 /// re-bake lands).
 pub fn record_sky_stale(r: &[u32]) -> bool {
     r[VIS_WORD + 1] & SKY_STALE != 0
@@ -259,7 +259,7 @@ pub const SUMMARY_AT: u64 = DIRECTORY_WORDS;
 /// A block's word holding the frame its chunk's first block landed plus one under
 /// [`crate::settings::Lighting::source_fade`] (Plan 0098 Phase 6b), 0 for none: written with the block's
 /// words at a first landing, kept by every later landing of the chunk, never written per frame.
-/// Just past the summary, which [`Store::summarize`] rewrites and this word is not part of.
+/// Just past the summary, which `Store::summarize` rewrites and this word is not part of.
 pub const LANDED_AT: u64 = SUMMARY_AT + BRICK_WORDS as u64;
 
 /// A block's words before its first brick record: the directory, the summary, the landing word.

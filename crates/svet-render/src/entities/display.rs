@@ -87,7 +87,7 @@ impl PartXform {
 /// allocates nothing.
 #[derive(Clone, Debug, Default)]
 pub struct DisplayPose {
-    /// Each part's placement and its grain, model voxels per world voxel ([`grain`]).
+    /// Each part's placement and its scale, world voxels per model voxel ([`scale`]).
     pub(super) parts: Vec<(PartXform, f32)>,
     /// The two compositions' storage, kept for the next refresh.
     scratch: [svet_entity::ComposeScratch; 2],
@@ -126,7 +126,7 @@ impl DisplayPose {
                 fits = false;
                 break;
             };
-            self.parts.push((x, grain(&model.parts()[k])));
+            self.parts.push((x, scale(&model.parts()[k])));
         }
         self.scratch[0] = c.into_scratch();
         if !fits {
@@ -211,7 +211,7 @@ impl DisplayPose {
             });
             self.parts.push((
                 PartXform::from_parts(m, pivot_m, pivot_w, grain(p)),
-                grain(p),
+                scale(p),
             ));
         }
         true
@@ -237,6 +237,12 @@ impl DisplayPose {
 /// coarse part's `1 / coarse`).
 fn grain(p: &svet_entity::Part) -> f32 {
     f32::from(p.detail) / f32::from(p.coarse)
+}
+
+/// A part's scale: world voxels per model voxel, `coarse / detail` in one division (the
+/// reciprocal of [`grain`] would round twice).
+fn scale(p: &svet_entity::Part) -> f32 {
+    f32::from(p.coarse) / f32::from(p.detail)
 }
 
 /// `xf` applied to the point `p`.
@@ -487,6 +493,27 @@ mod tests {
             want.extend([words[24], words[25], 0, scale.to_bits(), 2, 2, 2, 0]);
             assert_eq!(words, want, "detail {detail}");
             assert_eq!(words[25], 0, "slot 0, generation 0");
+        }
+    }
+
+    /// Word 27 is `coarse / detail` as `f32`, one division: at coarse 7, 13, 14 and 15
+    /// (detail 1) the reciprocal of the grain `1 / coarse` rounds one ulp off it.
+    #[test]
+    fn the_shadow_scale_word_is_coarse_over_detail() {
+        let id = svet_entity::Quat::IDENTITY;
+        for coarse in [7u8, 13, 14, 15] {
+            let (model, _) = grained([0; 3], id, 1, coarse);
+            let (_, words) = instance_of(&model);
+            assert_eq!(
+                f32::from_bits(words[27]),
+                f32::from(coarse),
+                "coarse {coarse}"
+            );
+            assert_ne!(
+                1.0 / (1.0 / f32::from(coarse)),
+                f32::from(coarse),
+                "coarse {coarse}: the grain's reciprocal is off"
+            );
         }
     }
 }

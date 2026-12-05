@@ -8,7 +8,7 @@
 
 use svet_render::{
     RenderSettings,
-    settings::{KeyCover, KeyFar, NormalMode},
+    settings::{KeyCover, KeyFar, NoRecordHold, NormalMode},
 };
 
 /// One row and the condition under which it changes nothing.
@@ -42,6 +42,13 @@ fn no_light_history(s: &RenderSettings) -> bool {
     !s.lighting.light_history && cubes(s)
 }
 
+/// With no light history, or with a no-record face's value held (`NoRecordHold::Held`), no
+/// sky ray shows at a cube face: under `held` a sky ray is cast only at a stale record (a
+/// dig's), which no setting names.
+fn no_sky_ray(s: &RenderSettings) -> bool {
+    (!s.lighting.light_history || s.lighting.no_record_hold == NoRecordHold::Held) && cubes(s)
+}
+
 /// Under key far column with no cover ray (`KeyCover::Ray`): no key ray at a cube face, the
 /// penumbra's included; under the cover ray `approach` scores that ray.
 fn key_column_no_cover_ray(s: &RenderSettings) -> bool {
@@ -56,11 +63,34 @@ fn light_history(s: &mut RenderSettings) {
     s.lighting.light_history = true;
 }
 
-/// The light history with the key ray: where the settings-rows walk reads the sky history
-/// changing the image (under the light history alone it changes too few pixels to count).
-fn key_ray_and_history(s: &mut RenderSettings) {
-    key_ray(s);
+/// The light history with a no-record face's sky ray cast (`NoRecordHold::Seeded`).
+fn history_and_seeded(s: &mut RenderSettings) {
     light_history(s);
+    s.lighting.no_record_hold = NoRecordHold::Seeded;
+}
+
+/// The light history and the seeded sky ray with the key ray: where the settings-rows walk
+/// reads the sky history changing the image (without the key ray it changes too few pixels
+/// to count).
+fn key_ray_history_and_seeded(s: &mut RenderSettings) {
+    key_ray(s);
+    history_and_seeded(s);
+}
+
+/// A row that acts through the sky ray alone, inert where none shows; `live_under` an
+/// arrangement it acts under.
+const fn sky_ray(
+    row: &'static str,
+    entry: Option<&'static str>,
+    live_under: fn(&mut RenderSettings),
+) -> InertRow {
+    InertRow {
+        row,
+        entry,
+        reason: "no sky ray shown",
+        holds: no_sky_ray,
+        live_under: Some(live_under),
+    }
 }
 
 /// A row that acts through the light history alone, inert with none; `live_under` an
@@ -88,8 +118,8 @@ pub static INERT_WHEN: &[InertRow] = &[
         holds: key_column_no_cover_ray,
         live_under: Some(key_ray),
     },
-    history("lighting.sky_rays", Some("sky rays"), light_history),
-    history("lighting.sky_history", None, key_ray_and_history),
+    sky_ray("lighting.sky_rays", Some("sky rays"), history_and_seeded),
+    sky_ray("lighting.sky_history", None, key_ray_history_and_seeded),
     history("lighting.key_far_mix", Some("key far mix"), light_history),
     // Under the auto exposure its preset's own weights meter; under a manual one the meter
     // feeds the exposure readout alone.

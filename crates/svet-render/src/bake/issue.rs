@@ -211,7 +211,7 @@ impl RenderHalf for GpuHalf<'_> {
             t[1].saturating_sub(t[0]) as f64 * f64::from(period) / 1e6
         });
         let timer_ms = match (&f.timer, f.timed) {
-            (Some(timer), false) => Some(timer.read_ms(device)),
+            (Some(timer), false) => Some(timer.read_ms()),
             _ => None,
         };
         Some(ReadBack {

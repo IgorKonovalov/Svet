@@ -66,12 +66,6 @@ pub fn column_tiles(gpu: &GpuWorld) -> [i32; 2] {
     gpu.columns.tiles()
 }
 
-/// The window's highest column top as the map holds it (the largest top of its tiles), or
-/// [`COLUMN_NONE`].
-pub fn column_top_max(gpu: &GpuWorld) -> i32 {
-    gpu.columns.top_max()
-}
-
 /// Images waiting for their chunks' uploads.
 pub fn held_images(gpu: &GpuWorld) -> usize {
     gpu.images.held.len()

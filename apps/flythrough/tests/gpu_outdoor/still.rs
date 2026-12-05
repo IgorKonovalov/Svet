@@ -126,7 +126,7 @@ mod still {
             px: per_px,
             width: f.target().width() as usize,
             age: mom.iter().map(|m| m[2]).collect(),
-            source: mom.iter().map(|m| support::defects::source_of(m[3])).collect(),
+            source: mom.iter().map(|m| support::defects::source_word(m[3])).collect(),
             grid_w: svet_render::debug::moments(&f).width() as usize,
             rejections,
         }

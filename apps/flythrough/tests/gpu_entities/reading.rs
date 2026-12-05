@@ -17,7 +17,7 @@ mod reading {
         };
         let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         for _ in 0..2 {
-            support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("fits");
+            svet_render::test_support::sync_now(&mut gpu, &world).expect("fits");
         }
         let mut frame = support::bake::new_frame(&device, &queue, [W, H]);
         frame.set_lighting(support::lights::box_lighting());
@@ -130,7 +130,7 @@ mod reading {
                 );
                 timer.resolve(&mut enc);
                 rig.queue.submit([enc.finish()]);
-                ms.push(timer.read_all_ms(&rig.device)[slot]);
+                ms.push(timer.read_all_ms()[slot]);
             }
             ms.sort_by(f64::total_cmp);
             println!(

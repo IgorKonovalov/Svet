@@ -32,6 +32,48 @@ impl Fnv1a {
     }
 }
 
+/// A hasher for chunk coordinates in maps and sets: one multiply and rotate a word (FxHash's
+/// mix), where std's SipHash costs several times as much a key. Unlike std's `RandomState` it
+/// is the same function in every process, so the same inserts in the same order give the same
+/// iteration order on every run. No key comes from outside the process.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ChunkHasher(u64);
+
+impl ChunkHasher {
+    fn add(&mut self, w: u64) {
+        self.0 = (self.0.rotate_left(5) ^ w).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+impl std::hash::Hasher for ChunkHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for w in bytes.chunks(4) {
+            let mut b = [0u8; 4];
+            b[..w.len()].copy_from_slice(w);
+            self.add(u64::from(u32::from_le_bytes(b)));
+        }
+    }
+
+    fn write_u32(&mut self, i: u32) {
+        self.add(u64::from(i));
+    }
+
+    fn write_i32(&mut self, i: i32) {
+        self.add(u64::from(i as u32));
+    }
+
+    fn write_usize(&mut self, i: usize) {
+        self.add(i as u64);
+    }
+}
+
+/// The [`std::hash::BuildHasher`] of [`ChunkHasher`], for a map's or a set's third parameter.
+pub type ChunkBuildHasher = std::hash::BuildHasherDefault<ChunkHasher>;
+
 impl World {
     /// FNV-1a 64 over the resident voxels: chunks ascending (coordinate as three little-endian
     /// `i32`), bricks in slot order, voxels x-fastest as little-endian `u16`. A `Uniform` brick

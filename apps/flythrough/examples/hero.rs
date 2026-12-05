@@ -10,7 +10,7 @@
 //! [--lamp on|off] [--filter on|off] [--look PRESET]`.
 //!
 //! `--source showcase` (the default) generates `flythrough::showcase` and frames one of its
-//! shots (`--shot`, default `hall`); `--at`, `--yaw`, `--pitch` and `--exposure` override the
+//! shots (`--shot`, default `hall`) into `--out` (default `target/hero/hero.png`); `--at`, `--yaw`, `--pitch` and `--exposure` override the
 //! shot's fields; `--exposure auto` adapts like an eye (`AutoExposure::eye`, jumping to the
 //! first frame's meter), and a number is a manual exposure (each shot's own by default). `--shot all` writes `hero-<name>.png` for every shot into `--out-dir`
 //! (default `target/hero/`), and `hall` again at the fly-through's probe spacing (16) as
@@ -160,7 +160,7 @@ fn camera_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--out"],
             "PATH",
-            "the still's file",
+            "the still's file (target/hero/hero.png)",
             |p: &mut Parsing, v| {
                 p.args.out = Some(v.text.into());
                 Ok(())
@@ -479,7 +479,7 @@ impl Args {
     fn out_path(&self) -> PathBuf {
         self.out
             .clone()
-            .unwrap_or_else(|| PathBuf::from("docs/images/hero.png"))
+            .unwrap_or_else(|| PathBuf::from("target/hero/hero.png"))
     }
 }
 
@@ -669,6 +669,10 @@ mod tests {
         for s in SHOTS {
             assert_eq!(parse(&["--shot", s.name]).unwrap().shots, Shots::One(s));
         }
+        assert_eq!(
+            d.stills(VoxelCoord([0; 3]))[0].path,
+            Path::new("target/hero/hero.png")
+        );
         let all = parse(&["--shot", "all"]).unwrap();
         assert_eq!(all.shots, Shots::All);
         // Compared as paths, not strings: `PathBuf::join` writes the platform separator, so the

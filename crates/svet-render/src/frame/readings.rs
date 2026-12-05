@@ -67,6 +67,43 @@ pub fn moments(frame: &Frame) -> &wgpu::Texture {
     &frame.targets.moments[frame.cur]
 }
 
+/// The sky term's source words at a hit (`pair.wgsl`'s `SOURCE_*`, written into the
+/// [`moments`]' w while the store's reads are counted). This one: no store face, an entity or
+/// the sky off.
+pub const SOURCE_NONE: u8 = 0;
+/// The face's own cell holds a fresh record (no ray).
+pub const SOURCE_RECORD: u8 = 1;
+/// The face's own cell holds a record marked stale (the ray cast).
+pub const SOURCE_RECORD_STALE: u8 = 2;
+/// No record: the prior's value from the chunk's own summary (no ray).
+pub const SOURCE_OWN_SUMMARY: u8 = 3;
+/// No record: the prior's value from the column (no ray).
+pub const SOURCE_COLUMN: u8 = 4;
+/// No record and no prior's value (the ray cast).
+pub const SOURCE_NO_VALUE: u8 = 5;
+/// A prior's value where the ray was cast.
+pub const SOURCE_MISMATCH: u8 = 6;
+/// A held no-record arm's value from the level-1 parent's record.
+pub const SOURCE_LEVEL1: u8 = 8;
+/// A held no-record arm's value from the level-2 parent's record.
+pub const SOURCE_LEVEL2: u8 = 9;
+/// A held no-record arm's value from the graded horizon.
+pub const SOURCE_HORIZON: u8 = 10;
+
+/// The most a covered face's no-record value from summaries reads (`pair.wgsl`'s
+/// `no_record_value`): a face whose hit, lifted along its normal, lies under its own column's
+/// top. A summary is one mean by direction over its cell, roof and floor alike.
+pub const COVER_CAP: f32 = 0.15;
+
+/// The divisor of the source word in the moments' w (`pair.wgsl`'s `source_fraction`): the w
+/// is the pixel's kind (0, 1 or 2) plus the word over this, a fraction under 0.5 for every word.
+pub const SOURCE_SCALE: f32 = 32.0;
+
+/// The source word in a [`moments`] texel's w: its fraction times [`SOURCE_SCALE`].
+pub fn source_word(w: f32) -> u8 {
+    ((w - w.floor()) * SOURCE_SCALE).round() as u8
+}
+
 /// The temporal pass's visibility pair (rgba16float, ADR-0070): the sky visibility's
 /// running mean in r, the key light's in g (0), the sky's short mean in b, its age in a.
 pub fn visibility_pair(frame: &Frame) -> &wgpu::Texture {
@@ -186,14 +223,10 @@ pub fn sky_irradiance(frame: &Frame) -> &wgpu::Buffer {
 /// The voxel edge in metres the last encode wrote, read back from the GPU: FSR 2's
 /// `viewSpaceToMetersFactor` (`None` without an FSR 2 upscaler) and the sky uniform's (0
 /// before the first encode with a sky set). Both are the [`GpuWorld::voxel_size`] of the
-/// mirror the encode drew.
-pub fn encoded_voxel_size(
-    frame: &Frame,
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-) -> (Option<f32>, f32) {
+/// mirror the encode drew. Read through the frame's own device and queue.
+pub fn encoded_voxel_size(frame: &Frame) -> (Option<f32>, f32) {
     let word = |buffer: &wgpu::Buffer, at: usize| {
-        let b = crate::readback::read_buffer(device, queue, buffer, at as u64, 4);
+        let b = crate::readback::read_buffer(&frame.device, &frame.queue, buffer, at as u64, 4);
         f32::from_le_bytes([b[0], b[1], b[2], b[3]])
     };
     let fsr = frame.up.fsr.as_ref().map(|f| {
@@ -227,7 +260,7 @@ pub fn traced_probe_rays(frame: &Frame) -> u64 {
 /// the lamp's parameters or shadow walk clears every probe's state and opens one for
 /// [`crate::probes::WINDOW_FRAMES`] encoded frames with a probe update; a change inside it
 /// restarts it. In the window the update refreshes one probe in
-/// [`crate::probes::WINDOW_SLICES`] a frame, so the channel fills from zero faster.
+/// `crate::probes::WINDOW_SLICES` a frame, so the channel fills from zero faster.
 pub fn probe_light_window(frame: &Frame) -> bool {
     frame
         .probe
@@ -242,7 +275,7 @@ pub fn indirect_irradiance(frame: &Frame) -> &wgpu::Texture {
 
 /// Whether the last encode with history found the headlamp's light changed: the lamp's
 /// switch, its parameters or its shadow walk differ from the encode before. Such a frame
-/// sets [`LIGHTING_LIGHTS_CHANGED`], as a changed list does ([`lights_changed`]).
+/// sets `LIGHTING_LIGHTS_CHANGED`, as a changed list does ([`lights_changed`]).
 pub fn lamp_changed(frame: &Frame) -> bool {
     frame
         .state
@@ -257,7 +290,7 @@ pub fn sky_changed(frame: &Frame) -> bool {
     frame.sky.changed.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Whether the last encode with history found the list changed ([`LIGHTING_LIGHTS_CHANGED`]):
+/// Whether the last encode with history found the list changed (`LIGHTING_LIGHTS_CHANGED`):
 /// a list light added, removed or changed in any field, the lamp switched, its parameters
 /// or its shadow walk changed. The headlamp following the camera is not a change.
 pub fn lights_changed(frame: &Frame) -> bool {

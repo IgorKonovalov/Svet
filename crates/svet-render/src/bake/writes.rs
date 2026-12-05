@@ -198,7 +198,7 @@ pub(crate) struct Lists {
     pub(crate) applied: ListsApplied,
 }
 
-/// The write lists [`Lists::apply`] applied, summed over its calls, and the lists waiting after
+/// The write lists `Lists::apply` applied, summed over its calls, and the lists waiting after
 /// the last call (a reading, `crate::LightStore::bake_lists_applied`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ListsApplied {
@@ -215,7 +215,7 @@ pub struct ListsApplied {
     pub whole: u64,
     /// The largest unit sent whole, in bytes.
     pub whole_max: u64,
-    /// The calls to [`Lists::apply`]: one a frame with the bake thread on.
+    /// The calls to `Lists::apply`: one a frame with the bake thread on.
     pub frames: u64,
     /// Lists applied in a later frame than the first they could have been, summed a frame
     /// (a list waiting three frames counts three).

@@ -284,65 +284,6 @@ fn contour_golden() {
     assert!(f >= 0.01, "look_contour.png: {:.2} %", f * 100.0);
 }
 
-/// The contour golden scene's dark specks with and without the headlamp's shadow ray, in the
-/// field look (`NormalMode::Contour`) and in face mode, printed: the shadows-on field render is
-/// `look_contour.png`. The field's shadow ray walks the voxels from the hit along its normal,
-/// so a field hit inside a voxel's cube can start shadowed; its count against face's is a
-/// reading (ADR-0041), not a bar.
-#[test]
-fn contour_dark_specks_with_and_without_shadows() {
-    let world = carved_world();
-    let Some(mut rig) = field_mirror_rig(&world) else {
-        return;
-    };
-    let off = LightSettings {
-        shadows: false,
-        ..LightSettings::default()
-    };
-    if std::env::var("SVET_BLESS").as_deref() != Ok("1") {
-        // The golden is drawn at the default walk.
-        let on_img = rig.render(
-            &scene_camera(),
-            &LightSettings::default(),
-            look(NormalMode::Contour, ViewMode::Shaded),
-        );
-        let golden = read_png(&golden_path("look_contour.png")).0;
-        let differing = on_img.iter().zip(&golden).filter(|(a, b)| a != b).count();
-        assert_eq!(
-            differing, 0,
-            "the shadows-on render is look_contour.png: {differing} bytes differ"
-        );
-    }
-    // The full walk: the claim is the shadow ray's origin, and the coarse walk's own darkening
-    // of grazing rays (any 2^3 block with rock is solid) confounds it.
-    rig.frame.set_lighting(svet_render::settings::Lighting {
-        shadow_walk: svet_render::settings::ShadowWalk::Full,
-        ..rig.frame.lighting()
-    });
-    let mut only_with = Vec::new();
-    for mode in [NormalMode::Contour, NormalMode::Face] {
-        let render = |rig: &mut LookRig, light: &LightSettings| {
-            rig.render(&scene_camera(), light, look(mode, ViewMode::Shaded))
-        };
-        let on_img = render(&mut rig, &LightSettings::default());
-        let off_img = render(&mut rig, &off);
-        let on = dark_specks(&on_img);
-        let off = dark_specks(&off_img);
-        let only_on = on.iter().filter(|i| off.binary_search(i).is_err()).count();
-        println!(
-            "{} ({WIDTH}x{HEIGHT}, headlamp): dark specks with shadows {}, without {}, only with {only_on}",
-            mode.name(),
-            on.len(),
-            off.len()
-        );
-        only_with.push(only_on);
-    }
-    println!(
-        "only with shadows: field {} against face {}",
-        only_with[0], only_with[1]
-    );
-}
-
 /// A material row is 64 B on the GPU, and the live mirror bytes are the slots' units, the
 /// 2112-byte records, the table and those rows, nothing else.
 #[test]
@@ -444,5 +385,56 @@ fn every_mode() {
             return;
         };
         println!("| {} | {error:.2} | {silhouette} |", mode.name());
+    }
+}
+
+mod reading {
+    use super::*;
+
+    /// The contour golden scene's dark specks with and without the headlamp's shadow ray, in
+    /// the field look (`NormalMode::Contour`) and in face mode, under the full walk, printed:
+    /// the shadows-on field render at the default walk is `look_contour.png` ([`contour_golden`]
+    /// holds it). The field's shadow ray walks the voxels from the hit along its normal, so a
+    /// field hit inside a voxel's cube can start shadowed; its count against face's is a
+    /// reading (ADR-0041), not a bar.
+    #[test]
+    #[ignore = "reading"]
+    fn reads_contour_dark_specks_with_and_without_shadows() {
+        let world = carved_world();
+        let Some(mut rig) = field_mirror_rig(&world) else {
+            return;
+        };
+        let off = LightSettings {
+            shadows: false,
+            ..LightSettings::default()
+        };
+        // The full walk: the claim is the shadow ray's origin, and the coarse walk's own
+        // darkening of grazing rays (any 2^3 block with rock is solid) confounds it.
+        rig.frame.set_lighting(svet_render::settings::Lighting {
+            shadow_walk: svet_render::settings::ShadowWalk::Full,
+            ..rig.frame.lighting()
+        });
+        let mut only_with = Vec::new();
+        for mode in [NormalMode::Contour, NormalMode::Face] {
+            let render = |rig: &mut LookRig, light: &LightSettings| {
+                rig.render(&scene_camera(), light, look(mode, ViewMode::Shaded))
+            };
+            let on_img = render(&mut rig, &LightSettings::default());
+            let off_img = render(&mut rig, &off);
+            let on = dark_specks(&on_img);
+            let off = dark_specks(&off_img);
+            let only_on = on.iter().filter(|i| off.binary_search(i).is_err()).count();
+            println!(
+                "{} ({WIDTH}x{HEIGHT}, headlamp): dark specks with shadows {}, without {}, only with {only_on}",
+                mode.name(),
+                on.len(),
+                off.len()
+            );
+            only_with.push(only_on);
+        }
+        println!(
+            "only with shadows: field {} against face {}",
+            only_with[0], only_with[1]
+        );
     }
 }

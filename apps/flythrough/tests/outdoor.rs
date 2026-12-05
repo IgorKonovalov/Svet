@@ -630,11 +630,18 @@ fn vines_around_the_mouth() -> (OutdoorSource, Vined<OutdoorSource>, ChunkExtent
 }
 
 /// Plan 0115 Phase 2: the vines decorate the same in any chunk order
-/// ([`svet_world::decorate::order_check`] ascending, descending and on 4 threads). About 6 s
-/// here, each vined chunk about 80 ms over the shaped halo (ADR-0100).
+/// ([`svet_world::decorate::order_check`] ascending, descending and on 4 threads), over the
+/// 3 x 3 x 2 chunks of [`vines_around_the_mouth`]'s block from one chunk under the mouth's in
+/// x and y: at seed 1 every vine voxel of the block lies in the mouth's surface layer, in the
+/// chunks -1 to 1 in x and -1 to 0 in y from the mouth's, so these hold each of them, the
+/// layer under them and the row beside them at +1 in y. Each vined chunk about 80 ms over the
+/// shaped halo (ADR-0100).
 #[test]
 fn the_vines_are_the_same_in_any_chunk_order() {
-    let (_, source, extent) = vines_around_the_mouth();
+    let (_, source, block) = vines_around_the_mouth();
+    let (lo, hi) = (block.min.0, block.max.0);
+    let extent = ChunkExtent::new([lo[0] + 1, lo[1] + 1, lo[2]], hi);
+    assert_eq!(extent.coords().len(), 18);
     if let Err(e) = svet_world::decorate::order_check(extent, &source, 4) {
         panic!("{e}");
     }

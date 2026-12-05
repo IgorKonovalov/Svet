@@ -24,9 +24,10 @@ impl Run {
     }
 
     /// Cycles to the next profile: its translucent layers, lamp bounce, light cap, internal
-    /// scale, bake budget and colour layers apply from the next frame; the fields it still differs in (its
-    /// residency, its mirror budget and the LOD radius that follows the residency) wait for a
-    /// restart with `--profile`, and the profile row names them.
+    /// scale, bake budget and colour layers apply from the next frame; the `Rebuild` fields it
+    /// still differs in (its residency, its mirror budget and the LOD radius that follows the
+    /// residency; not those the fly-through sets itself, [`crate::cli::Args::restart_fields`])
+    /// wait for a restart with `--profile`, and the profile row names them.
     pub(crate) fn cycle_profile(&mut self) {
         let i = Profile::ALL
             .iter()
@@ -70,8 +71,9 @@ impl Run {
             let k = to.bake;
             g.apply(|s| (s.bake.budget, s.bake.tiers, s.bake.drain) = (k.budget, k.tiers, k.drain));
         }
-        let pending = to.changed_fields(&self.live_settings());
-        self.modes.profile = self.args.profile_row(&self.live_settings(), &pending);
+        let live = self.live_settings();
+        let pending = crate::cli::Args::restart_fields(&to, &live);
+        self.modes.profile = self.args.profile_row(&live, &pending);
         self.say(self.modes.profile.clone());
     }
 

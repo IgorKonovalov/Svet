@@ -32,7 +32,7 @@ pub(crate) const OPAQUE_WORDS: usize = 16;
 pub(crate) const HEADER_PALETTE_WORD: usize = 0;
 /// The first of the header's two translucent words (one bit per 2^3 block).
 pub const HEADER_TRANSLUCENT_WORD: usize = 8;
-/// The band prefix of a band brick (ADR-0041), [`pack_prefix`] of its band mask.
+/// The band prefix of a band brick (ADR-0041), `pack_prefix` of its band mask.
 pub const HEADER_BAND_PREFIX_WORD: usize = 12;
 /// The header word naming a band brick's band slot (ADR-0041): [`HEADER_BAND_BIT`] and the
 /// band slot's first unit; 0 for a brick without one.
@@ -70,7 +70,7 @@ pub(crate) fn pack_prefix(mask: &[u64; 8]) -> [u32; 2] {
     out
 }
 
-/// Layer `z`'s prefix in the packed prefix `words` ([`pack_prefix`]).
+/// Layer `z`'s prefix in the packed prefix `words` (`pack_prefix`).
 pub fn layer_prefix(words: [u32; 2], z: usize) -> u32 {
     let (word, shift, width) = PREFIX_FIELDS[z];
     (words[word] >> shift) & ((1u32 << width) - 1)

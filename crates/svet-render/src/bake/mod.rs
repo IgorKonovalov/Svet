@@ -2,7 +2,7 @@
 //! emissive irradiance at unit emission, a value a direction for each cell of [`BRICK_CELL`] (or
 //! 4) voxels, in one pool, computed ahead of the frames that read it.
 //!
-//! **The list.** [`list_chunk_faces`] is a pure function of a chunk's voxels, its six neighbours'
+//! **The list.** `list_chunk_faces` is a pure function of a chunk's voxels, its six neighbours'
 //! and each material's class ([`face_classes`]): each surface brick's sorted face keys, an opaque
 //! voxel's faces toward a voxel that is not opaque and a translucent voxel's faces toward air
 //! (ADR-0047: a pane's two sides), the latter listed in [`ChunkFaces::glass`] and baked as the
@@ -12,23 +12,23 @@
 //! **The pool** ([`Store`]), in `u32` words: words 0 to 2 unused (the frame's read counters,
 //! no value, brick reads and [`STORE_COARSE_READS`], are a buffer of their own that only the
 //! counting temporal pass writes), the mirror window's origin (word 4) and size (word 8) in
-//! chunks, the flags ([`STORE_FLAGS`]), then from word [`STORE_TABLE`] one word per window chunk
-//! naming its block's first word (0 none), bit 31 ([`TABLE_COARSE`]) set on the live queue's
+//! chunks, the flags (`STORE_FLAGS`), then from word `STORE_TABLE` one word per window chunk
+//! naming its block's first word (0 none), bit 31 (`TABLE_COARSE`) set on the live queue's
 //! coarse blocks, then the two levels of the [`ParentTable`] (ADR-0053). A block is 512 directory
 //! words, a brick's `offset from the block's start << 11` just past its record (0 no surface),
 //! then at [`SUMMARY_AT`], just past the directory, the block's light summary (one record in the
 //! cell's format: each direction the mean over the cells that have it), then each surface
-//! brick's record ([`BRICK_WORDS`] a cell, [`record_words`]). A record's direction is the mean of the cell's faces of that direction,
+//! brick's record ([`BRICK_WORDS`] a cell, `record_words`). A record's direction is the mean of the cell's faces of that direction,
 //! opaque and translucent, each face drawing its share of [`BakeSettings::brick_samples`].
 //!
 //! **The job** ([`crate::LightStoreMut::bake_until`](crate::LightStoreMut::bake_until)): a chunk's faces, its own
-//! candidate table ([`job_table`]) and its frame parameters, staged once in a slot when the job
-//! opens. A submit holds the live faces of up to [`OPEN_JOBS`] open jobs, at most
-//! [`SUBMIT_SAMPLES`] samples, in one dispatch whose entries name their jobs' slots, so every face
+//! candidate table (`job_table`) and its frame parameters, staged once in a slot when the job
+//! opens. A submit holds the live faces of up to `OPEN_JOBS` open jobs, at most
+//! `SUBMIT_SAMPLES` samples, in one dispatch whose entries name their jobs' slots, so every face
 //! samples its own job's table. A one-off bake waits on each submit; the live queue reads a submit
-//! back frames later, once mapped, with at most [`IN_FLIGHT`] unread, and a face's next round
+//! back frames later, once mapped, with at most `IN_FLIGHT` unread, and a face's next round
 //! starts after the samples it has in flight. An entry of the working buffer is one round of one
-//! face, its samples spread over a workgroup's [`BAKE_LANES`] lanes: a
+//! face, its samples spread over a workgroup's `BAKE_LANES` lanes: a
 //! face takes the rounds that cannot end it (those up to `n_min`) at once, one round past that,
 //! and, when the submit still has room and no job is left to open, further rounds speculatively.
 //! `bake.wgsl` returns each entry's sums; the running sums are kept here in `f64` and added round
@@ -37,8 +37,8 @@
 //! index alone, so its rounds, its stop and its record depend neither on the batching, nor on the
 //! rounds a submit, nor on which jobs share a submit, nor on the jobs' order.
 //!
-//! The stop ([`se_levels`]): a face ends when the standard error of its mean luminance, through the
-//! display transform at [`BAKE_EXPOSURE`], is at most [`BAKE_SE`] levels, not before `n_min` samples
+//! The stop (`se_levels`): a face ends when the standard error of its mean luminance, through the
+//! display transform at `BAKE_EXPOSURE`, is at most `BAKE_SE` levels, not before `n_min` samples
 //! and not after `n_max`. A face's `n_min` and `n_max` are both its share of its brick direction's
 //! samples, so it ends at that share.
 

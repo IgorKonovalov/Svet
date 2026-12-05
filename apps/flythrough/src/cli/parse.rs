@@ -110,7 +110,6 @@ impl Args {
             path: None,
             path_mode: PathMode::Bench,
             report: None,
-            read_no_record_rows: None,
             still: StillArgs::default(),
             tester: false,
             check_args: false,
@@ -164,7 +163,6 @@ impl Args {
                 drain: Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN),
                 near: svet_render::settings::QueueSettings::DEFAULT_NEAR,
                 full_first: None,
-                reach_first: false,
                 missing_light: svet_render::settings::MissingLight::Chain,
                 reach: svet_render::bake::ReachMode::Full,
                 queue_distance: false,
@@ -189,6 +187,7 @@ impl Args {
             loading: LoadingArgs::default(),
             argv: Vec::new(),
             switch_at: Vec::new(),
+            switch_to: None,
             spawn_hash: false,
             spawn_hash_wait: false,
             outdoor: super::OutdoorArgs::default(),
@@ -346,8 +345,6 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     check_path(args, given.path_mode)?;
     args.still.check(args.headless, args.frames)?;
     args.loading.check(args.headless)?;
-    args.outdoor
-        .check_read_no_record(args.headless, args.read_no_record_rows.is_some())?;
     if let Some(m) = args.bake.pre_roll
         && m != super::PreRollMode::Full
         && args.bake.pre_roll_drain.is_some()

@@ -65,11 +65,12 @@ fn camera() -> Camera {
     }
 }
 
-/// A frame with the lamp's bounce off (the default) holds no probe volume, before any encode
-/// and after one; the first encode with it on (the lamp on) builds it, and `frame_bytes` grows
-/// by exactly the volume at its default side of 8 probes (the lamp's reach of 64 voxels at the
-/// spacing of 16), 5 015 600 B: its atlases and state (512 x 385 words, 788 480 B), its scratch
-/// (8192 + 8192 x 128 words, 4 227 072 B) and its 48-byte uniform.
+/// A frame with the lamp's bounce off (`Lighting::default()`, a new frame's; every named profile
+/// turns it on) holds no probe volume, before any encode and after one; the first encode with it
+/// on (the lamp on) builds it, and `frame_bytes` grows by exactly the volume at its default side
+/// of 8 probes (the lamp's reach of 64 voxels at the spacing of 16), 5 015 600 B: its atlases
+/// and state (512 x 385 words, 788 480 B), its scratch (8192 + 8192 x 128 words, 4 227 072 B) and
+/// its 48-byte uniform.
 #[test]
 fn the_probe_volume_is_built_on_the_first_encode_with_the_lamp_bounce() {
     let Some((device, queue)) = device() else {
@@ -194,8 +195,8 @@ fn the_frame_s_timers_and_store_counts_read_back_without_waiting() {
         one.resolve(&mut enc);
         frame.light().copy_store_stats(&mut enc);
         queue.submit([enc.finish()]);
-        sets.push(timer.try_read_all_ms(&device));
-        ones.push(one.try_read_ms(&device));
+        sets.push(timer.try_read_all_ms());
+        ones.push(one.try_read_ms());
         stores.push(frame.light().try_store_stats());
         // The test's wait between frames, outside the frame's calls: the reads above never
         // wait, and the next frame's reads find this frame's work done.
@@ -230,7 +231,7 @@ fn the_frame_s_timers_and_store_counts_read_back_without_waiting() {
     assert_eq!(timer.blocking_reads(), 0);
     assert_eq!(one.blocking_reads(), 0);
     assert_eq!(frame.light().store_blocking_reads(), 0);
-    let waited = timer.read_all_ms(&device);
+    let waited = timer.read_all_ms();
     assert_eq!(waited.len(), passes as usize);
     assert_eq!(timer.blocking_reads(), 1, "a read that waits counts once");
     let blocking = frame.light().read_store_stats();
@@ -243,9 +244,9 @@ fn the_frame_s_timers_and_store_counts_read_back_without_waiting() {
     assert_eq!(latest, blocking);
 }
 
-/// The lighting modes the bind-group tests cycle: the default, the filter off, two a-trous
-/// iterations, the gradient's history kill, the lamp's bounce (the probe passes) and the lamp
-/// off.
+/// The lighting modes the bind-group tests cycle: `base` (the caller's frame's lighting), the
+/// filter off, two a-trous iterations, the gradient's history kill, the lamp's bounce (the probe
+/// passes) and the lamp off.
 fn lighting_modes(base: Lighting) -> [(&'static str, Lighting); 6] {
     [
         ("default", base),
@@ -684,9 +685,9 @@ fn at_scale_one_and_a_half_under_fsr2_the_hit_pass_runs_on_256_by_144() {
 }
 
 /// The scale is read from the mirror: a one-chunk world of 5 cm voxels, synced, reads 0.05
-/// from `GpuWorld::voxel_size` (the default 0.1 before its sync), and a frame encoded over it
-/// under FSR 2 with a sky writes 0.05 as FSR 2's view-to-metres factor and as the sky's metres
-/// per voxel, read back from the GPU.
+/// from `GpuWorld::voxel_size` (`World::DEFAULT_VOXEL_SIZE`, 0.1, before its sync), and a frame
+/// encoded over it under FSR 2 with a sky writes 0.05 as FSR 2's view-to-metres factor and as the
+/// sky's metres per voxel, read back from the GPU.
 #[test]
 fn a_frame_reads_the_voxel_size_from_the_mirror_it_encodes() {
     let Some((device, queue)) = software() else {
@@ -709,7 +710,7 @@ fn a_frame_reads_the_voxel_size_from_the_mirror_it_encodes() {
     frame.set_sky(Some(svet_render::sky::Sky::new(sun, moon)));
     let lamp = LightSettings::headlamp_for(&world);
     frame.render_once(&gpu, &camera(), &lamp);
-    let (fsr, sky) = svet_render::debug::encoded_voxel_size(&frame, &device, &queue);
+    let (fsr, sky) = svet_render::debug::encoded_voxel_size(&frame);
     assert_eq!(fsr, Some(0.05), "FSR 2's view-to-metres factor");
     assert_eq!(sky, 0.05, "the sky's metres per voxel");
 }

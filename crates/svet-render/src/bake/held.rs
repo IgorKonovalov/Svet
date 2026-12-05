@@ -325,7 +325,7 @@ pub enum RadianceFrom {
 /// cell's faces of the direction), the estimate its dig faces took, the removed surface's up
 /// visibility and where it came from, the cell's own old record's value (the cap), the
 /// openness (the mean over the picked faces), the faces the dig made and the faces it kept,
-/// the record's words a brick ([`record_words`]), and where its direction value comes from
+/// the record's words a brick (`record_words`), and where its direction value comes from
 /// with the old record's luminance for it (the held direction's, or the mean of the held
 /// ones' for a filled one; `None` for a brick with no record).
 #[derive(Clone, Copy, Debug)]

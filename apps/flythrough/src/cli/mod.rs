@@ -325,7 +325,10 @@ pub use flags::{
 pub(crate) use light::beacon_share_draw;
 pub use light::{DEFAULT_LAMP_KELVIN, LampColor};
 pub(crate) use loading::LoadingArgs;
-pub use outdoor::{OUTDOOR_MAX, OUTDOOR_MIN, OutdoorArgs, SOURCES, next_source};
+pub use outdoor::{
+    CAVE_EXPOSURE_MAX_EV, CAVE_HIGHLIGHT_PULL_EV, OUTDOOR_MAX, OUTDOOR_MIN, OutdoorArgs, SOURCES,
+    next_source,
+};
 pub use parse::*;
 pub use run_mode::RunMode;
 pub use settings::settings_lines;
@@ -485,12 +488,8 @@ pub struct BakeArgs {
     pub(crate) near: i32,
     /// `--full-first off|N`: the live queue's full-first radius after the pre-roll
     /// (`svet_render::bake::BakeQueue::full_first`); `None` follows `--near`. The menu's `full-first`
-    /// toggles it between `off` and `2`.
+    /// toggles it between `off` and `--near`'s default.
     pub(crate) full_first: Option<Option<i32>>,
-    /// `--reach-first on|off`: the streamer loads the light footprint of the near chunks
-    /// (`--near` and the light radius) before the rest of its full ball, at start and in
-    /// flight (`svet_world::stream::Streamer::set_priority`, ADR-0104).
-    pub(crate) reach_first: bool,
     /// `--missing-light black|neighbor|parent|chain`: what a cube face with no baked value
     /// reads (ADR-0053); the menu's `missing light` cycles it.
     pub(crate) missing_light: svet_render::settings::MissingLight,
@@ -655,8 +654,9 @@ pub struct Args {
     pub(crate) eye: Option<[f32; 5]>,
     pub(crate) autopilot: bool,
     pub(crate) headless: bool,
-    /// `--adapter SUBSTRING`: the run takes the first adapter whose name contains it (in a
-    /// window, of those that present to it).
+    /// `--adapter NAME`: the run takes the first adapter whose name contains it, ignoring case,
+    /// or the one a short name stands for (`svet_app::pick_adapter`; in a window, of those that
+    /// present to it); a name none matches ends the run with the adapters listed.
     pub(crate) adapter: Option<String>,
     pub(crate) walk: bool,
     /// `--vault`: the cave generates with the vault room ahead of the spawn.
@@ -742,8 +742,6 @@ pub struct Args {
     pub(crate) path_mode: PathMode,
     /// `--report DIR`: where the path run writes `run.json`.
     pub(crate) report: Option<std::path::PathBuf>,
-    /// `--read-no-record-rows PATH`: where `--read-no-record` writes its rows.
-    pub(crate) read_no_record_rows: Option<std::path::PathBuf>,
     /// `--still PATH` and `--mode-text PATH`: what a headless run writes at its last frame.
     pub(crate) still: StillArgs,
     /// `--check-args`: parse the arguments, print `arguments ok` and exit 0 (the tester
@@ -778,6 +776,9 @@ pub struct Args {
     pub(crate) argv: Vec<String>,
     /// `--switch-at`: frames at which the source switches, as the menu's `source` entry does.
     pub(crate) switch_at: Vec<u32>,
+    /// `--switch-to`: the source an in-process switch goes to; `None` steps to the next in
+    /// [`SOURCES`]' order.
+    pub(crate) switch_to: Option<RunMode>,
     /// `--spawn-hash`: print the hash of the chunks within 2 of the spawn's at the end.
     pub(crate) spawn_hash: bool,
     /// `--spawn-hash` given on the command line, set by the flag's parser alone: before the
@@ -903,15 +904,13 @@ impl Args {
         self.outdoor.sky.unwrap_or(self.mode.open_sky())
     }
 
-    /// The streamer's priority footprint: under `--reach-first on`, the near chunks
-    /// (`--near`) dilated by the light radius (ADR-0104); none otherwise.
-    pub(crate) fn reach_first(&self) -> Option<svet_world::stream::Footprint> {
-        self.bake
-            .reach_first
-            .then(|| svet_world::stream::Footprint {
-                half: self.bake.near,
-                reach: self.light.radius(),
-            })
+    /// The streamer's priority footprint: the near chunks (`--near`) dilated by the light
+    /// radius (ADR-0104), loaded before the rest of the full ball at start and in flight.
+    pub(crate) fn footprint(&self) -> svet_world::stream::Footprint {
+        svet_world::stream::Footprint {
+            half: self.bake.near,
+            reach: self.light.radius(),
+        }
     }
 
     /// The live queue's full-first radius: `--full-first`, else `--near`'s.

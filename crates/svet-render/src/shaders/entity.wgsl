@@ -144,7 +144,8 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
 var<private> entity_fresh: bool = false;
 
 // The nearest entity voxel along `o + d t` for `0 <= t < t_limit` (`d` need not be unit; `t`
-// is in its units): the tree's boxes from the root, a fixed stack of 8, then each leaf's parts.
+// is in its units): the tree's boxes from the root, a fixed stack of ENTITY_STACK (deep enough
+// for MAX_ENTITIES leaves, a const assert in entities/mod.rs), then each leaf's parts.
 // With ENTITIES false or no entity drawn it returns at once.
 fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
     var best = EntityHit(false, t_limit, 0u, vec3<f32>(0.0), 0u);
@@ -155,7 +156,7 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
         return best;
     }
     let inv = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
-    var stack: array<u32, 8>;
+    var stack: array<u32, ENTITY_STACK>;
     var top = 1;
     stack[0] = 0u;
     loop {
@@ -184,7 +185,7 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
                     best = h;
                 }
             }
-        } else if (top <= 6) {
+        } else if (top <= i32(ENTITY_STACK) - 2) {
             stack[top] = b;
             stack[top + 1] = a;
             top += 2;

@@ -1,4 +1,4 @@
-//! Static emissive light holds still (ADR-0036), headless on the software adapter (lavapipe):
+//! Static emissive light holds still (ADR-0046), headless on the software adapter (lavapipe):
 //! the level's ore veins with the lamp off, a still camera, and the light's tile patches,
 //! sudden steps and flicker (`support::stillness`).
 

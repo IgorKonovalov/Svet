@@ -283,7 +283,7 @@ pub enum HudRow {
     Lighting,
     /// `upscaler fsr2 at 1.5, sharpen 0.50, pan off`.
     Upscaler,
-    /// `queue order score, ...; withdraw on; budget ...; full-first 2; missing light chain;
+    /// `queue order score, ...; withdraw on; budget ...; full first 2; missing light chain;
     /// reach full`.
     Queue,
     /// `cutaway auto, shadow ray on, dig radius 0.5 m`.
@@ -524,7 +524,7 @@ impl Modes {
                 }
                 let _ = write!(
                     out,
-                    "; withdraw {}; budget {}; full-first ",
+                    "; withdraw {}; budget {}; full first ",
                     on(q.withdraw),
                     q.budget
                 );
@@ -1183,5 +1183,6 @@ impl std::fmt::Display for LampWords {
 }
 
 mod sky_words;
+pub(crate) use sky_words::no_record_words;
 #[cfg(test)]
 mod tests;

@@ -135,9 +135,9 @@ A window opens on a stone floor with an arched wall and a crater under a sunlit 
 ### Render a frame
 
 No window and no GPU needed: the software adapter renders a closed rock room lit by a glowing
-panel in its ceiling and writes it to `one_frame.png`. The path from a `World` to an image: a
-device, the world's GPU mirror, a frame and its settings, the light store's bake, then frames
-encoded and read back.
+panel in its ceiling and writes it to `one_frame.png` beside the example's binary
+(`target/debug/examples/`). The path from a `World` to an image: a device, the world's GPU
+mirror, a frame and its settings, the light store's bake, then frames encoded and read back.
 
 <!-- quoted from crates/svet-render/examples/one_frame.rs, from its first use line -->
 ```rust ignore
@@ -210,8 +210,8 @@ pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<V
 fn main() -> Result<(), Error> {
     let (device, queue) = svet_render::headless_device(DevicePreference::Software)?;
     let rgba = render(&device, &queue, 7)?;
-    let file = std::io::BufWriter::new(std::fs::File::create("one_frame.png")?);
-    let mut png = png::Encoder::new(file, SIZE[0], SIZE[1]);
+    let file = std::fs::File::create(std::env::current_exe()?.with_file_name("one_frame.png"))?;
+    let mut png = png::Encoder::new(std::io::BufWriter::new(file), SIZE[0], SIZE[1]);
     png.set_color(png::ColorType::Rgba);
     png.write_header()?.write_image_data(&rgba)?;
     Ok(())

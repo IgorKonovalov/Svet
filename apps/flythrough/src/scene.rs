@@ -902,10 +902,24 @@ mod tests {
 
     /// Plan 0071 Phase 4: `MirrorBudget::for_world` gives what the fly-through's
     /// `level_pool_units` and `level_mirror_budget` gave, for the three worlds as the tests
-    /// size their mirrors (no band slots), and for the cave with the field's band slots.
+    /// size their mirrors (no band slots), and for the cave with the field's band slots. One
+    /// world per test, so each builds one: the cave's rows here, the castle's and the
+    /// showcase's in the two tests after.
     #[test]
     fn budget_matches_the_apps_arithmetic() {
-        check_budgets(|name, field| !field || name == "cave");
+        check_budgets(|name, _| name == "cave");
+    }
+
+    /// [`budget_matches_the_apps_arithmetic`]'s castle row without band slots.
+    #[test]
+    fn budget_matches_the_apps_arithmetic_castle() {
+        check_budgets(|name, field| !field && name == "castle");
+    }
+
+    /// [`budget_matches_the_apps_arithmetic`]'s showcase row without band slots.
+    #[test]
+    fn budget_matches_the_apps_arithmetic_showcase() {
+        check_budgets(|name, field| !field && name == "showcase");
     }
 
     /// [`budget_matches_the_apps_arithmetic`]'s other row: the castle's with the field's band

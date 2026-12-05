@@ -15,9 +15,13 @@ use svet_render::test_support::FrameSetters;
 
 /// The stdout of a headless run on lavapipe at 320 x 180 with the live queue's pre-roll at its
 /// smallest, the residency at 6 and 8 chunks (the spawn's block of 2 inside it) and `extra`
-/// arguments, or `None` with a printed skip when there is no such adapter. Panics past `bound` or
-/// on a failed exit, with both streams.
+/// arguments, or `None` with a printed skip when there is no such adapter (asked before the
+/// spawn, failed under `SVET_REQUIRE_SOFTWARE_ADAPTER=1`). Panics past `bound` or on a failed
+/// exit, with both streams.
 fn run(extra: &[&str], bound: Duration) -> Option<String> {
+    if !support::has_software_adapter() {
+        return None;
+    }
     let mut child = Command::new(env!("CARGO_BIN_EXE_flythrough"))
         .args([
             "--headless",
@@ -65,13 +69,6 @@ fn run(extra: &[&str], bound: Duration) -> Option<String> {
     );
     let stdout = out_reader.join().unwrap_or_default();
     let stderr = err_reader.join().unwrap_or_default();
-    if !status.success() && stderr.contains("no adapter") {
-        if std::env::var("SVET_REQUIRE_SOFTWARE_ADAPTER").as_deref() == Ok("1") {
-            panic!("SVET_REQUIRE_SOFTWARE_ADAPTER=1 but no adapter: {stderr}");
-        }
-        println!("skipped: no adapter ({})", stderr.trim());
-        return None;
-    }
     assert!(
         status.success() && t.elapsed() <= bound,
         "the run failed or ran over {bound:?}; stdout:\n{stdout}\nstderr:\n{stderr}"
@@ -87,8 +84,9 @@ fn last_line<'a>(out: &'a str, prefix: &str) -> &'a str {
         .unwrap_or_else(|| panic!("no `{prefix}` line in:\n{out}"))
 }
 
-/// A run that starts on `--source outdoor` and switches at frame `at` (the outdoor source's
-/// next is the cave) ends, at frame `frames`, with the voxel hash of the chunks within 2 of
+/// A run that starts on `--source outdoor` and switches at frame `at` to the cave, named by
+/// `--switch-to` (not the list's next source, so a source added to the list leaves the claim
+/// alone), ends, at frame `frames`, with the voxel hash of the chunks within 2 of
 /// the cave's spawn chunk equal to a fresh `--source cave` run's, none of their voxels of the
 /// outdoor rows' ids, and the new server's op log empty at the switch.
 fn switch_leaves_nothing_behind(at: u32, frames: u32) {
@@ -99,7 +97,18 @@ fn switch_leaves_nothing_behind(at: u32, frames: u32) {
     let (frames, at) = (frames.to_string(), at.to_string());
     let common = ["--frames", frames.as_str(), "--spawn-hash"];
     let Some(switched) = run(
-        &[&common[..], &["--source", "outdoor", "--switch-at", &at]].concat(),
+        &[
+            &common[..],
+            &[
+                "--source",
+                "outdoor",
+                "--switch-at",
+                &at,
+                "--switch-to",
+                "cave",
+            ],
+        ]
+        .concat(),
         bound,
     ) else {
         return;
@@ -381,7 +390,7 @@ mod reading {
     /// `SVET_TEST_ADAPTER` picks the adapter (unset: lavapipe).
     #[test]
     #[ignore = "reading"]
-    fn a_drift_lags_under_half_a_voxel() {
+    fn reads_the_drift_lag() {
         use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
         use svet_render::{Frame, GpuWorld, settings::LightingResolution};
         let Some((device, queue, adapter, gpus, camera)) = tree_rig() else {
@@ -612,7 +621,7 @@ mod reading {
     /// `SVET_TEST_ADAPTER` picks the adapter (unset: lavapipe).
     #[test]
     #[ignore = "reading"]
-    fn a_tree_shadow_travels_with_the_sun_under_the_coarse_walk() {
+    fn reads_the_tree_shadow_under_the_coarse_walk() {
         tree_shadow(&[svet_render::settings::ShadowWalk::Coarse], [640, 360]);
     }
 
@@ -628,7 +637,7 @@ mod reading {
     /// bar. `SVET_TEST_ADAPTER` picks the adapter (unset: lavapipe).
     #[test]
     #[ignore = "reading"]
-    fn the_far_ground_is_lit_while_the_stream_fills() {
+    fn reads_the_far_ground_while_the_stream_fills() {
         use flythrough::outdoor::{OutdoorSource, Spawn};
         use std::sync::Arc;
         use support::SyncNow;

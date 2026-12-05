@@ -111,9 +111,9 @@ pub struct ShellConfig {
     pub present_mode: wgpu::PresentMode,
     /// Which adapter the shell asks for.
     pub power_preference: wgpu::PowerPreference,
-    /// A substring of the adapter's name: the first adapter that can present to the surface
-    /// and whose name contains it ([`pick_adapter`]); `None`, or no such adapter, asks by
-    /// `power_preference`.
+    /// A substring of the adapter's name, or a short name: the first adapter that can present
+    /// to the surface and whose name contains it ([`pick_adapter`]); no such adapter is an
+    /// error; `None` asks by `power_preference`.
     pub adapter: Option<String>,
     /// Pick an sRGB surface format, where the hardware encodes on write. `false` picks a
     /// non-sRGB format, for an app that writes display-encoded values itself;
@@ -321,8 +321,9 @@ pub struct HeadlessConfig {
     pub format: wgpu::TextureFormat,
     /// Which adapter to ask for when `adapter` names none.
     pub power_preference: wgpu::PowerPreference,
-    /// A substring of the adapter's name: the first adapter whose name contains it; `None`,
-    /// or no such adapter, asks by `power_preference`.
+    /// A substring of the adapter's name, or a short name: the first adapter whose name
+    /// contains it ([`pick_adapter`]); no such adapter is [`ShellError::Setup`]; `None` asks by
+    /// `power_preference`.
     pub adapter: Option<String>,
 }
 
@@ -353,15 +354,15 @@ pub fn run_headless<A: App>(mut app: A, config: HeadlessConfig) -> Result<(), Sh
     // a debug-layer run shows the request reached wgpu.
     log::info!("headless: instance flags {:?}", desc.flags);
     let instance = wgpu::Instance::new(desc);
-    let named = config.adapter.as_deref().and_then(|want| {
-        let all = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
-        let names: Vec<String> = all.iter().map(|a| a.get_info().name).collect();
-        let found = pick_adapter(&names, want).map(|i| all[i].clone());
-        if found.is_none() {
-            log::warn!("adapter {want:?}: no adapter's name contains it; the default is used");
+    let named = match config.adapter.as_deref() {
+        None => None,
+        Some(want) => {
+            let all = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
+            let names: Vec<String> = all.iter().map(|a| a.get_info().name).collect();
+            let i = pick_adapter(&names, want).map_err(ShellError::Setup)?;
+            Some(all[i].clone())
         }
-        found
-    });
+    };
     let adapter = match named {
         Some(a) => a,
         None => pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -510,10 +511,34 @@ pub fn surface_color_space(spaces: wgpu::SurfaceColorSpaces) -> wgpu::SurfaceCol
     }
 }
 
-/// The index of the first of `names` that contains `want`, as `--adapter` picks in a window and
-/// headless.
-pub fn pick_adapter(names: &[String], want: &str) -> Option<usize> {
-    names.iter().position(|n| n.contains(want))
+/// The short names `--adapter` takes beside a substring, as `SVET_TEST_ADAPTER` does: each
+/// stands for the substrings of the software adapter's name on each platform (lavapipe's
+/// `llvmpipe`, WARP's `Microsoft Basic Render Driver`).
+const ADAPTER_ALIASES: [(&str, &[&str]); 2] = [
+    ("fallback", &["llvmpipe", "basic render driver"]),
+    ("lavapipe", &["llvmpipe"]),
+];
+
+/// The index of the first of `names` that contains `want`, ignoring case, as `--adapter`
+/// picks in a window and headless; `fallback` and `lavapipe` stand for the software adapter
+/// (`rtx`, `radeon` and any other short name are plain substrings). `Err` when none matches:
+/// the words name `want` and every adapter, so the caller refuses rather than taking another.
+pub fn pick_adapter(names: &[String], want: &str) -> Result<usize, String> {
+    let want_lower = want.to_lowercase();
+    let needles: Vec<String> = ADAPTER_ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == want_lower)
+        .map_or_else(
+            || vec![want_lower.clone()],
+            |(_, subs)| subs.iter().map(|s| (*s).to_owned()).collect(),
+        );
+    names
+        .iter()
+        .position(|n| {
+            let n = n.to_lowercase();
+            needles.iter().any(|w| n.contains(w.as_str()))
+        })
+        .ok_or_else(|| format!("adapter {want:?} matches none of the adapters {names:?}"))
 }
 
 /// Runs one teardown stage between two log lines, so the last line before a hang is the
@@ -620,21 +645,21 @@ impl<A: App> Shell<A> {
             .create_surface(window.clone())
             .map_err(|e| e.to_string())?;
         self.mark("surface created");
-        let named = self.config.adapter.as_deref().and_then(|want| {
-            let all: Vec<wgpu::Adapter> =
-                pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
-                    .into_iter()
-                    .filter(|a| a.is_surface_supported(&surface))
-                    .collect();
-            let names: Vec<String> = all.iter().map(|a| a.get_info().name).collect();
-            let found = pick_adapter(&names, want);
-            if found.is_none() {
-                log::warn!(
-                    "adapter {want:?}: no adapter that presents to the window has it in its name ({names:?}); asking by power preference"
-                );
+        let named = match self.config.adapter.as_deref() {
+            None => None,
+            Some(want) => {
+                let all: Vec<wgpu::Adapter> =
+                    pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
+                        .into_iter()
+                        .filter(|a| a.is_surface_supported(&surface))
+                        .collect();
+                let names: Vec<String> = all.iter().map(|a| a.get_info().name).collect();
+                // Only the adapters that present to the window are listed.
+                let i = pick_adapter(&names, want)
+                    .map_err(|e| format!("{e} (those that present to the window)"))?;
+                Some(all[i].clone())
             }
-            found.map(|i| all[i].clone())
-        });
+        };
         let adapter = match named {
             Some(a) => a,
             None => pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -876,6 +901,37 @@ mod tests {
         assert_eq!(c.power_preference, wgpu::PowerPreference::HighPerformance);
         assert!(!c.prefer_srgb);
         assert_eq!(c.pacing, Pacing::Unthrottled);
+    }
+
+    /// `--adapter`'s pick on a fixture list: a substring in any case, the short names
+    /// `SVET_TEST_ADAPTER` takes (`rtx`, `radeon`, `fallback`, `lavapipe`), the first match
+    /// winning; a name nothing matches is refused with words naming it and every adapter.
+    #[test]
+    fn an_adapter_that_matches_nothing_is_refused() {
+        let names = [
+            "NVIDIA GeForce RTX 3080 Laptop GPU",
+            "AMD Radeon Graphics (RADV RENOIR)",
+            "llvmpipe (LLVM 19.1.7, 256 bits)",
+            "AMD Radeon Graphics (RADV RENOIR) copy",
+        ]
+        .map(str::to_owned);
+        assert_eq!(pick_adapter(&names, "Radeon"), Ok(1));
+        assert_eq!(pick_adapter(&names, "radeon"), Ok(1));
+        assert_eq!(pick_adapter(&names, "RADV"), Ok(1));
+        assert_eq!(pick_adapter(&names, "rtx"), Ok(0));
+        assert_eq!(pick_adapter(&names, "NVIDIA"), Ok(0));
+        assert_eq!(pick_adapter(&names, "llvmpipe"), Ok(2));
+        assert_eq!(pick_adapter(&names, "lavapipe"), Ok(2));
+        assert_eq!(pick_adapter(&names, "Fallback"), Ok(2));
+        let warp = ["Microsoft Basic Render Driver".to_owned()];
+        assert_eq!(pick_adapter(&warp, "fallback"), Ok(0));
+        assert!(pick_adapter(&warp, "lavapipe").is_err());
+        let refused = pick_adapter(&names, "Intel").unwrap_err();
+        assert!(refused.contains("\"Intel\""), "{refused}");
+        for n in &names {
+            assert!(refused.contains(n.as_str()), "{refused}");
+        }
+        assert!(pick_adapter(&[], "rtx").is_err());
     }
 
     #[test]

@@ -110,18 +110,29 @@ impl TreeDensity {
         }
     }
 
-    /// [`TreeDensity::source_words`] under `form` and `woods`: the grown form names itself in
-    /// place of `trees` (`outdoor, grown forest`), and a `--woods` other than `first` names
-    /// itself in place of `grown` (`outdoor, sizes forest`), so the banner's row keeps its
-    /// width.
+    /// [`TreeDensity::source_words`] under `form` and `woods`, in the flags' words: the grown
+    /// form adds `tree form grown`, and a `--woods` other than `first` adds itself
+    /// (`outdoor, trees forest, tree form grown, woods sizes`).
     pub fn source_words_in(self, form: TreeForm, woods: Woods) -> &'static str {
         match (form, woods, self) {
-            (TreeForm::Grown, Woods::First, Self::Sparse) => "outdoor, grown sparse",
-            (TreeForm::Grown, Woods::First, Self::Forest) => "outdoor, grown forest",
-            (TreeForm::Grown, Woods::Sizes, Self::Sparse) => "outdoor, sizes sparse",
-            (TreeForm::Grown, Woods::Sizes, Self::Forest) => "outdoor, sizes forest",
-            (TreeForm::Grown, Woods::Biomes, Self::Sparse) => "outdoor, biomes sparse",
-            (TreeForm::Grown, Woods::Biomes, Self::Forest) => "outdoor, biomes forest",
+            (TreeForm::Grown, Woods::First, Self::Sparse) => {
+                "outdoor, trees sparse, tree form grown"
+            }
+            (TreeForm::Grown, Woods::First, Self::Forest) => {
+                "outdoor, trees forest, tree form grown"
+            }
+            (TreeForm::Grown, Woods::Sizes, Self::Sparse) => {
+                "outdoor, trees sparse, tree form grown, woods sizes"
+            }
+            (TreeForm::Grown, Woods::Sizes, Self::Forest) => {
+                "outdoor, trees forest, tree form grown, woods sizes"
+            }
+            (TreeForm::Grown, Woods::Biomes, Self::Sparse) => {
+                "outdoor, trees sparse, tree form grown, woods biomes"
+            }
+            (TreeForm::Grown, Woods::Biomes, Self::Forest) => {
+                "outdoor, trees forest, tree form grown, woods biomes"
+            }
             _ => self.source_words(),
         }
     }
@@ -602,13 +613,26 @@ impl ForestSource {
         threads: usize,
         extra: Vec<Item>,
     ) -> Self {
+        let built = grown::build_classes(base.seed, threads, woods.has_classes());
+        Self::woods_built(base, density, woods, built, extra)
+    }
+
+    /// [`ForestSource::woods`] over `built`, the items [`grown::build_classes`] gives for
+    /// `base`'s seed with `woods.has_classes()` (a set read back from a cache, say); a set
+    /// built for another seed or class choice gives another forest.
+    pub fn woods_built(
+        base: OutdoorSource,
+        density: TreeDensity,
+        woods: Woods,
+        mut built: grown::Built,
+        extra: Vec<Item>,
+    ) -> Self {
         let seed = base.seed;
         let base = if woods == Woods::Biomes {
             base.with_regions(biomes::regions(seed))
         } else {
             base
         };
-        let mut built = grown::build_classes(seed, threads, woods.has_classes());
         if woods.has_classes() {
             built.trees = grown::remap_small(seed, built.trees);
         }
@@ -777,7 +801,7 @@ mod tests {
             .expect("at the start");
         assert!(
             row.replace('\n', ", ")
-                .contains("source outdoor, grown forest,"),
+                .contains("source outdoor, trees forest, tree form grown,"),
             "{row}"
         );
         assert!(parse_args_from(argv(&["--tree-form", "palm"])).is_err());

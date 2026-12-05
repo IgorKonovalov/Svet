@@ -9,13 +9,31 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { REPO_ROOT, format, scan } from "./check-determinism.mjs";
 
-test("the_fixture_names_the_spawn_the_env_read_and_the_f32_and_nothing_else", () => {
+test("the_fixture_names_the_spawn_the_env_read_the_floats_and_the_keys_and_nothing_else", () => {
   const { findings } = scan(resolve(REPO_ROOT, "scripts/fixtures/determinism"));
   assert.deepEqual(findings.map(format), [
+    "crates/svet-net/src/lib.rs:4 -> floating point `f32`",
     "crates/svet-world/src/edit.rs:9 -> a thread spawn `thread::spawn` without the determinism marker",
     "crates/svet-world/src/edit.rs:14 -> an environment read `std::env`",
     "crates/svet-world/src/edit.rs:19 -> floating point `f32`",
+    "crates/svet-world/src/stream.rs:15 -> `.keys()` over `chunks`, a RandomState map or set: its order differs per process",
   ]);
+});
+
+test("a_keys_over_a_random_state_map_exits_1", () => {
+  const out = (() => {
+    try {
+      execFileSync(process.execPath, [resolve(REPO_ROOT, "scripts/check-determinism.mjs"), resolve(REPO_ROOT, "scripts/fixtures/determinism")], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      return { status: 0, stderr: "" };
+    } catch (e) {
+      return { status: e.status, stderr: e.stderr };
+    }
+  })();
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /stream\.rs:15 -> `\.keys\(\)` over `chunks`/);
 });
 
 test("the_repository_passes_and_reads_every_deterministic_source", () => {
@@ -84,7 +102,34 @@ test("float_literal_forms_are_findings_and_integer_forms_are_not", () => {
     "crates/svet-entity/src/pose.rs:3 -> a float literal `2f64`",
     "crates/svet-entity/src/pose.rs:4 -> a float literal `1_000.25`",
     "crates/svet-entity/src/pose.rs:8 -> floating point `sqrt`",
+    "crates/svet-net/src/wire.rs:1 -> floating point `f32`",
+    "crates/svet-net/src/wire.rs:1 -> a float literal `0.5`",
   ]);
+});
+
+test("random_state_chains_through_an_alias_a_lock_and_a_local_are_findings_and_a_fixed_hasher_is_not", () => {
+  const src = [
+    "use std::collections::{HashMap, HashSet};", //                                       1
+    "type Seen = HashSet<u32>;", //                                                         2
+    "type Fast = HashMap<u32, u32, std::hash::BuildHasherDefault<H>>;", //                  3
+    "pub struct S { seen: std::sync::Mutex<Seen>, fast: Fast }", //                         4
+    "impl S {", //                                                                          5
+    "    pub fn a(&self) -> Vec<u32> { lock(&self.seen).drain().collect() }", //            6
+    "    pub fn b(&self) -> Vec<u32> { self.fast.keys().copied().collect() }", //           7
+    "    pub fn c(xs: &[u32]) -> Vec<u32> {", //                                            8
+    "        let mut m = HashMap::new();", //                                              9
+    "        for &x in xs { m.insert(x, x); }", //                                         10
+    "        m.into_values().collect()", //                                                 11
+    "    }", //                                                                            12
+    "    pub fn d(m: &HashMap<u32, u32, std::collections::hash_map::RandomState>) -> Option<u32> {", // 13
+    "        m.values().next().copied()", //                                                14
+    "    }", //                                                                            15
+    "}", //                                                                                16
+  ].join("\n");
+  const got = withTree({ "crates/svet-sim/src/lib.rs": src }, (root) => scan(root).findings.map(format));
+  const what = (line, m, name) =>
+    `crates/svet-sim/src/lib.rs:${line} -> \`.${m}()\` over \`${name}\`, a RandomState map or set: its order differs per process`;
+  assert.deepEqual(got, [what(6, "drain", "seen"), what(11, "into_values", "m"), what(14, "values", "m")]);
 });
 
 test("an_env_read_after_a_use_is_a_finding_and_env_macros_are_not", () => {

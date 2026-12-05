@@ -1,4 +1,4 @@
-//! Counters beside the timings (ADR-0092): one value a frame per name, read from what the
+//! Counters beside the timings (ADR-0099): one value a frame per name, read from what the
 //! frame loop already holds (the stream's events, the sync's stats, the queue's stats, the
 //! light list, the entities). [`super::counter`] files a value for the frame in flight; the
 //! collector keeps it on that frame's [`super::FrameRecord`], so the counters ride the same

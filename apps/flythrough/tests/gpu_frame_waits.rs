@@ -2,6 +2,8 @@
 //! bake queue's line due counts every read that waits for the GPU (the pass timers' and the
 //! store's counters'), and prints the count on its `frames:` line at exit.
 
+mod support;
+
 use std::process::Command;
 
 /// The frames the run draws: five of the queue's once-a-second lines, a line every 60
@@ -24,6 +26,9 @@ const FRAMES: u32 = 300;
 #[test]
 #[ignore = "soak"]
 fn a_shown_hud_and_the_queue_line_wait_on_the_gpu_nowhere() {
+    if !support::has_software_adapter() {
+        return;
+    }
     let out = Command::new(env!("CARGO_BIN_EXE_flythrough"))
         .args([
             "--headless",
@@ -45,10 +50,6 @@ fn a_shown_hud_and_the_queue_line_wait_on_the_gpu_nowhere() {
         .expect("the fly-through runs");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    if !out.status.success() && stderr.contains("no adapter") {
-        println!("skipped: no adapter ({})", stderr.trim());
-        return;
-    }
     assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
     // The run's line, not the queue step's `frames: queue step ...` tally lines printed
     // before it at exit.

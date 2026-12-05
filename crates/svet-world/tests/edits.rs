@@ -961,3 +961,55 @@ fn the_crisp_flag_is_a_row_property_only() {
     assert!(!a.changed_from.is_empty());
     assert_eq!(world_hash(&smooth_world), world_hash(&crisp_world));
 }
+
+/// Two carves on one chunk between two syncs give the mirror one chunk to upload: the dirty-chunk
+/// set the sync drains (`ChunkStore::take_dirty`) holds the chunk once, and its dirty bricks are
+/// the union of what each carve dirties alone on a fresh world, so the one upload carries both.
+#[test]
+fn two_carves_on_one_chunk_upload_once() {
+    let at = |v: [i32; 3]| EditOp::sphere(center_of_voxel(v), 5 * FIXED_ONE, Mode::Carve);
+    let carves = [at([20, 20, 20]), at([30, 24, 20])];
+    let fresh = || {
+        let world = solid3_world();
+        let _ = world.store().take_dirty();
+        for c in world.store().coords() {
+            world.store().get(c).unwrap().write().unwrap().clear_dirty();
+        }
+        world
+    };
+    let one = ChunkCoord([0, 0, 0]);
+    let slots = |world: &World| -> Vec<usize> {
+        let chunk = world.store().get(one).unwrap();
+        let chunk = chunk.read().unwrap();
+        chunk.dirty_slots().collect()
+    };
+
+    let mut union = Vec::new();
+    for op in &carves {
+        let alone = fresh();
+        let r = alone.apply(op).unwrap();
+        assert_eq!(r.touched, [one], "each carve stays in chunk 0");
+        union.extend(slots(&alone));
+    }
+    union.sort_unstable();
+    let distinct = union.len();
+    union.dedup();
+    assert!(distinct > union.len(), "the carves share a brick");
+
+    let world = fresh();
+    for op in &carves {
+        world.apply(op).unwrap();
+    }
+    assert_eq!(world.store().dirty_len(), 1);
+    assert_eq!(
+        slots(&world),
+        union,
+        "the one upload carries both carves' bricks"
+    );
+    assert_eq!(
+        world.store().take_dirty(),
+        [one],
+        "one sync visits the chunk once"
+    );
+    assert!(world.store().take_dirty().is_empty());
+}

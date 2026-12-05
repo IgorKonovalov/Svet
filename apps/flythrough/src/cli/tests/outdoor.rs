@@ -181,47 +181,6 @@ fn the_column_wait_and_the_dump_reach_the_run() {
     assert!(parse_args_from(argv(&["--column-wait", "maybe"])).is_err());
 }
 
-/// `--read-no-record F` sets the frame, headless only; `--read-no-record-rows` only beside it.
-#[test]
-fn the_no_record_reading_is_headless_only() {
-    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert_eq!(r.outdoor.read_no_record, None);
-    let r = parse_args_from(argv(&[
-        "--headless",
-        "--source",
-        "outdoor",
-        "--read-no-record",
-        "60",
-        "--read-no-record-rows",
-        "rows.tsv",
-    ]))
-    .unwrap();
-    assert_eq!(r.outdoor.read_no_record, Some(60));
-    assert_eq!(
-        r.read_no_record_rows.as_deref(),
-        Some(std::path::Path::new("rows.tsv"))
-    );
-    assert!(!r.outdoor.read_no_record_arms && !r.outdoor.read_no_record_steps);
-    let r = parse_args_from(argv(&[
-        "--headless",
-        "--read-no-record",
-        "60",
-        "--read-no-record-arms",
-        "--read-no-record-steps",
-    ]))
-    .unwrap();
-    assert!(r.outdoor.read_no_record_arms && r.outdoor.read_no_record_steps);
-    for bad in [
-        &["--read-no-record", "60"][..],
-        &["--headless", "--read-no-record-rows", "rows.tsv"],
-        &["--headless", "--read-no-record", "soon"],
-        &["--headless", "--read-no-record-arms"],
-        &["--headless", "--read-no-record-steps"],
-    ] {
-        assert!(parse_args_from(argv(bad)).is_err(), "{bad:?}");
-    }
-}
-
 /// `--exposure-rate` reaches the auto exposure, 3.75 EV/s by default and unnamed; another
 /// value, 0 among them, is named `exposure rate N EV/s`; out of 0 to 64 it is refused.
 #[test]
@@ -503,20 +462,21 @@ fn the_cave_in_a_window_pre_rolls_full_and_the_outdoor_hills_near() {
     }
 }
 
-/// `--sky-anchor-floor` reaches the auto exposure, 1/8 by default and unnamed; another value is
+/// `--sky-anchor-floor` reaches the auto exposure, 1/16 by default and unnamed; another value is
 /// named `sky anchor floor X` and `off` (0) `sky anchor floor off` with a sky set; out of (0,
 /// 1] it is refused; `--check-args` accepts it.
 #[test]
 fn the_sky_anchor_floor_reaches_the_run() {
     let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert_eq!(r.start_auto().sky_anchor_floor, 0.125);
+    assert_eq!(r.start_auto().sky_anchor_floor, 0.0625);
     assert_eq!(
         r.start_auto().sky_anchor_floor,
         svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_FLOOR
     );
     assert!(!r.start_modes(0.0).line().contains("sky anchor floor"));
     for (v, floor, word) in [
-        ("0.25", 0.25f32, "sky anchor floor 0.25, "),
+        ("0.125", 0.125f32, "sky anchor floor 0.125, "),
+        ("0.25", 0.25, "sky anchor floor 0.25, "),
         ("off", 0.0, "sky anchor floor off, "),
     ] {
         let r = parse_args_from(argv(&["--source", "outdoor", "--sky-anchor-floor", v])).unwrap();
@@ -528,7 +488,7 @@ fn the_sky_anchor_floor_reaches_the_run() {
         "--source",
         "outdoor",
         "--sky-anchor-floor",
-        "0.125",
+        "0.0625",
     ]))
     .unwrap();
     assert!(!r.start_modes(0.0).line().contains("sky anchor floor"));
@@ -956,9 +916,12 @@ fn eye_places_the_outdoor_camera() {
     assert!(parse_args_from(argv(&["--eye", "1,2,x,4,5"])).is_err());
 }
 
-/// Plan 0124 Phase 3: `--no-record-sky` and `--no-record-hold` reach the lighting, binary seeded
-/// unless named, which the lighting row leaves out; a named arm shows there as `sky n/r chain
-/// held, `, and the debug page's `no record sky` cycles the arm; an unknown arm is refused.
+/// Plan 0124 Phases 3 and 7: `--no-record-sky` and `--no-record-hold` reach the lighting,
+/// parents held unless named (the default), which the lighting row leaves out; an
+/// arm off the default shows there in the flags' words (`no record sky binary, no record hold
+/// seeded, `), and the debug page's `no record sky` cycles the arm, its row and the lighting row
+/// naming the new arm; flags off the defaults are named in the start banner and the queue row
+/// in their own words; an unknown arm is refused.
 #[test]
 fn no_record_arms_reach_the_lighting_and_the_row() {
     use crate::hud::HudRow;
@@ -967,9 +930,13 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
     let l = r.start_lighting();
     assert_eq!(
         (l.no_record_sky, l.no_record_hold),
-        (NoRecordSky::Binary, NoRecordHold::Seeded)
+        (NoRecordSky::Parents, NoRecordHold::Held)
     );
-    assert!(!r.start_modes(0.0).row(HudRow::Lighting).contains("sky n/r"));
+    assert!(
+        !r.start_modes(0.0)
+            .row(HudRow::Lighting)
+            .contains("no record sky")
+    );
     for arm in NoRecordSky::ALL {
         let r = parse_args_from(argv(&[
             "--source",
@@ -977,17 +944,20 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
             "--no-record-sky",
             arm.name(),
             "--no-record-hold",
-            "held",
+            "seeded",
         ]))
         .unwrap();
         let l = r.start_lighting();
         assert_eq!(
             (l.no_record_sky, l.no_record_hold),
-            (arm, NoRecordHold::Held)
+            (arm, NoRecordHold::Seeded)
         );
         let row = r.start_modes(0.0).row(HudRow::Lighting);
         assert!(
-            row.contains(&format!("sky n/r {} held, ", arm.name())),
+            row.contains(&format!(
+                "no record sky {}, no record hold seeded, ",
+                arm.name()
+            )),
             "{row}"
         );
     }
@@ -1001,25 +971,54 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
         .unwrap()
         .start_modes(0.0);
     (tog.flip)(&mut m, 0.0);
-    assert_eq!(m.lighting.no_record_sky, NoRecordSky::Chain);
-    assert_eq!((tog.get)(&m), "sky n/r chain seeded");
+    assert_eq!(m.lighting.no_record_sky, NoRecordSky::Binary);
+    assert_eq!((tog.get)(&m), "no record sky binary, no record hold held");
+    let row = m.row(HudRow::Lighting);
+    assert!(
+        row.contains("no record sky binary, no record hold held, "),
+        "{row}"
+    );
+    let window = parse_args_from(argv(&[
+        "--source",
+        "outdoor",
+        "--trees",
+        "forest",
+        "--tree-form",
+        "grown",
+        "--woods",
+        "sizes",
+        "--full-first",
+        "2",
+        "--no-record-sky",
+        "binary",
+        "--no-record-hold",
+        "held",
+    ]))
+    .unwrap();
+    let banner = window
+        .start_modes(0.0)
+        .banner(0.0)
+        .expect("shows at the start");
+    let text = banner.replace('\n', ", ") + &window.start_modes(0.0).row(HudRow::Queue);
+    for words in [
+        "tree form grown",
+        "woods sizes",
+        "full first 2",
+        "no record sky binary, no record hold held",
+    ] {
+        assert!(text.contains(words), "{words}: {banner}");
+    }
 }
 
-/// `--reach-first` is off by default; `on` sets the streamer's footprint to the near chunks
-/// (`--near`) dilated by the light radius (ADR-0104), and another word is refused.
+/// The streamer's footprint is the near chunks (`--near`, 1 by default) dilated by the light
+/// radius (ADR-0104).
 #[test]
-fn reach_first_sets_the_footprint_from_near_and_the_light_radius() {
+fn the_footprint_is_near_dilated_by_the_light_radius() {
     use svet_world::stream::Footprint;
     let parse = |v: &[&str]| parse_args_from(argv(v)).expect("parses");
-    assert_eq!(parse(&[]).reach_first(), None);
-    assert_eq!(parse(&["--reach-first", "off"]).reach_first(), None);
+    assert_eq!(parse(&[]).footprint(), Footprint { half: 1, reach: 4 });
     assert_eq!(
-        parse(&["--reach-first", "on"]).reach_first(),
-        Some(Footprint { half: 2, reach: 4 })
+        parse(&["--near", "2"]).footprint(),
+        Footprint { half: 2, reach: 4 }
     );
-    assert_eq!(
-        parse(&["--reach-first", "on", "--near", "1"]).reach_first(),
-        Some(Footprint { half: 1, reach: 4 })
-    );
-    assert!(parse_args_from(argv(&["--reach-first", "first"])).is_err());
 }

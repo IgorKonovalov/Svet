@@ -43,12 +43,18 @@ pub(crate) fn argv_for(argv: &[String], mode: crate::cli::RunMode) -> Vec<String
 
 /// The arguments of the first source after `args.mode` (in `--source`'s order) whose flags
 /// parse beside the run's others; a source that refuses one prints why and the next is
-/// tried. `--frames` and `--switch-at` count on from `frames_run`, the frames the run drew.
-/// `--eye` is the first source's pose, so the next source starts at its own.
+/// tried. Under `--switch-to` that source alone is tried. `--frames` and `--switch-at` count
+/// on from `frames_run`, the frames the run drew. `--eye` is the first source's pose, so the
+/// next source starts at its own.
 pub(crate) fn switched_args(args: &Args, frames_run: u32) -> Option<Args> {
     let mut mode = args.mode;
-    for _ in 0..SOURCES.len() - 1 {
-        mode = next_source(mode);
+    let tries = if args.switch_to.is_some() {
+        1
+    } else {
+        SOURCES.len() - 1
+    };
+    for _ in 0..tries {
+        mode = args.switch_to.unwrap_or_else(|| next_source(mode));
         match parse_args_from(argv_for(&args.argv, mode)) {
             Ok(mut a) => {
                 a.eye = None;
@@ -206,6 +212,7 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         field_timer,
         hud,
         hud_timer,
+        tables,
     } = old;
     drop(mirror);
     frame.set_sizes(plan.internal, plan.output);
@@ -229,6 +236,8 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         field_timer,
         hud,
         hud_timer,
+        // The frame is kept, and with it the tables it holds.
+        tables,
     }
 }
 
@@ -427,6 +436,27 @@ mod tests {
         assert!(!implied.spawn_hash && !implied.spawn_hash_wait);
         let next = switched_args(&implied, 21).expect("the next source parses");
         assert!(next.spawn_hash && !next.spawn_hash_wait);
+    }
+
+    /// `--switch-to` names the source every switch goes to, whatever follows in the list: from
+    /// the outdoor hills (whose next is the ruins) it is the cave, and the switched run keeps
+    /// the flag.
+    #[test]
+    fn the_switch_goes_to_the_named_source() {
+        let a = parse_args_from(argv(&[
+            "--source",
+            "outdoor",
+            "--switch-at",
+            "20",
+            "--switch-to",
+            "cave",
+        ]))
+        .expect("parses");
+        assert_eq!(next_source(a.mode), crate::cli::RunMode::Ruins);
+        let next = switched_args(&a, 21).expect("the cave parses");
+        assert_eq!(next.mode, crate::cli::RunMode::Cave);
+        assert_eq!(next.switch_to, Some(crate::cli::RunMode::Cave));
+        assert!(parse_args_from(argv(&["--switch-to", "moon"])).is_err());
     }
 
     /// A source that refuses the run's flags is passed over: the castle stands only in the

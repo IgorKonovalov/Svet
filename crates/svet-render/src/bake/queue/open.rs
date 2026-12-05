@@ -4,6 +4,36 @@ use super::lister::POOLED_LEVEL;
 use super::*;
 use crate::gpu_world::COLUMN_NONE;
 
+/// The opening walk's place: the due catch-ups in view walked first (`due`, `at` past the
+/// last), then the kept order's lead and `next` place in it ([`BakeQueue::walk_next`]).
+struct WalkAt {
+    due: Vec<Cand>,
+    at: usize,
+    lead: usize,
+    next: usize,
+}
+
+impl WalkAt {
+    /// A walk at its start, `due` first.
+    fn new(due: Vec<Cand>) -> Self {
+        Self {
+            due,
+            at: 0,
+            lead: 0,
+            next: 0,
+        }
+    }
+
+    /// A stopped walk's step back, so the candidate it stopped at is walked first next time.
+    fn rewind(&mut self, from_due: bool) {
+        if from_due {
+            self.at -= 1;
+        } else {
+            self.next -= 1;
+        }
+    }
+}
+
 impl BakeQueue {
     /// Opens jobs in [`BakeQueue::order`] while the open ones hold under two slices of `cap`
     /// samples: each a ready candidate's faces at the brick level. A pooled opening (the bake
@@ -69,8 +99,6 @@ impl BakeQueue {
             .flatten();
         // Each lead in turn (the class when tiered): a lead whose checks are spent is left for
         // the next, as a walk through the rest of it would skip them all.
-        let mut lead = 0usize;
-        let mut next = 0;
         // A sliced opening lists its ready candidates in batches: a candidate joins the batch
         // while the loop's samples left plus the batch's bounds ([`BakeQueue::listing_bound`],
         // at least its listing's samples) stay under two slices, the batch is listed across
@@ -79,6 +107,10 @@ impl BakeQueue {
         let mut batch: Vec<(u8, [i32; 3])> = Vec::new();
         let mut est = left;
         let mut full_blank = false;
+        // The due catch-ups in the view cone or the near shell lead the walk, ahead of the first
+        // bakes (ADR-0103's amendment of 2026-12-04): each is a block whose tops moved under it,
+        // its light wrong where it shows. The kept order's walk skips them after.
+        let mut w = WalkAt::new(self.due_in_view(eye, view));
         let stops = |left: u64, checked: &[usize; 2], class: u8, ready0: usize| {
             if tiered {
                 left >= level || checked[1] >= checks || (class == 1 && ready0 > 0)
@@ -86,10 +118,10 @@ impl BakeQueue {
                 left >= level || checked[0] >= checks
             }
         };
-        while let Some(Cand {
-            class, coarse, c, ..
-        }) = self.walk_next(&mut lead, &mut next, tiered, checked[0] >= checks)
-        {
+        while let Some((k, from_due)) = self.lead_next(&mut w, tiered, checked[0] >= checks) {
+            let Cand {
+                class, coarse, c, ..
+            } = k;
             if self.box_waits() {
                 break;
             }
@@ -100,7 +132,7 @@ impl BakeQueue {
             }
             if stops(est, &checked, class, ready0) || self.pool_guard_full(off_loop, batch.len()) {
                 if batch.is_empty() {
-                    next -= 1;
+                    w.rewind(from_due);
                     break;
                 }
                 self.laps.lap(S_CHECKS);
@@ -113,7 +145,7 @@ impl BakeQueue {
                 full_blank |= pushed.full_blank;
                 est = left;
                 if stops(est, &checked, class, ready0) || self.pool_guard_full(off_loop, 0) {
-                    next -= 1;
+                    w.rewind(from_due);
                     break;
                 }
             }
@@ -184,7 +216,7 @@ impl BakeQueue {
         }
         if full_blank && !parallel {
             // The class 0 walk's place, or past its end once the walk reached class 1.
-            let next = if lead == 0 { next } else { usize::MAX };
+            let next = if w.lead == 0 { w.next } else { usize::MAX };
             self.note_starved(run, view, eye, next, checks);
         }
         self.stats.waiting_reach = reach;
@@ -214,12 +246,22 @@ impl BakeQueue {
         } else {
             self.partial_checked.remove(&c);
         }
+        let lr = gpu.light_radius();
         if provisional {
             self.provisional_checked.insert(c);
+            // The tops this job's dispatch reads: none of their columns waits to upload now
+            // ([`BakeQueue::bakeable`]), and a top that moves later is noted after this. A
+            // chunk whose provisional block or job may still land keeps the older stamp, or
+            // none (its catch-up then stays).
+            if !self.provisional.contains(&c) && !self.job_provisional.contains(&c) {
+                match tops_stamp(gpu, ChunkCoord(c), lr) {
+                    Some(s) => self.provisional_stamps.insert(c, s),
+                    None => self.provisional_stamps.remove(&c),
+                };
+            }
         } else {
             self.provisional_checked.remove(&c);
         }
-        let lr = gpu.light_radius();
         // The audit: the rule writes no record, and each candidate it holds for on the tops as
         // they stand takes a job, noted with its case for the compare at its placement.
         self.audit_checked.remove(&c);
@@ -298,6 +340,41 @@ impl BakeQueue {
                 return None;
             }
         }
+    }
+
+    /// The opening walk's next candidate and whether it is one of `w.due` (the due catch-ups in
+    /// view, walked first): then the kept order's ([`BakeQueue::walk_next`]), skipping those.
+    fn lead_next(&mut self, w: &mut WalkAt, tiered: bool, spent: bool) -> Option<(Cand, bool)> {
+        if let Some(&k) = w.due.get(w.at) {
+            w.at += 1;
+            return Some((k, true));
+        }
+        loop {
+            let k = self.walk_next(&mut w.lead, &mut w.next, tiered, spent)?;
+            if !w.due.iter().any(|d| d.c == k.c) {
+                return Some((k, false));
+            }
+        }
+    }
+
+    /// The due catch-ups ([`BakeQueue::provisional_due`]) that are candidates in the view cone
+    /// or the near shell, in the kept order's key.
+    fn due_in_view(&self, eye: [i32; 3], view: &QueueView) -> Vec<Cand> {
+        if self.provisional_due.is_empty() {
+            return Vec::new();
+        }
+        let (order, near) = (self.order, self.near);
+        let mut due: Vec<Cand> = self
+            .provisional_due
+            .iter()
+            .filter_map(|c| {
+                let &(class, coarse) = self.pool.get(c)?;
+                let k = cand_of(*c, class, coarse, eye, view, order, near);
+                (k.a <= 0.0).then_some(k)
+            })
+            .collect();
+        due.sort_unstable_by_key(|k| k.sort_key());
+        due
     }
 
     /// The squared chunk distance of the nearest candidate in the view cone or the near shell.
@@ -655,7 +732,7 @@ impl BakeQueue {
     /// A reading of what the rules would answer of each chunk the queue lists
     /// ([`ListingCensus`]): every candidate and every job's chunk with no full block, listed
     /// from its masks or the world (across threads), its reach box read against the column
-    /// map ([`GpuWorld::column_lowest`]) and the emitters ([`GpuWorld::emitters_near`]), the
+    /// map ([`GpuWorld::column_lowest`]) and the emitters (`GpuWorld::emitters_near`), the
     /// rest counted by band and view. Costs a listing of every chunk: a reading, not a step.
     pub fn listing_census(
         &mut self,

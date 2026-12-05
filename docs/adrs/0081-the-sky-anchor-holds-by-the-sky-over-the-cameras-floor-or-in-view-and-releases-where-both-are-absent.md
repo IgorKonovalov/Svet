@@ -229,3 +229,22 @@ box, the EV figures are at a fixed `dt` on a store baked whole and repeat to the
 - **Not this ADR's, read on the way:** near pixels that jump after a stop with the exposure
   constant went to Plan 0098; a `SkyAround` that an exposure reset does not reset is in
   `docs/backlog.md`.
+
+## Outcome (2026-12-04, Plan 0128's close): `F_floor` is 1/16
+
+**`F_floor` moved from 1/8 to 1/16** (`AutoExposure::DEFAULT_SKY_ANCHOR_FLOOR`, v0.95.0), the
+owner's pick at a window (`--sky-anchor-floor 0.0625` against `0.125`, 2026-12-03: "1/16 I
+think. Not much difference really. Looks ok."). The rule that chose 1/8 is unchanged (the
+largest power of two between the W2 shade's floor share and the deep noon tunnel's 0.012); its
+input moved. Plan 0116 Phase 1 regrew the outdoor forest on a scatter layer, and the W2 poses'
+floor shares now read 0.10 (shade) and 0.17 (1 % sky), not 0.14 and 0.20, so the shade pose
+fell under 1/8 and the canopy test failed from `6e4cfba7`. A search of the regrown forest by
+W2's criteria found 252 qualifying shade eyes, median floor share 0.094, 62 of them at 1/8 or
+over (`docs/plans/logs/0128.md`, Phase 5): no single pose re-derived the old one, so the
+default moved instead of the test.
+
+- Under 1/16 the canopy test holds at the **old** W2 poses with its bars unchanged (shade
+  ceiling -4.340 EV against `c_a` -4.340), and fails with the floor term disabled (a bite
+  run). No golden or pin moved: the 13 outdoor and bloom goldens re-blessed byte-identical.
+- The deep noon tunnel (0.012) stays under the new floor, so the lift still answers it.
+- `--sky-anchor-floor X|off` stays a fly-through setting.

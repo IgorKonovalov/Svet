@@ -17,7 +17,7 @@ use crate::map::{Slot, VoxMap};
 use crate::vox::{VoxFile, VoxMaterialKind};
 
 /// The emission factor `k` of [`PaletteRows`] unless the application sets one: an `_emit 1`
-/// entry at `_flux 1` emits three times its albedo, about the fly-through's torch.
+/// entry at `_flux 1` emits three times its albedo, about a small open flame.
 pub const DEFAULT_EMISSION_FACTOR: f32 = 0.3;
 
 /// An sRGB channel byte as linear light, decoded exactly (IEC 61966-2-1) in `f64` and rounded

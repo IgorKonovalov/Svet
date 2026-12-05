@@ -66,10 +66,10 @@ impl SyncNow for GpuWorld {
     fn sync_now(
         &mut self,
         world: &World,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        _device: &wgpu::Device,
+        _queue: &wgpu::Queue,
     ) -> Result<SyncStats, GpuWorldError> {
-        svet_render::test_support::sync_now(self, world, device, queue)
+        svet_render::test_support::sync_now(self, world)
     }
 }
 
@@ -79,6 +79,16 @@ impl SyncNow for GpuWorld {
 /// promises image comparisons cannot pass by skipping them.
 pub fn software_device(pool_bytes: u64) -> Option<(wgpu::Device, wgpu::Queue)> {
     svet_render::test_support::software_device(pool_bytes, wgpu::Features::empty())
+}
+
+/// Whether the machine has the software Vulkan adapter (lavapipe) a test that spawns the
+/// fly-through with `--adapter llvmpipe` needs, by the rule every device helper keeps: `false`
+/// with a printed skip when it has none, a panic naming the missing adapter under
+/// `SVET_REQUIRE_SOFTWARE_ADAPTER=1`. Asked in the test's own process, whose environment
+/// (`VK_ICD_FILENAMES` among it) the child inherits; the child alone cannot tell, since its
+/// `--adapter` falls back to the default adapter when no name matches.
+pub fn has_software_adapter() -> bool {
+    svet_render::test_support::software_adapter().is_some()
 }
 
 /// A device for a **reading-only** test, chosen by `SVET_TEST_ADAPTER` (lane rule 9c: iterate

@@ -1100,7 +1100,7 @@ fn hold_series(seg: &Segment, cls: &[u8], still_far_max: f64) -> f64 {
         let gl = age.len();
         let mut n = 0usize;
         let mut ages = [0usize; 5];
-        let mut srcs = [0usize; 7];
+        let mut srcs = [0usize; support::defects::SOURCE_WORDS];
         let mut cast_n = 0usize;
         let mut kinds = [0usize; 3];
         let mut all_far = 0usize;
@@ -1129,7 +1129,7 @@ fn hold_series(seg: &Segment, cls: &[u8], still_far_max: f64) -> f64 {
             }
             n += 1;
             ages[b] += 1;
-            srcs[(source[g] as usize).min(6)] += 1;
+            srcs[support::defects::source_slot(source[g])] += 1;
             cast_n += usize::from(cast[g]);
             kinds[(kind[g] as usize).min(2)] += 1;
         }

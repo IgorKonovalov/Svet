@@ -205,6 +205,7 @@ const HOLDERS: &[&str] = &[
     "HudOverlay",
     "LoadingScreen",
     "EntityMirror",
+    "PassTimer",
 ];
 
 /// Per type of `tys`, the `pub fn`s of its inherent impl blocks in `files` whose parameter list

@@ -51,8 +51,9 @@
 //!   `--probe-spacing`: the probe volume's spacing.
 //! - `--sharpen`: the upscaler's sharpening (default 0.5).
 //! - `--lighting`: the light passes' resolution, `full` or `half` (default: the frame's, half).
-//! - `--store-read`: `face` (default) or `normal`, `Lighting::store_read` (ADR-0049);
-//!   `--weights`: `normal` (default) or `face`, `Lighting::light_weights`.
+//! - `--store-read`: `face` or `normal`, `Lighting::store_read` (ADR-0049); `--weights`:
+//!   `normal` or `face`, `Lighting::light_weights`. Both default to the fly-through's
+//!   (`flythrough::default_lighting()`: `normal` and `face`).
 //! - FSR 2's candidate knobs (`Fsr2Settings`): `--jitter-phases` (the jitter's phase count; the
 //!   fold's default follows it) and `--dither on` (the tone pass's static one-level dither).
 //! - `--read fold`: after the settle, `--frames` still frames folded over `--phases` (default:
@@ -1211,7 +1212,7 @@ fn light_frame(
         exposure: args.exposure.unwrap_or(Exposure::Manual(scene.exposure)),
         store_read: args.store_read,
         light_weights: args.weights,
-        ..Lighting::default()
+        ..flythrough::default_lighting()
     };
     let light = match args.light {
         None | Some(LightMode::Hero | LightMode::Baked) => LightSettings::default(),

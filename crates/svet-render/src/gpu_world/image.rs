@@ -300,14 +300,14 @@ impl SlotImage {
 }
 
 /// Where a new full record's slot words are packed (ADR-0056): on the render thread at the
-/// upload (`Inline`), or on the stream workers into a [`SlotImage`] the upload copies
+/// upload (`Inline`), or on the stream workers into a `SlotImage` the upload copies
 /// (`Workers`, the default). The mirror's bytes are the same under either.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Packing {
     /// Packed on the render thread at the upload.
     Inline,
     #[default]
-    /// Packed on the stream workers into a [`SlotImage`] the upload copies.
+    /// Packed on the stream workers into a `SlotImage` the upload copies.
     Workers,
 }
 
@@ -356,7 +356,7 @@ struct HookShared {
 }
 
 /// The stream workers' half of [`Packing::Workers`] (ADR-0056), a part of
-/// [`crate::bake::ChunkWork`]: under `Workers` it makes each full chunk's [`SlotImage`] under the
+/// [`crate::bake::ChunkWork`]: under `Workers` it makes each full chunk's `SlotImage` under the
 /// flags of the table it was made with, while the bytes of the images alive (made and not yet
 /// dropped by the mirror) stay within its cap; under `Inline` it makes none. Clones share the
 /// switch, the cap and the counters.
@@ -388,7 +388,7 @@ impl ImageHook {
 
 impl ImageHook {
     /// A hook packing under `table`'s flags, its switch at `packing`, holding at most `cap`
-    /// bytes of images alive ([`DEFAULT_IMAGE_CAP_BYTES`]).
+    /// bytes of images alive (`DEFAULT_IMAGE_CAP_BYTES`).
     pub fn new(table: &MaterialTable, packing: Packing, cap: usize) -> Self {
         let mut flags = MaterialFlags::new();
         flags.read(table);
@@ -631,7 +631,7 @@ impl GpuWorld {
 }
 
 /// A bench's way in (not API): makes the images of full chunks under `table`'s flags and
-/// returns each one's [`SlotImage::held_bytes`].
+/// returns each one's `SlotImage::held_bytes`.
 pub fn slot_image_maker(
     table: &MaterialTable,
 ) -> impl Fn(ChunkCoord, &svet_world::layout::Chunk) -> usize {

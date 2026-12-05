@@ -3,6 +3,10 @@
 //! dump carries a `gpu` lane of the frame's pass sets and a `gpu bake` lane of the bake's
 //! submits. And every name a level and a cave run show has a row in the profiler's table.
 //! Soak: 72 s for a debug build at a loaded start (load 2.7), far over the gate's 10 s line.
+//! Skipped where the machine has no software adapter, and failed there under
+//! `SVET_REQUIRE_SOFTWARE_ADAPTER=1`.
+
+mod support;
 
 use flythrough::profiler::gpu;
 use flythrough::profiler::names::{self, Kind};
@@ -34,6 +38,9 @@ fn ns(us: f64) -> i64 {
 #[test]
 #[ignore = "soak"]
 fn a_lavapipe_dump_has_a_gpu_lane_from_the_timers_sets_and_a_bake_lane() {
+    if !support::has_software_adapter() {
+        return;
+    }
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("gpu-profiler-dump");
     let _ = std::fs::remove_dir_all(&dir);
     let out = Command::new(env!("CARGO_BIN_EXE_flythrough"))
@@ -54,15 +61,6 @@ fn a_lavapipe_dump_has_a_gpu_lane_from_the_timers_sets_and_a_bake_lane() {
         .expect("the fly-through runs");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    if !out.status.success() && stderr.contains("no adapter") {
-        if std::env::var("SVET_REQUIRE_SOFTWARE_ADAPTER").as_deref() == Ok("1") {
-            panic!(
-                "SVET_REQUIRE_SOFTWARE_ADAPTER=1 but the fly-through found no adapter: {stderr}"
-            );
-        }
-        println!("skipped: no adapter ({})", stderr.trim());
-        return;
-    }
     assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
     assert!(
         stdout
@@ -161,8 +159,12 @@ fn a_lavapipe_dump_has_a_gpu_lane_from_the_timers_sets_and_a_bake_lane() {
 }
 
 /// `flythrough --headless --adapter llvmpipe --render 64x36 --frames 60 --profiler-dump DIR`
-/// with `extra`, its dump's events; `None` with no adapter (and no requirement for one).
+/// with `extra`, its dump's events; `None` with no software adapter (and no requirement for
+/// one).
 fn dump_of(name: &str, extra: &[&str]) -> Option<Vec<Value>> {
+    if !support::has_software_adapter() {
+        return None;
+    }
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     let out = Command::new(env!("CARGO_BIN_EXE_flythrough"))
@@ -174,15 +176,6 @@ fn dump_of(name: &str, extra: &[&str]) -> Option<Vec<Value>> {
         .output()
         .expect("the fly-through runs");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    if !out.status.success() && stderr.contains("no adapter") {
-        if std::env::var("SVET_REQUIRE_SOFTWARE_ADAPTER").as_deref() == Ok("1") {
-            panic!(
-                "SVET_REQUIRE_SOFTWARE_ADAPTER=1 but the fly-through found no adapter: {stderr}"
-            );
-        }
-        println!("skipped: no adapter ({})", stderr.trim());
-        return None;
-    }
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
     let trace = std::fs::read_to_string(dir.join("trace.json")).unwrap();

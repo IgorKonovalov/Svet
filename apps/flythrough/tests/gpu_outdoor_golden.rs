@@ -525,12 +525,15 @@ mod reading {
                 svet_render::debug::moments(&frame).height(),
             );
             let (golden, _, _) = support::read_png(&support::golden_path(name));
-            let (mut all, mut moved) = ([0usize; 7], [0usize; 7]);
+            let (mut all, mut moved) = (
+                [0usize; support::defects::SOURCE_WORDS],
+                [0usize; support::defects::SOURCE_WORDS],
+            );
             for y in 0..HEIGHT {
                 for x in 0..WIDTH {
                     let i = (y * WIDTH + x) as usize;
                     let g = ((y * gh / HEIGHT) * gw + x * gw / WIDTH) as usize;
-                    let w = usize::from(support::defects::source_of(m[g][3])).min(6);
+                    let w = support::defects::source_slot(support::defects::source_word(m[g][3]));
                     all[w] += 1;
                     let d = (0..3)
                         .map(|k| img[4 * i + k].abs_diff(golden[4 * i + k]))

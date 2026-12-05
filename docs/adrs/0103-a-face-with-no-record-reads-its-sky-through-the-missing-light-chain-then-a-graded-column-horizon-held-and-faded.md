@@ -1,11 +1,9 @@
 # ADR-0103: A face with no record reads its sky through the missing-light chain, then a graded column horizon, held with no ray and faded at the landing
 
-> **Status:** proposed (2026-12-02, with Plan 0124; the owner's answer to the loading review's
-> question 1, option A). The chain's neighbour step, the horizon's azimuth count and form, and
-> held against seeded are pinned by Plan 0124's Phase 3 reading and its window, before
-> acceptance.
+> **Status:** accepted 2026-12-05 (Plan 0124's close), with an Outcome: the chain is the
+> parents alone, held, under a cover cap whose value is the owner's open question 2.
 > **Date:** 2026-12-02
-> **Related plan(s):** [Plan 0124](../plans/0124-unbaked-faces-and-the-near-wait-a-graded-sky-answer-and-the-light-reach-streamed-first.md)
+> **Related plan(s):** [Plan 0124](../plans/done/0124-unbaked-faces-and-the-near-wait-a-graded-sky-answer-and-the-light-reach-streamed-first.md)
 > (builds and measures it)
 > **Supersedes in part:** [ADR-0070](0070-sky-light-is-baked-visibility-coloured-at-read-with-a-long-history-ray-where-stale.md)'s
 > "The no-record prior, as built" (Outcome of 2026-11-20, Plan 0094): its clause "a face
@@ -117,6 +115,56 @@ rays wherever a canopy's shadow is right today.
 
 This is the status quo, which the window refused.
 
+## Amendment 2026-12-04, after Plan 0124's window: the catch-up's order and its skip
+
+Written while this ADR is `proposed`. It changes one clause of ADR-0070's amendment of
+2026-11-18 ("re-baked once, behind the first bakes"), which this ADR already supersedes in
+part.
+
+**Decision.** A provisional block is re-baked only if a column top over its reach footprint
+moved between its bake and its columns turning final; otherwise its mark clears with no job.
+A catch-up that is due, in the near shell or the view cone, opens ahead of the first bakes.
+The column wait stays off by default. The end state is unchanged (ADR-0046's identity).
+
+**Why.** The window's run 9 showed a closed hall glowing for up to 90 s: records baked under
+a roof not yet mirrored, corrected at the queue's tail. A wrong record in view is worse than
+a face with no record, which now shows this ADR's held answer.
+
+**Rejected:** a not-final column read as blocked (the mirror cannot tell an unloaded roof
+from unloaded air, so the outdoor start's near set would bake dark); the column wait on by
+default (the first frame doubles; the owner picked against it on 2026-11-18); the order
+alone (outdoors it re-bakes unchanged records ahead of first bakes in view). Not decided
+here: removing the provisional sky before its tops arrive (the backlog, "A provisional sky
+glows in a closed hall").
+
+## Amendment 2026-12-05, after Plan 0124 Phase 7's closed box: the cover cap
+
+A parent's record is one mean by direction over its cell, so it holds a roof's upper face and
+the floor under it alike, and no step of the chain stays inside an enclosure. **A face under
+its own column's top takes at most `COVER_CAP` (0.15, a guess) from the chain's summaries.**
+Rejected: no parent read for a covered face (the horizon's 0 there: the black under crowns
+the chain was taken for); the parents uncapped (a closed room on the surface at 0.5 to 1.0
+until its bake). Not taken now: two means per direction, covered and open (a record-format
+change, in the backlog). The owner's pick between the cap and 0 is Plan 0124's question 2.
+
 ## Outcome
 
-_(Added at acceptance.)_
+Plan 0124's close, 2026-12-05 (readings in `docs/plans/logs/0124.md`). What shipped against the
+Decision:
+
+- **The chain is the parents alone.** The default arm is `parents` (level 1, level 2, then the
+  graded horizon) with `held`: no ray, the landing faded. The neighbours' mean (`chain`), the
+  horizon alone and the fixed floor (Alternative A) were read in Phase 3 and deleted at the
+  close; `binary` and `seeded` stay until Plan 0133 removes the sky ray.
+- **A covered face reads at most `COVER_CAP` (0.15) from a parent** (the amendment of
+  2026-12-05). Whether the cap stays, goes to 0, or gives way to two means a direction is the
+  owner's open question 2 of Plan 0124; the code runs on the cap.
+- **The Context's mechanism was read wrong, the decision not.** With the light history off
+  (ADR-0082) no pixel shows a ray's value: the binary seed was all that showed, not "the short
+  reprojected history". The sky's chain before this ADR was the own summary alone (Plan 0094),
+  so an unbaked chunk had no value and cast the ray it then discarded.
+- **The horizon's form** is the bake's cosine-weighted estimator over 8 azimuths, so the
+  worked trunk case reads 0.015, not 0.0825 (`horizon.rs`'s test). The light pass plus
+  temporal at G2 read 1.37 to 1.40 ms against `binary seeded`'s 1.52 to 1.62 (RTX 3080 Laptop,
+  1080p, half tier): cheaper, the 0.5 ms bar met.
+- **The landing** is read, not barred: its residue is Plan 0131's (`FADE_CHAIN`).

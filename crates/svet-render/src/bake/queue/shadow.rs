@@ -31,6 +31,22 @@ pub(crate) struct ChunkNote {
     pub(crate) pending: bool,
 }
 
+/// A chunk column's state in the column map as the render half read it: its lowest top
+/// ([`GpuWorld::column_lowest`]) and the version of its tops ([`GpuWorld::column_version`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ColumnNote {
+    pub(crate) lowest: i32,
+    pub(crate) version: u64,
+}
+
+impl ColumnNote {
+    /// A column the map holds no sheet of: no top, its version unknown.
+    pub(crate) const EMPTY: ColumnNote = ColumnNote {
+        lowest: crate::gpu_world::COLUMN_NONE,
+        version: 0,
+    };
+}
+
 /// Light notes by chunk, each once; `None` for a chunk that holds no lights.
 pub(crate) type LightDelta = Vec<([i32; 3], Option<LightNote>)>;
 
@@ -47,11 +63,13 @@ pub(crate) struct ShadowNotes {
     pub(crate) changed: Option<Vec<ChunkCoord>>,
     pub(crate) chunks: Vec<([i32; 3], ChunkNote)>,
     /// The chunk columns inside the window a change touched (every one in the window when
-    /// `whole`), with the lowest top the column map holds over each. A move of the window's z
-    /// range adds none: the column map holds the sheets of the window's chunks only, each
-    /// dropped (and its chunk noted) in the sync that moves the window, so a column's lowest top
-    /// changes only with a sheet set or removed, and each of those notes its chunk.
-    pub(crate) columns: Vec<([i32; 2], i32)>,
+    /// `whole`), with the lowest top the column map holds over each and its tops' version. A
+    /// move of the window's z range adds none: the column map holds the sheets of the window's
+    /// chunks only, each dropped (and its chunk noted) in the sync that moves the window, so a
+    /// column's tops change only with a sheet set or removed, and each of those notes its chunk.
+    /// A column noted while its change waits for the map's write carries version 0 (unknown)
+    /// until a later change names it again.
+    pub(crate) columns: Vec<([i32; 2], ColumnNote)>,
     /// The chunks whose light note changed, each once, with the note now (`None`: the chunk
     /// holds no lights); every chunk with lights when `lights_whole`. `None` when no light
     /// note changed.
@@ -112,12 +130,12 @@ impl ShadowNotes {
 }
 
 /// The columns of window `a` outside window `b`, each read empty.
-fn columns_left(a: ChunkExtent, b: ChunkExtent) -> Vec<([i32; 2], i32)> {
+fn columns_left(a: ChunkExtent, b: ChunkExtent) -> Vec<([i32; 2], ColumnNote)> {
     let inside = |k: &[i32; 2]| (0..2).all(|i| k[i] >= b.min.0[i] && k[i] < b.max.0[i]);
     (a.min.0[1]..a.max.0[1])
         .flat_map(|y| (a.min.0[0]..a.max.0[0]).map(move |x| [x, y]))
         .filter(|k| !inside(k))
-        .map(|k| (k, crate::gpu_world::COLUMN_NONE))
+        .map(|k| (k, ColumnNote::EMPTY))
         .collect()
 }
 
@@ -146,6 +164,12 @@ pub(crate) trait MirrorRead {
     /// Every chunk the mirror holds a record of or waits to upload.
     fn chunks(&self) -> Vec<ChunkCoord>;
     fn column_lowest(&self, cx: i32, cy: i32) -> i32;
+    /// The version of the column's tops ([`GpuWorld::column_version`]). A model whose only
+    /// texels are its lowest tops answers a version of those: one that differs whenever the
+    /// lowest top does, never 0.
+    fn column_version(&self, cx: i32, cy: i32) -> u64 {
+        u64::from(self.column_lowest(cx, cy).cast_unsigned()) + 1
+    }
     /// `c`'s light note; `None` when it holds no lights.
     fn light_note(&self, c: ChunkCoord) -> Option<LightNote>;
     /// Every chunk with lights and its note.
@@ -174,7 +198,7 @@ pub(crate) fn notes(
         let mut cols = Vec::new();
         for y in window.min.0[1]..window.min.0[1] + size[1] {
             for x in window.min.0[0]..window.min.0[0] + size[0] {
-                cols.push(([x, y], m.column_lowest(x, y)));
+                cols.push(([x, y], column_note(m, x, y)));
             }
         }
         cols
@@ -209,7 +233,7 @@ pub(crate) fn notes(
         profiling::scope!("light queue: column notes");
         let columns = cols
             .into_iter()
-            .map(|col| (col, m.column_lowest(col[0], col[1])))
+            .map(|col| (col, column_note(m, col[0], col[1])))
             .collect();
         (chunks, columns)
     };
@@ -223,6 +247,14 @@ pub(crate) fn notes(
         lights,
         lights_whole,
         whole,
+    }
+}
+
+/// Column `(x, y)`'s note as `m` holds it.
+fn column_note(m: &impl MirrorRead, x: i32, y: i32) -> ColumnNote {
+    ColumnNote {
+        lowest: m.column_lowest(x, y),
+        version: m.column_version(x, y),
     }
 }
 
@@ -266,7 +298,7 @@ pub(crate) struct Shadow {
     chunks: ChunkMap<ChunkNote>,
     mirrored: usize,
     pending: usize,
-    columns: std::collections::HashMap<[i32; 2], i32>,
+    columns: std::collections::HashMap<[i32; 2], ColumnNote>,
     lights: ChunkMap<LightNote>,
 }
 
@@ -366,10 +398,19 @@ impl Shadow {
 
     /// [`GpuWorld::column_lowest`] as last noted.
     pub(crate) fn column_lowest(&self, cx: i32, cy: i32) -> i32 {
+        self.column(cx, cy).lowest
+    }
+
+    /// [`GpuWorld::column_version`] as last noted: 0 (unknown) for a column not noted.
+    pub(crate) fn column_version(&self, cx: i32, cy: i32) -> u64 {
+        self.column(cx, cy).version
+    }
+
+    fn column(&self, cx: i32, cy: i32) -> ColumnNote {
         self.columns
             .get(&[cx, cy])
             .copied()
-            .unwrap_or(crate::gpu_world::COLUMN_NONE)
+            .unwrap_or(ColumnNote::EMPTY)
     }
 
     /// [`GpuWorld::column_final`] on the shadow.
@@ -517,6 +558,10 @@ impl MirrorRead for GpuWorld {
 
     fn column_lowest(&self, cx: i32, cy: i32) -> i32 {
         GpuWorld::column_lowest(self, cx, cy)
+    }
+
+    fn column_version(&self, cx: i32, cy: i32) -> u64 {
+        GpuWorld::column_version(self, cx, cy)
     }
 
     fn light_note(&self, c: ChunkCoord) -> Option<LightNote> {
