@@ -466,7 +466,7 @@ close review's lenses and proposes the caps' raise; no close ceremony, as Plan 0
 the mist take it as a miss does.
 
 - **Done when** (bars 1, 2, 5 and 6 are brief 5a's tests, done; their statements moved to the readings log):
-  1. `the_volume_reads_sea_level_extinction_at_a_kilometre`. 2. `a_hit_at_the_camera_keeps_its_radiance`.
+  1. `the_volume_reads_sea_level_extinction_at_a_kilometer`. 2. `a_hit_at_the_camera_keeps_its_radiance`.
   3. `the_volume_agrees_with_the_brute_force_march` (the fly-through's `gpu_aerial.rs`, about 15 s): on the outdoor
      source at noon with the far field at the smallest clip radius Plan 0033 accepts, the LUT image agrees with the
      brute-force image within the harness floor, and along the centre row a pixel's transmittance does not rise with
