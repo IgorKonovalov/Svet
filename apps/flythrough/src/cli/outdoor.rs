@@ -77,15 +77,6 @@ pub struct OutdoorArgs {
     /// `--dump-black`: once a second while the store's black count is over 0, the lighting
     /// pixels with no record value printed by the chunk they hit (`Run::dump_black`).
     pub(crate) dump_black: bool,
-    /// `--read-no-record F`: the frame whose no-record pixels `Run::no_record_step` reads
-    /// against their records after the drain (headless only).
-    pub(crate) read_no_record: Option<u32>,
-    /// `--read-no-record-arms`: at frame F the lighting drawn once per no-record arm on the one
-    /// state, each arm's `e` beside the run's (`run::no_record`).
-    pub(crate) read_no_record_arms: bool,
-    /// `--read-no-record-steps`: every frame of the drain read, for the rows' one-frame changes
-    /// while unbaked and at their landing.
-    pub(crate) read_no_record_steps: bool,
     /// `--sky-anchor N|none`: the auto exposure's ceiling anchored `N` EV over the sunlit
     /// ground's exposure while a sky is set (`AutoExposure::sky_anchor_ev`), `Some(None)` for
     /// none; unset, the preset's (`svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_EV`).
@@ -367,7 +358,6 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
     flags.push(dig_hold_flag());
     flags.push(dig_estimate_flag());
     flags.extend(ceiling_flags());
-    flags.extend(no_record_flags());
     vec![Section {
         title: "Outdoors and the sky",
         flags,
@@ -733,56 +723,6 @@ fn ray_lever_flags() -> Vec<Flag<Parsing>> {
     ]
 }
 
-/// The section's reading flags of the sky at the faces with no record.
-fn no_record_flags() -> Vec<Flag<Parsing>> {
-    vec![
-        Flag::value(
-            &["--read-no-record"],
-            "F",
-            "headless only: at drawn frame F read every lighting pixel whose face holds no sky \
-                 record (the sky visibility it shows and its source), then hold the camera and \
-                 bake at the drain's 40 ms a frame until the queue reads idle with residency \
-                 full for 30 frames (at most 30000 frames), read the same pixels' records and \
-                 print black where lit, bright where dark, the mean and p95 of |e - r|, with \
-                 the pixel count and the queue's depth at F; then exit (counts the store's reads)",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.read_no_record =
-                    Some(v.parse_if(|n: &u32| *n < 100_000, "0 to 99999")?);
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--read-no-record-rows"],
-            "PATH",
-            "with --read-no-record: write one tab-separated row per no-record pixel to PATH \
-                 (its index, hit, shown e, source and drained record r, empty where it did not land)",
-            |p: &mut Parsing, v| {
-                p.args.read_no_record_rows = Some(v.text.into());
-                Ok(())
-            },
-        ),
-        Flag::switch(
-            &["--read-no-record-arms"],
-            "with --read-no-record: at frame F draw the lighting once per no-record sky arm \
-                 (binary seeded; chain, parents, horizon and floor held) on the one state, the \
-                 queue and the stream not stepped between them, and print every arm's five \
-                 figures over the same rows",
-            |p: &mut Parsing| {
-                p.args.outdoor.read_no_record_arms = true;
-            },
-        ),
-        Flag::switch(
-            &["--read-no-record-steps"],
-            "with --read-no-record: read the rows every frame of the drain and print the \
-                 largest one-frame change of the shown visibility while a row stays unbaked \
-                 and at its landing, against |e - r| / 16 + 2 / 255",
-            |p: &mut Parsing| {
-                p.args.outdoor.read_no_record_steps = true;
-            },
-        ),
-    ]
-}
-
 /// The section's flags of the auto exposure's ceiling: anchored to the sky, or a constant.
 fn ceiling_flags() -> Vec<Flag<Parsing>> {
     vec![
@@ -923,26 +863,6 @@ fn ceiling_flags() -> Vec<Flag<Parsing>> {
             },
         ),
     ]
-}
-
-impl OutdoorArgs {
-    /// `--read-no-record` holds the camera and exits after its read, a headless reading:
-    /// refused in a window; `--read-no-record-rows` (`rows`) only beside it.
-    pub(crate) fn check_read_no_record(&self, headless: bool, rows: bool) -> Result<(), String> {
-        if self.read_no_record.is_some() && !headless {
-            return Err("--read-no-record reads a headless run; it needs --headless".to_owned());
-        }
-        if (self.read_no_record_arms || self.read_no_record_steps) && self.read_no_record.is_none()
-        {
-            return Err("--read-no-record-arms and -steps read beside --read-no-record".to_owned());
-        }
-        if rows && self.read_no_record.is_none() {
-            return Err(
-                "--read-no-record-rows writes --read-no-record's rows; it needs it".to_owned(),
-            );
-        }
-        Ok(())
-    }
 }
 
 /// The refusal of a world flag beside `--source outdoor`.

@@ -562,7 +562,6 @@ impl Run {
             return Flow::Exit;
         }
         self.configure_frame(gpu, dt, hud);
-        self.no_record_arms(gpu);
         let Some(gfx) = self.gfx.as_mut() else {
             return Flow::Exit;
         };
@@ -688,9 +687,6 @@ impl Run {
             p.field.push(field_items, field_cpu_ms, field_gpu_ms);
         }
         self.push_samples(gpu, cpu_ms, gpu_ms, pass_ms.as_deref(), hud_ms);
-        if self.no_record_step(gpu) {
-            return Flow::Exit;
-        }
         self.frame += 1;
         if self.args.light.fade_reading && self.frame >= FADE_END {
             for line in fade_report(&self.fade) {
@@ -716,15 +712,7 @@ impl Run {
         dt: f32,
     ) -> Result<(wgpu::CommandEncoder, Option<f64>, bool), Flow> {
         scoped!("fixed tick", self.tick(gpu));
-        // Under `--read-no-record F` the glide stops after frame F's move, so the drain reads
-        // F's hits from a still camera.
-        if let Some(v) = self.args.glide
-            && self
-                .args
-                .outdoor
-                .read_no_record
-                .is_none_or(|f| self.frame <= f)
-        {
+        if let Some(v) = self.args.glide {
             let step = if self.args.headless {
                 1.0 / 60.0
             } else {
@@ -969,7 +957,6 @@ impl Run {
         gfx.frame.light_mut().set_count_store(
             hud || self.args.bake.read_missing
                 || self.args.outdoor.dump_black
-                || self.args.outdoor.read_no_record.is_some()
                 || matches!(self.queue.drain, crate::run::queue::Drain::Draining { .. }),
         );
         gfx.apply(|s| s.missing_light = self.args.bake.missing_light);

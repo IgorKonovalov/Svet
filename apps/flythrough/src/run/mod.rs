@@ -47,7 +47,6 @@ pub(crate) mod hud_feed;
 pub(crate) mod hud_lines;
 pub(crate) mod keys;
 pub(crate) mod loading;
-pub(crate) mod no_record;
 pub(crate) mod pilot;
 pub(crate) mod profile;
 pub(crate) mod queue;
@@ -115,8 +114,6 @@ pub(crate) struct Run {
     pub(crate) room_probe: Option<RoomProbe>,
     /// When the exposure line was last checked for printing (ms since the start) and its EV.
     pub(crate) exposure_print: Option<(f64, f32)>,
-    /// `--read-no-record`'s state.
-    pub(crate) no_record: no_record::NoRecordRead,
     /// The live queue's readings.
     pub(crate) queue: QueueRun,
     /// `--path`'s player and the frame times its report reads.
