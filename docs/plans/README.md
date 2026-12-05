@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0134.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0135.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -40,6 +40,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). Beside 0129; P2 after 0133 P6. |
 | [0132](0132-the-worlds-writer-and-a-change-cursor-per-reader-sustained-fast-flight-without-a-pile-up.md) | The world's writer and a change cursor per reader: fast flight without a pile-up | approved | ADR-0106 (proposed). After 0126/0128/0130; 0129 waits on it; before 0033's render half via 0129. |
 | [0133](0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md) | The removals: the light history, the field look, unread GPU work, the bake slice, exposure limits | approved 12-04 | ADR-0109 (proposed). Before 0131 P2; P7 after the exposure chore. |
+| [0134](0134-the-far-key-horizons-lift-on-stepped-walls.md) | The far key horizon's lift on stepped walls | approved 12-05 | Chore-sized, no ADR. Black lines on stepped canyon walls under `KeyFar::Column`; merges before 0133 P1's control set. |
 <!-- roster:end -->
 
 ## Sequence
