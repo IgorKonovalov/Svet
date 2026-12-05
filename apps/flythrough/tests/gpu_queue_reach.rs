@@ -1405,20 +1405,28 @@ fn floor_provisional(q: &mut Q) {
     panic!("no provisional floor block: {:?}", q.q().stats());
 }
 
-/// Plan 0124 Phase 6b, done-when (3): the guard for a record baked under a false sky. The floor
-/// chunk bakes while the roof's chunks are held: its stored sky visibility is over 0.5 and its
-/// block provisional (the leak, in the test). The roof arrives: the floor's catch-up is due and,
-/// in the near shell, opens ahead of the first bakes, so its stored sky reads 0 (every sky ray
-/// of it ends under the roof's column tops) before the block of any roof chunk in the view cone
-/// (first bakes, each ready at the release) lands. On the base the catch-up waited behind them.
+/// Plan 0124 Phase 6b, done-when (3), and Phase 7's guard for a record baked under a false sky:
+/// a provisional record is replaced when its column tops move. The floor chunk bakes while the
+/// roof's chunks are held: its stored sky visibility is over 0.5 and its block provisional (the
+/// leak, in the test). The roof arrives: the tops over the floor's footprint move, so its mark
+/// is not cleared as unchanged (the cleared counter stays 0) and its catch-up is queued (the
+/// catch-up counter rises), and its stored sky reads 0 (every sky ray of it ends under the
+/// roof's column tops) no later than the first block of a roof chunk in the view cone lands.
+/// Nothing ready competes with the catch-up here (the roof's chunks wait on their reach), so
+/// this guards the replacement, not the catch-up's place in the order.
 #[test]
-fn a_roof_that_arrives_over_a_provisional_floor_is_caught_up_ahead_of_the_first_bakes() {
+fn a_roof_that_arrives_over_a_provisional_floor_replaces_its_sky_record() {
     let Some((mut q, held)) = held_roof(true) else {
         return;
     };
     floor_provisional(&mut q);
     let leak = floor_sky(&q);
     assert!(leak > 0.5, "the provisional floor's sky {leak}");
+    let st0 = q.q().stats();
+    assert_eq!(
+        st0.provisional_cleared, 0,
+        "no mark cleared before the release"
+    );
     let eye = q.camera.position.to_array();
     let e = eye.map(|v| (v / 64.0).floor() as i32);
     let forward = q.camera.basis().0.to_array();
@@ -1456,6 +1464,17 @@ fn a_roof_that_arrives_over_a_provisional_floor_is_caught_up_ahead_of_the_first_
         assert_eq!(
             sky, 0.0,
             "the floor's stored sky when the first roof block in the cone lands"
+        );
+        let st = q.q().stats();
+        assert!(
+            st.provisional_requeued > st0.provisional_requeued,
+            "the floor's catch-up queued: {} -> {}",
+            st0.provisional_requeued,
+            st.provisional_requeued
+        );
+        assert_eq!(
+            st.provisional_cleared, 0,
+            "no mark cleared across the release"
         );
         return;
     }
