@@ -3,12 +3,12 @@
 //! a full or fragmented pool ([`sync_models`]), and one frame's feed ([`feed`]).
 
 use svet_render::EntityUploadError;
-use svet_runtime::entities::{ModelSet, upload_or_free_stale};
+use svet_runtime::entity_pool::{ModelSet, upload_or_free_stale};
 use svet_world::{Fixed3, MaterialTable};
 
 use super::Walkers;
 
-pub use svet_runtime::entities::{MirrorPool, ModelPool};
+pub use svet_runtime::entity_pool::{MirrorPool, ModelPool};
 
 /// The pool's bookkeeping alone, for the unit tests: no device.
 #[cfg(test)]
@@ -153,7 +153,7 @@ pub fn sync_models(
     pool: &mut impl ModelPool,
     table: &MaterialTable,
 ) -> Option<String> {
-    let synced = svet_runtime::entities::sync_models(walkers, pool, table);
+    let synced = svet_runtime::entity_pool::sync_models(walkers, pool, table);
     let mut words = synced.reset.then(|| POOL_RESET.to_owned());
     match synced.refused {
         None => {}

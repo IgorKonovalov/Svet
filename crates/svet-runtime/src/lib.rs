@@ -1,7 +1,7 @@
 //! The engine's run-time policy as parts a game calls from its own loop (ADR-0107): how far to
 //! stream for the mirror's pressure (`streaming`), how the live light queue steps each frame
 //! and drains (`light`), start-up as stages (`startup`) and the entity pool's recovery
-//! (`entities`). No part owns the loop, a window or an input; each takes what it reads by
+//! (`entity_pool`). No part owns the loop, a window or an input; each takes what it reads by
 //! reference and returns what it decided, so a game with its own rule for one part keeps the
 //! others.
 //!
@@ -20,7 +20,7 @@
 //! assert_eq!(changes, [15]);
 //! ```
 
-pub mod entities;
+pub mod entity_pool;
 pub mod light;
 pub mod startup;
 pub mod streaming;

@@ -271,6 +271,9 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
     with a refusing pool and a scripted set. The test-only `ModelPool` impl on `internals::
     VolumePool` becomes a test newtype, `Bookkeeping` (the trait is now foreign to the app).
     `svet-runtime` gains `svet-entity` as a dependency.
+11. Phase 4 follow-up: the module is `svet_runtime::entity_pool`, not `entities`:
+    `check-surface.mjs` refuses a root name shared with `svet_render::entities`.
+    `scripts/test-changed.test.mjs`'s svet-sim dependents list gains `svet-runtime`.
 
 ### Close triggers
 

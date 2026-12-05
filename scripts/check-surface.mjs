@@ -85,7 +85,7 @@ const PINS = {
   ],
   // 5
   "svet-runtime": [
-    "entities", "light", "startup", "streaming", "tick",
+    "entity_pool", "light", "startup", "streaming", "tick",
   ],
   // 29
   "svet-sim": [
