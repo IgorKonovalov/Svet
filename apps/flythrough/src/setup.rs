@@ -50,6 +50,8 @@ pub(crate) struct GfxSample {
     pub(crate) pool_live: u32,
     pub(crate) pool_free: u32,
     pub(crate) pressure: f32,
+    /// The pressure's pool-unit and record terms.
+    pub(crate) terms: [f32; 2],
     pub(crate) budget_bytes: u64,
     pub(crate) light_samples: u64,
     pub(crate) sizes: Option<crate::hud::FrameSizes>,
@@ -64,6 +66,10 @@ impl GfxSample {
             pool_live: g.mirror.live_bricks(),
             pool_free: g.mirror.spare_slots().min(u64::from(u32::MAX)) as u32,
             pressure: g.mirror.pressure(),
+            terms: {
+                let t = svet_runtime::streaming::PressureTerms::of(&g.mirror);
+                [t.pool as f32, t.record as f32]
+            },
             budget_bytes: g.mirror.allocated_bytes(),
             light_samples: g.mirror.light_samples(),
             sizes: (upscaling || window.is_some()).then(|| crate::hud::FrameSizes {

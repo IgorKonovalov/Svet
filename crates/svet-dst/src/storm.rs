@@ -40,8 +40,11 @@ pub const MAX_TRIALS: usize = 400;
 /// Keeps the storm's stream apart from the world's noise seed.
 const STORM_SALT: u64 = 0x0053_544f_524d;
 
-/// The streamer of a storm: full radius 1, LOD radius 2, no hysteresis, two workers, chunks
-/// kept in RAM.
+/// The streamer of a storm: full radius 1, LOD radius 2, no hysteresis, one worker, chunks
+/// kept in RAM. [`run`] drives it in lockstep ([`Streamer::set_lockstep`]): a focus step
+/// queues loads and no worker takes them; a poll runs the worker until the queue is empty and
+/// applies every result, in the queue's order. A storm, and the `.dst` file it shrinks to,
+/// then fail the same way on every run, whatever the threads' timing.
 pub fn config() -> StreamConfig {
     StreamConfig {
         residency: Residency {
@@ -50,7 +53,7 @@ pub fn config() -> StreamConfig {
             hysteresis: 0,
             clip: None,
         },
-        workers: 2,
+        workers: 1,
         persist: PersistConfig::default(),
     }
 }
@@ -168,6 +171,7 @@ pub fn run(storm: &Storm, setup: &dyn Fn(&World)) -> Result<StormSummary, StormF
     let world = Arc::clone(writer.world());
     setup(&world);
     let mut streamer = Streamer::new(Arc::new(NoiseSource(storm.world)), config());
+    streamer.set_lockstep(true);
     let mut focus = ChunkCoord([0; 3]);
     streamer.update(&[focus_voxel(focus)]);
     let mut readers = [Shadow::default(), Shadow::default()];

@@ -966,6 +966,7 @@ dependencies = [
  "svet-entity",
  "svet-net",
  "svet-render",
+ "svet-runtime",
  "svet-script-wasm",
  "svet-sim",
  "svet-world",
@@ -2984,6 +2985,15 @@ dependencies = [
  "svet-render",
  "svet-world",
  "wgpu",
+]
+
+[[package]]
+name = "svet-runtime"
+version = "0.96.0"
+dependencies = [
+ "svet-entity",
+ "svet-render",
+ "svet-world",
 ]
 
 [[package]]

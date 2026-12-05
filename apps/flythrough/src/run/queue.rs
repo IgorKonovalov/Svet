@@ -16,50 +16,11 @@ mod lines;
 pub(crate) use dig_lines::{dig_call_lines, dig_wait_lines};
 use lines::{class_ns_text, listing_census_line, queue_step_line, queue_view_line};
 
-/// Samples a step of the live queue's pre-roll draws: about one chunk's brick level at 4096, so
-/// the jobs it opens stay near the camera.
-pub(crate) const PRE_ROLL_SAMPLES: u64 = 2_000_000;
-
-/// Milliseconds the pre-roll's coarse pass runs at most past the near chunks: a streamed world's
-/// mirror holds about 17 000 full chunks within its full radius, which the live queue then takes
-/// coarse first; the level's 3168 take about 4 s on the RTX.
-pub(crate) const COARSE_PRE_ROLL_MS: f64 = 5000.0;
-
-/// The live queue's budget a frame while `--pre-roll-drain` drains, in ms.
-pub(crate) const PRE_ROLL_DRAIN_MS: f64 = 40.0;
-
-/// Wall ms the live queue must stay idle ([`drain_idle`]) before `--pre-roll-drain` calls the
-/// view landed.
-const DRAIN_LANDED_HOLD_MS: f64 = 1500.0;
+pub(crate) use svet_runtime::light::{Drain, PRE_ROLL_DRAIN_MS, PRE_ROLL_SAMPLES, drain_idle};
 
 /// The distance past which a lighting pixel counts as far in the drain's closing line (the
 /// wobble rig's far class).
 const DRAIN_FAR_M: f32 = 15.0;
-
-/// `--pre-roll-drain`'s state: not started, draining since a frame-loop ms (with the ms the
-/// queue first read idle), or ended at a ms after its seconds, landed or timed out.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) enum Drain {
-    #[default]
-    Off,
-    Draining {
-        from_ms: f64,
-        clear_ms: Option<f64>,
-    },
-    Done {
-        at_ms: f64,
-        secs: f64,
-        landed: bool,
-    },
-}
-
-/// Whether the live queue has nothing left it can bake while the camera stands: no job open or
-/// pending and no coarse block waiting for its refinement. The chunks still without a block are
-/// those it cannot take (their reach crosses the streamer's full radius, or they are not
-/// resident full).
-pub(crate) fn drain_idle(st: &svet_render::bake::QueueStats) -> bool {
-    st.jobs == 0 && st.coarse == 0
-}
 
 /// Appends `--pre-roll-drain`'s banner row to `out`: while it drains the queue's jobs and coarse
 /// chunks left and the seconds to its limit (`secs`), then for `hud::BANNER_MS` after it ends how it ended.
@@ -110,8 +71,8 @@ pub(crate) fn write_drain_banner(
 /// what its stdout line reads.
 #[derive(Default)]
 pub(crate) struct QueueRun {
-    /// `--pre-roll-drain`'s state.
-    pub(crate) drain: Drain,
+    /// The step's interval and `--pre-roll-drain`'s state.
+    pub(crate) step: svet_runtime::light::QueueStep,
     pub(crate) prepared: Vec<(ChunkCoord, svet_world::stream::Prepared)>,
     /// Ms since the start at the last line, and the chunks baked and samples then.
     pub(crate) line_ms: f64,
@@ -129,8 +90,7 @@ pub(crate) struct QueueRun {
     pub(crate) emptied: bool,
     pub(crate) stats: Option<svet_render::bake::QueueStats>,
     pub(crate) failed: bool,
-    /// Ms since the start at the last step, and the dig being watched.
-    pub(crate) step_ms: Option<f64>,
+    /// The dig being watched.
     pub(crate) dig: Option<DigWatch>,
     /// The CPU ms of each `bake_queue_step` since the last line, and of the last one.
     pub(crate) step_cpu: Vec<f64>,
@@ -407,27 +367,29 @@ impl Run {
         crate::profiler::scoped!("light queue: frame so far", {
             gpu.queue.submit([enc.finish()])
         });
-        self.drain_begin();
+        let t_step = ms_since(self.start);
+        let begun = self.queue.step.begin(t_step, self.args.bake.pre_roll_drain);
+        if begun.drain_began {
+            self.drain_began();
+        }
         let Some(gfx) = self.gfx.as_mut() else {
             return gpu
                 .device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         };
+        let dt = begun.interval_ms;
         let stream = self.stream.as_ref();
-        let resident =
-            stream.map(|s| svet_render::bake::ResidentFn::of_chunks(s.streamer.full_chunks()));
-        let t_step = ms_since(self.start);
-        let dt = self.queue.step_ms.replace(t_step).map(|at| t_step - at);
         let view = svet_render::bake::QueueView {
-            resident,
             interval_s: dt.unwrap_or(0.0) * 1e-3,
-            hold: stream.map(|s| s.rule.r_full + self.args.light.radius() + 1),
-            full_radius: stream.map(|s| s.rule.r_full),
-            lod_radius: stream.map(|s| {
-                let r = s.streamer.config().residency;
-                r.r_lod.max(r.r_full)
-            }),
-            ..svet_render::bake::QueueView::from_camera(&self.fly.camera, gfx.frame.output_size())
+            ..svet_runtime::light::queue_view(
+                &self.fly.camera,
+                gfx.frame.output_size(),
+                stream.map(|s| svet_runtime::light::StreamedView {
+                    streamer: &s.streamer,
+                    r_full: s.rule.r_full(),
+                    light_radius: self.args.light.radius(),
+                }),
+            )
         };
         let light = gfx.frame.light();
         let dug = light.bake_queue().is_some_and(|q| !q.digs_settled());
@@ -550,12 +512,9 @@ impl Run {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default())
     }
 
-    /// `--pre-roll-drain`'s start, at the first queue step: the budget to `PRE_ROLL_DRAIN_MS` a
-    /// frame and the camera held from this frame.
-    fn drain_begin(&mut self) {
-        if self.args.bake.pre_roll_drain.is_none() || self.queue.drain != Drain::Off {
-            return;
-        }
+    /// `--pre-roll-drain`'s start, at the first queue step ([`svet_runtime::light::QueueStep`]):
+    /// the budget to `PRE_ROLL_DRAIN_MS` a frame and the camera held from this frame.
+    fn drain_began(&mut self) {
         if let Some(gfx) = self.gfx.as_mut() {
             gfx.apply(|s| {
                 s.bake.budget = svet_render::bake::Budget::PerFrame {
@@ -563,47 +522,36 @@ impl Run {
                 }
             });
         }
-        self.queue.drain = Drain::Draining {
-            from_ms: ms_since(self.start),
-            clear_ms: None,
-        };
         println!(
             "pre-roll drain: the camera held, the queue at {PRE_ROLL_DRAIN_MS} ms a frame for {} s at most",
             self.args.bake.pre_roll_drain.unwrap_or_default()
         );
     }
 
-    /// `--pre-roll-drain`'s end, after the frame's queue step: landed once the queue has been
-    /// idle ([`drain_idle`]) for `DRAIN_LANDED_HOLD_MS`, timed out at its seconds;
-    /// either returns the budget to `--bake-budget`'s (the menu's) and prints the line and the
-    /// far share ([`Run::print_drain_share`]).
+    /// `--pre-roll-drain`'s end, after the frame's queue step ([`svet_runtime::light::QueueStep::end`]):
+    /// returns the budget to `--bake-budget`'s (the menu's) and prints the line and the far
+    /// share ([`Run::print_drain_share`]).
     fn drain_check(&mut self, gpu: &Gpu) {
-        let (Drain::Draining { from_ms, clear_ms }, Some(st)) =
-            (self.queue.drain, self.queue.stats)
+        let t = ms_since(self.start);
+        let Some(end) = self
+            .queue
+            .step
+            .end(self.queue.stats.as_ref(), t)
+            .drain_ended
         else {
             return;
         };
-        let t = ms_since(self.start);
-        let limit = self.args.bake.pre_roll_drain.unwrap_or_default();
-        let clear_ms = (drain_idle(&st) && st.openings > 0).then(|| clear_ms.unwrap_or(t));
-        let landed = clear_ms.is_some_and(|c| t - c >= DRAIN_LANDED_HOLD_MS);
-        let secs = (t - from_ms) / 1e3;
-        if !landed && secs < limit {
-            self.queue.drain = Drain::Draining { from_ms, clear_ms };
+        let Some(st) = self.queue.stats else {
             return;
-        }
+        };
         if let Some(gfx) = self.gfx.as_mut() {
             let budget = self.args.bake.budget;
             gfx.apply(|s| s.bake.budget = budget);
         }
-        self.queue.drain = Drain::Done {
-            at_ms: t,
-            secs,
-            landed,
-        };
         println!(
-            "pre-roll drain: {} after {secs:.1} s (frame {}), {} jobs, {} coarse, depth {}, {} baked; the budget back to {}",
-            if landed { "landed" } else { "timed out" },
+            "pre-roll drain: {} after {:.1} s (frame {}), {} jobs, {} coarse, depth {}, {} baked; the budget back to {}",
+            if end.landed { "landed" } else { "timed out" },
+            end.secs,
             self.frame,
             st.jobs,
             st.coarse,
@@ -616,7 +564,7 @@ impl Run {
 
     /// Whether `--pre-roll-drain` holds the camera this frame.
     pub(crate) fn draining(&self) -> bool {
-        matches!(self.queue.drain, Drain::Draining { .. })
+        self.queue.step.draining()
     }
 
     /// `--pre-roll-drain`'s closing share line: of the last frame's lighting pixels, those whose

@@ -9,7 +9,9 @@
 // Read: the tracked `.rs` files under `crates/svet-world/src`, `crates/svet-net/src`,
 // `crates/svet-sim/src` and `crates/svet-entity/src`, plus the fly-through's generation
 // sources (FLY_GENERATION below). Comments and string and char literals are blanked first, so
-// a doc line or a message naming a token is not a use.
+// a doc line or a message naming a token is not a use. Not read, being not deterministic:
+// svet-render, svet-audio, and svet-runtime (ADR-0107: its rules read the GPU mirror's
+// occupancy, which follows the adapter's reservation).
 //
 // The rules, each site reported as `file:line -> what`:
 //

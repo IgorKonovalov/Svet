@@ -350,6 +350,7 @@ impl Streamer {
         let shared = Arc::new(Shared {
             queue: Mutex::new(Queue::default()),
             wake: Condvar::new(),
+            finished: Condvar::new(),
             persisted: Mutex::new(Persisted::default()),
             spill_dir: cfg.persist.spill_dir.clone(),
             world_key: cfg.persist.world_key,
@@ -578,6 +579,7 @@ impl Streamer {
     }
 
     fn poll_world(&mut self, world: &World) -> StreamEvents {
+        self.run_lockstep();
         let mut done = Vec::new();
         while let Ok(d) = self.results.try_recv() {
             done.push(d);
@@ -587,7 +589,7 @@ impl Streamer {
 
     /// Blocks until no job is queued or running, every result is applied and no eviction or
     /// demotion waits past [`EVICT_PER_POLL`]; returns what changed meanwhile. For tests and
-    /// startup.
+    /// startup. Under lockstep ([`Streamer::set_lockstep`]) it polls in rounds.
     pub fn wait_idle(&mut self, residency: &mut ResidencyHandle) -> StreamEvents {
         let world: &World = residency.world();
         let mut events = self.poll_world(world);
@@ -602,6 +604,10 @@ impl Streamer {
                 && !self.clip.as_ref().is_some_and(ClipPlan::busy)
             {
                 break;
+            }
+            if lock(&self.shared.queue).lockstep {
+                events.append(self.poll_world(world));
+                continue;
             }
             let Ok(d) = self.results.recv() else {
                 break;
