@@ -3,15 +3,18 @@
   "budgets": {
     "flythrough flags": {
       "base": 212,
-      "cap": 212
+      "cap": 214,
+      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
     },
     "render settings rows": {
       "base": 99,
-      "cap": 99
+      "cap": 101,
+      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
     },
     "Lighting fields": {
       "base": 40,
-      "cap": 40
+      "cap": 42,
+      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
     },
     "AutoExposure fields": {
       "base": 17,
@@ -19,11 +22,13 @@
     },
     "WGSL code lines": {
       "base": 8079,
-      "cap": 8079
+      "cap": 8191,
+      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
     },
     "code lines: apps/flythrough": {
       "base": 52626,
-      "cap": 52626
+      "cap": 52830,
+      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
     },
     "code lines: apps/flythrough/logic": {
       "base": 530,
@@ -63,7 +68,8 @@
     },
     "code lines: crates/svet-render": {
       "base": 40261,
-      "cap": 40261
+      "cap": 40790,
+      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
     },
     "code lines: crates/svet-script-wasm": {
       "base": 1011,
@@ -79,7 +85,8 @@
     },
     "code lines: crates/svet-world": {
       "base": 17063,
-      "cap": 17063
+      "cap": 17179,
+      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
     }
   }
 }

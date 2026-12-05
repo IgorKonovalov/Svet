@@ -2,11 +2,13 @@
 // `cargo metadata --no-deps` (read once; no build). Run: node --test scripts/test-changed.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  binariesMapped, binariesNaming, buildCommand, changedItems, ciClippyFeatures, crossReads, enclosingItems, gpuTargets, publicItems, readMetadata,
+  binariesMapped, binariesNaming, buildCommand, changedItems, ciClippyFeatures, crossReads, enclosingItems, gpuTargets, lastCommit, publicItems, readMetadata,
   readOwnFiles, REQUIRE_SOFTWARE, runEnv, selectPackages, soleCommand, soleTests, withDependents,
 } from "./test-changed.mjs";
 
@@ -255,4 +257,27 @@ test("the_gpu_tier_runs_with_the_variable_and_allow_skip_runs_without_it", () =>
   const allowed = run("--allow-skip");
   assert.ok(allowed.length > 0);
   for (const l of allowed) assert.ok(!l.includes(REQUIRE_SOFTWARE), l);
+});
+
+test("a_head_without_a_parent_takes_no_files_and_a_second_commit_takes_its_own", () => {
+  const dir = mkdtempSync(join(tmpdir(), "test-changed-root-"));
+  try {
+    const git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: dir, stdio: "ignore" });
+    git("init", "-q");
+    writeFileSync(join(dir, "a.txt"), "a\n");
+    git("add", "a.txt");
+    git("commit", "-q", "-m", "root");
+    const root = lastCommit(dir);
+    assert.equal(root.files.size, 0);
+    assert.deepEqual(root.range, ["HEAD"]);
+    assert.match(root.described, /no parent/);
+    writeFileSync(join(dir, "b.txt"), "b\n");
+    git("add", "b.txt");
+    git("commit", "-q", "-m", "second");
+    const second = lastCommit(dir);
+    assert.deepEqual([...second.files], ["b.txt"]);
+    assert.deepEqual(second.range, ["HEAD~1", "HEAD"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

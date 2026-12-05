@@ -118,15 +118,17 @@ fn the_queue_settles_to_a_direct_bake_after_a_turn() {
 }
 
 /// Six chunks in a row, a rock block in each and the camera in chunk 2 looking along +x, coarse
-/// off: the jobs open by squared chunk distance from the camera's chunk, ties by the view (the
-/// chunk ahead first), so 2, 3, 1, 4, 0, 5. At the smallest slice no step's submit plans more
-/// than the step's cap but for the one entry (a round, 64 samples) that crosses it.
+/// off, the near ring at Chebyshev 2 (chunks 0 to 4): the jobs open by squared chunk distance
+/// from the camera's chunk, ties by the view (the chunk ahead first), so 2, 3, 1, 4, 0, 5. At
+/// the smallest slice no step's submit plans more than the step's cap but for the one entry (a
+/// round, 64 samples) that crosses it.
 #[test]
 fn the_queue_runs_near_first_and_within_its_samples() {
     let Some(mut q) = rig(
         row(&[0, 1, 2, 3, 4, 5]),
         &Setup {
             slice_ms: 1e-6,
+            near: 2,
             ..Setup::at(ROW_EYE)
         },
     ) else {

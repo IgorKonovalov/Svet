@@ -45,33 +45,15 @@ fn column_cell_entry(q: vec2<f32>, u: vec2<f32>, c: vec2<i32>) -> f32 {
     return max(t.x, t.y);
 }
 
-// The key light's visibility at hit `p` with face normal `n` from the column map's tops
-// (ADR-0079's horizon, no state): the hit lifted SEED_LIFT voxels along `n` to `q`; the
-// horizon's tangent toward the sun the largest `(height - q.z) / t` over the map cells along the
-// sun's horizontal direction, `t` the distance at which the ray from `q` enters the cell (so a
-// box heightfield's edge stands where its cell begins): the cell at each of the coarse march's
+// The horizon's tangent over the column map's tops from point `q` along horizontal unit `u`
+// (ADR-0079's walk; `horizon.rs` mirrors it): the largest `(height - q.z) / t` over the map
+// cells along `u`, `t` the distance at which the ray from `q` enters the cell (so a box
+// heightfield's edge stands where its cell begins): the cell at each of the coarse march's
 // distances, then every cell (at most COLUMN_KEY_REFINE) of the one interval between two of
-// those distances whose far cell's height over its near end's distance is largest. A point
-// under its own cell's top reads 0 (inside the heightfield). A cell outside the
-// window's footprint ends the march (the rest is lit); a column with no opaque voxel casts
-// nothing. The visibility is `clamp((tan e - tan h) / (2 tan r) + 1/2, 0, 1)`, `e` the sun's
-// elevation, `h` the horizon's, `r` the disc's radius: 1 above every top, 0 under one, the
-// disc's width of ramp between. 0 where the sun is at or under the horizon.
-fn column_key_visibility(p: vec3<f32>, n: vec3<f32>) -> f32 {
-    let l = sky.key_dir;
-    if (l.z <= 0.0) {
-        return 0.0;
-    }
-    let q = p + n * SEED_LIFT;
-    let flat = length(l.xy);
-    let tan_e = l.z / max(flat, 1.0e-6);
-    let u = select(vec2<f32>(1.0, 0.0), l.xy / flat, flat > 1.0e-6);
-    // Under its own column's top the lifted point is inside the heightfield: shadowed at any
-    // elevation, as the sky's column test reads it (`column_estimate`).
-    let own = column_cell_height(vec2<i32>(floor(q.xy / f32(COLUMN_CELL))));
-    if (own < 1.0e38 && own > q.z) {
-        return 0.0;
-    }
+// those distances whose far cell's height over its near end's distance is largest. A cell
+// outside the window's footprint ends the march (the rest is open); a column with no opaque
+// voxel casts nothing. -3e38 where no cell was read.
+fn column_horizon_tan(q: vec3<f32>, u: vec2<f32>) -> f32 {
     var tan_h = -3.0e38;
     let ratio = pow(COLUMN_KEY_D1 / COLUMN_KEY_D0, 1.0 / f32(COLUMN_KEY_STEPS - 1u));
     var d = COLUMN_KEY_D0;
@@ -116,6 +98,37 @@ fn column_key_visibility(p: vec3<f32>, n: vec3<f32>) -> f32 {
             c += select(vec2<i32>(0, s.y), vec2<i32>(s.x, 0), tx.x <= tx.y);
         }
     }
+    return tan_h;
+}
+
+// Whether point `q` lies under its own map cell's top: inside the heightfield.
+fn under_own_column(q: vec3<f32>) -> bool {
+    let own = column_cell_height(vec2<i32>(floor(q.xy / f32(COLUMN_CELL))));
+    return own < 1.0e38 && own > q.z;
+}
+
+// The key light's visibility at hit `p` with face normal `n` from the column map's tops
+// (ADR-0079's horizon, no state): the hit lifted SEED_LIFT voxels along `n` to `q`; the
+// horizon's tangent toward the sun along the sun's horizontal direction
+// (`column_horizon_tan`). A point under its own cell's top reads 0 (inside the heightfield).
+// The visibility is `clamp((tan e - tan h) / (2 tan r) + 1/2, 0, 1)`, `e` the sun's
+// elevation, `h` the horizon's, `r` the disc's radius: 1 above every top, 0 under one, the
+// disc's width of ramp between. 0 where the sun is at or under the horizon.
+fn column_key_visibility(p: vec3<f32>, n: vec3<f32>) -> f32 {
+    let l = sky.key_dir;
+    if (l.z <= 0.0) {
+        return 0.0;
+    }
+    let q = p + n * SEED_LIFT;
+    let flat = length(l.xy);
+    let tan_e = l.z / max(flat, 1.0e-6);
+    let u = select(vec2<f32>(1.0, 0.0), l.xy / flat, flat > 1.0e-6);
+    // Under its own column's top the lifted point is inside the heightfield: shadowed at any
+    // elevation, as the sky's column test reads it (`column_estimate`).
+    if (under_own_column(q)) {
+        return 0.0;
+    }
+    let tan_h = column_horizon_tan(q, u);
     let r = max(tan(sky.key_radius), 1.0e-4);
     return clamp((tan_e - tan_h) / (2.0 * r) + 0.5, 0.0, 1.0);
 }

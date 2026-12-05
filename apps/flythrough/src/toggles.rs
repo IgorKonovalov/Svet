@@ -886,8 +886,8 @@ pub static TOGGLES: &[Toggle] = &[
         number: None,
         row: HudRow::Queue,
         get: |m| match m.queue.full_first {
-            Some(r) => format!("full-first {r}"),
-            None => "full-first off".to_owned(),
+            Some(r) => format!("full first {r}"),
+            None => "full first off".to_owned(),
         },
         flip: |m, _| {
             m.queue.full_first = match m.queue.full_first {
@@ -1075,6 +1075,16 @@ pub static TOGGLES: &[Toggle] = &[
         "key cover",
         |m| format!("key cover {}", m.lighting.key_cover.name()),
         |m| m.lighting.key_cover = m.lighting.key_cover.next()
+    ),
+    diag!(
+        "no record sky",
+        |m| crate::hud::no_record_words(&m.lighting),
+        |m| m.lighting.no_record_sky = m.lighting.no_record_sky.next()
+    ),
+    diag!(
+        "no record hold",
+        |m| crate::hud::no_record_words(&m.lighting),
+        |m| m.lighting.no_record_hold = m.lighting.no_record_hold.next()
     ),
     Toggle {
         press: Press::Menu,

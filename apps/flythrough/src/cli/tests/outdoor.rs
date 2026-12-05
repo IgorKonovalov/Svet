@@ -941,3 +941,110 @@ fn the_default_mist_is_the_forests() {
         Some(crate::hud::DAWN)
     );
 }
+
+/// Plan 0124 Phases 3 and 7: `--no-record-sky` and `--no-record-hold` reach the lighting,
+/// parents held unless named (the default), which the lighting row leaves out; an
+/// arm off the default shows there in the flags' words (`no record sky binary, no record hold
+/// seeded, `), and the debug page's `no record sky` cycles the arm, its row and the lighting row
+/// naming the new arm; flags off the defaults are named in the start banner and the queue row
+/// in their own words; an unknown arm is refused.
+#[test]
+fn no_record_arms_reach_the_lighting_and_the_row() {
+    use crate::hud::HudRow;
+    use svet_render::settings::{NoRecordHold, NoRecordSky};
+    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
+    let l = r.start_lighting();
+    assert_eq!(
+        (l.no_record_sky, l.no_record_hold),
+        (NoRecordSky::Parents, NoRecordHold::Held)
+    );
+    assert!(
+        !r.start_modes(0.0)
+            .row(HudRow::Lighting)
+            .contains("no record sky")
+    );
+    for arm in NoRecordSky::ALL {
+        let r = parse_args_from(argv(&[
+            "--source",
+            "outdoor",
+            "--no-record-sky",
+            arm.name(),
+            "--no-record-hold",
+            "seeded",
+        ]))
+        .unwrap();
+        let l = r.start_lighting();
+        assert_eq!(
+            (l.no_record_sky, l.no_record_hold),
+            (arm, NoRecordHold::Seeded)
+        );
+        let row = r.start_modes(0.0).row(HudRow::Lighting);
+        assert!(
+            row.contains(&format!(
+                "no record sky {}, no record hold seeded, ",
+                arm.name()
+            )),
+            "{row}"
+        );
+    }
+    assert!(parse_args_from(argv(&["--no-record-sky", "column"])).is_err());
+    assert!(parse_args_from(argv(&["--no-record-hold", "both"])).is_err());
+    let tog = crate::toggles::TOGGLES
+        .iter()
+        .find(|t| t.name == "no record sky")
+        .expect("the no record sky toggle");
+    let mut m = parse_args_from(argv(&["--source", "outdoor"]))
+        .unwrap()
+        .start_modes(0.0);
+    (tog.flip)(&mut m, 0.0);
+    assert_eq!(m.lighting.no_record_sky, NoRecordSky::Binary);
+    assert_eq!((tog.get)(&m), "no record sky binary, no record hold held");
+    let row = m.row(HudRow::Lighting);
+    assert!(
+        row.contains("no record sky binary, no record hold held, "),
+        "{row}"
+    );
+    let window = parse_args_from(argv(&[
+        "--source",
+        "outdoor",
+        "--trees",
+        "forest",
+        "--tree-form",
+        "grown",
+        "--woods",
+        "sizes",
+        "--full-first",
+        "2",
+        "--no-record-sky",
+        "binary",
+        "--no-record-hold",
+        "held",
+    ]))
+    .unwrap();
+    let banner = window
+        .start_modes(0.0)
+        .banner(0.0)
+        .expect("shows at the start");
+    let text = banner.replace('\n', ", ") + &window.start_modes(0.0).row(HudRow::Queue);
+    for words in [
+        "tree form grown",
+        "woods sizes",
+        "full first 2",
+        "no record sky binary, no record hold held",
+    ] {
+        assert!(text.contains(words), "{words}: {banner}");
+    }
+}
+
+/// The streamer's footprint is the near chunks (`--near`, 1 by default) dilated by the light
+/// radius (ADR-0104).
+#[test]
+fn the_footprint_is_near_dilated_by_the_light_radius() {
+    use svet_world::stream::Footprint;
+    let parse = |v: &[&str]| parse_args_from(argv(v)).expect("parses");
+    assert_eq!(parse(&[]).footprint(), Footprint { half: 1, reach: 4 });
+    assert_eq!(
+        parse(&["--near", "2"]).footprint(),
+        Footprint { half: 2, reach: 4 }
+    );
+}

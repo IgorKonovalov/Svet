@@ -160,6 +160,31 @@ pub const NAMES: &[Name] = &[
         Stream,
         "a start-up generation thread builds the world's chunks",
     ),
+    scope(
+        "stream: prepare chunk",
+        Stream,
+        "a stream worker lists a loaded chunk's face masks and its held image",
+    ),
+    scope(
+        "source: hills chunk",
+        Stream,
+        "the outdoor hills generate one full chunk: terrain, caverns and region ground",
+    ),
+    scope(
+        "source: hills clip chunk",
+        Stream,
+        "the outdoor hills generate one clip chunk by their coarse path",
+    ),
+    scope(
+        "source: planted chunk",
+        Stream,
+        "the forest generates one full chunk: the hills', then its plants stamped, draped and footed",
+    ),
+    scope(
+        "source: planted clip chunk",
+        Stream,
+        "the forest generates one clip chunk: the hills' coarse path, then the far copies",
+    ),
     // The mirror's sync.
     scope(
         "mirror sync",

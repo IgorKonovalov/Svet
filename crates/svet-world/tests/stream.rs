@@ -12,6 +12,7 @@ use svet_world::stream::Residency;
 use svet_world::stream::{
     ChunkPrep, EVICT_PER_POLL, Prepared, Tier, UpdateCounts, UpdateKind, chunks_in_ball,
 };
+use svet_world::stream::{Footprint, QueuePlan};
 
 use support::*;
 use svet_world::*;
@@ -755,4 +756,188 @@ fn the_last_update_counts_its_refocus() {
     assert!(step.eval > 0, "{step:?}");
     s.update(&[at_chunk([1, 0, 0])]);
     assert_eq!(s.last_update(), UpdateCounts::default());
+}
+
+/// The full-tier queue of a fresh plan at `r_full` 16 (no LOD band) around the origin's chunk,
+/// in the order the workers pop it, with `priority` set.
+fn fresh_order(priority: Option<Footprint>) -> Vec<ChunkCoord> {
+    let mut q = QueuePlan::new(Residency {
+        r_full: 16,
+        r_lod: 16,
+        hysteresis: 1,
+        clip: None,
+    });
+    q.set_priority(priority);
+    q.update(&[VoxelCoord([0, 0, 0])]);
+    let order = q.order();
+    assert!(order.iter().all(|&(_, t)| t == Tier::Full));
+    order.into_iter().map(|(c, _)| c).collect()
+}
+
+/// The positions (1-based) of the last footprint job in a fresh queue, and the first job
+/// outside it.
+fn footprint_bounds(order: &[ChunkCoord], f: Footprint) -> (usize, usize) {
+    let inside: Vec<bool> = order.iter().map(|c| f.contains(c.0)).collect();
+    let last = inside.iter().rposition(|&i| i).expect("a footprint job") + 1;
+    let first_out = inside.iter().position(|&i| !i).expect("a job outside") + 1;
+    (last, first_out)
+}
+
+/// ADR-0104: with the footprint `{ half: 2, reach: 4 }` (2 033 chunks) a fresh queue lists its
+/// chunks as its first 2 033 full jobs and its 2 034th outside; with none, the last footprint
+/// job sits among the d2 = 77 shell: after the 2 801 chunks under it, by the 2 897th. With
+/// `{ half: 1, reach: 4 }` (1 191 chunks, the farthest at d2 50): 1 191 first; with none, the
+/// last between 1 420 and 1 503 (1 419 under d2 50, 84 at it).
+#[test]
+fn the_footprint_is_the_queues_first_full_jobs() {
+    let none = fresh_order(None);
+    for (half, count, after_lo, after_hi) in [(2, 2033, 2802, 2897), (1, 1191, 1420, 1503)] {
+        let f = Footprint { half, reach: 4 };
+        let n = (-7..=7)
+            .flat_map(|x| (-7..=7).flat_map(move |y| (-7..=7).map(move |z| [x, y, z])))
+            .filter(|&o| f.contains(o))
+            .count();
+        assert_eq!(n, count, "{f:?}");
+        let with = fresh_order(Some(f));
+        assert_eq!(with.len(), none.len());
+        let (last, first_out) = footprint_bounds(&with, f);
+        assert_eq!((last, first_out), (count, count + 1), "{f:?}");
+        let (last, _) = footprint_bounds(&none, f);
+        assert!(
+            (after_lo..=after_hi).contains(&last),
+            "{f:?}: the last footprint job at {last} with none"
+        );
+    }
+}
+
+/// A focus step of +1 in x with the footprint set: every queued full job inside the new
+/// footprint sorts before every one outside it, no chunk already resident is queued again, and
+/// the shift equals the rebuild (the oracle).
+#[test]
+fn a_focus_step_keeps_the_footprint_first_and_queues_no_resident_chunk() {
+    let f = Footprint { half: 2, reach: 4 };
+    let mut q = QueuePlan::new(Residency {
+        r_full: 16,
+        r_lod: 16,
+        hysteresis: 1,
+        clip: None,
+    });
+    q.set_priority(Some(f));
+    q.update(&[VoxelCoord([0, 0, 0])]);
+    let loaded: HashSet<ChunkCoord> = q.load(1500).into_iter().map(|(c, _)| c).collect();
+    assert_eq!(loaded.len(), 1500);
+    q.update(&[VoxelCoord([64, 0, 0])]);
+    assert_eq!(q.oracle_checks(), 1, "the step was a shift, checked");
+    let order = q.order();
+    let inside: Vec<bool> = order
+        .iter()
+        .map(|(c, _)| f.contains([c.0[0] - 1, c.0[1], c.0[2]]))
+        .collect();
+    let first_out = inside.iter().position(|&i| !i).expect("a job outside");
+    assert!(
+        inside[first_out..].iter().all(|&i| !i),
+        "a footprint job after an outside one"
+    );
+    // 2 033 in the new footprint, less those already resident.
+    let fresh_inside = order[..first_out].len();
+    let resident_inside = loaded
+        .iter()
+        .filter(|c| f.contains([c.0[0] - 1, c.0[1], c.0[2]]))
+        .count();
+    assert_eq!(fresh_inside, 2033 - resident_inside);
+    assert!(order.iter().all(|(c, _)| !loaded.contains(c)));
+}
+
+/// With no footprint set the queue is ADR-0003's job for job: (tier, d2, coordinate), from a
+/// fresh plan and from one whose footprint was set and then cleared.
+#[test]
+fn no_footprint_keeps_the_nearest_first_order() {
+    let mut expect: Vec<(i64, [i32; 3])> = Vec::new();
+    for x in -16..=16 {
+        for y in -16..=16 {
+            for z in -16..=16i32 {
+                let d2 = i64::from(x * x + y * y + z * z);
+                if d2 <= 256 {
+                    expect.push((d2, [x, y, z]));
+                }
+            }
+        }
+    }
+    expect.sort_unstable();
+    let expect: Vec<ChunkCoord> = expect.into_iter().map(|(_, c)| ChunkCoord(c)).collect();
+    assert_eq!(fresh_order(None), expect);
+    let mut q = QueuePlan::new(Residency {
+        r_full: 16,
+        r_lod: 16,
+        hysteresis: 1,
+        clip: None,
+    });
+    q.update(&[VoxelCoord([0, 0, 0])]);
+    q.set_priority(Some(Footprint { half: 2, reach: 4 }));
+    q.set_priority(None);
+    let cleared: Vec<ChunkCoord> = q.order().into_iter().map(|(c, _)| c).collect();
+    assert_eq!(cleared, expect);
+}
+
+/// A live streamer with the footprint set walks one chunk at a time with the oracle on: every
+/// shift equals the rebuild, and it settles to the same residency as with none.
+#[test]
+fn a_streamer_with_a_footprint_walks_to_the_same_residency() {
+    let world_none = World::new(&test_table());
+    let world_with = World::new(&test_table());
+    let mut none = Streamer::new(Arc::new(UniformSource(3)), config(3, 5, 1, 2));
+    let mut with = Streamer::new(Arc::new(UniformSource(3)), config(3, 5, 1, 2));
+    with.set_priority(Some(Footprint { half: 1, reach: 1 }));
+    assert_eq!(with.priority(), Some(Footprint { half: 1, reach: 1 }));
+    for s in [&mut none, &mut with] {
+        s.set_incremental_oracle(true);
+    }
+    for x in 0..4 {
+        let focus = [VoxelCoord([x * 64, 0, 0])];
+        none.update(&focus);
+        with.update(&focus);
+        none.wait_idle(&world_none);
+        with.wait_idle(&world_with);
+    }
+    assert_eq!(with.oracle_checks().0, 3);
+    assert_eq!(world_with.store().coords(), world_none.store().coords());
+}
+
+/// The take order on a fresh queue with the footprint set: the workers number each full job
+/// as they take it, so the footprint's 2 033 loads carry ordinals 1 to 2 033 and every load
+/// outside it a later one, whatever order the four workers finish them in. The full ball
+/// (r_full 9, d2 up to 81) holds the whole footprint (d2 up to 76).
+#[test]
+fn a_fresh_queues_footprint_loads_are_taken_first() {
+    let f = Footprint { half: 2, reach: 4 };
+    let world = World::new(&test_table());
+    let mut s = Streamer::new(Arc::new(UniformSource(3)), config(9, 9, 1, 4));
+    s.set_priority(Some(f));
+    s.update(&[VoxelCoord([0, 0, 0])]);
+    let ev = s.wait_idle(&world);
+    let full: Vec<ChunkCoord> = ev
+        .loaded
+        .iter()
+        .filter(|(_, t)| *t == Tier::Full)
+        .map(|(c, _)| *c)
+        .collect();
+    assert_eq!(full.len(), ev.taken.len());
+    assert_eq!(full.len() as u64, chunks_in_ball(9));
+    let mut all = ev.taken.clone();
+    all.sort_unstable();
+    assert!(
+        all.iter().copied().eq(1..=full.len() as u64),
+        "ordinals 1..=n once each"
+    );
+    let mut inside: Vec<u64> = full
+        .iter()
+        .zip(&ev.taken)
+        .filter(|(c, _)| f.contains(c.0))
+        .map(|(_, &t)| t)
+        .collect();
+    inside.sort_unstable();
+    assert!(
+        inside.iter().copied().eq(1..=2033),
+        "the footprint taken first"
+    );
 }

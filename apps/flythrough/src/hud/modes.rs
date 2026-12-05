@@ -287,7 +287,7 @@ pub enum HudRow {
     Lighting,
     /// `upscaler fsr2 at 1.5, sharpen 0.50, pan off`.
     Upscaler,
-    /// `queue order score, ...; withdraw on; budget ...; full-first 2; missing light chain;
+    /// `queue order score, ...; withdraw on; budget ...; full first 2; missing light chain;
     /// reach full`.
     Queue,
     /// `cutaway auto, shadow ray on, dig radius 0.5 m`.
@@ -509,7 +509,7 @@ impl Modes {
                 }
                 let _ = write!(
                     out,
-                    "; withdraw {}; budget {}; full-first ",
+                    "; withdraw {}; budget {}; full first ",
                     on(q.withdraw),
                     q.budget
                 );
@@ -785,21 +785,6 @@ impl Modes {
         };
     }
 
-    /// The key light's far source in words, as the banner names it where it is not the
-    /// default (`key far baked, key far mix blend`): `key far ray, `, `key far column, `, or
-    /// `key far baked, key far mix step, `; empty for the default.
-    pub fn write_key_far(&self, out: &mut String) {
-        let l = &self.lighting;
-        let d = svet_render::settings::Lighting::default();
-        if (l.key_far, l.key_far_mix) == (d.key_far, d.key_far_mix) {
-            return;
-        }
-        let _ = write!(out, "key far {}, ", l.key_far.name());
-        if l.key_far_mix != d.key_far_mix {
-            let _ = write!(out, "key far mix {}, ", l.key_far_mix.name());
-        }
-    }
-
     /// The light's resolution and its filters in words, as the aliasing row names them:
     /// `store read face, weights normal, lighting half`.
     pub fn write_filter_words(&self, out: &mut String) {
@@ -847,6 +832,7 @@ impl Modes {
             super::media::write_media_words(out, self.aerial, &self.media, self.sun_z());
             out.push_str(self.leaf_shadow.words());
             self.write_key_far(out);
+            self.write_no_record(out);
             if l.key_cover != svet_render::settings::KeyCover::default() {
                 let _ = write!(out, "key cover {}, ", l.key_cover.name());
             }
@@ -1182,5 +1168,7 @@ impl std::fmt::Display for LampWords {
     }
 }
 
+mod sky_words;
+pub(crate) use sky_words::no_record_words;
 #[cfg(test)]
 mod tests;

@@ -490,7 +490,7 @@ pub struct BakeArgs {
     pub(crate) near: i32,
     /// `--full-first off|N`: the live queue's full-first radius after the pre-roll
     /// (`svet_render::bake::BakeQueue::full_first`); `None` follows `--near`. The menu's `full-first`
-    /// toggles it between `off` and `2`.
+    /// toggles it between `off` and `--near`'s default.
     pub(crate) full_first: Option<Option<i32>>,
     /// `--missing-light black|neighbor|parent|chain`: what a cube face with no baked value
     /// reads (ADR-0053); the menu's `missing light` cycles it.
@@ -906,6 +906,15 @@ impl Args {
         self.outdoor.sky.unwrap_or(self.mode.open_sky())
     }
 
+    /// The streamer's priority footprint: the near chunks (`--near`) dilated by the light
+    /// radius (ADR-0104), loaded before the rest of the full ball at start and in flight.
+    pub(crate) fn footprint(&self) -> svet_world::stream::Footprint {
+        svet_world::stream::Footprint {
+            half: self.bake.near,
+            reach: self.light.radius(),
+        }
+    }
+
     /// The live queue's full-first radius: `--full-first`, else `--near`'s.
     pub(crate) fn full_first(&self) -> Option<i32> {
         self.bake.full_first.unwrap_or(Some(self.bake.near))
@@ -1088,6 +1097,8 @@ impl Args {
             key_cap: self.outdoor.key_cap,
             sky_down_skip: self.outdoor.sky_down_skip,
             key_cover: self.outdoor.key_cover,
+            no_record_sky: self.outdoor.no_record_sky,
+            no_record_hold: self.outdoor.no_record_hold,
             ..crate::default_lighting()
         })
     }
