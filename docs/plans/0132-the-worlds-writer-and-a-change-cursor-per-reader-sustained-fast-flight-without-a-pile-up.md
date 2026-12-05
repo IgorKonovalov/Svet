@@ -1,6 +1,6 @@
 # 0132: The world's writer and a change cursor per reader: sustained fast flight without a pile-up
 
-> **Status:** in-progress (approved by the owner, 2026-12-03). Phases 1 to 7c done; Phase 8, the owner's window, is next.
+> **Status:** in-progress (approved by the owner, 2026-12-03). Phases 1 to 8 done; the close review is next.
 > **Created:** 2026-12-03, from ADR-0106 (proposed; the owner accepted the reworked change
 > feed's direction on 2026-12-03 and asked for sustained fast flight: "if we want a fast
 > loading without lag ... I move fast, engine is adding more than can process and amount is
@@ -387,6 +387,14 @@ is off in every reading (`--lamp off`). Readings go to `docs/plans/logs/0132.md`
 - **Files touched:** none (the orchestrator records the verdict in the readings log, after
   grepping the live log's `== owner note` lines).
 - **Done when:** the owner's verdict is recorded with the runs' `flight summary:` lines.
+- **Verdict (owner, 2026-12-05; tip only, `--profile high`, RTX, two runs of about 30 s):**
+  the land arrives near first: yes. Loading lag recurs: yes (keys), and at `--glide 300`
+  "after some time its not loading fast enough". The feed's bars held in the window
+  (`unread` 0, `pending` at most 450, `scans` flat, largest pull 618 of 2 048), so this
+  plan's mechanism passes and the owner's requirement is not met: what lags is the
+  streamer's generation, which this plan does not touch (the readings log, "Phase 8: the
+  window and the architect's reading"). No amendment phase: the plan closes on its bars, and
+  the lag goes to `docs/backlog.md`, "Fast flight outruns generation", for a plan of its own.
 - **When:** after Phase 7b (recommended): the window judges loading lag in fast flight, and
   the tip before 7b uploads about a tenth fewer chunks a sync than the base it is compared
   with. The session is ready (`live/session0132.sh`); it takes 7b's binary.
@@ -491,7 +499,7 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
 | 7: the sustained-flight soak bar | dev | done with bars missed (Notes); readings in [logs/0132.md](logs/0132.md), all loaded; the trace gains `in flight`, `rekey left`, the from-10 s count and `largest pull`; base rebuilt with the count; A3's variant read and reverted; no constant moved; A2 not taken | `ba2a7ef4` |
 | 7b: the pending set by place; the re-key goes | dev | done, frames unresolved (Notes); readings in [logs/0132.md](logs/0132.md), loaded; `PendingSet` and `PendingWalk` in `window.rs`; the entering list re-sorts by its focus (`focus_moved` goes) | `2f5884be` |
 | 7c: the frames' gap placed | dev | done; readings in [logs/0132.md](logs/0132.md), loaded; body tip over base 1.0014 under the capture (no gap: the rule's unresolved branch, 7b stands; within question 4's 1.05), stalls on both arms | committed with this row |
-| 8: the owner's window | human | not started | |
+| 8: the owner's window | human | done 2026-12-05; verdict in Phase 8: near first yes, loading lag recurs (generation, not the feed); readings in [logs/0132.md](logs/0132.md) | recorded by the architect |
 
 ### Notes
 
@@ -628,6 +636,8 @@ impl WorldWriter { pub fn world(&self) -> &Arc<World>; pub fn apply(&mut self, o
 ## Followups
 
 - ADR-0106 accepted at the close.
+- The owner's requirement (fast loading without lag in a fast flight) stays open past this
+  plan: `docs/backlog.md`, "Fast flight outruns generation" (Phase 8's verdict).
 
 ## Amended 2026-12-04 (architect): after Phases 1 to 3
 
@@ -764,3 +774,4 @@ replaced by Phases 7 and 7b as written.
 |---|---|---|---|
 | 2026-12-04 | architect | 7, 7b, 8 | Phase 7's bars restated as same-batch ratios against the base, the lines the base misses too moved to the backlog; Phase 7b added (the pending set by place, the re-key removed); Phase 8 after 7b. |
 | 2026-12-04 | architect | 7c | Phase 7c added after 7b missed its frames bar: one Tracy capture of both arms places the gap (GPU wait or CPU zone) before any fix; the frames bar and `unread` 0 get their reading rules; no existing phase text changed. |
+| 2026-12-05 | architect | 8 | The window ran tip only at `--profile high`, two runs of about 30 s; the verdict is recorded in the phase: the feed's bars held, loading lag recurs from generation, routed to the backlog with no fix phase here. |

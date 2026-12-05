@@ -466,6 +466,21 @@ the workers (`poll` writes `ResidencyPlan`'s `in_flight` and `wanted_since`: a t
 in `svet-world`, an ADR and a plan; scopes inside `svet-world` would reverse ADR-0077, an owner
 question). **Pick up:** with the next streaming plan after Plan 0124.
 
+### Fast flight outruns generation (owner's window, 2026-12-05)
+
+Plan 0132 Phase 8 (`docs/plans/logs/0132.md`, "Phase 8: the window and the architect's
+reading"): at 30 m/s over the outdoor hills the change feed holds and the mirror keeps up, and
+the owner still sees loading lag ("after some time its not loading fast enough"). The
+streamer's queue waits on its workers: full loads sort before every LOD load, an LOD-only load
+is a whole generation and the chunk is generated again at promotion, so the glide asks for
+about four times what 8 workers land and the LOD shell never arrives. **What it takes**
+(candidates, none picked): the shell from the coarse path or from kept mips so a chunk is
+generated once ("A LOD chunk is a full generation, mipped" above; "LOD-only chunks pay the
+whole decoration pass" below), the wanted set biased along the flight, the thread plan's split
+between workers and listers; first the brief in that log (workers 4, 8, 12). **Pick up:** a
+plan of its own, drafted when Plan 0132 closes, beside 0129; its LOD half is read against
+Plan 0033's brief 0. Takes "Plan 0117's followups" and the entry below with it.
+
 ### The streamed mirror uploads a fraction of what a fast flight lands (2026-12-04)
 
 Plan 0132 Phase 7, base and tip alike, loaded readings (`docs/plans/logs/0132.md`, "Phase 7: the
