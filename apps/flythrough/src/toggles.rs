@@ -688,12 +688,8 @@ pub static TOGGLES: &[Toggle] = &[
         "weights {}",
         m.lighting.light_weights.name()
     )),
-    media!(
-        "aerial",
-        Lighting,
-        |m| hud::aerial_word(m.aerial, m.media.haze, m.sun_z()),
-        |m, _| hud::next_aerial(&mut m.aerial, &mut m.media.haze)
-    ),
+    media!("aerial", Lighting, |m| m.aerial_word(), |m, _| m.aerial ^=
+        true),
     lighting!("young filter", YoungFilter, |m| format!(
         "young {}",
         m.lighting.young_filter.name()

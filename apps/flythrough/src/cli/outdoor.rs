@@ -39,8 +39,6 @@ pub struct OutdoorArgs {
     pub(crate) woods: Woods,
     /// `--leaf-shadow brick|voxel|absorb`: how the canopy shadows.
     pub(crate) leaf_shadow: crate::LeafShadow,
-    /// `--aerial S`: the haze's peak; unset, [`crate::hud::HAZE_PEAK`].
-    pub(crate) haze: Option<f32>,
     /// `--mist`: the mist, none for `off`; unset, the source's ([`super::Args::media`]).
     pub(crate) mist: Option<Option<crate::hud::MistPick>>,
     /// `--penumbra disc|approach`: how the key light's shadow ray makes its penumbra; unset,
@@ -232,45 +230,31 @@ fn media_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::value(
             &["--aerial"],
-            "on|off|S",
+            "on|off",
             "the aerial perspective (ADR-0030), the switch of both media: each hit's light \
              through the air between it and the camera, read from a volume of the atmosphere \
-             built each frame, and the mist; off, neither; S (1 or more) turns it on with the \
-             aerosol's haze at its peak S times physical on the view path, scaled by the sun's \
-             height (the peak near the horizon, near physical past about 35 degrees up and \
-             down); on is S 1; the menu's aerial entry steps x1000, on, off [x1000]",
+             built each frame, and the mist; off, neither; on, the aerosol's haze at its peak \
+             1000 times physical on the view path, scaled by the sun's height (the peak near \
+             the horizon, near physical past about 35 degrees up and down); the menu's aerial \
+             entry steps on, off [on]",
             |p: &mut Parsing, v| {
-                p.args.look.aerial = match v.on_off() {
-                    Ok(on) => {
-                        if on {
-                            p.args.outdoor.haze = Some(1.0);
-                        }
-                        on
-                    }
-                    Err(_) => {
-                        p.args.outdoor.haze = Some(
-                            v.parse_if(|s: &f32| *s >= 1.0, "on, off or a strength of 1 or more")?,
-                        );
-                        true
-                    }
-                };
+                p.args.look.aerial = v.on_off()?;
                 Ok(())
             },
         ),
         Flag::value(
             &["--mist"],
-            "off|dawn|D,F[,B]",
-            "a ground mist on the sky (ADR-0030), on while the aerial perspective is: D per km \
-             at its peak at and under its base, falling by e every F metres over it, the base B \
-             metres over the scene's level (the ruins' first lake, else the hills' base) [0], \
-             the density scaled by the sun's height as the haze is; dawn is 30,8; lit by the \
-             sky and the key light, with no shadow; the menu's mist entry steps off, dawn \
-             [dawn under --source outdoor, else off]",
+            "off|dawn",
+            "a ground mist on the sky (ADR-0030), on while the aerial perspective is: dawn is \
+             30 per km at its peak at and under the scene's level (the ruins' first lake, else \
+             the hills' base), falling by e every 8 metres over it, the density scaled by the \
+             sun's height as the haze is; lit by the sky and the key light, with no shadow; the \
+             menu's mist entry steps off, dawn [dawn under --source outdoor, else off]",
             |p: &mut Parsing, v| {
-                p.args.outdoor.mist = Some(
-                    crate::hud::parse_mist(v.text)
-                        .ok_or_else(|| v.takes("off, dawn or D,F[,B] (D and F over 0)"))?,
-                );
+                p.args.outdoor.mist = Some(v.word(
+                    &[("off", None), ("dawn", Some(crate::hud::DAWN))],
+                    "off or dawn",
+                )?);
                 Ok(())
             },
         ),
@@ -278,13 +262,12 @@ fn media_flags() -> Vec<Flag<Parsing>> {
 }
 
 impl super::Args {
-    /// The media the run starts with: `--aerial S`'s haze, else x1000; `--mist`'s mist, else
-    /// the source's, the dawn mist under `--source outdoor` (the hills, the forest) and none
-    /// under any other; its base over [`Self::mist_level_z`].
+    /// The media the run starts with: `--mist`'s mist, else the source's, the dawn mist under
+    /// `--source outdoor` (the hills, the forest) and none under any other; its base on
+    /// [`Self::mist_level_z`].
     pub(crate) fn media(&self) -> crate::hud::Media {
         let source_mist = self.mode.is_outdoor().then_some(crate::hud::DAWN);
         crate::hud::Media {
-            haze: self.outdoor.haze.unwrap_or(crate::hud::HAZE_PEAK),
             mist: self.outdoor.mist.unwrap_or(source_mist),
             source_mist,
             level_z: self.mist_level_z(),
