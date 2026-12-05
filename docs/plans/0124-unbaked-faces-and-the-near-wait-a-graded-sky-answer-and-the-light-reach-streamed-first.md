@@ -360,9 +360,13 @@ chain answer can be too bright.
     as `gpu_shutdown`'s `Gated` source holds it): a floor under open air with a roof slab's
     chunk above its reach, held back. Before the release the floor's stored sky visibility is
     over 0.5 and its chunk is provisional, so the leak is in the test. After the release the
-    floor's stored sky is 0 before any first bake in the cone that was ready at the release
-    lands. The twin with air where the roof was: the released chunk clears the mark with no
-    job, and the block is bit-identical to the one before.
+    floor's stored sky is 0 no later than the first roof block in the cone lands, and the
+    catch-up counter rose with the cleared counter at 0. This guards the wrong record's
+    replacement, not the order: nothing ready competes in the rig, so it passes with the lead
+    off (amended 2026-12-05; Phase 7 renames it and adds its bite). The order's guard is the
+    CPU test above; end to end it has run 9's reading only. The twin with air where the roof
+    was: the released chunk clears the mark with no job, and the block is bit-identical to
+    the one before.
   - The identity holds: `gpu_queue_reach`'s and `gpu_queue`'s bit-identical tests pass
     unchanged (the end state equals a one-shot bake, wait on or off).
   - Run 9's pose, noisy, a ratio (flags `C` with `parents held`, headless, RTX, the base
@@ -375,6 +379,11 @@ chain answer can be too bright.
     each): the stills at frame 60 and drained differ from the base's by no more than two
     base runs differ from each other, and `in view landed after the first world frame` is no
     later than the base's slowest run. Read beside it: catch-up jobs, which should fall.
+    **Not read as specified (2026-12-05):** in 1 800 frames the columns never turn final and
+    the far band keeps 2 to 3 thousand chunks waiting, so `in view landed` never prints and
+    no catch-up or cleared mark is counted in either binary. The dev's stand-in: the stills'
+    line as written, and `near 0 waiting` minus the first frame. The close review says
+    whether the stand-in is accepted or the poses are re-read to the columns' final frame.
   - If run 9's ratio misses while the CPU and GPU tests hold, the phase lands with its
     reading and Phase 7 goes on. The residue is the backlog entry's, not a stop.
 
@@ -412,6 +421,23 @@ chain answer can be too bright.
     sees a record baked under a false sky. Phase 6b's gated `gpu_queue_reach` test is that
     guard in the gate tier. It must pass under this phase's defaults (near 1, the footprint
     on); if a default moves one of its pins, the pin is restated in the test, not dropped.
+    Its name and doc comment stop claiming the order: it becomes
+    `a_roof_that_arrives_over_a_provisional_floor_replaces_its_sky_record`, and asserts
+    `provisional_requeued` rose and the cleared counter stayed 0 across the release. Its
+    bite, stated in the readings log: with the stamps forced equal (the skip clears every
+    mark) it fails, the floor's sky still over 0.5. No rig with surfaces in the cone is built.
+  - **The source word has one decoder.** Phase 3 moved the word to the moments' w over 32
+    (`pair.wgsl`, `source_fraction`); two test decoders still multiply by 16:
+    `gpu_sun.rs`'s `source_of` and `apps/flythrough/tests/support/defects.rs`'s. Under them
+    `own summary` (3) reads 2 and `no value` (5) reads 3, which is the whole of
+    `gpu_sun::a_face_with_no_record_reads_its_own_summary_or_the_column`'s failure (stale
+    test, no shader change). `svet_render::debug` exports the decoder and the word constants,
+    its divisor checked against the shader in `layout_tests.rs`; `run/no_record.rs`, `gpu_sun.rs`
+    and `support/defects.rs` call it and their copies go; `SOURCE_NAMES` names all twelve
+    words. Exact: that `gpu_sun` test passes with its claim and bars unchanged (every read
+    pixel `own summary`, the mean within 10 % of the summary). If its second bar then fails,
+    stop: to the architect. Run every `gpu_*` binary that calls `support::defects::source_of`
+    and list in the readings log each test whose result or printed table moved.
     The soak test `the_underground_eye_streamed` stays as it is, and its causal form stays
     the backlog's.
   - Goldens that move are re-blessed on lavapipe, each named with the reason in the readings
@@ -518,6 +544,8 @@ readings log. The dated sections at the end of this plan are from before this ru
 |---|---|---|---|
 | 2026-12-04 | architect | 6 | Closed with the owner's picks; run 9 named as provisional sky bakes, run 10 as the exposure ceiling the owner has since removed. |
 | 2026-12-04 | architect | 6b (new) | A catch-up whose column tops did not move is dropped, and a due one in view bakes ahead of the first bakes; the column wait stays off. |
+| 2026-12-05 | architect | 6b | Done-when 3 restated to what the roof test guards (the record's replacement); the order stays the CPU test's. The outdoor poses' unread lines are named for the close. |
+| 2026-12-05 | architect | 7 | Takes the roof test's rename and bite, and the stale source-word decoders behind the inherited `gpu_sun` failure (Phase 3's change to w over 32). |
 | 2026-12-04 | architect | 7 | Names the picked defaults (`full_first` follows `DEFAULT_NEAR`), the arms' expiry rule of 2026-12-04, and Phase 6b's gated test as the guard for wrong baked records. |
 
 ## Implementation log
