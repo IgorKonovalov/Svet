@@ -24,8 +24,9 @@
 //
 // Which change: the working tree against HEAD (unstaged, staged and untracked files), the
 // unit a dev agent gates before its phase commit. With no working-tree change the last commit
-// (HEAD~1..HEAD) is taken instead. `--since <rev>` adds the commits since the merge base with
-// <rev> (`--since main` is a lane's whole branch, for its tip gate).
+// (HEAD~1..HEAD) is taken instead, or nothing where HEAD has no parent (a shallow clone).
+// `--since <rev>` adds the commits since the merge base with <rev> (`--since main` is a lane's
+// whole branch, for its tip gate).
 //
 // Which packages: a file under a package's directory selects that package. A file that changes
 // what every crate builds or runs (the root Cargo.toml, Cargo.lock, the toolchain, the nextest
@@ -481,6 +482,19 @@ export function buildCommand({ metadata, files, profile = "quick", binaries, pic
   return { args, notes };
 }
 
+// The last commit's files, for a clean working tree. A shallow clone (CI's checkout) or a root
+// commit has no HEAD~1, so it takes no files instead of failing.
+export function lastCommit(root = ROOT) {
+  const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    git("rev-parse", "--verify", "--quiet", "HEAD~1^{commit}");
+  } catch {
+    return { files: new Set(), described: "nothing: HEAD has no parent here (a shallow clone or a root commit)", range: ["HEAD"] };
+  }
+  const files = new Set(git("diff", "--name-only", "HEAD~1", "HEAD").split("\n").filter(Boolean));
+  return { files, described: "the last commit (the working tree is clean)", range: ["HEAD~1", "HEAD"] };
+}
+
 // The gpu targets the change picks: those whose own files name a public item the diff over
 // `range` touched in a package's `src/`, and those the path map gives.
 function pickBinaries(metadata, files, range, root = ROOT) {
@@ -607,11 +621,7 @@ function main(argv) {
     described += ` and the commits since ${base.slice(0, 7)} (merge base with ${since})`;
     range = [base];
   }
-  if (files.size === 0) {
-    files = new Set(git("diff", "--name-only", "HEAD~1", "HEAD"));
-    described = "the last commit (the working tree is clean)";
-    range = ["HEAD~1", "HEAD"];
-  }
+  if (files.size === 0) ({ files, described, range } = lastCommit());
   console.error(`test-changed: ${files.size} changed file(s), ${described}`);
 
   const picked = binaries ? pickBinaries(metadata, files, range) : [];

@@ -49,6 +49,8 @@ pub(super) enum Done {
         restored: bool,
         /// The caller's hook's result on it ([`Streamer::set_prep`]), if one is set.
         prepared: Option<Prepared>,
+        /// Its take ordinal ([`Queue::full_taken`] as the worker took the job).
+        taken: u64,
     },
     /// Mips for a LOD-only load; `generated` when the full chunk came from the source.
     Lod {
@@ -94,6 +96,9 @@ pub(super) struct Queue {
     /// Clip chunks to generate, sorted descending by key, taken after every load.
     pub(super) clip: Vec<ClipKey>,
     pub(super) shutdown: bool,
+    /// The full jobs taken since the streamer started: a worker counts each one as it pops
+    /// it, under this lock, so the n-th full job taken carries ordinal n (the first is 1).
+    pub(super) full_taken: u64,
 }
 
 pub(super) struct Shared {
@@ -115,7 +120,8 @@ pub(super) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 enum Work {
-    Load(Key),
+    /// A load, with its take ordinal when it is a full one (0 for a LOD load).
+    Load(Key, u64),
     Spill(SpillJob),
     Demote(DemoteJob),
     Overlay(OverlayJob),
@@ -188,7 +194,13 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
                     break Work::Overlay(job);
                 }
                 if let Some(job) = q.jobs.pop() {
-                    break Work::Load(job.key);
+                    let taken = if job.key.tier == Tier::Full {
+                        q.full_taken += 1;
+                        q.full_taken
+                    } else {
+                        0
+                    };
+                    break Work::Load(job.key, taken);
                 }
                 if let Some(key) = q.clip.pop() {
                     break Work::Clip(key.at);
@@ -197,10 +209,10 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
             }
         };
         let r = std::panic::catch_unwind(AssertUnwindSafe(|| match work {
-            Work::Load(key) if key.tier == Tier::Full => {
-                prepare(shared, load_full(shared, source, key.coord))
+            Work::Load(key, taken) if key.tier == Tier::Full => {
+                prepare(shared, load_full(shared, source, key.coord, taken))
             }
-            Work::Load(key) => load_lod(shared, source, key.coord),
+            Work::Load(key, _) => load_lod(shared, source, key.coord),
             Work::Spill(job) => spill(shared, job),
             Work::Demote(DemoteJob { coord, chunk }) => Done::Demoted {
                 coord,
@@ -272,8 +284,14 @@ fn read_spill(
     }
 }
 
-/// Loads `coord` full from persistence if it is there, else from the source.
-fn load_full<S: WorldSource + ?Sized>(shared: &Shared, source: &S, coord: ChunkCoord) -> Done {
+/// Loads `coord` full from persistence if it is there, else from the source; `taken` is the
+/// job's take ordinal.
+fn load_full<S: WorldSource + ?Sized>(
+    shared: &Shared,
+    source: &S,
+    coord: ChunkCoord,
+    taken: u64,
+) -> Done {
     match find_persisted(shared, coord, false) {
         Some(Found::Ram(chunk)) => {
             crate::store::write(&chunk).mark_all_dirty();
@@ -282,6 +300,7 @@ fn load_full<S: WorldSource + ?Sized>(shared: &Shared, source: &S, coord: ChunkC
                 chunk,
                 restored: true,
                 prepared: None,
+                taken,
             }
         }
         Some(Found::File(path)) => match read_spill(shared, coord, &path) {
@@ -294,6 +313,7 @@ fn load_full<S: WorldSource + ?Sized>(shared: &Shared, source: &S, coord: ChunkC
                     chunk: Arc::new(RwLock::new(chunk)),
                     restored: true,
                     prepared: None,
+                    taken,
                 }
             }
             Err(kind) => Done::LoadFailed { coord, kind },
@@ -306,6 +326,7 @@ fn load_full<S: WorldSource + ?Sized>(shared: &Shared, source: &S, coord: ChunkC
                 chunk: Arc::new(RwLock::new(chunk)),
                 restored: false,
                 prepared: None,
+                taken,
             }
         }
     }

@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0134.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0135.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -35,23 +35,23 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0118](0118-the-inspector-app-beside-the-fly-through-and-the-window-trimmed-to-a-glance-row.md) | The inspector app beside the fly-through over a loopback line protocol, and the window trimmed to a glance row | approved 12-01 | M7, ADR-0093. Refreshed after 0091; owner Qs 5-7 answered 12-01. |
 | [0120](0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md) | The castle rebuilt under the sun: a Gothic church lit through self-lit glass in a crusader fortress, on the hills | approved 12-01 | M7, no ADR. `apps/castle`. World lane after 0114 P1-2. |
 | [0123](0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md) | Terrain primitives: gradient noise and a curve, erosion in `apps/`, the canyon, then mountains | approved 12-02 | M10, ADR-0102 (proposed). 1.5 km relief; Part B after 0033's render half and 0035 5a. |
-| [0124](0124-unbaked-faces-and-the-near-wait-a-graded-sky-answer-and-the-light-reach-streamed-first.md) | Unbaked faces and the near wait: a graded sky answer with no record, the light reach streamed first | approved | M10, ADR-0103, ADR-0104 (proposed). Approved 2026-12-02; after 0125 and its amend pass (0125 Q7). |
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | M10. Look track after 0115 P3-5; both arms (Q2 a). |
-| [0129](0129-an-engine-runtime-layer-out-of-the-testbed-the-streaming-radius-the-queue-step-the-start-up-stages-and-the-entity-pool.md) | An engine runtime layer out of the testbed: `svet-runtime` | approved 12-03 | ADR-0107 (proposed), on ADR-0106. After 0124, once ADR-0106 is accepted. |
-| [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). After 0124, beside 0129. |
-| [0132](0132-the-worlds-writer-and-a-change-cursor-per-reader-sustained-fast-flight-without-a-pile-up.md) | The world's writer and a change cursor per reader: fast flight without a pile-up | approved | ADR-0106 (proposed). After 0126/0128/0130, beside 0124; 0129 waits on it; before 0033's render half via 0129. |
-| [0133](0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md) | The removals: the light history, the field look, unread GPU work, the bake slice, exposure limits | approved 12-04 | ADR-0109 (proposed). After 0124, before 0131 P2; P7 after the exposure chore. |
+| [0129](0129-an-engine-runtime-layer-out-of-the-testbed-the-streaming-radius-the-queue-step-the-start-up-stages-and-the-entity-pool.md) | An engine runtime layer out of the testbed: `svet-runtime` | approved 12-03 | ADR-0107 (proposed), on ADR-0106. Once ADR-0106 is accepted. |
+| [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). Beside 0129; P2 after 0133 P6. |
+| [0132](0132-the-worlds-writer-and-a-change-cursor-per-reader-sustained-fast-flight-without-a-pile-up.md) | The world's writer and a change cursor per reader: fast flight without a pile-up | approved | ADR-0106 (proposed). After 0126/0128/0130; 0129 waits on it; before 0033's render half via 0129. |
+| [0133](0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md) | The removals: the light history, the field look, unread GPU work, the bake slice, exposure limits | approved 12-04 | ADR-0109 (proposed). Before 0131 P2; P7 after the exposure chore. |
+| [0134](0134-the-far-key-horizons-lift-on-stepped-walls.md) | The far key horizon's lift on stepped walls | approved 12-05 | Chore-sized, no ADR. Black lines on stepped canyon walls under `KeyFar::Column`; merges before 0133 P1's control set. |
 <!-- roster:end -->
 
 ## Sequence
 
-The current order, as of 2026-12-04. A new sequence replaces this one; the earlier ones and the
+The current order, as of 2026-12-05. A new sequence replaces this one; the earlier ones and the
 reasons an order changed are in `git log -p` on this file (the last full set is at `56022a4a`).
 The look track takes the GPU lock and the owner's windows, so it runs one plan at a time; the
 others are mostly headless and run beside it.
 
-1. **Now:** 0132 (Phases 1 to 4 beside 0124, its wide move after 0124 merges) and 0124.
-2. **After 0124:** 0131, beside 0129. **After 0132 closes:** 0129. 0033's brief 0 (march
+1. **Now:** 0132 (its wide move, now that 0124 has closed) and 0133.
+2. **Next:** 0131 (its Phase 2 after 0133's Phase 6), beside 0129. **After 0132 closes:** 0129. 0033's brief 0 (march
    against raster) starts when 0132 merges, beside 0129.
 3. **Look track (serial, M10):** 0035 brief 5a → 0033's render half (the briefs brief 0's pick
    keeps, after 0129; the plan is rewritten once after that pick, owner 2026-12-04) → 0034 →

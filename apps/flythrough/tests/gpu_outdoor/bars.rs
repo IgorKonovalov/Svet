@@ -57,7 +57,7 @@ fn the_sky_ray_runs_only_where_stale() {
             let c = (h / 2) * w + w / 2;
             let m = svet_render::debug::read_rgba16f(&q.device, &q.queue, svet_render::debug::moments(&q.frame));
             let p = svet_render::debug::read_rgba16f(&q.device, &q.queue, svet_render::debug::visibility_pair(&q.frame));
-            let word = support::defects::source_of(m[c][3]);
+            let word = support::defects::source_word(m[c][3]);
             (n, a[c][1], word, p[c])
         };
         let rest: Vec<_> = (0..MEAN_FRAMES).map(|_| cast(&mut q)).collect();
@@ -66,7 +66,7 @@ fn the_sky_ray_runs_only_where_stale() {
         let old = rest.iter().map(|r| f64::from(r.1)).sum::<f64>() / MEAN_FRAMES as f64;
         println!(
             "sky rays {rays}: at rest the centre stored g {rest_g:.3}, source {}",
-            support::defects::SOURCE_NAMES[usize::from(rest_word).min(6)]
+            support::defects::SOURCE_NAMES[support::defects::source_slot(rest_word)]
         );
         println!("sky rays {rays}: settled in {settled} steps; at rest {at_rest:?} pixels cast");
         assert!(at_rest.iter().all(|&n| n == 0), "sky rays {rays}: {at_rest:?} at rest");
@@ -89,7 +89,7 @@ fn the_sky_ray_runs_only_where_stale() {
             word_at.push(word);
             words.push(format!(
                 "{f}:{}:pair {:.3}/{:.3}/{}",
-                support::defects::SOURCE_NAMES[usize::from(word).min(6)],
+                support::defects::SOURCE_NAMES[support::defects::source_slot(word)],
                 pair[0],
                 pair[2],
                 pair[3]
