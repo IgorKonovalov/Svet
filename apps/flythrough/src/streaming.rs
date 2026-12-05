@@ -183,86 +183,6 @@ pub(crate) struct Stream {
     pub(crate) stats: Option<svet_world::stream::StreamStats>,
     /// The exit's `streaming:` lines' readings.
     pub(crate) tally: ExitTally,
-    /// The near chunks' light footprint watched over the loads ([`ReachWatch`]), once loading
-    /// sets it.
-    pub(crate) reach: Option<ReachWatch>,
-}
-
-/// The near chunks' light footprint around a chunk (ADR-0104), watched over the full loads as
-/// [`Stream::track`] takes them, in their arrival order: the ordinal of the full load that
-/// made it whole. A load's arrival is the order the polls hand the loads over, not the order
-/// the workers finished them inside one poll's batch. Beside it, the take order
-/// (`StreamEvents::taken`): the largest take ordinal over the footprint's loads and those of the
-/// outside loads that arrived before it was whole. On a fresh queue where each footprint chunk
-/// loads once, a largest ordinal equal to the footprint's count means the workers took the
-/// footprint's jobs first, every one before any outside job.
-pub(crate) struct ReachWatch {
-    center: ChunkCoord,
-    footprint: svet_world::stream::Footprint,
-    left: std::collections::HashSet<ChunkCoord>,
-    chunks: usize,
-    full_loads: u64,
-    taken_max: u64,
-    outside: Vec<u64>,
-    pub(crate) whole_at: Option<u64>,
-}
-
-impl ReachWatch {
-    /// The footprint `f` around `center`, every chunk owed.
-    pub(crate) fn new(center: ChunkCoord, f: svet_world::stream::Footprint) -> Self {
-        let r = f.half + f.reach + 1;
-        let left: std::collections::HashSet<ChunkCoord> = (-r..=r)
-            .flat_map(|x| (-r..=r).flat_map(move |y| (-r..=r).map(move |z| [x, y, z])))
-            .filter(|&o| f.contains(o))
-            .map(|o| ChunkCoord([0, 1, 2].map(|k| center.0[k] + o[k])))
-            .collect();
-        Self {
-            center,
-            footprint: f,
-            chunks: left.len(),
-            left,
-            full_loads: 0,
-            taken_max: 0,
-            outside: Vec::new(),
-            whole_at: None,
-        }
-    }
-
-    /// Takes the next full load `c`, which a worker took at ordinal `taken`; the lines the
-    /// load that makes the footprint whole prints.
-    fn take(&mut self, c: ChunkCoord, taken: u64, now_ms: f64) -> Option<String> {
-        self.full_loads += 1;
-        if self.whole_at.is_some() {
-            return None;
-        }
-        let o = [0, 1, 2].map(|k| c.0[k] - self.center.0[k]);
-        if !self.footprint.contains(o) {
-            self.outside.push(taken);
-            return None;
-        }
-        self.taken_max = self.taken_max.max(taken);
-        if !self.left.remove(&c) || !self.left.is_empty() {
-            return None;
-        }
-        self.whole_at = Some(self.full_loads);
-        let n = self.chunks as u64;
-        let early = self.outside.iter().filter(|&&t| t <= n).count();
-        let span = match (self.outside.iter().min(), self.outside.iter().max()) {
-            (Some(lo), Some(hi)) => format!(", taken at {lo}..{hi}"),
-            _ => String::new(),
-        };
-        Some(format!(
-            "streamer: the near chunks' light footprint ({} chunks: within {} of chunk {:?}, light reach {}) whole at full load {}, {now_ms:.0} ms since the start\n\
-             streamer: the footprint's take order: its loads taken at ordinals up to {}, the last to complete taken at {taken}; {} outside loads completed before it{span}, {early} of them taken at or under {n}",
-            self.chunks,
-            self.footprint.half,
-            self.center.0,
-            self.footprint.reach,
-            self.full_loads,
-            self.taken_max,
-            self.outside.len(),
-        ))
-    }
 }
 
 /// The seconds after the first world frame at which [`ExitTally`] reads the fill.
@@ -399,7 +319,6 @@ impl Stream {
             images,
             stats: None,
             tally: ExitTally::default(),
-            reach: None,
         }
     }
 
@@ -409,11 +328,8 @@ impl Stream {
         let tick = self.streamer.ticks();
         let now_ms = self.tick_ms.last().copied().unwrap_or(0.0);
         let full = ev.loaded.iter().filter(|(_, t)| *t == Tier::Full);
-        for ((&(c, _), &lat), &taken) in full.zip(&ev.latency_ticks).zip(&ev.taken) {
+        for (&(c, _), &lat) in full.zip(&ev.latency_ticks) {
             self.awaiting.insert(c, tick.saturating_sub(u64::from(lat)));
-            if let Some(line) = self.reach.as_mut().and_then(|w| w.take(c, taken, now_ms)) {
-                println!("{line}");
-            }
         }
         let tick_ms = &self.tick_ms;
         let latency = &mut self.latency_ms;

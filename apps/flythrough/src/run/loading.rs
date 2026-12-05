@@ -609,15 +609,6 @@ impl Run {
             return self.enter_pre_roll(gfx, l);
         };
         let mirror = &mut gfx.mirror;
-        if stream.reach.is_none() {
-            stream.reach = Some(crate::streaming::ReachWatch::new(
-                self.spawn.chunk(),
-                svet_world::stream::Footprint {
-                    half: self.args.bake.near,
-                    reach: self.args.light.radius(),
-                },
-            ));
-        }
         stream.streamer.update(&[self.spawn]);
         stream.tick_ms.push(ms_since(self.start));
         let ev = stream.streamer.poll(&self.world);
