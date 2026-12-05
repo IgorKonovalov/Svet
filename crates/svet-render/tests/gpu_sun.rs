@@ -1388,8 +1388,9 @@ fn caught_up_queue(
 /// chunk's reach and inside its columns), the slab's chunk (1, 1, 3) held back from the world
 /// and so from the mirror. With the column wait off the floor chunk (1, 1, 0) bakes before the
 /// slab arrives, its block provisional; once the slab's chunk is inserted and mirrored, the
-/// queue re-bakes it once, and its record then equals bit for bit the same world's baked with
-/// the wait on and the slab present from the start. The provisional block's `+z` visibility
+/// queue re-bakes it once (its stored block changes once after the arrival), and its record
+/// then equals bit for bit the same world's baked with the wait on and the slab present from
+/// the start. The provisional block's `+z` visibility
 /// under the slab is printed (the leak the catch-up closes).
 #[test]
 fn a_provisional_bake_is_caught_up() {
@@ -1435,21 +1436,25 @@ fn a_provisional_bake_is_caught_up() {
     let slab_chunk = slab_chunk.read().expect("lock").clone();
     let mut provisional = None;
     let mut arrived = None;
-    let (mut due, mut was_due, mut requeued) = (0u32, false, 0u64);
+    // The floor's re-bakes after the slab's arrival: each step whose stored block differs from
+    // the step before's. A due catch-up in view opens and lands inside one step (ADR-0103's
+    // amendment of 2026-12-04), so the due mark and the job may never show between steps.
+    let (mut due, mut last, mut requeued) = (0u32, None::<Vec<u32>>, 0u64);
     let (_, got) = caught_up_queue(&device, &queue, &held, extent, false, |i, _, f| {
         let q = f.light().bake_queue().expect("the queue");
         let tracks = q.tracks(floor);
         if arrived.is_none() {
             if tracks.contains(&"provisional") {
                 provisional = f.light().store().block_words(floor).map(<[u32]>::to_vec);
+                last.clone_from(&provisional);
                 held.store().insert(high, slab_chunk.clone());
                 arrived = Some(i);
             }
             return false;
         }
-        let is_due = tracks.contains(&"provisional_due");
-        due += u32::from(is_due && !was_due);
-        was_due = is_due;
+        let now = f.light().store().block_words(floor).map(<[u32]>::to_vec);
+        due += u32::from(now.is_some() && last.is_some() && now != last);
+        last = now;
         requeued = q.stats().provisional_requeued;
         due > 0
             && !tracks
@@ -1477,7 +1482,7 @@ fn a_provisional_bake_is_caught_up() {
         up_visibility_under(&got, slab),
         up_visibility_under(&want, slab),
     );
-    assert_eq!(due, 1, "one catch-up of the floor");
+    assert_eq!(due, 1, "one re-bake of the floor after the arrival");
     assert_eq!(got, want, "the end state is the wait's");
 }
 

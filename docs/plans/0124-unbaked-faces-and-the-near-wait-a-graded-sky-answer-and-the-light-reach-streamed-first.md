@@ -533,8 +533,8 @@ readings log. The dated sections at the end of this plan are from before this ru
 | 3: the sky chain and the graded horizon as arms | dev | done (exploration, under the amendment of 2026-12-04); candidate by the rule: `parents held`; floor stop not fired; the landing bar and the held-change line read over, to the architect; deviations in Notes | 52a14043 |
 | 4: the light reach streamed first, the loading screen | dev | done but one reading over its bar: with the footprint the G2 runs read it whole at full load 2 048 to 2 052 (bar 2 041; FS 2 034 to 2 040), to the architect; deviations in Notes | 5c90fa4c |
 | 5: the near set at Chebyshev 1, and the flight | dev | done (exploration); K(near 1) on fast starts 1 203 (G2), 1 205 and 1 196 (FS) against 1 255, take max 1 191 in all six; every timed run loaded; deviations in Notes | 29bdc56a |
-| 6: the owner's window | human | done 2026-12-04; picks: `parents held`, near 1, footprint on, full-first 1, `--coarse` default; runs 9 (castle nave too bright) and 10 (streamed cave too dark) named wrong, to the architect | committed with this row |
-| 6b: catch-ups that change nothing go, the rest first in view | dev | not started | |
+| 6: the owner's window | human | done 2026-12-04; picks: `parents held`, near 1, footprint on, full-first 1, `--coarse` default; runs 9 (castle nave too bright) and 10 (streamed cave too dark) named wrong, to the architect | f8a56915 |
+| 6b: catch-ups that change nothing go, the rest first in view | dev | done; run 9: first still under .01 at frame 300 in 3 of 3 against the base's 8 999, 8 999 and none; roof test does not bite on the order; one inherited `gpu_sun` failure; deviations in Notes | committed with this row |
 | 7: the picks as defaults, tests and docs | dev | not started | |
 
 ### Notes
@@ -640,6 +640,18 @@ Readings: [`logs/0124.md`](logs/0124.md).
 
 - After Phase 6 (the orchestrator's ask): runs 9 and 10 read headless per sky arm, the column
   wait and `--sky off` (readings log, "Runs 9 and 10 read headless"). No code changed.
+- Phase 6b deviations: the stamp is a hash of the footprint's column versions (each a hash of the
+  column's flushed texels), not a summed change count; files beyond the list: `gpu_world/mod.rs`,
+  `bake/queue/shadow.rs`, `run/queue.rs`, `run/loading/pre_roll.rs` (the `cleared` count), and
+  `crates/svet-render/tests/gpu_sun.rs`. `a_provisional_bake_is_caught_up` counts the floor's
+  re-bake by its stored block changing, not by its due track (a due catch-up in view opens and
+  lands inside one step); claim and bar unchanged, 1 on tip and base form. The roof test of
+  done-when 3 passes on the base form too (no ready first bake competes in its rig): it guards the
+  floor's record, not the order. `gpu_sun`'s `a_face_with_no_record_reads_its_own_summary_or_the_column`
+  fails on tip and base form (inherited). `check-budgets.mjs` is not on this branch. The castle
+  reading ran plain binaries with a private shader cache and no `--profiler-dump`; the outdoor
+  poses never reach `in view 0 waiting` in 1 800 frames, so that line is not read. Every reading
+  loaded.
 
 ### Close triggers
 

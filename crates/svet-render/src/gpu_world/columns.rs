@@ -326,6 +326,12 @@ pub(super) fn tile_top(texels: &[i32; SHEET_CELLS]) -> i32 {
 }
 
 impl super::GpuWorld {
+    /// The version of chunk column `(cx, cy)`'s tops in the column map: a hash of its texels
+    /// as last written, 0 (unknown) while a change waits for the next sync's write.
+    pub(crate) fn column_version(&self, cx: i32, cy: i32) -> u64 {
+        self.columns.version([cx, cy])
+    }
+
     /// Sets `coord`'s column sheet from what its upload wrote: `chunk`'s bricks for a full
     /// chunk, else the level-1 mips of `src`.
     /// `sheet`, when given, is the full chunk's sheet made with its slot image

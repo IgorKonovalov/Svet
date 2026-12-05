@@ -715,12 +715,6 @@ impl GpuWorld {
         self.columns.lowest_top([cx, cy], min..min + size)
     }
 
-    /// The version of chunk column `(cx, cy)`'s tops in the column map: a hash of its texels
-    /// as last written, 0 (unknown) while a change waits for the next sync's write.
-    pub(crate) fn column_version(&self, cx: i32, cy: i32) -> u64 {
-        self.columns.version([cx, cy])
-    }
-
     /// Whether chunk column `(cx, cy)` is final: no chunk of it within the window waits to
     /// upload, and each one `wanted` names (the streamer holds or will hold it) is mirrored.
     pub(crate) fn column_final(
