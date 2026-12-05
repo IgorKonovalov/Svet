@@ -1,19 +1,17 @@
 # 0129: An engine runtime layer out of the testbed: the streaming radius, the queue's step, the start-up stages and the entity pool in `svet-runtime`
 
-> **Status:** in-progress (approved by the owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
-> Plan 0124, once ADR-0106 is accepted; Q4 (a): ADR-0107's `svet-runtime` crate). Drafted
-> 2026-12-03 by the backlog review.
+> **Status:** done (2026-12-05). Close review clean: the policy moved into `svet-runtime` with the radius fault fixed; the streaming scopes unmoved (loaded), the quiet start-up pair owed.
 > **Created:** 2026-12-03, from the backlog's "An engine runtime layer out of the testbed"
 > (`docs/reviews/2026-12-02-codebase-health.md` section 2; owner, 2026-12-02: a plan of its own),
 > with "The mirror pressure's record term misleads", Plan 0044's leftover on `RadiusRule` as an
 > engine type, and the fixed-step tick of "Work off the render thread".
 > **Milestone:** cross-cutting (the first consumer's hand-off; `docs/roadmap.md`, "The first
 > consumer's needs, mapped").
-> **Related ADRs:** [ADR-0107](../adrs/0107-the-engines-run-time-policy-lives-in-a-svet-runtime-crate-of-parts-the-game-calls-from-its-own-loop.md)
-> (proposed with this plan), ADR-0106 (the world's write capability and change feed, drafted in
-> parallel; this plan builds on it), [ADR-0059](../adrs/0059-loading-runs-as-time-sliced-steps-on-the-apps-frame-loop-behind-an-engine-loading-frame.md)
-> (start-up as steps), [ADR-0013](../adrs/0013-mirror-reserves-its-vram-budget-up-front.md) (the
-> mirror's pressure), [ADR-0089](../adrs/0089-the-streamed-mirrors-sync-takes-a-6-ms-budget-a-frame-on-top-of-the-workers-slot-image.md)
+> **Related ADRs:** [ADR-0107](../../adrs/0107-the-engines-run-time-policy-lives-in-a-svet-runtime-crate-of-parts-the-game-calls-from-its-own-loop.md)
+> (accepted at the close, with an Outcome), ADR-0106 (the world's write capability and change feed, drafted in
+> parallel; this plan builds on it), [ADR-0059](../../adrs/0059-loading-runs-as-time-sliced-steps-on-the-apps-frame-loop-behind-an-engine-loading-frame.md)
+> (start-up as steps), [ADR-0013](../../adrs/0013-mirror-reserves-its-vram-budget-up-front.md) (the
+> mirror's pressure), [ADR-0089](../../adrs/0089-the-streamed-mirrors-sync-takes-a-6-ms-budget-a-frame-on-top-of-the-workers-slot-image.md)
 > (the sync budget), ADR-0104 (the priority footprint, Plan 0124).
 > **Runs:** where the owner placed it (2026-12-02, 2026-12-03): after Plan 0124, before Plan
 > 0033's render half, and after ADR-0106 is accepted. Drafted on pre-0125 code (main
@@ -214,7 +212,7 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
 
 ## Implementation log
 
-> Written by `dev`. Readings and resume notes go to [`docs/plans/logs/0129.md`](logs/0129.md).
+> Written by `dev`. Readings and resume notes go to [`docs/plans/logs/0129.md`](../logs/0129.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
@@ -284,7 +282,8 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
     code against `check-guide-examples.mjs`'s cap of 60 for a quote (and the script's test holds
     every quote to its `EXAMPLES` list). "The runtime's parts" names the file and walks its
     frame in prose; the test runs it. Owner's pick: (a) leave it so (recommended: no gate
-    moves), or (b) a cap of 85 for this example and the quote. The example uses `streaming`,
+    moves), or (b) a cap of 85 for this example and the quote. Taken at the close (2026-12-05):
+    (a), on the recommendation; the owner may change it. The example uses `streaming`,
     `light` and `tick`; `startup::Stages` and `entity_pool` are in the section's prose. The
     example's 93 lines take the crate's code-lines count to 633, so `budgets.json`'s cap for
     `svet-runtime` reads 633 (dated, owner to confirm).
@@ -296,6 +295,13 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
 
 ### Close triggers
 
+Close review 2026-12-05 (fresh session) on the merge with main `213c640a`: gate tier, CI's
+clippy line and `ci-cheap.mjs` in the readings log, "Close review". Net code +451 lines
+(`apps/flythrough` -182, `svet-runtime` +633 with the 93-line example), tests +515, no flag,
+settings row or WGSL line added. The 540 cap owner-confirmed; 633 owner to confirm.
+
 ## Followups
 
-- ADR-0107 accepted at the close.
+- ADR-0107 accepted with an Outcome.
+- `docs/backlog.md`, "Plan 0129's leftovers": the quiet RTX start-up pair, `MirrorPool::queue`.
+- Unpicked arms for the next close here: none added.

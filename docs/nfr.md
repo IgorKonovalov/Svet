@@ -41,7 +41,7 @@ fly-through's exit `frames:` line (`flythrough --headless --source outdoor|cave 
 
 | Floor line | ms | RTX 3080 Laptop (dev reference) | RADV RENOIR (below the floor's class; Portable where said) |
 |---|---|---|---|
-| Streaming, upload, light extraction (CPU and copies) | 1.0 | p50 met 0.038 ms, p99 missed 22.5-32.9 ms (d20bf31); `update + poll + sync` p99 at most 16.6 ms on the tester's cave bench: met 12.0 ms (0ba10948) | not read against the line; the cave bench 13.9 ms at Portable (c3f71262) |
+| Streaming, upload, light extraction (CPU and copies) | 1.0 | p50 met 0.038 ms, p99 missed 22.5-32.9 ms (d20bf31); `update + poll + sync` p99 at most 16.6 ms on the tester's cave bench: met 12.0 ms (0ba10948); unmoved by Plan 0129, within the spread (fbb33f12, loaded) | not read against the line; the cave bench 13.9 ms at Portable (c3f71262) |
 | Primary rays (DDA, full detail + LOD) | 3.0 | met, inside a 6.7 ms forest frame (f8cbcb2d) | missed 10.7-21.9 ms outdoors (f8cbcb2d) |
 | Lighting (direct, the list lights' shadow rays, the baked read) | 4.0 | met 3.0-3.4 ms, the forest at 15:00 (b46cb3eb, loaded) | missed 17.4 ms forest, 5.1 under the disc penumbra (91003891); hills met 1.6-2.1 ms (2026-11-23, the readings file) |
 | Denoise (temporal + spatial) | 2.0 | missed 3.1-3.3 ms at the full lighting tier (03b00ab); the default half tier: the readings file | not read against the line |

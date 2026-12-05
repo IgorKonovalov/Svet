@@ -14,7 +14,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 <!-- roster:begin cap=320 -->
 | Plan | Title | Status | Live constraint |
 |------|-------|--------|-----------------|
-| [0033](0033-far-field-clipmap-to-a-kilometre.md) | The far field: a clipmap of three coarse chunk levels to about 1 km | approved | M10, ADR-0028, ADR-0095 (proposed). World half on main 12-01; brief 0 (march vs raster) when 0132 merges, beside 0129; later briefs after 0129 (owner 12-04). |
+| [0033](0033-far-field-clipmap-to-a-kilometre.md) | The far field: a clipmap of three coarse chunk levels to about 1 km | approved | M10, ADR-0028, ADR-0095 (proposed). World half on main 12-01; brief 0 (march vs raster) now; later briefs after it (0129 closed 12-05; owner 12-04). |
 | [0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md) | Liquid surfaces: analytic waves, traced reflection and refraction, absorption under the surface | approved | M10, ADR-0029 (proposed). Re-read 2026-11-17 (the reflected hit reads 0086's baked sky). After Plan 0033. |
 | [0035](0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md) | Aerial perspective over the near and far field, and volumetric clouds that shadow the ground | in-progress | M10, ADR-0030 (proposed). Brief 5 set passed by the owner 12-05: 5f, part review, merge, 5g on main. Clouds after 0127. |
 | [0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) | Weather: rain, snow, wind, wet surfaces and snow cover, lightning | approved | M10, ADR-0031 (proposed). Re-read 2026-11-17, questions answered. After Plan 0037. |
@@ -36,11 +36,10 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0120](0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md) | The castle rebuilt under the sun: a Gothic church lit through self-lit glass in a crusader fortress, on the hills | approved 12-01 | M7, no ADR. `apps/castle`. World lane after 0114 P1-2. |
 | [0123](0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md) | Terrain primitives: gradient noise and a curve, erosion in `apps/`, the canyon, then mountains | approved 12-02 | M10, ADR-0102, 0110. Part A on main 12-05; Part B after 0033's render half and 0035 5a. |
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | M10. Look track after 0115 P3-5; both arms (Q2 a). |
-| [0129](0129-an-engine-runtime-layer-out-of-the-testbed-the-streaming-radius-the-queue-step-the-start-up-stages-and-the-entity-pool.md) | An engine runtime layer out of the testbed: `svet-runtime` | approved 12-03 | ADR-0107 (proposed), on ADR-0106 (accepted 12-05). Ready when 0132 merges. |
-| [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). Beside 0129; P2 after 0133 P6. |
+| [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). P2 after 0133 P6. |
 | [0133](0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md) | The removals: the light history, the field look, unread GPU work, the bake slice, exposure limits | approved 12-04 | ADR-0109 (proposed). Before 0131 P2; P7 after the exposure chore. |
 | [0134](0134-the-far-key-horizons-lift-on-stepped-walls.md) | The far key horizon's lift on stepped walls | approved 12-05 | Chore-sized, no ADR. Black lines on stepped canyon walls under `KeyFar::Column`; merges before 0133 P1's control set. |
-| [0135](0135-generation-that-keeps-up-with-fast-flight.md) | Generation that keeps up with fast flight | approved 12-05 | ADR-0111 (proposed). After 0132 merges, beside 0129; does not move 0033. P1 a reading that picks P2's arm. |
+| [0135](0135-generation-that-keeps-up-with-fast-flight.md) | Generation that keeps up with fast flight | approved 12-05 | ADR-0111 (proposed). Does not move 0033. P1 a reading that picks P2's arm. |
 <!-- roster:end -->
 
 ## Sequence
@@ -51,13 +50,13 @@ The look track takes the GPU lock and the owner's windows, so it runs one plan a
 others are mostly headless and run beside it.
 
 1. **Now:** 0133; 0132 closed 2026-12-05 (ADR-0106 accepted).
-2. **Next:** 0131 (its Phase 2 after 0133's Phase 6), beside 0129. **Now that 0132 has closed:** 0129. 0033's brief 0 (march
-   against raster) starts when 0132 merges, beside 0129. 0135 (fast flight's generation) runs
-   on its own lane beside 0129 once 0132 merges; it moves no date of 0033, and its readings
+2. **Next:** 0131 (its Phase 2 after 0133's Phase 6). 0129 closed 2026-12-05 (ADR-0107
+   accepted). 0033's brief 0 (march against raster) on its lane. 0135 (fast flight's
+   generation) runs on its own lane; it moves no date of 0033, and its readings
    yield the perf lock to brief 0's (placed 2026-12-05).
 3. **Look track (serial, M10):** 0035's brief 5 set (5f, the part review, the merge; 5g on
    main, 2026-12-05) → 0033's render half (the briefs brief 0's pick
-   keeps, after 0129; the plan is rewritten once after that pick, owner 2026-12-04) → 0034 →
+   keeps; the plan is rewritten once after that pick, owner 2026-12-04) → 0034 →
    0115 Phases 3 to 5 → 0127 → 0035's cloud phases → 0037 → 0036 → 0110.
 4. **World lane beside it:** 0114 Phases 5 and 6 → 0123 (Phases 1 to 3 from main, Part B after
    0033's render half and 0035 brief 5a). 0116's Phases 6, 6b, 7 and 8 wait on 0033's render
