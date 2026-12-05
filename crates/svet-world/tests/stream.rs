@@ -182,6 +182,22 @@ fn residency_hash_does_not_depend_on_worker_count() {
     assert_eq!(hash(1), hash(8));
 }
 
+/// Under lockstep the workers take nothing outside a poll, and a poll runs every queued load
+/// to its end before it applies: one poll after the update leaves nothing queued or in
+/// flight and the 33 full chunks resident, as a free-running `wait_idle` does.
+#[test]
+fn a_lockstep_poll_runs_every_queued_load_and_applies_it() {
+    let (world, mut res) = resident(World::new(&test_table()));
+    let mut s = Streamer::new(Arc::new(cave_like_source()), config(2, 2, 1, 2));
+    s.set_lockstep(true);
+    s.update(&[VoxelCoord([0, 0, 0])]);
+    assert!(s.stats().queued > 0);
+    s.poll(&mut res);
+    let st = s.stats();
+    assert_eq!((st.queued, st.in_flight), (0, 0), "{st:?}");
+    assert_eq!(world.store().len(), 33);
+}
+
 #[test]
 fn a_carve_on_an_evicted_chunk_is_refused_and_changes_nothing() {
     let (mut writer, mut res) = resident_writer(World::new(&test_table()));
