@@ -182,6 +182,7 @@ last question with this fix and leaves under Plan 0133 Phase 6, not here.
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-05 | orchestrator (owner's merge-on-recommended rule) | 2 | The new test's wall steps one voxel across per two along (`x + 2y < 97`), not 45 degrees: at 45 degrees the 2.5-voxel lift always clears the next step's cell, so the face lift reads 0 dark faces too and the test cannot bite. With the rig the rule reads 0 of 1083 and the face lift 152 (log). Owner may change. |
 
 ## Implementation log
 
