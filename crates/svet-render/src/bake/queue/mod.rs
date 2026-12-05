@@ -62,7 +62,7 @@ pub(crate) const DEFAULT_COARSE_SAMPLES: u32 = 256;
 
 /// Chunks (Chebyshev) around the camera's whose first pass is the full count, not the coarse one
 /// (`--near`).
-pub(crate) const DEFAULT_NEAR: i32 = 2;
+pub(crate) const DEFAULT_NEAR: i32 = 1;
 
 /// Frames at most before a candidate whose reach or lights were not ready is checked again; it
 /// is checked at the first opening after what refused it changes ([`BlockedMarks`]).
@@ -511,6 +511,12 @@ pub struct BakeQueue {
     pub(super) provisional_checked: ChunkSet,
     /// Provisional chunks whose columns turned final: candidates again, for their catch-up.
     pub(super) provisional_due: ChunkSet,
+    /// The tops stamp ([`tops_stamp`]) of each chunk checked provisional, taken at the check
+    /// that opened its job, kept while its block or job is provisional: at the catch-up an
+    /// unchanged stamp clears the mark with no job. A chunk checked again while it holds a
+    /// provisional block or job keeps the older stamp, the one its block may have been baked
+    /// under.
+    pub(super) provisional_stamps: ChunkMap<u64>,
 }
 
 /// Whether every chunk whose box lies within `lr` chunks of `coord`'s (the candidate table's
@@ -554,6 +560,25 @@ pub(super) fn reach_columns_first<T>(
         }
     }
     None
+}
+
+/// The stamp of the column tops over `coord`'s reach footprint (the columns
+/// [`reach_columns_first`] walks, in its order) as the shadow last noted them: a hash of their
+/// versions ([`Shadow::column_version`]); `None` when one is unknown (0). A bake reads the not
+/// yet final state only through those tops (the sky and key rays' column clause,
+/// `sky_ray_open`), so two equal stamps, one at a provisional job's check and one once the
+/// columns are final, mean its record is the one a bake under the final tops writes (ADR-0103's
+/// amendment of 2026-12-04, by ADR-0046's identity). A top that moves while the job is open is
+/// noted after the check and changes the later stamp.
+pub(super) fn tops_stamp(gpu: &Shadow, coord: ChunkCoord, lr: i32) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    let unknown = reach_columns_first(coord, lr, |x, y| {
+        let v = gpu.column_version(x, y);
+        v.hash(&mut h);
+        (v == 0).then_some(())
+    });
+    unknown.is_none().then(|| h.finish())
 }
 
 /// [`Shadow::column_final`]'s reading form: the lowest chunk of column `(cx, cy)` over the
@@ -743,6 +768,7 @@ impl BakeQueue {
             job_provisional: Default::default(),
             provisional_checked: Default::default(),
             provisional_due: Default::default(),
+            provisional_stamps: Default::default(),
             reach_mode: ReachMode::Full,
             partial: Default::default(),
             job_partial: Default::default(),
@@ -928,12 +954,25 @@ impl BakeQueue {
         })
     }
 
-    /// The catch-up (ADR-0070's amendment of the second window): each provisional block whose
-    /// columns turned final is due for one more bake, behind the first bakes. Runs when the
-    /// mirror changed (`changed`, or untracked) and a block is provisional.
+    /// The catch-up (ADR-0070's amendment of the second window, ADR-0103's of 2026-12-04):
+    /// each provisional block whose columns turned final is due for one more bake if a top over
+    /// its reach footprint moved since its job's check (its stamp, [`tops_stamp`], differs or
+    /// is unknown); else its mark clears with no job, its block kept as it is. A due catch-up
+    /// in the view cone or the near shell opens ahead of the first bakes, any other behind them
+    /// ([`BakeQueue::open`]). Runs when the mirror changed (`changed`, or untracked) and a
+    /// block is provisional.
     pub(super) fn catch_up(&mut self, run: &BakeRun<'_>, view: &QueueView, changed: bool) {
         if !changed || self.provisional.is_empty() {
             return;
+        }
+        // A stamp outlives its mark when the block or job it was taken for went (a job thrown
+        // away, a block re-baked final): those go before they can mislead a later check.
+        if self.provisional_stamps.len()
+            > 2 * (self.provisional.len() + self.job_provisional.len()) + 64
+        {
+            let (p, j) = (&self.provisional, &self.job_provisional);
+            self.provisional_stamps
+                .retain(|c, _| p.contains(c) || j.contains(c));
         }
         let lr = run.mirror.light_radius();
         let flagged: Vec<[i32; 3]> = self
@@ -943,8 +982,17 @@ impl BakeQueue {
             .copied()
             .collect();
         for c in flagged {
-            if self.columns_final_at(run, ChunkCoord(c), lr, view) && self.provisional_due.insert(c)
-            {
+            if !self.columns_final_at(run, ChunkCoord(c), lr, view) {
+                continue;
+            }
+            let stamp = self.provisional_stamps.get(&c).copied();
+            if stamp.is_some() && stamp == tops_stamp(run.mirror, ChunkCoord(c), lr) {
+                self.provisional.remove(&c);
+                self.provisional_stamps.remove(&c);
+                self.stats.provisional_cleared += 1;
+                continue;
+            }
+            if self.provisional_due.insert(c) {
                 self.stats.provisional_requeued += 1;
                 self.touched.insert(c);
                 self.counted_idle = false;

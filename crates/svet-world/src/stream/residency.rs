@@ -9,12 +9,41 @@ use std::sync::Arc;
 use super::{EVICT_PER_POLL, Residency, Tier, unit_step};
 use crate::coords::{ChunkCoord, VoxelCoord};
 
-/// A job's queue key: smaller runs first. Full loads sort before LOD loads.
+/// A job's queue key: smaller runs first. Full loads sort before LOD loads; among full loads,
+/// those inside the priority footprint before those outside it (ADR-0104). `outside` is false
+/// for every LOD load and for every load when no footprint is set, so the order is then
+/// (tier, `d2`, coordinate), ADR-0003's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Key {
     pub(super) tier: Tier,
+    pub(super) outside: bool,
     pub(super) d2: i64,
     pub(super) coord: ChunkCoord,
+}
+
+/// A priority footprint around each focus chunk (ADR-0104): the box of chunks within Chebyshev
+/// distance `half` of the focus chunk, dilated by a light reach of `reach` chunks, the chunks
+/// whose box lies under `reach` chunks from some chunk of that box. Per axis the gap from an
+/// offset `o` to the box's chunks is `max(|o| - half - 1, 0)` chunks, and `o` lies inside when
+/// the squared gaps sum under `reach^2`. `{ half: 2, reach: 4 }` holds 2 033 chunks, the
+/// farthest at squared distance 77; `{ half: 1, reach: 4 }` holds 1 191, the farthest at 50.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Footprint {
+    /// The near box's Chebyshev radius, in chunks.
+    pub half: i32,
+    /// The light reach the box is dilated by, in chunks.
+    pub reach: i32,
+}
+
+impl Footprint {
+    /// Whether the chunk at offset `o` (chunks) from a focus chunk lies inside.
+    pub fn contains(&self, o: [i32; 3]) -> bool {
+        let gap2: i64 = o
+            .iter()
+            .map(|&d| i64::from((d.abs() - self.half - 1).max(0)).pow(2))
+            .sum();
+        gap2 < i64::from(self.reach).pow(2)
+    }
 }
 
 #[derive(Clone)]
@@ -106,6 +135,8 @@ pub(super) struct ResidencyPlan {
     pub(super) oracle_checks: (u64, u64),
     /// `update` calls so far.
     pub(super) tick: u64,
+    /// The priority footprint around each focus chunk, or none ([`Key`]).
+    pub(super) priority: Option<Footprint>,
 }
 
 impl ResidencyPlan {
@@ -130,6 +161,28 @@ impl ResidencyPlan {
             #[cfg(any(test, feature = "stream-oracle"))]
             oracle_checks: (0, 0),
             tick: 0,
+            priority: None,
+        }
+    }
+
+    /// Whether a full load of `c` sorts after the footprint's: a footprint is set and `c`
+    /// lies inside no focus chunk's.
+    fn outside(&self, c: ChunkCoord) -> bool {
+        self.priority.is_some_and(|f| {
+            !self
+                .focus
+                .iter()
+                .any(|a| f.contains([0, 1, 2].map(|k| c.0[k] - a.0[k])))
+        })
+    }
+
+    /// The queue key of a load of `c` at `tier`, `d2` from the focus.
+    fn key(&self, c: ChunkCoord, tier: Tier, d2: i64) -> Key {
+        Key {
+            tier,
+            outside: tier == Tier::Full && self.outside(c),
+            d2,
+            coord: c,
         }
     }
 
@@ -268,7 +321,7 @@ impl ResidencyPlan {
                         } else {
                             Tier::LodOnly
                         };
-                        keys.push(Key { tier, d2, coord });
+                        keys.push(self.key(coord, tier, d2));
                     }
                 }
             }
@@ -325,11 +378,7 @@ impl ResidencyPlan {
     /// wanted tier. The caller queues it.
     pub(super) fn requeue_key(&mut self, c: ChunkCoord) -> Option<Key> {
         let tier = self.wanted_tier(c)?;
-        let key = Key {
-            tier,
-            d2: self.d2(c),
-            coord: c,
-        };
+        let key = self.key(c, tier, self.d2(c));
         if !self.needs_job(&key) {
             return None;
         }
@@ -484,7 +533,7 @@ impl ResidencyPlan {
 /// A one-step shift's work, in the stages [`ResidencyPlan::shift_jobs`] runs in order, apart so
 /// a bench can time each (`bench-internals`):
 /// - `drain`: each queued job whose tier holds at the new focus is re-keyed in place (its new
-///   `d2`): it is still not resident at its tier, still in flight and not failed, so a rebuild
+///   `d2` and side of the priority footprint): it is still not resident at its tier, still in flight and not failed, so a rebuild
 ///   would queue it again with that key. A job whose tier changed or left is dropped from the
 ///   in-flight set and evaluated as a rebuild would ([`ResidencyPlan::requeue_key`]).
 /// - `shells`: the chunks entering the LOD ball and entering or leaving the full ball, each
@@ -537,7 +586,7 @@ impl Shift {
                     );
                     if p.tier_at(now) == Some(job.key.tier) {
                         self.shifted.push(Job {
-                            key: Key { d2: now, ..job.key },
+                            key: p.key(c, job.key.tier, now),
                         });
                         continue;
                     }
@@ -670,6 +719,77 @@ impl ShiftRun {
         let mut jobs = Vec::new();
         let (drained, eval) = self.shift.finish(&mut jobs);
         (drained, eval, jobs.len())
+    }
+}
+
+/// Test support: the streamer's queue decisions without its workers, so a test reads the order
+/// the workers would pop. Every one-step shift is checked against the full rebuild (the
+/// oracle). Feature `stream-oracle`.
+#[cfg(any(test, feature = "stream-oracle"))]
+#[doc(hidden)]
+pub struct QueuePlan {
+    plan: ResidencyPlan,
+    jobs: Vec<Job>,
+}
+
+#[cfg(any(test, feature = "stream-oracle"))]
+impl QueuePlan {
+    /// A plan with no focus and an empty queue.
+    pub fn new(residency: Residency) -> Self {
+        let mut plan = ResidencyPlan::new(residency);
+        plan.oracle = true;
+        Self {
+            plan,
+            jobs: Vec::new(),
+        }
+    }
+
+    /// Sets the priority footprint and rebuilds the queue, as [`super::Streamer::set_priority`].
+    pub fn set_priority(&mut self, f: Option<Footprint>) {
+        self.plan.priority = f;
+        self.plan.rebuild_jobs(&mut self.jobs);
+    }
+
+    /// Takes the focus points, shifting or rebuilding the queue, as [`super::Streamer::update`].
+    pub fn update(&mut self, focus: &[VoxelCoord]) {
+        match self.plan.refocus(focus) {
+            Refocus::Same => {}
+            Refocus::Step(d) => {
+                self.plan.shift_queue(&mut self.jobs, d);
+            }
+            Refocus::Jump => {
+                self.plan.rebuild_jobs(&mut self.jobs);
+            }
+        }
+    }
+
+    /// The queued loads in the order the workers pop them.
+    pub fn order(&self) -> Vec<(ChunkCoord, Tier)> {
+        self.jobs
+            .iter()
+            .rev()
+            .map(|j| (j.key.coord, j.key.tier))
+            .collect()
+    }
+
+    /// The next `n` loads popped and made resident at their tier, as a worker's load and the
+    /// next poll's insert; returns them.
+    pub fn load(&mut self, n: usize) -> Vec<(ChunkCoord, Tier)> {
+        let mut out = Vec::new();
+        while out.len() < n {
+            let Some(job) = self.jobs.pop() else { break };
+            let (c, tier) = (job.key.coord, job.key.tier);
+            self.plan.in_flight.remove(&c);
+            self.plan.wanted_since.remove(&c);
+            self.plan.set_resident(c, tier);
+            out.push((c, tier));
+        }
+        out
+    }
+
+    /// The incremental updates the oracle checked so far.
+    pub fn oracle_checks(&self) -> u64 {
+        self.plan.oracle_checks.0
     }
 }
 

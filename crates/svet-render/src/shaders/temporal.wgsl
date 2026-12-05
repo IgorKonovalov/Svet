@@ -309,14 +309,7 @@ fn store_summary_sky(head: StoreHead, c: vec3<i32>, face: u32) -> vec2<f32> {
     if (block == 0u) {
         return vec2<f32>(0.0);
     }
-    let rec = block + STORE_SUMMARY_AT;
-    if (((store[rec + 6u] >> (16u + face)) & 1u) == 0u
-        || (store[rec + VIS_WORD + 1u] & VIS_BAKED) == 0u
-        || (store[rec + VIS_WORD + 1u] & SKY_STALE) != 0u) {
-        return vec2<f32>(0.0);
-    }
-    let byte = (store[rec + VIS_WORD + face / 4u] >> (8u * (face % 4u))) & 255u;
-    return vec2<f32>(f32(byte) / 255.0, 1.0);
+    return record_sky(block + STORE_SUMMARY_AT, face);
 }
 
 // Cell `c`'s key light visibility for direction `face` (ADR-0079) in x, with a 1 in y; 0 where
@@ -388,19 +381,27 @@ fn store_key_visibility(head: StoreHead, v: vec3<i32>, face: u32, n: vec3<f32>) 
 // The no-record prior's sky visibility for face `face` of voxel `v` (hit `p`, lifted along `n`
 // for the column), whose own cell holds none: the chunk's own summary's while no dig job is
 // queued for the chunk (its summary not SKY_STALE); else, with LIGHTING_HOOK_COLUMN_PRIOR, the
-// column's answer held (`column_estimate`); 0 in y for none (the light pass casts the sky ray),
-// and under the `black` and `parent` modes. A face neighbour's summary does not answer the sky.
-// shade.wgsl's `sky_chained` is the same test.
+// column's answer held (`column_estimate`), or under a held arm (`no_record_held`) the arm's
+// value (`no_record_value`) where the chunk's summary is not stale; 0 in y for none (the light
+// pass casts the sky ray), and under the `black` and `parent` modes. shade.wgsl's
+// `sky_chained` is the same test.
 fn store_sky_fallback(head: StoreHead, v: vec3<i32>, face: u32, p: vec3<f32>, n: vec3<f32>) -> vec2<f32> {
     let mode = store_mode();
     if (mode == 0u || mode == MISSING_PARENT) {
         return vec2<f32>(0.0);
     }
-    let own = store_summary_sky(head, v >> vec3<u32>(6u), face);
-    if (own.y > 0.0 || (params.lighting & LIGHTING_HOOK_COLUMN_PRIOR) == 0u) {
+    let c = v >> vec3<u32>(6u);
+    let own = store_summary_sky(head, c, face);
+    if (own.y > 0.0) {
         return own;
     }
-    return vec2<f32>(column_estimate(p, n), 1.0);
+    if ((params.lighting & LIGHTING_HOOK_COLUMN_PRIOR) != 0u) {
+        return vec2<f32>(column_estimate(p, n), 1.0);
+    }
+    if (no_record_held() && !summary_stale(head, c)) {
+        return vec2<f32>(no_record_value(head, c, face, p, n).x, 1.0);
+    }
+    return own;
 }
 
 // `sky_open_irradiance_in` and `sky_open_by_normal_in` (sky.wgsl) over this pass's `sky_e`.
@@ -514,23 +515,14 @@ fn store_summary(head: StoreHead, c: vec3<i32>, face: u32) -> vec4<f32> {
     return store_record(block + STORE_SUMMARY_AT, face);
 }
 
-// The level-`level` (1 or 2) parent record over chunk `c` for `face` (`bake::ParentTable`): after
-// the chunk table, level 1 over cells of 2 chunks a side, `(size + 1) / 2 + 1` cells a side from
-// the window origin's cell, then level 2 over 4, `(size + 3) / 4 + 1`; cells world-aligned.
+// The level-`level` (1 or 2) parent record over chunk `c` for `face` (`parent_record_at`); 0
+// outside the table.
 fn store_parent(head: StoreHead, c: vec3<i32>, level: u32, face: u32) -> vec4<f32> {
-    let first = STORE_TABLE + u32(head.size.x * head.size.y * head.size.z);
-    let s1 = ((head.size + vec3<i32>(1)) >> vec3<u32>(1u)) + vec3<i32>(1);
-    var base = first;
-    var side = s1;
-    if (level == 2u) {
-        base = first + u32(s1.x * s1.y * s1.z) * BRICK_WORDS;
-        side = ((head.size + vec3<i32>(3)) >> vec3<u32>(2u)) + vec3<i32>(1);
-    }
-    let w = (c >> vec3<u32>(level)) - (head.origin >> vec3<u32>(level));
-    if (any(w < vec3<i32>(0)) || any(w >= side)) {
+    let rec = parent_record_at(head, c, level);
+    if (rec == 0u) {
         return vec4<f32>(0.0);
     }
-    return store_record(base + u32(w.x + side.x * (w.y + side.y * w.z)) * BRICK_WORDS, face);
+    return store_record(rec, face);
 }
 
 // The missing-light chain (ADR-0053) for face `face` of voxel `v`, which has no brick value:
@@ -848,6 +840,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (rv.y > 0.0) {
                 estimate = rv.x;
                 rec_face = true;
+            } else if (no_record_arm() != NO_RECORD_BINARY && !no_record_held()) {
+                // A seeded arm: the reset pair's seed is the arm's value.
+                estimate = no_record_value(head, rec_voxel >> vec3<u32>(6u), face, rec.p, nf).x;
             }
             var sv = rv;
             if (sv.y == 0.0) {
@@ -865,7 +860,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 }
             }
             if (COUNT_STORE) {
-                source = sky_source(head, store_voxel(rec.p, nf), face, rv.y > 0.0, sv.y > 0.0, sky_cast);
+                source = sky_source(head, store_voxel(rec.p, nf), face, rec.p, nf, rv.y > 0.0, sv.y > 0.0, sky_cast);
             }
             if (sv.y > 0.0 && !sky_cast) {
                 sky_term = sky_baked_term(head, store_voxel(rec.p, nf), face, sv.x, rec, nf);
@@ -1070,9 +1065,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // light's term, sampled every frame where the key light is on, joins the direct part.
     // A record's value seeds a reset pair at SEED_AGE (FADE_F under
     // LIGHTING_HOOK_SEED_STALE_F where the face's record is stale, the ray cast at it), the
-    // column's at SEED_COLUMN.
+    // column's or a seeded no-record arm's (`no_record_value`) at SEED_COLUMN.
     let stale_f = rec_face && sky_cast && (params.lighting & LIGHTING_HOOK_SEED_STALE_F) != 0u;
-    let seed_age = select(select(SEED_AGE, FADE_F, stale_f), SEED_COLUMN, estimate < 0.0);
+    let seed_age = select(select(SEED_AGE, FADE_F, stale_f), SEED_COLUMN, !rec_face);
     if (estimate < 0.0) {
         estimate = column_estimate(rec.p, lift_n);
     }
@@ -1094,6 +1089,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             // A record's term at a pixel with no history: its switch of source fades
             // (`source_faded`); a taken history keeps `no_ray_fade` alone.
             t_nr = source_faded(t_nr, store_head(), nr_voxel, rec, lift_n);
+            // The pair's r is the visibility shown: mixed from the value before by that weight.
+            let w = source_fade_weight(store_head(), nr_voxel);
+            pair.x = mix(no_record_before(store_head(), nr_voxel, rec, lift_n), pair.x, w);
         }
         accum = vec4<f32>(accum.xyz + t_nr * exposure_now(), accum.w);
     }

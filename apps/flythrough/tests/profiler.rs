@@ -583,6 +583,8 @@ fn report() -> RunReport {
         internal_scale: "1.5",
         upscaler: "fsr2",
         lamp: false,
+        ore_kinds: "one",
+        ore_shares: [0, 0],
         adapter: None,
         surface: None,
         path_s: 10.0,

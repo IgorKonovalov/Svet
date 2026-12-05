@@ -49,6 +49,9 @@ mod clip;
 mod residency;
 mod workers;
 
+pub use residency::Footprint;
+#[cfg(any(test, feature = "stream-oracle"))]
+pub use residency::QueuePlan;
 #[cfg(feature = "bench-internals")]
 pub use residency::{ShiftBench, ShiftRun};
 
@@ -172,6 +175,11 @@ pub struct StreamEvents {
     /// For each chunk in `loaded` as `Full`, the `update` calls between the one that first
     /// wanted it full and its insertion.
     pub latency_ticks: Vec<u32>,
+    /// For each chunk in `loaded` as `Full`, in the same order, its take ordinal: the n-th
+    /// full job a worker took since the streamer started carries n (the first is 1). The
+    /// workers take jobs in the queue's order and may finish them in another, so `loaded`'s
+    /// order is the completion order and this is the take order.
+    pub taken: Vec<u64>,
     /// The hook's results ([`Streamer::set_prep`]) for chunks in `loaded` as `Full`, in the
     /// same order; a chunk loaded before the hook was set has none.
     pub prepared: Vec<(ChunkCoord, Prepared)>,
@@ -194,6 +202,7 @@ impl StreamEvents {
         self.evicted.append(&mut other.evicted);
         self.errors.append(&mut other.errors);
         self.latency_ticks.append(&mut other.latency_ticks);
+        self.taken.append(&mut other.taken);
         self.prepared.append(&mut other.prepared);
         self.clip_loaded.append(&mut other.clip_loaded);
         self.clip_latency_ticks
@@ -427,6 +436,24 @@ impl Streamer {
         r.r_lod = r_lod;
         self.plan.set_residency(*r);
         self.rebuild_queue();
+    }
+
+    /// Sets the priority footprint around each focus chunk, or none (ADR-0104): within the
+    /// full tier, a load inside it is taken before every load outside it, each part nearest
+    /// first. It holds over focus steps and jumps until the next call. The queue is rebuilt
+    /// for the current focus; a call with the current footprint changes nothing. With none
+    /// the order is ADR-0003's.
+    pub fn set_priority(&mut self, f: Option<Footprint>) {
+        if self.plan.priority == f {
+            return;
+        }
+        self.plan.priority = f;
+        self.rebuild_queue();
+    }
+
+    /// The priority footprint ([`Streamer::set_priority`]).
+    pub fn priority(&self) -> Option<Footprint> {
+        self.plan.priority
     }
 
     /// Test support: when on, every incremental queue update and sweep is recomputed the full
@@ -703,6 +730,7 @@ impl Streamer {
                     chunk,
                     restored,
                     prepared,
+                    taken,
                 } => {
                     if restored {
                         self.restored += 1;
@@ -726,6 +754,7 @@ impl Streamer {
                     }
                     inserts.push((coord, chunk));
                     ev.loaded.push((coord, Tier::Full));
+                    ev.taken.push(taken);
                     if let Some(p) = prepared {
                         ev.prepared.push((coord, p));
                     }

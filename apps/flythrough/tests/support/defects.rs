@@ -21,7 +21,7 @@ pub struct Shot {
     pub cast: Vec<bool>,
     /// The history's age per lighting pixel (the moments' `z`).
     pub age: Vec<f32>,
-    /// The sky term's source per lighting pixel ([`source_of`]; with the store counted, else
+    /// The sky term's source per lighting pixel ([`source_word`]; with the store counted, else
     /// [`SOURCE_NONE`]).
     pub source: Vec<u8>,
     /// The light pass's ms, where the adapter has timestamps.
@@ -134,7 +134,7 @@ pub fn read(rig: &Rig, f: &Frame, light_ms: Option<f64>) -> Shot {
             .map(|p| p[3] > 0)
             .collect(),
         age: mom.iter().map(|p| p[2]).collect(),
-        source: mom.iter().map(|p| source_of(p[3])).collect(),
+        source: mom.iter().map(|p| source_word(p[3])).collect(),
         light_ms,
         passes: Vec::new(),
         black: ss.still_black,
@@ -143,16 +143,18 @@ pub fn read(rig: &Rig, f: &Frame, light_ms: Option<f64>) -> Shot {
     }
 }
 
-/// The sky term's source words (temporal.wgsl's `SOURCE_*`, written with the store counted).
-pub const SOURCE_NONE: u8 = 0;
-pub const SOURCE_RECORD: u8 = 1;
-pub const SOURCE_RECORD_STALE: u8 = 2;
-pub const SOURCE_OWN_SUMMARY: u8 = 3;
-pub const SOURCE_COLUMN: u8 = 4;
-pub const SOURCE_NO_VALUE: u8 = 5;
-pub const SOURCE_MISMATCH: u8 = 6;
-/// The source words' names, by word.
-pub const SOURCE_NAMES: [&str; 7] = [
+/// The sky term's source words (`pair.wgsl`'s `SOURCE_*`, written with the store counted) and
+/// their decoder, as the renderer exports them.
+#[allow(
+    unused_imports,
+    reason = "each test binary that holds this module reads its own subset"
+)]
+pub use svet_render::debug::{
+    SOURCE_COLUMN, SOURCE_NO_VALUE, SOURCE_NONE, SOURCE_OWN_SUMMARY, SOURCE_RECORD,
+    SOURCE_RECORD_STALE, source_word,
+};
+/// The source words' names, by word: every word `pair.wgsl` writes.
+pub const SOURCE_NAMES: [&str; 12] = [
     "none",
     "record",
     "record stale",
@@ -160,11 +162,18 @@ pub const SOURCE_NAMES: [&str; 7] = [
     "column",
     "no value",
     "mismatch",
+    "neighbours",
+    "level 1",
+    "level 2",
+    "horizon",
+    "floor",
 ];
+/// The source words' count, the length of a table by word.
+pub const SOURCE_WORDS: usize = SOURCE_NAMES.len();
 
-/// The source word in a moments' `w` (its kind plus the word over 16).
-pub fn source_of(w: f32) -> u8 {
-    ((w - w.floor()) * 16.0).round() as u8
+/// A source word's index in a table by word: words past the last clamp to it.
+pub fn source_slot(w: u8) -> usize {
+    usize::from(w).min(SOURCE_WORDS - 1)
 }
 
 /// The display's per-pixel level: the largest channel.
@@ -342,7 +351,7 @@ pub fn key_slot(y: f32) -> (f32, usize) {
 #[derive(Clone, Copy, Default)]
 pub struct DigGrid {
     pub n: u64,
-    pub sources: [u64; 7],
+    pub sources: [u64; SOURCE_WORDS],
     pub cast: u64,
     pub sky_x: f64,
     pub key: f64,
@@ -404,7 +413,7 @@ pub fn dig_frame(
         }
         let a = &mut grid[usize::from(c - 1)];
         a.n += 1;
-        a.sources[usize::from(shot.source[g]).min(6)] += 1;
+        a.sources[source_slot(shot.source[g])] += 1;
         a.cast += u64::from(shot.cast[g]);
         a.sky_x += f64::from(pair[g][0]);
         let (k, ks) = key_slot(pair[g][1]);
@@ -997,7 +1006,7 @@ pub fn hole_figures_in(
 #[derive(Clone, Copy, Default)]
 struct KindRow {
     n: u64,
-    sources: [u64; 7],
+    sources: [u64; SOURCE_WORDS],
     cast: u64,
     x: f64,
     age: f64,
@@ -1307,7 +1316,7 @@ fn kind_rows(
         let g = grid_of(i, w, h, gw, gl);
         let r = &mut rows[kind];
         r.n += 1;
-        r.sources[usize::from(f.source[g]).min(6)] += 1;
+        r.sources[source_slot(f.source[g])] += 1;
         r.cast += u64::from(f.cast[g]);
         let af = &run.frames[ai];
         r.after_x += f64::from(af.pair[g][0]);

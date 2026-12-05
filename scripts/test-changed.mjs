@@ -14,15 +14,19 @@
 //
 // `--clippy` runs `cargo clippy -p <each> --all-targets -- -D warnings` over the same package
 // set instead of a test tier. A lint that fires only in a package outside the set is the tip
-// gate's and CI's to catch: both keep `--workspace`.
+// gate's and CI's to catch: both keep `--workspace`. It turns on the `pkg/feature`s CI's
+// clippy step names (read from .github/workflows/ci.yml) of the packages in the set, so a
+// target behind `required-features` (the fly-through's profiler and component tests) is linted
+// and compiled here as it is in CI, not skipped.
 //
 // A narrowed set unifies features over fewer packages than `--workspace` does, so its first
 // build may compile a dependency once more with a smaller feature set; cargo keeps both.
 //
 // Which change: the working tree against HEAD (unstaged, staged and untracked files), the
 // unit a dev agent gates before its phase commit. With no working-tree change the last commit
-// (HEAD~1..HEAD) is taken instead. `--since <rev>` adds the commits since the merge base with
-// <rev> (`--since main` is a lane's whole branch, for its tip gate).
+// (HEAD~1..HEAD) is taken instead, or nothing where HEAD has no parent (a shallow clone).
+// `--since <rev>` adds the commits since the merge base with <rev> (`--since main` is a lane's
+// whole branch, for its tip gate).
 //
 // Which packages: a file under a package's directory selects that package. A file that changes
 // what every crate builds or runs (the root Cargo.toml, Cargo.lock, the toolchain, the nextest
@@ -398,11 +402,20 @@ export function runEnv({ profile, clippy = false, allowSkip = false, env = proce
   return { env: required ? { ...env, [REQUIRE_SOFTWARE]: "1" } : { ...env }, required };
 }
 
+// The `pkg/feature` list of CI's workspace clippy step (`cargo clippy --workspace --all-targets
+// --features a/x,b/y`), or [] when ci.yml has no such line.
+export function ciClippyFeatures(root = ROOT) {
+  const ci = resolve(root, ".github/workflows/ci.yml");
+  if (!existsSync(ci)) return [];
+  const m = readFileSync(ci, "utf8").match(/cargo clippy --workspace --all-targets --features (\S+)/);
+  return m ? m[1].split(",") : [];
+}
+
 // The cargo arguments for a change. Returns { args, notes } or { args: null, notes } when
 // nothing changed that a crate covers. `files` is a Set of repo-relative paths.
 // `picked` (gpu targets, with `binaries` only) are the binaries the change picks on top of the
 // named ones ([`binariesNaming`], [`binariesMapped`]).
-export function buildCommand({ metadata, files, profile = "quick", binaries, picked = [], clippy = false, passthrough = [], root = ROOT }) {
+export function buildCommand({ metadata, files, profile = "quick", binaries, picked = [], clippy = false, passthrough = [], root = ROOT, clippyFeatures = ciClippyFeatures(root) }) {
   const notes = [];
   const { everything, selected, read } = selectPackages(metadata, files, root);
   for (const r of read) notes.push(`${r.file} is read by ${r.pkg}`);
@@ -445,7 +458,11 @@ export function buildCommand({ metadata, files, profile = "quick", binaries, pic
   }
 
   if (clippy) {
-    return { args: ["clippy", ...packageArgs, "--all-targets", ...passthrough, "--", "-D", "warnings"], notes };
+    const inSet = (f) => packageArgs[0] === "--workspace" || packageArgs.includes(f.split("/")[0]);
+    const features = clippyFeatures.filter(inSet);
+    const featureArgs = features.length ? ["--features", features.join(",")] : [];
+    if (features.length) notes.push(`CI's clippy features ${features.join(", ")}`);
+    return { args: ["clippy", ...packageArgs, "--all-targets", ...featureArgs, ...passthrough, "--", "-D", "warnings"], notes };
   }
 
   const args = ["nextest", "run", ...packageArgs, "--profile", profile];
@@ -463,6 +480,19 @@ export function buildCommand({ metadata, files, profile = "quick", binaries, pic
   }
   args.push(...passthrough);
   return { args, notes };
+}
+
+// The last commit's files, for a clean working tree. A shallow clone (CI's checkout) or a root
+// commit has no HEAD~1, so it takes no files instead of failing.
+export function lastCommit(root = ROOT) {
+  const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    git("rev-parse", "--verify", "--quiet", "HEAD~1^{commit}");
+  } catch {
+    return { files: new Set(), described: "nothing: HEAD has no parent here (a shallow clone or a root commit)", range: ["HEAD"] };
+  }
+  const files = new Set(git("diff", "--name-only", "HEAD~1", "HEAD").split("\n").filter(Boolean));
+  return { files, described: "the last commit (the working tree is clean)", range: ["HEAD~1", "HEAD"] };
 }
 
 // The gpu targets the change picks: those whose own files name a public item the diff over
@@ -591,11 +621,7 @@ function main(argv) {
     described += ` and the commits since ${base.slice(0, 7)} (merge base with ${since})`;
     range = [base];
   }
-  if (files.size === 0) {
-    files = new Set(git("diff", "--name-only", "HEAD~1", "HEAD"));
-    described = "the last commit (the working tree is clean)";
-    range = ["HEAD~1", "HEAD"];
-  }
+  if (files.size === 0) ({ files, described, range } = lastCommit());
   console.error(`test-changed: ${files.size} changed file(s), ${described}`);
 
   const picked = binaries ? pickBinaries(metadata, files, range) : [];

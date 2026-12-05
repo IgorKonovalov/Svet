@@ -361,6 +361,37 @@ RTX (1.9 s), and on the hall on the RTX (1.6 s headless); it reads over it on th
 both adapters headless), the tunnel (3.9 s, window), the hall on the RENOIR (3.5 s headless) and
 every cold start (12.4 to 37.3 s at the default thread count).
 
+## The near set at Chebyshev 1 and the reach streamed first (Plan 0124, the defaults since its Phase 7)
+
+The defaults since Plan 0124 Phase 7: the pre-roll's near set is Chebyshev 1 (`--near 1`, 27
+chunks; it was 2, 125 chunks), the streamer loads the near chunks' light footprint first
+(`--reach-first on`, ADR-0104: 1 191 chunks at near 1 and light radius 4, against 2 033 at near
+2), and a face with no record shows `parents held` (ADR-0103). The readings below are Plan 0124
+Phase 5's start runs on those settings (`docs/plans/logs/0124.md`, Phase 5, "The start"):
+release build of `f5655dd8` plus that phase's rig change; dev host, Ryzen 9 5900HS, RTX 3080
+Laptop by `--adapter RTX`; exclusive perf lock; every run **loaded** (1-minute load 2.96 to 56.37,
+the quiet gate timed out). Flags: `--headless --lamp off --time 12:00 --source outdoor --trees
+forest --tree-form grown --woods sizes --pre-roll near --frames 30 --reach-first on --full-first
+2 --no-record-sky parents --no-record-hold held --near 1|2`; G2 is `--eye
+568.6,684.0,744.0,270,-15`, FS `--spawn forest`. K is the full load (in completion order) that
+made the footprint whole; a start is **fast** when the pre-roll's first step finds fewer than
+2 897 chunks resident full (the owner's rule, 2026-12-04). `--full-first` acts after the
+pre-roll, so it moves none of these figures.
+
+| pose | near | fast runs: K | near stage ms | first frame ms | slow runs: K, first frame ms |
+|---|---|---|---|---|---|
+| G2 | 1 | 1 203 | 230 | 1 818 | 1 198, 14 090; 1 203, 7 795 |
+| G2 | 2 | 2 050, 2 057 | 711, 523 | 3 593, 1 806 | 2 045, 8 499 |
+| FS | 1 | 1 205, 1 196 | 321, 313 | 1 814, 1 968 | 1 195, 3 080 |
+| FS | 2 | 2 039 | 1 023 | 2 611 | 2 034, 12 014; 2 041, 13 496 |
+
+- K at near 1 is within the owner's bar (1 191 + 64 = 1 255) on every fast start; K(near 1) /
+  K(near 2) reads 0.586 (G2) and 0.589 (FS), the footprints' ratio 1 191 / 2 033 = 0.586.
+- The near stage on fast starts: G2 0.37 and FS 0.31 of near 2's (medians).
+- Against the 3 s proposal: the fast starts at near 1 read 1.8 to 2.0 s to the first frame
+  (met); the slow starts, 3.1 to 14.1 s, are the start-up plan's (the slow-mode start, Plan
+  0124's amendment of 2026-12-04, question 3).
+
 ## Time to the first frame: the readings in order (Plans 0001 to 0108)
 
 The first paragraph summarises the table above; the rest are the readings before Plan 0108.
@@ -509,10 +540,10 @@ delta is not read: the merge run's cache key changed with the lockfile.
 ## The weekly soak on the dev box
 
 Since 2026-12-01 (owner) the soak tier runs weekly on the dev reference under the perf lock,
-by the commands in `../nfr.md` section 7, and not on CI's schedule. One reading a run, newest
+by `scripts/soak-night.sh` (`../nfr.md` section 7), and not on CI's schedule. One reading a run, newest
 last: the date, main's commit, tests run, passed and failed (by name), nextest's wall, the
 1-minute load at the lock and at the end, and the tests `node scripts/test-times.mjs` names.
-The whole log is `live/soak/<date>-<commit>.log` in the main checkout (untracked).
+The whole log is `~/Work/svet-soak-logs/<date>.log`.
 
 No run yet.
 

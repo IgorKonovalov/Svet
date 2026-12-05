@@ -123,11 +123,9 @@ videos' first camera path, or when the owner asks for a trailer.
   Plans 0114, 0115 and 0116 (approved; 0112 and 0113 closed).
 - **A hybrid far field: raster the far LOD as meshes, march near**: Plan 0033's brief 0 and
   ADR-0095 (proposed); leaves with the spike's pick.
-- **LOD-only chunks pay the whole decoration pass**: Plan 0124 (a `WorldSource` LOD hook, ADR
-  owed); readings in `docs/plans/logs/0121.md`.
-- **Weather thickens the haze**: Plan 0036's "Amended 2026-12-02 (owner, video reviews)".
-- **The view's end: a haze fitted to the far limit**: Plan 0035's "Amended 2026-12-02", brief 5a.
-- **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's "Amended 2026-12-02".
+- **Weather thickens the haze**: Plan 0036's Decision, the weather haze (amended 2026-12-02).
+- **The view's end: a haze fitted to the far limit**: Plan 0035's brief 5a in Phase 5 (amended 2026-12-02).
+- **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's Phases 3 and 4 (amended 2026-12-02).
 - **The view distance shown in metres**: Plan 0073's "Amended 2026-12-02 (owner, Far Lands
   review)", Phase 3.
 - **The perf and memory pages as ranked top passes and pools used of capacity**: Plan 0118
@@ -141,6 +139,28 @@ videos' first camera path, or when the owner asks for a trailer.
   (proposed); its plan after M10, beside ADR-0094's.
 
 ## Look and light
+
+### A provisional sky glows in a closed hall (owner, 2026-12-04)
+
+Plan 0124's window, run 9: the castle nave in the closed cave hall under `--sky on` glowed
+pale blue for up to 90 s. With the column wait off, a chunk bakes before the hall's roof is
+mirrored and its sky rays read open (`docs/plans/logs/0124.md`, "Runs 9 and 10 read headless"
+and "The amendment after the window"). Plan 0124 Phase 6b drops the catch-ups that change
+nothing and bakes the rest first in view; the glow then lasts until the roof's tops arrive
+(about 8 s, loaded). **What it takes:** a spike that reads which of three removes it at what
+cost: tops seeded by the source for columns the mirror has not seen (ADR-0070's Alternative
+G as a seed), a re-bake as each top arrives, the footprint's columns streamed upward first.
+**Pick up** if the owner still sees the glow after Plan 0124 closes.
+
+### A parent's sky mean mixes covered and open faces (Plan 0124 Phase 7, 2026-12-05)
+
+A parent record (and a chunk's summary) is one mean by direction, so a roof's upper face and
+the floor under it are one population: a covered face with no record read 0.50 to 1.0 against
+a record of 0 (`gpu_no_record`'s boxes; `docs/plans/logs/0124.md`, "The amendment after Phase
+7's stop"). Plan 0124 caps a covered face's value (`COVER_CAP`), which bounds the leak and
+leaves a dim room until its bake. **What it takes:** two means per direction, covered and
+open by the column top at the bake, read by the face's own cover: a record-format change with
+an ADR. **Pick up** if the owner sees the dim room, or picks (C) at Plan 0124's question 2.
 
 ### Distant trees that do not wobble, and sunlit crowns that sparkle (owner, 2026-11-22, 2026-11-26)
 
@@ -170,6 +190,9 @@ small hole read lit: the record is right for its 8-voxel brick, but the bowl's o
 less (0.718 against 0.473). His call: a dug interior should read darker than the true aperture.
 Candidates: metering on a mostly dark frame, the walls' bounce folded into the floor's record, an
 occlusion term at concave faces. **Pick up:** a look plan that reads the two scenes first.
+**2026-12-04:** the eye now compensates half (ADR-0033's amendment; "Auto exposure moves too
+hard" closed there, the limits' removal is Plan 0133 Phase 7); the owner re-reads the pit
+mouth under it before any look plan.
 
 ### A black band between the forest canopy and the sky, seen from 20 m up (2026-11-26)
 
@@ -307,7 +330,9 @@ of Plan 0122's window (loaded), flying over giants, the queue baked 19 to 39 chu
 21.7 to 56.2 ms a second of bake, against a 1.5 ms slice a frame at about 66 fps. 350 to 492
 chunks in view were waiting, and 1968 of 3323 steps sent nothing. **What it takes:** the same
 flight read again once a face with no record shows a stable answer (Plan 0124, whose Phase 5 reads it first),
-then a slice or order change only if the eye still finds the drain slow. **Pick up** at Plan 0124's close.
+then a slice or order change only if the eye still finds the drain slow. Plan 0124 Phase 5 read
+it (its log, "The flight": every in-view chunk waits on reach, 64 of 64, in both arms, about 250
+chunks baked a second). **Pick up** if the owner's eye still finds the drain slow in a flight.
 
 ### A long pre-roll fills the workers' image cap, and a race in the start (2026-12-02)
 
@@ -317,8 +342,16 @@ inline at about 2 ms each (Plan 0117's log). The switched outdoor pre-roll also 
 slow mode: the slow one re-scores the streamer's flood (17 077 chunks) every step with no time
 budget (Plan 0122's log, "Close review fix pass"). **What it takes:** which chunks hold the cap,
 then an eviction rule for held images with a test that a capped pool still feeds the nearest
-chunks. **Pick up:** Plan 0124 reads the race before it pins its order; the cap with the next
-streaming plan. Long form in the archive.
+chunks. **Pick up:** the race with the start-up plan (Plan 0124's owner answer 3 of 2026-12-04;
+the split run below); the cap with the next streaming plan. Long form in the archive.
+Plan 0124 Phase 5's split run (2026-12-04; profiler build, RTX, G2 cold start with the footprint,
+loaded; lost the race at try 1, 17 077 resident at the first step; 217 steps, 84 chunks baked,
+first frame at 101 s): over the 178 loading frames the main thread's time is the mirror sync's
+`write bricks`, 15.6 s self, its `pack slot` 13.3 s at 45 146 calls a frame (p50 55.6 ms a frame,
+0.96 in Plan 0122's slow dump); `open jobs` 0.2 s and `score candidates` 0.06 s (Plan 0122's
+5.5 s and 3.2 s). Rows in Plan 0124's readings log, Phase 5.
+Also unread: Plan 0124 Phase 1's bare-hills spike took 18 s to the first frame against 5.5 s at
+the grove; the owner (2026-12-04) folds it into the start-up plan, whose architect reads it first.
 
 ### The bake thread's feed on the RTX: the step against the frame (2026-11-26)
 
@@ -392,6 +425,15 @@ pass, FSR 2's colour input at full float, the translucent layer written on every
 about 0.1 ms on the RTX, more on the Radeon. **Pick up:** when no lane holds the GPU, after Plan
 0092's hot reload, beside Plan 0110.
 
+### Shipped settings split from debug levers, one `Lighting` default (owner, 2026-12-04)
+
+[Engine review](reviews/2026-12-04-overcomplication-engine.md) finding 6, question 9 (a): the
+settings struct mixes what a consumer ships with levers only a reading uses, and `Lighting`
+has two sets of defaults. **What it takes:** a `debug` group the profiles do not vary and the
+consumer guide does not list, and one default. **Pick up:** after the removal plan (the
+review's questions 1, 2, 4 and 7) closes, as its last phase or Plan 0071's follow-on, so the
+split is made over the rows that are left.
+
 ### Budget lines over with no owner
 
 What is left of the 2026-11-10 static review: **streaming CPU p50, 1.0 ms** (3.4 to 4.2 ms on
@@ -412,6 +454,14 @@ in `svet-world`, an ADR and a plan; scopes inside `svet-world` would reverse ADR
 question). **Pick up:** with the next streaming plan after Plan 0124.
 
 ## World, streaming and structures
+
+### One forest: the grown trees picked at a window, classic removed (owner, 2026-12-04)
+
+[Engine review](reviews/2026-12-04-overcomplication-engine.md) finding 8, question 8 (a): two
+tree forms and three woods modes are live and none was picked. **What it takes:** an owner
+window on the grown forest (`sizes` against `biomes`), the pick made the default, then the
+classic form and the unpicked modes removed with their flags and tests. **Pick up:** after
+Plan 0116's roots fix lands.
 
 ### A horizon past 2 km: clip levels beyond the fourth (2026-12-02)
 
@@ -534,7 +584,7 @@ owner's glance at the page on GitHub; the Tracy still (`manual`); the `hud` stil
 `shots.json`, after the ore beacons or tall grass give a better scene (the banner shows the
 dropped Plan 0081 grass). **`castle` over its tolerance after Plan 0128** (the close's `--check`
 at v0.95.0, 2026-12-04: cell share 0.003142 against 0.003, load1 6.72 at the hold; the sky
-anchor's floor moved to 1/16, or noise at the margin: re-shoot it, or read its noise set).
+anchor's floor moved to 1/16, or noise at the margin: re-shoot it, or read its noise set; Plan 0124's close read 0.003230 on 2026-12-05, every other judged entry within).
 **Pick up:** the next re-shoot, before a release tag. Long form in the archive.
 
 ### Plan 0090 owes a stamp scene and a reading of the key mean's fade-in (2026-11-18)
@@ -557,6 +607,42 @@ to test-name filters. (b) `debug = "line-tables-only"` for test builds: one line
 `-Csplit-debuginfo=unpacked` (2026-12-01) already keeps debug info out of the links, so read
 `target/` size and link time before and after. Pick up: (b) as a quick reading when lanes are
 idle; (a) only if `target/` stays a problem after the prune and the bfq + IOWeight fix.
+
+### Reading rigs out of the default testbed: a flag census, then a removal chore (owner, 2026-12-04)
+
+[Process review](reviews/2026-12-04-overcomplication-process.md) finding 5, question 6 (a):
+closed plans left their reading rigs as fly-through flags and example arms. **What it takes:**
+a census now (each flag and `SVET_*` variable of `flythrough --help` and the examples: the
+plan that added it, who reads it today, keep, move behind a feature or into an example, or
+delete), written as a table in a review file; then one chore that applies it. From today a
+close moves or deletes its own rigs (architect close ceremony). **Pick up:** the census any
+time (it reads, writes no code); the removal chore after Plan 0129 closes, which moves the
+same files.
+
+### Timing inside a phase as interleaved pairs or counts: a trial (owner, 2026-12-04)
+
+[Process review](reviews/2026-12-04-overcomplication-process.md) finding 4, question 5 (a): a
+timed phase reads its change as interleaved A/B pairs of one binary, or as a count (jobs,
+rays, bytes), and absolute milliseconds are read once, at the tip, under the quiet gate.
+**Pick up:** the next performance plan is written this way; its close review says whether
+the pairs decided what the quiet batches used to, and the owner then adopts or drops it.
+
+### A word cap on `nfr.md`, in a gate (owner, 2026-12-04)
+
+[Verbosity review](reviews/2026-12-04-verbosity-docs.md) finding 4, question 4 (a): `nfr.md`
+was cut on 2026-12-01 and grew 21 % in three days, by the close ceremonies; the rule alone did
+not hold it. **What it takes:** a dev chore: a word cap on `docs/nfr.md` in a doc gate (a
+proposal: 4,500 words, under today's size, so the chore's first step moves the newest close
+narrations to their `docs/nfr/0N-<area>.md`), beside the plans index's 2,000-word cap in
+`check-index-rows.mjs`. **Pick up:** now, with the other gate chores of 2026-12-04.
+
+### `flythrough.md` points at `--help` and loses its flag copy (owner, 2026-12-01 and 2026-12-04)
+
+Approved in the docs audit of 2026-12-01 and never entered anywhere; the page has grown from
+13,210 to 16,229 words since ([verbosity review](reviews/2026-12-04-verbosity-docs.md)
+finding 4). **What it takes:** a docs chore with a `dev` half: the long form of each flag
+into the module docs `--help` prints, the page kept to keys, modes and worked commands.
+**Pick up:** after Plan 0129 closes, which moves the files the flags live in.
 
 ### The codebase review's larger chores (2026-12-02)
 
@@ -620,7 +706,9 @@ waiting reach 16, hit chunks with no block 35`. **What it takes:** the queue's p
 this rig for 240 frames (why 924 chunks stay unbaked; Plan 0109's blocked mark is a candidate);
 then the causal form of the claim (the stream held behind a gate the test releases, as
 `gpu_shutdown`'s `Gated` source). Not a simpler scene, no bound moved. **Pick up** before the next
-plan that touches the column wait or the young visibility pair.
+plan that touches the column wait or the young visibility pair. Plan 0124 Phase 6b touches the
+catch-up and adds a gated rig to `gpu_queue_reach` (the leak asserted before the release); this
+soak test's own causal form is still owed.
 ### A second `Frame` on one rig does not drain its bake queue, and the dig rig's queue never drains
 
 Two sightings, read in this order. **The dig rig** (Plan 0098's close): with the window's queue
@@ -701,6 +789,27 @@ Small items a close review found, none blocking, each a reading or a fix when it
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
 
+### Plan 0124's leftovers (close review, 2026-12-05)
+
+From [Plan 0124](plans/done/0124-unbaked-faces-and-the-near-wait-a-graded-sky-answer-and-the-light-reach-streamed-first.md)
+(readings and the close review in `docs/plans/logs/0124.md`).
+- **Phase 6b's mechanism unread outdoors.** At G2 and FF the columns never turned final in 1 800
+  frames, so no catch-up ran and none was cleared in either binary; the stills showed no harm.
+  Plan 0124's question 3 (open, the code runs on (A)). **Pick up:** a pose that reaches final columns
+  (after Plan 0132 or Plan 0033), or (B) at the owner's word.
+- **LOD-only chunks pay the whole decoration pass** (routed to Plan 0124 on 2026-12-03, never
+  placed): a `WorldSource` hook for an LOD-only load, default `chunk`, that `Vined` answers from
+  its inner source; an ADR (rejected: decorated mips; cost: vines appear at promotion). Readings
+  in `docs/plans/logs/0121.md`. **Pick up:** with the vines' default below, or the next
+  streaming plan.
+- **The vines' default flip** (`--vines`, off since 2026-12-03; Plan 0115): flip it back only
+  against a wall-time bar on the switched pre-roll (`pre-roll: ... ms of steps`), read with the
+  reach streamed first (now the default) and the hook above. **Pick up:** with Plan 0115's
+  Phase 3.
+- **The budget raises the plan's growth needs** (check-budgets fails on 7 counts at the close;
+  the counts are in the readings log, "Close-review fix pass"). The owner's call at the merge;
+  `no_record_sky` and `no_record_hold` (2 flags, 2 rows, 2 fields) leave with Plan 0133 Phase 6.
+
 ### Plan 0130's leftovers (close review, 2026-12-04)
 
 From [Plan 0130](plans/done/0130-the-loose-ends-after-plan-0125-examples-scripts-comments-small-fixes-and-the-tests-they-owe.md)
@@ -776,8 +885,11 @@ From [Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-
   b53fc86f): `flicker::a_fresh_hole_holds_its_value_until_its_light_lands` (1.68 % against
   0.10 %), `the_forest_after_a_turn` (the sunlit floor settles in 60 frames, the headlamp's in
   33), `gpu_wobble::the_far_moves_no_worse_than_the_before` (hold +30: 98.77 % against 97.58 %
-  + 1). **Pick up:** the next soak run bisects each to its commit; a regression goes to its
-  plan's area, a stale bar to the architect.
+  + 1). Triaged in [the soak failures triage](reviews/2026-12-04-soak-failures-triage.md)
+  (2026-12-04): all three passed CI's weekly soak at `11e4ee5a` and share the forest of seed 1,
+  re-planted in the window (Plans 0116 and 0122); none is attributed yet. **Pick up:** that
+  review's `chore-soak-forest` lane, first the pair at `c0aee08f` and `6e4cfba7`; its owner
+  questions 1 and 2 wait on the pair.
 - **The lavapipe threads' question stays open** (three against two; the owner's): the gate's
   wall is the lavapipe group's serial sum over its two threads.
 - **`--sky-anchor-floor` takes decimals only** (`0.0625`, not `1/16`), while ADR-0081 and the
@@ -815,7 +927,7 @@ From [Plan 0122](plans/done/0122-tree-models-with-real-variety-size-classes-to-g
   memory and the near census, the slow pan's hit pass, the RADV iGPU, the start-up (the grown
   items' build 3.4 to 4.6 s on 4 threads, loaded, against the 3 s line).
 - **The vines on the switched outdoor start** (125 loading frames against 5) and **the vined
-  hills' residency** (Plan 0121's leftovers): with Plan 0124's wall-time bar for the vines' default.
+  hills' residency** (Plan 0121's leftovers): with the vines' wall-time bar in Plan 0124's leftovers.
 - **The `profiler` build's bimodal outdoor start:** a Tracy capture with worker scopes when the
   loading screen is next open.
 

@@ -220,6 +220,8 @@ jobs:
         run: node scripts/check-file-size.mjs
       - name: Plan size
         run: node scripts/check-plan-size.mjs
+      - name: Budgets
+        run: node scripts/check-budgets.mjs
       - name: Surface
         run: node scripts/check-surface.mjs
       - name: Surface self-test

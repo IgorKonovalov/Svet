@@ -1843,7 +1843,7 @@ mod reading {
     /// A core column of the region kind `kind` nearest the forest spawn on seed 1's map: the
     /// first column on rings of 32 voxels about its nearest site whose sample is the site's
     /// and lies at least the band from its border.
-    fn core_of(kind: flythrough::trees::biomes::Kind) -> [i32; 2] {
+    pub(crate) fn core_of(kind: flythrough::trees::biomes::Kind) -> [i32; 2] {
         use flythrough::trees::biomes::{BAND, nearest_site, regions};
         let map = regions(1);
         let site = nearest_site(&map, kind, flythrough::outdoor::FOREST).expect("a site");
@@ -1941,6 +1941,9 @@ mod reading {
         }
     }
 }
+
+#[path = "planted/parts.rs"]
+mod parts;
 
 /// The material of world voxel `v` in `chunk` (which holds it).
 fn at(chunk: &Chunk, v: [i32; 3]) -> MaterialId {
