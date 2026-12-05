@@ -206,6 +206,12 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
 - The seeded world generators in `apps/` (cave, outdoor, trees, castle): content, the
   consumer's.
 
+## Amendments
+
+| date | who | phase | what changed |
+|---|---|---|---|
+| 2026-12-05 | orchestrator (owner's merge-on-recommended rule) | 2 | Note 7, option (a): the `queue fed:` and drain lines of the outdoor and cave runs match in form and order before and after, not byte for byte; their counts follow wall time, and two runs of the unchanged binary differ more than before against after. Owner may change. |
+
 ## Implementation log
 
 > Written by `dev`. Readings and resume notes go to [`docs/plans/logs/0129.md`](logs/0129.md).
