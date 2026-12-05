@@ -1,8 +1,8 @@
 //! The engine's run-time policy as parts a game calls from its own loop (ADR-0107): how far to
-//! stream for the mirror's pressure (`streaming`), and how the live light queue steps each
-//! frame and drains (`light`). No part owns the loop, a window or an input; each takes what it
-//! reads by reference and returns what it decided, so a game with its own rule for one part
-//! keeps the others.
+//! stream for the mirror's pressure (`streaming`), how the live light queue steps each frame
+//! and drains (`light`), and start-up as stages (`startup`). No part owns the loop, a window or
+//! an input; each takes what it reads by reference and returns what it decided, so a game with
+//! its own rule for one part keeps the others.
 //!
 //! Unlike `svet-world`, this crate is not deterministic: it reads the GPU mirror's occupancy,
 //! which follows the adapter's reservation.
@@ -20,4 +20,5 @@
 //! ```
 
 pub mod light;
+pub mod startup;
 pub mod streaming;

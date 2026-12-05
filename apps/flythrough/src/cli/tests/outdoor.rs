@@ -262,9 +262,9 @@ fn the_exposure_rate_reaches_the_run() {
 #[test]
 fn an_arm_picked_at_start_is_built_while_loading() {
     let stages = |r: &crate::cli::Args| {
-        crate::run::loading::load_stages(true, false, r.light_arms_at_start())
+        svet_runtime::startup::Stages::list(true, false, r.light_arms_at_start())
             .into_iter()
-            .map(|(n, _)| n)
+            .map(svet_runtime::startup::Stage::name)
             .collect::<Vec<_>>()
     };
     let r = parse_args_from(argv(&["--source", "outdoor", "--penumbra", "disc"])).unwrap();

@@ -99,7 +99,7 @@ impl Run {
         if mode == PreRollMode::Off {
             near.clear();
         }
-        l.progress.enter(NEAR);
+        l.progress.enter(Startup::Near);
         l.progress.set(0, Some(near.len() as u64));
         let (box_ms, cap_ms) = pre_roll_limits(&self.args);
         Stage::PreRoll(Box::new(PreRollRun {
@@ -215,8 +215,7 @@ impl Run {
                 Stage::PreRoll(p)
             }
             PreRollState::Coarse { passed, of } => {
-                l.progress.enter(COARSE);
-                let by_count = (passed as u64 * COARSE_UNITS) / (of.max(1) as u64);
+                l.progress.enter(Startup::Coarse);
                 let box_ms = p.pre.config().box_ms;
                 let by_box = p.pre.near_ms().map_or(0.0, |at| {
                     if box_ms > 0.0 {
@@ -225,15 +224,13 @@ impl Run {
                         1.0
                     }
                 });
-                let by_box = (by_box * COARSE_UNITS as f64) as u64;
-                l.progress
-                    .set(by_count.max(by_box).min(COARSE_UNITS), Some(COARSE_UNITS));
+                l.progress.set_coarse(passed, of, by_box);
                 Stage::PreRoll(p)
             }
             PreRollState::Done(s) => {
                 self.restore_sync_budget(mirror);
                 self.end_pre_roll(frame, &p, &s);
-                l.progress.enter(COARSE);
+                l.progress.enter(Startup::Coarse);
                 l.progress.next();
                 if self.args.still.settled {
                     Stage::Settle(Box::default())

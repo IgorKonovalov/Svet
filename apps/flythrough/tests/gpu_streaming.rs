@@ -7,11 +7,11 @@ mod support;
 
 use std::process::Command;
 
-/// The streamed outdoor at the default residency (16, 24) and 320 x 180 on lavapipe for 1200
+/// The streamed outdoor at the default residency (16, 24) and 320 x 180 on lavapipe for 2400
 /// frames: it reaches full residency with `r_full 16` and at least 300 frames still to run (the
-/// first `sync:` line after it names a frame at most 900), and prints no `radius:` line (the
-/// rule changed nothing). Soak: 152 s on lavapipe in a test build, full residency near frame 590
-/// (Plan 0129's readings log).
+/// first `sync:` line after it names a frame at most 2100), and prints no `radius:` line (the
+/// rule changed nothing). Soak: the frame full residency lands on follows the machine's load
+/// (near 590 at a load of 12, near 1080 at 30; Plan 0129's readings log).
 #[test]
 #[ignore = "soak"]
 fn the_outdoor_keeps_its_full_radius_after_full_residency() {
@@ -28,7 +28,7 @@ fn the_outdoor_keeps_its_full_radius_after_full_residency() {
             "--render",
             "320x180",
             "--frames",
-            "1200",
+            "2400",
         ])
         .output()
         .expect("the fly-through runs");
@@ -54,7 +54,7 @@ fn the_outdoor_keeps_its_full_radius_after_full_residency() {
         .and_then(|n| n.parse().ok())
         .unwrap_or_else(|| panic!("no `sync:` line after full residency in:\n{stdout}"));
     assert!(
-        frame <= 900,
+        frame <= 2100,
         "full residency by frame {frame}: under 300 frames after it"
     );
     let changes: Vec<&str> = lines

@@ -213,8 +213,8 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the crate and the streaming radius | dev | done; deviations in Notes 1-4 | bb2a3a49 |
-| 2: the live queue's step and drain | dev | done; deviations in Notes 5-6 | committed with this row |
-| 3: the start-up stages | dev | not started | |
+| 2: the live queue's step and drain | dev | done; deviations in Notes 5-7 | 0b1f0865 |
+| 3: the start-up stages | dev | done; deviations in Notes 8-9 | committed with this row |
 | 4: the entity pool's recovery | dev | not started | |
 | 5: a fixed-step tick, the example, the guide | dev | not started | |
 
@@ -248,6 +248,19 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
 6. Phase 2, the CPU test's frames are pinned by hand from the fly-through's rule
    (`Run::drain_begin`, `Run::drain_check` at bb2a3a49), not by running that code; the log
    diff of the headless run follows in the readings log.
+7. Phase 2, done-when not met as written: the `queue fed:` and `drain` lines of a headless run
+   are not byte-identical before and after. Their counts follow wall time (the drain ends at
+   its seconds; on a loaded lavapipe each run bakes a different amount), so two runs of one
+   binary differ too; the lines and their forms match (readings log, Phase 2).
+8. Phase 3, the part's shape: `startup::Stage` is the weighted stage (name, weight),
+   `startup::Stages` wraps `svet_render::loading::LoadProgress` with `set_coarse` (the coarse
+   pass's count), `startup::Progress` is the stage and fraction, `near_chunks` and `NEAR_D2`
+   (the start's near residency) and `pre_roll_limits(stepped, coarse)` with `PRE_ROLL_CAP_MS`
+   move in; `startup::Build<T>` is the worker (spawn, units, finished, join) and the
+   fly-through keeps its wall-clock wait and stage time around it. The fly-through's `Stage`
+   enum (the stepping state with its payloads) and the settle's unweighted name stay in the
+   app. `streaming.rs` loses `NEAR_D2`; `cli/tests/outdoor.rs` reads `Stages::list`.
+9. Phase 3 commit also widens Phase 1's soak test from 1200 to 2400 frames (readings log).
 
 ### Close triggers
 

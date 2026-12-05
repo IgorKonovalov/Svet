@@ -11,9 +11,6 @@ use svet_world::{ChunkCoord, Streamer, stream::Tier};
 /// The pool size a streaming device's limits are requested for; capped at the adapter.
 pub(crate) const STREAM_POOL_BYTES: u64 = 2 << 30;
 
-/// The first frame waits for the chunks within this squared distance of the spawn chunk.
-pub(crate) const NEAR_D2: i32 = 4;
-
 /// Default mirror upload budget per frame.
 pub(crate) const SYNC_BUDGET_MIB: u64 = 2;
 
@@ -355,10 +352,5 @@ mod tests {
             t.images_line(svet_render::Packing::Inline, hook, 1, None)
                 .contains("(inline)")
         );
-    }
-
-    #[test]
-    fn the_first_frame_waits_for_33_chunks() {
-        assert_eq!(ball(NEAR_D2).len(), 33);
     }
 }

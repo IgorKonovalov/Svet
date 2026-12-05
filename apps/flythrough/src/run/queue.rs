@@ -16,9 +16,7 @@ mod lines;
 pub(crate) use dig_lines::{dig_call_lines, dig_wait_lines};
 use lines::{class_ns_text, listing_census_line, queue_step_line, queue_view_line};
 
-pub(crate) use svet_runtime::light::{
-    COARSE_PRE_ROLL_MS, Drain, PRE_ROLL_DRAIN_MS, PRE_ROLL_SAMPLES, drain_idle,
-};
+pub(crate) use svet_runtime::light::{Drain, PRE_ROLL_DRAIN_MS, PRE_ROLL_SAMPLES, drain_idle};
 
 /// The distance past which a lighting pixel counts as far in the drain's closing line (the
 /// wobble rig's far class).
