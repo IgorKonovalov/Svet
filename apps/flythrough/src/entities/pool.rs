@@ -2,184 +2,142 @@
 //! ([`MirrorPool`]) or a test's pool with no device, with the free, retry and reset path of
 //! a full or fragmented pool ([`sync_models`]), and one frame's feed ([`feed`]).
 
-use svet_entity::Model;
-use svet_render::{EntityUploadError, ModelHandle};
+use svet_render::EntityUploadError;
+use svet_runtime::entities::{ModelSet, upload_or_free_stale};
 use svet_world::{Fixed3, MaterialTable};
 
 use super::Walkers;
 
-/// What [`sync_models`] needs of an entity pool: the frame's mirror with its queue
-/// ([`MirrorPool`]), or a test's pool with no device (the pool's bookkeeping alone).
-pub trait ModelPool {
-    fn upload(
-        &mut self,
-        model: &Model,
-        table: &MaterialTable,
-    ) -> Result<ModelHandle, EntityUploadError>;
-    /// Frees `handle`'s model; a handle the pool does not know is ignored.
-    fn free(&mut self, handle: ModelHandle);
-    fn clear(&mut self);
-    fn used_bytes(&self) -> u64;
-    fn total_bytes(&self) -> u64;
-}
+pub use svet_runtime::entities::{MirrorPool, ModelPool};
 
 /// The pool's bookkeeping alone, for the unit tests: no device.
 #[cfg(test)]
-impl ModelPool for svet_render::internals::VolumePool {
-    fn upload(
-        &mut self,
-        model: &Model,
-        table: &MaterialTable,
-    ) -> Result<ModelHandle, EntityUploadError> {
-        svet_render::internals::VolumePool::upload(self, model, table).map(|u| u.handle)
-    }
+pub(crate) struct Bookkeeping(pub(crate) svet_render::internals::VolumePool);
 
-    fn free(&mut self, handle: ModelHandle) {
-        let _ = self.free_model(handle);
-    }
-
-    fn clear(&mut self) {
-        svet_render::internals::VolumePool::clear(self);
-    }
-
-    fn used_bytes(&self) -> u64 {
-        svet_render::internals::VolumePool::used_bytes(self)
-    }
-
-    fn total_bytes(&self) -> u64 {
-        svet_render::internals::VolumePool::total_bytes(self)
+#[cfg(test)]
+impl Bookkeeping {
+    pub(crate) fn new(bytes: u64) -> Self {
+        Self(svet_render::internals::VolumePool::new(bytes))
     }
 }
 
-/// The frame's entity mirror and the queue its uploads are written through.
-pub struct MirrorPool<'a> {
-    pub mirror: &'a mut svet_render::EntityMirror,
-    pub queue: &'a svet_render::wgpu::Queue,
-}
-
-impl ModelPool for MirrorPool<'_> {
+#[cfg(test)]
+impl ModelPool for Bookkeeping {
     fn upload(
         &mut self,
-        model: &Model,
+        model: &svet_entity::Model,
         table: &MaterialTable,
-    ) -> Result<ModelHandle, EntityUploadError> {
-        self.mirror.upload_model(model, table)
+    ) -> Result<svet_render::ModelHandle, EntityUploadError> {
+        self.0.upload(model, table).map(|u| u.handle)
     }
 
-    fn free(&mut self, handle: ModelHandle) {
-        let _ = self.mirror.free_model(handle);
+    fn free(&mut self, handle: svet_render::ModelHandle) {
+        let _ = self.0.free_model(handle);
     }
 
     fn clear(&mut self) {
-        self.mirror.clear();
+        self.0.clear();
     }
 
     fn used_bytes(&self) -> u64 {
-        self.mirror.pool_used_bytes()
+        self.0.used_bytes()
     }
 
     fn total_bytes(&self) -> u64 {
-        self.mirror.pool_total_bytes()
+        self.0.total_bytes()
     }
 }
 
 /// The banner's words for a pool [`sync_models`] cleared and filled again.
 pub const POOL_RESET: &str = "entity pool reset";
 
-/// Whether `e` is a refusal a cleared pool may not repeat: the free bytes hold the model, no
-/// hole does.
-fn fragmented(e: &EntityUploadError) -> bool {
-    matches!(*e, EntityUploadError::PoolFull { needed, free, largest }
-        if largest < needed && needed <= free)
-}
-
-/// Frees one rig's replaced model (its `stale` handle), when one is held: room a refused
-/// upload may retry into.
-fn free_a_stale(walkers: &mut Walkers, pool: &mut impl ModelPool) -> bool {
-    for e in &mut walkers.library.entries {
-        if let Some(v) = e.viewer_mut()
-            && let Some(s) = v.stale.take()
-        {
-            pool.free(s);
-            return true;
-        }
-    }
-    false
-}
-
-/// Uploads `model` into `pool`; on `PoolFull` frees a rig's replaced model, when one is held,
-/// and tries once more.
-fn upload_or_free_stale(
-    walkers: &mut Walkers,
-    pool: &mut impl ModelPool,
-    model: &Model,
-    table: &MaterialTable,
-) -> Result<ModelHandle, EntityUploadError> {
-    match pool.upload(model, table) {
-        Err(EntityUploadError::PoolFull { .. }) if free_a_stale(walkers, pool) => {
-            pool.upload(model, table)
-        }
-        r => r,
-    }
-}
-
-/// One pass of [`sync_models`]: the built-in walker's model while one is placed, and each
+/// The walkers as the recovery's [`ModelSet`]. A pass of [`sync_models`]: the built-in walker's model while one is placed, and each
 /// entry's rig while an instance of it is placed (`--model`'s once built, placed or not),
 /// uploaded when not yet; then each replaced model freed once its entry's new one is in. The
 /// first refusal and whose it was (`None` the built-in walker's, else the entry's index).
-fn upload_needed(
-    walkers: &mut Walkers,
-    pool: &mut impl ModelPool,
-    table: &MaterialTable,
-) -> Result<(), (Option<usize>, EntityUploadError)> {
-    if walkers.handle.is_none()
-        && walkers.all().any(|p| p.entry.is_none())
-        && let Some(model) = walkers.model(table)
-    {
-        walkers.handle =
-            Some(upload_or_free_stale(walkers, pool, &model, table).map_err(|e| (None, e))?);
-    }
-    for i in 0..walkers.library.entries.len() {
-        let e = &walkers.library.entries[i];
-        let Some(v) = e.viewer() else { continue };
-        let used = e.flagged || walkers.all().any(|p| p.entry == Some(i));
-        let Some(l) = v.loaded.as_ref().filter(|_| v.handle.is_none() && used) else {
-            continue;
-        };
-        let model = l.model.clone();
-        let h = upload_or_free_stale(walkers, pool, &model, table).map_err(|e| (Some(i), e))?;
-        if let Some(v) = walkers.library.entries[i].viewer_mut() {
-            v.handle = Some(h);
-        }
-    }
-    for e in &mut walkers.library.entries {
-        if let Some(v) = e.viewer_mut()
-            && v.handle.is_some()
-            && let Some(s) = v.stale.take()
+impl ModelSet for Walkers {
+    type Owner = Option<usize>;
+
+    fn upload_needed(
+        &mut self,
+        pool: &mut impl ModelPool,
+        table: &MaterialTable,
+    ) -> Result<(), (Option<usize>, EntityUploadError)> {
+        if self.handle.is_none()
+            && self.all().any(|p| p.entry.is_none())
+            && let Some(model) = self.model(table)
         {
-            pool.free(s);
+            self.handle =
+                Some(upload_or_free_stale(self, pool, &model, table).map_err(|e| (None, e))?);
         }
-    }
-    for h in walkers.frame_stale.drain(..) {
-        pool.free(h);
-    }
-    if let Some(model) = walkers
-        .frame
-        .as_ref()
-        .filter(|f| f.handle.is_none())
-        .map(|f| f.model.clone())
-    {
-        match upload_or_free_stale(walkers, pool, &model, table) {
-            Ok(h) => {
-                if let Some(f) = walkers.frame.as_mut() {
-                    f.handle = Some(h);
-                }
+        for i in 0..self.library.entries.len() {
+            let e = &self.library.entries[i];
+            let Some(v) = e.viewer() else { continue };
+            let used = e.flagged || self.all().any(|p| p.entry == Some(i));
+            let Some(l) = v.loaded.as_ref().filter(|_| v.handle.is_none() && used) else {
+                continue;
+            };
+            let model = l.model.clone();
+            let h = upload_or_free_stale(self, pool, &model, table).map_err(|e| (Some(i), e))?;
+            if let Some(v) = self.library.entries[i].viewer_mut() {
+                v.handle = Some(h);
             }
-            // A frame the pool refuses is not drawn; the structure still places.
-            Err(e) => println!("structure frame: {e}"),
+        }
+        for e in &mut self.library.entries {
+            if let Some(v) = e.viewer_mut()
+                && v.handle.is_some()
+                && let Some(s) = v.stale.take()
+            {
+                pool.free(s);
+            }
+        }
+        for h in self.frame_stale.drain(..) {
+            pool.free(h);
+        }
+        if let Some(model) = self
+            .frame
+            .as_ref()
+            .filter(|f| f.handle.is_none())
+            .map(|f| f.model.clone())
+        {
+            match upload_or_free_stale(self, pool, &model, table) {
+                Ok(h) => {
+                    if let Some(f) = self.frame.as_mut() {
+                        f.handle = Some(h);
+                    }
+                }
+                // A frame the pool refuses is not drawn; the structure still places.
+                Err(e) => println!("structure frame: {e}"),
+            }
+        }
+        Ok(())
+    }
+
+    /// Frees one rig's replaced model (its `stale` handle), when one is held.
+    fn free_a_stale(&mut self, pool: &mut impl ModelPool) -> bool {
+        for e in &mut self.library.entries {
+            if let Some(v) = e.viewer_mut()
+                && let Some(s) = v.stale.take()
+            {
+                pool.free(s);
+                return true;
+            }
+        }
+        false
+    }
+
+    fn forget_handles(&mut self) {
+        self.handle = None;
+        self.frame_stale.clear();
+        if let Some(f) = self.frame.as_mut() {
+            f.handle = None;
+        }
+        for e in &mut self.library.entries {
+            if let Some(v) = e.viewer_mut() {
+                (v.handle, v.stale) = (None, None);
+            }
         }
     }
-    Ok(())
 }
 
 /// The models the placed entities need, in `pool`: the built-in walker's on first need, each
@@ -195,29 +153,12 @@ pub fn sync_models(
     pool: &mut impl ModelPool,
     table: &MaterialTable,
 ) -> Option<String> {
-    let mut words = None;
-    let mut r = upload_needed(walkers, pool, table);
-    if let Err((_, e)) = &r
-        && fragmented(e)
-    {
-        pool.clear();
-        walkers.handle = None;
-        walkers.frame_stale.clear();
-        if let Some(f) = walkers.frame.as_mut() {
-            f.handle = None;
-        }
-        for e in &mut walkers.library.entries {
-            if let Some(v) = e.viewer_mut() {
-                (v.handle, v.stale) = (None, None);
-            }
-        }
-        words = Some(POOL_RESET.to_owned());
-        r = upload_needed(walkers, pool, table);
-    }
-    match r {
-        Ok(()) => {}
-        Err((None, e)) => println!("walker: {e}"),
-        Err((Some(i), e)) => {
+    let synced = svet_runtime::entities::sync_models(walkers, pool, table);
+    let mut words = synced.reset.then(|| POOL_RESET.to_owned());
+    match synced.refused {
+        None => {}
+        Some((None, e)) => println!("walker: {e}"),
+        Some((Some(i), e)) => {
             let entry = &mut walkers.library.entries[i];
             let (name, flagged) = (entry.name.clone(), entry.flagged);
             if flagged {
@@ -233,7 +174,7 @@ pub fn sync_models(
             }
         }
     }
-    (walkers.pool_used, walkers.pool_total) = (pool.used_bytes(), pool.total_bytes());
+    (walkers.pool_used, walkers.pool_total) = (synced.used_bytes, synced.total_bytes);
     words
 }
 

@@ -214,8 +214,8 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
 |---|---|---|---|
 | 1: the crate and the streaming radius | dev | done; deviations in Notes 1-4 | bb2a3a49 |
 | 2: the live queue's step and drain | dev | done; deviations in Notes 5-7 | 0b1f0865 |
-| 3: the start-up stages | dev | done; deviations in Notes 8-9 | committed with this row |
-| 4: the entity pool's recovery | dev | not started | |
+| 3: the start-up stages | dev | done; deviations in Notes 8-9 | 3a43ffae |
+| 4: the entity pool's recovery | dev | done; deviations in Note 10 | committed with this row |
 | 5: a fixed-step tick, the example, the guide | dev | not started | |
 
 ### Notes
@@ -261,6 +261,16 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
    enum (the stepping state with its payloads) and the settle's unweighted name stay in the
    app. `streaming.rs` loses `NEAR_D2`; `cli/tests/outdoor.rs` reads `Stages::list`.
 9. Phase 3 commit also widens Phase 1's soak test from 1200 to 2400 frames (readings log).
+10. Phase 4, the part's shape: `entities::{ModelPool, MirrorPool, ModelSet, sync_models,
+    upload_or_free_stale, fragmented, Synced}`. `sync_models` is generic over the game's
+    `ModelSet` (its passes, its stale models, its handles forgotten on a reset) and returns
+    `Synced` (reset, the refusal that stood, the pool's bytes); the fly-through implements
+    `ModelSet` for `Walkers` and keeps its banner words and the refused entry's removal. The
+    pool's existing CPU tests stay in the fly-through (`entities/placed.rs`, `tests/viewer.rs`:
+    they read `Walkers`) and run through the runtime's path; the runtime gets its own tests
+    with a refusing pool and a scripted set. The test-only `ModelPool` impl on `internals::
+    VolumePool` becomes a test newtype, `Bookkeeping` (the trait is now foreign to the app).
+    `svet-runtime` gains `svet-entity` as a dependency.
 
 ### Close triggers
 

@@ -2991,6 +2991,7 @@ dependencies = [
 name = "svet-runtime"
 version = "0.96.0"
 dependencies = [
+ "svet-entity",
  "svet-render",
  "svet-world",
 ]

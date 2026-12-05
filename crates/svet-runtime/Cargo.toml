@@ -13,3 +13,4 @@ workspace = true
 [dependencies]
 svet-world.workspace = true
 svet-render.workspace = true
+svet-entity.workspace = true
