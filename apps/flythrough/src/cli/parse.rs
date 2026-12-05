@@ -189,6 +189,7 @@ impl Args {
             loading: LoadingArgs::default(),
             argv: Vec::new(),
             switch_at: Vec::new(),
+            switch_to: None,
             spawn_hash: false,
             spawn_hash_wait: false,
             outdoor: super::OutdoorArgs::default(),

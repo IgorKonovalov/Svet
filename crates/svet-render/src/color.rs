@@ -76,7 +76,7 @@ pub struct ColorLayers {
     /// voxel's size on screen.
     pub grain: bool,
     /// The grain's fade band in output pixels a voxel: none of it at or below the low end,
-    /// all of it at or over the high end ([`GRAIN_PX`] by default; [`ColorLayers::grain_band`]
+    /// all of it at or over the high end (`GRAIN_PX` by default; [`ColorLayers::grain_band`]
     /// holds the low end at `2 * grain_cells` or over).
     pub grain_px: [f32; 2],
     /// The grain's cells a voxel on each of the face's axes, held in [`GRAIN_CELLS_RANGE`].
@@ -142,7 +142,7 @@ impl ColorLayers {
     /// The grain's fade band the shader reads, in output pixels a voxel: `grain_px` with its
     /// low end raised to `2 * grain_cells()` (a grain cell under 2 output pixels is never
     /// drawn) and its high end to the low end (a step there). A band that is not finite is
-    /// [`GRAIN_PX`]'s.
+    /// `GRAIN_PX`'s.
     pub fn grain_band(&self) -> [f32; 2] {
         let [lo, hi] = if self.grain_px.iter().all(|v| v.is_finite()) {
             self.grain_px

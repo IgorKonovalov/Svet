@@ -168,8 +168,7 @@ fn a_slab_between_the_light_and_the_floor_casts_a_hard_shadow() {
         ))
         .expect("resident");
     for _ in 0..2 {
-        support::SyncNow::sync_now(&mut rig.gpu, &rig.world, &rig.device, &rig.queue)
-            .expect("fits");
+        svet_render::test_support::sync_now(&mut rig.gpu, &rig.world).expect("fits");
     }
     let far = Camera {
         position: [120.0, 32.0, 45.0].into(),
@@ -615,8 +614,7 @@ fn add_steps(rig: &mut Rig) {
             .expect("resident");
     }
     for _ in 0..2 {
-        support::SyncNow::sync_now(&mut rig.gpu, &rig.world, &rig.device, &rig.queue)
-            .expect("fits");
+        svet_render::test_support::sync_now(&mut rig.gpu, &rig.world).expect("fits");
     }
 }
 
@@ -826,12 +824,14 @@ fn a_red_light_near_a_wall_draws_no_rings_under_fsr2() {
 /// 1.5 with the ore's scale changing every frame (`0.5 + 0.5 sin`), after 32 frames the
 /// reactive mask marks no pixel where the ore's baked light does not land (the hit is not an
 /// emitter and the steady run's emissive part is zero at the lighting texels around it), and at
-/// least one where it does.
+/// least one where it does. The steady run and the pulsing one differ in the ore's scale only,
+/// so they share one frame and one bake (the pulse's 32 frames follow the steady 32): a frame
+/// per run would pay a second `Frame::new` (its compile, about 3 s on lavapipe) and bake.
 #[test]
 fn a_pulsing_emitter_marks_only_where_its_light_lands() {
     use debug::{read_float, read_rgba8};
     use flythrough::cave::ORE;
-    use support::bake::{fill, rig_on, test_counts};
+    use support::bake::{fill, rig_with, test_counts};
     let world = svet_world::World::generate(
         svet_world::ChunkExtent::new([0, 0, 0], [2, 1, 1]),
         &svet_world::UniformSource(ROCK),
@@ -851,7 +851,15 @@ fn a_pulsing_emitter_marks_only_where_its_light_lands() {
             .expect("resident");
     }
     fill(&world, [80, 10, 2], [90, 20, 4], ORE);
-    let Some(mut rig) = rig_on(world, [192, 108], None) else {
+    let Some(mut rig) = rig_with(world, None, |device, queue| {
+        box_frame(
+            device,
+            queue,
+            [128, 72],
+            [192, 108],
+            Some(svet_render::settings::UpscalerKind::Fsr2(Default::default())),
+        )
+    }) else {
         return;
     };
     let camera = Camera {
@@ -860,17 +868,10 @@ fn a_pulsing_emitter_marks_only_where_its_light_lands() {
         pitch: -0.3,
         vfov: 1.2,
     };
+    rig.bake(&test_counts(256));
+    rig.frame
+        .set_lights(&[Light::point([30.0, 32.0, 22.0], 600.0)]);
     let run = |rig: &mut Rig, pulse: bool| {
-        rig.frame = box_frame(
-            &rig.device,
-            &rig.queue,
-            [128, 72],
-            [192, 108],
-            Some(svet_render::settings::UpscalerKind::Fsr2(Default::default())),
-        );
-        rig.bake(&test_counts(256));
-        rig.frame
-            .set_lights(&[Light::point([30.0, 32.0, 22.0], 600.0)]);
         for i in 0..32 {
             let s = if pulse {
                 0.5 + 0.5 * (i as f32).sin()
@@ -971,7 +972,7 @@ mod reading {
         let shot = SHOTS[0];
         gpu.set_focus(shot.eye);
         for _ in 0..64 {
-            support::SyncNow::sync_now(&mut gpu, &world, &device, &queue).expect("fits");
+            svet_render::test_support::sync_now(&mut gpu, &world).expect("fits");
         }
         let dir = shot.ray_milli.map(|c| i64::from(c) * FIXED_ONE / 1000);
         let eye = Fixed3(shot.eye.0.map(|v| i64::from(v) * FIXED_ONE + FIXED_ONE / 2));
@@ -1091,8 +1092,7 @@ mod reading {
                 .expect("resident");
         }
         for _ in 0..2 {
-            support::SyncNow::sync_now(&mut rig.gpu, &rig.world, &rig.device, &rig.queue)
-                .expect("fits");
+            svet_render::test_support::sync_now(&mut rig.gpu, &rig.world).expect("fits");
         }
         // (scene, the surface point the light faces, its outward normal, the camera)
         let pillar_cam = Camera {
@@ -1838,8 +1838,7 @@ mod reading {
         };
         let sync = |rig: &mut Rig| {
             for _ in 0..2 {
-                support::SyncNow::sync_now(&mut rig.gpu, &rig.world, &rig.device, &rig.queue)
-                    .expect("fits");
+                svet_render::test_support::sync_now(&mut rig.gpu, &rig.world).expect("fits");
             }
         };
         let kinds = [None, Some(support::rigs::fsr2_kind())];

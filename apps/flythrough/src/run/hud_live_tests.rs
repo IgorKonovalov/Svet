@@ -542,6 +542,56 @@ fn the_profile_cycle_applies_the_color_layers() {
     assert!(!run.live_settings().color.ao_ramp, "back at the floor");
 }
 
+/// `F4` through every profile twice, the lamp flipped by its key (a live toggle) between the
+/// rounds, so in some rows the run's lamp differs from the profile's: the profile row's
+/// `restart for:` names only `Rebuild`-class fields the fly-through does not set itself (never
+/// `lighting.lamp`, a `Live` field, nor `build.record_chunks`, which the fly-through sizes to
+/// the residency), and into the portable profile it names the residency, which only a restart
+/// changes.
+#[test]
+fn the_restart_row_names_only_rebuild_fields() {
+    use svet_render::{Profile, RenderSettings, settings::ApplyClass};
+    let mut run = run_of(sky_args());
+    let (mut lamp_differs, mut portable) = (false, 0);
+    for round in 0..2 {
+        if round == 1 {
+            run.modes.press(crate::hud::ModeKey::Lamp, 0.0);
+        }
+        for _ in Profile::ALL {
+            run.cycle_profile();
+            let p = run.args.profile;
+            let live = run.live_settings();
+            lamp_differs |= RenderSettings::profile(p)
+                .changed_fields(&live)
+                .contains(&"lighting.lamp");
+            let row = run.modes.profile.clone();
+            let fields: Vec<&str> = row
+                .split_once(", restart for: ")
+                .map_or_else(Vec::new, |(_, f)| f.split(", ").collect());
+            for f in &fields {
+                assert_eq!(
+                    RenderSettings::class_of(f),
+                    Some(ApplyClass::Rebuild),
+                    "{f} in {row}"
+                );
+                assert!(
+                    !crate::cli::settings::FLYTHROUGH_REBUILD_FIELDS.contains(f),
+                    "{f} in {row}"
+                );
+            }
+            if p == Profile::Portable {
+                assert!(fields.contains(&"build.residency"), "{row}");
+                portable += 1;
+            }
+        }
+    }
+    assert!(
+        lamp_differs,
+        "a row was made with the lamp flipped from the profile's"
+    );
+    assert_eq!(portable, 2);
+}
+
 /// A ring of 240 frames fed by hand, 16 ms each but frame 200 at 30 ms: on `main` a `frame`
 /// scope with `sync` (4 ms, 20 ms in frame 100) and `present` (2 ms) inside, and a 3 ms
 /// `bake step` on `svet bake`.

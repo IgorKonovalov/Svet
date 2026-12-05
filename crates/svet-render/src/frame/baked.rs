@@ -516,7 +516,7 @@ impl<'a> LightStore<'a> {
             .is_none_or(|q| chunks.iter().all(|&c| q.passed(c)))
     }
 
-    /// [`LightStore::bake_settled`] as the start's pre-roll reads it: a block at the full count whose
+    /// [`crate::bake::QueueRead::settled`] as the start's pre-roll reads it: a block at the full count whose
     /// only work is the catch-up it is owed counts as held
     /// ([`crate::bake::QueueRead::held_for_start`]). False without the queue.
     pub fn bake_held_for_start(self, c: ChunkCoord, absent: bool) -> bool {
@@ -683,7 +683,7 @@ impl<'a> LightStore<'a> {
 
 impl<'a> LightStoreMut<'a> {
     /// Bakes every chunk of `extent` into the store, emptied first, before any frame reads it,
-    /// blocking: submits of at most [`crate::bake::SUBMIT_SAMPLES`] samples, each waited on, with
+    /// blocking: submits of at most `crate::bake::SUBMIT_SAMPLES` samples, each waited on, with
     /// `progress` after each. The light-sample buffer's ranges are first held and written out to
     /// the bake's reach. `world` is the voxels `gpu` mirrors, which `gpu` must hold already. The
     /// first bake allocates the pool ([`Lighting::bake_pool_bytes`]). `Err` when the pool or the
@@ -898,7 +898,7 @@ impl<'a> LightStoreMut<'a> {
     }
 
     /// One frame of the live queue, ahead of the encode: the light-sample ranges held out to
-    /// `view.hold` (by default the window's far corner plus the light radius), then [`crate::bake::BakeQueue::step`], which
+    /// `view.hold` (by default the window's far corner plus the light radius), then `crate::bake::BakeQueue::step`, which
     /// waits on the GPU only without a slice (`view.samples`). `gpu` must already hold this frame's sync, submitted. `None` without
     /// the queue.
     pub fn bake_queue_step(

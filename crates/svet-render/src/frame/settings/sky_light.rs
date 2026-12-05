@@ -118,16 +118,20 @@ impl DigHold {
 }
 
 /// The estimate a dig's held record takes under [`DigHold::On`] (`bake::held`, ADR-0082): a
-/// dug face's sky visibility is its base (the nearest record at or above the cell, else the
-/// chunk summary's, capped by the cell's own) times the square root of its near openness.
+/// face the dig made holds its base (the removed surface's record, the nearest at or above the
+/// cell, else the chunk summary's, capped by the cell's own) times a share of the openness
+/// rays from it; a face the dig did not make reads after the edit what it read before.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DigEstimate {
-    /// The value at least a floor above black (`HELD_FLOOR`), a cell with no face its base at
-    /// least the floor. A setting: a dug face at depth starts brighter than its landed light
-    /// (the flash the owner's window of Plan 0105 Phase 6 saw).
+    /// The share is the square root of the near openness (the rays that leave 16 voxels), the
+    /// value at least a floor above black (`HELD_FLOOR`), a cell with no face its base at least
+    /// the floor. A setting: a dug face at depth starts brighter than its landed light (the
+    /// flash the owner's window of Plan 0105 Phase 6 saw).
     Surface,
-    /// No floor on any path: a face holds its base times the root of its openness, 0
-    /// included, and a cell with no face its base. The default.
+    /// No floor on any path, 0 included: a ray that clears the near reach counts open only
+    /// where it goes on to the height the base was read at, and the share of those rays slides
+    /// toward its root (the share itself up to one ray of a face's 12, its root from two); a
+    /// value under one byte of the record is written 0. The default.
     #[default]
     Depth,
 }

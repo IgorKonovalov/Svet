@@ -1232,7 +1232,7 @@ pub fn timed_step(
     frame.encode(&mut enc, &level.gpu, &params, Some(timer));
     timer.resolve(&mut enc);
     level.queue.submit([enc.finish()]);
-    timer.read_all_ms(&level.device)
+    timer.read_all_ms()
 }
 
 /// The per-pass cost of `run` at 1080p from 720p (the frame `docs/nfr/02-frame-budget.md`

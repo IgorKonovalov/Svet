@@ -108,11 +108,6 @@ videos' first camera path, or when the owner asks for a trailer.
   `Leaf` and `Hang`; the wind of "Methods worth copying"; grass per region**:
   [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
   (approved, 2026-12-03).
-- **The gate tier's slowest tests; the gate's tests over the 10 s line; the replay save's
-  timeout; GPU tests that skip as passes; the soak tier's two open readings; the test items of
-  Plans 0071, 0097, 0112, 0121 and 0122's leftovers**:
-  [Plan 0128](plans/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-shared-fixtures-or-soak-marked-and-no-gpu-test-passes-by-skipping.md)
-  (approved, 2026-12-03).
 - **An engine runtime layer out of the testbed; the mirror pressure's record term; `RadiusRule`
   as an engine type (Plan 0044's leftovers); the fly-through's tick once a frame**:
   [Plan 0129](plans/0129-an-engine-runtime-layer-out-of-the-testbed-the-streaming-radius-the-queue-step-the-start-up-stages-and-the-entity-pool.md)
@@ -120,12 +115,6 @@ videos' first camera path, or when the owner asks for a trailer.
   answer).
 - **The landing fade rewrites every fading block each step for 16 frames** (2026-11-28):
   [Plan 0131](plans/0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) with ADR-0108 (drafts, 2026-12-03).
-- **The Next up chores of 2026-12-02 (comment and manifest drift, the rustdoc warnings, a
-  script's `target/`, the old hero example, `--adapter`, `restart for:`), the codebase review's
-  small fixes, edit coalescing, the bake and strip examples, and the chore items of Plans 0071,
-  0083, 0097, 0098, 0099, 0105 and 0119's leftovers**:
-  [Plan 0130](plans/0130-the-loose-ends-after-plan-0125-examples-scripts-comments-small-fixes-and-the-tests-they-owe.md)
-  (approved, 2026-12-03).
 - **The castle: a Gothic church lit from above, and a crusader fortress** (owner, 2026-11-29),
   with the README's "castle under the sun":
   [Plan 0120](plans/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md)
@@ -136,9 +125,9 @@ videos' first camera path, or when the owner asks for a trailer.
   ADR-0095 (proposed); leaves with the spike's pick.
 - **LOD-only chunks pay the whole decoration pass**: Plan 0124 (a `WorldSource` LOD hook, ADR
   owed); readings in `docs/plans/logs/0121.md`.
-- **Weather thickens the haze**: Plan 0036's "Amended 2026-12-02 (owner, video reviews)".
-- **The view's end: a haze fitted to the far limit**: Plan 0035's "Amended 2026-12-02", brief 5a.
-- **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's "Amended 2026-12-02".
+- **Weather thickens the haze**: Plan 0036's Decision, the weather haze (amended 2026-12-02).
+- **The view's end: a haze fitted to the far limit**: Plan 0035's brief 5a in Phase 5 (amended 2026-12-02).
+- **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's Phases 3 and 4 (amended 2026-12-02).
 - **The view distance shown in metres**: Plan 0073's "Amended 2026-12-02 (owner, Far Lands
   review)", Phase 3.
 - **The perf and memory pages as ranked top passes and pools used of capacity**: Plan 0118
@@ -203,6 +192,9 @@ small hole read lit: the record is right for its 8-voxel brick, but the bowl's o
 less (0.718 against 0.473). His call: a dug interior should read darker than the true aperture.
 Candidates: metering on a mostly dark frame, the walls' bounce folded into the floor's record, an
 occlusion term at concave faces. **Pick up:** a look plan that reads the two scenes first.
+**2026-12-04:** the eye now compensates half (ADR-0033's amendment; "Auto exposure moves too
+hard" closed there, the limits' removal is Plan 0133 Phase 7); the owner re-reads the pit
+mouth under it before any look plan.
 
 ### A black band between the forest canopy and the sky, seen from 20 m up (2026-11-26)
 
@@ -433,6 +425,15 @@ pass, FSR 2's colour input at full float, the translucent layer written on every
 about 0.1 ms on the RTX, more on the Radeon. **Pick up:** when no lane holds the GPU, after Plan
 0092's hot reload, beside Plan 0110.
 
+### Shipped settings split from debug levers, one `Lighting` default (owner, 2026-12-04)
+
+[Engine review](reviews/2026-12-04-overcomplication-engine.md) finding 6, question 9 (a): the
+settings struct mixes what a consumer ships with levers only a reading uses, and `Lighting`
+has two sets of defaults. **What it takes:** a `debug` group the profiles do not vary and the
+consumer guide does not list, and one default. **Pick up:** after the removal plan (the
+review's questions 1, 2, 4 and 7) closes, as its last phase or Plan 0071's follow-on, so the
+split is made over the rows that are left.
+
 ### Budget lines over with no owner
 
 What is left of the 2026-11-10 static review: **streaming CPU p50, 1.0 ms** (3.4 to 4.2 ms on
@@ -453,6 +454,14 @@ in `svet-world`, an ADR and a plan; scopes inside `svet-world` would reverse ADR
 question). **Pick up:** with the next streaming plan after Plan 0124.
 
 ## World, streaming and structures
+
+### One forest: the grown trees picked at a window, classic removed (owner, 2026-12-04)
+
+[Engine review](reviews/2026-12-04-overcomplication-engine.md) finding 8, question 8 (a): two
+tree forms and three woods modes are live and none was picked. **What it takes:** an owner
+window on the grown forest (`sizes` against `biomes`), the pick made the default, then the
+classic form and the unpicked modes removed with their flags and tests. **Pick up:** after
+Plan 0116's roots fix lands.
 
 ### A horizon past 2 km: clip levels beyond the fourth (2026-12-02)
 
@@ -573,8 +582,10 @@ tolerance (an architect's ruling); the noise sets (`--noise N`) with the next re
 owner's glance at the page on GitHub; the Tracy still (`manual`); the `hud` still after Plan
 0107's row. **A new hero** (owner, 2026-12-03): composed from a current render with its pose in
 `shots.json`, after the ore beacons or tall grass give a better scene (the banner shows the
-dropped Plan 0081 grass). **Pick up:** the next re-shoot, before a release tag. Long form in the
-archive.
+dropped Plan 0081 grass). **`castle` over its tolerance after Plan 0128** (the close's `--check`
+at v0.95.0, 2026-12-04: cell share 0.003142 against 0.003, load1 6.72 at the hold; the sky
+anchor's floor moved to 1/16, or noise at the margin: re-shoot it, or read its noise set).
+**Pick up:** the next re-shoot, before a release tag. Long form in the archive.
 
 ### Plan 0090 owes a stamp scene and a reading of the key mean's fade-in (2026-11-18)
 
@@ -596,6 +607,42 @@ to test-name filters. (b) `debug = "line-tables-only"` for test builds: one line
 `-Csplit-debuginfo=unpacked` (2026-12-01) already keeps debug info out of the links, so read
 `target/` size and link time before and after. Pick up: (b) as a quick reading when lanes are
 idle; (a) only if `target/` stays a problem after the prune and the bfq + IOWeight fix.
+
+### Reading rigs out of the default testbed: a flag census, then a removal chore (owner, 2026-12-04)
+
+[Process review](reviews/2026-12-04-overcomplication-process.md) finding 5, question 6 (a):
+closed plans left their reading rigs as fly-through flags and example arms. **What it takes:**
+a census now (each flag and `SVET_*` variable of `flythrough --help` and the examples: the
+plan that added it, who reads it today, keep, move behind a feature or into an example, or
+delete), written as a table in a review file; then one chore that applies it. From today a
+close moves or deletes its own rigs (architect close ceremony). **Pick up:** the census any
+time (it reads, writes no code); the removal chore after Plan 0129 closes, which moves the
+same files.
+
+### Timing inside a phase as interleaved pairs or counts: a trial (owner, 2026-12-04)
+
+[Process review](reviews/2026-12-04-overcomplication-process.md) finding 4, question 5 (a): a
+timed phase reads its change as interleaved A/B pairs of one binary, or as a count (jobs,
+rays, bytes), and absolute milliseconds are read once, at the tip, under the quiet gate.
+**Pick up:** the next performance plan is written this way; its close review says whether
+the pairs decided what the quiet batches used to, and the owner then adopts or drops it.
+
+### A word cap on `nfr.md`, in a gate (owner, 2026-12-04)
+
+[Verbosity review](reviews/2026-12-04-verbosity-docs.md) finding 4, question 4 (a): `nfr.md`
+was cut on 2026-12-01 and grew 21 % in three days, by the close ceremonies; the rule alone did
+not hold it. **What it takes:** a dev chore: a word cap on `docs/nfr.md` in a doc gate (a
+proposal: 4,500 words, under today's size, so the chore's first step moves the newest close
+narrations to their `docs/nfr/0N-<area>.md`), beside the plans index's 2,000-word cap in
+`check-index-rows.mjs`. **Pick up:** now, with the other gate chores of 2026-12-04.
+
+### `flythrough.md` points at `--help` and loses its flag copy (owner, 2026-12-01 and 2026-12-04)
+
+Approved in the docs audit of 2026-12-01 and never entered anywhere; the page has grown from
+13,210 to 16,229 words since ([verbosity review](reviews/2026-12-04-verbosity-docs.md)
+finding 4). **What it takes:** a docs chore with a `dev` half: the long form of each flag
+into the module docs `--help` prints, the page kept to keys, modes and worked commands.
+**Pick up:** after Plan 0129 closes, which moves the files the flags live in.
 
 ### The codebase review's larger chores (2026-12-02)
 
@@ -742,6 +789,91 @@ Small items a close review found, none blocking, each a reading or a fix when it
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
 
+### Plan 0130's leftovers (close review, 2026-12-04)
+
+From [Plan 0130](plans/done/0130-the-loose-ends-after-plan-0125-examples-scripts-comments-small-fixes-and-the-tests-they-owe.md)
+(readings in `docs/plans/logs/0130.md`).
+- **The two test-support `SyncNow` traits still take the device and queue**
+  (`crates/svet-render/tests/support`, `apps/flythrough/tests/support`; 178 calls; the
+  fly-through's trait ignores them). ADR-0105's `HOLDERS` gate reads the public surface, not test
+  support, so nothing fails. **Pick up:** after Plan 0132 closes (it edits the same test files),
+  as one mechanical pass onto `svet_render::test_support::sync_now(gpu, world)`.
+- **A README edit selects nearly the whole workspace in `test-changed.mjs`:** `crossReads` finds
+  the README read by svet-world's crate doc, svet-app's and svet-render's example tests, and a
+  read selects the reader and its dependents. Correct, but no current read can change a
+  dependent's behaviour (a test file or a doc attribute). **Pick up:** when a docs pass's
+  quick tier is felt: a read from `tests/`, `examples/` or a `#[doc]` attribute selects the
+  reader alone (`package(...)`, not `rdeps(...)`), with a self-test.
+- **`check-determinism.mjs`'s `hash` rule misses a field whose name the crate also declares
+  with another type** (`coarse.rs`'s `cells`, collected and sorted anyway). The other
+  `RandomState` maps in `svet-world` stay: the rule reads each of their iterations as
+  order-free. **Pick up:** the next time the script grows a rule, resolve fields by their
+  struct.
+- **The prefab-collision refusal has no test** (`app.rs` and `run/keys.rs`, the placement's
+  `register_prefab` calls): forcing one needs two prefabs with one 64-bit id. **Pick
+  up:** a test that registers one id twice, when the placement path is next open.
+- **The bloom drop's 27.6 MB at 1080p is arithmetic** over `Bloom::bytes`' sizes, held to 0
+  while off by `gpu_bloom::the_chain_off_holds_no_texture`; the Budgets line's `--census`
+  reading was not taken (`--census` prints the brick census). **Pick up:** if a VRAM census
+  of the frame's textures is ever added.
+- **`gpu_look`'s contour reading lost its byte-exact check of `look_contour.png`;**
+  `contour_golden` holds the same render at the goldens' tolerance (0.1 % of pixels over
+  2/255). A nit: restore an exact check only if a contour regression slips under it.
+- **`Run::cycle_profile`'s doc lists the LOD radius among the fields that wait for a restart;**
+  `lod.r_full` is a `Live` field the cycle does not set, carried by `build.residency`, which
+  the row names. A nit for the next edit of `run/profile.rs`.
+- **`bake`'s and `strip`'s readings from before v0.96.0 read the library's lighting** (store
+  read `face`, weights `normal`); from v0.96.0 they start from `default_lighting()`. Compare
+  across the change only with the flags set explicitly.
+
+### Plan 0128's leftovers (close review, 2026-12-04)
+
+From [Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-shared-fixtures-or-soak-marked-and-no-gpu-test-passes-by-skipping.md)
+(readings in `docs/plans/logs/0128.md`; the close gate's undisturbed reading, 958.6 s, in
+`docs/nfr/07-startup-and-build.md`).
+- **Tests at the 10 s line alone.** `gpu_golden::primary_golden_shows_the_carve` 9.76 s and
+  `gpu_bake::a_piece_reads_what_the_whole_world_reads` 9.54 s quiet; `gpu_fsr2`'s
+  `locks_form_on_the_stripe_edges` 9.9, `gpu_walk`'s `a_ray_past_the_full_brick_...` 9.9 and
+  `gpu_sun`'s `the_open_floor_reads_pi_...` 9.8 loaded (11.4 to 11.7 s in the close gate). One
+  more test or a slower Mesa puts them over. **Pick up:** read the last three alone and quiet,
+  and cut by a shared frame or a smaller rig the first time any of them grows.
+- **The CPU tests over the line that Phase 3 left:** `determinism::castle_vector` and
+  `biomes_vector` (23.8 and 23.6 s in the close gate), `castle::the_castle_loads_through_the_scene`
+  22.0, `path::the_castle_path_flies_in_air` 18.2, `structure_tests`'
+  `the_ghost_is_a_coarse_copy_in_its_frame` 16.7 and `the_built_castle_has_an_icon` 14.7,
+  `planted::a_giant_survives_the_far_levels` 13.2, `the_forests_direct_halo_is_the_default`
+  12.6, `tiled_far_copies_are_the_cube_ones` 10.8. They stay in the gate (the SOAK rule's
+  Windows arm), 3.6 to 4.2 s alone where read. **Pick up:** the disk fixture of
+  `apps/flythrough/tests/support/fixtures.rs` for the castle's build, if the quick tier times
+  them out under load again.
+- **`gpu_shutdown`'s 34.6 s on the RTX is unexplained.** Before Phase 4 its spawned children
+  took the machine's default adapter: 1.4 s alone, 34.6 s in Phase 2's gate. On lavapipe
+  (`--adapter llvmpipe`, Phase 4) the quitting test reads 5.96 s alone and 8.0 s in the close
+  gate, so the gate no longer pays it, but why an RTX child slowed 25 times beside the lavapipe
+  group is not read. **Pick up:** if a test or the tester launcher spawns a child on the RTX
+  beside other GPU work again (a context contention on the NVIDIA driver is the guess).
+- **The three `sole:` marks were not re-read quiet** after the mark
+  (`fsr_follows_the_eyes_moving_exposure`, `a_benchmark_warms_up_from_the_first_world_frame`,
+  `a_source_switch_shows_the_loading_frames_before_the_new_world`; Phase 2's 12.4 to 12.8 s).
+  **Pick up:** with the next quiet gpu-tier reading.
+- **`gpu_sun`'s `reading::reads_a_thin_far_walls_leak` compares nothing** under the default
+  far source (`KeyFar::Column` casts no key ray to lift), as Phase 5 found for the staircase.
+  **Pick up:** set `KeyFar::Ray` there as the staircase test now does, the next time `gpu_sun`
+  is open.
+- **Three soak tests fail before and after the floor's change alike** (Phase 5, under
+  b53fc86f): `flicker::a_fresh_hole_holds_its_value_until_its_light_lands` (1.68 % against
+  0.10 %), `the_forest_after_a_turn` (the sunlit floor settles in 60 frames, the headlamp's in
+  33), `gpu_wobble::the_far_moves_no_worse_than_the_before` (hold +30: 98.77 % against 97.58 %
+  + 1). Triaged in [the soak failures triage](reviews/2026-12-04-soak-failures-triage.md)
+  (2026-12-04): all three passed CI's weekly soak at `11e4ee5a` and share the forest of seed 1,
+  re-planted in the window (Plans 0116 and 0122); none is attributed yet. **Pick up:** that
+  review's `chore-soak-forest` lane, first the pair at `c0aee08f` and `6e4cfba7`; its owner
+  questions 1 and 2 wait on the pair.
+- **The lavapipe threads' question stays open** (three against two; the owner's): the gate's
+  wall is the lavapipe group's serial sum over its two threads.
+- **`--sky-anchor-floor` takes decimals only** (`0.0625`, not `1/16`), while ADR-0081 and the
+  owner speak in fractions. A nit for the next CLI pass.
+
 ### Plan 0126's leftovers (close review, 2026-12-03)
 
 From [Plan 0126](plans/done/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)
@@ -763,8 +895,6 @@ From [Plan 0126](plans/done/0126-the-caves-ore-at-several-brightnesses-a-few-vei
 
 From [Plan 0125](plans/done/0125-the-api-surface-a-consumer-root-per-crate-the-scale-from-the-mirror.md)
 (readings in `docs/plans/logs/0125.md`).
-- ADR-0105's rule for `PassTimer` and the two debug helpers: taken by Plan 0130 Phase 2
-  (amended 2026-12-03, owner).
 - **The compile time before and after** the plan (its Budgets' reading, a reading only) was
   not taken: read `cargo build --workspace` at `03e6e53d` and at the merge when convenient.
 
@@ -892,8 +1022,6 @@ outdoor's main-thread mean, one boot, both binaries quiet; in view landed in the
   `a_key_ray_that_ends_in_air_under_a_roof_is_not_lit` (18.6 to 19.7 s on lavapipe); the gate's
   sibling passes with or without the clause. Owed: the same claim on a rig small enough for the
   gate (one settle, a cave a few chunks wide, air taller than a light radius of 1), under 10 s.
-- **Plan 0100's own GPU test** (`gpu_sun`'s `the_approach_penumbra_under_the_column_scores_the_cover_ray_alone`,
-  8.8 s loaded) is read against the 10 s line with Plan 0128's quiet reading.
 
 ### Plan 0098's, 0097's and 0094's leftovers (2026-11-20 to 2026-11-24)
 
@@ -920,7 +1048,7 @@ lists under the store's write lock (`stream/mod.rs`, `commit_residency`), up to 
 placement while every reader waits: blit into the held chunk first, then apply what arrived
 since under the lock. A placement outside a finite `World::extent` lives for the session: drop
 it at stamp time and report the bytes. **Pick up:** the next plan on stamping or the streamer's
-poll. The testbed and asset items are Plan 0130's.
+poll. The testbed and asset items were done by Plan 0130 (v0.96.0).
 
 ### Plan 0044's and 0106's leftovers (2026-11-16, 2026-11-26)
 

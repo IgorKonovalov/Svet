@@ -254,21 +254,13 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   CI's walls, **accepted by the owner 2026-11-13**: Linux 15 min 6 s, Windows 18 min 47 s warm
   (393ed45).
 - **The weekly soak** (owner, 2026-12-01: off CI, since a hosted 4-vCPU runner could not finish
-  it): once a week, on the dev reference, from the main checkout at main's tip, no other lane's
-  GPU work in the way. Build outside the lock, then run under it:
+  it): `scripts/soak-night.sh` runs the soak tier of main's tip on the dev reference, in a
+  worktree of its own, under the perf lock and a memory cap (its header has the steps and the
+  knobs). A systemd user timer starts it on Sundays at 03:00 on AC power; it runs by hand the
+  same way.
 
-  ```
-  scripts/build-guests.sh
-  cargo nextest run --workspace --profile soak --run-ignored only --no-run
-  mkdir -p live/soak
-  flock /home/igor/Work/voxel-engine/.git/svet-perf.lock systemd-run --user --scope --quiet \
-    -p MemoryMax=16G -p MemorySwapMax=2G -- env SVET_REQUIRE_SOFTWARE_ADAPTER=1 \
-    cargo nextest run --workspace --profile soak --run-ignored only --no-fail-fast \
-    --status-level pass 2>&1 | tee "live/soak/$(date +%F)-$(git rev-parse --short HEAD).log"
-  node scripts/test-times.mjs "live/soak/<that log>"
-  ```
-
-  The log stays under the main checkout's untracked `live/soak/`, one file a run; each run's
+  The log, the `test-times.mjs` ranking and a one-line `summary.txt` go to
+  `~/Work/svet-soak-logs`, one log a run; each run's
   reading (date, commit, tests run, passed and failed by name, the wall, the load at the lock
   and at the end, the tests `test-times.mjs` names) goes to
   [the readings file](nfr/07-startup-and-build.md#the-weekly-soak-on-the-dev-box) under its date.

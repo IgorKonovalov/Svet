@@ -24,9 +24,6 @@ crates/svet-render/src/bake/stages.rs | a_lap_takes_the_calls_inside_it | sleep 
 # A clock compared with itself within a tick (Plan 0106's Decision, form 2), not a bound.
 crates/svet-render/src/bake/queue/split_tests/thread/cycle.rs | the_cycle_parts_sum_to_the_time_between_two_steps | span | the parts' sum against the same instants' span, within TICK_MS (a nanosecond)
 
-# The bake thread on where no count beside it is asserted.
-apps/flythrough/tests/gpu_shutdown.rs | the_headless_flythrough_with_the_bake_thread_exits_within_bound | --bake-thread on | a headless child with the thread on; asserts the exit status, the teardown's stages in order (one line a stage, causal) and DROP_BOUND (its own row), no frame or step count (Plan 0106 Ruling 9)
-
 # Test-only waits with nothing to block on.
 crates/svet-render/src/bake/queue/lister.rs | wait_listed | sleep | #[cfg(test)]; polls the lister pool every 100 us until it has listed, the pool has no condition variable; unbounded, asserts nothing
 
@@ -40,3 +37,4 @@ crates/svet-world/tests/persist.rs | no_ok_edit_is_lost_to_a_racing_eviction | y
 crates/svet-world/tests/stream.rs | settle | yield_now | polls until no job is queued or running, with no give-up; the bound asserted per poll is a residency count
 crates/svet-world/src/store/tests.rs | apply_waits_for_the_store_write_lock | yield_now | 10 000 yields while the write lock is held: the op cannot finish at any pace, a descheduled editor only weakens the check
 crates/svet-world/src/store/tests.rs | the_store_write_lock_never_sees_half_an_op | yield_now | yields to let the editor and the locker reach their locks; `first == 3 || was_released` holds at any pace
+apps/flythrough/src/run/structure_limit_tests.rs | a_scene_its_ghost_worker_builds_is_not_built_again | yield_now | polls the body worker's channel until its result arrives, with no give-up; the refusal is asserted before the first poll and the handed-over scene after the last, at any pace

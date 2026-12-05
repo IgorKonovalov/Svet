@@ -635,11 +635,11 @@ impl Run {
         // `None` on a frame with nothing new. `--lamp-toggle` and `--fade-reading` file each set
         // under the frame that drew it, so they wait for this frame's.
         let exact = self.args.light.lamp_toggle.is_some() || self.args.light.fade_reading;
-        let pass_ms = read_passes(timer, &gpu.device, exact, self.queue.stats.as_ref());
+        let pass_ms = read_passes(timer, exact, self.queue.stats.as_ref());
         budget::passes(pass_ms.as_deref());
         let gpu_ms = pass_ms.as_ref().map(|p| p.iter().sum::<f64>());
-        let field_gpu_ms = field_reader.and_then(|t| t.try_read_ms(&gpu.device));
-        let hud_ms = hud_timer.and_then(|t| t.try_read_ms(&gpu.device));
+        let field_gpu_ms = field_reader.and_then(|t| t.try_read_ms());
+        let hud_ms = hud_timer.and_then(|t| t.try_read_ms());
         self.hud.run.push(cpu_ms, stream_ms, gpu_ms);
         self.queue.push_frame(self.frame, dt, cpu_ms);
         if self.frame > 0
@@ -951,7 +951,12 @@ impl Run {
         gfx.frame.set_dt(step);
         // The testbed's clock moves by the loop's step; the engine holds none.
         self.modes.clock.advance(step);
-        set_sky_and_styles(&self.modes, self.args.mode.is_outdoor(), &mut gfx.frame);
+        super::tables::set_sky_and_styles(
+            &self.modes,
+            self.args.mode.is_outdoor(),
+            &mut gfx.frame,
+            &mut gfx.tables,
+        );
         // The bloom's four `Live` fields are the menu's and a profile cycle's.
         let (m, b) = (&self.modes, self.modes.bloom);
         gfx.apply(|s| {
@@ -1109,34 +1114,6 @@ fn wait_first_frame(gpu: &Gpu, start: Instant, recorder: Option<&mut crate::repo
     if let Some(rec) = recorder {
         rec.load_ms = rec.device_ms.map(|at| ms_since(start) - at);
     }
-}
-
-/// The testbed's sky at `modes`' clock time (none with the sky off) and, on the outdoor source,
-/// its canopy's style (`--leaf-shadow`; other sources style nothing) on `frame`: what the bake
-/// reads, set by every frame and before the pre-roll's first bake.
-pub(super) fn set_sky_and_styles(
-    modes: &crate::hud::Modes,
-    outdoor: bool,
-    frame: &mut svet_render::Frame,
-) {
-    let sky = modes
-        .sky
-        .then(|| modes.clock.sky(crate::outdoor::BASE_Z as f32));
-    frame.set_sky(sky);
-    let styles = if outdoor {
-        crate::outdoor_styles(modes.leaf_shadow)
-    } else {
-        Vec::new()
-    };
-    frame.set_material_styles(&styles);
-    // The scene's colour rows while a layer is on, with the menu's amounts; none (the albedo
-    // as it is) while all are off.
-    let rows = if modes.color.any() {
-        crate::hud::drawn_rows(modes)
-    } else {
-        Vec::new()
-    };
-    frame.set_material_colors(&rows);
 }
 
 impl Run {

@@ -227,14 +227,10 @@ pub fn sky_irradiance(frame: &Frame) -> &wgpu::Buffer {
 /// The voxel edge in metres the last encode wrote, read back from the GPU: FSR 2's
 /// `viewSpaceToMetersFactor` (`None` without an FSR 2 upscaler) and the sky uniform's (0
 /// before the first encode with a sky set). Both are the [`GpuWorld::voxel_size`] of the
-/// mirror the encode drew.
-pub fn encoded_voxel_size(
-    frame: &Frame,
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-) -> (Option<f32>, f32) {
+/// mirror the encode drew. Read through the frame's own device and queue.
+pub fn encoded_voxel_size(frame: &Frame) -> (Option<f32>, f32) {
     let word = |buffer: &wgpu::Buffer, at: usize| {
-        let b = crate::readback::read_buffer(device, queue, buffer, at as u64, 4);
+        let b = crate::readback::read_buffer(&frame.device, &frame.queue, buffer, at as u64, 4);
         f32::from_le_bytes([b[0], b[1], b[2], b[3]])
     };
     let fsr = frame.up.fsr.as_ref().map(|f| {
@@ -268,7 +264,7 @@ pub fn traced_probe_rays(frame: &Frame) -> u64 {
 /// the lamp's parameters or shadow walk clears every probe's state and opens one for
 /// [`crate::probes::WINDOW_FRAMES`] encoded frames with a probe update; a change inside it
 /// restarts it. In the window the update refreshes one probe in
-/// [`crate::probes::WINDOW_SLICES`] a frame, so the channel fills from zero faster.
+/// `crate::probes::WINDOW_SLICES` a frame, so the channel fills from zero faster.
 pub fn probe_light_window(frame: &Frame) -> bool {
     frame
         .probe
@@ -283,7 +279,7 @@ pub fn indirect_irradiance(frame: &Frame) -> &wgpu::Texture {
 
 /// Whether the last encode with history found the headlamp's light changed: the lamp's
 /// switch, its parameters or its shadow walk differ from the encode before. Such a frame
-/// sets [`LIGHTING_LIGHTS_CHANGED`], as a changed list does ([`lights_changed`]).
+/// sets `LIGHTING_LIGHTS_CHANGED`, as a changed list does ([`lights_changed`]).
 pub fn lamp_changed(frame: &Frame) -> bool {
     frame
         .state
@@ -298,7 +294,7 @@ pub fn sky_changed(frame: &Frame) -> bool {
     frame.sky.changed.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Whether the last encode with history found the list changed ([`LIGHTING_LIGHTS_CHANGED`]):
+/// Whether the last encode with history found the list changed (`LIGHTING_LIGHTS_CHANGED`):
 /// a list light added, removed or changed in any field, the lamp switched, its parameters
 /// or its shadow walk changed. The headlamp following the camera is not a change.
 pub fn lights_changed(frame: &Frame) -> bool {

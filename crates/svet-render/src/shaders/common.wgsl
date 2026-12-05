@@ -81,8 +81,7 @@ struct Params {
     // (`SurfaceTuning::face_mix`); 0 keeps the field's.
     face_mix: f32,
     window_size: vec3<i32>,
-    // The window's highest column top (`GpuWorld::column_top_max`), COLUMN_NONE for none.
-    column_top: i32,
+    _pad_window: i32,
     size: vec2<u32>,
     // Lighting::light_floor; the passes read each slot's own (`Light.floor`).
     light_floor: f32,

@@ -75,52 +75,14 @@ pub(super) const QUEUE_QUIET: u64 = 8;
 /// the view or the candidates keep changing.
 pub(crate) const WAITING_EVERY: u64 = 8;
 
-/// A hasher for chunk coordinates in the queue step's per-change sets: one multiply and rotate
-/// a word (FxHash's mix), where std's SipHash costs several times as much a key, and a flight
-/// hashes about a thousand mirror changes a step. No key comes from outside the process and no
-/// set's iteration order is read.
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct ChunkHasher(u64);
+/// A set of chunk coordinates under [`svet_world::hash::ChunkHasher`]: a flight hashes about a
+/// thousand mirror changes a step, and no set's iteration order is read.
+pub(super) type ChunkSet = std::collections::HashSet<[i32; 3], svet_world::hash::ChunkBuildHasher>;
 
-impl ChunkHasher {
-    pub(super) fn add(&mut self, w: u64) {
-        self.0 = (self.0.rotate_left(5) ^ w).wrapping_mul(0x517c_c1b7_2722_0a95);
-    }
-}
-
-impl std::hash::Hasher for ChunkHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        for w in bytes.chunks(4) {
-            let mut b = [0u8; 4];
-            b[..w.len()].copy_from_slice(w);
-            self.add(u64::from(u32::from_le_bytes(b)));
-        }
-    }
-
-    fn write_u32(&mut self, i: u32) {
-        self.add(u64::from(i));
-    }
-
-    fn write_i32(&mut self, i: i32) {
-        self.add(u64::from(i as u32));
-    }
-
-    fn write_usize(&mut self, i: usize) {
-        self.add(i as u64);
-    }
-}
-
-/// A set of chunk coordinates under [`ChunkHasher`].
-pub(super) type ChunkSet =
-    std::collections::HashSet<[i32; 3], std::hash::BuildHasherDefault<ChunkHasher>>;
-
-/// A map from chunk coordinates under [`ChunkHasher`].
+/// A map from chunk coordinates under [`svet_world::hash::ChunkHasher`].
 pub(super) type ChunkMap<V> =
-    std::collections::HashMap<[i32; 3], V, std::hash::BuildHasherDefault<ChunkHasher>>;
+    std::collections::HashMap<[i32; 3], V, svet_world::hash::ChunkBuildHasher>;
+
 /// Bytes of prepared masks the queue holds at most; the farthest from the camera go first.
 pub(super) const PREPARED_BYTES_MAX: usize = 64 << 20;
 
@@ -208,7 +170,7 @@ pub struct QueueView {
     pub full_radius: Option<i32>,
     /// The streamer's LOD radius in chunks about the camera's chunk: the chunks it holds or
     /// will hold, which a column must have mirrored before the bake reads its top
-    /// ([`reach_columns_final`]); `None` waits only for the chunks pending upload.
+    /// (`reach_columns_final`); `None` waits only for the chunks pending upload.
     pub lod_radius: Option<i32>,
     /// The output's focal length in pixels ([`Bands::focal_px`]), which with
     /// [`BakeQueue::far_normal`] sets each chunk's [`Band`]; `None` reads every chunk as near.
@@ -251,7 +213,7 @@ impl QueueView {
 ///
 /// **Coarse first** (Plan 0059 Phase 8c). With `coarse_samples` above 0, a chunk with no block
 /// beyond `near` chunks (Chebyshev) of the camera's is first baked at `coarse_samples` a brick
-/// direction, its block flagged coarse ([`TABLE_COARSE`]); one within `near` at the full count.
+/// direction, its block flagged coarse (`TABLE_COARSE`); one within `near` at the full count.
 /// Under the distance order and the score's tier ([`Refine::Tier`]) every chunk with no block
 /// comes before every coarse one, so a chunk the mirror gains is lit coarse at the head of the
 /// queue, and the coarse ones are then refined in order; under the score's refine weight a
@@ -259,8 +221,8 @@ impl QueueView {
 /// refinement lists the same faces, so its block has the coarse one's layout and fades from it.
 ///
 /// **Digs** (ADR-0046's rings, Plan 0059 Phase 9 as re-read at Phase 7b). An edit's box
-/// ([`BakeQueue::invalidate`]) is read at the next step against the store as it is then: the
-/// bricks within [`DIG_REACH`] voxels of it ([`dig_ring`]) re-bake at the brick level ahead of
+/// ([`crate::Frame::invalidate`]) is read at the next step against the store as it is then: the
+/// bricks within `DIG_REACH` voxels of it ([`dig_ring`]) re-bake at the brick level ahead of
 /// every other job, the chunks holding a brick the box dilated by one voxel touches first (ring
 /// 1), the rest by distance (ring 2); each chunk is listed again and keeps every other brick's
 /// record. While a dig's bricks wait the slice grows by [`BakeQueue::edit_ms`]. A chunk with no
@@ -275,7 +237,7 @@ pub struct BakeQueue {
     /// interval ([`QueueView::interval_s`]).
     pub budget: Budget,
     /// The slice's two values (ADR-0080 rule 3): the drain value while a chunk of
-    /// [`BakeQueue::view_waiting`] waits, the line's once none does; `None` is the budget alone.
+    /// `BakeQueue::view_waiting` waits, the line's once none does; `None` is the budget alone.
     pub drain: Option<Drain>,
     /// The chunks in the view cone or the near shell with no block or one below its band's
     /// count, candidates or in a job, as [`BakeQueue::refresh_waiting`] last read them; each
@@ -304,7 +266,7 @@ pub struct BakeQueue {
     pub reach_ring: bool,
     /// The ring-1 stretch, 1.0 to 2.0: a submit whose ring-1 dig jobs have more samples left
     /// than its priced cap and at most this many times it plans them whole, at that count
-    /// (Plan 0099 Phase 2e). 1.0 is the priced cap alone; [`DEFAULT_RING1_STRETCH`] by default.
+    /// (Plan 0099 Phase 2e). 1.0 is the priced cap alone; `DEFAULT_RING1_STRETCH` by default.
     pub ring1_stretch: f64,
     /// Whether the bake thread's books carry the queue's [`DigTrace`] after each step, for a
     /// reading's dig timeline ([`QueueRead::dig_trace`]); off by default. Lockstep reads the
@@ -484,10 +446,10 @@ pub struct BakeQueue {
     pub column_wait: bool,
     /// [`crate::settings::Lighting::key_step`] in degrees, set by the frame each step: a block re-bakes
     /// its key visibilities alone once the key light has turned past it and its disc's radius
-    /// from the light they were baked under ([`BakeQueue::mark_keys`]).
+    /// from the light they were baked under (`BakeQueue::mark_keys`).
     pub key_step: f32,
     /// [`crate::settings::Lighting::landing_fade`], set by the frame each step: a landing block's sky
-    /// visibilities fade with its direction values ([`fade_mix`]).
+    /// visibilities fade with its direction values (`fade_mix`).
     pub landing_fade: bool,
     /// `crate::settings::DigHold::On`, set by the frame each step: a dig's touched bricks take held
     /// records at the edit (`bake::held`), whose visibilities fade to the job's at its landing.
@@ -502,7 +464,7 @@ pub struct BakeQueue {
     pub landed_word: Option<u32>,
     /// The key-only re-bakes waiting and in a job.
     pub(super) keys: keys::KeyJobs,
-    /// Whether a candidate the rule answers ([`rule::buried`], no exposed emitter within the
+    /// Whether a candidate the rule answers (`rule::buried`, no exposed emitter within the
     /// light radius) takes a zero record written on the CPU instead of a GPU job (ADR-0080).
     pub zero_rule: bool,
     /// Chunks whose block is the rule's zero record: baked again when a change near them
@@ -640,7 +602,7 @@ fn column_unfinal(
 }
 
 /// A reading hook: the chunks that hold a column over `coord`'s reach footprint from final
-/// under `view` ([`reach_columns_final`], [`GpuWorld::column_final`]), each with whether it is
+/// under `view` (`reach_columns_final`, `GpuWorld::column_final`), each with whether it is
 /// pending upload (else the streamer's sphere names it and it is not mirrored). Empty when
 /// every column is final.
 pub fn finality_blockers(
@@ -666,7 +628,7 @@ pub fn finality_blockers(
 }
 
 /// Whether `coord`'s reach at light radius `lr` crosses the streamer's full radius `r_full`
-/// about the eye's chunk `eye`: a chunk within the reach ([`reach_offsets`]) lies past the full
+/// about the eye's chunk `eye`: a chunk within the reach (`reach_offsets`) lies past the full
 /// sphere (`d2 > r_full^2` in chunks, the streamer's rule), so a still camera never makes the
 /// reach whole and [`ReachMode::Full`] never bakes `coord`.
 pub fn reach_crosses(coord: ChunkCoord, eye: [i32; 3], lr: i32, r_full: i32) -> bool {

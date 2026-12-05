@@ -1072,15 +1072,14 @@ fn sky_row(modes: &crate::hud::Modes, pass_ms: Option<&[f64]>) -> Option<hud::Sk
 /// the live queue's last step, to the profiler's GPU lanes.
 pub(crate) fn read_passes(
     timer: Option<&svet_render::PassTimer>,
-    device: &svet_render::wgpu::Device,
     exact: bool,
     queue: Option<&svet_render::bake::QueueStats>,
 ) -> Option<Vec<f64>> {
     let read = timer.and_then(|t| {
         if exact {
-            Some((t.read_all_ms(device), 0))
+            Some((t.read_all_ms(), 0))
         } else {
-            t.try_read_all_ms_aged(device)
+            t.try_read_all_ms_aged()
         }
     });
     crate::profiler::gpu::hand_over(crate::profiler::gpu::HandOver {

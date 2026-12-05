@@ -613,13 +613,26 @@ impl ForestSource {
         threads: usize,
         extra: Vec<Item>,
     ) -> Self {
+        let built = grown::build_classes(base.seed, threads, woods.has_classes());
+        Self::woods_built(base, density, woods, built, extra)
+    }
+
+    /// [`ForestSource::woods`] over `built`, the items [`grown::build_classes`] gives for
+    /// `base`'s seed with `woods.has_classes()` (a set read back from a cache, say); a set
+    /// built for another seed or class choice gives another forest.
+    pub fn woods_built(
+        base: OutdoorSource,
+        density: TreeDensity,
+        woods: Woods,
+        mut built: grown::Built,
+        extra: Vec<Item>,
+    ) -> Self {
         let seed = base.seed;
         let base = if woods == Woods::Biomes {
             base.with_regions(biomes::regions(seed))
         } else {
             base
         };
-        let mut built = grown::build_classes(seed, threads, woods.has_classes());
         if woods.has_classes() {
             built.trees = grown::remap_small(seed, built.trees);
         }

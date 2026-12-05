@@ -732,7 +732,7 @@ impl BakeQueue {
     /// A reading of what the rules would answer of each chunk the queue lists
     /// ([`ListingCensus`]): every candidate and every job's chunk with no full block, listed
     /// from its masks or the world (across threads), its reach box read against the column
-    /// map ([`GpuWorld::column_lowest`]) and the emitters ([`GpuWorld::emitters_near`]), the
+    /// map ([`GpuWorld::column_lowest`]) and the emitters (`GpuWorld::emitters_near`), the
     /// rest counted by band and view. Costs a listing of every chunk: a reading, not a step.
     pub fn listing_census(
         &mut self,

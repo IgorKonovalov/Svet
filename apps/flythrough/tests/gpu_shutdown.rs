@@ -8,6 +8,8 @@
     reason = "the tests bound teardown by wall-clock time"
 )]
 
+mod support;
+
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -150,7 +152,7 @@ fn dropping_the_streamer_before_the_world_returns_within_bound() {
 }
 
 /// The fly-through's stderr teardown trace for `--headless --frames 3`, or `None` with a
-/// printed skip when the machine has no adapter. The run is killed past `RUN_BOUND`.
+/// printed skip when the machine has no software adapter. The run is killed past `RUN_BOUND`.
 fn headless_run_trace() -> Option<String> {
     let (status, err) = headless_run(&[])?;
     assert!(
@@ -160,8 +162,10 @@ fn headless_run_trace() -> Option<String> {
     Some(err)
 }
 
-/// The exit status and stderr of `--headless --frames 3` at 64x36 with `extra` arguments, or
-/// `None` with a printed skip when the machine has no adapter. The run is killed past
+/// The exit status and stderr of `--headless --frames 3` at 64x36 on lavapipe (`--adapter
+/// llvmpipe`; without it the child takes the machine's default adapter) with `extra`
+/// arguments, or `None` with a printed skip when the machine has no software adapter (asked before the
+/// spawn, failed under `SVET_REQUIRE_SOFTWARE_ADAPTER=1`). The run is killed past
 /// `RUN_BOUND`, and the panic then prints both of the run's streams: its stdout names the
 /// adapter and each start-up stage it finished, which its stderr's log lines do not.
 fn headless_run(extra: &[&str]) -> Option<(std::process::ExitStatus, String)> {
@@ -170,6 +174,9 @@ fn headless_run(extra: &[&str]) -> Option<(std::process::ExitStatus, String)> {
     // the slowest of ten runs of each gate child; Plan 0109 Phase 6a), ratio 10.0. A child's
     // time under load is mostly pipeline compilation, which no test here claims.
     const RUN_BOUND: Duration = Duration::from_secs(440);
+    if !support::has_software_adapter() {
+        return None;
+    }
     // The default look: the teardown trace needs no band slots, and a mirror without them
     // builds no field pass, so the run's start does not wait on a software adapter's initial
     // fill. The live queue's pre-roll at its smallest (`--near 0 --coarse 0`): the camera's
@@ -178,6 +185,8 @@ fn headless_run(extra: &[&str]) -> Option<(std::process::ExitStatus, String)> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_flythrough"))
         .args([
             "--headless",
+            "--adapter",
+            "llvmpipe",
             "--frames",
             "3",
             "--render",
@@ -224,13 +233,6 @@ fn headless_run(extra: &[&str]) -> Option<(std::process::ExitStatus, String)> {
     );
     let err = reader.join().expect("stderr is read");
     let _ = out_reader.join();
-    if !status.success() && err.contains("no adapter") {
-        if std::env::var("SVET_REQUIRE_SOFTWARE_ADAPTER").as_deref() == Ok("1") {
-            panic!("SVET_REQUIRE_SOFTWARE_ADAPTER=1 but the fly-through found no adapter: {err}");
-        }
-        println!("skipped: no adapter ({})", err.trim());
-        return None;
-    }
     Some((status, err))
 }
 

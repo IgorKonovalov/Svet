@@ -362,7 +362,7 @@ fn new_frame(fx: &mut Fixture, s: &RenderSettings) -> Frame {
         svet_world::Mode::Carve,
     );
     let dug = fx.world.apply(&carve).expect("the dig is resident");
-    while support::SyncNow::sync_now(&mut fx.gpu, &fx.world, &fx.device, &fx.queue)
+    while svet_render::test_support::sync_now(&mut fx.gpu, &fx.world)
         .expect("the mirror fits")
         .pending_chunks
         > 0

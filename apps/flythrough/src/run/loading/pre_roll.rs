@@ -25,10 +25,11 @@ impl Run {
         gfx.mirror.set_sync_budget_time(None);
         // The pre-roll's bakes read the sky and the canopy's style as the frame loop sets them,
         // so a pre-rolled block holds its sky visibility and a column's finality marks it.
-        crate::run::frame::set_sky_and_styles(
+        crate::run::tables::set_sky_and_styles(
             &self.modes,
             self.args.mode.is_outdoor(),
             &mut gfx.frame,
+            &mut gfx.tables,
         );
         let frame = &mut gfx.frame;
         let settings = svet_render::bake::queue_settings();

@@ -1,6 +1,7 @@
 # 0103: A pipeline cache for the renderer: bytes the consumer keeps
 
-> **Status:** draft, parked (owner, 2026-11-24; re-parked 2026-12-02 after a brief approval: no significant gain for the added complexity). A reading taken the same day
+> **Status:** draft, parked (owner, 2026-12-02: no significant gain for the added complexity)
+> **Why parked:** first parked 2026-11-24, re-parked after a brief approval. A reading taken 2026-11-24
 > ([logs/0103.md](logs/0103.md)) shows the driver's own disk cache already makes a second start
 > warm on both adapters (pipeline creation 0.36 to 0.54 s against 35.5 to 36.7 s cold on the
 > RTX and 11.7 to 12.4 s on the Radeon); the plan pays only where the driver's cache fails (a

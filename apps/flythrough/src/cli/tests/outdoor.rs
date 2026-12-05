@@ -503,20 +503,21 @@ fn the_cave_in_a_window_pre_rolls_full_and_the_outdoor_hills_near() {
     }
 }
 
-/// `--sky-anchor-floor` reaches the auto exposure, 1/8 by default and unnamed; another value is
+/// `--sky-anchor-floor` reaches the auto exposure, 1/16 by default and unnamed; another value is
 /// named `sky anchor floor X` and `off` (0) `sky anchor floor off` with a sky set; out of (0,
 /// 1] it is refused; `--check-args` accepts it.
 #[test]
 fn the_sky_anchor_floor_reaches_the_run() {
     let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert_eq!(r.start_auto().sky_anchor_floor, 0.125);
+    assert_eq!(r.start_auto().sky_anchor_floor, 0.0625);
     assert_eq!(
         r.start_auto().sky_anchor_floor,
         svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_FLOOR
     );
     assert!(!r.start_modes(0.0).line().contains("sky anchor floor"));
     for (v, floor, word) in [
-        ("0.25", 0.25f32, "sky anchor floor 0.25, "),
+        ("0.125", 0.125f32, "sky anchor floor 0.125, "),
+        ("0.25", 0.25, "sky anchor floor 0.25, "),
         ("off", 0.0, "sky anchor floor off, "),
     ] {
         let r = parse_args_from(argv(&["--source", "outdoor", "--sky-anchor-floor", v])).unwrap();
@@ -528,7 +529,7 @@ fn the_sky_anchor_floor_reaches_the_run() {
         "--source",
         "outdoor",
         "--sky-anchor-floor",
-        "0.125",
+        "0.0625",
     ]))
     .unwrap();
     assert!(!r.start_modes(0.0).line().contains("sky anchor floor"));

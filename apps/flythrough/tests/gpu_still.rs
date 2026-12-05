@@ -1,6 +1,10 @@
 //! `--still` and `--mode-text`: a headless run writes its last frame as a PPM whose pixels are
 //! not all one colour, and a mode text naming a flag it was given (the window rehearsal's
 //! inputs, `scripts/rehearse-window.mjs`); `--still-at` writes the listed frame as a PNG.
+//! Skipped where the machine has no software adapter, and failed there under
+//! `SVET_REQUIRE_SOFTWARE_ADAPTER=1`.
+
+mod support;
 
 use std::process::Command;
 
@@ -10,6 +14,9 @@ use std::process::Command;
 /// frame's banner and the mode rows, which name the look.
 #[test]
 fn a_headless_run_writes_a_still_and_a_mode_text_naming_its_flags() {
+    if !support::has_software_adapter() {
+        return;
+    }
     let dir = std::env::temp_dir().join(format!("flythrough-still-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let (still, text) = (dir.join("run.ppm"), dir.join("run.txt"));
@@ -37,10 +44,6 @@ fn a_headless_run_writes_a_still_and_a_mode_text_naming_its_flags() {
         .expect("the fly-through runs");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    if !out.status.success() && stderr.contains("no adapter") {
-        println!("skipped: no adapter ({})", stderr.trim());
-        return;
-    }
     assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
 
     let ppm = std::fs::read(&still).expect("the still is written");
@@ -68,6 +71,9 @@ fn a_headless_run_writes_a_still_and_a_mode_text_naming_its_flags() {
 /// of 320 x 180 whose pixels are not all one colour.
 #[test]
 fn still_at_writes_a_png_of_the_listed_frame() {
+    if !support::has_software_adapter() {
+        return;
+    }
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("flythrough-still-at-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -93,10 +99,6 @@ fn still_at_writes_a_png_of_the_listed_frame() {
         .expect("the fly-through runs");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    if !out.status.success() && stderr.contains("no adapter") {
-        println!("skipped: no adapter ({})", stderr.trim());
-        return;
-    }
     assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
     let file = dir.join("room-40-00001.png");
     let line = format!("still: {} 320x180 frame 1", file.display());
@@ -135,6 +137,9 @@ fn still_at_writes_a_png_of_the_listed_frame() {
 #[test]
 #[ignore = "soak"]
 fn settled_start_waits_for_full_residency_and_an_idle_queue() {
+    if !support::has_software_adapter() {
+        return;
+    }
     let out = Command::new(env!("CARGO_BIN_EXE_flythrough"))
         .args([
             "--headless",
@@ -154,10 +159,6 @@ fn settled_start_waits_for_full_residency_and_an_idle_queue() {
         .expect("the fly-through runs");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    if !out.status.success() && stderr.contains("no adapter") {
-        println!("skipped: no adapter ({})", stderr.trim());
-        return;
-    }
     assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
     let settled = stdout
         .lines()

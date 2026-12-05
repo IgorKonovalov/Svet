@@ -299,7 +299,7 @@ pub(crate) fn run(
     Ok(report)
 }
 
-/// The bricks a dig re-bakes, by chunk: those whose voxels lie within [`DIG_REACH`] voxels of a
+/// The bricks a dig re-bakes, by chunk: those whose voxels lie within `DIG_REACH` voxels of a
 /// box dilated by one voxel, clipped to `piece`. A box is `min ..= max` in voxels.
 pub fn dig_ring(boxes: &[[[i32; 3]; 2]], piece: ChunkExtent) -> BTreeMap<[i32; 3], Vec<u16>> {
     let mut ring: BTreeMap<[i32; 3], std::collections::BTreeSet<u16>> = BTreeMap::new();

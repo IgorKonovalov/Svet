@@ -162,7 +162,7 @@ pub(crate) struct QueueRun {
     pub(crate) listing_due: bool,
     /// The frames' wall and CPU ms, by whether the last step left chunks in view waiting for
     /// their tier (the drain, `[0]`) or none (`[1]`): the `frames: queue split` line.
-    pub(crate) split_frames: [[Vec<f64>; 2]; 2],
+    pub(crate) split_frames: SplitFrames,
     /// The edit's frames of the live queue, in either mode (the teardown's `bake dig call` and
     /// `bake thread dig wait` lines).
     pub(crate) dig_frames: Vec<DigFrame>,
@@ -181,6 +181,30 @@ pub(crate) struct QueueRun {
     /// The queue's openings when the pre-roll ended, until the `first frame light:` line is
     /// printed: the first stats past them carry the census the pre-roll's end asked for.
     pub(crate) first_light: Option<u64>,
+}
+
+/// Frames a [`SplitFrames`] series keeps, its newest: two minutes at 60 fps.
+pub(crate) const SPLIT_WINDOW: usize = 7200;
+
+/// The `frames: queue split` line's frames: each class's wall and CPU ms in a ring of its
+/// newest [`SPLIT_WINDOW`] (allocated once, so a long session holds a fixed size), and the
+/// class's frame count over the whole run.
+#[derive(Clone, Debug)]
+pub(crate) struct SplitFrames {
+    /// `[class][wall, cpu]`, as [`QueueRun::split_frames`] orders the classes.
+    pub(crate) series: [[crate::report::Series; 2]; 2],
+    pub(crate) frames: [u64; 2],
+}
+
+impl Default for SplitFrames {
+    fn default() -> Self {
+        Self {
+            series: std::array::from_fn(|_| {
+                std::array::from_fn(|_| crate::report::Series::with_capacity(SPLIT_WINDOW))
+            }),
+            frames: [0; 2],
+        }
+    }
 }
 
 /// One edit's frame of the live queue (a reading).
@@ -257,14 +281,16 @@ impl QueueRun {
             return;
         };
         let k = usize::from(!st.draining);
+        let split = &mut self.split_frames;
         if frame > 0 {
-            self.split_frames[k][0].push(f64::from(dt) * 1e3);
+            split.series[k][0].push(f64::from(dt) * 1e3);
         }
-        self.split_frames[k][1].push(cpu_ms);
+        split.series[k][1].push(cpu_ms);
+        split.frames[k] += 1;
     }
 
     /// The `frames: queue split` line: the frames' wall and CPU p50/p99 while chunks in view
-    /// wait for their tier and after.
+    /// wait for their tier and after, each over its newest [`SPLIT_WINDOW`] frames.
     pub(crate) fn split_line(&self) -> Option<String> {
         self.stats?;
         let part = |k: usize| {
@@ -276,10 +302,11 @@ impl QueueRun {
                     percentile(&mut v, p)
                 }
             };
-            let [w, c] = &self.split_frames[k];
+            let [w, c] = &self.split_frames.series[k];
+            let (w, c) = (w.values(), c.values());
             format!(
                 "{} frames, wall p50/p99 {:.2}/{:.2} ms, frame CPU p50/p99 {:.2}/{:.2} ms",
-                c.len(),
+                self.split_frames.frames[k],
                 pick(w, 50.0),
                 pick(w, 99.0),
                 pick(c, 50.0),
@@ -1012,4 +1039,45 @@ fn p50_p99_max(v: impl Iterator<Item = f64>) -> [f64; 3] {
     let p50 = crate::report::percentile(&mut v, 50.0);
     let p99 = crate::report::percentile(&mut v, 99.0);
     [p50, p99, v.last().copied().unwrap_or(f64::NAN)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A session far past the window: each class's wall and CPU series hold at most
+    /// [`SPLIT_WINDOW`] values, newest kept (frame ms rising, so the p99 reads the newest
+    /// frames'), while the line counts every frame of the run.
+    #[test]
+    fn the_split_frames_hold_at_most_their_window() {
+        let mut q = QueueRun {
+            stats: Some(svet_render::bake::QueueStats {
+                draining: true,
+                ..Default::default()
+            }),
+            ..QueueRun::default()
+        };
+        let n = 3 * SPLIT_WINDOW as u32 + 1;
+        for frame in 0..n {
+            q.push_frame(frame, frame as f32 * 1e-3, f64::from(frame));
+        }
+        for series in &q.split_frames.series[0] {
+            assert_eq!(series.values().len(), SPLIT_WINDOW);
+            assert!(
+                series
+                    .values()
+                    .iter()
+                    .all(|&ms| ms >= f64::from(n) - 1.0 - SPLIT_WINDOW as f64)
+            );
+        }
+        assert!(
+            q.split_frames.series[1]
+                .iter()
+                .all(|s| s.values().is_empty())
+        );
+        assert_eq!(q.split_frames.frames, [u64::from(n), 0]);
+        let line = q.split_line().expect("a line once the queue has stats");
+        assert!(line.contains(&format!("waits {n} frames, ")), "{line}");
+        assert!(line.contains("after 0 frames, "), "{line}");
+    }
 }

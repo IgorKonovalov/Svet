@@ -996,7 +996,7 @@ fn the_lamp_off_encodes_no_probe_pass() {
         }
         queue.submit([enc.finish()]);
         timer.as_ref().map(|t| {
-            let ms = t.read_all_ms(&device);
+            let ms = t.read_all_ms();
             (ms[probes], ms[gather])
         })
     };
