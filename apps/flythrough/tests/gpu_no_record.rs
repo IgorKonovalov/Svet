@@ -58,9 +58,13 @@ fn slab_world() -> World {
     )
 }
 
-/// A closed box over the floor: walls and a roof one voxel thick (the roof the slab's, at
-/// [`SLAB_Z`]) around x and y `lo..hi`, open air outside it, rock under [`FLOOR_TOP`].
-fn box_world(lo: i32, hi: i32) -> World {
+/// A closed box over the floor: walls one voxel thick and the slab's roof (at [`SLAB_Z`])
+/// around chunks 1 to 5 in x and y (voxels 64..384), open air outside it, rock under
+/// [`FLOOR_TOP`]. [`HELD`] and the ring two out that bakes first lie inside it, so the level-2
+/// parent over [`HELD`] holds records baked inside the box: its floor's and its roof's upper
+/// face's, one mean by direction.
+fn room_world() -> World {
+    let (lo, hi) = (64, 384);
     World::generate(
         extent(),
         &FnSource(move |p: [i32; 3]| {
@@ -76,13 +80,6 @@ fn box_world(lo: i32, hi: i32) -> World {
         }),
         &support::cave_table(),
     )
-}
-
-/// The committed box: chunks 1 to 5 in x and y (voxels 64..384), so [`HELD`] and the ring two
-/// out that bakes first lie inside it, and the level-2 parent over [`HELD`] holds records
-/// baked inside the box.
-fn room_world() -> World {
-    box_world(64, 384)
 }
 
 /// Steps until [`HELD`] holds a block, or the zero rule has answered it (`zeroed`: its footprint
@@ -197,7 +194,9 @@ fn no_record(w: u8) -> bool {
 
 /// Plan 0124 Phase 7, `gpu_no_record` bar 1: the floor under the open slab, before its chunk
 /// bakes, shows a sky visibility of at least 0.05 at every read pixel under the picked arm,
-/// the default (`parents held`: its level-2 parent's record, baked over the open ring). Under
+/// the default (`parents held`). Exactly [`debug::COVER_CAP`] within 2/255, word level 2: the
+/// level-2 parent, baked over the open ring, holds 1.0 for the up direction, and the floor is
+/// covered (under its own column's top), so the cap holds it. Under
 /// `binary` (the column test: the slab is the top of every column over the floor) it reads 0,
 /// with the value held (no sky ray) so the column's answer is what the pair holds. Each read
 /// is the fourth frame after a history reset, the queue not stepped.
@@ -213,6 +212,7 @@ fn a_floor_under_a_slab_shows_sky_before_its_chunk_bakes() {
         return;
     };
     let mut seen = Vec::new();
+    let mut parents = Vec::new();
     for (sky, hold) in [
         (NoRecordSky::Parents, NoRecordHold::Held),
         (NoRecordSky::Binary, NoRecordHold::Held),
@@ -246,6 +246,17 @@ fn a_floor_under_a_slab_shows_sky_before_its_chunk_bakes() {
             sky.name()
         );
         seen.push((lo, hi));
+        if sky == NoRecordSky::Parents {
+            parents = e.into_iter().zip(words).collect();
+        }
+    }
+    for (e, w) in parents {
+        assert_eq!(w, debug::SOURCE_LEVEL2, "the picked arm's word");
+        assert!(
+            (e - debug::COVER_CAP).abs() <= 2.0 / 255.0,
+            "a covered floor pixel reads {e}, not the cover cap {}",
+            debug::COVER_CAP
+        );
     }
     assert!(
         seen[0].0 >= 0.05,
@@ -340,22 +351,15 @@ fn a_landing_reaches_its_record_by_frame_16() {
 }
 
 /// Plan 0124 Phase 7, `gpu_no_record` bar 3: a closed box's inner floor, its chunk unbaked,
-/// shows at most its record + 0.25 under the picked arm (the default) at every read pixel; the
-/// record is what the same pixel shows once the held chunk is released and its record has
-/// landed 18 frames back. The box is [`room_world`]'s.
+/// shows at most its record + [`debug::COVER_CAP`] + 2/255 under the picked arm (the default)
+/// at every read pixel, each pixel's word level 2: the parent is there (its mean over the box's
+/// floor and roof reads about 0.5) and the cap holds it. The record is what the same pixel
+/// shows once the held chunk is released and its record has landed 18 frames back. The box is
+/// [`room_world`]'s.
 #[test]
-fn a_closed_box_s_unbaked_floor_reads_at_most_its_record_and_a_quarter() {
-    let (n, worst) = box_over_record(room_world());
-    assert!(
-        worst <= 0.25,
-        "{n} pixels: an unbaked value {worst} over its record"
-    );
-}
-
-/// The box's floor pixels and the largest unbaked value over its record among them.
-fn box_over_record(world: World) -> (usize, f32) {
-    let Some(mut q) = held_rig(world) else {
-        return (0, f32::MIN);
+fn a_closed_box_s_unbaked_floor_reads_at_most_its_record_and_the_cover_cap() {
+    let Some(mut q) = held_rig(room_world()) else {
+        return;
     };
     q.frame.reset_history();
     let mut read = Vec::new();
@@ -364,9 +368,10 @@ fn box_over_record(world: World) -> (usize, f32) {
     }
     let px = floor_pixels(&read);
     assert!(px.len() >= 20, "rig fault: {} floor pixels", px.len());
+    let unbaked: Vec<u8> = px.iter().map(|&i| read[i].2).collect();
     assert!(
-        px.iter().all(|&i| no_record(read[i].2)),
-        "a read pixel holds a record"
+        unbaked.iter().all(|&w| w == debug::SOURCE_LEVEL2),
+        "an unbaked floor pixel's word is not level 2: {unbaked:?}"
     );
     let e: Vec<f32> = px.iter().map(|&i| read[i].1).collect();
     release(&mut q);
@@ -394,18 +399,9 @@ fn box_over_record(world: World) -> (usize, f32) {
         }),
         q.q().tracks(ChunkCoord(HELD))
     );
-    (px.len(), worst)
-}
-
-/// Readings, run by name: not part of any gate.
-mod reading {
-    use super::*;
-
-    /// The box of [`box_over_record`] one chunk wide, [`HELD`] alone, open air around it: the
-    /// level-2 parent over [`HELD`] holds the open ring's records, not the box's.
-    #[test]
-    #[ignore = "reading"]
-    fn a_one_chunk_box() {
-        box_over_record(box_world(HELD_XY.start, HELD_XY.end));
-    }
+    assert!(
+        worst <= debug::COVER_CAP + 2.0 / 255.0,
+        "{} pixels: an unbaked value {worst} over its record",
+        px.len()
+    );
 }

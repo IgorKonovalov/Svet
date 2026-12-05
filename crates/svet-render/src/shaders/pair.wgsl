@@ -254,6 +254,8 @@ const NO_RECORD_HORIZON: u32 = 3u;
 const NO_RECORD_FLOOR_ARM: u32 = 4u;
 // The floor arm's constant (`NO_RECORD_FLOOR`).
 const NO_RECORD_FLOOR: f32 = 0.3;
+// The most a covered face's no-record value from summaries reads (`no_record_value`).
+const COVER_CAP: f32 = 0.15;
 
 fn no_record_arm() -> u32 {
     return (params.lighting2 >> LIGHTING2_NO_RECORD_SHIFT) & 7u;
@@ -308,12 +310,16 @@ fn summary_stale(head: StoreHead, c: vec3<i32>) -> bool {
 // `binary` the column test (`column_estimate`); `chain` and `floor` the mean of the six face
 // neighbours' summaries that hold the direction, then the level-1 and level-2 parents';
 // `parents` the parents alone; then the graded horizon (`horizon_sky`), or NO_RECORD_FLOOR
-// under `floor`.
+// under `floor`. A value from summaries (the neighbours' mean, a parent's record) is at most
+// COVER_CAP where the face is covered (its hit lifted SEED_LIFT along `nf` under its own
+// column's top, the test `horizon_sky` makes): a summary is one mean by direction over its
+// cell, so a roof's upper face and the floor under it count alike.
 fn no_record_value(head: StoreHead, c: vec3<i32>, face: u32, p: vec3<f32>, nf: vec3<f32>) -> vec2<f32> {
     let arm = no_record_arm();
     if (arm == NO_RECORD_BINARY) {
         return vec2<f32>(column_estimate(p, nf), f32(SOURCE_COLUMN));
     }
+    let cap = select(1.0, COVER_CAP, under_own_column(p + nf * SEED_LIFT));
     if (arm == NO_RECORD_CHAIN || arm == NO_RECORD_FLOOR_ARM) {
         var sum = 0.0;
         var n = 0.0;
@@ -331,7 +337,7 @@ fn no_record_value(head: StoreHead, c: vec3<i32>, face: u32, p: vec3<f32>, nf: v
             n += r.y;
         }
         if (n > 0.0) {
-            return vec2<f32>(sum / n, f32(SOURCE_NEIGHBORS));
+            return vec2<f32>(min(sum / n, cap), f32(SOURCE_NEIGHBORS));
         }
     }
     if (arm != NO_RECORD_HORIZON) {
@@ -340,7 +346,7 @@ fn no_record_value(head: StoreHead, c: vec3<i32>, face: u32, p: vec3<f32>, nf: v
             if (rec != 0u) {
                 let r = record_sky(rec, face);
                 if (r.y > 0.0) {
-                    return vec2<f32>(r.x, f32(SOURCE_LEVEL1 + level - 1u));
+                    return vec2<f32>(min(r.x, cap), f32(SOURCE_LEVEL1 + level - 1u));
                 }
             }
         }

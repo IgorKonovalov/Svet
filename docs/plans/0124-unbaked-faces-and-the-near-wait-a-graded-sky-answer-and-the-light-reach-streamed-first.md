@@ -1,6 +1,6 @@
 # 0124: Unbaked faces and the near wait: a graded sky answer for a face with no record, and the light reach streamed first
 
-> **Status:** in-progress (2026-12-04)
+> **Status:** in-progress (2026-12-04); every dev phase landed 2026-12-05, to the close review
 > **Owner answers (2026-12-02):** the loading review's four questions, all recommended:
 > 1. An unbaked face reads the chain (own chunk, neighbours, level 1, level 2), then a graded
 >    column horizon instead of the binary seed, with a fade at the landing; measured before
@@ -606,7 +606,8 @@ readings log. The dated sections at the end of this plan are from before this ru
 | 5: the near set at Chebyshev 1, and the flight | dev | done (exploration); K(near 1) on fast starts 1 203 (G2), 1 205 and 1 196 (FS) against 1 255, take max 1 191 in all six; every timed run loaded; deviations in Notes | 29bdc56a |
 | 6: the owner's window | human | done 2026-12-04; picks: `parents held`, near 1, footprint on, full-first 1, `--coarse` default; runs 9 (castle nave too bright) and 10 (streamed cave too dark) named wrong, to the architect | f8a56915 |
 | 6b: catch-ups that change nothing go, the rest first in view | dev | done; run 9: first still under .01 at frame 300 in 3 of 3 against the base's 8 999, 8 999 and none; roof test does not bite on the order; one inherited `gpu_sun` failure; deviations in Notes | a0c59178 |
-| 7: the picks as defaults, tests and docs | dev | stopped: `gpu_no_record`'s closed box reads its level-2 parent, 0.50 over a record of 0 (bar 0.25), to the architect; decoder `f813a1a8`, roof test `8d231cc1`; deviations in Notes | committed with this row (wip) |
+| 7: the picks as defaults, tests and docs | dev | stopped at bar 3 (the closed box read its level-2 parent, 0.50 over 0); decoder `f813a1a8`, roof test `8d231cc1` | 8ad9f2c9 (wip) |
+| 7 (as amended 2026-12-05): the cover cap, bars 1 and 3, the sky-ray rows | dev | done; slab 0.1499 and room 0.1499 over 0 at level 2, the bite fails at 1.0 and 0.5020; gpu tier 371 of 372 then `gpu_queue`'s near pin restated; no golden moved; deviations in Notes | committed with this row |
 
 ### Notes
 
@@ -730,6 +731,12 @@ Readings: [`logs/0124.md`](logs/0124.md).
   moved); `gpu_no_record`'s release re-inserts the held chunk so the mirror notes it.
   `docs/flythrough.md`'s rows and the nfr readings are written; no golden outside the decoder
   binaries was run or re-blessed, and the gate tier was not run.
+- Phase 7 deviations (after the amendment): `COVER_CAP` is declared in `frame/readings.rs`
+  (re-exported through `svet_render::debug`); `gpu_queue.rs`, not in the phase's files, sets
+  `near: 2` in `the_queue_runs_near_first_and_within_its_samples` (under `DEFAULT_NEAR` 1 it
+  opened `[2, 3, 1, 4, 5, 0]`); `gpu_no_record`'s bars 2 and 3 read 6.1 and 6.6 s loaded, over
+  the plan's 6 s and under the 10 s line; `cargo deny check` fails on `wasmtime` 49.0.7's
+  advisories (main's lockfile too). The gate tier was not run (the close's).
 
 ### Close triggers
 

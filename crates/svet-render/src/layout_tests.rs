@@ -517,6 +517,7 @@ fn rust_value(name: &str) -> Option<f64> {
         "SOURCE_HORIZON" => f64::from(crate::frame::readings::SOURCE_HORIZON),
         "SOURCE_FLOOR" => f64::from(crate::frame::readings::SOURCE_FLOOR),
         "SOURCE_SCALE" => f64::from(crate::frame::readings::SOURCE_SCALE),
+        "COVER_CAP" => f64::from(crate::frame::readings::COVER_CAP),
         "EMISSION_ROWS" => crate::frame::EMISSION_ROWS as f64,
         "FIRST" => f64::from(crate::font8x8::FIRST),
         "LAST" => f64::from(crate::font8x8::LAST),

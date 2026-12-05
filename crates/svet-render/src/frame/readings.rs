@@ -94,6 +94,11 @@ pub const SOURCE_HORIZON: u8 = 10;
 /// A held no-record arm's value from the fixed floor.
 pub const SOURCE_FLOOR: u8 = 11;
 
+/// The most a covered face's no-record value from summaries reads (`pair.wgsl`'s
+/// `no_record_value`): a face whose hit, lifted along its normal, lies under its own column's
+/// top. A summary is one mean by direction over its cell, roof and floor alike.
+pub const COVER_CAP: f32 = 0.15;
+
 /// The divisor of the source word in the moments' w (`pair.wgsl`'s `source_fraction`): the w
 /// is the pixel's kind (0, 1 or 2) plus the word over this, a fraction under 0.5 for every word.
 pub const SOURCE_SCALE: f32 = 32.0;
