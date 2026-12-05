@@ -83,7 +83,7 @@
     },
     "code lines: crates/svet-runtime": {
       "base": 119,
-      "cap": 119,
+      "cap": 227,
       "raised": "2026-12-05 the new crate of Plan 0129 (ADR-0107), its cap set at each phase to the policy moved out of apps/flythrough, owner to confirm"
     },
     "code lines: crates/svet-script-wasm": {

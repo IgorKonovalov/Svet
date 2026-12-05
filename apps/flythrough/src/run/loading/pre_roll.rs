@@ -149,18 +149,17 @@ impl Run {
         }
         mirror.set_focus(voxel_of(camera.position));
         let stream = self.stream.as_ref();
-        let resident =
-            stream.map(|s| svet_render::bake::ResidentFn::of_chunks(s.streamer.full_chunks()));
         let view = svet_render::bake::QueueView {
-            resident,
             samples: Some(PRE_ROLL_SAMPLES),
-            hold: stream.map(|s| s.rule.r_full() + self.args.light.radius() + 1),
-            full_radius: stream.map(|s| s.rule.r_full()),
-            lod_radius: stream.map(|s| {
-                let r = s.streamer.config().residency;
-                r.r_lod.max(r.r_full)
-            }),
-            ..svet_render::bake::QueueView::from_camera(&camera, frame.output_size())
+            ..svet_runtime::light::queue_view(
+                &camera,
+                frame.output_size(),
+                stream.map(|s| svet_runtime::light::StreamedView {
+                    streamer: &s.streamer,
+                    r_full: s.rule.r_full(),
+                    light_radius: self.args.light.radius(),
+                }),
+            )
         };
         let state = p.pre.step(
             frame,

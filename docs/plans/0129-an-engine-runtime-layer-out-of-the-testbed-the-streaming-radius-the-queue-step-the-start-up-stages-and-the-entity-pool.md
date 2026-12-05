@@ -212,8 +212,8 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the crate and the streaming radius | dev | done; deviations in Notes 1-4 | committed with this row |
-| 2: the live queue's step and drain | dev | not started | |
+| 1: the crate and the streaming radius | dev | done; deviations in Notes 1-4 | bb2a3a49 |
+| 2: the live queue's step and drain | dev | done; deviations in Notes 5-6 | committed with this row |
 | 3: the start-up stages | dev | not started | |
 | 4: the entity pool's recovery | dev | not started | |
 | 5: a fixed-step tick, the example, the guide | dev | not started | |
@@ -236,6 +236,18 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
    `mirror pressure P (units U, records R) of B B[, r_full r of max]`.
 4. Phase 1, `CLAUDE.md`'s map is not in the worktree (the harness repo under `.claude/`): the
    map's `svet-runtime` row is owed there.
+5. Phase 2, the part's shape: `light::QueueStep` holds the interval and the drain;
+   `begin(now_ms, drain_s)` returns `StepBegin` (the interval, whether the drain began) and
+   `end(stats, now_ms)` returns `StepOutcome` (the drain's end); `light::queue_view` builds the
+   step's `QueueView` (a streamed world's resident set, hold and radii), which the pre-roll's
+   step uses too (`run/loading/pre_roll.rs`, outside `Files touched`). The drain's begin
+   and the interval read one clock reading where the fly-through read two in a row. The
+   constants `PRE_ROLL_SAMPLES`, `COARSE_PRE_ROLL_MS`, `PRE_ROLL_DRAIN_MS` and `drain_idle`
+   move with it and the fly-through re-exports them (`run/settle.rs`, `run/loading.rs` read
+   them). `run/frame.rs` and `run/hud_feed.rs` read the drain through `QueueStep`.
+6. Phase 2, the CPU test's frames are pinned by hand from the fly-through's rule
+   (`Run::drain_begin`, `Run::drain_check` at bb2a3a49), not by running that code; the log
+   diff of the headless run follows in the readings log.
 
 ### Close triggers
 

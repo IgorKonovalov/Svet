@@ -83,9 +83,9 @@ const PINS = {
     "RenderSettings", "SyncStats", "ThreadPlan", "View", "bake", "debug", "entities", "exposure",
     "glam", "headless_device", "hud", "loading", "settings", "sky", "threads", "wgpu",
   ],
-  // 1
+  // 2
   "svet-runtime": [
-    "streaming",
+    "light", "streaming",
   ],
   // 29
   "svet-sim": [

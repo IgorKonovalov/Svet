@@ -903,7 +903,7 @@ impl Run {
         if let Some(secs) = self.args.bake.pre_roll_drain {
             crate::run::queue::write_drain_banner(
                 out,
-                self.queue.drain,
+                self.queue.step.drain(),
                 self.queue.stats.as_ref(),
                 secs,
                 now,

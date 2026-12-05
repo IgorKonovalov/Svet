@@ -960,7 +960,7 @@ impl Run {
         gfx.frame.light_mut().set_count_store(
             hud || self.args.bake.read_missing
                 || self.args.outdoor.dump_black
-                || matches!(self.queue.drain, crate::run::queue::Drain::Draining { .. }),
+                || self.queue.step.draining(),
         );
         gfx.apply(|s| s.missing_light = self.args.bake.missing_light);
         let scale = if self.modes.pulse {
