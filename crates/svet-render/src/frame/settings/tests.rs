@@ -75,7 +75,7 @@ fn the_key_mean_holds_256_frames_by_default() {
     assert_eq!(super::DEFAULT_KEY_HISTORY, 256);
 }
 
-/// The default's second word of switches holds the default no-record arm (`parents`, index 2,
+/// The default's second word of switches holds the default no-record arm (`parents`, index 1,
 /// at bits 7 to 9) and its hold (`held`, bit 10) alone, and `sky_down_skip` sets its own bit
 /// alone over it.
 #[test]
@@ -84,7 +84,7 @@ fn the_default_second_word_holds_the_no_record_arm_alone() {
         LIGHTING2_NO_RECORD_HELD, LIGHTING2_NO_RECORD_SHIFT, LIGHTING2_SKY_DOWN_SKIP, Lighting,
     };
     let d = Lighting::default();
-    let arm = (2 << LIGHTING2_NO_RECORD_SHIFT) | LIGHTING2_NO_RECORD_HELD;
+    let arm = (1 << LIGHTING2_NO_RECORD_SHIFT) | LIGHTING2_NO_RECORD_HELD;
     assert_eq!(d.flags2(), arm);
     let skip = Lighting {
         sky_down_skip: true,

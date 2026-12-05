@@ -83,16 +83,12 @@ pub const SOURCE_COLUMN: u8 = 4;
 pub const SOURCE_NO_VALUE: u8 = 5;
 /// A prior's value where the ray was cast.
 pub const SOURCE_MISMATCH: u8 = 6;
-/// A held no-record arm's value from the face neighbours' summaries.
-pub const SOURCE_NEIGHBORS: u8 = 7;
 /// A held no-record arm's value from the level-1 parent's record.
 pub const SOURCE_LEVEL1: u8 = 8;
 /// A held no-record arm's value from the level-2 parent's record.
 pub const SOURCE_LEVEL2: u8 = 9;
 /// A held no-record arm's value from the graded horizon.
 pub const SOURCE_HORIZON: u8 = 10;
-/// A held no-record arm's value from the fixed floor.
-pub const SOURCE_FLOOR: u8 = 11;
 
 /// The most a covered face's no-record value from summaries reads (`pair.wgsl`'s
 /// `no_record_value`): a face whose hit, lifted along its normal, lies under its own column's

@@ -178,28 +178,18 @@ pub enum NoRecordSky {
     /// The column test at the hit lifted into the face's air: 1 above its column's top of
     /// solid, else 0.
     Binary,
-    /// The first that holds the direction baked under a sky: the mean of the six face
-    /// neighbours' summaries, the level-1 parent's record, the level-2 parent's; else the
-    /// graded horizon.
-    Chain,
-    /// As [`NoRecordSky::Chain`] without the neighbours. The default.
+    /// The first that holds the direction baked under a sky: the level-1 parent's record, the
+    /// level-2 parent's; else the graded horizon: over `HORIZON_AZIMUTHS` (8) azimuths the
+    /// column map's horizon, the cosine-weighted share about the face's normal of the
+    /// directions above it and above the horizontal, the bake's estimator (`pair.wgsl`'s
+    /// `horizon_sky`). The default.
     #[default]
     Parents,
-    /// The graded horizon alone: over `HORIZON_AZIMUTHS` (8) azimuths the column map's horizon,
-    /// the cosine-weighted share about the face's normal of the directions above it and above
-    /// the horizontal, the bake's estimator (`pair.wgsl`'s `horizon_sky`).
-    Horizon,
-    /// As [`NoRecordSky::Chain`], then the fixed [`NO_RECORD_FLOOR`] in place of the horizon (a
-    /// reference arm: ADR-0103's Alternative A).
-    Floor,
 }
 
 named_enum!(NoRecordSky {
     Binary => "binary",
-    Chain => "chain",
     Parents => "parents",
-    Horizon => "horizon",
-    Floor => "floor",
 });
 
 impl NoRecordSky {
@@ -209,9 +199,6 @@ impl NoRecordSky {
         Self::ALL[(i + 1) % Self::ALL.len()]
     }
 }
-
-/// [`NoRecordSky::Floor`]'s constant.
-pub const NO_RECORD_FLOOR: f32 = 0.3;
 
 /// The graded horizon's azimuths (ADR-0103; Plan 0124's guess).
 pub(crate) const HORIZON_AZIMUTHS: u32 = 8;

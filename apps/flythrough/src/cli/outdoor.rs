@@ -651,15 +651,14 @@ fn key_face_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--no-record-sky"],
-            "binary|chain|parents|horizon|floor",
+            "binary|parents",
             "the sky visibility a face whose chunk holds no record shows (ADR-0103): the column \
-                 test's 0 or 1; the neighbours' summaries, the parents', then the graded \
-                 column horizon; the parents then the horizon; the horizon alone; the chain \
-                 then a fixed 0.3 [binary]",
+                 test's 0 or 1, or the parents' records then the graded column horizon \
+                 [parents]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.no_record_sky = v.named(
                     svet_render::settings::NoRecordSky::from_name,
-                    "binary, chain, parents, horizon or floor",
+                    "binary or parents",
                 )?;
                 Ok(())
             },

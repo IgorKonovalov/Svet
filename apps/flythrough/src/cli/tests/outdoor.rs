@@ -918,7 +918,7 @@ fn eye_places_the_outdoor_camera() {
 
 /// Plan 0124 Phases 3 and 7: `--no-record-sky` and `--no-record-hold` reach the lighting,
 /// parents held unless named (the default), which the lighting row leaves out; an
-/// arm off the default shows there in the flags' words (`no record sky chain, no record hold
+/// arm off the default shows there in the flags' words (`no record sky binary, no record hold
 /// seeded, `), and the debug page's `no record sky` cycles the arm, its row and the lighting row
 /// naming the new arm; flags off the defaults are named in the start banner and the queue row
 /// in their own words; an unknown arm is refused.
@@ -971,11 +971,11 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
         .unwrap()
         .start_modes(0.0);
     (tog.flip)(&mut m, 0.0);
-    assert_eq!(m.lighting.no_record_sky, NoRecordSky::Horizon);
-    assert_eq!((tog.get)(&m), "no record sky horizon, no record hold held");
+    assert_eq!(m.lighting.no_record_sky, NoRecordSky::Binary);
+    assert_eq!((tog.get)(&m), "no record sky binary, no record hold held");
     let row = m.row(HudRow::Lighting);
     assert!(
-        row.contains("no record sky horizon, no record hold held, "),
+        row.contains("no record sky binary, no record hold held, "),
         "{row}"
     );
     let window = parse_args_from(argv(&[
@@ -990,7 +990,7 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
         "--full-first",
         "2",
         "--no-record-sky",
-        "chain",
+        "binary",
         "--no-record-hold",
         "held",
     ]))
@@ -1004,7 +1004,7 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
         "tree form grown",
         "woods sizes",
         "full first 2",
-        "no record sky chain, no record hold held",
+        "no record sky binary, no record hold held",
     ] {
         assert!(text.contains(words), "{words}: {banner}");
     }

@@ -20,7 +20,7 @@ impl Modes {
     }
 
     /// The no-record sky arm and its hold (`Lighting::no_record_sky`, `no_record_hold`) where
-    /// either is not the default: `no record sky chain, no record hold held, `; empty for the
+    /// either is not the default: `no record sky binary, no record hold held, `; empty for the
     /// default (the debug page's rows name it always).
     pub fn write_no_record(&self, out: &mut String) {
         let (l, d) = (&self.lighting, svet_render::settings::Lighting::default());

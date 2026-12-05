@@ -203,8 +203,8 @@ const FADE_EPS: f32 = 1.0 / 255.0;
 // holds one marked stale (the ray cast); OWN_SUMMARY and COLUMN: no record, the prior's value
 // from the chunk's own summary or the column held (`store_sky_fallback`; no ray); NO_VALUE: no
 // record and no prior's value (the ray cast); MISMATCH: a prior's value where the ray was cast;
-// NEIGHBORS, LEVEL1, LEVEL2, HORIZON and FLOOR: a held arm's value from that step of its chain
-// (`no_record_value`; no ray).
+// LEVEL1, LEVEL2 and HORIZON: a held arm's value from that step of its chain
+// (`no_record_value`; no ray). Words 7 and 11 are unused.
 const SOURCE_NONE: u32 = 0u;
 const SOURCE_RECORD: u32 = 1u;
 const SOURCE_RECORD_STALE: u32 = 2u;
@@ -212,11 +212,9 @@ const SOURCE_OWN_SUMMARY: u32 = 3u;
 const SOURCE_COLUMN: u32 = 4u;
 const SOURCE_NO_VALUE: u32 = 5u;
 const SOURCE_MISMATCH: u32 = 6u;
-const SOURCE_NEIGHBORS: u32 = 7u;
 const SOURCE_LEVEL1: u32 = 8u;
 const SOURCE_LEVEL2: u32 = 9u;
 const SOURCE_HORIZON: u32 = 10u;
-const SOURCE_FLOOR: u32 = 11u;
 // The divisor of the word in the moments' w (`source_fraction`).
 const SOURCE_SCALE: f32 = 32.0;
 
@@ -247,13 +245,8 @@ fn source_fraction(source: u32, on_entity: bool) -> f32 {
 }
 
 // The no-record sky arm (`Lighting::no_record_sky`, ADR-0103): `params.lighting2` bits 7 to 9.
+// Any other arm is `parents`.
 const NO_RECORD_BINARY: u32 = 0u;
-const NO_RECORD_CHAIN: u32 = 1u;
-const NO_RECORD_PARENTS: u32 = 2u;
-const NO_RECORD_HORIZON: u32 = 3u;
-const NO_RECORD_FLOOR_ARM: u32 = 4u;
-// The floor arm's constant (`NO_RECORD_FLOOR`).
-const NO_RECORD_FLOOR: f32 = 0.3;
 // The most a covered face's no-record value from summaries reads (`no_record_value`).
 const COVER_CAP: f32 = 0.15;
 
@@ -307,10 +300,8 @@ fn summary_stale(head: StoreHead, c: vec3<i32>) -> bool {
 
 // The no-record arm's sky visibility for face `face` of a voxel of chunk `c` (hit `p`, face
 // normal `nf`) in x, its source word (`SOURCE_*`) in y, the chunk's own summary not consulted:
-// `binary` the column test (`column_estimate`); `chain` and `floor` the mean of the six face
-// neighbours' summaries that hold the direction, then the level-1 and level-2 parents';
-// `parents` the parents alone; then the graded horizon (`horizon_sky`), or NO_RECORD_FLOOR
-// under `floor`. A value from summaries (the neighbours' mean, a parent's record) is at most
+// `binary` the column test (`column_estimate`); `parents` the level-1 and level-2 parents'
+// records, then the graded horizon (`horizon_sky`). A value from a parent's record is at most
 // COVER_CAP where the face is covered (its hit lifted SEED_LIFT along `nf` under its own
 // column's top, the test `horizon_sky` makes): a summary is one mean by direction over its
 // cell, so a roof's upper face and the floor under it count alike.
@@ -320,39 +311,14 @@ fn no_record_value(head: StoreHead, c: vec3<i32>, face: u32, p: vec3<f32>, nf: v
         return vec2<f32>(column_estimate(p, nf), f32(SOURCE_COLUMN));
     }
     let cap = select(1.0, COVER_CAP, under_own_column(p + nf * SEED_LIFT));
-    if (arm == NO_RECORD_CHAIN || arm == NO_RECORD_FLOOR_ARM) {
-        var sum = 0.0;
-        var n = 0.0;
-        for (var f = 0u; f < 6u; f++) {
-            // Face f's axis f / 2, toward -1 for an even face, built per component.
-            let sign = select(1, -1, (f & 1u) == 0u);
-            let axis = f / 2u;
-            let o = vec3<i32>(
-                select(0, sign, axis == 0u),
-                select(0, sign, axis == 1u),
-                select(0, sign, axis == 2u),
-            );
-            let r = store_summary_sky(head, c + o, face);
-            sum += r.x * r.y;
-            n += r.y;
-        }
-        if (n > 0.0) {
-            return vec2<f32>(min(sum / n, cap), f32(SOURCE_NEIGHBORS));
-        }
-    }
-    if (arm != NO_RECORD_HORIZON) {
-        for (var level = 1u; level <= 2u; level++) {
-            let rec = parent_record_at(head, c, level);
-            if (rec != 0u) {
-                let r = record_sky(rec, face);
-                if (r.y > 0.0) {
-                    return vec2<f32>(min(r.x, cap), f32(SOURCE_LEVEL1 + level - 1u));
-                }
+    for (var level = 1u; level <= 2u; level++) {
+        let rec = parent_record_at(head, c, level);
+        if (rec != 0u) {
+            let r = record_sky(rec, face);
+            if (r.y > 0.0) {
+                return vec2<f32>(min(r.x, cap), f32(SOURCE_LEVEL1 + level - 1u));
             }
         }
-    }
-    if (arm == NO_RECORD_FLOOR_ARM) {
-        return vec2<f32>(NO_RECORD_FLOOR, f32(SOURCE_FLOOR));
     }
     return vec2<f32>(horizon_sky(p, nf), f32(SOURCE_HORIZON));
 }

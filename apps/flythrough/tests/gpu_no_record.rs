@@ -189,7 +189,7 @@ fn floor_pixels(read: &[([f32; 4], f32, u8)]) -> Vec<usize> {
 
 /// Whether source word `w` names a face with no record.
 fn no_record(w: u8) -> bool {
-    (debug::SOURCE_OWN_SUMMARY..=debug::SOURCE_FLOOR).contains(&w)
+    (debug::SOURCE_OWN_SUMMARY..=debug::SOURCE_HORIZON).contains(&w)
 }
 
 /// Plan 0124 Phase 7, `gpu_no_record` bar 1: the floor under the open slab, before its chunk
