@@ -13,8 +13,8 @@
 //!   base is under the level it lies inside the lake's disc with the water over its base at
 //!   most [`MAX_WADE`]; otherwise it is dry.
 //!
-//! A kept structure flattens the ground under its rectangle to its base: the base is the
-//! terraced ground at its centre, so the terracing stays exact. Inside a lake's disc a
+//! A kept structure flattens the ground under its rectangle to its base, the ground at its
+//! centre. Inside a lake's disc a
 //! flattened column under the level fills with water to it; elsewhere it is dry.
 
 use crate::canyon::{Canyon, Column, Lake, REGION, RISER, region_of};
