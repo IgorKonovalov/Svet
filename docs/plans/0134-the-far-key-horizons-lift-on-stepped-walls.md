@@ -1,6 +1,6 @@
 # 0134: The far key horizon's lift on stepped walls
 
-> **Status:** draft (2026-12-05)
+> **Status:** approved (2026-12-05)
 > **Created:** 2026-12-05
 > **Milestone:** cross-cutting (the light path); found on M10's canyon
 > **Related ADRs:** ADR-0079, ADR-0082, ADR-0084, ADR-0109
@@ -175,6 +175,8 @@ last question with this fix and leaves under Plan 0133 Phase 6, not here.
    it, and 0133 re-takes its control set after this merge.
 4. **Phase 3's scene.** (a, recommended) The carved canyon in Plan 0123's lane, folded into
    its next window. (b) Main's `--shot canyon` alone, right after Phase 2.
+
+**Answered 2026-12-05 (owner, at the go): (a) on all four.**
 
 ## Amendments
 
