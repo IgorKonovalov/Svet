@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0110.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0112.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -120,7 +120,7 @@ the status.
 | [0099](0099-the-profilers-deep-view-is-tracy-behind-an-app-feature-and-the-window-keeps-a-stat-row-a-2-s-strip-and-a-freeze-key.md) | The profiler's deep view is Tracy behind an app feature; the window keeps a stat row, a 2 s strip and a freeze key | accepted 2026-12-01 (Plan 0091); supersedes ADR-0092 |
 | [0100](0100-a-decoration-pass-reads-a-halo-shaped-by-what-its-rules-declare-and-chunks-share-no-cache-of-inner-voxels.md) | A decoration pass reads a halo shaped by what its rules declare, and chunks share no cache of inner voxels | accepted 2026-12-03 (Plan 0121), Outcome |
 | [0101](0101-regions-are-seeded-sites-on-a-warped-jittered-lattice-and-what-a-region-plants-is-the-consumers-mix.md) | Regions are seeded sites on a warped jittered lattice, and what a region plants is the consumer's mix | accepted 2026-12-03, Outcome (Plan 0122) |
-| [0102](0102-the-engines-terrain-primitives-are-integer-gradient-noise-with-derivatives-and-a-fixed-point-curve.md) | The engine's terrain primitives are integer gradient noise with derivatives and a fixed-point curve; filters stay with the consumer | proposed (Plan 0123) |
+| [0102](0102-the-engines-terrain-primitives-are-integer-gradient-noise-with-derivatives-and-a-fixed-point-curve.md) | The engine's terrain primitives are integer gradient noise with derivatives and a fixed-point curve; filters stay with the consumer | proposed (Plan 0123; built in Part A, accepted at the close) |
 | [0103](0103-a-face-with-no-record-reads-its-sky-through-the-missing-light-chain-then-a-graded-column-horizon-held-and-faded.md) | A face with no record reads its sky through the missing-light chain, then a graded column horizon, held and faded | accepted (Plan 0124) |
 | [0104](0104-the-streamer-loads-a-priority-footprint-first-within-the-full-tier.md) | The streamer loads a priority footprint first within the full tier: a box dilated by a reach, set by the caller | accepted (Plan 0124) |
 | [0105](0105-the-render-objects-hold-the-device-and-queue-they-were-built-with.md) | The render objects hold the device and queue they were built with | accepted 2026-12-03 (Plan 0125), with an Outcome; refines ADR-0057 |
@@ -128,6 +128,8 @@ the status.
 | [0107](0107-the-engines-run-time-policy-lives-in-a-svet-runtime-crate-of-parts-the-game-calls-from-its-own-loop.md) | The engine's run-time policy lives in a `svet-runtime` crate of parts the game calls from its own loop | proposed (Plan 0129); the crate is the owner's answer |
 | [0108](0108-a-landing-fades-in-the-light-pass-from-fade-words-in-the-block-head-the-old-block-kept-in-the-pool-until-the-fade-ends.md) | A landing fades in the light pass from fade words in the block's head, the old block kept until the fade ends | proposed (Plan 0131) |
 | [0109](0109-the-light-pass-keeps-one-path-the-screen-history-the-field-look-and-the-per-second-bake-budget-leave-the-tree.md) | The light pass keeps one path: the screen history, the field look and the per-second bake budget leave the tree | proposed (Plan 0133) |
+| [0110](0110-a-bounded-simulated-basin-sampled-by-columns.md) | A bounded, simulated basin, sampled by columns | accepted 2026-12-05 (Plan 0123 Part A, Outcome) |
+| [0111](0111-an-lod-load-keeps-its-chunk-for-promotion.md) | An LOD load keeps its chunk for promotion | proposed (Plan 0135 Phase 3, which runs by Phase 1's reading) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded
