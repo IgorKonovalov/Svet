@@ -149,7 +149,7 @@ fn the_lake_fills_to_its_level() {
     assert!(wet > 0);
 }
 
-/// The first lake's centre column lies at least the bowl's depth under the level, every column
+/// The first lake's center column lies at least the bowl's depth under the level, every column
 /// of the berm ring at or over it, and every fourth column of the disc under it holds water to
 /// the level.
 #[test]
@@ -157,10 +157,10 @@ fn a_lake_is_held() {
     let canyon = canyon(1);
     let lake = canyon.first_lake().expect("a lake");
     let [cx, cy] = lake.center;
-    let centre = canyon.column(cx, cy);
+    let middle = canyon.column(cx, cy);
     assert!(
-        centre.ground <= lake.level - LAKE_DEPTH as i32,
-        "{centre:?} {lake:?}"
+        middle.ground <= lake.level - LAKE_DEPTH as i32,
+        "{middle:?} {lake:?}"
     );
     let mut columns = Columns::new(&canyon);
     let (r, outer) = (lake.radius, lake.radius + BERM);

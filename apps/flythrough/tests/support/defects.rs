@@ -162,7 +162,7 @@ pub const SOURCE_NAMES: [&str; 12] = [
     "column",
     "no value",
     "mismatch",
-    "neighbours",
+    "neighbor",
     "level 1",
     "level 2",
     "horizon",
