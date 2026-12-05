@@ -14,12 +14,12 @@ fn exposure_wgsl_validates_through_naga() {
     .unwrap_or_else(|e| panic!("exposure.wgsl validates: {e:?}"));
 }
 
-/// The state, the uniform and the highlight are the shader's sizes: 32 bytes, 128 and 16;
+/// The state, the uniform and the highlight are the shader's sizes: 32 bytes, 144 and 16;
 /// a meter tile is 16.
 #[test]
 fn the_state_and_the_uniform_have_the_shaders_layout() {
     assert_eq!(size_of::<ExposureState>(), 32);
-    assert_eq!(size_of::<ExposureUniform>(), 128);
+    assert_eq!(size_of::<ExposureUniform>(), 144);
     assert_eq!(size_of::<ExposureHighlight>(), 16);
     assert_eq!(METER_TILE_BYTES, 16);
 }
@@ -132,19 +132,33 @@ fn the_rate_caps_a_step() {
     assert!((AutoExposure::eye().step(-3.0, -3.0 + 1.0 / 128.0, dt) + 3.0).abs() <= 1.0 / 64.0);
 }
 
-/// Plan 0086 Phase 17: the auto exposure's default anchors its ceiling 4 EV over the
-/// sunlit ground, and with no sky that ceiling is `max`.
+/// The eye before the defaults of 2026-12-04: the sky anchor at `DEFAULT_SKY_ANCHOR_EV`,
+/// highlight protection at `DEFAULT_EXPOSURE_HIGHLIGHT` and strength 1. The tests of the
+/// anchor's mechanism read it.
+fn anchored() -> AutoExposure {
+    AutoExposure {
+        sky_anchor_ev: Some(DEFAULT_SKY_ANCHOR_EV),
+        highlight_percentile: DEFAULT_EXPOSURE_HIGHLIGHT,
+        strength: 1.0,
+        ..AutoExposure::eye()
+    }
+}
+
+/// The owner's window of 2026-12-04: the default eye compensates at strength 0.5 under a
+/// constant ceiling of +4 EV, with no sky anchor and no highlight protection, so with a sky
+/// or without the ceiling is `max`.
 #[test]
-fn the_default_anchor_is_4() {
-    assert_eq!(AutoExposure::default().sky_anchor_ev, Some(4.0));
+fn the_default_is_half_strength_under_a_constant_ceiling() {
+    let d = AutoExposure::default();
+    assert_eq!(d, AutoExposure::eye());
     assert_eq!(
-        AutoExposure::eye().sky_anchor_ev,
-        Some(DEFAULT_SKY_ANCHOR_EV)
+        (d.strength, d.sky_anchor_ev, d.highlight_percentile, d.max),
+        (0.5, None, 0.0, 16.0)
     );
-    assert_eq!(
-        AutoExposure::default().ceiling(None),
-        AutoExposure::default().max
-    );
+    assert_eq!(d.strength, DEFAULT_EXPOSURE_STRENGTH);
+    let day = Some(ground_irradiance([std::f32::consts::PI * 2400.0; 3], 0.0));
+    assert_eq!(d.ceiling(None), d.max);
+    assert_eq!(d.ceiling(day), d.max);
 }
 
 /// Plan 0086 Phase 12 bar 1: the anchored ceiling follows the sky. Under `Sky::uniform(L)`
@@ -157,7 +171,7 @@ fn the_ceiling_follows_the_sky() {
     use std::f32::consts::PI;
     let at = |n: f32| AutoExposure {
         sky_anchor_ev: Some(n),
-        ..AutoExposure::eye()
+        ..anchored()
     };
     let ground = |l: f32| Some(ground_irradiance([PI * l; 3], 0.0));
     for l in [0.5f32, 1.0, 37.0, 2400.0] {
@@ -174,7 +188,7 @@ fn the_ceiling_follows_the_sky() {
     // No sky, or no anchor: `max`.
     let none = AutoExposure {
         sky_anchor_ev: None,
-        ..AutoExposure::eye()
+        ..anchored()
     };
     assert_eq!(at(2.0).ceiling(None), none.max);
     assert_eq!(at(2.0).ceiling(Some(0.0)), none.max);
@@ -218,7 +232,7 @@ fn the_ceiling_target_follows_the_sky_in_view() {
     let e = AutoExposure {
         max: 4.0,
         sky_anchor_lift: None,
-        ..AutoExposure::eye()
+        ..anchored()
     };
     let f = e.sky_anchor_share;
     assert_eq!(f, DEFAULT_SKY_ANCHOR_SHARE);
@@ -282,7 +296,7 @@ fn the_ceiling_target_follows_the_floor_too() {
     let e = AutoExposure {
         max: 4.0,
         sky_anchor_lift: None,
-        ..AutoExposure::eye()
+        ..anchored()
     };
     let (f, ff) = (e.sky_anchor_share, e.sky_anchor_floor);
     assert_eq!(ff, DEFAULT_SKY_ANCHOR_FLOOR);
@@ -351,7 +365,7 @@ fn the_ceiling_target_follows_the_floor_too() {
 /// every pair. The uniform carries `2^L` under the anchor alone.
 #[test]
 fn the_release_is_bounded_by_the_lift() {
-    let e = AutoExposure::eye();
+    let e = anchored();
     assert_eq!(e.sky_anchor_lift, Some(DEFAULT_SKY_ANCHOR_LIFT));
     assert_eq!(DEFAULT_SKY_ANCHOR_LIFT, 4.0);
     let (f, ff) = (e.sky_anchor_share, e.sky_anchor_floor);
@@ -420,7 +434,7 @@ fn the_ceiling_steps_at_the_rate() {
     use std::f32::consts::PI;
     let e = AutoExposure {
         max: 4.0,
-        ..AutoExposure::eye()
+        ..anchored()
     };
     let dt = 1.0 / 60.0;
     let r_f = f64::from(e.rate_ev_s) * dt;
@@ -458,4 +472,104 @@ fn the_ceiling_steps_at_the_rate() {
         ..e
     };
     assert_eq!(jump(&before, day, a), e.max);
+}
+
+/// At strength 1 the target is the meter bit for bit, so every step over a grid
+/// of adapted levels, meters, frame steps and pivots (the anchor's by day and at night, and
+/// the no-sky one) is the step toward the meter itself; the uniform carries exactly 1.
+#[test]
+fn strength_1_steps_bit_identically_to_the_meter() {
+    use std::f32::consts::PI;
+    let eye = anchored();
+    assert_eq!(eye.strength, 1.0);
+    let mut u = ExposureUniform::default();
+    u.set_auto(&eye, true);
+    assert_eq!(u.ev_strength.to_bits(), 1f32.to_bits());
+    let pivots = [
+        eye.pivot_log2(Some(ground_irradiance([PI * 2400.0; 3], 0.0))),
+        eye.pivot_log2(Some(ground_irradiance([PI * 1e-3; 3], 0.0))),
+        eye.pivot_log2(None),
+    ];
+    let levels = [-12.0, -6.5, -2.473, 0.0, 1.25, 7.9, 11.0];
+    let one = |a: AutoExposure| AutoExposure { strength: 1.0, ..a };
+    for a in [
+        eye,
+        one(AutoExposure::symmetric(1.5)),
+        one(AutoExposure::instant()),
+    ] {
+        for &p in &pivots {
+            for &adapted in &levels {
+                for &metered in &levels {
+                    for dt in [0.0, 1.0 / 144.0, 1.0 / 60.0, 0.25, 3.0] {
+                        let today = a.step(adapted, metered, dt);
+                        let now = a.step(adapted, a.target(metered, p), dt);
+                        assert_eq!(now.to_bits(), today.to_bits(), "{adapted} {metered} {dt}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// At strength 0.5 the target sits half as many EV from the pivot as the meter, for a dark
+/// and a bright meter, under the sky anchor (pivot `log2(0.5 E / pi)`, the luminance of the
+/// sunlit albedo-0.5 face, whose exposure is the anchor's base; the same with the anchor off)
+/// and with no sky (pivot `log2 key`, exposure 1.0); the settled exposure (before the clamps: limits wide open)
+/// then sits half as many EV from the pivot's exposure. The rate cap still bounds the step.
+#[test]
+fn strength_half_halves_the_ev_distance_from_the_pivot() {
+    use std::f32::consts::PI;
+    let half = AutoExposure {
+        strength: 0.5,
+        min: 2f32.powi(-30),
+        max: 2f32.powi(30),
+        ..AutoExposure::eye()
+    };
+    let day = Some(ground_irradiance([PI * 2400.0; 3], 0.0));
+    let day_pivot = half.pivot_log2(day);
+    assert!(
+        (day_pivot - (0.5f64 * 2400.0).log2()).abs() < 1e-5,
+        "{day_pivot}"
+    );
+    let anchor_base = f64::from(half.key) / day_pivot.exp2();
+    let base = AutoExposure {
+        sky_anchor_ev: Some(0.0),
+        ..half
+    };
+    assert!((f64::from(base.ceiling(day)) / anchor_base - 1.0).abs() < 1e-5);
+    let cave_pivot = half.pivot_log2(None);
+    assert_eq!(cave_pivot, f64::from(half.key).log2());
+    assert!((half.exposure(cave_pivot) - 1.0).abs() < 1e-12);
+    let no_anchor = AutoExposure {
+        sky_anchor_ev: None,
+        ..half
+    };
+    assert_eq!(no_anchor.pivot_log2(day), day_pivot);
+    assert_eq!(half.pivot_log2(Some(0.0)), cave_pivot);
+    let mut u = ExposureUniform::default();
+    u.set_auto(&no_anchor, true);
+    assert_eq!((u.anchor, u.pivot_sky, u.ev_strength), (0.0, 1.0, 0.5));
+    u.set_auto(&half, false);
+    assert_eq!((u.anchor, u.pivot_sky), (0.0, 0.0));
+    for (p, metered) in [
+        (day_pivot, day_pivot - 3.0),
+        (day_pivot, day_pivot + 3.0),
+        (cave_pivot, -9.0),
+        (cave_pivot, 2.5),
+    ] {
+        let t = half.target(metered, p);
+        assert!(
+            ((t - p) - 0.5 * (metered - p)).abs() < 1e-12,
+            "{metered} -> {t}"
+        );
+        let settled = AutoExposure::instant().step(0.0, t, 1.0);
+        let full = half.exposure(metered).log2();
+        let pulled = half.exposure(settled).log2();
+        let pivot_ev = half.exposure(p).log2();
+        assert!(((pulled - pivot_ev) - 0.5 * (full - pivot_ev)).abs() < 1e-9);
+        let capped = half.step(p, t, 1.0 / 60.0) - p;
+        let r = f64::from(half.rate_ev_s) / 60.0;
+        assert!(capped.abs() <= r + 1e-12, "{capped} over the cap {r}");
+        assert_eq!(capped.signum(), (t - p).signum());
+    }
 }

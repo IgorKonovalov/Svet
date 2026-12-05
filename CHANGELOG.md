@@ -17,6 +17,14 @@ SemVer 0.x (any minor may break the API until 1.0).
   the changes by its own `ChangeCursor` through `World::changes`; any number of mirrors may read
   one world. `World::with_feed_caps` bounds the feed.
 - **Fly-through:** the autopilot's carve goes through the server and is logged.
+- **Added (`svet-render`, fly-through):** `AutoExposure::strength` (default 0.5)
+  pulls the auto exposure's target toward a pivot in log2, `pivot + k (meter - pivot)`, before
+  the step and every clamp (`AutoExposure::pivot_log2`, `AutoExposure::target`); the
+  fly-through's `--exposure-strength K`, named in the banner and the HUD's exposure row.
+- **Changed (`svet-render`, fly-through):** the default auto exposure is milder: strength 0.5,
+  no sky anchor (`sky_anchor_ev` `None`), highlight protection off (`highlight_percentile` 0)
+  and a constant +4 EV ceiling everywhere (the fly-through's outdoor and cave starts were +2).
+  Dark places read darker and bright ones brighter; the goldens under auto exposure moved.
 
 ## [0.96.0] - 2026-12-04
 
