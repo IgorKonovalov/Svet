@@ -75,17 +75,22 @@ fn the_key_mean_holds_256_frames_by_default() {
     assert_eq!(super::DEFAULT_KEY_HISTORY, 256);
 }
 
-/// The default's second word of switches is 0, and `sky_down_skip` sets its own bit alone.
+/// The default's second word of switches holds the default no-record arm (`parents`, index 2,
+/// at bits 7 to 9) and its hold (`held`, bit 10) alone, and `sky_down_skip` sets its own bit
+/// alone over it.
 #[test]
-fn the_default_second_word_is_empty() {
-    use super::{LIGHTING2_SKY_DOWN_SKIP, Lighting};
+fn the_default_second_word_holds_the_no_record_arm_alone() {
+    use super::{
+        LIGHTING2_NO_RECORD_HELD, LIGHTING2_NO_RECORD_SHIFT, LIGHTING2_SKY_DOWN_SKIP, Lighting,
+    };
     let d = Lighting::default();
-    assert_eq!(d.flags2(), 0);
+    let arm = (2 << LIGHTING2_NO_RECORD_SHIFT) | LIGHTING2_NO_RECORD_HELD;
+    assert_eq!(d.flags2(), arm);
     let skip = Lighting {
         sky_down_skip: true,
         ..d
     };
-    assert_eq!(skip.flags2(), LIGHTING2_SKY_DOWN_SKIP);
+    assert_eq!(skip.flags2(), arm | LIGHTING2_SKY_DOWN_SKIP);
 }
 
 /// Plan 0100 Phase 6: `key_cover` is `off` by default, which sets no bit; `ray` sets its bit
@@ -96,11 +101,10 @@ fn the_key_cover_off_sets_no_bit() {
     use super::{KeyCover, LIGHTING2_KEY_COVER_RAY, Lighting};
     let d = Lighting::default();
     assert_eq!(d.key_cover, KeyCover::Off);
-    assert_eq!(d.flags2(), 0);
     let bits = KeyCover::ALL.map(|key_cover| {
         let l = Lighting { key_cover, ..d };
         assert_eq!(l.flags(), d.flags());
-        l.flags2()
+        l.flags2() ^ d.flags2()
     });
     assert_eq!(bits, [0, LIGHTING2_KEY_COVER_RAY]);
     assert_eq!(KeyCover::ALL.map(KeyCover::name), ["off", "ray"]);

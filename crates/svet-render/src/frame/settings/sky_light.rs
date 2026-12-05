@@ -172,14 +172,14 @@ impl KeyCover {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NoRecordSky {
     /// The column test at the hit lifted into the face's air: 1 above its column's top of
-    /// solid, else 0. The default.
-    #[default]
+    /// solid, else 0.
     Binary,
     /// The first that holds the direction baked under a sky: the mean of the six face
     /// neighbours' summaries, the level-1 parent's record, the level-2 parent's; else the
     /// graded horizon.
     Chain,
-    /// As [`NoRecordSky::Chain`] without the neighbours.
+    /// As [`NoRecordSky::Chain`] without the neighbours. The default.
+    #[default]
     Parents,
     /// The graded horizon alone: over `HORIZON_AZIMUTHS` (8) azimuths the column map's horizon,
     /// the cosine-weighted share about the face's normal of the directions above it and above
@@ -216,11 +216,12 @@ pub(crate) const HORIZON_AZIMUTHS: u32 = 8;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NoRecordHold {
     /// The value shown with no sky ray, until the face's record lands; under
-    /// [`super::Lighting::source_fade`] the landing mixes from the value over a fade.
-    Held,
-    /// The sky ray cast, its reset pair seeded from the value at the column's seed weight. The
-    /// default (with [`NoRecordSky::Binary`], the picture before the arms).
+    /// [`super::Lighting::source_fade`] the landing mixes from the value over a fade. The
+    /// default.
     #[default]
+    Held,
+    /// The sky ray cast, its reset pair seeded from the value at the column's seed weight (with
+    /// [`NoRecordSky::Binary`], the picture before the arms).
     Seeded,
 }
 

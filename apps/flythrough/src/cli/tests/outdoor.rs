@@ -956,11 +956,12 @@ fn eye_places_the_outdoor_camera() {
     assert!(parse_args_from(argv(&["--eye", "1,2,x,4,5"])).is_err());
 }
 
-/// Plan 0124 Phase 3: `--no-record-sky` and `--no-record-hold` reach the lighting, binary seeded
-/// unless named, which the lighting row leaves out; a named arm shows there in the flags' words
-/// (`no record sky chain, no record hold held, `), and the debug page's `no record sky` cycles
-/// the arm, its row and the lighting row naming the new arm; the window's flags are named in
-/// the start banner and the queue row in their own words; an unknown arm is refused.
+/// Plan 0124 Phases 3 and 7: `--no-record-sky` and `--no-record-hold` reach the lighting,
+/// parents held unless named (the default), which the lighting row leaves out; an
+/// arm off the default shows there in the flags' words (`no record sky chain, no record hold
+/// seeded, `), and the debug page's `no record sky` cycles the arm, its row and the lighting row
+/// naming the new arm; flags off the defaults are named in the start banner and the queue row
+/// in their own words; an unknown arm is refused.
 #[test]
 fn no_record_arms_reach_the_lighting_and_the_row() {
     use crate::hud::HudRow;
@@ -969,7 +970,7 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
     let l = r.start_lighting();
     assert_eq!(
         (l.no_record_sky, l.no_record_hold),
-        (NoRecordSky::Binary, NoRecordHold::Seeded)
+        (NoRecordSky::Parents, NoRecordHold::Held)
     );
     assert!(
         !r.start_modes(0.0)
@@ -983,18 +984,18 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
             "--no-record-sky",
             arm.name(),
             "--no-record-hold",
-            "held",
+            "seeded",
         ]))
         .unwrap();
         let l = r.start_lighting();
         assert_eq!(
             (l.no_record_sky, l.no_record_hold),
-            (arm, NoRecordHold::Held)
+            (arm, NoRecordHold::Seeded)
         );
         let row = r.start_modes(0.0).row(HudRow::Lighting);
         assert!(
             row.contains(&format!(
-                "no record sky {}, no record hold held, ",
+                "no record sky {}, no record hold seeded, ",
                 arm.name()
             )),
             "{row}"
@@ -1010,11 +1011,11 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
         .unwrap()
         .start_modes(0.0);
     (tog.flip)(&mut m, 0.0);
-    assert_eq!(m.lighting.no_record_sky, NoRecordSky::Chain);
-    assert_eq!((tog.get)(&m), "no record sky chain, no record hold seeded");
+    assert_eq!(m.lighting.no_record_sky, NoRecordSky::Horizon);
+    assert_eq!((tog.get)(&m), "no record sky horizon, no record hold held");
     let row = m.row(HudRow::Lighting);
     assert!(
-        row.contains("no record sky chain, no record hold seeded, "),
+        row.contains("no record sky horizon, no record hold held, "),
         "{row}"
     );
     let window = parse_args_from(argv(&[
@@ -1029,7 +1030,7 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
         "--full-first",
         "2",
         "--no-record-sky",
-        "parents",
+        "chain",
         "--no-record-hold",
         "held",
     ]))
@@ -1043,26 +1044,30 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
         "tree form grown",
         "woods sizes",
         "full first 2",
-        "no record sky parents, no record hold held",
+        "no record sky chain, no record hold held",
     ] {
         assert!(text.contains(words), "{words}: {banner}");
     }
 }
 
-/// `--reach-first` is off by default; `on` sets the streamer's footprint to the near chunks
-/// (`--near`) dilated by the light radius (ADR-0104), and another word is refused.
+/// `--reach-first` is on by default: the streamer's footprint is the near chunks (`--near`,
+/// 1 by default) dilated by the light radius (ADR-0104); `off` sets none, and another word is
+/// refused.
 #[test]
 fn reach_first_sets_the_footprint_from_near_and_the_light_radius() {
     use svet_world::stream::Footprint;
     let parse = |v: &[&str]| parse_args_from(argv(v)).expect("parses");
-    assert_eq!(parse(&[]).reach_first(), None);
+    assert_eq!(
+        parse(&[]).reach_first(),
+        Some(Footprint { half: 1, reach: 4 })
+    );
     assert_eq!(parse(&["--reach-first", "off"]).reach_first(), None);
     assert_eq!(
-        parse(&["--reach-first", "on"]).reach_first(),
+        parse(&["--reach-first", "on", "--near", "2"]).reach_first(),
         Some(Footprint { half: 2, reach: 4 })
     );
     assert_eq!(
-        parse(&["--reach-first", "on", "--near", "1"]).reach_first(),
+        parse(&["--reach-first", "on"]).reach_first(),
         Some(Footprint { half: 1, reach: 4 })
     );
     assert!(parse_args_from(argv(&["--reach-first", "first"])).is_err());

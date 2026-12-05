@@ -62,7 +62,7 @@ pub(crate) const DEFAULT_COARSE_SAMPLES: u32 = 256;
 
 /// Chunks (Chebyshev) around the camera's whose first pass is the full count, not the coarse one
 /// (`--near`).
-pub(crate) const DEFAULT_NEAR: i32 = 2;
+pub(crate) const DEFAULT_NEAR: i32 = 1;
 
 /// Frames at most before a candidate whose reach or lights were not ready is checked again; it
 /// is checked at the first opening after what refused it changes ([`BlockedMarks`]).

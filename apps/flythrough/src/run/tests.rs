@@ -490,7 +490,7 @@ fn the_banner_names_the_queue_order_and_its_weights() {
         assert_eq!(
             row,
             format!(
-                "in view: 0 waiting (0 coarse), drain 0.0 s, withdrawn 0, step 0.00 ms (render 0.00, movable 0.00); pre-roll full; bake thread on; {want}; withdraw on; full first 2; reach full; budget frame:1.5"
+                "in view: 0 waiting (0 coarse), drain 0.0 s, withdrawn 0, step 0.00 ms (render 0.00, movable 0.00); pre-roll full; bake thread on; {want}; withdraw on; full first 1; reach full; budget frame:1.5"
             )
         );
     };
@@ -581,7 +581,7 @@ fn the_banner_names_the_withdrawal() {
         let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
         assert!(
             row.ends_with(&format!(
-                "; {want}; full first 2; reach full; budget frame:1.5"
+                "; {want}; full first 1; reach full; budget frame:1.5"
             )),
             "{want}: {row}"
         );
@@ -605,21 +605,21 @@ fn the_banner_names_the_withdrawal() {
 }
 
 /// `--full-first` parses `off` and 0 to 8 and refuses the rest, and follows `--near` when
-/// absent; a plain start reads `2`; `Backslash` toggles `off` and `2`, each press changing the
+/// absent; a plain start reads `1` (`--near`'s default); `Backslash` toggles `off` and `1`, each press changing the
 /// banner and the HUD's queue row in the same frame.
 #[test]
 fn the_banner_names_the_full_first_radius() {
     let mut run = bare_run(carved_rock());
     run.refresh_hud_stats(None);
     let banner = run.banner().expect("the queue's row is on the banner");
-    assert!(banner.contains(", full first 2, budget "), "{banner}");
+    assert!(banner.contains(", full first 1, budget "), "{banner}");
     assert!(banner.contains("(Tab: the light queue page)"), "{banner}");
     let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
     assert!(
-        row.ends_with("; full first 2; reach full; budget frame:1.5"),
+        row.ends_with("; full first 1; reach full; budget frame:1.5"),
         "{row}"
     );
-    for want in ["off", "2", "off"] {
+    for want in ["off", "1", "off"] {
         enter(&mut run, "full-first");
         run.refresh_hud_stats(None);
         let banner = run.banner().expect("the queue's row is on the banner");
@@ -636,7 +636,7 @@ fn the_banner_names_the_full_first_radius() {
         );
     }
     let f = |args: &[&str]| parse_args_from(argv(args)).map(|a| a.full_first());
-    assert_eq!(f(&[]), Ok(Some(2)));
+    assert_eq!(f(&[]), Ok(Some(1)));
     assert_eq!(f(&["--near", "0"]), Ok(Some(0)));
     assert_eq!(f(&["--full-first", "off"]), Ok(None));
     assert_eq!(f(&["--near", "0", "--full-first", "3"]), Ok(Some(3)));

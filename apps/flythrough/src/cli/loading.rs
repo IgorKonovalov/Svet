@@ -124,7 +124,7 @@ pub(crate) fn loading_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--reach-first"],
             "on|off",
-            "the streamer loads the near chunks' light footprint before the rest of its full ball (off)",
+            "the streamer loads the near chunks' light footprint before the rest of its full ball (on)",
             |p: &mut Parsing, v| {
                 p.args.bake.reach_first = v.on_off()?;
                 Ok(())

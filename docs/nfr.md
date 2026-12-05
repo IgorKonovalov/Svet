@@ -214,6 +214,8 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   every cold start, 12.4 to 37.3 s (e6bba08b; `flythrough --headless --frames 8`, the `first
   frame after` line). The table, the in-view wait after the first frame and the cold starts:
   [the readings file](nfr/07-startup-and-build.md#time-to-the-first-frame-and-the-in-view-wait-after-it-by-the-pre-rolls-default-plan-0108-phase-4-2026-11-27).
+  Since Plan 0124 Phase 7 (near 1, the reach streamed first): the grown forest's fast starts
+  1.8 to 2.0 s to the first frame on the RTX, loaded (f5655dd8; [the readings file](nfr/07-startup-and-build.md#the-near-set-at-chebyshev-1-and-the-reach-streamed-first-plan-0124-the-defaults-since-its-phase-7)).
 - **The grown items' build** (Plan 0122): every `--woods sizes` variant in 3.38 s on 4 threads,
   over the 3 s first-frame line on its own: **a loaded miss** under `sizes` and `biomes`; the
   default `first` builds in 72 ms ([the readings file](nfr/07-startup-and-build.md#the-grown-items-build-at-load-plan-0122)).

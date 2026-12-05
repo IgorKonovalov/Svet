@@ -562,8 +562,8 @@ readings log. The dated sections at the end of this plan are from before this ru
 | 4: the light reach streamed first, the loading screen | dev | done but one reading over its bar: with the footprint the G2 runs read it whole at full load 2 048 to 2 052 (bar 2 041; FS 2 034 to 2 040), to the architect; deviations in Notes | 5c90fa4c |
 | 5: the near set at Chebyshev 1, and the flight | dev | done (exploration); K(near 1) on fast starts 1 203 (G2), 1 205 and 1 196 (FS) against 1 255, take max 1 191 in all six; every timed run loaded; deviations in Notes | 29bdc56a |
 | 6: the owner's window | human | done 2026-12-04; picks: `parents held`, near 1, footprint on, full-first 1, `--coarse` default; runs 9 (castle nave too bright) and 10 (streamed cave too dark) named wrong, to the architect | f8a56915 |
-| 6b: catch-ups that change nothing go, the rest first in view | dev | done; run 9: first still under .01 at frame 300 in 3 of 3 against the base's 8 999, 8 999 and none; roof test does not bite on the order; one inherited `gpu_sun` failure; deviations in Notes | committed with this row |
-| 7: the picks as defaults, tests and docs | dev | not started | |
+| 6b: catch-ups that change nothing go, the rest first in view | dev | done; run 9: first still under .01 at frame 300 in 3 of 3 against the base's 8 999, 8 999 and none; roof test does not bite on the order; one inherited `gpu_sun` failure; deviations in Notes | a0c59178 |
+| 7: the picks as defaults, tests and docs | dev | stopped: `gpu_no_record`'s closed box reads its level-2 parent, 0.50 over a record of 0 (bar 0.25), to the architect; decoder `f813a1a8`, roof test `8d231cc1`; deviations in Notes | committed with this row (wip) |
 
 ### Notes
 
@@ -680,6 +680,13 @@ Readings: [`logs/0124.md`](logs/0124.md).
   reading ran plain binaries with a private shader cache and no `--profiler-dump`; the outdoor
   poses never reach `in view 0 waiting` in 1 800 frames, so that line is not read. Every reading
   loaded.
+- Phase 7 deviations (stopped at bar 3): the footprint's default is set in `cli/parse.rs`, not
+  `setup.rs`; a fourth stale source-word decoder (`run/queue.rs`'s drain share) also calls the
+  shared one; `pair.wgsl` names its divisor `SOURCE_SCALE` for the layout test; `gpu_sun`'s
+  no-record test pins `binary seeded`; `gpu_loading` holds no near count to restate (no pin
+  moved); `gpu_no_record`'s release re-inserts the held chunk so the mirror notes it.
+  `docs/flythrough.md`'s rows and the nfr readings are written; no golden outside the decoder
+  binaries was run or re-blessed, and the gate tier was not run.
 
 ### Close triggers
 

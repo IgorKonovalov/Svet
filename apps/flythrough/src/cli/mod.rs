@@ -485,11 +485,11 @@ pub struct BakeArgs {
     pub(crate) near: i32,
     /// `--full-first off|N`: the live queue's full-first radius after the pre-roll
     /// (`svet_render::bake::BakeQueue::full_first`); `None` follows `--near`. The menu's `full-first`
-    /// toggles it between `off` and `2`.
+    /// toggles it between `off` and `--near`'s default.
     pub(crate) full_first: Option<Option<i32>>,
     /// `--reach-first on|off`: the streamer loads the light footprint of the near chunks
     /// (`--near` and the light radius) before the rest of its full ball, at start and in
-    /// flight (`svet_world::stream::Streamer::set_priority`, ADR-0104).
+    /// flight (`svet_world::stream::Streamer::set_priority`, ADR-0104). On by default.
     pub(crate) reach_first: bool,
     /// `--missing-light black|neighbor|parent|chain`: what a cube face with no baked value
     /// reads (ADR-0053); the menu's `missing light` cycles it.

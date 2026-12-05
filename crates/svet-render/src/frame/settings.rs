@@ -983,9 +983,9 @@ pub struct Lighting {
     /// The source that adds the key light back where the horizon reads shadow ([`KeyCover`];
     /// default `Off`).
     pub key_cover: KeyCover,
-    /// The sky visibility a face with no record shows ([`NoRecordSky`]; default `Binary`).
+    /// The sky visibility a face with no record shows ([`NoRecordSky`]; default `Parents`).
     pub no_record_sky: NoRecordSky,
-    /// Whether that value is held or seeds the sky ray ([`NoRecordHold`]; default `Seeded`).
+    /// Whether that value is held or seeds the sky ray ([`NoRecordHold`]; default `Held`).
     pub no_record_hold: NoRecordHold,
 }
 
@@ -1050,8 +1050,8 @@ impl Default for Lighting {
             column_wait: false,
             key_step: DEFAULT_KEY_STEP,
             key_cover: KeyCover::Off,
-            no_record_sky: NoRecordSky::Binary,
-            no_record_hold: NoRecordHold::Seeded,
+            no_record_sky: NoRecordSky::default(),
+            no_record_hold: NoRecordHold::default(),
         }
     }
 }
