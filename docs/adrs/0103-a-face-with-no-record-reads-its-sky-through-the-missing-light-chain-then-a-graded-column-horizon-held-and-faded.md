@@ -139,6 +139,16 @@ alone (outdoors it re-bakes unchanged records ahead of first bakes in view). Not
 here: removing the provisional sky before its tops arrive (the backlog, "A provisional sky
 glows in a closed hall").
 
+## Amendment 2026-12-05, after Plan 0124 Phase 7's closed box: the cover cap
+
+A parent's record is one mean by direction over its cell, so it holds a roof's upper face and
+the floor under it alike, and no step of the chain stays inside an enclosure. **A face under
+its own column's top takes at most `COVER_CAP` (0.15, a guess) from the chain's summaries.**
+Rejected: no parent read for a covered face (the horizon's 0 there: the black under crowns
+the chain was taken for); the parents uncapped (a closed room on the surface at 0.5 to 1.0
+until its bake). Not taken now: two means per direction, covered and open (a record-format
+change, in the backlog). The owner's pick between the cap and 0 is Plan 0124's question 2.
+
 ## Outcome
 
 _(Added at acceptance.)_

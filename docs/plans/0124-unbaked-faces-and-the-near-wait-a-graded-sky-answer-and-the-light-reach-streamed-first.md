@@ -396,8 +396,20 @@ chain answer can be too bright.
 - **The defaults:** `NoRecordSky::Parents` with `NoRecordHold::Held`; `DEFAULT_NEAR` 1, which
   is also `full_first`'s default (`settings.rs` reads the same constant), so the flight's
   shell moves with it; the footprint `{ 1, 4 }` on; `--coarse` and the column wait untouched.
+- **The cover cap (amended 2026-12-05; no new arm, no new setting).** A parent's record is one
+  mean by direction over its cell: a roof's upper face (1.0) and the floor under it (0) are the
+  same population, so no parent level stays inside an enclosure. In `no_record_value`
+  (`pair.wgsl`), a value taken from summaries (the neighbours' mean, the level-1 parent, the
+  level-2 parent) is `min(value, COVER_CAP)` where the face is covered:
+  `under_own_column(p + nf * SEED_LIFT)`, the test `horizon_sky` makes. `COVER_CAP` is 0.15, a
+  guess (the mean record of G2's covered landed rows at Phase 2); owner question 2 holds it.
+  The source word stays the step's. `binary`, the horizon and `floor`'s constant are untouched.
+  `svet_render::debug` exports `COVER_CAP`, and `layout_tests` checks it against the shader as
+  it checks `SOURCE_SCALE`.
 - **Files touched:** `crates/svet-render/src/settings.rs` (the profiles' defaults),
-  `crates/svet-render/src/bake/queue/mod.rs` (`DEFAULT_NEAR` 1),
+  `crates/svet-render/src/shaders/pair.wgsl` and `svet_render::debug` (the cover cap),
+  `apps/flythrough/src/inert.rs` and `apps/flythrough/tests/gpu_settings_rows.rs` (the sky-ray
+  rows under `held`), `crates/svet-render/src/bake/queue/mod.rs` (`DEFAULT_NEAR` 1),
   `apps/flythrough/src/setup.rs` (the footprint on by default), a new
   `apps/flythrough/tests/gpu_no_record.rs` with `support::queue` rigs,
   `apps/flythrough/tests/gpu_loading.rs` and `gpu_queue_reach.rs` where a default moved a pin,
@@ -407,12 +419,26 @@ chain answer can be too bright.
   - `gpu_no_record` (lavapipe; a hand-built rig of a slab 12 voxels above a floor, open on
     its four sides, at test counts):
     - The floor under the slab, before its chunk bakes, shows a sky visibility of at least
-      0.05 under the picked arm. Today's binary reads 0, which the same test asserts under
-      `binary`.
+      0.05 under the picked arm. Exact: `COVER_CAP` within 2 / 255 at every read pixel, word
+      level 2 (the parent holds 1.0 and the floor is covered). Today's binary reads 0, which
+      the same test asserts under `binary`.
     - After the bake lands, no frame's change of the floor's shown visibility exceeds
       `|e - r| / 16 + 2 / 255`.
-    - A closed box's inner floor, unbaked, reads at most its record + 0.25 under the pick.
+    - A closed box's inner floor (the room over chunks 1 to 5), unbaked, reads at most its
+      record + `COVER_CAP` + 2 / 255 under the pick at every read pixel, its word level 2 (the
+      cap holds it, not an absent parent). The bite, stated in the readings log: with the
+      cap's `min` taken out the test fails at 0.50. `reading::a_one_chunk_box` is deleted (the
+      slab test reads the same parent of 1.0).
     - Each test is 3 to 6 s on lavapipe, under the 10 s line.
+  - **The sky-ray rows under `held`** (`gpu_settings_rows`, about 20 s with its binary).
+    `lighting.sky_rays` and `lighting.sky_history` stay rows and stay in
+    `flythrough::inert::INERT_WHEN`. Their `holds` becomes: no light history, or
+    `no_record_hold` held, on cube faces (under `held` a sky ray is cast only at a stale
+    record, a dig's, which no setting names). The reason reads `no sky ray shown`. Their
+    `live_under` arrangements also set `no_record_hold` to `seeded`. `lighting.key_far_mix`
+    is unchanged. Exact: `every_settings_row_changes_the_image_or_is_listed_inert` passes,
+    both rows at `MIN_PIXELS` or more under their `live_under`. The readings log names the
+    two rows beside `seeded` for the close: when that arm expires they have no `live_under`.
   - The footprint's CPU tests from Phase 4 hold under the picked defaults. With near 1
     the default, `gpu_loading`'s stage list and its near count (27) are updated, with the
     count stated in the test.
@@ -501,6 +527,10 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
   does. No new thread.
 - **The reach owed** is computed on the bake thread's books (ADR-0083) and sent with the
   pre-roll's state. It is not read from the mirror on the render thread.
+- **A covered face shows up to the cover cap in a closed room** until its bake lands (Phase
+  7, owner question 2). The cap bounds the leak; it does not remove it. Before the roof's
+  tops are mirrored the face is not covered and reads the parent whole, which is the
+  provisional state below.
 - **A provisional sky still shows until its columns are final** (Phase 6b). The glow of run 9
   lasts until the streamer has mirrored the hall's roof and the catch-ups in view land. By
   arithmetic on the loaded readings (the first frame with the wait on against off) that is
@@ -535,6 +565,18 @@ to 512 voxels, then refinement), keep the largest elevation `e_k`, and return th
    **Answered 2026-12-02 (owner, at the go): (A).** `full_first` stays 2 in flight; the
    window tries `--full-first 1` as a side run.
 
+2. **What a covered face with no record shows until its bake lands** (asked 2026-12-05,
+   open; the dev proceeds on (A), and (B) is the same code with the constant at 0). A parent's
+   mean cannot tell a floor from the roof over it, so a closed room on the surface read 0.50
+   to 1.0 against a record of 0 until its bake landed.
+   **(A, recommended)** Cap a covered face's value at 0.15: a closed room shows a dim sky
+   (at most 0.15) for that time, and ground under crowns keeps its lift.
+   (B) A covered face reads 0: no glow in a room, and trunks and ground under crowns are black
+   until their bake, as before this plan.
+   (C) Bake two means per direction, covered and open, so a room reads its own kind: the right
+   answer, a record-format change and its own plan (the backlog's "A parent's sky mean mixes
+   covered and open faces").
+
 ## Amendments
 
 An amendment rewrites its phase in place and leaves a row here; its reasoning is in the
@@ -545,6 +587,7 @@ readings log. The dated sections at the end of this plan are from before this ru
 | 2026-12-04 | architect | 6 | Closed with the owner's picks; run 9 named as provisional sky bakes, run 10 as the exposure ceiling the owner has since removed. |
 | 2026-12-04 | architect | 6b (new) | A catch-up whose column tops did not move is dropped, and a due one in view bakes ahead of the first bakes; the column wait stays off. |
 | 2026-12-05 | architect | 6b | Done-when 3 restated to what the roof test guards (the record's replacement); the order stays the CPU test's. The outdoor poses' unread lines are named for the close. |
+| 2026-12-05 | architect | 7 | The cover cap: a covered no-record face reads at most `COVER_CAP` (0.15) from summaries; bars 1 and 3 restated on it; the sky-ray rows inert under `held`, live under `seeded`; owner question 2. |
 | 2026-12-05 | architect | 7 | Takes the roof test's rename and bite, and the stale source-word decoders behind the inherited `gpu_sun` failure (Phase 3's change to w over 32). |
 | 2026-12-04 | architect | 7 | Names the picked defaults (`full_first` follows `DEFAULT_NEAR`), the arms' expiry rule of 2026-12-04, and Phase 6b's gated test as the guard for wrong baked records. |
 

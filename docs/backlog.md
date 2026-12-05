@@ -165,6 +165,16 @@ cost: tops seeded by the source for columns the mirror has not seen (ADR-0070's 
 G as a seed), a re-bake as each top arrives, the footprint's columns streamed upward first.
 **Pick up** if the owner still sees the glow after Plan 0124 closes.
 
+### A parent's sky mean mixes covered and open faces (Plan 0124 Phase 7, 2026-12-05)
+
+A parent record (and a chunk's summary) is one mean by direction, so a roof's upper face and
+the floor under it are one population: a covered face with no record read 0.50 to 1.0 against
+a record of 0 (`gpu_no_record`'s boxes; `docs/plans/logs/0124.md`, "The amendment after Phase
+7's stop"). Plan 0124 caps a covered face's value (`COVER_CAP`), which bounds the leak and
+leaves a dim room until its bake. **What it takes:** two means per direction, covered and
+open by the column top at the bake, read by the face's own cover: a record-format change with
+an ADR. **Pick up** if the owner sees the dim room, or picks (C) at Plan 0124's question 2.
+
 ### Distant trees that do not wobble, and sunlit crowns that sparkle (owner, 2026-11-22, 2026-11-26)
 
 Sparse leaves at 15 to 60 m flip between jitter positions under FSR 2 in motion, and lit crowns
