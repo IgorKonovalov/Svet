@@ -13,24 +13,27 @@ use crate::hud::menu::{Activated, PageId, Row};
 use crate::run::hud_feed::Overlay;
 use crate::test_support::bare_run;
 use svet_app::{Axis, Flow, Input, KeyCode, MouseButton, PadButton};
-use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, MaterialTable, Mode, OpResult, World};
+use svet_world::{
+    ChunkExtent, EditOp, FIXED_ONE, Fixed3, MaterialTable, Mode, OpResult, World, WorldWriter,
+};
 
 /// A rock box of `table` hollow over `[-8, x_end) x [-30, 30) x [-8, 30)`: the floor's top at
 /// z = -8, the far wall's face at x = `x_end`.
-fn rock_box(table: &MaterialTable, x_end: i64) -> World {
-    let world = World::generate(
+fn rock_box(table: &MaterialTable, x_end: i64) -> WorldWriter {
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([-1, -1, -1], [2, 1, 1]),
         &svet_world::UniformSource(crate::cave::ROCK),
         table,
-    );
-    world
+    )
+    .into_writer();
+    writer
         .apply(&EditOp::box_(
             Fixed3([-8, -30, -8].map(|v: i64| v * FIXED_ONE)),
             Fixed3([x_end, 30, 30].map(|v: i64| v * FIXED_ONE)),
             Mode::Carve,
         ))
         .expect("resident");
-    world
+    writer
 }
 
 /// The cave's table with the walker's rows.
@@ -38,9 +41,9 @@ fn cave_table() -> MaterialTable {
     crate::walker::with_walker(&crate::cave_materials())
 }
 
-/// A run in `world` with the committed library built against its table.
-fn run_in(world: World) -> Run {
-    let mut run = bare_run(world);
+/// A run in `writer`'s world with the committed library built against its table.
+fn run_in(writer: WorldWriter) -> Run {
+    let mut run = bare_run(writer);
     let lib = library::scan(std::path::Path::new(library::DEFAULT_DIR));
     run.modes.walkers = crate::entities::Walkers::default().with_library(lib);
     run.poll_viewer(0.0);
@@ -479,7 +482,7 @@ fn the_ghost_stands_by_the_rule() {
         "{feet:?} {want:?}"
     );
 
-    let mut run = run_in(World::new(&cave_table()));
+    let mut run = run_in(World::new(&cave_table()).into_writer().0);
     let feet = ghost_feet(&mut run, "walker", [0.0, 0.0, 9.0], 20.0);
     let b = 20f32.to_radians();
     let want = [30.0 * b.cos(), 0.0, 9.0 + 30.0 * b.sin()];

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use svet_net::Event;
 use svet_render::Camera;
 use svet_render::glam::Vec3;
-use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, OpResult, World};
+use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, OpResult, World, WorldWriter};
 
 /// Bytes allocated on each thread, counted for the HUD's no-allocation test.
 pub(crate) mod counting {
@@ -95,15 +95,16 @@ pub(crate) fn applied(events: &[Event]) -> Vec<OpResult> {
         .collect()
 }
 
-pub(crate) fn native_net(world: &Arc<World>) -> Net {
-    Net::new(world, Box::new(crate::logic::DigLogic::default()), 1)
+pub(crate) fn native_net(writer: WorldWriter) -> Net {
+    Net::new(writer, Box::new(crate::logic::DigLogic::default()), 1)
 }
 
-/// A fly-mode run on `world` with no window, GPU, stream or audio, its camera at the
-/// origin voxel's centre looking along +x, the native logic on its server.
-pub(crate) fn bare_run(world: World) -> Run {
-    let world = Arc::new(world);
-    let net = native_net(&world);
+/// A fly-mode run on `writer`'s world with no window, GPU, stream or audio, its camera at the
+/// origin voxel's centre looking along +x, the native logic on its server (which takes the
+/// writer).
+pub(crate) fn bare_run(writer: WorldWriter) -> Run {
+    let world = Arc::clone(writer.world());
+    let net = native_net(writer);
     let args = parse_args_from(argv(&["--level"])).expect("--level parses");
     let mut modes = args.start_modes(0.0);
     let light = args.headlamp(&world);
@@ -161,22 +162,24 @@ pub(crate) fn bare_run(world: World) -> Run {
         loading: None,
         switch: false,
         retree: false,
+        flight: None,
     }
 }
 
 /// Rock over chunks `[-1, 1)³` with a 16-voxel box carved around the origin.
-pub(crate) fn carved_rock() -> World {
-    let world = World::generate(
+pub(crate) fn carved_rock() -> WorldWriter {
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([-1, -1, -1], [1, 1, 1]),
         &svet_world::UniformSource(ROCK),
         &cave_materials(),
-    );
-    world
+    )
+    .into_writer();
+    writer
         .apply(&EditOp::box_(
             Fixed3([-8 * FIXED_ONE; 3]),
             Fixed3([8 * FIXED_ONE; 3]),
             Mode::Carve,
         ))
         .unwrap();
-    world
+    writer
 }

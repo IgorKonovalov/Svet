@@ -30,12 +30,14 @@ fn main() {
         z if z < 32 => rock,
         _ => AIR,
     });
-    let world = World::generate(ChunkExtent::new([0; 3], [1; 3]), &source, &table);
+    let (mut writer, _residency) =
+        World::generate(ChunkExtent::new([0; 3], [1; 3]), &source, &table).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut grid = CoarseGrid::build(&world);
 
     // A ball 16 voxels in radius reaches the shell, which stays: the result counts each
     // material removed and names the box it touched.
-    let dug = world.apply(&EditOp::sphere(
+    let dug = writer.apply(&EditOp::sphere(
         Fixed3::voxels([32, 32, 24]),
         16 * FIXED_ONE,
         Mode::Carve,
@@ -54,7 +56,7 @@ fn main() {
         Fixed3::voxels([44, 22, 32]),
         Mode::Fill(rock),
     );
-    assert_eq!(world.apply(&wall).unwrap().changed_from, [(AIR, 340)]);
+    assert_eq!(writer.apply(&wall).unwrap().changed_from, [(AIR, 340)]);
     let glint = EditOp::box_(
         Fixed3::voxels([0; 3]),
         Fixed3::voxels([64; 3]),
@@ -63,20 +65,18 @@ fn main() {
             to: rock,
         },
     );
-    assert_eq!(world.apply(&glint).unwrap().changed_from, [(ore, 3324)]);
+    assert_eq!(writer.apply(&glint).unwrap().changed_from, [(ore, 3324)]);
 
     // The queries: a box count by material, a point, and a ray down into the crater.
     let counts = world.count_in_box([16, 16, 8], [47, 47, 39]).unwrap();
     assert_eq!(counts, [(AIR, 22408), (rock, 10360)]);
     assert_eq!(world.material_at([32, 32, 4]), Some(shell));
-    let hit = world
-        .raycast(
-            Fixed3::voxels([32, 32, 60]),
-            [0, 0, -FIXED_ONE],
-            64 * FIXED_ONE,
-        )
-        .unwrap();
-    assert_eq!(hit.map(|h| h.voxel.0), Some([32, 32, 7]));
+    let hit = world.raycast(
+        Fixed3::voxels([32, 32, 60]),
+        [0, 0, -FIXED_ONE],
+        64 * FIXED_ONE,
+    );
+    assert_eq!(hit.unwrap().map(|h| h.voxel.0), Some([32, 32, 7]));
     println!(
         "dug {:?}, {} cells changed, {counts:?} in the box",
         dug.changed_from,

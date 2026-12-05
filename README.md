@@ -78,13 +78,16 @@ fn main() {
     });
     let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &ground, &table);
 
+    // Every edit goes through the world's one writer; readers share `writer.world()`.
+    let (mut writer, _residency) = world.into_writer();
+
     // Carve a ball 8 voxels in radius: the result counts what it removed, per material.
     let at = |v: [i64; 3]| Fixed3(v.map(|c| c * FIXED_ONE));
-    let dug = world.apply(&EditOp::sphere(at([32, 32, 24]), 8 * FIXED_ONE, Mode::Carve)).unwrap();
+    let dug = writer.apply(&EditOp::sphere(at([32, 32, 24]), 8 * FIXED_ONE, Mode::Carve)).unwrap();
     assert_eq!(dug.changed_from, [(stone, 2012), (ore, 164)]);
 
     // A ray cast straight down now lands on the crater's floor.
-    let hit = world.raycast(at([32, 32, 60]), [0, 0, -FIXED_ONE], 64 * FIXED_ONE).unwrap();
+    let hit = writer.world().raycast(at([32, 32, 60]), [0, 0, -FIXED_ONE], 64 * FIXED_ONE).unwrap();
     assert_eq!(hit.map(|h| h.voxel.0), Some([32, 32, 15]));
 }
 ```

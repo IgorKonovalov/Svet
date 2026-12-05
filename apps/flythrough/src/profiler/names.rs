@@ -197,6 +197,26 @@ pub const NAMES: &[Name] = &[
         "the chunks to upload this sync chosen, nearest the focus first",
     ),
     scope(
+        "mirror sync: pull changes",
+        WorldSync,
+        "the world's change feed read through the mirror's cursor, and its sliced passes",
+    ),
+    scope(
+        "mirror sync: pull",
+        WorldSync,
+        "the change feed's entries pulled through the mirror's cursor and queued or dropped",
+    ),
+    scope(
+        "mirror sync: enter",
+        WorldSync,
+        "a slice of a window move's entering chunks looked up in the world",
+    ),
+    scope(
+        "mirror sync: held check",
+        WorldSync,
+        "a slice of the held chunks checked against the world after lost removals",
+    ),
+    scope(
         "mirror sync: size chunks",
         WorldSync,
         "a chosen chunk's bricks counted, to reserve its slots",

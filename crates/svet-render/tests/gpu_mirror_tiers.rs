@@ -50,7 +50,8 @@ fn a_following_window_mirrors_the_streamed_residency() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let world = World::new(&mixed_table());
+    let (_, mut res) = World::new(&mixed_table()).into_writer();
+    let world = std::sync::Arc::clone(res.world());
     let mut s = Streamer::new(
         Arc::new(Mixed),
         StreamConfig {
@@ -78,7 +79,7 @@ fn a_following_window_mirrors_the_streamed_residency() {
 
     let focus = VoxelCoord([0, 0, 0]);
     s.update(&[focus]);
-    let ev = s.wait_idle(&world);
+    let ev = s.wait_idle(&mut res);
     gpu.apply_events(&ev);
     gpu.set_focus(focus);
     let st = gpu.sync_now(&world, &device, &queue).unwrap();
@@ -95,7 +96,7 @@ fn a_following_window_mirrors_the_streamed_residency() {
 
     let focus = VoxelCoord([192, 0, 0]);
     s.update(&[focus]);
-    let ev = s.wait_idle(&world);
+    let ev = s.wait_idle(&mut res);
     assert_eq!(ev.evicted.len(), 22);
     let evicted_units: HashSet<u32> = ev
         .evicted
@@ -169,7 +170,8 @@ fn lod_records_decode_to_the_mips_and_demotion_frees_the_full_slots() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let world = World::new(&mixed_table());
+    let (_, mut res) = World::new(&mixed_table()).into_writer();
+    let world = std::sync::Arc::clone(res.world());
     let mut s = Streamer::new(
         Arc::new(Mixed),
         StreamConfig {
@@ -184,9 +186,9 @@ fn lod_records_decode_to_the_mips_and_demotion_frees_the_full_slots() {
         },
     );
     let mut gpu = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Follow { side: 7 }));
-    let step = |s: &mut Streamer, gpu: &mut GpuWorld, focus: VoxelCoord| {
+    let mut step = |s: &mut Streamer, gpu: &mut GpuWorld, focus: VoxelCoord| {
         s.update(&[focus]);
-        let ev = s.wait_idle(&world);
+        let ev = s.wait_idle(&mut res);
         gpu.apply_events(&ev);
         gpu.set_focus(focus);
         gpu.sync_now(&world, &device, &queue).unwrap();
@@ -353,7 +355,9 @@ fn a_dug_chunk_uploads_ahead_of_farther_promotions() {
         return;
     };
     let extent = ChunkExtent::new([0, 0, 0], [10, 1, 1]);
-    let world = World::generate(extent, &FloorAndChecker, &numbered_table(2));
+    let (mut writer, _residency) =
+        World::generate(extent, &FloorAndChecker, &numbered_table(2)).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut held = Vec::new();
     for x in 1..6 {
         let c = ChunkCoord([x, 0, 0]);
@@ -374,7 +378,7 @@ fn a_dug_chunk_uploads_ahead_of_farther_promotions() {
     assert_eq!(gpu.live_bricks(), 64 + 4 * 512);
     assert_eq!(gpu.pages_issued(), 3);
 
-    let r = world
+    let r = writer
         .apply(&EditOp::box_(
             center_of_voxel([0, 0, 8]),
             center_of_voxel([16, 8, 10]),
@@ -477,7 +481,7 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
         .iter()
         .max_by_key(|&&c| svet_render::debug::record_index(&probe, c))
         .unwrap();
-    let edit = |w: &mut World| {
+    let edit = |w: &mut WorldWriter| {
         let v = last.min_voxel().0;
         let r = w
             .apply(&EditOp::box_(
@@ -489,12 +493,14 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
         assert_eq!(r.changed_from, [(0, 18)]);
     };
 
-    let mut whole_world = fresh();
-    edit(&mut whole_world);
+    let mut whole_writer = fresh().into_writer().0;
+    edit(&mut whole_writer);
+    let whole_world = Arc::clone(whole_writer.world());
     let mut whole = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(extent)));
     whole.sync_now(&whole_world, &device, &queue).unwrap();
 
-    let mut split_world = fresh();
+    let mut split_writer = fresh().into_writer().0;
+    let split_world = Arc::clone(split_writer.world());
     let mut split = GpuWorld::with_config(
         &device,
         &queue,
@@ -511,7 +517,7 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
         None,
         "the edited chunk is still deferred"
     );
-    edit(&mut split_world);
+    edit(&mut split_writer);
     let s = split.sync_now(&split_world, &device, &queue).unwrap();
     assert_eq!(
         (s.sized_chunks, s.kept_sizes),
@@ -551,7 +557,8 @@ fn a_column_lowest_top_changes_only_with_a_named_chunk() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let world = World::new(&mixed_table());
+    let (_, mut res) = World::new(&mixed_table()).into_writer();
+    let world = std::sync::Arc::clone(res.world());
     let mut s = Streamer::new(
         Arc::new(Mixed),
         StreamConfig {
@@ -621,7 +628,7 @@ fn a_column_lowest_top_changes_only_with_a_named_chunk() {
     ] {
         let focus = VoxelCoord(focus);
         s.update(&[focus]);
-        let ev = s.wait_idle(&world);
+        let ev = s.wait_idle(&mut res);
         gpu.apply_events(&ev);
         gpu.set_focus(focus);
         let st = gpu.sync_now(&world, &device, &queue).unwrap();

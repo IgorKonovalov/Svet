@@ -76,10 +76,10 @@ fn run(c: &mut Criterion, name: &str, prefab: &Prefab, origin: [i32; 3]) {
 fn run_on(c: &mut Criterion, name: &str, prefab: &Prefab, origin: [i32; 3], world: fn() -> World) {
     c.bench_function(name, |b| {
         b.iter_batched(
-            world,
-            |world| {
-                std::hint::black_box(world.stamp(prefab, origin, Rot::IDENTITY).unwrap());
-                world
+            || world().into_writer().0,
+            |mut writer| {
+                std::hint::black_box(writer.stamp(prefab, origin, Rot::IDENTITY).unwrap());
+                writer
             },
             BatchSize::LargeInput,
         )

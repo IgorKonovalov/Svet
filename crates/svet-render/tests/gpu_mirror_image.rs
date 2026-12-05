@@ -74,7 +74,11 @@ impl WorldSource for Rich {
 /// One arm: a world streamed from [`Rich`] (at r_full 2, r_lod 2 unless built
 /// [`Arm::with_ring`]) with the workers' hook, its images under `hook`, mirrored by `gpu`.
 struct Arm {
-    world: World,
+    world: Arc<World>,
+    /// The world's writer: the edits a test makes.
+    writer: WorldWriter,
+    /// The world's residency handle, which the streamer polls through.
+    res: svet_world::Residency,
     streamer: Streamer,
     gpu: GpuWorld,
     hook: ImageHook,
@@ -118,7 +122,8 @@ impl Arm {
         r_lod: i32,
     ) -> Self {
         let table = rich_table();
-        let world = World::new(&table);
+        let (writer, res) = World::new(&table).into_writer();
+        let world = Arc::clone(writer.world());
         let hook = ImageHook::new(hook_table, packing, ImageHook::DEFAULT_IMAGE_CAP_BYTES);
         let mut streamer = Streamer::new(
             Arc::new(Rich),
@@ -147,6 +152,8 @@ impl Arm {
         };
         Self {
             world,
+            writer,
+            res,
             streamer,
             gpu,
             hook,
@@ -157,7 +164,7 @@ impl Arm {
     /// Streams around `focus` until the workers are idle and hands the events to the mirror.
     fn stream(&mut self, focus: VoxelCoord) {
         self.streamer.update(&[focus]);
-        let ev = self.streamer.wait_idle(&self.world);
+        let ev = self.streamer.wait_idle(&mut self.res);
         self.gpu.apply_events(&ev);
         self.gpu.set_focus(focus);
     }
@@ -428,7 +435,7 @@ fn an_edited_chunk_ignores_its_image() {
     for arm in [&mut inline, &mut workers] {
         arm.stream(focus);
         let r = arm
-            .world
+            .writer
             .apply(&EditOp::box_(
                 center_of_voxel([1, 1, 1]),
                 center_of_voxel([20, 20, 20]),

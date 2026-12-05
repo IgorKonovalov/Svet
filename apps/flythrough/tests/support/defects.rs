@@ -249,7 +249,7 @@ pub fn dig_ahead(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> ([i64; 3], [i64;
     let c = [0, 1, 2].map(|k| (eye[k] + fwd[k] * (t + 0.5)).floor() as i64);
     let (min, max) = (c.map(|v| v - 5), c.map(|v| v + 5));
     let r = rig
-        .world
+        .writer
         .apply(&super::queue::box_op(min, max, svet_world::Mode::Carve))
         .expect("the dig is resident");
     let (lo, hi) = r.aabb.expect("the dig changed voxels");
@@ -619,7 +619,7 @@ pub fn dig_along_timed(
     let end = Fixed3([0, 1, 2].map(|k| origin[k] + dir[k] * t / FIXED_ONE));
     let t0 = clock();
     let r = rig
-        .world
+        .writer
         .apply(&EditOp::capsule(
             Fixed3(origin),
             end,

@@ -185,6 +185,7 @@ impl Args {
                 pre_roll: None,
             },
             loading: LoadingArgs::default(),
+            flight: super::FlightArgs::default(),
             argv: Vec::new(),
             switch_at: Vec::new(),
             switch_to: None,

@@ -20,6 +20,8 @@ pub struct Rig {
     pub adapter: String,
     /// Shared, so a reading can hand it to the bake thread (`svet_render::LightStoreMut::share_bake_world`).
     pub world: std::sync::Arc<svet_world::World>,
+    /// The world's writer: the edits a test makes.
+    pub writer: svet_world::WorldWriter,
 }
 
 /// `world` mirrored whole (an absent chunk is sky to a lighting ray) with the focus at `eye`.
@@ -28,6 +30,8 @@ pub fn mirrored(world: svet_world::World, eye: svet_world::VoxelCoord) -> Option
     use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow};
     let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
     let (device, queue, adapter) = super::reading_device(pool)?;
+    let (writer, _) = world.into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
@@ -45,7 +49,8 @@ pub fn mirrored(world: svet_world::World, eye: svet_world::VoxelCoord) -> Option
         queue,
         gpu,
         adapter,
-        world: std::sync::Arc::new(world),
+        world,
+        writer,
     })
 }
 
