@@ -3,8 +3,8 @@
   "budgets": {
     "flythrough flags": {
       "base": 212,
-      "cap": 214,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 215,
+      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner; auto exposure strength defaults, recommended at the chore, owner to confirm"
     },
     "render settings rows": {
       "base": 99,
@@ -18,17 +18,18 @@
     },
     "AutoExposure fields": {
       "base": 17,
-      "cap": 17
+      "cap": 18,
+      "raised": "2026-12-05 auto exposure strength defaults, recommended at the chore, owner to confirm"
     },
     "WGSL code lines": {
       "base": 8079,
-      "cap": 8191,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 8206,
+      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner; auto exposure strength defaults, recommended at the chore, owner to confirm"
     },
     "code lines: apps/flythrough": {
       "base": 52626,
-      "cap": 52830,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 52861,
+      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner; auto exposure strength defaults, recommended at the chore, owner to confirm"
     },
     "code lines: apps/flythrough/logic": {
       "base": 530,
@@ -68,8 +69,8 @@
     },
     "code lines: crates/svet-render": {
       "base": 40261,
-      "cap": 40790,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "cap": 40916,
+      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner; auto exposure strength defaults, recommended at the chore, owner to confirm"
     },
     "code lines: crates/svet-script-wasm": {
       "base": 1011,
