@@ -137,10 +137,17 @@ winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", 
 lto = "thin"
 codegen-units = 1
 
-# The test profile inherits dev, and with it these settings. `split-debuginfo` is left at the
-# platform default here: "unpacked" is rejected on x86_64-pc-windows-msvc and wasm32 targets,
-# and a profile cannot set it for Linux alone; `.cargo/config.toml` sets it for the Linux
-# target as a rustflag.
+# The test profile inherits dev, and with it these settings. Line tables only: a backtrace keeps
+# file and line, a debugger loses the variables; `debugging` below has them.
+[profile.dev]
+debug = "line-tables-only"
+
+# Full debug info for a debugger session: `cargo build --profile debugging`, into
+# target/debugging/. The per-package opt-levels below carry over.
+[profile.debugging]
+inherits = "dev"
+debug = true
+
 [profile.dev.package."*"]
 # Dependencies optimized even in dev builds, so a debug fly-through is usable. Their debug info
 # is line tables only: backtraces keep file and line, a debugger loses their variables.
