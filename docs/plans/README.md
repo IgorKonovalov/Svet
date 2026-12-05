@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0135.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0136.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -41,6 +41,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0132](0132-the-worlds-writer-and-a-change-cursor-per-reader-sustained-fast-flight-without-a-pile-up.md) | The world's writer and a change cursor per reader: fast flight without a pile-up | approved | ADR-0106 (proposed). After 0126/0128/0130; 0129 waits on it; before 0033's render half via 0129. |
 | [0133](0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md) | The removals: the light history, the field look, unread GPU work, the bake slice, exposure limits | approved 12-04 | ADR-0109 (proposed). Before 0131 P2; P7 after the exposure chore. |
 | [0134](0134-the-far-key-horizons-lift-on-stepped-walls.md) | The far key horizon's lift on stepped walls | approved 12-05 | Chore-sized, no ADR. Black lines on stepped canyon walls under `KeyFar::Column`; merges before 0133 P1's control set. |
+| [0135](0135-generation-that-keeps-up-with-fast-flight.md) | Generation that keeps up with fast flight | approved 12-05 | ADR-0111 (proposed). After 0132 merges, beside 0129; does not move 0033. P1 a reading that picks P2's arm. |
 <!-- roster:end -->
 
 ## Sequence
@@ -52,7 +53,9 @@ others are mostly headless and run beside it.
 
 1. **Now:** 0132 (its wide move, now that 0124 has closed) and 0133.
 2. **Next:** 0131 (its Phase 2 after 0133's Phase 6), beside 0129. **After 0132 closes:** 0129. 0033's brief 0 (march
-   against raster) starts when 0132 merges, beside 0129.
+   against raster) starts when 0132 merges, beside 0129. 0135 (fast flight's generation) runs
+   on its own lane beside 0129 once 0132 merges; it moves no date of 0033, and its readings
+   yield the perf lock to brief 0's (placed 2026-12-05).
 3. **Look track (serial, M10):** 0035 brief 5a → 0033's render half (the briefs brief 0's pick
    keeps, after 0129; the plan is rewritten once after that pick, owner 2026-12-04) → 0034 →
    0115 Phases 3 to 5 → 0127 → 0035's cloud phases → 0037 → 0036 → 0110.

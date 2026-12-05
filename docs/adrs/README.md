@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0110.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0112.** (0110 is taken on branch `plan-0123`.) Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -128,6 +128,7 @@ the status.
 | [0107](0107-the-engines-run-time-policy-lives-in-a-svet-runtime-crate-of-parts-the-game-calls-from-its-own-loop.md) | The engine's run-time policy lives in a `svet-runtime` crate of parts the game calls from its own loop | proposed (Plan 0129); the crate is the owner's answer |
 | [0108](0108-a-landing-fades-in-the-light-pass-from-fade-words-in-the-block-head-the-old-block-kept-in-the-pool-until-the-fade-ends.md) | A landing fades in the light pass from fade words in the block's head, the old block kept until the fade ends | proposed (Plan 0131) |
 | [0109](0109-the-light-pass-keeps-one-path-the-screen-history-the-field-look-and-the-per-second-bake-budget-leave-the-tree.md) | The light pass keeps one path: the screen history, the field look and the per-second bake budget leave the tree | proposed (Plan 0133) |
+| [0111](0111-an-lod-load-keeps-its-chunk-for-promotion.md) | An LOD load keeps its chunk for promotion | proposed (Plan 0135 Phase 3, which runs by Phase 1's reading) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded
