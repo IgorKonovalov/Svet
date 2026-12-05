@@ -490,10 +490,6 @@ pub struct BakeArgs {
     /// (`svet_render::bake::BakeQueue::full_first`); `None` follows `--near`. The menu's `full-first`
     /// toggles it between `off` and `--near`'s default.
     pub(crate) full_first: Option<Option<i32>>,
-    /// `--reach-first on|off`: the streamer loads the light footprint of the near chunks
-    /// (`--near` and the light radius) before the rest of its full ball, at start and in
-    /// flight (`svet_world::stream::Streamer::set_priority`, ADR-0104). On by default.
-    pub(crate) reach_first: bool,
     /// `--missing-light black|neighbor|parent|chain`: what a cube face with no baked value
     /// reads (ADR-0053); the menu's `missing light` cycles it.
     pub(crate) missing_light: svet_render::settings::MissingLight,
@@ -908,15 +904,13 @@ impl Args {
         self.outdoor.sky.unwrap_or(self.mode.open_sky())
     }
 
-    /// The streamer's priority footprint: under `--reach-first on`, the near chunks
-    /// (`--near`) dilated by the light radius (ADR-0104); none otherwise.
-    pub(crate) fn reach_first(&self) -> Option<svet_world::stream::Footprint> {
-        self.bake
-            .reach_first
-            .then(|| svet_world::stream::Footprint {
-                half: self.bake.near,
-                reach: self.light.radius(),
-            })
+    /// The streamer's priority footprint: the near chunks (`--near`) dilated by the light
+    /// radius (ADR-0104), loaded before the rest of the full ball at start and in flight.
+    pub(crate) fn footprint(&self) -> svet_world::stream::Footprint {
+        svet_world::stream::Footprint {
+            half: self.bake.near,
+            reach: self.light.radius(),
+        }
     }
 
     /// The live queue's full-first radius: `--full-first`, else `--near`'s.

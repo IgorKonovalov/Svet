@@ -480,7 +480,7 @@ fn ruins_world(args: &Args) -> (VoxelCoord, Pending) {
             streamer,
             workers,
             spawn,
-            (args.mirror_pack, args.reach_first()),
+            (args.mirror_pack, args.footprint()),
         ))),
     )
 }
@@ -740,7 +740,7 @@ fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
     let placed_at = source.spawn();
     let spawn = eye_voxel(args).unwrap_or(placed_at);
     let workers = args.workers.unwrap_or_else(default_workers);
-    let pack = (args.mirror_pack, args.reach_first());
+    let pack = (args.mirror_pack, args.footprint());
     let table = world_table(args, &scene);
     let world = World::new(&table);
     let cfg = StreamConfig {
@@ -793,7 +793,7 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
     let spawn = eye_voxel(args).unwrap_or_else(|| hills.spawn(args.outdoor.spawn).0);
     let trees = args.outdoor.trees();
     let workers = args.workers.unwrap_or_else(default_workers);
-    let pack = (args.mirror_pack, args.reach_first());
+    let pack = (args.mirror_pack, args.footprint());
     let world = World::new(&world_table(args, &materials(args)));
     let cfg = StreamConfig {
         residency: args.residency,
@@ -860,20 +860,17 @@ fn start_streaming(
     mut streamer: Streamer,
     workers: usize,
     spawn: VoxelCoord,
-    (pack, priority): (svet_render::Packing, Option<svet_world::stream::Footprint>),
+    (pack, footprint): (svet_render::Packing, svet_world::stream::Footprint),
 ) -> Streamed {
     let work = svet_render::bake::ChunkWork::new(world.materials());
     work.images().set_packing(pack);
     let images = work.images().clone();
     streamer.set_prep(Some(Arc::new(ScopedPrep(work))));
     println!("{}", crate::hud::mirror_pack_row(pack));
-    streamer.set_priority(priority);
+    streamer.set_priority(Some(footprint));
     println!(
-        "streamer: reach first {}",
-        priority.map_or("off".to_owned(), |f| format!(
-            "on (the near chunks within {} dilated by a light reach of {})",
-            f.half, f.reach
-        ))
+        "streamer: reach first (the near chunks within {} dilated by a light reach of {})",
+        footprint.half, footprint.reach
     );
     streamer.update(&[spawn]);
     (world, streamer, workers, images)

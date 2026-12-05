@@ -1010,25 +1010,15 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
     }
 }
 
-/// `--reach-first` is on by default: the streamer's footprint is the near chunks (`--near`,
-/// 1 by default) dilated by the light radius (ADR-0104); `off` sets none, and another word is
-/// refused.
+/// The streamer's footprint is the near chunks (`--near`, 1 by default) dilated by the light
+/// radius (ADR-0104).
 #[test]
-fn reach_first_sets_the_footprint_from_near_and_the_light_radius() {
+fn the_footprint_is_near_dilated_by_the_light_radius() {
     use svet_world::stream::Footprint;
     let parse = |v: &[&str]| parse_args_from(argv(v)).expect("parses");
+    assert_eq!(parse(&[]).footprint(), Footprint { half: 1, reach: 4 });
     assert_eq!(
-        parse(&[]).reach_first(),
-        Some(Footprint { half: 1, reach: 4 })
+        parse(&["--near", "2"]).footprint(),
+        Footprint { half: 2, reach: 4 }
     );
-    assert_eq!(parse(&["--reach-first", "off"]).reach_first(), None);
-    assert_eq!(
-        parse(&["--reach-first", "on", "--near", "2"]).reach_first(),
-        Some(Footprint { half: 2, reach: 4 })
-    );
-    assert_eq!(
-        parse(&["--reach-first", "on"]).reach_first(),
-        Some(Footprint { half: 1, reach: 4 })
-    );
-    assert!(parse_args_from(argv(&["--reach-first", "first"])).is_err());
 }
