@@ -6,6 +6,21 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+- **Added (`svet-runtime`, ADR-0107, Plan 0129):** a new crate of the run-time policy the
+  fly-through ran in its own loop, as parts a game calls from its loop: `streaming`
+  (`RadiusRule`, `PressureTerms`, `Deferrals`), `light` (`QueueStep`, `queue_view`, `Drain`,
+  the pre-roll and drain constants), `startup` (`Stages`, `Stage`, `Progress`, `near_chunks`,
+  `pre_roll_limits`, `Build`), `entity_pool` (`ModelPool`, `ModelSet`, `sync_models`) and
+  `tick::FixedStep`. Its example `streamed` steps a streamed world headless with them; the
+  consumer guide's "The runtime's parts" quotes it.
+- **Fixed (`svet-runtime`, fly-through):** the radius rule lowers the full radius for the
+  mirror's record term only when a smaller radius lowers the records the reservation lacks;
+  on lavapipe the outdoor start's radius no longer walks from 16 to its floor of 6 at 0.909
+  record pressure. The HUD's pressure row shows the units and records terms apart.
+- **Changed (fly-through):** in a window the server ticks at 60 Hz through `FixedStep` (at
+  most 4 ticks a frame), not once a frame; a headless run still ticks once a frame, so every
+  vector, golden and `--dig-at` frame is unchanged.
+
 - **Breaking (`svet-world`, ADR-0106):** a world is edited only through its `WorldWriter`.
   `World::into_writer` returns the writer and the streamer's `Residency` handle; `apply`,
   `stamp`, `drop_region`, `drop_region_through`, `remove_region`, `pile_rubble` and `replay`

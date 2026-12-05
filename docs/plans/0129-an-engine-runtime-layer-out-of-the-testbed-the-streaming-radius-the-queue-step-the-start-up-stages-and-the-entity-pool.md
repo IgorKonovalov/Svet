@@ -221,8 +221,8 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
 | 1: the crate and the streaming radius | dev | done; deviations in Notes 1-4 | bb2a3a49 |
 | 2: the live queue's step and drain | dev | done; deviations in Notes 5-7 | 0b1f0865 |
 | 3: the start-up stages | dev | done; deviations in Notes 8-9 | 3a43ffae |
-| 4: the entity pool's recovery | dev | done; deviations in Note 10 | committed with this row |
-| 5: a fixed-step tick, the example, the guide | dev | not started | |
+| 4: the entity pool's recovery | dev | done; deviations in Notes 10-11 | 59e797ba |
+| 5: a fixed-step tick, the example, the guide | dev | done; deviations in Notes 12-13 | committed with this row |
 
 ### Notes
 
@@ -280,6 +280,17 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
 11. Phase 4 follow-up: the module is `svet_runtime::entity_pool`, not `entities`:
     `check-surface.mjs` refuses a root name shared with `svet_render::entities`.
     `scripts/test-changed.test.mjs`'s svet-sim dependents list gains `svet-runtime`.
+12. Phase 5, the guide quotes `examples/streamed.rs` but it is not in
+    `check-guide-examples.mjs`'s `EXAMPLES`: it holds 82 lines of consumer code against the
+    list's cap of 60 (a streamed world, its mirror, the light queue and the loop). The fence is
+    still held equal to the file (the script checks every quote); the cap's raise or a split is
+    the owner's. The example uses `streaming`, `light` and `tick`; `startup::Stages` and
+    `entity_pool` are in the section's prose, not its code (each about 8 more lines).
+13. Phase 5, outside `Files touched`: the call site is `run/frame.rs` (`prepare_frame`) and
+    the tick loop `run/edit.rs` (`Run::tick`), with the `FixedStep` on `Run` (`run/mod.rs`,
+    `app.rs`, `test_support.rs`); the test `crates/svet-runtime/tests/gpu_runtime_example.rs`
+    and the crate's dev-dependency on `svet-render`'s `test-support`. The example sets the
+    mirror's light radius to 1 and polls the device each frame (readings log, Phase 5).
 
 ### Close triggers
 

@@ -713,7 +713,7 @@ impl Run {
         gpu: &Gpu,
         dt: f32,
     ) -> Result<(wgpu::CommandEncoder, Option<f64>, bool), Flow> {
-        scoped!("fixed tick", self.tick(gpu));
+        scoped!("fixed tick", self.tick(gpu, dt));
         if let Some(v) = self.args.glide {
             let step = if self.args.headless {
                 1.0 / 60.0

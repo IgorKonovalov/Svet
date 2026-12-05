@@ -14,3 +14,7 @@ workspace = true
 svet-world.workspace = true
 svet-render.workspace = true
 svet-entity.workspace = true
+
+[dev-dependencies]
+# `tests/gpu_runtime_example.rs` reads whether the software adapter is required.
+svet-render = { workspace = true, features = ["test-support"] }

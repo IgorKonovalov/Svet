@@ -134,6 +134,7 @@ pub(crate) fn bare_run(writer: WorldWriter) -> Run {
         scroll: ScrollSteps::default(),
         triggers: [false; 2],
         bench_runs: 0,
+        tick_step: crate::run::edit::tick_step(),
         frame: 0,
         gfx: None,
         samples: None,

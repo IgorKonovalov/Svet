@@ -14,6 +14,7 @@ compiles against today's API.
 | [Movement](#movement) | `svet-sim` | `walk` | `cargo run -p svet-sim --example walk` |
 | [Audio](#audio) | `svet-audio` | `knock` | `cargo run -p svet-audio --example knock` |
 | [Server, client and logic](#server-client-and-logic) | `svet-net`, `svet-script-wasm` | `solo_server` | `cargo run -p svet-net --example solo_server` |
+| [The runtime's parts](#the-runtimes-parts) | `svet-runtime` | `streamed` | `cargo run -p svet-runtime --example streamed` |
 
 The crates are not on crates.io yet; depend on the repository, as the
 [README](../README.md#use-it-as-a-library) shows. The API is 0.x: any minor may break it, and
@@ -515,6 +516,149 @@ fn main() {
   (`scripts/build-guests.sh` builds the test components).
 - **A remote client** owns a copy of the world (`Client::owned`) and checks each result against
   the server's; `Event::Desync` reports a mismatch.
+
+## The runtime's parts
+
+`svet-runtime` holds the policy a frame loop runs around the world and the renderer, as parts
+the game calls from its own loop (ADR-0107); none owns the loop, a window or an input, and a
+game with its own rule for one part keeps the others:
+
+- **`streaming`:** `RadiusRule` lowers the streamed full radius while the mirror's pool stays
+  full (`PressureTerms::of` reads the mirror) and raises it back when the pressure falls;
+  the game hands each change to `Streamer::set_radii`.
+- **`light`:** `queue_view` builds the view the live light queue steps under each frame
+  (`LightStoreMut::bake_queue_step`), and `QueueStep` holds the interval between steps and the
+  drain, which bakes the view at a larger slice while the game holds the camera.
+- **`startup`:** `Stages` orders and weighs start-up for a loading bar (the near residency
+  `near_chunks` lists, the light pre-roll's near chunks and coarse pass); `Build` runs the
+  pipelines' build on a worker.
+- **`entity_pool`:** `sync_models` uploads a game's voxel models through `ModelSet` and frees,
+  retries and resets a full or fragmented pool.
+- **`tick`:** `FixedStep` turns frame time into whole ticks at a set rate, capped a frame, so
+  the game's simulation keeps its rate whatever the frame rate.
+
+The example streams a world around a still camera headless and stops when the camera's chunk
+is resident and lit; a game's frame adds its own encode and present after the queue's step.
+
+<!-- quoted from crates/svet-runtime/examples/streamed.rs, from its first use line -->
+```rust ignore
+use std::sync::Arc;
+use svet_render::bake::{Budget, ChunkWork, QueueView, queue_settings};
+use svet_render::{Camera, DevicePreference, Frame, GpuWorld, GpuWorldConfig, MirrorWindow};
+use svet_render::{glam::Vec3, wgpu};
+use svet_runtime::light::{QueueStep, StreamedView, queue_view};
+use svet_runtime::streaming::{PressureTerms, RadiusRule};
+use svet_runtime::tick::FixedStep;
+use svet_world::stream::Residency;
+use svet_world::{AIR, FnSource, Material, MaterialTable, StreamConfig, Streamer, World};
+
+type Error = Box<dyn std::error::Error>;
+
+/// Steps rock terraces (a voxel higher each 16 voxels in x and y) streamed around a camera
+/// above them, each frame 1/60 s of game time, until the camera's chunk is resident full and
+/// holds a block of baked light; gives that frame's count, `None` if `max_frames` ran first.
+pub fn run(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    max_frames: u32,
+) -> Result<Option<u32>, Error> {
+    let mut table = MaterialTable::new();
+    let rock = table.push(Material::named("rock"));
+    let ground = FnSource(move |[x, y, z]: [i32; 3]| if z < (x + y) >> 4 { rock } else { AIR });
+    let (writer, mut residency) = World::new(&table).into_writer();
+    let world = Arc::clone(writer.world());
+    let radii = Residency {
+        r_full: 3,
+        r_lod: 4,
+        hysteresis: 1,
+        clip: None,
+    };
+    let cfg = StreamConfig {
+        residency: radii,
+        workers: 2,
+        persist: Default::default(),
+    };
+    let mut streamer = Streamer::new(Arc::new(ground), cfg);
+    streamer.set_prep(Some(Arc::new(ChunkWork::new(&table))));
+    // The mirror's window holds the LOD radius and its hysteresis: 2 x (4 + 1) + 1 chunks.
+    let window = MirrorWindow::Follow { side: 11 };
+    let cfg = GpuWorldConfig {
+        budget_bytes: 256 << 20,
+        // A chunk bakes once every chunk within the light radius is resident full: 1 here,
+        // inside the full radius of 3.
+        light_radius: 1,
+        ..GpuWorldConfig::new(window)
+    };
+    let mut gpu = GpuWorld::with_config(device, queue, cfg);
+    let mut frame = Frame::new(device, queue, 320, 180);
+    let (bake, slice) = (queue_settings(), Budget::DEFAULT_BAKE_SLICE_MS);
+    frame.light_mut().start_bake_queue(&gpu, bake, slice);
+    let position = Vec3::new(32.0, 32.0, 24.0);
+    let camera = Camera {
+        position,
+        yaw: 0.8,
+        pitch: -0.4,
+        vfov: 1.2,
+    };
+    let here = svet_world::VoxelCoord(position.to_array().map(|v| v as i32));
+    let (mut rule, mut step) = (RadiusRule::new(radii), QueueStep::default());
+    let mut fixed = FixedStep::new(60, 4);
+    for f in 0..max_frames {
+        // The game's simulation ticks here, at 60 Hz whatever the frame rate; a headless frame
+        // is one period, so one tick.
+        for _tick in 0..fixed.advance(fixed.period_us()) {}
+        let now_ms = f64::from(f) * 1e3 / 60.0;
+        streamer.update(&[here]);
+        let ev = streamer.poll(&mut residency);
+        gpu.apply_events(&ev);
+        frame.light_mut().take_prepared(&ev.prepared, &world);
+        gpu.set_focus(here);
+        let mut enc = device.create_command_encoder(&Default::default());
+        gpu.sync(&world, &mut enc)?;
+        queue.submit([enc.finish()]);
+        // A window's present polls the device; headless, the loop does, so the queue's reads land.
+        device.poll(wgpu::PollType::Poll)?;
+        if let Some(r_full) = rule.step(PressureTerms::of(&gpu)) {
+            streamer.set_radii(r_full, radii.r_lod);
+        }
+        let interval_s = step.begin(now_ms, None).interval_ms.unwrap_or(0.0) / 1e3;
+        let streamed = StreamedView {
+            streamer: &streamer,
+            r_full: rule.r_full(),
+            light_radius: gpu.light_radius(),
+        };
+        let view = queue_view(&camera, frame.output_size(), Some(streamed));
+        let view = QueueView { interval_s, ..view };
+        let stats = frame.light_mut().bake_queue_step(&mut gpu, &world, &view);
+        step.end(stats.transpose()?.as_ref(), now_ms);
+        let lit = matches!(frame.light().store_holds(here.chunk()), Some((true, _)));
+        if lit && streamer.full_chunks().contains(&here.chunk()) {
+            return Ok(Some(f + 1));
+        }
+    }
+    Ok(None)
+}
+
+fn main() -> Result<(), Error> {
+    let (device, queue) = svet_render::headless_device(DevicePreference::Software)?;
+    println!(
+        "resident and lit at frame {:?}",
+        run(&device, &queue, 3000)?
+    );
+    Ok(())
+}
+```
+
+What the game asks:
+
+- **A window's frame time.** Feed `FixedStep::advance` the frame's elapsed microseconds; the
+  example feeds a headless frame one period, so it ticks once a frame.
+- **A loading screen.** `Stages::new(true, ..)` with `Stages::set` and `Stages::enter` as the
+  near chunks arrive and the pre-roll (`svet_render::bake::PreRoll`) steps;
+  `Stages::progress` is the bar.
+- **A drain at start.** `QueueStep::begin(now_ms, Some(seconds))` starts one; set the queue's
+  budget to `light::PRE_ROLL_DRAIN_MS` while it runs and back when `QueueStep::end` reports
+  its end.
 
 ## The first consumer's needs, mapped
 

@@ -96,6 +96,9 @@ pub(crate) struct Run {
     /// `L2` and `R2` held, for their press edges.
     pub(crate) triggers: [bool; 2],
     pub(crate) bench_runs: u64,
+    /// The server's tick at `TICK_HZ`, fed each frame's time (a headless frame feeds one
+    /// period, so a headless run ticks once a frame).
+    pub(crate) tick_step: svet_runtime::tick::FixedStep,
     pub(crate) frame: u32,
     pub(crate) gfx: Option<Gfx>,
     pub(crate) samples: Option<Samples>,
