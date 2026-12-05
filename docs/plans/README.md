@@ -14,7 +14,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 <!-- roster:begin cap=320 -->
 | Plan | Title | Status | Live constraint |
 |------|-------|--------|-----------------|
-| [0033](0033-far-field-clipmap-to-a-kilometre.md) | The far field: a clipmap of three coarse chunk levels to about 1 km | in-progress | M10, ADR-0028, ADR-0095 (proposed). World half on main 12-01; brief 0 read 12-05: architect recommends the march, owner confirms; one rewrite, render briefs after 0129. |
+| [0033](0033-far-field-clipmap-to-a-kilometre.md) | The far field: a clipmap of three coarse chunk levels to about 1 km | in-progress | M10, ADR-0028, ADR-0095 (proposed). Owner 12-05: both arms to a window. P11 stillness, P13 his pick, P14 deletes the loser, beside 0129; render briefs after. |
 | [0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md) | Liquid surfaces: analytic waves, traced reflection and refraction, absorption under the surface | approved | M10, ADR-0029 (proposed). Re-read 2026-11-17 (the reflected hit reads 0086's baked sky). After Plan 0033. |
 | [0035](0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md) | Aerial perspective over the near and far field, and volumetric clouds that shadow the ground | approved | M10, ADR-0030 (proposed). Re-read 2026-11-17: `E_sky` reads `cloud_sky`; questions answered. After 0034. |
 | [0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) | Weather: rain, snow, wind, wet surfaces and snow cover, lightning | approved | M10, ADR-0031 (proposed). Re-read 2026-11-17, questions answered. After Plan 0037. |
@@ -51,10 +51,10 @@ The look track takes the GPU lock and the owner's windows, so it runs one plan a
 others are mostly headless and run beside it.
 
 1. **Now:** 0132 (Phases 1 to 4 beside 0124, its wide move after 0124 merges) and 0124.
-2. **After 0124:** 0131, beside 0129. **After 0132 closes:** 0129. 0033's brief 0 (march
-   against raster) starts when 0132 merges, beside 0129.
-3. **Look track (serial, M10):** 0035 brief 5a → 0033's render half (the briefs brief 0's pick
-   keeps, after 0129; the plan is rewritten once after that pick, owner 2026-12-04) → 0034 →
+2. **After 0124:** 0131, beside 0129. **After 0132 closes:** 0129. 0033's Phases 11 to 14 (far
+   stillness under both arms, the owner's arm window, the lost arm deleted) run beside 0129.
+3. **Look track (serial, M10):** 0035 brief 5a → 0033's render half (the picked arm's briefs,
+   after 0129; the plan is rewritten once after Phase 13's pick, owner 2026-12-04) → 0034 →
    0115 Phases 3 to 5 → 0127 → 0035's cloud phases → 0037 → 0036 → 0110.
 4. **World lane beside it:** 0114 Phases 5 and 6 → 0123 (Phases 1 to 3 from main, Part B after
    0033's render half and 0035 brief 5a). 0116's Phases 6, 6b, 7 and 8 wait on 0033's render

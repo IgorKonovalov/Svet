@@ -180,7 +180,9 @@ Plan 0093's hero candidate 9 (20 m above the forest at sunset, lamp off; command
 `docs/plans/logs/0093.md`): a black band across the width between canopy top and sky. Unread:
 the residency's edge, the far normal's band, the fog's lower bound, the sky's horizon term.
 **What it takes:** the still, the same pose at noon and with `--far-normal` off, a strip across
-the band. **Pick up:** with Plan 0033's render half.
+the band. **Pick up:** with Plan 0033's render half. **2026-12-05:** the owner also saw a black
+void band at the far horizon on the canyon; Plan 0033 Phase 12 saves its stills and Phase 13's
+window looks at it with the far field off and under each arm.
 
 ### A mip by majority can drop a roof one or two voxels thick
 
