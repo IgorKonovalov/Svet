@@ -325,15 +325,17 @@ impl Run {
                 // against the frame one jitter cycle on.
                 let cycle = f.settings().fsr2.phases(internal[0], output[0]);
                 if frame == from || frame == from + cycle {
-                    let vis = svet_render::debug::read_rgba8(
-                        device,
-                        queue,
-                        svet_render::debug::visibility_samples(f),
-                    );
-                    let now: Vec<(f32, u8)> = records
-                        .iter()
-                        .enumerate()
-                        .map(|(i, rec)| (f32::from(vis[4 * i + 1]), region(*rec)))
+                    // The samples are at the light passes' resolution; each takes the region
+                    // of the hit under its top-left internal pixel.
+                    let tex = svet_render::debug::visibility_samples(f);
+                    let [vw, vh] = [tex.width(), tex.height()];
+                    let vis = svet_render::debug::read_rgba8(device, queue, tex);
+                    let now: Vec<(f32, u8)> = (0..vw * vh)
+                        .map(|i| {
+                            let (x, y) = (i % vw * internal[0] / vw, i / vw * internal[1] / vh);
+                            let rec = records[(y * internal[0] + x) as usize];
+                            (f32::from(vis[4 * i as usize + 1]), region(rec))
+                        })
                         .collect();
                     if let Some(first) = r.first.take() {
                         let (mut far, mut differ) = (0u64, 0u64);
