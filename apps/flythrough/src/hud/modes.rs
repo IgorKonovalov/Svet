@@ -140,7 +140,7 @@ pub struct Modes {
     pub bloom: crate::cli::settings::BloomArgs,
     /// The aerial perspective (`--aerial` and its entry), a render setting, on the lighting row.
     pub aerial: bool,
-    /// The sky's haze and mist (`--aerial S`, `--mist` and their entries), on the lighting row.
+    /// The sky's haze (on with `--aerial`) and mist (`--mist` and its entry), on the lighting row.
     pub media: super::media::Media,
     /// `--dump-black` is on: the line names `dump black` after the sky's words.
     pub(crate) dump_black: bool,

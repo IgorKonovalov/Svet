@@ -79,7 +79,7 @@ fn set_aerial(f: &mut Frame, aerial: bool) {
 /// at sea level per channel, (0.98985, 0.98220, 0.96319), mean 0.97842, within 0.002
 /// (rgba16float and the interpolation between the slices ending at 0.781 and 1.125 km).
 #[test]
-fn the_volume_reads_sea_level_extinction_at_a_kilometre() {
+fn the_volume_reads_sea_level_extinction_at_a_kilometer() {
     let Some((device, queue)) = device() else {
         return;
     };
@@ -521,7 +521,7 @@ fn haze_is_metered() {
 /// difference the aerial perspective makes, which is above zero. In float: in 8 bits the
 /// haze's largest step on this view is 2/255, the harness floor.
 #[test]
-fn the_volume_agrees_with_the_brute_force_march_over_kilometres() {
+fn the_volume_agrees_with_the_brute_force_march_over_kilometers() {
     let Some((device, queue)) = device() else {
         return;
     };
@@ -554,51 +554,6 @@ fn the_volume_agrees_with_the_brute_force_march_over_kilometres() {
     let (err, haze) = (mean_diff(&lut, &brute), mean_diff(&lut, &none));
     println!("mean difference: the volume against brute force {err:e}, against none {haze:e}");
     assert!(haze > 0.0 && err < 0.1 * haze, "{err} against {haze}");
-}
-
-mod reading {
-    use super::*;
-
-    /// Plan 0035 brief 5c's table, a reading until the owner's picks: per window arm (its haze
-    /// and mist, the eye `h` metres over the mist's base), along a level ray at the view's
-    /// centre, the transmittance of the haze (the volume, built at altitude 0) times the
-    /// mist's at 30, 100, 300 and 1000 m.
-    #[test]
-    #[ignore = "reading: the media's transmittance per window arm"]
-    fn the_arms_transmittance() {
-        let Some((device, queue)) = device() else {
-            return;
-        };
-        let mist = |d: f32, f: f32| Mist {
-            density_per_km: d,
-            falloff_m: f,
-            base_m: 0.0,
-            g: 0.6,
-        };
-        let arms = [
-            ("off", 1.0, Mist::default(), 0.0),
-            ("canyon haze", 300.0, Mist::default(), 0.0),
-            ("dawn mist", 1.0, mist(30.0, 8.0), 2.0),
-        ];
-        for (name, haze, mist, h) in arms {
-            let f = probed_frame(
-                &device,
-                &queue,
-                Sky {
-                    haze,
-                    mist,
-                    ..noon()
-                },
-            );
-            let ts = [30.0, 100.0, 300.0, 1000.0];
-            let out = probe(&device, &queue, &f, &ts.map(|t| [t, h, 0.0, 0.0, 0.0]));
-            let t: Vec<String> = out
-                .iter()
-                .map(|o| format!("{:.3}", o[0][3] * o[1][0]))
-                .collect();
-            println!("reading: {name}: {}", t.join(" "));
-        }
-    }
 }
 
 /// The foot of the hit's ramp in composite.wgsl's `open_weight` (`OPEN_X0`): a hit whose sky
