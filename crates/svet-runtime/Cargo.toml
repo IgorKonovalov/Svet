@@ -1,0 +1,15 @@
+[package]
+name = "svet-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "The engine's run-time policy as parts a game calls from its own loop: the streaming radius, the light queue's step, the start-up stages, the entity pool's recovery, a fixed-step tick"
+
+[lints]
+workspace = true
+
+[dependencies]
+svet-world.workspace = true
+svet-render.workspace = true

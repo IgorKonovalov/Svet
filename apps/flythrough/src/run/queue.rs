@@ -421,8 +421,8 @@ impl Run {
         let view = svet_render::bake::QueueView {
             resident,
             interval_s: dt.unwrap_or(0.0) * 1e-3,
-            hold: stream.map(|s| s.rule.r_full + self.args.light.radius() + 1),
-            full_radius: stream.map(|s| s.rule.r_full),
+            hold: stream.map(|s| s.rule.r_full() + self.args.light.radius() + 1),
+            full_radius: stream.map(|s| s.rule.r_full()),
             lod_radius: stream.map(|s| {
                 let r = s.streamer.config().residency;
                 r.r_lod.max(r.r_full)

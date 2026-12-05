@@ -16,6 +16,7 @@ default-members = [
     "crates/svet-entity",
     "crates/svet-net",
     "crates/svet-render",
+    "crates/svet-runtime",
     "crates/svet-sim",
     "crates/svet-world",
     "apps/flythrough",
@@ -94,6 +95,7 @@ svet-dst = { path = "crates/svet-dst", version = "=0.96.0" }
 svet-entity = { path = "crates/svet-entity", version = "=0.96.0" }
 svet-net = { path = "crates/svet-net", version = "=0.96.0" }
 svet-render = { path = "crates/svet-render", version = "=0.96.0" }
+svet-runtime = { path = "crates/svet-runtime", version = "=0.96.0" }
 svet-sim = { path = "crates/svet-sim", version = "=0.96.0" }
 # Without its default `host` feature, so a guest takes only the bindings (`guest`).
 svet-script-wasm = { path = "crates/svet-script-wasm", version = "=0.96.0", default-features = false }

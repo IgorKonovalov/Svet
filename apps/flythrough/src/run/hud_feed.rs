@@ -600,8 +600,12 @@ impl Run {
             g.map_or((0, 0, 0), |g| (g.mirror_bytes, g.pool_live, g.pool_free));
         let pressure = g.map(|g| hud::Pressure {
             pressure: g.pressure,
+            terms: g.terms,
             budget_bytes: g.budget_bytes,
-            r_full: self.stream.as_ref().map(|s| [s.rule.r_full, s.rule.max]),
+            r_full: self
+                .stream
+                .as_ref()
+                .map(|s| [s.rule.r_full(), s.rule.max()]),
         });
         // The lighting row is rewritten in place, its vector and strings reused.
         match (g, self.hud.pass_ms.as_ref()) {

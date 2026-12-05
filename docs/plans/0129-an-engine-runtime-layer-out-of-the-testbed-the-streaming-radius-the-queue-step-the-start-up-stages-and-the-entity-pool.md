@@ -1,6 +1,6 @@
 # 0129: An engine runtime layer out of the testbed: the streaming radius, the queue's step, the start-up stages and the entity pool in `svet-runtime`
 
-> **Status:** approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
+> **Status:** in-progress (approved by the owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
 > Plan 0124, once ADR-0106 is accepted; Q4 (a): ADR-0107's `svet-runtime` crate). Drafted
 > 2026-12-03 by the backlog review.
 > **Created:** 2026-12-03, from the backlog's "An engine runtime layer out of the testbed"
@@ -208,17 +208,34 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
 
 ## Implementation log
 
-> Written by `dev`. Readings and resume notes go to `docs/plans/logs/0129.md`.
+> Written by `dev`. Readings and resume notes go to [`docs/plans/logs/0129.md`](logs/0129.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the crate and the streaming radius | dev | not started | |
+| 1: the crate and the streaming radius | dev | done; deviations in Notes 1-4 | committed with this row |
 | 2: the live queue's step and drain | dev | not started | |
 | 3: the start-up stages | dev | not started | |
 | 4: the entity pool's recovery | dev | not started | |
 | 5: a fixed-step tick, the example, the guide | dev | not started | |
 
 ### Notes
+
+1. Phase 1, the rule's record clause as built: a frame counts toward the fall on the record
+   term when it is over 0.9, the reservation holds fewer records than the current radius's
+   ball (`chunks_in_ball(max(r_lod, r_full) + h)`), and the ball a chunk smaller is smaller.
+   The plan's "does not cover the window at the smaller radius" is read as "a smaller radius
+   lowers the records the reservation lacks". `RadiusRule::new` takes the `stream::Residency`
+   (not the radius alone) and `PressureTerms` carries `reserved_records`.
+2. Phase 1, outside `Files touched`: the callers of the moved names (`run/frame.rs`,
+   `run/pilot.rs`, `run/hud_feed.rs`, `run/dump_black.rs`, `run/queue.rs`,
+   `run/loading/pre_roll.rs`, `setup.rs`, `scene.rs`'s `PRESSURE_LOW` now a re-export, two
+   test literals in `run/tests.rs` and `run/hud_live_tests.rs`), `scripts/budgets.json` (the
+   new crate's budget, which `check-budgets.mjs` requires) and the new soak test
+   `apps/flythrough/tests/gpu_streaming.rs`.
+3. Phase 1, the HUD's pressure row shows the two terms on both rows (streamed and bounded):
+   `mirror pressure P (units U, records R) of B B[, r_full r of max]`.
+4. Phase 1, `CLAUDE.md`'s map is not in the worktree (the harness repo under `.claude/`): the
+   map's `svet-runtime` row is owed there.
 
 ### Close triggers
 

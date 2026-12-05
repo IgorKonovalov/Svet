@@ -23,12 +23,12 @@ use crate::run::keys::{ORE_PULSE_MEAN, ore_pulse};
 use crate::run::loading::fade_loading;
 use crate::run::slow_frames::Mark;
 use crate::setup::GfxSample;
-use crate::streaming::pressure_terms;
 use std::time::Instant;
 use svet_app::{Flow, Gpu, Input, KeyCode, MouseButton, PadButton};
 use svet_audio::Command;
 use svet_render::debug::StepHistogram;
 use svet_render::{PassTimer, debug::MarchTimer, settings::ViewMode, wgpu};
+use svet_runtime::streaming::PressureTerms;
 
 impl Run {
     /// One frame of streaming: update, poll, apply events and sync into the frame's `enc`,
@@ -120,7 +120,8 @@ impl Run {
             Err(e) => (gfx.mirror.pending_chunks() as u64, true, Some(e)),
         };
         let m = &gfx.mirror;
-        let [slots, records] = pressure_terms(m);
+        let terms = PressureTerms::of(m);
+        let (slots, records) = (terms.pool, terms.record);
         if (deferred > 0 || empty) && stream.deferrals.syncs == 0 {
             let what = error.map_or_else(|| "deferred chunks".to_owned(), |e| e.to_string());
             eprintln!(
@@ -130,7 +131,7 @@ impl Run {
                 m.spare_units(),
                 m.free_pages().len(),
                 m.pages_issued(),
-                stream.rule.r_full
+                stream.rule.r_full()
             );
         }
         let ended =
@@ -141,7 +142,7 @@ impl Run {
             println!("mirror: deferral streak of {n} syncs ended at tick {tick}");
         }
         let pressure = gfx.mirror.pressure();
-        if let Some(r_full) = stream.rule.step(pressure) {
+        if let Some(r_full) = stream.rule.step(terms) {
             let r = stream.streamer.config().residency;
             stream.streamer.set_radii(r_full, r.r_lod);
             gfx.apply(|s| (s.lod.r_full, s.lod.forced_level) = (r_full, None));
@@ -173,7 +174,7 @@ impl Run {
                 gfx.mirror.mirror_bytes(),
                 gfx.mirror.allocated_bytes(),
                 gfx.mirror.pressure(),
-                stream.rule.r_full
+                stream.rule.r_full()
             );
             println!("{}", bins_line(&gfx.mirror));
             if gfx.mirror.field_surface() {

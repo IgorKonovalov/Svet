@@ -131,9 +131,9 @@ pub fn window_side(r: Residency) -> i32 {
     2 * (r.r_lod.max(r.r_full) + r.hysteresis) + 1
 }
 
-/// Mirror pressure under which the fly-through's full radius returns a chunk (ADR-0013). The
-/// streamed mirror's records are sized so their occupancy stays under it.
-pub const PRESSURE_LOW: f32 = 0.7;
+// The radius rule's restore line: the streamed mirror's records are sized so their occupancy
+// stays under it.
+pub use svet_runtime::streaming::PRESSURE_LOW;
 
 /// Records the streamed mirror reserves for residency `r`: the chunks one focus can keep,
 /// `chunks_in_ball(max(r_lod, r_full) + h)`, over [`PRESSURE_LOW`] (as `* 10 / 7`, rounded
