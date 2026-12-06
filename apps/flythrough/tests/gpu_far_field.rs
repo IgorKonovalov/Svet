@@ -429,6 +429,163 @@ fn the_canyon_has_a_far_field_under_both_arms() {
     assert!(both > 1000 && agree * 100 >= both * 99, "{agree} of {both}");
 }
 
+/// The 1-in-4 slope's rock, under `4 z < x`, with a box over x 600..650, y -40..40, z 0..250
+/// standing out of it; its coarse path the near chunks' mips (`MipRule::Half` on level 1).
+struct Slope;
+
+impl Slope {
+    fn solid(v: [i32; 3]) -> bool {
+        let in_box = (600..650).contains(&v[0]) && (-40..40).contains(&v[1]) && v[2] < 250;
+        4 * v[2] < v[0] || in_box
+    }
+
+    /// The one material of the full chunk at `lo` when it has one.
+    fn plain(lo: [i32; 3]) -> Option<MaterialId> {
+        let hi = lo.map(|v| v + 63);
+        let meets_box = lo[0] < 650 && hi[0] >= 600 && lo[1] < 40 && hi[1] >= -40 && lo[2] < 250;
+        if 4 * hi[2] < lo[0] {
+            Some(GROUND)
+        } else if 4 * lo[2] >= hi[0] && !meets_box {
+            Some(svet_world::AIR)
+        } else {
+            None
+        }
+    }
+}
+
+impl svet_world::WorldSource for Slope {
+    fn chunk(&self, coord: svet_world::ChunkCoord, out: &mut svet_world::layout::Chunk) {
+        svet_world::FnSource(|v| {
+            if Slope::solid(v) {
+                GROUND
+            } else {
+                svet_world::AIR
+            }
+        })
+        .chunk(coord, out);
+    }
+
+    fn coarse_chunk(
+        &self,
+        at: svet_world::lod::ClipCoord,
+        rule: MipRule,
+        out: &mut svet_world::layout::Chunk,
+    ) -> svet_world::lod::ClipFill {
+        for full in at.full_chunks().coords() {
+            match Slope::plain(full.min_voxel().0) {
+                Some(m) => svet_world::lod::write_uniform(out, at, full, m),
+                None => {
+                    let mut chunk = svet_world::layout::Chunk::default();
+                    self.chunk(full, &mut chunk);
+                    let mips = svet_world::lod::ChunkMips::build_with(&chunk, rule);
+                    svet_world::lod::write_mips(out, at, full, &mips);
+                }
+            }
+        }
+        svet_world::lod::ClipFill::Cells
+    }
+}
+
+/// Level 1's clip chunks over the slope: x to 1024 (the slope's top at the extent's z 256),
+/// y within 256 of the eye.
+const SLOPE_LEVEL1: ([i32; 3], [i32; 3]) = ([-1, -2, -1], [8, 2, 2]);
+
+/// [`Slope`] with the near store generated and level 1 generated over [`SLOPE_LEVEL1`].
+fn slope_world() -> World {
+    let world = World::generate(ChunkExtent::new(NEAR.0, NEAR.1), &Slope, &cave_table());
+    world.generate_clip(
+        1,
+        ChunkExtent::new(SLOPE_LEVEL1.0, SLOPE_LEVEL1.1),
+        MipRule::Half,
+        &Slope,
+        4,
+    );
+    world
+}
+
+/// Plan 0033 brief 11f bar 2: from 20.5 voxels over the foot of a 1-in-4 slope that climbs
+/// through level 1's switch (96 voxels at `r_full` 4) and on to x 900, every pixel whose ray
+/// meets the slope's plane `z = x / 4` short of x 900 and within 240 voxels of the eye on y is
+/// a hit;
+/// no level-1 hit lies on a back face of the raster's record (the face's sign against the ray);
+/// and each hit lies within one level-1 cell (2 voxels) of the slope's plane or the box's
+/// surface.
+#[test]
+fn the_seam_has_no_hole() {
+    let world = slope_world();
+    let Some(rig) = far_rig(&world, FarDraw::Raster, 1) else {
+        return;
+    };
+    let camera = camera_looking_x(EYE);
+    let hits = rig.hits_from(&camera);
+    let record = svet_render::debug::read_r32i(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::far_raster_record(&rig.frame).expect("the raster draws"),
+    );
+    let (fwd, right, up) = camera.basis();
+    let tan = (camera.vfov * 0.5).tan();
+    let aspect = WIDTH as f32 / HEIGHT as f32;
+    let on_box = |p: [f32; 4]| {
+        let inside = |m: f32| {
+            (600.0 - m..650.0 + m).contains(&p[0])
+                && (-40.0 - m..40.0 + m).contains(&p[1])
+                && p[2] < 250.0 + m
+        };
+        inside(2.0) && !inside(-2.0)
+    };
+    let (mut under, mut far, mut worst) = (0usize, 0usize, 0.0f32);
+    for (i, h) in hits.iter().enumerate() {
+        let (x, y) = (i as u32 % WIDTH, i as u32 / WIDTH);
+        let sx = ((x as f32 + 0.5) / WIDTH as f32 * 2.0 - 1.0) * tan * aspect;
+        let sy = (1.0 - (y as f32 + 0.5) / HEIGHT as f32 * 2.0) * tan;
+        let d = fwd + right * sx + up * sy;
+        // The ray against the plane 4 z = x: t = (x0 - 4 z0) / (4 dz - dx).
+        let t = (EYE[0] - 4.0 * EYE[2]) / (4.0 * d.z - d.x);
+        let meet = [EYE[0] + d.x * t, EYE[1] + d.y * t];
+        if t > 0.0 && meet[0] < 900.0 && meet[1].abs() < 240.0 {
+            under += 1;
+            assert!(
+                h.found,
+                "pixel {x},{y}: the slope at x {} is not hit",
+                meet[0]
+            );
+        }
+        if !h.found {
+            continue;
+        }
+        let off = (h.p[2] - h.p[0] / 4.0).abs();
+        assert!(
+            off <= 2.0 || on_box(h.p),
+            "pixel {x},{y}: the hit {:?} (level {}) lies {off} voxels off the slope",
+            h.p,
+            h.level
+        );
+        if !on_box(h.p) {
+            worst = worst.max(off);
+        }
+        if h.level >= 1 {
+            far += 1;
+            let r = record[i] as u32;
+            let face = (r >> 16) & 7;
+            let rel = h.p[(face / 2) as usize] - EYE[(face / 2) as usize];
+            let back = if face & 1 == 1 { rel > 0.0 } else { rel < 0.0 };
+            assert!(
+                !back,
+                "pixel {x},{y}: a back face, record {r:#x}, at {:?}",
+                h.p
+            );
+        }
+    }
+    println!(
+        "{under} pixels under the horizon, {far} level-1 hits, the slope's hits within {worst} voxels"
+    );
+    assert!(
+        under > 10_000 && far > 1000,
+        "{under} under the horizon, {far} level 1"
+    );
+}
+
 /// The stepped slope's top: rock under `z = 16 + (x - 64) / 2 + h` past x 64 (one voxel up
 /// every two along +x), `h` 0 to 2 voxels by a hash of the column (a rough tread, whose sky
 /// and sun visibility differ voxel to voxel), over 512 x 128 voxels.

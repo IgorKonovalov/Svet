@@ -13,8 +13,13 @@
 //   3  storage  count    the fragments shaded, under COUNT_FRAGMENTS
 //
 // A quad spans `width` cells along the axis after its face's axis and `height` along the one
-// after that, cyclically. A fragment of level `k` nearer than level k's start is discarded:
-// the finer level's chunks cover it.
+// after that, cyclically. Its triangles wind counter-clockwise seen from the side its face
+// looks to (a `-` face's corners in the other order), and the pipeline culls back faces: a ray
+// that leaves the near walk through a gap between the two levels' surfaces meets the next
+// front face, never a face from inside the rock. A fragment of level `k` nearer than
+// `switch_t[k - 1]` is discarded: the finer level's chunks cover it. Level 1's entry there is
+// its start less an overlap (`frame/far_field.rs`), so its surface reaches in front of the
+// near walk's end wherever a level-1 cell stands in front of the voxels.
 
 struct Raster {
     // Rows of the clip transform over `p - origin` and 1: x, y, w; the depth is `near / w`.
@@ -22,7 +27,8 @@ struct Raster {
     row_y: vec4<f32>,
     row_w: vec4<f32>,
     origin: vec4<f32>,
-    // Where levels 1, 2 and 3 start (voxels from the camera), and the far limit.
+    // Where the raster draws levels 1, 2 and 3 from (voxels from the camera; level 1 from its
+    // start less the overlap), and the far limit.
     switch_t: vec4<f32>,
 };
 
@@ -55,13 +61,17 @@ struct FOut {
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ci: u32) -> VOut {
     let q = quads[vi / 6u];
-    let corner = array<vec2<u32>, 6>(
+    let face = (q.x >> 18u) & 7u;
+    // Counter-clockwise about +axis: seen from outside, a `+` face winds counter-clockwise;
+    // a `-` face takes the same corners in the mirrored order.
+    let corners = array<vec2<u32>, 6>(
         vec2<u32>(0u, 0u), vec2<u32>(1u, 0u), vec2<u32>(1u, 1u),
         vec2<u32>(0u, 0u), vec2<u32>(1u, 1u), vec2<u32>(0u, 1u),
-    )[vi % 6u];
+    );
+    let i = vi % 6u;
+    let corner = select(corners[i].yx, corners[i], (face & 1u) == 1u);
     let ch = chunks[ci];
     let k = u32(ch.w);
-    let face = (q.x >> 18u) & 7u;
     let axis = face / 2u;
     let u = (axis + 1u) % 3u;
     let v = (axis + 2u) % 3u;

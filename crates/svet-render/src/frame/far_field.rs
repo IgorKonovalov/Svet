@@ -67,6 +67,17 @@ pub(crate) struct FarField {
     recorded: std::sync::atomic::AtomicBool,
 }
 
+/// Voxels level 1's raster starts in front of its start along a ray: the near walk ends at the
+/// start, and a level-1 cell (2 voxels) standing in front of the voxels there holds the pixel's
+/// surface; the lead covers the cell along a ray at a grazing angle.
+const OVERLAP: f32 = 16.0;
+
+/// The raster's switch distances from the hit pass's `switch_t`: level 1 from its start less
+/// [`OVERLAP`].
+fn raster_switch(switch_t: [f32; 4]) -> [f32; 4] {
+    [switch_t[0] - OVERLAP, switch_t[1], switch_t[2], switch_t[3]]
+}
+
 const PLANE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const RECORD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Uint;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -220,7 +231,7 @@ impl FarField {
             queue.write_buffer(
                 &self.raster_uniform,
                 0,
-                bytemuck::bytes_of(&raster_uniform(v, size, self.switch_t)),
+                bytemuck::bytes_of(&raster_uniform(v, size, raster_switch(self.switch_t))),
             );
         }
     }
@@ -252,8 +263,9 @@ impl FarField {
         if counting {
             encoder.clear_buffer(&self.counter, 0, None);
         }
-        let ru = raster_uniform(v, t.size, self.switch_t);
-        let draws = visible(pool, &ru, far.levels, self.switch_t);
+        let switch = raster_switch(self.switch_t);
+        let ru = raster_uniform(v, t.size, switch);
+        let draws = visible(pool, &ru, far.levels, switch);
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("far raster"),
             layout: &self.layout,
@@ -360,7 +372,12 @@ fn raster_pipeline(
             },
             buffers: &[],
         },
-        primitive: wgpu::PrimitiveState::default(),
+        // far_raster.wgsl winds every face counter-clockwise seen from outside.
+        primitive: wgpu::PrimitiveState {
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: Some(wgpu::Face::Back),
+            ..wgpu::PrimitiveState::default()
+        },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
             depth_write_enabled: Some(true),
