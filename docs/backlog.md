@@ -506,8 +506,9 @@ budget uploads more chunks a sync and the frame is no faster. Left: Phase 2 (a)'
 a throughput item (source under the lane's `live/p2-reverted/`); the stream refocus applied on
 the workers (`poll` writes `ResidencyPlan`'s `in_flight` and `wanted_since`: a threading change
 in `svet-world`, an ADR and a plan; scopes inside `svet-world` would reverse ADR-0077, an owner
-question). **Pick up:** the throughput item with Plan 0135; the refocus on the workers is its
-arm W's stop.
+question). **Pick up:** the throughput item with "The streamed mirror uploads a fraction" below
+(Plan 0135 cut the generation, not the sync); the refocus on the workers when a reading shows the
+queue waiting on `poll` (Plan 0135's workers read CPU-bound, so its arm W was never built).
 
 ### Fast flight outruns generation at 30 m/s (owner's windows, 2026-12-05 and 2026-12-06)
 
@@ -534,8 +535,11 @@ glide's frames sit over section 2's lines (16.6 and 33.3 ms), and a 50-chunk jum
 after 66 s (RTX) and 36 s (RENOIR) against 10 and 30 s. Plan 0132 only keeps the feed out of
 the way. **What it takes:** the upload's cost per chunk (`alloc` near 1.5 ms a chunk on the
 default profile), fewer chunks made resident before they can be seen, or both; a quiet reading
-first. **Pick up:** Plan 0135's Phase 4 reads it beside its generation fix and keeps or drops
-this entry.
+first. **Read again (Plan 0135 Phase 4, 2026-12-06, RTX box, `--glide 300`, hot):** with the
+shell now loading, `pending` max 3 117 to 13 258 against 313 to 517 before, `mirror sync` 3.96
+to 7.28 ms a frame and frames over 33.3 ms 1.5 to 1.8x (`docs/plans/logs/0135.md`, Phase 4).
+**Pick up:** with the 30 m/s entry above, after Plan 0033's far field changes what the shell
+uploads.
 
 ## World, streaming and structures
 

@@ -100,8 +100,8 @@
     },
     "code lines: crates/svet-world": {
       "base": 17063,
-      "cap": 18048,
-      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05; 17996 to 18048 for the streamer's lockstep (Streamer::set_lockstep, the storm's determinism), recommended by the chore-soak-goldens lane, owner confirmed 2026-12-06"
+      "cap": 18160,
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05; 17996 to 18048 for the streamer's lockstep (Streamer::set_lockstep, the storm's determinism), recommended by the chore-soak-goldens lane, owner confirmed 2026-12-06; 18048 to 18160 for Plan 0135's keep (ADR-0111: the LOD-only loads' chunks kept for promotion, its cap, counters and trim), recommended at the 0135 close, taken on the recommendation, orchestrator, 2026-12-06"
     }
   }
 }
