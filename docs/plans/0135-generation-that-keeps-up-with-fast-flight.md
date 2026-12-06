@@ -398,7 +398,7 @@ readings log.
 | 2: the cut the reading names | dev | done: fix (probe: every differing voxel ROCK to AIR under its own cave line; gpu tier unmoved); deep cut 0.239; chunk 0.332; workers 81-84 % with `queued` 32 572 to 151 at 60 s, the CPU clause met as amended 2026-12-06 ([readings](logs/0135.md)) | 69268488, 3cff4f59, 5a85e3e1 |
 | 3: one generation a chunk (the keep) | dev | done: flight 649 generations on, 753 off; keep 40 700 chunks 454 MiB at full outdoor residency, peak RSS 2.57 GB (base 1.70 GB); gpu tier queued behind the owner's window; deviations: the cap is a `Streamer` setter, `svet-world` over its code-line cap (+113) ([readings](logs/0135.md)) | 3660be52 |
 | 4: the flight's bars, the readings, the removals | dev | done: hills chunk tip over base 0.284, 0.328, 0.321 (line 0.381); full ball held; frames over 16.6 ms 1.008 to 1.027 as a share; over 33.3 ms 1.5 to 1.8x (mirror sync 3.96 to 7.28 ms a frame); `--glide 100` p95 89 ms; nothing removed; gate tier 1 948 passed ([readings](logs/0135.md)) | committed with this row |
-| 5: the owner's window at 30 m/s | human | not started | |
+| 5: the owner's window at 30 m/s | human | done: run 1 (Shift, about 12 m/s) yes, "a bit better"; run 2 (`--glide 300`) smooth, the land does not keep up (41 s: queued 23 458, LOD 18 032 of 40 700); the edge acceptable; partial win, the keep-up to the backlog ([readings](logs/0135.md)) | committed with this row |
 
 ### Notes
 
