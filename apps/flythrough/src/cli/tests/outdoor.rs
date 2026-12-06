@@ -1008,7 +1008,7 @@ fn the_default_mist_is_the_forests() {
 
 /// `--aerial` takes `on|off` or a peak of 1 or more and `--mist` `off|dawn`: `--aerial 0.5`,
 /// `--aerial x` and `--mist 30,8` are refused with the usage's words; `--aerial on` resolves to
-/// haze 1000 (the sky's haze with the sun on the horizon, where the sun leaves the whole pick);
+/// haze 300 (the sky's haze with the sun on the horizon, where the sun leaves the whole pick);
 /// the menu's `aerial` entry steps off and on only, the media unchanged.
 #[test]
 fn the_media_flags_take_their_picks() {
@@ -1032,7 +1032,7 @@ fn the_media_flags_take_their_picks() {
         .start_modes(0.0);
     let horizon = Sky::new(Body::sun([1.0, 0.0, 0.0]), Body::moon([-1.0, 0.0, 0.0]));
     assert!(m.aerial);
-    assert_eq!(m.media.on(horizon).haze, 1000.0);
+    assert_eq!(m.media.on(horizon).haze, 300.0);
     let media = m.media;
     let aerial = crate::toggles::TOGGLES
         .iter()
@@ -1046,16 +1046,16 @@ fn the_media_flags_take_their_picks() {
         .collect();
     let (off, on) = (
         (false, "aerial off".to_owned()),
-        (true, "haze x1000 at 0.94".to_owned()),
+        (true, "haze x300 at 0.94".to_owned()),
     );
     assert_eq!(steps, [off.clone(), on.clone(), off, on]);
     assert_eq!(m.media, media);
 }
 
 /// `--aerial N` turns the aerial perspective on with the haze's peak N times physical: under
-/// `--aerial 300` the sky's haze with the sun on the horizon is 300 and the lighting row (the
-/// banner's modes line) names `haze x300, ` where the default peak names no haze; the menu's
-/// `aerial` entry reads `haze x300 at 0.94` at a 10-degree sun and steps off and back to 300;
+/// `--aerial 100` the sky's haze with the sun on the horizon is 100 and the lighting row (the
+/// banner's modes line) names `haze x100, ` where the default peak (300) names no haze; the menu's
+/// `aerial` entry reads `haze x100 at 0.94` at a 10-degree sun and steps off and back to 100;
 /// a later `--aerial on` restores the default peak.
 #[test]
 fn the_aerial_flag_takes_a_haze_peak() {
@@ -1067,25 +1067,25 @@ fn the_aerial_flag_takes_a_haze_peak() {
         parse_args_from(argv(&v)).expect("parses").start_modes(0.0)
     };
     let horizon = Sky::new(Body::sun([1.0, 0.0, 0.0]), Body::moon([-1.0, 0.0, 0.0]));
-    let mut m = modes(&["--aerial", "off", "--aerial", "300"]);
+    let mut m = modes(&["--aerial", "off", "--aerial", "100"]);
     assert!(m.aerial);
-    assert_eq!(m.media.haze_peak, 300.0);
-    assert_eq!(m.media.on(horizon).haze, 300.0);
+    assert_eq!(m.media.haze_peak, 100.0);
+    assert_eq!(m.media.on(horizon).haze, 100.0);
     let row = m.row(HudRow::Lighting);
-    assert!(row.contains("haze x300, "), "{row}");
+    assert!(row.contains("haze x100, "), "{row}");
     assert!(!modes(&[]).row(HudRow::Lighting).contains("haze"));
     let aerial = crate::toggles::TOGGLES
         .iter()
         .find(|t| t.name == "aerial")
         .expect("the entry");
-    assert_eq!((aerial.get)(&m), "haze x300 at 0.94");
+    assert_eq!((aerial.get)(&m), "haze x100 at 0.94");
     (aerial.flip)(&mut m, 0.0);
     assert_eq!((aerial.get)(&m), "aerial off");
     (aerial.flip)(&mut m, 0.0);
-    assert_eq!((aerial.get)(&m), "haze x300 at 0.94");
+    assert_eq!((aerial.get)(&m), "haze x100 at 0.94");
     let back = modes(&["--aerial", "30", "--aerial", "on"]);
-    assert_eq!(back.media.haze_peak, 1000.0);
-    assert_eq!(back.media.on(horizon).haze, 1000.0);
+    assert_eq!(back.media.haze_peak, 300.0);
+    assert_eq!(back.media.on(horizon).haze, 300.0);
 }
 
 /// Plan 0124 Phases 3 and 7: `--no-record-sky` and `--no-record-hold` reach the lighting,

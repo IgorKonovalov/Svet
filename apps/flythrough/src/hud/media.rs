@@ -8,7 +8,7 @@ use svet_render::sky::{Mist, Sky};
 
 /// The haze's pick at its peak, times physical: what `aerial on` turns on (`--aerial N` sets
 /// another, [`Media::haze_peak`]).
-pub const HAZE_PEAK: f32 = 1000.0;
+pub const HAZE_PEAK: f32 = 300.0;
 
 /// A mist by name, its base on the scene's level.
 pub type MistPick = (&'static str, Mist);
@@ -39,7 +39,7 @@ pub fn sun_share(z: f32) -> f32 {
 /// `--aerial N`; the row names one that differs), the mist (none off), the mist the scene
 /// starts with when `--mist` is not given (the row names a mist that differs from it), and the
 /// scene's level the mist's base stands on (world voxel z: the ruins' first lake's water, else
-/// the hills' base). The default is the outdoor hills': the haze at 1000 and the dawn mist.
+/// the hills' base). The default is the outdoor hills': the haze at 300 and the dawn mist.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Media {
     pub haze_peak: f32,
@@ -86,7 +86,7 @@ impl super::modes::Modes {
     }
 
     /// The `aerial` entry's word: `aerial off`, or the haze at its pick with, under a sky, the
-    /// share of it the sun leaves ([`Self::sun_z`]), `haze x1000 at 0.99`.
+    /// share of it the sun leaves ([`Self::sun_z`]), `haze x300 at 0.99`.
     pub fn aerial_word(&self) -> String {
         let peak = self.media.haze_peak;
         match (self.aerial, self.sun_z()) {
@@ -117,7 +117,7 @@ pub fn next_mist(m: &mut Option<MistPick>) {
 
 /// Appends the lighting row's media words where they differ from the defaults (on at
 /// [`HAZE_PEAK`], with the source's mist), each entry's word: `aerial off, ` while off (the
-/// mist goes with it), else a haze peak that is not [`HAZE_PEAK`] (`haze x300, `) and the mist
+/// mist goes with it), else a haze peak that is not [`HAZE_PEAK`] (`haze x100, `) and the mist
 /// that is not the source's ([`mist_word`]), with its share under a sky at `sun_z`. The
 /// defaults write nothing: the start-up banner has no row to spare.
 pub fn write_media_words(out: &mut String, on: bool, media: &Media, sun_z: Option<f32>) {
@@ -143,7 +143,7 @@ mod tests {
 
     /// With a sky (the outdoor source, the sun fixed 10 degrees up: a share of 0.94), the
     /// lighting row names no medium at the defaults. The menu's `aerial` entry steps `aerial
-    /// off` (the mist goes with it) and `haze x1000 at 0.94`, the `mist` entry `mist off` and
+    /// off` (the mist goes with it) and `haze x300 at 0.94`, the `mist` entry `mist off` and
     /// `mist dawn 30/km 8 m at 0.94`; the row names each step that is not a default.
     #[test]
     fn the_media_entries_name_their_mode() {
@@ -162,7 +162,7 @@ mod tests {
             ("aerial", "aerial off", &["aerial off, "], &["haze", "mist"]),
             (
                 "aerial",
-                "haze x1000 at 0.94",
+                "haze x300 at 0.94",
                 &[],
                 &["haze", "aerial", "mist"],
             ),
@@ -190,7 +190,7 @@ mod tests {
 
     /// The share the sun leaves the media, `exp(-(z / 0.35)^4)`: 1 on the horizon, `exp(-1)`
     /// at 0.35 above and under it, under 1e-6 at 0.7. The defaults at full share (z 0) are haze
-    /// 1000 and 30 per km; at 0.7 the haze is within 1e-3 of physical and the mist under 1e-4
+    /// 300 and 30 per km; at 0.7 the haze is within 1e-3 of physical and the mist under 1e-4
     /// per km.
     #[test]
     fn the_media_follow_the_sun() {
@@ -208,7 +208,7 @@ mod tests {
             Media::default().on(Sky::new(Body::sun(d), Body::moon(d.map(|c| -c))))
         };
         let (dawn, noon) = (sky(0.0), sky(0.7));
-        assert_eq!(dawn.haze, 1000.0);
+        assert_eq!(dawn.haze, 300.0);
         assert_eq!(dawn.mist.density_per_km, 30.0);
         assert!((noon.haze - 1.0).abs() < 1e-3, "{}", noon.haze);
         assert!(
