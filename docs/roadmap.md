@@ -1012,6 +1012,10 @@ against the baked store: no probe or store term takes sun or sky light.
   (**closed 2026-12-05**: a face with no record holds its parents' sky under a cover cap, then a
   graded column horizon, ADR-0103; the streamer loads the near set's light footprint first,
   ADR-0104; the pre-roll's near set at Chebyshev 1), then
+  [Plan 0134](plans/done/0134-the-far-key-horizons-lift-on-stepped-walls.md)
+  (**closed 2026-12-06**: the far key horizon's own-cell rule only where the lift faces up, so
+  walls stepping in plan lose their black lines; the owner's word on the reported wall pending,
+  the distant shimmer to Plan 0033's brief 11b), then
   [Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
   (terrain primitives, ADR-0102 proposed: `GradientNoise` and `Curve` in `svet-world`; Part A
   on main 2026-12-05, the ruins canyon carved by a basin eroded once from the seed, ADR-0110

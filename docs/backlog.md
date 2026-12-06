@@ -138,6 +138,12 @@ videos' first camera path, or when the owner asks for a trailer.
   (approved). The long brief is in the archive.
 - **The target look (overgrown ruins in canyons)** and **vegetation in the far field**: ADR-0090,
   Plans 0114, 0115 and 0116 (approved; 0112 and 0113 closed).
+- **Shimmering dark streaks on distant sunlit walls** (owner, Plan 0134's window, 2026-12-05):
+  the shading normal alternating between faces at pixel scale, sampled anew under FSR 2's
+  jitter, not the far key horizon. Plan 0033's brief 11b, which adds the pose (ruins, seed 1,
+  `--eye 1525.3,-567.2,-88.6,190,-8`, High, scale 1), the window's level-0 hits and a moving
+  camera; the readings are [`logs/0134.md`](plans/logs/0134.md), "Phase 3 window verdict and
+  reading".
 - **A hybrid far field: raster the far LOD as meshes, march near**: Plan 0033's brief 0 and
   ADR-0095 (proposed); leaves with the spike's pick.
 - **Weather thickens the haze**: Plan 0036's Decision, the weather haze (amended 2026-12-02).
@@ -635,8 +641,12 @@ at v0.95.0, 2026-12-04: cell share 0.003142 against 0.003, load1 6.72 at the hol
 anchor's floor moved to 1/16, or noise at the margin; Plan 0124's close read 0.003230 on
 2026-12-05, every other judged entry within): taken by Plan 0035's brief 5g, which re-shoots
 every row `--check` names when it adds the dawn stills (owner, 2026-12-05: a sunrise and a
-misty forest). **Pick up:** the rest with the next re-shoot, before a release tag. Long form in
-the archive.
+misty forest). **Over at Plan 0134's close** (`--check`, 2026-12-06, on main 4efd63bb plus
+0134, load1 5.76 at the hold): `skylight` 0.81 against 0.007, moved by Plan 0134 (the dug
+shaft's stepped wall now lit, as `--key-far ray` lights it; the committed still shows the old
+black wall); `canopy` 0.022, `mist-forest` 0.013, `sunrise` 0.0043 and `hud` 0.030 not
+attributed (the canopy still's trees sit shifted, not a light change). **Pick up:** the rest
+with the next re-shoot, before a release tag. Long form in the archive.
 
 ### Plan 0090 owes a stamp scene and a reading of the key mean's fade-in (2026-11-18)
 
