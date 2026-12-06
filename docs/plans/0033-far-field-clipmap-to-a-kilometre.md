@@ -625,16 +625,17 @@ was never built. The options' text, brief 0 as written and what held under every
   (a per-face record against the column horizon). The speckle and the grain are one function of the voxel and
   its footprint at both levels; the detail shell ends at the far-normal band, far inside `s`; the clip normal is
   the same gradient over cells of 2 voxels and turns with the cell, by hash.
-  - **A-1, the split at the pose (dev, first; no bar).** Four runs of `live/s11f/seam.sh` with the hard-ramp
-    binary beside 11f-3's `b7x-store-keyoff` and `b7x-store-keyoff-skyalways`, frames 305 to 320, `keyoff`,
-    `--far-read seam,305,128,60000 --exposure 0.00214` (the architect queued them behind the owner's window:
-    `live/s11g/sky.sh`, logs `live/s11f/g-*.log`; rerun what is missing): with face normals everywhere
-    (`farface`, `--far-normal 0,0.01`) the rays (`g-rays-face`), the store read by the face's own direction
-    (`g-store-face-skyface`, `--sky-normal face`) and the store's mix (`g-store-face`); and the store by its own
-    direction under the shipped normal (`g-store-skyface`). The table goes to the log. **Stop for the
-    architect** unless `g-rays-face` over `g-store-face-skyface` (one estimate, drawn twice: the rays and the
-    record, both about the face's axis with no lift) is within 0.05 of 1 in both strips: outside it the record is
-    not a faithful face estimate and the cause is elsewhere (the cell's mean over hidden faces, the cap).
+  - **A-1, the face estimate on the stairs (dev, first; rewritten 2026-12-06).** The pose's face runs measured no
+    ray and no record: `--far-normal 0,0.01` puts every in-view chunk in the queue's near band (nothing bakes past
+    the pre-roll: sky record 0 in the strip) and, under the far light history, leaves no pixel a history, so
+    `g-rays-face` is the column prior and the `g-store-face*` runs the no-record chain (the log, "A-1 re-read").
+    No pose run changes `--far-normal`. The split is read on `gpu_sun/slope.rs`'s open stairs instead, on lavapipe,
+    with the five shader files A-2 changed checked out from `dfb7bea0` over the tree and restored after (nothing
+    committed; the rig's look is face normals, no lift, there): the record frame under `SkyNormal::Face` against
+    the rays, per stair and class, and the record frame's default read. **Stop for the architect** unless record
+    over rays under `Face` is within 0.05 of 1 in all four classes (one estimate drawn twice; a guess from the CPU
+    table: treads 0.78 and 0.87 of `pi`, risers a half). The default read's mean over the tip's record is logged
+    (a guess: 0.75 at 1 in 1, 0.84 at 1 in 2).
   - **A-2, the bake draws the frame's ray.** One function, `sky_ray` (`light.wgsl`), serves `bake_round` and
     `sky_visibility_sample`: origin `shadow_origin(p, nf) + g * LIFT` with the origin cell skipped, direction
     `cosine_direction(g, ..)`, open above the horizon by `sky_ray_open`. `g` is the face's 27-count gradient
@@ -659,14 +660,19 @@ was never built. The options' text, brief 0 as written and what held under every
        risers' pixels is each within 3 % of the reference, and the reference within 5 % of `pi (1 + c) / 2` (a
        guess: the gradient is not the slope's normal to the digit). The reference is the same pixels' term from
        the rays alone (`sky_ray_always`, no bake, the ray count at its cap, 64 frames' mean).
-    3. **Shadowed faces (noisy):** the same two ratios within 3 % over the stair's faces under the roof's edge
-       (`stair_world`'s half-plane roof), where the reference reads between 0.1 and 0.6 of the open value.
+    3. **Shadowed faces (noisy; restated 2026-12-06: pixels are picked by place, never by the reference's value):**
+       on the roofed 1 in 1, per class, in bins of 8 voxels (a cell) along the axis across the roof's edge: the
+       record's mean over the whole view is within 3 % of the rays', and each bin's record lies within the range of
+       the rays' means of that bin and its two neighbours, widened by 0.03 of the open value (the record is the
+       rays' profile at the store's footprint: a cell's mean, bilinear). The table goes to the log; a miss stops for
+       the architect (the cap, the column rule under the roof, `g` once an entry), not for two visibilities.
     4. **The flat cases hold (exact as today):** `the_open_floor_reads_pi_under_a_uniform_sky`, the open wall's
        `pi / 2`, the closed boxes' 0, `the_sky_term_switches_without_a_dip`, unchanged and passing.
     5. **At the pose (noisy; the control repeats to 0.2 %):** the store's strip over the `skyalways` strip is
        within 0.03 of 1 in `[s - 128, s)` and in `[s, s + 128)`, with `keyoff` (shadow's fill) and as shipped
        (sunlit). 11f-3's bar 7 is re-read beside it; over 0.05 with `keyoff` it returns to the architect with
-       the table, the rest being the far estimate's own.
+       the table, the rest being the far estimate's own. A pose run counts only where its
+       `far read seam store` rows read the sky by record at 0.99 or more in every strip bin.
     6. **Cost (noisy, one batch against the parent commit; guesses):** the light and temporal slots within 1.03 of
        the control's on the RTX at High and the RENOIR at Portable (no pass, binding or store read is added); the
        bake's ns a sample within 1.05 (2.1 on the RTX in 11f-3's run), else `g` moves to the lister. No VRAM.
@@ -929,6 +935,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-06 | architect | 11 (brief 11f) | The seam read in the code: a hole between the near walk's end and the raster's discard, and one hard radius for cells, normal and light. 11f-1 reads the leaks, 11f-2 closes the hole, 11f-3 dissolves the switch over 128 voxels by the surface cell's hash; exact and in-frame bars. |
 | 2026-12-06 | architect (independent review) | 11 (brief 11f-3) | The dissolve reviewed: the hash turns cells only, by the cell centre's distance; a far record inside `s` reads the store, so the stipple holds one light and no history; the light's source ramps over 128 voxels past `s`; bars for the stipple's tone, the band at rest, the ramp's step and an approach. |
 | 2026-12-06 | architect | 11 (brief 11g, new) | Bar 7's stop read: the sky rays light the slope (lifted, about the shading normal), the record the staircase (per face, mixed by squared components), 1.06 to 1.39 apart on slopes; the bake draws the frame's ray (part A, 3 % bars). The texture edge at `s` is the light's switch, not the cells' (part B: read after A, carried by 11f-3's rule 3). |
+| 2026-12-06 | architect | 11 (brief 11g: A-1, bar 3) | A-1's 3.354 read: the face runs baked nothing and kept no history (`--far-normal 0,0.01`), so they compared the column prior with the no-record chain; the cause stands on the valid runs. A-1 moves to the stairs rig on the parent's shaders; bar 3 picks pixels by place, not by the reference's value; A-2 stands. |
 
 ## Implementation log
 
