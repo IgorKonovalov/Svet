@@ -2,7 +2,7 @@
 
 > **Status:** in-progress (2026-12-05)
 > **Cut 2026-12-04 and 2026-12-06 (architect):** text moved verbatim to [logs/0033.md](logs/0033.md) ("Moved from the
-> plan"); the file before is at `a7fba72b`. The one rewrite (owner, 2026-12-04) follows Phase 13's pick.
+> plan"); the file before is at `a7fba72b`. The one rewrite (owner, 2026-12-04) follows Phase 14, for the raster.
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md) (proposed with
@@ -12,9 +12,9 @@
 > 0083, 0090.
 > **Source:** the owner's outdoor answers (2026-10-22: view range about 1 km with the far-field clipmap; the forest as
 > the scene); his priority of 2026-11-03 (a stable image, no flicker or aliasing); the review of 2026-11-10.
-> **Runs:** Phases 11 to 14 (far stillness, the window's build, the owner's arm window, the lost arm's deletion) run
-> now on brief 0's static skeleton, beside Plan 0129, of which they need nothing. The later render briefs (1b, 4a, 4b,
-> 6, 7, 8a to 8c, 9, 10) run after Plan 0129 and Phase 14. Plan 0035's brief 5a (aerial perspective) runs before them.
+> **Runs:** brief 11e (the far faces' light history at rest), then Phase 14 (the deletions) and brief 14b (the
+> loader's stage), on brief 0's static skeleton. The later render briefs (1b, 4a, 4b, 6, 7, 8a to 8c, 9, 10) run after
+> Plan 0129 and Phase 14, for the raster only. Plan 0035's brief 5a (aerial perspective) runs before them.
 > **Paths:** the names below are the tree's as read on 2026-11-26 (main `69d5ce97`) with Plan 0125's renames
 > (`LodSettings`, `GpuWorldConfig`, `MirrorWindow`). `dev` re-reads them at each brief's start and the tree wins. Plan
 > 0081, named by the re-reads for a hit bit and a binding, was dropped on 2026-12-03: no brief waits for it.
@@ -33,12 +33,12 @@ sphere of 22 *clip chunks* (a chunk of 64³ cells: 12.8, 25.6 and 51.2 m on an e
 directly by the source's `coarse_chunk`, streamed by the clip residency and patched by an overlay of half-rule mips
 where the world was edited. **That world half is built and on main.** The render half draws those cells to 1024 m: the
 primary ray's hit record gains a level, a clip hit reads no baked light, and the key light's far occluder is the column
-map's horizon continued over the levels, with no lighting ray. How the cells are drawn is open: brief 0's spike read the
-marched clipmap (ADR-0028) against the levels rasterised as meshes into a depth prepass (ADR-0095) and found no winner,
-and neither still. **Both stay as flag-selected arms until the owner picks one by eye in a window (Phase 13); first the
-far field is made still under both (Phase 11), and the lost arm is deleted right after the pick (Phase 14).** The
-headless proof is a box 150 m away on a ground plane: absent with the far field off, hit at exactly its face with it on,
-under both arms.
+map's horizon continued over the levels, with no lighting ray. Brief 0's spike read the marched clipmap (ADR-0028)
+against the levels rasterised as meshes into a depth prepass (ADR-0095) and found no winner. **The owner picked the
+raster in a window (Phase 13, 2026-12-06): it draws the far field in every profile, and the march is deleted (Phase
+14).** What the window left open is the far faces' shimmer at High: brief 11e keeps their light history and makes the
+picture at rest the moving one. The headless proof is a box 150 m away on a ground plane: absent with the far field off,
+hit at exactly its face with it on.
 
 ## Context & problem
 
@@ -78,30 +78,16 @@ default: a cell with at least 4 of its 8 children, level by level) and `MipRule:
 voxels); they agree at level 1. The streamer passes the rule to `coarse_chunk` and builds the overlay under it, so cells
 and overlay never disagree. Phase 9 picks the default.
 
-**How the cells reach the frame is Phase 13's pick** ("The render half's direction"). As written (arm A) the mirror gives
-each level a wrapped table window at the tail of the chunk table; a `Uniform` clip chunk is a table entry with no
-record, a `Cells` clip chunk a record and slots from Plan 0028's bins under ADR-0013's reservation, with clip records
-reserved apart from the near ones.
+**The cells reach the frame as meshes** (ADR-0095; the owner's pick, Phase 13): each `Cells` clip chunk is meshed, one
+render pass before the hit pass writes depth and a record, and the near march ends at the raster depth. The text below
+that names `far_walk.wgsl`, clip records or a walk that takes the far field is the march's, as written before the pick;
+"Briefs 1b to 8 on the raster" says how each brief reads, and the one rewrite after Phase 14 folds it in.
 
-**The level rule, and who takes it.** A walk that takes the far field picks its level at a point `p` as the larger of
-the ray's level so far and the level of `|p - origin|`, coarser on an absent chunk, with the dithered band, a per-level
-bound of non-empty chunks a ray may leave early through, the level in the hit flags and a clip normal mode. `march(o, d,
-t_limit, cutaway)` has no lighting argument: "takes the far field" and the level origin are two walk-scope variables the
-caller sets around its `march`, left at "no far field" by every other caller. **Only the hit pass sets them** (owner,
-2026-11-26):
-
-| caller | far field | level origin |
-|---|---|---|
-| primary ray (cube look) | yes | the camera |
-| key light (the directional sample) | no ray: the column horizon over the levels (Phase 6) | |
-| sky ray, the per-pixel sources' pair | no | as today |
-| the bake's rays (`bake_source()`, on the bake thread over `Shadow`) | no: level 0 only; no clip table, record or slot enters `Shadow` | the job's chunk |
-| probe rays (`probe_update.wgsl`) | no: today's walk | as today |
-| translucent walk, glass reflection | no | as today |
-| field look (`field_march`) | no: the far field is off under it | as today |
-
-With no clip levels, or for a caller that does not take them, the walk is today's and every existing golden holds its
-floor.
+**Who sees the far field.** Only the primary ray (the cube look): the raster's depth and record end its near march. The
+key light takes the column horizon over the levels (Phase 6), with no ray. The sky ray, the per-pixel sources' pair, the
+bake's rays (level 0 only; nothing of the far field enters `Shadow`), the probe rays, the translucent walk, the glass
+reflection and the field look take none. With the far field off the frame is today's and every existing golden holds its
+floor. The march's level rule and its table of callers are in the log.
 
 **Absent is sky** (Plan 0032 Phase 10; ADR-0027's Outcome). An absent chunk sends the walk one level coarser at the same
 point: a level holds its whole ball, so a missing finer chunk shows the coarser cell and never a hole. At the coarsest
@@ -139,9 +125,9 @@ flowchart LR
         E[edit result\ntouched chunks] --> O[edit overlay\nhalf-rule mips] --> W
         W --> C[(World: full chunks,\nclip chunks per level)]
     end
-    subgraph render [svet-render, Phase 13 picks the arm]
-        C --> M[mirror sync\nnear window + level tables\narm A: records and bricks\narm B: quads]
-        M --> H[hit pass\narm A: far_walk.wgsl\narm B: raster depth bounds the march]
+    subgraph render [svet-render, the raster arm]
+        C --> M[mirror sync\nnear window + level tables\nquads per clip chunk]
+        M --> H[hit pass\nraster depth bounds the march]
         C --> T[level column tiles] --> K[key_horizon.wgsl\n7 more steps over the levels]
         H -.level 0 only.-> B[bake and probe rays\ntoday's walk]
     end
@@ -189,10 +175,12 @@ The phases run as **briefs**, each one commit and one log row:
 |---|---|---|---|
 | 1a, 2a, 2a', 2a'', 2b, 2c, 3, 5 | the world half | done | |
 | 0 | the spike (2026-12-01) | "The render half's direction" | `gpu_far_field`, `gpu_bake`; runs under the lock |
-| 11a to 11d | Phase 11: the stillness split, then its levers, both arms | its bars | `gpu_far_field`; readings under the lock |
-| 12 | Phase 12: the canyon, the live arm switch, the reach on screen | its bars | quick, `gpu_far_field` |
-| 13 | Phase 13: the owner's arm window (human) | the pick | |
-| 14 | Phase 14: the lost arm deleted | its bars | `gpu_far_field`, `gpu_bake` |
+| 11a to 11d | Phase 11: the stillness split, then its levers, both arms | done | |
+| 12 | Phase 12: the canyon, the live arm switch, the reach on screen | done | |
+| 13 | Phase 13: the owner's arm window (human) | done: raster | |
+| 11e | Phase 11: the far faces' light history at rest, a reading then one of two arms | its bars | `gpu_far_field`; readings under the lock |
+| 14 | Phase 14: the march, the `plane` filter and the fade's hook deleted | its bars | `gpu_far_field`, `gpu_bake`, `gpu_color_golden` |
+| 14b | the far field's generation as a start-up stage | its bars | quick |
 | 1b | Phase 1, render half | bars 1, 2, 3 and 6, the `Shadow` bar | `gpu_far_field`, `gpu_bake` |
 | 4a | Phase 4, mirror: three windows, scrolling, clip records, the sync order, slot images from the workers, `clip_switch` live | bars 2 and 6 | `gpu_mirror_tiers` |
 | 4b | Phase 4, walk: the band, the bounds, the far limit, the clip normals, the `levels` view | bars 1, 3, 4 and 5 | `gpu_far_field` |
@@ -203,8 +191,7 @@ The phases run as **briefs**, each one commit and one log row:
 | 8c | Phase 8 bars 5 and 6: the forest under a low sun | readings | runs under the lock |
 | 9, 10 | as written | | |
 
-The briefs run in the table's order. Briefs 1b to 7 are written for arm A; the table under "The render half's
-direction" says how each reads if Phase 13 picks arm B.
+The briefs run in the table's order. Briefs 1b to 8 are built for the raster only ("Briefs 1b to 8 on the raster").
 
 **Goldens.** Every golden this plan adds is blessed on lavapipe at 320 x 180 under the harness's floor: at most 0.1 % of
 pixels differ by more than 2/255. Every existing golden holds that floor with the far field off, and each render brief's
@@ -291,6 +278,11 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
      `far_field_default.png`, the same view at `r_full` 16 and `r_clip` 22, is born `#[ignore = "soak"]` (minutes, a
      guess).
   6. With no clip levels every existing golden holds its floor and Plan 0015's skip-equality test still holds.
+  7. **The window's out-of-reach pose** (brief 4a; `live/verdicts/raster-out-of-reach-hud.png`): under `--source ruins`
+     at seed 1, after a flight from the spawn to x -271.7, y 1412.4, z 1382.3 voxels (chunk -5, 22, 21; noon, `r_full`
+     16) and `--settle-far`, the frame's far hits equal, on at least 99 % of the far pixels, those of a run whose levels
+     are placed around that eye, and no pixel under the horizon is a miss in one and a hit in the other (the black voids
+     of Phase 13). The banner's `static` and `out of reach` words are gone.
 
 ### Phase 6: The key light over the far field is the column map's horizon (brief 6)
 - **Owner skill:** dev
@@ -391,6 +383,9 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
      under one of its own steps, the streaming timers, the fallback pixels); the horizon view's hit and light passes on
      both adapters; the forest under a low sun; whether far tree shadows survive. The rewrite restates the hit pass's
      line as a ratio to the control (brief 0 read the 3.0 ms line missed with no far field) and the far-tree arms.
+     **A longer reach** (owner, 2026-12-06: "even further if we can"; brief 8b): larger radii and a fourth level are
+     costed for every profile on the raster's pool, VRAM and the far raster's time per step against the control, and go
+     to Phase 9 as the owner's pick. No bar.
 
 ### Phase 9: The owner's windowed outdoor flight
 - **Owner skill:** human
@@ -426,183 +421,186 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
   10 s on lavapipe is `#[ignore = "soak"]` and passes once by name. A test for a mechanism the window dropped is not
   written, and the log names it.
 
-## The render half's direction (architect, 2026-12-01, the owner's go)
+## The render half's direction (architect, 2026-12-01, the owner's go; the pick, 2026-12-06)
 
-Read at main `8464f8ac` (the world half merged) against the backlog's "A hybrid far field" (the owner's agreed direction
-of 2026-11-20), "A beam prepass" and "Distant trees that do not wobble". Where this section and Phases 1 to 10 disagree,
-this wins. **The render half opens with brief 0, a spike that measures the two ways of drawing the clip levels before
-either is built in full.** ADR-0095 (proposed) records the hybrid for the case the spike confirms it.
+Where this section and Phases 1 to 10 disagree, this wins. The render half opened with brief 0, a spike of the two ways
+of drawing the clip levels: **A, the marched clipmap** (ADR-0028's render clauses), and **B, the hybrid** (ADR-0095: the
+levels meshed and rasterised into a depth prepass that bounds the near march). The arms agreed on 100 % of the far
+pixels, stillness tied and time split by pose; the owner picked B in Phase 13. A beam prepass over marched levels (C)
+was never built. The options' text, brief 0 as written and what held under every option are in the log.
 
-### What is the same under every option
+- **The world's far field does not change with the draw.** Plan 0116's far copies and Plan 0115's blobs write cells into
+  the clip chunks. A far tree beyond `s_1` is its envelope's cells, drawn as cubes; the 15 to 60 m wobble of the
+  "distant trees" entry lies inside the near field, its arm is Phase 9's flight at `r_full` 10, and no stand-in for that
+  band is built here (owner, 2026-11-26).
+- **The key light and the hit record.** Phase 6's level tiles are built from the clip chunks' cells on the CPU. Every
+  pass after the hit pass reads the hit record and nothing else of the far field.
+- **Determinism.** `svet-world` does not change. A mesh is a pure function of one clip chunk's cells; a CPU test pins
+  its hash on `PlaneBoxSource`.
+- **Brief 0's skeleton** (`ab01cc36` to `a8e4932e`) is static: the levels are generated around the spawn before the
+  first frame, with no streamer, behind `--far-draw` (the row `build.far_draw`, `Rebuild`).
 
-- **The world's far field.** Plan 0116's far copies and Plan 0115's blobs write cells into the clip chunks; what draws
-  the cells does not change what is in them. A far tree beyond `s_1` is its envelope's cells, drawn as cubes. The 15 to
-  60 m wobble of the "distant trees" entry lies inside the near field under every option; the plan's arm for it is Phase
-  9's flight at `r_full` 10, and no raster or cached stand-in for that band is built here (owner, 2026-11-26).
-- **The key light and the hit record.** Phase 6's level tiles are built from the clip chunks' cells on the CPU, not from
-  what the frame drew. Every pass after the hit pass reads the hit record and nothing else of the far field, so the
-  frame after the hit buffer is the same code under both options.
-- **Determinism.** `svet-world` changes under no option. A mesh is a pure function of one clip chunk's cells; a CPU test
-  pins its hash on `PlaneBoxSource`.
-
-### The options, and brief 0 as read
-
-**A, the marched clipmap** (ADR-0028's render clauses): one representation, any ray may opt in, the absent-chunk
-fallback is free; its cost is steps. **B, the hybrid** (ADR-0095): each `Cells` clip chunk is meshed, one render pass
-before the hit pass writes depth and a record, and the near march ends at the raster depth; a second representation, a
-level switch per clip chunk, and no far field for a secondary ray unless the bricks stay (answer 8). **C, a beam prepass
-over the marched levels**, is the lever if the picked march's steps cost too much; not built. The options' full text and
-brief 0 as written are in the readings log ("Moved from the plan, 2026-12-05").
-
-**Brief 0 is done** (`ab01cc36` to `a8e4932e`; its readings are in the log). Both arms stand on one static skeleton:
-the clip levels generated around the spawn before the first frame, no streamer; `--far-draw off|march|raster` (the row
-`build.far_draw`, `Rebuild`), the banner reading `far field <arm>`; both arms' buffers placed in every far-field run.
-The arms agree on 100 % of the far pixels, stillness ties, time splits by pose, and neither was still (Phase 11).
-
-### Phase 11: The far field is still, under both arms (briefs 11a to 11d)
+### Phase 11: The far field is still (briefs 11a to 11e)
 - **Owner skill:** dev
-- **What:** the far pixels' still change split into its sources (11a and 11b, done), then the two levers the split
-  named: the colour speckle's footprint fade (11c) and a filtered normal for hits under a pixel (11d). It is the
-  window's precondition: a far field that shimmers decides nothing.
+- **What:** the far pixels' still change split into its sources (11a, 11b), the speckle's footprint fade (11c) and a
+  filtered normal (11d), all done; then 11e, the window's lead: the far faces keep their light history and look at rest
+  as they do in motion.
 - **Reading rules, for every comparison from here on:** a far region is taken by distance (`switch_t`), one mask for
-  both arms; it judges only above 1000 pixels a frame; one cell is run three times and that spread is the margin; a time
+  every run; it judges only above 1000 pixels a frame; one cell is run three times and that spread is the margin; a time
   is a ratio to the control of its batch. Runs are on the RTX 3080 Laptop at `--profile high` (the window's machine and
   profile), from `vista` and the forest pose at noon and `--sun 10,270`; the RENOIR at Portable is recorded.
-- **Briefs 11a and 11b, done** (tables in the log). `--far-read` sits behind the `far-read` feature with its `split`,
-  `residual` and `normals` readings. The jitter carries the share. The clip normal (the 3x3x3 occupancy gradient of the
-  hit's level, one path for both draws, the face a reading hook) takes RTX vista noon from 28.1 to 19.3 %. Left at noon
-  at High: the colour speckle (held: 10.7 %), the lighting resolution, the normal's remainder. Nothing is unnamed.
-- **Brief 11c, the speckle's footprint fade** (ruling 1 of answer 11). In `color.wgsl` the speckle's amplitude is
-  multiplied by `smoothstep(1, 3, px)`, `px` the output pixels a voxel spans at the hit, so a voxel under a pixel takes
-  the layer's mean, factor 1: what a colour mip would hold, with no store. It applies at every hit, window and clip, on
-  every profile. No setting; a reading hook beside `farface` turns it off for the split and the window. Drift and grain
-  are untouched. `live/11b-speckle-fade.diff` is the form 11b read. The goldens it moves are re-blessed on lavapipe.
-- **Brief 11d, a filtered normal where a voxel is under the far normal's band** (ruling 3; exploration, no line). The
-  owner's streaks (Plan 0134's verdict) are window hits whose normal alternates at the pixel scale, and a point sample a
-  cell gave blotches. Two arms behind one `Live` row `look.far_filter` (`off|plane|occupancy`), with a `Look` menu entry
-  and a banner word: `plane`, the normal of the plane through the hit record's neighbours (hits within 2 pixels at a like
-  depth), one path for window and clip hits and both draws; `occupancy`, the 27-count gradient over cells of `2^m` voxels
-  spanning 2 pixels, a cell's occupancy the solid share of its 8 children in the mirror's mip (a box, not a point). Each
-  blends in across `look.far_normal`'s band and leaves a hit above the band alone. dev reads the tree first (what the
-  pass can read of its neighbours, what the mirror holds of a full chunk's mips); an arm the tree cannot serve is logged
-  with the reason and not built. Every profile stays `off` until Phase 13. A guess: 250 lines, 120 of them WGSL.
-- **Files touched:** `shaders/{color,hit,hitrec,shade,far_walk}.wgsl` (the tree wins), `settings.rs` and the hooks,
-  `apps/flythrough/src/run/far_read.rs`, `toggles/`, `hud/modes.rs`, `tests/{gpu_far_field,gpu_color_golden}.rs`, the
-  moved goldens, `docs/flythrough.md`, `docs/plans/logs/0033.md`.
+- **Briefs 11a to 11d, done** (tables in the log; 11c's and 11d's text as written is under "Moved from the plan,
+  2026-12-06: the window's amendment"). `--far-read` sits behind the `far-read` feature. The jitter carries the share.
+  The clip normal (the 3x3x3 occupancy gradient of the hit's level, the face a reading hook) took RTX vista noon from
+  28.1 to 19.3 %. 11c: in `color.wgsl` the speckle's amplitude fades by the pixels a voxel spans, at every hit and
+  profile; it met the stillness line at every cell and is kept (answer 12). 11d: `plane` behind `look.far_filter`, off
+  in every profile, unpicked: Phase 14 deletes it.
+- **Brief 11e, the far faces' light history at rest** (the window's lead; the code reading is the log's "Owner window
+  lead", the in-window check that contradicts it is in "Phase 13"). `light history far` (`Lighting::light_history_far`:
+  a lighting pixel at far weight 1 keeps its history) ended the shimmer at High's half lighting resolution. At a still
+  camera the far faces went dark and dotted in 20 to 30 frames, and the menu's `filter` off made them better, where the
+  reading predicted no change. Raster only, two commits:
+  - **11e-1, the reading.** A flag `--light-history-far on|off` (headless has only `gpu_wobble`'s `hfar` token). At the
+    mesa pose (`--source ruins --seed 1 --eye 1525.3,-567.2,-88.6,190,-8 --profile high --far-draw raster`, 2530 x 1378,
+    `--settled-start`, 160 frames): the log's five runs, the reference (lighting full, history off) and the control
+    (High as shipped). Per run: the far region's changed share (`--far-read still,120`, still and `--pan 0.05`, as 11d
+    read it), its mean linear luminance and its high-pass energy (the mean absolute difference from a 3-pixel blur) at
+    frame 150, the GPU frame and the light slot. For runs 1 and 2, a difference image and the changed pixels split by
+    age (under and from `VARIANCE_AGE`) and by variance (zero or not): where the a-trous filter still acts at rest, and
+    whether it darkens. `hfar` at Plan 0098's turn, where the arm left W2 at 35.21 %, is read once. Two drifts are
+    fixed: `history_agrees`' comment (the code returns before the position test), and `key_from_store`'s no-history
+    clause reads bit 2, so a near face casts no key ray whose mean is never shown.
+  - **11e-2, the fix:** one of two arms, each first behind a `LightHooks` bit so one batch reads both; the loser and
+    both bits leave in this commit. **(A)** In `atrous.wgsl` `variance`, a pixel at far weight 1 under history bit 2
+    takes the 7 x 7 spatial estimate at every age: the filter stays open on a still input. **(B)** Such a pixel skips
+    the a-trous filter and shows its own temporal mean. The picked arm becomes `light history far`'s behaviour, and the
+    setting turns on in the profiles whose lighting is at half resolution (High; the tree wins). The goldens it moves
+    are re-blessed on lavapipe and named.
+  - **Plan 0133's Phase 6 lists this arm to go** (`light_history_far`, the history block, `history_agrees`,
+    `light_history_at`). If the pick meets its bars the far band's history stays and ADR-0109 takes the exception:
+    answer 12's open question.
+- **Files touched:** `shaders/{atrous,temporal,shade}.wgsl` (the tree wins), `settings.rs` and the hooks,
+  `apps/flythrough/src/cli/`, `run/far_read.rs`, `tests/gpu_far_field.rs`, the moved goldens, `docs/flythrough.md`,
+  `docs/plans/logs/0033.md`.
 - **Done when** (bar 1, the still camera's bit-equal far hits, passed in 11b):
-  2. **The stillness line** (noisy; 11c's bar, read at its tip with `far_filter` off; not re-stated, ruling 4): with the
-     camera still, at every pose and sun above and under each arm, every far region's changed share is at most the larger
-     of twice level 0's share in the same run and level 0's share at the low sun from the same pose in the same batch.
-     The read form met it at every RTX cell (vista noon 10.63 against 11.03).
-  3. 11c, `a_voxel_under_a_pixel_takes_the_speckles_mean` (`gpu_color_golden.rs`, about 5 s on lavapipe, an estimate):
-     on a flat floor of one speckled material in the albedo view, a pixel whose voxel spans at most 1 pixel is the
-     material's albedo within 1/255, and the rows whose voxels span 3 pixels or more are bit-equal to the hook's frame.
-  4. 11c's log: the split's `base`, `color`, `light-full` and `normal` rows at the four RTX cells and the RENOIR's
-     vista, both draws; `composite` as a ratio to the hook's run; each re-blessed golden named with its difference
-     image and the pixels a voxel spans in it. Every other golden holds with the far field off (11c and 11d).
-  5. 11d, `the_far_filter_entry_names_its_mode` (beside the banner tests, CPU, under 1 s): three activations find the
-     banner's word `plane`, `occupancy`, `off` in turn; and one `gpu_far_field.rs` case (about 10 s, an estimate): at a
-     pose whose every voxel spans more than the band, each arm's frame is bit-equal to `off`'s.
-  6. 11d's log: `--far-read normals` per arm at the ruins pose of Plan 0134's verdict (still and `--pan 0.05`), `vista`
-     and the forest pose; the hit pass and the GPU frame as ratios to `off`; per arm a still and the 64-frame difference
-     image under `target/far-11d/`, and one sheet of the ruins stills; Phase 1's bars 1 to 3 read under each arm.
-  7. **Stop, 11c only:** a cell misses the line by more than 1 point (the read form met every cell, so the brief
-     differs from it). A miss within 1 point is logged with the split and goes to the window as a reading. 11d has no
-     stop: an arm that reads blotchy is logged with its still and goes to the window, and Phase 12 starts.
+  2. **The stillness line** (noisy; met by 11c at every RTX cell, vista noon 10.63 against 11.03): with the camera
+     still, every far region's changed share is at most the larger of twice level 0's share in the same run and level
+     0's share at the low sun from the same pose in the same batch.
+  3. 11e-1: `the_light_history_far_flag_parses` (CPU, under 1 s); the log holds the seven runs' table, the split of runs
+     1 and 2 and the images under `target/far-11e/`.
+  4. **11e's bars** (noisy; one batch on the RTX at High under the lock, the control and the reference run three times,
+     their spread the margin). (a) The far region's changed share at the mesa pose, still and at `--pan 0.05`, is at
+     most the reference's. (b) The GPU frame is at most 1.10 of the control's (the architect's line, a guess) and under
+     the reference's; the light slot is recorded. (c) No darkening: at rest the far region's mean luminance is within 2
+     % of the same arm's panning frame, and its high-pass energy at most 1.2 times the panning frame's (the lead's
+     stills read equal means at 1.8 times the contrast, so the mean alone passes on the dotted picture).
+  5. **The pick:** the arm that meets (a) to (c); if both do, the one whose (c) is nearer the panning frame, B on a tie
+     (it skips work). If neither does, stop for the architect: full lighting at High is the fallback (the window read 45
+     ms of GPU at native, 22.6 fps), and it is the owner's question.
+  6. `a_far_face_at_rest_keeps_the_open_filters_picture` (`gpu_far_field.rs`, about 15 s on lavapipe, an estimate; over
+     10 s it is born `#[ignore = "soak"]` beside a smaller gated variant): on a stepped slope past the far normal's band
+     with the history on and a still camera, the far region's high-pass energy at frame 40 is at most 1.2 times its
+     value at frame 3 (every age under `VARIANCE_AGE`), and with the history off the frame is bit-equal to the one
+     before the brief.
+  7. Phase 1's bars 1 to 3 hold; every golden not named as moved holds.
 
-### Phase 12: What the window needs: the canyon, a live arm switch, the reach (brief 12)
+### Phase 12: What the window needed: the canyon, a live arm switch, the reach (brief 12, done)
 - **Owner skill:** dev
-- **What:** the far field under `--source ruins`, the arm switched in the window without a restart, and how far the
-  static levels reach shown on screen.
-- **The canyon.** `--far-draw` places the levels under `--source ruins` as it does outdoors (the source implements
-  `coarse_chunk`; `apps/ruins/tests/far_field.rs`), over the height its relief needs.
-- **The switch.** A `Press::Menu` entry (group `Look`) cycles `march`, `raster`, `off` with no rebuild (both arms'
-  buffers are placed already); the banner's word is its `get`.
-- **The reach.** The levels are placed once around the spawn, so every level's guarantee holds only within a reach of
-  that centre (the least, over the levels, of the placement's half-edge less the next switch distance; dev reads it from
-  the tree). Levels 1 and 2 are placed wide enough for a reach of 100 m, the VRAM that adds is logged, and the banner
-  reads `far field march, static, reach 100 m` and `out of reach` beyond it. Brief 4a removes this with the placement.
-- **Files touched:** `apps/flythrough/src/setup.rs`, `run/far.rs`, `toggles/`, `hud/modes.rs`, `docs/flythrough.md`,
-  `apps/flythrough/tests/gpu_far_field.rs`, `docs/plans/logs/0033.md`.
-- **Done when:**
-  1. `the_far_field_banner_names_the_arm` (beside the fly-through's banner tests, CPU, under 1 s): three activations of
-     the entry find the banner naming `far field raster`, `far field off`, `far field march` in turn, each from its
-     activation; with the eye past the reach the line ends `out of reach`. Plan 0080's entry tests pass.
-  2. `the_canyon_has_a_far_field_under_both_arms` (`gpu_far_field.rs`, about 15 s, an estimate): from a pose in the
-     ruins scene at small radii, a pixel that misses with the far field off is a hit of level 1 or more under each arm,
-     and the arms' `t` agree within one cell of the level on at least 99 % of the far pixels.
-  3. The log names headless stills at `--profile high`, saved under `target/`: the canyon pose and `vista` under `off`,
-     `march` and `raster`, and says per still whether a black band lies between the far terrain and the sky.
+- **What:** the far field under `--source ruins`, the arm switched in the window without a restart, and the static
+  levels' reach on screen. The phase as written is in the log.
+- **What stands:** the ruins source's `coarse_chunk` and its levels over the canyon's heights; the menu's `far field`
+  entry (group `Look`); the static placement's radii 28, 24, 22 at High for a reach of 1024 voxels from the spawn, the
+  banner's `static, reach 100 m` and `out of reach` (brief 4a removes both with the placement).
+- **Files touched:** `apps/flythrough/src/setup.rs`, `run/far.rs`, `toggles/`, `hud/modes.rs`,
+  `apps/flythrough/tests/gpu_far_field.rs`.
+- **Done when** (met; the log has the readings): `the_far_field_banner_names_the_arm` (CPU) and
+  `the_canyon_has_a_far_field_under_both_arms` (`gpu_far_field.rs`: the arms' `t` agree within a cell on 99.83 % of the
+  far pixels) pass; the stills are under `target/far-p12/`.
 
-### Phase 13: The owner picks the arm in a window
+### Phase 13: The owner picked the arm in a window (done, 2026-12-06)
 - **Owner skill:** human
-- **What:** the owner picks the arm that draws the far field, by eye, on the dev box (RTX 3080 Laptop, Linux) at
-  `--profile high`, with his reference photos beside the window: `docs/references/local/canyon/` and
-  `docs/references/local/haze/`.
-- **The session:** the canyon (`--source ruins`) and the outdoor `vista` and forest poses, at noon and at `--sun
-  10,270`, aerial as the tree has it, banner visible. Standing still he flips the arm (the arms agree per pixel, so a
-  still view differs only by what moves). Flying slow and fast inside the reach he watches the level edges: per pixel
-  under the march, per clip chunk under the raster. On the canyon he looks for the black void band at the far horizon
-  under `off`, `march` and `raster`. At Plan 0134's mesa pose, still and on a slow pan, he cycles `far_filter` and flips
-  the speckle fade's hook. Phase 11's tables and sheet and Phase 12's stills are at hand.
-- **Not seen here, by construction:** streaming, edits (the raster's re-mesh under a dig), the band, the clip normal
-  modes and the far key light. They are built for the picked arm only, and Phase 9 judges them.
+- **What:** the owner's window on the dev box (RTX 3080 Laptop, Linux, `--profile high`, 2530 x 1378 native): the
+  canyon, its overlook, Plan 0134's mesa, the hills and the forest at a low sun. His words, the session's notes and the
+  stills (`live/verdicts/`) are in the log ("Phase 13: the owner's window").
+- **The verdicts:**
+  1. **The arm is the raster.** Near quality is the same under `off`, `march` and `raster`, and the raster drew the
+     furthest. Answer 8 again: raster in every profile, the march deleted ("yes").
+  2. **`far_filter plane` goes:** it "doesn't change situation with shimmer, what is better for performance is right"
+     (the hit slot at 1.05 to 1.10 of `off`'s, 11d's log); "plane fine" on the hills.
+  3. **The speckle fade stays, its hook goes:** "not much of a change really", then kept (through the orchestrator).
+  4. **Full lighting at High stops the shimmer** at 22.6 fps (GPU 45 ms, light 6.93 ms): the fallback, not the pick.
+  5. **The lead:** `light history far` stops the shimmer too; moving, the picture is good; stopped, it goes dark and
+     dotted. Far faces at rest should look like the moving picture: yes. Brief 11e.
+  6. **The loader** sits at 100 % for 5 to 7 s while the levels generate (brief 14b). **Past the reach** the static
+     levels leave black voids (brief 4a's bar 7, at his pose). **He wants a reach past 100 m** (Budgets; brief 8b's
+     costing).
+  7. **Not judged here:** the void band per arm (run 2: "no significant difference"), the reference photos. The hills at
+     a low sun under the raster are a README image after the merge, and the near slopes' dotted rows under full lighting
+     are logged: both are in `docs/backlog.md`.
 - **Files touched:** this plan's log.
-- **Done when:** the readings log holds the owner's words on: the arm, `march` or `raster`; if `raster`, answer 8 again
-  (raster in every profile, recommended, so the march is deleted; or Rich keeps the bricks and the march stays as its
-  path); the normal's filter (`off`, `plane` or `occupancy`); the speckle fade and High's half lighting resolution, kept
-  or not (answer 11); the void band, per arm and with the far field off; whether the far field is still enough; and what
-  the photos show that neither arm does, noted for Plan 0035. "Neither" is a stop for the architect.
+- **Done when** (met): the readings log holds the owner's words on the arm, answer 8, the normal's filter, the speckle
+  fade, High's lighting resolution and whether the far field is still enough.
 
-### Phase 14: The lost arm is deleted
+### Phase 14: The march, the `plane` filter and the fade's hook are deleted
 - **Owner skill:** dev
-- **What:** the unpicked arm leaves whole in the first commit after the pick (the owner's rule of 2026-12-04), before
-  any later brief builds on the skeleton. The architect then marks ADR-0095 and runs the one rewrite.
-- **If the raster lost:** `far_mesh.rs`, `shaders/far_raster.wgsl`, the raster pass, its targets and pipeline in
-  `frame/far_field.rs`, the mesh pool in `gpu_world/far.rs`, the raster record's adoption in `hit.wgsl`. An estimate
-  from the files' code lines at `a8e4932e`: about 750 lines out, 70 of them WGSL; 125 MB of pool and targets.
-- **If the march lost** (answer 8 withdrawn): `shaders/far_walk.wgsl`, its hooks in `walk.wgsl` and `field_walk.wgsl`,
-  the clip records and slots in `gpu_world/far.rs`. About 400 lines out, 220 of them WGSL; 180 MB. With answer 8 kept,
-  nothing of the march goes and the log says so: that cost is put to the owner in Phase 13.
-- **Either way:** `build.far_draw` and `--far-draw` drop to `on|off`, the menu entry with them; `--far-read`'s `agree`
-  and `split` readings go, and `still` stays behind its feature for Phases 7 and 10. The unpicked `far_filter` arms go
-  (the row too, if one arm or none is left); the speckle fade's hook goes, and the fade with it if the owner drops it.
-- **Files touched:** the files above, `apps/flythrough/src/run/far.rs`, `cli/`, the settings row, `docs/flythrough.md`.
-- **Done when:** no name of the lost arm is left in `crates/` or `apps/` (`far_raster`, `FarMesh` and `MeshPool`, or
-  `far_walk`; a grep in the log); the log holds `node scripts/check-budgets.mjs`'s counts before and after and the net
-  lines against the estimate above; Phase 1's bars 1 to 3 and Phase 11's bar 1 pass under the picked arm (`gpu_far_field`,
-  `gpu_bake`); every existing golden holds with the far field off.
+- **What:** everything the window did not pick leaves in one phase after brief 11e, before any later brief builds on the
+  skeleton, and the over-cap state ends. The architect then marks ADR-0095 (answer 8's Rich clause withdrawn) and runs
+  the one rewrite.
+- **The march:** `shaders/far_walk.wgsl`, its hooks in `walk.wgsl` and `field_walk.wgsl`, the clip records, slots and
+  level tables the march alone reads in `gpu_world/far.rs`, `upload_far`'s march half. An estimate from the files at
+  `a8e4932e`: about 400 lines out, 220 of them WGSL; 374.5 MiB on the canyon at High (Phase 12).
+- **Its switches:** `build.far_draw` and `--far-draw` drop to `on|off`, the menu's `far field` entry and the banner's
+  words with them; `--far-read`'s `agree` and `split` readings go, and `still` stays behind its feature for Phases 7 and
+  10.
+- **The `plane` filter, whole:** the row `look.far_filter` and `FarFilter`, the `far filter` pass in `composite.wgsl`,
+  its menu entry and banner word, `--far-read`'s `plane` source and value, its two tests. About 250 lines (11d's guess).
+- **The fade's hook:** `LightHooks::speckle_full` and `--light-hooks specklefull`; the fade stays.
+  `a_voxel_under_a_pixel_takes_the_speckles_mean` keeps its first half, and its second reads the rows whose voxels span
+  3 pixels or more against the material's two speckle extremes within 1/255 (the tree wins on the form).
+- **What 11e left:** `far_light_wide` (Plan 0098's unpicked arm) if 11e's arm is a default; if 11e stopped, nothing of
+  the light history is touched here.
+- **Files touched:** the files above, `apps/flythrough/src/run/far.rs`, `run/far_read.rs`, `cli/`, `toggles/`,
+  `hud/modes.rs`, the settings rows, `tests/{gpu_far_field,gpu_color_golden}.rs`, `docs/flythrough.md`.
+- **Done when:** no name of the deleted code is left in `crates/` or `apps/` (`far_walk`, `FarFilter`, `far_filter`,
+  `speckle_full`, `specklefull`; a grep in the log); `node scripts/check-budgets.mjs` exits 0, or the log names each cap
+  still over with its count, for the close's raise (five were over at `a3bb7ecd`); the log holds the counts before and
+  after and the net lines against the estimates; Phase 1's bars 1 to 3, Phase 11's bar 1 and Phase 12's bar 2 (as a hit
+  of level 1 or more under the raster) pass (`gpu_far_field`, `gpu_bake`); every existing golden holds with the far
+  field off. The lane may merge into main from here.
 
-### Briefs 1b, 4a, 4b, 6 and 7 under each outcome
+### Brief 14b: The far field's generation is a start-up stage
+- **Owner skill:** dev
+- **What:** the loading bar counts the far levels' generation and meshing, so it no longer sits at 100 % while they run.
+  After Phase 14 and the lane's merge of main (Plan 0129's `svet_runtime::startup`).
+- **Mechanism:** a stage in `svet_runtime::startup::Stage`'s list when the far field is on, between the near residency
+  and the pre-roll, whose units are the placement's clip chunks generated and meshed; the fly-through's `generate_far`
+  and `upload_far` report into it. Brief 4a keeps the stage when the levels stream: its units are the levels' first
+  balls.
+- **Files touched:** `crates/svet-runtime/src/startup.rs`, `apps/flythrough/src/{setup.rs,run/loading.rs,run/far.rs}`
+  (the tree wins), `docs/plans/logs/0033.md`.
+- **Done when:** `the_far_stage_is_listed_and_counted` (`svet-runtime`, CPU, under 1 s): with the far field on the list
+  holds the stage and the progress is under 1 until its last unit is set; with it off the list is today's. A headless
+  canyon run at High prints the stage's time beside the others, and the log holds the bar's value against time: its last
+  value before the first world frame is shown for at most 0.5 s (noisy; a property of one run, read three times).
 
-| brief | A picked | B picked |
-|---|---|---|
-| 1b | as written; brief 0's skeleton is its commit, arm B's files removed | as written for the skeleton; no clip record or slot is built; brief 0's mesher, pool and pass are its commit; bars 1 to 3 and 6 read on the raster record; `far_field.draw` stays |
-| 4a | as written | the vertex pool in place of the clip records and slots: bins, ADR-0013's reservation, three scrolling level windows whose entries name a clip chunk's quad range; a `Cells` clip chunk meshed on the worker that generated it beside its slot image, re-meshed at an overlay patch; the sync order as written; `clip_switch` live |
-| 4b | as written: the band, the bounds, the far limit, the clip normals, the `levels` view | the ring rule per clip chunk (a level's chunk is drawn where the finer level's ball does not guarantee it: the same `s_k`, by chunk), the far limit as the far clip plane, frustum culling per clip chunk, the `levels` view from the record; the clip normal is the face (`gradient` is not built; a smoothed vertex normal is the lever if Phase 9 asks); the band is replaced by the ring's edge, and a per-chunk fade is a lever brief 7 reads, not built first |
-| 6 | as written | as written: the level tiles from the clip chunks' cells, the horizon's 7 more steps; the tiles are written from the `ClipChunk` when its mesh is uploaded, not from a record |
-| 7 | as written | as written with the arms renamed: the ring's hard edge against a per-chunk fade; MSAA 4x on the prepass against none; the `gradient` arm dropped |
-| 8a to 8c, 9, 10 | as written | as written; 8c's `--view steps` reads the near march alone; Phase 9 adds the ring's edge in flight to what the owner watches |
+### Briefs 1b to 8 on the raster
 
-Under either outcome the Budgets table's "§2 Primary rays" row reads the hit pass as brief 0 defines it (under B: raster
-plus march), and "§3 World in VRAM, live" reads the vertex pool in place of the clip pool under B. Under B, ADR-0095 is
-accepted at the close and ADR-0028's render clauses are superseded by it; under A, ADR-0095 is marked rejected at the
-close with the spike's numbers in its Outcome, and ADR-0028 is accepted whole.
+| brief | how it reads |
+|---|---|
+| 1b | as written for the skeleton; no clip record or slot is built; brief 0's mesher, pool and pass are its commit; bars 1 to 3 and 6 read on the raster record |
+| 4a | the vertex pool in place of the clip records and slots: bins, ADR-0013's reservation, three scrolling level windows whose entries name a clip chunk's quad range; a `Cells` clip chunk meshed on the worker that generated it beside its slot image, re-meshed at an overlay patch; the sync order as written; `clip_switch` live; bar 7 |
+| 4b | the ring rule per clip chunk (a level's chunk is drawn where the finer level's ball does not guarantee it: the same `s_k`, by chunk), the far limit as the far clip plane, frustum culling per clip chunk, the `levels` view from the record; the clip normal as 11b built it; the band is replaced by the ring's edge, and a per-chunk fade is a lever brief 7 reads, not built first |
+| 6 | as written: the level tiles from the clip chunks' cells, the horizon's 7 more steps; the tiles are written from the `ClipChunk` when its mesh is uploaded, not from a record |
+| 7 | as written with the arms renamed: the ring's hard edge against a per-chunk fade; MSAA 4x on the prepass against none |
+| 8a to 8c, 9, 10 | as written; 8c's `--view steps` reads the near march alone; 8b costs the longer reach; Phase 9 adds the ring's edge in flight to what the owner watches |
+
+The Budgets table's "§2 Primary rays" row reads the hit pass as brief 0 defines it (raster plus march), and "§3 World in
+VRAM, live" reads the vertex pool. ADR-0095 is accepted at the close and ADR-0028's render clauses are superseded by it.
 
 ## Data shapes
 
-- **Chunk table (arm A):** `[near window W0^3][level 1 W^3][level 2 W^3][level 3 W^3]`, `W = 2 (r_clip + h) + 1`, index
-  `rem_euclid(coord, W)` per axis. A clip entry is absent (`ABSENT`), a record index with the existing empty bit, or bit
-  31 set with the uniform material under `MATERIAL_MASK` and no record (uniform air is the empty bit with no record).
-- **The far-field uniform:** `clip_levels`, `clip_window` (W), `clip_min[3]`, `clip_switch` and `clip_band` (voxels; the
-  first switch from the live `r_full`), `clip_bounds_min[3]` and `clip_bounds_max[3]`, `far_limit`, `clip_normals`. The
-  near walk's `lod1_r2` and `lod2_r2` stay for the LOD-only ring. The bake's copy reads `clip_levels` as 0 by
-  construction.
 - **Hit flags:** two bits hold the hit's level (0 near, 1 to 3 clip), read by `reads_store` and by the `levels` view;
   the fallback mark of Phase 8 takes one more.
-- **Mirror (arm A):** clip records reserved apart (`GpuWorldConfig::clip_records`, per level, default 4096: 3 x 4096 x
-  2112 B = 25 952 256 B), clip slots from the shared bins; pressure's record term reads near and clip records
-  separately, the larger counting.
 
 ## What Plans 0034 to 0037 may rely on
 
@@ -613,10 +611,8 @@ close with the spike's numbers in its Outcome, and ADR-0028 is accepted whole.
   terms as any hit does.
 - The key light is occluded by far-field geometry through the column horizon over the levels, where a far face already
   takes its key light, before any history. No lighting ray walks the far field.
-- Under arm A a later plan's secondary ray (a reflection, a refraction) may take the far field by setting the walk's
-  variables and naming its level origin; the bake never does. Under arm B no secondary ray has a far field at Floor (a
-  far ridge in a reflection reads as sky), and Rich keeps the clip bricks so Plan 0034's `Trace` can (owner,
-  2026-12-01).
+- No secondary ray has a far field, in any profile (answer 12 withdraws answer 8's Rich clause): a far ridge in a
+  reflection reads as sky, and Plan 0034's `Trace` sets no far-field variable. The bake never had one.
 - The translucent walk, the glass reflection, the probe rays and the field look have no far field.
 - Phases 7 to 9 run with Plan 0035's aerial perspective on at its defaults; the fly-through's flags and the `levels`
   view are Phase 8's.
@@ -645,6 +641,10 @@ images).
 The RTX forest's frame is 8.3 ms wall while the view bakes and the RENOIR's 24 ms of its 33.3 at Portable, so the slow
 adapter fits only at the low end: Portable's two levels are the lever.
 
+**The raster's VRAM is the far field's whole budget once the march is gone** (Phase 12, RTX at High, radii 28, 24, 22):
+229.1 MiB on the canyon and 137.8 MiB on `vista`, against 603.7 and 357.3 with both arms. The 374.5 MiB the march held
+on the canyon is what a longer reach may spend (the owner, Phase 13); brief 8b costs it.
+
 ## Risks & open questions
 
 - **Sub-pixel cells under the default frame** are the plan's main risk against the owner's priority: a clip cell is 1.6
@@ -652,16 +652,10 @@ adapter fits only at the low end: Portable's two levels are the lever.
   Brief 0 read it (13 to 24 % of far pixels change a frame under either arm); Phase 11 is the fix and Phase 7 re-reads.
 - **The seam of two normals** (the 27-count gradient of voxels near, the clip normal far). Phase 9 judges it, and the
   `face` clip normal is the lever.
-- **Grazing rays are the step cost** (arm A). If the hit pass misses its bar, the levers are arm B or C, and a lower
-  `r_clip` in the portable profile.
-- **The first seam's margin is thin in flight** (0.27 chunk, 0.17 s at 10 m/s against a 500 ms p95 latency): the
-  "coarser on an absent chunk" fallback fires there. It shows coarser geometry, never a hole; Phase 8 counts the pixels.
-  Without jitter the hard switch shows up to half a coarse cell of surface offset on grazing terrain (Phase 4's plane
-  test bounds it).
+- **The far light history against Plan 0133.** Brief 11e builds on `light_history_far`, which Plan 0133's Phase 6 lists
+  to go; answer 12 holds the open question. If 11e stops, the shimmer at High has no fix inside the frame budget.
 - **The source's coarse path is the consumer's work.** The world half's property tests are the template a consumer
   copies; `Unsupported` is always safe (no far field).
-- **Editing the walk reaches the bake's module.** Phase 1's baked-face test, the `Shadow` bar and Plan 0032's test are
-  the guard, and every later brief keeps them green.
 - **Precision:** at 1 km a position is 10 240 voxels from the camera; `f32` keeps about 1e-3 voxel there, within the
   walk's plane-order tolerance.
 
@@ -677,7 +671,7 @@ adapter fits only at the low end: Portable's two levels are the lever.
   their far-terrain cases.
 - **Antialiasing mechanisms** beyond Phase 11's: it builds the levers its split names for the far field; anything
   wider is its own plan.
-- **Streaming, the band or the far key light under both arms.** Only the picked arm gets briefs 1b to 8.
+- **Streaming, the band or the far key light under the march.** Only the raster gets briefs 1b to 8.
 - **A stand-in for near trees** (the 15 to 60 m band), raster or cached.
 - **Retiring ADR-0003's LOD-only ring**, or a coarse path for the cave source.
 - **More than three levels at Floor, or a horizon beyond 1024 m.** The overlay uses the three `ChunkMips` levels; deeper
@@ -687,20 +681,19 @@ adapter fits only at the low end: Portable's two levels are the lever.
 
 ## What this removes
 
-- **Phase 14: the arm the window does not pick**, whole: about 750 code lines if it is the raster, about 400 if it is
-  the march (estimates; Phase 14 has the files), with `--far-draw` and `build.far_draw` cut to two values and
-  `--far-read`'s `agree` and `split` readings.
-- **Brief 11a:** `--far-read` leaves the default testbed for a cargo feature. **11c, 11d:** nothing until Phase 14,
-  which takes the fade's hook and the `far_filter` arms the owner does not pick.
+- **Phase 14, after the owner's window:** the march whole (about 400 code lines, 220 of them WGSL; 374.5 MiB on the
+  canyon), `--far-draw` and `build.far_draw` cut to two values, `--far-read`'s `agree` and `split`; the `plane` filter
+  whole (`look.far_filter`, its pass, entry and tests, about 250 lines); the speckle fade's hook; `far_light_wide` if
+  11e's arm is a default. **Brief 11e:** the arm its reading does not pick and both reading bits, in its own commit.
+- **Brief 11a:** `--far-read` left the default testbed for a cargo feature.
 - **Brief 4a:** brief 0's static placement (`upload_far`'s one-shot path, `generate_far`) and Phase 12's reach words,
   when the levels stream.
 - **Phase 7's stop rule and first reading,** taken by Phase 11.
 - **Not removed:** ADR-0003's LOD-only ring, which still draws a source that answers `Unsupported`.
 
-**What both arms cost until the pick.** Five budgets of `scripts/budgets.json` are over their caps since brief 0 (the
-log's gates have the counts); the arm that loses is 400 to 750 of those lines, and briefs 11c to 12 add an estimated
-300 to 500 (a guess). Both arms are placed in every far-field run: 305 MB at Floor, inside the 0.5 GB bar. **The lane
-does not merge into main before Phase 14**, so main's caps never carry two arms; the close proposes the picked arm's raise.
+**The over-cap state ends at Phase 14.** Five budgets of `scripts/budgets.json` are over their caps since brief 0 (the
+log's gates have the counts); brief 11e adds one flag and an estimated 60 lines (a guess). **The lane does not merge
+into main before Phase 14**; the close proposes the raster's raise for what is still over.
 
 ## Owner answers and architect calls in force
 
@@ -723,20 +716,21 @@ does not merge into main before Phase 14**, so main's caps never carry two arms;
 7. **2026-11-27 (owner).** The sampled envelope is the default far tree, the exact reduction an arm; he judges the far
    forest by eye at Phase 9. The notch under an edited chunk is a recorded limit, looked at once. The forest's box
    stays.
-8. **2026-12-01 (owner).** The go for the render half with brief 0. Under B, **the Rich profile keeps the clip bricks**
-   in the mirror beside the meshes, at A's VRAM, so a traced ray (Plan 0034's `Trace`) sees the far field; Floor accepts
-   the limit (not the recommendation, which was the limit everywhere). MSAA 4x is read as an arm. Both arms now, 36
-   runs.
-9. **2026-12-04 (owner).** Brief 0 starts beside Plan 0129 once Plan 0132 merges; one rewrite of this plan after brief
-   0's pick.
-10. **2026-12-05 (owner).** Brief 0's pick rules fired on noise and are set aside (the log's "The architect's pick").
-    Which arm draws the far field: **both, decided in a window** (the march was recommended). The window is its own,
-    Phase 13, on the static skeleton, so only the picked arm gets briefs 1b to 8. If he picks B, answer 8 is asked again.
-
+8. **2026-12-01 (owner).** The go for the render half with brief 0, both arms. Under B the Rich profile was to keep the
+   clip bricks for a traced ray: withdrawn by answer 12. MSAA 4x is read as an arm.
+9. **2026-12-04 (owner).** One rewrite of this plan after the pick.
+10. **2026-12-05 (owner).** Brief 0's pick rules fired on noise and are set aside; both arms went to a window of their
+    own (Phase 13), so only the picked arm gets briefs 1b to 8. (Answers 8 to 10 as written are in the log.)
 11. **2026-12-06 (architect, on the recommendation; the owner may change each at Phase 13; reasons in the log).** (1)
     The speckle fades by its screen footprint, in this plan (11c); no colour mip; the goldens it moves are re-blessed.
     (2) High's lighting stays at half resolution: full is unmeasured in time and not needed for the line. (3) The
     filtered normal for window hits is brief 11d here, before Phase 12, as exploration. (4) Bar 2 is not re-stated.
+12. **2026-12-06 (owner, the Phase 13 window; his words in the log).** The raster draws the far field in every profile
+    and the march is deleted: answer 8's Rich clause is withdrawn ("yes" to the recommended option, confirmed again
+    through the orchestrator). `far_filter plane` goes. The speckle fade stays and its hook goes. Full lighting at High
+    is the fallback, not the pick. Far faces at rest should look like the moving picture: yes (brief 11e). He wants a
+    reach past 100 m. **Open, on the architect's recommendation until he answers:** Plan 0133's Phase 6 waits for brief
+    11e's reading and keeps the far band's history if 11e's arm meets its bars.
 
 ## Amendments
 
@@ -758,6 +752,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-05 | architect | brief 0 | Brief 0 read; the pick rules set aside as noise-fired; A recommended, the owner's question in answer 10. |
 | 2026-12-05 | owner, architect | 7, 11 to 14 (new) | The owner's answer 10: both arms to a window. Phase 11 makes the far field still under both, Phase 12 builds the window's needs, Phase 13 is the pick, Phase 14 deletes the lost arm; Phase 7's stop rule moves to 11; the options and brief 0's text to the log; `## What this removes`. |
 | 2026-12-06 | architect | 11, 13, 14 | Brief 11b's stop ruled (answer 11): briefs 11c (the speckle's footprint fade) and 11d (a filtered normal under the band, two arms); bar 2 kept, bar 4 lets 11c's goldens move. Taken on the recommendation (orchestrator, owner's merge-on-recommended rule), owner may change at the Phase 13 window. |
+| 2026-12-06 | owner, architect | 4, 8, 11, 13, 14, 14b (new) | Amended 2026-12-06 (owner window). Phase 13 done: the raster in every profile (answer 12). Brief 11e: the far light history at rest, a reading then one of two arms. Phase 14 deletes the march, the `plane` filter and the fade's hook, and ends the over-cap state. Brief 14b: the loader's far stage. Brief 4a's bar at the out-of-reach pose; 8b costs a longer reach; briefs 1b to 8 for the raster only. |
 
 ## Implementation log
 
@@ -784,8 +779,10 @@ Readings, gate counts, attempts and the notes on briefs 1a to 5: [logs/0033.md](
 | 11c: the speckle's footprint fade | dev | done: bar 2 met at every RTX and RENOIR cell under both draws (vista noon 10.63 against 11.03); bar 3's test passes; color_floor_hall and color_rich_hall re-blessed; the RENOIR's far share rises 0.92 to 1.66 % (logs/0033.md) | committed with this row |
 | 11d: a filtered normal under the band, two arms | dev | done (exploration): `plane` built behind `look.far_filter`; `occupancy` not built (a full chunk holds no mips; logs/0033.md); ruins far share 27.8 to 17.8 % still, 32.9 to 20.5 % pan; vista and forest slightly up; hit slot x1.05 to 1.10 | committed with this row |
 | 12: the window's build: the canyon, the live arm switch, the reach | dev | done: levels under ruins, the `far field` entry steps march/raster/off live, radii 28/24/22 for a 1024-voxel reach (+124 MiB canyon, +77 vista); bars 1 and 2 pass (99.83 % agree); stills under `target/far-p12/`; `--light-hooks` fixed; `plane` alone to the window (logs/0033.md) | committed with this row |
-| 13: The owner's arm window | human | not started | |
-| 14: the lost arm deleted | dev | not started | |
+| 11e: the far faces' light history at rest | dev | not started | |
+| 13: The owner's arm window | human | done 2026-12-06: the raster, the march deleted; `plane` goes, the speckle fade stays; verdicts in logs/0033.md ("Phase 13") | no code |
+| 14: the march, the `plane` filter and the fade's hook deleted | dev | not started | |
+| 14b: the far field's generation as a start-up stage | dev | not started | |
 | 1b: the render half of the skeleton: a box at 150 m | dev | not started | |
 | 4a: three levels in the mirror, scrolling | dev | not started | |
 | 4b: the band, the bounds and the clip normals | dev | not started | |

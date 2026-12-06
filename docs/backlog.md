@@ -224,7 +224,22 @@ the residency's edge, the far normal's band, the fog's lower bound, the sky's ho
 the band. **Pick up:** with Plan 0033's render half. **2026-12-05:** the owner saw a black band
 below the horizon over the ruins' carved canyon too (Plan 0123's second canyon window, its
 readings log); read both scenes in the same strip. Plan 0033 Phase 12 saves its stills and
-Phase 13's window looks at it with the far field off and under each arm.
+Phase 13's window looks at it with the far field off and under each arm. **2026-12-06:** the
+window gave it no verdict (the overlook: "no significant difference" between the settings);
+still open, with Plan 0033's Phase 9.
+
+### Dotted rows and moire on near slopes under a low sun (owner's window, 2026-12-06)
+
+Plan 0033's Phase 13 window, run 6: the outdoor forest pose at `--sun 10,270`, sparse trees, the
+far field's raster, lighting at full resolution, fly at x -41.7 y -5513.1 z 725.8. The near
+slopes in the lower right show dotted rows and a moire
+(`live/verdicts/forest-lowsun-lighting-full-noshimmer.png` in the plan's worktree; the session's
+notes in `docs/plans/logs/0033.md`, "Phase 13"). Logged, not judged, and no plan reads it: it is
+near-field (level 0), so neither Plan 0033's brief 11e (the far band) nor Plan 0134 (the far key
+horizon on stepped walls) covers it. Unread: the key light's source on a grazing slope, the
+near far normal's band, the speckle. **What it takes:** the pose headless at half and full
+lighting, a term split of the slope (the strip tool). **Pick up:** when the owner names it in a
+window again, or with Plan 0033's Phase 9.
 
 ### A mip by majority can drop a roof one or two voxels thick
 
@@ -649,7 +664,12 @@ at v0.95.0, 2026-12-04: cell share 0.003142 against 0.003, load1 6.72 at the hol
 anchor's floor moved to 1/16, or noise at the margin; Plan 0124's close read 0.003230 on
 2026-12-05, every other judged entry within): taken by Plan 0035's brief 5g, which re-shoots
 every row `--check` names when it adds the dawn stills (owner, 2026-12-05: a sunrise and a
-misty forest). **Pick up:** the rest with the next re-shoot, before a release tag. Long form in
+misty forest). **The hills at a low sun under the far field** (owner, 2026-12-06, Plan 0033's
+Phase 13 window: "wow this is amazing"): a new entry in `shots.json` after Plan 0033 merges,
+from run 6 (`--source outdoor --seed 1 --eye 0,-5568,906,90,0 --sun 10,270`, the far field on)
+or run 5's eye (`0,640,859,90,0`) at a low sun facing it; the still he saw is
+`live/verdicts/hills-lowsun-raster-amazing.png` in the plan's worktree. **Pick up:** the rest
+with the next re-shoot, before a release tag. Long form in
 the archive.
 
 ### Plan 0090 owes a stamp scene and a reading of the key mean's fade-in (2026-11-18)
