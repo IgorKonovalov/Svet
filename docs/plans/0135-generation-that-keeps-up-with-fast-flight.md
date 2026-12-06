@@ -197,7 +197,9 @@ tree wins. Every timed run is under the exclusive perf lock and the orchestrator
     second attempt at it without the architect.
   - Noisy, the phase: tip over the fix commit in three alternating pairs,
     `source: hills chunk` at most 0.80 of its ms a call (a generation at least 1.25x cheaper),
-    the workers still over 90 % CPU. Over 0.80 with every picked cut tried: the kept cuts stay,
+    the workers still over 90 % CPU, or, when they read under it, the queue drained (`queued`
+    at 60 s under 1 % of the fix commit's), since then they idle for lack of work, not on a
+    wait (amended 2026-12-06). Over 0.80 with every picked cut tried: the kept cuts stay,
     and the phase stops for the architect with the table.
   - Read, no bar: by step 1's shares the deep cut should leave its scope near 0.25 and the
     chunk near 0.40 (guesses: the second read gone, the copy free). A chunk ratio over 0.60
@@ -373,6 +375,7 @@ readings log.
 |---|---|---|---|
 | 2026-12-06 | architect; taken on the recommendation (orchestrator, owner's merge-on-recommended rule), owner may change | 1, 2, 4 | Phase 1 read 1.47x full loads at 99 % CPU, neither arm: the rule now counts generations (1.81x), Phase 2 is arm G as four scopes then the cuts they pick, arm W leaves, and the bars read ms a generation, not loads landed. |
 | 2026-12-06 | architect; taken on the recommendation (orchestrator, owner's merge-on-recommended rule), owner may change | 2, 4 | Phase 2 stopped on two counts. The deep cut is the dev's candidate (take the cave brick's voxels), at the standing bars. The rock band's early-out is fixed in this plan as its own commit before the cut, with the vectors and the woods re-pinned and no golden allowed to move; that commit is the base of the pairs. |
+| 2026-12-06 | architect; taken on the recommendation (orchestrator, owner's merge-on-recommended rule), owner may change | 2, 4 | Phase 2's CPU clause read 81-84 % with the queue drained (32 572 to 151 at 60 s): the clause also passes when the queue drains, as above. Phase 4 reads the flight's frame p99, which rose 29.7 to 34.4 ms as the LOD shell now loads (mirror changes a step about 220 to 550), against its bars as written. |
 
 ## Implementation log
 
