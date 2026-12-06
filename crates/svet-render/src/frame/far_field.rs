@@ -65,6 +65,8 @@ pub(crate) struct FarField {
     pub(crate) drawn: std::sync::Mutex<RasterDrawn>,
     /// Whether the last [`FarField::encode`] recorded the pass, its timestamps with it.
     recorded: std::sync::atomic::AtomicBool,
+    /// The band's and the ramp's widths, voxels ([`SEAM`]).
+    pub(crate) seam: [f32; 2],
 }
 
 /// Voxels level 1's raster starts in front of its start along a ray: the near walk ends at the
@@ -72,10 +74,20 @@ pub(crate) struct FarField {
 /// surface; the lead covers the cell along a ray at a grazing angle.
 const OVERLAP: f32 = 16.0;
 
+/// The dissolve's widths by default, voxels: the band before level 1's start where its cells
+/// turn in for the voxels' by their hash (`hit.wgsl`'s `far_turns`), and the ramp past it over
+/// which a far record's light goes from the store's to the far estimate's (`temporal.wgsl`).
+pub(crate) const SEAM: [f32; 2] = [128.0, 128.0];
+
 /// The raster's switch distances from the hit pass's `switch_t`: level 1 from its start less
-/// [`OVERLAP`].
-fn raster_switch(switch_t: [f32; 4]) -> [f32; 4] {
-    [switch_t[0] - OVERLAP, switch_t[1], switch_t[2], switch_t[3]]
+/// the band `band` and [`OVERLAP`].
+fn raster_switch(switch_t: [f32; 4], band: f32) -> [f32; 4] {
+    [
+        switch_t[0] - band - OVERLAP,
+        switch_t[1],
+        switch_t[2],
+        switch_t[3],
+    ]
 }
 
 const PLANE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
@@ -142,6 +154,7 @@ impl FarField {
         Self {
             draw: FarDraw::Off,
             switch_t: [0.0; 4],
+            seam: SEAM,
             uniform: buffer(
                 "far",
                 std::mem::size_of::<FarUniform>() as u64,
@@ -231,9 +244,22 @@ impl FarField {
             queue.write_buffer(
                 &self.raster_uniform,
                 0,
-                bytemuck::bytes_of(&raster_uniform(v, size, raster_switch(self.switch_t))),
+                bytemuck::bytes_of(&raster_uniform(
+                    v,
+                    size,
+                    raster_switch(self.switch_t, self.seam[0]),
+                )),
             );
         }
+    }
+
+    /// The dissolve's words for `Params::far_seam`: level 1's start, the band and the ramp,
+    /// under the raster draw with a far field resident; all 0 (off) otherwise.
+    pub(crate) fn seam_words(&self, world: &GpuWorld) -> [f32; 4] {
+        if self.draw != FarDraw::Raster || world.far().is_none() {
+            return [0.0; 4];
+        }
+        [self.switch_t[0], self.seam[0], self.seam[1], 0.0]
     }
 
     /// Whether the last [`FarField::encode`] recorded the pass.
@@ -263,7 +289,7 @@ impl FarField {
         if counting {
             encoder.clear_buffer(&self.counter, 0, None);
         }
-        let switch = raster_switch(self.switch_t);
+        let switch = raster_switch(self.switch_t, self.seam[0]);
         let ru = raster_uniform(v, t.size, switch);
         let draws = visible(pool, &ru, far.levels, switch);
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {

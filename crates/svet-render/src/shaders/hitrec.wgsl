@@ -221,10 +221,13 @@ fn face_seed_key(v: vec3<i32>, face: u32) -> vec2<u32> {
 }
 
 // Whether a hit reads the store (ADR-0046): an opaque cube face entered from air, a translucent
-// solid in front of it or not (the solid filters what the face sends, ADR-0047). The light pass
-// draws no emissive sample for it, and the temporal pass reads its brick record.
+// solid in front of it or not (the solid filters what the face sends, ADR-0047), near, or a far
+// record nearer than level 1's start (`Params::far_seam`'s x: a cell the dissolve turned, lit as
+// the near face beside it). The light pass draws no emissive sample for it, and the temporal
+// pass reads its brick record.
 fn reads_store(rec: HitRecord) -> bool {
-    return rec.found && rec.axis >= 0 && !rec.field && rec.level == 0u;
+    return rec.found && rec.axis >= 0 && !rec.field
+        && (rec.level == 0u || rec.t < params.far_seam.x);
 }
 
 // Whether an entity hit's emissive part is the store's (Params.lighting LIGHTING_ENTITY_WORLD,

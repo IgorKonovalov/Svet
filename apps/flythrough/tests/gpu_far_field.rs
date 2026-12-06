@@ -93,6 +93,9 @@ fn rig_at(world: &World, draw: FarDraw, place: &Place, switch: [f32; 4]) -> Opti
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
     frame.set_resolution(svet_render::settings::LightingResolution::Full);
     frame.set_far_field(draw, switch);
+    // The hard switch at level 1's start: the rigs' claims are the levels' by distance; the
+    // dissolve's band and ramp are set by the tests that read them.
+    svet_render::debug::set_far_seam(&mut frame, 0.0, 0.0);
     Some(FarRig {
         device,
         queue,

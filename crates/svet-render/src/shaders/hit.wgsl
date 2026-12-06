@@ -227,14 +227,19 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     walk_steps = 0u;
     loads = 0u;
     far_begin();
-    let h = march(o, d, BIG, (params.flags & FLAG_CUTAWAY) != 0u);
+    var h = march(o, d, BIG, (params.flags & FLAG_CUTAWAY) != 0u);
     // Read before the normal modes' lookups touch the walk and the counters.
     let translucent_seen = walk.saw_translucent && params.translucent_layers > 0u;
     var far_rec = FarRecord(vec4<f32>(0.0, 0.0, 0.0, BIG), vec4<u32>(0u), false);
-    if (!h.found) {
+    if (!h.found || far_turns(o, h)) {
         far_rec = far_hit_record(vec2<i32>(gid.xy), o, d);
     }
     let counts = vec3<u32>(min(walk_steps, 255u), min(counted_loads(), 255u), min(counted_pool_reads(), 255u));
+    // A near hit whose cell turned (`far_turns`) and whose pixel holds a far record is that
+    // record: the entities and the translucent walk end at it.
+    if (far_rec.found) {
+        h.found = false;
+    }
     // The entities, limited by the world's hit: the nearer of the two is the pixel's hit.
     let e = entity_march(o, d, select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found));
     let t_end = select(select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found), e.t, e.found);
@@ -309,16 +314,17 @@ fn split_pixel(gid: vec2<u32>) {
     }
     var pos = vec4<f32>(0.0, 0.0, 0.0, BIG);
     var info = vec4<u32>(0u);
-    if (h.found) {
+    var f = FarRecord(vec4<f32>(0.0, 0.0, 0.0, BIG), vec4<u32>(0u), false);
+    if (!h.found || far_turns(ray.o, h)) {
+        f = far_hit_record(vec2<i32>(gid), ray.o, d);
+    }
+    if (f.found) {
+        pos = f.pos;
+        info = f.info;
+    } else if (h.found) {
         let flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT);
         pos = vec4<f32>(ray.o + d * h.t, h.t);
         info = vec4<u32>(octa16_encode(face_normal(d, h)), h.material, flags);
-    } else {
-        let f = far_hit_record(vec2<i32>(gid), ray.o, d);
-        if (f.found) {
-            pos = f.pos;
-            info = f.info;
-        }
     }
     let e = entity_march(ray.o, d, select(BIG, pos.w, (info.w & HIT_FOUND) != 0u));
     if (e.found) {

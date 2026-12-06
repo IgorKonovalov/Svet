@@ -632,6 +632,11 @@ impl RenderSettings {
             "a test hook: the aerial term integrated per pixel, the volume's reference",
         ),
         (
+            "set_far_seam",
+            "a reading and test hook: the far field's dissolve widths, the band and the ramp, \
+             against their constants",
+        ),
+        (
             "set_frame_index",
             "a per-frame input: the frame index the noise seeds with",
         ),

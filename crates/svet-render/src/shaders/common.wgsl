@@ -132,6 +132,11 @@ struct Params {
     grain_hi: f32,
     grain_cells: f32,
     drift_octave_cell: f32,
+    // The far field's dissolve (`FarField::seam_words`): level 1's start `s`, the band before
+    // it where its cells turn in by their hash (hit.wgsl), the ramp past it where a far
+    // record's light goes from the store's to the far estimate's (temporal.wgsl), voxels; 0 in
+    // x is off.
+    far_seam: vec4<f32>,
     // The headlamp as the CPU builds it (`Params::lamp`); the shaders read `lights`.
     _lamp: array<vec4<u32>, 4>,
 };

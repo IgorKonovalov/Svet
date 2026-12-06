@@ -32,14 +32,23 @@ pub(crate) enum FarRead {
     Normals(u32),
     /// `LookSettings::far_filter` at `plane` from the frame on, nothing read: a timed run's arm.
     Plane(u32),
-    /// The seam at level 1's start ([`super::far_seam`]).
-    Seam(u32),
+    /// The seam at level 1's start ([`super::far_seam`]), and the dissolve's band and ramp in
+    /// voxels when given (`seam,FROM,BAND,RAMP`; the frame's from frame 1 on).
+    Seam(u32, Option<[u16; 2]>),
 }
 
 impl FarRead {
-    /// `KIND,FROM`: `still`, `agree`, `steps` or `split`, and the first frame read.
+    /// `KIND,FROM`: `still`, `agree`, `steps` or `split`, and the first frame read;
+    /// `seam,FROM,BAND,RAMP` also sets the dissolve's widths.
     pub(crate) fn parse(v: &str) -> Option<Self> {
         let (kind, from) = v.split_once(',')?;
+        if kind == "seam"
+            && let Some((from, widths)) = from.split_once(',')
+        {
+            let (band, ramp) = widths.split_once(',')?;
+            let w = [band.trim().parse().ok()?, ramp.trim().parse().ok()?];
+            return Some(Self::Seam(from.trim().parse().ok()?, Some(w)));
+        }
         let from = from.trim().parse().ok()?;
         match kind {
             "still" => Some(Self::Still(from)),
@@ -49,7 +58,7 @@ impl FarRead {
             "residual" => Some(Self::Residual(from)),
             "normals" => Some(Self::Normals(from)),
             "plane" => Some(Self::Plane(from)),
-            "seam" => Some(Self::Seam(from)),
+            "seam" => Some(Self::Seam(from, None)),
             _ => None,
         }
     }
@@ -63,7 +72,7 @@ impl FarRead {
             | Self::Residual(f)
             | Self::Normals(f)
             | Self::Plane(f)
-            | Self::Seam(f) => f,
+            | Self::Seam(f, _) => f,
         }
     }
 }
@@ -72,11 +81,11 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|agree|steps|split|residual|normals|plane|seam,FROM",
+        "still|agree|steps|split|residual|normals|plane|seam,FROM[,BAND,RAMP]",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
             p.args.far_read = Some(FarRead::parse(v.text).ok_or_else(|| {
-                v.takes("still|agree|steps|split|residual|normals|plane|seam,FROM")
+                v.takes("still|agree|steps|split|residual|normals|plane|seam,FROM[,BAND,RAMP]")
             })?);
             Ok(())
         },
@@ -182,6 +191,10 @@ impl Run {
             return;
         };
         let last = self.args.frames.map_or(u32::MAX, |n| n.saturating_sub(1));
+        if let FarRead::Seam(from, widths) = read {
+            self.seam_step(gpu, [from, frame, last], widths);
+            return;
+        }
         if frame < read.from() || self.far_reading.done {
             return;
         }
@@ -193,10 +206,6 @@ impl Run {
         };
         if let Some(sources) = sources {
             self.split_step(gpu, frame - read.from(), sources);
-            return;
-        }
-        if let FarRead::Seam(from) = read {
-            self.seam_step(gpu, [from, frame, last]);
             return;
         }
         if let FarRead::Plane(from) = read {

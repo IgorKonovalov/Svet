@@ -39,6 +39,8 @@ pub(crate) struct Seam {
     leaks: u64,
     frames: u32,
     done: bool,
+    /// The store's coverage over the frames.
+    cov: Coverage,
 }
 
 /// A strip bin's sums.
@@ -100,13 +102,22 @@ fn high_pass(lum: &[f32], [w, h]: [usize; 2], x: usize, y: usize) -> f64 {
 }
 
 impl Run {
-    /// The seam reading after drawn frame `frame`, its first `from`, the run's last `last`.
-    pub(crate) fn seam_step(&mut self, gpu: &Gpu, [from, frame, last]: [u32; 3]) {
+    /// The seam reading after drawn frame `frame`, its first `from`, the run's last `last`;
+    /// `widths`, the dissolve's band and ramp set on every frame.
+    pub(crate) fn seam_step(
+        &mut self,
+        gpu: &Gpu,
+        [from, frame, last]: [u32; 3],
+        widths: Option<[u16; 2]>,
+    ) {
         let Some(gfx) = self.gfx.as_mut() else {
             return;
         };
+        if let Some([band, ramp]) = widths {
+            svet_render::debug::set_far_seam(&mut gfx.frame, band.into(), ramp.into());
+        }
         let seam = &mut self.far_reading.seam;
-        if seam.done {
+        if seam.done || frame < from {
             return;
         }
         let (device, queue) = (&gpu.device, &gpu.queue);
@@ -160,6 +171,10 @@ impl Run {
             dt.last()
         );
         seam.leaks += dt.len() as u64;
+
+        let store = svet_render::debug::read_store_pool(f);
+        add_coverage(&mut seam.cov, &store, &records, &pos, &far, eye, s);
+        drop(store);
 
         // The strip table and the bright strips, on the display pixels.
         let lum = linear_luminance(&display);
@@ -238,6 +253,7 @@ impl Run {
                 b[Col::Change as usize] / b[Col::Pairs as usize].max(1.0)
             );
         }
+        print_coverage(&seam.cov, s);
         let rate = |b: [u64; 2]| 1000.0 * b[0] as f64 / b[1].max(1) as f64;
         println!(
             "far read seam bright (over 3x the 5x5 median) per 1000 px: near strip [s-{BAND}-16, s+16) {:.3} of {} px, far strip [s+16, s+{BAND}+48) {:.3} of {} px, ratio {:.3}",
@@ -271,5 +287,277 @@ fn write_stills(frame: u32, display: &[u8], leak: &[bool], internal: [u32; 2], o
             Ok(()) => println!("far read seam: wrote {}", path.display()),
             Err(e) => eprintln!("far read seam: cannot write {}: {e}", path.display()),
         }
+    }
+}
+
+/// The store's coverage over `[s - BAND, s + RAMP)`: per bin of [`BIN`] voxels, nearest first,
+/// [`Cover`]'s counts.
+pub(crate) type Coverage = [[u64; 10]; 2 * BINS + 4];
+
+/// A coverage bin's counts.
+#[derive(Clone, Copy)]
+enum Cover {
+    /// Hits on a cube face (a face axis, not a field surface), and the others.
+    Faces,
+    NoFace,
+    /// The emissive value: a brick record (`store_brick_value`), the missing-light chain
+    /// (`store_fallback`), none.
+    ValRecord,
+    ValChain,
+    ValNone,
+    /// The sky visibility: the own cell's fresh record (`sky_baked`), the own chunk's summary
+    /// (`sky_chained`'s summary arm), none.
+    SkyRecord,
+    SkyChain,
+    SkyNone,
+    /// The key visibility: the own cell's fresh record (`store_key_direction`'s own cell).
+    KeyRecord,
+    /// Level-0 hits whose pixel holds no far raster record.
+    NoFar,
+}
+
+/// The store's words as the passes read them (`hitrec.wgsl`, `temporal.wgsl`, `shade.wgsl`).
+struct StoreWords<'a> {
+    w: &'a [u32],
+    origin: [i32; 3],
+    size: [i32; 3],
+    shift: u32,
+    mode: u32,
+}
+
+/// `bake::record`'s layout.
+const STORE_TABLE: usize = 16;
+const TABLE_COARSE: u32 = 1 << 31;
+const BRICK_WORDS: usize = 11;
+const SUMMARY_AT: usize = 512;
+const VIS_WORD: usize = 7;
+const KEY_WORD: usize = 9;
+const BAKED: u32 = 1 << 16;
+const SKY_STALE: u32 = 1 << 17;
+
+impl<'a> StoreWords<'a> {
+    fn new(w: &'a [u32]) -> Self {
+        let origin = [4, 5, 6].map(|k| w[k] as i32);
+        let size = [8, 9, 10].map(|k| w[k] as i32);
+        let flags = w[12];
+        Self {
+            w,
+            origin,
+            size,
+            shift: if flags & 2 != 0 { 2 } else { 3 },
+            mode: (flags >> 2) & 3,
+        }
+    }
+
+    fn word(&self, i: usize) -> u32 {
+        self.w.get(i).copied().unwrap_or(0)
+    }
+
+    /// Chunk `c`'s block, 0 for none.
+    fn block(&self, c: [i32; 3]) -> usize {
+        let w = [0, 1, 2].map(|k| c[k] - self.origin[k]);
+        if (0..3).any(|k| w[k] < 0 || w[k] >= self.size[k]) {
+            return 0;
+        }
+        let i = w[0] + self.size[0] * (w[1] + self.size[1] * w[2]);
+        (self.word(STORE_TABLE + i as usize) & !TABLE_COARSE) as usize
+    }
+
+    /// Cell `c`'s record's first word, 0 for none (`store_cell_record`).
+    fn cell(&self, c: [i32; 3]) -> usize {
+        let per = 3 - self.shift;
+        let b = c.map(|x| x >> per);
+        let block = self.block(b.map(|x| x >> 3));
+        if block == 0 {
+            return 0;
+        }
+        let s = b.map(|x| x & 7);
+        let dir = self.word(block + (s[0] + 8 * (s[1] + 8 * s[2])) as usize);
+        if dir == 0 {
+            return 0;
+        }
+        let n = 1 << per;
+        let l = c.map(|x| x & (n - 1));
+        let sub = (l[0] + n * (l[1] + n * l[2])) as usize;
+        let cells = (n * n * n) as usize;
+        block + (dir >> 11) as usize - BRICK_WORDS * cells + BRICK_WORDS * sub
+    }
+
+    /// Whether the record at `rec` holds direction `face`.
+    fn has(&self, rec: usize, face: u32) -> bool {
+        rec != 0 && (self.word(rec + 6) >> (16 + face)) & 1 == 1
+    }
+
+    /// The level-`level` parent record over chunk `c`, 0 outside (`parent_record_at`).
+    fn parent(&self, c: [i32; 3], level: u32) -> usize {
+        let first = STORE_TABLE + (self.size[0] * self.size[1] * self.size[2]) as usize;
+        let s1 = self.size.map(|x| ((x + 1) >> 1) + 1);
+        let (base, side) = if level == 2 {
+            (
+                first + (s1[0] * s1[1] * s1[2]) as usize * BRICK_WORDS,
+                self.size.map(|x| ((x + 3) >> 2) + 1),
+            )
+        } else {
+            (first, s1)
+        };
+        let w = [0, 1, 2].map(|k| (c[k] >> level) - (self.origin[k] >> level));
+        if (0..3).any(|k| w[k] < 0 || w[k] >= side[k]) {
+            return 0;
+        }
+        base + (w[0] + side[0] * (w[1] + side[1] * w[2])) as usize * BRICK_WORDS
+    }
+
+    /// Face `face` of voxel `v`: whether a brick record answers its value (its own cell or one
+    /// of the 2 x 2 taps, `store_brick_value`), else the chain (`store_fallback`).
+    fn value(&self, v: [i32; 3], face: u32) -> Cover {
+        let own = v.map(|x| x >> self.shift);
+        let axis = (face / 2) as usize;
+        let size = (1 << self.shift) as f32;
+        let lo = v.map(|x| ((x as f32 + 0.5) / size - 0.5).floor() as i32);
+        let taps = (0..4).map(|i| {
+            let mut c = own;
+            for (o, a) in [(i & 1, (axis + 1) % 3), (i >> 1, (axis + 2) % 3)] {
+                c[a] = lo[a] + o;
+            }
+            c
+        });
+        if std::iter::once(own)
+            .chain(taps)
+            .any(|c| self.has(self.cell(c), face))
+        {
+            return Cover::ValRecord;
+        }
+        if self.mode == 0 {
+            return Cover::ValNone;
+        }
+        let ch = v.map(|x| x >> 6);
+        let summary = |c: [i32; 3]| {
+            let b = self.block(c);
+            b != 0 && self.has(b + SUMMARY_AT, face)
+        };
+        if summary(ch) {
+            return Cover::ValChain;
+        }
+        if self.mode != 2 {
+            let any = (0..6).any(|f: usize| {
+                let mut c = ch;
+                c[f / 2] += if f & 1 == 0 { -1 } else { 1 };
+                summary(c)
+            });
+            if any {
+                return Cover::ValChain;
+            }
+        }
+        if self.mode != 1 && (1..3).any(|l| self.has(self.parent(ch, l), face)) {
+            return Cover::ValChain;
+        }
+        Cover::ValNone
+    }
+
+    /// Face `face` of voxel `v`'s sky: its own cell's fresh record (`sky_baked`), else its
+    /// chunk's summary under `neighbor` or `chain` (`sky_chained` without the hooks).
+    fn sky(&self, v: [i32; 3], face: u32) -> Cover {
+        let rec = self.cell(v.map(|x| x >> self.shift));
+        let vis = self.word(rec + VIS_WORD + 1);
+        if self.has(rec, face) && vis & BAKED != 0 && vis & SKY_STALE == 0 {
+            return Cover::SkyRecord;
+        }
+        if self.mode == 0 || self.mode == 2 || (rec != 0 && vis & SKY_STALE != 0) {
+            return Cover::SkyNone;
+        }
+        let b = self.block(v.map(|x| x >> 6));
+        let vis = self.word(b + SUMMARY_AT + VIS_WORD + 1);
+        if b != 0 && vis & SKY_STALE == 0 && self.has(b + SUMMARY_AT, face) && vis & BAKED != 0 {
+            return Cover::SkyChain;
+        }
+        Cover::SkyNone
+    }
+
+    /// Whether face `face` of voxel `v`'s own cell holds a fresh key visibility.
+    fn key(&self, v: [i32; 3], face: u32) -> bool {
+        let rec = self.cell(v.map(|x| x >> self.shift));
+        self.has(rec, face)
+            && self.word(rec + KEY_WORD + 1) & BAKED != 0
+            && self.word(rec + VIS_WORD + 1) & SKY_STALE == 0
+    }
+}
+
+/// Adds one frame's coverage over `[s - BAND, s + BAND)` to `cov`: per hit pixel (internal),
+/// the store's answer at its hit's face, and in the band the level-0 hits with no far record.
+pub(crate) fn add_coverage(
+    cov: &mut Coverage,
+    store: &[u32],
+    records: &[[u16; 4]],
+    pos: &[[f32; 4]],
+    far: &[i32],
+    eye: [f32; 3],
+    s: f32,
+) {
+    let st = StoreWords::new(store);
+    for i in 0..records.len() {
+        let reg = region(records[i]);
+        if reg > 3 {
+            continue;
+        }
+        let rel = pos[i][3] - s;
+        // Four control bins of 128 voxels from the eye, then the band and the ramp.
+        let k = if pos[i][3] < 512.0 {
+            2 * BINS + (pos[i][3] / 128.0) as usize
+        } else if (-BAND..BAND).contains(&rel) {
+            ((rel + BAND) / BIN) as usize
+        } else {
+            continue;
+        };
+        let b = &mut cov[k];
+        if reg == 0 && far[i] as u32 & 0x8000_0000 == 0 {
+            b[Cover::NoFar as usize] += 1;
+        }
+        let flags = u32::from(records[i][3]);
+        let axis = ((flags >> 3) & 3) as i32 - 1;
+        if axis < 0 || flags & 2 != 0 {
+            b[Cover::NoFace as usize] += 1;
+            continue;
+        }
+        let a = axis as usize;
+        let d = pos[i][a] - eye[a];
+        let nf = if d > 0.0 { -1.0 } else { 1.0 };
+        let mut v = [0, 1, 2].map(|k| pos[i][k].floor() as i32);
+        v[a] = (pos[i][a] - 0.5 * nf).floor() as i32;
+        let face = 2 * a as u32 + u32::from(nf > 0.0);
+        b[Cover::Faces as usize] += 1;
+        b[st.value(v, face) as usize] += 1;
+        b[st.sky(v, face) as usize] += 1;
+        b[Cover::KeyRecord as usize] += u64::from(st.key(v, face));
+    }
+}
+
+/// Prints the coverage table.
+pub(crate) fn print_coverage(cov: &Coverage, s: f32) {
+    println!(
+        "far read seam store: t - s from (t from): face hits, no-face hits; value record, chain, none; sky record, summary, none; key record; level-0 hits with no far record (shares of face hits, the last of all hits)"
+    );
+    for (k, b) in cov.iter().enumerate() {
+        let n = b[Cover::Faces as usize].max(1) as f64;
+        let all = (b[Cover::Faces as usize] + b[Cover::NoFace as usize]).max(1) as f64;
+        let f = |c: Cover| b[c as usize] as f64 / n;
+        let at = if k >= 2 * BINS {
+            (k - 2 * BINS) as f32 * 128.0 - s
+        } else {
+            k as f32 * BIN - BAND
+        };
+        println!(
+            "far read seam store {at:+5.0} ({:5.0}): {:9} {:7}; {:.4} {:.4} {:.4}; {:.4} {:.4} {:.4}; {:.4}; {:.4}",
+            s + at,
+            b[Cover::Faces as usize],
+            b[Cover::NoFace as usize],
+            f(Cover::ValRecord),
+            f(Cover::ValChain),
+            f(Cover::ValNone),
+            f(Cover::SkyRecord),
+            f(Cover::SkyChain),
+            f(Cover::SkyNone),
+            f(Cover::KeyRecord),
+            b[Cover::NoFar as usize] as f64 / all
+        );
     }
 }

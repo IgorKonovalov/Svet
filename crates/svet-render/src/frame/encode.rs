@@ -382,6 +382,7 @@ impl Frame {
     fn write_uniforms(&self, world: &GpuWorld, params: &Params, keep: Keep) -> Uniforms<'_> {
         let queue = &self.queue;
         let mut p = *params;
+        p.far_seam = self.far.seam_words(world);
         let now = self
             .state
             .lights

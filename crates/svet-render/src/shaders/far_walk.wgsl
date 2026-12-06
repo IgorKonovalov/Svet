@@ -224,6 +224,28 @@ fn far_begin() {
     }
 }
 
+// Whether near hit `h` of a ray from `o` turns to level 1 under the raster draw (the dissolve,
+// `Params::far_seam`): its level-1 cell `c` (`voxel >> 1`) has its centre `t_c` from `o` in
+// the band `[s - band, s)` and `far_cell_hash(c)` under `(t_c - (s - band)) / band`; a cell
+// whose centre lies at `s` or past it always turns. The weight is the cell centre's, not the
+// hit's `t`: every pixel of a cell agrees under the jitter, and on an approach a cell turns once.
+fn far_turns(o: vec3<f32>, h: Hit) -> bool {
+    let band = params.far_seam.y;
+    if (!h.found || band <= 0.0 || params.far_seam.x <= 0.0 || far.draw != FAR_RASTER || !far_on()) {
+        return false;
+    }
+    let c = h.voxel >> vec3<u32>(1u);
+    let t_c = distance(vec3<f32>(c * 2) + 1.0, o);
+    let w = (t_c - (params.far_seam.x - band)) / band;
+    return w > 0.0 && far_cell_hash(c) < w;
+}
+
+// Level-1 cell `c`'s hash in [0, 1): `hash_u32` chained over its three coordinates.
+fn far_cell_hash(c: vec3<i32>) -> f32 {
+    let u = bitcast<vec3<u32>>(c);
+    return f32(hash_u32(u.x ^ hash_u32(u.y ^ hash_u32(u.z))) >> 8u) / 16777216.0;
+}
+
 // A far hit's hit-buffer texels: its position and `t`, and its face normal, material and
 // flags with the level in FAR_LEVEL_SHIFT's bits.
 struct FarRecord {

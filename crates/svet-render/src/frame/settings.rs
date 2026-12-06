@@ -119,6 +119,10 @@ pub(crate) struct Params {
     /// (`ColorLayers::grain_band`, `ColorLayers::grain_cells`, `color.wgsl`), then the
     /// colour drift's second octave's cell in voxels at the mirror's voxel size.
     pub(crate) grain: [f32; 4],
+    /// The far field's dissolve (`frame/far_field.rs`'s `FarField::seam_words`): level 1's
+    /// start, the band before it and the ramp past it, voxels; 0 in x is off. Set by
+    /// [`Frame::encode`].
+    pub(crate) far_seam: [f32; 4],
     /// The headlamp as a list light ([`Light::headlamp`]): [`Frame::encode`] puts it in the
     /// lights uniform's slot 0 while [`LIGHTING_LAMP`] is set. The shaders read these words as
     /// padding; the lights uniform (`common.wgsl`'s `lights`) is what they shade.
