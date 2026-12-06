@@ -665,7 +665,10 @@ worktree's `live/bw/` (archived). **svet-render gpu_mirror_schedule
 word 0, one occupancy bit missing from the synced mirror against a fresh upload; deterministic,
 fails back to before Plan 0132, likely never run since Plan 0089 added it. A mirror defect in
 production code: an architect reading first (the worker-image path or the budget carry-over).
-**When:** Tuesday 2026-12-08, with the weekly review.
+Also, found by chore-haze-sheet on main 658ca4a8: gpu_outdoor_golden's soak goldens
+`outdoor_noon.png` (0.566 % off) and `cave_mouth.png` (94.8 % off), last blessed in 36f707eb
+before Plan 0134's far key lift (26f9064e, 8cbc3c57) reached main; likely 0134, not confirmed.
+A 94.8 % change is read by eye before any re-bless. **When:** Tuesday 2026-12-08, with the weekly review.
 
 ### The README's images: what is left after the re-shoot of 2026-12-03
 
