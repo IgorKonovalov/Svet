@@ -454,6 +454,41 @@ fn a_demotion_behind_a_deferred_chunk_still_uploads() {
     rb.assert_chunk(&gpu, &world, ChunkCoord([0, 0, 0]));
 }
 
+/// A LOD-only chunk that was full in between, unseen by the mirror, and came back LOD-only with
+/// other mips is rewritten to them: chunk 0 is mirrored LOD-only with its own mips (a
+/// checkerboard's, uniform), then made full and LOD-only again with `Mixed` mips (standing for
+/// the mips of a chunk edited while full) before the next sync, which uploads that one chunk;
+/// its record decodes to the new mips.
+#[test]
+fn a_chunk_full_in_between_comes_back_with_its_new_mips() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (world, chunks, mixed) = tier_world();
+    let c = ChunkCoord([0, 0, 0]);
+    let own = Arc::new(ChunkMips::build(&chunks[0].read().unwrap()));
+    world.insert_lod(c, own);
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        GpuWorldConfig::new(MirrorWindow::Fixed(world.extent())),
+    );
+    gpu.set_focus(VoxelCoord([1, 1, 1]));
+    gpu.sync_now(&world, &device, &queue).unwrap();
+    assert!(gpu.is_lod(c));
+    assert_eq!(gpu.live_bricks(), 0, "a checkerboard's mips take no slot");
+
+    world.remove_lod(c);
+    to_full(&world, 0, &chunks);
+    to_lod(&world, 0, &mixed[0]);
+    let st = gpu.sync_now(&world, &device, &queue).unwrap();
+    assert_eq!(st.chunks, 1);
+    assert!(gpu.is_lod(c));
+    assert_eq!(gpu.live_bricks(), mixed[0].full_bricks() as u32);
+    let rb = Readback::new(&device, &queue, &gpu);
+    rb.assert_lod(&gpu, &world, c);
+}
+
 /// A chunk edited while it waits with a kept size uploads its edited words: the floor of
 /// [`a_sync_stops_at_its_time_budget`] under its budget of 8 uploads a sync; after the first
 /// sync the farthest chunk (the unbudgeted order's last) gains a 3 x 3 x 2 block of the floor

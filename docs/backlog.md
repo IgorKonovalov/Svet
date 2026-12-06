@@ -670,22 +670,22 @@ ships the library.
 
 ## Tooling, tests and process
 
-### Two soak failures left from the soak of 2026-12-06 (orchestrator, 2026-12-06)
+### The wobble soak bar moved by the milder auto exposure (orchestrator, 2026-12-06)
 
-The triage (chore-soak-triage, merged eec6f848) fixed three; two stay red, both reproduced on
-main 97855383. **gpu_wobble `the_defaults_hold_still_at_rest_and_the_far_holds`:** far +30 at
-rest 15.05 % (bar 10.99) at fly 180, 15.79 % (bar 10.30) at fly 20; passes at 8d62fbae. The
-culprit is one of the merges ae72a6ef (0124), 344ea5d2 (exposure defaults), 792c836f (0035
-brief 5, haze), 061c3152 (0128); bisect binaries for 59e1e96d and 8c9fd118 were built in that
-worktree's `live/bw/` (archived). **svet-render gpu_mirror_schedule
-`thirty_schedules_of_256_steps_mirror_as_fresh_uploads`:** seed 108, chunk [1,3,0], brick 4,
-word 0, one occupancy bit missing from the synced mirror against a fresh upload; deterministic,
-fails back to before Plan 0132, likely never run since Plan 0089 added it. A mirror defect in
-production code: an architect reading first (the worker-image path or the budget carry-over).
-Also, found by chore-haze-sheet on main 658ca4a8: gpu_outdoor_golden's soak goldens
-`outdoor_noon.png` (0.566 % off) and `cave_mouth.png` (94.8 % off), last blessed in 36f707eb
-before Plan 0134's far key lift (26f9064e, 8cbc3c57) reached main; likely 0134, not confirmed.
-A 94.8 % change is read by eye before any re-bless. **When:** Tuesday 2026-12-08, with the weekly review.
+Left from the soak of 2026-12-06 (chore-soak-fails fixed the mirror schedule and re-blessed the
+outdoor goldens). **gpu_wobble `the_defaults_hold_still_at_rest_and_the_far_holds`** fails its
+far +30 bar (`REST_FAR30_HALF` + 2 points): lavapipe reads 7.09 / 7.30 % at 59e1e96d (pass) and
+14.39 / 15.63 % at 8c9fd118 (fail) at fly 180 / 20, against 8.99 / 8.30 + 2. The first failing
+merge is 344ea5d2 (chore-exposure-strength: auto exposure strength 0.5, ADR-0033's partial
+compensation). The rig pins the exposure after its settle, and the pinned value now shows the
+forest brighter (the stop's first frame, mean grey 148.7 -> 188.2 of 255); every class's mean
+|dY| per pair roughly doubles with it (still near 0.036 -> 0.063, mid 0.098 -> 0.193, far 0.309
+-> 0.584), so the same motion crosses the 4-level line on twice the pixels. No new motion found.
+Stills and logs: chore-soak-fails' `live/stills/` and `live/bw-*.log` (archived). **Owner's call**
+(a raised bar is a loosening): (a) re-read `REST_FAR30_HALF` (and the RTX `REST_FAR30`) under
+the new defaults and bar against those plus 2; (b) pin the rig's exposure at a fixed display
+level instead of the settled meter, keeping the bars; (c) keep it red. **When:** Tuesday
+2026-12-08, with the weekly review.
 
 ### The README's images: what is left after the re-shoot of 2026-12-03
 
