@@ -5,12 +5,13 @@ mod support;
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex, mpsc};
-use svet_world::layout::{Brick, Chunk};
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk};
 use svet_world::lod::ChunkMips;
 use svet_world::persist::PersistConfig;
 use svet_world::stream::Residency;
 use svet_world::stream::{
-    ChunkPrep, EVICT_PER_POLL, Prepared, Tier, UpdateCounts, UpdateKind, chunks_in_ball,
+    ChunkPrep, DEFAULT_KEEP_CAP_BYTES, EVICT_PER_POLL, Prepared, Tier, UpdateCounts, UpdateKind,
+    chunks_entering, chunks_in_ball,
 };
 use svet_world::stream::{Footprint, QueuePlan};
 
@@ -377,7 +378,7 @@ fn set_radii_demotes_the_full_edge_and_promotes_it_back() {
     s.set_radii(1, 3);
     assert_eq!(s.config().residency.r_full, 1);
     // The focus has not moved: the polls alone demote.
-    let ev = settle(&mut s, &mut res, chunks_in_ball(3));
+    let ev = settle(&mut s, &mut res, chunks_in_ball(3), |_, _| {});
     assert!(ev.evicted.is_empty());
     let mut demoted = ev.demoted;
     demoted.sort_unstable();
@@ -391,7 +392,7 @@ fn set_radii_demotes_the_full_edge_and_promotes_it_back() {
 
     s.set_radii(2, 3);
     s.update(&[focus]);
-    let ev = settle(&mut s, &mut res, chunks_in_ball(3));
+    let ev = settle(&mut s, &mut res, chunks_in_ball(3), |_, _| {});
     let mut promoted: Vec<ChunkCoord> = ev
         .loaded
         .iter()
@@ -408,11 +409,18 @@ fn set_radii_demotes_the_full_edge_and_promotes_it_back() {
 }
 
 /// Polls until no job is queued or running, asserting after every poll that the resident
-/// chunks, full and LOD-only, number at most `bound`; returns the polls' events.
-fn settle(s: &mut Streamer, res: &mut svet_world::Residency, bound: u64) -> StreamEvents {
+/// chunks, full and LOD-only, number at most `bound`, and running `each` on the streamer and
+/// the world; returns the polls' events.
+fn settle(
+    s: &mut Streamer,
+    res: &mut svet_world::Residency,
+    bound: u64,
+    mut each: impl FnMut(&Streamer, &World),
+) -> StreamEvents {
     let mut all = StreamEvents::default();
     loop {
         let ev = s.poll(res);
+        each(s, res.world());
         let world = res.world();
         let resident = world.store().len() + world.lod_coords().len();
         assert!(
@@ -950,4 +958,154 @@ fn a_fresh_queues_footprint_loads_are_taken_first() {
         inside.iter().copied().eq(1..=2033),
         "the footprint taken first"
     );
+}
+
+/// A source that counts its chunk generations: each brick uniform, of a material drawn by a
+/// hash of the chunk and the brick's slot, so every chunk differs and mips build cheaply.
+struct Counting(Arc<std::sync::atomic::AtomicU64>);
+
+impl WorldSource for Counting {
+    fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        for slot in 0..CHUNK_BRICKS {
+            let [x, y, z] = coord.0;
+            let h = svet_world::hash::hash3(0x6EE9, [x, y, z ^ ((slot as i32) << 8)]);
+            out.set_brick(slot, Brick::Uniform((h % 4) as MaterialId));
+        }
+    }
+}
+
+/// One update's events, each list sorted, by its name.
+type StepEvents = BTreeMap<String, Vec<ChunkCoord>>;
+
+/// One focus at chunk 0, then 8 one-chunk steps along +x, `wait_idle` after each update, with
+/// `r_full` 2, `r_lod` 4, hysteresis 1 and the keep's cap `keep_cap`. Returns the source's
+/// generations, the world's hash and LOD-only chunks after the flight, and each update's
+/// events as sets.
+fn keep_flight(keep_cap: u64) -> (u64, u64, Vec<ChunkCoord>, Vec<StepEvents>) {
+    let calls = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let source = Counting(calls.clone());
+    let (world, mut res) = resident(World::new(&test_table()));
+    let mut s = Streamer::new(Arc::new(source), config(2, 4, 1, 4));
+    assert_eq!(s.keep_cap_bytes(), DEFAULT_KEEP_CAP_BYTES);
+    s.set_keep_cap_bytes(keep_cap);
+    let mut steps = Vec::new();
+    for x in 0..=8 {
+        s.update(&[at_chunk([x, 0, 0])]);
+        let ev = s.wait_idle(&mut res);
+        let mut set = BTreeMap::new();
+        let sorted = |mut v: Vec<ChunkCoord>| {
+            v.sort_unstable();
+            v
+        };
+        for tier in [Tier::Full, Tier::LodOnly] {
+            let l = ev
+                .loaded
+                .iter()
+                .filter(|(_, t)| *t == tier)
+                .map(|(c, _)| *c);
+            set.insert(format!("loaded {tier:?}"), sorted(l.collect()));
+        }
+        set.insert("demoted".into(), sorted(ev.demoted.clone()));
+        set.insert("evicted".into(), sorted(ev.evicted.clone()));
+        steps.push(set);
+    }
+    let n = calls.load(std::sync::atomic::Ordering::Relaxed);
+    let st = s.stats();
+    assert_eq!(st.generated_chunks, n);
+    let promoted = if keep_cap == 0 { 0 } else { 8 * 13 };
+    assert_eq!(st.promoted_from_keep, promoted);
+    (n, world_hash(&world), world.lod_coords(), steps)
+}
+
+/// 257 chunks in the ball of radius 4, then 49 entering it a step: each generated once with
+/// the keep on, and the 13 promotions a step generated again with it off (today's count).
+#[test]
+fn the_keep_generates_each_chunk_of_a_flight_once() {
+    assert_eq!(chunks_in_ball(4), 257);
+    assert_eq!(chunks_entering(4, [1, 0, 0]), 49);
+    assert_eq!(chunks_entering(2, [1, 0, 0]), 13);
+    let on = keep_flight(DEFAULT_KEEP_CAP_BYTES);
+    let off = keep_flight(0);
+    assert_eq!(on.0, 257 + 8 * 49);
+    assert_eq!(on.0, 649);
+    assert_eq!(off.0, 257 + 8 * 49 + 8 * 13);
+    assert_eq!(off.0, 753);
+    assert_eq!(on.1, off.1, "the world's hash");
+    assert_eq!(on.2, off.2, "the LOD-only chunks");
+    assert_eq!(on.3, off.3, "each step's events");
+}
+
+/// A keep capped below the ring's 224 LOD-only chunks, polled while one focus loads: after
+/// every poll its bytes are within the cap and no chunk it dropped is nearer than one it holds.
+#[test]
+fn a_capped_keep_drops_the_farthest_chunks_first() {
+    let (world, mut res) = resident(World::new(&test_table()));
+    let mut s = Streamer::new(Arc::new(UniformSource(3)), config(2, 4, 1, 4));
+    s.update(&[at_chunk([0, 0, 0])]);
+    s.wait_idle(&mut res);
+    let st = s.stats();
+    assert_eq!((st.kept_chunks, st.resident_lod), (224, 224));
+    let each = st.kept_bytes / 224;
+    assert_eq!(st.kept_bytes, 224 * each, "a uniform chunk's bytes");
+
+    let (world2, mut res2) = resident(World::new(&test_table()));
+    drop(world);
+    let mut s = Streamer::new(Arc::new(UniformSource(3)), config(2, 4, 1, 4));
+    let cap = 100 * each + each / 2;
+    s.set_keep_cap_bytes(cap);
+    s.update(&[at_chunk([0, 0, 0])]);
+    let d2 = |c: &ChunkCoord| c.0.iter().map(|v| i64::from(*v).pow(2)).sum::<i64>();
+    settle(&mut s, &mut res2, chunks_in_ball(5), |s, world| {
+        let st = s.stats();
+        assert!(st.kept_bytes <= cap, "{} over {cap}", st.kept_bytes);
+        let kept = s.kept();
+        assert_eq!(kept.len(), st.kept_chunks);
+        let left: Vec<ChunkCoord> = world
+            .lod_coords()
+            .into_iter()
+            .filter(|c| kept.binary_search(c).is_err())
+            .collect();
+        let far = kept.iter().map(d2).max().unwrap_or(0);
+        let near = left.iter().map(d2).min().unwrap_or(i64::MAX);
+        assert!(far <= near, "kept to d2 {far}, dropped from d2 {near}");
+    });
+    assert_eq!(s.stats().kept_chunks, 100);
+    assert_eq!(world2.lod_coords().len(), 224);
+}
+
+/// After a flight out and back, the keep holds only LOD-only resident chunks, none of them
+/// persisted: the carved full chunk demotes to persistence and is not kept.
+#[test]
+fn the_keep_holds_only_lod_only_chunks_without_a_persisted_copy() {
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
+    let mut s = Streamer::new(Arc::new(UniformSource(3)), config(1, 3, 0, 4));
+    s.update(&[at_chunk([0, 0, 0])]);
+    s.wait_idle(&mut res);
+    let op = EditOp::sphere(center_of_voxel([32, 32, 32]), 4 * FIXED_ONE, Mode::Carve);
+    writer.apply(&op).unwrap();
+    let carved = ChunkCoord([0, 0, 0]);
+    let mut persisted_lod = 0;
+    let path: Vec<i32> = (1..=6).chain((0..6).rev()).collect();
+    for x in path {
+        s.update(&[at_chunk([x, 0, 0])]);
+        s.wait_idle(&mut res);
+        let kept = s.kept();
+        assert!(!kept.is_empty());
+        assert_eq!(kept.len(), s.stats().kept_chunks);
+        for c in &kept {
+            assert_eq!(s.tier(*c), Some(Tier::LodOnly), "{c:?} at x {x}");
+            assert!(!s.is_persisted(*c), "{c:?} at x {x}");
+        }
+        let lod = world.lod_coords();
+        assert!(kept.iter().all(|c| lod.binary_search(c).is_ok()));
+        if s.tier(carved) == Some(Tier::LodOnly) {
+            assert!(s.is_persisted(carved));
+            assert!(kept.binary_search(&carved).is_err());
+            persisted_lod += 1;
+        }
+    }
+    // Demoted on the way out, then loaded LOD-only from persistence on the way back.
+    assert!(persisted_lod >= 4, "{persisted_lod}");
 }

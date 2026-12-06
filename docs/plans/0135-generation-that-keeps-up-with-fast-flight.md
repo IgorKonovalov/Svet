@@ -385,9 +385,9 @@ readings log.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the flight read by worker count | dev | done; the rule read neither, Phase 2 stops for the architect ([readings](logs/0135.md)) | committed with this row |
-| 2: the cut the reading names | dev | done but for one clause: fix (probe: every differing voxel ROCK to AIR under its own cave line; gpu tier unmoved); deep cut 0.239; chunk 0.332; workers 81-84 % with the queue drained, under the 90 % (question for the architect) ([readings](logs/0135.md)) | 69268488, 3cff4f59, 5a85e3e1 |
-| 3: one generation a chunk (the keep) | dev | not started | |
+| 1: the flight read by worker count | dev | done; the rule read neither, Phase 2 stops for the architect ([readings](logs/0135.md)) | df0c14c7 |
+| 2: the cut the reading names | dev | done: fix (probe: every differing voxel ROCK to AIR under its own cave line; gpu tier unmoved); deep cut 0.239; chunk 0.332; workers 81-84 % with `queued` 32 572 to 151 at 60 s, the CPU clause met as amended 2026-12-06 ([readings](logs/0135.md)) | 69268488, 3cff4f59, 5a85e3e1 |
+| 3: one generation a chunk (the keep) | dev | done: flight 649 generations on, 753 off; keep 40 700 chunks 454 MiB at full outdoor residency, peak RSS 2.57 GB (base 1.70 GB); gpu tier queued behind the owner's window; deviations: the cap is a `Streamer` setter, `svet-world` over its code-line cap (+113) ([readings](logs/0135.md)) | committed with this row |
 | 4: the flight's bars, the readings, the removals | dev | not started | |
 | 5: the owner's window at 30 m/s | human | not started | |
 
