@@ -684,7 +684,7 @@ stage's step time).
 | `--bloom-knee K` | The knee's half width, 0 to 4: nothing below `Y - K`, all above `Y + K`, a quadratic between; named on the look row when not 0.5 [0.5] |
 | `--bloom-strength S` | The share of the thresholded energy the halo adds back, 0 to 1; named on the look row when not 0.08 [0.08] |
 | `--light-samples N` | The mirror's light-sample buffer in samples, 1024 to 1048576 (a reading lever: a smaller buffer fills and evicts) [1048576] |
-| `--light-hooks NAME[,NAME]` | The light passes' reading hooks (a reading lever): `keyoff` casts no key light ray, `skyalways` casts the sky ray whatever the record, `farface` gives a clip hit its cell's face normal, not the clip normal [none] |
+| `--light-hooks NAME[,NAME]` | The light passes' reading hooks (a reading lever): `keyoff` casts no key light ray, `skyalways` casts the sky ray whatever the record, `farface` gives a clip hit its cell's face normal, not the clip normal, `specklefull` keeps the colour speckle at full amplitude at a voxel under 3 output pixels (its fade off) [none] |
 
 `F4` (or the menu's `profile` entry, on the upscaler page) cycles the profiles in the window:
 the next one's translucent layers, lamp bounce, light cap, internal scale and bake budget apply

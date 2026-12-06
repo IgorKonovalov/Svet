@@ -781,7 +781,7 @@ Readings, gate counts, attempts and the notes on briefs 1a to 5: [logs/0033.md](
 | 0: the spike, march against raster (2026-12-01) | dev | stopped for the architect: readings in logs/0033.md; agreement 100 %; the pick rules' letter gives the fallback on two few-pixel regions; deviations in the log | ab01cc36, 5d433974, 5524ba0e, a8e4932e |
 | 11a: the stillness split, both arms | dev | done: every cell read on both adapters (logs/0033.md); the jitter carries the share, the clip normal its largest named source; a residual at High unsplit; deviations in the log | committed with this row |
 | 11b: the stillness levers, both arms | dev | stopped for the architect: the clip normal built (far share at noon 28 to 19 %); bar 2 missed at noon; what is left is the colour speckle, the lighting resolution, the normal's remainder; 11a's residual was a rig fault (logs/0033.md) | committed with this row |
-| 11c: the speckle's footprint fade | dev | not started | |
+| 11c: the speckle's footprint fade | dev | done: bar 2 met at every RTX and RENOIR cell under both draws (vista noon 10.63 against 11.03); bar 3's test passes; color_floor_hall and color_rich_hall re-blessed; the RENOIR's far share rises 0.92 to 1.66 % (logs/0033.md) | committed with this row |
 | 11d: a filtered normal under the band, two arms | dev | not started | |
 | 12: the window's build: the canyon, the live arm switch, the reach | dev | not started | |
 | 13: The owner's arm window | human | not started | |

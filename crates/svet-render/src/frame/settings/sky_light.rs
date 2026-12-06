@@ -249,6 +249,10 @@ pub(crate) const LIGHTING2_HOOK_FAR_MATERIAL: u32 = 1 << 3;
 /// takes its cell's face normal, not the clip normal (the gradient over its level's cells).
 pub(crate) const LIGHTING2_HOOK_FAR_FACE: u32 = 1 << 11;
 
+/// `Params::lighting2` bit, a reading hook ([`super::LightHooks::speckle_full`]): the colour
+/// speckle keeps its full amplitude at a voxel under 3 output pixels (color.wgsl's fade off).
+pub(crate) const LIGHTING2_HOOK_SPECKLE_FULL: u32 = 1 << 12;
+
 // `Params::lighting2` bits 4 (`1 << 4`) and 6 (`1 << 6`) are free: no setting sets them and no
 // shader reads them. They are not reused for another meaning, so a bit keeps its number.
 

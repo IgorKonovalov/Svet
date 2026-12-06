@@ -99,7 +99,7 @@ fn the_default_second_word_holds_the_no_record_arm_alone() {
 fn the_far_hooks_set_their_own_second_word_bits() {
     use super::{
         KeyCover, LIGHTING2_HOOK_FAR_FACE, LIGHTING2_HOOK_FAR_LIT, LIGHTING2_HOOK_FAR_MATERIAL,
-        LIGHTING2_HOOK_FAR_NORMAL_UP, LightHooks, Lighting,
+        LIGHTING2_HOOK_FAR_NORMAL_UP, LIGHTING2_HOOK_SPECKLE_FULL, LightHooks, Lighting,
     };
     let d = LightHooks::default();
     assert_eq!(d.bits2(), 0);
@@ -117,6 +117,10 @@ fn the_far_hooks_set_their_own_second_word_bits() {
             far_face: true,
             ..d
         },
+        LightHooks {
+            speckle_full: true,
+            ..d
+        },
     ];
     assert_eq!(
         one.map(LightHooks::bits2),
@@ -124,7 +128,8 @@ fn the_far_hooks_set_their_own_second_word_bits() {
             LIGHTING2_HOOK_FAR_NORMAL_UP,
             LIGHTING2_HOOK_FAR_LIT,
             LIGHTING2_HOOK_FAR_MATERIAL,
-            LIGHTING2_HOOK_FAR_FACE
+            LIGHTING2_HOOK_FAR_FACE,
+            LIGHTING2_HOOK_SPECKLE_FULL
         ]
     );
     for h in one {
