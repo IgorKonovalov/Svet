@@ -240,7 +240,7 @@ fn media_flags() -> Vec<Flag<Parsing>> {
             "the aerial perspective (ADR-0030), the switch of both media: each hit's light \
              through the air between it and the camera, read from a volume of the atmosphere \
              built each frame, and the mist; off, neither; on, the aerosol's haze at its peak \
-             1000 times physical on the view path, scaled by the sun's height (the peak near \
+             300 times physical on the view path, scaled by the sun's height (the peak near \
              the horizon, near physical past about 35 degrees up and down); N (1 or more), on \
              with the peak N times physical; the menu's aerial entry steps on, off [on]",
             |p: &mut Parsing, v| {

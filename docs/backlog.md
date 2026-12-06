@@ -185,7 +185,9 @@ would take:** first a stills sheet of the peak at 1000, 300, 100 and 30 on the l
 the canyon for the owner's eye (a flag, a small chore); then humidity as the haze's driver
 (relative humidity over the day, the aerosol's growth with it, a boundary-layer top the haze
 stays under, dawn pooling in valleys), placed in Plan 0036's `WeatherState.haze` or a 0035
-amendment. **When:** the sheet now; the humidity model at the architect's next 0035/0036 pass.
+amendment. **When:** the humidity model at the architect's next 0035/0036 pass. **Done
+2026-12-06:** the sheet (`--aerial N` takes the peak); the owner picked x300 ("stunning"), now
+`HAZE_PEAK`, a visibility near 3 km. Humidity as the driver stays open.
 
 ### A provisional sky glows in a closed hall (owner, 2026-12-04)
 
