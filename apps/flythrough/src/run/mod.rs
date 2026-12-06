@@ -45,6 +45,8 @@ pub(crate) mod fade;
 pub(crate) mod far;
 #[cfg(feature = "far-read")]
 pub(crate) mod far_read;
+#[cfg(feature = "far-read")]
+pub(crate) mod far_seam;
 pub(crate) mod flight_trace;
 pub(crate) mod frame;
 pub(crate) mod hud_feed;

@@ -32,6 +32,8 @@ pub(crate) enum FarRead {
     Normals(u32),
     /// `LookSettings::far_filter` at `plane` from the frame on, nothing read: a timed run's arm.
     Plane(u32),
+    /// The seam at level 1's start ([`super::far_seam`]).
+    Seam(u32),
 }
 
 impl FarRead {
@@ -47,6 +49,7 @@ impl FarRead {
             "residual" => Some(Self::Residual(from)),
             "normals" => Some(Self::Normals(from)),
             "plane" => Some(Self::Plane(from)),
+            "seam" => Some(Self::Seam(from)),
             _ => None,
         }
     }
@@ -59,7 +62,8 @@ impl FarRead {
             | Self::Split(f)
             | Self::Residual(f)
             | Self::Normals(f)
-            | Self::Plane(f) => f,
+            | Self::Plane(f)
+            | Self::Seam(f) => f,
         }
     }
 }
@@ -68,13 +72,12 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|agree|steps|split|residual|normals|plane,FROM",
+        "still|agree|steps|split|residual|normals|plane|seam,FROM",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
-            p.args.far_read =
-                Some(FarRead::parse(v.text).ok_or_else(|| {
-                    v.takes("still|agree|steps|split|residual|normals|plane,FROM")
-                })?);
+            p.args.far_read = Some(FarRead::parse(v.text).ok_or_else(|| {
+                v.takes("still|agree|steps|split|residual|normals|plane|seam,FROM")
+            })?);
             Ok(())
         },
     )
@@ -110,11 +113,13 @@ pub(crate) struct FarReading {
     lum_sum: Vec<f64>,
     /// The split reading's state from its first frame on.
     split: Option<Split>,
+    /// The seam reading's sums.
+    pub(super) seam: super::far_seam::Seam,
     done: bool,
 }
 
 /// The region of hit record `r`'s pixel: its level, 4 for a miss, 5 for an entity.
-fn region(r: [u16; 4]) -> u8 {
+pub(super) fn region(r: [u16; 4]) -> u8 {
     let flags = u32::from(r[3]);
     if flags & 1 == 0 {
         4
@@ -180,16 +185,18 @@ impl Run {
         if frame < read.from() || self.far_reading.done {
             return;
         }
-        if let FarRead::Split(from) = read {
-            self.split_step(gpu, frame - from, &SOURCES);
+        let sources: Option<&[Source]> = match read {
+            FarRead::Split(_) => Some(&SOURCES),
+            FarRead::Residual(_) => Some(&RESIDUAL),
+            FarRead::Normals(_) => Some(&NORMALS),
+            _ => None,
+        };
+        if let Some(sources) = sources {
+            self.split_step(gpu, frame - read.from(), sources);
             return;
         }
-        if let FarRead::Residual(from) = read {
-            self.split_step(gpu, frame - from, &RESIDUAL);
-            return;
-        }
-        if let FarRead::Normals(from) = read {
-            self.split_step(gpu, frame - from, &NORMALS);
+        if let FarRead::Seam(from) = read {
+            self.seam_step(gpu, [from, frame, last]);
             return;
         }
         if let FarRead::Plane(from) = read {
@@ -318,12 +325,13 @@ impl Run {
                     f.set_far_field(other, switch_t(self.args.residency.r_full, levels));
                 }
             }
-            FarRead::Split(_) | FarRead::Residual(_) | FarRead::Normals(_) | FarRead::Plane(_) => {}
             FarRead::Steps(from) => {
                 let layers =
                     svet_render::debug::read_rgba16f(device, queue, svet_render::debug::layers(f));
                 r.steps_frame(f, &records, &layers, from, frame >= last);
             }
+            // The split, plane and seam readings returned above.
+            _ => {}
         }
     }
 }
@@ -888,7 +896,7 @@ const REST_AT: u32 = 30;
 const REST_MEAN: u32 = 16;
 
 /// The display's linear luminance per pixel (sRGB decoded, Rec. 709 weights).
-fn linear_luminance(rgba: &[u8]) -> Vec<f32> {
+pub(super) fn linear_luminance(rgba: &[u8]) -> Vec<f32> {
     let lin = |c: u8| {
         let c = f32::from(c) / 255.0;
         if c <= 0.04045 {

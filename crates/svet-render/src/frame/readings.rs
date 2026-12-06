@@ -34,6 +34,13 @@ pub fn hit_positions(frame: &Frame) -> &wgpu::Texture {
     &frame.targets.hit_pos[frame.cur]
 }
 
+/// The far raster pass's record target (`r32uint`, the internal size) under the raster draw:
+/// per pixel the nearest far fragment's material, face (bits 16..19: axis times 2, plus 1
+/// facing +) and level (bits 19..21), with bit 31 set where it drew.
+pub fn far_raster_record(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame.far.record_target()
+}
+
 /// The hit buffer's record texture (rgba16uint: octahedral normal u and v as snorm16
 /// bits, material id, flags: bit 0 hit, bit 1 field-surface hit, bit 2 translucent layers
 /// in front, bits 3..5 the entry face's axis plus one, 0 for none).

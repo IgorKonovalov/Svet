@@ -88,7 +88,9 @@ fn texture(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     })
 }
@@ -181,6 +183,11 @@ impl FarField {
             Some(t) => [&t.plane, &t.record],
             None => [&self.stub[0], &self.stub[1]],
         }
+    }
+
+    /// The raster record target, under the raster draw.
+    pub(crate) fn record_target(&self) -> Option<&wgpu::Texture> {
+        self.targets.as_ref().map(|t| &t.record)
     }
 
     /// Bytes of the raster targets.
