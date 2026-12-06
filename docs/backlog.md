@@ -651,6 +651,20 @@ ships the library.
 
 ## Tooling, tests and process
 
+### Two soak failures left from the soak of 2026-12-06 (orchestrator, 2026-12-06)
+
+The triage (chore-soak-triage, merged eec6f848) fixed three; two stay red, both reproduced on
+main 97855383. **gpu_wobble `the_defaults_hold_still_at_rest_and_the_far_holds`:** far +30 at
+rest 15.05 % (bar 10.99) at fly 180, 15.79 % (bar 10.30) at fly 20; passes at 8d62fbae. The
+culprit is one of the merges ae72a6ef (0124), 344ea5d2 (exposure defaults), 792c836f (0035
+brief 5, haze), 061c3152 (0128); bisect binaries for 59e1e96d and 8c9fd118 were built in that
+worktree's `live/bw/` (archived). **svet-render gpu_mirror_schedule
+`thirty_schedules_of_256_steps_mirror_as_fresh_uploads`:** seed 108, chunk [1,3,0], brick 4,
+word 0, one occupancy bit missing from the synced mirror against a fresh upload; deterministic,
+fails back to before Plan 0132, likely never run since Plan 0089 added it. A mirror defect in
+production code: an architect reading first (the worker-image path or the budget carry-over).
+**When:** Tuesday 2026-12-08, with the weekly review.
+
 ### The README's images: what is left after the re-shoot of 2026-12-03
 
 Plan 0093 closed on the owner's word; chore-lamp-readme re-shot every entry at v0.92.0. Left:
