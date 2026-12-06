@@ -301,6 +301,10 @@ structures"; outdoors, the micro voxel landscapes video shows faint shafts betwe
 trait 4). A low-resolution in-scattering march along the view ray that samples the key light's
 shadow, stable while it converges. No plan carries it (Plan 0035 lists shafts out of scope).
 **Pick up:** as an arm of Plan 0035's cloud phases, or with Plan 0120's church.
+2026-12-06, the same gap outdoors: with the sun behind a canyon wall the haze's sun glow shows
+over the wall as if the rock were not there, because the haze's in-scattering takes no shadow
+(the owner's still: plan-0033 `live/verdicts/sun-glow-through-mountain.png`). The shadowed
+march above fixes both; nature-first and costed per profile.
 
 ### Smoke and valley fog: a game-writable local media volume (wanted, owner 2026-12-02)
 
