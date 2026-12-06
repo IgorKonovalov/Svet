@@ -1,6 +1,6 @@
 // The far field's raster pass (ADR-0095): the clip levels' exposed faces as quads, drawn into
 // a depth target, the face's plane and the hit record the hit pass adopts where its near march
-// ends without a hit (far_walk.wgsl's `far_raster_hit`). One draw per clip chunk drawn, its
+// ends without a hit (far_field.wgsl's `far_raster_hit`). One draw per clip chunk drawn, its
 // index the instance; six vertices a quad, read from the quad pool by the vertex index.
 //
 // Bindings, group 0:

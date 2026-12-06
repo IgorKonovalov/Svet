@@ -1,7 +1,7 @@
-//! The far field's spike in the fly-through (ADR-0028, ADR-0095; Plan 0033 brief 0): the clip
-//! levels generated once around the spawn before streaming starts, placed in the mirror once
-//! on the first frame, drawn by `--far-draw` and then the menu's `far field` entry, and the
-//! readings `--far-read` takes from the frames it names (`run::far_read`, feature `far-read`).
+//! The far field in the fly-through (ADR-0028, ADR-0095): the clip levels generated once
+//! around the spawn before streaming starts, placed in the mirror once on the first frame,
+//! rasterised under `--far-draw on` and then the menu's `far field` entry, and the readings
+//! `--far-read` takes from the frames it names (`run::far_read`, feature `far-read`).
 //!
 //! The placement is static, so each level's guarantee (it holds every cell a ray reads of it)
 //! holds only while the eye stays within [`REACH`] of the spawn: level `k` is placed
@@ -13,7 +13,7 @@ use super::Run;
 use crate::cli::flags::Parsing;
 use crate::cli::table::Flag;
 use svet_app::Gpu;
-use svet_render::{FarDraw, wgpu};
+use svet_render::wgpu;
 use svet_world::lod::{CLIP_LEVELS, MipRule};
 use svet_world::{ChunkExtent, VoxelCoord, World, WorldSource};
 
@@ -71,11 +71,14 @@ pub(crate) fn far_flags() -> Vec<Flag<Parsing>> {
     #[allow(unused_mut, reason = "pushed to under the feature far-read")]
     let mut flags = vec![Flag::value(
         &["--far-draw"],
-        "off|march|raster",
-        "the far field's draw, clip levels placed once around the spawn (outdoor, ruins) [off]",
+        "on|off",
+        "the far field, clip levels placed once around the spawn and rasterised (outdoor, ruins) [off]",
         |p: &mut Parsing, v| {
-            p.args.far_draw =
-                svet_render::FarDraw::parse(v.text).ok_or_else(|| v.takes("off|march|raster"))?;
+            p.args.far_draw = match v.text {
+                "on" => true,
+                "off" => false,
+                _ => return Err(v.takes("on|off")),
+            };
             Ok(())
         },
     )];
@@ -148,7 +151,7 @@ impl Run {
         &self,
         cfg: svet_render::GpuWorldConfig,
     ) -> svet_render::GpuWorldConfig {
-        if self.args.far_draw == FarDraw::Off {
+        if !self.args.far_draw {
             return cfg;
         }
         let cells = self
@@ -173,7 +176,7 @@ impl Run {
         }
     }
 
-    /// The banner's far row from the eye's distance to the spawn, and its arm applied to the
+    /// The banner's far row from the eye's distance to the spawn, and its switch applied to the
     /// frame when the menu's entry changed it (`Run::far_applied`).
     pub(crate) fn far_live_step(&mut self) {
         let Some(row) = self.modes.far.as_mut() else {
@@ -184,24 +187,23 @@ impl Run {
             .iter()
             .zip(self.spawn.0)
             .any(|(&e, s)| (f64::from(e) - f64::from(s)).abs() > REACH as f64);
-        let draw = row.draw;
-        if !self.far_placed || draw == self.far_applied {
+        let on = row.on;
+        if !self.far_placed || on == self.far_applied {
             return;
         }
         let Some(gfx) = self.gfx.as_mut() else {
             return;
         };
         let switch = switch_t(self.args.residency.r_full, far_levels(self.args.profile));
-        gfx.frame.set_far_field(draw, switch);
-        self.far_applied = draw;
-        println!("far field: draw {}", draw.name());
+        gfx.frame.set_far_field(on, switch);
+        self.far_applied = on;
+        println!("far field: {}", if on { "on" } else { "off" });
     }
 
-    /// Places the far field on the first frame with a mirror (both arms' buffers), and sets its
-    /// draw; then [`Run::far_live_step`].
+    /// Places the far field on the first frame with a mirror and turns it on; then
+    /// [`Run::far_live_step`].
     pub(crate) fn far_step(&mut self, gpu: &Gpu) {
-        let draw = self.args.far_draw;
-        if draw == FarDraw::Off || self.far_placed {
+        if !self.args.far_draw || self.far_placed {
             self.far_live_step();
             return;
         }
@@ -209,7 +211,7 @@ impl Run {
             return;
         };
         self.far_placed = true;
-        self.far_applied = draw;
+        self.far_applied = true;
         let levels = far_levels(self.args.profile);
         let mut enc = gpu
             .device
@@ -218,7 +220,7 @@ impl Run {
             &self.world,
             self.spawn,
             levels,
-            (true, true),
+            true,
             self.args
                 .workers
                 .unwrap_or_else(crate::setup::default_workers),
@@ -226,11 +228,10 @@ impl Run {
         );
         gpu.queue.submit([enc.finish()]);
         let switch = switch_t(self.args.residency.r_full, levels);
-        gfx.frame.set_far_field(draw, switch);
+        gfx.frame.set_far_field(true, switch);
         match up {
             Ok(up) => println!(
-                "far field: draw {}, switch {switch:?}, radii {:?}, reach {} voxels, {up:?}, frame bytes {}",
-                draw.name(),
+                "far field: on, switch {switch:?}, radii {:?}, reach {} voxels, {up:?}, frame bytes {}",
                 placement(self.args.residency.r_full, levels),
                 reach(self.args.residency.r_full, levels),
                 gfx.frame.frame_bytes()

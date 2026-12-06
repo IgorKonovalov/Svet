@@ -824,7 +824,7 @@ fn cube_exit(o: vec3<f32>, d: vec3<f32>, inv: vec3<f32>, v: vec3<i32>) -> f32 {
 // the hit, unless `march_material` is clear (then 0). With `cutaway` set the walk starts
 // passing: solid cells are stepped through until the first empty cell of a resident chunk.
 // Where the near walk ends along a primary ray: level 1's start under the far field
-// (far_walk.wgsl's `far_begin`), else BIG.
+// (far_field.wgsl's `far_begin`), else BIG.
 var<private> near_limit: f32 = BIG;
 
 fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {

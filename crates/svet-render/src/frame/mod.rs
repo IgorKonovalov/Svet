@@ -477,11 +477,11 @@ impl Frame {
         self.state.field_split = on;
     }
 
-    /// Draws the far field the mirror holds ([`GpuWorld::upload_far`]) by `draw`, its levels
-    /// starting at `switch_t`'s first three distances along a ray (voxels) and ending at its
-    /// fourth (ADR-0028, ADR-0095). The raster draw keeps its targets at the internal size.
-    pub fn set_far_field(&mut self, draw: crate::FarDraw, switch_t: [f32; 4]) {
-        self.far.draw = draw;
+    /// Draws the far field the mirror holds ([`GpuWorld::upload_far`]) when `on`, rasterised,
+    /// its levels starting at `switch_t`'s first three distances along a ray (voxels) and ending
+    /// at its fourth (ADR-0028, ADR-0095). The raster keeps its targets at the internal size.
+    pub fn set_far_field(&mut self, on: bool, switch_t: [f32; 4]) {
+        self.far.on = on;
         self.far.switch_t = switch_t;
         let size = [self.targets.width, self.targets.height];
         self.far.fit(&self.device, size);

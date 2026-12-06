@@ -1,10 +1,11 @@
-//! The far field in the mirror (ADR-0028, ADR-0095): the clip levels' static tables, records
-//! and slots the march walks, and the pool of quads the raster pass draws. Both are placed once
-//! around a focus from the clip chunks the world holds; nothing scrolls, streams or patches.
+//! The far field in the mirror (ADR-0028, ADR-0095): the pool of quads the raster pass draws,
+//! and the clip levels' static tables, records and slots the clip normal reads around a hit
+//! (`far_field.wgsl`'s `clip_lookup`). Both are placed once around a focus from the clip chunks
+//! the world holds; nothing scrolls, streams or patches.
 //!
 //! The chunk table holds, past the near window's entries, one window of `W^3` entries a level,
 //! `W = 2 clip_window + 1` clip chunks on an edge around the focus's clip chunk of that level,
-//! indexed by the coordinate modulo `W` per axis (`far_walk.wgsl`). An entry is `ABSENT`,
+//! indexed by the coordinate modulo `W` per axis (`far_field.wgsl`). An entry is `ABSENT`,
 //! `EMPTY_BIT` alone for uniform air, `CLIP_UNIFORM_BIT` with the material for a uniform solid
 //! clip chunk (no record), or the record of a `Cells` clip chunk, written as a full chunk's from
 //! the clip chunk's bricks, with `EMPTY_BIT` when no brick holds a solid cell. Clip records come
@@ -16,52 +17,6 @@ use crate::far_mesh::{FarMesh, mesh_clips};
 
 /// The table entry bit of a uniform solid clip chunk; its material is under [`MATERIAL_MASK`].
 pub(crate) const CLIP_UNIFORM_BIT: u32 = 1 << 31;
-
-/// How the far field is drawn (ADR-0095's spike): not, marched over the clip records, or
-/// rasterised from the clip chunks' quads before the march.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum FarDraw {
-    /// No far field.
-    #[default]
-    Off,
-    /// The march walks the clip levels' tables, records and slots.
-    March,
-    /// A raster pass draws the levels' quads; the march adopts its record.
-    Raster,
-}
-
-impl FarDraw {
-    /// Every draw, in the menu's order.
-    pub const ALL: [Self; 3] = [Self::Off, Self::March, Self::Raster];
-
-    /// The draw's name.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Off => "off",
-            Self::March => "march",
-            Self::Raster => "raster",
-        }
-    }
-
-    /// The draw named `s`.
-    pub fn parse(s: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|d| d.name() == s)
-    }
-
-    /// The draw after this one in [`FarDraw::ALL`], cyclically.
-    pub fn next(self) -> Self {
-        Self::ALL[(self.word() as usize + 1) % Self::ALL.len()]
-    }
-
-    /// The far uniform's draw word.
-    pub(crate) fn word(self) -> u32 {
-        match self {
-            Self::Off => 0,
-            Self::March => 1,
-            Self::Raster => 2,
-        }
-    }
-}
 
 /// A meshed chunk as the raster pass draws it: its quads, its index in the chunk buffer, its
 /// level and its box in voxels.
@@ -94,7 +49,7 @@ pub(crate) struct FarState {
 pub struct FarUpload {
     /// Clip levels placed.
     pub levels: u8,
-    /// Per level: `Cells` clip chunks (a record each under the march).
+    /// Per level: `Cells` clip chunks (a record each).
     pub cells: [u32; 3],
     /// Per level: uniform solid clip chunks.
     pub solid: [u32; 3],
@@ -154,8 +109,8 @@ impl GpuWorld {
     }
 
     /// Places the far field once around `focus` from the clip chunks `world` holds at levels 1
-    /// to `levels`: with `march`, the level tables, clip records and slots; with `mesh`, the quads
-    /// meshed on `threads` threads. Writes the tables at once and records the slot and record
+    /// to `levels`: the level tables, clip records and slots, and with `mesh` the quads meshed
+    /// on `threads` threads. Writes the tables at once and records the slot and record
     /// copies into `enc`, which the caller submits before a frame reads them. A second call
     /// does nothing and returns the first's figures zeroed but for `levels`.
     pub fn upload_far(
@@ -163,7 +118,7 @@ impl GpuWorld {
         world: &World,
         focus: VoxelCoord,
         levels: u8,
-        (march, mesh): (bool, bool),
+        mesh: bool,
         threads: usize,
         enc: &mut wgpu::CommandEncoder,
     ) -> Result<FarUpload, GpuWorldError> {
@@ -210,29 +165,23 @@ impl GpuWorld {
                         out.solid[li] += 1;
                         CLIP_UNIFORM_BIT | u32::from(*m)
                     }
-                    svet_world::lod::ClipChunk::Cells(ch) if march => {
+                    svet_world::lod::ClipChunk::Cells(ch) => {
                         out.cells[li] += 1;
                         self.upload_clip_record(ch, enc, &mut st)?
                     }
-                    svet_world::lod::ClipChunk::Cells(_) => {
-                        out.cells[li] += 1;
-                        ABSENT
-                    }
                 };
             }
-            if march {
-                let at = (u64::from(self.clip_table_base()) + li as u64 * cube as u64) * 4;
-                self.queue
-                    .write_buffer(&self.up.table, at, bytemuck::cast_slice(&table));
-                out.table_bytes += cube as u64 * 4;
-            }
+            let at = (u64::from(self.clip_table_base()) + li as u64 * cube as u64) * 4;
+            self.queue
+                .write_buffer(&self.up.table, at, bytemuck::cast_slice(&table));
+            out.table_bytes += cube as u64 * 4;
         }
         for k in 0..BIN_COUNT {
             self.flush_stage(k, enc, &mut st);
         }
         self.flush_records(enc, &mut st);
         self.up.belt.finish(enc);
-        out.record_bytes = (out.cells.iter().sum::<u32>() as u64) * RECORD_BYTES * u64::from(march);
+        out.record_bytes = (out.cells.iter().sum::<u32>() as u64) * RECORD_BYTES;
         out.slot_bytes = st.bytes.saturating_sub(out.record_bytes);
         let pool = if mesh {
             let t = now();

@@ -784,7 +784,7 @@ impl Frame {
 /// pools, records, table and materials, the light samples and the emission scales, the blue
 /// noise (12), the exposure state (13), the list of lights (14), the entity mirror (15), and the
 /// sky's uniform (16) and LUTs (17, 18) as `sky.wgsl` declares them, the mirror's column map
-/// (19), and the far field's uniform (20, `far_walk.wgsl`).
+/// (19), and the far field's uniform (20, `far_field.wgsl`).
 fn world_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let storage = |binding| wgpu::BindGroupLayoutEntry {
         binding,

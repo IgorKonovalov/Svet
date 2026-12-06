@@ -146,8 +146,8 @@ pub struct BuildSettings {
     pub residency: svet_world::stream::Residency,
     /// The streamer's generation workers; `None` for the caller's own count.
     pub workers: Option<usize>,
-    /// How the far field is drawn ([`crate::Frame::set_far_field`]).
-    pub far_draw: crate::FarDraw,
+    /// Whether the far field is drawn ([`crate::Frame::set_far_field`]).
+    pub far_draw: bool,
 }
 
 impl Default for BuildSettings {
@@ -165,7 +165,7 @@ impl Default for BuildSettings {
             sync_budget_time: m.sync_budget_time,
             field_surface: false,
             entity_pool_bytes: crate::entities::DEFAULT_ENTITY_POOL_BYTES,
-            far_draw: crate::FarDraw::Off,
+            far_draw: false,
             residency: svet_world::stream::Residency {
                 r_full: 16,
                 r_lod: 24,
@@ -897,7 +897,7 @@ impl RenderSettings {
                     Some(2)
                 }
             }
-            "build.far_draw" => s.build.far_draw = s.build.far_draw.next(),
+            "build.far_draw" => flip(&mut s.build.far_draw),
             "output_hint" => {
                 s.output_hint = if s.output_hint.is_some() {
                     None

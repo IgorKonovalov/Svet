@@ -74,7 +74,7 @@ pub enum Needs {
     Outdoor,
     /// A build with the frame profiler's feature (`crate::profiler::freeze`).
     Profiler,
-    /// `--far-draw march|raster`: the far field placed, its arm to switch.
+    /// `--far-draw on`: the far field placed, to switch on and off.
     FarField,
 }
 

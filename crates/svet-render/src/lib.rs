@@ -166,8 +166,8 @@ pub use frame::{
     PassTimer, RasterDrawn,
 };
 pub use gpu_world::{
-    FarDraw, FarUpload, GpuWorld, GpuWorldConfig, GpuWorldError, ImageHook, ImageHookStats,
-    MirrorBudget, MirrorWindow, Packing, SyncStats,
+    FarUpload, GpuWorld, GpuWorldConfig, GpuWorldError, ImageHook, ImageHookStats, MirrorBudget,
+    MirrorWindow, Packing, SyncStats,
 };
 pub use hud::HudOverlay;
 pub use light::LightSettings;

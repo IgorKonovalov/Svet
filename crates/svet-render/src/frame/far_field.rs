@@ -3,19 +3,19 @@
 //! and record targets the hit pass adopts on a miss.
 
 use super::*;
-use crate::gpu_world::{FarDraw, MeshPool};
+use crate::gpu_world::MeshPool;
 
 /// The raster pass's source (no prelude).
 const FAR_RASTER_WGSL: &str = include_str!("../shaders/far_raster.wgsl");
 
-/// The far uniform, as `far_walk.wgsl` declares it.
+/// The far uniform, as `far_field.wgsl` declares it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct FarUniform {
     levels: u32,
-    draw: u32,
     window: i32,
     table_base: u32,
+    pad: u32,
     min: [[i32; 4]; 3],
     switch_t: [f32; 4],
 }
@@ -52,7 +52,8 @@ pub struct RasterDrawn {
 
 /// The far field's frame state.
 pub(crate) struct FarField {
-    pub(crate) draw: FarDraw,
+    /// Whether the far field is drawn.
+    pub(crate) on: bool,
     /// Where levels 1 to 3 start along a ray and the far limit, voxels.
     pub(crate) switch_t: [f32; 4],
     pub(crate) uniform: wgpu::Buffer,
@@ -152,7 +153,7 @@ impl FarField {
         });
         let pipelines = [false, true].map(|count| raster_pipeline(device, &layout, count));
         Self {
-            draw: FarDraw::Off,
+            on: false,
             switch_t: [0.0; 4],
             seam: SEAM,
             uniform: buffer(
@@ -184,9 +185,9 @@ impl FarField {
         }
     }
 
-    /// Makes the raster targets at `size` under the raster draw, drops them otherwise.
+    /// Makes the raster targets at `size` while the far field is drawn, drops them otherwise.
     pub(crate) fn fit(&mut self, device: &wgpu::Device, size: [u32; 2]) {
-        if self.draw != FarDraw::Raster {
+        if !self.on {
             self.targets = None;
             return;
         }
@@ -209,7 +210,7 @@ impl FarField {
         }
     }
 
-    /// The raster record target, under the raster draw.
+    /// The raster record target, while the far field is drawn.
     pub(crate) fn record_target(&self) -> Option<&wgpu::Texture> {
         self.targets.as_ref().map(|t| &t.record)
     }
@@ -229,10 +230,9 @@ impl FarField {
             ..FarUniform::default()
         };
         if let Some(f) = world.far()
-            && self.draw != FarDraw::Off
+            && self.on
         {
             u.levels = u32::from(f.levels);
-            u.draw = self.draw.word();
             u.window = world.clip_window_edge();
             u.table_base = world.clip_table_base();
             for (k, m) in f.min.iter().enumerate() {
@@ -240,7 +240,7 @@ impl FarField {
             }
         }
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
-        if self.draw == FarDraw::Raster {
+        if self.on {
             queue.write_buffer(
                 &self.raster_uniform,
                 0,
@@ -254,9 +254,9 @@ impl FarField {
     }
 
     /// The dissolve's words for `Params::far_seam`: level 1's start, the band and the ramp,
-    /// under the raster draw with a far field resident; all 0 (off) otherwise.
+    /// while a resident far field is drawn; all 0 (off) otherwise.
     pub(crate) fn seam_words(&self, world: &GpuWorld) -> [f32; 4] {
-        if self.draw != FarDraw::Raster || world.far().is_none() {
+        if !self.on || world.far().is_none() {
             return [0.0; 4];
         }
         [self.switch_t[0], self.seam[0], self.seam[1], 0.0]
@@ -283,7 +283,7 @@ impl FarField {
         let (Some(t), Some(far)) = (&self.targets, world.far()) else {
             return;
         };
-        let Some(pool) = far.mesh.as_ref().filter(|_| self.draw == FarDraw::Raster) else {
+        let Some(pool) = far.mesh.as_ref().filter(|_| self.on) else {
             return;
         };
         if counting {

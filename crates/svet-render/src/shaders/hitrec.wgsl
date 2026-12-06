@@ -16,7 +16,7 @@ const HIT_ENTITY: u32 = 32u;
 
 const HIT_INSTANCE_SHIFT: u32 = 6u;
 
-// A world hit's far field level (bits 7..8, far_walk.wgsl): 0 near.
+// A world hit's far field level (bits 7..8, far_field.wgsl): 0 near.
 const HIT_LEVEL_SHIFT: u32 = 7u;
 
 // The store's words (`bake::Store`): three unused words, the window's origin and size in

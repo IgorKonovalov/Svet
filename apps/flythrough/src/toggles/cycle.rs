@@ -51,9 +51,8 @@ pub(crate) fn next_budget(b: svet_render::bake::Budget) -> svet_render::bake::Bu
     BUDGET_CYCLE[i.map_or(0, |i| (i + 1) % BUDGET_CYCLE.len())]
 }
 
-/// The menu's `far field` entry (Plan 0033 Phase 12): steps the far field's arm `march`,
-/// `raster`, `off` with no rebuild (both arms' buffers are placed), shown in the banner's far
-/// row ([`crate::hud::FarRow`]) from the step; the look row names the arm.
+/// The menu's `far field` entry: turns the placed far field on and off with no rebuild, shown
+/// in the banner's far row ([`crate::hud::FarRow`]) from the step; the look row names it.
 pub(super) const FAR_FIELD: super::Toggle = super::Toggle {
     press: super::Press::Menu,
     name: "far field",
@@ -62,12 +61,12 @@ pub(super) const FAR_FIELD: super::Toggle = super::Toggle {
     number: None,
     row: crate::hud::HudRow::Look,
     get: |m| match &m.far {
-        Some(far) => format!("far field {}", far.draw.name()),
+        Some(far) => format!("far field {}", if far.on { "on" } else { "off" }),
         None => String::new(),
     },
     flip: |m, now| {
         if let Some(far) = m.far.as_mut() {
-            far.draw = far.draw.next();
+            far.on = !far.on;
         }
         m.banner_at = now;
     },

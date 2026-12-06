@@ -479,7 +479,7 @@ impl Modes {
                     let _ = write!(out, ", far filter {}", self.look.far_filter.name());
                 }
                 if let Some(far) = &self.far {
-                    let _ = write!(out, ", far field {}", far.draw.name());
+                    let _ = write!(out, ", far field {}", if far.on { "on" } else { "off" });
                 }
                 let _ = write!(out, ", view {}, ", self.look.view.name());
                 self.bloom.write_words(out);

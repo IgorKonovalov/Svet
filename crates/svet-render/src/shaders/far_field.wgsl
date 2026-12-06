@@ -1,5 +1,6 @@
-// The far field's walk over the clip levels (ADR-0028) and the raster record's read (ADR-0095),
-// composed after walk.wgsl into the hit pass alone: no other walk takes the far field.
+// The far field in the hit pass (ADR-0028, ADR-0095): the raster record's read, the clip levels'
+// cells the clip normal reads, and the dissolve at level 1's start. Composed after walk.wgsl
+// into the hit pass alone: no other walk takes the far field.
 //
 // Bindings, group 0:
 //   20 uniform  far          the far field (`frame/far_field.rs`'s `FarUniform`)
@@ -15,17 +16,11 @@
 // the coordinate modulo W per axis: ABSENT, EMPTY_BIT alone (uniform air, no record),
 // CLIP_UNIFORM_BIT with the material (uniform solid, no record), or a record index (with
 // EMPTY_BIT when no brick holds a solid cell).
-//
-// The level rule: the ray's level at `t` is the larger of its level so far and the level whose
-// start `switch_t[k - 1]` `t` has passed (a hard switch at `s_k - w_k / 2`); an absent clip
-// chunk sends it one level coarser at the same point; past the coarsest level's window, or past
-// the far limit, it misses.
 
 struct FarField {
-    // Clip levels resident (0: no far field), the draw (FAR_MARCH or FAR_RASTER, 0 off), the
-    // level windows' edge W, and the table's first level entry.
+    // Clip levels drawn (0: no far field), the level windows' edge W, and the table's first
+    // level entry.
     levels: u32,
-    draw: u32,
     window: i32,
     table_base: u32,
     // Each level's window minimum in its own clip chunks (xyz).
@@ -43,14 +38,12 @@ struct FarField {
 @group(1) @binding(8) var far_record: texture_2d<u32>;
 
 const CLIP_UNIFORM_BIT: u32 = 0x80000000u;
-const FAR_MARCH: u32 = 1u;
-const FAR_RASTER: u32 = 2u;
 const FAR_FOUND_BIT: u32 = 0x80000000u;
 
 // The hit flags' level bits (hitrec.wgsl's HIT_LEVEL_SHIFT reads them).
 const FAR_LEVEL_SHIFT: u32 = 7u;
 
-// The level the far walk reads its cells at.
+// The level `clip_lookup` reads its cells at.
 var<private> clip_k: u32 = 1u;
 
 struct FarHit {
@@ -66,19 +59,7 @@ fn clip_min(k: u32) -> vec3<i32> {
     }
 }
 
-// The level whose start `t` has passed, at least 1.
-fn far_level_at(t: f32) -> u32 {
-    var k = 1u;
-    if (far.levels >= 2u && t >= far.switch_t.y) {
-        k = 2u;
-    }
-    if (far.levels >= 3u && t >= far.switch_t.z) {
-        k = 3u;
-    }
-    return k;
-}
-
-// The cell the far walk finds at voxel `v` on level `clip_k`, as `lookup_walk` answers on the
+// The cell found at voxel `v` on level `clip_k`, as `lookup_walk` answers on the
 // near map: an empty cell's edge (`air` clear for an absent clip chunk), or a solid cell, a
 // uniform one's material in `material` and a Full brick's record entry in `full`. A solid
 // cell's `through` is its edge.
@@ -143,78 +124,9 @@ fn clip_lookup(v: vec3<i32>) -> Cell {
     return Cell(0, 0u, entry, i, cell, false);
 }
 
-// The axis of the face through which the ray entered the aligned cell of edge `size` holding
-// `v`: the last of its three entry planes the ray crossed.
-fn entered_axis(o: vec3<f32>, inv: vec3<f32>, d: vec3<f32>, v: vec3<i32>, size: i32) -> i32 {
-    let lo = v & vec3<i32>(-size);
-    let plane = lo + select(vec3<i32>(size), vec3<i32>(0), d > vec3<f32>(0.0));
-    let tk = select(vec3<f32>(-BIG), (vec3<f32>(plane) - o) * inv, d != vec3<f32>(0.0));
-    var k = 0;
-    if (tk.y > tk[k]) { k = 1; }
-    if (tk.z > tk[k]) { k = 2; }
-    return k;
-}
-
-// The far walk from `t0` (level 1's start) along `o + d t`: the first solid clip cell under the
-// level rule, its material read at the hit. A ray that starts inside a solid cell hits at `t0`
-// with the axis of the face it entered that cell through.
-fn far_march(o: vec3<f32>, d: vec3<f32>, t0: f32) -> FarHit {
-    var miss = FarHit(Hit(false, vec3<i32>(0), -1, 0.0, 0u), 0u);
-    if (far.levels == 0u) {
-        return miss;
-    }
-    let inv = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
-    var t = t0;
-    var k = far_level_at(t);
-    clip_k = k;
-    reset_walk();
-    var v = voxel_at(o + d * t, d);
-    var axis = -1;
-    for (var step = 0u; step < MAX_STEPS; step++) {
-        if (COUNT_STEPS) {
-            walk_steps += 1u;
-        }
-        if (t > far.switch_t.w) {
-            return miss;
-        }
-        let kd = far_level_at(t);
-        if (kd > k) {
-            k = kd;
-            clip_k = k;
-            reset_walk();
-        }
-        let c = clip_lookup(v);
-        if (c.size != 0 && !c.air) {
-            // An absent clip chunk: one level coarser at the same point.
-            if (k >= far.levels) {
-                return miss;
-            }
-            k += 1u;
-            clip_k = k;
-            reset_walk();
-            continue;
-        }
-        if (c.size == 0) {
-            var m = c.material;
-            if (c.full != ABSENT) {
-                m = voxel_material(c.full, c.index);
-            }
-            if (axis < 0) {
-                axis = entered_axis(o, inv, d, v, c.through);
-            }
-            return FarHit(Hit(true, v, axis, t, m), k);
-        }
-        let exit = exit_cell(o, d, inv, v, c.size);
-        t = exit.t;
-        v = exit.v;
-        axis = exit.axis;
-    }
-    return miss;
-}
-
 // Whether the far field draws this frame.
 fn far_on() -> bool {
-    return far.levels > 0u && far.draw != 0u;
+    return far.levels > 0u;
 }
 
 // Ends the near walk at level 1's start under the far field.
@@ -224,14 +136,14 @@ fn far_begin() {
     }
 }
 
-// Whether near hit `h` of a ray from `o` turns to level 1 under the raster draw (the dissolve,
+// Whether near hit `h` of a ray from `o` turns to level 1 (the dissolve,
 // `Params::far_seam`): its level-1 cell `c` (`voxel >> 1`) has its centre `t_c` from `o` in
 // the band `[s - band, s)` and `far_cell_hash(c)` under `(t_c - (s - band)) / band`; a cell
 // whose centre lies at `s` or past it always turns. The weight is the cell centre's, not the
 // hit's `t`: every pixel of a cell agrees under the jitter, and on an approach a cell turns once.
 fn far_turns(o: vec3<f32>, h: Hit) -> bool {
     let band = params.far_seam.y;
-    if (!h.found || band <= 0.0 || params.far_seam.x <= 0.0 || far.draw != FAR_RASTER || !far_on()) {
+    if (!h.found || band <= 0.0 || params.far_seam.x <= 0.0 || !far_on()) {
         return false;
     }
     let c = h.voxel >> vec3<u32>(1u);
@@ -254,19 +166,14 @@ struct FarRecord {
     found: bool,
 };
 
-// The far field's record for pixel `px`, whose near walk ended without a hit: the march's
-// or the raster pass's hit.
+// The far field's record for pixel `px`, whose near walk ended without a hit: the raster
+// pass's hit.
 fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     var out = FarRecord(vec4<f32>(0.0, 0.0, 0.0, BIG), vec4<u32>(0u), false);
     if (!far_on()) {
         return out;
     }
-    var f: FarHit;
-    if (far.draw == FAR_MARCH) {
-        f = far_march(o, d, far.switch_t.x);
-    } else {
-        f = far_raster_hit(px, o, d);
-    }
+    let f = far_raster_hit(px, o, d);
     if (!f.hit.found) {
         return out;
     }
@@ -295,7 +202,7 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
 // A clip cell spans at most a pixel or two (the switch distances place it so), so its face
 // flips under the jitter between the top and side of one cell where the gradient over its
 // neighbours does not; the near walk's far normal weighs the same gradient in at a voxel of
-// that size (`far_normal_weight` 1). Both draws reach it from the record, so it is one path.
+// that size (`far_normal_weight` 1).
 fn clip_normal(h: Hit, k: u32, nf: vec3<f32>) -> vec3<f32> {
     clip_k = k;
     reset_walk();
@@ -315,7 +222,7 @@ fn clip_normal(h: Hit, k: u32, nf: vec3<f32>) -> vec3<f32> {
 }
 
 // The raster pass's hit at pixel `px` for the ray `o + d t`: the face's plane read back and
-// intersected with the ray, so `t` is the march's to rounding; a miss where it drew nothing.
+// intersected with the ray, so `t` is the face's exact entry; a miss where it drew nothing.
 fn far_raster_hit(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarHit {
     var miss = FarHit(Hit(false, vec3<i32>(0), -1, 0.0, 0u), 0u);
     let r = textureLoad(far_record, px, 0).x;

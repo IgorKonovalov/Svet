@@ -124,7 +124,7 @@ pub struct RunView {
     pub placed: bool,
     pub streaming: bool,
     pub coarse: bool,
-    /// Whether the far field is placed (`--far-draw march|raster`): its arm switches.
+    /// Whether the far field is placed (`--far-draw on`): it switches on and off.
     pub far: bool,
     /// The settings rows inert under the run's live settings: an entry that changes one is
     /// marked (`crate::inert`).

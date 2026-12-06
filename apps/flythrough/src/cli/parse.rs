@@ -93,7 +93,7 @@ impl Args {
             mirror_pack: svet_render::Packing::Workers,
             mirror_budget: None,
             residency: RESIDENCY,
-            far_draw: svet_render::FarDraw::Off,
+            far_draw: false,
             #[cfg(feature = "far-read")]
             far_read: None,
             hud: false,

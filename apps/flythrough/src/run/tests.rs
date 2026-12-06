@@ -1141,20 +1141,19 @@ fn the_clip_keys_name_the_clip_and_the_pause() {
     assert!(press(&mut run, KeyCode::ArrowDown).contains("walker #1 playing"));
 }
 
-/// Plan 0033 Phase 12: under `--far-draw march` the menu's `far field` entry (Look page)
-/// steps the arm `raster`, `off`, `march`, the banner's far row naming each from its
-/// activation (`far field march, static, reach 100 m`); with the eye past the reach of the
+/// Under `--far-draw on` the menu's `far field` entry (Look page) turns the far field off and
+/// on, the banner's far row naming each from its activation (`far field on, static, reach
+/// 100 m`); with the eye past the reach of the
 /// spawn the row ends `out of reach`. The placement holds that reach at every profile's level
 /// count: levels 1 and 2 placed wider than the switch distances' 22 clip chunks.
 #[test]
-fn the_far_field_banner_names_the_arm() {
+fn the_far_field_banner_names_its_switch() {
     use crate::run::far::{REACH, placement, reach};
-    use svet_render::FarDraw;
     assert_eq!(placement(16, 3), [28, 24, 22]);
     for (r_full, levels) in [(16, 3), (10, 3), (6, 2)] {
         assert!(reach(r_full, levels) >= REACH, "{r_full} {levels}");
     }
-    let a = parse_args_from(argv(&["--far-draw", "march"])).expect("parses");
+    let a = parse_args_from(argv(&["--far-draw", "on"])).expect("parses");
     let mut run = bare_run(carved_rock());
     run.modes.far = a.start_modes(0.0).far;
     let far_row = |run: &Run| {
@@ -1166,15 +1165,14 @@ fn the_far_field_banner_names_the_arm() {
             .unwrap_or_else(|| panic!("{banner}"))
     };
     run.far_live_step();
-    assert_eq!(far_row(&run), "far field march, static, reach 100 m");
-    for (draw, want) in [
-        (FarDraw::Raster, "far field raster, static, reach 100 m"),
-        (FarDraw::Off, "far field off"),
-        (FarDraw::March, "far field march, static, reach 100 m"),
+    assert_eq!(far_row(&run), "far field on, static, reach 100 m");
+    for (on, want) in [
+        (false, "far field off"),
+        (true, "far field on, static, reach 100 m"),
     ] {
         enter(&mut run, "far field");
         run.far_live_step();
-        assert_eq!(run.modes.far.map(|f| f.draw), Some(draw));
+        assert_eq!(run.modes.far.map(|f| f.on), Some(on));
         assert_eq!(far_row(&run), want);
     }
     run.fly.camera.position = Vec3::new(run.spawn.0[0] as f32 + 1001.0, 0.0, 0.0);

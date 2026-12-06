@@ -1,4 +1,4 @@
-//! The far field's skeleton (ADR-0028, ADR-0095) on the software adapter, under both draws: a
+//! The far field's skeleton (ADR-0028, ADR-0095) on the software adapter, rasterised: a
 //! box 150 m away on a ground plane is absent with the far field off and hit at exactly its
 //! face with it on, the ground splits by distance into the near level and level 1, and a clip
 //! hit reads no baked store and draws no emissive sample. Under the far light history a far face
@@ -8,7 +8,7 @@ mod support;
 
 use support::*;
 use svet_render::test_support::{FrameOnce, FrameSetters};
-use svet_render::{FarDraw, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, wgpu};
+use svet_render::{Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, wgpu};
 use svet_world::lod::{MipRule, PlaneBoxSource};
 use svet_world::{ChunkExtent, MaterialId, VoxelCoord, World};
 
@@ -45,8 +45,8 @@ struct FarRig {
     frame: Frame,
 }
 
-/// `world` mirrored with level 1 placed (when `levels` is 1) and drawn by `draw`.
-fn far_rig(world: &World, draw: FarDraw, levels: u8) -> Option<FarRig> {
+/// `world` mirrored with level 1 placed (when `levels` is 1), the far field drawn when `on`.
+fn far_rig(world: &World, on: bool, levels: u8) -> Option<FarRig> {
     let place = Place {
         focus: VoxelCoord(EYE.map(|v| v as i32)),
         levels,
@@ -54,7 +54,7 @@ fn far_rig(world: &World, draw: FarDraw, levels: u8) -> Option<FarRig> {
         clip_records: 2048,
         budget: 192 << 20,
     };
-    rig_at(world, draw, &place, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9])
+    rig_at(world, on, &place, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9])
 }
 
 /// Where and how large the far field is placed.
@@ -66,9 +66,9 @@ struct Place {
     budget: u64,
 }
 
-/// `world` mirrored with levels 1 to `place.levels` placed around `place.focus`, drawn by
-/// `draw` with the switch distances `switch`.
-fn rig_at(world: &World, draw: FarDraw, place: &Place, switch: [f32; 4]) -> Option<FarRig> {
+/// `world` mirrored with levels 1 to `place.levels` placed around `place.focus`, drawn when
+/// `on` with the switch distances `switch`.
+fn rig_at(world: &World, on: bool, place: &Place, switch: [f32; 4]) -> Option<FarRig> {
     let budget = place.budget;
     let (device, queue) = software_device(budget)?;
     let cfg = GpuWorldConfig {
@@ -85,14 +85,14 @@ fn rig_at(world: &World, draw: FarDraw, place: &Place, switch: [f32; 4]) -> Opti
     {}
     let mut enc = device.create_command_encoder(&Default::default());
     let up = gpu
-        .upload_far(world, place.focus, place.levels, (true, true), 4, &mut enc)
+        .upload_far(world, place.focus, place.levels, true, 4, &mut enc)
         .expect("the clip records fit");
     queue.submit([enc.finish()]);
     let _ = device.poll(wgpu::PollType::wait_indefinitely());
     println!("far upload: {up:?}");
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
     frame.set_resolution(svet_render::settings::LightingResolution::Full);
-    frame.set_far_field(draw, switch);
+    frame.set_far_field(on, switch);
     // The hard switch at level 1's start: the rigs' claims are the levels' by distance; the
     // dissolve's band and ramp are set by the tests that read them.
     svet_render::debug::set_far_seam(&mut frame, 0.0, 0.0);
@@ -156,12 +156,13 @@ fn near(a: [f32; 3], b: [f32; 3]) -> bool {
     (0..3).all(|k| (a[k] - b[k]).abs() < 1e-3)
 }
 
-/// The ground below the horizon and the box, under `draw`: every ground hit on z = 0 with
-/// normal +z, the near level inside the switch, level 1 only past it (under the march, every
-/// ground hit past it); the box's face at x = 1500, normal -x, level 1.
-fn the_skeleton_under(draw: FarDraw) {
+/// Plan 0033 Phase 1 bar 1: the ground below the horizon and the box: every ground hit on
+/// z = 0 with normal +z, the near level inside the switch, level 1 only past it; the box's face
+/// at x = 1500, normal -x, level 1.
+#[test]
+fn a_box_at_150_m_is_hit_with_the_far_field_on() {
     let world = far_world();
-    let Some(rig) = far_rig(&world, draw, 1) else {
+    let Some(rig) = far_rig(&world, true, 1) else {
         return;
     };
     let hits = rig.hits();
@@ -183,12 +184,9 @@ fn the_skeleton_under(draw: FarDraw) {
         if h.level == 1 {
             assert!(t >= SWITCH_1, "pixel {i}: level 1 at t {t}");
         }
-        if draw == FarDraw::March && t >= SWITCH_1 {
-            assert_eq!(h.level, 1, "pixel {i} at t {t}");
-        }
         ground[usize::from(h.level)] += 1;
     }
-    println!("{draw:?}: ground hits by level {ground:?}");
+    println!("ground hits by level {ground:?}");
     assert!(ground[0] > 1000 && ground[1] > 1000, "{ground:?}");
     let b = &hits[px_index(BOX_PX)];
     assert!(b.found, "the box pixel hits");
@@ -201,23 +199,11 @@ fn the_skeleton_under(draw: FarDraw) {
     assert_eq!(b.level, 1);
 }
 
-/// Plan 0033 Phase 1 bar 1 under the march (arm A).
-#[test]
-fn a_box_at_150_m_is_hit_with_the_far_field_on_by_the_march() {
-    the_skeleton_under(FarDraw::March);
-}
-
-/// Plan 0033 Phase 1 bar 1 under the raster pass (arm B).
-#[test]
-fn a_box_at_150_m_is_hit_with_the_far_field_on_by_the_mesh() {
-    the_skeleton_under(FarDraw::Raster);
-}
-
 /// With no clip levels the box pixel misses, and no ground hit lies past the near extent.
 #[test]
 fn with_no_clip_levels_the_box_is_absent() {
     let world = far_world();
-    let Some(rig) = far_rig(&world, FarDraw::March, 0) else {
+    let Some(rig) = far_rig(&world, true, 0) else {
         return;
     };
     let hits = rig.hits();
@@ -230,87 +216,83 @@ fn with_no_clip_levels_the_box_is_absent() {
 }
 
 /// Plan 0033 Phase 1 bar 2: with the near store baked and counted, no face misses it, and
-/// every level-1 pixel's emissive sample is exactly 0, under both draws.
+/// every level-1 pixel's emissive sample is exactly 0.
 #[test]
 fn a_clip_hit_reads_no_store_and_is_not_missing() {
     let world = far_world();
-    for draw in [FarDraw::March, FarDraw::Raster] {
-        let Some(mut rig) = far_rig(&world, draw, 1) else {
-            return;
-        };
-        bake_around(
-            &mut rig.gpu,
-            &mut rig.frame,
-            &world,
-            EYE.map(|v| v as i32),
-            4,
-            64,
-        );
-        rig.frame.light_mut().set_count_store(true);
-        let hits = rig.hits();
-        let stats = rig.frame.light().read_store_stats();
-        let light = svet_render::debug::read_float(
-            &rig.device,
-            &rig.queue,
-            svet_render::debug::irradiance(&rig.frame),
-        );
-        let mut far = 0;
-        for (i, h) in hits.iter().enumerate() {
-            if h.found && h.level == 1 {
-                far += 1;
-                assert_eq!(
-                    [light[i][0], light[i][1], light[i][2]],
-                    [0.0; 3],
-                    "{draw:?}: pixel {i}'s emissive sample"
-                );
-            }
+    let Some(mut rig) = far_rig(&world, true, 1) else {
+        return;
+    };
+    bake_around(
+        &mut rig.gpu,
+        &mut rig.frame,
+        &world,
+        EYE.map(|v| v as i32),
+        4,
+        64,
+    );
+    rig.frame.light_mut().set_count_store(true);
+    let hits = rig.hits();
+    let stats = rig.frame.light().read_store_stats();
+    let light = svet_render::debug::read_float(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::irradiance(&rig.frame),
+    );
+    let mut far = 0;
+    for (i, h) in hits.iter().enumerate() {
+        if h.found && h.level == 1 {
+            far += 1;
+            assert_eq!(
+                [light[i][0], light[i][1], light[i][2]],
+                [0.0; 3],
+                "pixel {i}'s emissive sample"
+            );
         }
-        println!("{draw:?}: missing {}, level-1 pixels {far}", stats.missing);
-        assert_eq!(stats.missing, 0, "{draw:?}: store_missing");
-        assert!(far > 1000, "{draw:?}: {far} level-1 pixels");
     }
+    println!("missing {}, level-1 pixels {far}", stats.missing);
+    assert_eq!(stats.missing, 0, "store_missing");
+    assert!(far > 1000, "{far} level-1 pixels");
 }
 
 /// Plan 0033 Phase 11 bar 1: with the camera still and no upscaler (so no jitter), two
 /// consecutive frames' hit buffers are bit-equal, the position and `t`, the normal (the clip
-/// normal's gradient), the material and the flags with the level, under both draws.
+/// normal's gradient), the material and the flags with the level.
 #[test]
 fn a_still_camera_gets_the_same_far_hits_every_frame() {
     let world = far_world();
-    for draw in [FarDraw::March, FarDraw::Raster] {
-        let Some(rig) = far_rig(&world, draw, 1) else {
-            return;
-        };
-        let read = || {
-            rig.frame
-                .render(&rig.gpu, &camera_looking_x(EYE), &LightSettings::at_eye());
-            let pos = svet_render::debug::read_rgba32f(
-                &rig.device,
-                &rig.queue,
-                svet_render::debug::hit_positions(&rig.frame),
-            );
-            let info = svet_render::debug::read_rgba16u(
-                &rig.device,
-                &rig.queue,
-                svet_render::debug::hit_records(&rig.frame),
-            );
-            (pos, info)
-        };
-        let (a, b) = (read(), read());
-        let far = a.1.iter().filter(|r| (r[3] >> 7) & 3 == 1).count();
-        assert!(far > 1000, "{draw:?}: {far} level-1 pixels");
-        let pos_differ =
-            a.0.iter()
-                .zip(&b.0)
-                .filter(|(x, y)| x.map(f32::to_bits) != y.map(f32::to_bits))
-                .count();
-        let info_differ = a.1.iter().zip(&b.1).filter(|(x, y)| x != y).count();
-        assert_eq!(
-            (pos_differ, info_differ),
-            (0, 0),
-            "{draw:?}: pixels differing between frames"
+    let Some(rig) = far_rig(&world, true, 1) else {
+        return;
+    };
+    let read = || {
+        rig.frame
+            .render(&rig.gpu, &camera_looking_x(EYE), &LightSettings::at_eye());
+        let pos = svet_render::debug::read_rgba32f(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_positions(&rig.frame),
         );
-    }
+        let info = svet_render::debug::read_rgba16u(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_records(&rig.frame),
+        );
+        (pos, info)
+    };
+    let (a, b) = (read(), read());
+    let far = a.1.iter().filter(|r| (r[3] >> 7) & 3 == 1).count();
+    assert!(far > 1000, "{far} level-1 pixels");
+    let pos_differ =
+        a.0.iter()
+            .zip(&b.0)
+            .filter(|(x, y)| x.map(f32::to_bits) != y.map(f32::to_bits))
+            .count();
+    let info_differ = a.1.iter().zip(&b.1).filter(|(x, y)| x != y).count();
+    assert_eq!(
+        (pos_differ, info_differ),
+        (0, 0),
+        "pixels differing between frames"
+    );
 }
 
 /// Plan 0033 brief 11d: `LookSettings::far_filter` leaves a hit above the far normal's band
@@ -322,7 +304,7 @@ fn a_still_camera_gets_the_same_far_hits_every_frame() {
 fn a_hit_above_the_far_normals_band_keeps_its_record_under_each_filter() {
     use svet_render::settings::{FarFilter, LookSettings, ViewMode};
     let world = far_world();
-    let Some(mut rig) = far_rig(&world, FarDraw::March, 1) else {
+    let Some(mut rig) = far_rig(&world, true, 1) else {
         return;
     };
     let down = svet_render::Camera {
@@ -362,11 +344,9 @@ fn a_hit_above_the_far_normals_band_keeps_its_record_under_each_filter() {
 /// Plan 0033 Phase 12 bar 2: the ruins' `canyon` shot (seed 1) with a small near store (the
 /// eye's chunk and one on each side, the switch to level 1 at 64 voxels) and levels 1 and 2
 /// placed around the eye over the canyon's heights. More than 1000 pixels miss with the far
-/// field off and are hits of level 1 or 2 under each draw, and of the pixels both draws hit at
-/// a level, the draws' `t` agree within one cell of the coarser level (`2^level` voxels) on at
-/// least 99 %.
+/// field off and are hits of level 1 or 2 with it on.
 #[test]
-fn the_canyon_has_a_far_field_under_both_arms() {
+fn the_canyon_has_a_far_field() {
     let source = ruins::RuinsSource::standalone(1);
     let shot = source.shot("canyon").expect("seed 1 has the canyon shot");
     let c = shot.eye.map(|v| v.div_euclid(64));
@@ -401,35 +381,17 @@ fn the_canyon_has_a_far_field_under_both_arms() {
         shot.eye.map(|v| v as f32 + 0.5),
         shot.target.map(|v| v as f32 + 0.5),
     );
-    let hits = |draw| rig_at(&world, draw, &place, switch).map(|rig| rig.hits_from(&camera));
-    let Some(off) = hits(FarDraw::Off) else {
+    let hits = |on| rig_at(&world, on, &place, switch).map(|rig| rig.hits_from(&camera));
+    let (Some(off), Some(far)) = (hits(false), hits(true)) else {
         return;
     };
-    let (Some(march), Some(raster)) = (hits(FarDraw::March), hits(FarDraw::Raster)) else {
-        return;
-    };
-    for (draw, far) in [("march", &march), ("raster", &raster)] {
-        let filled = off
-            .iter()
-            .zip(far)
-            .filter(|(o, f)| !o.found && f.found && f.level >= 1)
-            .count();
-        println!("{draw}: {filled} pixels missing with the far field off hit a level");
-        assert!(filled > 1000, "{draw}: {filled} pixels");
-    }
-    let (mut both, mut agree) = (0usize, 0usize);
-    for (m, r) in march.iter().zip(&raster) {
-        if !(m.found && r.found && m.level >= 1 && r.level >= 1) {
-            continue;
-        }
-        both += 1;
-        let cell = f32::from(1u16 << m.level.max(r.level));
-        if (m.p[3] - r.p[3]).abs() <= cell {
-            agree += 1;
-        }
-    }
-    println!("the draws agree on {agree} of {both} far pixels");
-    assert!(both > 1000 && agree * 100 >= both * 99, "{agree} of {both}");
+    let filled = off
+        .iter()
+        .zip(&far)
+        .filter(|(o, f)| !o.found && f.found && f.level >= 1)
+        .count();
+    println!("{filled} pixels missing with the far field off hit a level");
+    assert!(filled > 1000, "{filled} pixels");
 }
 
 /// The 1-in-4 slope's rock, under `4 z < x`, with a box over x 600..650, y -40..40, z 0..250
@@ -516,7 +478,7 @@ fn slope_world() -> World {
 #[test]
 fn the_seam_has_no_hole() {
     let world = slope_world();
-    let Some(rig) = far_rig(&world, FarDraw::Raster, 1) else {
+    let Some(rig) = far_rig(&world, true, 1) else {
         return;
     };
     let camera = camera_looking_x(EYE);

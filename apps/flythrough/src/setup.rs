@@ -875,7 +875,7 @@ fn far_streamer<S: svet_world::WorldSource + Send + Sync + 'static>(
     (spawn, z): (VoxelCoord, [i64; 2]),
     cfg: StreamConfig,
 ) -> Streamer {
-    if args.far_draw != svet_render::FarDraw::Off {
+    if args.far_draw {
         crate::run::far::generate_far(
             world,
             &source,

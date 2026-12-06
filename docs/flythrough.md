@@ -109,10 +109,9 @@ row showing the new value.
 Everything else is an entry of the menu (`Tab`) with no key: the dig radius (`moving`), the
 look presets and far normal, the `far filter` row (look page; `Enter` steps `off` and `plane`,
 the far normal's filter of Plan 0033 brief 11d, named on the look row while on and in the
-banner after a step), under `--far-draw march|raster` the `far field` row (look page; `Enter`
-steps `march`, `raster`, `off` with no rebuild, both arms' buffers placed at the start; the
-look row names `far field march` and the banner's own row reads `far field march, static,
-reach 100 m`, ending `, out of reach` while the eye is more than 100 m from the spawn on an
+banner after a step), under `--far-draw on` the `far field` row (look page; `Enter` turns
+the far field off and on with no rebuild, its buffers placed at the start; the look row names
+`far field on` and the banner's own row reads `far field on, static, reach 100 m`, ending `, out of reach` while the eye is more than 100 m from the spawn on an
 axis, where the levels placed once around the spawn no longer hold every cell a ray reads), the `bloom` row (`bloom: 3` on the look row; `Enter` steps off, 3,
 5, and the notice says `render settings: bloom: 5`), with a sky set the `aerial` row (lighting page; `Enter` steps on and off, the entry reading `haze x1000 at 0.99` with the share the sun leaves the haze, the lighting row `aerial off`) and the `mist` row (look page; `Enter` steps dawn and off, the entry reading `mist dawn 30/km 8 m at 0.99`, the lighting row `mist off`), the `voxel color` row (the voxels' colour layers on, `colour: off` or the layers joined by
 ` + `, as `colour: speckle + drift 48 m + ramp + grain`; `Enter` steps off, speckle, drift,

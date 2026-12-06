@@ -76,14 +76,14 @@ fn a_baked_face_ignores_the_sky() {
 }
 
 /// Plan 0033 Phase 1 bars 3 and 7 (brief 0): the far field takes no part in the bake. The
-/// small box baked after a frame of the far field's march with level 1 placed, from two eyes 40
+/// small box baked after a frame of the far field with level 1 placed, from two eyes 40
 /// chunks apart, and with no clip levels: the stores are byte-equal, and so are the bakes'
 /// chunk, face and sample counts (a clip chunk takes no job).
 #[test]
 fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
     use support::SyncNow;
     use svet_render::test_support::FrameOnce;
-    use svet_render::{FarDraw, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow};
+    use svet_render::{GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow};
     use svet_world::lod::{MipRule, PlaneBoxSource};
     let mut bakes = Vec::new();
     for (levels, x) in [(1u8, 30.5f32), (1, 30.5 + 40.0 * 64.0), (0, 30.5)] {
@@ -112,11 +112,11 @@ fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
         }
         let mut enc = device.create_command_encoder(&Default::default());
         let focus = svet_world::VoxelCoord([x as i32, 28, 70]);
-        let up = gpu.upload_far(&world, focus, levels, (true, false), 4, &mut enc);
+        let up = gpu.upload_far(&world, focus, levels, true, 4, &mut enc);
         assert!(levels == 0 || up.expect("the clip records fit").cells[0] > 0);
         queue.submit([enc.finish()]);
         let mut frame = new_frame(&device, &queue, [16, 16]);
-        frame.set_far_field(FarDraw::March, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+        frame.set_far_field(true, [96.0, f32::MAX, f32::MAX, 1.0e9]);
         frame.render(&gpu, &camera, &LightSettings::at_eye());
         let report = frame
             .light_mut()

@@ -711,8 +711,8 @@ pub struct Args {
     /// `--residency`: the streamed full and LOD radii in chunks, hysteresis as
     /// `RESIDENCY`'s.
     pub(crate) residency: Residency,
-    /// `--far-draw`: how the far field is drawn, off by default (Plan 0033 brief 0).
-    pub(crate) far_draw: svet_render::FarDraw,
+    /// `--far-draw`: whether the far field is drawn, off by default.
+    pub(crate) far_draw: bool,
     /// `--far-read`: the far field's reading and its first frame.
     #[cfg(feature = "far-read")]
     pub(crate) far_read: Option<crate::run::far_read::FarRead>,
@@ -992,8 +992,8 @@ impl Args {
         // `--light-hooks` seeds the hooks the frame takes each frame (the menu's key jitter and
         // stair rules flip two of them).
         m.diag.hooks = self.light_hooks;
-        m.far = (self.far_draw != svet_render::FarDraw::Off).then_some(hud::FarRow {
-            draw: self.far_draw,
+        m.far = self.far_draw.then_some(hud::FarRow {
+            on: true,
             out_of_reach: false,
         });
         m.profile = self.profile_row(&self.render_settings(), &[]);
