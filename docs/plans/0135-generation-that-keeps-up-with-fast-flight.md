@@ -383,7 +383,7 @@ readings log.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the flight read by worker count | dev | done; the rule read neither, Phase 2 stops for the architect ([readings](logs/0135.md)) | committed with this row |
-| 2: the cut the reading names | dev | stopped for the architect: scopes landed, deep bricks 82.5 % (inner: 62.4 % re-reading the cave per voxel); the exact test fails on the base (rock-band early-out); no cut ([readings](logs/0135.md)) | 69268488 |
+| 2: the cut the reading names | dev | done but for one clause: fix (probe: every differing voxel ROCK to AIR under its own cave line; gpu tier unmoved); deep cut 0.239; chunk 0.332; workers 81-84 % with the queue drained, under the 90 % (question for the architect) ([readings](logs/0135.md)) | 69268488, 3cff4f59, 5a85e3e1 |
 | 3: one generation a chunk (the keep) | dev | not started | |
 | 4: the flight's bars, the readings, the removals | dev | not started | |
 | 5: the owner's window at 30 m/s | human | not started | |
