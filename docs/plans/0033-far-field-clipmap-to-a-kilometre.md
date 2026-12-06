@@ -543,32 +543,66 @@ was never built. The options' text, brief 0 as written and what held under every
   - **11f-2, no hole.** The raster keeps a level-1 fragment from `switch_t.x - BAND - 16` voxels (`visible` by the same
     distance) and the hit pass adopts the record wherever the near walk missed, at any `t`. The pass culls back faces
     (the `-` faces' winding turned in `vs`), so a hole can only show what lies behind, never an inside.
-  - **11f-3, the dissolve.** `BAND` = 128 voxels, a constant in the far uniform's spare word (0 in the native-scale
-    goldens' tests). A near hit at `t` in `[s - BAND, s)` whose pixel holds a far record becomes that record when
-    `hash(hit voxel >> 1) < (t - (s - BAND)) / BAND`: the choice is the surface cell's, not the pixel's or the
-    frame's, so it holds at rest and under the jitter, and an approach turns cells over one at a time. **Not built
-    unless the window asks:** a screen-anchored blue-noise dither (it crawls in flight), the same band at levels
-    2 and 3 (their chunks overlap in depth: no hole there), and the light matched across the band (near hits in the
-    band taking the horizon's key and sky by the band's weight; the strip table's luminance says whether a step is
-    left to match).
-  - **Files touched:** `shaders/{far_raster,far_walk,hit}.wgsl`, `frame/far_field.rs`, `run/{far,far_read}.rs`,
-    `tests/gpu_far_field.rs`, the far goldens that move (named), `docs/flythrough.md`, the log.
-  - **Done when:**
+  - **11f-3, the dissolve: the cells turn by hash, the light changes by distance, never both in one place.** `BAND` =
+    128 and `RAMP` = 128 voxels, in the far uniform's spare words (both 0 in the native-scale goldens' tests). The
+    review behind it is the log's "Brief 11f-3 reviewed". Three rules:
+    1. **A cell turns by its own hash.** A near hit whose level-1 cell `c = hit voxel >> 1` has its centre at `t_c`
+       in `[s - BAND, s)` from the eye, and whose pixel holds a far record, becomes that record when `hash(c) < (t_c -
+       (s - BAND)) / BAND`. The weight is the cell centre's, not the hit's `t`: every pixel of a cell agrees under
+       the jitter, and on a monotone approach a cell turns once.
+    2. **Only the cell changes at a turn.** At `t < s` a far record is lit as the near face beside it: it reads the
+       store (`reads_store` by distance, not by level; a store cell is 4 or 8 voxels, coarser than the level-1 cell),
+       casts no key or sky ray and keeps no light history. A pixel that changes cell under the jitter (a cell is 1.5
+       to 3 pixels at `s`) then changes no light path, and the half-resolution light may read either cell's record.
+    3. **The light's source changes past the band, by distance alone.** Over `[s, s + RAMP)` a far record's key
+       visibility, sky visibility and bounce mix from the store's (record or chain) to the far estimate's by
+       `(t - s) / RAMP`, as `temporal.wgsl` mixes the key by the far normal's weight; past it the far light as shipped.
+
+    **Read first, with 11f-1's rig (no bar):** per bin over `[s - BAND, s + RAMP)`, the share of hits the store
+    answers by record, by chain and not at all, and the band's near hits whose pixel holds no far record (thin things
+    level 1 drops: they stay whole to `s`). **Stop for the architect** if the store leaves over 1 % of a ramp bin
+    unanswered (the ramp then moves inside `s`, which costs full-voxel reach: the owner's call). **Levers the tone bar
+    may ask for, each only on its attribution** (the light hooks hold the far normal, material and key): the normal,
+    then both levels' shading normal in the band is the voxel gradient mixed to the clip normal by the band's weight;
+    the colour, then the speckle fades by the voxel's footprint at both levels; anything else stops for the architect.
+    **Not built unless the window asks:** a screen-anchored dither, the same band at levels 2 and 3, a miss adopted
+    at a turned cell with no far record.
+  - **Files touched:** `shaders/{far_raster,far_walk,hit,hitrec,shade,temporal}.wgsl`, `frame/far_field.rs`,
+    `run/{far,far_read,far_seam}.rs`, `tests/gpu_far_field.rs`, the far goldens that move (named),
+    `docs/flythrough.md`, the log.
+  - **Done when** (3 to 9 read by `--far-read seam` at the pose, RTX 3080 Laptop at High; lines marked a guess are
+    the architect's, from contrast thresholds, and the window overrides them):
     1. 11f-1's table is in the log, the stills under `target/far-11f/`.
     2. **No leak (exact):** at the pose, in each of the 16 frames, 0 pixels adopt a back-face record; and
        `the_seam_has_no_hole` (`gpu_far_field.rs`, about 10 s on lavapipe, an estimate): on a 1-in-4 slope with a
        box behind it, `r_full` 4, every pixel under the horizon is a hit, none is a back face, and each hit lies
        within one level-1 cell of the analytic surface, with `BAND` 0 and 64.
-    3. **The dissolve (a property; the hash is exact, the bins' shares are not):** over the 8 bins of `BAND`, the
-       share at level 1 rises bin to bin, from at most 0.25 in the first to at least 0.75 in the last, 0 before the
-       band and 1 past `s`; between two frames at rest no band pixel changes level (a still camera, the jitter on).
+    3. **The dissolve (the predicate exact, the shares a property):** in each of 16 jittered frames every level-0 hit
+       in the band lies in a cell the predicate keeps (recomputed on the CPU from the hit's voxel and the eye); with
+       the jitter off no pixel changes level between frames; over the 8 bins the share at level 1 rises bin to bin,
+       from at most 0.25 to at least 0.75, 0 before the band and 1 past `s`. `the_seam_has_no_hole` asserts the first.
     4. **No bright line (noisy, the control is in the frame):** pixels over 3 times their 5 x 5 median luminance, per
        1000 pixels, in the strip `[s - BAND - 16, s + 16)` are at most 1.5 times the same count in `[s + 16, s + BAND
        + 48)`; 11f-1 reads both before.
-    5. Bar 2 holds with the band counted as a far region. The hit and far-raster slots are at most 1.05 of the
-       control's in one batch (the architect's line, a guess: no pass, target or ray is added); the RENOIR at
-       Portable is recorded.
-    6. **The owner's window** (human): at the pose, still and on a slow approach, no line and no dots.
+    5. **One tone in the stipple (noisy; the hash draws both samples from one surface):** in each of the band's six
+       middle bins holding 1000 pixels of each level, mean luminance at level 1 over level 0 is within 0.03 of 1 (a
+       guess), as shipped and with `--light-hooks keyoff` (the shadow's fill alone). The control is the level-0
+       pixels split by a second hash bit; where it is over 0.01 off 1, the line is 3 times it.
+    6. **The band is as still as its sides (noisy):** at rest, the band's share of pixels changing by over 2/255
+       between frames is at most 1.25 times the larger of `[s - 2 BAND, s - BAND)`'s and `[s + RAMP, s + RAMP +
+       BAND)`'s, three runs; the far light history holds no band pixel (exact: 0 band pixels with a history age).
+    7. **The ramp's step (noisy, a stop not a tune):** the strip `[s, s + RAMP)`'s mean luminance with `RAMP` at 1
+       (the far estimate) over its mean with `RAMP` past the reach (the store), as shipped and with `keyoff`: each
+       within 0.05 of 1 (a guess). Over it, stop for the architect with the table: the far estimate's bias (11e-2:
+       the far sky term under the history reads 0.43 of the record's) is a brief of its own, not a wider ramp.
+    8. **In motion (noisy):** on an approach of 0.5 voxels a frame over 256 frames that ends at the pose, and under
+       `--pan 0.05`, bar 6's ratio holds at 1.25 and bar 4's at 1.5 in every frame, not in the mean; the stills of
+       frames 64, 128 and 192 and the difference image go to `target/far-11f/`. The path is a camera path file.
+    9. Bar 2 holds with the band counted as a far region. The hit, far-raster, light and temporal slots are each at
+       most 1.05 of the control's in one batch (a guess: no pass or target is added, the band casts fewer rays); the
+       RENOIR at Portable is recorded.
+    10. **The owner's window** (human): at the pose, still, on a slow approach and a pan; at walking height over
+       open ground, where the band is a few pixels tall; and at the forest pose. No line, no dots, no grain band.
 
 ### Phase 13: The owner picked the arm in a window (done, 2026-12-06)
 - **Owner skill:** human
@@ -808,6 +842,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-06 | owner, architect | 4, 8, 11, 13, 14, 14b (new) | Amended 2026-12-06 (owner window). Phase 13 done: the raster in every profile (answer 12). Brief 11e: the far light history at rest, a reading then one of two arms. Phase 14 deletes the march, the `plane` filter and the fade's hook, and ends the over-cap state. Brief 14b: the loader's far stage. Brief 4a's bar at the out-of-reach pose; 8b costs a longer reach; briefs 1b to 8 for the raster only. |
 | 2026-12-06 | owner, orchestrator | 11 | Window 0033b: arm A is the owner's pick by eye (bars (a) still and (c) overridden); brief 11f (new): the full and coarse radius dissolve with no seam. Both block the first video. |
 | 2026-12-06 | architect | 11 (brief 11f) | The seam read in the code: a hole between the near walk's end and the raster's discard, and one hard radius for cells, normal and light. 11f-1 reads the leaks, 11f-2 closes the hole, 11f-3 dissolves the switch over 128 voxels by the surface cell's hash; exact and in-frame bars. |
+| 2026-12-06 | architect (independent review) | 11 (brief 11f-3) | The dissolve reviewed: the hash turns cells only, by the cell centre's distance; a far record inside `s` reads the store, so the stipple holds one light and no history; the light's source ramps over 128 voxels past `s`; bars for the stipple's tone, the band at rest, the ramp's step and an approach. |
 
 ## Implementation log
 
