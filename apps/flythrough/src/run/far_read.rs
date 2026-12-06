@@ -23,6 +23,11 @@ pub(crate) enum FarRead {
     /// The still reading per region by distance under each draw with one source of change
     /// held still at a time ([`Source`]), and FSR 2's history at the far pixels.
     Split(u32),
+    /// The split reading over [`RESIDUAL`]: the clip hit's shading held, then one more
+    /// source held at a time on top of it.
+    Residual(u32),
+    /// The split reading over [`NORMALS`]: the shading normals' levers and their controls.
+    Normals(u32),
 }
 
 impl FarRead {
@@ -35,13 +40,20 @@ impl FarRead {
             "agree" => Some(Self::Agree(from)),
             "steps" => Some(Self::Steps(from)),
             "split" => Some(Self::Split(from)),
+            "residual" => Some(Self::Residual(from)),
+            "normals" => Some(Self::Normals(from)),
             _ => None,
         }
     }
 
     fn from(self) -> u32 {
         match self {
-            Self::Still(f) | Self::Agree(f) | Self::Steps(f) | Self::Split(f) => f,
+            Self::Still(f)
+            | Self::Agree(f)
+            | Self::Steps(f)
+            | Self::Split(f)
+            | Self::Residual(f)
+            | Self::Normals(f) => f,
         }
     }
 }
@@ -50,11 +62,12 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|agree|steps|split,FROM",
+        "still|agree|steps|split|residual|normals,FROM",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
             p.args.far_read = Some(
-                FarRead::parse(v.text).ok_or_else(|| v.takes("still|agree|steps|split,FROM"))?,
+                FarRead::parse(v.text)
+                    .ok_or_else(|| v.takes("still|agree|steps|split|residual|normals,FROM"))?,
             );
             Ok(())
         },
@@ -156,7 +169,15 @@ impl Run {
             return;
         }
         if let FarRead::Split(from) = read {
-            self.split_step(gpu, frame - from);
+            self.split_step(gpu, frame - from, &SOURCES);
+            return;
+        }
+        if let FarRead::Residual(from) = read {
+            self.split_step(gpu, frame - from, &RESIDUAL);
+            return;
+        }
+        if let FarRead::Normals(from) = read {
+            self.split_step(gpu, frame - from, &NORMALS);
             return;
         }
         let (device, queue) = (&gpu.device, &gpu.queue);
@@ -281,7 +302,7 @@ impl Run {
                     f.set_far_field(other, switch_t(self.args.residency.r_full, levels));
                 }
             }
-            FarRead::Split(_) => {}
+            FarRead::Split(_) | FarRead::Residual(_) | FarRead::Normals(_) => {}
             FarRead::Steps(from) => {
                 let layers =
                     svet_render::debug::read_rgba16f(device, queue, svet_render::debug::layers(f));
@@ -316,10 +337,34 @@ enum Source {
     Shading,
     /// Every source above held at once.
     All,
+    /// A clip hit's cell face normal, not the clip normal (`LightHooks::far_face`): the
+    /// clip normal's control.
+    Face,
+    /// A streamed window's hit takes its face normal: the far normal's band off
+    /// (`look.far_normal` 0, 0).
+    NearFace,
+    /// [`Source::Shading`] at Floor's render scale, 1.5.
+    Scale,
+    /// [`Source::Shading`] with no aerial perspective.
+    Aerial,
+    /// [`Source::Shading`] with no bloom.
+    Bloom,
+    /// [`Source::Shading`] with FSR 2's sharpening off.
+    Sharp,
+    /// [`Source::Shading`] with no sky rays: the sky term is the baked or held visibility's.
+    Sky,
+    /// [`Source::Shading`] at a manual exposure, the auto exposure's at the reading's start.
+    Exposure,
+    /// [`Source::Shading`] and every residual source above at once.
+    Rest,
+    /// [`Source::Shading`] with FSR 2's jitter at Floor's phase count (18, scale 1.5's) at
+    /// the frame's own scale.
+    Phases,
 }
 
-const SOURCES: [Source; 10] = [
+const SOURCES: [Source; 11] = [
     Source::Base,
+    Source::Face,
     Source::Jitter,
     Source::Upscaler,
     Source::LightFull,
@@ -344,14 +389,26 @@ impl Source {
             Self::Color => "color",
             Self::Shading => "shading",
             Self::All => "all",
+            Self::Face => "face",
+            Self::NearFace => "near-face",
+            Self::Scale => "scale",
+            Self::Aerial => "aerial",
+            Self::Bloom => "bloom",
+            Self::Sharp => "sharp",
+            Self::Sky => "sky",
+            Self::Exposure => "exposure",
+            Self::Rest => "rest",
+            Self::Phases => "phases",
         }
     }
 
-    /// `base` and `hooks` with this source held.
+    /// `base` and `hooks` with this source held; `exposure` is the manual exposure
+    /// [`Source::Exposure`] holds.
     fn hold(
         self,
         base: &svet_render::RenderSettings,
         hooks: svet_render::settings::LightHooks,
+        exposure: f32,
     ) -> (
         svet_render::RenderSettings,
         svet_render::settings::LightHooks,
@@ -367,7 +424,41 @@ impl Source {
         if all || self == Self::LightFull {
             s.lighting_resolution = svet_render::settings::LightingResolution::Full;
         }
-        let shading = all || self == Self::Shading;
+        let rest = self == Self::Rest;
+        if rest || self == Self::Scale {
+            s.scale = svet_render::settings::RenderScale::OneHalf;
+        }
+        if rest || self == Self::Aerial {
+            s.aerial = false;
+        }
+        if rest || self == Self::Bloom {
+            s.bloom_levels = 0;
+        }
+        if rest || self == Self::Sharp {
+            s.fsr2.sharpness = 0.0;
+        }
+        if rest || self == Self::Sky {
+            s.lighting.sky_rays = 0;
+        }
+        if self == Self::Phases {
+            s.fsr2.jitter_phases = Some(18);
+        }
+        if rest || self == Self::Exposure {
+            s.lighting.exposure = svet_render::exposure::Exposure::Manual(exposure);
+        }
+        let shading = all
+            || rest
+            || matches!(
+                self,
+                Self::Shading
+                    | Self::Scale
+                    | Self::Aerial
+                    | Self::Bloom
+                    | Self::Sharp
+                    | Self::Sky
+                    | Self::Exposure
+                    | Self::Phases
+            );
         if shading || self == Self::Color {
             let c = &mut s.color;
             (c.speckle, c.drift, c.drift_octave, c.ao_ramp, c.grain) =
@@ -376,9 +467,37 @@ impl Source {
         h.far_normal_up |= shading || self == Self::Normal;
         h.far_lit |= shading || self == Self::Lit;
         h.far_material |= shading || self == Self::Material;
+        h.far_face |= self == Self::Face;
+        if self == Self::NearFace {
+            s.look.far_normal = [0.0, 0.0];
+        }
         (s, h)
     }
 }
+
+/// The residual reading's sources: what still moves a far pixel under the jitter with the
+/// clip hit's shading held.
+const RESIDUAL: [Source; 9] = [
+    Source::Shading,
+    Source::Scale,
+    Source::Aerial,
+    Source::Bloom,
+    Source::Sharp,
+    Source::Sky,
+    Source::Exposure,
+    Source::Rest,
+    Source::Phases,
+];
+
+/// The normals reading's sources: the control, the window's face normal (its 27-count
+/// gradient's control), the clip normal off, and the jitter and the upscaler for scale.
+const NORMALS: [Source; 5] = [
+    Source::Base,
+    Source::NearFace,
+    Source::Face,
+    Source::Jitter,
+    Source::Upscaler,
+];
 
 /// The draws the split reading runs, each through every source.
 const SPLIT_DRAWS: [FarDraw; 2] = [FarDraw::March, FarDraw::Raster];
@@ -398,8 +517,14 @@ pub(crate) struct Split {
     /// The frame's settings and hooks at the first frame, restored after the last block.
     base: svet_render::RenderSettings,
     hooks: svet_render::settings::LightHooks,
+    /// The auto exposure's value at the first frame (1 in manual or before a readout).
+    exposure: f32,
     /// The last display frame read in this block.
     last: Option<Vec<u8>>,
+    /// The display's size.
+    output: [u32; 2],
+    /// Per display pixel: the block's read pairs changing by more than 2/255.
+    changes: Vec<u8>,
     /// Per region: pixel pairs and those changing by more than 2/255.
     pairs: [[u64; 2]; 6],
     /// FSR 2's stage codes at far pixels over the block's read frames: pixels, a new sample, a
@@ -410,11 +535,11 @@ pub(crate) struct Split {
 impl Run {
     /// The split reading after drawn frame `from + rel`: the mask and the first block's source
     /// at `rel` 0; each block's read frames; its line and the next block's source at its end.
-    fn split_step(&mut self, gpu: &Gpu, rel: u32) {
-        let blocks = (SPLIT_DRAWS.len() * SOURCES.len()) as u32;
+    fn split_step(&mut self, gpu: &Gpu, rel: u32, sources: &[Source]) {
+        let blocks = (SPLIT_DRAWS.len() * sources.len()) as u32;
         if rel == 0 {
             self.split_start(gpu, blocks);
-            self.split_source(gpu, 0);
+            self.split_source(gpu, 0, sources);
             return;
         }
         let b = (rel - 1) / SPLIT_BLOCK;
@@ -424,15 +549,19 @@ impl Run {
         }
         self.split_read(gpu);
         if at + 1 == SPLIT_BLOCK {
-            let draw = SPLIT_DRAWS[b as usize / SOURCES.len()];
-            let source = SOURCES[b as usize % SOURCES.len()];
+            let draw = SPLIT_DRAWS[b as usize / sources.len()];
+            let source = sources[b as usize % sources.len()];
             let split = self.far_reading.split.as_mut().expect("split started");
             println!("{}", split_line(split, draw, source));
+            if matches!(source, Source::Base | Source::Face | Source::NearFace) {
+                split_images(split, draw, source);
+            }
+            split.changes.clear();
             split.last = None;
             split.pairs = [[0; 2]; 6];
             split.stages = [0; 5];
             if b + 1 < blocks {
-                self.split_source(gpu, b as usize + 1);
+                self.split_source(gpu, b as usize + 1, sources);
             } else {
                 self.split_end(gpu);
             }
@@ -469,13 +598,17 @@ impl Run {
             px[usize::from(m)] += 1;
         }
         println!(
-            "far read split: mask by distance (switch {switch:?}) pixels per region {px:?}; {blocks} blocks of {SPLIT_BLOCK} frames, the last at frame {}",
-            blocks * SPLIT_BLOCK
+            "far read split: mask by distance (switch {switch:?}) pixels per region {px:?}; {blocks} blocks of {SPLIT_BLOCK} frames, the last at frame {}; exposure {:?}",
+            blocks * SPLIT_BLOCK,
+            f.exposure_readout().map(|r| r.exposure)
         );
         self.far_reading.split = Some(Split {
             mask,
             base: f.settings(),
             hooks: self.modes.diag.hooks,
+            exposure: f.exposure_readout().map_or(1.0, |r| r.exposure),
+            output,
+            changes: Vec::new(),
             last: None,
             pairs: [[0; 2]; 6],
             stages: [0; 5],
@@ -483,13 +616,15 @@ impl Run {
     }
 
     /// Sets block `b`'s draw and source; FSR 2 (when on) writes its stage codes.
-    fn split_source(&mut self, gpu: &Gpu, b: usize) {
+    fn split_source(&mut self, gpu: &Gpu, b: usize, sources: &[Source]) {
         let (Some(split), Some(gfx)) = (self.far_reading.split.as_ref(), self.gfx.as_mut()) else {
             return;
         };
-        let draw = SPLIT_DRAWS[b / SOURCES.len()];
-        let (settings, hooks) = SOURCES[b % SOURCES.len()].hold(&split.base, split.hooks);
+        let draw = SPLIT_DRAWS[b / sources.len()];
+        let (settings, hooks) =
+            sources[b % sources.len()].hold(&split.base, split.hooks, split.exposure);
         self.modes.diag.hooks = hooks;
+        hold_modes(&mut self.modes, &settings);
         gfx.apply(|s| *s = settings);
         let switch = switch_t(self.args.residency.r_full, far_levels(self.args.profile));
         gfx.frame.set_far_field(draw, switch);
@@ -508,6 +643,7 @@ impl Run {
         let (device, queue) = (&gpu.device, &gpu.queue);
         let display = gfx.frame.read_rgba8();
         if let Some(prev) = &split.last {
+            split.changes.resize(split.mask.len(), 0);
             for (i, &m) in split.mask.iter().enumerate() {
                 let d = (0..3)
                     .map(|c| display[4 * i + c].abs_diff(prev[4 * i + c]))
@@ -516,6 +652,7 @@ impl Run {
                 let p = &mut split.pairs[usize::from(m)];
                 p[0] += 1;
                 p[1] += u64::from(d > 2);
+                split.changes[i] += u8::from(d > 2);
             }
         }
         split.last = Some(display);
@@ -546,6 +683,7 @@ impl Run {
         };
         self.modes.diag.hooks = split.hooks;
         let base = split.base.clone();
+        hold_modes(&mut self.modes, &base);
         gfx.apply(|s| *s = base);
         let switch = switch_t(self.args.residency.r_full, far_levels(self.args.profile));
         gfx.frame.set_far_field(self.args.far_draw, switch);
@@ -555,6 +693,43 @@ impl Run {
         }
         self.far_reading.done = true;
         println!("far read split: done");
+    }
+}
+
+/// Writes `s`'s fields the frame loop pushes from the modes every frame (the lighting, its
+/// resolution, the look, the colour layers, the bloom's level count and the aerial) into
+/// `m`, so a block's source holds past the next frame.
+fn hold_modes(m: &mut crate::hud::Modes, s: &svet_render::RenderSettings) {
+    m.lighting = s.lighting;
+    m.resolution = s.lighting_resolution;
+    m.look = s.look;
+    m.color = s.color;
+    m.bloom.levels = s.bloom_levels;
+    m.aerial = s.aerial;
+}
+
+/// Where the split's images go: a block's last display frame and its difference image.
+const SPLIT_IMAGES: &str = "target/far-split";
+
+/// Writes the block's last display frame and its difference image (each pixel's changing
+/// pairs of the block's [`STILL_PAIRS`], 0 black to all white) under [`SPLIT_IMAGES`].
+fn split_images(split: &Split, draw: FarDraw, source: Source) {
+    let Some(last) = &split.last else {
+        return;
+    };
+    let [w, h] = split.output;
+    let stem = format!("{SPLIT_IMAGES}/{}-{}", draw.name(), source.name());
+    let diff: Vec<u8> = split
+        .changes
+        .iter()
+        .flat_map(|&n| [(u32::from(n) * 255 / STILL_PAIRS) as u8; 3])
+        .collect();
+    for (name, rgb) in [("still", super::still::rgb(last, false)), ("diff", diff)] {
+        let path = std::path::PathBuf::from(format!("{stem}-{name}.png"));
+        match super::still::write_png(&path, &rgb, w, h) {
+            Ok(()) => println!("far read split: wrote {}", path.display()),
+            Err(e) => eprintln!("far read split: cannot write {}: {e}", path.display()),
+        }
     }
 }
 

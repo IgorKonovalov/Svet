@@ -43,6 +43,8 @@ pub struct LightHooks {
     pub far_lit: bool,
     /// A clip level's hit takes material 1.
     pub far_material: bool,
+    /// A clip level's hit takes its cell's face normal, not the clip normal.
+    pub far_face: bool,
 }
 
 impl LightHooks {
@@ -52,6 +54,7 @@ impl LightHooks {
             (self.far_normal_up, LIGHTING2_HOOK_FAR_NORMAL_UP),
             (self.far_lit, LIGHTING2_HOOK_FAR_LIT),
             (self.far_material, LIGHTING2_HOOK_FAR_MATERIAL),
+            (self.far_face, LIGHTING2_HOOK_FAR_FACE),
         ]
         .into_iter()
         .filter(|&(on, _)| on)

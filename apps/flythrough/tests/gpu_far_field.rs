@@ -246,3 +246,45 @@ fn a_clip_hit_reads_no_store_and_is_not_missing() {
         assert!(far > 1000, "{draw:?}: {far} level-1 pixels");
     }
 }
+
+/// Plan 0033 Phase 11 bar 1: with the camera still and no upscaler (so no jitter), two
+/// consecutive frames' hit buffers are bit-equal, the position and `t`, the normal (the clip
+/// normal's gradient), the material and the flags with the level, under both draws.
+#[test]
+fn a_still_camera_gets_the_same_far_hits_every_frame() {
+    let world = far_world();
+    for draw in [FarDraw::March, FarDraw::Raster] {
+        let Some(rig) = far_rig(&world, draw, 1) else {
+            return;
+        };
+        let read = || {
+            rig.frame
+                .render(&rig.gpu, &camera_looking_x(EYE), &LightSettings::at_eye());
+            let pos = svet_render::debug::read_rgba32f(
+                &rig.device,
+                &rig.queue,
+                svet_render::debug::hit_positions(&rig.frame),
+            );
+            let info = svet_render::debug::read_rgba16u(
+                &rig.device,
+                &rig.queue,
+                svet_render::debug::hit_records(&rig.frame),
+            );
+            (pos, info)
+        };
+        let (a, b) = (read(), read());
+        let far = a.1.iter().filter(|r| (r[3] >> 7) & 3 == 1).count();
+        assert!(far > 1000, "{draw:?}: {far} level-1 pixels");
+        let pos_differ =
+            a.0.iter()
+                .zip(&b.0)
+                .filter(|(x, y)| x.map(f32::to_bits) != y.map(f32::to_bits))
+                .count();
+        let info_differ = a.1.iter().zip(&b.1).filter(|(x, y)| x != y).count();
+        assert_eq!(
+            (pos_differ, info_differ),
+            (0, 0),
+            "{draw:?}: pixels differing between frames"
+        );
+    }
+}

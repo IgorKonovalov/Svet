@@ -250,6 +250,9 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     }
     var h = f.hit;
     var n = face_normal(d, h);
+    if ((params.lighting2 & LIGHTING2_HOOK_FAR_FACE) == 0u) {
+        n = clip_normal(h, f.level, n);
+    }
     // The reading hooks (LightHooks): the face's normal and the cell's material held fixed.
     if ((params.lighting2 & LIGHTING2_HOOK_FAR_NORMAL_UP) != 0u) {
         h.axis = 2;
@@ -263,6 +266,30 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     out.info = vec4<u32>(octa16_encode(n), h.material, flags);
     out.found = true;
     return out;
+}
+
+// A clip hit's shading normal: the occupancy gradient over the 3 x 3 x 3 cells of level `k`
+// around hit `h`'s cell (walk.wgsl's `gradient27_normal` one level up), `nf` where it vanishes.
+// A clip cell spans at most a pixel or two (the switch distances place it so), so its face
+// flips under the jitter between the top and side of one cell where the gradient over its
+// neighbours does not; the near walk's far normal weighs the same gradient in at a voxel of
+// that size (`far_normal_weight` 1). Both draws reach it from the record, so it is one path.
+fn clip_normal(h: Hit, k: u32, nf: vec3<f32>) -> vec3<f32> {
+    clip_k = k;
+    reset_walk();
+    let cell = 1 << k;
+    var g = vec3<f32>(0.0);
+    for (var z = -1; z <= 1; z++) {
+        for (var y = -1; y <= 1; y++) {
+            for (var x = -1; x <= 1; x++) {
+                let o = vec3<i32>(x, y, z);
+                if (any(o != vec3<i32>(0)) && clip_lookup(h.voxel + o * cell).size == 0) {
+                    g += vec3<f32>(o);
+                }
+            }
+        }
+    }
+    return normal_from_gradient(g, nf);
 }
 
 // The raster pass's hit at pixel `px` for the ray `o + d t`: the face's plane read back and

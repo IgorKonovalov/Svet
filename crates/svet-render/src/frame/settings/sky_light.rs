@@ -245,6 +245,10 @@ pub(crate) const LIGHTING2_HOOK_FAR_LIT: u32 = 1 << 2;
 /// hit takes material 1, whatever its cell's.
 pub(crate) const LIGHTING2_HOOK_FAR_MATERIAL: u32 = 1 << 3;
 
+/// `Params::lighting2` bit, a reading hook ([`super::LightHooks::far_face`]): a clip level's hit
+/// takes its cell's face normal, not the clip normal (the gradient over its level's cells).
+pub(crate) const LIGHTING2_HOOK_FAR_FACE: u32 = 1 << 11;
+
 // `Params::lighting2` bits 4 (`1 << 4`) and 6 (`1 << 6`) are free: no setting sets them and no
 // shader reads them. They are not reused for another meaning, so a bit keeps its number.
 
