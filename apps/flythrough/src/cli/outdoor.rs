@@ -41,6 +41,8 @@ pub struct OutdoorArgs {
     pub(crate) leaf_shadow: crate::LeafShadow,
     /// `--mist`: the mist, none for `off`; unset, the source's ([`super::Args::media`]).
     pub(crate) mist: Option<Option<crate::hud::MistPick>>,
+    /// `--aerial N`: the haze's peak, times physical; unset, [`crate::hud::HAZE_PEAK`].
+    pub(crate) haze_peak: Option<f32>,
     /// `--penumbra disc|approach`: how the key light's shadow ray makes its penumbra; unset,
     /// [`crate::DEFAULT_PENUMBRA`].
     pub(crate) penumbra: Option<svet_render::settings::Penumbra>,
@@ -234,15 +236,24 @@ fn media_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::value(
             &["--aerial"],
-            "on|off",
+            "on|off|N",
             "the aerial perspective (ADR-0030), the switch of both media: each hit's light \
              through the air between it and the camera, read from a volume of the atmosphere \
              built each frame, and the mist; off, neither; on, the aerosol's haze at its peak \
              1000 times physical on the view path, scaled by the sun's height (the peak near \
-             the horizon, near physical past about 35 degrees up and down); the menu's aerial \
-             entry steps on, off [on]",
+             the horizon, near physical past about 35 degrees up and down); N (1 or more), on \
+             with the peak N times physical; the menu's aerial entry steps on, off [on]",
             |p: &mut Parsing, v| {
+                if let Ok(peak) = v.text.parse::<f32>() {
+                    if !(peak.is_finite() && peak >= 1.0) {
+                        return Err(v.takes("on, off or a peak of 1 or more"));
+                    }
+                    p.args.look.aerial = true;
+                    p.args.outdoor.haze_peak = Some(peak);
+                    return Ok(());
+                }
                 p.args.look.aerial = v.on_off()?;
+                p.args.outdoor.haze_peak = None;
                 Ok(())
             },
         ),
@@ -272,6 +283,7 @@ impl super::Args {
     pub(crate) fn media(&self) -> crate::hud::Media {
         let source_mist = self.mode.is_outdoor().then_some(crate::hud::DAWN);
         crate::hud::Media {
+            haze_peak: self.outdoor.haze_peak.unwrap_or(crate::hud::HAZE_PEAK),
             mist: self.outdoor.mist.unwrap_or(source_mist),
             source_mist,
             level_z: self.mist_level_z(),
