@@ -163,6 +163,18 @@ videos' first camera path, or when the owner asks for a trailer.
 
 ## Look and light
 
+### The haze too heavy and too near; humidity as its driver (owner, 2026-12-06)
+
+After Plan 0033's window: "our haze is too heavy, and it should start a bit later"; "maybe we
+should simulate humidity". The pick (`HAZE_PEAK` 1000 times physical Mie at a low sun, Plan 0035
+brief 5a-w) is about 4.4 extinction a km, a Koschmieder visibility near 0.9 km: fog by the WMO's
+line, 35 % of contrast gone at 100 m. It was chosen when the view ended near 32 m. **What it
+would take:** first a stills sheet of the peak at 1000, 300, 100 and 30 on the low-sun hills and
+the canyon for the owner's eye (a flag, a small chore); then humidity as the haze's driver
+(relative humidity over the day, the aerosol's growth with it, a boundary-layer top the haze
+stays under, dawn pooling in valleys), placed in Plan 0036's `WeatherState.haze` or a 0035
+amendment. **When:** the sheet now; the humidity model at the architect's next 0035/0036 pass.
+
 ### A provisional sky glows in a closed hall (owner, 2026-12-04)
 
 Plan 0124's window, run 9: the castle nave in the closed cave hall under `--sky on` glowed
