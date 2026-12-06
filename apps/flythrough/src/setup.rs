@@ -38,6 +38,9 @@ pub(crate) struct Gfx {
     pub(crate) hud: HudOverlay,
     /// Times the HUD pass, with `TIMESTAMP_QUERY`.
     pub(crate) hud_timer: Option<PassTimer>,
+    /// The corner frame meter's overlay (`hud::fps_meter`), made on the first windowed frame
+    /// that has words for it; never in a headless run.
+    pub(crate) meter: Option<HudOverlay>,
     /// What the frame's style and colour tables were last built from; `None` before the first.
     pub(crate) tables: Option<crate::run::tables::TableKey>,
 }

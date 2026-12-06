@@ -938,8 +938,6 @@ impl Run {
         self.fill_hud(self.gfx.as_ref().map(|g| GfxSample::of(g, window)));
         let belt = self.belt_rows(gpu.size, false);
         let h = &mut self.hud;
-        let cols = gpu.size[0] / (8 * HUD_SCALE);
-        h.meter.place(&mut h.text, &mut h.colors, cols);
         let Some(gfx) = self.gfx.as_mut() else { return };
         match belt {
             Some(b) => {

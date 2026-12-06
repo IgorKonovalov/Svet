@@ -27,7 +27,7 @@ use std::time::Instant;
 use svet_app::{Flow, Gpu, Input, KeyCode, MouseButton, PadButton};
 use svet_audio::Command;
 use svet_render::debug::StepHistogram;
-use svet_render::{PassTimer, debug::MarchTimer, settings::ViewMode, wgpu};
+use svet_render::{HudOverlay, PassTimer, debug::MarchTimer, settings::ViewMode, wgpu};
 use svet_runtime::streaming::PressureTerms;
 
 impl Run {
@@ -617,6 +617,9 @@ impl Run {
             if let Some(t) = hud_timer {
                 t.resolve(&mut enc);
             }
+            if let Some(m) = &gfx.meter {
+                m.encode(&mut enc, surface, w, h);
+            }
         }
         scoped!("frame submit", self.hud.run.slow.submit(&gpu.queue, enc));
         fade_loading(&mut self.loading, gpu, surface);
@@ -810,9 +813,6 @@ impl Run {
                 self.write_menu();
                 let backdrop = self.place_menu(gpu.size);
                 let belt = self.chooser_belt(gpu.size);
-                let cols = gpu.size[0] / (8 * scale);
-                let h = &mut self.hud;
-                h.meter.place(&mut h.overlay, &mut h.overlay_colors, cols);
                 if let Some(gfx) = self.gfx.as_mut() {
                     let h = &self.hud;
                     let boxes = [backdrop, belt.unwrap_or(backdrop)];
@@ -828,9 +828,6 @@ impl Run {
                 // The stats' colours are free with the HUD off: the banner's go there.
                 crate::run::hud_lines::banner_colors(&self.hud.banner, &mut self.hud.colors);
                 let belt = self.belt_rows(gpu.size, true);
-                let h = &mut self.hud;
-                h.meter
-                    .place(&mut h.banner, &mut h.colors, gpu.size[0] / (8 * scale));
                 if let Some(gfx) = self.gfx.as_mut() {
                     let (text, colors) = (&self.hud.banner, &self.hud.colors);
                     match belt {
@@ -844,6 +841,7 @@ impl Run {
                 }
             }
         }
+        self.set_meter(gpu);
         if let Some(n) = self.args.light.lamp_toggle
             && self.frame > 0
             && self.frame.is_multiple_of(n)
@@ -854,6 +852,23 @@ impl Run {
             self.modes.press(hud::ModeKey::Lamp, ms_since(self.start));
         }
         Ok((enc, stream_ms, hud))
+    }
+
+    /// The corner meter's words into its own overlay at its corner, the overlay made on the
+    /// first frame with words; nothing before then, so nothing in a headless run.
+    fn set_meter(&mut self, gpu: &Gpu) {
+        use crate::hud::fps_meter::{METER_SCALE, origin};
+        let words = self.hud.meter.words();
+        let Some(gfx) = self.gfx.as_mut().filter(|_| !words.is_empty()) else {
+            return;
+        };
+        let m = gfx.meter.get_or_insert_with(|| {
+            let f = gpu.surface_format;
+            HudOverlay::new(&gpu.device, &gpu.queue, f, METER_SCALE)
+        });
+        let [x, y] = origin(gpu.size);
+        m.set_origin(x, y);
+        m.set_lines(words, &[]);
     }
 
     /// `--beacon-lights N`: builds the beacon scan once the world's table names the three

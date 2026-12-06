@@ -1,12 +1,12 @@
-//! The frame meter a window always shows in its top-right corner, whatever the overlay:
+//! The frame meter a window always shows in its bottom-left corner, whatever the overlay:
 //! `62 fps  max 21.4 ms  avg 58 fps`, the frames per second over the last second, the longest
 //! frame over the last 5 s and the frames per second over the last 30 s. It reads the run's
 //! wall frame times (present to present), newest first; it holds no clock and no ring of its
-//! own. A headless run draws no meter.
+//! own. It draws through an overlay of its own at [`METER_SCALE`], its grid's origin one cell
+//! in from the corner ([`origin`]), white over the scene with the glyphs' shadow and no
+//! backdrop. A headless run never steps it and draws no meter.
 
 use std::fmt::Write as _;
-
-use svet_render::hud::HudColor;
 
 /// The window the meter's fps reads, in milliseconds.
 pub const FPS_WINDOW_MS: f64 = 1_000.0;
@@ -17,8 +17,8 @@ pub const AVG_WINDOW_MS: f64 = 30_000.0;
 /// How often the meter's words are remade, in milliseconds of wall time: a figure that
 /// changed every frame could not be read.
 pub const METER_EVERY_MS: f64 = 250.0;
-/// Blank cells kept between a row's text and the meter on its row.
-const GAP: usize = 2;
+/// Target pixels per glyph pixel of the meter's overlay: half the stats HUD's.
+pub const METER_SCALE: u32 = 1;
 
 /// The meter's three figures.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -77,13 +77,11 @@ impl Meter {
 }
 
 /// The window's meter: its words, empty until first stepped (so a headless run, which never
-/// steps it, places nothing), the wall time since they were made, and the buffer an
-/// overlay's rows are rebuilt through.
+/// steps it, draws nothing), and the wall time since they were made.
 #[derive(Debug, Default)]
 pub struct CornerMeter {
     words: String,
     age_ms: f64,
-    scratch: String,
 }
 
 impl CornerMeter {
@@ -97,48 +95,19 @@ impl CornerMeter {
         }
     }
 
-    /// Places the words on `text`'s rows ([`place`]) for a grid `cols` cells wide.
-    pub fn place(&mut self, text: &mut String, colors: &mut Vec<HudColor>, cols: u32) {
-        place(text, &mut self.scratch, colors, &self.words, cols as usize);
+    /// The words the overlay shows; empty before the first step.
+    pub fn words(&self) -> &str {
+        &self.words
     }
 }
 
-/// Places `meter` at the right edge of a grid `cols` cells wide, on the first row of `text`
-/// whose own text ends at least two cells before it (on a new row past the last when none
-/// does), rebuilding `text` through the reused `scratch`. The meter takes its row's colour in
-/// `colors`; a new row past them is white. An empty meter or one wider than the grid places
-/// nothing.
-pub fn place(
-    text: &mut String,
-    scratch: &mut String,
-    colors: &mut Vec<HudColor>,
-    meter: &str,
-    cols: usize,
-) {
-    if meter.is_empty() || meter.len() + GAP > cols {
-        return;
-    }
-    let at = cols - meter.len();
-    let fits = |l: &str| l.len() + GAP <= at;
-    let rows = text.lines().count();
-    let target = text.lines().position(fits).unwrap_or(rows);
-    scratch.clear();
-    for (i, line) in text
-        .lines()
-        .chain((target == rows).then_some(""))
-        .enumerate()
-    {
-        scratch.push_str(line);
-        if i == target {
-            scratch.extend(std::iter::repeat_n(' ', at - line.len()));
-            scratch.push_str(meter);
-        }
-        scratch.push('\n');
-    }
-    if colors.len() <= target {
-        colors.resize(target + 1, HudColor::White);
-    }
-    std::mem::swap(text, scratch);
+/// The target pixel the meter's one row starts at in a `size` target: one cell of
+/// [`METER_SCALE`] in from the left edge and from the bottom edge, below the stats HUD's
+/// strip (which ends a stats cell above the bottom). The top-left on a target under two
+/// cells tall.
+pub fn origin(size: [u32; 2]) -> [u32; 2] {
+    let cell = 8 * METER_SCALE;
+    [cell, size[1].saturating_sub(2 * cell)]
 }
 
 #[cfg(test)]
@@ -193,51 +162,24 @@ mod tests {
     }
 
     #[test]
-    fn place_takes_the_first_row_with_room() {
-        let (mut scratch, mut colors) = (String::new(), vec![HudColor::Red, HudColor::Yellow]);
-        let mut text = String::from("a long first row\nshort\n");
-        place(&mut text, &mut scratch, &mut colors, "M 1", 20);
-        assert_eq!(text, "a long first row\nshort            M 1\n");
-        assert_eq!(colors, [HudColor::Red, HudColor::Yellow]);
-    }
-
-    #[test]
-    fn place_adds_a_row_when_none_has_room() {
-        let (mut scratch, mut colors) = (String::new(), vec![HudColor::Red]);
-        let mut text = String::from("xxxxxxxx");
-        place(&mut text, &mut scratch, &mut colors, "M 1", 10);
-        assert_eq!(text, "xxxxxxxx\n       M 1\n");
-        assert_eq!(colors, [HudColor::Red, HudColor::White]);
-        let mut empty = String::new();
-        place(&mut empty, &mut scratch, &mut colors, "M 1", 10);
-        assert_eq!(empty, "       M 1\n");
-    }
-
-    #[test]
     fn the_corner_meter_remakes_its_words_four_times_a_second() {
-        let (mut text, mut colors) = (String::new(), Vec::new());
         let mut c = CornerMeter::default();
-        c.place(&mut text, &mut colors, 40);
-        assert_eq!(text, "", "never stepped, it places nothing");
+        assert_eq!(c.words(), "", "never stepped, it shows nothing");
         c.tick(20.0, [20.0]);
         c.tick(20.0, [10.0, 20.0]);
-        c.place(&mut text, &mut colors, 40);
-        assert_eq!(text.trim(), "50 fps  max 20.0 ms  avg 50 fps");
-        for _ in 0..12 {
+        assert_eq!(c.words(), "50 fps  max 20.0 ms  avg 50 fps");
+        for _ in 0..11 {
             c.tick(20.0, [10.0]);
         }
-        text.clear();
-        c.place(&mut text, &mut colors, 40);
-        assert_eq!(text.trim(), "100 fps  max 10.0 ms  avg 100 fps");
+        assert_eq!(c.words(), "50 fps  max 20.0 ms  avg 50 fps", "240 ms old");
+        c.tick(20.0, [10.0]);
+        assert_eq!(c.words(), "100 fps  max 10.0 ms  avg 100 fps");
     }
 
     #[test]
-    fn place_skips_an_empty_or_too_wide_meter() {
-        let (mut scratch, mut colors) = (String::new(), Vec::new());
-        let mut text = String::from("row");
-        place(&mut text, &mut scratch, &mut colors, "", 40);
-        place(&mut text, &mut scratch, &mut colors, "0123456789", 11);
-        assert_eq!(text, "row");
-        assert!(colors.is_empty());
+    fn the_meter_sits_one_cell_in_from_the_bottom_left() {
+        assert_eq!(origin([1920, 1080]), [8, 1064]);
+        assert_eq!(origin([2530, 1378]), [8, 1362]);
+        assert_eq!(origin([64, 10]), [8, 0]);
     }
 }
