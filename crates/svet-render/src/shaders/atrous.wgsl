@@ -10,7 +10,8 @@
 //
 // Two entry points:
 //   `variance` writes each hit's filtered irradiance and its luminance variance: from the moments
-//   (`m2 - m1^2`) once the pixel has VARIANCE_AGE frames of history or, with no light shaded
+//   (`m2 - m1^2`) once the pixel has VARIANCE_AGE frames of history (not at a far pixel under
+//   the far light history, `far_rest`, which keeps the spatial estimate) or, with no light shaded
 //   (LIGHTING_DIRECT clear: the lamp off and the list empty), is a store's pixel whose lamp part is zero (its moments are
 //   zero), else from the moments of its 7 x 7 neighbourhood under the same edge weights as the
 //   filter. With the lamp on a young store pixel in the lamp's shadow keeps the 7 x 7 estimate,
@@ -128,6 +129,19 @@ fn far_wide(q: vec2<i32>, rec: HitRecord) -> f32 {
     let v = params.views[view_of(full_px(vec2<u32>(q)))];
     let px = f32(v.rect.z) / ((v.tan_left + v.tan_right) * max(rec.t, 1e-3));
     return 1.0 - smoothstep(params.far_lo, params.far_hi, px);
+}
+
+// Whether lighting pixel `q`'s hit `rec` keeps the light history at the far alone
+// (`Params::history` bits 0 and 2, `Lighting::light_history_far`, temporal.wgsl
+// `light_history_at`): its far normal's weight (walk.wgsl `far_normal_weight`, the same
+// arithmetic) is 1.
+fn far_rest(q: vec2<i32>, rec: HitRecord) -> bool {
+    if ((params.history & 5u) != 5u || params.far_hi <= params.far_lo) {
+        return false;
+    }
+    let v = params.views[view_of(full_px(vec2<u32>(q)))];
+    let px = f32(v.rect.z) / ((v.tan_left + v.tan_right) * max(rec.t, 1e-3));
+    return px <= params.far_lo;
 }
 
 @group(2) @binding(3) var moments_in: texture_2d<f32>;
@@ -252,7 +266,11 @@ fn variance(@builtin(global_invocation_id) gid: vec3<u32>) {
     // the light's magnitude (a dim blue filters where a white of the same channel does not).
     var v = max(m.y - m.x * m.x - MOMENT_ROUNDING * m.y, 0.0);
     let dark_store = mw.w > 0.5 && (params.lighting & LIGHTING_DIRECT) == 0u && direct.w == 0.0;
-    if (rec.found && m.z < VARIANCE_AGE && !dark_store) {
+    // A far pixel at rest under the far light history keeps the spatial estimate at every
+    // age: its moments' variance falls as its history converges and would close the filter
+    // on the still input's dots.
+    let spatial = m.z < VARIANCE_AGE || far_rest(px, rec);
+    if (rec.found && spatial && !dark_store) {
         let eye = eye_of(px);
         var w_sum = 0.0;
         var mm = vec2<f32>(0.0);

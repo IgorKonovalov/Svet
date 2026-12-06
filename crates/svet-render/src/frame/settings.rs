@@ -881,7 +881,10 @@ pub struct Lighting {
     pub dig_hold: DigHold,
     /// The held record's estimate under [`DigHold::On`] ([`DigEstimate`]; default `Depth`).
     pub dig_estimate: DigEstimate,
-    /// A spike arm (Plan 0098 Phase 5, default off): with no light history, keep it at the far.
+    /// With no light history, the light passes keep it where the far normal's weight is 1
+    /// (`Params::history` bit 2; default off, on in every named profile): there the a-trous
+    /// filter's variance stays the spatial estimate at every age (atrous.wgsl `far_rest`), so a
+    /// far face at rest keeps the picture of its first frames.
     pub light_history_far: bool,
     /// A spike arm (Plan 0098 Phase 5, default off): by the far normal's weight the a-trous
     /// filter's edge stops relax and the stored sky term (which skips the filter) reads toward

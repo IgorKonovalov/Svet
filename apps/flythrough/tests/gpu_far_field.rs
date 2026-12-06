@@ -1,7 +1,8 @@
 //! The far field's skeleton (ADR-0028, ADR-0095) on the software adapter, under both draws: a
 //! box 150 m away on a ground plane is absent with the far field off and hit at exactly its
 //! face with it on, the ground splits by distance into the near level and level 1, and a clip
-//! hit reads no baked store and draws no emissive sample.
+//! hit reads no baked store and draws no emissive sample. Under the far light history a far face
+//! at rest keeps the picture of its first frames.
 
 mod support;
 
@@ -426,4 +427,205 @@ fn the_canyon_has_a_far_field_under_both_arms() {
     }
     println!("the draws agree on {agree} of {both} far pixels");
     assert!(both > 1000 && agree * 100 >= both * 99, "{agree} of {both}");
+}
+
+/// The stepped slope's top: rock under `z = 16 + (x - 64) / 2 + h` past x 64 (one voxel up
+/// every two along +x), `h` 0 to 2 voxels by a hash of the column (a rough tread, whose sky
+/// and sun visibility differ voxel to voxel), over 512 x 128 voxels.
+fn stair_world() -> World {
+    let f = |p: [i32; 3]| {
+        let h = if p[0] > 64 {
+            ((p[0].wrapping_mul(73_856_093) ^ p[1].wrapping_mul(19_349_663)) as u32 >> 7) % 3
+        } else {
+            0
+        };
+        if p[2] < 16 + (p[0] - 64).max(0) / 2 + h as i32 {
+            GROUND
+        } else {
+            svet_world::AIR
+        }
+    };
+    World::generate(
+        ChunkExtent::new([0, 0, 0], [8, 2, 4]),
+        &svet_world::FnSource(f),
+        &cave_table(),
+    )
+}
+
+/// FNV-1a over `bytes`.
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The linear luminance (sRGB decoded, Rec. 709) of each pixel of `rgba`.
+fn luminance(rgba: &[u8]) -> Vec<f64> {
+    let lin = |c: u8| {
+        let c = f64::from(c) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    rgba.chunks(4)
+        .map(|p| 0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2]))
+        .collect()
+}
+
+/// The mean absolute difference of a `w`-wide image's linear luminance from its 3 x 3 box blur
+/// over the pixels `mask` keeps (the edge row and column left out).
+fn high_pass(rgba: &[u8], w: usize, mask: &[bool]) -> f64 {
+    let lum = luminance(rgba);
+    let h = lum.len() / w;
+    let (mut sum, mut n) = (0.0, 0usize);
+    for y in 1..h - 1 {
+        for x in 1..w - 1 {
+            let i = y * w + x;
+            if !mask[i] {
+                continue;
+            }
+            let mut blur = 0.0;
+            for dy in 0..3 {
+                for dx in 0..3 {
+                    blur += lum[(y + dy - 1) * w + x + dx - 1];
+                }
+            }
+            sum += (lum[i] - blur / 9.0).abs();
+            n += 1;
+        }
+    }
+    sum / n.max(1) as f64
+}
+
+/// The far rest's reading of [`stair_world`] at `size`: the far pixels' count, the high-pass
+/// energy of frames 3 and 40 with the far light history on, and the hash of frame 40 with it
+/// off. The slope seen from 40 voxels up looking +x, its treads 48 to 450 voxels away, under a
+/// sun 35 degrees up, a still camera and no upscaler, at High's lighting (half resolution, the
+/// lamp off, exposure 4 manual) and the far normal's band `[4, 8]`; a far pixel is a hit whose
+/// voxel spans at most 4 pixels (the band's weight 1).
+fn far_rest_reading(size: [u32; 2]) -> Option<(usize, f64, f64, u64)> {
+    use svet_render::settings::LookSettings;
+    use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
+    let world = stair_world();
+    let (device, queue) = software_device(64 << 20)?;
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        GpuWorldConfig::new(MirrorWindow::Fixed(world.extent())),
+    );
+    while svet_render::test_support::sync_now(&mut gpu, &world)
+        .expect("the mirror fits")
+        .pending_chunks
+        > 0
+    {}
+    let dir = |el: f32, az: f32| {
+        let (e, a) = (el.to_radians(), az.to_radians());
+        [e.cos() * a.sin(), e.cos() * a.cos(), e.sin()]
+    };
+    let body = |direction, illuminance| Body {
+        direction,
+        illuminance,
+        angular_radius: SUN_ANGULAR_RADIUS,
+    };
+    let sky = Sky {
+        altitude_zero_z: 16.0,
+        ..Sky::new(
+            body(dir(35.0, 120.0), [1.0; 3]),
+            body(dir(-35.0, 300.0), [0.0; 3]),
+        )
+    };
+    let camera = svet_render::Camera {
+        pitch: -0.12,
+        ..camera_looking_x([0.5, 64.5, 40.5])
+    };
+    let high = svet_render::RenderSettings::profile(svet_render::Profile::High);
+    let run = |history_far: bool| {
+        let mut frame = Frame::new(&device, &queue, size[0], size[1]);
+        frame.set_resolution(high.lighting_resolution);
+        frame.set_look(LookSettings {
+            far_normal: LookSettings::DEFAULT_FAR_NORMAL,
+            ..LookSettings::default()
+        });
+        frame.set_lighting(svet_render::settings::Lighting {
+            lamp: false,
+            exposure: svet_render::exposure::Exposure::Manual(4.0),
+            light_history_far: history_far,
+            ..high.lighting
+        });
+        frame.set_sky(Some(sky));
+        let mut shots = Vec::new();
+        for i in 1..=40 {
+            frame.render_once(&gpu, &camera, &LightSettings::default());
+            if i == 3 || i == 40 {
+                shots.push(frame.read_rgba8());
+            }
+        }
+        let pos = svet_render::debug::read_rgba32f(
+            &device,
+            &queue,
+            svet_render::debug::hit_positions(&frame),
+        );
+        (shots, pos)
+    };
+    let (on, pos) = run(true);
+    // A voxel's span in pixels at `t`: the image's width over the view's width there.
+    let tan_x = 35f32.to_radians().tan() * size[0] as f32 / size[1] as f32;
+    let far: Vec<bool> = pos
+        .iter()
+        .map(|p| p[3] < 1.0e30 && size[0] as f32 / (2.0 * tan_x * p[3].max(1e-3)) <= 4.0)
+        .collect();
+    let w = size[0] as usize;
+    let (young, rest) = (high_pass(&on[0], w, &far), high_pass(&on[1], w, &far));
+    let (off, _) = run(false);
+    let reading = (
+        far.iter().filter(|&&f| f).count(),
+        young,
+        rest,
+        fnv(&off[1]),
+    );
+    println!(
+        "{size:?}: far pixels {}; history far: high-pass frame 3 {young:.6}, frame 40 {rest:.6}, ratio {:.3}; history off: frame 40 hash {:#018x}",
+        reading.0,
+        rest / young,
+        reading.3
+    );
+    Some(reading)
+}
+
+/// Frame 40 of [`far_rest_reading`] at 160 x 90 and at 320 x 180 with the far light history
+/// off, on lavapipe: the images before the far rest's spatial variance (atrous.wgsl
+/// `far_rest`), which reads no pixel with the history off.
+const STAIR_OFF_HASH: [u64; 2] = [0x83f0_2345_bd27_db3d, 0x5fe0_6b6f_fdd5_df6a];
+
+/// Asserts [`far_rest_reading`] at `size`: more than `min_far` far pixels, frame 40's high-pass
+/// energy at most 1.2 times frame 3's, and the history-off frame's hash `off_hash`.
+fn assert_far_rest(size: [u32; 2], min_far: usize, off_hash: u64) {
+    let Some((far, young, rest, hash)) = far_rest_reading(size) else {
+        return;
+    };
+    assert!(far > min_far, "{far} far pixels");
+    assert!(
+        rest <= 1.2 * young,
+        "the far high-pass at rest {rest:.6} against {young:.6} young"
+    );
+    assert_eq!(hash, off_hash, "the history-off frame's hash on lavapipe");
+}
+
+/// Plan 0033 brief 11e-2 (bar 6), the owner's pick, the gated size (160 x 90): a far face at
+/// rest under the far light history keeps the picture of the filter it had while young. Over
+/// the far pixels of [`far_rest_reading`], frame 40's high-pass energy is at most 1.2 times
+/// frame 3's (every age under the filter's `VARIANCE_AGE`, so its variance is the spatial
+/// estimate); with the history off frame 40 hashes to [`STAIR_OFF_HASH`]'s first.
+#[test]
+fn a_far_face_at_rest_keeps_the_open_filters_picture_small() {
+    assert_far_rest([160, 90], 2_500, STAIR_OFF_HASH[0]);
+}
+
+/// [`a_far_face_at_rest_keeps_the_open_filters_picture_small`] at 320 x 180.
+#[test]
+#[ignore = "soak"]
+fn a_far_face_at_rest_keeps_the_open_filters_picture() {
+    assert_far_rest([WIDTH, HEIGHT], 10_000, STAIR_OFF_HASH[1]);
 }

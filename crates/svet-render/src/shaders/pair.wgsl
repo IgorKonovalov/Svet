@@ -475,7 +475,7 @@ fn dig_ring_held(hist: bool, p: vec3<f32>) -> bool {
 }
 
 // Whether hit `rec` of lighting pixel `gid` reads the light passes' history: `Params::history`
-// bit 0, and under bit 2 (`Lighting::light_history_far`, a spike arm) only where the far
+// bit 0, and under bit 2 (`Lighting::light_history_far`) only where the far
 // normal's weight is 1.
 fn light_history_at(gid: vec2<u32>, rec: HitRecord) -> bool {
     if ((params.history & 1u) == 0u) {

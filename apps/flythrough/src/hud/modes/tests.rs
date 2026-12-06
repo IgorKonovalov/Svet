@@ -238,7 +238,10 @@ fn wrapping_in_place_matches_the_row_by_row_wrap() {
 #[test]
 fn the_banner_names_each_change_and_fades_after_three_seconds() {
     let mut m = Modes::new(
-        svet_render::settings::Lighting::default(),
+        svet_render::settings::Lighting {
+            light_history_far: true,
+            ..svet_render::settings::Lighting::default()
+        },
         svet_render::settings::LightingResolution::default(),
         0.0,
     );

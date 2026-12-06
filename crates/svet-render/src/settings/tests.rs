@@ -205,10 +205,12 @@ fn every_profile_holds_the_color_picks() {
 /// Plan 0098 Phase 4 (ADR-0082, window W2's picks): the library's lighting by default takes the
 /// five picks, no light history, the key light's far from the column map's horizon stepped in
 /// at the band's half and the disc penumbra, with the arms not picked off (the landing's two
-/// fades, the far's wide light, the far's light history); and every named profile holds the
+/// fades, the far's wide light) and the far's light history off; and every named profile holds the
 /// five, the far normal's band 4..8 among them. Plan 0105 Phase 7a (the owner's window): a dig
 /// holds a value until its re-bake lands, by the `depth` estimate, on the default and on every
-/// profile (none overrides the field, ADR-0055).
+/// profile (none overrides the field, ADR-0055). Plan 0033 brief 11e-2 (the owner's pick): every
+/// profile, each lighting at half resolution, keeps the light history at the far
+/// (`light_history_far`), which the library's default leaves off.
 #[test]
 fn every_profile_holds_the_calm_picks() {
     use crate::frame::{DigEstimate, DigHold, KeyFar, KeyFarMix, Penumbra};
@@ -234,6 +236,13 @@ fn every_profile_holds_the_calm_picks() {
         assert_eq!(picks(&s.lighting), calm, "{}", p.name());
         assert_eq!(dig(&s.lighting), held, "{}", p.name());
         assert_eq!(s.look.far_normal, DEFAULT_FAR_NORMAL, "{}", p.name());
+        assert_eq!(
+            s.lighting_resolution,
+            crate::settings::LightingResolution::Half,
+            "{}",
+            p.name()
+        );
+        assert!(s.lighting.light_history_far, "{}", p.name());
     }
 }
 

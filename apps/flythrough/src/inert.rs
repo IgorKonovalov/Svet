@@ -36,12 +36,6 @@ fn key_column(s: &RenderSettings) -> bool {
     s.lighting.key_far == KeyFar::Column && cubes(s)
 }
 
-/// With no light history a face's sky term is its record's or the column's: no sky ray shows.
-/// The key far mix changes nothing there either, as the settings-rows walk reads it.
-fn no_light_history(s: &RenderSettings) -> bool {
-    !s.lighting.light_history && cubes(s)
-}
-
 /// With no light history, or with a no-record face's value held (`NoRecordHold::Held`), no
 /// sky ray shows at a cube face: under `held` a sky ray is cast only at a stale record (a
 /// dig's), which no setting names.
@@ -93,22 +87,6 @@ const fn sky_ray(
     }
 }
 
-/// A row that acts through the light history alone, inert with none; `live_under` an
-/// arrangement it acts under.
-const fn history(
-    row: &'static str,
-    entry: Option<&'static str>,
-    live_under: fn(&mut RenderSettings),
-) -> InertRow {
-    InertRow {
-        row,
-        entry,
-        reason: "light history off",
-        holds: no_light_history,
-        live_under: Some(live_under),
-    }
-}
-
 /// The table: one line per row.
 pub static INERT_WHEN: &[InertRow] = &[
     InertRow {
@@ -120,7 +98,6 @@ pub static INERT_WHEN: &[InertRow] = &[
     },
     sky_ray("lighting.sky_rays", Some("sky rays"), history_and_seeded),
     sky_ray("lighting.sky_history", None, key_ray_history_and_seeded),
-    history("lighting.key_far_mix", Some("key far mix"), light_history),
     // Under the auto exposure its preset's own weights meter; under a manual one the meter
     // feeds the exposure readout alone.
     InertRow {

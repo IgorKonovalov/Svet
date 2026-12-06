@@ -938,8 +938,12 @@ impl Modes {
             out.push_str(self.lighting.dig_estimate.name());
             out.push_str(", ");
         }
-        if self.lighting.light_history_far {
-            out.push_str("light history far on, ");
+        if self.lighting.light_history_far != crate::default_lighting().light_history_far {
+            out.push_str(if self.lighting.light_history_far {
+                "light history far on, "
+            } else {
+                "light history far off, "
+            });
         }
         if self.lighting.far_light_wide {
             out.push_str("far light wide on, ");

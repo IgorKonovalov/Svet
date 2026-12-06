@@ -674,7 +674,8 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
             "on|off",
             "with --light-history off, a lighting pixel whose voxel is small enough on screen \
                  that the far normal's weight is 1 reads last frame's lighting; every nearer \
-                 pixel is this frame's alone [off]",
+                 pixel is this frame's alone; there a still face keeps the filter's young \
+                 picture [on]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.light_history_far = Some(v.on_off()?);
                 Ok(())

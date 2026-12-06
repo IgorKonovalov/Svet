@@ -326,6 +326,7 @@ impl RenderSettings {
     /// | `look.translucent_layers` | 4 | 2 | 4 | 4 | 4 |
     /// | `light_cap` | 16 | 4 | 16 | 16 | 16 |
     /// | `lighting.lamp_bounce` | on | off | on | on | on |
+    /// | `lighting.light_history_far` | on | on | on | on | on |
     /// | `build.residency` | 16, 24, 1 | 12, 18, 1 | 16, 24, 1 | 16, 24, 1 | 16, 24, 1 |
     /// | `lod.r_full` | 16 | 12 | 16 | 16 | 16 |
     /// | `build.mirror_budget_bytes` | 3 GiB | 3 GiB x (12 / 16)^3 | 3 GiB | 3 GiB | 3 GiB |
@@ -346,6 +347,7 @@ impl RenderSettings {
                 lamp_bounce: true,
                 store_read: crate::frame::StoreRead::Normal,
                 light_weights: crate::frame::LightWeights::Face,
+                light_history_far: true,
                 ..Lighting::default()
             },
             look: LookSettings {
