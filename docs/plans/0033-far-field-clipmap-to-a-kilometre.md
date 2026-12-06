@@ -12,7 +12,7 @@
 > 0083, 0090.
 > **Source:** the owner's outdoor answers (2026-10-22: view range about 1 km with the far-field clipmap; the forest as
 > the scene); his priority of 2026-11-03 (a stable image, no flicker or aliasing); the review of 2026-11-10.
-> **Runs:** brief 11e (the far faces' light history at rest), then Phase 14 (the deletions) and brief 14b (the
+> **Runs:** brief 11e-2 (arm A, the owner's pick, lands as the default), brief 11f (the near and far radius dissolve with no seam), then Phase 14 (the deletions) and brief 14b (the
 > loader's stage), on brief 0's static skeleton. The later render briefs (1b, 4a, 4b, 6, 7, 8a to 8c, 9, 10) run after
 > Plan 0129 and Phase 14, for the raster only. Plan 0035's brief 5a (aerial perspective) runs before them.
 > **Paths:** the names below are the tree's as read on 2026-11-26 (main `69d5ce97`) with Plan 0125's renames
@@ -494,7 +494,12 @@ was never built. The options' text, brief 0 as written and what held under every
      the reference's; the light slot is recorded. (c) No darkening: at rest the far region's mean luminance is within 2
      % of the same arm's panning frame, and its high-pass energy at most 1.2 times the panning frame's (the lead's
      stills read equal means at 1.8 times the contrast, so the mean alone passes on the dotted picture).
-  5. **The pick:** the arm that meets (a) to (c); if both do, the one whose (c) is nearer the panning frame, B on a tie
+  5. **The pick is arm A, by the owner's eye (2026-12-06, window 0033b on a scratch build of the tip plus the 11e-2
+     hooks: "the fix works and looks good; it does not feel dark").** Arm A read (a) 13.09 still (misses 9.53), (c) mean
+     1.163 and high-pass 1.65 (`3b74fd1c`); the owner's window overrides (a) still and (c) for A, and no darkening fix is
+     built unless a later window asks. 11e-2 lands A as the default with B and both bits removed; (b) is read and
+     recorded, not a stop. **This blocks the first showcase video** (backlog "Showcase videos"). The rule below stood
+     before the window: the arm that meets (a) to (c); if both do, the one whose (c) is nearer the panning frame, B on a tie
      (it skips work). If neither does, stop for the architect: full lighting at High is the fallback (the window read 45
      ms of GPU at native, 22.6 fps), and it is the owner's question.
   6. `a_far_face_at_rest_keeps_the_open_filters_picture` (`gpu_far_field.rs`, about 15 s on lavapipe, an estimate; over
@@ -516,6 +521,16 @@ was never built. The options' text, brief 0 as written and what held under every
 - **Done when** (met; the log has the readings): `the_far_field_banner_names_the_arm` (CPU) and
   `the_canyon_has_a_far_field_under_both_arms` (`gpu_far_field.rs`: the arms' `t` agree within a cell on 99.83 % of the
   far pixels) pass; the stills are under `target/far-p12/`.
+
+- **Brief 11f, the seam between the full and the coarse radius (owner window 0033b, 2026-12-06; blocks the video).**
+  A line of bright dots traces the border where full voxels end and coarse ones begin, on the mesa's faces, and moves
+  with the camera (owner stills: `~/Work/svet-live-archive/owner-stills/plan-0033/lod-seam-13..16.png`; pose fly at x
+  1063.9 y -627.2 z -121.2, ruins seed 1, raster, High). The owner: the levels may differ, "but they should dissolve
+  into each other with ease, so no border is visible". First a reading (architect then dev): where the dots come from
+  (light through the seam's gap, a key or sky ray missing the coarse level, or the switch itself) and what the switch
+  does today. Then the fix: no light leak at the seam, and a blend over a band of distance in place of a hard switch
+  (a dither or crossfade that is stable at rest). **Done when:** at that pose, still and on a slow approach, no seam
+  line in the owner's window, and the far stillness bar 2 still holds.
 
 ### Phase 13: The owner picked the arm in a window (done, 2026-12-06)
 - **Owner skill:** human
@@ -753,6 +768,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-05 | owner, architect | 7, 11 to 14 (new) | The owner's answer 10: both arms to a window. Phase 11 makes the far field still under both, Phase 12 builds the window's needs, Phase 13 is the pick, Phase 14 deletes the lost arm; Phase 7's stop rule moves to 11; the options and brief 0's text to the log; `## What this removes`. |
 | 2026-12-06 | architect | 11, 13, 14 | Brief 11b's stop ruled (answer 11): briefs 11c (the speckle's footprint fade) and 11d (a filtered normal under the band, two arms); bar 2 kept, bar 4 lets 11c's goldens move. Taken on the recommendation (orchestrator, owner's merge-on-recommended rule), owner may change at the Phase 13 window. |
 | 2026-12-06 | owner, architect | 4, 8, 11, 13, 14, 14b (new) | Amended 2026-12-06 (owner window). Phase 13 done: the raster in every profile (answer 12). Brief 11e: the far light history at rest, a reading then one of two arms. Phase 14 deletes the march, the `plane` filter and the fade's hook, and ends the over-cap state. Brief 14b: the loader's far stage. Brief 4a's bar at the out-of-reach pose; 8b costs a longer reach; briefs 1b to 8 for the raster only. |
+| 2026-12-06 | owner, orchestrator | 11 | Window 0033b: arm A is the owner's pick by eye (bars (a) still and (c) overridden); brief 11f (new): the full and coarse radius dissolve with no seam. Both block the first video. |
 
 ## Implementation log
 
