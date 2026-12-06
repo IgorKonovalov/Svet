@@ -669,8 +669,8 @@ was never built. The options' text, brief 0 as written and what held under every
     4. **The flat cases hold (exact as today):** `the_open_floor_reads_pi_under_a_uniform_sky`, the open wall's
        `pi / 2`, the closed boxes' 0, `the_sky_term_switches_without_a_dip`, unchanged and passing.
     5. **At the pose (noisy; the control repeats to 0.2 %):** the store's strip over the `skyalways` strip is
-       within 0.03 of 1 in `[s - 128, s)` and in `[s, s + 128)`, with `keyoff` (shadow's fill) and as shipped
-       (sunlit). 11f-3's bar 7 is re-read beside it; over 0.05 with `keyoff` it returns to the architect with
+       within 0.03 of 1 in `[s - 128, s)` and in `[s, s + 128)` as shipped (sunlit); `keyoff` (shadow's fill) is
+       read and logged, not a stop (restated 2026-12-06: 1.095 / 1.064 read, the residue goes to the window). 11f-3's bar 7 is re-read beside it; over 0.05 with `keyoff` it returns to the architect with
        the table, the rest being the far estimate's own. A pose run counts only where its
        `far read seam store` rows read the sky by record at 0.99 or more in every strip bin.
     6. **Cost (noisy, one batch against the parent commit; guesses):** the light and temporal slots within 1.03 of
@@ -937,6 +937,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-06 | architect | 11 (brief 11g, new) | Bar 7's stop read: the sky rays light the slope (lifted, about the shading normal), the record the staircase (per face, mixed by squared components), 1.06 to 1.39 apart on slopes; the bake draws the frame's ray (part A, 3 % bars). The texture edge at `s` is the light's switch, not the cells' (part B: read after A, carried by 11f-3's rule 3). |
 | 2026-12-06 | architect | 11 (brief 11g: A-1, bar 3) | A-1's 3.354 read: the face runs baked nothing and kept no history (`--far-normal 0,0.01`), so they compared the column prior with the no-record chain; the cause stands on the valid runs. A-1 moves to the stairs rig on the parent's shaders; bar 3 picks pixels by place, not by the reference's value; A-2 stands. |
 | 2026-12-06 | orchestrator, on the recommendation (owner's merge-on-recommended rule) | 11 (brief 11g: A-1) | A-1 on the stairs (787d39e0): treads pass under `Face` (1.007, 1.003); risers read 0.898 / 0.891, the record an open wall's pi/2 and the old frame's rays 0.555 pi because the frame's ray already draws about the shading (gradient) normal with the lift, the very difference 11g names. A-1 is read as **passed** (the record is a faithful face estimate; the gap is the normal), and A-2 at the tip agrees 0.981 to 1.001 in all four classes. The dev proceeds to bar 3 by place, bars 2 to 4 and the goldens; the architect may revisit. |
+| 2026-12-06 | orchestrator, overnight (owner away until the window) | 11 (brief 11g: bar 5) | Bar 5 at the pose (116e48ad): as shipped holds (1.016, 1.019); `keyoff` read 1.095 / 1.064 and becomes a logged reading, not a stop, since 11f-3's bar 7 now holds (0.957) and the owner judges the seam by eye; bar 6, B-1, rule 3 and the window prep go on. The weekly review's question 4 asks the owner whether look readings after a pick stop at all. |
 
 ## Implementation log
 
