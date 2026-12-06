@@ -1,6 +1,6 @@
 # 0134: The far key horizon's lift on stepped walls
 
-> **Status:** approved (2026-12-05)
+> **Status:** done (2026-12-06). Close review clean on its bars; the owner's verdict on the reported wall is pending, the distant shimmer went to 0033 brief 11b.
 > **Created:** 2026-12-05
 > **Milestone:** cross-cutting (the light path); found on M10's canyon
 > **Related ADRs:** ADR-0079, ADR-0082, ADR-0084, ADR-0109
@@ -33,8 +33,8 @@ thing seen is Phase 1's sheet: the same canyon wall under today's lift, each arm
   `--far-normal 0,0.001` turning the lines into broad black faces. The scripts that shot them
   are `arms.sh` and `offsets.sh` beside the images.
 - **The history.** These are the own-cell parity stripes Plan 0086's call 1 lifted over
-  ([its decision](done/0086-still-outdoor-light-baked-sky-visibility-a-long-history-solid-canopy-shadows-and-stair-history.md);
-  [`logs/0100.md`](logs/0100.md), "The lift, 2.5 voxels"). The lift covers grid-aligned walls
+  ([its decision](0086-still-outdoor-light-baked-sky-visibility-a-long-history-solid-canopy-shadows-and-stair-history.md);
+  [`logs/0100.md`](../logs/0100.md), "The lift, 2.5 voxels"). The lift covers grid-aligned walls
   and terraces. The sky term got a smoothed-normal fix for the same class (Plan 0086 Phase 13,
   `SkyNormal::Smoothed`); the key term never did. No regression commit exists.
 - **Consumer need:** a stable image with no crawl (owner, 2026-11-03). No `nfr.md` budget
@@ -182,6 +182,8 @@ last question with this fix and leaves under Plan 0133 Phase 6, not here.
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-05 | orchestrator (owner's merge-on-recommended rule) | 2 | The new test's wall steps one voxel across per two along (`x + 2y < 97`), not 45 degrees: at 45 degrees the 2.5-voxel lift always clears the next step's cell, so the face lift reads 0 dark faces too and the test cannot bite. With the rig the rule reads 0 of 1083 and the face lift 152 (log). Owner may change. |
+| 2026-12-06 | orchestrator (on the recommendation) | 3 | The owner's window showed a distant shimmer the reading traced to the shading normal under FSR 2 jitter, not the key horizon (log, "Phase 3 window verdict and reading"): 0134 closes on its bars and the shimmer goes to Plan 0033's brief 11b. Pending: the owner's word on the reported wall's lines and crawl. |
 
 ## Implementation log
 
@@ -190,18 +192,28 @@ last question with this fix and leaves under Plan 0133 Phase 6, not here.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the arms read | dev | not started | |
-| 2: the picked arm becomes the rule | dev | not started | |
-| 3: the owner's window | human | not started | |
+| 1: the arms read | dev | done; readings in [`logs/0134.md`](../logs/0134.md) Phase 1; arms on `--light-hooks liftshading,liftwallown` (deviation); `face` against main not bit-identical (main against itself is not) | 26f9064e, 7b037586 |
+| 2: the picked arm becomes the rule | dev | done; `wall-own` picked by the orchestrator under Q2(a); the new test's wall steps one across per two along, not 45 degrees (deviation: a 45-degree wall does not bite); no golden moved | committed with this row |
+| 3: the owner's window | human | flown 2026-12-05; the distant shimmer routed to 0033 brief 11b (amendment 2026-12-06); the owner's word on the reported wall pending | ce840004 |
 
 ### Notes
 
 ### Close triggers
 
-- **What shipped:**
-- **Public API changed:**
-- **Budget readings:**
-- **Gate at the tip:**
-- **Outstanding `human` phases:**
+- **What shipped:** the far key horizon's own-cell rule applies only where the lift faces up
+  (`key_horizon.wgsl`, and the CPU port in `support::cover` and `walked.rs`); one gpu_sun test.
+- **Public API changed:** none.
+- **Budget readings:** frame time not read (one compare added, no texel read); growth +5 WGSL
+  lines, +76 test lines, flags and settings rows 0.
+- **Gate at the tip:** the close review's, on the tree holding main 4efd63bb (readings log).
+- **Outstanding `human` phases:** Phase 3's question on the reported wall, owed by the owner.
 
 ## Followups
+
+- **A far wall face under an overhang now reads the march alone** (close review, minor): the
+  own-cell rule no longer darkens a sun-facing wall whose lifted point sits under its own cell's
+  roof (a cave mouth, an arch). The CPU port's breaks rose with it (slot 7075 to 28728 px, w1
+  1410 to 2820 px; `logs/0134.md`, Phase 1's grid table), and `key_horizon.wgsl`'s comment
+  ("a grid-aligned wall lifts into open air") holds only with no roof above. For the owner's
+  window on the reported wall; a light leak there is a plan of its own, not a re-open.
+- **The distant shimmer:** Plan 0033's brief 11b (`docs/backlog.md`, "Taken by open plans").

@@ -105,6 +105,11 @@ pub(super) struct Queue {
     pub(super) full_taken: u64,
     /// The chunks LOD-only loads generated, which a full job takes as it is popped.
     pub(super) keep: Keep,
+    /// Lockstep ([`Streamer::set_lockstep`]): the workers take a job only while `released`.
+    pub(super) lockstep: bool,
+    pub(super) released: bool,
+    /// Jobs a worker has taken and not yet sent the result of.
+    pub(super) running: usize,
 }
 
 /// The chunks LOD-only loads generated, kept for their promotion (ADR-0111). The streamer
@@ -207,6 +212,8 @@ impl Streamer {
 pub(super) struct Shared {
     pub(super) queue: Mutex<Queue>,
     pub(super) wake: Condvar,
+    /// Notified when a worker finishes a job, for a lockstep poll.
+    pub(super) finished: Condvar,
     pub(super) persisted: Mutex<Persisted>,
     pub(super) spill_dir: Option<PathBuf>,
     pub(super) world_key: u64,
@@ -291,6 +298,11 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
                 if q.shutdown {
                     return;
                 }
+                if q.lockstep && !q.released {
+                    q = shared.wake.wait(q).unwrap_or_else(PoisonError::into_inner);
+                    continue;
+                }
+                q.running += 1;
                 if let Some(job) = q.io.pop_front() {
                     break Work::Spill(job);
                 }
@@ -311,6 +323,8 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
                 if let Some(key) = q.clip.pop() {
                     break Work::Clip(key.at);
                 }
+                q.running -= 1;
+                shared.finished.notify_all();
                 q = shared.wake.wait(q).unwrap_or_else(PoisonError::into_inner);
             }
         };
@@ -343,9 +357,53 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
             Work::Clip(at) => load_clip(shared, source, at),
         }));
         let done = r.unwrap_or_else(Done::Panicked);
-        if tx.send(done).is_err() {
+        let sent = tx.send(done).is_ok();
+        // The result is in the channel before the job stops counting as running.
+        lock(&shared.queue).running -= 1;
+        shared.finished.notify_all();
+        if !sent {
             return;
         }
+    }
+}
+
+impl Queue {
+    fn is_empty(&self) -> bool {
+        self.jobs.is_empty()
+            && self.io.is_empty()
+            && self.demote.is_empty()
+            && self.overlay.is_empty()
+            && self.clip.is_empty()
+    }
+}
+
+impl Streamer {
+    /// Lockstep for deterministic tests: while on, the workers take no job except inside a
+    /// poll, which first runs every queued job to its end and then applies them all, so what
+    /// a poll applies, and with one worker its order, does not follow the threads' timing.
+    /// [`Streamer::wait_idle`] polls in rounds.
+    pub fn set_lockstep(&mut self, on: bool) {
+        lock(&self.shared.queue).lockstep = on;
+        self.shared.wake.notify_all();
+    }
+
+    /// Under lockstep, releases the workers and blocks until no job is queued or running, so
+    /// every result is in the channel; otherwise returns at once.
+    pub(super) fn run_lockstep(&self) {
+        let mut q = lock(&self.shared.queue);
+        if !q.lockstep {
+            return;
+        }
+        q.released = true;
+        self.shared.wake.notify_all();
+        while !(q.is_empty() && q.running == 0) {
+            q = self
+                .shared
+                .finished
+                .wait(q)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        q.released = false;
     }
 }
 

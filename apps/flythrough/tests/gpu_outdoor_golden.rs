@@ -501,7 +501,7 @@ fn planted_biomes_golden() {
 
 /// Plan 0035 brief 5f bar 1 (ADR-0030): `media_dawn.png`, the `outside` spawn facing the mouth
 /// and the sun at 06:30 over the chunks within 2 of the spawn's (1 in z), under the media's
-/// defaults (the aerial perspective on, `flythrough::hud::Media::default()`: the haze at x1000
+/// defaults (the aerial perspective on, `flythrough::hud::Media::default()`: the haze at x300
 /// and the dawn mist, scaled by the sun's height), no bake, 16 frames, matches the bless within
 /// the harness floor (`assert_golden`: at most 0.1 % of pixels off by more than 2/255); the same
 /// frame with the aerial perspective off differs from the bless in more than that floor, so the

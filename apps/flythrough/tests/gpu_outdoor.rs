@@ -88,14 +88,22 @@ fn last_line<'a>(out: &'a str, prefix: &str) -> &'a str {
 /// `--switch-to` (not the list's next source, so a source added to the list leaves the claim
 /// alone), ends, at frame `frames`, with the voxel hash of the chunks within 2 of
 /// the cave's spawn chunk equal to a fresh `--source cave` run's, none of their voxels of the
-/// outdoor rows' ids, and the new server's op log empty at the switch.
+/// outdoor rows' ids, and the new server's op log empty at the switch. Both runs take
+/// `--ore-kinds one`: the cave's three kinds compose its dim and beacon rows at ids 5 and 6,
+/// the outdoor rows' ids, so with one kind a voxel of those ids is the outdoor's alone.
 fn switch_leaves_nothing_behind(at: u32, frames: u32) {
     // A kill guard, not a claim: ten times the slowest child read loaded (39.5 s, a switched
     // run of the 600-frame test, six test runs on lavapipe beside a looping quick tier),
     // 400 / 39.5 = 10.1.
     let bound = Duration::from_secs(400);
     let (frames, at) = (frames.to_string(), at.to_string());
-    let common = ["--frames", frames.as_str(), "--spawn-hash"];
+    let common = [
+        "--frames",
+        frames.as_str(),
+        "--spawn-hash",
+        "--ore-kinds",
+        "one",
+    ];
     let Some(switched) = run(
         &[
             &common[..],

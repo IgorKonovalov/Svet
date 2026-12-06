@@ -138,6 +138,12 @@ videos' first camera path, or when the owner asks for a trailer.
   (approved). The long brief is in the archive.
 - **The target look (overgrown ruins in canyons)** and **vegetation in the far field**: ADR-0090,
   Plans 0114, 0115 and 0116 (approved; 0112 and 0113 closed).
+- **Shimmering dark streaks on distant sunlit walls** (owner, Plan 0134's window, 2026-12-05):
+  the shading normal alternating between faces at pixel scale, sampled anew under FSR 2's
+  jitter, not the far key horizon. Plan 0033's brief 11b, which adds the pose (ruins, seed 1,
+  `--eye 1525.3,-567.2,-88.6,190,-8`, High, scale 1), the window's level-0 hits and a moving
+  camera; the readings are [`logs/0134.md`](plans/logs/0134.md), "Phase 3 window verdict and
+  reading".
 - **A hybrid far field: raster the far LOD as meshes, march near**: Plan 0033's brief 0 and
   ADR-0095 (proposed); leaves with the spike's pick.
 - **Weather thickens the haze**: Plan 0036's Decision, the weather haze (amended 2026-12-02).
@@ -156,6 +162,32 @@ videos' first camera path, or when the owner asks for a trailer.
   (proposed); its plan after M10, beside ADR-0094's.
 
 ## Look and light
+
+### Other worlds' skies: the Moon, Mars, Titan, inside Saturn's clouds (owner, 2026-12-06)
+
+"What if I want another planet with a different atmosphere, the clouds of Saturn or the Moon?"
+`svet_render::sky::Atmosphere` already takes a planet's radius, shell, Rayleigh, Mie (per
+channel, absorbing), ozone, albedo and the sun's size and illuminance: an airless Moon, Mars'
+dust or Titan's orange haze are parameter sets from measured values. Missing: a preset file per
+world (the `.rig` grammar), stars and the sky bodies by day under a thin sky (Plan 0037), a
+second sun, rings and their shadow, several cloud decks and no ground (a gas giant; the owner
+sees it with huge storms, constant lightning lighting the clouds from inside, and tornadoes as
+vortex volumes in the cloud march). **When:**
+after Plans 0035 and 0037; the presets first, as data, nature-first and cheap (LUT-only).
+
+### The haze too heavy and too near; humidity as its driver (owner, 2026-12-06)
+
+After Plan 0033's window: "our haze is too heavy, and it should start a bit later"; "maybe we
+should simulate humidity". The pick (`HAZE_PEAK` 1000 times physical Mie at a low sun, Plan 0035
+brief 5a-w) is about 4.4 extinction a km, a Koschmieder visibility near 0.9 km: fog by the WMO's
+line, 35 % of contrast gone at 100 m. It was chosen when the view ended near 32 m. **What it
+would take:** first a stills sheet of the peak at 1000, 300, 100 and 30 on the low-sun hills and
+the canyon for the owner's eye (a flag, a small chore); then humidity as the haze's driver
+(relative humidity over the day, the aerosol's growth with it, a boundary-layer top the haze
+stays under, dawn pooling in valleys), placed in Plan 0036's `WeatherState.haze` or a 0035
+amendment. **When:** the humidity model at the architect's next 0035/0036 pass. **Done
+2026-12-06:** the sheet (`--aerial N` takes the peak); the owner picked x300 ("stunning"), now
+`HAZE_PEAK`, a visibility near 3 km. Humidity as the driver stays open.
 
 ### A provisional sky glows in a closed hall (owner, 2026-12-04)
 
@@ -269,6 +301,10 @@ structures"; outdoors, the micro voxel landscapes video shows faint shafts betwe
 trait 4). A low-resolution in-scattering march along the view ray that samples the key light's
 shadow, stable while it converges. No plan carries it (Plan 0035 lists shafts out of scope).
 **Pick up:** as an arm of Plan 0035's cloud phases, or with Plan 0120's church.
+2026-12-06, the same gap outdoors: with the sun behind a canyon wall the haze's sun glow shows
+over the wall as if the rock were not there, because the haze's in-scattering takes no shadow
+(the owner's still: plan-0033 `live/verdicts/sun-glow-through-mountain.png`). The shadowed
+march above fixes both; nature-first and costed per profile.
 
 ### Smoke and valley fog: a game-writable local media volume (wanted, owner 2026-12-02)
 
@@ -473,11 +509,20 @@ in `svet-world`, an ADR and a plan; scopes inside `svet-world` would reverse ADR
 question). **Pick up:** the throughput item with Plan 0135; the refocus on the workers is its
 arm W's stop.
 
-### Fast flight outruns generation (owner's window, 2026-12-05)
+### Fast flight outruns generation at 30 m/s (owner's windows, 2026-12-05 and 2026-12-06)
 
-Taken by [Plan 0135](plans/0135-generation-that-keeps-up-with-fast-flight.md) (ADR-0111): the
-window, the code reading and the measurement brief are in `docs/plans/logs/0132.md`, "Phase 8:
-the window and the architect's reading". This entry leaves when Plan 0135 closes.
+Plan 0135 (ADR-0111) doubled the generations a second and the owner's window passed at about
+12 m/s (keys, Shift) and smooth at 30 m/s (`--glide 300`), but at 30 m/s **the land still falls
+behind**: at 41 s `queued` 23 458 with as many in flight, the LOD shell 18 032 of its 40 700, the
+land in view 16.8 s after the first world frame (still
+`~/Work/svet-live-archive/owner-stills/plan-0135/run2-glide300-void-ahead.png`, the run's
+`--flight-trace` in the archived `plan-0135/session0135.log`; the headless pairs drained by 60 s,
+`docs/plans/logs/0135.md`, Phase 4). The owner closed 0135 as a partial win. **Owner, 2026-12-06:
+test it together with the far field** (Plan 0033), which draws the distance the LOD shell now
+has to fill. **Pick up:** after 0033 merges, the owner's 30 m/s window over the hills with the far
+field on; if the land still falls behind, an architect reading of that run's trace (what the
+queue waits on, the order of near and far, the mirror's upload) before any fix. One of the
+video's gates.
 
 ### The streamed mirror uploads a fraction of what a fast flight lands (2026-12-04)
 
@@ -621,6 +666,23 @@ ships the library.
 
 ## Tooling, tests and process
 
+### Two soak failures left from the soak of 2026-12-06 (orchestrator, 2026-12-06)
+
+The triage (chore-soak-triage, merged eec6f848) fixed three; two stay red, both reproduced on
+main 97855383. **gpu_wobble `the_defaults_hold_still_at_rest_and_the_far_holds`:** far +30 at
+rest 15.05 % (bar 10.99) at fly 180, 15.79 % (bar 10.30) at fly 20; passes at 8d62fbae. The
+culprit is one of the merges ae72a6ef (0124), 344ea5d2 (exposure defaults), 792c836f (0035
+brief 5, haze), 061c3152 (0128); bisect binaries for 59e1e96d and 8c9fd118 were built in that
+worktree's `live/bw/` (archived). **svet-render gpu_mirror_schedule
+`thirty_schedules_of_256_steps_mirror_as_fresh_uploads`:** seed 108, chunk [1,3,0], brick 4,
+word 0, one occupancy bit missing from the synced mirror against a fresh upload; deterministic,
+fails back to before Plan 0132, likely never run since Plan 0089 added it. A mirror defect in
+production code: an architect reading first (the worker-image path or the budget carry-over).
+Also, found by chore-haze-sheet on main 658ca4a8: gpu_outdoor_golden's soak goldens
+`outdoor_noon.png` (0.566 % off) and `cave_mouth.png` (94.8 % off), last blessed in 36f707eb
+before Plan 0134's far key lift (26f9064e, 8cbc3c57) reached main; likely 0134, not confirmed.
+A 94.8 % change is read by eye before any re-bless. **When:** Tuesday 2026-12-08, with the weekly review.
+
 ### The README's images: what is left after the re-shoot of 2026-12-03
 
 Plan 0093 closed on the owner's word; chore-lamp-readme re-shot every entry at v0.92.0. Left:
@@ -635,8 +697,12 @@ at v0.95.0, 2026-12-04: cell share 0.003142 against 0.003, load1 6.72 at the hol
 anchor's floor moved to 1/16, or noise at the margin; Plan 0124's close read 0.003230 on
 2026-12-05, every other judged entry within): taken by Plan 0035's brief 5g, which re-shoots
 every row `--check` names when it adds the dawn stills (owner, 2026-12-05: a sunrise and a
-misty forest). **Pick up:** the rest with the next re-shoot, before a release tag. Long form in
-the archive.
+misty forest). **Over at Plan 0134's close** (`--check`, 2026-12-06, on main 4efd63bb plus
+0134, load1 5.76 at the hold): `skylight` 0.81 against 0.007, moved by Plan 0134 (the dug
+shaft's stepped wall now lit, as `--key-far ray` lights it; the committed still shows the old
+black wall); `canopy` 0.022, `mist-forest` 0.013, `sunrise` 0.0043 and `hud` 0.030 not
+attributed (the canopy still's trees sit shifted, not a light change). **Pick up:** the rest
+with the next re-shoot, before a release tag. Long form in the archive.
 
 ### Plan 0090 owes a stamp scene and a reading of the key mean's fade-in (2026-11-18)
 
@@ -1247,5 +1313,9 @@ per shot (`--path` files), headless renders at a fixed step encoded by `scripts/
 (the same seed and path give the same video), `record-screen.sh` only for hand-driven shots;
 2 to 4 minute devlogs, one subject each. **When:** after Plan 0115's look, the trees, bloom and
 the README's re-shoot land (the first three have); depth of field and motion blur (Next up) are
-polish, not a prerequisite.
+polish, not a prerequisite. 2026-12-06, the owner after Plan 0033's window: "ready for video
+soon". The gates left: 0033 brief 11e-2 (arm A, the owner's pick, as the default) and brief 11f (no seam
+between the full and coarse radius), brief 4a (the far field follows the
+camera, no voids past 100 m), fast flight at 30 m/s with no pop-in (0135 closed partial; read again with the far field), the README's re-shoot.
+First subject: the canyon and the low-sun hills to the horizon.
 
