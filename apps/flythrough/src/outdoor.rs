@@ -469,26 +469,27 @@ impl OutdoorSource {
         };
         if deep {
             // The cave's own brick, its pocket and ore read as rock: deep under every column,
-            // where only its caverns reach.
-            if let Brick::Uniform(m) = self.cave.brick(b) {
+            // where only its caverns reach. A mixed brick is decoded once, not read again
+            // voxel by voxel: the cave builds it in `material`'s order (shell, pocket, noise).
+            let cave = self.cave.brick(b);
+            if let Brick::Uniform(m) = cave {
                 return Some(if m == AIR { AIR } else { ROCK });
             }
+            cave.decode(v);
+            for m in v.iter_mut() {
+                if *m != AIR {
+                    *m = ROCK;
+                }
+            }
+            return None;
         }
         let block = std::cell::OnceCell::new();
         for (i, out) in v.iter_mut().enumerate() {
             let l = [i & 7, (i >> 3) & 7, i >> 6].map(|c| c as i32);
             let p = [0, 1, 2].map(|k| b[k] + l[k]);
-            *out = if deep {
-                if self.cave.material(p) == AIR {
-                    AIR
-                } else {
-                    ROCK
-                }
-            } else {
-                self.material_with(p, heights[(l[0] + BRICK_EDGE * l[1]) as usize], || {
-                    self.top_in(&block, [b[0], b[1]], BRICK_EDGE, [p[0], p[1]])
-                })
-            };
+            *out = self.material_with(p, heights[(l[0] + BRICK_EDGE * l[1]) as usize], || {
+                self.top_in(&block, [b[0], b[1]], BRICK_EDGE, [p[0], p[1]])
+            });
         }
         None
     }
