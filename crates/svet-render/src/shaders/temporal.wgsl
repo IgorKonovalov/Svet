@@ -656,10 +656,10 @@ fn view_still(a: View, b: View) -> bool {
 // `stair_w` is over one half (the stair test) the smoothed normals (`far_unmixed`, both at this
 // hit's weight) are compared within HISTORY_COS and the material is not: a tread and its
 // riser under the jitter share the irradiance history, which is before albedo. With `own_still`
-// (a world hit's own pixel at a still camera, `view_still`) neither is tested: the pixel's
-// footprint is the same as the frame before's, and under the jitter its hit moves between the
-// faces inside it (a trunk's side and its top, two faces of a corner), whose irradiance the
-// footprint's history averages; the position test stays.
+// (a world hit's own pixel at a still camera, `view_still`) only the thing is tested, not the
+// position, the material or the normal: the pixel's footprint is the same as the frame
+// before's, and under the jitter its hit moves between the faces inside it (a trunk's side and
+// its top, two faces of a corner), whose irradiance the footprint's history averages.
 fn history_agrees(prev: HitRecord, rec: HitRecord, pp: vec3<f32>, tol: f32, own_still: bool) -> bool {
     if (!prev.found || !same_thing(prev, rec)) {
         return false;

@@ -1154,3 +1154,38 @@ fn the_footprint_is_near_dilated_by_the_light_radius() {
         Footprint { half: 2, reach: 4 }
     );
 }
+
+/// `--light-history-far on|off` sets `Lighting::light_history_far` alone, which the lighting
+/// row and the banner then name (`light history far on, `); unset it is the renderer's default
+/// (off) and named nowhere; a value other than on or off is refused.
+#[test]
+fn the_light_history_far_flag_parses() {
+    use crate::hud::HudRow;
+    let base = parse_args_from(argv(&["--source", "ruins"])).unwrap();
+    let l = base.start_lighting();
+    assert!(!l.light_history_far);
+    assert!(
+        !base
+            .start_modes(0.0)
+            .row(HudRow::Lighting)
+            .contains("light history far")
+    );
+    let on = parse_args_from(argv(&["--source", "ruins", "--light-history-far", "on"])).unwrap();
+    let lighting = svet_render::settings::Lighting {
+        light_history_far: true,
+        ..l
+    };
+    assert_eq!(
+        on.start_lighting(),
+        lighting,
+        "the flag moves its row alone"
+    );
+    let m = on.start_modes(0.0);
+    let row = m.row(HudRow::Lighting);
+    assert!(row.contains("light history far on, "), "{row}");
+    let banner = m.banner(0.0).unwrap().replace('\n', ", ");
+    assert!(banner.contains("light history far on, "), "{banner}");
+    let off = parse_args_from(argv(&["--light-history-far", "off"])).unwrap();
+    assert!(!off.start_lighting().light_history_far);
+    assert!(parse_args_from(argv(&["--light-history-far", "maybe"])).is_err());
+}

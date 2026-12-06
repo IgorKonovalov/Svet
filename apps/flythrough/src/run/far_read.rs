@@ -13,8 +13,10 @@ use svet_render::FarDraw;
 /// What `--far-read` reads, from run frame `from` on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FarRead {
-    /// The display's change between consecutive frames by region of the hit under it, and the
-    /// key light's visibility at far pixels against the frame one jitter cycle on.
+    /// The display's change between consecutive frames by region of the hit under it and by
+    /// region of the hit's distance ([`distance_mask`]), the key light's visibility at far
+    /// pixels against the frame one jitter cycle on, and the rest's picture at
+    /// [`REST_AT`] frames on ([`rest_line`]).
     Still(u32),
     /// The far pixels' `t` under the draw, then under the other at the next frame.
     Agree(u32),
@@ -100,6 +102,12 @@ pub(crate) struct FarReading {
     /// The far pixels' steps.
     steps: Vec<u8>,
     fragments: Vec<u64>,
+    /// The still reading's region per display pixel by distance, from its first frame.
+    mask: Vec<u8>,
+    /// Per region of [`FarReading::mask`]: pixel pairs and those changing by more than 2.
+    dist_pairs: [[u64; 2]; 6],
+    /// The display's linear luminance summed over the [`REST_MEAN`] frames up to the rest's.
+    lum_sum: Vec<f64>,
     /// The split reading's state from its first frame on.
     split: Option<Split>,
     done: bool,
@@ -208,6 +216,11 @@ impl Run {
                         region(records[(iy * internal[0] + ix) as usize])
                     })
                     .collect();
+                if frame == from {
+                    let switch =
+                        switch_t(self.args.residency.r_full, far_levels(self.args.profile));
+                    r.mask = frame_mask(f, gpu, &records, &switch);
+                }
                 if let Some((prev, _)) = &r.last {
                     for (i, l) in levels.iter().enumerate() {
                         let d = (0..3)
@@ -217,8 +230,12 @@ impl Run {
                         let p = &mut r.pairs[usize::from(*l)];
                         p[0] += 1;
                         p[1] += u64::from(d > 2);
+                        let p = &mut r.dist_pairs[usize::from(r.mask[i])];
+                        p[0] += 1;
+                        p[1] += u64::from(d > 2);
                     }
                 }
+                r.rest_step(f, gpu, &display, [from, frame]);
                 r.last = Some((display, levels));
                 // The key light's visibility (the light pass's samples, g) at far pixels,
                 // against the frame one jitter cycle on.
@@ -252,19 +269,8 @@ impl Run {
                         r.first = Some(now);
                     }
                 }
-                if frame >= from + STILL_PAIRS {
-                    let mut line = format!("far read still from {from}:");
-                    for (name, p) in REGIONS.iter().zip(r.pairs) {
-                        if p[0] > 0 {
-                            line += &format!(
-                                " {name} {:.4} % of {}",
-                                100.0 * p[1] as f64 / p[0] as f64,
-                                p[0]
-                            );
-                        }
-                    }
-                    println!("{line}");
-                    r.done = true;
+                if frame >= from + STILL_PAIRS || frame >= last {
+                    r.still_lines(from, frame);
                 }
             }
             FarRead::Agree(from) => {
@@ -602,18 +608,7 @@ impl Run {
             svet_render::debug::read_rgba32f(device, queue, svet_render::debug::hit_positions(f));
         let switch = switch_t(self.args.residency.r_full, far_levels(self.args.profile));
         let [internal, output] = [f.internal_size(), f.output_size()];
-        let mask = (0..output[1])
-            .flat_map(|y| (0..output[0]).map(move |x| (x, y)))
-            .map(|(x, y)| {
-                let ix = ((x as f32 + 0.5) * internal[0] as f32 / output[0] as f32) as u32;
-                let iy = ((y as f32 + 0.5) * internal[1] as f32 / output[1] as f32) as u32;
-                let i = (iy * internal[0] + ix) as usize;
-                match region(records[i]) {
-                    r @ (4 | 5) => r,
-                    _ => switch[..3].iter().filter(|&&s| pos[i][3] >= s).count() as u8,
-                }
-            })
-            .collect::<Vec<u8>>();
+        let mask = distance_mask(&records, &pos, &switch, internal, output);
         let mut px = [0u64; 6];
         for &m in &mask {
             px[usize::from(m)] += 1;
@@ -779,4 +774,219 @@ fn split_line(split: &Split, draw: FarDraw, source: Source) -> String {
         );
     }
     line
+}
+
+impl FarReading {
+    /// The still reading's step at `frame`, its first `from`: the display's luminance summed
+    /// over the [`REST_MEAN`] frames to `from + REST_AT`, then the rest's line and files there.
+    fn rest_step(
+        &mut self,
+        f: &svet_render::Frame,
+        gpu: &Gpu,
+        display: &[u8],
+        [from, frame]: [u32; 2],
+    ) {
+        let rel = frame - from;
+        if rel + REST_MEAN <= REST_AT || rel > REST_AT {
+            return;
+        }
+        let lum = linear_luminance(display);
+        self.lum_sum.resize(lum.len(), 0.0);
+        for (s, l) in self.lum_sum.iter_mut().zip(&lum) {
+            *s += f64::from(*l);
+        }
+        if rel < REST_AT {
+            return;
+        }
+        let tex = svet_render::debug::moments(f);
+        let moments = svet_render::debug::read_rgba16f(&gpu.device, &gpu.queue, tex);
+        let mean: Vec<f32> = self
+            .lum_sum
+            .iter()
+            .map(|s| (s / f64::from(REST_MEAN)) as f32)
+            .collect();
+        let output = f.output_size();
+        println!("{}", rest_line(frame, &self.mask, output, &lum, &mean));
+        let light = [tex.width(), tex.height()];
+        rest_dump(
+            &self.mask,
+            output,
+            display,
+            &moments,
+            f.internal_size(),
+            light,
+        );
+    }
+
+    /// The still reading's lines from frame `from` to `frame`: the change per region by the
+    /// hit's level and by its distance, with the far regions together.
+    fn still_lines(&mut self, from: u32, frame: u32) {
+        for (kind, pairs) in [("", self.pairs), (" by distance", self.dist_pairs)] {
+            let mut line = format!("far read still{kind} from {from} to {frame}:");
+            for (name, p) in REGIONS.iter().zip(pairs) {
+                if p[0] > 0 {
+                    line += &format!(
+                        " {name} {:.4} % of {}",
+                        100.0 * p[1] as f64 / p[0] as f64,
+                        p[0]
+                    );
+                }
+            }
+            let far = pairs[1..4]
+                .iter()
+                .fold([0, 0], |a, p| [a[0] + p[0], a[1] + p[1]]);
+            if far[0] > 0 {
+                line += &format!(
+                    "; far {:.4} % of {}",
+                    100.0 * far[1] as f64 / far[0] as f64,
+                    far[0]
+                );
+            }
+            println!("{line}");
+        }
+        self.done = true;
+    }
+}
+
+/// [`distance_mask`] of frame `f`'s hits, whose `records` are read.
+fn frame_mask(f: &svet_render::Frame, gpu: &Gpu, records: &[[u16; 4]], switch: &[f32]) -> Vec<u8> {
+    let pos = svet_render::debug::read_rgba32f(
+        &gpu.device,
+        &gpu.queue,
+        svet_render::debug::hit_positions(f),
+    );
+    distance_mask(records, &pos, switch, f.internal_size(), f.output_size())
+}
+
+/// The region per display pixel by the distance of the hit under it: the level whose switch
+/// distance `t` has passed (0 to 3), 4 a miss, 5 an entity.
+fn distance_mask(
+    records: &[[u16; 4]],
+    pos: &[[f32; 4]],
+    switch: &[f32],
+    internal: [u32; 2],
+    output: [u32; 2],
+) -> Vec<u8> {
+    (0..output[1])
+        .flat_map(|y| (0..output[0]).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            let ix = ((x as f32 + 0.5) * internal[0] as f32 / output[0] as f32) as u32;
+            let iy = ((y as f32 + 0.5) * internal[1] as f32 / output[1] as f32) as u32;
+            let i = (iy * internal[0] + ix) as usize;
+            match region(records[i]) {
+                r @ (4 | 5) => r,
+                _ => switch[..3].iter().filter(|&&s| pos[i][3] >= s).count() as u8,
+            }
+        })
+        .collect()
+}
+
+/// Frames from the still reading's first to the rest's picture ([`rest_line`]).
+const REST_AT: u32 = 30;
+
+/// Frames whose display the rest's mean picture averages, the rest's frame the last.
+const REST_MEAN: u32 = 16;
+
+/// The display's linear luminance per pixel (sRGB decoded, Rec. 709 weights).
+fn linear_luminance(rgba: &[u8]) -> Vec<f32> {
+    let lin = |c: u8| {
+        let c = f32::from(c) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    rgba.chunks_exact(4)
+        .map(|p| 0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2]))
+        .collect()
+}
+
+/// Over the pixels of `mask`'s far regions (1 to 3): the mean of `lum` and its high-pass
+/// energy, the mean absolute difference from its 3 x 3 box blur (the box clipped at the
+/// image's edge); and the pixels.
+fn rest_stats(mask: &[u8], [w, h]: [u32; 2], lum: &[f32]) -> (f64, f64, u64) {
+    let (w, h) = (w as usize, h as usize);
+    let (mut sum, mut hp, mut n) = (0.0f64, 0.0f64, 0u64);
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            if !(1..4).contains(&mask[i]) {
+                continue;
+            }
+            let (mut b, mut k) = (0.0f64, 0.0f64);
+            for yy in y.saturating_sub(1)..(y + 2).min(h) {
+                for xx in x.saturating_sub(1)..(x + 2).min(w) {
+                    b += f64::from(lum[yy * w + xx]);
+                    k += 1.0;
+                }
+            }
+            sum += f64::from(lum[i]);
+            hp += (f64::from(lum[i]) - b / k).abs();
+            n += 1;
+        }
+    }
+    let d = n.max(1) as f64;
+    (sum / d, hp / d, n)
+}
+
+/// The rest's line at `frame`: over the far regions of `mask`, the frame's mean linear
+/// luminance and high-pass energy ([`rest_stats`]), and the same of `mean`, the display's
+/// luminance averaged over the [`REST_MEAN`] frames to it.
+fn rest_line(frame: u32, mask: &[u8], output: [u32; 2], lum: &[f32], mean: &[f32]) -> String {
+    let (m, hp, n) = rest_stats(mask, output, lum);
+    let (mm, mhp, _) = rest_stats(mask, output, mean);
+    format!(
+        "far read rest at {frame}: far {n} px, mean luminance {m:.5}, high-pass {hp:.5}; \
+         mean of {REST_MEAN} frames: mean luminance {mm:.5}, high-pass {mhp:.5}"
+    )
+}
+
+/// Where the rest's files go: its frame as a PNG and raw bytes (`display.rgba`), the distance
+/// mask (`mask.u8`), and per display pixel the age and the own variance of the lighting pixel
+/// under it (`light.f32`, two little-endian `f32`s a pixel: the moments' z, and `m2 - m1^2`
+/// less the moments' rounding as atrous.wgsl `variance` takes it).
+const REST_FILES: &str = "target/far-read";
+
+/// Writes the rest's files under [`REST_FILES`].
+fn rest_dump(
+    mask: &[u8],
+    output: [u32; 2],
+    display: &[u8],
+    moments: &[[f32; 4]],
+    internal: [u32; 2],
+    light: [u32; 2],
+) {
+    let dir = std::path::Path::new(REST_FILES);
+    let [w, h] = output;
+    let mut light_px = Vec::with_capacity(mask.len() * 8);
+    for y in 0..h {
+        for x in 0..w {
+            let ix = (x as f32 + 0.5) * internal[0] as f32 / w as f32;
+            let iy = (y as f32 + 0.5) * internal[1] as f32 / h as f32;
+            let lx = ((ix * light[0] as f32 / internal[0] as f32) as u32).min(light[0] - 1);
+            let ly = ((iy * light[1] as f32 / internal[1] as f32) as u32).min(light[1] - 1);
+            let m = moments[(ly * light[0] + lx) as usize];
+            let v = (m[1] - m[0] * m[0] - 0.0015 * m[1]).max(0.0);
+            light_px.extend_from_slice(&m[2].to_le_bytes());
+            light_px.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    let png = dir.join("rest.png");
+    let written =
+        super::still::write_png(&png, &super::still::rgb(display, false), w, h).and_then(|()| {
+            [
+                ("display.rgba", display),
+                ("mask.u8", mask),
+                ("light.f32", &light_px[..]),
+            ]
+            .into_iter()
+            .try_for_each(|(name, bytes)| {
+                std::fs::write(dir.join(name), bytes).map_err(|e| e.to_string())
+            })
+        });
+    match written {
+        Ok(()) => println!("far read rest: wrote {} ({w} x {h})", dir.display()),
+        Err(e) => eprintln!("far read rest: cannot write {}: {e}", dir.display()),
+    }
 }

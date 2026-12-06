@@ -1091,6 +1091,10 @@ impl Args {
                 .outdoor
                 .light_history
                 .unwrap_or(crate::default_lighting().light_history),
+            light_history_far: self
+                .outdoor
+                .light_history_far
+                .unwrap_or(crate::default_lighting().light_history_far),
             landing_fade: self
                 .outdoor
                 .landing_fade

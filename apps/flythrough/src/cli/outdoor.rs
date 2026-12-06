@@ -53,6 +53,9 @@ pub struct OutdoorArgs {
     /// `--light-history on|off`: the light passes' screen history
     /// (`Lighting::light_history`); unset, the renderer's default.
     pub(crate) light_history: Option<bool>,
+    /// `--light-history-far on|off`: the light passes' screen history at the far normal's
+    /// weight 1 alone (`Lighting::light_history_far`); unset, the renderer's default.
+    pub(crate) light_history_far: Option<bool>,
     /// `--landing-fade on|off`: a landing block's sky visibilities ride the store's fade
     /// (`Lighting::landing_fade`); unset, the renderer's default.
     pub(crate) landing_fade: Option<bool>,
@@ -663,6 +666,17 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
                  history) [off]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.light_history = Some(v.on_off()?);
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--light-history-far"],
+            "on|off",
+            "with --light-history off, a lighting pixel whose voxel is small enough on screen \
+                 that the far normal's weight is 1 reads last frame's lighting; every nearer \
+                 pixel is this frame's alone [off]",
+            |p: &mut Parsing, v| {
+                p.args.outdoor.light_history_far = Some(v.on_off()?);
                 Ok(())
             },
         ),
