@@ -39,10 +39,10 @@ fn slope_world(roof: bool) -> World {
 /// faces) inside `x` and `y` and between a cell's height off the floor and off the plateau (so
 /// no record cell holds the floor's or the plateau's faces), each with its stored sky term (the
 /// baked record's, `accumulated`'s green) and the rays' (the visibility pair's mean times
-/// `E_sky`'s green, the mean over `REF_FRAMES` frames).
+/// `E_sky`'s green, the mean over `REF_FRAMES` frames) and the hit's `y`.
 struct SlopeView {
-    tread: Vec<(f64, f64)>,
-    riser: Vec<(f64, f64)>,
+    tread: Vec<(f64, f64, f32)>,
+    riser: Vec<(f64, f64, f32)>,
 }
 
 /// The frames the rays' reference averages.
@@ -116,7 +116,11 @@ fn slope_view(
         }
         assert_eq!(hits[i], hits0[i], "the hit moved at pixel {i}");
         assert!(vis[4 * i + 3] <= 127, "a sky ray at a baked face, pixel {i}");
-        let pair = (f64::from(acc[i][1]), sum[i] / f64::from(REF_FRAMES) * e_up);
+        let pair = (
+            f64::from(acc[i][1]),
+            sum[i] / f64::from(REF_FRAMES) * e_up,
+            hits0[i][1],
+        );
         if c == 1 {
             view.tread.push(pair);
         } else {
@@ -126,9 +130,10 @@ fn slope_view(
     view
 }
 
-/// The means of a [`SlopeView`] class's (record, reference) pairs kept by `keep`, and the count.
-fn slope_means(pairs: &[(f64, f64)], keep: impl Fn(f64) -> bool) -> (f64, f64, usize) {
-    let kept: Vec<_> = pairs.iter().filter(|p| keep(p.1)).collect();
+/// The means of a [`SlopeView`] class's (record, reference) pairs whose hit's `y` is in `y`, and
+/// the count.
+fn slope_means(pairs: &[(f64, f64, f32)], y: Range<f32>) -> (f64, f64, usize) {
+    let kept: Vec<_> = pairs.iter().filter(|p| y.contains(&p.2)).collect();
     let n = kept.len().max(1) as f64;
     (
         kept.iter().map(|p| p.0).sum::<f64>() / n,
@@ -247,7 +252,7 @@ fn a_stairs_record_reads_its_slope() {
         let v = rig.view(eye, at, x, y);
         let want = smooth_slope(c);
         for (class, k) in [("treads", &v.tread), ("risers", &v.riser)] {
-            let (rec, reference, n) = slope_means(k, |_| true);
+            let (rec, reference, n) = slope_means(k, f32::MIN..f32::MAX);
             println!(
                 "{name} {class}: record {rec:.4}, rays {reference:.4} ({:.4} of it), slope {want:.4} (rays {:.4} of it), {n} px",
                 rec / reference,
@@ -261,29 +266,56 @@ fn a_stairs_record_reads_its_slope() {
     assert!(bad.is_empty(), "{bad:?}");
 }
 
-/// Plan 0033 brief 11g bar 3: shadowed faces. [`slope_world`] with its roof: over the 1 in 1's
-/// treads' and risers' pixels under the roof's edge whose rays read between 0.1 and 0.6 of the
-/// smooth slope's open value, the stored sky term's mean is within 3 % of the rays', as in
-/// [`a_stairs_record_reads_its_slope`].
+/// Plan 0033 brief 11g bar 3: shadowed faces, by place. [`slope_world`] with its roof, whose edge
+/// lies at y 192 across the 1 in 1: per class (treads, risers), over the view's stair pixels in
+/// y `[176, 240)`, the stored sky term's mean is within 3 % of the rays' (as in
+/// [`a_stairs_record_reads_its_slope`]); and in each bin of 8 voxels (a record cell) along y, the
+/// record's mean lies within the range of the rays' means of that bin and its neighbours, widened
+/// by 0.03 of the smooth slope's open value: the record is the rays' profile at the store's
+/// footprint (a cell's mean, read bilinear). Pixels are picked by place, never by the reference's
+/// value.
 #[test]
 #[ignore = "soak"]
 fn a_shadowed_stairs_record_reads_its_rays() {
+    const BIN: f32 = 8.0;
+    const Y: Range<f32> = 176.0..240.0;
     let Some(mut rig) = SlopeRig::new(true) else {
         return;
     };
     let z = FLOOR as f32;
     let open = smooth_slope(0.5f64.sqrt());
-    let v = rig.view([30.0, 176.0, z + 44.0], [80.0, 204.0, z + 16.0], 64.0..96.0, 176.0..240.0);
+    let v = rig.view([30.0, 176.0, z + 44.0], [80.0, 204.0, z + 16.0], 64.0..96.0, Y);
     let mut bad = Vec::new();
     for (class, k) in [("treads", &v.tread), ("risers", &v.riser)] {
-        let (rec, reference, n) = slope_means(k, |r| (0.1 * open..=0.6 * open).contains(&r));
+        let (rec, reference, n) = slope_means(k, Y);
         println!(
-            "1 in 1 {class} under the roof's edge: record {rec:.4}, rays {reference:.4} ({:.4} of it), {:.3} of the open slope, {n} px",
-            rec / reference,
-            reference / open
+            "1 in 1 {class} across the roof's edge: record {rec:.4}, rays {reference:.4} ({:.4} of it), {n} px",
+            rec / reference
         );
-        if n < 50 || (rec / reference - 1.0).abs() > 0.03 {
-            bad.push(class);
+        if n < 100 || (rec / reference - 1.0).abs() > 0.03 {
+            bad.push(format!("{class} whole view"));
+        }
+        let bins: Vec<_> = (0..((Y.end - Y.start) / BIN) as usize)
+            .map(|b| {
+                let lo = Y.start + b as f32 * BIN;
+                slope_means(k, lo..lo + BIN)
+            })
+            .collect();
+        for (b, &(rec, reference, n)) in bins.iter().enumerate() {
+            let near = &bins[b.saturating_sub(1)..(b + 2).min(bins.len())];
+            let near = near.iter().filter(|m| m.2 > 0).map(|m| m.1);
+            let lo = near.clone().fold(f64::MAX, f64::min) - 0.03 * open;
+            let hi = near.fold(f64::MIN, f64::max) + 0.03 * open;
+            let y0 = Y.start + b as f32 * BIN;
+            println!(
+                "  {class} y [{y0}, {}): record {rec:.4} ({:.3} of open), rays {reference:.4} ({:.3} of open), range [{lo:.4}, {hi:.4}], {n} px",
+                y0 + BIN,
+                rec / open,
+                reference / open
+            );
+            if n > 0 && !(lo..=hi).contains(&rec) {
+                bad.push(format!("{class} y {y0}"));
+            }
         }
     }
     assert!(bad.is_empty(), "{bad:?}");
