@@ -523,14 +523,52 @@ was never built. The options' text, brief 0 as written and what held under every
   far pixels) pass; the stills are under `target/far-p12/`.
 
 - **Brief 11f, the seam between the full and the coarse radius (owner window 0033b, 2026-12-06; blocks the video).**
-  A line of bright dots traces the border where full voxels end and coarse ones begin, on the mesa's faces, and moves
-  with the camera (owner stills: `~/Work/svet-live-archive/owner-stills/plan-0033/lod-seam-13..16.png`; pose fly at x
-  1063.9 y -627.2 z -121.2, ruins seed 1, raster, High). The owner: the levels may differ, "but they should dissolve
-  into each other with ease, so no border is visible". First a reading (architect then dev): where the dots come from
-  (light through the seam's gap, a key or sky ray missing the coarse level, or the switch itself) and what the switch
-  does today. Then the fix: no light leak at the seam, and a blend over a band of distance in place of a hard switch
-  (a dither or crossfade that is stable at rest). **Done when:** at that pose, still and on a slow approach, no seam
-  line in the owner's window, and the far stillness bar 2 still holds.
+  A line of bright dots traces the border where full voxels end and level 1 begins, and moves with the camera (stills:
+  `~/Work/svet-live-archive/owner-stills/plan-0033/lod-seam-13..16.png`). The owner: the levels may differ, "but they
+  should dissolve into each other with ease, so no border is visible". **The code reading (architect; the log's "Brief
+  11f: the seam, a code reading"), not yet a measurement:** the seam is the sphere `|p - eye| = switch_t.x` (864 voxels
+  at `r_full` 16), where `march` ends (`near_limit`) and `far_raster.wgsl` discards every nearer fragment. A level-1
+  cell is 2 voxels under `MipRule::Half`, so its face stands up to a cell in front of the voxels': there the near walk
+  has ended, the far front face is discarded, and the pass (no culling) hands the hit pass the mesa's back face, sunlit:
+  a dot. Around the dots the line is the switch of everything at one radius: cell size, normal, and light (the store
+  near, the column horizon far). Raster only, three commits; no setting and no flag is added.
+  - **11f-1, the reading (dev, first; no mechanism before it).** Under `far-read`, `--far-read seam,FROM` at the
+    owner's pose (`--source ruins --seed 1 --profile high --far-draw raster`, eye 1063.9,-627.2,-121.2, the yaw and
+    pitch that frame lod-seam-13's mesa, recorded; noon as the stills; `--settled-start`, 16 frames, 2555 x 1403):
+    per frame, the **leaks** (pixels whose adopted far record is a back face: the record's face sign against the
+    ray), the leaks' `t` less `switch_t.x`, the count of leaks within 3 pixels of a level-0 hit, and the strip
+    table (hits by `t` in 8 bins of 16 voxels each side of `switch_t.x`: share at level 1, mean luminance, high-pass
+    energy as 11e-1 reads it). **If the leaks are under 100 a frame or do not lie on the stills' line, stop for the
+    architect:** the cause is elsewhere (the log lists the next suspects).
+  - **11f-2, no hole.** The raster keeps a level-1 fragment from `switch_t.x - BAND - 16` voxels (`visible` by the same
+    distance) and the hit pass adopts the record wherever the near walk missed, at any `t`. The pass culls back faces
+    (the `-` faces' winding turned in `vs`), so a hole can only show what lies behind, never an inside.
+  - **11f-3, the dissolve.** `BAND` = 128 voxels, a constant in the far uniform's spare word (0 in the native-scale
+    goldens' tests). A near hit at `t` in `[s - BAND, s)` whose pixel holds a far record becomes that record when
+    `hash(hit voxel >> 1) < (t - (s - BAND)) / BAND`: the choice is the surface cell's, not the pixel's or the
+    frame's, so it holds at rest and under the jitter, and an approach turns cells over one at a time. **Not built
+    unless the window asks:** a screen-anchored blue-noise dither (it crawls in flight), the same band at levels
+    2 and 3 (their chunks overlap in depth: no hole there), and the light matched across the band (near hits in the
+    band taking the horizon's key and sky by the band's weight; the strip table's luminance says whether a step is
+    left to match).
+  - **Files touched:** `shaders/{far_raster,far_walk,hit}.wgsl`, `frame/far_field.rs`, `run/{far,far_read}.rs`,
+    `tests/gpu_far_field.rs`, the far goldens that move (named), `docs/flythrough.md`, the log.
+  - **Done when:**
+    1. 11f-1's table is in the log, the stills under `target/far-11f/`.
+    2. **No leak (exact):** at the pose, in each of the 16 frames, 0 pixels adopt a back-face record; and
+       `the_seam_has_no_hole` (`gpu_far_field.rs`, about 10 s on lavapipe, an estimate): on a 1-in-4 slope with a
+       box behind it, `r_full` 4, every pixel under the horizon is a hit, none is a back face, and each hit lies
+       within one level-1 cell of the analytic surface, with `BAND` 0 and 64.
+    3. **The dissolve (a property; the hash is exact, the bins' shares are not):** over the 8 bins of `BAND`, the
+       share at level 1 rises bin to bin, from at most 0.25 in the first to at least 0.75 in the last, 0 before the
+       band and 1 past `s`; between two frames at rest no band pixel changes level (a still camera, the jitter on).
+    4. **No bright line (noisy, the control is in the frame):** pixels over 3 times their 5 x 5 median luminance, per
+       1000 pixels, in the strip `[s - BAND - 16, s + 16)` are at most 1.5 times the same count in `[s + 16, s + BAND
+       + 48)`; 11f-1 reads both before.
+    5. Bar 2 holds with the band counted as a far region. The hit and far-raster slots are at most 1.05 of the
+       control's in one batch (the architect's line, a guess: no pass, target or ray is added); the RENOIR at
+       Portable is recorded.
+    6. **The owner's window** (human): at the pose, still and on a slow approach, no line and no dots.
 
 ### Phase 13: The owner picked the arm in a window (done, 2026-12-06)
 - **Owner skill:** human
@@ -769,6 +807,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-06 | architect | 11, 13, 14 | Brief 11b's stop ruled (answer 11): briefs 11c (the speckle's footprint fade) and 11d (a filtered normal under the band, two arms); bar 2 kept, bar 4 lets 11c's goldens move. Taken on the recommendation (orchestrator, owner's merge-on-recommended rule), owner may change at the Phase 13 window. |
 | 2026-12-06 | owner, architect | 4, 8, 11, 13, 14, 14b (new) | Amended 2026-12-06 (owner window). Phase 13 done: the raster in every profile (answer 12). Brief 11e: the far light history at rest, a reading then one of two arms. Phase 14 deletes the march, the `plane` filter and the fade's hook, and ends the over-cap state. Brief 14b: the loader's far stage. Brief 4a's bar at the out-of-reach pose; 8b costs a longer reach; briefs 1b to 8 for the raster only. |
 | 2026-12-06 | owner, orchestrator | 11 | Window 0033b: arm A is the owner's pick by eye (bars (a) still and (c) overridden); brief 11f (new): the full and coarse radius dissolve with no seam. Both block the first video. |
+| 2026-12-06 | architect | 11 (brief 11f) | The seam read in the code: a hole between the near walk's end and the raster's discard, and one hard radius for cells, normal and light. 11f-1 reads the leaks, 11f-2 closes the hole, 11f-3 dissolves the switch over 128 voxels by the surface cell's hash; exact and in-frame bars. |
 
 ## Implementation log
 
