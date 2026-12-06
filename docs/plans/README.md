@@ -14,7 +14,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 <!-- roster:begin cap=320 -->
 | Plan | Title | Status | Live constraint |
 |------|-------|--------|-----------------|
-| [0033](0033-far-field-clipmap-to-a-kilometre.md) | The far field: a clipmap of three coarse chunk levels to about 1 km | in-progress | M10, ADR-0028, ADR-0095 (proposed). Owner 12-06: the raster, march deleted. Next brief 11g (one sky estimate), 11f-3 (the seam), P14 the deletions, 14b the loader; render briefs after 0129. |
+| [0033](0033-far-field-clipmap-to-a-kilometre.md) | The far field: a clipmap of three coarse chunk levels to about 1 km | in-progress | M10, ADR-0028, ADR-0095 (proposed). Owner 12-06: the raster, march deleted. Next brief 11g (the sky estimate), 11f-3, P14 the deletions, 14b the loader; render briefs after 0129. |
 | [0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md) | Liquid surfaces: analytic waves, traced reflection and refraction, absorption under the surface | approved | M10, ADR-0029 (proposed). Re-read 2026-11-17 (the reflected hit reads 0086's baked sky). After Plan 0033. |
 | [0035](0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md) | Aerial perspective over the near and far field, and volumetric clouds that shadow the ground | in-progress | M10, ADR-0030 (proposed). Brief 5 set passed by the owner 12-05: 5f, part review, merge, 5g on main. Clouds after 0127. |
 | [0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) | Weather: rain, snow, wind, wet surfaces and snow cover, lightning | approved | M10, ADR-0031 (proposed). Re-read 2026-11-17, questions answered. After Plan 0037. |
