@@ -133,7 +133,8 @@ tree wins. Every timed run is under the exclusive perf lock and the orchestrator
 ### Phase 2: the cut the reading names
 - **Owner skill:** dev
 - **What:** Arm G, by Phase 1's reading. Four scopes inside the hills' `chunk` name where a
-  generation's 2.4 ms goes; the rule below picks the cuts; each cut keeps every voxel.
+  generation's 2.4 ms goes; the rule below picks the cuts; each cut keeps every voxel. One
+  fix comes first (step 2): the chunk must equal the voxel function before a cut is held to it.
 - **Step 1, the scopes (one commit, no behaviour change; it is the base of this phase's
   pairs).** In `OutdoorSource::chunk`, per chunk and never per brick or voxel:
   `hills: column heights` around the 4 096 heights, and the brick loop under one of three
@@ -143,9 +144,19 @@ tree wins. Every timed run is under the exclusive perf lock and the orchestrator
   `profiler/names.rs`. Then one `--profiler-dump` run of Phase 1's `--glide 300 --workers 8`
   command; the log holds each scope's share of `source: hills chunk`, its calls and its ms a
   call, the eight workers summed (`tree.txt`: total ms over calls).
-- **Step 2, the cuts. The rule picks:** every scope holding 20 % or more of
+- **Step 2, the rock band's fix (one `fix` commit, before any cut; it changes the world).**
+  Away from the carve `brick_voxels` returns ROCK for a brick whose top voxel is over the
+  *lowest* column's cave line; a higher column's cavern is lost there (247 voxels in chunk
+  `[64, -64, 9]`). `OutdoorSource::material` is the definition, so the chunk moves to it: the
+  branch tests `b[2] >= max_h - CAVE_DEPTH`, as the near-carve branch does, and the test-only
+  reference `brick_voxels_grown_box` takes the same line. The same commit lands the stack
+  test below and re-pins what the fix moves: the `outdoor`, `forest` and `biomes` vectors and
+  `FIRST_WOODS`, and nothing else. This commit is the base of every pair in this phase and in
+  Phase 4, and one dump on it re-reads step 1's table (the band's bricks now go voxel by
+  voxel, so the shares may move); step 3's rule reads that table.
+- **Step 3, the cuts. The rule picks:** every scope holding 20 % or more of
   `source: hills chunk` gets its cut below, largest first, one commit each. The cuts are
-  candidates by the code, unread until step 1:
+  candidates by the code; the deep one is read (step 1's inner scopes):
   - **heights:** `height` builds its three octaves and samples them for every column; read
     each octave's lattice corners once a chunk (`ValueNoise::cell_of` and `corners`, as the
     cave's brick does) and interpolate with the same integer arithmetic.
@@ -155,27 +166,45 @@ tree wins. Every timed run is under the exclusive perf lock and the orchestrator
   - **surface:** a brick `near_carve` puts clear of the carve still tests the tunnel's axis
     and the chamber for each voxel (`material_with`); lift those tests out of its voxel loop,
     and write a column's voxels from its height as runs.
-  - **deep:** the cost is the cave's (`CaveSource::brick`), which other scenes share. No cut
-    is written: stop for the architect with one more level of scratch scopes inside it.
+  - **deep (read: 82.5 %, of which 62.4 points are the second read):** a mixed deep brick is
+    built by `CaveSource::brick` and then read again voxel by voxel through
+    `CaveSource::material`. Take the built brick's voxels instead, AIR to AIR and the rest to
+    ROCK. `outdoor.rs` only; `CaveSource` is not edited. What is left in the scope after it
+    (the cave's own brick, 17.3 %) is the shared cave's and gets no cut here.
 - **Files touched:** `apps/flythrough/src/outdoor.rs`, `apps/flythrough/src/profiler/names.rs`
   (and the doc that lists the scopes, if one does), `docs/plans/logs/0135.md`.
 - **Done when:**
-  - Exact: the world is unchanged. The outdoor source's existing chunk-equality and hash
-    tests pass untouched, and a new CPU test asserts `chunk` equals `OutdoorSource::material`
-    voxel by voxel on two vertical stacks (one through `MOUTH`'s column, one clear of the
-    carve), each from a chunk over `BASE_Z + MAX_RISE` down to one whose every voxel is under
-    the cave line, with and without a region map (expected under 5 s, a guess).
+  - Exact, the fix: a new CPU test (`live/p2-exact-test.patch`) asserts `chunk` equals
+    `OutdoorSource::material` voxel by voxel on two vertical stacks (one through `MOUTH`'s
+    column, one clear of the carve), each from a chunk over `BASE_Z + MAX_RISE` down to one
+    whose every voxel is under the cave line, with and without a region map (under 10 s; 6.5 s
+    read loaded). It fails on step 1's commit and passes on the fix. It also asserts that its
+    stacks hold a deep brick the cave leaves mixed and a brick of the fixed band with a cavern
+    voxel, so neither the cut nor the fix passes unseen.
+  - Exact, the re-pins: a scratch probe (not committed) compares every chunk of the four
+    re-pinned extents before and after the fix; the log holds the count of voxels that differ
+    and that each was ROCK, is AIR, and lies under its own column's cave line. Any other
+    difference is a stop. `the_carve_test_changes_no_chunk` passes with its reference fixed.
+  - Exact, the goldens: none may move. A cavern is sealed at least `CAVE_DEPTH` under its own
+    column, so no outdoor view reaches one. `test-changed.mjs --profile gpu` runs on the fix
+    commit, under the perf lock; a golden or GPU bar that moves is a stop for the architect,
+    never a re-bless.
+  - Exact, the cuts: from the fix commit on the world is unchanged. Every chunk-equality,
+    hash and stack test passes untouched on each cut's commit.
   - Noisy, per cut: in three alternating pairs of dump runs (the cut's commit over its
     parent), the cut's own scope reads at most 0.80 of its ms a call, with a margin no tighter
     than the parent runs' spread. A cut that misses is reverted and its reading logged; no
     second attempt at it without the architect.
-  - Noisy, the phase: tip over the scopes' commit in three alternating pairs,
-    `source: hills chunk` at most 0.80 ms a call (a generation at least 1.25x cheaper), the
-    workers still over 90 % CPU. Over 0.80 with every picked cut tried: the kept cuts stay,
+  - Noisy, the phase: tip over the fix commit in three alternating pairs,
+    `source: hills chunk` at most 0.80 of its ms a call (a generation at least 1.25x cheaper),
+    the workers still over 90 % CPU. Over 0.80 with every picked cut tried: the kept cuts stay,
     and the phase stops for the architect with the table.
+  - Read, no bar: by step 1's shares the deep cut should leave its scope near 0.25 and the
+    chunk near 0.40 (guesses: the second read gone, the copy free). A chunk ratio over 0.60
+    is logged as a surprise with the inner scopes read again; it is not a stop.
   - The thread split is not read again: Phase 1's `--workers 12` cell answered owner
     question 3.
-  - No GPU test is added; the gpu check runs no binary for this phase.
+  - No GPU test is added; the gpu tier runs once, on the fix commit (above).
 
 ### Phase 3: one generation a chunk (the keep)
 - **Owner skill:** dev
@@ -206,7 +235,7 @@ tree wins. Every timed run is under the exclusive perf lock and the orchestrator
   and whatever no default uses removed.
 - **Files touched:** `docs/plans/logs/0135.md`; the files of any arm that leaves.
 - **Done when:**
-  - Noisy, three alternating pairs (base: Phase 2's scopes commit, built to `live/`), the
+  - Noisy, three alternating pairs (base: Phase 2's fix commit, built to `live/`), the
     Phase 1 command at `--workers` unset, as dump runs: `source: hills chunk` ms a call, tip
     over base, at most the ratio Phase 2 read plus the base's spread; `resident full` at 30 s
     and at 60 s on the tip at least the base's less the base's spread (both hold the ball, so
@@ -270,10 +299,14 @@ pub struct StreamConfig {
 - **Every Phase 1 cell ended hot** (Tctl 94 to 95 C, 2.7 to 3.1 GHz), so 12 workers on 8
   cores bought 1.14x. The supply on this box is the cost of a generation, not the thread
   count; every timed bar here is a ratio in alternating pairs for that reason.
-- **The costly part may be the cave's** (the deep chunks). Then Phase 2 stops once more, with
-  the inner reading, because the cave source is shared.
+- **The costly part was the hills' second read of the cave's brick**, not the cave. After the
+  cut the cave's own brick is what a deep chunk costs; cutting that is another plan's, because
+  the cave source is shared.
+- **The fix changes the outdoor world** (caverns the rock band hid, all underground). A saved
+  outdoor world keeps its old chunks; nothing ships one. Plan 0116's lane pins `FIRST_WOODS`
+  too: whichever merges second takes the re-pin.
 - **Determinism.** Neither the cuts nor the keep may change a voxel or the order of events;
-  the exact bars above defend it. The keep is a store of pure results, never read by an edit.
+  the exact bars above defend it (the fix changes voxels once, by its own bar). The keep is a store of pure results, never read by an edit.
 - **Threading.** Phase 2 touches no lock (the source is pure); the keep is taken under the
   streamer's own. No lock is held across a generation, as today.
 - **Memory.** The keep's 26 KB a chunk is a guess; if the read bytes show the cap holds under
@@ -301,7 +334,10 @@ pub struct StreamConfig {
 - Arm W (the wait), from this plan: unbuilt, and the reading ruled it out. Its two candidates
   by the code (`shift_queue`'s re-sort, the `persisted` mutex) stay unread.
 - The thread-split reading of Phase 2 (`--workers 10` and `12` again): Phase 1 read it.
-- In Phase 2, the per-column and per-voxel work each cut replaces, in the same commit.
+- In Phase 2, the per-column and per-voxel work each cut replaces, in the same commit; with
+  the deep cut, the deep branch's per-voxel read of the cave.
+- The rock band's early-out on the lowest column's line, in the chunk and in the test-only
+  reference (Phase 2, step 2).
 - A cut reverted at its bar leaves no code; Phase 4 checks it.
 - From `docs/backlog.md`, when Plan 0132 merges its copy: "Fast flight outruns generation"
   and "Plan 0117's followups" (its throughput item; the worker-side refocus stays there). "LOD-only chunks pay the whole decoration pass" and "A LOD chunk is a full
@@ -336,6 +372,7 @@ readings log.
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-06 | architect; taken on the recommendation (orchestrator, owner's merge-on-recommended rule), owner may change | 1, 2, 4 | Phase 1 read 1.47x full loads at 99 % CPU, neither arm: the rule now counts generations (1.81x), Phase 2 is arm G as four scopes then the cuts they pick, arm W leaves, and the bars read ms a generation, not loads landed. |
+| 2026-12-06 | architect; taken on the recommendation (orchestrator, owner's merge-on-recommended rule), owner may change | 2, 4 | Phase 2 stopped on two counts. The deep cut is the dev's candidate (take the cave brick's voxels), at the standing bars. The rock band's early-out is fixed in this plan as its own commit before the cut, with the vectors and the woods re-pinned and no golden allowed to move; that commit is the base of the pairs. |
 
 ## Implementation log
 

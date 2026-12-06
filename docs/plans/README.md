@@ -39,7 +39,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). P2 after 0133 P6. |
 | [0133](0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md) | The removals: the light history, the field look, unread GPU work, the bake slice, exposure limits | approved 12-04 | ADR-0109 (proposed). Before 0131 P2; P7 after the exposure chore. |
 | [0134](0134-the-far-key-horizons-lift-on-stepped-walls.md) | The far key horizon's lift on stepped walls | approved 12-05 | Chore-sized, no ADR. Black lines on stepped canyon walls under `KeyFar::Column`; merges before 0133 P1's control set. |
-| [0135](0135-generation-that-keeps-up-with-fast-flight.md) | Generation that keeps up with fast flight | in-progress 12-06 | ADR-0111 (proposed). Does not move 0033. P1 read; P2 is arm G (amended 12-06). |
+| [0135](0135-generation-that-keeps-up-with-fast-flight.md) | Generation that keeps up with fast flight | in-progress 12-06 | ADR-0111 (proposed). Does not move 0033. P1 read; P2: rock-band fix, then the deep cut (amended 12-06 twice). |
 <!-- roster:end -->
 
 ## Sequence
