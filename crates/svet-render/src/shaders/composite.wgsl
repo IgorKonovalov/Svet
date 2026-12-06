@@ -121,7 +121,7 @@ fn irradiance_at(q: vec2<i32>) -> vec3<f32> {
     if ((params.lighting & LIGHTING_FILTER_OFF) != 0u) {
         e += textureLoad(direct_acc_in, q, 0).xyz;
         let rec = unpack_hit(textureLoad(light_pos_in, q, 0), textureLoad(light_info_in, q, 0));
-        e += sky_pair_term(sky_e, textureLoad(pair_in, q, 0).x, textureLoad(vis_in, q, 0).a, rec.n);
+        e += sky_pair_term(sky_e, textureLoad(pair_in, q, 0).x, textureLoad(vis_in, q, 0).a, rec.n) * light_ramp_far(rec);
     }
     if ((params.lighting & LIGHTING_INDIRECT) != 0u) {
         e += textureLoad(indirect_in, q, 0).xyz * exposure_now();

@@ -1,7 +1,8 @@
 // The visibility pair (ADR-0070) of the temporal pass: its running means, the no-ray value's
-// fade, the sky term's source words, a landing's switch of source's fade and the dig hold's
-// box tests. Compiled after `sky.wgsl` and `edits.wgsl` and before `temporal.wgsl`, whose
-// uniforms (`params`, `sky`), bindings (`store`, `edits`) and helpers (`above_column`, the
+// fade, the sky term's source words, a landing's switch of source's fade, the dig hold's box
+// tests, the history's agreement tests and the store's light over the far ramp. Compiled after
+// `sky.wgsl` and `edits.wgsl` and before `temporal.wgsl`, whose uniforms (`params`, `sky`),
+// bindings (`store`, `edits`, `counters`), private `stair_w` and helpers (`above_column`, the
 // store's readers) it uses.
 
 // The visibility pair (ADR-0070). The short mean's frames, and the age past which a sample is
@@ -483,4 +484,123 @@ fn light_history_at(gid: vec2<u32>, rec: HitRecord) -> bool {
     }
     return (params.history & 4u) == 0u
         || far_normal_weight(params.views[view_of(full_px(gid))], rec.t) >= 1.0;
+}
+
+// The store's light at a far record over the ramp past level 1's start (`light_ramp_far`'s
+// weight `wr` < 1), read as the near face beside it: `light` the store's value (the chain's
+// where no record; by normal under LIGHTING_STORE_BY_NORMAL) and sky term (the record or its
+// fallback) at `1 - wr`, before the exposure; `value` and `sky` whether each answered; `key`
+// the key record under LIGHTING_KEY_BAKED alone (`store_key_visibility`'s pair).
+struct RampStore {
+    light: vec3<f32>,
+    value: bool,
+    sky: bool,
+    key: vec2<f32>,
+}
+
+fn ramp_store_light(rec: HitRecord, nf: vec3<f32>, wr: f32) -> RampStore {
+    var out = RampStore();
+    let head = store_head();
+    let voxel = store_voxel(rec.p, nf);
+    let face = store_face(rec.axis, nf);
+    var value = store_brick_value(head, voxel, face);
+    if (value.w == 0.0) {
+        value = store_fallback(head, voxel, face);
+    }
+    if (value.w > 0.0) {
+        var e = value;
+        if ((params.lighting & LIGHTING_STORE_BY_NORMAL) != 0u && any(rec.n != nf)) {
+            e = store_value_by_normal(head, voxel, face, value, rec.n);
+        }
+        out.light = e.xyz * (1.0 - wr);
+        out.value = true;
+    }
+    if (sky_on()) {
+        var sv = store_sky_visibility(head, voxel, face);
+        if (sv.y == 0.0) {
+            sv = store_sky_fallback(head, voxel, face, rec.p, nf);
+        }
+        if (sv.y > 0.0) {
+            out.light += sky_baked_term(head, voxel, face, sv.x, rec, nf) * (1.0 - wr);
+            out.sky = true;
+        }
+    }
+    if ((params.lighting & (LIGHTING_KEY_BAKED | LIGHTING_KEY_COLUMN)) == LIGHTING_KEY_BAKED) {
+        out.key = store_key_visibility(head, voxel, face, rec.n);
+    }
+    return out;
+}
+
+// The smoothed normal `g` of a cube-face hit whose stored shading normal `n` is the far normal's
+// blend `normalize(mix(f, g, w))` toward it from face normal `f` (the hit's axis, signed as `n`
+// leans): `w g = l n - (1 - w) f` with `l = |mix|` the root of
+// `l^2 - 2 l (1 - w) (n.f) + (1 - w)^2 - w^2 = 0`, real for `w >= 1/2`; `n` itself at 1.
+fn far_unmixed(rec: HitRecord, w: f32) -> vec3<f32> {
+    if (w >= 1.0 || rec.axis < 0) {
+        return rec.n;
+    }
+    let f = select(vec3<f32>(0.0), vec3<f32>(select(-1.0, 1.0, rec.n[rec.axis] >= 0.0)), axis_mask(rec.axis));
+    let k = 1.0 - w;
+    let nf = dot(rec.n, f);
+    let l = k * nf + sqrt(max(k * k * nf * nf - k * k + w * w, 0.0));
+    return normalize(l * rec.n - k * f);
+}
+
+// Whether view `a` is view `b` but for the jitter: the same origin, axes and frustum.
+fn view_still(a: View, b: View) -> bool {
+    return all(a.origin == b.origin) && all(a.right == b.right) && all(a.up == b.up)
+        && all(a.fwd == b.fwd) && a.tan_left == b.tan_left && a.tan_right == b.tan_right
+        && a.tan_up == b.tan_up && a.tan_down == b.tan_down;
+}
+
+// Whether previous hit `prev` agrees with this frame's hit `rec` (reprojected to `pp`) within
+// `tol` voxels: a hit of the same thing, with the same material and a normal within
+// HISTORY_COS, or with LIGHTING_HOOK_ANY_HISTORY whatever the material and normal. Where
+// `stair_w` is over one half (the stair test) the smoothed normals (`far_unmixed`, both at this
+// hit's weight) are compared within HISTORY_COS and the material is not: a tread and its
+// riser under the jitter share the irradiance history, which is before albedo. With `own_still`
+// (a world hit's own pixel at a still camera, `view_still`) only the thing is tested, not the
+// position, the material or the normal: the pixel's footprint is the same as the frame
+// before's, and under the jitter its hit moves between the faces inside it (a trunk's side and
+// its top, two faces of a corner), whose irradiance the footprint's history averages.
+fn history_agrees(prev: HitRecord, rec: HitRecord, pp: vec3<f32>, tol: f32, own_still: bool) -> bool {
+    if (!prev.found || !same_thing(prev, rec)) {
+        return false;
+    }
+    if (own_still) {
+        return true;
+    }
+    if (distance(prev.p, pp) > tol) {
+        return false;
+    }
+    if ((params.lighting & LIGHTING_HOOK_ANY_HISTORY) != 0u) {
+        return true;
+    }
+    if (stair_w > 0.5) {
+        return dot(far_unmixed(prev, stair_w), far_unmixed(rec, stair_w)) >= HISTORY_COS;
+    }
+    return prev.material == rec.material && dot(prev.n, rec.n) >= HISTORY_COS;
+}
+
+// Counts a reset pixel's cause into `counters` (COUNT_STORE only): the first test previous
+// hit `prev` fails, in the order material (word 6; not under the stair test), normal (word 7;
+// the smoothed normals under it), anything else (word 8; every cause where `own_still`, which
+// tests neither material nor normal).
+fn count_rejection(prev: HitRecord, rec: HitRecord, own_still: bool) {
+    if (own_still) {
+        atomicAdd(&counters[8], 1u);
+        return;
+    }
+    let stair = stair_w > 0.5;
+    var cos = dot(prev.n, rec.n);
+    if (stair) {
+        cos = dot(far_unmixed(prev, stair_w), far_unmixed(rec, stair_w));
+    }
+    if (prev.found && same_thing(prev, rec) && !stair && prev.material != rec.material) {
+        atomicAdd(&counters[6], 1u);
+    } else if (prev.found && same_thing(prev, rec) && cos < HISTORY_COS) {
+        atomicAdd(&counters[7], 1u);
+    } else {
+        atomicAdd(&counters[8], 1u);
+    }
 }

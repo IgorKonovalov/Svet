@@ -230,6 +230,20 @@ fn reads_store(rec: HitRecord) -> bool {
         && (rec.level == 0u || rec.t < params.far_seam.x);
 }
 
+// The far estimate's weight in a far record's light over the ramp past level 1's start
+// (`Params::far_seam`: x the start `s`, z the ramp's length): `(t - s) / ramp` over `[s, s +
+// ramp)`, the store's light taking the rest; 1 for any other hit (inside `s` a far record reads
+// the store whole, `reads_store`) and with no ramp set.
+fn light_ramp_far(rec: HitRecord) -> f32 {
+    let s = params.far_seam.x;
+    let ramp = params.far_seam.z;
+    if (!rec.found || rec.axis < 0 || rec.field || rec.level == 0u || s <= 0.0 || ramp <= 0.0
+        || rec.t < s) {
+        return 1.0;
+    }
+    return min((rec.t - s) / ramp, 1.0);
+}
+
 // Whether an entity hit's emissive part is the store's (Params.lighting LIGHTING_ENTITY_WORLD,
 // `EntityLight::World`): the light pass draws no emissive sample for it, and the temporal pass
 // reads the store at the world faces around it (temporal.wgsl).

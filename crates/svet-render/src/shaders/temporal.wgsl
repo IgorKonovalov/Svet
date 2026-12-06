@@ -628,80 +628,6 @@ fn gradient_at(q: vec2<f32>) -> f32 {
 // cube-face hit, else 0. Over one half, the history test is the stair test (`history_agrees`).
 var<private> stair_w: f32 = 0.0;
 
-// The smoothed normal `g` of a cube-face hit whose stored shading normal `n` is the far normal's
-// blend `normalize(mix(f, g, w))` toward it from face normal `f` (the hit's axis, signed as `n`
-// leans): `w g = l n - (1 - w) f` with `l = |mix|` the root of
-// `l^2 - 2 l (1 - w) (n.f) + (1 - w)^2 - w^2 = 0`, real for `w >= 1/2`; `n` itself at 1.
-fn far_unmixed(rec: HitRecord, w: f32) -> vec3<f32> {
-    if (w >= 1.0 || rec.axis < 0) {
-        return rec.n;
-    }
-    let f = select(vec3<f32>(0.0), vec3<f32>(select(-1.0, 1.0, rec.n[rec.axis] >= 0.0)), axis_mask(rec.axis));
-    let k = 1.0 - w;
-    let nf = dot(rec.n, f);
-    let l = k * nf + sqrt(max(k * k * nf * nf - k * k + w * w, 0.0));
-    return normalize(l * rec.n - k * f);
-}
-
-// Whether view `a` is view `b` but for the jitter: the same origin, axes and frustum.
-fn view_still(a: View, b: View) -> bool {
-    return all(a.origin == b.origin) && all(a.right == b.right) && all(a.up == b.up)
-        && all(a.fwd == b.fwd) && a.tan_left == b.tan_left && a.tan_right == b.tan_right
-        && a.tan_up == b.tan_up && a.tan_down == b.tan_down;
-}
-
-// Whether previous hit `prev` agrees with this frame's hit `rec` (reprojected to `pp`) within
-// `tol` voxels: a hit of the same thing, with the same material and a normal within
-// HISTORY_COS, or with LIGHTING_HOOK_ANY_HISTORY whatever the material and normal. Where
-// `stair_w` is over one half (the stair test) the smoothed normals (`far_unmixed`, both at this
-// hit's weight) are compared within HISTORY_COS and the material is not: a tread and its
-// riser under the jitter share the irradiance history, which is before albedo. With `own_still`
-// (a world hit's own pixel at a still camera, `view_still`) only the thing is tested, not the
-// position, the material or the normal: the pixel's footprint is the same as the frame
-// before's, and under the jitter its hit moves between the faces inside it (a trunk's side and
-// its top, two faces of a corner), whose irradiance the footprint's history averages.
-fn history_agrees(prev: HitRecord, rec: HitRecord, pp: vec3<f32>, tol: f32, own_still: bool) -> bool {
-    if (!prev.found || !same_thing(prev, rec)) {
-        return false;
-    }
-    if (own_still) {
-        return true;
-    }
-    if (distance(prev.p, pp) > tol) {
-        return false;
-    }
-    if ((params.lighting & LIGHTING_HOOK_ANY_HISTORY) != 0u) {
-        return true;
-    }
-    if (stair_w > 0.5) {
-        return dot(far_unmixed(prev, stair_w), far_unmixed(rec, stair_w)) >= HISTORY_COS;
-    }
-    return prev.material == rec.material && dot(prev.n, rec.n) >= HISTORY_COS;
-}
-
-// Counts a reset pixel's cause into `counters` (COUNT_STORE only): the first test previous
-// hit `prev` fails, in the order material (word 6; not under the stair test), normal (word 7;
-// the smoothed normals under it), anything else (word 8; every cause where `own_still`, which
-// tests neither material nor normal).
-fn count_rejection(prev: HitRecord, rec: HitRecord, own_still: bool) {
-    if (own_still) {
-        atomicAdd(&counters[8], 1u);
-        return;
-    }
-    let stair = stair_w > 0.5;
-    var cos = dot(prev.n, rec.n);
-    if (stair) {
-        cos = dot(far_unmixed(prev, stair_w), far_unmixed(rec, stair_w));
-    }
-    if (prev.found && same_thing(prev, rec) && !stair && prev.material != rec.material) {
-        atomicAdd(&counters[6], 1u);
-    } else if (prev.found && same_thing(prev, rec) && cos < HISTORY_COS) {
-        atomicAdd(&counters[7], 1u);
-    } else {
-        atomicAdd(&counters[8], 1u);
-    }
-}
-
 const ALPHA: f32 = 0.2;
 // The age at which a fallback's emissive mean stops taking samples: 64 samples, its noise an
 // eighth of one sample's, then held until the pixel resets.
@@ -715,7 +641,7 @@ const HISTORY_COS: f32 = 0.8;
 const HISTORY_DIST: f32 = 0.5;
 const HISTORY_DIST_PER_T: f32 = 0.03;
 
-// The visibility pair's functions are pair.wgsl's.
+// The visibility pair's functions and the history's agreement tests are pair.wgsl's.
 
 @compute @workgroup_size(8, 8, 1)
 fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -897,6 +823,21 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             return;
         }
     }
+    // The light's ramp past level 1's start (`light_ramp_far`): a far record at weight `wr` < 1
+    // shows the far estimate's emissive part, sky term and key at `wr` and the store's at
+    // `1 - wr`, each where the store answers. The far parts keep their histories: the emissive
+    // sample is scaled before its running mean, the sky term downstream (`sky_pair_term`'s
+    // callers), the key's shown value after its mean; the store's parts, as stationary as the
+    // record, join the direct part's mean (`ramp_store`, added at its blend's weight below).
+    let wr = light_ramp_far(rec);
+    var ramp = RampStore();
+    if (wr < 1.0) {
+        ramp = ramp_store_light(rec, shadow_normal_of(rec, pixel_ray(full_px(gid.xy)).d), wr);
+        if (ramp.value) {
+            sample = vec4<f32>(sample.xyz * wr, sample.w);
+        }
+    }
+    var ramp_store = ramp.light * exposure_now();
     // The filtered part's luminance: the direct part's, and a fallback's emissive part.
     let l = min(select(luminance(sample.xyz), 0.0, stored) + direct.w, MOMENT_LUM_MAX);
     var accum = sample;
@@ -1096,6 +1037,14 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         accum = vec4<f32>(accum.xyz + t_nr * exposure_now(), accum.w);
     }
     var t_sky = sky_pair_term(sky_e, pair.x, vis.a, rec.n);
+    if (wr < 1.0) {
+        // Where the store holds no sky answer the far term's share comes back by the direct
+        // part, so the callers' `wr` leaves the sum whole.
+        if (!ramp.sky) {
+            ramp_store += t_sky * (1.0 - wr);
+        }
+        t_sky *= wr;
+    }
     // The moments' w: 0 a pixel the filter takes whole, 1 a stored pixel (its stored part passes
     // around the filter), 2 a stored pixel whose pair's sky term passes around it too.
     var kind = select(0.0, 1.0, stored);
@@ -1174,12 +1123,18 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             k = f.x;
             pair.y = f.y;
         }
+        if (ramp.key.y > 0.0) {
+            k = mix(ramp.key.x, k, wr);
+        }
         t_key = key_light_at(rec.p, rec.n) * k * exposure_now();
     }
     if (any(t_key > vec3<f32>(0.0))) {
         acc_direct += a_direct * vec4<f32>(t_key, luminance(t_key));
     }
-    let t = select(t_sky, vec3<f32>(0.0), kind > 1.5) + t_key;
+    if (any(ramp_store > vec3<f32>(0.0))) {
+        acc_direct += a_direct * vec4<f32>(ramp_store, luminance(ramp_store));
+    }
+    let t = select(t_sky, vec3<f32>(0.0), kind > 1.5) + t_key + ramp_store;
     if (any(t > vec3<f32>(0.0))) {
         let l2 = min(l + luminance(t), MOMENT_LUM_MAX);
         moments = mix(m_hist, vec2<f32>(l2, l2 * l2), a_mom);
