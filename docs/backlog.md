@@ -509,11 +509,20 @@ in `svet-world`, an ADR and a plan; scopes inside `svet-world` would reverse ADR
 question). **Pick up:** the throughput item with Plan 0135; the refocus on the workers is its
 arm W's stop.
 
-### Fast flight outruns generation (owner's window, 2026-12-05)
+### Fast flight outruns generation at 30 m/s (owner's windows, 2026-12-05 and 2026-12-06)
 
-Taken by [Plan 0135](plans/0135-generation-that-keeps-up-with-fast-flight.md) (ADR-0111): the
-window, the code reading and the measurement brief are in `docs/plans/logs/0132.md`, "Phase 8:
-the window and the architect's reading". This entry leaves when Plan 0135 closes.
+Plan 0135 (ADR-0111) doubled the generations a second and the owner's window passed at about
+12 m/s (keys, Shift) and smooth at 30 m/s (`--glide 300`), but at 30 m/s **the land still falls
+behind**: at 41 s `queued` 23 458 with as many in flight, the LOD shell 18 032 of its 40 700, the
+land in view 16.8 s after the first world frame (still
+`~/Work/svet-live-archive/owner-stills/plan-0135/run2-glide300-void-ahead.png`, the run's
+`--flight-trace` in the archived `plan-0135/session0135.log`; the headless pairs drained by 60 s,
+`docs/plans/logs/0135.md`, Phase 4). The owner closed 0135 as a partial win. **Owner, 2026-12-06:
+test it together with the far field** (Plan 0033), which draws the distance the LOD shell now
+has to fill. **Pick up:** after 0033 merges, the owner's 30 m/s window over the hills with the far
+field on; if the land still falls behind, an architect reading of that run's trace (what the
+queue waits on, the order of near and far, the mirror's upload) before any fix. One of the
+video's gates.
 
 ### The streamed mirror uploads a fraction of what a fast flight lands (2026-12-04)
 
@@ -1307,6 +1316,6 @@ the README's re-shoot land (the first three have); depth of field and motion blu
 polish, not a prerequisite. 2026-12-06, the owner after Plan 0033's window: "ready for video
 soon". The gates left: 0033 brief 11e-2 (arm A, the owner's pick, as the default) and brief 11f (no seam
 between the full and coarse radius), brief 4a (the far field follows the
-camera, no voids past 100 m), Plan 0135 (fast flight with no pop-in), the README's re-shoot.
+camera, no voids past 100 m), fast flight at 30 m/s with no pop-in (0135 closed partial; read again with the far field), the README's re-shoot.
 First subject: the canyon and the low-sun hills to the horizon.
 
