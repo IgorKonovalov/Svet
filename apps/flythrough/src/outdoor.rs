@@ -723,11 +723,38 @@ impl WorldSource for OutdoorSource {
         let base = coord.min_voxel().0;
         let edge = CHUNK_EDGE as usize;
         let mut cols = vec![0i32; edge * edge];
-        for y in 0..edge {
-            for x in 0..edge {
-                cols[x + edge * y] = self.height(base[0] + x as i32, base[1] + y as i32);
+        {
+            profiling::scope!("hills: column heights");
+            for y in 0..edge {
+                for x in 0..edge {
+                    cols[x + edge * y] = self.height(base[0] + x as i32, base[1] + y as i32);
+                }
             }
         }
+        // The chunk's class names the brick loop's scope: over every column, under every
+        // column's cave line, or the rest.
+        let (min_h, max_h) = cols
+            .iter()
+            .fold((i32::MAX, i32::MIN), |(a, c), &h| (a.min(h), c.max(h)));
+        let top = base[2] + CHUNK_EDGE - 1;
+        if base[2] > max_h {
+            profiling::scope!("hills: sky bricks");
+            self.chunk_bricks(base, &cols, out);
+        } else if top < min_h - CAVE_DEPTH {
+            profiling::scope!("hills: deep bricks");
+            self.chunk_bricks(base, &cols, out);
+        } else {
+            profiling::scope!("hills: surface bricks");
+            self.chunk_bricks(base, &cols, out);
+        }
+    }
+}
+
+impl OutdoorSource {
+    /// The bricks of the chunk with minimum voxel `base`, its column heights in `cols` (x
+    /// fastest).
+    fn chunk_bricks(&self, base: [i32; 3], cols: &[i32], out: &mut Chunk) {
+        let edge = CHUNK_EDGE as usize;
         for slot in 0..CHUNK_BRICKS {
             let s = brick_of_slot(slot);
             let mut heights = [0i32; 64];
