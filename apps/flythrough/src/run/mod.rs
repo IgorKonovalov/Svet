@@ -263,6 +263,7 @@ pub(crate) fn build_gfx(
         field_timer,
         hud: HudOverlay::new(device, queue, plan.format, HUD_SCALE),
         hud_timer: PassTimer::new(device, queue),
+        meter: None,
         tables: None,
     };
     built.fetch_add(SETTINGS_UNITS, Ordering::Relaxed);

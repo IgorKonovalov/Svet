@@ -54,7 +54,8 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             ceiling_ms,
             line_px,
             guide_px,
-            pick
+            pick,
+            origin
         }),
         (_, "Params") => frame_params(),
         (_, "View") => mirror!(crate::camera::View {

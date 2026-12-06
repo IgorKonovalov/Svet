@@ -27,7 +27,7 @@ use std::time::Instant;
 use svet_app::{Flow, Gpu, Input, KeyCode, MouseButton, PadButton};
 use svet_audio::Command;
 use svet_render::debug::StepHistogram;
-use svet_render::{PassTimer, debug::MarchTimer, settings::ViewMode, wgpu};
+use svet_render::{HudOverlay, PassTimer, debug::MarchTimer, settings::ViewMode, wgpu};
 use svet_runtime::streaming::PressureTerms;
 
 impl Run {
@@ -216,6 +216,11 @@ impl Run {
         if self.frame > 0 {
             self.hud.frames.record(dt);
             self.hud.run.wall_ms.push(f64::from(dt) * 1e3);
+            if !self.args.headless {
+                let h = &mut self.hud;
+                h.meter
+                    .tick(f64::from(dt) * 1e3, h.run.wall_ms.newest_first());
+            }
             self.freeze_if_over(dt * 1e3);
         }
         if self.frame == 0 {
@@ -612,6 +617,9 @@ impl Run {
             if let Some(t) = hud_timer {
                 t.resolve(&mut enc);
             }
+            if let Some(m) = &gfx.meter {
+                m.encode(&mut enc, surface, w, h);
+            }
         }
         scoped!("frame submit", self.hud.run.slow.submit(&gpu.queue, enc));
         fade_loading(&mut self.loading, gpu, surface);
@@ -833,6 +841,7 @@ impl Run {
                 }
             }
         }
+        self.set_meter(gpu);
         if let Some(n) = self.args.light.lamp_toggle
             && self.frame > 0
             && self.frame.is_multiple_of(n)
@@ -843,6 +852,23 @@ impl Run {
             self.modes.press(hud::ModeKey::Lamp, ms_since(self.start));
         }
         Ok((enc, stream_ms, hud))
+    }
+
+    /// The corner meter's words into its own overlay at its corner, the overlay made on the
+    /// first frame with words; nothing before then, so nothing in a headless run.
+    fn set_meter(&mut self, gpu: &Gpu) {
+        use crate::hud::fps_meter::{METER_SCALE, origin};
+        let words = self.hud.meter.words();
+        let Some(gfx) = self.gfx.as_mut().filter(|_| !words.is_empty()) else {
+            return;
+        };
+        let m = gfx.meter.get_or_insert_with(|| {
+            let f = gpu.surface_format;
+            HudOverlay::new(&gpu.device, &gpu.queue, f, METER_SCALE)
+        });
+        let [x, y] = origin(gpu.size);
+        m.set_origin(x, y);
+        m.set_lines(words, &[]);
     }
 
     /// `--beacon-lights N`: builds the beacon scan once the world's table names the three

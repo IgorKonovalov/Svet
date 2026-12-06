@@ -212,6 +212,7 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         field_timer,
         hud,
         hud_timer,
+        meter,
         tables,
     } = old;
     drop(mirror);
@@ -236,6 +237,7 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         field_timer,
         hud,
         hud_timer,
+        meter,
         // The frame is kept, and with it the tables it holds.
         tables,
     }
