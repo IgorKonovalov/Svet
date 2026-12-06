@@ -129,7 +129,7 @@ the status.
 | [0108](0108-a-landing-fades-in-the-light-pass-from-fade-words-in-the-block-head-the-old-block-kept-in-the-pool-until-the-fade-ends.md) | A landing fades in the light pass from fade words in the block's head, the old block kept until the fade ends | proposed (Plan 0131) |
 | [0109](0109-the-light-pass-keeps-one-path-the-screen-history-the-field-look-and-the-per-second-bake-budget-leave-the-tree.md) | The light pass keeps one path: the screen history, the field look and the per-second bake budget leave the tree | proposed (Plan 0133) |
 | [0110](0110-a-bounded-simulated-basin-sampled-by-columns.md) | A bounded, simulated basin, sampled by columns | accepted 2026-12-05 (Plan 0123 Part A, Outcome) |
-| [0111](0111-an-lod-load-keeps-its-chunk-for-promotion.md) | An LOD load keeps its chunk for promotion | proposed (Plan 0135 Phase 3, which runs by Phase 1's reading) |
+| [0111](0111-an-lod-load-keeps-its-chunk-for-promotion.md) | An LOD load keeps its chunk for promotion | accepted at Plan 0135's close, 2026-12-06 (Outcome: the cap a `Streamer` setter) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

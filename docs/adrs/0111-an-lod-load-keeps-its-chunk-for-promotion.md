@@ -1,8 +1,8 @@
 # ADR-0111: An LOD load keeps its chunk for promotion
 
-> **Status:** proposed
+> **Status:** accepted (2026-12-06, Plan 0135's close)
 > **Date:** 2026-12-05
-> **Related plan(s):** [Plan 0135](../plans/0135-generation-that-keeps-up-with-fast-flight.md) (Phase 3, which runs only if Phase 1's reading asks for it)
+> **Related plan(s):** [Plan 0135](../plans/done/0135-generation-that-keeps-up-with-fast-flight.md) (Phase 3, which runs only if Phase 1's reading asks for it)
 
 ## Context
 
@@ -81,3 +81,16 @@ decorated source, and the vines are off by default.
 Cut the generation's cost or add workers, and leave the second generation. Simplest, and it is
 what Plan 0135 does first. It lost as the whole answer because the second generation is 3 770
 of 12 250 generations a second by arithmetic, which no cut of the source removes.
+
+## Outcome (2026-12-06, Plan 0135's close)
+
+Built as decided, with one change of shape: the cap is a `Streamer` setter,
+`Streamer::set_keep_cap_bytes` with `DEFAULT_KEEP_CAP_BYTES` (512 MiB), not a
+`StreamConfig::keep_cap_bytes` field, so the struct's literals across the workspace stay as
+they are; 0 still turns the keep off. A flight of 8 steps generates 649 chunks with the keep
+and 753 without, with equal hashes and events (`crates/svet-world/tests/stream.rs`). At full
+outdoor residency the keep held the whole ring under the default cap, 454 MiB at 11.4 KiB a
+chunk (the 1.0 GB guess above read high), and the process peak rose from 1.70 to 2.57 GB. The
+negative named above held in the owner's window: at 30 m/s the ring still starves, and the
+keep pays at about 12 m/s and in the headless glides that drain. Readings:
+`docs/plans/logs/0135.md`, Phases 3 and 4.

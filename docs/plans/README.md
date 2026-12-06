@@ -38,7 +38,6 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | M10. Look track after 0115 P3-5; both arms (Q2 a). |
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). P2 after 0133 P6. |
 | [0133](0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md) | The removals: the light history, the field look, unread GPU work, the bake slice, exposure limits | approved 12-04 | ADR-0109 (proposed). Before 0131 P2; P7 after the exposure chore. |
-| [0135](0135-generation-that-keeps-up-with-fast-flight.md) | Generation that keeps up with fast flight | in-progress 12-06 | ADR-0111 (proposed). Does not move 0033. P1 read; P2: rock-band fix, then the deep cut (amended 12-06 twice). |
 <!-- roster:end -->
 
 ## Sequence
@@ -50,9 +49,8 @@ others are mostly headless and run beside it.
 
 1. **Now:** 0133; 0132 closed 2026-12-05 (ADR-0106 accepted).
 2. **Next:** 0131 (its Phase 2 after 0133's Phase 6). 0129 closed 2026-12-05 (ADR-0107
-   accepted). 0033's brief 0 (march against raster) on its lane. 0135 (fast flight's
-   generation) runs on its own lane; it moves no date of 0033, and its readings
-   yield the perf lock to brief 0's (placed 2026-12-05).
+   accepted). 0033's brief 0 (march against raster) on its lane. 0135 closed 2026-12-06
+   (a partial win; ADR-0111 accepted).
 3. **Look track (serial, M10):** 0035's brief 5 set (5f, the part review, the merge; 5g on
    main, 2026-12-05) → 0033's render half (the briefs brief 0's pick
    keeps; the plan is rewritten once after that pick, owner 2026-12-04) → 0034 →
