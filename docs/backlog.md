@@ -1257,5 +1257,8 @@ per shot (`--path` files), headless renders at a fixed step encoded by `scripts/
 (the same seed and path give the same video), `record-screen.sh` only for hand-driven shots;
 2 to 4 minute devlogs, one subject each. **When:** after Plan 0115's look, the trees, bloom and
 the README's re-shoot land (the first three have); depth of field and motion blur (Next up) are
-polish, not a prerequisite.
+polish, not a prerequisite. 2026-12-06, the owner after Plan 0033's window: "ready for video
+soon". The gates left: 0033 brief 11e (no far shimmer), brief 4a (the far field follows the
+camera, no voids past 100 m), Plan 0135 (fast flight with no pop-in), the README's re-shoot.
+First subject: the canyon and the low-sun hills to the horizon.
 
