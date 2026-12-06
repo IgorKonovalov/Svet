@@ -170,7 +170,9 @@ videos' first camera path, or when the owner asks for a trailer.
 channel, absorbing), ozone, albedo and the sun's size and illuminance: an airless Moon, Mars'
 dust or Titan's orange haze are parameter sets from measured values. Missing: a preset file per
 world (the `.rig` grammar), stars and the sky bodies by day under a thin sky (Plan 0037), a
-second sun, rings and their shadow, several cloud decks and no ground (a gas giant). **When:**
+second sun, rings and their shadow, several cloud decks and no ground (a gas giant; the owner
+sees it with huge storms, constant lightning lighting the clouds from inside, and tornadoes as
+vortex volumes in the cloud march). **When:**
 after Plans 0035 and 0037; the presets first, as data, nature-first and cheap (LUT-only).
 
 ### The haze too heavy and too near; humidity as its driver (owner, 2026-12-06)
