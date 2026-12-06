@@ -161,6 +161,16 @@ videos' first camera path, or when the owner asks for a trailer.
 
 ## Look and light
 
+### A narrow far-normal band stalls the bake queue (architect, 2026-12-06)
+
+Plan 0033 brief 11g's A-1 runs: `--far-normal 0,0.01` put every in-view chunk in the queue's near
+band (`bake/queue/tiers.rs` takes its bands from the far normal's), and no job opened after the
+pre-roll for 320 frames (`waiting reach 16`, 965 chunks in view waiting;
+`docs/plans/logs/0033.md`, "A-1 re-read"). Not read: whether the knob off (`0,0`, the library's
+default look) does the same past the light reach, and whether the queue's bands should hang on a
+look knob at all. Pick up with the next plan that touches the queue's tiers, or at once if a
+consumer runs the face look outdoors.
+
 ### A provisional sky glows in a closed hall (owner, 2026-12-04)
 
 Plan 0124's window, run 9: the castle nave in the closed cave hall under `--sky on` glowed
