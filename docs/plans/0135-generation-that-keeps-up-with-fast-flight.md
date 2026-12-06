@@ -13,9 +13,10 @@
 At 30 m/s over the outdoor hills the land stops arriving fast enough: the streamer's queue waits
 on its workers, the full ball settles short and the LOD shell never loads. Nothing between the
 world and the screen is at fault (the change feed and the mirror keep up). This plan measures
-first (workers 4, 8 and 12, no code change), then cuts where the reading points: the cost of a
-generation or the wait in front of it, and the second generation a chunk pays when it is
-promoted (ADR-0111). It ends on the owner's window at 30 m/s. **It promises the full ball
+first (workers 4, 8 and 12, no code change), then cuts where the reading points. **The reading
+(2026-12-06) says the cost of a generation:** the workers are busy 99 % and 96 % of that is the
+hills source. Phase 2 names the costly part with four scopes and cuts it; Phase 3 removes the
+second generation a chunk pays when it is promoted (ADR-0111). It ends on the owner's window at 30 m/s. **It promises the full ball
 (about 100 m) at 30 m/s; the shell beyond it fills as the supply allows**, because the shell's
 cheap path belongs to Plan 0033 (owner question 1).
 
@@ -37,9 +38,9 @@ architect's reading" (RTX 3080 Laptop box, `--profile high`, loaded). In short:
 - **By the code** (`crates/svet-world/src/stream/`): every full load sorts before every LOD
   load (`residency.rs`, `Key`); an LOD-only load is a whole generation, mipped and dropped
   (`workers.rs`, `load_lod`), and the chunk is generated again at promotion (`load_full`).
-- **Unread:** whether the workers are CPU-bound or wait on each other. The 8 workers share 16
-  logical CPUs with 6 listers, the render thread and the bake thread
-  (`svet-render` `threads.rs`, `ThreadPlan`).
+- **Read in Phase 1:** the workers are CPU-bound (99 %), in the source. The 8 workers share
+  16 logical CPUs with 6 listers, the render thread and the bake thread (`svet-render`
+  `threads.rs`, `ThreadPlan`).
 
 It serves the consumer's streaming requirement (`project-context.md`) and `docs/nfr.md` section
 5, which states a line at 10 m/s only. Budgets are below.
@@ -49,8 +50,9 @@ It serves the consumer's streaming requirement (`project-context.md`) and `docs/
 Measure, then cut the supply side where the reading puts the cost, then remove the second
 generation, and leave the shell's shape alone.
 
-- **Phase 2 has two written arms and runs one.** Generation cost (the workers are busy) or the
-  wait (they are not). A reading that fits neither stops for the architect.
+- **Phase 2 cuts the cost of a generation** (arm G; the wait, arm W, was not built: the
+  workers read 99 % CPU). The supply is read as generations, not as full loads landed: from 8
+  workers on the full ball holds, so the loads landed are what the flight asks for.
 - **Phase 3 keeps the chunk an LOD load generated** for its promotion, under a byte cap
   (ADR-0111, which names the rejected alternatives).
 - **Rejected for this plan:** the shell from `coarse_chunk` (the larger win, but a second road
@@ -112,12 +114,14 @@ tree wins. Every timed run is under the exclusive perf lock and the orchestrator
   `queued` at 30 and 60 s; the CPU share of each worker thread, of the listers and of the bake
   thread; `generated_chunks` a second where the trace prints it.
 - **The rule (it picks, `dev` does not):**
-  - **G, generation cost:** loads a second rise at least 1.5x from 4 to 8 workers and the
-    workers read over 90 % CPU. Then one `--profiler-dump` run of the 8-worker arm
-    (`--features profiler`), ranked by `scripts/profile-top.mjs` under `source: hills chunk`,
-    names the function. Phase 2 runs arm G.
-  - **W, the wait:** loads a second rise under 1.2x from 4 to 8, or the workers read under
-    70 % CPU. Phase 2 runs arm W.
+  - **G, generation cost:** generations a second rise at least 1.5x from 4 to 8 workers and
+    the workers read over 90 % CPU. (Full loads landed stand in for them only while the full
+    ball is short in both cells; once it holds they read the demand.) Then one
+    `--profiler-dump` run of the 8-worker arm (`--features profiler`), ranked by
+    `scripts/profile-top.mjs` under `source: hills chunk`, names the function, or shows that
+    no scope does (then Phase 2's scopes name it). Phase 2 runs arm G.
+  - **W, the wait:** generations a second rise under 1.2x from 4 to 8, or the workers read
+    under 70 % CPU. Phase 2 stops for the architect, who writes the arm.
   - **Neither:** stop for the architect with the table.
   - **Phase 3 runs** if at `--glide 100` the generations a second exceed the full loads landed
     by 20 % or more (LOD loads run, so promotions generate twice). If they do not, Phase 3
@@ -128,41 +132,56 @@ tree wins. Every timed run is under the exclusive perf lock and the orchestrator
 
 ### Phase 2: the cut the reading names
 - **Owner skill:** dev
-- **What:** One arm, by Phase 1's rule. Both keep every voxel, event and order as they are.
-- **Arm G (generation cost).** Cut the function the profile named, in the source that owns it
-  (the testbed's hills: `apps/flythrough/src/outdoor.rs`). A candidate by the code, unread: a
-  chunk computes its 4 096 column heights whether or not the surface crosses it, and each
-  chunk of a vertical stack computes the same columns again. Then read the thread split: if
-  the listers sat under 50 % CPU while the workers saturated, read `--workers 10` and `12`
-  with the frame's per-second p99 beside them (owner question 3).
-- **Arm W (the wait).** Name the lock first (an off-CPU `perf record` of the 8-worker arm, or
-  timed scopes in a scratch build under `live/`, not committed). Candidates by the code,
-  unread: `shift_queue` re-sorting the queue under its mutex at each focus step; the
-  `persisted` mutex every load takes. Fix inside `stream/`. A fix that moves the refocus onto
-  the workers is a threading change and stops for the architect (the backlog's "Plan 0117's
-  followups").
-- **Files touched:** arm G: `apps/flythrough/src/outdoor.rs` (and `outdoor/` beside it),
-  `crates/svet-render/src/threads.rs` only if question 3's reading moves the default. Arm W:
-  `crates/svet-world/src/stream/{mod,residency,workers}.rs`,
-  `crates/svet-world/tests/stream.rs`. Both: `docs/plans/logs/0135.md`.
+- **What:** Arm G, by Phase 1's reading. Four scopes inside the hills' `chunk` name where a
+  generation's 2.4 ms goes; the rule below picks the cuts; each cut keeps every voxel.
+- **Step 1, the scopes (one commit, no behaviour change; it is the base of this phase's
+  pairs).** In `OutdoorSource::chunk`, per chunk and never per brick or voxel:
+  `hills: column heights` around the 4 096 heights, and the brick loop under one of three
+  names by the chunk's class, from the heights' minimum and maximum: `hills: sky bricks` (the
+  chunk's lowest voxel over every column), `hills: deep bricks` (its highest voxel under every
+  column's cave line), `hills: surface bricks` (the rest). Each gets its row in
+  `profiler/names.rs`. Then one `--profiler-dump` run of Phase 1's `--glide 300 --workers 8`
+  command; the log holds each scope's share of `source: hills chunk`, its calls and its ms a
+  call, the eight workers summed (`tree.txt`: total ms over calls).
+- **Step 2, the cuts. The rule picks:** every scope holding 20 % or more of
+  `source: hills chunk` gets its cut below, largest first, one commit each. The cuts are
+  candidates by the code, unread until step 1:
+  - **heights:** `height` builds its three octaves and samples them for every column; read
+    each octave's lattice corners once a chunk (`ValueNoise::cell_of` and `corners`, as the
+    cave's brick does) and interpolate with the same integer arithmetic.
+  - **sky:** a chunk whose lowest voxel is over `BASE_Z + MAX_RISE` is air before any height
+    is read (the test `coarse_scan` already makes); one over every column it did read is air
+    without the brick loop.
+  - **surface:** a brick `near_carve` puts clear of the carve still tests the tunnel's axis
+    and the chamber for each voxel (`material_with`); lift those tests out of its voxel loop,
+    and write a column's voxels from its height as runs.
+  - **deep:** the cost is the cave's (`CaveSource::brick`), which other scenes share. No cut
+    is written: stop for the architect with one more level of scratch scopes inside it.
+- **Files touched:** `apps/flythrough/src/outdoor.rs`, `apps/flythrough/src/profiler/names.rs`
+  (and the doc that lists the scopes, if one does), `docs/plans/logs/0135.md`.
 - **Done when:**
-  - Exact: the world is unchanged. Arm G: the outdoor source's existing chunk-equality and
-    hash tests pass untouched, and a new CPU test asserts the cut path equals the uncut
-    reference on the chunks of one full vertical stack through the surface (under 5 s). Arm W:
-    the stream oracle (`set_incremental_oracle`) reports no mismatch over the existing
-    `tests/stream.rs` flights, and the order test's expected sequence is unedited.
-  - Noisy: full loads landed a second at `--glide 300`, `--workers 8`, tip over base in three
-    alternating pairs, is at least 1.25, with a margin no tighter than the base runs' spread.
-    Under 1.25 the cut is reverted and the reading logged; no second attempt without the
-    architect.
-  - The Phase 3 question is read again on the tip (generations against full loads landed).
+  - Exact: the world is unchanged. The outdoor source's existing chunk-equality and hash
+    tests pass untouched, and a new CPU test asserts `chunk` equals `OutdoorSource::material`
+    voxel by voxel on two vertical stacks (one through `MOUTH`'s column, one clear of the
+    carve), each from a chunk over `BASE_Z + MAX_RISE` down to one whose every voxel is under
+    the cave line, with and without a region map (expected under 5 s, a guess).
+  - Noisy, per cut: in three alternating pairs of dump runs (the cut's commit over its
+    parent), the cut's own scope reads at most 0.80 of its ms a call, with a margin no tighter
+    than the parent runs' spread. A cut that misses is reverted and its reading logged; no
+    second attempt at it without the architect.
+  - Noisy, the phase: tip over the scopes' commit in three alternating pairs,
+    `source: hills chunk` at most 0.80 ms a call (a generation at least 1.25x cheaper), the
+    workers still over 90 % CPU. Over 0.80 with every picked cut tried: the kept cuts stay,
+    and the phase stops for the architect with the table.
+  - The thread split is not read again: Phase 1's `--workers 12` cell answered owner
+    question 3.
   - No GPU test is added; the gpu check runs no binary for this phase.
 
 ### Phase 3: one generation a chunk (the keep)
 - **Owner skill:** dev
-- **What:** Runs only if Phase 1 or Phase 2 asked for it; otherwise it is skipped, logged, and
-  ADR-0111 is withdrawn at the close. An LOD load keeps the chunk it generated; a promotion
-  takes it; a byte cap bounds it.
+- **What:** It runs: Phase 1 asked for it (at `--glide 100` the generations read 3.48 times
+  the full loads landed). An LOD load keeps the chunk it generated; a promotion takes it; a
+  byte cap bounds it.
 - **Files touched:** `crates/svet-world/src/stream/{mod,workers,residency}.rs`,
   `crates/svet-world/tests/stream.rs`, `apps/flythrough/src/run/flight_trace.rs` (the trace
   line gains the keep's chunks and bytes; no flag), `docs/flythrough.md`.
@@ -187,13 +206,15 @@ tree wins. Every timed run is under the exclusive perf lock and the orchestrator
   and whatever no default uses removed.
 - **Files touched:** `docs/plans/logs/0135.md`; the files of any arm that leaves.
 - **Done when:**
-  - Noisy, three alternating pairs (base: main at this plan's base, built to `live/`), the
-    Phase 1 command at `--workers` unset: full loads landed a second tip over base at least
-    the ratio Phase 2 read, less the base's spread; `resident full` at 30 s and at 60 s on the
-    tip at least the base's in every pair; frames over 16.6 ms from 10 s on, tip over base, at
-    most 1.05.
+  - Noisy, three alternating pairs (base: Phase 2's scopes commit, built to `live/`), the
+    Phase 1 command at `--workers` unset, as dump runs: `source: hills chunk` ms a call, tip
+    over base, at most the ratio Phase 2 read plus the base's spread; `resident full` at 30 s
+    and at 60 s on the tip at least the base's less the base's spread (both hold the ball, so
+    the bar is that it still holds); frames over 16.6 ms from 10 s on, tip over base, at most
+    1.05. Full loads landed carry no bar: the flight caps them.
   - Read, no bar: `resident full` and `lod` against the ball (17 077 and 40 700) at 30 and
-    60 s; `queued`; the mirror's `pending` max. If `pending` on the tip passes twice the
+    60 s; `queued`; generations a second (the dump's `source: hills chunk` calls) and the
+    promotions taken from the keep; the mirror's `pending` max. If `pending` on the tip passes twice the
     base's, the backlog's "The streamed mirror uploads a fraction" stays with these numbers;
     if not, it leaves.
   - The same at `--glide 100`: the section 5 reading (a chunk entering the radius resident
@@ -239,19 +260,22 @@ pub struct StreamConfig {
 - **Section 2 (frame).** More chunks landing a second mean more uploads inside ADR-0089's
   6 ms sync. Phase 4's frames ratio is the guard.
 - **`scripts/budgets.json`: every count sits at its cap today**, so any growth needs the
-  close's dated raise. Estimates (guesses): `svet-world` +150 code lines with Phase 3, +40
-  more under arm W; `apps/flythrough` +30 for the trace line, about +40 under arm G; flags 0,
+  close's dated raise. Estimates (guesses): `svet-world` +150 code lines with Phase 3;
+  `apps/flythrough` +30 for the trace line, about +80 for Phase 2 (the scopes, their rows,
+  the cuts and the stack test); flags 0,
   settings rows 0, WGSL 0, `svet-render` 0 (a moved default is no line).
 
 ## Risks & open questions
 
-- **The reading may name a cost outside both arms** (memory bandwidth, the allocator, the
-  frame's threads pre-empting the workers). Then Phase 1 stops and the architect amends
-  Phase 2 in place.
-- **Determinism.** Neither arm nor the keep may change a voxel or the order of events; the
-  exact bars above defend it. The keep is a store of pure results, never read by an edit.
-- **Threading.** Arm W touches the queue's lock; the oracle and the existing shutdown test
-  are its net. No lock is held across a generation, as today.
+- **Every Phase 1 cell ended hot** (Tctl 94 to 95 C, 2.7 to 3.1 GHz), so 12 workers on 8
+  cores bought 1.14x. The supply on this box is the cost of a generation, not the thread
+  count; every timed bar here is a ratio in alternating pairs for that reason.
+- **The costly part may be the cave's** (the deep chunks). Then Phase 2 stops once more, with
+  the inner reading, because the cave source is shared.
+- **Determinism.** Neither the cuts nor the keep may change a voxel or the order of events;
+  the exact bars above defend it. The keep is a store of pure results, never read by an edit.
+- **Threading.** Phase 2 touches no lock (the source is pure); the keep is taken under the
+  streamer's own. No lock is held across a generation, as today.
 - **Memory.** The keep's 26 KB a chunk is a guess; if the read bytes show the cap holds under
   a quarter of the ring, the architect re-reads question 2 with the number.
 - **The supply may still fall short of the full ball at 30 m/s.** Then the order under
@@ -274,15 +298,16 @@ pub struct StreamConfig {
 ## What this removes
 
 - The second generation of a promoted chunk (`load_lod`'s generate-and-drop), in Phase 3.
-- Under arm W, the path the fix replaces leaves in the same phase.
+- Arm W (the wait), from this plan: unbuilt, and the reading ruled it out. Its two candidates
+  by the code (`shift_queue`'s re-sort, the `persisted` mutex) stay unread.
+- The thread-split reading of Phase 2 (`--workers 10` and `12` again): Phase 1 read it.
+- In Phase 2, the per-column and per-voxel work each cut replaces, in the same commit.
 - A cut reverted at its bar leaves no code; Phase 4 checks it.
 - From `docs/backlog.md`, when Plan 0132 merges its copy: "Fast flight outruns generation"
-  and "Plan 0117's followups" (its throughput item; the worker-side refocus stays as arm W's
-  stop). "LOD-only chunks pay the whole decoration pass" and "A LOD chunk is a full
+  and "Plan 0117's followups" (its throughput item; the worker-side refocus stays there). "LOD-only chunks pay the whole decoration pass" and "A LOD chunk is a full
   generation, mipped" stay, re-pointed at Plan 0033's rewrite.
-- **No mechanism leaves at the draft, and the reason is the order of work:** the reading has
-  not yet said which one is replaced. The net is growth (Budgets); the close reads it with
-  `scripts/loc.mjs` and justifies it or sends it back.
+- The net is growth (Budgets); the close reads it with `scripts/loc.mjs` and justifies it or
+  sends it back.
 
 ## Owner questions
 
@@ -293,9 +318,10 @@ Each has a recommended answer, taken under the standing rule unless the owner sa
    the coarse path, which may be thrown away if brief 0 replaces the shell. **Recommended (a).**
 2. **The keep's RAM.** (a) A 512 MiB cap, read in Phase 3. (b) The whole ring, about 1.0 GB
    (a guess). (c) No keep. **Recommended (a).**
-3. **The thread split's default**, if the listers idle while the workers saturate. (a) Move
-   the default toward the workers when the frame's per-second p99 holds within 1.05. (b)
-   Record it and leave the default. **Recommended (a).**
+3. **The thread split's default.** Read in Phase 1: 12 workers against 8 gave 1.14x the
+   generations, no more full loads landed, and more frames over 33.3 ms (272 against 231).
+   (a) Leave the default at half the logical CPUs. (b) Move it toward the workers anyway.
+   **Recommended (a)**; (a)'s condition in the draft (the frame holding within 1.05) failed.
 4. **A section 5 line for 30 m/s.** (a) None now; the close proposes one from the readings.
    (b) Set one before the work. **Recommended (a):** a line set before a reading is a guess.
 5. **If the full ball is still short after Phase 4** (only then). (a) Near first stays strict,
@@ -309,6 +335,7 @@ readings log.
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-06 | architect; taken on the recommendation (orchestrator, owner's merge-on-recommended rule), owner may change | 1, 2, 4 | Phase 1 read 1.47x full loads at 99 % CPU, neither arm: the rule now counts generations (1.81x), Phase 2 is arm G as four scopes then the cuts they pick, arm W leaves, and the bars read ms a generation, not loads landed. |
 
 ## Implementation log
 
