@@ -163,6 +163,16 @@ videos' first camera path, or when the owner asks for a trailer.
 
 ## Look and light
 
+### Other worlds' skies: the Moon, Mars, Titan, inside Saturn's clouds (owner, 2026-12-06)
+
+"What if I want another planet with a different atmosphere, the clouds of Saturn or the Moon?"
+`svet_render::sky::Atmosphere` already takes a planet's radius, shell, Rayleigh, Mie (per
+channel, absorbing), ozone, albedo and the sun's size and illuminance: an airless Moon, Mars'
+dust or Titan's orange haze are parameter sets from measured values. Missing: a preset file per
+world (the `.rig` grammar), stars and the sky bodies by day under a thin sky (Plan 0037), a
+second sun, rings and their shadow, several cloud decks and no ground (a gas giant). **When:**
+after Plans 0035 and 0037; the presets first, as data, nature-first and cheap (LUT-only).
+
 ### The haze too heavy and too near; humidity as its driver (owner, 2026-12-06)
 
 After Plan 0033's window: "our haze is too heavy, and it should start a bit later"; "maybe we
