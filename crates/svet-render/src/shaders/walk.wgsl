@@ -164,9 +164,9 @@ var<private> shadow_styles: bool = false;
 
 var<private> styled_from: vec3<i32>;
 
-// Set around a key or sky ray lifted off a far hit (sky_light.wgsl's `ray_lift`): `march` steps
-// out of the voxel its origin lies in when that voxel is solid, rather than hitting it, so a
-// stair smaller than a pixel casts no shadow on its own tread.
+// Set around a lifted key ray (sky_light.wgsl's `ray_lift`) or sky ray (light.wgsl's `sky_ray`):
+// `march` steps out of the voxel its origin lies in when that voxel is solid, rather than
+// hitting it, so a one-voxel stair casts no shadow on its own tread.
 var<private> skip_origin_cell: bool = false;
 
 // Set around the key light's centre ray under the approach penumbra (sky_light.wgsl's
@@ -190,7 +190,7 @@ var<private> approach_tan: f32;
 var<private> approach_min: f32;
 
 // Set around a key or sky ray while some material's style word is set (sky_light.wgsl's
-// `sky_shadowed` and `sky_ray_blocked`, the bake's sky rays): in a brick holding a material with
+// `sky_shadowed` and light.wgsl's `sky_ray`): in a brick holding a material with
 // SHADOW_ABSORB, `march` steps through a solid voxel of such a material rather than hitting it,
 // adding its sigma times the ray's length through the voxel's cell to `absorb_tau`; the ray's
 // transmittance is `exp(-absorb_tau)`. Past ABSORB_TAU_MAX the ray counts as blocked. The coarse

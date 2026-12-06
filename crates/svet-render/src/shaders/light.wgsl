@@ -152,6 +152,49 @@ fn sky_ray_open(o: vec3<f32>, d: vec3<f32>, len: f32, coarse: bool, styles: bool
     return !s && (end_is_sky || above_column(march_end));
 }
 
+// The key and sky rays' lift in voxels off a sloped surface; an estimate.
+const LIFT: f32 = 1.0;
+
+// One sky ray (ADR-0070), the bake's and the light pass's alike, so a record and the rays at
+// the same face are one estimate: from the shadow origin of point `p` of a face with normal
+// `nf`, lifted `lift` voxels along the unit normal `g` (a nonzero lift sets the walk's
+// `skip_origin_cell`, so the ray steps out of a solid voxel it starts in), along a direction
+// drawn with density `cos / pi` about `g` from `u` and `v`, capped at `len`, through the shadow
+// walk with `coarse` and `styles` and read by `sky_ray_open` (`end_is_sky` its hook). `g` is the
+// face's 27-count gradient normal on a world face, so a one-voxel stair reads its slope: the
+// smooth slope's `(1 + c) / 2` under a uniform sky, where rays about each face's axis read the
+// staircase's. Returns the ray's transmittance through SHADOW_ABSORB materials (walk.wgsl's
+// `absorb_on`) where it reached the sky above the horizon, else 0; with ENTITY_SHADOWS an
+// entity on the ray blocks it.
+fn sky_ray(
+    p: vec3<f32>,
+    nf: vec3<f32>,
+    g: vec3<f32>,
+    lift: f32,
+    u: f32,
+    v: f32,
+    len: f32,
+    coarse: bool,
+    styles: bool,
+    end_is_sky: bool,
+) -> f32 {
+    let d = cosine_direction(g, u, v);
+    if (d.z <= 0.0) {
+        return 0.0;
+    }
+    let o = shadow_origin(p, nf) + g * lift;
+    skip_origin_cell = lift != 0.0;
+    absorb_on = styles;
+    absorb_tau = 0.0;
+    let open = sky_ray_open(o, d, len, coarse, styles, end_is_sky);
+    absorb_on = false;
+    skip_origin_cell = false;
+    if (!open || (ENTITY_SHADOWS && entity_march(o, d, len).found)) {
+        return 0.0;
+    }
+    return exp(-absorb_tau);
+}
+
 // A unit direction drawn uniformly over the solid angle of the disc of angular radius `r`
 // about unit `l` (the key light's, sky_light.wgsl, and the bake's key rays), from `u` and `v` in [0, 1): `1 - cos` taken as `2 sin^2(r / 2) u`, which
 // keeps its digits at the sun's 4.65 mrad.

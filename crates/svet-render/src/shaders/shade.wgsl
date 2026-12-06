@@ -306,7 +306,7 @@ fn shade_px(gid: vec3<u32>) {
             let baked = reads_store(rec) && (sky_baked(sv, sf) || sky_chained(sv, sf))
                 && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u;
             if (!baked && sky_on() && sky.sky_rays > 0u) {
-                vis = vec4<f32>(sky_visibility_sample(rec.p, n, ns, gid.xy), vis.y, vis.z, 1.0);
+                vis = vec4<f32>(sky_visibility_sample(rec, ns, gid.xy), vis.y, vis.z, 1.0);
             }
             // A cube face's emissive light is the store's (temporal.wgsl): no sample, no shadow
             // ray; so is an entity hit's under LIGHTING_ENTITY_WORLD. Any other hit draws its own.
