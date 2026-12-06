@@ -433,8 +433,10 @@ impl OutdoorSource {
     /// proves the brick uniform, else `None` with its voxels written into `v` (brick order).
     ///
     /// A brick over every column is air. Outside [`OutdoorSource::near_carve`]'s grown box a
-    /// brick whose top voxel lies in the rock band of the lowest column is rock, and one under
-    /// every column's cave line is the cave's. Inside it, [`OutdoorSource::brick_reach`] decides
+    /// brick under every column's soil whose lowest voxel is on or over every column's cave
+    /// line (the highest column's) is rock, and one under every column's cave line is the
+    /// cave's; a brick between the two lines goes per voxel, since a higher column's cavern
+    /// may reach into it. Inside it, [`OutdoorSource::brick_reach`] decides
     /// exactly: rock when no voxel can be carved, every voxel is under the soil, and none can
     /// be a cavern (every voxel excluded, or none under any column's cave line); the cave's
     /// when no voxel can be carved or excluded and every voxel is under the cave line; else
@@ -460,7 +462,7 @@ impl OutdoorSource {
             }
             !reach.clear && hi[2] < min_h - CAVE_DEPTH
         } else {
-            if under_soil && hi[2] >= min_h - CAVE_DEPTH {
+            if under_soil && b[2] >= max_h - CAVE_DEPTH {
                 return Some(ROCK);
             }
             hi[2] < min_h - CAVE_DEPTH
@@ -510,7 +512,7 @@ const COLUMN_REACH: i64 = 6;
 
 /// The surface never rises more than this over [`BASE_Z`]: the octaves' amplitudes times the
 /// value noise's largest magnitude, 32768, shifted down by [`SHIFT`].
-const MAX_RISE: i64 = ((AMPLITUDE[0] + AMPLITUDE[1] + AMPLITUDE[2]) * 32768) >> SHIFT;
+pub const MAX_RISE: i64 = ((AMPLITUDE[0] + AMPLITUDE[1] + AMPLITUDE[2]) * 32768) >> SHIFT;
 /// The surface never falls more than this under [`BASE_Z`]: the value noise is at least
 /// -32768, so the octaves' sum is at least the amplitudes times -32768, and the arithmetic
 /// shift rounds toward minus infinity.
@@ -792,7 +794,7 @@ mod tests {
             if !near && b[2] > max_h {
                 return Some(AIR);
             }
-            if !near && hi[2] < min_h - SOIL_DEPTH && hi[2] >= min_h - CAVE_DEPTH {
+            if !near && hi[2] < min_h - SOIL_DEPTH && b[2] >= max_h - CAVE_DEPTH {
                 return Some(ROCK);
             }
             let deep = !near && hi[2] < min_h - CAVE_DEPTH;
