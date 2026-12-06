@@ -318,7 +318,7 @@ readings log.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the flight read by worker count | dev | waiting for an idle machine ([readings](logs/0135.md)) | |
+| 1: the flight read by worker count | dev | done; the rule read neither, Phase 2 stops for the architect ([readings](logs/0135.md)) | committed with this row |
 | 2: the cut the reading names | dev | not started | |
 | 3: one generation a chunk (the keep) | dev | not started | |
 | 4: the flight's bars, the readings, the removals | dev | not started | |
