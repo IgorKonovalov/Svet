@@ -18,6 +18,14 @@ Every toggle prints its mode to stdout and shows it in the window: the lighting,
 upscaler and queue toggles raise a banner for 3 s, the menu's row shows it, and the stats
 overlay (`F2`) carries the same rows.
 
+A window always shows the frame meter at its right edge, over the stats overlay, the banner and
+the menu alike: `62 fps  max 21.4 ms  avg 58 fps`, the frames per second over the last 1 s,
+the longest frame over the last 5 s and the frames per second over the last 30 s, all from the
+wall time between presents and remade four times a second. It sits on the first row from the
+top whose own text leaves room for it (with the menu open, the row under its readout)
+and takes that row's colour. A `--headless` run draws no meter, so no still,
+golden or README image shows it; a windowed `--still-at` with the stats overlay on does.
+
 ## Keys
 
 The keys are few (ADR-0061): a fixed set, a shortcut on a handful of entries, and everything

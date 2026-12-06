@@ -216,6 +216,11 @@ impl Run {
         if self.frame > 0 {
             self.hud.frames.record(dt);
             self.hud.run.wall_ms.push(f64::from(dt) * 1e3);
+            if !self.args.headless {
+                let h = &mut self.hud;
+                h.meter
+                    .tick(f64::from(dt) * 1e3, h.run.wall_ms.newest_first());
+            }
             self.freeze_if_over(dt * 1e3);
         }
         if self.frame == 0 {
@@ -805,6 +810,9 @@ impl Run {
                 self.write_menu();
                 let backdrop = self.place_menu(gpu.size);
                 let belt = self.chooser_belt(gpu.size);
+                let cols = gpu.size[0] / (8 * scale);
+                let h = &mut self.hud;
+                h.meter.place(&mut h.overlay, &mut h.overlay_colors, cols);
                 if let Some(gfx) = self.gfx.as_mut() {
                     let h = &self.hud;
                     let boxes = [backdrop, belt.unwrap_or(backdrop)];
@@ -820,6 +828,9 @@ impl Run {
                 // The stats' colours are free with the HUD off: the banner's go there.
                 crate::run::hud_lines::banner_colors(&self.hud.banner, &mut self.hud.colors);
                 let belt = self.belt_rows(gpu.size, true);
+                let h = &mut self.hud;
+                h.meter
+                    .place(&mut h.banner, &mut h.colors, gpu.size[0] / (8 * scale));
                 if let Some(gfx) = self.gfx.as_mut() {
                     let (text, colors) = (&self.hud.banner, &self.hud.colors);
                     match belt {

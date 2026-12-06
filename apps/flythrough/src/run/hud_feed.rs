@@ -239,6 +239,8 @@ pub(crate) struct Hud {
     /// The page's model and the shown frames since it last read the live ring.
     pub(crate) page: hud::profiler_page::Page,
     pub(crate) page_age: u32,
+    /// The corner meter, never stepped in a headless run.
+    pub(crate) meter: hud::fps_meter::CornerMeter,
 }
 
 /// The shown frames between two reads of the live ring by the profiler page: a quarter of a
@@ -330,6 +332,7 @@ impl Hud {
             armed: false,
             page: hud::profiler_page::Page::default(),
             page_age: PAGE_EVERY,
+            meter: Default::default(),
         }
     }
 
@@ -935,6 +938,8 @@ impl Run {
         self.fill_hud(self.gfx.as_ref().map(|g| GfxSample::of(g, window)));
         let belt = self.belt_rows(gpu.size, false);
         let h = &mut self.hud;
+        let cols = gpu.size[0] / (8 * HUD_SCALE);
+        h.meter.place(&mut h.text, &mut h.colors, cols);
         let Some(gfx) = self.gfx.as_mut() else { return };
         match belt {
             Some(b) => {

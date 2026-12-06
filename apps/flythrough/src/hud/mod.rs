@@ -10,6 +10,7 @@
 
 mod banner_rows;
 mod color;
+pub mod fps_meter;
 mod media;
 pub mod menu;
 mod modes;
