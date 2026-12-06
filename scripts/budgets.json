@@ -65,7 +65,7 @@
     "code lines: crates/svet-dst": {
       "base": 3504,
       "cap": 3983,
-      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05; 3982 to 3983 for the storm's lockstep stream (the flaky shrink), recommended by the chore-soak-goldens lane, owner to confirm"
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05; 3982 to 3983 for the storm's lockstep stream (the flaky shrink), recommended by the chore-soak-goldens lane, owner confirmed 2026-12-06"
     },
     "code lines: crates/svet-entity": {
       "base": 1091,
@@ -101,7 +101,7 @@
     "code lines: crates/svet-world": {
       "base": 17063,
       "cap": 18048,
-      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05; 17996 to 18048 for the streamer's lockstep (Streamer::set_lockstep, the storm's determinism), recommended by the chore-soak-goldens lane, owner to confirm"
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05; 17996 to 18048 for the streamer's lockstep (Streamer::set_lockstep, the storm's determinism), recommended by the chore-soak-goldens lane, owner confirmed 2026-12-06"
     }
   }
 }
