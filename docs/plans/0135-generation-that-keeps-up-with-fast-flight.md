@@ -265,6 +265,14 @@ tree wins. Every timed run is under the exclusive perf lock and the orchestrator
   at 30 m/s; does it still arrive near first; is the edge where the shell is missing
   acceptable until Plan 0033's far field. A "no" on the first is a miss on the plan, routed
   to the architect with the trace.
+- **Verdict (2026-12-06, owner):** run 1 (keys, Shift, about 12 m/s: the shell's speed is 3 m/s
+  times 4, not 30) yes, "a bit better"; run 2 (`--glide 300`) smooth, but **no**: the land does
+  not keep up at 30 m/s (still `owner-stills/plan-0135/run2-glide300-void-ahead.png`; at 41 s
+  `queued` 23 458, in flight 23 551, LOD resident 18 032 of the 40 700 ball, in view landed
+  16.8 s after the first world frame). **The owner closes the plan as a partial win** (twice the
+  generations, 12 m/s holds, smooth): the miss is recorded, not fixed here, and the 30 m/s
+  keep-up goes to `docs/backlog.md` for an architect reading from this trace. Run 2 ended at
+  41 s, under the 90 s asked; the owner's eye is the verdict.
 
 ## Data shapes
 
@@ -376,6 +384,7 @@ readings log.
 | 2026-12-06 | architect; taken on the recommendation (orchestrator, owner's merge-on-recommended rule), owner may change | 1, 2, 4 | Phase 1 read 1.47x full loads at 99 % CPU, neither arm: the rule now counts generations (1.81x), Phase 2 is arm G as four scopes then the cuts they pick, arm W leaves, and the bars read ms a generation, not loads landed. |
 | 2026-12-06 | architect; taken on the recommendation (orchestrator, owner's merge-on-recommended rule), owner may change | 2, 4 | Phase 2 stopped on two counts. The deep cut is the dev's candidate (take the cave brick's voxels), at the standing bars. The rock band's early-out is fixed in this plan as its own commit before the cut, with the vectors and the woods re-pinned and no golden allowed to move; that commit is the base of the pairs. |
 | 2026-12-06 | architect; taken on the recommendation (orchestrator, owner's merge-on-recommended rule), owner may change | 2, 4 | Phase 2's CPU clause read 81-84 % with the queue drained (32 572 to 151 at 60 s): the clause also passes when the queue drains, as above. Phase 4 reads the flight's frame p99, which rose 29.7 to 34.4 ms as the LOD shell now loads (mirror changes a step about 220 to 550), against its bars as written. |
+| 2026-12-06 | owner | 5 | Run 2 at 30 m/s missed (the land falls behind; smooth); the owner closes 0135 as a partial win and the 30 m/s keep-up goes to the backlog for an architect reading of the run's trace. |
 
 ## Implementation log
 
