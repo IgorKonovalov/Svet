@@ -1,4 +1,17 @@
-//! The queue modes' and the bake budget's cycles the menu's toggles step through.
+//! The queue modes' and the bake budget's cycles the menu's toggles step through, the look
+//! preset's and the far field's.
+
+use crate::hud::Modes;
+
+/// The menu's `look`: the next preset, its normal mode and tuning in the look. The far normal
+/// stays, so returning to face mode uses it again.
+pub(super) fn next_look(m: &mut Modes, now: f64) {
+    let next = m.preset.next(m.field_surface);
+    m.look.normal_mode = next.normal_mode;
+    m.look.tuning = next.tuning;
+    m.preset = next;
+    m.show_look(&next, m.look.far_normal, now);
+}
 
 /// The missing-light mode after `m` in [`svet_render::settings::MissingLight::ALL`].
 pub(crate) fn next_missing_light(
@@ -37,6 +50,28 @@ pub(crate) fn next_budget(b: svet_render::bake::Budget) -> svet_render::bake::Bu
     let i = BUDGET_CYCLE.iter().position(|&x| x == b);
     BUDGET_CYCLE[i.map_or(0, |i| (i + 1) % BUDGET_CYCLE.len())]
 }
+
+/// The menu's `far field` entry (Plan 0033 Phase 12): steps the far field's arm `march`,
+/// `raster`, `off` with no rebuild (both arms' buffers are placed), shown in the banner's far
+/// row ([`crate::hud::FarRow`]) from the step; the look row names the arm.
+pub(super) const FAR_FIELD: super::Toggle = super::Toggle {
+    press: super::Press::Menu,
+    name: "far field",
+    group: crate::hud::menu::Group::Look,
+    needs: Some(super::Needs::FarField),
+    number: None,
+    row: crate::hud::HudRow::Look,
+    get: |m| match &m.far {
+        Some(far) => format!("far field {}", far.draw.name()),
+        None => String::new(),
+    },
+    flip: |m, now| {
+        if let Some(far) = m.far.as_mut() {
+            far.draw = far.draw.next();
+        }
+        m.banner_at = now;
+    },
+};
 
 /// The menu's `far filter` entry (Plan 0033 brief 11d): steps `LookSettings::far_filter`,
 /// named on the look row while on and in the banner after a step.

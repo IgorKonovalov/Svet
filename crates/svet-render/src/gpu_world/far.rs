@@ -49,7 +49,7 @@ impl FarDraw {
     }
 
     /// The draw after this one in [`FarDraw::ALL`], cyclically.
-    pub(crate) fn next(self) -> Self {
+    pub fn next(self) -> Self {
         Self::ALL[(self.word() as usize + 1) % Self::ALL.len()]
     }
 

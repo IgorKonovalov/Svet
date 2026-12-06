@@ -109,6 +109,9 @@ pub(crate) struct Run {
     pub(crate) fade: Vec<FadeSample>,
     /// Whether the far field is placed in the mirror (`--far-draw`).
     pub(crate) far_placed: bool,
+    /// The far draw last set on the frame: the menu's entry changes `modes.far`, and the run
+    /// sets the frame's when they differ.
+    pub(crate) far_applied: svet_render::FarDraw,
     /// `--far-read`'s running sums.
     #[cfg(feature = "far-read")]
     pub(crate) far_reading: far_read::FarReading,

@@ -158,6 +158,9 @@ pub struct Modes {
     view: Option<&'static str>,
     /// The far filter is named after the look's words once [`Modes::next_far_filter`] ran.
     far_filter_shown: bool,
+    /// The far field's arm and reach under `--far-draw` (the menu's `far field` entry), a
+    /// banner row of its own; `None` with no far field placed.
+    pub far: Option<super::FarRow>,
     /// Voxels between the probe volume's probes: the line names it (`probes 16`) while the
     /// lamp's bounce is on.
     probe_spacing: u32,
@@ -369,6 +372,7 @@ impl Modes {
             look_words: None,
             view: None,
             far_filter_shown: false,
+            far: None,
             probe_spacing: svet_render::RenderSettings::DEFAULT_PROBE_SPACING,
             lamp_color: crate::cli::LampColor::default(),
             look: svet_render::settings::LookSettings::default(),
@@ -473,6 +477,9 @@ impl Modes {
                 }
                 if self.look.far_filter != svet_render::settings::FarFilter::Off {
                     let _ = write!(out, ", far filter {}", self.look.far_filter.name());
+                }
+                if let Some(far) = &self.far {
+                    let _ = write!(out, ", far field {}", far.draw.name());
                 }
                 let _ = write!(out, ", view {}, ", self.look.view.name());
                 self.bloom.write_words(out);
@@ -942,6 +949,22 @@ impl Modes {
         }
         if h.no_stair {
             out.push_str("stair rules off, ");
+        }
+        // `--light-hooks`' words, joined by `+`: `light hooks farface+specklefull, `.
+        let named = [
+            (h.key_off, "keyoff"),
+            (h.sky_ray_always, "skyalways"),
+            (h.far_face, "farface"),
+            (h.speckle_full, "specklefull"),
+        ];
+        let mut first = true;
+        for (_, name) in named.iter().filter(|(on, _)| *on) {
+            out.push_str(if first { "light hooks " } else { "+" });
+            out.push_str(name);
+            first = false;
+        }
+        if !first {
+            out.push_str(", ");
         }
         if self.diag.queue_frozen {
             out.push_str("queue freeze on, ");

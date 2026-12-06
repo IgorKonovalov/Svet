@@ -15,6 +15,10 @@ fn start() -> Modes {
     };
     let mut m = Modes::new(lighting, LightingResolution::Half, 0.0).with_pan(10.0, 0.0);
     m.sky = true;
+    m.far = Some(flythrough::hud::FarRow {
+        draw: svet_render::FarDraw::March,
+        out_of_reach: false,
+    });
     m.lights
         .drop_at(true, [0.0; 3], [1.0, 0.0, 0.0], None)
         .unwrap();

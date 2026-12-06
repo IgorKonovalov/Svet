@@ -908,9 +908,6 @@ impl Run {
         gfx.frame.set_lights(&lights);
         crate::profiler::counter(crate::profiler::counters::LIGHTS, lights.len() as f64);
         gfx.apply(|s| s.light_cap = self.args.light_cap);
-        if self.args.light_hooks != svet_render::settings::LightHooks::default() {
-            gfx.frame.light_mut().set_light_hooks(self.args.light_hooks);
-        }
         let fed = scoped!(
             "entities: feed",
             crate::entities::feed(

@@ -46,12 +46,34 @@ struct FarRig {
 
 /// `world` mirrored with level 1 placed (when `levels` is 1) and drawn by `draw`.
 fn far_rig(world: &World, draw: FarDraw, levels: u8) -> Option<FarRig> {
-    let budget = 192 << 20;
+    let place = Place {
+        focus: VoxelCoord(EYE.map(|v| v as i32)),
+        levels,
+        clip_window: CLIP_WINDOW,
+        clip_records: 2048,
+        budget: 192 << 20,
+    };
+    rig_at(world, draw, &place, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9])
+}
+
+/// Where and how large the far field is placed.
+struct Place {
+    focus: VoxelCoord,
+    levels: u8,
+    clip_window: i32,
+    clip_records: u32,
+    budget: u64,
+}
+
+/// `world` mirrored with levels 1 to `place.levels` placed around `place.focus`, drawn by
+/// `draw` with the switch distances `switch`.
+fn rig_at(world: &World, draw: FarDraw, place: &Place, switch: [f32; 4]) -> Option<FarRig> {
+    let budget = place.budget;
     let (device, queue) = software_device(budget)?;
     let cfg = GpuWorldConfig {
         budget_bytes: budget,
-        clip_window: CLIP_WINDOW,
-        clip_records: 2048,
+        clip_window: place.clip_window,
+        clip_records: place.clip_records,
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
@@ -62,21 +84,14 @@ fn far_rig(world: &World, draw: FarDraw, levels: u8) -> Option<FarRig> {
     {}
     let mut enc = device.create_command_encoder(&Default::default());
     let up = gpu
-        .upload_far(
-            world,
-            VoxelCoord(EYE.map(|v| v as i32)),
-            levels,
-            (true, true),
-            4,
-            &mut enc,
-        )
+        .upload_far(world, place.focus, place.levels, (true, true), 4, &mut enc)
         .expect("the clip records fit");
     queue.submit([enc.finish()]);
     let _ = device.poll(wgpu::PollType::wait_indefinitely());
     println!("far upload: {up:?}");
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
     frame.set_resolution(svet_render::settings::LightingResolution::Full);
-    frame.set_far_field(draw, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]);
+    frame.set_far_field(draw, switch);
     Some(FarRig {
         device,
         queue,
@@ -97,8 +112,13 @@ struct Px {
 impl FarRig {
     /// The hit buffer of one frame of the eye looking +x.
     fn hits(&self) -> Vec<Px> {
+        self.hits_from(&camera_looking_x(EYE))
+    }
+
+    /// The hit buffer of one frame from `camera`.
+    fn hits_from(&self, camera: &svet_render::Camera) -> Vec<Px> {
         self.frame
-            .render(&self.gpu, &camera_looking_x(EYE), &LightSettings::at_eye());
+            .render(&self.gpu, camera, &LightSettings::at_eye());
         let pos = svet_render::debug::read_rgba32f(
             &self.device,
             &self.queue,
@@ -333,4 +353,77 @@ fn a_hit_above_the_far_normals_band_keeps_its_record_under_each_filter() {
     let moved = off.iter().zip(&plane).filter(|(a, b)| a != b).count();
     println!("the plane arm moved {moved} records from the skeleton's pose");
     assert!(moved > 0, "the plane arm moved no record");
+}
+
+/// Plan 0033 Phase 12 bar 2: the ruins' `canyon` shot (seed 1) with a small near store (the
+/// eye's chunk and one on each side, the switch to level 1 at 64 voxels) and levels 1 and 2
+/// placed around the eye over the canyon's heights. More than 1000 pixels miss with the far
+/// field off and are hits of level 1 or 2 under each draw, and of the pixels both draws hit at
+/// a level, the draws' `t` agree within one cell of the coarser level (`2^level` voxels) on at
+/// least 99 %.
+#[test]
+fn the_canyon_has_a_far_field_under_both_arms() {
+    let source = ruins::RuinsSource::standalone(1);
+    let shot = source.shot("canyon").expect("seed 1 has the canyon shot");
+    let c = shot.eye.map(|v| v.div_euclid(64));
+    let near = ChunkExtent::new(c.map(|v| v - 1), c.map(|v| v + 2));
+    let world = World::generate(near, &source, &ruins::materials());
+    let (lo, hi) = source.canyon.z_range();
+    let radius = 8;
+    for k in 1..=2u8 {
+        let span = 64 << k;
+        let cc = shot.eye.map(|v| v.div_euclid(span));
+        let extent = ChunkExtent::new(
+            [cc[0] - radius, cc[1] - radius, lo.div_euclid(span)],
+            [
+                cc[0] + radius + 1,
+                cc[1] + radius + 1,
+                (hi + ruins::MAX_HEIGHT).div_euclid(span) + 1,
+            ],
+        );
+        world.generate_clip(k, extent, MipRule::Half, &source, 4);
+    }
+    let place = Place {
+        focus: VoxelCoord(shot.eye),
+        levels: 2,
+        clip_window: 14,
+        clip_records: 8192,
+        budget: 512 << 20,
+    };
+    // Level 1 from 64 voxels (`s_1 - w_1 / 2` at a near radius of 1.5 chunks), level 2 from
+    // 768, the far limit 1800: inside each level's 8 clip chunks around the eye.
+    let switch = [64.0, 768.0, f32::MAX, 1800.0];
+    let camera = flythrough::camera_looking_at(
+        shot.eye.map(|v| v as f32 + 0.5),
+        shot.target.map(|v| v as f32 + 0.5),
+    );
+    let hits = |draw| rig_at(&world, draw, &place, switch).map(|rig| rig.hits_from(&camera));
+    let Some(off) = hits(FarDraw::Off) else {
+        return;
+    };
+    let (Some(march), Some(raster)) = (hits(FarDraw::March), hits(FarDraw::Raster)) else {
+        return;
+    };
+    for (draw, far) in [("march", &march), ("raster", &raster)] {
+        let filled = off
+            .iter()
+            .zip(far)
+            .filter(|(o, f)| !o.found && f.found && f.level >= 1)
+            .count();
+        println!("{draw}: {filled} pixels missing with the far field off hit a level");
+        assert!(filled > 1000, "{draw}: {filled} pixels");
+    }
+    let (mut both, mut agree) = (0usize, 0usize);
+    for (m, r) in march.iter().zip(&raster) {
+        if !(m.found && r.found && m.level >= 1 && r.level >= 1) {
+            continue;
+        }
+        both += 1;
+        let cell = f32::from(1u16 << m.level.max(r.level));
+        if (m.p[3] - r.p[3]).abs() <= cell {
+            agree += 1;
+        }
+    }
+    println!("the draws agree on {agree} of {both} far pixels");
+    assert!(both > 1000 && agree * 100 >= both * 99, "{agree} of {both}");
 }

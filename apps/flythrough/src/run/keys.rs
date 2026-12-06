@@ -248,6 +248,7 @@ impl Run {
             placed: !self.modes.walkers.placed.is_empty(),
             streaming: self.stream.is_some(),
             coarse: self.coarse.is_some(),
+            far: self.modes.far.is_some(),
             inert: crate::inert::Inert::of(&self.live_settings()),
         }
     }

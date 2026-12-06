@@ -74,6 +74,8 @@ pub enum Needs {
     Outdoor,
     /// A build with the frame profiler's feature (`crate::profiler::freeze`).
     Profiler,
+    /// `--far-draw march|raster`: the far field placed, its arm to switch.
+    FarField,
 }
 
 impl Needs {
@@ -93,6 +95,7 @@ impl Needs {
                 m.source.is_some_and(|s| s.starts_with("outdoor")),
                 "needs --source outdoor",
             ),
+            Self::FarField => (v.far, "needs --far-draw"),
             Self::Profiler => return crate::profiler::freeze::needs(crate::profiler::BUILT),
         };
         if ok { Ok(()) } else { Err(why) }
@@ -124,16 +127,6 @@ fn on(b: bool) -> &'static str {
 mod macros;
 mod cycle;
 pub(crate) use cycle::{next_budget, next_missing_light, next_reach};
-
-/// The menu's `look`: the next preset, its normal mode and tuning in the look. The far normal stays, so
-/// returning to face mode uses it again.
-fn next_look(m: &mut Modes, now: f64) {
-    let next = m.preset.next(m.field_surface);
-    m.look.normal_mode = next.normal_mode;
-    m.look.tuning = next.tuning;
-    m.preset = next;
-    m.show_look(&next, m.look.far_normal, now);
-}
 
 /// The queue's order in words.
 fn order_words(m: &Modes) -> String {
@@ -706,7 +699,7 @@ pub static TOGGLES: &[Toggle] = &[
         number: None,
         row: HudRow::Look,
         get: |m| format!("look {}", m.preset.name),
-        flip: next_look,
+        flip: cycle::next_look,
     },
     media!(
         "mist",
@@ -728,6 +721,7 @@ pub static TOGGLES: &[Toggle] = &[
         },
     },
     cycle::FAR_FILTER,
+    cycle::FAR_FIELD,
     // The voxels' colour layers (ADR-0090), each named on the look row while on.
     color!("voxel color", hud::color_words, |m| {
         m.color = hud::next_color(m.color)

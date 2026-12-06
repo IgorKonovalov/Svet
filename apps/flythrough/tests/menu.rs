@@ -637,6 +637,7 @@ fn full_view() -> RunView {
         castle: true,
         model: true,
         coarse: true,
+        far: true,
         ..RunView::default()
     }
 }

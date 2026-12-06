@@ -989,6 +989,13 @@ impl Args {
         m.dump_black = self.outdoor.dump_black;
         m.vines = self.mode.is_outdoor() && self.outdoor.vines;
         m.light_cap = self.light_cap;
+        // `--light-hooks` seeds the hooks the frame takes each frame (the menu's key jitter and
+        // stair rules flip two of them).
+        m.diag.hooks = self.light_hooks;
+        m.far = (self.far_draw != svet_render::FarDraw::Off).then_some(hud::FarRow {
+            draw: self.far_draw,
+            out_of_reach: false,
+        });
         m.profile = self.profile_row(&self.render_settings(), &[]);
         m.set_auto(self.light.adaptation, self.start_auto());
         m.show_look(&self.look.preset, self.look.preset.far_normal, now_ms);

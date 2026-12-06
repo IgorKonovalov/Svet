@@ -642,3 +642,23 @@ fn the_diagnosis_switches_name_their_mode_in_the_banner() {
     assert_eq!(m.diag, start.diag);
     assert_eq!(m.lighting, start.lighting);
 }
+
+/// `--light-hooks` seeds the hooks the frame takes from the modes each frame, and the line
+/// names the set ones in the flag's words: `light hooks farface+specklefull`; none, no words.
+#[test]
+fn the_light_hooks_flag_seeds_the_modes_and_the_line_names_them() {
+    let parse = |a: &[&str]| crate::cli::parse_args_from(crate::test_support::argv(a));
+    let none = parse(&[]).expect("parses").start_modes(0.0);
+    let mut words = String::new();
+    none.write_diag(&mut words);
+    assert!(!words.contains("light hooks"), "{words}");
+    let a = parse(&["--light-hooks", "specklefull,farface"]).expect("parses");
+    let m = a.start_modes(0.0);
+    assert!(m.diag.hooks.speckle_full && m.diag.hooks.far_face);
+    let mut words = String::new();
+    m.write_diag(&mut words);
+    assert!(
+        words.contains("light hooks farface+specklefull, "),
+        "{words}"
+    );
+}

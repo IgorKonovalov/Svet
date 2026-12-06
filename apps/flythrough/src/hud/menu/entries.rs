@@ -183,6 +183,7 @@ pub fn keys_text(args: &crate::cli::Args) -> String {
         placed: false,
         streaming,
         coarse: !streaming,
+        far: m.far.is_some(),
         inert: crate::inert::Inert::default(),
     };
     let mut out = String::new();

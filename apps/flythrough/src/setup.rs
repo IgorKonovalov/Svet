@@ -13,6 +13,7 @@ use crate::now;
 use crate::outdoor::OutdoorSource;
 use crate::outdoor::vines::vined;
 use crate::pad::Pad;
+use crate::run::far::Z_VOXELS;
 use crate::run::hud_lines::look_line;
 use crate::showcase::{SHOWCASE_CHUNKS, Shot, ShowcaseSource};
 use std::path::Path;
@@ -472,7 +473,11 @@ fn ruins_world(args: &Args) -> (VoxelCoord, Pending) {
         args.residency.r_lod,
     );
     println!("{}", crate::hud::mirror_sync_row(args.sync_time));
-    let streamer = Streamer::new(Arc::new(source), cfg);
+    // The far field's heights: the canyon's ground, water and structures (`Canyon::z_range`
+    // and `ruins::MAX_HEIGHT` over it, as the source's coarse path bounds them).
+    let (lo, hi) = source.canyon.z_range();
+    let z = [i64::from(lo), i64::from(hi) + i64::from(ruins::MAX_HEIGHT)];
+    let streamer = far_streamer(&world, source, args, (spawn, z), cfg);
     (
         spawn,
         Pending::Stream(Box::new(start_streaming(
@@ -817,9 +822,15 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
     let vines = args.outdoor.vines();
     let streamer = if trees == crate::trees::TreeDensity::None {
         if vines {
-            far_streamer(&world, vined(hills, args.seed), args, spawn, cfg)
+            far_streamer(
+                &world,
+                vined(hills, args.seed),
+                args,
+                (spawn, Z_VOXELS),
+                cfg,
+            )
         } else {
-            far_streamer(&world, hills, args, spawn, cfg)
+            far_streamer(&world, hills, args, (spawn, Z_VOXELS), cfg)
         }
     } else {
         let forest = match args.outdoor.tree_form() {
@@ -835,9 +846,15 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
             ),
         };
         if vines {
-            far_streamer(&world, vined(forest, args.seed), args, spawn, cfg)
+            far_streamer(
+                &world,
+                vined(forest, args.seed),
+                args,
+                (spawn, Z_VOXELS),
+                cfg,
+            )
         } else {
-            far_streamer(&world, forest, args, spawn, cfg)
+            far_streamer(&world, forest, args, (spawn, Z_VOXELS), cfg)
         }
     };
     (
@@ -849,20 +866,24 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
 }
 
 /// `source` streamed under `cfg`, with the far field's clip levels generated into `world`
-/// around `spawn` first under `--far-draw` (`run::far::generate_far`).
+/// around `spawn` over the voxel heights `z` first under `--far-draw`
+/// (`run::far::generate_far`).
 fn far_streamer<S: svet_world::WorldSource + Send + Sync + 'static>(
     world: &World,
     source: S,
     args: &Args,
-    spawn: VoxelCoord,
+    (spawn, z): (VoxelCoord, [i64; 2]),
     cfg: StreamConfig,
 ) -> Streamer {
     if args.far_draw != svet_render::FarDraw::Off {
         crate::run::far::generate_far(
             world,
             &source,
-            spawn,
-            crate::run::far::far_levels(args.profile),
+            (spawn, z),
+            (
+                crate::run::far::far_levels(args.profile),
+                args.residency.r_full,
+            ),
             cfg.workers,
         );
     }
