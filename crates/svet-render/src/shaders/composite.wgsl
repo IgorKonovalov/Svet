@@ -198,6 +198,108 @@ fn downsample(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(down_info_out, vec2<i32>(gid.xy), textureLoad(down_info_in, src, 0));
 }
 
+// Bindings, group 3 of `far_filter` (`LookSettings::far_filter`, Plan 0033 brief 11d), which
+// runs after the hit pass with the pass's record written to `filt_info_in` and writes the
+// frame's record: every texel copied, a face-mode world hit's normal filtered under the far
+// normal's band.
+@group(3) @binding(4) var filt_pos_in: texture_2d<f32>;
+@group(3) @binding(5) var filt_info_in: texture_2d<u32>;
+@group(3) @binding(6) var filt_info_out: texture_storage_2d<rgba16uint, write>;
+
+// A neighbour lies at a like depth when its `t` is within this share of the pixel's own `t` per
+// pixel of offset: a surface up to about 88 degrees from the view at 1080p passes, a
+// silhouette's step to the ground behind it does not.
+const FAR_FILTER_DEPTH: f32 = 0.03;
+
+// The plane arm: the least-squares plane `p = c + a u + b v` through the hit positions of the
+// pixels within 2 of `px` (offsets `u`, `v`) that are world hits at a like depth, its normal
+// `a x b` turned toward the eye; zero where fewer than 6 hits or a degenerate fit.
+fn plane_normal(px: vec2<i32>, mid: vec4<f32>, eye: vec3<f32>) -> vec3<f32> {
+    let size = vec2<i32>(params.size);
+    var k = 0.0;
+    var su = 0.0;
+    var sv = 0.0;
+    var suu = 0.0;
+    var svv = 0.0;
+    var suv = 0.0;
+    var sp = vec3<f32>(0.0);
+    var sup = vec3<f32>(0.0);
+    var svp = vec3<f32>(0.0);
+    for (var dy = -2; dy <= 2; dy++) {
+        for (var dx = -2; dx <= 2; dx++) {
+            let q = px + vec2<i32>(dx, dy);
+            if (any(q < vec2<i32>(0)) || any(q >= size)) {
+                continue;
+            }
+            let f = textureLoad(filt_info_in, q, 0).w;
+            if ((f & HIT_FOUND) == 0u || (f & (HIT_ENTITY | HIT_FIELD)) != 0u) {
+                continue;
+            }
+            let p = textureLoad(filt_pos_in, q, 0);
+            let r = f32(max(abs(dx), abs(dy)));
+            if (abs(p.w - mid.w) > FAR_FILTER_DEPTH * mid.w * r) {
+                continue;
+            }
+            let u = f32(dx);
+            let v = f32(dy);
+            let d = p.xyz - mid.xyz;
+            k += 1.0;
+            su += u;
+            sv += v;
+            suu += u * u;
+            svv += v * v;
+            suv += u * v;
+            sp += d;
+            sup += u * d;
+            svp += v * d;
+        }
+    }
+    if (k < 6.0) {
+        return vec3<f32>(0.0);
+    }
+    let cuu = suu - su * su / k;
+    let cvv = svv - sv * sv / k;
+    let cuv = suv - su * sv / k;
+    let cup = sup - su * sp / k;
+    let cvp = svp - sv * sp / k;
+    if (cuu * cvv - cuv * cuv < 1e-3) {
+        return vec3<f32>(0.0);
+    }
+    // The slopes times the determinant, which is positive: the cross product keeps its sense.
+    let a = cvv * cup - cuv * cvp;
+    let b = cuu * cvp - cuv * cup;
+    let m = cross(a, b);
+    let l = length(m);
+    if (!(l > 0.0)) {
+        return vec3<f32>(0.0);
+    }
+    let out = m / l;
+    return select(out, -out, dot(out, eye - mid.xyz) < 0.0);
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn far_filter(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= params.size.x || gid.y >= params.size.y) {
+        return;
+    }
+    let px = vec2<i32>(gid.xy);
+    var info = textureLoad(filt_info_in, px, 0);
+    let f = info.w;
+    if ((f & HIT_FOUND) != 0u && (f & (HIT_ENTITY | HIT_FIELD)) == 0u) {
+        let pos = textureLoad(filt_pos_in, px, 0);
+        let view = params.views[view_of(gid.xy)];
+        let w = far_normal_weight(view, pos.w);
+        if (w > 0.0) {
+            let g = plane_normal(px, pos, view.origin);
+            if (any(g != vec3<f32>(0.0))) {
+                let n = octa16_decode(info.xy);
+                info = vec4<u32>(octa16_encode(normalize(mix(n, g, w))), info.zw);
+            }
+        }
+    }
+    textureStore(filt_info_out, px, info);
+}
+
 // The ACES filmic curve fitted by Narkowicz (2015), per channel, clamped to [0, 1].
 fn aces(x: vec3<f32>) -> vec3<f32> {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));

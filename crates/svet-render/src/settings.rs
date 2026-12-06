@@ -487,6 +487,7 @@ impl RenderSettings {
         ("look.cutaway", Live),
         ("look.tuning.face_mix", Live),
         ("look.far_normal", Live),
+        ("look.far_filter", Live),
         ("color.speckle", Live),
         ("color.drift", Live),
         ("color.drift_cell_m", Live),
@@ -776,6 +777,11 @@ impl RenderSettings {
             "look.cutaway" => flip(&mut s.look.cutaway),
             "look.tuning.face_mix" => s.look.tuning.face_mix = 0.5 - s.look.tuning.face_mix,
             "look.far_normal" => s.look.far_normal = s.look.far_normal.map(|v| v + 1.0),
+            "look.far_filter" => other(
+                &mut s.look.far_filter,
+                crate::frame::FarFilter::Off,
+                crate::frame::FarFilter::Plane,
+            ),
             "color.speckle" => flip(&mut s.color.speckle),
             "color.drift" => flip(&mut s.color.drift),
             "color.drift_cell_m" => s.color.drift_cell_m += 8.0,
@@ -785,13 +791,7 @@ impl RenderSettings {
             "color.grain_px" => s.color.grain_px = s.color.grain_px.map(|v| v + 4.0),
             "color.grain_cells" => s.color.grain_cells += 1,
             "lod.r_full" => s.lod.r_full += 1,
-            "lod.forced_level" => {
-                s.lod.forced_level = if s.lod.forced_level.is_some() {
-                    None
-                } else {
-                    Some(1)
-                }
-            }
+            "lod.forced_level" => s.lod.forced_level = s.lod.forced_level.xor(Some(1)),
             "lighting_resolution" => other(
                 &mut s.lighting_resolution,
                 LightingResolution::Full,

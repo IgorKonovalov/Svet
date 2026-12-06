@@ -107,7 +107,9 @@ row showing the new value.
 | debug | `U` | `mirror pack`: workers (the default) or inline (`--mirror-pack`); the mirror uses or drops the images that arrive from the next sync, the workers follow from their next chunk |
 
 Everything else is an entry of the menu (`Tab`) with no key: the dig radius (`moving`), the
-look presets and far normal, the `bloom` row (`bloom: 3` on the look row; `Enter` steps off, 3,
+look presets and far normal, the `far filter` row (look page; `Enter` steps `off` and `plane`,
+the far normal's filter of Plan 0033 brief 11d, named on the look row while on and in the
+banner after a step), the `bloom` row (`bloom: 3` on the look row; `Enter` steps off, 3,
 5, and the notice says `render settings: bloom: 5`), with a sky set the `aerial` row (lighting page; `Enter` steps on and off, the entry reading `haze x1000 at 0.99` with the share the sun leaves the haze, the lighting row `aerial off`) and the `mist` row (look page; `Enter` steps dawn and off, the entry reading `mist dawn 30/km 8 m at 0.99`, the lighting row `mist off`), the `voxel color` row (the voxels' colour layers on, `colour: off` or the layers joined by
 ` + `, as `colour: speckle + drift 48 m + ramp + grain`; `Enter` steps off, speckle, drift,
 ramp, speckle + drift, all three, keeping the grain and the octave), the `speckle amount` row

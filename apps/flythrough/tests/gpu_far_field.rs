@@ -288,3 +288,49 @@ fn a_still_camera_gets_the_same_far_hits_every_frame() {
         );
     }
 }
+
+/// Plan 0033 brief 11d: `LookSettings::far_filter` leaves a hit above the far normal's band
+/// alone. Under the band `[4, 8]`, from 5 voxels over the ground looking down (every hit within
+/// 9 voxels, so a voxel spans more than 14 pixels), the plane arm's hit records and its normals
+/// view are bit-equal to the filter off's. From the skeleton's pose (level 1 past 96 voxels,
+/// where a voxel spans under a pixel) the arm moves some record, so it ran.
+#[test]
+fn a_hit_above_the_far_normals_band_keeps_its_record_under_each_filter() {
+    use svet_render::settings::{FarFilter, LookSettings, ViewMode};
+    let world = far_world();
+    let Some(mut rig) = far_rig(&world, FarDraw::March, 1) else {
+        return;
+    };
+    let down = svet_render::Camera {
+        pitch: -1.5,
+        ..camera_looking_x([EYE[0], EYE[1], 5.5])
+    };
+    let mut shot = |filter: FarFilter, camera: &svet_render::Camera| {
+        rig.frame.set_look(LookSettings {
+            view: ViewMode::Normals,
+            far_normal: LookSettings::DEFAULT_FAR_NORMAL,
+            far_filter: filter,
+            ..LookSettings::default()
+        });
+        rig.frame.render(&rig.gpu, camera, &LightSettings::at_eye());
+        let info = svet_render::debug::read_rgba16u(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::hit_records(&rig.frame),
+        );
+        (info, rig.frame.read_rgba8())
+    };
+    let off = shot(FarFilter::Off, &down);
+    assert!(off.0.iter().all(|r| r[3] & 1 != 0), "every pixel hits");
+    for filter in FarFilter::ALL {
+        let (info, img) = shot(filter, &down);
+        assert!(info == off.0, "{filter:?}: the records differ");
+        assert!(img == off.1, "{filter:?}: the normals view differs");
+    }
+    let far = camera_looking_x(EYE);
+    let off = shot(FarFilter::Off, &far).0;
+    let plane = shot(FarFilter::Plane, &far).0;
+    let moved = off.iter().zip(&plane).filter(|(a, b)| a != b).count();
+    println!("the plane arm moved {moved} records from the skeleton's pose");
+    assert!(moved > 0, "the plane arm moved no record");
+}

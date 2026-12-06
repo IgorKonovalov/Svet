@@ -530,6 +530,10 @@ pub struct LookSettings {
     /// normal, a smoothstep between. `hi <= lo` (`[0.0, 0.0]`) is off: the face normal, with no
     /// neighbour read. The shadow ray keeps the face normal. No other normal mode reads it.
     pub far_normal: [f32; 2],
+    /// A filter of face mode's shading normal under the far normal's band (Plan 0033 brief
+    /// 11d): blended in by the far normal's weight, so a hit whose voxel spans `hi` pixels or
+    /// more keeps its record. Off by default and in every profile.
+    pub far_filter: FarFilter,
 }
 
 impl Default for LookSettings {
@@ -541,9 +545,29 @@ impl Default for LookSettings {
             cutaway: false,
             tuning: SurfaceTuning::default(),
             far_normal: [0.0; 2],
+            far_filter: FarFilter::Off,
         }
     }
 }
+
+/// [`LookSettings::far_filter`]: how a face-mode hit's normal under the far normal's band is
+/// filtered over what lies under its pixel, after the hit pass and before every pass that reads
+/// the record.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FarFilter {
+    /// The record's normal as the hit pass wrote it.
+    #[default]
+    Off,
+    /// The normal of the plane fitted by least squares through the hit positions within 2
+    /// pixels at a like depth (`composite.wgsl`'s `far_filter`): window and clip hits alike,
+    /// under either far draw.
+    Plane,
+}
+
+named_enum!(FarFilter {
+    Off => "off",
+    Plane => "plane",
+});
 
 impl LookSettings {
     /// The look's bits of `Params::flags`.

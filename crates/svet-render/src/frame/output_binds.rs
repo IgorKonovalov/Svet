@@ -1,5 +1,5 @@
-//! The encode's filter and output bind groups: the a-trous passes', the composite's and the
-//! gradient's.
+//! The encode's filter and output bind groups: the far filter's, the a-trous passes', the
+//! composite's and the gradient's.
 
 use super::*;
 
@@ -11,6 +11,28 @@ pub(super) struct OutputBinds<'a> {
 }
 
 impl Frame {
+    /// The hit pass's record target and the far filter's group: under
+    /// `LookSettings::far_filter` in face mode the hit pass writes the unfiltered record and the
+    /// filter writes `hit_info`; otherwise the hit pass writes `hit_info` and no filter runs.
+    pub(super) fn far_filter_bind(&self) -> (&wgpu::Texture, Option<wgpu::BindGroup>) {
+        let (t, c, look) = (&self.targets, self.cur, &self.state.look);
+        if look.far_filter == FarFilter::Off || look.normal_mode != NormalMode::Face {
+            return (&t.hit_info[c], None);
+        }
+        let rec = t.raw_info(&self.device);
+        let bind = self.binds.io_at(
+            &self.device,
+            self.pipes.layout(P_FAR_FILTER),
+            &[4, 5, 6],
+            &[
+                Res::Tex(&t.hit_pos[c]),
+                Res::Tex(rec),
+                Res::Tex(&t.hit_info[c]),
+            ],
+        );
+        (rec, Some(bind))
+    }
+
     /// The filter's bind groups: whether it runs, the variance pass's and each a-trous
     /// iteration's.
     pub(super) fn filter_binds(&self) -> (bool, wgpu::BindGroup, Vec<wgpu::BindGroup>) {

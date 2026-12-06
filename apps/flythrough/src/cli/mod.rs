@@ -1130,6 +1130,7 @@ impl Args {
             cutaway: false,
             tuning: self.look.preset.tuning,
             far_normal: self.look.preset.far_normal,
+            far_filter: svet_render::settings::FarFilter::Off,
         }
     }
 }

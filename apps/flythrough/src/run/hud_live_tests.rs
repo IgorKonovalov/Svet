@@ -26,6 +26,7 @@ const NO_FLAG: &[(&str, &str)] = &[
     ),
     ("lighting.key_step", "the library's default"),
     ("look.cutaway", "a key's, off at the start"),
+    ("look.far_filter", "a menu entry's, off at the start"),
     ("lod.r_full", "follows build.residency's full radius"),
     ("lod.forced_level", "none in the fly-through"),
     ("fsr2.reactive_translucent", "FSR 2's default"),

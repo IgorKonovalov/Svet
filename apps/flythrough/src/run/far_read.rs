@@ -28,6 +28,8 @@ pub(crate) enum FarRead {
     Residual(u32),
     /// The split reading over [`NORMALS`]: the shading normals' levers and their controls.
     Normals(u32),
+    /// `LookSettings::far_filter` at `plane` from the frame on, nothing read: a timed run's arm.
+    Plane(u32),
 }
 
 impl FarRead {
@@ -42,6 +44,7 @@ impl FarRead {
             "split" => Some(Self::Split(from)),
             "residual" => Some(Self::Residual(from)),
             "normals" => Some(Self::Normals(from)),
+            "plane" => Some(Self::Plane(from)),
             _ => None,
         }
     }
@@ -53,7 +56,8 @@ impl FarRead {
             | Self::Steps(f)
             | Self::Split(f)
             | Self::Residual(f)
-            | Self::Normals(f) => f,
+            | Self::Normals(f)
+            | Self::Plane(f) => f,
         }
     }
 }
@@ -62,13 +66,13 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|agree|steps|split|residual|normals,FROM",
+        "still|agree|steps|split|residual|normals|plane,FROM",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
-            p.args.far_read = Some(
-                FarRead::parse(v.text)
-                    .ok_or_else(|| v.takes("still|agree|steps|split|residual|normals,FROM"))?,
-            );
+            p.args.far_read =
+                Some(FarRead::parse(v.text).ok_or_else(|| {
+                    v.takes("still|agree|steps|split|residual|normals|plane,FROM")
+                })?);
             Ok(())
         },
     )
@@ -178,6 +182,12 @@ impl Run {
         }
         if let FarRead::Normals(from) = read {
             self.split_step(gpu, frame - from, &NORMALS);
+            return;
+        }
+        if let FarRead::Plane(from) = read {
+            if frame == from {
+                self.modes.look.far_filter = svet_render::settings::FarFilter::Plane;
+            }
             return;
         }
         let (device, queue) = (&gpu.device, &gpu.queue);
@@ -302,7 +312,7 @@ impl Run {
                     f.set_far_field(other, switch_t(self.args.residency.r_full, levels));
                 }
             }
-            FarRead::Split(_) | FarRead::Residual(_) | FarRead::Normals(_) => {}
+            FarRead::Split(_) | FarRead::Residual(_) | FarRead::Normals(_) | FarRead::Plane(_) => {}
             FarRead::Steps(from) => {
                 let layers =
                     svet_render::debug::read_rgba16f(device, queue, svet_render::debug::layers(f));
@@ -360,6 +370,8 @@ enum Source {
     /// [`Source::Shading`] with FSR 2's jitter at Floor's phase count (18, scale 1.5's) at
     /// the frame's own scale.
     Phases,
+    /// `LookSettings::far_filter` at `plane` (Plan 0033 brief 11d).
+    Plane,
 }
 
 const SOURCES: [Source; 11] = [
@@ -399,6 +411,7 @@ impl Source {
             Self::Exposure => "exposure",
             Self::Rest => "rest",
             Self::Phases => "phases",
+            Self::Plane => "plane",
         }
     }
 
@@ -471,6 +484,9 @@ impl Source {
         if self == Self::NearFace {
             s.look.far_normal = [0.0, 0.0];
         }
+        if self == Self::Plane {
+            s.look.far_filter = svet_render::settings::FarFilter::Plane;
+        }
         (s, h)
     }
 }
@@ -489,10 +505,12 @@ const RESIDUAL: [Source; 9] = [
     Source::Phases,
 ];
 
-/// The normals reading's sources: the control, the window's face normal (its 27-count
-/// gradient's control), the clip normal off, and the jitter and the upscaler for scale.
-const NORMALS: [Source; 5] = [
+/// The normals reading's sources: the control, the far filter's plane arm, the window's face
+/// normal (its 27-count gradient's control), the clip normal off, and the jitter and the
+/// upscaler for scale.
+const NORMALS: [Source; 6] = [
     Source::Base,
+    Source::Plane,
     Source::NearFace,
     Source::Face,
     Source::Jitter,
@@ -553,7 +571,10 @@ impl Run {
             let source = sources[b as usize % sources.len()];
             let split = self.far_reading.split.as_mut().expect("split started");
             println!("{}", split_line(split, draw, source));
-            if matches!(source, Source::Base | Source::Face | Source::NearFace) {
+            if matches!(
+                source,
+                Source::Base | Source::Face | Source::NearFace | Source::Plane
+            ) {
                 split_images(split, draw, source);
             }
             split.changes.clear();
