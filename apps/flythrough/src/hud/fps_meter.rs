@@ -2,8 +2,8 @@
 //! `62 fps  max 21.4 ms  avg 58 fps`, the frames per second over the last second, the longest
 //! frame over the last 5 s and the frames per second over the last 30 s. It reads the run's
 //! wall frame times (present to present), newest first; it holds no clock and no ring of its
-//! own. It draws through an overlay of its own at [`METER_SCALE`], its grid's origin one cell
-//! in from the corner ([`origin`]), white over the scene with the glyphs' shadow and no
+//! own. It draws through an overlay of its own at [`METER_SCALE`], its one row on the bottom
+//! cell row, a cell in from the left edge ([`origin`]), white over the scene with the glyphs' shadow and no
 //! backdrop. A headless run never steps it and draws no meter.
 
 use std::fmt::Write as _;
@@ -17,8 +17,9 @@ pub const AVG_WINDOW_MS: f64 = 30_000.0;
 /// How often the meter's words are remade, in milliseconds of wall time: a figure that
 /// changed every frame could not be read.
 pub const METER_EVERY_MS: f64 = 250.0;
-/// Target pixels per glyph pixel of the meter's overlay: half the stats HUD's.
-pub const METER_SCALE: u32 = 1;
+/// Target pixels per glyph pixel of the meter's overlay: the stats HUD's. The overlay's
+/// scale is a whole number, so 1 (the smaller step) was too small to read.
+pub const METER_SCALE: u32 = 2;
 
 /// The meter's three figures.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -102,12 +103,12 @@ impl CornerMeter {
 }
 
 /// The target pixel the meter's one row starts at in a `size` target: one cell of
-/// [`METER_SCALE`] in from the left edge and from the bottom edge, below the stats HUD's
-/// strip (which ends a stats cell above the bottom). The top-left on a target under two
-/// cells tall.
+/// [`METER_SCALE`] in from the left edge, on the bottom cell row, under the stats HUD's
+/// strip (which ends a stats cell above the bottom). The top-left on a target under a cell
+/// tall.
 pub fn origin(size: [u32; 2]) -> [u32; 2] {
     let cell = 8 * METER_SCALE;
-    [cell, size[1].saturating_sub(2 * cell)]
+    [cell, size[1].saturating_sub(cell)]
 }
 
 #[cfg(test)]
@@ -177,9 +178,9 @@ mod tests {
     }
 
     #[test]
-    fn the_meter_sits_one_cell_in_from_the_bottom_left() {
-        assert_eq!(origin([1920, 1080]), [8, 1064]);
-        assert_eq!(origin([2530, 1378]), [8, 1362]);
-        assert_eq!(origin([64, 10]), [8, 0]);
+    fn the_meter_sits_on_the_bottom_row_a_cell_in() {
+        assert_eq!(origin([1920, 1080]), [16, 1064]);
+        assert_eq!(origin([2530, 1378]), [16, 1362]);
+        assert_eq!(origin([64, 10]), [16, 0]);
     }
 }

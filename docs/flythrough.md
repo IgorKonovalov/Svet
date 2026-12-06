@@ -22,8 +22,8 @@ A window always shows the frame meter in its bottom-left corner, over the stats 
 banner and the menu alike: `62 fps  max 21.4 ms  avg 58 fps`, the frames per second over the
 last 1 s, the longest frame over the last 5 s and the frames per second over the last 30 s, all
 from the wall time between presents and remade four times a second. It is one row of white
-text at glyph scale 1 (half the stats overlay's), one cell in from the corner under the stats'
-strip, drawn over the scene with the glyphs' drop shadow and no backdrop. A `--headless` run
+text at the stats overlay's glyph scale (2), on the bottom row a cell in from the left edge,
+under the stats' strip, drawn over the scene with the glyphs' drop shadow and no backdrop. A `--headless` run
 draws no meter, so no still, golden or README image shows it.
 
 ## Keys
