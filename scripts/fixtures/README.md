@@ -295,12 +295,12 @@ holds the counted sources at the repository's paths and its own `scripts/budgets
 | Case | Seeded as | Expected |
 |------|-----------|----------|
 | a count over its cap | five flags (`--one`, `--two` with the alias `--deux`, `--three` with its names on the next line, `--four` and `--five` through two functions' `NAMES` consts in one file) against a cap of 3 | `flythrough flags -> 5, over its cap of 3` |
-| a crate with no budget | `crates/seeded-new/src/lib.rs`, one code line | `code lines: crates/seeded-new -> 1, no budget in scripts/budgets.json: add one` |
+| a count with no budget | three `RenderSettings::FIELDS` rows, no `render settings rows` budget | `render settings rows -> 3, no budget in scripts/budgets.json: add one` |
 | a raise without its note | `AutoExposure fields` at base 1, cap 2, no `raised` | `AutoExposure fields -> cap 2 over its base 1 without a "raised": ... note` |
-| a budget for nothing | `code lines: crates/svet-gone` | `code lines: crates/svet-gone -> budget for nothing the gate counts: remove it` |
+| a budget for nothing | `WGSL code lines`, a line cap the gate no longer counts | `WGSL code lines -> budget for nothing the gate counts: remove it` |
 | a raise with its note | `Lighting fields` at base 2, cap 3, `raised` dated with a reason and a name; three fields, one private and one `pub(crate)` | not reported |
 | rows that are not flags | a refused row, a row inside `#[cfg(test)]`, a row in `cli/tests.rs` | not counted |
-| a count at its cap | five WGSL code lines among comments and blank lines, cap 5 | not reported |
+| a count at its cap | `Lighting fields`, three against its raised cap of 3 | not reported |
 
 `node --test scripts/check-budgets.test.mjs` asserts every count and finding, and floors on the
 repository's own counts.
