@@ -86,7 +86,8 @@
 // pair's g (`key_mean`): over the direct part's history age capped at `key_history`, reset
 // where the direct part's history resets (no accepted taps, an edit box, a fresh pixel) and on
 // the sky-change bit, but not on a change of the list of lights; no clamp (the term is
-// bounded). It joins the direct part at the direct part's blend weight. Under
+// bounded); at a far record (level over 0) the frame's centre-ray sample, no mean. It joins the
+// direct part at the direct part's blend weight. Under
 // LIGHTING_KEY_BAKED (ADR-0079) a cube face's far estimate is the store's fresh baked key
 // visibility (`store_key_visibility`: bilinear over the 2 x 2 cells, mixed over the shading
 // normal's directions as the smoothed sky term; never under LIGHTING_KEY_COLUMN), else the
@@ -815,7 +816,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // The light's ramp past level 1's start (`light_ramp_far`): a far record at weight `wr` < 1
     // shows the far estimate's sky term and key at `wr` and the store's light at `1 - wr`, each
     // where the store answers. The far parts keep their histories: the sky term downstream
-    // (`sky_pair_term`'s callers), the key's shown value after its mean. The store's parts
+    // (`sky_pair_term`'s callers), the key the frame's sample. The store's parts
     // (`ramp_store`) are the stored part, written whole each frame and passed around the filter
     // (the moments' w 1), as inside `s`: no history carries them across the turn at `s`.
     let wr = light_ramp_far(rec);
@@ -987,9 +988,14 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             // history, so a store face's light reprojected onto it when it turned far is not held.
             let e_new = select(e_fallback, sample.xyz, stored || rec.level > 0u);
             accum = vec4<f32>(e_new, 0.0);
-            acc_direct = mix(hd, direct, a);
+            // Under `Lighting::light_history_far` alone (`Params::history` bit 2) the direct part
+            // keeps no history, as at every nearer pixel: it is the key (the horizon or a far
+            // record's centre ray, functions of the hit) and a light's, and a blend would carry
+            // only what slid under the camera. The pair, the moments and the age keep theirs.
+            let a_d = select(a, 1.0, (params.history & 4u) != 0u);
+            acc_direct = mix(hd, direct, a_d);
             moments = mix(m.xy, vec2<f32>(l, l * l), a_moments);
-            a_direct = a;
+            a_direct = a_d;
             a_mom = a_moments;
             m_hist = m.xy;
         }
@@ -1108,9 +1114,11 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
         } else if (key_cast) {
             // Under the far estimate every mean is seeded (the horizon always answers), so the
-            // seed's weight holds from the reset on.
+            // seed's weight holds from the reset on. A far record (level over 0) shows this
+            // frame's sample, its ray the disc's centre's (`key_visibility`), and its slot holds
+            // the sample: a mean there lags a cast shadow's edge its hit slides across.
             let seed = select(-1.0, max(k_far, 0.0), far_on);
-            pair.y = key_mean(vis.y, g.x, age, reset, seed);
+            pair.y = select(key_mean(vis.y, g.x, age, reset, seed), vis.y, rec.level > 0u);
             k = pair.y;
             if (k_far >= 0.0 && w > 0.0) {
                 let step = (params.lighting & LIGHTING_KEY_STEP) != 0u;

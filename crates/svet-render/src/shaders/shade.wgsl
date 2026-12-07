@@ -293,7 +293,7 @@ fn shade_px(gid: vec3<u32>) {
                     }
                 }
             } else {
-                var kv = key_visibility(rec.p, n, ns, gid.xy, key_approach_at(rec));
+                var kv = key_visibility(rec.p, n, ns, gid.xy, key_approach_at(rec), rec.level > 0u);
                 // The reading hook (LightHooks::far_lit): a clip level's hit is lit.
                 if (kv >= 0.0 && rec.level > 0u
                     && (params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u) {

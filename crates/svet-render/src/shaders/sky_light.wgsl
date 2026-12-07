@@ -67,11 +67,12 @@ fn key_ray_len() -> f32 {
 // through SHADOW_ABSORB materials, else 0; -1 where no key light falls on the face (none set, it
 // faces away, or LIGHTING_HOOK_KEY_OFF). Under `approach` (`key_approach_at`) the ray runs toward
 // the disc's centre and the visibility is its closest-approach visibility (walk.wgsl's
-// `approach_on`) times its transmittance; under LIGHTING_HOOK_KEY_NO_JITTER (a reading hook) the
-// one ray runs toward the disc's centre. The temporal pass keeps its running mean in the
-// visibility pair's g and lights the face by `key_light_at` times that mean (ADR-0070's pair,
-// ADR-0027's ray).
-fn key_visibility(p: vec3<f32>, n: vec3<f32>, ns: vec3<f32>, px: vec2<u32>, approach: bool) -> f32 {
+// `approach_on`) times its transmittance; under `center` (a far record, whose sample the temporal
+// pass shows with no mean: no random number, the sample a function of the hit) or
+// LIGHTING_HOOK_KEY_NO_JITTER (a reading hook) the one ray runs toward the disc's centre. Elsewhere
+// the temporal pass keeps its running mean in the visibility pair's g and lights the face by
+// `key_light_at` times that mean (ADR-0070's pair, ADR-0027's ray).
+fn key_visibility(p: vec3<f32>, n: vec3<f32>, ns: vec3<f32>, px: vec2<u32>, approach: bool, center: bool) -> f32 {
     let k = key_light_at(p, n);
     if (all(k <= vec3<f32>(0.0)) || (params.lighting & LIGHTING_HOOK_KEY_OFF) != 0u) {
         return -1.0;
@@ -85,7 +86,7 @@ fn key_visibility(p: vec3<f32>, n: vec3<f32>, ns: vec3<f32>, px: vec2<u32>, appr
         return select(clamp(approach_min, 0.0, 1.0) * exp(-absorb_tau), 0.0, hit);
     }
     var d = disc_direction(sky.key_dir, sky.key_radius, rand(px, KEY_DIM), rand(px, KEY_DIM + 1u));
-    if ((params.lighting & LIGHTING_HOOK_KEY_NO_JITTER) != 0u) {
+    if (center || (params.lighting & LIGHTING_HOOK_KEY_NO_JITTER) != 0u) {
         d = sky.key_dir;
     }
     if (sky_shadowed(sky_origin(p, ns), d, key_ray_len())) {
