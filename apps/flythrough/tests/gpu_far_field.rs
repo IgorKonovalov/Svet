@@ -3,7 +3,8 @@
 //! face with it on, the ground splits by distance into the near level and level 1, and a clip
 //! hit reads no baked store and draws no emissive sample. Under the far light history a far face
 //! at rest keeps the picture of its first frames, and a far record past level 1's start keeps no
-//! light from a pass that brought it inside as a store face.
+//! light from a pass that brought it inside as a store face; over the ramp past it the store's
+//! light is the accumulated part, and no sun leaks into cast shadow where the seam passes.
 
 mod support;
 
@@ -352,22 +353,38 @@ fn the_canyon_has_a_far_field() {
 }
 
 /// The 1-in-4 slope's rock, under `4 z < x`, with a box over x 600..650, y -40..40, z 0..250
-/// standing out of it; its coarse path the near chunks' mips (`MipRule::Half` on level 1).
-struct Slope;
+/// standing out of it, and with `wall` the [`WALL`] up-sun of [`on_patch`]; its coarse path
+/// the near chunks' mips (`MipRule::Half` on level 1).
+#[derive(Clone, Copy)]
+struct Slope {
+    wall: bool,
+}
+
+/// [`Slope`] without the wall.
+const SLOPE: Slope = Slope { wall: false };
+
+/// The wall of [`Slope`]'s `wall`, min and max exclusive: from x 232 to the near chunks' end,
+/// 128 wide across the patch, to z 120. Under a sun 45 degrees up from +x its shadow covers
+/// [`on_patch`] (the ray from x 180 on the slope passes x 232 at z 97). It is 24 voxels thick:
+/// the column horizon's coarse march (`key_horizon.wgsl`) steps over an 8-voxel wall at some
+/// of the patch's pixels.
+const WALL: ([i32; 3], [i32; 3]) = ([232, -64, 0], [256, 64, 120]);
 
 impl Slope {
-    fn solid(v: [i32; 3]) -> bool {
+    fn solid(&self, v: [i32; 3]) -> bool {
         let in_box = (600..650).contains(&v[0]) && (-40..40).contains(&v[1]) && v[2] < 250;
-        4 * v[2] < v[0] || in_box
+        let in_wall = self.wall && (0..3).all(|k| (WALL.0[k]..WALL.1[k]).contains(&v[k]));
+        4 * v[2] < v[0] || in_box || in_wall
     }
 
     /// The one material of the full chunk at `lo` when it has one.
-    fn plain(lo: [i32; 3]) -> Option<MaterialId> {
+    fn plain(&self, lo: [i32; 3]) -> Option<MaterialId> {
         let hi = lo.map(|v| v + 63);
         let meets_box = lo[0] < 650 && hi[0] >= 600 && lo[1] < 40 && hi[1] >= -40 && lo[2] < 250;
+        let meets_wall = self.wall && (0..3).all(|k| lo[k] < WALL.1[k] && hi[k] >= WALL.0[k]);
         if 4 * hi[2] < lo[0] {
             Some(GROUND)
-        } else if 4 * lo[2] >= hi[0] && !meets_box {
+        } else if 4 * lo[2] >= hi[0] && !meets_box && !meets_wall {
             Some(svet_world::AIR)
         } else {
             None
@@ -378,7 +395,7 @@ impl Slope {
 impl svet_world::WorldSource for Slope {
     fn chunk(&self, coord: svet_world::ChunkCoord, out: &mut svet_world::layout::Chunk) {
         svet_world::FnSource(|v| {
-            if Slope::solid(v) {
+            if self.solid(v) {
                 GROUND
             } else {
                 svet_world::AIR
@@ -394,7 +411,7 @@ impl svet_world::WorldSource for Slope {
         out: &mut svet_world::layout::Chunk,
     ) -> svet_world::lod::ClipFill {
         for full in at.full_chunks().coords() {
-            match Slope::plain(full.min_voxel().0) {
+            match self.plain(full.min_voxel().0) {
                 Some(m) => svet_world::lod::write_uniform(out, at, full, m),
                 None => {
                     let mut chunk = svet_world::layout::Chunk::default();
@@ -414,12 +431,12 @@ const SLOPE_LEVEL1: ([i32; 3], [i32; 3]) = ([-1, -2, -1], [8, 2, 2]);
 
 /// [`Slope`] with the near store generated and level 1 generated over [`SLOPE_LEVEL1`].
 fn slope_world() -> World {
-    let world = World::generate(ChunkExtent::new(NEAR.0, NEAR.1), &Slope, &cave_table());
+    let world = World::generate(ChunkExtent::new(NEAR.0, NEAR.1), &SLOPE, &cave_table());
     world.generate_clip(
         1,
         ChunkExtent::new(SLOPE_LEVEL1.0, SLOPE_LEVEL1.1),
         MipRule::Half,
-        &Slope,
+        &SLOPE,
         4,
     );
     world
@@ -713,36 +730,48 @@ fn a_far_face_at_rest_keeps_the_open_filters_picture() {
 /// `FALLBACK_CAP`).
 const FALLBACK_CAP: f32 = 64.0;
 
-/// [`Slope`] over the near chunks x -1..4, y -2..2, z -1..2 (to 256 voxels along x) and level
+/// `slope` over the near chunks x -1..4, y -2..2, z -1..2 (to 256 voxels along x) and level
 /// 1's clip chunks over x -1..4, y -1..1, z -1..2 (to 512): [`far_pass`]'s path and the views
 /// along it, generated in a third of [`slope_world`]'s time.
-fn pass_world() -> World {
+fn pass_world(slope: Slope) -> World {
     let world = World::generate(
         ChunkExtent::new([-1, -2, -1], [4, 2, 2]),
-        &Slope,
+        &slope,
         &cave_table(),
     );
     world.generate_clip(
         1,
         ChunkExtent::new([-1, -1, -1], [4, 1, 2]),
         MipRule::Half,
-        &Slope,
+        &slope,
         4,
     );
     world
 }
 
+/// The frames of a no-ray value's fade (`pair.wgsl`'s `FADE_F`).
+const FADE_F: usize = 16;
+
 /// One lighting pixel of a frame of [`far_pass`]: its hit's position and `t` (`3e38` on a
-/// miss), its level (the full pixel's whose hit it took), its accumulated rgb and its age.
+/// miss), its shading normal and level (the full pixel's whose hit it took), its accumulated
+/// and accumulated direct rgb, its filtered irradiance's luminance and its age.
 struct LitPx {
     p: [f32; 4],
+    n: [f32; 3],
     level: u16,
     acc: [f32; 3],
+    direct: [f32; 3],
+    filtered: f64,
     age: f32,
 }
 
+/// The linear luminance (Rec. 709) of `c`.
+fn lum3(c: [f32; 3]) -> f64 {
+    0.2126 * f64::from(c[0]) + 0.7152 * f64::from(c[1]) + 0.0722 * f64::from(c[2])
+}
+
 /// The lighting grid of `frame`'s last frame at `size` (full) over `light` (the grid): each
-/// lighting pixel's level is that of the full pixel of its block whose hit it took
+/// lighting pixel's level and normal are those of the full pixel of its block whose hit it took
 /// (`composite.wgsl`'s `downsample`), found by its position.
 fn lit_pixels(rig: &FarRig, frame: &Frame, size: [u32; 2], light: [u32; 2]) -> Vec<LitPx> {
     use svet_render::debug::{read_float, read_rgba16u, read_rgba32f};
@@ -751,24 +780,28 @@ fn lit_pixels(rig: &FarRig, frame: &Frame, size: [u32; 2], light: [u32; 2]) -> V
     let info = read_rgba16u(d, q, svet_render::debug::hit_records(frame));
     let pos = read_rgba32f(d, q, svet_render::debug::light_hit_positions(frame));
     let acc = read_float(d, q, svet_render::debug::accumulated(frame));
+    let direct = read_float(d, q, svet_render::debug::direct_accumulated(frame));
+    let filtered = read_float(d, q, svet_render::debug::filtered(frame));
     let mom = read_float(d, q, svet_render::debug::moments(frame));
     let (sx, sy) = (size[0] / light[0], size[1] / light[1]);
     (0..light[0] * light[1])
         .map(|i| {
             let (lx, ly) = (i % light[0], i / light[0]);
             let p = pos[i as usize];
-            let level = (0..sx * sy)
+            let f = (0..sx * sy)
                 .map(|k| ((ly * sy + k / sx) * size[0] + lx * sx + k % sx) as usize)
                 .find(|&f| full[f] == p)
-                .map(|f| (info[f][3] >> 7) & 3)
                 .unwrap_or_else(|| {
                     panic!("lighting pixel {lx},{ly}'s hit {p:?} is no full pixel's")
                 });
-            let a = acc[i as usize];
+            let (a, dr, fl) = (acc[i as usize], direct[i as usize], filtered[i as usize]);
             LitPx {
                 p,
-                level,
+                n: svet_render::test_support::octa16_normal(info[f][0], info[f][1]),
+                level: (info[f][3] >> 7) & 3,
                 acc: [a[0], a[1], a[2]],
+                direct: [dr[0], dr[1], dr[2]],
+                filtered: lum3([fl[0], fl[1], fl[2]]),
                 age: mom[i as usize][2],
             }
         })
@@ -776,8 +809,8 @@ fn lit_pixels(rig: &FarRig, frame: &Frame, size: [u32; 2], light: [u32; 2]) -> V
 }
 
 /// The marked patch of [`Slope`]: its surface (within a level-1 cell and a voxel) over x
-/// 180..230, y -16..16, in shade under [`far_pass`]'s sun (10 degrees up from +x, under the
-/// slope's 14).
+/// 180..230, y -16..16. Under [`Scene::Away`]'s sun it faces away (no key term); under
+/// [`Scene::Walled`]'s it looks at the sun from the [`WALL`]'s shadow.
 fn on_patch(p: [f32; 4]) -> bool {
     p[3] < 1.0e30
         && (180.0..230.0).contains(&p[0])
@@ -785,9 +818,22 @@ fn on_patch(p: [f32; 4]) -> bool {
         && (p[2] - p[0] / 4.0).abs() <= 3.0
 }
 
-/// Whether a lighting pixel's hit is a far record past `s`: level 1 or more at `t >= s`.
+/// Whether a lighting pixel's hit is a far record past `s`: level 1 or more at `t >= s`. A
+/// patch pixel that is not reads the store (`hitrec.wgsl`'s `reads_store`).
 fn past_s(x: &LitPx) -> bool {
     x.p[3] < 1.0e30 && x.level >= 1 && x.p[3] >= SWITCH_1
+}
+
+/// [`far_pass`]'s scene.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Scene {
+    /// Brief 11h's: the open slope under a sun 10 degrees up from +x, under the slope's 14
+    /// (the patch faces away: no key term); rests of 16, `FALLBACK_CAP` + 8 and 16 frames.
+    Away,
+    /// The slope with its [`WALL`] under a sun 45 degrees up from +x: the patch looks at the
+    /// sun (a key term) from the wall's shadow, for the column horizon and for a far record's
+    /// key ray; rests of `FADE_F` + 4 frames.
+    Walled,
 }
 
 /// What [`far_pass`] read.
@@ -795,34 +841,99 @@ struct PassReading {
     /// Over the rest inside `s`: the fewest patch pixels a frame, the patch pixels that read
     /// no store ([`past_s`]) and those whose accumulated rgb is 0.
     inside: (usize, usize, usize),
+    /// The first frame of the flight in whose every patch pixel reads the store.
+    turn_in: Option<usize>,
     /// The first frame of the flight back whose every patch pixel is [`past_s`]: its index,
     /// its patch pixels and those whose age is over 1.
     back: Option<(usize, usize, usize)>,
-    /// Over every frame, the [`past_s`] pixels whose accumulated rgb is not 0; those of them
-    /// aged `FALLBACK_CAP` or more; the first frame with one.
+    /// Over every frame, the pixels at level 1 or more at `t >= s + ramp` whose accumulated
+    /// rgb is not 0; those of them aged `FALLBACK_CAP` or more; the first frame with one.
     kept: (usize, usize, Option<usize>),
+    /// Over every frame, the patch's [`past_s`] pixels at `t < s + ramp` (the ramp) and those
+    /// of them whose accumulated rgb is 0.
+    ramp: (usize, usize),
+    /// Over every frame, the patch's store pixels whose direct rgb is not 0, and the last
+    /// frame with one.
+    store_direct: (usize, Option<usize>),
+    /// Over every frame, the patch's pixels whose direct rgb is not 0; the last frame with
+    /// one; the largest direct luminance over the patch's mean accumulated luminance in the
+    /// rest inside `s`.
+    direct: (usize, Option<usize>, f64),
+    /// At the last frame of the rest at A before the flight and of the rest inside `s` (under
+    /// [`Scene::Walled`] the one before the flight, read alone): the patch pixels, those with
+    /// no key term (the shading normal not toward the sun: `key_light_at` 0) and those whose
+    /// direct rgb is not 0.
+    rests: [(usize, usize, usize); 2],
+    /// The patch's mean filtered luminance (`debug::filtered`) in each frame (NaN where the
+    /// patch has no pixel).
+    filtered: Vec<f64>,
     /// The last frame's patch mean linear luminance over the full pixels.
     lum: f64,
 }
 
-/// Brief 11h's pass over [`pass_world`] at `size`: High's lighting (lamp off, exposure 4
-/// manual) and far normal, a sun 10 degrees up from +x, the store baked around the patch
+impl PassReading {
+    /// Counts frame `i`'s `patch` pixels into the ramp's (up to `ramp_end`), the direct part's
+    /// and the filtered series; returns the largest direct luminance among them.
+    fn tally(&mut self, i: usize, patch: &[&LitPx], ramp_end: f32) -> f64 {
+        let mut most = 0.0f64;
+        for x in patch {
+            if past_s(x) && x.p[3] < ramp_end {
+                self.ramp.0 += 1;
+                self.ramp.1 += usize::from(x.acc == [0.0; 3]);
+            }
+            if x.direct != [0.0; 3] {
+                self.direct.0 += 1;
+                self.direct.1 = Some(i);
+                most = most.max(lum3(x.direct));
+                if !past_s(x) {
+                    self.store_direct.0 += 1;
+                    self.store_direct.1 = Some(i);
+                }
+            }
+        }
+        let mean = patch.iter().map(|x| x.filtered).sum::<f64>() / patch.len() as f64;
+        self.filtered
+            .push(if patch.is_empty() { f64::NAN } else { mean });
+        most
+    }
+}
+
+/// A rest's reading of `px` under the sun along `sun`: the patch pixels, those with no key
+/// term (the shading normal not toward the sun: `key_light_at` 0) and those whose direct rgb
+/// is not 0.
+fn rest_reading(px: &[LitPx], sun: [f32; 3]) -> (usize, usize, usize) {
+    let dot = |n: [f32; 3]| n[0] * sun[0] + n[1] * sun[1] + n[2] * sun[2];
+    let patch = px.iter().filter(|x| on_patch(x.p));
+    (
+        patch.clone().count(),
+        patch.clone().filter(|x| dot(x.n) <= 0.0).count(),
+        patch.filter(|x| x.direct != [0.0; 3]).count(),
+    )
+}
+
+/// Brief 11h's pass over [`pass_world`] at `size`, under `scene`: High's lighting (lamp off,
+/// exposure 4 manual) and far normal, the sun up from +x, the store baked around the patch
 /// ([`on_patch`]), level 1 from `s` = 96 with no band and the ramp `ramp`, `hooks` set. The
-/// camera rides 40 voxels over the slope looking +x, pitched 0.2 down. With `pass`, it rests 16
-/// frames at A (0.5, 0.5, 40.5), where the patch lies past `s + 64`; flies 70 frames of 2
-/// voxels along x and 0.5 up to (140.5, 0.5, 75.5), where the patch lies inside `s` at far
-/// weight 1; rests `FALLBACK_CAP` + 8 frames; flies back to A in 70 and rests 16. Without, it
-/// rests at A for as many frames. The steps are short so that a pixel's history is mostly
-/// taken under the motion (at 7 a frame most of the patch's are dropped where it crosses `s`).
+/// camera rides 40 voxels over the slope looking +x, pitched 0.2 down. With `pass`, it rests at
+/// A (0.5, 0.5, 40.5), where the patch lies past `s + 64`; flies 70 frames of 2 voxels along x
+/// and 0.5 up to (140.5, 0.5, 75.5), where the patch lies inside `s` at far weight 1; rests;
+/// flies back to A in 70 and rests. Without, it rests at A for as many frames. The steps are
+/// short so that a pixel's history is mostly taken under the motion (at 7 a frame most of the
+/// patch's are dropped where it crosses `s`). Under [`Scene::Walled`] the camera first rests at
+/// the inside pose with no history before it, and the history is dropped after it: both rests
+/// before the flight are read with no motion before them. Frame indices count that rest.
 fn far_pass(
     size: [u32; 2],
     ramp: f32,
     hooks: svet_render::settings::LightHooks,
     pass: bool,
+    scene: Scene,
 ) -> Option<PassReading> {
     use svet_render::settings::LookSettings;
     use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
-    let world = pass_world();
+    let world = pass_world(Slope {
+        wall: scene == Scene::Walled,
+    });
     let mut rig = far_rig(&world, true, 1)?;
     let high = svet_render::RenderSettings::profile(svet_render::Profile::High);
     let mut frame = Frame::new(&rig.device, &rig.queue, size[0], size[1]);
@@ -838,37 +949,53 @@ fn far_pass(
         exposure: svet_render::exposure::Exposure::Manual(4.0),
         ..high.lighting
     });
-    let body = |el: f32, az: f32, illuminance| {
+    let dir = |el: f32, az: f32| {
         let (e, a) = (el.to_radians(), az.to_radians());
-        Body {
-            direction: [e.cos() * a.sin(), e.cos() * a.cos(), e.sin()],
-            illuminance,
-            angular_radius: SUN_ANGULAR_RADIUS,
-        }
+        [e.cos() * a.sin(), e.cos() * a.cos(), e.sin()]
     };
+    let body = |el: f32, az: f32, illuminance| Body {
+        direction: dir(el, az),
+        illuminance,
+        angular_radius: SUN_ANGULAR_RADIUS,
+    };
+    let (sun_el, rests) = match scene {
+        Scene::Away => (10.0, [16, FALLBACK_CAP as usize + 8, 16]),
+        Scene::Walled => (45.0, [FADE_F + 4; 3]),
+    };
+    let sun = dir(sun_el, 90.0);
     frame.set_sky(Some(Sky {
         altitude_zero_z: 0.0,
-        ..Sky::new(body(10.0, 90.0, [1.0; 3]), body(-10.0, 270.0, [0.0; 3]))
+        ..Sky::new(body(sun_el, 90.0, [1.0; 3]), body(-10.0, 270.0, [0.0; 3]))
     }));
     frame.light_mut().set_light_hooks(hooks);
     bake_around(&mut rig.gpu, &mut frame, &world, [205, 0, 51], 1, 64);
     let a = [0.5, 0.5, 40.5];
     let at = |k: u32| [a[0] + 2.0 * k as f32, a[1], a[2] + 0.5 * k as f32];
-    // The phases: 0 the rest at A, 1 the flight in, 2 the rest inside, 3 the flight back, 4
-    // the rest at A.
-    let mut path: Vec<([f32; 3], u8)> = vec![(a, 0); 16];
+    // The phases: 5 under `Scene::Walled` a rest at the inside pose read alone (the history
+    // dropped after it), 0 the rest at A, 1 the flight in, 2 the rest inside, 3 the flight
+    // back, 4 the rest at A.
+    let pre = if scene == Scene::Walled { rests[1] } else { 0 };
+    let mut path: Vec<([f32; 3], u8)> = vec![(at(70), 5); pre];
+    path.extend(std::iter::repeat_n((a, 0), rests[0]));
     path.extend((1..=70).map(|k| (at(k), 1)));
-    path.extend(std::iter::repeat_n((at(70), 2), FALLBACK_CAP as usize + 8));
+    path.extend(std::iter::repeat_n((at(70), 2), rests[1]));
     path.extend((0..70).rev().map(|k| (at(k), 3)));
-    path.extend(std::iter::repeat_n((a, 4), 16));
+    path.extend(std::iter::repeat_n((a, 4), rests[2]));
     let grid = svet_render::debug::accumulated(&frame).size();
     let light = [grid.width, grid.height];
     let mut r = PassReading {
         inside: (usize::MAX, 0, 0),
+        turn_in: None,
         back: None,
         kept: (0, 0, None),
+        ramp: (0, 0),
+        store_direct: (0, None),
+        direct: (0, None, 0.0),
+        rests: [(0, 0, 0); 2],
+        filtered: Vec::with_capacity(path.len()),
         lum: 0.0,
     };
+    let (mut inside_lum, mut inside_n, mut direct_max) = (0.0, 0usize, 0.0f64);
     for (i, &(eye, phase)) in path.iter().enumerate() {
         let camera = svet_render::Camera {
             pitch: -0.2,
@@ -876,16 +1003,40 @@ fn far_pass(
         };
         frame.render_once(&rig.gpu, &camera, &LightSettings::default());
         let px = lit_pixels(&rig, &frame, size, light);
-        for x in px.iter().filter(|x| past_s(x) && x.acc != [0.0; 3]) {
+        let rest_end = match scene {
+            Scene::Away => [rests[0] - 1, rests[0] + 70 + rests[1] - 1],
+            Scene::Walled => [pre + rests[0] - 1, pre - 1],
+        };
+        if let Some(k) = rest_end.iter().position(|&e| e == i) {
+            r.rests[k] = rest_reading(&px, sun);
+        }
+        if phase == 5 {
+            if i + 1 == pre {
+                frame.reset_history();
+            }
+            continue;
+        }
+        let ramp_end = SWITCH_1 + ramp;
+        for x in px
+            .iter()
+            .filter(|x| past_s(x) && x.p[3] >= ramp_end && x.acc != [0.0; 3])
+        {
             r.kept.0 += 1;
             r.kept.1 += usize::from(x.age >= FALLBACK_CAP);
             r.kept.2.get_or_insert(i);
         }
         let patch: Vec<&LitPx> = px.iter().filter(|x| on_patch(x.p)).collect();
+        direct_max = direct_max.max(r.tally(i, &patch, ramp_end));
         if pass && phase == 2 {
             r.inside.0 = r.inside.0.min(patch.len());
             r.inside.1 += patch.iter().filter(|x| past_s(x)).count();
             r.inside.2 += patch.iter().filter(|x| x.acc == [0.0; 3]).count();
+            inside_lum += patch.iter().map(|x| lum3(x.acc)).sum::<f64>();
+            inside_n += patch.len();
+        }
+        let all_store = !patch.is_empty() && patch.iter().all(|x| !past_s(x));
+        if pass && phase == 1 && r.turn_in.is_none() && all_store {
+            r.turn_in = Some(i);
         }
         let past = !patch.is_empty() && patch.iter().all(|x| past_s(x));
         if pass && phase == 3 && r.back.is_none() && past {
@@ -893,6 +1044,7 @@ fn far_pass(
             r.back = Some((i, patch.len(), aged));
         }
     }
+    r.direct.2 = direct_max / (inside_lum / inside_n.max(1) as f64);
     let pos = svet_render::debug::read_rgba32f(
         &rig.device,
         &rig.queue,
@@ -905,18 +1057,43 @@ fn far_pass(
         .collect();
     r.lum = on.iter().sum::<f64>() / on.len().max(1) as f64;
     println!(
-        "{size:?} ramp {ramp} pass {pass} key_off {}: inside s (fewest patch px, reading no store, accumulated 0) {:?}; first frame back with the patch past s (frame, patch px, aged over 1) {:?}; past-s pixels keeping light over all frames (pixel-frames, aged >= {FALLBACK_CAP}, first frame) {:?}; last frame's patch luminance {:.6}",
-        hooks.key_off, r.inside, r.back, r.kept, r.lum
+        "{scene:?} {size:?} ramp {ramp} pass {pass} key_off {}: inside s (fewest patch px, reading no store, accumulated 0) {:?}; first frame in with every patch px reading the store {:?}; first frame back with the patch past s (frame, patch px, aged over 1) {:?}; past-(s + ramp) pixels keeping light (pixel-frames, aged >= {FALLBACK_CAP}, first frame) {:?}; patch ramp pixel-frames (all, accumulated 0) {:?}; patch store pixel-frames with direct not 0 (count, last frame) {:?}; patch pixel-frames with direct not 0 (count, last frame, largest direct luminance over the rest's mean accumulated) {:?}; rests' last frames (patch px, no key term, direct not 0) {:?}; last frame's patch luminance {:.6}",
+        hooks.key_off,
+        r.inside,
+        r.turn_in,
+        r.back,
+        r.kept,
+        r.ramp,
+        r.store_direct,
+        r.direct,
+        r.rests,
+        r.lum
     );
+    print_filtered(&r.filtered);
     Some(r)
 }
 
-/// Asserts brief 11h's bars 8 and 9 on [`far_pass`] at `size` with the ramp `ramp`: inside `s`
-/// every patch pixel reads the store with accumulated rgb over 0 (at least `min_patch` of them
-/// a frame); on the first frame back with the patch past `s`, at least half its pixels took a
-/// history; on every frame every hit at level 1 or more at `t >= s` has accumulated rgb 0.
-fn assert_far_pass(size: [u32; 2], ramp: f32, min_patch: usize) -> Option<PassReading> {
-    let r = far_pass(size, ramp, Default::default(), true)?;
+/// Brief 11i's bar 15 (a reading): the patch's mean filtered luminance per frame, and its
+/// largest step between two frames with a patch over the series' mean.
+fn print_filtered(f: &[f64]) {
+    let valid: Vec<f64> = f.iter().copied().filter(|v| v.is_finite()).collect();
+    let mean = valid.iter().sum::<f64>() / valid.len().max(1) as f64;
+    let step = valid
+        .windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0.0f64, f64::max);
+    let series: Vec<String> = f.iter().map(|v| format!("{v:.5}")).collect();
+    println!(
+        "bar 15: filtered patch mean {mean:.6}, largest step over the mean {:.4}; per frame {}",
+        step / mean,
+        series.join(" ")
+    );
+}
+
+/// Brief 11h's bar 8 on `r`: inside `s` every patch pixel reads the store with accumulated rgb
+/// over 0 (at least `min_patch` of them a frame); on the first frame back with the patch past
+/// `s`, at least half its pixels took a history.
+fn assert_bites(r: &PassReading, min_patch: usize) {
     assert!(
         r.inside.0 >= min_patch,
         "{} patch pixels inside s",
@@ -926,19 +1103,40 @@ fn assert_far_pass(size: [u32; 2], ramp: f32, min_patch: usize) -> Option<PassRe
     assert_eq!(r.inside.2, 0, "patch pixels inside s with accumulated 0");
     let (_, n, aged) = r.back.expect("the patch lies past s on the way back");
     assert!(2 * aged >= n, "{aged} of {n} patch pixels took a history");
+}
+
+/// Asserts brief 11h's bars 8 and 9 and brief 11i's bar 13 on [`far_pass`] under
+/// [`Scene::Away`] at `size` with the ramp `ramp`: bar 8 ([`assert_bites`]); on every frame
+/// every hit at level 1 or more at `t >= s + ramp` has accumulated rgb 0, every patch pixel in
+/// the ramp has accumulated rgb over 0 and every patch pixel has direct rgb 0.
+fn assert_far_pass(size: [u32; 2], ramp: f32, min_patch: usize) -> Option<PassReading> {
+    let r = far_pass(size, ramp, Default::default(), true, Scene::Away)?;
+    assert_bites(&r, min_patch);
     assert_eq!(
         r.kept.0, 0,
-        "far pixels past s keeping light ({} aged >= FALLBACK_CAP, first at frame {:?})",
+        "far pixels past s + ramp keeping light ({} aged >= FALLBACK_CAP, first at frame {:?})",
         r.kept.1, r.kept.2
+    );
+    assert_eq!(
+        r.ramp.1, 0,
+        "patch pixel-frames in the ramp with accumulated 0 (of {})",
+        r.ramp.0
+    );
+    assert_eq!(
+        r.direct.0, 0,
+        "patch pixel-frames with direct rgb not 0 ({} of them store pixels; last at {:?})",
+        r.store_direct.0, r.direct.1
     );
     Some(r)
 }
 
-/// Plan 0033 brief 11h (bars 8 and 9), the gated size (160 x 90) and the 64-voxel ramp: a far
-/// record keeps no light from its time in the store. After a pass from A in to a rest with the
-/// shaded patch inside `s` (store pixels, accumulated over 0) and back to A, no pixel hit at
-/// level 1 or more at `t >= s`, in the ramp or past it, holds accumulated light on any frame,
-/// though at least half the patch's pixels past `s` took the store pixels' histories.
+/// Plan 0033 brief 11h (bars 8 and 9) and brief 11i (bar 13), the gated size (160 x 90) and
+/// the 64-voxel ramp: a far record keeps no light from its time in the store, and the store's
+/// light has no history. After a pass from A in to a rest with the shaded patch inside `s`
+/// (store pixels, accumulated over 0) and back to A, no pixel hit at level 1 or more past the
+/// ramp holds accumulated light on any frame, though at least half the patch's pixels past `s`
+/// took the store pixels' histories; in the ramp the store's share is the accumulated part,
+/// and no patch pixel's direct part (no key term on the shaded patch) holds light.
 #[test]
 fn a_far_record_keeps_no_light_from_the_store_small() {
     assert_far_pass([160, 90], 64.0, 150);
@@ -961,12 +1159,60 @@ fn a_far_record_keeps_no_light_from_the_store() {
                 key_off,
                 ..Default::default()
             };
-            let pass = far_pass([WIDTH, HEIGHT], ramp, hooks, true).expect("a device");
-            let rest = far_pass([WIDTH, HEIGHT], ramp, hooks, false).expect("a device");
+            let pass = far_pass([WIDTH, HEIGHT], ramp, hooks, true, Scene::Away).expect("a device");
+            let rest =
+                far_pass([WIDTH, HEIGHT], ramp, hooks, false, Scene::Away).expect("a device");
             println!(
                 "bar 10: ramp {ramp} key_off {key_off}: the patch's luminance after the pass over the rest's {:.4}",
                 pass.lum / rest.lum
             );
         }
+    }
+}
+
+/// Asserts brief 11i's bar 14 on [`far_pass`] under [`Scene::Walled`] at `size` with the ramp
+/// `ramp`: bar 8 ([`assert_bites`]); before the flight, at the last frame of a rest at A and of
+/// one inside `s`, each with no history before it, every patch pixel has a key term and a direct rgb of 0 (the wall's shadow, as the far
+/// record's key ray and the column horizon read it); on every frame every patch pixel has
+/// direct rgb 0.
+fn assert_no_sun(size: [u32; 2], ramp: f32, min_patch: usize) -> Option<PassReading> {
+    let r = far_pass(size, ramp, Default::default(), true, Scene::Walled)?;
+    assert_bites(&r, min_patch);
+    for (k, &(n, no_key, lit)) in r.rests.iter().enumerate() {
+        assert!(n > 0, "rest {k}: no patch pixel");
+        assert_eq!(no_key, 0, "rest {k}: patch pixels with no key term, of {n}");
+        assert_eq!(
+            lit, 0,
+            "rest {k}: patch pixels with direct rgb not 0, of {n}"
+        );
+    }
+    assert_eq!(
+        r.direct.0, 0,
+        "patch pixel-frames with direct rgb not 0 (last at {:?}, largest over the accumulated {:.3})",
+        r.direct.1, r.direct.2
+    );
+    Some(r)
+}
+
+/// Plan 0033 brief 11i (bars 12 and 14), the gated size (160 x 90) and no ramp: no sun leaks
+/// into cast shadow at the seam. The patch looks at the sun from a wall's shadow; on the pass
+/// from A in to a rest inside `s` and back, where its pixels turn from far records (the key
+/// ray's mean in their key slot) to store pixels (the column horizon's tag) and back, no patch
+/// pixel's direct part holds light on any frame, at rest or in motion.
+#[test]
+fn no_sun_leaks_into_cast_shadow_at_the_seam_small() {
+    assert_no_sun([160, 90], 0.0, 150);
+}
+
+/// [`no_sun_leaks_into_cast_shadow_at_the_seam_small`] with the 64-voxel ramp, and at 320 x 180
+/// with no ramp and with the 64-voxel one.
+#[test]
+#[ignore = "soak"]
+fn no_sun_leaks_into_cast_shadow_at_the_seam() {
+    if assert_no_sun([160, 90], 64.0, 150).is_none() {
+        return;
+    }
+    for ramp in [0.0, 64.0] {
+        assert_no_sun([WIDTH, HEIGHT], ramp, 600);
     }
 }
