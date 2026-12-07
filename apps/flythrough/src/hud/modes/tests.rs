@@ -418,42 +418,6 @@ fn the_banner_names_the_view() {
     );
 }
 
-/// Plan 0033 brief 11d: the menu's `far filter` entry (Look page) steps
-/// `LookSettings::far_filter` through `plane` and back to `off`; each activation shows the
-/// banner with `far filter NAME` in the look's row, the entry's row reads the same words, and
-/// the look row names the filter while it is on.
-#[test]
-fn the_far_filter_entry_names_its_mode() {
-    use crate::hud::menu::Group;
-    use crate::toggles::TOGGLES;
-    use svet_render::settings::FarFilter;
-    let mut m = Modes::new(
-        svet_render::settings::Lighting::default(),
-        svet_render::settings::LightingResolution::default(),
-        0.0,
-    );
-    let tog = TOGGLES.iter().find(|x| x.name == "far filter").unwrap();
-    assert_eq!((tog.press, tog.group), (Press::Menu, Group::Look));
-    assert_eq!(m.look.far_filter, FarFilter::Off);
-    let mut t = 10_000.0;
-    for (want, word) in [(FarFilter::Plane, "plane"), (FarFilter::Off, "off")] {
-        assert_eq!(m.banner(t), None, "{word}: the banner has faded");
-        (tog.flip)(&mut m, t);
-        assert_eq!(m.look.far_filter, want);
-        assert_eq!((tog.get)(&m), format!("far filter {word}"));
-        let banner = m.banner(t).expect("an activation shows the banner");
-        let first = banner.lines().next().unwrap_or_default();
-        assert!(first.contains(&format!("far filter {word}")), "{banner}");
-        let row = m.row(HudRow::Look);
-        assert_eq!(
-            row.contains("far filter plane"),
-            want == FarFilter::Plane,
-            "{row}"
-        );
-        t += 2.0 * BANNER_MS;
-    }
-}
-
 /// The sky anchor (at strength 1, so the row's `settles` shows): with a sky set the banner
 /// names `sky anchor N` for any `N` (the default is none) and `sky anchor floor X` for a floor share other than the
 /// default (`off` for 0) and `sky anchor lift L` for a lift other than the default 4 (`off`

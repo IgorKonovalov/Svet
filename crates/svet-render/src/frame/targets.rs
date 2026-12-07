@@ -79,10 +79,6 @@ pub(super) struct Targets {
     /// dispatch's workgroup counts (`SplitArgs`).
     pub(super) split_list: std::sync::OnceLock<wgpu::Buffer>,
     pub(super) split_stub: wgpu::Buffer,
-    /// The hit pass's record while `LookSettings::far_filter` is on (rgba16uint, as
-    /// `hit_info`): the far filter reads it and writes `hit_info`. Built by the first encode
-    /// that filters ([`Targets::raw_info`]).
-    pub(super) raw_info: std::sync::OnceLock<wgpu::Texture>,
     pub(super) split_args: wgpu::Buffer,
 }
 
@@ -156,7 +152,6 @@ impl Targets {
                 mapped_at_creation: false,
             }),
             split_list: std::sync::OnceLock::new(),
-            raw_info: std::sync::OnceLock::new(),
             split_stub: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("split walk rays (unsplit)"),
                 size: 32,
@@ -182,26 +177,6 @@ impl Targets {
                 size: 16 + 16 * u64::from(self.width) * u64::from(self.height),
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
-            })
-        })
-    }
-
-    /// The hit pass's record under the far filter, built here on the first call.
-    pub(super) fn raw_info(&self, device: &wgpu::Device) -> &wgpu::Texture {
-        self.raw_info.get_or_init(|| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("hit info (unfiltered)"),
-                size: wgpu::Extent3d {
-                    width: self.width,
-                    height: self.height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba16Uint,
-                usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
             })
         })
     }
@@ -239,7 +214,6 @@ impl Targets {
             + strata * 8
             + self.tiles.size()
             + self.split_list.get().map_or(0, wgpu::Buffer::size)
-            + self.raw_info.get().map_or(0, |_| px * 8)
             + self.split_stub.size()
             + self.split_args.size()
     }

@@ -720,7 +720,6 @@ pub static TOGGLES: &[Toggle] = &[
             m.show_look(&m.preset.clone(), m.look.far_normal, now);
         },
     },
-    cycle::FAR_FILTER,
     cycle::FAR_FIELD,
     // The voxels' colour layers (ADR-0090), each named on the look row while on.
     color!("voxel color", hud::color_words, |m| {

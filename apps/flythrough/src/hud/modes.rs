@@ -156,8 +156,6 @@ pub struct Modes {
     /// The view's name after the look's words, from [`Modes::show_view`] with any view but
     /// `shaded`.
     view: Option<&'static str>,
-    /// The far filter is named after the look's words once [`Modes::next_far_filter`] ran.
-    far_filter_shown: bool,
     /// The far field's arm and reach under `--far-draw` (the menu's `far field` entry), a
     /// banner row of its own; `None` with no far field placed.
     pub far: Option<super::FarRow>,
@@ -371,7 +369,6 @@ impl Modes {
             readout: None,
             look_words: None,
             view: None,
-            far_filter_shown: false,
             far: None,
             probe_spacing: svet_render::RenderSettings::DEFAULT_PROBE_SPACING,
             lamp_color: crate::cli::LampColor::default(),
@@ -474,9 +471,6 @@ impl Modes {
                     let _ = write!(out, "{lo}..{hi}");
                 } else {
                     out.push_str("off");
-                }
-                if self.look.far_filter != svet_render::settings::FarFilter::Off {
-                    let _ = write!(out, ", far filter {}", self.look.far_filter.name());
                 }
                 if let Some(far) = &self.far {
                     let _ = write!(out, ", far field {}", if far.on { "on" } else { "off" });
@@ -617,19 +611,6 @@ impl Modes {
             preset.name,
             crate::LookPreset::far_normal_words(preset.normal_mode, far_normal)
         ));
-        self.banner_at = now_ms;
-    }
-
-    /// Steps `LookSettings::far_filter` to its next value and shows the banner from `now_ms`
-    /// with `far filter NAME` after the look's words, from then on.
-    pub fn next_far_filter(&mut self, now_ms: f64) {
-        use svet_render::settings::FarFilter;
-        let i = FarFilter::ALL
-            .iter()
-            .position(|&f| f == self.look.far_filter)
-            .unwrap_or(0);
-        self.look.far_filter = FarFilter::ALL[(i + 1) % FarFilter::ALL.len()];
-        self.far_filter_shown = true;
         self.banner_at = now_ms;
     }
 
@@ -1015,7 +996,7 @@ impl Modes {
         if now_ms - self.banner_at >= BANNER_MS {
             return self.diag.profiler_frozen.is_some();
         }
-        if self.look_words.is_some() || self.view.is_some() || self.far_filter_shown {
+        if self.look_words.is_some() || self.view.is_some() {
             start_row(out);
             let from = out.len();
             if let Some(look) = &self.look_words {
@@ -1027,13 +1008,6 @@ impl Modes {
                 }
                 out.push_str("view ");
                 out.push_str(v);
-            }
-            if self.far_filter_shown {
-                if out.len() > from {
-                    out.push_str(", ");
-                }
-                out.push_str("far filter ");
-                out.push_str(self.look.far_filter.name());
             }
             wrap_from(out, from);
         }

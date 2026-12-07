@@ -69,7 +69,6 @@ pub(super) const P_LIGHT_ARMS: usize = 13;
 pub(super) const P_LIGHT_BARE_ARMS: usize = 14;
 pub(super) const P_SKY_AERIAL: usize = 15;
 pub(super) const P_SKY_AERIAL_BRUTE: usize = 16;
-pub(super) const P_FAR_FILTER: usize = 17;
 
 /// The aerial-perspective passes' modules (`sky_aerial.wgsl`).
 const SKY_AERIAL: &[&str] = &[COMMON_WGSL, SKY_ATMOSPHERE_WGSL, SKY_WGSL, SKY_AERIAL_WGSL];
@@ -106,7 +105,7 @@ const LIGHT_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// ([`composite_hdr_source`]), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 18] = [
+pub(crate) const PASSES: [PassSpec; 17] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -427,34 +426,6 @@ pub(crate) const PASSES: [PassSpec; 18] = [
         entry: "sky_aerial_brute",
         constants: &[],
         groups: &[W, E, Group::SharedWith(P_SKY_AERIAL)],
-        arms: false,
-        lazy: true,
-    },
-    // `LookSettings::far_filter`'s pass after the hit pass, built on its first use.
-    PassSpec {
-        label: "far filter",
-        modules: &[
-            COMMON_WGSL,
-            MIRROR_WGSL,
-            WALK_WGSL,
-            HITREC_WGSL,
-            SKY_ATMOSPHERE_WGSL,
-            SKY_WGSL,
-            crate::color::COLOR_WGSL,
-            COMPOSITE_WGSL,
-        ],
-        entry: "far_filter",
-        constants: &[],
-        groups: &[
-            W,
-            E,
-            E,
-            Group::OwnAt(&[
-                (4, Io::Float),
-                (5, Io::Uint),
-                (6, Io::Store(wgpu::TextureFormat::Rgba16Uint)),
-            ]),
-        ],
         arms: false,
         lazy: true,
     },

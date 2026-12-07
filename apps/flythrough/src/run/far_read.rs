@@ -18,15 +18,13 @@ pub(crate) enum FarRead {
     Still(u32),
     /// The far pixels' steps from the steps view and the raster pass's fragments.
     Steps(u32),
-    /// `LookSettings::far_filter` at `plane` from the frame on, nothing read: a timed run's arm.
-    Plane(u32),
     /// The seam at level 1's start ([`super::far_seam`]), and the dissolve's band and ramp in
     /// voxels when given (`seam,FROM,BAND,RAMP`; the frame's from frame 1 on).
     Seam(u32, Option<[u16; 2]>),
 }
 
 impl FarRead {
-    /// `KIND,FROM`: `still`, `steps`, `plane` or `seam`, and the first frame read;
+    /// `KIND,FROM`: `still`, `steps` or `seam`, and the first frame read;
     /// `seam,FROM,BAND,RAMP` also sets the dissolve's widths.
     pub(crate) fn parse(v: &str) -> Option<Self> {
         let (kind, from) = v.split_once(',')?;
@@ -41,7 +39,6 @@ impl FarRead {
         match kind {
             "still" => Some(Self::Still(from)),
             "steps" => Some(Self::Steps(from)),
-            "plane" => Some(Self::Plane(from)),
             "seam" => Some(Self::Seam(from, None)),
             _ => None,
         }
@@ -49,7 +46,7 @@ impl FarRead {
 
     fn from(self) -> u32 {
         match self {
-            Self::Still(f) | Self::Steps(f) | Self::Plane(f) | Self::Seam(f, _) => f,
+            Self::Still(f) | Self::Steps(f) | Self::Seam(f, _) => f,
         }
     }
 }
@@ -58,12 +55,12 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|steps|plane|seam,FROM[,BAND,RAMP]",
+        "still|steps|seam,FROM[,BAND,RAMP]",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
             p.args.far_read = Some(
                 FarRead::parse(v.text)
-                    .ok_or_else(|| v.takes("still|steps|plane|seam,FROM[,BAND,RAMP]"))?,
+                    .ok_or_else(|| v.takes("still|steps|seam,FROM[,BAND,RAMP]"))?,
             );
             Ok(())
         },
@@ -164,12 +161,6 @@ impl Run {
         if frame < read.from() || self.far_reading.done {
             return;
         }
-        if let FarRead::Plane(from) = read {
-            if frame == from {
-                self.modes.look.far_filter = svet_render::settings::FarFilter::Plane;
-            }
-            return;
-        }
         let (device, queue) = (&gpu.device, &gpu.queue);
         let f = &mut gfx.frame;
         let records =
@@ -250,7 +241,7 @@ impl Run {
                     svet_render::debug::read_rgba16f(device, queue, svet_render::debug::layers(f));
                 r.steps_frame(f, &records, &layers, from, frame >= last);
             }
-            // The plane and seam readings returned above.
+            // The seam reading returned above.
             _ => {}
         }
     }

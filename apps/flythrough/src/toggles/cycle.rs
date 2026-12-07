@@ -71,16 +71,3 @@ pub(super) const FAR_FIELD: super::Toggle = super::Toggle {
         m.banner_at = now;
     },
 };
-
-/// The menu's `far filter` entry (Plan 0033 brief 11d): steps `LookSettings::far_filter`,
-/// named on the look row while on and in the banner after a step.
-pub(super) const FAR_FILTER: super::Toggle = super::Toggle {
-    press: super::Press::Menu,
-    name: "far filter",
-    group: crate::hud::menu::Group::Look,
-    needs: None,
-    number: None,
-    row: crate::hud::HudRow::Look,
-    get: |m| format!("far filter {}", m.look.far_filter.name()),
-    flip: |m, now| m.next_far_filter(now),
-};

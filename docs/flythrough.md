@@ -107,9 +107,7 @@ row showing the new value.
 | debug | `U` | `mirror pack`: workers (the default) or inline (`--mirror-pack`); the mirror uses or drops the images that arrive from the next sync, the workers follow from their next chunk |
 
 Everything else is an entry of the menu (`Tab`) with no key: the dig radius (`moving`), the
-look presets and far normal, the `far filter` row (look page; `Enter` steps `off` and `plane`,
-the far normal's filter of Plan 0033 brief 11d, named on the look row while on and in the
-banner after a step), under `--far-draw on` the `far field` row (look page; `Enter` turns
+look presets and far normal, under `--far-draw on` the `far field` row (look page; `Enter` turns
 the far field off and on with no rebuild, its buffers placed at the start; the look row names
 `far field on` and the banner's own row reads `far field on, static, reach 100 m`, ending `, out of reach` while the eye is more than 100 m from the spawn on an
 axis, where the levels placed once around the spawn no longer hold every cell a ray reads), the `bloom` row (`bloom: 3` on the look row; `Enter` steps off, 3,

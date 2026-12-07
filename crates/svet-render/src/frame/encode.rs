@@ -105,11 +105,9 @@ struct Binds<'a> {
     field: bool,
     split: bool,
     split_list: &'a wgpu::Buffer,
-    /// The hit pass's record target: `hit_info`, or under the far filter its input.
+    /// The hit pass's record target, `hit_info`.
     rec: &'a wgpu::Texture,
     hit_bind: wgpu::BindGroup,
-    /// The far filter's group, while it runs.
-    far_filter_bind: Option<wgpu::BindGroup>,
     half: bool,
     downsample_bind: wgpu::BindGroup,
     light_bind: wgpu::BindGroup,
@@ -602,7 +600,7 @@ impl Frame {
             &t.split_stub
         };
         let (c, q) = (self.cur, self.cur ^ 1);
-        let (rec, far_filter_bind) = self.far_filter_bind();
+        let rec = &t.hit_info[c];
         let hit_bind = self.binds.io(
             device,
             &self.pipes.hit.out_layout,
@@ -681,7 +679,6 @@ impl Frame {
             split_list,
             rec,
             hit_bind,
-            far_filter_bind,
             half,
             downsample_bind,
             light_bind,
@@ -751,15 +748,6 @@ impl Frame {
                     [0, 0],
                 )
             });
-        }
-        if let Some(b) = &binds.far_filter_bind {
-            hit.push(frame_pass(
-                world,
-                self.pipes.pipeline(device, P_FAR_FILTER),
-                b,
-                3,
-                full,
-            ));
         }
         if binds.half {
             hit.push(frame_pass(
