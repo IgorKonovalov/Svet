@@ -144,6 +144,11 @@ videos' first camera path, or when the owner asks for a trailer.
   `--eye 1525.3,-567.2,-88.6,190,-8`, High, scale 1), the window's level-0 hits and a moving
   camera; the readings are [`logs/0134.md`](plans/logs/0134.md), "Phase 3 window verdict and
   reading".
+- **A dark soft-edged patch on cave_mouth's lit wall** (orchestrator, 2026-12-07): the soak golden
+  `cave_mouth.png` re-blessed in chore-soak-fails (fec9b52f) shows the wall Plan 0134 now lights
+  with a dark rectangle on it, probably the column map's coarse horizon shadow; still in
+  `~/Work/svet-live-archive/chore-soak-fails/stills/`. Owner, 2026-12-07: judged with 0134's
+  pending wall verdict, in the next window on outdoor light.
 - **A hybrid far field: raster the far LOD as meshes, march near**: Plan 0033's brief 0 and
   ADR-0095 (proposed); leaves with the spike's pick.
 - **Weather thickens the haze**: Plan 0036's Decision, the weather haze (amended 2026-12-02).
@@ -523,7 +528,9 @@ test it together with the far field** (Plan 0033), which draws the distance the 
 has to fill. **Pick up:** after 0033 merges, the owner's 30 m/s window over the hills with the far
 field on; if the land still falls behind, an architect reading of that run's trace (what the
 queue waits on, the order of near and far, the mirror's upload) before any fix. One of the
-video's gates.
+video's gates. **Owner, 2026-12-07 (weekly review question 7):** before that window, one architect
+reading of the two existing traces (headless `queued` 151 at 60 s against the window's 23 458 at 41 s),
+with no GPU time.
 
 ### The streamed mirror uploads a fraction of what a fast flight lands (2026-12-04)
 
