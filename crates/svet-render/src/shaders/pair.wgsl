@@ -489,11 +489,10 @@ fn light_history_at(gid: vec2<u32>, rec: HitRecord) -> bool {
 // The store's light at a far record over the ramp past level 1's start (`light_ramp_far`'s
 // weight `wr` < 1), read as the near face beside it: `light` the store's value (the chain's
 // where no record; by normal under LIGHTING_STORE_BY_NORMAL) and sky term (the record or its
-// fallback) at `1 - wr`, before the exposure; `value` and `sky` whether each answered; `key`
-// the key record under LIGHTING_KEY_BAKED alone (`store_key_visibility`'s pair).
+// fallback) at `1 - wr`, before the exposure; `sky` whether the sky term answered; `key` the
+// key record under LIGHTING_KEY_BAKED alone (`store_key_visibility`'s pair).
 struct RampStore {
     light: vec3<f32>,
-    value: bool,
     sky: bool,
     key: vec2<f32>,
 }
@@ -513,7 +512,6 @@ fn ramp_store_light(rec: HitRecord, nf: vec3<f32>, wr: f32) -> RampStore {
             e = store_value_by_normal(head, voxel, face, value, rec.n);
         }
         out.light = e.xyz * (1.0 - wr);
-        out.value = true;
     }
     if (sky_on()) {
         var sv = store_sky_visibility(head, voxel, face);

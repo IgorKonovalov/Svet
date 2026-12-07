@@ -115,11 +115,11 @@
 // of the first of ENTITY_STORE_CELLS cells behind it against that direction that holds one (the
 // nearest world face facing the same way), else the missing-light chain's at the first voxel, then mixed by the shading normal (`store_value_by_normal`) whatever
 // bit 14 says, and it counts in no store counter.
-// Any other hit (no face: the field look, a translucent hit, a ray from inside rock) is a
+// Any other near hit (no face: the field look, a translucent hit, a ray from inside rock) is a
 // fallback: its own emissive samples' running mean over the pixel's age, `1 / (age + 1)`, until
 // the age reaches FALLBACK_CAP, then held, so a still fallback pixel holds still; it restarts
 // where the pixel resets (no accepted history, no history, an edit box), and follows an
-// emission-scale change at ALPHA.
+// emission-scale change at ALPHA. A far record past level 1's start has no emissive part: 0.
 //
 // A hit is reprojected from where it was in the frame before (`prev_world`: a moved entity
 // part's voxel through the part's transform of the frame before, any other hit where it is)
@@ -813,18 +813,15 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
     // The light's ramp past level 1's start (`light_ramp_far`): a far record at weight `wr` < 1
-    // shows the far estimate's emissive part, sky term and key at `wr` and the store's at
-    // `1 - wr`, each where the store answers. The far parts keep their histories: the emissive
-    // sample is scaled before its running mean, the sky term downstream (`sky_pair_term`'s
-    // callers), the key's shown value after its mean; the store's parts, as stationary as the
-    // record, join the direct part's mean (`ramp_store`, added at its blend's weight below).
+    // shows the far estimate's sky term and key at `wr` and the store's light at `1 - wr`, each
+    // where the store answers. The far parts keep their histories: the sky term downstream
+    // (`sky_pair_term`'s callers), the key's shown value after its mean; the store's parts, as
+    // stationary as the record, join the direct part's mean (`ramp_store`, added at its blend's
+    // weight below). A far record has no emissive part to ramp (no sample, no stored part).
     let wr = light_ramp_far(rec);
     var ramp = RampStore();
     if (wr < 1.0) {
         ramp = ramp_store_light(rec, shadow_normal_of(rec, pixel_ray(full_px(gid.xy)).d), wr);
-        if (ramp.value) {
-            sample = vec4<f32>(sample.xyz * wr, sample.w);
-        }
     }
     var ramp_store = ramp.light * exposure_now();
     // The filtered part's luminance: the direct part's, and a fallback's emissive part.
@@ -978,7 +975,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (a_emissive == 0.0 && best_w >= HELD_TAP_W) {
                 e_fallback = best_h * ratio;
             }
-            let e_new = select(e_fallback, sample.xyz, stored);
+            // A far record that reads no store draws no emissive sample: it shows that 0 at any
+            // history, so a store face's light reprojected onto it when it turned far is not held.
+            let e_new = select(e_fallback, sample.xyz, stored || rec.level > 0u);
             accum = vec4<f32>(e_new, 0.0);
             acc_direct = mix(hd, direct, a);
             moments = mix(m.xy, vec2<f32>(l, l * l), a_moments);
