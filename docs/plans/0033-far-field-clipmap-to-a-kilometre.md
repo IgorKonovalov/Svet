@@ -468,59 +468,56 @@ was never built. The options' text, brief 0 as written and what held under every
   - **11g:** the bake and the frame draw one sky ray (`sky_ray`, `light.wgsl`), about the gradient normal with the
     lift. Read and logged, not stops: the store over the rays with `keyoff` 1.095 and 1.064; bar 7 with `keyoff` 1.508
     against 1.334. Both were read at a still camera.
-- **Brief 11h, done (`a5f32e36`; as written, with bars 8 to 11, in the log's "Moved from the plan, 2026-12-07 (brief
-  11i)").** What stands: a far record that reads no store holds no accumulated light, and the pass rig `far_pass`
-  (`gpu_far_field.rs`: in, a rest, back). Window 0033e: the wash is gone at rest.
+- **Brief 11h, done (`a5f32e36`; as written in the log).** A far record that reads no store holds no accumulated
+  light; the pass rig `far_pass` (`gpu_far_field.rs`: in, a rest, back). Window 0033e: the wash is gone at rest.
 - **Brief 11i, the seam hands the light over in motion (owner window 0033e, 2026-12-07; look work after the pick;
-  blocks the video).** The owner: "the band is gone after I stop, only during motion it's visible". His matched pair
-  (`0033e-pair-moving.png`, `0033e-pair-still.png`, the owner-stills folder): in motion the far side of the seam is 12
-  to 15 % dark over about 100 pixels, and where the seam crosses shade that looks at the sun, the sun glows in it.
-  **The code reading (the log's "Brief 11i: the seam in motion, a code reading"), not yet a measurement:** (1) inside
-  `s` the store's light is the accumulated part, written whole each frame; over the ramp it rides the direct part's
-  mean (`ramp_store`), which blends at `ALPHA` (0.2) from the other kind's history at a pixel that just turned: one
-  fifth of the light on the first frame far, twice the light on the first frame near, 1 % left after 21 frames. (2) A
-  store pixel's key slot is tagged `2 + v`, a far record's is the ray's mean `v`; the taps are blended raw, and a blend
-  of both kinds in shade (`2 w`, `w <= 0.5`) decodes as a mean: a key visibility of up to 1 in cast shadow.
-  - **11i-1, the tests, written first and run on the parent, their own commit.** Path 1 on 11h's rig as it is (the
-    patch faces away from the sun: no key term), ramp 64: `a_far_record_keeps_no_light_from_the_store_small` also reads
-    the direct part (a `debug` accessor if there is none). Path 2 in a new test,
-    `no_sun_leaks_into_cast_shadow_at_the_seam_small` (about 12 s on lavapipe, an estimate; over the 10 s line its rests
-    are cut to `FADE_F` + 4 frames, else it is born `#[ignore = "soak"]` beside a gated cut): the same rig and flight
-    with ramp 0, the sun raised until the slope looks at it, and a wall up-sun in the near chunks whose shadow covers
-    the patch for the column horizon and for the far record's key ray. Before the flight the test asserts, at rest at
-    both ends, that every patch pixel has a key term (`key_light_at` over 0) and a shown key of 0.
-  - **11i-2, rule A: over the ramp the store's share is the far record's stored part.** Written whole each frame at
-    `1 - wr`, as inside `s`, passed around the filter. `ramp_store` leaves the direct part, the moments and the sky
-    share returned through it. Nothing of the store's light has a history on either side of `s`.
-  - **11i-3, rule B: a key slot whose taps are of two sources holds no history.** The reprojection compares the taps'
-    decoded sources, not the blend's range; mixed, the far pixel takes this frame's sample and the store pixel the
-    horizon at once.
-  - **A rule is built only if its arm of bar 12 bites on the parent;** one that does not stops for the architect with
-    the counts. Readings are logged, not stops (owner, 2026-12-07). **Not built unless the window asks:** a faster
-    blend or a reset at the turn; the slot from the nearest tap; the horizon at far records (brief 6); the far
-    region's 2 to 6 % rise and the exposure's 4 % in motion (not attributed).
+  blocks the video).** The owner: "the band is gone after I stop, only during motion it's visible"; his pair
+  (`0033e-pair-moving.png`, `-still.png`): in motion the seam's far side is 12 to 15 % dark over about 100 pixels, and
+  the sun glows in shade that looks at it. Read in the code (the log's "Brief 11i: the seam in motion"): (1) over the
+  ramp the store's light rode the direct part's mean and lagged at a pixel that just turned; (2) the key slot's tags,
+  blended across the seam, decoded as sun in cast shadow.
+  - **11i-1 to 11i-3, done (`c60f0af4`, `09430899`, `4c3e05e1`; as written in the log's "Moved from the plan,
+    2026-12-07 (rule C)").** The tests on `far_pass` (`Away`, 11h's rig; `Walled`, a wall's cast shadow over a patch
+    that looks at the sun). Rule A: over the ramp the store's share is the far record's stored part, whole each frame.
+    Rule B: a key slot whose taps are of two sources holds no history. Both stand (the log's "Rule C" has the ruling
+    on path 1's arm). Bars 13 and 14 stopped on a third carrier.
+  - **11i-4, rule C: under the far light history the key and the direct part keep no history.** Read by the dev's
+    trace (the log's "A third carrier"): a far lighting pixel keeps its history while its hit slides along the
+    surface, and its key is a cast mean that moves by `1 / n` to `key_history` (256): the sun stays on a face that
+    slid into cast shadow (0.627 at 35 voxels in). The mean only averages the disc's jitter, and the direct part
+    blends the result a second time. One commit, three clauses; `key_mean` stays for `light_history` on:
+    1. **A far record's key ray runs to the disc's centre:** no random number, the sample a function of the hit.
+    2. **A far record shows this frame's sample:** no mean; its slot holds the sample.
+    3. **Where a pixel keeps its history by `light_history_far` alone, the direct part is the frame's** (blend weight
+       1), as at every nearer pixel; the pair, the moments and the age keep theirs (what 11e reads).
+  - **Stops:** after rule C a direct part over 0 on a patch is this frame's key by construction; the log names the
+    pixel, its source (horizon or ray) and value. A wall the horizon's coarse march steps over is the rig's to widen;
+    anything else returns to the architect. Readings are logged, not stops (owner, 2026-12-07). **Not built unless
+    the window asks:** the horizon at far records (brief 6); a far penumbra; the same lag at a field or an entity
+    past the far normal's band (backlog); the far region's 2 to 6 % rise and the exposure's 4 % in motion.
 - **Files touched (11i):** `shaders/temporal.wgsl`, `shaders/pair.wgsl` (the tree wins), `svet-render`'s `debug`
   module, `apps/flythrough/tests/gpu_far_field.rs`, `docs/plans/logs/0033.md`.
 - **Done when** (bars 1 to 11 as written are in the log, each met or ruled there. Bar 1, the still camera's bit-equal
   far hits, and bar 2, the stillness line, stand for Phases 7, 10 and 14: with the camera still, every far region's
   changed share is at most the larger of twice level 0's share in the same run and level 0's share at the low sun from
   the same pose in the same batch). Brief 11i's, on lavapipe, binary `gpu_far_field`:
-  12. **The tests bite, one path each (exact):** with 11h's bar 8 met in each rig (the patch reads the store at the
-      rest; half its pixels hold a history on the first frame past `s`), on the parent `69d3b1eb`: path 1, the patch's
-      store pixels (`reads_store`) with direct rgb not 0, a count over 0; path 2, the patch's pixel-frames with direct
-      rgb not 0 at ramp 0, a count over 0. The log names both counts, the largest direct luminance over the patch's
-      accumulated one, and the frames the last one outlived its turn.
+  12. **The tests bite, one path each (exact):** met on the parent `69d3b1eb` (198 and 9105 pixel-frames; the log).
   13. **The store's light has no history (exact):** on path 1's rig at ramp 64, every patch pixel on every frame reads
       direct rgb 0; every patch pixel in the ramp at `wr < 1` reads accumulated rgb over 0; past `s + RAMP` it reads 0
       (11h's bar 9, restated for the ramp; its ramp 0 arm stands as written).
-  14. **No sun in cast shadow (exact):** on path 2's rig, at ramp 0 and at ramp 64, every patch pixel on every frame
-      reads direct rgb 0.
+  14. **No sun in cast shadow (exact):** on path 2's rig, at ramps 0 and 64, every patch pixel reads direct rgb 0 on
+      every frame.
   15. **The hand-over (a reading, no line):** per frame of both flights, the patch's mean filtered irradiance
-      (`debug::irradiance`), parent and tip, and its largest step between two frames over the mean. To the log.
+      (`debug::filtered`), parent and tip, and its largest step between two frames over the mean. To the log.
   16. **Nothing else moves (exact):** `gpu_far_field`, `gpu_bake`, `gpu_look`, `gpu_look_field` and the goldens'
       binaries pass. A golden with no far record in it that moves stops for the architect; one with a ramp in it is
-      named with its difference and re-blessed. WGSL code lines rise by at most 8, the count logged. Then the
-      orchestrator's window 0033f repeats 0033e's runs: the owner judges the seam in motion at the pair's pose.
+      named with its difference and re-blessed. WGSL code lines rise by at most 8, the count logged.
+  17. **Rule C (exact):** bars 13 and 14 pass as written, in the gated tests and once in their soak variants; on both
+      rigs every far record on the patch reads direct rgb 0 on every frame. Bar 16 holds again: a golden that moves
+      under its floor is named and not re-blessed, one over it stops; WGSL code lines at most 8798 (the tip's 8794).
+  18. **Rule C (readings, no line):** bar 15's series again; on the RTX at High, the far region's changed share with
+      the camera still at the low sun (bar 2's cell), parent and tip. Then the orchestrator's window 0033f, on the
+      rule C binary, repeats 0033e's runs: the owner judges the seam in motion and the far shadows' edges at rest.
 
 ### Phase 12: What the window needed: the canyon, a live arm switch, the reach (brief 12, done)
 - **Owner skill:** dev
@@ -669,7 +666,8 @@ on the canyon is what a longer reach may spend (the owner, Phase 13); brief 8b c
   11e's arm is a default. **Brief 11e:** the arm its reading does not pick and both reading bits, in its own commit.
 - **Brief 11a:** `--far-read` left the default testbed for a cargo feature.
 - **Brief 11h:** the fallback's held mean at far records and the ramp's scale of the emissive sample. **Brief 11i:** the
-  direct part as a carrier of the ramp's store light; it adds the taps' source test (at most 8 WGSL lines, a guess).
+  direct part as a carrier of the ramp's store light, a far record's key mean and disc jitter, and the direct part's
+  blend under the far light history; it adds the taps' source test.
 - **Brief 4a:** brief 0's static placement (`upload_far`'s one-shot path, `generate_far`) and Phase 12's reach words,
   when the levels stream.
 - **Phase 7's stop rule and first reading,** taken by Phase 11.
@@ -746,6 +744,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-06 | orchestrator, overnight (owner away until the window) | 11 (brief 11g: bar 5) | Bar 5 at the pose (116e48ad): as shipped holds (1.016, 1.019); `keyoff` read 1.095 / 1.064 and becomes a logged reading, not a stop, since 11f-3's bar 7 now holds (0.957) and the owner judges the seam by eye; bar 6, B-1, rule 3 and the window prep go on. The weekly review's question 4 asks the owner whether look readings after a pick stop at all. |
 | 2026-12-07 | architect | 11 (brief 11h, new), 13, 14, 14b | Owner window 0033d: shade the switch line passed over stays washed. Read in the code: a far record holds a store pixel's accumulated light as a fallback mean past `FALLBACK_CAP`; 11h writes none there, with an exact test of a pass in and back. Briefs 11e to 11g and Phases 13, 14 and 14b cut to what stands, their text to the log. |
 | 2026-12-07 | architect | 11 (brief 11i, new; 11h cut to what stands) | Owner window 0033e: the wash is gone at rest, the seam shows in motion. Read in the code: the ramp's store light rides the direct part's mean and lags at a turned pixel; the key slot's tags blend across the seam and misread as sun in cast shadow. 11i: one carrier for the store's light, no history for a mixed slot, exact tests on 11h's pass rig. |
+| 2026-12-07 | architect | 11 (brief 11i: rule C, new) | Bars 13 and 14 stopped on a third carrier: a far key mean that slid along the surface lags a shadow's edge by up to 256 frames. Rule C: a far record's key is the frame's centre ray with no mean, and the direct part keeps no history under the far light history. Rule A stands on its far-side counts; path 1's arm was aimed at the wrong side. |
 
 ## Implementation log
 
