@@ -677,23 +677,6 @@ ships the library.
 
 ## Tooling, tests and process
 
-### The wobble soak bar moved by the milder auto exposure (orchestrator, 2026-12-06)
-
-Left from the soak of 2026-12-06 (chore-soak-fails fixed the mirror schedule and re-blessed the
-outdoor goldens). **gpu_wobble `the_defaults_hold_still_at_rest_and_the_far_holds`** fails its
-far +30 bar (`REST_FAR30_HALF` + 2 points): lavapipe reads 7.09 / 7.30 % at 59e1e96d (pass) and
-14.39 / 15.63 % at 8c9fd118 (fail) at fly 180 / 20, against 8.99 / 8.30 + 2. The first failing
-merge is 344ea5d2 (chore-exposure-strength: auto exposure strength 0.5, ADR-0033's partial
-compensation). The rig pins the exposure after its settle, and the pinned value now shows the
-forest brighter (the stop's first frame, mean grey 148.7 -> 188.2 of 255); every class's mean
-|dY| per pair roughly doubles with it (still near 0.036 -> 0.063, mid 0.098 -> 0.193, far 0.309
--> 0.584), so the same motion crosses the 4-level line on twice the pixels. No new motion found.
-Stills and logs: chore-soak-fails' `live/stills/` and `live/bw-*.log` (archived). **Owner's call**
-(a raised bar is a loosening): (a) re-read `REST_FAR30_HALF` (and the RTX `REST_FAR30`) under
-the new defaults and bar against those plus 2; (b) pin the rig's exposure at a fixed display
-level instead of the settled meter, keeping the bars; (c) keep it red. **When:** Tuesday
-2026-12-08, with the weekly review.
-
 ### The README's images: what is left after the re-shoot of 2026-12-03
 
 Plan 0093 closed on the owner's word; chore-lamp-readme re-shot every entry at v0.92.0. Left:
