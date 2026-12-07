@@ -976,7 +976,7 @@ against the baked store: no probe or store term takes sun or sky light.
   frames over 33 ms and none over 100 ms, the owner: "gone mostly". A hitch line now stands in
   `docs/nfr.md` section 2. **Left open** (the backlog's "Plan 0111's leftovers"): the queue
   lock under load (6g), the column map's strip flush (6h's cut), `alloc` over its line.
-- **A surface detail layer** ([Plan 0081](plans/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md),
+- **A surface detail layer** ([Plan 0081](plans/done/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md),
   drafted 2026-11-16, awaits the owner's go; ADR-0063 proposed): grass, moss, strands,
   fungus caps, flowers, pebbles and snow tufts as a procedural shell marched in the hit pass
   where a ray meets a face whose material has a style, lit as a hit, faded to the face's

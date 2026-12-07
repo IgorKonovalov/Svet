@@ -70,7 +70,7 @@
 > tree floats on a slope; the voxel formulas, the exclusion zones, the flags and the bars are
 > unchanged except bar 3's second clause, below. Beyond `TREE_BOX` the hills are bare, which a
 > testbed accepts. Grass is not a voxel at 10 cm: it and every swaying thing go to
-> [Plan 0081](../0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md),
+> [Plan 0081](../done/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md),
 > which starts after this plan and styles this plan's `grass` row. The default `--trees` stays
 > `none` until Phase 9's verdict (the owner may ask for `sparse` there).
 
