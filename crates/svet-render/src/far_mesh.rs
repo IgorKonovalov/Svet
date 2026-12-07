@@ -284,7 +284,8 @@ mod tests {
     }
 
     /// The plane with a box, level 1 generated over 6 x 4 x 4 clip chunks: the mesh is the same
-    /// on one thread and on four, and the box's slopes make `Cells` chunks with quads.
+    /// on one thread and on four, and stepped 5 chunks at a time; the box's slopes make `Cells`
+    /// chunks with quads.
     #[test]
     fn the_mesh_does_not_depend_on_the_thread_count() {
         use svet_world::lod::{MipRule, PlaneBoxSource};
@@ -305,6 +306,11 @@ mod tests {
         let four = mesh_clips(&world, &coords, |m| m != 0, 4);
         assert_eq!(one.quads, four.quads);
         assert_eq!(one.chunks.len(), four.chunks.len());
+        let mut stepped = crate::FarMeshing::over(coords.clone());
+        while stepped.meshed() < stepped.len() {
+            assert!(stepped.step(&world, 5, 2) <= 5);
+        }
+        assert_eq!(stepped.mesh(), &one);
         assert!(
             one.chunks.len() > 4 && one.quads.len() > 24,
             "{} quads",

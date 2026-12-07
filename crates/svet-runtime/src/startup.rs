@@ -31,11 +31,7 @@ pub fn pre_roll_limits(stepped: bool, coarse: bool) -> (f64, f64) {
     } else {
         (crate::light::COARSE_PRE_ROLL_MS, PRE_ROLL_CAP_MS)
     };
-    if coarse {
-        (box_ms, cap_ms)
-    } else {
-        (0.0, cap_ms)
-    }
+    (if coarse { box_ms } else { 0.0 }, cap_ms)
 }
 
 /// The chunks within squared distance [`NEAR_D2`] of `spawn`, x outermost: the near residency a
@@ -55,6 +51,11 @@ pub fn near_chunks(spawn: ChunkCoord) -> Vec<ChunkCoord> {
     v
 }
 
+/// The far stage's weight: its step time on the ruins' canyon at High on the RTX 3080 Laptop,
+/// 3.8 s (the meshing 2.7 s, the placement 1.1 s), against the near residency's and the
+/// pre-roll's 0.7 s together there.
+pub const FAR_WEIGHT: f32 = 1.0;
+
 /// A start-up stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -66,6 +67,8 @@ pub enum Stage {
     Upload,
     /// A streamed world's near residency ([`near_chunks`]).
     Residency,
+    /// The far field's clip chunks generated and meshed, when the start places one.
+    Far,
     /// The pre-roll's near chunks.
     Near,
     /// The pre-roll's coarse pass.
@@ -76,11 +79,12 @@ pub enum Stage {
 
 impl Stage {
     /// Every stage, in order.
-    pub const ALL: [Stage; 7] = [
+    pub const ALL: [Stage; 8] = [
         Stage::Pipelines,
         Stage::Arms,
         Stage::Upload,
         Stage::Residency,
+        Stage::Far,
         Stage::Near,
         Stage::Coarse,
         Stage::Field,
@@ -93,6 +97,7 @@ impl Stage {
             Stage::Arms => "building the light pass arms",
             Stage::Upload => "uploading the level",
             Stage::Residency => "streaming the near chunks",
+            Stage::Far => "placing the far field",
             Stage::Near => "lighting the near chunks",
             Stage::Coarse => "lighting the coarse pass",
             Stage::Field => "filling the field",
@@ -113,6 +118,7 @@ impl Stage {
             Stage::Arms => 2.4,
             Stage::Upload => 0.03,
             Stage::Residency => 0.05,
+            Stage::Far => FAR_WEIGHT,
             Stage::Near => 0.30,
             Stage::Coarse => 0.63,
             Stage::Field => 0.02,
@@ -136,9 +142,10 @@ pub struct Progress {
 }
 
 /// The stages a start loads through and how far it is: the pipelines, the arms when the
-/// settings at start pick one, the level's upload or the streamed near residency, the
-/// pre-roll's near chunks and coarse pass, and the field's fill when the start is in the
-/// field. A stage fills its weight by its count; a stage that ends fills all of it.
+/// settings at start pick one, the level's upload or the streamed near residency, the far
+/// field's clip chunks when the start places one, the pre-roll's near chunks and coarse pass,
+/// and the field's fill when the start is in the field. A stage fills its weight by its count;
+/// a stage that ends fills all of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stages {
     progress: LoadProgress,
@@ -146,9 +153,10 @@ pub struct Stages {
 
 impl Stages {
     /// The stages of a `streamed` start (else a bounded level's), with the field's fill
-    /// (`field`) and the arms' build (`arms`), at the start of the first.
-    pub fn new(streamed: bool, field: bool, arms: bool) -> Self {
-        let named: Vec<(&'static str, f32)> = Self::list(streamed, field, arms)
+    /// (`field`), the arms' build (`arms`) and the far field's placement (`far`), at the start
+    /// of the first.
+    pub fn new(streamed: bool, field: bool, arms: bool, far: bool) -> Self {
+        let named: Vec<(&'static str, f32)> = Self::list(streamed, field, arms, far)
             .into_iter()
             .map(|s| (s.name(), s.weight()))
             .collect();
@@ -158,20 +166,14 @@ impl Stages {
     }
 
     /// The stages [`Stages::new`] loads through, in order.
-    pub fn list(streamed: bool, field: bool, arms: bool) -> Vec<Stage> {
+    pub fn list(streamed: bool, field: bool, arms: bool, far: bool) -> Vec<Stage> {
+        let start = [Stage::Upload, Stage::Residency][usize::from(streamed)];
         let mut v = vec![Stage::Pipelines];
-        if arms {
-            v.push(Stage::Arms);
-        }
-        v.push(if streamed {
-            Stage::Residency
-        } else {
-            Stage::Upload
-        });
+        v.extend(arms.then_some(Stage::Arms));
+        v.push(start);
+        v.extend(far.then_some(Stage::Far));
         v.extend([Stage::Near, Stage::Coarse]);
-        if field {
-            v.push(Stage::Field);
-        }
+        v.extend(field.then_some(Stage::Field));
         v
     }
 
@@ -293,10 +295,10 @@ mod tests {
     #[test]
     fn a_level_steps_through_its_stages() {
         assert_eq!(
-            Stages::list(false, false, false),
+            Stages::list(false, false, false, false),
             [Stage::Pipelines, Stage::Upload, Stage::Near, Stage::Coarse]
         );
-        let mut s = Stages::new(false, false, false);
+        let mut s = Stages::new(false, false, false, false);
         at(&s, Some(Stage::Pipelines), 0.0);
         s.set(10, Some(21));
         at(&s, Some(Stage::Pipelines), 10.0 / 21.0 * 1.6 / 2.56);
@@ -327,7 +329,7 @@ mod tests {
     #[test]
     fn a_streamed_start_steps_through_its_stages() {
         assert_eq!(
-            Stages::list(true, true, true),
+            Stages::list(true, true, true, false),
             [
                 Stage::Pipelines,
                 Stage::Arms,
@@ -338,7 +340,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            Stages::list(true, false, false),
+            Stages::list(true, false, false, false),
             [
                 Stage::Pipelines,
                 Stage::Residency,
@@ -346,7 +348,7 @@ mod tests {
                 Stage::Coarse
             ]
         );
-        let mut s = Stages::new(true, true, true);
+        let mut s = Stages::new(true, true, true, false);
         s.set(21, Some(21));
         at(&s, Some(Stage::Pipelines), 1.6 / 5.0);
         s.enter(Stage::Arms);
@@ -370,6 +372,61 @@ mod tests {
         s.next();
         at(&s, Some(Stage::Field), 4.98 / 5.0);
         s.finish();
+        at(&s, None, 1.0);
+    }
+
+    /// A streamed start that places the far field (weights 1.6, 0.05, FAR_WEIGHT, 0.30, 0.63)
+    /// lists the far stage between the near residency and the pre-roll, and its bar stays under
+    /// 1 until the stage's last unit is set and the stages after it end; without the far field
+    /// the list holds no far stage.
+    #[test]
+    fn the_far_stage_is_listed_and_counted() {
+        assert_eq!(
+            Stages::list(true, false, false, true),
+            [
+                Stage::Pipelines,
+                Stage::Residency,
+                Stage::Far,
+                Stage::Near,
+                Stage::Coarse
+            ]
+        );
+        assert_eq!(
+            Stages::list(false, true, true, true),
+            [
+                Stage::Pipelines,
+                Stage::Arms,
+                Stage::Upload,
+                Stage::Far,
+                Stage::Near,
+                Stage::Coarse,
+                Stage::Field
+            ]
+        );
+        for (streamed, field, arms) in [(true, false, false), (false, true, true)] {
+            assert!(
+                !Stages::list(streamed, field, arms, false).contains(&Stage::Far),
+                "no far stage without the far field"
+            );
+        }
+        let total = 1.6 + 0.05 + FAR_WEIGHT + 0.30 + 0.63;
+        let mut s = Stages::new(true, false, false, true);
+        s.enter(Stage::Far);
+        at(&s, Some(Stage::Far), 1.65 / total);
+        // 1000 clip chunks generated, 400 of 1000 meshed.
+        s.set(1400, Some(2000));
+        at(&s, Some(Stage::Far), (1.65 + 0.7 * FAR_WEIGHT) / total);
+        s.set(1999, Some(2000));
+        let last_but_one = s.progress();
+        assert_eq!(last_but_one.stage, Some(Stage::Far));
+        assert!(last_but_one.fraction < (1.65 + FAR_WEIGHT) / total);
+        s.set(2000, Some(2000));
+        at(&s, Some(Stage::Far), (1.65 + FAR_WEIGHT) / total);
+        assert!(s.progress().fraction < 1.0);
+        s.enter(Stage::Near);
+        at(&s, Some(Stage::Near), (1.65 + FAR_WEIGHT) / total);
+        s.enter(Stage::Coarse);
+        s.next();
         at(&s, None, 1.0);
     }
 

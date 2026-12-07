@@ -1,5 +1,6 @@
 //! The far field in the fly-through (ADR-0028, ADR-0095): the clip levels generated once
-//! around the spawn before streaming starts, placed in the mirror once on the first frame,
+//! around the spawn before streaming starts, meshed and placed in the mirror once by loading's
+//! far stage (`run::loading`),
 //! rasterised under `--far-draw on` and then the menu's `far field` entry, and the readings
 //! `--far-read` takes from the frames it names (`run::far_read`, feature `far-read`).
 //!
@@ -12,8 +13,9 @@
 use super::Run;
 use crate::cli::flags::Parsing;
 use crate::cli::table::Flag;
+use crate::setup::Gfx;
 use svet_app::Gpu;
-use svet_render::wgpu;
+use svet_render::{FarMeshing, wgpu};
 use svet_world::lod::{CLIP_LEVELS, MipRule};
 use svet_world::{ChunkExtent, VoxelCoord, World, WorldSource};
 
@@ -200,32 +202,18 @@ impl Run {
         println!("far field: {}", if on { "on" } else { "off" });
     }
 
-    /// Places the far field on the first frame with a mirror and turns it on; then
-    /// [`Run::far_live_step`].
-    pub(crate) fn far_step(&mut self, gpu: &Gpu) {
-        if !self.args.far_draw || self.far_placed {
-            self.far_live_step();
-            return;
-        }
-        let Some(gfx) = self.gfx.as_mut() else {
-            return;
-        };
+    /// Places the far field around the spawn from `meshing` (meshed to its end) and turns it
+    /// on; prints its row, or sets the session's failure.
+    pub(crate) fn place_far(&mut self, gpu: &Gpu, gfx: &mut Gfx, meshing: FarMeshing) {
         self.far_placed = true;
         self.far_applied = true;
         let levels = far_levels(self.args.profile);
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let up = gfx.mirror.upload_far(
-            &self.world,
-            self.spawn,
-            levels,
-            true,
-            self.args
-                .workers
-                .unwrap_or_else(crate::setup::default_workers),
-            &mut enc,
-        );
+        let up = gfx
+            .mirror
+            .upload_far(&self.world, self.spawn, levels, Some(meshing), &mut enc);
         gpu.queue.submit([enc.finish()]);
         let switch = switch_t(self.args.residency.r_full, levels);
         gfx.frame.set_far_field(true, switch);

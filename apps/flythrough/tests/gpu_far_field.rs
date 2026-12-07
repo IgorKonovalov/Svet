@@ -84,8 +84,10 @@ fn rig_at(world: &World, on: bool, place: &Place, switch: [f32; 4]) -> Option<Fa
         > 0
     {}
     let mut enc = device.create_command_encoder(&Default::default());
+    let meshing =
+        svet_render::FarMeshing::around(&gpu, world, place.focus, place.levels).whole(world, 4);
     let up = gpu
-        .upload_far(world, place.focus, place.levels, true, 4, &mut enc)
+        .upload_far(world, place.focus, place.levels, Some(meshing), &mut enc)
         .expect("the clip records fit");
     queue.submit([enc.finish()]);
     let _ = device.poll(wgpu::PollType::wait_indefinitely());

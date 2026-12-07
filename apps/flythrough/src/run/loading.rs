@@ -53,6 +53,7 @@ pub(crate) const PIPELINES: &str = Startup::Pipelines.name();
 pub(crate) const ARMS: &str = Startup::Arms.name();
 pub(crate) const UPLOAD: &str = Startup::Upload.name();
 pub(crate) const RESIDENCY: &str = Startup::Residency.name();
+pub(crate) const FAR: &str = Startup::Far.name();
 pub(crate) const NEAR: &str = Startup::Near.name();
 pub(crate) const COARSE: &str = Startup::Coarse.name();
 pub(crate) const FIELD: &str = Startup::Field.name();
@@ -74,6 +75,18 @@ pub(crate) struct Upload {
     syncs: u32,
     ms: f64,
     stats: SyncStats,
+}
+
+/// The far field's clip chunks a far stage step meshes, on every worker thread: about 40 ms of
+/// the ruins' canyon at High on the dev box's CPU.
+const FAR_MESH_BATCH: usize = 1024;
+
+/// The far field's placement between steps: the clip chunks generated before the window opened
+/// (`run::far::generate_far`), counted done, and the meshing of those in the mirror's level
+/// windows ([`svet_render::FarMeshing`]).
+pub(crate) struct FarRun {
+    generated: u64,
+    meshing: svet_render::FarMeshing,
 }
 
 /// The light pre-roll between steps: the engine's [`PreRoll`], the camera it bakes for and
@@ -156,6 +169,7 @@ pub(crate) enum Stage {
     Arms(Box<Stage>),
     Upload(Upload),
     Residency(Residency),
+    Far(Box<FarRun>),
     PreRoll(Box<PreRollRun>),
     /// `--settled-start`'s wait for full residency and an idle queue ([`crate::run::settle`]).
     Settle(Box<crate::run::settle::Settle>),
@@ -226,6 +240,7 @@ impl Loading {
             Stage::Arms(_) => ARMS,
             Stage::Upload(_) => UPLOAD,
             Stage::Residency(_) => RESIDENCY,
+            Stage::Far(_) => FAR,
             Stage::PreRoll(p) => match p.pre.state() {
                 PreRollState::Near { .. } => NEAR,
                 _ => COARSE,
@@ -241,6 +256,7 @@ impl Loading {
         match &self.stage {
             Stage::Upload(u) => format!("{} chunks", u.stats.chunks),
             Stage::Residency(r) => format!("{} / {} chunks", r.mirrored, r.near.len()),
+            Stage::Far(f) => format!("{} / {} chunks", f.meshing.meshed(), f.meshing.len()),
             Stage::PreRoll(p) => match p.pre.state() {
                 PreRollState::Near {
                     settled,
@@ -343,6 +359,7 @@ impl Run {
                 streamed,
                 self.args.field_surface(),
                 self.light_arms_at_start(),
+                self.args.far_draw && !self.far_placed,
             ),
             screen,
             bar: EasedBar::default(),
@@ -463,6 +480,7 @@ impl Run {
             }
             Stage::Upload(u) => self.upload_step(gpu, &mut gfx, u, loading),
             Stage::Residency(r) => self.residency_step(gpu, &mut gfx, r, loading),
+            Stage::Far(f) => self.far_stage_step(gpu, &mut gfx, f, loading),
             Stage::PreRoll(p) => self.pre_roll_stage(gpu, &mut gfx, p, loading),
             Stage::Field => {
                 if gfx.mirror.field_surface() {
@@ -528,6 +546,44 @@ impl Run {
             s.light_bricks,
             s.light_us as f64 / 1e3
         );
+        self.enter_far(gfx, l)
+    }
+
+    /// The far stage when the run places the far field (`--far-draw on`), else the pre-roll.
+    fn enter_far(&mut self, gfx: &mut Gfx, l: &mut Loading) -> Stage {
+        if !self.args.far_draw || self.far_placed {
+            return self.enter_pre_roll(gfx, l);
+        }
+        l.progress.enter(Startup::Far);
+        let levels = crate::run::far::far_levels(self.args.profile);
+        let meshing = svet_render::FarMeshing::around(&gfx.mirror, &self.world, self.spawn, levels);
+        let generated = self.world.clip_coords().len() as u64;
+        l.progress
+            .set(generated, Some(generated + meshing.len() as u64));
+        Stage::Far(Box::new(FarRun { generated, meshing }))
+    }
+
+    /// One step of the far stage: the next [`FAR_MESH_BATCH`] clip chunks meshed; once every
+    /// one is, the far field placed (`Run::place_far`) and the pre-roll entered.
+    fn far_stage_step(
+        &mut self,
+        gpu: &Gpu,
+        gfx: &mut Gfx,
+        mut f: Box<FarRun>,
+        l: &mut Loading,
+    ) -> Stage {
+        let threads = self
+            .args
+            .workers
+            .unwrap_or_else(crate::setup::default_workers);
+        if f.meshing.meshed() < f.meshing.len() {
+            f.meshing.step(&self.world, FAR_MESH_BATCH, threads);
+            let of = f.generated + f.meshing.len() as u64;
+            l.progress
+                .set(f.generated + f.meshing.meshed() as u64, Some(of));
+            return Stage::Far(f);
+        }
+        self.place_far(gpu, gfx, f.meshing);
         self.enter_pre_roll(gfx, l)
     }
 
@@ -542,7 +598,7 @@ impl Run {
         l: &mut Loading,
     ) -> Stage {
         let Some(stream) = self.stream.as_mut() else {
-            return self.enter_pre_roll(gfx, l);
+            return self.enter_far(gfx, l);
         };
         let mirror = &mut gfx.mirror;
         stream.streamer.update(&[self.spawn]);
@@ -595,7 +651,7 @@ impl Run {
             r.near.len(),
             ms_since(self.start)
         );
-        self.enter_pre_roll(gfx, l)
+        self.enter_far(gfx, l)
     }
 
     /// Loading's end: the band census and the loading lines.
@@ -613,6 +669,13 @@ impl Run {
             .collect::<Vec<_>>()
             .join(", ");
         println!("loading: the longest step of each stage (ms): {longest}");
+        let times = loading
+            .stage_ms
+            .iter()
+            .map(|(n, ms)| format!("{n} {ms:.1}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!("loading: each stage's step time (ms): {times}");
         if let Some(rec) = self.recorder.as_mut() {
             rec.load_stages.clone_from(&loading.stage_ms);
         }

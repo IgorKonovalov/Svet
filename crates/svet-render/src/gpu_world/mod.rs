@@ -124,7 +124,7 @@ pub use self::budget::MirrorBudget;
 use self::columns::ColumnMap;
 pub use self::columns::{COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE};
 pub(crate) use self::columns::{column_is_final, column_unfinal_at};
-pub use self::far::FarUpload;
+pub use self::far::{FarMeshing, FarUpload};
 pub(crate) use self::far::{FarState, MeshPool};
 pub use self::format::*;
 pub(crate) use self::image::DEFAULT_IMAGE_CAP_BYTES;

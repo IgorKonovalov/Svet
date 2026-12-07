@@ -275,7 +275,7 @@ impl Run {
             self.write_start_text();
         }
         let drawn = self.frame;
-        self.far_step(gpu);
+        self.far_live_step();
         let flow = self.draw(gpu, surface, t0, dt);
         if drawn == 0
             && let Some(s) = self.stream.as_mut()

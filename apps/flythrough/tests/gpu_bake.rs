@@ -112,7 +112,8 @@ fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
         }
         let mut enc = device.create_command_encoder(&Default::default());
         let focus = svet_world::VoxelCoord([x as i32, 28, 70]);
-        let up = gpu.upload_far(&world, focus, levels, true, 4, &mut enc);
+        let meshing = svet_render::FarMeshing::around(&gpu, &world, focus, levels).whole(&world, 4);
+        let up = gpu.upload_far(&world, focus, levels, Some(meshing), &mut enc);
         assert!(levels == 0 || up.expect("the clip records fit").cells[0] > 0);
         queue.submit([enc.finish()]);
         let mut frame = new_frame(&device, &queue, [16, 16]);

@@ -262,7 +262,7 @@ fn the_exposure_rate_reaches_the_run() {
 #[test]
 fn an_arm_picked_at_start_is_built_while_loading() {
     let stages = |r: &crate::cli::Args| {
-        svet_runtime::startup::Stages::list(true, false, r.light_arms_at_start())
+        svet_runtime::startup::Stages::list(true, false, r.light_arms_at_start(), false)
             .into_iter()
             .map(svet_runtime::startup::Stage::name)
             .collect::<Vec<_>>()

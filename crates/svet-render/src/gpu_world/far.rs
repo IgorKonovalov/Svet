@@ -13,7 +13,8 @@
 //! window's, and their slots from the shared bins.
 
 use super::*;
-use crate::far_mesh::{FarMesh, mesh_clips};
+use crate::far_mesh::{FarMesh, MeshedChunk, mesh_clips};
+use svet_world::lod::ClipCoord;
 
 /// The table entry bit of a uniform solid clip chunk; its material is under [`MATERIAL_MASK`].
 pub(crate) const CLIP_UNIFORM_BIT: u32 = 1 << 31;
@@ -71,6 +72,96 @@ pub struct FarUpload {
     pub mesh_ms: f64,
 }
 
+/// The far field's quads meshed in steps over the clip chunks [`GpuWorld::upload_far`] places,
+/// in their order: stepped in batches it holds the quads one whole step meshes, so a loading
+/// screen can draw between steps.
+pub struct FarMeshing {
+    coords: Vec<ClipCoord>,
+    next: usize,
+    mesh: FarMesh,
+    ms: f64,
+}
+
+impl FarMeshing {
+    /// Nothing meshed yet of the clip chunks `world` holds in `mirror`'s level windows around
+    /// `focus` at levels 1 to `levels`.
+    pub fn around(mirror: &GpuWorld, world: &World, focus: VoxelCoord, levels: u8) -> Self {
+        let coords = (1..=levels.min(svet_world::lod::CLIP_LEVELS))
+            .flat_map(|k| {
+                let min = mirror.clip_window_min(focus, k);
+                world
+                    .clip_coords()
+                    .into_iter()
+                    .filter(move |at| at.level == k && mirror.in_clip_window(at.chunk.0, min))
+            })
+            .collect();
+        Self::over(coords)
+    }
+
+    /// Every clip chunk meshed on `threads` threads.
+    #[must_use]
+    pub fn whole(mut self, world: &World, threads: usize) -> Self {
+        self.step(world, usize::MAX, threads);
+        self
+    }
+
+    /// Nothing meshed yet of `coords`.
+    pub(crate) fn over(coords: Vec<ClipCoord>) -> Self {
+        Self {
+            coords,
+            next: 0,
+            mesh: FarMesh::default(),
+            ms: 0.0,
+        }
+    }
+
+    /// The quads meshed so far.
+    #[cfg(test)]
+    pub(crate) fn mesh(&self) -> &FarMesh {
+        &self.mesh
+    }
+
+    /// The clip chunks to mesh.
+    pub fn len(&self) -> usize {
+        self.coords.len()
+    }
+
+    /// Whether there is no clip chunk to mesh.
+    pub fn is_empty(&self) -> bool {
+        self.coords.is_empty()
+    }
+
+    /// The clip chunks meshed so far.
+    pub fn meshed(&self) -> usize {
+        self.next
+    }
+
+    /// Meshes the next `batch` clip chunks on `threads` threads; returns the chunks it meshed.
+    pub fn step(&mut self, world: &World, batch: usize, threads: usize) -> usize {
+        let t = now();
+        let end = self.next.saturating_add(batch).min(self.coords.len());
+        let table = world.materials();
+        let part = mesh_clips(
+            world,
+            &self.coords[self.next..end],
+            |id| id != AIR && !table.is_translucent(id),
+            threads,
+        );
+        let base = self.mesh.quads.len() as u32;
+        self.mesh
+            .chunks
+            .extend(part.chunks.into_iter().map(|c| MeshedChunk {
+                first: c.first + base,
+                ..c
+            }));
+        self.mesh.quads.extend(part.quads);
+        let n = end - self.next;
+        self.next = end;
+        self.ms += ms_since(t);
+        n
+    }
+}
+
 /// The level windows' edge.
 pub(crate) fn clip_edge(cfg: &GpuWorldConfig) -> i32 {
     2 * cfg.clip_window + 1
@@ -108,18 +199,32 @@ impl GpuWorld {
         self.far.as_ref()
     }
 
+    /// Level `k`'s window minimum around `focus`, in its clip chunks.
+    pub(crate) fn clip_window_min(&self, focus: VoxelCoord, k: u8) -> [i32; 3] {
+        let span = 64i64 << k;
+        focus
+            .0
+            .map(|v| i64::from(v).div_euclid(span) as i32 - self.cfg.clip_window)
+    }
+
+    /// Whether the clip chunk at `c` lies in the level window starting at `min`.
+    pub(crate) fn in_clip_window(&self, c: [i32; 3], min: [i32; 3]) -> bool {
+        let w = clip_edge(&self.cfg);
+        (0..3).all(|a| (0..w).contains(&(c[a] - min[a])))
+    }
+
     /// Places the far field once around `focus` from the clip chunks `world` holds at levels 1
-    /// to `levels`: the level tables, clip records and slots, and with `mesh` the quads meshed
-    /// on `threads` threads. Writes the tables at once and records the slot and record
-    /// copies into `enc`, which the caller submits before a frame reads them. A second call
-    /// does nothing and returns the first's figures zeroed but for `levels`.
+    /// to `levels`: the level tables, clip records and slots, and the quads of `meshing`
+    /// ([`FarMeshing::around`] the same focus and levels, meshed to its end) when given. Writes
+    /// the tables at once and records the slot and record copies into `enc`, which the caller
+    /// submits before a frame reads them. A second call does nothing and returns the first's
+    /// figures zeroed but for `levels`.
     pub fn upload_far(
         &mut self,
         world: &World,
         focus: VoxelCoord,
         levels: u8,
-        mesh: bool,
-        threads: usize,
+        meshing: Option<FarMeshing>,
         enc: &mut wgpu::CommandEncoder,
     ) -> Result<FarUpload, GpuWorldError> {
         let mut out = FarUpload {
@@ -133,24 +238,18 @@ impl GpuWorld {
         if !self.mats.written {
             self.mats.read(world.materials());
         }
-        let r = self.cfg.clip_window;
         let w = clip_edge(&self.cfg);
         let cube = (w * w * w) as usize;
         let mut min = [[0; 3]; 3];
-        let mut coords = Vec::new();
         let mut st = SyncStats::default();
         for k in 1..=levels.min(svet_world::lod::CLIP_LEVELS) {
             let li = usize::from(k) - 1;
-            let span = 64i64 << k;
-            let center = focus.0.map(|v| i64::from(v).div_euclid(span) as i32);
-            min[li] = center.map(|c| c - r);
+            min[li] = self.clip_window_min(focus, k);
             let mut table = vec![ABSENT; cube];
             for at in world.clip_coords().into_iter().filter(|c| c.level == k) {
-                let rel = [0, 1, 2].map(|a| at.chunk.0[a] - min[li][a]);
-                if rel.iter().any(|&v| !(0..w).contains(&v)) {
+                if !self.in_clip_window(at.chunk.0, min[li]) {
                     continue;
                 }
-                coords.push(at);
                 let Some(chunk) = world.clip(at) else {
                     continue;
                 };
@@ -183,28 +282,18 @@ impl GpuWorld {
         self.up.belt.finish(enc);
         out.record_bytes = (out.cells.iter().sum::<u32>() as u64) * RECORD_BYTES;
         out.slot_bytes = st.bytes.saturating_sub(out.record_bytes);
-        let pool = if mesh {
-            let t = now();
-            let table = world.materials();
-            let m = mesh_clips(
-                world,
-                &coords,
-                |id| id != AIR && !table.is_translucent(id),
-                threads,
-            );
-            out.mesh_ms = ms_since(t);
-            out.quads = m.quads_per_level();
-            out.mesh_bytes = m.bytes();
-            Some(self.mesh_pool(&m))
-        } else {
-            None
-        };
+        let pool = meshing.map(|m| {
+            out.mesh_ms = m.ms;
+            out.quads = m.mesh.quads_per_level();
+            out.mesh_bytes = m.mesh.bytes();
+            self.mesh_pool(&m.mesh)
+        });
         self.far = Some(FarState {
             levels,
             min,
             mesh: pool,
         });
-        out.upload_ms = ms_since(start);
+        out.upload_ms = ms_since(start) + out.mesh_ms;
         Ok(out)
     }
 
