@@ -1,34 +1,34 @@
 # 0081: A surface detail layer: blades, caps and pebbles marched above styled faces, lit as hits, faded by size on screen, swayed by a wind the game sets
 
-> **Status:** dropped (owner, 2026-12-03: the drawn blades looked bad)
-> **Replaced by:** [Plan 0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) (grass as voxels). Branch `plan-0081` was tagged `archive/plan-0081` (local tag, at `8e8198f4`) and deleted 2026-12-03 (backlog review Q6 (a)); its log is read at the tag.
+> **Status:** dropped (owner, 2026-12-03: the drawn blades looked bad); moved to `done/` 2026-12-07 (weekly review of 2026-12-07, answer 9)
+> **Replaced by:** [Plan 0127](../0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) (grass as voxels). Branch `plan-0081` was tagged `archive/plan-0081` (local tag, at `8e8198f4`) and deleted 2026-12-03 (backlog review Q6 (a)); its log is read at the tag.
 > **History:** approved 2026-11-16 (the owner's go with every recommended answer); parked 2026-11-29. The sections "Amended 2026-11-17 (re-read)" and "Re-read 2026-11-26 (architect)" are the phases' errata, the later over the earlier; the re-read splits the phases into one brief each.
 > **Created:** 2026-11-16
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md); the cave presets serve M6's consumer
-> **Related ADRs:** [ADR-0063](../adrs/0063-surface-detail-is-a-procedural-shell-marched-at-the-hit-described-per-material-on-the-render-side.md)
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md); the cave presets serve M6's consumer
+> **Related ADRs:** [ADR-0063](../../adrs/0063-surface-detail-is-a-procedural-shell-marched-at-the-hit-described-per-material-on-the-render-side.md)
 > (proposed with this plan: the shell marched at the hit, the render-side style table, the
 > alternatives rejected),
-> [ADR-0041](../adrs/0041-the-surface-is-the-trilinear-zero-set-of-the-27-count-field.md)
+> [ADR-0041](../../adrs/0041-the-surface-is-the-trilinear-zero-set-of-the-27-count-field.md)
 > (honest cubes, the faces the layer stands on),
-> [ADR-0042](../adrs/0042-the-far-shading-normal-blends-to-the-27-count-gradient-by-the-voxels-size-on-screen.md)
+> [ADR-0042](../../adrs/0042-the-far-shading-normal-blends-to-the-27-count-gradient-by-the-voxels-size-on-screen.md)
 > (the fade by projected size this plan copies),
-> [ADR-0044](../adrs/0044-direct-light-from-a-fixed-list-of-analytic-lights-one-shadow-ray-each.md)
-> and [ADR-0027](../adrs/0027-the-sun-shadow-is-one-per-pixel-ray-in-the-light-pass.md) (the
+> [ADR-0044](../../adrs/0044-direct-light-from-a-fixed-list-of-analytic-lights-one-shadow-ray-each.md)
+> and [ADR-0027](../../adrs/0027-the-sun-shadow-is-one-per-pixel-ray-in-the-light-pass.md) (the
 > shadow rays a detail hit casts),
-> [ADR-0046](../adrs/0046-static-emissive-light-is-baked-per-chunk-when-a-chunk-loads-or-changes.md)
+> [ADR-0046](../../adrs/0046-static-emissive-light-is-baked-per-chunk-when-a-chunk-loads-or-changes.md)
 > (the baked light a detail hit reads from its face),
-> [ADR-0050](../adrs/0050-entities-are-posed-voxel-volumes-in-their-own-pool-traced-after-the-world-march.md)
+> [ADR-0050](../../adrs/0050-entities-are-posed-voxel-volumes-in-their-own-pool-traced-after-the-world-march.md)
 > (entities take the detail hit as their limit),
-> [ADR-0034](../adrs/0034-fsr-2-ported-to-wgsl-as-the-default-upscaler-candidate.md) (the
+> [ADR-0034](../../adrs/0034-fsr-2-ported-to-wgsl-as-the-default-upscaler-candidate.md) (the
 > upscaler the layer must hold still under),
-> [ADR-0055](../adrs/0055-render-settings-are-one-struct-with-an-apply-class-per-field-and-profiles-are-named-values.md)
+> [ADR-0055](../../adrs/0055-render-settings-are-one-struct-with-an-apply-class-per-field-and-profiles-are-named-values.md)
 > (the settings and profiles the layer's knobs live in)
 > **Source:** the owner's request of 2026-11-16 ("outdoors needs trees, grass and water";
 > "draft grass plan - maybe this new layer can be used for something else as well"), of
 > 2026-11-03 (a stable image without flicker or aliasing comes first) and of 2026-11-12
 > (cheap unpicked arms stay as settings). The first consumer's needs are in
 > `.claude/skills/architect/references/project-context.md`.
-> **Starts after:** [Plan 0032](done/0032-sun-and-sky-hillaire-atmosphere-time-of-day-and-an-outdoor-testbed.md)
+> **Starts after:** [Plan 0032](0032-sun-and-sky-hillaire-atmosphere-time-of-day-and-an-outdoor-testbed.md)
 > closes and merges (the outdoor source with its `grass` row, the sun and the sky ray),
 > which itself follows Plan 0069 (the settings surface this plan's knobs join). **Before Plan
 > 0033** (the far field draws the face albedo this layer fades to; settling the near look first
@@ -265,7 +265,7 @@ amendments of the same day. **The plan is parked (owner, 2026-11-29; `docs/backl
 grass, wind and variety: a separate plan"): branch `plan-0081` at 8e8198f4 is not merged, and
 the plan that resumes this work takes this amendment with it.**
 
-[ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
+[ADR-0090](../../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
 (proposed) gives each look feature a floor form and a rich form, and a fifth profile, Rich
 (Plan 0112), with its own 16.6 ms on the RTX 3080 Laptop. For this plan:
 
