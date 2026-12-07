@@ -935,12 +935,11 @@ impl Modes {
         if h.no_stair {
             out.push_str("stair rules off, ");
         }
-        // `--light-hooks`' words, joined by `+`: `light hooks farface+specklefull, `.
+        // `--light-hooks`' words, joined by `+`: `light hooks keyoff+farface, `.
         let named = [
             (h.key_off, "keyoff"),
             (h.sky_ray_always, "skyalways"),
             (h.far_face, "farface"),
-            (h.speckle_full, "specklefull"),
         ];
         let mut first = true;
         for (_, name) in named.iter().filter(|(on, _)| *on) {

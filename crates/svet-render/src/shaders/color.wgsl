@@ -336,10 +336,7 @@ fn colored_albedo(
         c = ao_ramp_at(m, v, p, nf);
     }
     if (color_flag(FLAG_COLOR_SPECKLE)) {
-        var a = color_word(m, 1u);
-        if ((params.lighting2 & LIGHTING2_HOOK_SPECKLE_FULL) == 0u) {
-            a *= footprint_fade(px, SPECKLE_FADE_LO, SPECKLE_FADE_HI);
-        }
+        let a = color_word(m, 1u) * footprint_fade(px, SPECKLE_FADE_LO, SPECKLE_FADE_HI);
         c *= speckle_factor(v, u32(color_word(m, 0u)), a);
     }
     if (color_flag(FLAG_COLOR_GRAIN) && row_grains(m)) {

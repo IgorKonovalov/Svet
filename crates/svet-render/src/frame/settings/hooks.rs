@@ -45,9 +45,6 @@ pub struct LightHooks {
     pub far_material: bool,
     /// A clip level's hit takes its cell's face normal, not the clip normal.
     pub far_face: bool,
-    /// The colour speckle keeps its full amplitude at every voxel: no fade by the voxel's
-    /// size on screen.
-    pub speckle_full: bool,
 }
 
 impl LightHooks {
@@ -58,7 +55,6 @@ impl LightHooks {
             (self.far_lit, LIGHTING2_HOOK_FAR_LIT),
             (self.far_material, LIGHTING2_HOOK_FAR_MATERIAL),
             (self.far_face, LIGHTING2_HOOK_FAR_FACE),
-            (self.speckle_full, LIGHTING2_HOOK_SPECKLE_FULL),
         ]
         .into_iter()
         .filter(|&(on, _)| on)
