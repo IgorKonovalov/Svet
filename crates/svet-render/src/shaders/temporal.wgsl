@@ -838,6 +838,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     var a_direct = 1.0;
     var a_mom = 1.0;
     var m_hist = vec2<f32>(0.0);
+    // The key slot's sources among the taps taken (a bit per `KEY_SRC_*`): two or more and the
+    // blend of the slot is no value of either, so it holds no history.
+    var key_srcs = 0u;
     // The dig hold (`in_dig_hold`): a pixel with no light history in a held box reprojects the
     // pair alone, taken in `pair_taken`.
     let hist = light_history_at(gid.xy, rec);
@@ -883,7 +886,11 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             let ht = textureLoad(prev_accum_in, tap, 0);
             h += w * ht;
             hd += w * textureLoad(prev_direct_in, tap, 0);
-            hp += w * textureLoad(prev_pair_in, tap, 0);
+            let tp = textureLoad(prev_pair_in, tap, 0);
+            hp += w * tp;
+            if (w > 0.0) {
+                key_srcs |= 1u << u32(key_slot_decode(tp.y).y);
+            }
             if (w > best_w) {
                 best_w = w;
                 best_h = ht.xyz;
@@ -920,6 +927,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 h = textureLoad(prev_accum_in, tap, 0);
                 hd = textureLoad(prev_direct_in, tap, 0);
                 hp = textureLoad(prev_pair_in, tap, 0);
+                key_srcs = 0u;
                 best_w = 1.0;
                 best_h = h.xyz;
                 m = textureLoad(prev_moments_in, tap, 0).xyz;
@@ -1066,8 +1074,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (vis.z > 0.5 * KEY_FROM_STORE) {
         let key_cast = vis.z > 2.0 * KEY_FROM_STORE;
         let g = key_slot_decode(hp.y);
-        // A slot blended from taps of two kinds holds no history.
-        let reset = !accepted || fresh || u32(g.y) == KEY_SRC_NONE;
+        // A slot blended from taps of two sources holds no history: a far pixel takes this
+        // frame's sample, a store pixel its far estimate at once.
+        let reset = !accepted || fresh || u32(g.y) == KEY_SRC_NONE || countOneBits(key_srcs) > 1u;
         // The far estimate (ADR-0079) at a cube face under LIGHTING_KEY_BAKED: the record
         // where fresh (not under LIGHTING_KEY_COLUMN), else the column map's horizon; read
         // where no ray was cast, inside the far normal's band, and to seed a reset mean.
