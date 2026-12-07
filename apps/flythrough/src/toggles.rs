@@ -1027,13 +1027,6 @@ pub static TOGGLES: &[Toggle] = &[
         }
     ),
     diag!(
-        "far light wide",
-        |m| format!("far light wide {}", on(m.lighting.far_light_wide)),
-        |m| {
-            m.lighting.far_light_wide = !m.lighting.far_light_wide;
-        }
-    ),
-    diag!(
         "light history far",
         |m| format!("light history far {}", on(m.lighting.light_history_far)),
         |m| {

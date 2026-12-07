@@ -738,13 +738,8 @@ fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
     );
     assert_eq!(base.start_look().far_normal, [4.0, 8.0]);
     assert_eq!(
-        (
-            l.landing_fade,
-            l.source_fade,
-            l.far_light_wide,
-            l.light_history_far
-        ),
-        (false, false, false, true)
+        (l.landing_fade, l.source_fade, l.light_history_far),
+        (false, false, true)
     );
     let m = base.start_modes(0.0);
     assert!(!m.row(HudRow::Lighting).contains("light history"));

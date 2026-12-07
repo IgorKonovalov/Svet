@@ -222,13 +222,8 @@ fn every_profile_holds_the_calm_picks() {
     assert_eq!(picks(&l), calm);
     assert_eq!(dig(&l), held);
     assert_eq!(
-        (
-            l.landing_fade,
-            l.source_fade,
-            l.far_light_wide,
-            l.light_history_far
-        ),
-        (false, false, false, false)
+        (l.landing_fade, l.source_fade, l.light_history_far),
+        (false, false, false)
     );
     assert_eq!(DEFAULT_FAR_NORMAL, [4.0, 8.0]);
     for p in Profile::ALL {

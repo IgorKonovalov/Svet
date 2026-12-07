@@ -1,5 +1,5 @@
 //! The seam reading, `--far-read seam,FROM` (feature `far-read`; ADR-0095): around level 1's
-//! start `s` (the near walk's limit, `far_walk.wgsl`'s `far_begin`), per frame the pixels whose
+//! start `s` (the near walk's limit, `far_field.wgsl`'s `far_begin`), per frame the pixels whose
 //! adopted far record is a back face (the record's face sign against the ray: leaks), their
 //! `t` less `s`, and those within 3 pixels of a level-0 hit; over the frames the strip table
 //! (hits by `t` in [`BINS`] bins of [`BIN`] voxels each side of `s`: the share at level 1, the

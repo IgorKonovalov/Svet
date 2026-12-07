@@ -153,9 +153,7 @@ landing block's sky visibilities ride the store's fade with its light, so a land
 softly with no light history; `--landing-fade`, a render setting), `source fade` (on: where a
 pixel takes no light history, a face whose chunk's first block just landed mixes its sky term
 from the column's answer to the block's over 16 frames, so the switch of source is one fade;
-`--source-fade`, a render setting), `far light wide` (on: the
-a-trous filter's plane and normal edges relax by the far normal's weight, a far-trees spike arm),
-`light history far` (off: the light passes keep no history where the far normal's weight is 1
+`--source-fade`, a render setting), `light history far` (off: the light passes keep no history where the far normal's weight is 1
 either, so a still far face shows this frame's light alone; on by default, `--light-history-far`), `key jitter` (off: the key light's shadow ray runs along the
 disc's centre; it shows only where the ray's mean is shown, which under the defaults is an
 entity or a field surface, or with `light history` on), `stair rules` (off: the far normal's stair rules in the history test and the

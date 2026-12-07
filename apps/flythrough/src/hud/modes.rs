@@ -926,9 +926,6 @@ impl Modes {
                 "light history far off, "
             });
         }
-        if self.lighting.far_light_wide {
-            out.push_str("far light wide on, ");
-        }
         if h.key_no_jitter {
             out.push_str("key jitter off, ");
         }

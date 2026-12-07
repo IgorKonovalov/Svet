@@ -16,10 +16,6 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("lighting.lamp_reach", "the library's default"),
     ("lighting.probe_move_blend", "the library's default"),
     ("lighting.bake_pool_bytes", "the library's default"),
-    (
-        "lighting.far_light_wide",
-        "a menu entry's, off at the start",
-    ),
     ("lighting.key_step", "the library's default"),
     ("look.cutaway", "a key's, off at the start"),
     ("lod.r_full", "follows build.residency's full radius"),

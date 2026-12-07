@@ -866,10 +866,6 @@ pub struct Lighting {
     /// filter's variance stays the spatial estimate at every age (atrous.wgsl `far_rest`), so a
     /// far face at rest keeps the picture of its first frames.
     pub light_history_far: bool,
-    /// A spike arm (Plan 0098 Phase 5, default off): by the far normal's weight the a-trous
-    /// filter's edge stops relax and the stored sky term (which skips the filter) reads toward
-    /// its chunk summary's, so two hits a jitter step apart light alike at the far.
-    pub far_light_wide: bool,
     /// How the key light's shadow ray makes its penumbra ([`Penumbra`]; default `Disc`).
     pub penumbra: Penumbra,
     /// Where the key light's visibility comes from where a voxel is small on screen
@@ -963,7 +959,6 @@ impl Default for Lighting {
             dig_hold: DigHold::On,
             dig_estimate: DigEstimate::default(),
             light_history_far: false,
-            far_light_wide: false,
             penumbra: Penumbra::Disc,
             key_far: KeyFar::Column,
             key_far_mix: KeyFarMix::Step,
