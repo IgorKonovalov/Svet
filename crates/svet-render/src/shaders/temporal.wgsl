@@ -815,9 +815,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // The light's ramp past level 1's start (`light_ramp_far`): a far record at weight `wr` < 1
     // shows the far estimate's sky term and key at `wr` and the store's light at `1 - wr`, each
     // where the store answers. The far parts keep their histories: the sky term downstream
-    // (`sky_pair_term`'s callers), the key's shown value after its mean; the store's parts, as
-    // stationary as the record, join the direct part's mean (`ramp_store`, added at its blend's
-    // weight below). A far record has no emissive part to ramp (no sample, no stored part).
+    // (`sky_pair_term`'s callers), the key's shown value after its mean. The store's parts
+    // (`ramp_store`) are the stored part, written whole each frame and passed around the filter
+    // (the moments' w 1), as inside `s`: no history carries them across the turn at `s`.
     let wr = light_ramp_far(rec);
     var ramp = RampStore();
     if (wr < 1.0) {
@@ -1026,16 +1026,18 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     var t_sky = sky_pair_term(sky_e, pair.x, vis.a, rec.n);
     if (wr < 1.0) {
-        // Where the store holds no sky answer the far term's share comes back by the direct
+        // Where the store holds no sky answer the far term's share comes back by the stored
         // part, so the callers' `wr` leaves the sum whole.
         if (!ramp.sky) {
             ramp_store += t_sky * (1.0 - wr);
         }
         t_sky *= wr;
+        accum = vec4<f32>(accum.xyz + ramp_store, accum.w);
     }
-    // The moments' w: 0 a pixel the filter takes whole, 1 a stored pixel (its stored part passes
-    // around the filter), 2 a stored pixel whose pair's sky term passes around it too.
-    var kind = select(0.0, 1.0, stored);
+    // The moments' w: 0 a pixel the filter takes whole, 1 a stored pixel or a far record in the
+    // ramp (its stored part passes around the filter), 2 a stored pixel whose pair's sky term
+    // passes around it too.
+    var kind = select(0.0, 1.0, stored || wr < 1.0);
     if (sky_cast && rec_face && sky_on() && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u
         && pair.w >= f32(max(sky.sky_history, 1u))) {
         // A stale ring face whose pair holds the record's estimate: its term in the baked
@@ -1119,10 +1121,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (any(t_key > vec3<f32>(0.0))) {
         acc_direct += a_direct * vec4<f32>(t_key, luminance(t_key));
     }
-    if (any(ramp_store > vec3<f32>(0.0))) {
-        acc_direct += a_direct * vec4<f32>(ramp_store, luminance(ramp_store));
-    }
-    let t = select(t_sky, vec3<f32>(0.0), kind > 1.5) + t_key + ramp_store;
+    let t = select(t_sky, vec3<f32>(0.0), kind > 1.5) + t_key;
     if (any(t > vec3<f32>(0.0))) {
         let l2 = min(l + luminance(t), MOMENT_LUM_MAX);
         moments = mix(m_hist, vec2<f32>(l2, l2 * l2), a_mom);
