@@ -143,3 +143,33 @@
   chunk at level 1 the grove reads 27.34 ms against 2.41 bare (the level-1 drapes), the glade
   2.62 against 1.95. Every figure: [Plan 0122's readings log](../plans/logs/0122.md), Phase 8;
   the `sizes` and `first` arms in its Phases 3 and 4.
+
+## Fast flight over the hills: the generation's cost and the keep (Plan 0135)
+
+- **Generation (Plan 0135 Phases 2 and 4, 2026-12-06, RTX 3080 Laptop box, release with
+  `--features profiler`, `--source outdoor --profile high --glide 300`, 8 workers, exclusive
+  perf lock, every run ending hot at Tctl 91 to 95 C):** `source: hills chunk` 0.837 to 0.842
+  ms a call on the tip (3660be52) against 2.566 to 2.942 on the rock-band fix (3cff4f59), tip
+  over base 0.284 to 0.328; generations a second in the dump's window 4 688 to 4 756 against
+  2 350 to 2 755. The cut takes the cave's built brick for a mixed deep brick instead of
+  reading it again voxel by voxel; output bit-identical to the fix.
+- **Residency at 30 m/s, headless:** the tip holds the full ball (18 400 to 19 167 of 17 077)
+  and the LOD shell (41 127 to 42 078 of 40 700) at 30 and 60 s, `queued` 0 to 1 517 at 60 s;
+  the base held the full ball and 7 236 to 8 273 LOD chunks with 32 398 to 33 102 queued.
+  Residency latency p95 94 to 114 ms on the tip against 250 to 308 on the base. At `--glide
+  100` (10 m/s): p95 89 ms, max 130 against 251 and 322.
+- **The frame beside it (read, no bar):** frames over 33.3 ms from 10 s on 579 to 598 on the
+  tip against 325 to 396 on the base, as the shell now loads: `mirror sync` 3.96 to 7.28 ms a
+  frame, the mirror writing about twice the records. The mirror's `pending` max 3 117 to 13 258
+  against 313 to 517 (`docs/backlog.md`, "The streamed mirror uploads a fraction").
+- **The owner's window (2026-12-06, 3660be52, `--profile high`):** about 12 m/s by keys holds;
+  at 30 m/s (`--glide 300`) the frame is smooth but the shell falls behind (41 s: `queued`
+  23 458, LOD 18 032 of 40 700; in view landed 16.8 s after the first world frame). The
+  headless pairs drain; the window does not.
+- **The keep's RAM (Plan 0135 Phase 3, loaded):** at full outdoor residency the keep holds the
+  whole ring, 40 700 chunks at 454 MiB (11.4 KiB a chunk by the persistence accounting; the
+  plan guessed 26 KB) under its 512 MiB default cap; process peak 2.57 GB against 1.70 GB
+  without the keep (862 MB more against the 476 MB the keep accounts). In the 30 m/s glide
+  378 to 385 MiB at 60 s, about 1 960 promotions a second taken from it.
+
+Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.

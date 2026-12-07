@@ -41,7 +41,7 @@ fly-through's exit `frames:` line (`flythrough --headless --source outdoor|cave 
 
 | Floor line | ms | RTX 3080 Laptop (dev reference) | RADV RENOIR (below the floor's class; Portable where said) |
 |---|---|---|---|
-| Streaming, upload, light extraction (CPU and copies) | 1.0 | p50 met 0.038 ms, p99 missed 22.5-32.9 ms (d20bf31); `update + poll + sync` p99 at most 16.6 ms on the tester's cave bench: met 12.0 ms (0ba10948) | not read against the line; the cave bench 13.9 ms at Portable (c3f71262) |
+| Streaming, upload, light extraction (CPU and copies) | 1.0 | p50 met 0.038 ms, p99 missed 22.5-32.9 ms (d20bf31); `update + poll + sync` p99 at most 16.6 ms on the tester's cave bench: met 12.0 ms (0ba10948); unmoved by Plan 0129, within the spread (fbb33f12, loaded) | not read against the line; the cave bench 13.9 ms at Portable (c3f71262) |
 | Primary rays (DDA, full detail + LOD) | 3.0 | met, inside a 6.7 ms forest frame (f8cbcb2d) | missed 10.7-21.9 ms outdoors (f8cbcb2d) |
 | Lighting (direct, the list lights' shadow rays, the baked read) | 4.0 | met 3.0-3.4 ms, the forest at 15:00 (b46cb3eb, loaded) | missed 17.4 ms forest, 5.1 under the disc penumbra (91003891); hills met 1.6-2.1 ms (2026-11-23, the readings file) |
 | Denoise (temporal + spatial) | 2.0 | missed 3.1-3.3 ms at the full lighting tier (03b00ab); the default half tier: the readings file | not read against the line |
@@ -101,7 +101,7 @@ per profile".
 | | Budget | Standing |
 |---|---|---|
 | World in VRAM at the full-detail radius (about 100 m) plus LOD to about 1 km: live bytes against the reserved budget | 3 GB | met: 0.30 GB live on the hills, 0.47 GB in the cave at full residency, `r_full` 16 (a68f2659, 356b32a1) |
-| World in RAM (resident chunks, edit persistence for paged-out chunks) | 4 GB | met: resident chunks 0.44 GB, process peak 0.97-1.01 GB (8440aa9); 1.24-1.33 GB with the castle (1474e59) |
+| World in RAM (resident chunks, edit persistence for paged-out chunks) | 4 GB | met: resident chunks 0.44 GB, process peak 0.97-1.01 GB (8440aa9); 1.24-1.33 GB with the castle (1474e59); the outdoor hills with the keep (ADR-0111) 454 MiB kept, peak 2.57 GB against 1.70 without (3660be52, loaded) |
 | Everything else in VRAM (frame targets, history, entities, upscaler) | 1.5 GB | met: 531 MB of frame targets at 1920 x 1080 (a68f2659); the baked store 11.0-13.6 MB (b46cb3eb); the column map 10.7 MB (arithmetic) |
 
 Read by the fly-through's `frame targets`, `mirror` and `store` lines, `world_budget --chunks
@@ -166,8 +166,16 @@ No open miss.
   pointers and issues uploads. Its share is §2's streaming line.
 - Moving the focus at 10 m/s keeps the full-detail radius resident: a chunk entering the radius
   is resident within 500 ms at the p95 (the max is a reading). **Met**: p95 212-213 ms, max
-  303-321 in the cave (ef0b55c); p95 125 ms RTX and 233 RENOIR on the hills (a68f2659). Read by
+  303-321 in the cave (ef0b55c); p95 125 ms RTX and 233 RENOIR on the hills (a68f2659); p95
+  89 ms, max 130, at `--glide 100` over the hills with the keep (3660be52, RTX box, hot). Read by
   `flythrough --autopilot --headless --seed 1`'s exit lines.
+- **Proposed (Plan 0135's close, taken on the recommendation, orchestrator, 2026-12-06):** at
+  30 m/s the full-detail radius holds the same way (p95 under 500 ms) and the LOD shell is a
+  reading until Plan 0033's far field draws the distance. **Headless met, windowed miss on the
+  shell**: `--glide 300` p95 94-114 ms with the full ball and the shell held by 30 s
+  (3660be52, RTX box, hot); the owner's window left the shell at 18 032 of 40 700 chunks at
+  41 s (`docs/backlog.md`, "Fast flight outruns generation at 30 m/s"). The baseline CPU is
+  unread.
 - Generation throughput: a reading, 1.25e8 voxels per second per thread in the cave (8440aa9;
   `world_budget --chunks 20,20,8`).
 - An edited chunk that is evicted and reloaded reproduces the edit: **asserted** by

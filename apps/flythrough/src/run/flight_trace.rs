@@ -45,6 +45,9 @@ pub(crate) struct Sample {
     /// (`StreamStats::in_flight`); `None` with no streamer.
     pub(crate) queued: Option<u64>,
     pub(crate) in_flight: Option<u64>,
+    /// The streamer's keep (ADR-0111): its chunks, its bytes and the full loads taken from it
+    /// over the run; `None` with no streamer.
+    pub(crate) kept: Option<[u64; 3]>,
 }
 
 fn opt(v: Option<u64>) -> String {
@@ -53,10 +56,15 @@ fn opt(v: Option<u64>) -> String {
 
 impl Sample {
     /// `flight: t 12 s, frame p99 9.10 ms max 14.20 ms, pending 312, unread -, pulled -, scans 2,
-    /// resident 17077 full 40700 lod, queued 815, in flight 1020`.
+    /// resident 17077 full 40700 lod, queued 815, in flight 1020, kept 9000 chunks 230 MiB
+    /// promoted 4100`.
     pub(crate) fn line(&self) -> String {
+        let kept = self.kept.map_or_else(
+            || "-".to_owned(),
+            |[n, bytes, promoted]| format!("{n} chunks {} MiB promoted {promoted}", bytes >> 20),
+        );
         format!(
-            "flight: t {} s, frame p99 {:.2} ms max {:.2} ms, pending {}, unread {}, pulled {}, scans {}, resident {} full {} lod, queued {}, in flight {}",
+            "flight: t {} s, frame p99 {:.2} ms max {:.2} ms, pending {}, unread {}, pulled {}, scans {}, resident {} full {} lod, queued {}, in flight {}, kept {kept}",
             self.t_s,
             self.p99_ms,
             self.max_ms,
@@ -389,7 +397,7 @@ impl Run {
             .gfx
             .as_ref()
             .map_or(0, |g| g.mirror.pending_chunks() as u64);
-        let (full, lod, queued, in_flight) = match &self.stream {
+        let (full, lod, queued, in_flight, kept) = match &self.stream {
             Some(s) => {
                 let st = s.streamer.stats();
                 (
@@ -397,9 +405,10 @@ impl Run {
                     Some(st.resident_lod as u64),
                     Some(st.queued as u64),
                     Some(st.in_flight as u64),
+                    Some([st.kept_chunks as u64, st.kept_bytes, st.promoted_from_keep]),
                 )
             }
-            None => (self.world.store().len() as u64, None, None, None),
+            None => (self.world.store().len() as u64, None, None, None, None),
         };
         Sample {
             t_s,
@@ -409,6 +418,7 @@ impl Run {
             lod,
             queued,
             in_flight,
+            kept,
             ..Sample::default()
         }
     }
@@ -541,6 +551,12 @@ mod tests {
             "{}",
             seconds[2].1
         );
+        assert!(seconds[2].1.ends_with(", kept -"), "{}", seconds[2].1);
+        let kept = Sample {
+            kept: Some([3, 5 << 20, 7]),
+            ..Sample::default()
+        };
+        assert!(kept.line().ends_with(", kept 3 chunks 5 MiB promoted 7"));
         let sum = f.summary();
         assert_eq!(sum.over, [2, 1]);
         assert_eq!(sum.p99_max_ms, 40.0);

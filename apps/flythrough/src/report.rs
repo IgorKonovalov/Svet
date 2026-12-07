@@ -660,6 +660,12 @@ impl Series {
         &self.v
     }
 
+    /// The values kept, newest first.
+    pub(crate) fn newest_first(&self) -> impl Iterator<Item = f64> + '_ {
+        let (wrapped, oldest) = self.v.split_at(self.next);
+        wrapped.iter().rev().chain(oldest.iter().rev()).copied()
+    }
+
     /// Empties the series, keeping its buffer.
     pub(crate) fn clear(&mut self) {
         self.v.clear();

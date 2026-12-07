@@ -420,10 +420,10 @@ fn biomes_vector() {
 }
 
 const BIOMES_VECTOR: [u64; 11] = [
-    0x4985_a64f_0400_5c7c,
-    0xaeff_a457_ce2b_45d7,
-    0x91eb_f1f0_7e38_7e34,
-    0x8479_db50_12b2_51ab,
+    0xd478_ccb9_ed51_ec3c,
+    0xd406_59c9_616f_e2b7,
+    0xe57e_d514_076f_9345,
+    0x9990_9f04_d236_f0b2,
     0xa704_5020_c601_b487,
     0x93f4_9382_8270_5e51,
     0x7e59_491b_0d27_968c,
@@ -433,8 +433,8 @@ const BIOMES_VECTOR: [u64; 11] = [
     0xa42b_3a64_fb7d_8dac,
 ];
 
-const FOREST_HASH: u64 = 0x271c_9b4b_e416_49df;
-const OUTDOOR_HASH: u64 = 0x24a2_3dc3_775c_b04d;
+const FOREST_HASH: u64 = 0x22c9_3c66_ff72_19c7;
+const OUTDOOR_HASH: u64 = 0x9ab2_9cc3_74f8_7715;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
 const CASTLE_VOX_HASH: u64 = 0x35a8_89ee_81c4_17e9;
 const CASTLE_VOXEL_HASH: u64 = 0xa2f6_f292_88e1_04e3;

@@ -603,11 +603,12 @@ impl GpuWorld {
                 .get(&coord)
                 .filter(|z| z.lod == lod && z.rec == rec)
                 .copied();
-            let stale = match &src {
-                Src::Full(_) => rec.is_some() && self.queued_bricks(coord) == [0; 8],
-                // Mips never change: a chunk already mirrored LOD-only needs nothing.
-                Src::Lod(_) => rec.is_some(),
-            };
+            // A record of this tier with nothing queued is current. A LOD record is not current
+            // when its chunk is queued: the feed names a LOD-only chunk again only after it
+            // changed tier, and a chunk that was full in between, unseen by this mirror, may have
+            // been edited there, so its mips are new. Its bricks are queued whole, and the record
+            // is rewritten from the mips.
+            let stale = rec.is_some() && self.queued_bricks(coord) == [0; 8];
             if stale {
                 self.window.stale.push(coord);
                 continue;
@@ -647,7 +648,7 @@ impl GpuWorld {
                             let left = self.lap(Stage::Size);
                             let r = {
                                 profiling::scope!("mirror sync: size chunks");
-                                self.need(world, coord, &Bricks::Mips(mips), None, &mut bands)
+                                self.need(world, coord, &Bricks::Mips(mips), rec, &mut bands)
                             };
                             self.lap(left);
                             r

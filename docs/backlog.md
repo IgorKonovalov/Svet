@@ -52,7 +52,8 @@ reader's change cursor ever reports (the dirty bit that used to catch it is gone
 purpose. `set_brick` stays public, since a `WorldSource` fills a fresh chunk with it. **What it
 takes:** `get` returning a read guard or a read-only handle (the mirror, the bake thread and the
 queries read through it; a wide signature change), the test's planted write behind
-`test-support`. **Pick up:** with Plan 0129, which composes the writer and the readers.
+`test-support`. **Pick up:** with the next plan that changes the world's readers; Plan 0129
+(closed 2026-12-05) composed the writer and the readers without it.
 
 ### The bake queue's listing spawns a short-lived thread per batch (2026-12-01)
 
@@ -129,11 +130,6 @@ videos' first camera path, or when the owner asks for a trailer.
   `Leaf` and `Hang`; the wind of "Methods worth copying"; grass per region**:
   [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
   (approved, 2026-12-03).
-- **An engine runtime layer out of the testbed; the mirror pressure's record term; `RadiusRule`
-  as an engine type (Plan 0044's leftovers); the fly-through's tick once a frame**:
-  [Plan 0129](plans/0129-an-engine-runtime-layer-out-of-the-testbed-the-streaming-radius-the-queue-step-the-start-up-stages-and-the-entity-pool.md)
-  (approved, 2026-12-03) with ADR-0107 (proposed; the `svet-runtime` crate is the owner's
-  answer).
 - **The landing fade rewrites every fading block each step for 16 frames** (2026-11-28):
   [Plan 0131](plans/0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) with ADR-0108 (drafts, 2026-12-03).
 - **The castle: a Gothic church lit from above, and a crusader fortress** (owner, 2026-11-29),
@@ -142,6 +138,12 @@ videos' first camera path, or when the owner asks for a trailer.
   (approved). The long brief is in the archive.
 - **The target look (overgrown ruins in canyons)** and **vegetation in the far field**: ADR-0090,
   Plans 0114, 0115 and 0116 (approved; 0112 and 0113 closed).
+- **Shimmering dark streaks on distant sunlit walls** (owner, Plan 0134's window, 2026-12-05):
+  the shading normal alternating between faces at pixel scale, sampled anew under FSR 2's
+  jitter, not the far key horizon. Plan 0033's brief 11b, which adds the pose (ruins, seed 1,
+  `--eye 1525.3,-567.2,-88.6,190,-8`, High, scale 1), the window's level-0 hits and a moving
+  camera; the readings are [`logs/0134.md`](plans/logs/0134.md), "Phase 3 window verdict and
+  reading".
 - **A hybrid far field: raster the far LOD as meshes, march near**: Plan 0033's brief 0 and
   ADR-0095 (proposed); leaves with the spike's pick.
 - **Weather thickens the haze**: Plan 0036's Decision, the weather haze (amended 2026-12-02).
@@ -170,6 +172,32 @@ pre-roll for 320 frames (`waiting reach 16`, 965 chunks in view waiting;
 default look) does the same past the light reach, and whether the queue's bands should hang on a
 look knob at all. Pick up with the next plan that touches the queue's tiers, or at once if a
 consumer runs the face look outdoors.
+
+### Other worlds' skies: the Moon, Mars, Titan, inside Saturn's clouds (owner, 2026-12-06)
+
+"What if I want another planet with a different atmosphere, the clouds of Saturn or the Moon?"
+`svet_render::sky::Atmosphere` already takes a planet's radius, shell, Rayleigh, Mie (per
+channel, absorbing), ozone, albedo and the sun's size and illuminance: an airless Moon, Mars'
+dust or Titan's orange haze are parameter sets from measured values. Missing: a preset file per
+world (the `.rig` grammar), stars and the sky bodies by day under a thin sky (Plan 0037), a
+second sun, rings and their shadow, several cloud decks and no ground (a gas giant; the owner
+sees it with huge storms, constant lightning lighting the clouds from inside, and tornadoes as
+vortex volumes in the cloud march). **When:**
+after Plans 0035 and 0037; the presets first, as data, nature-first and cheap (LUT-only).
+
+### The haze too heavy and too near; humidity as its driver (owner, 2026-12-06)
+
+After Plan 0033's window: "our haze is too heavy, and it should start a bit later"; "maybe we
+should simulate humidity". The pick (`HAZE_PEAK` 1000 times physical Mie at a low sun, Plan 0035
+brief 5a-w) is about 4.4 extinction a km, a Koschmieder visibility near 0.9 km: fog by the WMO's
+line, 35 % of contrast gone at 100 m. It was chosen when the view ended near 32 m. **What it
+would take:** first a stills sheet of the peak at 1000, 300, 100 and 30 on the low-sun hills and
+the canyon for the owner's eye (a flag, a small chore); then humidity as the haze's driver
+(relative humidity over the day, the aerosol's growth with it, a boundary-layer top the haze
+stays under, dawn pooling in valleys), placed in Plan 0036's `WeatherState.haze` or a 0035
+amendment. **When:** the humidity model at the architect's next 0035/0036 pass. **Done
+2026-12-06:** the sheet (`--aerial N` takes the peak); the owner picked x300 ("stunning"), now
+`HAZE_PEAK`, a visibility near 3 km. Humidity as the driver stays open.
 
 ### A provisional sky glows in a closed hall (owner, 2026-12-04)
 
@@ -299,6 +327,10 @@ structures"; outdoors, the micro voxel landscapes video shows faint shafts betwe
 trait 4). A low-resolution in-scattering march along the view ray that samples the key light's
 shadow, stable while it converges. No plan carries it (Plan 0035 lists shafts out of scope).
 **Pick up:** as an arm of Plan 0035's cloud phases, or with Plan 0120's church.
+2026-12-06, the same gap outdoors: with the sun behind a canyon wall the haze's sun glow shows
+over the wall as if the rock were not there, because the haze's in-scattering takes no shadow
+(the owner's still: plan-0033 `live/verdicts/sun-glow-through-mountain.png`). The shadowed
+march above fixes both; nature-first and costed per profile.
 
 ### Smoke and valley fog: a game-writable local media volume (wanted, owner 2026-12-02)
 
@@ -509,14 +541,24 @@ budget uploads more chunks a sync and the frame is no faster. Left: Phase 2 (a)'
 a throughput item (source under the lane's `live/p2-reverted/`); the stream refocus applied on
 the workers (`poll` writes `ResidencyPlan`'s `in_flight` and `wanted_since`: a threading change
 in `svet-world`, an ADR and a plan; scopes inside `svet-world` would reverse ADR-0077, an owner
-question). **Pick up:** the throughput item with Plan 0135; the refocus on the workers is its
-arm W's stop.
+question). **Pick up:** the throughput item with "The streamed mirror uploads a fraction" below
+(Plan 0135 cut the generation, not the sync); the refocus on the workers when a reading shows the
+queue waiting on `poll` (Plan 0135's workers read CPU-bound, so its arm W was never built).
 
-### Fast flight outruns generation (owner's window, 2026-12-05)
+### Fast flight outruns generation at 30 m/s (owner's windows, 2026-12-05 and 2026-12-06)
 
-Taken by [Plan 0135](plans/0135-generation-that-keeps-up-with-fast-flight.md) (ADR-0111): the
-window, the code reading and the measurement brief are in `docs/plans/logs/0132.md`, "Phase 8:
-the window and the architect's reading". This entry leaves when Plan 0135 closes.
+Plan 0135 (ADR-0111) doubled the generations a second and the owner's window passed at about
+12 m/s (keys, Shift) and smooth at 30 m/s (`--glide 300`), but at 30 m/s **the land still falls
+behind**: at 41 s `queued` 23 458 with as many in flight, the LOD shell 18 032 of its 40 700, the
+land in view 16.8 s after the first world frame (still
+`~/Work/svet-live-archive/owner-stills/plan-0135/run2-glide300-void-ahead.png`, the run's
+`--flight-trace` in the archived `plan-0135/session0135.log`; the headless pairs drained by 60 s,
+`docs/plans/logs/0135.md`, Phase 4). The owner closed 0135 as a partial win. **Owner, 2026-12-06:
+test it together with the far field** (Plan 0033), which draws the distance the LOD shell now
+has to fill. **Pick up:** after 0033 merges, the owner's 30 m/s window over the hills with the far
+field on; if the land still falls behind, an architect reading of that run's trace (what the
+queue waits on, the order of near and far, the mirror's upload) before any fix. One of the
+video's gates.
 
 ### The streamed mirror uploads a fraction of what a fast flight lands (2026-12-04)
 
@@ -528,8 +570,11 @@ glide's frames sit over section 2's lines (16.6 and 33.3 ms), and a 50-chunk jum
 after 66 s (RTX) and 36 s (RENOIR) against 10 and 30 s. Plan 0132 only keeps the feed out of
 the way. **What it takes:** the upload's cost per chunk (`alloc` near 1.5 ms a chunk on the
 default profile), fewer chunks made resident before they can be seen, or both; a quiet reading
-first. **Pick up:** Plan 0135's Phase 4 reads it beside its generation fix and keeps or drops
-this entry.
+first. **Read again (Plan 0135 Phase 4, 2026-12-06, RTX box, `--glide 300`, hot):** with the
+shell now loading, `pending` max 3 117 to 13 258 against 313 to 517 before, `mirror sync` 3.96
+to 7.28 ms a frame and frames over 33.3 ms 1.5 to 1.8x (`docs/plans/logs/0135.md`, Phase 4).
+**Pick up:** with the 30 m/s entry above, after Plan 0033's far field changes what the shell
+uploads.
 
 ## World, streaming and structures
 
@@ -660,6 +705,23 @@ ships the library.
 
 ## Tooling, tests and process
 
+### The wobble soak bar moved by the milder auto exposure (orchestrator, 2026-12-06)
+
+Left from the soak of 2026-12-06 (chore-soak-fails fixed the mirror schedule and re-blessed the
+outdoor goldens). **gpu_wobble `the_defaults_hold_still_at_rest_and_the_far_holds`** fails its
+far +30 bar (`REST_FAR30_HALF` + 2 points): lavapipe reads 7.09 / 7.30 % at 59e1e96d (pass) and
+14.39 / 15.63 % at 8c9fd118 (fail) at fly 180 / 20, against 8.99 / 8.30 + 2. The first failing
+merge is 344ea5d2 (chore-exposure-strength: auto exposure strength 0.5, ADR-0033's partial
+compensation). The rig pins the exposure after its settle, and the pinned value now shows the
+forest brighter (the stop's first frame, mean grey 148.7 -> 188.2 of 255); every class's mean
+|dY| per pair roughly doubles with it (still near 0.036 -> 0.063, mid 0.098 -> 0.193, far 0.309
+-> 0.584), so the same motion crosses the 4-level line on twice the pixels. No new motion found.
+Stills and logs: chore-soak-fails' `live/stills/` and `live/bw-*.log` (archived). **Owner's call**
+(a raised bar is a loosening): (a) re-read `REST_FAR30_HALF` (and the RTX `REST_FAR30`) under
+the new defaults and bar against those plus 2; (b) pin the rig's exposure at a fixed display
+level instead of the settled meter, keeping the bars; (c) keep it red. **When:** Tuesday
+2026-12-08, with the weekly review.
+
 ### The README's images: what is left after the re-shoot of 2026-12-03
 
 Plan 0093 closed on the owner's word; chore-lamp-readme re-shot every entry at v0.92.0. Left:
@@ -678,9 +740,12 @@ misty forest). **The hills at a low sun under the far field** (owner, 2026-12-06
 Phase 13 window: "wow this is amazing"): a new entry in `shots.json` after Plan 0033 merges,
 from run 6 (`--source outdoor --seed 1 --eye 0,-5568,906,90,0 --sun 10,270`, the far field on)
 or run 5's eye (`0,640,859,90,0`) at a low sun facing it; the still he saw is
-`live/verdicts/hills-lowsun-raster-amazing.png` in the plan's worktree. **Pick up:** the rest
-with the next re-shoot, before a release tag. Long form in
-the archive.
+`live/verdicts/hills-lowsun-raster-amazing.png` in the plan's worktree. **Over at Plan 0134's close** (`--check`, 2026-12-06, on main 4efd63bb plus
+0134, load1 5.76 at the hold): `skylight` 0.81 against 0.007, moved by Plan 0134 (the dug
+shaft's stepped wall now lit, as `--key-far ray` lights it; the committed still shows the old
+black wall); `canopy` 0.022, `mist-forest` 0.013, `sunrise` 0.0043 and `hud` 0.030 not
+attributed (the canopy still's trees sit shifted, not a light change). **Pick up:** the rest
+with the next re-shoot, before a release tag. Long form in the archive.
 
 ### Plan 0090 owes a stamp scene and a reading of the key mean's fade-in (2026-11-18)
 
@@ -791,6 +856,16 @@ or a dig into a shaft's wall from inside. **What it takes:** a forest rig that d
 inside the soak tier's time (unread: the drain's frame count there, whether a hole 7 m down holds
 enough pixels at a quarter size); not an edited forest. **Until then** a plan that touches the held
 estimate, the dig's hold or the temporal pass's dig path names those two readings on the RTX.
+### `svet-dst`'s storm shrink fails under load (Plan 0129 close, 2026-12-05)
+
+`storm::a_feed_that_skips_the_eviction_is_caught_and_shrunk_to_a_file` (Plan 0132) failed two
+of three workspace quick runs at a 1-minute load of 16 to 19 during Plan 0129's tip check: the
+shrunk file's replay read `pull` where the first run read `shadow`. It passed 3 of 3 alone, and
+neither `svet-dst` nor `svet-world` differs from main there (`docs/plans/logs/0129.md`, Phase 5).
+A deterministic shrink should not follow the load; something in the storm's run reads timing or
+thread order. **What it takes:** the failing seed's two runs side by side, the check each step
+reads, and the source of the order. **Pick up:** before the next plan in `svet-dst`.
+
 ### `the_underground_eye_streamed` passes without its leak, and its queue bakes one chunk in 240 frames (2026-11-26)
 
 From Plan 0106's close (`docs/plans/logs/0106.md`, Phase 6b). The soak test bounds the direct
@@ -883,6 +958,17 @@ the key table; not dropped in favour of the inspector alone.
 Small items a close review found, none blocking, each a reading or a fix when its area is next
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
+
+### Plan 0129's leftovers (close review, 2026-12-05)
+
+From [Plan 0129](plans/done/0129-an-engine-runtime-layer-out-of-the-testbed-the-streaming-radius-the-queue-step-the-start-up-stages-and-the-entity-pool.md)
+(readings in `docs/plans/logs/0129.md`).
+- **The quiet RTX start-up pair is owed.** The plan's before and after of the first frame ran
+  loaded (three lanes): one binary spread 7.3 to 26.8 s, so section 7's line is unread for the
+  move. **Pick up:** the next quiet window; the base binary is main `d2fae043`, the tip the merge.
+- **`entity_pool::MirrorPool::queue` is read by nothing** (`crates/svet-runtime/src/entity_pool.rs`,
+  carried over from the fly-through's type): `EntityMirror` writes through its own queue. Drop
+  the field and its pin at the crate's next surface change.
 
 ### Plan 0124's leftovers (close review, 2026-12-05)
 
@@ -1270,5 +1356,9 @@ per shot (`--path` files), headless renders at a fixed step encoded by `scripts/
 (the same seed and path give the same video), `record-screen.sh` only for hand-driven shots;
 2 to 4 minute devlogs, one subject each. **When:** after Plan 0115's look, the trees, bloom and
 the README's re-shoot land (the first three have); depth of field and motion blur (Next up) are
-polish, not a prerequisite.
+polish, not a prerequisite. 2026-12-06, the owner after Plan 0033's window: "ready for video
+soon". The gates left: 0033 brief 11e-2 (arm A, the owner's pick, as the default) and brief 11f (no seam
+between the full and coarse radius), brief 4a (the far field follows the
+camera, no voids past 100 m), fast flight at 30 m/s with no pop-in (0135 closed partial; read again with the far field), the README's re-shoot.
+First subject: the canyon and the low-sun hills to the horizon.
 

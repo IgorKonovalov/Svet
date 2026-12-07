@@ -292,3 +292,15 @@ fn the_sync_series_counts_chunks_written_and_deferred() {
         "{line}"
     );
 }
+
+#[test]
+fn series_reads_newest_first_before_and_after_it_wraps() {
+    let mut s = Series::with_capacity(3);
+    s.push(1.0);
+    s.push(2.0);
+    assert_eq!(s.newest_first().collect::<Vec<_>>(), [2.0, 1.0]);
+    s.push(3.0);
+    s.push(4.0);
+    s.push(5.0);
+    assert_eq!(s.newest_first().collect::<Vec<_>>(), [5.0, 4.0, 3.0]);
+}

@@ -271,6 +271,82 @@ fn the_far_horizon_is_the_same_every_frame() {
     assert_eq!(shots[1], shots[2]);
 }
 
+/// Bar: a wall stepping one voxel across per two along (rock where `x + 2 y < 97`, 24 voxels
+/// over the floor), its `+x` and `+y` faces square to a sun at elevation 30 (azimuth
+/// `atan 1/2`) and nothing between, under `key_far column` with the far normal's weight 1 at
+/// every pixel: every lit wall face's key slot is the horizon's and reads 0.99 or more. Lifted
+/// 2.5 voxels along `+x`, the riser of an odd row lands in the 2-voxel map cell that holds the
+/// row behind's last voxel, under its top; the own-cell rule applies only where the lift faces
+/// up (key_horizon.wgsl). A 45-degree wall reads every face lit under either rule: its lift
+/// clears the next step's cell at either parity.
+#[test]
+fn a_wall_stepping_across_reads_the_sun_on_every_face() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    const TOP: i32 = FLOOR + 24;
+    let wall = |p: [i32; 3]| p[0] + 2 * p[1] < 97 && p[2] < TOP;
+    let world = floor_world([1, 1, 1], wall);
+    let gpu = mirror(&device, &queue, &world, None);
+    let mut f = frame(&device, &queue, [128, 128], ShadowWalk::Full);
+    f.set_look(svet_render::settings::LookSettings {
+        far_normal: [1000.0, 2000.0],
+        ..f.look()
+    });
+    f.set_lighting(Lighting {
+        key_far: svet_render::settings::KeyFar::Column,
+        ..f.lighting()
+    });
+    let mut s = sky(dir(30.0, 0.5f32.atan().to_degrees()), dir(-40.0, 0.0), [[1.0; 3], [0.0; 3]]);
+    s.sun.angular_radius = 3f32.to_radians();
+    f.set_sky(Some(s));
+    // From the open side, about 27 voxels out along the wall's normal, looking back at it.
+    let cam = Camera {
+        position: Vec3::new(44.0, 56.0, FLOOR as f32 + 14.0),
+        yaw: (-2f32).atan2(-1.0),
+        pitch: -0.2,
+        vfov: 1.2,
+    };
+    f.render_once(&gpu, &cam, &LightSettings::default());
+    let h = debug::read_rgba32f(&device, &queue, debug::light_hit_positions(&f));
+    let pair = debug::read_rgba16f(&device, &queue, debug::visibility_pair(&f));
+    // The wall face a hit lies on: the voxel in front of it and the face (0 +x, 2 +y).
+    let face_of = |p: [f32; 3]| {
+        let v = p.map(|c| c.floor() as i32);
+        // Not a floor or a top face (on a horizontal plane), and inside the wall's height.
+        if v[2] < FLOOR || v[2] >= TOP || (p[2] - p[2].round()).abs() < 0.01 {
+            return None;
+        }
+        (0..2).find_map(|k| {
+            let r = p[k].round();
+            let mut behind = v;
+            behind[k] = r as i32 - 1;
+            let mut front = behind;
+            front[k] += 1;
+            ((p[k] - r).abs() < 0.01 && wall(behind) && !wall(front)).then_some((behind, 2 * k as u8))
+        })
+    };
+    let mut faces = std::collections::HashSet::new();
+    let mut dark = std::collections::HashSet::new();
+    let mut px = 0;
+    for i in (0..h.len()).filter(|&i| h[i][3] < 1e30) {
+        let Some(face) = face_of([h[i][0], h[i][1], h[i][2]]) else {
+            continue;
+        };
+        px += 1;
+        let (v, src) = key_slot(pair[i][1]);
+        assert_eq!(src, 'h', "the horizon's slot at {face:?}");
+        faces.insert(face);
+        if v < 0.99 {
+            dark.insert(face);
+        }
+    }
+    println!("{} wall faces over {px} px, {} under 0.99", faces.len(), dark.len());
+    assert!(faces.len() > 200, "{} wall faces in view", faces.len());
+    let some: Vec<_> = dark.iter().take(4).collect();
+    assert_eq!(dark.len(), 0, "wall faces reading under 0.99, among them {some:?}");
+}
+
 /// The default's near key shadow (ADR-0082): on the slab-edge rig at the near (the far normal's
 /// band off, its weight 0) under `Lighting::default()`'s light history, key far and key far mix
 /// (no history, `column`, `step`) with the disc's jitter on: the key light's term shown at every

@@ -41,6 +41,7 @@ const FIXTURES = resolve(REPO_ROOT, "scripts", "fixtures", "surface");
 const CRATES = [
   "svet-world",
   "svet-render",
+  "svet-runtime",
   "svet-sim",
   "svet-entity",
   "svet-assets",
@@ -82,6 +83,10 @@ const PINS = {
     "Presenter", "Profile", "RasterDrawn", "RenderSettings", "SyncStats", "ThreadPlan", "View",
     "bake", "debug", "entities", "exposure", "glam", "headless_device", "hud", "loading",
     "settings", "sky", "threads", "wgpu",
+  ],
+  // 5
+  "svet-runtime": [
+    "entity_pool", "light", "startup", "streaming", "tick",
   ],
   // 29
   "svet-sim": [

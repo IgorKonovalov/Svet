@@ -5,6 +5,7 @@ use std::fmt::{self, Write as _};
 use crate::profiler::alloc::Allocs;
 use crate::profiler::budget::{Budget, OverRow};
 use svet_render::hud::HudColor;
+use svet_runtime::streaming::PRESSURE_HIGH;
 use svet_world::{MaterialId, WorldStats, layout::BRICK_VOXELS, layout::Chunk};
 
 pub mod profiler_page;
@@ -28,9 +29,6 @@ const LIGHTING_LINE_MS: f32 = Budget::Lighting.line_ms() as f32;
 const DENOISE_LINE_MS: f32 = Budget::Denoise.line_ms() as f32;
 /// The composite and FSR 2's passes.
 const UPSCALE_LINE_MS: f32 = Budget::Upscale.line_ms() as f32;
-/// Mirror pressure above which the fly-through lowers its full radius (ADR-0013); the
-/// pressure row turns yellow past it.
-pub const PRESSURE_HIGH: f32 = 0.9;
 
 /// A rolling window of frame durations fed explicit deltas, holding no clock: fps, mean,
 /// median, p99 and max over the last [`RING`] frames, with no allocation per frame. Copied
@@ -598,11 +596,15 @@ pub struct FrameSizes {
     pub upscaling: bool,
 }
 
-/// The mirror's pressure (the fuller of its pool units and records), its reservation in bytes,
-/// and while streaming the full radius the pressure rule holds with the configured one.
+/// The mirror's pressure (the fuller of its pool units and records) and its two terms, its
+/// reservation in bytes, and while streaming the full radius the pressure rule holds with the
+/// configured one.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pressure {
     pub pressure: f32,
+    /// The pool units' and the records' occupancy: a bounded level's records are its whole
+    /// reservation, which reads as pressure no radius lowers.
+    pub terms: [f32; 2],
     pub budget_bytes: u64,
     pub r_full: Option<[i32; 2]>,
 }
@@ -859,19 +861,23 @@ impl HudStats {
         )?;
         if let Some(p) = self.pressure {
             let color = over(p.pressure, PRESSURE_HIGH);
+            let [units, records] = p.terms;
             match p.r_full {
                 Some([r, max]) => row(
                     out,
                     color,
                     format_args!(
-                        "mirror pressure {:.3} of {} B, r_full {r} of {max}",
+                        "mirror pressure {:.3} (units {units:.3}, records {records:.3}) of {} B, r_full {r} of {max}",
                         p.pressure, p.budget_bytes
                     ),
                 )?,
                 None => row(
                     out,
                     color,
-                    format_args!("mirror pressure {:.3} of {} B", p.pressure, p.budget_bytes),
+                    format_args!(
+                        "mirror pressure {:.3} (units {units:.3}, records {records:.3}) of {} B",
+                        p.pressure, p.budget_bytes
+                    ),
                 )?,
             }
         }

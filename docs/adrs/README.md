@@ -125,11 +125,11 @@ the status.
 | [0104](0104-the-streamer-loads-a-priority-footprint-first-within-the-full-tier.md) | The streamer loads a priority footprint first within the full tier: a box dilated by a reach, set by the caller | accepted (Plan 0124) |
 | [0105](0105-the-render-objects-hold-the-device-and-queue-they-were-built-with.md) | The render objects hold the device and queue they were built with | accepted 2026-12-03 (Plan 0125), with an Outcome; refines ADR-0057 |
 | [0106](0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) | The world is written through a writer it was moved into; each reader follows its changes by its own cursor | accepted 2026-12-05 (Plan 0132), with an Outcome; refines ADR-0002, ADR-0007 |
-| [0107](0107-the-engines-run-time-policy-lives-in-a-svet-runtime-crate-of-parts-the-game-calls-from-its-own-loop.md) | The engine's run-time policy lives in a `svet-runtime` crate of parts the game calls from its own loop | proposed (Plan 0129); the crate is the owner's answer |
+| [0107](0107-the-engines-run-time-policy-lives-in-a-svet-runtime-crate-of-parts-the-game-calls-from-its-own-loop.md) | The engine's run-time policy lives in a `svet-runtime` crate of parts the game calls from its own loop | accepted 2026-12-05 (Plan 0129), with an Outcome |
 | [0108](0108-a-landing-fades-in-the-light-pass-from-fade-words-in-the-block-head-the-old-block-kept-in-the-pool-until-the-fade-ends.md) | A landing fades in the light pass from fade words in the block's head, the old block kept until the fade ends | proposed (Plan 0131) |
 | [0109](0109-the-light-pass-keeps-one-path-the-screen-history-the-field-look-and-the-per-second-bake-budget-leave-the-tree.md) | The light pass keeps one path: the screen history, the field look and the per-second bake budget leave the tree | proposed (Plan 0133) |
 | [0110](0110-a-bounded-simulated-basin-sampled-by-columns.md) | A bounded, simulated basin, sampled by columns | accepted 2026-12-05 (Plan 0123 Part A, Outcome) |
-| [0111](0111-an-lod-load-keeps-its-chunk-for-promotion.md) | An LOD load keeps its chunk for promotion | proposed (Plan 0135 Phase 3, which runs by Phase 1's reading) |
+| [0111](0111-an-lod-load-keeps-its-chunk-for-promotion.md) | An LOD load keeps its chunk for promotion | accepted at Plan 0135's close, 2026-12-06 (Outcome: the cap a `Streamer` setter) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

@@ -220,6 +220,7 @@ fn hud_text(run: &mut Run) -> String {
         pool_live: 0,
         pool_free: 0,
         pressure: 0.0,
+        terms: [0.0; 2],
         budget_bytes: 0,
         light_samples: 0,
         sizes: None,

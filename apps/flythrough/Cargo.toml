@@ -36,6 +36,7 @@ svet-world.workspace = true
 svet-net.workspace = true
 svet-sim.workspace = true
 svet-render.workspace = true
+svet-runtime.workspace = true
 svet-app.workspace = true
 flythrough-logic = { path = "logic" }
 # `--source ruins`: the demo world's source, rows and shots.

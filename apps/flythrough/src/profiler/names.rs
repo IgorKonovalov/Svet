@@ -171,6 +171,26 @@ pub const NAMES: &[Name] = &[
         "the outdoor hills generate one full chunk: terrain, caverns and region ground",
     ),
     scope(
+        "hills: column heights",
+        Stream,
+        "the outdoor hills read the surface height of a full chunk's 4 096 columns",
+    ),
+    scope(
+        "hills: sky bricks",
+        Stream,
+        "the outdoor hills build the bricks of a chunk whose lowest voxel is over every column",
+    ),
+    scope(
+        "hills: deep bricks",
+        Stream,
+        "the outdoor hills build the bricks of a chunk under every column's cave line",
+    ),
+    scope(
+        "hills: surface bricks",
+        Stream,
+        "the outdoor hills build the bricks of a chunk the surface or the soil crosses",
+    ),
+    scope(
         "source: hills clip chunk",
         Stream,
         "the outdoor hills generate one clip chunk by their coarse path",

@@ -20,6 +20,16 @@ use svet_net::Event;
 use svet_render::wgpu;
 use svet_world::{EditResult, FIXED_ONE, Fixed3, LogFile, OpResult};
 
+/// The fly-through's server tick rate, whatever the frame rate.
+const TICK_HZ: u32 = 60;
+/// The most ticks one frame runs; a longer stall drops its excess (`FixedStep`).
+const TICK_CAP: u32 = 4;
+
+/// The server tick's accumulator at `TICK_HZ`, capped at `TICK_CAP` a frame.
+pub(crate) fn tick_step() -> svet_runtime::tick::FixedStep {
+    svet_runtime::tick::FixedStep::new(TICK_HZ, TICK_CAP)
+}
+
 impl Run {
     /// Prints the edit's line and keeps it for the HUD.
     pub(crate) fn record_edit(&mut self, verb: &'static str, r: &EditResult, ms: f64) {
@@ -135,14 +145,21 @@ impl Run {
         self.send(DigInput::Bench { origin, seed });
     }
 
-    /// The frame's server tick, timed, then the client's events: one printed line per dig,
-    /// fill, stamp, removal and bench, the logic's other lines (the unsupported regions with
-    /// material names), the coarse grid updated from every applied result. A tick that
+    /// The frame's server ticks, as many as `tick_step` yields for the frame (a window feeds it
+    /// `dt`, a headless run one period, so a headless run and its vectors and goldens tick
+    /// once a frame), each followed by the client's events (`tick_server`). A tick that
     /// finished a bench syncs the mirror at once and prints the bench line.
-    pub(crate) fn tick(&mut self, gpu: &Gpu) {
-        let (benches, refused, ms) = self.tick_server();
-        if benches > 0 {
-            self.bench_sync(gpu, benches * BENCH_CARVES, refused, ms);
+    pub(crate) fn tick(&mut self, gpu: &Gpu, dt: f32) {
+        let frame_us = if self.args.headless {
+            self.tick_step.period_us()
+        } else {
+            (f64::from(dt.max(0.0)) * 1e6) as u64
+        };
+        for _ in 0..self.tick_step.advance(frame_us) {
+            let (benches, refused, ms) = self.tick_server();
+            if benches > 0 {
+                self.bench_sync(gpu, benches * BENCH_CARVES, refused, ms);
+            }
         }
     }
 

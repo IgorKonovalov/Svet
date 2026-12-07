@@ -1,8 +1,8 @@
 # ADR-0107: The engine's run-time policy lives in a `svet-runtime` crate of parts the game calls from its own loop
 
-> **Status:** proposed
+> **Status:** accepted (2026-12-05, Plan 0129's close)
 > **Date:** 2026-12-03
-> **Related plan(s):** [Plan 0129](../plans/0129-an-engine-runtime-layer-out-of-the-testbed-the-streaming-radius-the-queue-step-the-start-up-stages-and-the-entity-pool.md)
+> **Related plan(s):** [Plan 0129](../plans/done/0129-an-engine-runtime-layer-out-of-the-testbed-the-streaming-radius-the-queue-step-the-start-up-stages-and-the-entity-pool.md)
 
 ## Context
 
@@ -70,4 +70,24 @@ entity model.
 Rejected: the backlog entry's reason; the second consumer rewrites 2 700 lines that the first
 was tuned on, and the rules stay untested outside the testbed.
 
-## Outcome
+## Outcome (2026-12-05, Plan 0129's close)
+
+Accepted. The decision held: `svet-runtime` holds the policy as parts a game calls from its own
+loop (`streaming`, `light`, `startup`, `entity_pool`, `tick`), none owns the loop, a window or
+an input, and the fly-through is the first caller with its flags, printed lines and HUD rows
+kept. `crates/svet-runtime/examples/streamed.rs` steps a streamed world headless with the parts
+alone, and `gpu_runtime_example` runs it on lavapipe. Where the tree differs from the text above:
+
+- **The crate depends on `svet-entity` too**, for the entity pool's recovery over a game's
+  models (`entity_pool::ModelSet`).
+- **The entity part's module is `entity_pool`, not `entities`:** `check-surface.mjs` refuses a
+  root name shared with `svet_render::entities`.
+- **Less moved than the context's 2 700 lines.** The rules moved (about 540 code lines in the
+  crate's `src/`); the stepping state, the scenes' flags and prints, and the sync budget's
+  constants (ADR-0089) stay in the app, which shrank by 182 code lines. The crate's API
+  documentation, its tests and `FixedStep`, which is new, are the rest.
+- **The fault the radius rule fixes:** the record term lowers the full radius only when the
+  reservation lacks the current radius's records and a radius a chunk smaller needs fewer; the
+  lavapipe outdoor keeps `r_full 16` at 0.909 record pressure.
+- **The fly-through's server ticks at 60 Hz through `FixedStep` in a window** (at most 4 a
+  frame); a headless run feeds one period a frame, so every vector and golden is unchanged.

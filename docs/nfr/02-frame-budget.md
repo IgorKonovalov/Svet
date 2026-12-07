@@ -1602,3 +1602,19 @@ and 0.26 ms (`ace4c15a` plus the trace's columns, Plan 0132 Phase 7). ADR-0106's
 0.50 of the base's `select chunks` p99 on the glides. `unread` 0 after every pull and `scans`
 flat on every run; in the owner's window at about 30 m/s `pending` at most 450 and the largest
 pull 618 of 2 048 (`8f9524e1`, RTX, `--profile high`).
+
+## The streaming scopes across the move into `svet-runtime` (Plan 0129)
+
+The default streamed cave, `flythrough --headless --frames 600 --profiler-dump DIR`, release with
+`--features profiler`, RTX 3080 Laptop (`--adapter nvidia`), exclusive perf lock, arms
+alternating before (main `0af9760e`, whose binary equals the base `d2fae043`), after
+(`fbb33f12`), before, after. **Loaded, indicative:** three lanes ran, `quiet_wait` ran out its
+120 s each time, 1-minute load 4.7 to 28.5, Tctl 76 to 95 C. The stream scopes (`stream:
+request chunks`, `stream: take arrivals`, `mirror sync`) a frame, mean over the dump's 240
+frames: still 0.03 and 0.03 ms before, 0.04 and 0.03 after (nothing streams once resident);
+`--glide 100` 5.26 and 5.62 ms before, 5.36 and 5.77 after. After reads +0.10 and +0.15 ms
+against a before-to-before spread of 0.36 ms: within the spread, so section 2's streaming line
+does not move with the plan. `profile-top.mjs --against` moves no stream or sync scope by more
+than 0.05 ms at the p50. The start-up line (section 7) is unread: the first frame spread 7.3 to
+26.8 s within one binary; the quiet pair is owed (`docs/backlog.md`, Plan 0129's leftovers).
+The readings are in `docs/plans/logs/0129.md`, Phase 5.

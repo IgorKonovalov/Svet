@@ -78,12 +78,18 @@ mod ceiling {
     }
 
     /// The outdoor start's auto exposure (the eye at its default rate, `OUTDOOR_MIN` and
-    /// `OUTDOOR_MAX`, anchor 4) at the sky share `share`.
+    /// `OUTDOOR_MAX`, anchor 4) at the sky share `share`. The anchor's eye, not the default
+    /// one (no anchor, no highlight protection, strength 0.5): the sky anchor at
+    /// `DEFAULT_SKY_ANCHOR_EV`, highlight protection at `DEFAULT_EXPOSURE_HIGHLIGHT` and
+    /// strength 1, which the tests of the anchor's mechanism read.
     pub(super) fn auto(share: f32) -> AutoExposure {
         AutoExposure {
             min: flythrough::cli::OUTDOOR_MIN,
             max: flythrough::cli::OUTDOOR_MAX,
             sky_anchor_share: share,
+            sky_anchor_ev: Some(AutoExposure::DEFAULT_SKY_ANCHOR_EV),
+            highlight_percentile: AutoExposure::DEFAULT_EXPOSURE_HIGHLIGHT,
+            strength: 1.0,
             ..AutoExposure::eye()
         }
     }

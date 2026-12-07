@@ -795,7 +795,7 @@ is a render-profile plan, the owner's parked settings and profiles idea, which h
 the budget and comes before Plan 0032. Drafted 2026-11-11 as [Plan 0069](plans/done/0069-render-settings-one-surface-an-apply-class-per-field-and-named-quality-profiles.md) with ADR-0055, approved the same day with every recommendation taken; closed 2026-11-17 (v0.60.0) with four profiles (Floor, Portable, Performance, High) and the frame lines below.
 
 **Order (owner, 2026-11-10; amended 2026-11-11 and 2026-11-12):** Plans 0060, 0061, 0067, 0045, 0070, 0058,
-the rest of 0044, the render-profile plan (Plan 0069), Plan 0071 (closed 2026-12-03, v0.92.0: the consumer's path, `docs/consumer-guide.md`), Plan 0125 (closed 2026-12-03, v0.93.0: the API surface, a consumer root per crate, American identifiers, the render objects holding their device, ADR-0105), Plan 0132 (closed 2026-12-05: the world's writer and a change cursor per reader, ADR-0106), Plan 0073 (the settings menu and file, as pages of Plan 0080's menu; 0080 itself closed 2026-11-17, v0.62.0, ADR-0061 accepted), then the plan that removes the `own` upscaler (Plan 0102, closed
+the rest of 0044, the render-profile plan (Plan 0069), Plan 0071 (closed 2026-12-03, v0.92.0: the consumer's path, `docs/consumer-guide.md`), Plan 0125 (closed 2026-12-03, v0.93.0: the API surface, a consumer root per crate, American identifiers, the render objects holding their device, ADR-0105), Plan 0132 (closed 2026-12-05: the world's writer and a change cursor per reader, ADR-0106), Plan 0129 (closed 2026-12-05: `svet-runtime`, the run-time policy as parts a game calls from its own loop, ADR-0107), Plan 0073 (the settings menu and file, as pages of Plan 0080's menu; 0080 itself closed 2026-11-17, v0.62.0, ADR-0061 accepted), then the plan that removes the `own` upscaler (Plan 0102, closed
 2026-11-25, v0.74.0, ADR-0086 accepted), then M6 (Plans 0062, 0063), then this milestone in plan order,
 0032 to 0037, each on main after the one before it closes. **Reordered 2026-11-16 (owner):** Plan 0069, then 0032, start once Plans 0062 and 0063 merge, beside Plans 0077 to 0080; Plan 0071, Plan 0073 and the `own` removal no longer hold M10. The six plans were rewritten on 2026-11-10
 against the baked store: no probe or store term takes sun or sky light.
@@ -1012,6 +1012,14 @@ against the baked store: no probe or store term takes sun or sky light.
   (**closed 2026-12-05**: a face with no record holds its parents' sky under a cover cap, then a
   graded column horizon, ADR-0103; the streamer loads the near set's light footprint first,
   ADR-0104; the pre-roll's near set at Chebyshev 1), then
+  [Plan 0134](plans/done/0134-the-far-key-horizons-lift-on-stepped-walls.md)
+  (**closed 2026-12-06**: the far key horizon's own-cell rule only where the lift faces up, so
+  walls stepping in plan lose their black lines; the owner's word on the reported wall pending,
+  the distant shimmer to Plan 0033's brief 11b), then
+  [Plan 0135](plans/done/0135-generation-that-keeps-up-with-fast-flight.md)
+  (**closed 2026-12-06, a partial win**: the hills' generation 3x cheaper and an LOD load's
+  chunk kept for its promotion, ADR-0111; 12 m/s holds, the 30 m/s shell waits on the far
+  field, `docs/backlog.md`), then
   [Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
   (terrain primitives, ADR-0102 proposed: `GradientNoise` and `Curve` in `svet-world`; Part A
   on main 2026-12-05, the ruins canyon carved by a basin eroded once from the seed, ADR-0110
