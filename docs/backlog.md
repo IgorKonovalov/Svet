@@ -163,6 +163,16 @@ videos' first camera path, or when the owner asks for a trailer.
 
 ## Look and light
 
+### A fallback's mean can take a store pixel's light (architect, 2026-12-07)
+
+Plan 0033 brief 11h's code reading: the temporal pass sums the reprojected taps' accumulated
+parts with no test of what kind of pixel wrote them, and a fallback holds its mean from
+`FALLBACK_CAP` frames. Brief 11h removes the mean at far records, where the owner saw the wash.
+Left: a field surface, a translucent hit or an entity whose history comes from a store face
+beside it (the moments' w tells the kind). No reading attributes a defect to it. **What it
+takes:** the accumulated target read at such a border after a pan. **Pick up:** if a held tint
+shows beside a field surface or an entity, or with Plan 0133's history removals.
+
 ### A narrow far-normal band stalls the bake queue (architect, 2026-12-06)
 
 Plan 0033 brief 11g's A-1 runs: `--far-normal 0,0.01` put every in-view chunk in the queue's near
