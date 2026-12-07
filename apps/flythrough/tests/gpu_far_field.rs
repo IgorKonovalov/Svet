@@ -363,7 +363,7 @@ struct Slope {
 /// [`Slope`] without the wall.
 const SLOPE: Slope = Slope { wall: false };
 
-/// The wall of [`Slope`]'s `wall`, min and max exclusive: from x 232 to the near chunks' end,
+/// The wall of [`Slope`]'s `wall`, min and max exclusive: from x 232 to 256,
 /// 128 wide across the patch, to z 120. Under a sun 45 degrees up from +x its shadow covers
 /// [`on_patch`] (the ray from x 180 on the slope passes x 232 at z 97). It is 24 voxels thick:
 /// the column horizon's coarse march (`key_horizon.wgsl`) steps over an 8-voxel wall at some
@@ -730,12 +730,15 @@ fn a_far_face_at_rest_keeps_the_open_filters_picture() {
 /// `FALLBACK_CAP`).
 const FALLBACK_CAP: f32 = 64.0;
 
-/// `slope` over the near chunks x -1..4, y -2..2, z -1..2 (to 256 voxels along x) and level
+/// `slope` over the near chunks x -1..6, y -2..2, z -1..2 (to 384 voxels along x) and level
 /// 1's clip chunks over x -1..4, y -1..1, z -1..2 (to 512): [`far_pass`]'s path and the views
-/// along it, generated in a third of [`slope_world`]'s time.
+/// along it, generated in a third of [`slope_world`]'s time. The near chunks reach well up-sun
+/// of [`on_patch`]: the column horizon (`key_horizon.wgsl`) reads open past the near window's
+/// edge, and at x 256 a row of the patch's treads 30 voxels from it read lit under a 10-degree
+/// sun.
 fn pass_world(slope: Slope) -> World {
     let world = World::generate(
-        ChunkExtent::new([-1, -2, -1], [4, 2, 2]),
+        ChunkExtent::new([-1, -2, -1], [6, 2, 2]),
         &slope,
         &cave_table(),
     );
