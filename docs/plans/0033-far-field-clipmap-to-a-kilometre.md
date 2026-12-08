@@ -791,10 +791,18 @@ Readings, gate counts, attempts and the notes on briefs 1a to 5: [logs/0033.md](
 | 4a: three levels in the mirror, scrolling | dev | not started | |
 | 4b: the band, the bounds and the clip normals | dev | not started | |
 | 6: the key light over the far field (rewritten 2026-11-26; brief 6 as amended at 6ecd9b05) | dev | done: the clip levels' column tiles and the march past 512 voxels over the near map and the levels; a far record casts no key ray (rule C's centre ray, rule D's clause 1 out); bars 1 to 6 pass on lavapipe, bar 6 bites on 6ecd9b05 (16 631 of 16 631 lit at 45 degrees); bar 19 reads the key slot (deviation); the device asks 17 sampled textures (deviation); bar 7: far cells flip 2.28 % between the poses (the ray 6.52 %), 0.93 and 0.82 % at rest (3.91, 3.09); the horizon holds 47 and 46 % of the ray's far shadows; gpu_far_field, gpu_bake, gpu_mirror_tiers and bar 16's goldens pass, none re-blessed; WGSL 9023 lines (logs/0033.md) | committed with this row |
-| 7a: the footprint reading (amended 2026-12-08) | dev | not started | |
+| 7a: the footprint reading (amended 2026-12-08) | dev | in progress, paused 2026-12-08 at the owner's request: the rig built (`--far-read motion,FROM,MOVE[,held]`, footprint bins, the hook `far_window_up`, deviation); 9 of about 40 cells read; resume notes in logs/0033.md | 376461f5 |
 | 7b: the three arms (amended 2026-12-08) | dev | not started | |
 | 8a: the fly-through's switches and HUD rows | dev | not started | |
 | 8b: the autopilot and horizon readings | dev | not started | |
 | 8c: the forest under a low sun | dev | not started | |
 | 9: The owner's windowed outdoor flight | human | not started | |
 | 10: The picks as tests | dev | not started | |
+
+### Notes
+
+- Brief 6's owner questions, taken on the recommendation (orchestrator, 2026-12-08): (1) the
+  sampled-texture limit stays at 17; (2) the horizon holding about 46 % of the ray's far shadows
+  (misses at 1000 to 1500 voxels) is judged in the next window before any fix; (3) WGSL 9023
+  lines against the cap 8410: a dated raise at the close, or a trim brief if the close review
+  says so.
