@@ -24,7 +24,8 @@
 //! - `clips::reading::the_owners_move_as_a_clip`: `SVET_CLIP=<subject>:<arm>[:<stem>[:<opts>]]`
 //!   (opts `keys` writes the `.keys` that `measure` scores, `pin<N>` pins the exposure);
 //! - `measure::reading::the_measures` (CPU, no device): `SVET_MEASURE=<clip>,..|control`;
-//! - `planted::reading::planted_pan`: `SVET_PLANTED=classic,grown`.
+//! - `planted::reading::planted_pan`: `SVET_PLANTED=classic,grown`;
+//! - `vegetation::reading::vegetation_pan`: `SVET_VEG=<arm>,..`, `SVET_VEG_PROFILE`.
 //!
 //! The soak tests `the_defaults_hold_still_at_rest_and_the_far_holds` and
 //! `the_far_moves_no_worse_than_the_before` assert; everything else reads.
@@ -54,6 +55,8 @@ mod planted;
 mod support;
 #[path = "gpu_wobble/terraces.rs"]
 mod terraces;
+#[path = "gpu_wobble/vegetation.rs"]
+mod vegetation;
 
 use std::path::{Path, PathBuf};
 use svet_render::test_support::{FrameSetters, LightSetters};
