@@ -137,7 +137,7 @@ videos' first camera path, or when the owner asks for a trailer.
   [Plan 0120](plans/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md)
   (approved). The long brief is in the archive.
 - **The target look (overgrown ruins in canyons)** and **vegetation in the far field**: ADR-0090,
-  Plans 0114, 0115 and 0116 (approved; 0112 and 0113 closed).
+  Plans 0115 and 0116 (approved; 0112, 0113 and 0114 closed).
 - **Shimmering dark streaks on distant sunlit walls** (owner, Plan 0134's window, 2026-12-05):
   the shading normal alternating between faces at pixel scale, sampled anew under FSR 2's
   jitter, not the far key horizon. Plan 0033's brief 11b, which adds the pose (ruins, seed 1,
@@ -531,6 +531,11 @@ queue waits on, the order of near and far, the mirror's upload) before any fix. 
 video's gates. **Owner, 2026-12-07 (weekly review question 7):** before that window, one architect
 reading of the two existing traces (headless `queued` 151 at 60 s against the window's 23 458 at 41 s),
 with no GPU time.
+**2026-12-08 (Plan 0114's window, run 8):** the ruins demo with its overgrowth on
+(`--source ruins`, `ruins::vegetated`) outruns at ordinary flying speed too: owner, "difficult to
+say, flying outruns". Its generation is the slow case: overgrown 18.5x plain per chunk (Plan 0114
+Phase 4), and 13.1x to 18.8x to idle at the default residency (`docs/plans/logs/0114.md`, "The
+owed residency"). The reading above should include a ruins run.
 
 ### The streamed mirror uploads a fraction of what a fast flight lands (2026-12-04)
 
@@ -583,7 +588,8 @@ need work") and found its rock beds less red than their reference photos
 (`docs/references/local/canyon/`). The bed rows are `apps/ruins/assets/materials.txt`'s
 `rock-*` rows, drawn per seed by the basin's bed table. **What it takes:** the reference beside a
 still of the `overlook` and `canyon` shots at noon, then the rows' colours tuned at a window.
-**Pick up:** with Plan 0114's next phase or any look pass over the ruins.
+Plan 0114's window (2026-12-08) took the colours as they are ("colors are fine"). **Pick up:**
+any look pass over the ruins.
 
 ### Rivers and lakes by drainage at generation (2026-12-02)
 
@@ -1071,10 +1077,20 @@ From [Plan 0122](plans/done/0122-tree-models-with-real-variety-size-classes-to-g
 - **The `profiler` build's bimodal outdoor start:** a Tracy capture with worker scopes when the
   loading screen is next open.
 
+### Plan 0114's leftovers (close review, 2026-12-08)
+
+- **The ruins' frame per profile is unread:** Floor on the RTX, the RENOIR at Portable and Rich
+  on the RTX, at the `lake` shot (`docs/nfr.md` section 2); the orchestrator's tip batch.
+- **The leaf-shadow styles under `--source ruins`:** the fly-through applies `outdoor_styles`
+  (the hills' leaf row ids, 8 to 25) to the ruins' table, where those ids are other rows. Inert
+  at the default `--leaf-shadow voxel`; `brick` or `absorb` styles the wrong rows. Fix: style
+  by the scene's own foliage rows, or none, outside the hills.
+- **The overgrowth's reach under a fast camera:** the Phase 7 conditional (a shorter stain and
+  tufts if the fill is slow) stays open on the owner's "difficult to say"; its reading is the
+  fast-flight entry's ruins run.
+
 ### Plan 0121's leftovers (close review, 2026-12-03)
 
-- **The overgrown canyon's residency to idle is unread** on the finished engine: owed by Plan
-  0114 before its close (a committed `--scene canyon` arm of `decor_cost residency`).
 - **The hills' rock-band early-out** reads rock where `OutdoorSource::material` can read a
   cavern in the band's lowest seven layers; fix with the next re-pin of `outdoor_vector`.
 
@@ -1247,8 +1263,8 @@ surface mover as a second walker in the net scenario; the soak batches' first we
 ### Plan 0113's followups (close review, 2026-12-01)
 
 The coarse arm of `order_check` landed with Plan 0114's Phase 4. Left: **the direct-halo
-reading**, the 2x generation projection, unread until a source has a direct `halo` (Plan 0114
-owes `RuinsSource` one); `docs/nfr.md` section 5.
+reading**, the 2x generation projection at `H = 8`: `RuinsSource` has a direct `halo` since
+Plan 0114 but reads only at its rules' margin of 23; `docs/nfr.md` section 5.
 
 ## Later apps
 

@@ -1,0 +1,348 @@
+//! The vegetation's bars: the vegetated canyon in any chunk order, every vine hung from a lip,
+//! and no clump or flower patch floating.
+
+use std::collections::HashMap;
+
+use ruins::overgrowth::{Moss, Stain, VINE_MIN, vines};
+use ruins::vegetation::CLUMP_RADII;
+use ruins::{RuinsSource, Vegetated, vegetated};
+use svet_world::decorate::{DecoratedSource, Decoration, Halo, Neighborhood, order_check};
+use svet_world::hash::mix64;
+use svet_world::plant::Planting;
+use svet_world::{
+    AIR, BRICK_EDGE, ChunkCoord, ChunkExtent, MaterialId, PrefabRegistry, VoxelCoord, WorldSource,
+    layout::Chunk, layout::brick_slot, layout::index_in_brick,
+};
+
+/// Worker threads for the generation: a few, since the quick tier runs tests side by side.
+fn threads() -> usize {
+    std::thread::available_parallelism().map_or(2, |n| n.get().min(4))
+}
+
+/// `f` over `items` on [`threads`] threads, the results in `items`' order.
+fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let n = threads();
+    let f = &f;
+    let mut parts: Vec<Vec<(usize, R)>> = std::thread::scope(|s| {
+        let hs: Vec<_> = (0..n)
+            .map(|t| {
+                s.spawn(move || {
+                    items
+                        .iter()
+                        .enumerate()
+                        .skip(t)
+                        .step_by(n)
+                        .map(|(i, x)| (i, f(x)))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut all: Vec<(usize, R)> = parts.drain(..).flatten().collect();
+    all.sort_by_key(|(i, _)| *i);
+    all.into_iter().map(|(_, r)| r).collect()
+}
+
+fn generate(
+    source: &(impl WorldSource + Sync),
+    coords: &[ChunkCoord],
+) -> HashMap<ChunkCoord, Chunk> {
+    let chunks = par_map(coords, |&c| {
+        let mut out = Chunk::default();
+        source.chunk(c, &mut out);
+        out
+    });
+    coords.iter().copied().zip(chunks).collect()
+}
+
+/// The voxel at `p` of the generated chunks.
+fn voxel(chunks: &HashMap<ChunkCoord, Chunk>, p: [i32; 3]) -> MaterialId {
+    let c = ChunkCoord(p.map(|v| v.div_euclid(64)));
+    let l = p.map(|v| v.rem_euclid(64));
+    chunks[&c]
+        .brick(brick_slot(l.map(|v| v / BRICK_EDGE)))
+        .get(index_in_brick(l.map(|v| v % BRICK_EDGE)))
+}
+
+/// The demo source of seed 1 on a test's basin, 256 cells (512 m) a side.
+fn source() -> RuinsSource {
+    let mut s = RuinsSource::standalone(1);
+    s.canyon.cells = 256;
+    s
+}
+
+/// The 4 x 4 x 2 chunks the bars run over, at seed 1: x `[1152, 1408)`, y `[832, 1088)`, z
+/// `[-384, -256)`, beside the first lake on the basin's floor (the overgrowth's extent).
+const EXTENT: ([i32; 3], [i32; 3]) = ([18, 13, -6], [22, 17, -4]);
+
+fn extent() -> ChunkExtent {
+    ChunkExtent::new(EXTENT.0, EXTENT.1)
+}
+
+/// The extent's voxel box, inclusive.
+fn voxel_box() -> ([i32; 3], [i32; 3]) {
+    (EXTENT.0.map(|v| v * 64), EXTENT.1.map(|v| v * 64 - 1))
+}
+
+#[test]
+fn the_vegetation_is_the_same_in_any_order() {
+    let deco: Vegetated = vegetated(source());
+    assert_eq!(order_check(extent(), &deco, 4), Ok(()));
+}
+
+/// Whether `l` is a lip toward `t` in `halo` (`Neighborhood::lip`'s rule, across any face of
+/// `t` but its floor): `l` not air, `t` and the voxel under `t` air.
+fn lip_toward(halo: &Halo, l: [i32; 3], t: [i32; 3]) -> bool {
+    let get = |p: [i32; 3]| halo.get(VoxelCoord(p));
+    get(l) != AIR && get(t) == AIR && get([t[0], t[1], t[2] - 1]) == AIR
+}
+
+#[test]
+fn every_vine_hangs_from_a_lip() {
+    // Pass 2 reads pass 1's output: the planted canyon under the moss alone, no table.
+    let src = source();
+    let (seed, rows) = (src.seed(), src.rows);
+    let deco = vegetated(src);
+    let pass1 = DecoratedSource::new(deco.inner().clone(), Moss::new(seed, rows), seed);
+    let stain = Stain::new(seed, rows);
+    let mut table = PrefabRegistry::new();
+    let strands = vines(seed, rows.foliage, &mut table);
+    let length: HashMap<u64, u32> = strands
+        .iter()
+        .enumerate()
+        .flat_map(|(i, s)| s.iter().map(move |(id, _)| (*id, VINE_MIN + i as u32)))
+        .collect();
+    let cells: HashMap<u64, &Vec<[i32; 3]>> = strands
+        .iter()
+        .flat_map(|s| s.iter().map(|(id, c)| (*id, c)))
+        .collect();
+    let (lo, hi) = voxel_box();
+    let (rlo, rhi) = (
+        Stain::READS.lo.map(i32::from),
+        Stain::READS.hi.map(i32::from),
+    );
+    let min = VoxelCoord([0, 1, 2].map(|k| lo[k] + rlo[k]));
+    let size = [0, 1, 2].map(|k| hi[k] + rhi[k] - min.0[k] + 1);
+    let mut halo = Halo::with_box(min, size);
+    pass1.halo(&mut halo);
+    // Every anchor of the extent whose strand lies inside it, from pass 2's own rule.
+    let seed2 = mix64(seed);
+    let rows_z: Vec<i32> = (lo[2]..=hi[2]).collect();
+    let found: Vec<Vec<([i32; 3], u64)>> = par_map(&rows_z, |&z| {
+        let mut out = Vec::new();
+        for y in lo[1]..=hi[1] {
+            for x in lo[0]..=hi[0] {
+                let v = VoxelCoord([x, y, z]);
+                let n = Neighborhood::reading(&halo, Stain::READS, seed2, v);
+                if let Some((id, _)) = stain.anchors(&n, v) {
+                    out.push((v.0, id));
+                }
+            }
+        }
+        out
+    });
+    let chunks = generate(&deco, &extent().coords());
+    let (mut vines_n, mut voxels, mut no_lip, mut unwritten) = (0, 0, 0, 0);
+    for (v, id) in found.into_iter().flatten() {
+        let top = Stain::vine_top(length[&id]);
+        let m = top[0];
+        let t = [0, 1, 2].map(|k| v[k] + top[k]);
+        let inside = (0..3).all(|k| v[k] >= lo[k] && v[k] + 2 * m <= hi[k]) && t[2] < hi[2];
+        if !inside {
+            continue;
+        }
+        vines_n += 1;
+        let faces = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1]];
+        if !faces
+            .iter()
+            .any(|d| lip_toward(&halo, [0, 1, 2].map(|k| t[k] + d[k]), t))
+        {
+            no_lip += 1;
+        }
+        for c in cells[&id].iter() {
+            voxels += 1;
+            let p = [0, 1, 2].map(|k| v[k] + c[k]);
+            if voxel(&chunks, p) != rows.foliage {
+                unwritten += 1;
+            }
+        }
+    }
+    println!("vines {vines_n} ({voxels} voxels): no lip {no_lip}, unwritten {unwritten}");
+    assert!(vines_n > 0, "the extent hangs vines");
+    assert_eq!(no_lip, 0, "a vine's top beside no lip");
+    assert_eq!(unwritten, 0, "a strand's voxel not foliage in the world");
+}
+
+#[test]
+fn no_clump_or_patch_floats() {
+    let src = source();
+    let rows = src.rows;
+    let deco = vegetated(src);
+    let planted = deco.inner();
+    let items = planted.planting().items();
+    let (lo, hi) = voxel_box();
+    let chunks = generate(&deco, &extent().coords());
+    let ground = |m: MaterialId| rows.is_rock(m) || m == rows.sand || m == rows.moss;
+    let (mut per_layer, mut listed) = ([0usize; 2], [0usize; 2]);
+    let (mut columns, mut floats) = (0, 0);
+    for plant in planted.plants([lo[0], lo[1]], [hi[0] + 1, hi[1] + 1]) {
+        let item = &items[plant.item as usize];
+        // The clumps' items come first in the planting's table.
+        let layer = usize::from(plant.item as usize >= CLUMP_RADII.len());
+        listed[layer] += 1;
+        let (view, plo, phi) = planted.placed(&plant);
+        // Only plants whose box and fill lie inside the extent are judged.
+        let margin = ruins::vegetation::MAX_SEAT + 4;
+        if (0..3).any(|k| plo[k] < lo[k] || phi[k] > hi[k]) || plo[2] - margin < lo[2] {
+            continue;
+        }
+        per_layer[layer] += 1;
+        let cols = item
+            .fill_columns()
+            .expect("every item rests or has a footing");
+        for col in cols {
+            columns += 1;
+            let d = view.dest([col.xy[0], col.xy[1], col.z]).map(|v| v as i32);
+            let p = [0, 1, 2].map(|k| plo[k] + d[k]);
+            assert_eq!(voxel(&chunks, p), col.material, "the plant's lowest voxel");
+            // Down through the fill to the first voxel that is not the plant's.
+            let mut z = p[2] - 1;
+            while z >= lo[2] && voxel(&chunks, [p[0], p[1], z]) == col.material {
+                z -= 1;
+            }
+            if z < lo[2] || !ground(voxel(&chunks, [p[0], p[1], z])) {
+                floats += 1;
+            }
+        }
+    }
+    println!(
+        "meeting the extent's columns: clumps {}, patches {}; inside it, judged: clumps {}, \
+         patches {}: {columns} footing columns, {floats} floating",
+        listed[0], listed[1], per_layer[0], per_layer[1]
+    );
+    assert!(per_layer[0] > 0 && per_layer[1] > 0, "both layers plant");
+    assert_eq!(floats, 0, "a footing column over no ground");
+}
+
+#[test]
+fn the_direct_column_is_the_chunk() {
+    // The source's direct `column` (the fill under a plant reads it) equals its chunks.
+    let src = source();
+    let coords = extent().coords();
+    let chunks = generate(&src, &coords);
+    let (lo, hi) = voxel_box();
+    let mut col = vec![AIR; (hi[2] - lo[2] + 1) as usize];
+    let mut differ = 0;
+    for y in (lo[1]..=hi[1]).step_by(7) {
+        for x in (lo[0]..=hi[0]).step_by(7) {
+            src.column([x, y], lo[2]..hi[2] + 1, &mut col);
+            differ += (lo[2]..=hi[2])
+                .zip(&col)
+                .filter(|&(z, &m)| voxel(&chunks, [x, y, z]) != m)
+                .count();
+        }
+    }
+    assert!(src.direct_column());
+    assert_eq!(differ, 0);
+}
+
+/// Every shot of seed 1 is placed, and its eye stands in air 1 m clear along the axes in the
+/// world the fly-through streams (`vegetated`), its target off the eye.
+#[test]
+fn every_shot_stands_in_air() {
+    let src = RuinsSource::standalone(1);
+    let world = vegetated(src);
+    let mut chunks: HashMap<ChunkCoord, Chunk> = HashMap::new();
+    let mut at = |p: [i32; 3]| {
+        let v = VoxelCoord(p);
+        let c = chunks.entry(v.chunk()).or_insert_with(|| {
+            let mut c = Chunk::default();
+            world.chunk(v.chunk(), &mut c);
+            c
+        });
+        c.brick(v.brick_slot()).get(v.index_in_brick())
+    };
+    for name in ruins::SHOT_NAMES {
+        let shot = src
+            .shot(name)
+            .unwrap_or_else(|| panic!("no {name} shot at seed 1"));
+        assert_ne!(shot.eye, shot.target, "{name}");
+        for k in 0..3 {
+            for d in [-10, 0, 10] {
+                let mut p = shot.eye;
+                p[k] += d;
+                assert_eq!(at(p), AIR, "{name}'s eye {:?}: {p:?}", shot.eye);
+            }
+        }
+    }
+}
+
+/// The demo world the fly-through streams at the picks (`vegetated` over
+/// `RuinsSource::standalone(1)`, the demo's own basin), around the `facade` shot's target:
+/// the first 8 chunks of the 4 x 4 x 2 window there (ascending, x fastest) that hold moss and
+/// a plant (foliage or flower), each with the FNV-1a hash of its voxels.
+const DEMO_VECTOR: [([i32; 3], u64); 8] = [
+    ([18, 15, -10], 0x24eef3cf2d24146f),
+    ([19, 15, -10], 0x588b51842ad789c8),
+    ([20, 15, -10], 0x6d652e316ffa73f7),
+    ([21, 15, -10], 0x0c2a598a4959441a),
+    ([18, 16, -10], 0x48dee7e65c9cdaea),
+    ([19, 16, -10], 0x8880ee1c29192129),
+    ([20, 16, -10], 0x7ab28d81908ac802),
+    ([21, 16, -10], 0x653ff3ea97cefa75),
+];
+
+/// The picks' world is pinned: [`DEMO_VECTOR`]'s chunks hash as written, and together they
+/// hold the stone, the moss, the stain, the foliage and the flowers.
+#[test]
+fn the_demo_vector_holds() {
+    let src = RuinsSource::standalone(1);
+    let rows = src.rows;
+    let world = vegetated(src);
+    let t = src.shot("facade").expect("seed 1 has a facade shot").target;
+    let c = t.map(|v| v.div_euclid(64));
+    let coords: Vec<ChunkCoord> = (-1..1)
+        .flat_map(|z| {
+            (-2..2)
+                .flat_map(move |y| (-2..2).map(move |x| ChunkCoord([c[0] + x, c[1] + y, c[2] + z])))
+        })
+        .collect();
+    let chunks = generate(&world, &coords);
+    let mut held = std::collections::BTreeSet::new();
+    let vector: Vec<([i32; 3], u64)> = coords
+        .iter()
+        .filter_map(|cc| {
+            let chunk = &chunks[cc];
+            let mut has = std::collections::BTreeSet::new();
+            let mut h = svet_world::hash::Fnv1a::default();
+            for b in chunk.bricks() {
+                for i in 0..svet_world::layout::BRICK_VOXELS {
+                    let m = b.get(i);
+                    has.insert(m);
+                    h.write(&m.to_le_bytes());
+                }
+            }
+            (has.contains(&rows.moss)
+                && (has.contains(&rows.foliage) || has.contains(&rows.flower)))
+            .then(|| {
+                held.extend(has);
+                (cc.0, h.finish())
+            })
+        })
+        .take(8)
+        .collect();
+    for (c, h) in &vector {
+        println!("    ({c:?}, 0x{h:016x}),");
+    }
+    for (name, m) in [
+        ("stone", rows.stone),
+        ("moss", rows.moss),
+        ("stain", rows.stain),
+        ("foliage", rows.foliage),
+        ("flower", rows.flower),
+    ] {
+        assert!(held.contains(&m), "no {name} in the vector's chunks");
+    }
+    assert_eq!(vector, DEMO_VECTOR);
+}

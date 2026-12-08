@@ -185,8 +185,9 @@ No open miss.
   re-read on the current tree owed.
 - The decoration pass (ADR-0097): a decorated chunk within **2x** the inner source's
   generation at `H = 8`, for a source with a direct `halo`: **a guess, not read under its
-  condition**; no source has a direct `halo` yet, and Plan 0114 owes `RuinsSource` one and the
-  reading. Through the default halo (27 generations) the hills read 11.78 against 174.43 ms a
+  condition**. The one source with a direct `halo`, `RuinsSource` (Plan 0114), reads only at its
+  rules' margin of 23: 4.4x a chunk after Plan 0121, and 13.1x to 18.8x to idle at the default
+  residency (Plan 0114, 2026-12-08, loaded). Through the default halo (27 generations) the hills read 11.78 against 174.43 ms a
   chunk and residency to idle 85.5 against 2240 s (f3bd8fe3, loaded; Plan 0113 Phase 5).
 - Planted content under `--woods biomes` (Plan 0122): a near chunk within 2x the bare hills'
   generation: **met, loaded**: 1.13x to 1.44x in a region's core, 1.83x on a border (Plan 0122

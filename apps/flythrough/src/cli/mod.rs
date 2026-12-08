@@ -19,7 +19,7 @@
 //! banner's line starts `source NAME` on every source.
 //! `--shot NAME` starts at a named shot of a source that has them: the showcase's
 //! `hall|chasm|crystals` (its pose and exposure instead of `hall`'s), the ruins'
-//! `lake|canyon|overlook` (`ruins::SHOT_NAMES`, placed by the first lake site). `--pose vein|patch` (with `--level`) starts at the settle rig's still
+//! `lake|canyon|overlook|facade|cliff` (`ruins::SHOT_NAMES`, placed by the first lake site). `--pose vein|patch` (with `--level`) starts at the settle rig's still
 //! camera of that name (`flythrough::VEIN_POSE`, `PATCH_POSE`) on auto exposure unless
 //! `--exposure` is given; the banner shows `pose vein` until the camera first moves.
 //!
@@ -40,7 +40,7 @@
 //! [--exposure auto|E]
 //! [--adaptation eye|symmetric|instant] [--adapt LIGHT,CONE,ROD,FLOOR] [--metering centre|average]
 //! [--exposure-comp EV]
-//! [--path cave|showcase|castle|outdoor] [--path-mode bench|tour] [--report DIR] [--tester]`.
+//! [--path cave|showcase|castle|outdoor|ruins] [--path-mode bench|tour] [--report DIR] [--tester]`.
 //! `--path NAME` flies that scene's camera path (`flythrough::path`; the scene's own flags and
 //! seed 1 are required): `--path-mode bench` (the default) once by wall time (1/60 s a headless
 //! frame) with the lamp off unless `--lamp on` is given, then exits; `tour` loops it, the first move, look or dig hands the camera to the
