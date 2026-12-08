@@ -864,6 +864,12 @@ impl Run {
     /// red ([`banner_colors`]); with the HUD shown the viewer's own row carries it.
     pub(crate) fn compose_banner(&self, out: &mut String, words: &str) {
         let now = ms_since(self.start);
+        if let Some(w) = &self.shaders {
+            for row in w.band() {
+                hud::start_row(out);
+                out.push_str(&row);
+            }
+        }
         if !self.hud.visible
             && let Some(v) = self.modes.walkers.viewer()
             && v.error.is_some()

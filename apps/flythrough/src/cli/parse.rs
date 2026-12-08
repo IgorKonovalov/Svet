@@ -81,6 +81,7 @@ impl Args {
             model: None,
             clip: None,
             materials: None,
+            watch_shaders: None,
             vox: None,
             vox_clear: true,
             vox_op: false,
