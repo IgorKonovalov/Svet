@@ -1158,6 +1158,7 @@ impl Args {
             cutaway: false,
             tuning: self.look.preset.tuning,
             far_normal: self.look.preset.far_normal,
+            ..LookSettings::default()
         }
     }
 }

@@ -241,6 +241,38 @@ fn every_profile_holds_the_calm_picks() {
     }
 }
 
+/// Plan 0033 brief 7b's two temporary arms: every profile holds the footprint switch off and
+/// the far sun step at the key's, and both are live rows that step through their names.
+#[test]
+fn every_profile_holds_the_far_arms_off() {
+    use crate::frame::{FarFootprint, FarSunStep};
+    for p in Profile::ALL {
+        let s = RenderSettings::profile(p);
+        assert_eq!(
+            (s.look.far_footprint, s.look.far_sun_step),
+            (FarFootprint::Off, FarSunStep::Key),
+            "{}",
+            p.name()
+        );
+    }
+    for name in ["look.far_footprint", "look.far_sun_step"] {
+        assert_eq!(RenderSettings::class_of(name), Some(ApplyClass::Live));
+    }
+    let names = |a: &[&'static str]| a.to_vec();
+    assert_eq!(
+        names(&FarFootprint::ALL.map(FarFootprint::name)),
+        ["off", "1", "2"]
+    );
+    assert_eq!(
+        names(&FarSunStep::ALL.map(FarSunStep::name)),
+        ["key", "disc"]
+    );
+    assert_eq!(
+        FarFootprint::ALL.map(FarFootprint::px),
+        [None, Some(1), Some(2)]
+    );
+}
+
 /// Each field's test value changes that field alone.
 #[test]
 fn each_test_value_changes_its_field_alone() {

@@ -488,6 +488,8 @@ impl RenderSettings {
         ("look.cutaway", Live),
         ("look.tuning.face_mix", Live),
         ("look.far_normal", Live),
+        ("look.far_footprint", Live),
+        ("look.far_sun_step", Live),
         ("color.speckle", Live),
         ("color.drift", Live),
         ("color.drift_cell_m", Live),
@@ -764,24 +766,14 @@ impl RenderSettings {
     /// field's class. `None` for no field.
     #[cfg(any(test, feature = "test-support"))]
     pub fn with_test_value(&self, name: &str) -> Option<Self> {
-        use crate::frame::{NormalMode, ViewMode};
         let mut s = self.clone();
         if let Some(field) = name.strip_prefix("lighting.") {
             return lighting_test_value(&mut s.lighting, field).then_some(s);
         }
+        if let Some(field) = name.strip_prefix("look.") {
+            return look_test_value(&mut s.look, field).then_some(s);
+        }
         match name {
-            "look.normal_mode" => other(
-                &mut s.look.normal_mode,
-                NormalMode::Face,
-                NormalMode::Trilinear8,
-            ),
-            "look.view" => other(&mut s.look.view, ViewMode::Shaded, ViewMode::Normals),
-            "look.translucent_layers" => {
-                s.look.translucent_layers = if s.look.translucent_layers == 2 { 4 } else { 2 }
-            }
-            "look.cutaway" => flip(&mut s.look.cutaway),
-            "look.tuning.face_mix" => s.look.tuning.face_mix = 0.5 - s.look.tuning.face_mix,
-            "look.far_normal" => s.look.far_normal = s.look.far_normal.map(|v| v + 1.0),
             "color.speckle" => flip(&mut s.color.speckle),
             "color.drift" => flip(&mut s.color.drift),
             "color.drift_cell_m" => s.color.drift_cell_m += 8.0,
@@ -977,6 +969,26 @@ fn other<T: PartialEq + Copy>(v: &mut T, a: T, b: T) {
 #[cfg(any(test, feature = "test-support"))]
 fn flip(b: &mut bool) {
     *b = !*b;
+}
+
+#[cfg(any(test, feature = "test-support"))]
+/// [`RenderSettings::with_test_value`] for the look's field `name`; false for no field.
+fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
+    use crate::frame::{FarFootprint, FarSunStep, NormalMode, ViewMode};
+    match name {
+        "normal_mode" => other(&mut l.normal_mode, NormalMode::Face, NormalMode::Trilinear8),
+        "view" => other(&mut l.view, ViewMode::Shaded, ViewMode::Normals),
+        "translucent_layers" => {
+            l.translucent_layers = if l.translucent_layers == 2 { 4 } else { 2 }
+        }
+        "cutaway" => flip(&mut l.cutaway),
+        "tuning.face_mix" => l.tuning.face_mix = 0.5 - l.tuning.face_mix,
+        "far_normal" => l.far_normal = l.far_normal.map(|v| v + 1.0),
+        "far_footprint" => other(&mut l.far_footprint, FarFootprint::Off, FarFootprint::Px1),
+        "far_sun_step" => other(&mut l.far_sun_step, FarSunStep::Key, FarSunStep::Disc),
+        _ => return false,
+    }
+    true
 }
 
 #[cfg(any(test, feature = "test-support"))]

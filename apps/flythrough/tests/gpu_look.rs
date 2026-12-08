@@ -74,6 +74,8 @@ fn the_default_look_leaves_the_goldens_byte_for_byte() {
         cutaway: false,
         tuning: svet_render::settings::SurfaceTuning::default(),
         far_normal: [0.0; 2],
+        far_footprint: svet_render::settings::FarFootprint::Off,
+        far_sun_step: svet_render::settings::FarSunStep::Key,
     };
     assert_eq!(default, LookSettings::default());
     let world = carved_world();
