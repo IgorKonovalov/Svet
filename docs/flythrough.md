@@ -452,7 +452,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--vault` | A 16-voxel room with an indestructible shell 10 m along +x from the spawn |
 | `--castle` | A generated castle in the streamed cave's hall; under `--source outdoor` on the hills, its floor one voxel over the ground at the gate, its box over the floor (and 1 m on its sides and above) cleared to air, its plinth of castle stone down to 10 m under the floor, the gate west, north of the cave mouth (`castle: placed at [X, Y, Z]`); no `--path` there |
 | `--castle-out PATH` | Also write the castle's `.vox` (implies `--castle`) |
-| `--castle-shot gate\|nave\|window\|dungeon` | The castle pose to start at (implies `--castle`); `gate` is the cave's spawn in the hall, and on the hills 5 m before the gatehouse and 2 m over the floor, in the cleared box |
+| `--castle-shot gate\|nave\|window\|dungeon\|crossing\|apse\|aisle\|exterior` | The castle pose to start at (implies `--castle`); `gate` is the cave's spawn in the hall, and on the hills 5 m before the gatehouse and 2 m over the floor, in the cleared box; `nave` looks west along the vault at the rose, `window` at the north aisle's flyers from outside, `crossing` up the lantern at its oculus, `apse` east into the choir, `aisle` along the north aisle, `exterior` at the west front from the ward |
 | `--crisp none\|rock\|all` | The table rows marked crisp, which the field look draws as cubes [none] |
 
 ### Look

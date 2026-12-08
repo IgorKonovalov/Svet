@@ -24,7 +24,7 @@
 //! `--exposure` is given; the banner shows `pose vein` until the camera first moves.
 //!
 //! `flythrough [--seed N] [--level] [--pose vein|patch] [--source cave|level|showcase|outdoor|ruins] [--spawn outside|inside] [--time HH:MM] [--day-length S] [--sky on|off] [--shot NAME] [--vault] [--castle] [--castle-out PATH]
-//! [--castle-shot gate|nave|window|dungeon] [--walk] [--render WxH] [--frames N] [--bench N]
+//! [--castle-shot gate|nave|window|dungeon|crossing|apse|aisle|exterior] [--walk] [--render WxH] [--frames N] [--bench N]
 //! [--autopilot] [--census] [--sync-budget MIB] [--sync-ms MS] [--workers N] [--mirror-pack inline|workers] [--mirror-budget MIB] [--residency R_FULL,R_LOD]
 //! [--headless] [--look PRESET] [--face-mix K] [--far-normal LO,HI] [--band-census] [--view VIEW]
 //! [--translucent-layers N] [--hud] [--save PATH] [--replay PATH] [--logic native|wasm[=PATH]]

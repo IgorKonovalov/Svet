@@ -444,8 +444,8 @@ readings log.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the castle on the hills | dev | done; deviations in Notes | `0c240f5d` |
-| 2: the crate, the palette, the stages | dev | done; deviations in Notes | `94f1725b` (the move), then committed with this row |
-| 3: the church | dev | not started | |
+| 2: the crate, the palette, the stages | dev | done; deviations in Notes | `94f1725b` (the move), then `1e046475` |
+| 3: the church | dev | done; deviations in Notes | committed with this row |
 | 4: light from above | dev | not started | |
 | 5: the mosaic and the floor | dev | not started | |
 | 6: the fortress, on the hills only | dev | not started | |
@@ -477,6 +477,12 @@ readings log.
 - Phase 2: files outside the list: `scripts/check-determinism.mjs` (its generation files), `apps/flythrough/assets/materials.txt`, `src/lib.rs`, `src/scene.rs`, `src/structures/library.rs` (a doc line), `src/run/structure_tests.rs`, `examples/castle_gen.rs`, `tests/castle.rs`, `tests/determinism.rs`, `tests/gpu_castle_golden.rs`, `tests/path.rs`, `tests/materials.rs`, `crates/svet-assets/tests/materials.rs`, and the workspace's `[profile.dev.package.castle] opt-level = 2`.
 - Phase 2 followup: `CLAUDE.md`'s layout names no `apps/castle`. (The `code lines` row this note asked for is moot: main's `scripts/budgets.json` at `e219cbe1` holds no code-lines rows.)
 - Merge of main `e219cbe1` (after Phase 2): `setup.rs`' `StreamStart::pack` is main's `(Packing, Footprint)` pair (`args.footprint()`, the streamer's priority); `docs/development.md` keeps the castle's row beside main's `ruins` and `terrain` rows; `docs/flythrough.md` takes main's `--source` text with `--castle` no longer refused on the hills. Main did not move `castle_gate.png`; main re-shot the README's `castle.webp` (`858101c0`, still the cave's castle), so Phase 8's re-shot replaces that one.
+- Phase 3: the church is one rule over its box (`church::church`, `Part::staged`: a part's rule now gives each voxel's stage, so walls, glass, roofs and the lantern are one rule). Its layout keeps today's fortress: west front at `u` 142, the ambulatory's outer wall to 518 inside the curtain wall at 520; the keep and its west tower are gone.
+- Phase 3: no flying buttresses on the apse (radial), only on the nave's three inner bay boundaries; the pinnacles stand on their piers.
+- Phase 3: `no_church_voxel_floats` is a voxel flood over the church's box from the solid voxels under the floor, not `svet_world::support::find_unsupported` (coarse cells over a `World`), and runs in the quick tier at about 5 s, not as a soak test. It skips the stair house's box: the fortress's stair-house roof meets its wall only at an edge (a Phase 6 followup for the hills' list).
+- Phase 3: `the_elevation_has_three_storeys` is named `the_elevation_has_three_stories` (`check-spelling.mjs`).
+- Phase 3: new shots `crossing`, `apse`, `aisle`, `exterior` (beside `gate`, `nave`, `window`, `dungeon`); `nave` and `window` moved to the new church.
+- Phase 3: files outside the list: `apps/castle/src/lib.rs` (the box, `NAVE_CENTER` (230, 300), the church's constants), `apps/flythrough/src/cli/flags.rs` and `cli/mod.rs` (the shot list), `docs/flythrough.md`, `apps/flythrough/src/path.rs` (the castle path's nave and window legs moved to the new church: it met the apse and the transept), `src/run/tests.rs` (the shot cycle), `src/run/structure_tests.rs` (the ghost's box [60, 60, 54], `aim_corner([600, 600, 540])`), `tests/castle.rs` (the box's 550, the probes, 67 placements), `tests/determinism.rs` (`castle_vector`'s extent to `z` 7 and its re-pin), `examples/castle_gen.rs` (the same extent).
 
 ### Close triggers
 

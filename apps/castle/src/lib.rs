@@ -7,7 +7,7 @@
 //! The castle is drawn in its own frame `(u, v, w)`, whose origin is the site's world voxel
 //! [`Site::origin`] (the hall's is [`ORIGIN`]: `u = x - 132`, `v = y + 268`, `w = z - 12`),
 //! with `w = 0` the first layer of air over the floor. Its box is `u` and `v` in `0..600` and
-//! `w` in `-100..400`, split into [`tiles`] of at most 256 per axis (a `.vox` model's limit).
+//! `w` in `-100..450`, split into [`tiles`] of at most 256 per axis (a `.vox` model's limit).
 //! Each tile is a model whose voxels are palette indices: [`STONE`] to [`TORCH`] are the
 //! castle's materials, [`EXPLICIT_AIR`] is air the dungeon carves, and [`PLINTH`] is the
 //! stone the castle stands on, under the whole footprint below the floor where no other part
@@ -33,7 +33,10 @@ mod parts;
 mod shots;
 mod tiles;
 
-pub use church::{ROSE_W, vault_underside};
+pub use church::{
+    ARCADE, CHURCH_HI, CHURCH_LO, CLERESTORY, NAVE_HI, NAVE_LO, ROSE_W, SPRING, TRIFORIUM,
+    vault_underside,
+};
 pub use fortress::{BARS_V, CELLS, FLOOR, GATE_TORCH_V, STAIR};
 pub use palette::*;
 pub use parts::{Stage, declared_indices};
@@ -53,13 +56,13 @@ pub const ORIGIN: [i32; 3] = [132, -268, 12];
 /// The castle box's minimum corner, castle-local.
 pub const BOX_LO: [i32; 3] = [0, 0, -100];
 /// The castle box's exclusive maximum corner, castle-local.
-pub const BOX_HI: [i32; 3] = [600, 600, 400];
+pub const BOX_HI: [i32; 3] = [600, 600, 450];
 
 /// The castle-local column of the gate's threshold: the gatehouse's outer face on the
 /// passage's axis.
 pub const GATE: [i32; 2] = [45, 300];
 /// The castle-local column at the nave's center.
-pub const NAVE_CENTER: [i32; 2] = [380, 300];
+pub const NAVE_CENTER: [i32; 2] = [230, 300];
 
 /// Where the castle stands: the world voxel of castle-local `(0, 0, 0)`, whether the box
 /// above the floor is cleared to air first, whether the plinth is written as stone, and the

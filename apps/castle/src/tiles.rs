@@ -36,10 +36,10 @@ impl Tile {
 }
 
 /// The 27 tiles: `u` and `v` split at 256, 256, 88; `w` at the dungeon's 100 below the floor,
-/// then 256 and 144 above it. Ordered by layer (dungeon, lower, upper), then `v`, then `u`.
+/// then 256 and 194 above it. Ordered by layer (dungeon, lower, upper), then `v`, then `u`.
 pub fn tiles() -> Vec<Tile> {
     const UV: [(i32, u32); 3] = [(0, 256), (256, 256), (512, 88)];
-    const W: [(i32, u32); 3] = [(-100, 100), (0, 256), (256, 144)];
+    const W: [(i32, u32); 3] = [(-100, 100), (0, 256), (256, 194)];
     let mut out = Vec::with_capacity(27);
     for (w, sw) in W {
         for (v, sv) in UV {

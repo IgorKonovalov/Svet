@@ -1,5 +1,5 @@
-//! Times chunk generation over the 990 chunks the castle's box meets (x 2..=11, y -5..=5,
-//! z -2..=6): `StampedSource::chunk` with the castle's placements, and the hall alone over the
+//! Times chunk generation over the 1100 chunks the castle's box meets (x 2..=11, y -5..=5,
+//! z -2..=7): `StampedSource::chunk` with the castle's placements, and the hall alone over the
 //! same chunks. Prints the mean and p99 per chunk of each, single-threaded, over `--runs N`
 //! passes (default 3), each over the same chunks in the same order.
 //!
@@ -55,7 +55,7 @@ fn main() {
         }
     }
     let mut chunks = Vec::new();
-    for z in -2..=6 {
+    for z in -2..=7 {
         for y in -5..=5 {
             for x in 2..=11 {
                 chunks.push(ChunkCoord([x, y, z]));

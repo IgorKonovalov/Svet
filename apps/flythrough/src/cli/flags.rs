@@ -630,12 +630,12 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--castle-shot"],
-            "gate|nave|window|dungeon",
+            "gate|nave|window|dungeon|crossing|apse|aisle|exterior",
             "the castle pose to start at (implies --castle)",
             |p: &mut Parsing, v| {
                 p.args.castle = true;
                 p.args.castle_shot = castle::CastleShot::parse(v.text)
-                    .ok_or_else(|| v.takes("gate, nave, window or dungeon"))?;
+                    .ok_or_else(|| v.takes("one of the castle shots --help names"))?;
                 Ok(())
             },
         ),

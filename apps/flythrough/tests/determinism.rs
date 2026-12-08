@@ -200,7 +200,7 @@ fn the_unbounded_cave_matches_the_bounded_one_in_the_interior() {
 }
 
 /// The castle's vector: FNV-1a 64 over its encoded `.vox` bytes, and the voxel hash of the
-/// 990 chunks its box meets (x 2..=11, y -5..=5, z -2..=6) generated from the hall of seed 1
+/// 1100 chunks its box meets (x 2..=11, y -5..=5, z -2..=7) generated from the hall of seed 1
 /// with the castle stamped over it, under the castle's table. Blessed on Linux.
 #[test]
 fn castle_vector() {
@@ -214,7 +214,7 @@ fn castle_vector() {
     drop(file);
     let source = flythrough::hall_castle_source(1, placements);
     let table = flythrough::castle_materials(&cave_materials());
-    let world = World::generate(ChunkExtent::new([2, -5, -2], [12, 6, 7]), &source, &table);
+    let world = World::generate(ChunkExtent::new([2, -5, -2], [12, 6, 8]), &source, &table);
     let voxels = world.voxel_hash();
     println!(
         "castle vector: vox 0x{vox:016x} ({} B), voxels 0x{voxels:016x}",
@@ -486,8 +486,8 @@ const BIOMES_VECTOR: [u64; 11] = [
 const FOREST_HASH: u64 = 0x22c9_3c66_ff72_19c7;
 const OUTDOOR_HASH: u64 = 0x9ab2_9cc3_74f8_7715;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
-const CASTLE_VOX_HASH: u64 = 0x4b19_cef1_3722_abbe;
-const CASTLE_VOXEL_HASH: u64 = 0xa2f6_f292_88e1_04e3;
+const CASTLE_VOX_HASH: u64 = 0xb959_018f_b852_c804;
+const CASTLE_VOXEL_HASH: u64 = 0x13fc_eb3b_b7ca_ffdd;
 /// [`castle_outdoor_vector`]'s chunks, in extent order.
 const CASTLE_OUTDOOR_HASHES: [u64; 8] = [
     0x772d_db3e_e38d_a294,

@@ -7,16 +7,33 @@ use crate::{FLOOR, Site, church::NAVE_V};
 pub enum CastleShot {
     /// The spawn pose, facing the gate across the hall.
     Gate,
-    /// Inside the keep, looking west along the vault at the rose window.
+    /// In the nave before the crossing, looking west along the vault at the rose window.
     Nave,
-    /// Outside, 6 m from a lancet and its buttresses.
+    /// Outside the north aisle, looking at its lancets, buttresses and flyers.
     Window,
     /// In the dungeon's corridor, looking along the cells.
     Dungeon,
+    /// Under the lantern, looking up at its oculus.
+    Crossing,
+    /// From the crossing, looking east into the choir and the apse.
+    Apse,
+    /// In the north aisle, looking east along its bays.
+    Aisle,
+    /// Outside in the ward, west of the church, looking at the west front and the lantern.
+    Exterior,
 }
 
 impl CastleShot {
-    pub const ALL: [Self; 4] = [Self::Gate, Self::Nave, Self::Window, Self::Dungeon];
+    pub const ALL: [Self; 8] = [
+        Self::Gate,
+        Self::Nave,
+        Self::Window,
+        Self::Dungeon,
+        Self::Crossing,
+        Self::Apse,
+        Self::Aisle,
+        Self::Exterior,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -24,6 +41,10 @@ impl CastleShot {
             Self::Nave => "nave",
             Self::Window => "window",
             Self::Dungeon => "dungeon",
+            Self::Crossing => "crossing",
+            Self::Apse => "apse",
+            Self::Aisle => "aisle",
+            Self::Exterior => "exterior",
         }
     }
 
@@ -48,9 +69,13 @@ impl CastleShot {
         let at = |l: [i32; 3]| site.world(l);
         match self {
             Self::Gate => (site.gate_eye, 0, 0),
-            Self::Nave => (at([470, NAVE_V, 100]), 180, 12),
-            Self::Window => (at([360, 160, 100]), 90, 0),
+            Self::Nave => (at([295, NAVE_V, 100]), 180, 15),
+            Self::Window => (at([230, NAVE_V - 150, 100]), 90, 10),
             Self::Dungeon => (at([260, 450, FLOOR + 15]), 0, 0),
+            Self::Crossing => (at([350, NAVE_V, 60]), 0, 75),
+            Self::Apse => (at([360, NAVE_V, 80]), 0, 12),
+            Self::Aisle => (at([165, NAVE_V - 64, 45]), 0, 5),
+            Self::Exterior => (at([115, NAVE_V - 150, 150]), 50, 15),
         }
     }
 }

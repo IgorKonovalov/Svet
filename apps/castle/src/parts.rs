@@ -50,16 +50,18 @@ impl Stage {
     }
 }
 
-/// A part of the castle: a castle-local box (minimum inclusive, maximum exclusive), its
-/// stage, the non-zero indices its rule can give, and the index its rule gives each voxel
-/// inside the box, or `None` to leave the voxel to earlier parts. Index 0 is air above the
-/// floor and needs no declaring.
+/// The rule of a part: the index and the stage it gives the voxel at castle-local `(u, v, w)`,
+/// or `None` to leave the voxel to earlier parts.
+type Rule = Box<dyn Fn(i32, i32, i32) -> Option<(u8, Stage)> + Send + Sync>;
+
+/// A part of the castle: a castle-local box (minimum inclusive, maximum exclusive), the
+/// non-zero indices its rule can give, and its rule over the voxels inside the box. Index 0
+/// is air above the floor and needs no declaring.
 pub(crate) struct Part {
     pub(crate) lo: [i32; 3],
     pub(crate) hi: [i32; 3],
-    pub(crate) stage: Stage,
     pub(crate) indices: Vec<u8>,
-    pub(crate) rule: Box<dyn Fn(i32, i32, i32) -> Option<u8> + Send + Sync>,
+    pub(crate) rule: Rule,
 }
 
 impl Part {
@@ -70,10 +72,22 @@ impl Part {
         hi: [i32; 3],
         rule: impl Fn(i32, i32, i32) -> Option<u8> + Send + Sync + 'static,
     ) -> Self {
+        Self::staged(indices, lo, hi, move |u, v, w| {
+            rule(u, v, w).map(|i| (i, stage))
+        })
+    }
+
+    /// A part whose rule names each voxel's stage itself: one rule over a structure whose
+    /// walls, glass and roofs are built in different stages.
+    pub(crate) fn staged(
+        indices: &[u8],
+        lo: [i32; 3],
+        hi: [i32; 3],
+        rule: impl Fn(i32, i32, i32) -> Option<(u8, Stage)> + Send + Sync + 'static,
+    ) -> Self {
         Self {
             lo,
             hi,
-            stage,
             indices: indices.to_vec(),
             rule: Box::new(rule),
         }
@@ -160,6 +174,32 @@ pub(crate) fn sector16(du: i32, dv: i32) -> i32 {
     4 * q + sub
 }
 
+/// The direction of `(x, y)` in 4096ths of a turn, counter-clockwise from `+x`: 0 to 4095,
+/// 0 at the origin. Integer only: the arctangent in each octant is `pi / 4 t + 0.273 t (1 -
+/// t)` radians at `t` the smaller coordinate over the larger, within 0.0038 radians (under
+/// 3 of the 4096ths).
+pub(crate) fn turn(x: i32, y: i32) -> i32 {
+    if x == 0 && y == 0 {
+        return 0;
+    }
+    let (ax, ay) = (i64::from(x.abs()), i64::from(y.abs()));
+    let octant = |small: i64, big: i64| {
+        let t = small * 4096 / big;
+        (512 * t + 178 * t * (4096 - t) / 4096) / 4096
+    };
+    let a = if ay <= ax {
+        octant(ay, ax)
+    } else {
+        1024 - octant(ax, ay)
+    } as i32;
+    match (x >= 0, y >= 0) {
+        (true, true) => a,
+        (false, true) => 2048 - a,
+        (false, false) => 2048 + a,
+        (true, false) => (4096 - a) % 4096,
+    }
+}
+
 /// A torch: a 2 x 2 x 3 block of torch material with its minimum corner at `lo`.
 pub(crate) fn torch(lo: [i32; 3]) -> Part {
     Part::fill(
@@ -186,7 +226,7 @@ pub(crate) fn parts() -> Vec<Part> {
     p.extend(corner_tower(540, 60, [-1, 1]));
     p.extend(corner_tower(540, 540, [-1, -1]));
     p.extend(gatehouse());
-    p.extend(crate::church::keep());
+    p.extend(crate::church::church_parts());
     p.extend(stair_house());
     p.extend(dungeon());
     p
@@ -198,13 +238,13 @@ pub(crate) fn index_at(parts: &[&Part], u: i32, v: i32, w: i32) -> (u8, Option<S
     let mut out = (0, None);
     for p in parts {
         if (p.lo[2]..p.hi[2]).contains(&w)
-            && let Some(i) = (p.rule)(u, v, w)
+            && let Some((i, stage)) = (p.rule)(u, v, w)
         {
             debug_assert!(
                 i == 0 || p.indices.contains(&i),
                 "a part's rule gave index {i}, which it does not declare"
             );
-            out = (i, Some(p.stage));
+            out = (i, Some(stage));
         }
     }
     out

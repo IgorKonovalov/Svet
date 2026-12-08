@@ -9,7 +9,7 @@ use svet_world::{
 };
 
 /// The castle's models: one per stage of each tile that holds a voxel of it.
-const PLACEMENTS: usize = 58;
+const PLACEMENTS: usize = 67;
 
 /// The castle's source the way `--castle` builds it: generated, encoded, parsed, mapped.
 fn source(file: &svet_assets::VoxFile) -> StampedSource<HallSource> {
@@ -76,7 +76,7 @@ fn the_tiles_cover_the_box_in_27_models_of_at_most_256() {
     assert_eq!(t.len(), 27);
     assert!(t.iter().all(|t| t.size.iter().all(|&s| s <= 256)));
     let total: usize = t.iter().map(castle::Tile::len).sum();
-    assert_eq!(total, 600 * 600 * 500);
+    assert_eq!(total, 600 * 600 * 550);
     assert!(t.iter().all(|t| t.len() % 64 == 0));
     assert_eq!(t.iter().filter(|t| t.dungeon()).count(), 9);
 }
@@ -225,13 +225,21 @@ fn the_whole_castle_holds_its_parts() {
     let src = flythrough::hall_castle_source(1, placements);
     let m = castle::material;
     let probe = |l: [i32; 3]| at(&src, world(l));
-    assert_eq!(probe([380, 300, 100]), AIR, "the nave under the vault");
+    assert_eq!(probe([230, 300, 100]), AIR, "the nave under the vault");
+    let rib = castle::vault_underside(190, 300);
     assert_eq!(
-        probe([340, 233, 140]),
+        probe([190, 300, rib]),
         m(TRIM),
-        "a transverse rib at the springing line"
+        "a transverse rib's crown over the nave's axis"
     );
-    assert_eq!(probe([266, 310, 172]), m(GLASS), "the rose window's glass");
+    assert_eq!(probe([190, 300, rib - 1]), AIR, "under the rib");
+    assert_eq!(probe([142, 310, 178]), m(GLASS), "the west rose's glass");
+    assert_eq!(probe([350, 300, 404]), AIR, "the lantern's oculus");
+    assert_eq!(
+        probe([350, 270, 404]),
+        m(STONE),
+        "the lantern's roof by the oculus"
+    );
     assert_eq!(probe([246, 437, -90]), m(IRON), "a cell's bar");
     assert_eq!(probe([247, 437, -90]), AIR, "between two bars");
     assert_eq!(probe([200, 450, -50]), AIR, "the stair's axis");
@@ -298,7 +306,7 @@ fn the_castle_loads_through_the_scene() {
         (scene.join().unwrap().expect("the castle loads"), hall)
     });
     // One model per stage of each tile that holds it: the plinth and the dungeon's walls under
-    // all 9 dungeon tiles, the stages above the floor over 16 of the 18 tiles there.
+    // all 9 dungeon tiles, and each stage above the floor in each tile that holds it.
     assert_eq!(scene.placements.len(), PLACEMENTS);
     assert_eq!(hall.len(), PLACEMENTS);
     // The layers read back by name: the stages, in stage order, each holding the placements of

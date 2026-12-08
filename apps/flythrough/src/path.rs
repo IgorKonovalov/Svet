@@ -194,10 +194,11 @@ const CAVE_KEYS: &[Keyframe] = &[
 ];
 
 /// The castle in the streamed cave's hall, its four shots in order: from the gate (the spawn)
-/// up and south over the approach; a cut into the keep, west along the nave; a cut to the
-/// lancet outside, then west and up along the keep's south side; a cut to the dungeon's
-/// corridor, panning along the cells. No passage into the keep or down the stair is 1 m clear on
-/// every side (the stair house's doorway is 13 voxels wide), so the legs join by cuts.
+/// up and south over the approach; a cut into the church before the crossing, west along the
+/// nave to the rose; a cut outside the north aisle, facing its lancets and flyers, then west and
+/// up past the west front's corner; a cut to the dungeon's corridor, panning along the cells. No
+/// passage into the church or down the stair is 1 m clear on every side (the stair house's
+/// doorway is 13 voxels wide), so the legs join by cuts.
 pub const CASTLE: CameraPath = CameraPath {
     name: "castle",
     scene: Scene::Castle,
@@ -208,13 +209,13 @@ const CASTLE_KEYS: &[Keyframe] = &[
     key(0.0, [32.5, 32.5, 32.5], 0.0, 0.0),
     key(1.5, [32.5, 32.5, 32.5], 0.0, 0.0),
     key(6.7, [99.5, -56.5, 141.5], -45.0, -10.0),
-    cut(8.0, [602.5, 32.5, 112.5], 180.0, 12.0),
-    key(13.0, [453.5, 15.5, 93.5], 180.0, 5.0),
-    key(14.1, [435.5, 33.5, 111.5], 180.0, 5.0),
-    cut(15.5, [492.5, -107.5, 112.5], 90.0, 0.0),
-    key(17.0, [492.5, -107.5, 112.5], 90.0, 0.0),
-    key(22.3, [339.5, -148.0, 117.5], 150.0, 10.0),
-    key(24.1, [303.5, -128.5, 153.5], 135.0, 0.0),
+    cut(8.0, [427.5, 32.5, 112.5], 180.0, 12.0),
+    key(13.0, [312.5, 26.5, 102.5], 180.0, 5.0),
+    key(14.1, [297.5, 32.5, 122.5], 180.0, 10.0),
+    cut(15.5, [362.5, -117.5, 112.5], 90.0, 10.0),
+    key(17.0, [362.5, -117.5, 112.5], 90.0, 10.0),
+    key(22.3, [272.5, -148.0, 117.5], 150.0, 10.0),
+    key(24.1, [232.5, -128.5, 153.5], 135.0, 0.0),
     cut(25.5, [392.5, 182.5, -68.5], -25.0, 0.0),
     key(31.5, [392.5, 182.5, -68.5], 25.0, 0.0),
 ];

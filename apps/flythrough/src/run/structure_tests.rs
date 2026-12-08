@@ -863,8 +863,7 @@ fn the_coarse_icon_shrinks_a_large_scene() {
 
 /// The castle's build carries its icon: on the run's first selection of the castle the build
 /// starts, and once it arrives the castle's belt slot has an icon, a coarse model of its
-/// 600 x 600 x 488 voxel box (its models' voxels, from the dungeon's floor to the spire's
-/// finial; over the model's limits) at 10 voxels a voxel.
+/// 600 x 600 x 540 voxel box (dungeon floor to lantern; over a model's limits) at 10 a voxel.
 #[test]
 fn the_built_castle_has_an_icon() {
     let mut run = structure_run();
@@ -1032,14 +1031,14 @@ fn the_ghost_is_a_coarse_copy_in_its_frame() {
     let f = ghost(&run);
     assert_eq!(f.model.parts().len(), 9);
     let body = &f.model.parts()[0];
-    assert_eq!((body.volume.size(), body.coarse), ([60, 60, 49], 10));
+    assert_eq!((body.volume.size(), body.coarse), ([60, 60, 54], 10));
     let built = run.modes.structures.entries[castle]
         .scene()
         .expect("built")
         .clone();
     let icon = st::icon_model(&built).expect("the castle's icon");
     assert_eq!(*icon.parts()[0].volume, *body.volume);
-    assert_eq!(f.corner, run.aim_corner([600, 600, 488]));
+    assert_eq!(f.corner, run.aim_corner([600, 600, 540]));
     assert_eq!(run.world.voxel_hash(), hash, "a ghost writes no voxel");
 }
 
