@@ -38,6 +38,9 @@ pub(crate) struct Gfx {
     pub(crate) hud: HudOverlay,
     /// Times the HUD pass, with `TIMESTAMP_QUERY`.
     pub(crate) hud_timer: Option<PassTimer>,
+    /// The corner frame meter's overlay (`hud::fps_meter`), made on the first windowed frame
+    /// that has words for it; never in a headless run.
+    pub(crate) meter: Option<HudOverlay>,
     /// What the frame's style and colour tables were last built from; `None` before the first.
     pub(crate) tables: Option<crate::run::tables::TableKey>,
 }
@@ -50,6 +53,8 @@ pub(crate) struct GfxSample {
     pub(crate) pool_live: u32,
     pub(crate) pool_free: u32,
     pub(crate) pressure: f32,
+    /// The pressure's pool-unit and record terms.
+    pub(crate) terms: [f32; 2],
     pub(crate) budget_bytes: u64,
     pub(crate) light_samples: u64,
     pub(crate) sizes: Option<crate::hud::FrameSizes>,
@@ -64,6 +69,10 @@ impl GfxSample {
             pool_live: g.mirror.live_bricks(),
             pool_free: g.mirror.spare_slots().min(u64::from(u32::MAX)) as u32,
             pressure: g.mirror.pressure(),
+            terms: {
+                let t = svet_runtime::streaming::PressureTerms::of(&g.mirror);
+                [t.pool as f32, t.record as f32]
+            },
             budget_bytes: g.mirror.allocated_bytes(),
             light_samples: g.mirror.light_samples(),
             sizes: (upscaling || window.is_some()).then(|| crate::hud::FrameSizes {
@@ -514,7 +523,7 @@ fn ruins_world(args: &Args) -> (VoxelCoord, Pending) {
             streamer,
             workers,
             spawn,
-            args.mirror_pack,
+            (args.mirror_pack, args.footprint()),
         ))),
     )
 }
@@ -784,7 +793,7 @@ fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
     let placed_at = source.spawn();
     let spawn = eye_voxel(args).unwrap_or(placed_at);
     let workers = args.workers.unwrap_or_else(default_workers);
-    let pack = args.mirror_pack;
+    let pack = (args.mirror_pack, args.footprint());
     let table = world_table(args, &scene);
     let world = World::new(&table);
     let cfg = StreamConfig {
@@ -860,7 +869,7 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
         spawn,
         placed_at,
         workers,
-        pack: args.mirror_pack,
+        pack: (args.mirror_pack, args.footprint()),
     };
     println!(
         "streaming the outdoor hills, seed {}, trees {} {} by scatter (woods {}, leaf fill {}), vines {}: spawn {} at {:?}, r_full {}, r_lod {}, {workers} workers",
@@ -915,7 +924,7 @@ struct StreamStart {
     spawn: VoxelCoord,
     placed_at: VoxelCoord,
     workers: usize,
-    pack: svet_render::Packing,
+    pack: (svet_render::Packing, svet_world::stream::Footprint),
 }
 
 /// `base` streamed from `start`: under `--castle` with the castle stamped on it at
@@ -968,13 +977,18 @@ fn start_streaming(
     mut streamer: Streamer,
     workers: usize,
     spawn: VoxelCoord,
-    pack: svet_render::Packing,
+    (pack, footprint): (svet_render::Packing, svet_world::stream::Footprint),
 ) -> Streamed {
     let work = svet_render::bake::ChunkWork::new(world.materials());
     work.images().set_packing(pack);
     let images = work.images().clone();
-    streamer.set_prep(Some(Arc::new(work)));
+    streamer.set_prep(Some(Arc::new(ScopedPrep(work))));
     println!("{}", crate::hud::mirror_pack_row(pack));
+    streamer.set_priority(Some(footprint));
+    println!(
+        "streamer: reach first (the near chunks within {} dilated by a light reach of {})",
+        footprint.half, footprint.reach
+    );
     streamer.update(&[spawn]);
     (world, streamer, workers, images)
 }
@@ -1043,6 +1057,21 @@ pub fn flythrough(start: Instant, mut args: Args) -> Flythrough {
         failure,
         splash: None,
         switching: None,
+    }
+}
+
+/// The stream workers' per-chunk work ([`svet_render::bake::ChunkWork`]) under a profiler
+/// scope, so a dump reads a worker's time apart from the source's generation.
+struct ScopedPrep(svet_render::bake::ChunkWork);
+
+impl svet_world::stream::ChunkPrep for ScopedPrep {
+    fn prepare(
+        &self,
+        coord: svet_world::ChunkCoord,
+        chunk: &svet_world::layout::Chunk,
+    ) -> svet_world::stream::Prepared {
+        profiling::scope!("stream: prepare chunk");
+        self.0.prepare(coord, chunk)
     }
 }
 

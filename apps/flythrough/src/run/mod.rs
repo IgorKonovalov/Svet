@@ -42,6 +42,7 @@ use svet_world::{MaterialTable, VoxelCoord, World};
 pub(crate) mod dump_black;
 pub(crate) mod edit;
 pub(crate) mod fade;
+pub(crate) mod flight_trace;
 pub(crate) mod frame;
 pub(crate) mod hud_feed;
 pub(crate) mod hud_lines;
@@ -95,6 +96,9 @@ pub(crate) struct Run {
     /// `L2` and `R2` held, for their press edges.
     pub(crate) triggers: [bool; 2],
     pub(crate) bench_runs: u64,
+    /// The server's tick at `TICK_HZ`, fed each frame's time (a headless frame feeds one
+    /// period, so a headless run ticks once a frame).
+    pub(crate) tick_step: svet_runtime::tick::FixedStep,
     pub(crate) frame: u32,
     pub(crate) gfx: Option<Gfx>,
     pub(crate) samples: Option<Samples>,
@@ -150,6 +154,8 @@ pub(crate) struct Run {
     /// Start-up still stepping behind loading frames; `None` once the first world frame may
     /// draw.
     pub(crate) loading: Option<loading::Loading>,
+    /// `--flight-trace` or `--exit-after`'s state, from the first drawn frame.
+    pub(crate) flight: Option<flight_trace::FlightTrace>,
 }
 
 /// The features and limits the fly-through asks of `adapter` for a brick pool of
@@ -257,6 +263,7 @@ pub(crate) fn build_gfx(
         field_timer,
         hud: HudOverlay::new(device, queue, plan.format, HUD_SCALE),
         hud_timer: PassTimer::new(device, queue),
+        meter: None,
         tables: None,
     };
     built.fetch_add(SETTINGS_UNITS, Ordering::Relaxed);
@@ -569,6 +576,9 @@ impl Drop for Run {
         if let Some(line) = self.queue.split_line() {
             println!("frames: {line}");
         }
+        for line in self.flight_lines() {
+            println!("{line}");
+        }
         if let Some(line) = self.queue.fed.line() {
             println!("frames: queue fed: while in view waits {line}");
         }
@@ -643,7 +653,7 @@ impl Drop for Run {
         self.write_report();
         if self.args.spawn_hash || !self.args.switch_at.is_empty() {
             if self.args.spawn_hash_wait {
-                switch::wait_for_stream(self.stream.as_mut(), &self.world);
+                switch::wait_for_stream(self.stream.as_mut());
             }
             println!("{}", switch::spawn_hash_line(&self.world, self.spawn));
         }

@@ -144,9 +144,9 @@ fn spawn_block(spawn: VoxelCoord) -> Vec<ChunkCoord> {
 /// chunks arrived (<f> full)`. The events' errors are printed as a frame prints them; the rest
 /// are dropped: no frame follows, and the mirror, the bake queue and the streamer they would
 /// feed are torn down next, while the chunks themselves are already in the world's store.
-pub(crate) fn wait_for_stream(stream: Option<&mut Stream>, world: &World) {
+pub(crate) fn wait_for_stream(stream: Option<&mut Stream>) {
     let t = crate::now();
-    let ev = stream.map(|s| s.streamer.wait_idle(world));
+    let ev = stream.map(|s| s.streamer.wait_idle(&mut s.residency));
     let ms = ms_since(t);
     let (n, full) = ev.as_ref().map_or((0, 0), |ev| {
         let full = ev
@@ -212,6 +212,7 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         field_timer,
         hud,
         hud_timer,
+        meter,
         tables,
     } = old;
     drop(mirror);
@@ -236,6 +237,7 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         field_timer,
         hud,
         hud_timer,
+        meter,
         // The frame is kept, and with it the tables it holds.
         tables,
     }

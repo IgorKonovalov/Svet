@@ -54,7 +54,8 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             ceiling_ms,
             line_px,
             guide_px,
-            pick
+            pick,
+            origin
         }),
         (_, "Params") => frame_params(),
         (_, "View") => mirror!(crate::camera::View {
@@ -134,7 +135,9 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             sky_scale,
             prev_key_e,
             prev_sky_scale,
-            key_history
+            key_history,
+            haze,
+            mist
         }),
         (_, "Edits") => mirror!(EditsUniform { count, held, boxes }),
         (_, "LightChange") => mirror!(LightChangeUniform {
@@ -204,7 +207,9 @@ fn exposure_mirror(name: &str) -> Mirror {
             hi_tail,
             hi_white,
             lift,
-            hi_pull
+            hi_pull,
+            ev_strength,
+            pivot_sky
         }),
     }
 }
@@ -497,6 +502,23 @@ fn rust_value(name: &str) -> Option<f64> {
         "FACE_KEY_ONLY" => f64::from(crate::bake::FACE_KEY_ONLY),
         "COLUMN_CELL" => f64::from(crate::gpu_world::COLUMN_CELL),
         "COLUMN_CELLS" => f64::from(crate::gpu_world::COLUMN_CELLS),
+        "SEED_LIFT" => f64::from(crate::horizon::SEED_LIFT),
+        "COLUMN_KEY_STEPS" => f64::from(crate::horizon::COLUMN_KEY_STEPS),
+        "COLUMN_KEY_D0" => f64::from(crate::horizon::COLUMN_KEY_D0),
+        "COLUMN_KEY_D1" => f64::from(crate::horizon::COLUMN_KEY_D1),
+        "COLUMN_KEY_REFINE" => f64::from(crate::horizon::COLUMN_KEY_REFINE),
+        "SOURCE_NONE" => f64::from(crate::frame::readings::SOURCE_NONE),
+        "SOURCE_RECORD" => f64::from(crate::frame::readings::SOURCE_RECORD),
+        "SOURCE_RECORD_STALE" => f64::from(crate::frame::readings::SOURCE_RECORD_STALE),
+        "SOURCE_OWN_SUMMARY" => f64::from(crate::frame::readings::SOURCE_OWN_SUMMARY),
+        "SOURCE_COLUMN" => f64::from(crate::frame::readings::SOURCE_COLUMN),
+        "SOURCE_NO_VALUE" => f64::from(crate::frame::readings::SOURCE_NO_VALUE),
+        "SOURCE_MISMATCH" => f64::from(crate::frame::readings::SOURCE_MISMATCH),
+        "SOURCE_LEVEL1" => f64::from(crate::frame::readings::SOURCE_LEVEL1),
+        "SOURCE_LEVEL2" => f64::from(crate::frame::readings::SOURCE_LEVEL2),
+        "SOURCE_HORIZON" => f64::from(crate::frame::readings::SOURCE_HORIZON),
+        "SOURCE_SCALE" => f64::from(crate::frame::readings::SOURCE_SCALE),
+        "COVER_CAP" => f64::from(crate::frame::readings::COVER_CAP),
         "EMISSION_ROWS" => crate::frame::EMISSION_ROWS as f64,
         "FIRST" => f64::from(crate::font8x8::FIRST),
         "LAST" => f64::from(crate::font8x8::LAST),

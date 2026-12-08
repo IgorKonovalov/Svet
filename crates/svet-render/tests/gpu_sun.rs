@@ -340,13 +340,6 @@ fn under_roof(p: [i32; 3]) -> bool {
     p[2] == FLOOR + ROOF_UP && (64..96).contains(&p[0]) && (64..128).contains(&p[1])
 }
 
-/// The sky term's source word in a moments' `w` with the store counted (temporal.wgsl's
-/// `SOURCE_*`: the word over 16 added to the kind).
-fn source_of(w: f32) -> u8 {
-    ((w - w.floor()) * 16.0).round() as u8
-}
-const SOURCE_OWN_SUMMARY: u8 = 3;
-
 /// Plan 0094 Phase 5 bar 1 (ADR-0070's no-record prior; this rig is Plan 0086 Phase 10 bar 2's,
 /// whose neighbour rule it replaces): a no-record face reads no neighbour. An open floor of
 /// 3 x 3 chunks under `Sky::uniform(1.0)`, the key light off, one sky ray, a roof
@@ -389,8 +382,11 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
     // arm (B with `column_prior`) steps `frames` frames after a reset and reads, over the
     // read pixels, the mean light over `pi` and the source words.
     let mut f = frame(&device, &queue, DIG_SIZE, ShadowWalk::Full);
+    // Arm A is the column test's ray, seeded: the no-record arm the claim reads.
     f.set_lighting(Lighting {
         sky_rays: 1,
+        no_record_sky: svet_render::settings::NoRecordSky::Binary,
+        no_record_hold: svet_render::settings::NoRecordHold::Seeded,
         ..f.lighting()
     });
     f.set_sky(Some(uniform));
@@ -436,7 +432,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
             // `pair_sky_term`'s E_sky(+z), green.
             let bytes = debug::read_buffer(&device, &queue, debug::sky_irradiance(&f), 0, 96);
             let e_up = f32::from_le_bytes([bytes[84], bytes[85], bytes[86], bytes[87]]);
-            let (mut sum, mut n, mut words) = (0.0f64, 0usize, [0usize; 7]);
+            let (mut sum, mut n, mut words) = (0.0f64, 0usize, [0usize; 12]);
             for (i, h) in hits.iter().enumerate() {
                 let deep = h[3] < 1e30
                     && (h[2] - FLOOR as f32).abs() < 1e-3
@@ -450,7 +446,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
                 let lit = f64::from(d[i][1]) + f64::from(a[i][1]) + f64::from(ray);
                 sum += lit / f64::from(pi);
                 n += 1;
-                words[usize::from(source_of(m[i][3])).min(6)] += 1;
+                words[usize::from(debug::source_word(m[i][3])).min(11)] += 1;
             }
             arms.push((sum / n.max(1) as f64, n, words));
         }
@@ -485,7 +481,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
     );
     assert!(arms[0].1 > 100, "rig fault: few read pixels");
     assert_eq!(
-        arms[0].2[usize::from(SOURCE_OWN_SUMMARY)],
+        arms[0].2[usize::from(debug::SOURCE_OWN_SUMMARY)],
         arms[0].1,
         "{:?}",
         arms[0].2
@@ -590,7 +586,8 @@ fn the_column_map_is_the_top_of_solid() {
         }
     };
     let extent = ChunkExtent::new([0, 0, 0], [3, 3, 3]);
-    let world = World::generate(extent, &FnSource(f), &table());
+    let (mut writer, _residency) = World::generate(extent, &FnSource(f), &table()).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let lod = ChunkCoord([0, 0, 0]);
     let chunk = world.store().remove(lod).expect("generated");
     world.insert_lod(
@@ -658,7 +655,7 @@ fn the_column_map_is_the_top_of_solid() {
     let texel = |m: &[i32]| m[(cell[0] + side * cell[1]) as usize];
     assert_eq!(texel(&map), top);
     let center = |v: [i32; 3]| center_of_voxel(v);
-    world
+    writer
         .apply(&EditOp::box_(
             center([100, 100, top]),
             center([102, 102, top + 1]),
@@ -669,7 +666,7 @@ fn the_column_map_is_the_top_of_solid() {
     let dug = texel(&read(&gpu));
     println!("cell {cell:?}: top {top}, dug {dug}");
     assert_eq!(dug, top - 1, "the dig lowers the texel at its sync");
-    world
+    writer
         .apply(&EditOp::box_(
             center([100, 100, top + 5]),
             center([101, 101, top + 6]),
@@ -692,11 +689,13 @@ fn the_column_maps_highest_top_follows_a_stamp() {
     };
     let h = |x: i32, y: i32| 20 + (x * 7 + y * 13).rem_euclid(37) + 40 * ((x / 64 + y / 64) % 2);
     let f = move |p: [i32; 3]| if p[2] < h(p[0], p[1]) { ROCK } else { AIR };
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [6, 6, 3]),
         &FnSource(f),
         &table(),
-    );
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut gpu = GpuWorld::with_config(
         &device,
         &queue,
@@ -727,7 +726,7 @@ fn the_column_maps_highest_top_follows_a_stamp() {
     let center = |v: [i32; 3]| center_of_voxel(v);
     let (x, y) = (100, 100);
     let top = h(x, y) - 1;
-    world
+    writer
         .apply(&EditOp::box_(
             center([x - 8, y - 8, top - 6]),
             center([x + 8, y + 8, top + 1]),
@@ -736,7 +735,7 @@ fn the_column_maps_highest_top_follows_a_stamp() {
         .expect("the dig");
     sync(&mut gpu);
     check(&gpu, "the dig");
-    world
+    writer
         .apply(&EditOp::box_(
             center([x, y, 150]),
             center([x + 1, y + 1, 151]),
@@ -1423,8 +1422,9 @@ fn caught_up_queue(
 /// chunk's reach and inside its columns), the slab's chunk (1, 1, 3) held back from the world
 /// and so from the mirror. With the column wait off the floor chunk (1, 1, 0) bakes before the
 /// slab arrives, its block provisional; once the slab's chunk is inserted and mirrored, the
-/// queue re-bakes it once, and its record then equals bit for bit the same world's baked with
-/// the wait on and the slab present from the start. The provisional block's `+z` visibility
+/// queue re-bakes it once (its stored block changes once after the arrival), and its record
+/// then equals bit for bit the same world's baked with the wait on and the slab present from
+/// the start. The provisional block's `+z` visibility
 /// under the slab is printed (the leak the catch-up closes).
 #[test]
 fn a_provisional_bake_is_caught_up() {
@@ -1470,21 +1470,25 @@ fn a_provisional_bake_is_caught_up() {
     let slab_chunk = slab_chunk.read().expect("lock").clone();
     let mut provisional = None;
     let mut arrived = None;
-    let (mut due, mut was_due, mut requeued) = (0u32, false, 0u64);
+    // The floor's re-bakes after the slab's arrival: each step whose stored block differs from
+    // the step before's. A due catch-up in view opens and lands inside one step (ADR-0103's
+    // amendment of 2026-12-04), so the due mark and the job may never show between steps.
+    let (mut due, mut last, mut requeued) = (0u32, None::<Vec<u32>>, 0u64);
     let (_, got) = caught_up_queue(&device, &queue, &held, extent, false, |i, _, f| {
         let q = f.light().bake_queue().expect("the queue");
         let tracks = q.tracks(floor);
         if arrived.is_none() {
             if tracks.contains(&"provisional") {
                 provisional = f.light().store().block_words(floor).map(<[u32]>::to_vec);
+                last.clone_from(&provisional);
                 held.store().insert(high, slab_chunk.clone());
                 arrived = Some(i);
             }
             return false;
         }
-        let is_due = tracks.contains(&"provisional_due");
-        due += u32::from(is_due && !was_due);
-        was_due = is_due;
+        let now = f.light().store().block_words(floor).map(<[u32]>::to_vec);
+        due += u32::from(now.is_some() && last.is_some() && now != last);
+        last = now;
         requeued = q.stats().provisional_requeued;
         due > 0
             && !tracks
@@ -1512,7 +1516,7 @@ fn a_provisional_bake_is_caught_up() {
         up_visibility_under(&got, slab),
         up_visibility_under(&want, slab),
     );
-    assert_eq!(due, 1, "one catch-up of the floor");
+    assert_eq!(due, 1, "one re-bake of the floor after the arrival");
     assert_eq!(got, want, "the end state is the wait's");
 }
 

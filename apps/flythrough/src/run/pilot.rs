@@ -9,11 +9,11 @@ use crate::now;
 use crate::run::Run;
 use crate::run::hud_lines::{belt_line, probe_bytes_line};
 use crate::setup::Gfx;
-use crate::streaming::pressure_terms;
 use crate::{chunks_hash, percentile};
 use svet_app::Flow;
 use svet_render::FRAME_PASSES;
 use svet_render::glam::Vec3;
+use svet_runtime::streaming::PressureTerms;
 use svet_world::{EditOp, FIXED_ONE, Mode, stream::Tier};
 
 impl Run {
@@ -55,16 +55,37 @@ impl Run {
                     PILOT_RADIUS,
                     Mode::Carve,
                 );
-                match self.world.apply(&op) {
+                // The dig goes through the server like any op, so the op log holds it; the
+                // next tick applies it and `tick_server` hands its result back by seq.
+                let Some(net) = self.net.as_ref() else {
+                    println!("autopilot: no server in this run; no dig, no return check");
+                    p.leg = Leg::Carve(u32::MAX);
+                    p.carved = Some(Ok(svet_world::EditResult::default()));
+                    return Flow::Continue;
+                };
+                p.leg = Leg::Carve(net.server.submit(op));
+            }
+            Leg::Carve(seq) => {
+                let Some(carved) = p.carved.take() else {
+                    return Flow::Continue;
+                };
+                let outdoor = self.args.mode.is_outdoor();
+                if let Some(net) = self.net.as_ref() {
+                    let logged = net
+                        .server
+                        .ops()
+                        .entries()
+                        .iter()
+                        .any(|e| e.seq() == seq && e.op().is_some());
+                    println!("autopilot: op seq {seq} in the server's op log: {logged}");
+                }
+                match carved {
                     Ok(r) => {
                         println!(
                             "autopilot: {}",
                             edit_line("carved", &r, self.world.materials(), 0.0)
                         );
-                        p.touched = r.touched.clone();
-                        if let (Some(gfx), Some((min, max))) = (self.gfx.as_mut(), r.aabb) {
-                            gfx.frame.invalidate(min.0, max.0);
-                        }
+                        p.touched = r.touched;
                     }
                     Err(e) => println!("autopilot: carve refused, {e}"),
                 }
@@ -185,8 +206,8 @@ impl Run {
         p.peak_allocated = p.peak_allocated.max(gfx.mirror.allocated_bytes());
         p.peak_pressure = p.peak_pressure.max(gfx.mirror.pressure());
         p.peak_belt = p.peak_belt.max(gfx.mirror.belt_chunks());
-        let terms = pressure_terms(&gfx.mirror);
-        p.peak_terms = [0, 1].map(|k| p.peak_terms[k].max(terms[k]));
+        let terms = PressureTerms::of(&gfx.mirror);
+        p.peak_terms = [0, 1].map(|k| p.peak_terms[k].max([terms.pool, terms.record][k]));
         p.peak_persisted = p.peak_persisted.max(
             stream
                 .stats
@@ -307,7 +328,7 @@ impl Run {
             p.peak_terms[0],
             p.peak_terms[1],
             stream.radius_changes,
-            stream.rule.r_full,
+            stream.rule.r_full(),
             r.r_full,
             stream.deferrals.syncs
         );

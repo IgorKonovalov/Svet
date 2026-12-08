@@ -441,7 +441,8 @@ is not touched; the bake's settle on a stamp under the sky is the reading of Pha
 - Phase 2: `church::keep` split its west tower and spire into `west_tower()` (clippy's 150-line cap after the stage arguments), the parts' order unchanged.
 - Phase 2: no `castle_preview` example: `ruins::preview::draw` takes a `&RuinsSource`, not any source. `apps/tester/Cargo.toml` is untouched: the tester names no castle item.
 - Phase 2: files outside the list: `scripts/check-determinism.mjs` (its generation files), `apps/flythrough/assets/materials.txt`, `src/lib.rs`, `src/scene.rs`, `src/structures/library.rs` (a doc line), `src/run/structure_tests.rs`, `examples/castle_gen.rs`, `tests/castle.rs`, `tests/determinism.rs`, `tests/gpu_castle_golden.rs`, `tests/path.rs`, `tests/materials.rs`, `crates/svet-assets/tests/materials.rs`, and the workspace's `[profile.dev.package.castle] opt-level = 2`.
-- Phase 2 followup: the crate needs a `code lines: apps/castle` row in `scripts/budgets.json` (on main, not on this branch's base) at the close; `CLAUDE.md`'s layout names no `apps/castle`.
+- Phase 2 followup: `CLAUDE.md`'s layout names no `apps/castle`. (The `code lines` row this note asked for is moot: main's `scripts/budgets.json` at `e219cbe1` holds no code-lines rows.)
+- Merge of main `e219cbe1` (after Phase 2): `setup.rs`' `StreamStart::pack` is main's `(Packing, Footprint)` pair (`args.footprint()`, the streamer's priority); `docs/development.md` keeps the castle's row beside main's `ruins` and `terrain` rows; `docs/flythrough.md` takes main's `--source` text with `--castle` no longer refused on the hills. Main did not move `castle_gate.png`; main re-shot the README's `castle.webp` (`858101c0`, still the cave's castle), so Phase 8's re-shot replaces that one.
 
 ### Close triggers
 

@@ -12,81 +12,51 @@
 
 use crate::app::{mark, ms_since};
 use crate::cli::{Args, PreRollMode, RunMode};
-use crate::edits::{ball, voxel_of};
+use crate::edits::voxel_of;
 use crate::now;
 use crate::run::hud_feed::HUD_SCALE;
 use crate::run::hud_lines::{band_census_line, field_line, field_pass_line};
-use crate::run::queue::{COARSE_PRE_ROLL_MS, PRE_ROLL_SAMPLES};
+use crate::run::queue::PRE_ROLL_SAMPLES;
 use crate::run::{
     ARMS_SET, ARMS_UNITS, BUILD_UNITS, ENTITY_SET, GfxPlan, Run, build_gfx, timed_prepare,
 };
 use crate::setup::{Gfx, castle_banner, start_camera};
-use crate::streaming::NEAR_D2;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use svet_app::{Flow, Gpu, Input, KeyCode};
 use svet_render::{
     Camera, SyncStats,
     bake::{PreRoll, PreRollConfig, PreRollState},
-    loading::{EasedBar, LoadProgress, LoadingScreen, LoadingView},
+    loading::{EasedBar, LoadingScreen, LoadingView},
     wgpu,
 };
+use svet_runtime::startup::{self, Stage as Startup, Stages};
 use svet_world::ChunkCoord;
 
 mod pre_roll;
 
 pub(crate) use pre_roll::first_light_line;
 
-/// The pre-roll's cap on its step time, in ms.
-pub(crate) const PRE_ROLL_CAP_MS: f64 = 120_000.0;
-
-/// The pre-roll's coarse box and cap in ms of work. `--pre-roll-stepped`: no box and no cap,
-/// so the pre-roll ends by its chunks alone. `--pre-roll near|off`: the box is 0 ms, so the
-/// pre-roll ends at the step after the near chunks' moment, stepped or not.
+/// The pre-roll's coarse box and cap in ms of work ([`startup::pre_roll_limits`]).
+/// `--pre-roll-stepped`: no box and no cap, so the pre-roll ends by its chunks alone.
+/// `--pre-roll near|off`: the box is 0 ms, so the pre-roll ends at the step after the near
+/// chunks' moment, stepped or not.
 pub(crate) fn pre_roll_limits(args: &Args) -> (f64, f64) {
-    let (box_ms, cap_ms) = if args.loading.pre_roll_stepped {
-        (f64::INFINITY, f64::INFINITY)
-    } else {
-        (COARSE_PRE_ROLL_MS, PRE_ROLL_CAP_MS)
-    };
-    match args.pre_roll() {
-        PreRollMode::Full => (box_ms, cap_ms),
-        PreRollMode::Near | PreRollMode::Off => (0.0, cap_ms),
-    }
+    startup::pre_roll_limits(
+        args.loading.pre_roll_stepped,
+        args.pre_roll() == PreRollMode::Full,
+    )
 }
 
-/// The stages' names, as the loading frame and the `loading frame` mark lines show them.
-pub(crate) const PIPELINES: &str = "building the pipelines";
-pub(crate) const ARMS: &str = "building the light pass arms";
-pub(crate) const UPLOAD: &str = "uploading the level";
-pub(crate) const RESIDENCY: &str = "streaming the near chunks";
-pub(crate) const NEAR: &str = "lighting the near chunks";
-pub(crate) const COARSE: &str = "lighting the coarse pass";
-pub(crate) const FIELD: &str = "filling the field";
+/// The stages' names, as the loading frame and the `loading frame` mark lines show them
+/// ([`Startup::name`]), and the settle's, which `--settled-start` adds unweighted.
+pub(crate) const PIPELINES: &str = Startup::Pipelines.name();
+pub(crate) const ARMS: &str = Startup::Arms.name();
+pub(crate) const UPLOAD: &str = Startup::Upload.name();
+pub(crate) const RESIDENCY: &str = Startup::Residency.name();
+pub(crate) const NEAR: &str = Startup::Near.name();
+pub(crate) const COARSE: &str = Startup::Coarse.name();
+pub(crate) const FIELD: &str = Startup::Field.name();
 pub(crate) const SETTLE: &str = "settling the world";
-
-/// The stages' weights: their share of the loading time on the RTX 3080 Laptop, headless at
-/// 1280 x 720: the streamed cave's and the castle's near residency about 5 % and the
-/// showcase's upload 2 %, the near chunks' light 23 to 30 % (63 % on the showcase), the coarse
-/// pass 66 to 72 % (boxed at 5 s; 28 % on the showcase), the field's fill under 1 % in the
-/// default look. Ahead of them the pipelines: under the screen the frame's creation and the
-/// entity set, about 6 s each when the driver compiles them (together about 60 % of the
-/// castle's loading), 0.2 to 0.3 s from a warm shader cache; the weight is the compiled
-/// case's, against the other stages' sum of about 1.
-pub(crate) const PIPELINES_WEIGHT: f32 = 1.6;
-/// The light pass arms' build when the settings at start pick one: 18.2 s read cold on the
-/// RTX 3080 Laptop (window 94a's run 6) against the pipelines' about 12 s.
-pub(crate) const ARMS_WEIGHT: f32 = 2.4;
-pub(crate) const UPLOAD_WEIGHT: f32 = 0.03;
-pub(crate) const RESIDENCY_WEIGHT: f32 = 0.05;
-pub(crate) const NEAR_WEIGHT: f32 = 0.30;
-pub(crate) const COARSE_WEIGHT: f32 = 0.63;
-pub(crate) const FIELD_WEIGHT: f32 = 0.02;
-
-/// The coarse stage's count: thousandths of the larger of its chunks passed and its box spent.
-const COARSE_UNITS: u64 = 1000;
 
 /// The streamed world's near residency between steps.
 pub(crate) struct Residency {
@@ -114,6 +84,8 @@ pub(crate) struct PreRollRun {
     center: ChunkCoord,
     work_ms: f64,
     longest_ms: f64,
+    /// The near chunks' light footprint has been whole on a streamed world (its line printed).
+    reach_whole: bool,
 }
 
 /// The run's GPU objects building on a worker thread ([`build_gfx`], the entity pipelines
@@ -122,9 +94,7 @@ pub(crate) struct PreRollRun {
 /// the frame or the mirror until [`Build::join`] hands them back: `Run::gfx` is `None` until
 /// then, so a resize has nothing to size and the hand-back sizes the frame to the window.
 pub(crate) struct Build {
-    worker: Option<JoinHandle<Gfx>>,
-    /// Units of the build done, of [`BUILD_UNITS`].
-    built: Arc<AtomicU64>,
+    worker: startup::Build<Gfx>,
     /// When the worker started: the stage's time is the worker's wall time.
     began: Instant,
     /// The worker builds the light pass arms after the pipelines ([`ARMS`]).
@@ -134,17 +104,15 @@ pub(crate) struct Build {
 impl Build {
     /// Starts the build of `plan` on a worker thread over clones of the device and the queue.
     pub(crate) fn spawn(gpu: &Gpu, plan: GfxPlan) -> Self {
-        let built = Arc::new(AtomicU64::new(0));
         let arms = plan.arms;
-        let (device, queue, done) = (gpu.device.clone(), gpu.queue.clone(), built.clone());
-        let worker = svet_render::threads::spawn_named("start-up build", move || {
+        let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
+        let worker = startup::Build::spawn("start-up build", move |done| {
             profiling::scope!("loading: build renderer");
-            build_gfx(&device, &queue, plan, true, &done)
+            build_gfx(&device, &queue, plan, true, done)
         })
         .expect("the start-up build's thread starts");
         Self {
-            worker: Some(worker),
-            built,
+            worker,
             began: now(),
             arms,
         }
@@ -152,7 +120,7 @@ impl Build {
 
     /// Whether the worker has ended (its objects wait in [`Build::join`]).
     fn finished(&self) -> bool {
-        self.worker.as_ref().is_none_or(JoinHandle::is_finished)
+        self.worker.finished()
     }
 
     /// Waits up to `limit` for the worker to end, checking every millisecond.
@@ -165,18 +133,13 @@ impl Build {
 
     /// The units done so far, of [`BUILD_UNITS`].
     fn units(&self) -> u64 {
-        self.built.load(Ordering::Relaxed)
+        self.worker.units()
     }
 
     /// The worker's objects, blocking until it ends; `None` once taken. A panic on the worker
     /// resumes here.
     fn join(&mut self) -> Option<Gfx> {
-        let worker = self.worker.take()?;
-        Some(
-            worker
-                .join()
-                .unwrap_or_else(|e| std::panic::resume_unwind(e)),
-        )
+        self.worker.join()
     }
 }
 
@@ -203,7 +166,8 @@ pub(crate) enum Stage {
 /// The loading state while start-up steps.
 pub(crate) struct Loading {
     pub(crate) stage: Stage,
-    pub(crate) progress: LoadProgress,
+    /// The start-up stages' order, weights and counts ([`Stages`]).
+    pub(crate) progress: Stages,
     /// The loading frame, under `--loading-screen on`.
     screen: Option<LoadingScreen>,
     /// The bar's shown value.
@@ -278,7 +242,12 @@ impl Loading {
             Stage::Upload(u) => format!("{} chunks", u.stats.chunks),
             Stage::Residency(r) => format!("{} / {} chunks", r.mirrored, r.near.len()),
             Stage::PreRoll(p) => match p.pre.state() {
-                PreRollState::Near { settled, of } => format!("{settled} / {of} chunks"),
+                PreRollState::Near {
+                    settled,
+                    of,
+                    reach_owed,
+                    reach_of,
+                } => near_detail(*settled, *of, *reach_owed, *reach_of),
                 PreRollState::Coarse { passed, of } => format!("{passed} / {of} chunks"),
                 PreRollState::Done(s) => format!("{} chunks", s.baked),
             },
@@ -333,27 +302,6 @@ pub(crate) fn scene_title(args: &Args) -> String {
     }
 }
 
-/// The stages a run loads through, with their weights: the pipelines, the light pass arms
-/// when the settings at start pick one (`arms`), the level's upload or the streamed near
-/// residency, the pre-roll's two, and the field's fill when the run starts in the field.
-pub(crate) fn load_stages(streamed: bool, field: bool, arms: bool) -> Vec<(&'static str, f32)> {
-    let mut v = vec![(PIPELINES, PIPELINES_WEIGHT)];
-    if arms {
-        v.push((ARMS, ARMS_WEIGHT));
-    }
-    v.push(if streamed {
-        (RESIDENCY, RESIDENCY_WEIGHT)
-    } else {
-        (UPLOAD, UPLOAD_WEIGHT)
-    });
-    v.push((NEAR, NEAR_WEIGHT));
-    v.push((COARSE, COARSE_WEIGHT));
-    if field {
-        v.push((FIELD, FIELD_WEIGHT));
-    }
-    v
-}
-
 impl Run {
     /// Loading's start under the screen: the worker's `build` first, drawn with `drawn` (the
     /// screen the first frame was drawn with, else a new one).
@@ -391,11 +339,11 @@ impl Run {
         let streamed = self.stream.is_some();
         Loading {
             stage,
-            progress: LoadProgress::new(&load_stages(
+            progress: Stages::new(
                 streamed,
                 self.args.field_surface(),
                 self.light_arms_at_start(),
-            )),
+            ),
             screen,
             bar: EasedBar::default(),
             fade_ms: self.args.loading.fade_ms,
@@ -430,13 +378,8 @@ impl Run {
         if self.stream.is_none() {
             return Stage::Upload(Upload::default());
         }
-        let spawn = self.spawn.chunk();
-        let near: Vec<ChunkCoord> = ball(NEAR_D2)
-            .into_iter()
-            .map(|o| ChunkCoord([0, 1, 2].map(|k| spawn.0[k] + o[k])))
-            .collect();
         Stage::Residency(Residency {
-            near,
+            near: startup::near_chunks(self.spawn.chunk()),
             first_light: None,
             light_us: 0,
             syncs: 0,
@@ -453,7 +396,7 @@ impl Run {
         self.gfx = Some(gfx);
         self.resized(gpu);
         if build.arms {
-            loading.progress.enter(ARMS);
+            loading.progress.enter(Startup::Arms);
         }
         loading.progress.next();
         self.first_stage(true)
@@ -604,7 +547,7 @@ impl Run {
         let mirror = &mut gfx.mirror;
         stream.streamer.update(&[self.spawn]);
         stream.tick_ms.push(ms_since(self.start));
-        let ev = stream.streamer.poll(&self.world);
+        let ev = stream.poll();
         mirror.apply_events(&ev);
         self.queue.prepared.extend(ev.prepared.iter().cloned());
         let mut enc = gpu
@@ -733,7 +676,7 @@ impl Run {
                 ));
                 if !b.finished() {
                     if b.arms && b.units() >= BUILD_UNITS {
-                        loading.progress.enter(ARMS);
+                        loading.progress.enter(Startup::Arms);
                         loading
                             .progress
                             .set(b.units() - BUILD_UNITS, Some(ARMS_UNITS));
@@ -754,14 +697,16 @@ impl Run {
         if loading.done() {
             loading.bar.snap();
         } else {
-            loading.bar.update(loading.progress.fraction(), dt as f32);
+            loading
+                .bar
+                .update(loading.progress.progress().fraction, dt as f32);
         }
         draw_loading(gpu, surface, &mut loading, 1.0);
         mark(format_args!(
             "loading frame {}: {} {:.6}",
             loading.frames,
             loading.stage_name(),
-            loading.progress.fraction()
+            loading.progress.progress().fraction
         ));
         loading.frames += 1;
         if loading.done() {
@@ -803,6 +748,34 @@ pub(crate) fn fade_loading(slot: &mut Option<Loading>, gpu: &Gpu, surface: &wgpu
 }
 
 /// The loading frames' intervals as `interval p50 .. p95 .. max .. ms over n`.
+/// The near stage's count: the near chunks settled and, while a streamed world owes chunks of
+/// their light footprint, how many it still streams of the footprint's
+/// (`22 / 125, streaming 840 of 2 033 reach chunks`).
+fn near_detail(settled: usize, of: usize, reach_owed: usize, reach_of: usize) -> String {
+    if reach_owed == 0 {
+        format!("{settled} / {of} chunks")
+    } else {
+        format!(
+            "{settled} / {of}, streaming {} of {} reach chunks",
+            grouped(reach_owed),
+            grouped(reach_of)
+        )
+    }
+}
+
+/// `n` with its thousands apart by a space (`2 033`).
+fn grouped(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(' ');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 fn interval_line(intervals: &[f64]) -> String {
     if intervals.is_empty() {
         return "no intervals".to_owned();
@@ -864,26 +837,23 @@ pub(crate) fn draw_view(
 
 #[cfg(test)]
 mod tests {
-    use super::{ARMS, COARSE, FIELD, NEAR, PIPELINES, RESIDENCY, UPLOAD, load_stages};
+    use super::{NEAR, grouped, near_detail};
 
-    /// A run first builds the entity pipelines, then the light pass arms when the settings at
-    /// start pick one; then a level loads through its upload, a streamed world through its near
-    /// residency, then the pre-roll's two stages, then the field's fill when the run starts in
-    /// the field.
+    /// The near stage's row (`stage: detail`, as the loading screen draws it) names the reach
+    /// chunks still owed, and drops that clause once none are.
     #[test]
-    fn the_stages_follow_the_world_and_the_look() {
-        let names = |s: Vec<(&'static str, f32)>| s.into_iter().map(|(n, _)| n).collect::<Vec<_>>();
+    fn the_near_row_names_the_reach_chunks_owed() {
         assert_eq!(
-            names(load_stages(false, false, false)),
-            [PIPELINES, UPLOAD, NEAR, COARSE]
+            format!("{NEAR}: {}", near_detail(22, 125, 840, 2033)),
+            "lighting the near chunks: 22 / 125, streaming 840 of 2 033 reach chunks"
         );
         assert_eq!(
-            names(load_stages(true, true, false)),
-            [PIPELINES, RESIDENCY, NEAR, COARSE, FIELD]
+            format!("{NEAR}: {}", near_detail(22, 125, 0, 2033)),
+            "lighting the near chunks: 22 / 125 chunks"
         );
         assert_eq!(
-            names(load_stages(true, false, true)),
-            [PIPELINES, ARMS, RESIDENCY, NEAR, COARSE]
+            [0, 999, 1000, 12_345, 1_234_567].map(grouped),
+            ["0", "999", "1 000", "12 345", "1 234 567"]
         );
     }
 }

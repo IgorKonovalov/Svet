@@ -67,15 +67,16 @@ fn seeded_voxels(seed: u64) -> Vec<[i32; 3]> {
 
 /// `worst_warm`'s brick-edits, in op order.
 fn capture(table: &MaterialTable) -> Vec<CapturedBrickEdit> {
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([-2, -2, -2], [2, 2, 2]),
         &UniformSource(ROCK),
         table,
-    );
+    )
+    .into_writer();
     let mut out = Vec::new();
     for v in seeded_voxels(0x5EED_0004) {
         let op = EditOp::sphere(center_of_voxel(v), 10 * FIXED_ONE, Mode::Carve);
-        world.apply_capturing(&op, &mut out).expect("resident");
+        writer.apply_capturing(&op, &mut out).expect("resident");
     }
     out
 }

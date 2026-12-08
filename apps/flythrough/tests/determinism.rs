@@ -28,14 +28,15 @@ fn generate(seed: u64) -> World {
 
 #[test]
 fn determinism_vector() {
-    let world = generate(0x5EED_0001);
+    let (mut writer, _residency) = generate(0x5EED_0001).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut h = Fnv1a::default();
     h.write(&world.voxel_hash().to_le_bytes());
     let ops = vector_ops(&world);
     assert_eq!(ops.len(), 24);
     let mut results = Vec::new();
     for op in &ops {
-        let r = world.apply(op);
+        let r = writer.apply(op);
         hash_result(&mut h, &r);
         results.push(r);
     }
@@ -80,10 +81,14 @@ fn vector_log(world: &World) -> OpLog {
 /// and voxels hash to the vector's constant, and the log's bytes hash to their own.
 #[test]
 fn determinism_vector_replays_from_its_log_bytes() {
-    let live = generate(0x5EED_0001);
+    let (mut live_writer, _residency) = generate(0x5EED_0001).into_writer();
+    let live = std::sync::Arc::clone(live_writer.world());
     let log = vector_log(&live);
     assert_eq!(log.len(), 24);
-    let direct: Vec<_> = vector_ops(&live).iter().map(|op| live.apply(op)).collect();
+    let direct: Vec<_> = vector_ops(&live)
+        .iter()
+        .map(|op| live_writer.apply(op))
+        .collect();
 
     let bytes = log.encode();
     let mut lh = Fnv1a::default();
@@ -94,10 +99,11 @@ fn determinism_vector_replays_from_its_log_bytes() {
 
     let decoded = OpLog::decode(&bytes).unwrap();
     assert_eq!(decoded, log);
-    let world = generate(0x5EED_0001);
+    let (mut writer, _residency) = generate(0x5EED_0001).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut h = Fnv1a::default();
     h.write(&world.voxel_hash().to_le_bytes());
-    let results: Vec<_> = world
+    let results: Vec<_> = writer
         .replay(&decoded, &PrefabRegistry::new())
         .into_iter()
         .map(|r| r.map(|r| r.edit_result()))
@@ -464,10 +470,10 @@ fn biomes_vector() {
 }
 
 const BIOMES_VECTOR: [u64; 11] = [
-    0x4985_a64f_0400_5c7c,
-    0xaeff_a457_ce2b_45d7,
-    0x91eb_f1f0_7e38_7e34,
-    0x8479_db50_12b2_51ab,
+    0xd478_ccb9_ed51_ec3c,
+    0xd406_59c9_616f_e2b7,
+    0xe57e_d514_076f_9345,
+    0x9990_9f04_d236_f0b2,
     0xa704_5020_c601_b487,
     0x93f4_9382_8270_5e51,
     0x7e59_491b_0d27_968c,
@@ -477,17 +483,17 @@ const BIOMES_VECTOR: [u64; 11] = [
     0xa42b_3a64_fb7d_8dac,
 ];
 
-const FOREST_HASH: u64 = 0x271c_9b4b_e416_49df;
-const OUTDOOR_HASH: u64 = 0x24a2_3dc3_775c_b04d;
+const FOREST_HASH: u64 = 0x22c9_3c66_ff72_19c7;
+const OUTDOOR_HASH: u64 = 0x9ab2_9cc3_74f8_7715;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
 const CASTLE_VOX_HASH: u64 = 0x4b19_cef1_3722_abbe;
 const CASTLE_VOXEL_HASH: u64 = 0xa2f6_f292_88e1_04e3;
 /// [`castle_outdoor_vector`]'s chunks, in extent order.
 const CASTLE_OUTDOOR_HASHES: [u64; 8] = [
     0x772d_db3e_e38d_a294,
-    0x41e2_f1a7_0b64_b013,
+    0x10e4_291f_280d_5083,
     0xa06a_7d47_697a_1dbb,
-    0x2513_9b7e_aa1c_d81c,
+    0x4e64_9a94_833b_d49d,
     0x60fa_b2a9_6633_9115,
     0x96c4_9753_00a7_0dea,
     0x4d9f_fed5_9c6c_3b2b,

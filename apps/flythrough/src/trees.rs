@@ -110,18 +110,29 @@ impl TreeDensity {
         }
     }
 
-    /// [`TreeDensity::source_words`] under `form` and `woods`: the grown form names itself in
-    /// place of `trees` (`outdoor, grown forest`), and a `--woods` other than `first` names
-    /// itself in place of `grown` (`outdoor, sizes forest`), so the banner's row keeps its
-    /// width.
+    /// [`TreeDensity::source_words`] under `form` and `woods`, in the flags' words: the grown
+    /// form adds `tree form grown`, and a `--woods` other than `first` adds itself
+    /// (`outdoor, trees forest, tree form grown, woods sizes`).
     pub fn source_words_in(self, form: TreeForm, woods: Woods) -> &'static str {
         match (form, woods, self) {
-            (TreeForm::Grown, Woods::First, Self::Sparse) => "outdoor, grown sparse",
-            (TreeForm::Grown, Woods::First, Self::Forest) => "outdoor, grown forest",
-            (TreeForm::Grown, Woods::Sizes, Self::Sparse) => "outdoor, sizes sparse",
-            (TreeForm::Grown, Woods::Sizes, Self::Forest) => "outdoor, sizes forest",
-            (TreeForm::Grown, Woods::Biomes, Self::Sparse) => "outdoor, biomes sparse",
-            (TreeForm::Grown, Woods::Biomes, Self::Forest) => "outdoor, biomes forest",
+            (TreeForm::Grown, Woods::First, Self::Sparse) => {
+                "outdoor, trees sparse, tree form grown"
+            }
+            (TreeForm::Grown, Woods::First, Self::Forest) => {
+                "outdoor, trees forest, tree form grown"
+            }
+            (TreeForm::Grown, Woods::Sizes, Self::Sparse) => {
+                "outdoor, trees sparse, tree form grown, woods sizes"
+            }
+            (TreeForm::Grown, Woods::Sizes, Self::Forest) => {
+                "outdoor, trees forest, tree form grown, woods sizes"
+            }
+            (TreeForm::Grown, Woods::Biomes, Self::Sparse) => {
+                "outdoor, trees sparse, tree form grown, woods biomes"
+            }
+            (TreeForm::Grown, Woods::Biomes, Self::Forest) => {
+                "outdoor, trees forest, tree form grown, woods biomes"
+            }
             _ => self.source_words(),
         }
     }
@@ -739,7 +750,10 @@ impl ForestSource {
 }
 
 impl WorldSource for ForestSource {
+    /// The planted source's chunk; under the profiler its scope holds the hills' own
+    /// (`source: hills chunk`), so the planting (stamping, drape, footing) is the difference.
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+        profiling::scope!("source: planted chunk");
         self.planted.chunk(coord, out);
     }
 
@@ -751,6 +765,7 @@ impl WorldSource for ForestSource {
 
     /// The planted source's: the hills' coarse path, then every plant's far copy over it.
     fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+        profiling::scope!("source: planted clip chunk");
         self.planted.coarse_chunk(at, rule, out)
     }
 
@@ -786,7 +801,7 @@ mod tests {
             .expect("at the start");
         assert!(
             row.replace('\n', ", ")
-                .contains("source outdoor, grown forest,"),
+                .contains("source outdoor, trees forest, tree form grown,"),
             "{row}"
         );
         assert!(parse_args_from(argv(&["--tree-form", "palm"])).is_err());

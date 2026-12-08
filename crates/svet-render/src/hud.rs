@@ -6,6 +6,7 @@
 //! The cell grid is laid out at its cap, [`GRID_COLS`] x `GRID_ROWS` cells, with a fixed row
 //! stride of [`GRID_COLS`]; the part a target shows is `ceil(width / (8 scale))` x
 //! `ceil(height / (8 scale))` cells from the top-left, and the rest is clipped, never wrapped.
+//! The grid may start at an origin pixel instead ([`HudOverlay::set_origin`]).
 //! A box of cells may carry a dim backdrop ([`HudBox`]): black at alpha [`BACKDROP_ALPHA`]
 //! under the cells' pixels that no glyph covers. A box of cells may be recoloured over the
 //! written rows (a span, [`HudPaint::spans`]), and a 4 x 4 block of cells may show an image
@@ -172,6 +173,7 @@ pub(crate) struct Params {
     pub(crate) line_px: u32,
     pub(crate) guide_px: u32,
     pub(crate) pick: u32,
+    pub(crate) origin: [u32; 2],
 }
 
 /// The overlay's GPU state: its pipeline, the cell grid and the strip's samples, written by
@@ -195,6 +197,8 @@ pub struct HudOverlay {
     ceiling_ms: f32,
     /// The picked sample's column ([`HudOverlay::set_pick`]), `NO_LINE` for none.
     pick: u32,
+    /// The target pixel the grid's first cell starts at ([`HudOverlay::set_origin`]).
+    origin: [u32; 2],
     /// Rows of cells the last `set_text` wrote; the next one clears any it does not reuse.
     rows: u32,
     /// The CPU copy of the rows being written, reused between calls.
@@ -275,6 +279,7 @@ impl HudOverlay {
                 line_px: NO_LINE,
                 guide_px: NO_LINE,
                 pick: NO_LINE,
+                origin: [0, 0],
             })),
         );
         let cells = buffer(
@@ -339,6 +344,7 @@ impl HudOverlay {
             sample_count: 0,
             ceiling_ms: 0.0,
             pick: NO_LINE,
+            origin: [0, 0],
             rows: 0,
             staging: Vec::new(),
             allocations: 0,
@@ -364,6 +370,17 @@ impl HudOverlay {
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&self.params()));
     }
 
+    /// Starts the grid's first cell at target pixel (`x`, `y`) from the next draw on: the
+    /// cells move with it, nothing shows above or left of it, and the draw covers only the
+    /// target from there, so a corner's row costs no fullscreen pass; the strip keeps its place
+    /// at the target's edges, shown only inside that area. Writes the uniform block.
+    pub fn set_origin(&mut self, x: u32, y: u32) {
+        self.origin = [x, y];
+        let params = self.params();
+        self.queue
+            .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
+    }
+
     /// The uniform block for the current scale, sample count, ceiling and pick.
     fn params(&self) -> Params {
         let shown = self.sample_count > 0;
@@ -382,6 +399,7 @@ impl HudOverlay {
                 _ => NO_LINE,
             },
             pick: self.pick,
+            origin: self.origin,
         }
     }
 
@@ -402,37 +420,25 @@ impl HudOverlay {
 
     /// Replaces the text with `rows`, all white, from the top-left cell.
     pub fn set_text(&mut self, rows: &[&[u8]]) {
-        self.write_rows(
-            rows.iter().map(|&r| (r, HudColor::White)),
-            HudPaint::default(),
-        );
+        let white = rows.iter().map(|&r| (r, HudColor::White));
+        self.write_rows(rows.len(), white, HudPaint::default());
     }
 
     /// Replaces the text with the lines of `text`, line `i` in `colors[i]` (white past the
     /// end of `colors`), as [`Self::set_rows`] does, without a slice of rows to build.
     pub fn set_lines(&mut self, text: &str, colors: &[HudColor]) {
-        let color = |i| colors.get(i).copied().unwrap_or_default();
-        let rows = text
-            .lines()
-            .enumerate()
-            .map(|(i, l)| (l.as_bytes(), color(i)));
-        self.write_rows(Counted(text.lines().count(), rows), HudPaint::default());
+        self.set_lines_painted(text, colors, HudPaint::default());
     }
 
     /// [`Self::set_lines`] with the cells of `backdrop` dimmed under the text: each pixel of
     /// a box cell that no glyph covers is black at alpha [`BACKDROP_ALPHA`] over the target
     /// (a glyph's shadow inside the box stays the shadow).
     pub fn set_lines_over(&mut self, text: &str, colors: &[HudColor], backdrop: HudBox) {
-        let color = |i| colors.get(i).copied().unwrap_or_default();
-        let rows = text
-            .lines()
-            .enumerate()
-            .map(|(i, l)| (l.as_bytes(), color(i)));
         let paint = HudPaint {
             backdrops: std::slice::from_ref(&backdrop),
             ..HudPaint::default()
         };
-        self.write_rows(Counted(text.lines().count(), rows), paint);
+        self.set_lines_painted(text, colors, paint);
     }
 
     /// [`Self::set_lines`] with `paint` laid over the rows: its backdrop, its spans' colours
@@ -443,7 +449,7 @@ impl HudOverlay {
             .lines()
             .enumerate()
             .map(|(i, l)| (l.as_bytes(), color(i)));
-        self.write_rows(Counted(text.lines().count(), rows), paint);
+        self.write_rows(text.lines().count(), rows, paint);
     }
 
     /// Writes tile `index` of the atlas from `rgba`, [`TILE_PX`] x [`TILE_PX`] RGBA8 pixels
@@ -463,15 +469,17 @@ impl HudOverlay {
     /// `GRID_ROWS` or a byte past [`GRID_COLS`] is dropped; a byte outside 32 to 126 draws
     /// as `?`.
     pub fn set_rows(&mut self, rows: &[(&[u8], HudColor)]) {
-        self.write_rows(rows.iter().copied(), HudPaint::default());
+        self.write_rows(rows.len(), rows.iter().copied(), HudPaint::default());
     }
 
+    /// Writes `count` rows, `rows`, with `paint` over them.
     fn write_rows<'a>(
         &mut self,
-        rows: impl ExactSizeIterator<Item = (&'a [u8], HudColor)>,
+        count: usize,
+        rows: impl Iterator<Item = (&'a [u8], HudColor)>,
         paint: HudPaint<'_>,
     ) {
-        let n = (rows.len() as u32).max(paint.rows()).min(GRID_ROWS);
+        let n = (count as u32).max(paint.rows()).min(GRID_ROWS);
         // Rows the previous text used and this one does not are written blank.
         let written = n.max(self.rows);
         let capacity = self.staging.capacity();
@@ -545,9 +553,11 @@ impl HudOverlay {
             timestamp_writes: timestamps,
             ..Default::default()
         });
-        if width == 0 || height == 0 {
+        let [x, y] = self.origin;
+        if x >= width || y >= height {
             return;
         }
+        pass.set_scissor_rect(x, y, width - x, height - y);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind, &[]);
         // The first instance is the target height, read by the shader as `instance_index`.
@@ -588,25 +598,6 @@ fn bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         ],
     })
 }
-
-/// An iterator of known length: `.0` items of `.1`.
-struct Counted<I>(usize, I);
-
-impl<I: Iterator> Iterator for Counted<I> {
-    type Item = I::Item;
-
-    fn next(&mut self) -> Option<I::Item> {
-        let item = self.1.next()?;
-        self.0 -= 1;
-        Some(item)
-    }
-
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        (self.0, Some(self.0))
-    }
-}
-
-impl<I: Iterator> ExactSizeIterator for Counted<I> {}
 
 #[cfg(test)]
 mod tests {

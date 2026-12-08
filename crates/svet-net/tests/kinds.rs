@@ -27,8 +27,9 @@ fn session(vault_id: u64) -> Vec<Op> {
     reason = "one case per op kind, applied and replayed in one session so the replay covers them all"
 )]
 fn every_kind_applies_through_the_server_and_replays() {
-    let world = Arc::new(slab_world());
-    let mut server = Server::new(world.clone(), Box::new(NoLogic), 0);
+    let (writer, _) = slab_world().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut server = Server::new(writer, Box::new(NoLogic), 0);
     let id = server.register_prefab(vault()).unwrap();
     let (near, far) = mem_pair();
     server.attach(far);
@@ -39,21 +40,22 @@ fn every_kind_applies_through_the_server_and_replays() {
     assert_eq!(owned.register_prefab(vault()), Ok(id));
 
     // The same ops as direct `World` calls, for the expected results.
-    let direct = slab_world();
+    let (mut direct_writer, _residency) = slab_world().into_writer();
+    let direct = std::sync::Arc::clone(direct_writer.world());
     let ops = session(id);
     let expected: Vec<OpResult> = ops
         .iter()
         .map(|op| match op {
-            Op::Edit(e) => OpResult::Edit(direct.apply(e).unwrap()),
+            Op::Edit(e) => OpResult::Edit(direct_writer.apply(e).unwrap()),
             Op::Stamp { origin, rot, .. } => {
-                OpResult::Edit(direct.stamp(&vault(), *origin, *rot).unwrap())
+                OpResult::Edit(direct_writer.stamp(&vault(), *origin, *rot).unwrap())
             }
             Op::Drop {
                 cells,
                 max_drop,
                 yield_below,
             } => OpResult::Drop(
-                direct
+                direct_writer
                     .drop_region_through(cells, *max_drop, *yield_below)
                     .unwrap(),
             ),
@@ -63,7 +65,7 @@ fn every_kind_applies_through_the_server_and_replays() {
                 fraction,
                 max_depth,
             } => OpResult::Remove(
-                direct
+                direct_writer
                     .remove_region(cells, *rubble, *fraction, *max_depth)
                     .unwrap(),
             ),
@@ -73,7 +75,7 @@ fn every_kind_applies_through_the_server_and_replays() {
                 count,
                 max_depth,
             } => OpResult::Pile(
-                direct
+                direct_writer
                     .pile_rubble(cells, *rubble, *count, *max_depth)
                     .unwrap(),
             ),
@@ -187,17 +189,19 @@ fn every_kind_applies_through_the_server_and_replays() {
     };
     let file = LogFile::decode(&file.encode()).unwrap();
     assert_eq!(file.prefabs.len(), 1);
-    let replayed = slab_world();
-    let results = replayed.replay(&file.ops, &file.prefabs);
+    let (mut replayed_writer, _residency) = slab_world().into_writer();
+    let replayed = std::sync::Arc::clone(replayed_writer.world());
+    let results = replayed_writer.replay(&file.ops, &file.prefabs);
     assert_eq!(
         results.into_iter().collect::<Result<Vec<_>, _>>(),
         Ok(expected)
     );
     assert_eq!(replayed.voxel_hash(), world.voxel_hash());
     // And re-simulated from the seed with the save's table.
-    let fresh = Arc::new(slab_world());
+    let (fresh_writer, _) = slab_world().into_writer();
+    let fresh = Arc::clone(fresh_writer.world());
     let resim = Server::resimulate(
-        fresh.clone(),
+        fresh_writer,
         Box::new(NoLogic),
         0,
         &file.prefabs,
@@ -215,21 +219,26 @@ fn every_kind_applies_through_the_server_and_replays() {
 /// `[32, 32, 39]..[36, 40, 40]` and a 3 x 3-cell slab `[24, 24, 40]..[48, 48, 48]`, all of
 /// [`SLAB_FLOOR`]: the slab rests on a cell holding half of 64 solid voxels.
 fn sliver_world() -> World {
-    let world = World::generate(
-        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
-        &UniformSource(AIR),
-        &test_table(),
-    );
-    for (lo, hi) in [
+    // Generated, not edited: the boxes are disjoint and fill air, so the voxels are the ones
+    // three box fills would write, and the world needs no writer before a client owns it.
+    const BOXES: [([i32; 3], [i32; 3]); 3] = [
         ([0, 0, 0], [64, 64, 8]),
         ([32, 32, 39], [36, 40, 40]),
         ([24, 24, 40], [48, 48, 48]),
-    ] {
-        world
-            .apply(&box_voxels(lo, hi, Mode::Fill(SLAB_FLOOR)))
-            .unwrap();
-    }
-    world
+    ];
+    World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(|v: [i32; 3]| {
+            let inside =
+                |(lo, hi): &([i32; 3], [i32; 3])| (0..3).all(|a| lo[a] <= v[a] && v[a] < hi[a]);
+            if BOXES.iter().any(inside) {
+                SLAB_FLOOR
+            } else {
+                AIR
+            }
+        }),
+        &test_table(),
+    )
 }
 
 /// The 3 x 3 slab cells at cell height `z`.
@@ -248,8 +257,9 @@ fn sliver_slab_cells(z: i32) -> Vec<CellCoord> {
 /// client, and replayed from the log to the live world; the server's grid follows.
 #[test]
 fn a_drop_through_a_sliver_and_its_pile_go_through_the_server() {
-    let world = Arc::new(sliver_world());
-    let mut server = Server::new(world.clone(), Box::new(NoLogic), 0);
+    let (writer, _) = sliver_world().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut server = Server::new(writer, Box::new(NoLogic), 0);
     let (near, far) = mem_pair();
     server.attach(far);
     let mut shared = Client::shared(world.clone(), near);
@@ -324,8 +334,9 @@ fn a_drop_through_a_sliver_and_its_pile_go_through_the_server() {
         .collect();
     assert_eq!(sizes, [(5, 131), (6, 135)]);
     let bytes = server.ops().encode();
-    let replayed = sliver_world();
-    let results = replayed.replay(&OpLog::decode(&bytes).unwrap(), &PrefabRegistry::new());
+    let (mut replayed_writer, _residency) = sliver_world().into_writer();
+    let replayed = std::sync::Arc::clone(replayed_writer.world());
+    let results = replayed_writer.replay(&OpLog::decode(&bytes).unwrap(), &PrefabRegistry::new());
     assert!(results.iter().all(Result::is_ok), "{results:?}");
     assert_eq!(replayed.voxel_hash(), world.voxel_hash());
     assert_eq!(*server.coarse(), CoarseGrid::build(&world));
@@ -334,7 +345,7 @@ fn a_drop_through_a_sliver_and_its_pile_go_through_the_server() {
 /// A client registry that lacks the stamp's prefab refuses the op on its side: a desync.
 #[test]
 fn an_owned_client_without_the_prefab_desyncs() {
-    let mut server = Server::new(Arc::new(slab_world()), Box::new(NoLogic), 0);
+    let mut server = Server::new(slab_world().into_writer().0, Box::new(NoLogic), 0);
     let id = server.register_prefab(vault()).unwrap();
     let (near, far) = mem_pair();
     server.attach(far);
@@ -358,7 +369,7 @@ fn an_owned_client_without_the_prefab_desyncs() {
 /// Registering an equal prefab again is a no-op under the same id.
 #[test]
 fn registering_the_same_prefab_twice_keeps_one() {
-    let mut server = Server::new(Arc::new(slab_world()), Box::new(NoLogic), 0);
+    let mut server = Server::new(slab_world().into_writer().0, Box::new(NoLogic), 0);
     let id = server.register_prefab(vault()).unwrap();
     assert_eq!(server.register_prefab(vault()), Ok(id));
     assert_eq!(server.prefabs().len(), 1);

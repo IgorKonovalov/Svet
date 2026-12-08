@@ -17,8 +17,8 @@ fn point(state: &mut u64, span: u64) -> [i32; 3] {
     })
 }
 
-fn sphere(world: &World, v: [i32; 3], r: i64, mode: Mode) {
-    world
+fn sphere(writer: &mut WorldWriter, v: [i32; 3], r: i64, mode: Mode) {
+    writer
         .apply(&EditOp::sphere(center_of_voxel(v), r * FIXED_ONE, mode))
         .expect("inside the generated extent");
 }
@@ -26,15 +26,16 @@ fn sphere(world: &World, v: [i32; 3], r: i64, mode: Mode) {
 /// The rays' origins: in the hall, each at least 20 voxels from every boulder.
 const ORIGINS: [[i32; 3]; 4] = [[0, 0, 0], [30, -20, 10], [-25, 35, -15], [10, 15, 40]];
 
-fn cave_world() -> World {
+fn cave_world() -> std::sync::Arc<World> {
     let mut table = MaterialTable::new();
     let rock = table.push(Material::named("rock"));
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([-4, -4, -4], [4, 4, 4]),
         &UniformSource(rock),
         &table,
-    );
-    sphere(&world, [0; 3], 150, Mode::Carve);
+    )
+    .into_writer();
+    sphere(&mut writer, [0; 3], 150, Mode::Carve);
     let mut state = 0x5EED_0044u64;
     let mut boulders = 0;
     while boulders < 40 {
@@ -46,16 +47,16 @@ fn cave_world() -> World {
             d2 > (r + 20) * (r + 20)
         });
         if clear {
-            sphere(&world, v, r, Mode::Fill(rock));
+            sphere(&mut writer, v, r, Mode::Fill(rock));
             boulders += 1;
         }
     }
     for _ in 0..120 {
         let v = point(&mut state, 220);
         state = mix64(state);
-        sphere(&world, v, 6 + (state % 15) as i64, Mode::Carve);
+        sphere(&mut writer, v, 6 + (state % 15) as i64, Mode::Carve);
     }
-    world
+    std::sync::Arc::clone(writer.world())
 }
 
 /// 256 seeded directions of length 256 (fixed units per unit of `t`) or near it.

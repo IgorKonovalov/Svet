@@ -1100,7 +1100,7 @@ fn hold_series(seg: &Segment, cls: &[u8], still_far_max: f64) -> f64 {
         let gl = age.len();
         let mut n = 0usize;
         let mut ages = [0usize; 5];
-        let mut srcs = [0usize; 7];
+        let mut srcs = [0usize; support::defects::SOURCE_WORDS];
         let mut cast_n = 0usize;
         let mut kinds = [0usize; 3];
         let mut all_far = 0usize;
@@ -1129,7 +1129,7 @@ fn hold_series(seg: &Segment, cls: &[u8], still_far_max: f64) -> f64 {
             }
             n += 1;
             ages[b] += 1;
-            srcs[(source[g] as usize).min(6)] += 1;
+            srcs[support::defects::source_slot(source[g])] += 1;
             cast_n += usize::from(cast[g]);
             kinds[(kind[g] as usize).min(2)] += 1;
         }
@@ -1688,19 +1688,22 @@ fn to_the_stop(
 /// The far class's over-4 share 30 frames into the stop against its last at rest
 /// (`default,pin,nqueue`: the five picks, the exposure pinned, the queue stopped after the
 /// settle) on a store whose census is whole, at the fly of 180 frames and of 20, at 1080p
-/// through FSR 2 at 1.5: the largest of three readings on the RTX 3080 Laptop (the readings
-/// log, Plan 0104 Phase 0b: Phase 0's run and two of Phase 0b's), which
+/// through FSR 2 at 1.5: the largest of three readings on the RTX 3080 Laptop under auto
+/// exposure strength 0.5 (2026-12-07, main 6ff8cd90: fly 180 read 9.26, 9.97 and 9.26 %, fly 20
+/// read 8.93, 8.44 and 8.59 %; the pinned exposure shows the forest brighter than at full
+/// compensation, so the same motion crosses the 4-level line on about twice the pixels), which
 /// [`the_defaults_hold_still_at_rest_and_the_far_holds`] bars against plus 2 points (Plan 0098
 /// Phase 11's rule).
 const REST_FAR30: [(usize, f64); 2] = [(180, REST_FAR30_180), (20, REST_FAR30_20)];
-const REST_FAR30_180: f64 = 5.52;
-const REST_FAR30_20: f64 = 4.88;
+const REST_FAR30_180: f64 = 9.97;
+const REST_FAR30_20: f64 = 8.93;
 
 /// [`REST_FAR30`] at the half frame a software adapter reads ([`REST_HALF_OUT`]): the largest
-/// of three lavapipe readings (the readings log, Plan 0104 Phase 0b).
+/// of three lavapipe readings (2026-12-07, main 6ff8cd90: fly 180 read 15.05 % and fly 20 read
+/// 15.79 %, all three runs alike).
 const REST_FAR30_HALF: [(usize, f64); 2] = [(180, REST_FAR30_HALF_180), (20, REST_FAR30_HALF_20)];
-const REST_FAR30_HALF_180: f64 = 8.99;
-const REST_FAR30_HALF_20: f64 = 8.30;
+const REST_FAR30_HALF_180: f64 = 15.05;
+const REST_FAR30_HALF_20: f64 = 15.79;
 
 /// The output size [`the_defaults_hold_still_at_rest_and_the_far_holds`] reads on a software
 /// adapter: half the 1080p frame each way (640 x 360 internal through FSR 2 at 1.5), the one

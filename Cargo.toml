@@ -16,12 +16,14 @@ default-members = [
     "crates/svet-entity",
     "crates/svet-net",
     "crates/svet-render",
+    "crates/svet-runtime",
     "crates/svet-sim",
     "crates/svet-world",
     "apps/castle",
     "apps/flythrough",
     "apps/flythrough/logic",
     "apps/ruins",
+    "apps/terrain",
     "apps/tester",
 ]
 
@@ -94,6 +96,7 @@ svet-dst = { path = "crates/svet-dst", version = "=0.96.0" }
 svet-entity = { path = "crates/svet-entity", version = "=0.96.0" }
 svet-net = { path = "crates/svet-net", version = "=0.96.0" }
 svet-render = { path = "crates/svet-render", version = "=0.96.0" }
+svet-runtime = { path = "crates/svet-runtime", version = "=0.96.0" }
 svet-sim = { path = "crates/svet-sim", version = "=0.96.0" }
 # Without its default `host` feature, so a guest takes only the bindings (`guest`).
 svet-script-wasm = { path = "crates/svet-script-wasm", version = "=0.96.0", default-features = false }
@@ -110,10 +113,12 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_System_Threading",
 ] }
 # The WebAssembly host for the logic component (ADR-0010) and the guest bindings. The three
-# move together (wit-bindgen at the release on wasmtime's wasm-tools, 0.258): a bump is its
-# own commit, gated by the native-versus-component equality test.
-wasmtime = { version = "=49.0.7", default-features = false, features = ["runtime", "cranelift", "component-model", "std"] }
-wasmtime-wasi = { version = "=49.0.7", default-features = false }
+# move together (wit-bindgen at the release on wasmtime's wasm-tools when one exists): a bump is
+# its own commit, gated by the native-versus-component equality test. wasmtime 50 is on
+# wasm-tools 0.261, which no wit-bindgen release takes (0.61 is on 0.258, 0.62 on 0.259), so
+# wit-bindgen stays at 0.61 and the lockfile carries both wasm-tools lines.
+wasmtime = { version = "=50.0.4", default-features = false, features = ["runtime", "cranelift", "component-model", "std"] }
+wasmtime-wasi = { version = "=50.0.4", default-features = false }
 # The trait the WASI random interfaces take, at wasmtime-wasi's version.
 rand_core = { version = "=0.10.1", default-features = false }
 wit-bindgen = { version = "=0.61.1", default-features = false, features = ["macros", "realloc"] }
@@ -136,10 +141,17 @@ winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", 
 lto = "thin"
 codegen-units = 1
 
-# The test profile inherits dev, and with it these settings. `split-debuginfo` is left at the
-# platform default here: "unpacked" is rejected on x86_64-pc-windows-msvc and wasm32 targets,
-# and a profile cannot set it for Linux alone; `.cargo/config.toml` sets it for the Linux
-# target as a rustflag.
+# The test profile inherits dev, and with it these settings. Line tables only: a backtrace keeps
+# file and line, a debugger loses the variables; `debugging` below has them.
+[profile.dev]
+debug = "line-tables-only"
+
+# Full debug info for a debugger session: `cargo build --profile debugging`, into
+# target/debugging/. The per-package opt-levels below carry over.
+[profile.debugging]
+inherits = "dev"
+debug = true
+
 [profile.dev.package."*"]
 # Dependencies optimized even in dev builds, so a debug fly-through is usable. Their debug info
 # is line tables only: backtraces keep file and line, a debugger loses their variables.
@@ -161,6 +173,10 @@ opt-level = 2
 # The demo world's tests decorate it: the decoration pass is generic, so it is compiled in the
 # crate that names the rules, and unoptimized a decorated chunk takes about 0.25 s.
 [profile.dev.package.ruins]
+opt-level = 2
+
+# The terrain recipes' tests sum noise octaves over hundreds of thousands of columns.
+[profile.dev.package.terrain]
 opt-level = 2
 
 # The simulation harness snapshots and diffs its whole 2 M-voxel world after every op.

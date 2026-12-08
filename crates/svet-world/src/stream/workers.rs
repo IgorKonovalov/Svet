@@ -1,24 +1,25 @@
 //! The stream's worker pool: the shared queue the workers take jobs from, the loads from
 //! persistence or the source, the spill writes and the demotions' mips.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 
 use super::clip::ClipKey;
-use super::{Job, Key, Tier};
+use super::{Job, Key, Streamer, Tier};
 use crate::chunk::Chunk;
 use crate::clip::{ClipChunk, ClipCoord, ClipFill};
 use crate::coords::ChunkCoord;
 use crate::mips::{ChunkMips, MipRule};
-use crate::persist::{self, Persisted, SpillError, SpillIo};
+use crate::persist::{self, Persisted, SpillError, SpillIo, chunk_bytes};
 use crate::source::WorldSource;
 use crate::store::read;
 
 #[cfg(doc)]
-use super::{StreamEvents, Streamer};
+use super::{DEFAULT_KEEP_CAP_BYTES, StreamEvents};
 
 /// Write `coord`'s RAM entry of sequence number `seq` to a spill file.
 pub(super) struct SpillJob {
@@ -41,20 +42,25 @@ pub(super) struct DemoteJob {
 }
 
 pub(super) enum Done {
-    /// A full chunk, generated from the source (`restored` false) or taken back from
-    /// persistence.
+    /// A full chunk, generated from the source (`restored` and `kept` false), taken back from
+    /// persistence or taken from the keep.
     Full {
         coord: ChunkCoord,
         chunk: Arc<RwLock<Chunk>>,
         restored: bool,
+        kept: bool,
         /// The caller's hook's result on it ([`Streamer::set_prep`]), if one is set.
         prepared: Option<Prepared>,
+        /// Its take ordinal ([`Queue::full_taken`] as the worker took the job).
+        taken: u64,
     },
-    /// Mips for a LOD-only load; `generated` when the full chunk came from the source.
+    /// Mips for a LOD-only load; `generated` when the full chunk came from the source, and
+    /// then the chunk itself when the keep is on.
     Lod {
         coord: ChunkCoord,
         mips: Arc<ChunkMips>,
         generated: bool,
+        chunk: Option<Box<Chunk>>,
     },
     Demoted {
         coord: ChunkCoord,
@@ -94,11 +100,120 @@ pub(super) struct Queue {
     /// Clip chunks to generate, sorted descending by key, taken after every load.
     pub(super) clip: Vec<ClipKey>,
     pub(super) shutdown: bool,
+    /// The full jobs taken since the streamer started: a worker counts each one as it pops
+    /// it, under this lock, so the n-th full job taken carries ordinal n (the first is 1).
+    pub(super) full_taken: u64,
+    /// The chunks LOD-only loads generated, which a full job takes as it is popped.
+    pub(super) keep: Keep,
+    /// Lockstep ([`Streamer::set_lockstep`]): the workers take a job only while `released`.
+    pub(super) lockstep: bool,
+    pub(super) released: bool,
+    /// Jobs a worker has taken and not yet sent the result of.
+    pub(super) running: usize,
+}
+
+/// The chunks LOD-only loads generated, kept for their promotion (ADR-0111). The streamer
+/// holds every entry's chunk LOD-only resident with no persisted copy: it inserts an entry
+/// when the LOD load lands, and removes it when the chunk is evicted, when a full job takes
+/// it, and when the cap trims it. An entry is the chunk the source gives for its coordinate,
+/// so a promotion from it equals a generation.
+#[derive(Default)]
+pub(super) struct Keep {
+    chunks: HashMap<ChunkCoord, (Box<Chunk>, u64)>,
+    pub(super) bytes: u64,
+}
+
+impl Keep {
+    pub(super) fn insert(&mut self, coord: ChunkCoord, chunk: Box<Chunk>) {
+        let bytes = chunk_bytes(&chunk);
+        self.bytes += bytes;
+        if let Some((_, old)) = self.chunks.insert(coord, (chunk, bytes)) {
+            self.bytes -= old;
+        }
+    }
+
+    pub(super) fn take(&mut self, coord: ChunkCoord) -> Option<Box<Chunk>> {
+        let (chunk, bytes) = self.chunks.remove(&coord)?;
+        self.bytes -= bytes;
+        Some(chunk)
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.chunks.len()
+    }
+
+    pub(super) fn coords(&self) -> impl Iterator<Item = ChunkCoord> + '_ {
+        self.chunks.keys().copied()
+    }
+
+    /// Over `cap`, drops entries farthest first by `d2` (ties to the larger coordinate) until
+    /// the bytes are at most `cap`. Each round selects about the overshoot's worth of the
+    /// farthest entries and sorts only those, so a keep at its cap trims in linear time.
+    pub(super) fn trim(&mut self, cap: u64, d2: impl Fn(ChunkCoord) -> i64) {
+        while self.bytes > cap {
+            let mut order: Vec<(i64, ChunkCoord)> = self.coords().map(|c| (d2(c), c)).collect();
+            let mean = (self.bytes / order.len() as u64).max(1);
+            let over = usize::try_from((self.bytes - cap).div_ceil(mean)).unwrap_or(usize::MAX);
+            let at = order.len() - over.clamp(1, order.len());
+            order.select_nth_unstable(at);
+            let mut far = order.split_off(at);
+            far.sort_unstable();
+            while self.bytes > cap {
+                let Some((_, c)) = far.pop() else { break };
+                self.take(c);
+            }
+        }
+    }
+}
+
+impl Streamer {
+    /// Sets the keep's cap in bytes ([`DEFAULT_KEEP_CAP_BYTES`] until set): the keep trims to
+    /// it now, and at 0 it empties and the LOD-only loads keep nothing.
+    pub fn set_keep_cap_bytes(&mut self, bytes: u64) {
+        self.shared.keep_cap.store(bytes, Ordering::Relaxed);
+        lock(&self.shared.queue)
+            .keep
+            .trim(bytes, |c| self.plan.d2(c));
+    }
+
+    /// The keep's cap in bytes ([`Streamer::set_keep_cap_bytes`]).
+    pub fn keep_cap_bytes(&self) -> u64 {
+        self.shared.keep_cap.load(Ordering::Relaxed)
+    }
+
+    /// The chunks in the keep, ascending.
+    pub fn kept(&self) -> Vec<ChunkCoord> {
+        let mut v: Vec<ChunkCoord> = lock(&self.shared.queue).keep.coords().collect();
+        v.sort_unstable();
+        v
+    }
+
+    /// Puts the LOD-only loads' generated chunks in the keep, takes the evicted chunks out of
+    /// it, then trims it to its cap.
+    pub(super) fn commit_keep(
+        &mut self,
+        kept: Vec<(ChunkCoord, Box<Chunk>)>,
+        evict: &[(ChunkCoord, Tier)],
+    ) {
+        let mut q = lock(&self.shared.queue);
+        if kept.is_empty() && (evict.is_empty() || q.keep.len() == 0) {
+            return;
+        }
+        for (coord, chunk) in kept {
+            q.keep.insert(coord, chunk);
+        }
+        for &(coord, _) in evict {
+            q.keep.take(coord);
+        }
+        q.keep.trim(self.keep_cap_bytes(), |c| self.plan.d2(c));
+    }
 }
 
 pub(super) struct Shared {
     pub(super) queue: Mutex<Queue>,
     pub(super) wake: Condvar,
+    /// Notified when a worker finishes a job, for a lockstep poll.
+    pub(super) finished: Condvar,
     pub(super) persisted: Mutex<Persisted>,
     pub(super) spill_dir: Option<PathBuf>,
     pub(super) world_key: u64,
@@ -108,6 +223,9 @@ pub(super) struct Shared {
     pub(super) prep: RwLock<Option<Arc<dyn ChunkPrep>>>,
     /// The rule the coarse calls pass ([`crate::lod::ClipResidency::rule`]).
     pub(super) clip_rule: MipRule,
+    /// The keep's cap in bytes ([`Streamer::set_keep_cap_bytes`]): at 0 a LOD-only load drops
+    /// the chunk it generated, as the keep is off.
+    pub(super) keep_cap: AtomicU64,
 }
 
 pub(super) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -115,7 +233,9 @@ pub(super) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 enum Work {
-    Load(Key),
+    /// A load, with its take ordinal when it is a full one (0 for a LOD load), and the
+    /// chunk a full one took from the keep.
+    Load(Key, u64, Option<Box<Chunk>>),
     Spill(SpillJob),
     Demote(DemoteJob),
     Overlay(OverlayJob),
@@ -178,6 +298,11 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
                 if q.shutdown {
                     return;
                 }
+                if q.lockstep && !q.released {
+                    q = shared.wake.wait(q).unwrap_or_else(PoisonError::into_inner);
+                    continue;
+                }
+                q.running += 1;
                 if let Some(job) = q.io.pop_front() {
                     break Work::Spill(job);
                 }
@@ -188,19 +313,37 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
                     break Work::Overlay(job);
                 }
                 if let Some(job) = q.jobs.pop() {
-                    break Work::Load(job.key);
+                    if job.key.tier != Tier::Full {
+                        break Work::Load(job.key, 0, None);
+                    }
+                    q.full_taken += 1;
+                    let kept = q.keep.take(job.key.coord);
+                    break Work::Load(job.key, q.full_taken, kept);
                 }
                 if let Some(key) = q.clip.pop() {
                     break Work::Clip(key.at);
                 }
+                q.running -= 1;
+                shared.finished.notify_all();
                 q = shared.wake.wait(q).unwrap_or_else(PoisonError::into_inner);
             }
         };
         let r = std::panic::catch_unwind(AssertUnwindSafe(|| match work {
-            Work::Load(key) if key.tier == Tier::Full => {
-                prepare(shared, load_full(shared, source, key.coord))
+            Work::Load(key, taken, Some(chunk)) => prepare(
+                shared,
+                Done::Full {
+                    coord: key.coord,
+                    chunk: Arc::new(RwLock::new(*chunk)),
+                    restored: false,
+                    kept: true,
+                    prepared: None,
+                    taken,
+                },
+            ),
+            Work::Load(key, taken, None) if key.tier == Tier::Full => {
+                prepare(shared, load_full(shared, source, key.coord, taken))
             }
-            Work::Load(key) => load_lod(shared, source, key.coord),
+            Work::Load(key, ..) => load_lod(shared, source, key.coord),
             Work::Spill(job) => spill(shared, job),
             Work::Demote(DemoteJob { coord, chunk }) => Done::Demoted {
                 coord,
@@ -214,9 +357,53 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
             Work::Clip(at) => load_clip(shared, source, at),
         }));
         let done = r.unwrap_or_else(Done::Panicked);
-        if tx.send(done).is_err() {
+        let sent = tx.send(done).is_ok();
+        // The result is in the channel before the job stops counting as running.
+        lock(&shared.queue).running -= 1;
+        shared.finished.notify_all();
+        if !sent {
             return;
         }
+    }
+}
+
+impl Queue {
+    fn is_empty(&self) -> bool {
+        self.jobs.is_empty()
+            && self.io.is_empty()
+            && self.demote.is_empty()
+            && self.overlay.is_empty()
+            && self.clip.is_empty()
+    }
+}
+
+impl Streamer {
+    /// Lockstep for deterministic tests: while on, the workers take no job except inside a
+    /// poll, which first runs every queued job to its end and then applies them all, so what
+    /// a poll applies, and with one worker its order, does not follow the threads' timing.
+    /// [`Streamer::wait_idle`] polls in rounds.
+    pub fn set_lockstep(&mut self, on: bool) {
+        lock(&self.shared.queue).lockstep = on;
+        self.shared.wake.notify_all();
+    }
+
+    /// Under lockstep, releases the workers and blocks until no job is queued or running, so
+    /// every result is in the channel; otherwise returns at once.
+    pub(super) fn run_lockstep(&self) {
+        let mut q = lock(&self.shared.queue);
+        if !q.lockstep {
+            return;
+        }
+        q.released = true;
+        self.shared.wake.notify_all();
+        while !(q.is_empty() && q.running == 0) {
+            q = self
+                .shared
+                .finished
+                .wait(q)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        q.released = false;
     }
 }
 
@@ -272,18 +459,23 @@ fn read_spill(
     }
 }
 
-/// Loads `coord` full from persistence if it is there, else from the source.
-fn load_full<S: WorldSource + ?Sized>(shared: &Shared, source: &S, coord: ChunkCoord) -> Done {
+/// Loads `coord` full from persistence if it is there, else from the source; `taken` is the
+/// job's take ordinal.
+fn load_full<S: WorldSource + ?Sized>(
+    shared: &Shared,
+    source: &S,
+    coord: ChunkCoord,
+    taken: u64,
+) -> Done {
     match find_persisted(shared, coord, false) {
-        Some(Found::Ram(chunk)) => {
-            crate::store::write(&chunk).mark_all_dirty();
-            Done::Full {
-                coord,
-                chunk,
-                restored: true,
-                prepared: None,
-            }
-        }
+        Some(Found::Ram(chunk)) => Done::Full {
+            coord,
+            chunk,
+            restored: true,
+            kept: false,
+            prepared: None,
+            taken,
+        },
         Some(Found::File(path)) => match read_spill(shared, coord, &path) {
             Ok(chunk) => {
                 lock(&shared.persisted).spilled.remove(&coord);
@@ -293,7 +485,9 @@ fn load_full<S: WorldSource + ?Sized>(shared: &Shared, source: &S, coord: ChunkC
                     coord,
                     chunk: Arc::new(RwLock::new(chunk)),
                     restored: true,
+                    kept: false,
                     prepared: None,
+                    taken,
                 }
             }
             Err(kind) => Done::LoadFailed { coord, kind },
@@ -305,31 +499,37 @@ fn load_full<S: WorldSource + ?Sized>(shared: &Shared, source: &S, coord: ChunkC
                 coord,
                 chunk: Arc::new(RwLock::new(chunk)),
                 restored: false,
+                kept: false,
                 prepared: None,
+                taken,
             }
         }
     }
 }
 
 /// Builds `coord`'s mips from its persisted copy if there is one, else from a freshly
-/// generated chunk that is then dropped.
+/// generated chunk, which goes back with the mips for the keep when it is on and is dropped
+/// otherwise.
 fn load_lod<S: WorldSource + ?Sized>(shared: &Shared, source: &S, coord: ChunkCoord) -> Done {
-    let (mips, generated) = match find_persisted(shared, coord, true) {
-        Some(Found::Ram(chunk)) => (ChunkMips::build(&read(&chunk)), false),
+    let (mips, generated, chunk) = match find_persisted(shared, coord, true) {
+        Some(Found::Ram(chunk)) => (ChunkMips::build(&read(&chunk)), false, None),
         Some(Found::File(path)) => match read_spill(shared, coord, &path) {
-            Ok(chunk) => (ChunkMips::build(&chunk), false),
+            Ok(chunk) => (ChunkMips::build(&chunk), false, None),
             Err(kind) => return Done::LoadFailed { coord, kind },
         },
         None => {
             let mut chunk = Chunk::default();
             source.chunk(coord, &mut chunk);
-            (ChunkMips::build(&chunk), true)
+            let mips = ChunkMips::build(&chunk);
+            let keep = shared.keep_cap.load(Ordering::Relaxed) > 0;
+            (mips, true, keep.then(|| Box::new(chunk)))
         }
     };
     Done::Lod {
         coord,
         mips: Arc::new(mips),
         generated,
+        chunk,
     }
 }
 

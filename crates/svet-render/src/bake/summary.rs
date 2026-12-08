@@ -1116,4 +1116,33 @@ mod tests {
         assert!(wgsl.contains("const MISSING_NEIGHBOR: u32 = 1u;"));
         assert!(wgsl.contains("const MISSING_PARENT: u32 = 2u;"));
     }
+
+    /// A level-1 parent's sky visibility (ADR-0103's chain, read by `pair.wgsl`'s
+    /// `no_record_value`) is its eight children's mean by direction: summaries holding +z at
+    /// 0, 0, 0, 0, 255, 255, 255, 255 give 4 x 255 / 8 = 127.5, which `visibility_words` rounds
+    /// half away from zero (`f32::round`) to 128. A child baked with no sky adds nothing: four
+    /// at 255 beside four with no VIS_BAKED read 255.
+    #[test]
+    fn a_parents_sky_visibility_is_its_childrens_mean() {
+        let child = |sky: Option<f32>| {
+            let mut r = cell_record(&[(5, [0.1; 3])], 1);
+            if let Some(v) = sky {
+                r[VIS_WORD..VIS_WORD + 2]
+                    .copy_from_slice(&visibility_words([0.0, 0.0, 0.0, 0.0, 0.0, v]));
+            }
+            r
+        };
+        let byte =
+            |s: &LightSummaries| s.parent(1, [0, 0, 0]).map(|r| (r[VIS_WORD + 1] >> 8) & 255);
+        for (low, want) in [(Some(0.0), 128), (None, 255)] {
+            let mut s = LightSummaries::default();
+            for i in 0..8 {
+                let c = [0, 1, 2].map(|k| i >> k & 1);
+                s.set(c, Some(child(if i < 4 { low } else { Some(1.0) })));
+            }
+            assert_eq!(byte(&s), Some(want), "low {low:?}");
+            let r = s.parent(1, [0, 0, 0]).expect("a parent");
+            assert_ne!(r[VIS_WORD + 1] & VIS_BAKED, 0);
+        }
+    }
 }

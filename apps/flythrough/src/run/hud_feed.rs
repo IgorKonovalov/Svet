@@ -239,6 +239,8 @@ pub(crate) struct Hud {
     /// The page's model and the shown frames since it last read the live ring.
     pub(crate) page: hud::profiler_page::Page,
     pub(crate) page_age: u32,
+    /// The corner meter, never stepped in a headless run.
+    pub(crate) meter: hud::fps_meter::CornerMeter,
 }
 
 /// The shown frames between two reads of the live ring by the profiler page: a quarter of a
@@ -330,6 +332,7 @@ impl Hud {
             armed: false,
             page: hud::profiler_page::Page::default(),
             page_age: PAGE_EVERY,
+            meter: Default::default(),
         }
     }
 
@@ -513,7 +516,7 @@ pub(crate) fn write_queue_banner_row(out: &mut String, args: &Args, words: &str)
     }
     let _ = write!(
         out,
-        ", full-first {}, budget {}, missing light {}, reach {}, digs +{} ms{}, ring 3 {}, pre-roll {}, bake thread {}; {words} (Tab: the light queue page)",
+        ", full first {}, budget {}, missing light {}, reach {}, digs +{} ms{}, ring 3 {}, pre-roll {}, bake thread {}; {words} (Tab: the light queue page)",
         FullFirstWords(args.full_first()),
         args.bake.budget,
         args.bake.missing_light.name(),
@@ -600,8 +603,12 @@ impl Run {
             g.map_or((0, 0, 0), |g| (g.mirror_bytes, g.pool_live, g.pool_free));
         let pressure = g.map(|g| hud::Pressure {
             pressure: g.pressure,
+            terms: g.terms,
             budget_bytes: g.budget_bytes,
-            r_full: self.stream.as_ref().map(|s| [s.rule.r_full, s.rule.max]),
+            r_full: self
+                .stream
+                .as_ref()
+                .map(|s| [s.rule.r_full(), s.rule.max()]),
         });
         // The lighting row is rewritten in place, its vector and strings reused.
         match (g, self.hud.pass_ms.as_ref()) {
@@ -697,9 +704,9 @@ impl Run {
         queue.push_str(words);
         match args.full_first() {
             Some(r) => {
-                let _ = write!(queue, "; full-first {r}");
+                let _ = write!(queue, "; full first {r}");
             }
-            None => queue.push_str("; full-first off"),
+            None => queue.push_str("; full first off"),
         }
         write_reach_note(
             queue,
@@ -899,7 +906,7 @@ impl Run {
         if let Some(secs) = self.args.bake.pre_roll_drain {
             crate::run::queue::write_drain_banner(
                 out,
-                self.queue.drain,
+                self.queue.step.drain(),
                 self.queue.stats.as_ref(),
                 secs,
                 now,

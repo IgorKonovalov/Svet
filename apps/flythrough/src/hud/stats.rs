@@ -5,6 +5,7 @@ use std::fmt::{self, Write as _};
 use crate::profiler::alloc::Allocs;
 use crate::profiler::budget::{Budget, OverRow};
 use svet_render::hud::HudColor;
+use svet_runtime::streaming::PRESSURE_HIGH;
 use svet_world::{MaterialId, WorldStats, layout::BRICK_VOXELS, layout::Chunk};
 
 pub mod profiler_page;
@@ -28,9 +29,6 @@ const LIGHTING_LINE_MS: f32 = Budget::Lighting.line_ms() as f32;
 const DENOISE_LINE_MS: f32 = Budget::Denoise.line_ms() as f32;
 /// The composite and FSR 2's passes.
 const UPSCALE_LINE_MS: f32 = Budget::Upscale.line_ms() as f32;
-/// Mirror pressure above which the fly-through lowers its full radius (ADR-0013); the
-/// pressure row turns yellow past it.
-pub const PRESSURE_HIGH: f32 = 0.9;
 
 /// A rolling window of frame durations fed explicit deltas, holding no clock: fps, mean,
 /// median, p99 and max over the last [`RING`] frames, with no allocation per frame. Copied
@@ -486,15 +484,22 @@ pub struct ExposureRow {
     /// The highlight cap in force in EV (`ExposureReadout::highlight`), `None` while off or
     /// not yet read back.
     pub highlight: Option<f32>,
+    /// In auto, how far the eye compensates (`AutoExposure::strength`) while it is not 1;
+    /// `None` hides it.
+    pub strength: Option<f32>,
 }
 
 impl fmt::Display for ExposureRow {
-    /// `exposure manual +0.00 EV  scene -7.9 EV`, with `  settles +5.53 EV  ceiling +2.00 EV
+    /// `exposure manual +0.00 EV  scene -7.9 EV`, with `  strength 0.50` after the EV in auto
+    /// while it is not 1, and `  settles +5.53 EV  ceiling +2.00 EV
     /// (anchor 4, lift 4, sky 23 %, floor 12 %)  hi +0.80 EV` in auto (`lift off` without the
     /// lift, `floor -` while the floor's share is absent; `hi` the highlight cap, while it is
     /// on).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "exposure {} {:+.2} EV", self.mode, self.ev)?;
+        if let Some(k) = self.strength {
+            write!(f, "  strength {k:.2}")?;
+        }
         match self.scene_ev {
             Some(v) => write!(f, "  scene {v:+.1} EV")?,
             None => f.write_str("  scene n/a")?,
@@ -591,11 +596,15 @@ pub struct FrameSizes {
     pub upscaling: bool,
 }
 
-/// The mirror's pressure (the fuller of its pool units and records), its reservation in bytes,
-/// and while streaming the full radius the pressure rule holds with the configured one.
+/// The mirror's pressure (the fuller of its pool units and records) and its two terms, its
+/// reservation in bytes, and while streaming the full radius the pressure rule holds with the
+/// configured one.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pressure {
     pub pressure: f32,
+    /// The pool units' and the records' occupancy: a bounded level's records are its whole
+    /// reservation, which reads as pressure no radius lowers.
+    pub terms: [f32; 2],
     pub budget_bytes: u64,
     pub r_full: Option<[i32; 2]>,
 }
@@ -852,19 +861,23 @@ impl HudStats {
         )?;
         if let Some(p) = self.pressure {
             let color = over(p.pressure, PRESSURE_HIGH);
+            let [units, records] = p.terms;
             match p.r_full {
                 Some([r, max]) => row(
                     out,
                     color,
                     format_args!(
-                        "mirror pressure {:.3} of {} B, r_full {r} of {max}",
+                        "mirror pressure {:.3} (units {units:.3}, records {records:.3}) of {} B, r_full {r} of {max}",
                         p.pressure, p.budget_bytes
                     ),
                 )?,
                 None => row(
                     out,
                     color,
-                    format_args!("mirror pressure {:.3} of {} B", p.pressure, p.budget_bytes),
+                    format_args!(
+                        "mirror pressure {:.3} (units {units:.3}, records {records:.3}) of {} B",
+                        p.pressure, p.budget_bytes
+                    ),
                 )?,
             }
         }

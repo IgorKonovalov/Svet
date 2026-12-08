@@ -1,19 +1,17 @@
 # 0129: An engine runtime layer out of the testbed: the streaming radius, the queue's step, the start-up stages and the entity pool in `svet-runtime`
 
-> **Status:** approved (owner, 2026-12-03, backlog review Q1 (a): in its proposed slot, after
-> Plan 0124, once ADR-0106 is accepted; Q4 (a): ADR-0107's `svet-runtime` crate). Drafted
-> 2026-12-03 by the backlog review.
+> **Status:** done (2026-12-05). Close review clean: the policy moved into `svet-runtime` with the radius fault fixed; the streaming scopes unmoved (loaded), the quiet start-up pair owed.
 > **Created:** 2026-12-03, from the backlog's "An engine runtime layer out of the testbed"
 > (`docs/reviews/2026-12-02-codebase-health.md` section 2; owner, 2026-12-02: a plan of its own),
 > with "The mirror pressure's record term misleads", Plan 0044's leftover on `RadiusRule` as an
 > engine type, and the fixed-step tick of "Work off the render thread".
 > **Milestone:** cross-cutting (the first consumer's hand-off; `docs/roadmap.md`, "The first
 > consumer's needs, mapped").
-> **Related ADRs:** [ADR-0107](../adrs/0107-the-engines-run-time-policy-lives-in-a-svet-runtime-crate-of-parts-the-game-calls-from-its-own-loop.md)
-> (proposed with this plan), ADR-0106 (the world's write capability and change feed, drafted in
-> parallel; this plan builds on it), [ADR-0059](../adrs/0059-loading-runs-as-time-sliced-steps-on-the-apps-frame-loop-behind-an-engine-loading-frame.md)
-> (start-up as steps), [ADR-0013](../adrs/0013-mirror-reserves-its-vram-budget-up-front.md) (the
-> mirror's pressure), [ADR-0089](../adrs/0089-the-streamed-mirrors-sync-takes-a-6-ms-budget-a-frame-on-top-of-the-workers-slot-image.md)
+> **Related ADRs:** [ADR-0107](../../adrs/0107-the-engines-run-time-policy-lives-in-a-svet-runtime-crate-of-parts-the-game-calls-from-its-own-loop.md)
+> (accepted at the close, with an Outcome), ADR-0106 (the world's write capability and change feed, drafted in
+> parallel; this plan builds on it), [ADR-0059](../../adrs/0059-loading-runs-as-time-sliced-steps-on-the-apps-frame-loop-behind-an-engine-loading-frame.md)
+> (start-up as steps), [ADR-0013](../../adrs/0013-mirror-reserves-its-vram-budget-up-front.md) (the
+> mirror's pressure), [ADR-0089](../../adrs/0089-the-streamed-mirrors-sync-takes-a-6-ms-budget-a-frame-on-top-of-the-workers-slot-image.md)
 > (the sync budget), ADR-0104 (the priority footprint, Plan 0124).
 > **Runs:** where the owner placed it (2026-12-02, 2026-12-03): after Plan 0124, before Plan
 > 0033's render half, and after ADR-0106 is accepted. Drafted on pre-0125 code (main
@@ -206,22 +204,104 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
 - The seeded world generators in `apps/` (cave, outdoor, trees, castle): content, the
   consumer's.
 
+## Amendments
+
+| date | who | phase | what changed |
+|---|---|---|---|
+| 2026-12-05 | orchestrator (owner's merge-on-recommended rule) | 2 | Note 7, option (a): the `queue fed:` and drain lines of the outdoor and cave runs match in form and order before and after, not byte for byte; their counts follow wall time, and two runs of the unchanged binary differ more than before against after. Owner may change. |
+
 ## Implementation log
 
-> Written by `dev`. Readings and resume notes go to `docs/plans/logs/0129.md`.
+> Written by `dev`. Readings and resume notes go to [`docs/plans/logs/0129.md`](../logs/0129.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the crate and the streaming radius | dev | not started | |
-| 2: the live queue's step and drain | dev | not started | |
-| 3: the start-up stages | dev | not started | |
-| 4: the entity pool's recovery | dev | not started | |
-| 5: a fixed-step tick, the example, the guide | dev | not started | |
+| 1: the crate and the streaming radius | dev | done; deviations in Notes 1-4 | bb2a3a49 |
+| 2: the live queue's step and drain | dev | done; deviations in Notes 5-7 | 0b1f0865 |
+| 3: the start-up stages | dev | done; deviations in Notes 8-9 | 3a43ffae |
+| 4: the entity pool's recovery | dev | done; deviations in Notes 10-11 | 59e797ba |
+| 5: a fixed-step tick, the example, the guide | dev | done; deviations in Notes 12-13 | committed with this row |
 
 ### Notes
 
+1. Phase 1, the rule's record clause as built: a frame counts toward the fall on the record
+   term when it is over 0.9, the reservation holds fewer records than the current radius's
+   ball (`chunks_in_ball(max(r_lod, r_full) + h)`), and the ball a chunk smaller is smaller.
+   The plan's "does not cover the window at the smaller radius" is read as "a smaller radius
+   lowers the records the reservation lacks". `RadiusRule::new` takes the `stream::Residency`
+   (not the radius alone) and `PressureTerms` carries `reserved_records`.
+2. Phase 1, outside `Files touched`: the callers of the moved names (`run/frame.rs`,
+   `run/pilot.rs`, `run/hud_feed.rs`, `run/dump_black.rs`, `run/queue.rs`,
+   `run/loading/pre_roll.rs`, `setup.rs`, `scene.rs`'s `PRESSURE_LOW` now a re-export, two
+   test literals in `run/tests.rs` and `run/hud_live_tests.rs`), `scripts/budgets.json` (the
+   new crate's budget, which `check-budgets.mjs` requires) and the new soak test
+   `apps/flythrough/tests/gpu_streaming.rs`.
+3. Phase 1, the HUD's pressure row shows the two terms on both rows (streamed and bounded):
+   `mirror pressure P (units U, records R) of B B[, r_full r of max]`.
+4. Phase 1, `CLAUDE.md`'s map is not in the worktree (the harness repo under `.claude/`): the
+   map's `svet-runtime` row is owed there.
+5. Phase 2, the part's shape: `light::QueueStep` holds the interval and the drain;
+   `begin(now_ms, drain_s)` returns `StepBegin` (the interval, whether the drain began) and
+   `end(stats, now_ms)` returns `StepOutcome` (the drain's end); `light::queue_view` builds the
+   step's `QueueView` (a streamed world's resident set, hold and radii), which the pre-roll's
+   step uses too (`run/loading/pre_roll.rs`, outside `Files touched`). The drain's begin
+   and the interval read one clock reading where the fly-through read two in a row. The
+   constants `PRE_ROLL_SAMPLES`, `COARSE_PRE_ROLL_MS`, `PRE_ROLL_DRAIN_MS` and `drain_idle`
+   move with it and the fly-through re-exports them (`run/settle.rs`, `run/loading.rs` read
+   them). `run/frame.rs` and `run/hud_feed.rs` read the drain through `QueueStep`.
+6. Phase 2, the CPU test's frames are pinned by hand from the fly-through's rule
+   (`Run::drain_begin`, `Run::drain_check` at bb2a3a49), not by running that code; the log
+   diff of the headless run follows in the readings log.
+7. Phase 2, done-when not met as written: the `queue fed:` and `drain` lines of a headless run
+   are not byte-identical before and after. Their counts follow wall time (the drain ends at
+   its seconds; on a loaded lavapipe each run bakes a different amount), so two runs of one
+   binary differ too; the lines and their forms match (readings log, Phase 2).
+8. Phase 3, the part's shape: `startup::Stage` is the weighted stage (name, weight),
+   `startup::Stages` wraps `svet_render::loading::LoadProgress` with `set_coarse` (the coarse
+   pass's count), `startup::Progress` is the stage and fraction, `near_chunks` and `NEAR_D2`
+   (the start's near residency) and `pre_roll_limits(stepped, coarse)` with `PRE_ROLL_CAP_MS`
+   move in; `startup::Build<T>` is the worker (spawn, units, finished, join) and the
+   fly-through keeps its wall-clock wait and stage time around it. The fly-through's `Stage`
+   enum (the stepping state with its payloads) and the settle's unweighted name stay in the
+   app. `streaming.rs` loses `NEAR_D2`; `cli/tests/outdoor.rs` reads `Stages::list`.
+9. Phase 3 commit also widens Phase 1's soak test from 1200 to 2400 frames (readings log).
+10. Phase 4, the part's shape: `entities::{ModelPool, MirrorPool, ModelSet, sync_models,
+    upload_or_free_stale, fragmented, Synced}`. `sync_models` is generic over the game's
+    `ModelSet` (its passes, its stale models, its handles forgotten on a reset) and returns
+    `Synced` (reset, the refusal that stood, the pool's bytes); the fly-through implements
+    `ModelSet` for `Walkers` and keeps its banner words and the refused entry's removal. The
+    pool's existing CPU tests stay in the fly-through (`entities/placed.rs`, `tests/viewer.rs`:
+    they read `Walkers`) and run through the runtime's path; the runtime gets its own tests
+    with a refusing pool and a scripted set. The test-only `ModelPool` impl on `internals::
+    VolumePool` becomes a test newtype, `Bookkeeping` (the trait is now foreign to the app).
+    `svet-runtime` gains `svet-entity` as a dependency.
+11. Phase 4 follow-up: the module is `svet_runtime::entity_pool`, not `entities`:
+    `check-surface.mjs` refuses a root name shared with `svet_render::entities`.
+    `scripts/test-changed.test.mjs`'s svet-sim dependents list gains `svet-runtime`.
+12. Phase 5, the guide does not quote `examples/streamed.rs`: it holds 82 lines of consumer
+    code against `check-guide-examples.mjs`'s cap of 60 for a quote (and the script's test holds
+    every quote to its `EXAMPLES` list). "The runtime's parts" names the file and walks its
+    frame in prose; the test runs it. Owner's pick: (a) leave it so (recommended: no gate
+    moves), or (b) a cap of 85 for this example and the quote. Taken at the close (2026-12-05):
+    (a), on the recommendation; the owner may change it. The example uses `streaming`,
+    `light` and `tick`; `startup::Stages` and `entity_pool` are in the section's prose. The
+    example's 93 lines take the crate's code-lines count to 633, so `budgets.json`'s cap for
+    `svet-runtime` reads 633 (dated, owner to confirm).
+13. Phase 5, outside `Files touched`: the call site is `run/frame.rs` (`prepare_frame`) and
+    the tick loop `run/edit.rs` (`Run::tick`), with the `FixedStep` on `Run` (`run/mod.rs`,
+    `app.rs`, `test_support.rs`); the test `crates/svet-runtime/tests/gpu_runtime_example.rs`
+    and the crate's dev-dependency on `svet-render`'s `test-support`. The example sets the
+    mirror's light radius to 1 and polls the device each frame (readings log, Phase 5).
+
 ### Close triggers
+
+Close review 2026-12-05 (fresh session) on the merge with main `213c640a`: gate tier, CI's
+clippy line and `ci-cheap.mjs` in the readings log, "Close review". Net code +451 lines
+(`apps/flythrough` -182, `svet-runtime` +633 with the 93-line example), tests +515, no flag,
+settings row or WGSL line added. The 540 cap owner-confirmed; 633 owner to confirm.
 
 ## Followups
 
-- ADR-0107 accepted at the close.
+- ADR-0107 accepted with an Outcome.
+- `docs/backlog.md`, "Plan 0129's leftovers": the quiet RTX start-up pair, `MirrorPool::queue`.
+- Unpicked arms for the next close here: none added.

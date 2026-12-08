@@ -19,7 +19,8 @@ How the repository is laid out, how to build and check it, and how the work is r
 | [`crates/svet-dst`](../crates/svet-dst) | Deterministic simulation testing: seeded scenarios with invariants after every step and a shrinker to a `.dst` file. Dev-only, a default member. |
 | [`apps/flythrough`](../apps/flythrough) | The engine's own testbed binary; `logic/` is its dig logic, built natively or as a component; `assets/entities/` is the entities library. |
 | [`apps/castle`](../apps/castle) | The generated castle: its parts as boxes and integer rules, each on a stage, written as a `.vox` scene of one model per tile and stage on the stage's layer; its material file, sites and named shots. The fly-through stamps it under `--castle`, in the cave's hall or on the outdoor hills. |
-| [`apps/ruins`](../apps/ruins) | The ruins demo world: a seeded canyon of terraced cliffs with lakes as a `WorldSource`, its material file, named shots, and the preview example (height, slope and a material slice as PNGs, no GPU). The fly-through opens it as `--source ruins`. |
+| [`apps/ruins`](../apps/ruins) | The ruins demo world: a seeded canyon carved by erosion, with lakes, as a `WorldSource`, its material file, named shots, and the preview example (height, slope and a material slice as PNGs, no GPU). The fly-through opens it as `--source ruins`. |
+| [`apps/terrain`](../apps/terrain) | Terrain recipes on the engine's noise (ADR-0102): fBm sums with their gradients, warp, an erosion filter, the basin the ruins canyon samples (ADR-0110), and the relief example (a hillshade PNG, no GPU). |
 | [`apps/tester`](../apps/tester) | `svet-tester`, the tester build's launcher: a menu that runs the fly-through per scene and packs a report. |
 | [`dist/`](../dist) | What the tester archives ship beside the binaries. |
 | [`scripts/`](../scripts) | The repository gates (`check-*.mjs`), the changed-crates test runner, the guest build, the clip recorder, the image shoot and the tester packaging. |
@@ -46,6 +47,9 @@ Then:
 cargo build
 cargo run --release -p flythrough
 ```
+
+The dev profile keeps line tables only (a backtrace names file and line); for a debugger's
+variables, `cargo build --profile debugging` builds with full debug info into `target/debugging/`.
 
 To run the fly-through's logic as a WebAssembly component, add the target once and build the
 components first:
@@ -76,6 +80,7 @@ cargo run --release -p flythrough -- --source showcase        # a 72 m hall lit 
 cargo run --release -p flythrough -- --source outdoor         # hills and a cave mouth under a sky
 cargo run --release -p flythrough -- --source ruins --shot lake  # the ruins demo's canyon and a lake
 cargo run -p ruins --example preview -- --seed 1 --out live/preview  # its height, slope and slice PNGs
+cargo run --release -p terrain --example relief -- --out live/relief  # the hills' hillshade
 cargo run --release -p flythrough -- --help                   # every flag
 ```
 

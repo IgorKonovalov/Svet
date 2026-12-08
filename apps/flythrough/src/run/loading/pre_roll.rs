@@ -99,7 +99,7 @@ impl Run {
         if mode == PreRollMode::Off {
             near.clear();
         }
-        l.progress.enter(NEAR);
+        l.progress.enter(Startup::Near);
         l.progress.set(0, Some(near.len() as u64));
         let (box_ms, cap_ms) = pre_roll_limits(&self.args);
         Stage::PreRoll(Box::new(PreRollRun {
@@ -114,6 +114,7 @@ impl Run {
             center,
             work_ms: 0.0,
             longest_ms: 0.0,
+            reach_whole: false,
         }))
     }
 
@@ -141,25 +142,24 @@ impl Run {
             // Each tick's time, as the frame loop records it: `track` reads a chunk's wanted
             // tick through it.
             stream.tick_ms.push(ms_since(self.start));
-            let ev = stream.streamer.poll(&self.world);
+            let ev = stream.poll();
             mirror.apply_events(&ev);
             frame.light_mut().take_prepared(&ev.prepared, &self.world);
             stream.track(&ev, mirror);
         }
         mirror.set_focus(voxel_of(camera.position));
         let stream = self.stream.as_ref();
-        let resident =
-            stream.map(|s| svet_render::bake::ResidentFn::of_chunks(s.streamer.full_chunks()));
         let view = svet_render::bake::QueueView {
-            resident,
             samples: Some(PRE_ROLL_SAMPLES),
-            hold: stream.map(|s| s.rule.r_full + self.args.light.radius() + 1),
-            full_radius: stream.map(|s| s.rule.r_full),
-            lod_radius: stream.map(|s| {
-                let r = s.streamer.config().residency;
-                r.r_lod.max(r.r_full)
-            }),
-            ..svet_render::bake::QueueView::from_camera(&camera, frame.output_size())
+            ..svet_runtime::light::queue_view(
+                &camera,
+                frame.output_size(),
+                stream.map(|s| svet_runtime::light::StreamedView {
+                    streamer: &s.streamer,
+                    r_full: s.rule.r_full(),
+                    light_radius: self.args.light.radius(),
+                }),
+            )
         };
         let state = p.pre.step(
             frame,
@@ -184,13 +184,38 @@ impl Run {
             }
         };
         match state {
-            PreRollState::Near { settled, of } => {
+            PreRollState::Near {
+                settled,
+                of,
+                reach_owed,
+                reach_of,
+            } => {
+                if reach_owed == 0
+                    && reach_of > 0
+                    && !p.reach_whole
+                    && let Some(st) = self.stream.as_ref().map(|s| s.streamer.stats())
+                {
+                    p.reach_whole = true;
+                    println!(
+                        "pre-roll reach: the near chunks' light reach ({reach_of} chunks) whole at step {}, {:.0} ms of steps, {settled} / {of} near chunks settled; {} chunks resident full, {} generated; reach first {}",
+                        p.pre.steps(),
+                        p.work_ms,
+                        st.resident_full,
+                        st.generated_chunks,
+                        self.stream
+                            .as_ref()
+                            .and_then(|s| s.streamer.priority())
+                            .map_or("off".to_owned(), |f| format!(
+                                "on (near {}, reach {})",
+                                f.half, f.reach
+                            )),
+                    );
+                }
                 l.progress.set(settled as u64, Some(of as u64));
                 Stage::PreRoll(p)
             }
             PreRollState::Coarse { passed, of } => {
-                l.progress.enter(COARSE);
-                let by_count = (passed as u64 * COARSE_UNITS) / (of.max(1) as u64);
+                l.progress.enter(Startup::Coarse);
                 let box_ms = p.pre.config().box_ms;
                 let by_box = p.pre.near_ms().map_or(0.0, |at| {
                     if box_ms > 0.0 {
@@ -199,15 +224,13 @@ impl Run {
                         1.0
                     }
                 });
-                let by_box = (by_box * COARSE_UNITS as f64) as u64;
-                l.progress
-                    .set(by_count.max(by_box).min(COARSE_UNITS), Some(COARSE_UNITS));
+                l.progress.set_coarse(passed, of, by_box);
                 Stage::PreRoll(p)
             }
             PreRollState::Done(s) => {
                 self.restore_sync_budget(mirror);
                 self.end_pre_roll(frame, &p, &s);
-                l.progress.enter(COARSE);
+                l.progress.enter(Startup::Coarse);
                 l.progress.next();
                 if self.args.still.settled {
                     Stage::Settle(Box::default())
@@ -283,7 +306,7 @@ impl Run {
         if let Some(q) = frame.light().bake_queue() {
             let qs = q.stats();
             println!(
-                "pre-roll: column wait {}, {} jobs opened provisional, {} catch-ups queued, {} chunks provisional",
+                "pre-roll: column wait {}, {} jobs opened provisional, {} catch-ups queued, {} marks cleared with no job, {} chunks provisional",
                 if frame.settings().lighting.column_wait {
                     "on"
                 } else {
@@ -291,6 +314,7 @@ impl Run {
                 },
                 qs.provisional_opened,
                 qs.provisional_requeued,
+                qs.provisional_cleared,
                 qs.provisional
             );
         }

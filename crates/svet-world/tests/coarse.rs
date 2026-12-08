@@ -56,9 +56,10 @@ fn the_carved_world_has_32_partial_cells_missing_4169_voxels() {
 
 #[test]
 fn an_update_reports_the_changed_cells_sorted() {
-    let world = solid3_world();
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut g = CoarseGrid::build(&world);
-    let r = world.apply(&radius10_carve()).unwrap();
+    let r = writer.apply(&radius10_carve()).unwrap();
     let (changes, stats) = g.update_with_stats(&world, &r);
     assert_eq!(changes.len(), 32);
     // The aabb spans 4³ bricks; the 32 `Full` ones are the only voxel arrays read.
@@ -81,10 +82,10 @@ fn an_update_reports_the_changed_cells_sorted() {
     assert_eq!(missing, 4169);
     assert_eq!(g, CoarseGrid::build(&world));
 
-    let again = world.apply(&radius10_carve()).unwrap();
+    let again = writer.apply(&radius10_carve()).unwrap();
     assert!(g.update(&world, &again).is_empty());
 
-    let fill = world
+    let fill = writer
         .apply(&EditOp::box_(
             Fixed3([0, 0, 0]),
             Fixed3([2048, 2048, 2048]),

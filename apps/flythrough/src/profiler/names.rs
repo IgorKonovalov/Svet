@@ -160,6 +160,51 @@ pub const NAMES: &[Name] = &[
         Stream,
         "a start-up generation thread builds the world's chunks",
     ),
+    scope(
+        "stream: prepare chunk",
+        Stream,
+        "a stream worker lists a loaded chunk's face masks and its held image",
+    ),
+    scope(
+        "source: hills chunk",
+        Stream,
+        "the outdoor hills generate one full chunk: terrain, caverns and region ground",
+    ),
+    scope(
+        "hills: column heights",
+        Stream,
+        "the outdoor hills read the surface height of a full chunk's 4 096 columns",
+    ),
+    scope(
+        "hills: sky bricks",
+        Stream,
+        "the outdoor hills build the bricks of a chunk whose lowest voxel is over every column",
+    ),
+    scope(
+        "hills: deep bricks",
+        Stream,
+        "the outdoor hills build the bricks of a chunk under every column's cave line",
+    ),
+    scope(
+        "hills: surface bricks",
+        Stream,
+        "the outdoor hills build the bricks of a chunk the surface or the soil crosses",
+    ),
+    scope(
+        "source: hills clip chunk",
+        Stream,
+        "the outdoor hills generate one clip chunk by their coarse path",
+    ),
+    scope(
+        "source: planted chunk",
+        Stream,
+        "the forest generates one full chunk: the hills', then its plants stamped, draped and footed",
+    ),
+    scope(
+        "source: planted clip chunk",
+        Stream,
+        "the forest generates one clip chunk: the hills' coarse path, then the far copies",
+    ),
     // The mirror's sync.
     scope(
         "mirror sync",
@@ -170,6 +215,26 @@ pub const NAMES: &[Name] = &[
         "mirror sync: select chunks",
         WorldSync,
         "the chunks to upload this sync chosen, nearest the focus first",
+    ),
+    scope(
+        "mirror sync: pull changes",
+        WorldSync,
+        "the world's change feed read through the mirror's cursor, and its sliced passes",
+    ),
+    scope(
+        "mirror sync: pull",
+        WorldSync,
+        "the change feed's entries pulled through the mirror's cursor and queued or dropped",
+    ),
+    scope(
+        "mirror sync: enter",
+        WorldSync,
+        "a slice of a window move's entering chunks looked up in the world",
+    ),
+    scope(
+        "mirror sync: held check",
+        WorldSync,
+        "a slice of the held chunks checked against the world after lost removals",
     ),
     scope(
         "mirror sync: size chunks",
@@ -594,6 +659,11 @@ pub const NAMES: &[Name] = &[
         "gpu:sky irradiance",
         Gpu,
         "the sky's irradiance on the ground",
+    ),
+    scope(
+        "gpu:sky aerial",
+        Gpu,
+        "the aerial perspective's volume over the view",
     ),
     scope(
         "gpu:hit",

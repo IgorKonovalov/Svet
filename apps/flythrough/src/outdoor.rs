@@ -433,8 +433,10 @@ impl OutdoorSource {
     /// proves the brick uniform, else `None` with its voxels written into `v` (brick order).
     ///
     /// A brick over every column is air. Outside [`OutdoorSource::near_carve`]'s grown box a
-    /// brick whose top voxel lies in the rock band of the lowest column is rock, and one under
-    /// every column's cave line is the cave's. Inside it, [`OutdoorSource::brick_reach`] decides
+    /// brick under every column's soil whose lowest voxel is on or over every column's cave
+    /// line (the highest column's) is rock, and one under every column's cave line is the
+    /// cave's; a brick between the two lines goes per voxel, since a higher column's cavern
+    /// may reach into it. Inside it, [`OutdoorSource::brick_reach`] decides
     /// exactly: rock when no voxel can be carved, every voxel is under the soil, and none can
     /// be a cavern (every voxel excluded, or none under any column's cave line); the cave's
     /// when no voxel can be carved or excluded and every voxel is under the cave line; else
@@ -460,33 +462,34 @@ impl OutdoorSource {
             }
             !reach.clear && hi[2] < min_h - CAVE_DEPTH
         } else {
-            if under_soil && hi[2] >= min_h - CAVE_DEPTH {
+            if under_soil && b[2] >= max_h - CAVE_DEPTH {
                 return Some(ROCK);
             }
             hi[2] < min_h - CAVE_DEPTH
         };
         if deep {
             // The cave's own brick, its pocket and ore read as rock: deep under every column,
-            // where only its caverns reach.
-            if let Brick::Uniform(m) = self.cave.brick(b) {
+            // where only its caverns reach. A mixed brick is decoded once, not read again
+            // voxel by voxel: the cave builds it in `material`'s order (shell, pocket, noise).
+            let cave = self.cave.brick(b);
+            if let Brick::Uniform(m) = cave {
                 return Some(if m == AIR { AIR } else { ROCK });
             }
+            cave.decode(v);
+            for m in v.iter_mut() {
+                if *m != AIR {
+                    *m = ROCK;
+                }
+            }
+            return None;
         }
         let block = std::cell::OnceCell::new();
         for (i, out) in v.iter_mut().enumerate() {
             let l = [i & 7, (i >> 3) & 7, i >> 6].map(|c| c as i32);
             let p = [0, 1, 2].map(|k| b[k] + l[k]);
-            *out = if deep {
-                if self.cave.material(p) == AIR {
-                    AIR
-                } else {
-                    ROCK
-                }
-            } else {
-                self.material_with(p, heights[(l[0] + BRICK_EDGE * l[1]) as usize], || {
-                    self.top_in(&block, [b[0], b[1]], BRICK_EDGE, [p[0], p[1]])
-                })
-            };
+            *out = self.material_with(p, heights[(l[0] + BRICK_EDGE * l[1]) as usize], || {
+                self.top_in(&block, [b[0], b[1]], BRICK_EDGE, [p[0], p[1]])
+            });
         }
         None
     }
@@ -510,7 +513,7 @@ const COLUMN_REACH: i64 = 6;
 
 /// The surface never rises more than this over [`BASE_Z`]: the octaves' amplitudes times the
 /// value noise's largest magnitude, 32768, shifted down by [`SHIFT`].
-const MAX_RISE: i64 = ((AMPLITUDE[0] + AMPLITUDE[1] + AMPLITUDE[2]) * 32768) >> SHIFT;
+pub const MAX_RISE: i64 = ((AMPLITUDE[0] + AMPLITUDE[1] + AMPLITUDE[2]) * 32768) >> SHIFT;
 /// The surface never falls more than this under [`BASE_Z`]: the value noise is at least
 /// -32768, so the octaves' sum is at least the amplitudes times -32768, and the arithmetic
 /// shift rounds toward minus infinity.
@@ -647,6 +650,7 @@ impl WorldSource for OutdoorSource {
     /// less, so no viewer outside sees one (ADR-0028: an interior left out is sealed). The rule
     /// is not read: a column's half count is the same under both readings.
     fn coarse_chunk(&self, at: ClipCoord, _rule: MipRule, out: &mut Chunk) -> ClipFill {
+        profiling::scope!("source: hills clip chunk");
         if self.rock_bound(at) {
             return ClipFill::Uniform(ROCK);
         }
@@ -718,14 +722,42 @@ impl WorldSource for OutdoorSource {
     }
 
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+        profiling::scope!("source: hills chunk");
         let base = coord.min_voxel().0;
         let edge = CHUNK_EDGE as usize;
         let mut cols = vec![0i32; edge * edge];
-        for y in 0..edge {
-            for x in 0..edge {
-                cols[x + edge * y] = self.height(base[0] + x as i32, base[1] + y as i32);
+        {
+            profiling::scope!("hills: column heights");
+            for y in 0..edge {
+                for x in 0..edge {
+                    cols[x + edge * y] = self.height(base[0] + x as i32, base[1] + y as i32);
+                }
             }
         }
+        // The chunk's class names the brick loop's scope: over every column, under every
+        // column's cave line, or the rest.
+        let (min_h, max_h) = cols
+            .iter()
+            .fold((i32::MAX, i32::MIN), |(a, c), &h| (a.min(h), c.max(h)));
+        let top = base[2] + CHUNK_EDGE - 1;
+        if base[2] > max_h {
+            profiling::scope!("hills: sky bricks");
+            self.chunk_bricks(base, &cols, out);
+        } else if top < min_h - CAVE_DEPTH {
+            profiling::scope!("hills: deep bricks");
+            self.chunk_bricks(base, &cols, out);
+        } else {
+            profiling::scope!("hills: surface bricks");
+            self.chunk_bricks(base, &cols, out);
+        }
+    }
+}
+
+impl OutdoorSource {
+    /// The bricks of the chunk with minimum voxel `base`, its column heights in `cols` (x
+    /// fastest).
+    fn chunk_bricks(&self, base: [i32; 3], cols: &[i32], out: &mut Chunk) {
+        let edge = CHUNK_EDGE as usize;
         for slot in 0..CHUNK_BRICKS {
             let s = brick_of_slot(slot);
             let mut heights = [0i32; 64];
@@ -763,7 +795,7 @@ mod tests {
             if !near && b[2] > max_h {
                 return Some(AIR);
             }
-            if !near && hi[2] < min_h - SOIL_DEPTH && hi[2] >= min_h - CAVE_DEPTH {
+            if !near && hi[2] < min_h - SOIL_DEPTH && b[2] >= max_h - CAVE_DEPTH {
                 return Some(ROCK);
             }
             let deep = !near && hi[2] < min_h - CAVE_DEPTH;

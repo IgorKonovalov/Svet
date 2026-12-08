@@ -12,7 +12,7 @@
 //! (`flythrough::outdoor`) under a sky whose time of day the run's clock keeps
 //! (`flythrough::daylight`): `--spawn`, `--time`, `--day-length`, `--sky`; it does not take
 //! `--level`, `--castle`, `--vault`, `--room` or a rig. `--source ruins` streams the ruins demo
-//! world (the `ruins` crate: a canyon of terraced cliffs with lakes) under the same sky,
+//! world (the `ruins` crate: a canyon carved by erosion, with lakes) under the same sky,
 //! started at its `lake` shot; it takes what the outdoor hills refuse less `--spawn`. The
 //! menu's `source` entry switches it in process,
 //! through `cave`, `level`, `showcase`, `outdoor` and `ruins`, each with its own start settings. The
@@ -212,8 +212,8 @@
 //! world's hash; `--replay` rebuilds a saved session's world by re-simulating its inputs before the
 //! first frame and prints the same hash. Everything the session changes is in the log: digs,
 //! fills, the bench, the stamps (the save's header carries the room's content, ADR-0014) and
-//! the collapse's drops and removals. Only the autopilot's carve (streaming only) applies to the
-//! world directly. `--vault` combines with both, but the room placed at generation is not an
+//! the collapse's drops and removals. The autopilot's carve (streaming only) goes through the
+//! server too and prints whether its op is in the server's log. `--vault` combines with both, but the room placed at generation is not an
 //! op and the save does not record it: a session saved with `--vault` replays to its world
 //! with `--replay PATH --vault`.
 //!
@@ -308,6 +308,7 @@ use svet_world::stream::Residency;
 
 mod color;
 pub mod flags;
+mod flight;
 mod light;
 mod loading;
 mod model;
@@ -322,6 +323,7 @@ pub mod table;
 pub use flags::{
     GONE_SINCE_0057, GONE_SINCE_0102, gone_since_0057, gone_since_0102, help, lighting_flags,
 };
+pub(crate) use flight::FlightArgs;
 pub(crate) use light::beacon_share_draw;
 pub use light::{DEFAULT_LAMP_KELVIN, LampColor};
 pub(crate) use loading::LoadingArgs;
@@ -465,6 +467,8 @@ pub struct LookArgs {
     pub(crate) color: color::ColorArgs,
     /// The bloom's flags (`settings::BloomArgs`), the profile's by default.
     pub(crate) bloom: settings::BloomArgs,
+    /// `--aerial`: the aerial perspective, the profile's by default.
+    pub(crate) aerial: bool,
 }
 
 /// The light store's and the live queue's flags.
@@ -488,7 +492,7 @@ pub struct BakeArgs {
     pub(crate) near: i32,
     /// `--full-first off|N`: the live queue's full-first radius after the pre-roll
     /// (`svet_render::bake::BakeQueue::full_first`); `None` follows `--near`. The menu's `full-first`
-    /// toggles it between `off` and `2`.
+    /// toggles it between `off` and `--near`'s default.
     pub(crate) full_first: Option<Option<i32>>,
     /// `--missing-light black|neighbor|parent|chain`: what a cube face with no baked value
     /// reads (ADR-0053); the menu's `missing light` cycles it.
@@ -791,6 +795,8 @@ pub struct Args {
     pub(crate) look: LookArgs,
     pub(crate) bake: BakeArgs,
     pub(crate) loading: LoadingArgs,
+    /// `--flight-trace` and `--exit-after` (`run::flight_trace`).
+    pub(crate) flight: FlightArgs,
 }
 
 /// The internal scale by default (`--internal-scale`): 1.5, so the fly-through starts in our
@@ -896,12 +902,24 @@ impl Args {
         if let Some(p) = self.outdoor.exposure_highlight {
             a.highlight_percentile = p;
         }
+        if let Some(k) = self.outdoor.exposure_strength {
+            a.strength = k;
+        }
         a
     }
 
     /// A sky is set: `--sky`, else on under an open sky (the outdoor hills and the ruins).
     pub(crate) fn sky_on(&self) -> bool {
         self.outdoor.sky.unwrap_or(self.mode.open_sky())
+    }
+
+    /// The streamer's priority footprint: the near chunks (`--near`) dilated by the light
+    /// radius (ADR-0104), loaded before the rest of the full ball at start and in flight.
+    pub(crate) fn footprint(&self) -> svet_world::stream::Footprint {
+        svet_world::stream::Footprint {
+            half: self.bake.near,
+            reach: self.light.radius(),
+        }
     }
 
     /// The live queue's full-first radius: `--full-first`, else `--near`'s.
@@ -961,6 +979,7 @@ impl Args {
         m.sky = self.sky_on();
         m.clock = self.outdoor.clock;
         m.leaf_shadow = self.outdoor.leaf_shadow;
+        m.media = self.media();
         self.color_modes(&mut m);
         m.dump_black = self.outdoor.dump_black;
         m.vines = self.mode.is_outdoor() && self.outdoor.vines;
@@ -1085,6 +1104,8 @@ impl Args {
             key_cap: self.outdoor.key_cap,
             sky_down_skip: self.outdoor.sky_down_skip,
             key_cover: self.outdoor.key_cover,
+            no_record_sky: self.outdoor.no_record_sky,
+            no_record_hold: self.outdoor.no_record_hold,
             ..crate::default_lighting()
         })
     }

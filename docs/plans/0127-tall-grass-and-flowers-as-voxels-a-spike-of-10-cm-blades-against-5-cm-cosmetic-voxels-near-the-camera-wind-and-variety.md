@@ -1,9 +1,10 @@
 # 0127: Tall grass and flowers as voxels: a spike of 10 cm blades against 5 cm cosmetic voxels near the camera, then wind with a direction and noise, variety, and the rich leaf and strand forms
 
-> **Status:** approved (owner, 2026-12-03, backlog review Q1 (a): on the look track where the
-> tall-grass plan stood; Q2 and Q3 answered, see "Owner's answers 2026-12-03" below). Drafted
-> 2026-12-03 by the backlog review. Phases 3 to 7 are provisional: the architect rewrites them,
-> and writes the ADR the pick needs, after the Phase 2 window.
+> **Status:** approved (owner, 2026-12-03)
+> **Approval:** backlog review Q1 (a): on the look track where the tall-grass plan stood; Q2
+> and Q3 answered, see "Owner's answers 2026-12-03" below. Drafted 2026-12-03 by the backlog
+> review. Phases 3 to 7 are provisional: the architect rewrites them, and writes the ADR the
+> pick needs, after the Phase 2 window.
 > **Created:** 2026-12-03, from the backlog's "Tall grass, wind and variety" and "Finer than 10
 > cm where it shows" (owner, 2026-11-29, 2026-12-01 and 2026-12-03), and Plan 0115's Phase 6
 > (the rich forms `Leaf` and `Hang`, moved here by the owner on 2026-12-01).
@@ -14,7 +15,7 @@
 > and ADR-0100 (the decoration pass and its halo), ADR-0101 (regions and the planted mix),
 > ADR-0076 (the light rules: rest, fades), ADR-0063 (the detail layer of Plan 0081, whose
 > drawn blades are dropped). An ADR is owed at the Phase 2 verdict (see Decision).
-> **Replaces:** [Plan 0081](0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md),
+> **Replaces:** [Plan 0081](done/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md),
 > dropped by the owner on 2026-12-03 (its drawn blades looked bad and were cut at every edge).
 > Its readings stay in `docs/plans/logs/0081.md` at the local tag `archive/plan-0081`
 > (`8e8198f4`; the branch was deleted 2026-12-03, backlog review Q6 (a)); Phase 1 reads them

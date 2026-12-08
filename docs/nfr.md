@@ -41,7 +41,7 @@ fly-through's exit `frames:` line (`flythrough --headless --source outdoor|cave 
 
 | Floor line | ms | RTX 3080 Laptop (dev reference) | RADV RENOIR (below the floor's class; Portable where said) |
 |---|---|---|---|
-| Streaming, upload, light extraction (CPU and copies) | 1.0 | p50 met 0.038 ms, p99 missed 22.5-32.9 ms (d20bf31); `update + poll + sync` p99 at most 16.6 ms on the tester's cave bench: met 12.0 ms (0ba10948) | not read against the line; the cave bench 13.9 ms at Portable (c3f71262) |
+| Streaming, upload, light extraction (CPU and copies) | 1.0 | p50 met 0.038 ms, p99 missed 22.5-32.9 ms (d20bf31); `update + poll + sync` p99 at most 16.6 ms on the tester's cave bench: met 12.0 ms (0ba10948); unmoved by Plan 0129, within the spread (fbb33f12, loaded) | not read against the line; the cave bench 13.9 ms at Portable (c3f71262) |
 | Primary rays (DDA, full detail + LOD) | 3.0 | met, inside a 6.7 ms forest frame (f8cbcb2d) | missed 10.7-21.9 ms outdoors (f8cbcb2d) |
 | Lighting (direct, the list lights' shadow rays, the baked read) | 4.0 | met 3.0-3.4 ms, the forest at 15:00 (b46cb3eb, loaded) | missed 17.4 ms forest, 5.1 under the disc penumbra (91003891); hills met 1.6-2.1 ms (2026-11-23, the readings file) |
 | Denoise (temporal + spatial) | 2.0 | missed 3.1-3.3 ms at the full lighting tier (03b00ab); the default half tier: the readings file | not read against the line |
@@ -101,7 +101,7 @@ per profile".
 | | Budget | Standing |
 |---|---|---|
 | World in VRAM at the full-detail radius (about 100 m) plus LOD to about 1 km: live bytes against the reserved budget | 3 GB | met: 0.30 GB live on the hills, 0.47 GB in the cave at full residency, `r_full` 16 (a68f2659, 356b32a1) |
-| World in RAM (resident chunks, edit persistence for paged-out chunks) | 4 GB | met: resident chunks 0.44 GB, process peak 0.97-1.01 GB (8440aa9); 1.24-1.33 GB with the castle (1474e59) |
+| World in RAM (resident chunks, edit persistence for paged-out chunks) | 4 GB | met: resident chunks 0.44 GB, process peak 0.97-1.01 GB (8440aa9); 1.24-1.33 GB with the castle (1474e59); the outdoor hills with the keep (ADR-0111) 454 MiB kept, peak 2.57 GB against 1.70 without (3660be52, loaded) |
 | Everything else in VRAM (frame targets, history, entities, upscaler) | 1.5 GB | met: 531 MB of frame targets at 1920 x 1080 (a68f2659); the baked store 11.0-13.6 MB (b46cb3eb); the column map 10.7 MB (arithmetic) |
 
 Read by the fly-through's `frame targets`, `mirror` and `store` lines, `world_budget --chunks
@@ -114,7 +114,8 @@ mirror's slot images under `--mirror-pack workers` (capped at 64 MiB, 103e6715),
 colour rows (64 B a row up to the highest id set, 16 KiB for 256 materials; arithmetic, Plan
 0112), the decoration pass's
 mirror +13.5 % on the hills at the default residency (290.5 to 329.7 MiB, f3bd8fe3), the grown item
-tables 3.1 MB under `--woods first` and 53.9 MB under `sizes` and `biomes` (73677f10). Every reading is
+tables 3.1 MB under `--woods first` and 53.9 MB under `sizes` and `biomes` (73677f10), the change
+feed's index 7.34 MiB at `--stream 16,24` (68336a57). Every reading is
 in [`docs/nfr/03-memory.md`](nfr/03-memory.md). No open miss.
 
 ## 4. Edits
@@ -122,8 +123,8 @@ in [`docs/nfr/03-memory.md`](nfr/03-memory.md). No open miss.
 Every reading, with its machine, bench and commit, is in [`docs/nfr/04-edits.md`](nfr/04-edits.md).
 
 - **Cost:** 100 sphere carves of radius 1 m (4169 voxels each at 10 cm) in one frame at most
-  2.0 ms of CPU on the dev reference, result counting and dirty marking included: **met**
-  0.99-1.00 ms (8dad5ca; `cargo bench -p svet-world --bench edits`, the fly-through's `--bench
+  2.0 ms of CPU on the dev reference, result counting and the change feed included: **met**
+  0.86 ms (85493243, the feed in place of the dirty set), 0.99-1.00 ms before (8dad5ca; `cargo bench -p svet-world --bench edits`, the fly-through's `--bench
   1`). Their upload (up to about 6400 bricks, 6.4 MB) fits in §2's streaming line. No baseline
   reading.
 - **Results** are returned synchronously with the edit, per material, exact.
@@ -165,8 +166,16 @@ No open miss.
   pointers and issues uploads. Its share is §2's streaming line.
 - Moving the focus at 10 m/s keeps the full-detail radius resident: a chunk entering the radius
   is resident within 500 ms at the p95 (the max is a reading). **Met**: p95 212-213 ms, max
-  303-321 in the cave (ef0b55c); p95 125 ms RTX and 233 RENOIR on the hills (a68f2659). Read by
+  303-321 in the cave (ef0b55c); p95 125 ms RTX and 233 RENOIR on the hills (a68f2659); p95
+  89 ms, max 130, at `--glide 100` over the hills with the keep (3660be52, RTX box, hot). Read by
   `flythrough --autopilot --headless --seed 1`'s exit lines.
+- **Proposed (Plan 0135's close, taken on the recommendation, orchestrator, 2026-12-06):** at
+  30 m/s the full-detail radius holds the same way (p95 under 500 ms) and the LOD shell is a
+  reading until Plan 0033's far field draws the distance. **Headless met, windowed miss on the
+  shell**: `--glide 300` p95 94-114 ms with the full ball and the shell held by 30 s
+  (3660be52, RTX box, hot); the owner's window left the shell at 18 032 of 40 700 chunks at
+  41 s (`docs/backlog.md`, "Fast flight outruns generation at 30 m/s"). The baseline CPU is
+  unread.
 - Generation throughput: a reading, 1.25e8 voxels per second per thread in the cave (8440aa9;
   `world_budget --chunks 20,20,8`).
 - An edited chunk that is evicted and reloaded reproduces the edit: **asserted** by
@@ -214,6 +223,8 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   every cold start, 12.4 to 37.3 s (e6bba08b; `flythrough --headless --frames 8`, the `first
   frame after` line). The table, the in-view wait after the first frame and the cold starts:
   [the readings file](nfr/07-startup-and-build.md#time-to-the-first-frame-and-the-in-view-wait-after-it-by-the-pre-rolls-default-plan-0108-phase-4-2026-11-27).
+  Since Plan 0124 Phase 7 (near 1, the reach streamed first): the grown forest's fast starts
+  1.8 to 2.0 s to the first frame on the RTX, loaded (f5655dd8; [the readings file](nfr/07-startup-and-build.md#the-near-set-at-chebyshev-1-and-the-reach-streamed-first-plan-0124-the-defaults-since-its-phase-7)).
 - **The grown items' build** (Plan 0122): every `--woods sizes` variant in 3.38 s on 4 threads,
   over the 3 s first-frame line on its own: **a loaded miss** under `sizes` and `biomes`; the
   default `first` builds in 72 ms ([the readings file](nfr/07-startup-and-build.md#the-grown-items-build-at-load-plan-0122)).
@@ -252,21 +263,13 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   CI's walls, **accepted by the owner 2026-11-13**: Linux 15 min 6 s, Windows 18 min 47 s warm
   (393ed45).
 - **The weekly soak** (owner, 2026-12-01: off CI, since a hosted 4-vCPU runner could not finish
-  it): once a week, on the dev reference, from the main checkout at main's tip, no other lane's
-  GPU work in the way. Build outside the lock, then run under it:
+  it): `scripts/soak-night.sh` runs the soak tier of main's tip on the dev reference, in a
+  worktree of its own, under the perf lock and a memory cap (its header has the steps and the
+  knobs). A systemd user timer starts it on Sundays at 03:00 on AC power; it runs by hand the
+  same way.
 
-  ```
-  scripts/build-guests.sh
-  cargo nextest run --workspace --profile soak --run-ignored only --no-run
-  mkdir -p live/soak
-  flock /home/igor/Work/voxel-engine/.git/svet-perf.lock systemd-run --user --scope --quiet \
-    -p MemoryMax=16G -p MemorySwapMax=2G -- env SVET_REQUIRE_SOFTWARE_ADAPTER=1 \
-    cargo nextest run --workspace --profile soak --run-ignored only --no-fail-fast \
-    --status-level pass 2>&1 | tee "live/soak/$(date +%F)-$(git rev-parse --short HEAD).log"
-  node scripts/test-times.mjs "live/soak/<that log>"
-  ```
-
-  The log stays under the main checkout's untracked `live/soak/`, one file a run; each run's
+  The log, the `test-times.mjs` ranking and a one-line `summary.txt` go to
+  `~/Work/svet-soak-logs`, one log a run; each run's
   reading (date, commit, tests run, passed and failed by name, the wall, the load at the lock
   and at the end, the tests `test-times.mjs` names) goes to
   [the readings file](nfr/07-startup-and-build.md#the-weekly-soak-on-the-dev-box) under its date.

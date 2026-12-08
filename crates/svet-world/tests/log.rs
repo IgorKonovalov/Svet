@@ -570,13 +570,15 @@ fn a_boundary_entry_is_13_bytes_and_round_trips() {
 
 #[test]
 fn replay_skips_boundaries() {
-    let direct = solid3_world();
+    let (mut direct_writer, _residency) = solid3_world().into_writer();
+    let direct = std::sync::Arc::clone(direct_writer.world());
     let expected: Vec<_> = [sphere_carve(), box_fill(), capsule_replace()]
         .iter()
-        .map(|op| direct.apply(op))
+        .map(|op| direct_writer.apply(op))
         .collect();
-    let world = solid3_world();
-    let results = world.replay(&log_with_boundary(), &PrefabRegistry::new());
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let results = writer.replay(&log_with_boundary(), &PrefabRegistry::new());
     let results: Vec<_> = results
         .into_iter()
         .map(|r| r.map(|r| r.edit_result()))
@@ -797,29 +799,33 @@ fn a_format_1_file_still_decodes() {
 #[test]
 fn replay_resolves_stamps_in_the_table() {
     let (f, id) = vault_file();
-    let direct = solid3_world();
+    let (mut direct_writer, _residency) = solid3_world().into_writer();
+    let direct = std::sync::Arc::clone(direct_writer.world());
     let vault = Prefab::vault(16, 4);
     let expected = [
-        direct.apply(&sphere_carve()),
-        direct.stamp(
+        direct_writer.apply(&sphere_carve()),
+        direct_writer.stamp(
             &vault,
             VoxelCoord([32, -32, 7]),
             Rot::from_index(5).unwrap(),
         ),
     ];
-    let world = solid3_world();
-    let results = world.replay(&f.ops, &f.prefabs);
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let results = writer.replay(&f.ops, &f.prefabs);
     assert_eq!(results.len(), 2);
     for (r, e) in results.iter().zip(&expected) {
         assert_eq!(&r.clone().map(|r| r.edit_result()), e);
     }
     assert_eq!(world_hash(&world), world_hash(&direct));
 
-    let bare = solid3_world();
-    let results = bare.replay(&f.ops, &PrefabRegistry::new());
+    let (mut bare_writer, _residency) = solid3_world().into_writer();
+    let bare = std::sync::Arc::clone(bare_writer.world());
+    let results = bare_writer.replay(&f.ops, &PrefabRegistry::new());
     assert_eq!(results[1], Err(EditError::UnknownPrefab(id)));
-    let only_carve = solid3_world();
-    only_carve.apply(&sphere_carve()).unwrap();
+    let (mut only_carve_writer, _residency) = solid3_world().into_writer();
+    let only_carve = std::sync::Arc::clone(only_carve_writer.world());
+    only_carve_writer.apply(&sphere_carve()).unwrap();
     assert_eq!(world_hash(&bare), world_hash(&only_carve));
 }
 
@@ -887,16 +893,18 @@ fn replay_applies_in_seq_order_and_matches_direct_apply() {
         ),
         EditOp::sphere(center_of_voxel([10000, 0, 0]), FIXED_ONE, Mode::Carve),
     ];
-    let direct = solid3_world();
-    let expected: Vec<_> = ops.iter().map(|op| direct.apply(op)).collect();
+    let (mut direct_writer, _residency) = solid3_world().into_writer();
+    let direct = std::sync::Arc::clone(direct_writer.world());
+    let expected: Vec<_> = ops.iter().map(|op| direct_writer.apply(op)).collect();
 
     let mut log = OpLog::new();
     for op in ops {
         log.push(0, op);
     }
     let decoded = OpLog::decode(&log.encode()).unwrap();
-    let world = solid3_world();
-    let results: Vec<_> = world
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let results: Vec<_> = writer
         .replay(&decoded, &PrefabRegistry::new())
         .into_iter()
         .map(|r| r.map(|r| r.edit_result()))
@@ -927,8 +935,9 @@ fn a_format_2_save_still_replays() {
         "the masked prefab's id"
     );
     let replay = |f: &LogFile| {
-        let w = solid3_world();
-        for r in w.replay(&f.ops, &f.prefabs) {
+        let (mut w_writer, _residency) = solid3_world().into_writer();
+        let w = std::sync::Arc::clone(w_writer.world());
+        for r in w_writer.replay(&f.ops, &f.prefabs) {
             r.expect("each op applies");
         }
         w.voxel_hash()

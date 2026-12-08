@@ -156,13 +156,14 @@ fn the_surface_course_hashes_to_the_pinned_constant() {
     let mut h = Fnv1a::default();
     let mut per_fixture = Vec::new();
     for (name, make, start) in starts {
-        let world = make();
+        let (mut writer, _residency) = make().into_writer();
+        let world = std::sync::Arc::clone(writer.world());
         let mut st = SurfaceState::new(Fixed3(start), [0, 0, 256], [256, 0, 0]);
         let mut one = Fnv1a::default();
         for t in 1..=600u32 {
             if t == 300 {
                 let under = [0, 1, 2].map(|k| st.center.0[k] - st.normal[k]);
-                world
+                writer
                     .apply(&EditOp::sphere(Fixed3(under), 768, Mode::Carve))
                     .expect("the carve applies");
             }

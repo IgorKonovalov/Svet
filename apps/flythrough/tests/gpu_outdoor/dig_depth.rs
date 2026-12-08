@@ -122,7 +122,7 @@ mod dig_depth {
             let t = rig.world.raycast(Fixed3(origin), dir, reach).ok().flatten().map_or(reach, |h| h.t);
             let end = Fixed3([0, 1, 2].map(|k| origin[k] + dir[k] * t / FIXED_ONE));
             let r = rig
-                .world
+                .writer
                 .apply(&EditOp::capsule(Fixed3(origin), end, radius * FIXED_ONE, Mode::Carve))
                 .expect("the dig is resident");
             let (lo, hi) = r.aabb?;
@@ -412,7 +412,7 @@ mod dig_depth {
             excess: f64,
             excess95: f64,
             ln: u64,
-            sources: [u64; 7],
+            sources: [u64; support::defects::SOURCE_WORDS],
             cast: u64,
             table: [u64; 3],
             sky: f64,
@@ -451,7 +451,7 @@ mod dig_depth {
                     continue;
                 }
                 r.ln += 1;
-                r.sources[usize::from(f.source[g]).min(6)] += 1;
+                r.sources[support::defects::source_slot(f.source[g])] += 1;
                 r.cast += u64::from(f.cast[g]);
                 r.table[usize::from(f.table[g]).min(2)] += 1;
                 r.sky += f64::from(f.pair[g][0]);

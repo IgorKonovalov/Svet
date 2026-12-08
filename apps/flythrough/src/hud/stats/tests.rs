@@ -296,14 +296,16 @@ fn the_camera_row_closes_on_the_eye() {
     );
 }
 
-/// The pressure row follows the mirror row when there is a reading: yellow past 0.9, and
-/// with the full radius while streaming.
+/// The pressure row follows the mirror row when there is a reading: yellow past 0.9, its two
+/// terms apart (a bounded level's records read full while its pool does not), and with the
+/// full radius while streaming.
 #[test]
 fn a_pressure_reading_adds_its_row() {
     let (mut out, mut colors) = (String::new(), Vec::new());
     let mut s = HudStats::fixed();
     s.pressure = Some(Pressure {
         pressure: 0.921_875,
+        terms: [0.921_875, 0.5],
         budget_bytes: 3 << 30,
         r_full: Some([15, 16]),
     });
@@ -312,18 +314,22 @@ fn a_pressure_reading_adds_its_row() {
     assert_eq!(lines.len(), 13);
     assert_eq!(
         lines[5],
-        "mirror pressure 0.922 of 3221225472 B, r_full 15 of 16"
+        "mirror pressure 0.922 (units 0.922, records 0.500) of 3221225472 B, r_full 15 of 16"
     );
     assert_eq!(colors[5], HudColor::Yellow);
     s.pressure = Some(Pressure {
-        pressure: 0.25,
+        pressure: 1.0,
+        terms: [0.25, 1.0],
         budget_bytes: 1 << 20,
         r_full: None,
     });
     s.write_rows(&mut out, &mut colors);
     let lines: Vec<&str> = out.lines().collect();
-    assert_eq!(lines[5], "mirror pressure 0.250 of 1048576 B");
-    assert_eq!(colors[5], HudColor::White);
+    assert_eq!(
+        lines[5],
+        "mirror pressure 1.000 (units 0.250, records 1.000) of 1048576 B"
+    );
+    assert_eq!(colors[5], HudColor::Yellow);
 }
 
 /// The golden's fixture: twelve rows, the frame and upload rows yellow, the rest white.
@@ -500,6 +506,7 @@ fn the_exposure_row_names_the_mode_and_the_scene() {
         floor_share: None,
         lift: None,
         highlight: None,
+        strength: None,
     });
     s.write_rows(&mut out, &mut colors);
     let lines: Vec<&str> = out.lines().collect();
@@ -515,6 +522,7 @@ fn the_exposure_row_names_the_mode_and_the_scene() {
         floor_share: None,
         lift: None,
         highlight: None,
+        strength: None,
     });
     s.write_rows(&mut out, &mut colors);
     assert_eq!(

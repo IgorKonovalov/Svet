@@ -321,40 +321,42 @@ fn hill_roots_never_float() {
 }
 
 /// The chunk hashes of the 4 x 4 x 2 block over the forest spawn under the grown form's
-/// first woods, pinned at the stack base (07ef8cba): Plan 0116's grown planting.
+/// first woods, pinned at the stack base (07ef8cba) and again for the caverns of Plan 0135
+/// Phase 2's rock-band fix, which moved no voxel over any column's cave line: Plan 0116's
+/// grown planting.
 const FIRST_WOODS: [([i32; 3], u64); 32] = [
-    ([-2, 8, 8], 0x9cba_6de1_cd06_0bed),
-    ([-2, 8, 9], 0xf5a3_cd42_8266_2a3d),
-    ([-2, 9, 8], 0x9b7c_be97_dd04_0ab3),
-    ([-2, 9, 9], 0x654b_e13f_5297_7ee7),
-    ([-2, 10, 8], 0xb4b7_6c21_29ee_0e4b),
+    ([-2, 8, 8], 0x62d3_a66e_2727_9e25),
+    ([-2, 8, 9], 0x22b5_6850_fc60_9a65),
+    ([-2, 9, 8], 0xaaaa_208f_52db_b703),
+    ([-2, 9, 9], 0x62d5_a3ab_dce9_48bf),
+    ([-2, 10, 8], 0x5713_27ab_1ace_3403),
     ([-2, 10, 9], 0xe1d7_c02a_d45d_fbad),
-    ([-2, 11, 8], 0x1e12_6ecf_6286_e05f),
+    ([-2, 11, 8], 0x275e_0cd7_9dd1_47bf),
     ([-2, 11, 9], 0x62a4_2687_1646_80c8),
     ([-1, 8, 8], 0xca79_ea2e_aa94_67fc),
     ([-1, 8, 9], 0x04ae_e790_f3a6_586b),
     ([-1, 9, 8], 0x2c07_c579_a079_bdd6),
     ([-1, 9, 9], 0xef39_6f0a_0a48_5fd5),
-    ([-1, 10, 8], 0x2a9d_5d2e_a5b4_483f),
+    ([-1, 10, 8], 0xb64c_699c_5dd7_4e36),
     ([-1, 10, 9], 0xe091_d7f7_2d2c_5360),
-    ([-1, 11, 8], 0xa08e_5dfd_4852_f86f),
+    ([-1, 11, 8], 0x78fb_5a7d_f187_6a67),
     ([-1, 11, 9], 0x4cf3_3b48_24e7_6a08),
     ([0, 8, 8], 0x7365_a441_4ff0_585d),
     ([0, 8, 9], 0x9490_37d2_b53c_d5ea),
     ([0, 9, 8], 0x8d95_8e9c_2f93_fe22),
     ([0, 9, 9], 0x2567_e766_9afb_bbc1),
-    ([0, 10, 8], 0xe9cf_1b96_dd49_da63),
+    ([0, 10, 8], 0xe610_ffb7_a084_ad0b),
     ([0, 10, 9], 0x1a6b_f56f_627d_8f7a),
-    ([0, 11, 8], 0x06ae_ec1e_5c14_6fa4),
-    ([0, 11, 9], 0xc155_3266_80cc_1585),
+    ([0, 11, 8], 0xe2b8_838c_6ce0_2b4c),
+    ([0, 11, 9], 0x6fe7_b193_4713_ae24),
     ([1, 8, 8], 0xf1ba_171d_79fd_5b8d),
     ([1, 8, 9], 0xe6ff_3bbf_0992_510f),
     ([1, 9, 8], 0x68d9_4ff9_5a51_621b),
     ([1, 9, 9], 0x5b6d_f1cf_9ac6_9a7c),
     ([1, 10, 8], 0xfb6b_7360_1cc7_30ba),
     ([1, 10, 9], 0xb53d_3f06_f657_ec46),
-    ([1, 11, 8], 0x1df2_f672_fefd_f29c),
-    ([1, 11, 9], 0x5ceb_f542_edb0_8b40),
+    ([1, 11, 8], 0x823d_91f9_86a5_9595),
+    ([1, 11, 9], 0x6df3_3b66_0a67_1061),
 ];
 
 /// `--woods first` is Plan 0116's grown planting byte for byte: every chunk of the block
@@ -1843,7 +1845,7 @@ mod reading {
     /// A core column of the region kind `kind` nearest the forest spawn on seed 1's map: the
     /// first column on rings of 32 voxels about its nearest site whose sample is the site's
     /// and lies at least the band from its border.
-    fn core_of(kind: flythrough::trees::biomes::Kind) -> [i32; 2] {
+    pub(crate) fn core_of(kind: flythrough::trees::biomes::Kind) -> [i32; 2] {
         use flythrough::trees::biomes::{BAND, nearest_site, regions};
         let map = regions(1);
         let site = nearest_site(&map, kind, flythrough::outdoor::FOREST).expect("a site");
@@ -1941,6 +1943,9 @@ mod reading {
         }
     }
 }
+
+#[path = "planted/parts.rs"]
+mod parts;
 
 /// The material of world voxel `v` in `chunk` (which holds it).
 fn at(chunk: &Chunk, v: [i32; 3]) -> MaterialId {

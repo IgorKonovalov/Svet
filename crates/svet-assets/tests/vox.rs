@@ -588,12 +588,14 @@ fn a_translucent_row_maps_and_stamps_like_any_other() {
     assert_eq!(p.get([0, 0, 0]), Some(glass));
     assert_eq!(p.get([2, 0, 0]), Some(rock));
 
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
         &UniformSource(AIR),
         &table,
-    );
-    let r = world
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let r = writer
         .stamp(&p, VoxelCoord([10, 10, 10]), Rot::IDENTITY)
         .unwrap();
     assert_eq!(r.changed_from, vec![(AIR, 2)], "two cells leave air");

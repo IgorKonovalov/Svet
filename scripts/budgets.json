@@ -1,0 +1,25 @@
+{
+  "_about": "Knob caps read by scripts/check-budgets.mjs, set at the 2026-12-04 counts; line growth is read weekly with scripts/loc.mjs, not capped. A raise lifts cap and adds \"raised\": \"<date> <reason>, <who>\"; see the script header.",
+  "budgets": {
+    "flythrough flags": {
+      "base": 212,
+      "cap": 219,
+      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05; plus the auto exposure strength chore (2026-12-05), summed at its merge, recommended, owner confirmed 2026-12-05; plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review, 2026-12-05), summed at the merge, recommended, owner confirmed 2026-12-05"
+    },
+    "render settings rows": {
+      "base": 99,
+      "cap": 102,
+      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner; plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review, 2026-12-05), summed at the merge, recommended, owner confirmed 2026-12-05"
+    },
+    "Lighting fields": {
+      "base": 40,
+      "cap": 42,
+      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+    },
+    "AutoExposure fields": {
+      "base": 17,
+      "cap": 18,
+      "raised": "2026-12-05 the auto exposure strength chore (AutoExposure::strength), recommended, owner confirmed 2026-12-05"
+    }
+  }
+}

@@ -118,15 +118,17 @@ fn the_queue_settles_to_a_direct_bake_after_a_turn() {
 }
 
 /// Six chunks in a row, a rock block in each and the camera in chunk 2 looking along +x, coarse
-/// off: the jobs open by squared chunk distance from the camera's chunk, ties by the view (the
-/// chunk ahead first), so 2, 3, 1, 4, 0, 5. At the smallest slice no step's submit plans more
-/// than the step's cap but for the one entry (a round, 64 samples) that crosses it.
+/// off, the near ring at Chebyshev 2 (chunks 0 to 4): the jobs open by squared chunk distance
+/// from the camera's chunk, ties by the view (the chunk ahead first), so 2, 3, 1, 4, 0, 5. At
+/// the smallest slice no step's submit plans more than the step's cap but for the one entry (a
+/// round, 64 samples) that crosses it.
 #[test]
 fn the_queue_runs_near_first_and_within_its_samples() {
     let Some(mut q) = rig(
         row(&[0, 1, 2, 3, 4, 5]),
         &Setup {
             slice_ms: 1e-6,
+            near: 2,
             ..Setup::at(ROW_EYE)
         },
     ) else {
@@ -173,12 +175,12 @@ fn three_orders() -> [svet_render::bake::QueueOrder; 3] {
 
 /// The row of [`row`] with the chunks `absent` taken out of the world before it is mirrored:
 /// no mirror, queue or store has seen them.
-fn row_without(rocks: &[i64], absent: &[i32]) -> svet_world::World {
-    let world = row(rocks);
+fn row_without(rocks: &[i64], absent: &[i32]) -> svet_world::WorldWriter {
+    let writer = row(rocks);
     for &x in absent {
-        world.store().remove(ChunkCoord([x, 0, 0]));
+        writer.world().store().remove(ChunkCoord([x, 0, 0]));
     }
-    world
+    writer
 }
 
 impl Q {
@@ -188,6 +190,7 @@ impl Q {
         let source = row(&[i64::from(x)]);
         let c = ChunkCoord([x, 0, 0]);
         let chunk = source
+            .world()
             .store()
             .remove(c)
             .expect("the source holds the chunk");
@@ -400,13 +403,23 @@ fn a_turn_resorts_the_queue() {
 /// coarse off, the smallest slice (a step draws the cap's floor, 16 384 samples, and an opening
 /// admits jobs while under two caps are left), the camera in chunk 0 looking +x.
 fn cubes_rig() -> Option<Q> {
-    let world = world_of([8, 1, 1], AIR);
+    let (mut writer, _residency) = world_of([8, 1, 1], AIR).into_writer();
     for x in 0..8 {
-        fill(&world, [x * 64 + 24, 24, 24], [x * 64 + 32, 32, 31], ROCK);
-        fill(&world, [x * 64 + 24, 24, 31], [x * 64 + 32, 32, 32], ORE);
+        fill(
+            &mut writer,
+            [x * 64 + 24, 24, 24],
+            [x * 64 + 32, 32, 31],
+            ROCK,
+        );
+        fill(
+            &mut writer,
+            [x * 64 + 24, 24, 31],
+            [x * 64 + 32, 32, 32],
+            ORE,
+        );
     }
     rig(
-        world,
+        writer,
         &Setup {
             near: 0,
             slice_ms: 1e-6,
@@ -552,20 +565,20 @@ fn a_dig_is_never_withdrawn() {
 /// chunk lies out of the view cone at some step.
 #[test]
 fn the_edge_of_the_view_does_not_churn() {
-    let world = world_of([4, 4, 1], AIR);
+    let (mut writer, _residency) = world_of([4, 4, 1], AIR).into_writer();
     for x in 0..4 {
         for y in 0..4 {
             fill(
-                &world,
+                &mut writer,
                 [x * 64 + 16, y * 64 + 16, 16],
                 [x * 64 + 48, y * 64 + 48, 48],
                 ROCK,
             );
         }
     }
-    fill(&world, [20, 20, 48], [30, 30, 50], ORE);
+    fill(&mut writer, [20, 20, 48], [30, 30, 50], ORE);
     let Some(mut q) = rig(
-        world,
+        writer,
         &Setup {
             near: 0,
             slice_ms: 1e-6,
@@ -617,13 +630,18 @@ const STILL_ROCKS: [i32; 5] = [0, 1, 2, 6, 7];
 /// refinement is in the loop and chunk 6 holds its coarse block outside a job, and asserts that
 /// state.
 fn still_rig() -> Option<Q> {
-    let world = world_of([8, 1, 1], AIR);
+    let (mut writer, _residency) = world_of([8, 1, 1], AIR).into_writer();
     for x in STILL_ROCKS.map(i64::from) {
-        fill(&world, [x * 64 + 16, 16, 16], [x * 64 + 48, 48, 48], ROCK);
+        fill(
+            &mut writer,
+            [x * 64 + 16, 16, 16],
+            [x * 64 + 48, 48, 48],
+            ROCK,
+        );
     }
-    fill(&world, [140, 28, 48], [150, 36, 50], ORE);
+    fill(&mut writer, [140, 28, 48], [150, 36, 50], ORE);
     let mut q = rig(
-        world,
+        writer,
         &Setup {
             coarse: COARSE,
             near: 0,
@@ -764,14 +782,14 @@ fn images_are_unchanged_by_the_incremental_order() {
 
 /// The 5 x 5 x 5 world of [`images_are_unchanged_by_the_incremental_order`]: a floor, four
 /// pillars and an ore beam, and its eye.
-fn pillars() -> (svet_world::World, [f32; 3]) {
-    let world = world_of([5, 5, 5], AIR);
-    fill(&world, [0, 0, 0], [319, 319, 70], ROCK);
+fn pillars() -> (svet_world::WorldWriter, [f32; 3]) {
+    let (mut writer, _residency) = world_of([5, 5, 5], AIR).into_writer();
+    fill(&mut writer, [0, 0, 0], [319, 319, 70], ROCK);
     for (x, y) in [(60, 60), (60, 250), (250, 60), (250, 250)] {
-        fill(&world, [x, y, 71], [x + 12, y + 12, 260], ROCK);
+        fill(&mut writer, [x, y, 71], [x + 12, y + 12, 260], ROCK);
     }
-    fill(&world, [60, 60, 200], [262, 72, 212], ORE);
-    (world, [160.5, 160.5, 140.5])
+    fill(&mut writer, [60, 60, 200], [262, 72, 212], ORE);
+    (writer, [160.5, 160.5, 140.5])
 }
 
 /// Frames a threaded drain may take: the render side's frames return while the bake thread
@@ -893,12 +911,17 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
 /// set.
 #[test]
 fn a_turn_onto_unbaked_chunks_drains_without_a_census_request() {
-    let world = world_of([16, 1, 1], AIR);
+    let (mut writer, _residency) = world_of([16, 1, 1], AIR).into_writer();
     for x in 0..16 {
-        fill(&world, [x * 64 + 16, 16, 16], [x * 64 + 32, 32, 32], ROCK);
+        fill(
+            &mut writer,
+            [x * 64 + 16, 16, 16],
+            [x * 64 + 32, 32, 32],
+            ROCK,
+        );
     }
     let Some(mut q) = rig(
-        world,
+        writer,
         &Setup {
             near: 0,
             slice_ms: 1e-6,
@@ -1112,12 +1135,12 @@ fn a_dig_jumps_every_open_job_and_withdraws_its_stale_one() {
 /// of an 8^3 cube each and a 64 x 64 x 8 slab in chunk 0 (the camera's), at 4096 samples a brick
 /// direction, no coarse pass, near 0, the smallest slice.
 fn dig_rig() -> Option<Q> {
-    let world = world_of([8, 6, 1], AIR);
+    let (mut writer, _residency) = world_of([8, 6, 1], AIR).into_writer();
     for x in 0..8i64 {
         for y in 0..6i64 {
             if (x, y) != (0, 0) {
                 fill(
-                    &world,
+                    &mut writer,
                     [x * 64 + 24, y * 64 + 24, 24],
                     [x * 64 + 32, y * 64 + 32, 32],
                     ROCK,
@@ -1125,9 +1148,9 @@ fn dig_rig() -> Option<Q> {
             }
         }
     }
-    fill(&world, [0, 0, 24], [64, 64, 32], ROCK);
+    fill(&mut writer, [0, 0, 24], [64, 64, 32], ROCK);
     rig(
-        world,
+        writer,
         &Setup {
             near: 0,
             slice_ms: 1e-6,
@@ -1278,10 +1301,10 @@ fn the_edits_frame_holds_the_dig_and_ring_1_lands_in_either_mode() {
 /// lower chunk reads `digs whole 1` (the lower chunk, which held no block).
 #[test]
 fn the_dig_line_counts_the_chunks_with_no_block_a_dig_reached() {
-    let world = world_of([1, 1, 2], AIR);
-    fill(&world, [0, 0, 0], [64, 64, 64], ROCK);
-    fill(&world, [0, 0, 64], [64, 64, 80], ROCK);
-    let Some(mut q) = rig(world, &Setup::at([32.5, 32.5, 100.5])) else {
+    let (mut writer, _residency) = world_of([1, 1, 2], AIR).into_writer();
+    fill(&mut writer, [0, 0, 0], [64, 64, 64], ROCK);
+    fill(&mut writer, [0, 0, 64], [64, 64, 80], ROCK);
+    let Some(mut q) = rig(writer, &Setup::at([32.5, 32.5, 100.5])) else {
         return;
     };
     q.settle();

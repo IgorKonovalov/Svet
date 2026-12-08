@@ -3,7 +3,9 @@
 
 use super::shadow::{ChunkNote, LightNote, MirrorRead, notes};
 use super::*;
-use svet_world::{AIR, EditOp, FIXED_ONE, Fixed3, Material, MaterialTable, Mode, UniformSource};
+use svet_world::{
+    AIR, EditOp, FIXED_ONE, Fixed3, Material, MaterialTable, Mode, UniformSource, WorldWriter,
+};
 
 /// Chunks along x; a rock slab fills z 0 ..= 7 across them.
 const CHUNKS: [i32; 3] = [3, 1, 1];
@@ -18,21 +20,23 @@ fn box_op(min: [i64; 3], max: [i64; 3], mode: Mode) -> EditOp {
 }
 
 /// The slab world `n` chunks along x.
-fn world_of(n: i32) -> World {
+fn world_of(n: i32) -> WorldWriter {
     let mut t = MaterialTable::new();
     let rock = t.push(Material::named("rock"));
-    let w = World::generate(
+    let (mut w_writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [n, 1, 1]),
         &UniformSource(AIR),
         &t,
-    );
+    )
+    .into_writer();
     // One box a chunk: an edit's extent is bounded.
     for x in 0..i64::from(n) {
         let max = [64 * x + 63, 63, i64::from(SLAB_TOP) - 1];
-        w.apply(&box_op([64 * x, 0, 0], max, Mode::Fill(rock)))
+        w_writer
+            .apply(&box_op([64 * x, 0, 0], max, Mode::Fill(rock)))
             .expect("resident");
     }
-    w
+    w_writer
 }
 
 /// The mirror as the render half would read it: every chunk of the world held full, its uploads
@@ -188,7 +192,9 @@ impl RenderHalf for Half {
 
 /// The bake half and its frame: the queue, the store, the shadow, and the recording half.
 struct Rig {
-    world: World,
+    world: Arc<World>,
+    /// The world's writer: the edits a test makes.
+    writer: WorldWriter,
     mirror: Mirror,
     shadow: Shadow,
     seen: Option<ChunkExtent>,
@@ -229,6 +235,12 @@ impl Default for RigView {
 }
 
 impl Rig {
+    /// Puts the rig on `writer`'s world: the reads take its world, the edits its writer.
+    fn set_world(&mut self, writer: WorldWriter) {
+        self.world = Arc::clone(writer.world());
+        self.writer = writer;
+    }
+
     fn new(cap: Option<usize>) -> Self {
         Self::sized(cap, CHUNKS[0], CHUNKS[0])
     }
@@ -268,8 +280,10 @@ impl Rig {
             landed_word: queue.landed_word,
             far_normal: queue.far_normal,
         };
+        let writer = world_of(size);
         Self {
-            world: world_of(size),
+            world: Arc::clone(writer.world()),
+            writer,
             mirror,
             shadow: Shadow::default(),
             seen: None,
@@ -369,7 +383,7 @@ impl Rig {
     /// An edit's box, mirrored and handed to the queue as the frame does.
     fn carve(&mut self, min: [i32; 3], max: [i32; 3]) {
         let r = self
-            .world
+            .writer
             .apply(&box_op(min.map(i64::from), max.map(i64::from), Mode::Carve))
             .expect("resident");
         let (lo, hi) = r.aabb.expect("voxels changed");

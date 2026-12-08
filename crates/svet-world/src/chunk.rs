@@ -1,18 +1,17 @@
-//! A chunk: 8 × 8 × 8 brick slots (64³ voxels) plus a dirty bit per slot (ADR-0002).
+//! A chunk: 8 × 8 × 8 brick slots (64³ voxels) (ADR-0002).
 //!
-//! The chunk is the unit of generation, upload and dirty tracking. It does not know its own
-//! coordinate; the store's key is the coordinate.
+//! The chunk is the unit of generation and upload. It does not know its own coordinate; the
+//! store's key is the coordinate. Which of its bricks changed is the change feed's to say
+//! ([`crate::World::changes`], ADR-0106), not the chunk's.
 
 use crate::brick::Brick;
 use crate::coords::CHUNK_BRICKS;
 use crate::material::{AIR, MaterialId};
 
-/// 8 × 8 × 8 brick slots (64³ voxels), a dirty bit per slot and a flag set by any edit.
+/// 8 × 8 × 8 brick slots (64³ voxels) and a flag set by any edit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chunk {
     bricks: [Brick; CHUNK_BRICKS],
-    /// Bit `s` set: slot `s` changed since the mirror last cleared it.
-    dirty: [u64; CHUNK_BRICKS / 64],
     /// Set by any edit that changed a voxel, never cleared: an evicted edited chunk is
     /// persisted instead of dropped (ADR-0003).
     edited: bool,
@@ -25,12 +24,10 @@ impl Default for Chunk {
 }
 
 impl Chunk {
-    /// A chunk of one material with every slot marked dirty, so a fresh chunk is uploaded
-    /// whole on the mirror's first sync.
+    /// A chunk of one material.
     pub fn uniform(m: MaterialId) -> Self {
         Self {
             bricks: std::array::from_fn(|_| Brick::Uniform(m)),
-            dirty: [u64::MAX; CHUNK_BRICKS / 64],
             edited: false,
         }
     }
@@ -45,44 +42,14 @@ impl Chunk {
         &self.bricks
     }
 
-    /// Replaces slot `slot` and marks it dirty.
+    /// Replaces slot `slot`.
     pub fn set_brick(&mut self, slot: usize, brick: Brick) {
         self.bricks[slot] = brick;
-        self.mark_dirty(slot);
     }
 
-    /// Writable access for edits; the caller marks the slot dirty if it changed anything.
+    /// Writable access for edits, which report the slots they changed to the change feed.
     pub(crate) fn brick_mut(&mut self, slot: usize) -> &mut Brick {
         &mut self.bricks[slot]
-    }
-
-    pub(crate) fn mark_dirty(&mut self, slot: usize) {
-        self.dirty[slot / 64] |= 1 << (slot % 64);
-    }
-
-    /// Whether slot `slot` changed since the mirror last cleared it.
-    pub fn is_dirty(&self, slot: usize) -> bool {
-        self.dirty[slot / 64] & (1 << (slot % 64)) != 0
-    }
-
-    /// Whether any slot is dirty.
-    pub fn any_dirty(&self) -> bool {
-        self.dirty.iter().any(|&w| w != 0)
-    }
-
-    /// Dirty slots in ascending order.
-    pub fn dirty_slots(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..CHUNK_BRICKS).filter(|&s| self.is_dirty(s))
-    }
-
-    /// Clears every dirty bit; the mirror calls it after copying the dirty slots out.
-    pub fn clear_dirty(&mut self) {
-        self.dirty = [0; CHUNK_BRICKS / 64];
-    }
-
-    /// Marks every slot dirty, so a chunk coming back into residency is uploaded whole.
-    pub(crate) fn mark_all_dirty(&mut self) {
-        self.dirty = [u64::MAX; CHUNK_BRICKS / 64];
     }
 
     /// Whether an edit has ever changed a voxel of this chunk.
