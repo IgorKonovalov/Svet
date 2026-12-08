@@ -248,7 +248,7 @@ impl Frame {
 | 1: `Frame::reload_shaders` | dev | done | code in wip `1aba1971`; closed `834dbef9` |
 | 2: the watcher and the band | dev | done | code in wip `a602d14c`; closed `ab172a39`; fix `0fb706b1` |
 | 3: the owner's window | human | done by reading (the owner's delegation, 2026-12-08) | committed with this row |
-| 4: readings, widening, docs | dev | done | committed with this row |
+| 4: readings, widening, docs | dev | done | `ab7461ce` |
 
 Readings and gate counts: `docs/plans/logs/0092.md`.
 
@@ -320,11 +320,23 @@ Readings and gate counts: `docs/plans/logs/0092.md`.
 
 ### Close triggers
 
-- **What shipped:**
-- **Public API changed:**
-- **Budget readings:**
-- **Gate at the tip:**
-- **Outstanding `human` phases:**
+- **What shipped:** `Frame::reload_shaders` (the frame passes, the hit pass and the composite's
+  FSR 2 variant rebuilt from overridden modules inside validation error scopes, the old kept on
+  an error); `flythrough --watch-shaders [DIR]` (a 250 ms mtime poll, the banner's reload words,
+  the red band, the Debug page's `shaders` row, `Enter` on it reloads); `--help` writes an
+  optional value as `[DIR]`.
+- **Public API changed:** `svet-render` root gains `ModuleOverrides`, `Reloaded`,
+  `SHADER_MODULES`, `ShaderError` and `Frame::reload_shaders` (`FRAME_PUB_FNS` 58 -> 59).
+- **Budget readings:** `nfr.md` section 7, "Shader reload": `Reloaded::ms` on `0fb706b1`, loaded
+  (1-minute load 9.5 to 19), RTX 3080 Laptop: composite 759, 703, 711 ms, light 26021, 26573,
+  26682 ms; Radeon iGPU (RADV): composite 446, 339, 241 ms, light 2398, 2329, 2297 ms. RTX light
+  reload of one source, fresh NVIDIA cache: 48657 ms first process, 29 ms the next. Dependencies:
+  none added (`Cargo.lock` unchanged against main).
+- **Gate at the tip:** not run in the lane (the close review's). The tip check at `ab7461ce`:
+  quick tier 1579/1579 passed (54 skipped); doctests rc 0; workspace clippy rc 0; fmt clean;
+  `ci-cheap.mjs` 20/20; gpu tier 179/179 (`svet-render`) and 208/208 (the apps) passed on
+  lavapipe; `cargo deny check` rc 1 on three `serde_json` advisories that main shares.
+- **Outstanding `human` phases:** none (Phase 3 done by reading on the owner's delegation).
 
 ## Followups
 
