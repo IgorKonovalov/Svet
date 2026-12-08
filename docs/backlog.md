@@ -336,6 +336,53 @@ for the pixels that show one. **What it takes:** an ADR after Plan 0034 lands (o
 more, the cost per pixel against `docs/nfr.md`, how the bake and the light store see them,
 caustics out of scope). **Pick up:** after Plan 0034's reflection phases.
 
+### Root light fixes after the castle's window: a plan's outline (owner, 2026-12-08)
+
+Plan 0120's window: "architecture is great, the only problems are lighting", then "i don't
+think we should address castle by settings, we should fix root problem instead". The castle
+merges as built; the four findings are engine work (stills in
+`~/Work/svet-live-archive/owner-stills/plan-0120/`, the words in `docs/plans/logs/0120.md`,
+Phase 7). The recommended order, stable image first: (1) a spike at the owner's poses and
+hours that splits the dawn blotches and the window smear into their sources and reads the
+castle's glass as ADR-0047 rows; (2) the haze's in-scatter shadowed ("Light shafts" above,
+twice reported, its mechanism known); (3) the glass (next entry, an ADR); (4) the blotches'
+fix the spike names. One plan or two (2 can ride Plan 0035) is the draft's call.
+**Pick up:** a plan draft right after Plan 0033 closes (owner, 2026-12-08).
+
+### Glass lit by the sky behind it, not self-lit (owner, 2026-12-08)
+
+"At sunset the castle is very bright", from the windows and not from light inside; "the glass
+doesn't look like glass, more like a coloured panel" (`0120-dusk-glass-glow-outside.png`,
+`0120-dusk-glass-lit-vault.png`, `0120-glass-flat-panel-outside.png`). The castle's glass is
+opaque emitting rows, constant against an exposure that moves about 100 times over the day.
+Wanted, from nature: a pane as bright as the daylight it passes, dark from outside, with a
+little of the sky on it, and its colour on the floor. ADR-0047's translucent rows already
+filter what is behind them and pass the light rays whole, so the spike first reads the castle
+with such rows. **What it takes:** an ADR beside ADR-0047: a per-channel transmittance on key,
+sky and bake rays through translucent rows (the absorb walk carries a scalar one), the sky in
+the pane's reflected share, perhaps diffusion. Rejected: an emission scaled by the sky's
+level (it lights the room from no direction and still glows from outside). The plan re-blesses
+Plan 0120's sun goldens and the README's castle. Takes Plan 0120's "coloured light" followup.
+
+### Blotchy indirect light in a dim interior and on walls at dawn (owner, 2026-12-08)
+
+"Strange light inside in the early morning": cloud-like blotches on the church's apse vault at
+dawn (`0120-dawn-apse-blotchy-light.png`), and the same mottling on the sunless outside walls
+(`0120-glass-flat-panel-outside.png`). The source is unread; guesses: the brick records' few
+sky samples shown at a high exposure, or the half-resolution light's denoise. In the same
+still the open apse tracery reads pure white beside the coloured glass: the sky at an interior
+exposure, a matter for the exposure entries, not a glazing pick. **What it takes:** the
+outline's spike (composite, direct, indirect and temporal read apart at the pose, still and
+moving), then the fix it names.
+
+### Smeared stripes over the church's side windows (owner, 2026-12-08)
+
+In `0120-dawn-apse-blotchy-light.png` the nave's side windows carry diagonal smeared stripes
+of the glass's colours along their reveals. Unread; guesses: the emitting glass's light on the
+jambs stretched by the denoise or the upscaler's history at a grazing angle. It may leave when
+the glass stops emitting. **What it takes:** read in the outline's spike with the glass both
+ways; a fix only if it stays.
+
 ### Per-source indirect light (2026-10-22, reaffirmed 2026-11-04)
 
 The owner wants bounce light only from some sources ("fire on a stick or fire in a dungeon"; the
