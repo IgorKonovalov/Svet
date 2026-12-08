@@ -101,7 +101,7 @@ test("validate names a missing field, a bad range and a flag the script adds", (
     "still: no `tolerance`",
     "still: tolerance is not a fraction in 0..1",
     "loop-a: a loop's still_at is A..B or A..B/S",
-    "loop-a: a flythrough entry runs --settled-start",
+    "loop-a: a flythrough entry runs --settled-start, or --pre-roll-stepped with --frames",
     "spin: flags name --out-dir, which the script adds",
     "spin: file still.webp is also still's",
   ]);
@@ -117,6 +117,19 @@ test("framesOf is the one still, the whole range or every S-th frame of it", () 
       ["l: a loop's still_at is A..B or A..B/S"], bad);
   }
   assert.deepEqual(validate({ shots: { l: { ...FIXTURE.shots["loop-a"], file: "l.webp", still_at: "3..12/3" } } }), []);
+});
+
+test("a flythrough entry without --settled-start passes with --pre-roll-stepped and --frames, not with one alone", () => {
+  const without = (flags) => {
+    const m = structuredClone(FIXTURE);
+    m.shots.still.flags = flags;
+    return validate(m);
+  };
+  const base = ["--headless", "--source", "ruins", "--render", "320x180"];
+  assert.deepEqual(without([...base, "--pre-roll-stepped", "--frames", "8"]), []);
+  const no = ["still: a flythrough entry runs --settled-start, or --pre-roll-stepped with --frames"];
+  assert.deepEqual(without([...base, "--pre-roll-stepped"]), no);
+  assert.deepEqual(without([...base, "--frames", "8"]), no);
 });
 
 test("--print gives the clear, the locked render and the encode, copy-pasteable", () => {

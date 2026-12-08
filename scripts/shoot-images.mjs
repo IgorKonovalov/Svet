@@ -119,7 +119,13 @@ export function validate(manifest) {
       if (e.kind === "still" && !Number.isInteger(e.still_at)) errors.push(`${id}: a still's still_at is one frame`);
       if (e.kind === "loop" && !RANGE.test(String(e.still_at))) errors.push(`${id}: a loop's still_at is A..B or A..B/S`);
       if (!e.flags?.includes("--headless")) errors.push(`${id}: a flythrough entry runs --headless`);
-      if (!e.flags?.includes("--settled-start")) errors.push(`${id}: a flythrough entry runs --settled-start`);
+      // A world that never settles (the ruins' LOD shell) takes a fixed pre-roll instead: the
+      // pre-roll stepped on the device and a fixed frame count, so a render does not depend on
+      // the machine's pace either way.
+      const fixedPreRoll = e.flags?.includes("--pre-roll-stepped") && e.flags?.includes("--frames");
+      if (!e.flags?.includes("--settled-start") && !fixedPreRoll) {
+        errors.push(`${id}: a flythrough entry runs --settled-start, or --pre-roll-stepped with --frames`);
+      }
     }
     if (e.source === "clip" && e.kind !== "loop") errors.push(`${id}: a clip entry is a loop`);
   }
