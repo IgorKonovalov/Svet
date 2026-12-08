@@ -4,7 +4,8 @@
 //! hit reads no baked store and draws no emissive sample. Under the far light history a far face
 //! at rest keeps the picture of its first frames, and a far record past level 1's start keeps no
 //! light from a pass that brought it inside as a store face; over the ramp past it the store's
-//! light is the accumulated part, and no sun leaks into cast shadow where the seam passes.
+//! light is the accumulated part, and no sun leaks into cast shadow where the seam passes. A far
+//! rest under the upscaler's jitter is still along a cast shadow's edge.
 
 mod support;
 
@@ -914,30 +915,33 @@ fn rest_reading(px: &[LitPx], sun: [f32; 3]) -> (usize, usize, usize) {
     )
 }
 
-/// Brief 11h's pass over [`pass_world`] at `size`, under `scene`: High's lighting (lamp off,
-/// exposure 4 manual) and far normal, the sun up from +x, the store baked around the patch
-/// ([`on_patch`]), level 1 from `s` = 96 with no band and the ramp `ramp`, `hooks` set. The
-/// camera rides 40 voxels over the slope looking +x, pitched 0.2 down. With `pass`, it rests at
-/// A (0.5, 0.5, 40.5), where the patch lies past `s + 64`; flies 70 frames of 2 voxels along x
-/// and 0.5 up to (140.5, 0.5, 75.5), where the patch lies inside `s` at far weight 1; rests;
-/// flies back to A in 70 and rests. Without, it rests at A for as many frames. The steps are
-/// short so that a pixel's history is mostly taken under the motion (at 7 a frame most of the
-/// patch's are dropped where it crosses `s`). Under [`Scene::Walled`] the camera first rests at
-/// the inside pose with no history before it, and the history is dropped after it: both rests
-/// before the flight are read with no motion before them. Frame indices count that rest.
-fn far_pass(
+/// [`far_pass`]'s rest A, where the patch lies past `s + 64`.
+const PASS_A: [f32; 3] = [0.5, 0.5, 40.5];
+
+/// [`far_pass`]'s eye `k` frames into the flight from [`PASS_A`]: 2 voxels along x and 0.5 up
+/// a frame.
+fn pass_at(k: u32) -> [f32; 3] {
+    [
+        PASS_A[0] + 2.0 * k as f32,
+        PASS_A[1],
+        PASS_A[2] + 0.5 * k as f32,
+    ]
+}
+
+/// [`far_pass`]'s frame over `rig` (mirroring `world`) at `size` under `scene`: High's lighting
+/// (lamp off, exposure 4 manual) and far normal, the sun up from +x (10 degrees under
+/// [`Scene::Away`], 45 under [`Scene::Walled`]), the store baked around the patch, level 1 from
+/// `s` = 96 with no band and the ramp `ramp`, `hooks` set. Returns it and the sun's direction.
+fn pass_frame(
+    rig: &mut FarRig,
+    world: &World,
     size: [u32; 2],
     ramp: f32,
     hooks: svet_render::settings::LightHooks,
-    pass: bool,
     scene: Scene,
-) -> Option<PassReading> {
+) -> (Frame, [f32; 3]) {
     use svet_render::settings::LookSettings;
     use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
-    let world = pass_world(Slope {
-        wall: scene == Scene::Walled,
-    });
-    let mut rig = far_rig(&world, true, 1)?;
     let high = svet_render::RenderSettings::profile(svet_render::Profile::High);
     let mut frame = Frame::new(&rig.device, &rig.queue, size[0], size[1]);
     frame.set_far_field(true, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]);
@@ -961,9 +965,9 @@ fn far_pass(
         illuminance,
         angular_radius: SUN_ANGULAR_RADIUS,
     };
-    let (sun_el, rests) = match scene {
-        Scene::Away => (10.0, [16, FALLBACK_CAP as usize + 8, 16]),
-        Scene::Walled => (45.0, [FADE_F + 4; 3]),
+    let sun_el = match scene {
+        Scene::Away => 10.0,
+        Scene::Walled => 45.0,
     };
     let sun = dir(sun_el, 90.0);
     frame.set_sky(Some(Sky {
@@ -971,12 +975,39 @@ fn far_pass(
         ..Sky::new(body(sun_el, 90.0, [1.0; 3]), body(-10.0, 270.0, [0.0; 3]))
     }));
     frame.light_mut().set_light_hooks(hooks);
-    bake_around(&mut rig.gpu, &mut frame, &world, [205, 0, 51], 1, 64);
-    let a = [0.5, 0.5, 40.5];
-    let at = |k: u32| [a[0] + 2.0 * k as f32, a[1], a[2] + 0.5 * k as f32];
+    bake_around(&mut rig.gpu, &mut frame, world, [205, 0, 51], 1, 64);
+    (frame, sun)
+}
+
+/// Brief 11h's pass over [`pass_world`] at `size`, under `scene`, on [`pass_frame`]'s frame. The
+/// camera rides 40 voxels over the slope looking +x, pitched 0.2 down. With `pass`, it rests at
+/// A (0.5, 0.5, 40.5), where the patch lies past `s + 64`; flies 70 frames of 2 voxels along x
+/// and 0.5 up to (140.5, 0.5, 75.5), where the patch lies inside `s` at far weight 1; rests;
+/// flies back to A in 70 and rests. Without, it rests at A for as many frames. The steps are
+/// short so that a pixel's history is mostly taken under the motion (at 7 a frame most of the
+/// patch's are dropped where it crosses `s`). Under [`Scene::Walled`] the camera first rests at
+/// the inside pose with no history before it, and the history is dropped after it: both rests
+/// before the flight are read with no motion before them. Frame indices count that rest.
+fn far_pass(
+    size: [u32; 2],
+    ramp: f32,
+    hooks: svet_render::settings::LightHooks,
+    pass: bool,
+    scene: Scene,
+) -> Option<PassReading> {
+    let world = pass_world(Slope {
+        wall: scene == Scene::Walled,
+    });
+    let mut rig = far_rig(&world, true, 1)?;
+    let (mut frame, sun) = pass_frame(&mut rig, &world, size, ramp, hooks, scene);
+    let (a, at) = (PASS_A, pass_at);
     // The phases: 5 under `Scene::Walled` a rest at the inside pose read alone (the history
     // dropped after it), 0 the rest at A, 1 the flight in, 2 the rest inside, 3 the flight
     // back, 4 the rest at A.
+    let rests = match scene {
+        Scene::Away => [16, FALLBACK_CAP as usize + 8, 16],
+        Scene::Walled => [FADE_F + 4; 3],
+    };
     let pre = if scene == Scene::Walled { rests[1] } else { 0 };
     let mut path: Vec<([f32; 3], u8)> = vec![(at(70), 5); pre];
     path.extend(std::iter::repeat_n((a, 0), rests[0]));
@@ -1218,4 +1249,160 @@ fn no_sun_leaks_into_cast_shadow_at_the_seam() {
     for ramp in [0.0, 64.0] {
         assert_no_sun([WIDTH, HEIGHT], ramp, 600);
     }
+}
+
+/// How far from the edge of the [`WALL`]'s shadow on [`Slope`] a hit of [`shadow_edge`]'s band
+/// lies, voxels.
+const EDGE: f32 = 8.0;
+
+/// Whether hit `p` lies on the slope within [`EDGE`] of the edge of the [`WALL`]'s shadow under
+/// [`Scene::Walled`]'s sun (45 degrees up from +x): the shadow covers the slope from `x0`, where
+/// the ray toward the sun clears the wall's top (`x0 / 4 + (232 - x0) = 120`), to the wall, over
+/// the wall's y; its edge is the line at `x0` and the two lines along the wall's sides.
+fn shadow_edge(p: [f32; 4]) -> bool {
+    let x0 = 4.0 * (WALL.0[0] - WALL.1[2]) as f32 / 3.0;
+    let side = WALL.1[1] as f32;
+    let (x, y) = (p[0], p[1].abs());
+    let along_x = (x - x0).abs() <= EDGE && y <= side + EDGE;
+    let along_y = (y - side).abs() <= EDGE && (x0 - EDGE..WALL.0[0] as f32).contains(&x);
+    p[3] < 1.0e30 && (p[2] - p[0] / 4.0).abs() <= 3.0 && (along_x || along_y)
+}
+
+/// The step that counts in [`far_rest_jitter`], over `M`: `ALPHA` (0.2) is a step's bound once
+/// the means run.
+const STILL_STEP: f64 = 0.25;
+
+/// The first still frame from which [`far_rest_jitter`] counts a step (the eighth).
+const STILL_FROM: usize = 7;
+
+/// What [`far_rest_jitter`] read over its band: the lighting pixels that are a far record on
+/// [`shadow_edge`] on every frame, those whose key sample differs between two frames, `M`, the
+/// steps over [`STILL_STEP`] `M` from [`STILL_FROM`] on with the largest (its pixel and frame
+/// and its size over `M`), and the mean step over `M` from it.
+struct JitterReading {
+    band: usize,
+    unequal: usize,
+    m: f64,
+    over: usize,
+    worst: Option<(usize, usize, f64)>,
+    mean: f64,
+}
+
+/// The far rest of [`far_pass`]'s [`Scene::Walled`] rig at `size` under FSR 2 at the output
+/// size (the hit pass jitters, 8 phases), no ramp: from [`PASS_A`], with no history before it,
+/// `frames` still frames. Per lighting pixel on the band, the accumulated direct part's
+/// luminance between two frames.
+fn far_rest_jitter(size: [u32; 2], frames: usize) -> Option<JitterReading> {
+    use svet_render::settings::{Fsr2Settings, UpscalerKind};
+    let world = pass_world(Slope { wall: true });
+    let mut rig = far_rig(&world, true, 1)?;
+    let (mut frame, _) = pass_frame(
+        &mut rig,
+        &world,
+        size,
+        0.0,
+        Default::default(),
+        Scene::Walled,
+    );
+    frame.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+    let grid = svet_render::debug::accumulated(&frame).size();
+    let light = [grid.width, grid.height];
+    let camera = svet_render::Camera {
+        pitch: -0.2,
+        ..camera_looking_x(PASS_A)
+    };
+    // Per lighting pixel and frame: on the band, the direct luminance, the key sample (`vis`'s g).
+    let mut series: Vec<Vec<(bool, f64, u8)>> = Vec::with_capacity(frames);
+    for _ in 0..frames {
+        frame.render_once(&rig.gpu, &camera, &LightSettings::default());
+        let px = lit_pixels(&rig, &frame, size, light);
+        let vis = svet_render::debug::read_rgba8(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::visibility_samples(&frame),
+        );
+        series.push(
+            px.iter()
+                .enumerate()
+                .map(|(i, x)| {
+                    (
+                        past_s(x) && shadow_edge(x.p),
+                        lum3(x.direct),
+                        vis[4 * i + 1],
+                    )
+                })
+                .collect(),
+        );
+    }
+    let band: Vec<usize> = (0..series[0].len())
+        .filter(|&i| series.iter().all(|f| f[i].0))
+        .collect();
+    let m = band
+        .iter()
+        .flat_map(|&i| series.iter().map(move |f| f[i].1))
+        .fold(0.0f64, f64::max);
+    let unequal = band
+        .iter()
+        .filter(|&&i| series.iter().any(|f| f[i].2 != series[0][i].2))
+        .count();
+    let (mut over, mut worst, mut sum, mut n) = (0, None::<(usize, usize, f64)>, 0.0, 0usize);
+    for k in STILL_FROM.max(1)..frames {
+        for &i in &band {
+            let step = (series[k][i].1 - series[k - 1][i].1).abs() / m.max(f64::MIN_POSITIVE);
+            sum += step;
+            n += 1;
+            over += usize::from(step > STILL_STEP);
+            if worst.is_none_or(|w| step > w.2) {
+                worst = Some((i, k, step));
+            }
+        }
+    }
+    let r = JitterReading {
+        band: band.len(),
+        unequal,
+        m,
+        over,
+        worst,
+        mean: sum / n.max(1) as f64,
+    };
+    println!(
+        "{size:?} {frames} still frames under the jitter: band px {}, unequal key samples {}, M {:.6}; from frame {STILL_FROM} steps over {STILL_STEP} M {} (largest: lighting px, frame, step over M {:?}); mean step over M {:.6}",
+        r.band, r.unequal, r.m, r.over, r.worst, r.mean
+    );
+    Some(r)
+}
+
+/// Asserts brief 11j's bar 19 on [`far_rest_jitter`] at `size` over `frames`: at least 16 band
+/// pixels, one or more with unequal key samples, and from the eighth still frame no step over
+/// 0.25 `M`.
+fn assert_still_under_jitter(size: [u32; 2], frames: usize) {
+    let Some(r) = far_rest_jitter(size, frames) else {
+        return;
+    };
+    assert!(r.band >= 16, "{} band pixels", r.band);
+    assert!(r.unequal >= 1, "no band pixel's key sample moves");
+    assert!(r.m > 0.0, "no direct light on the band");
+    assert_eq!(
+        r.over, 0,
+        "steps over {STILL_STEP} M from frame {STILL_FROM} (largest {:?})",
+        r.worst
+    );
+}
+
+/// Plan 0033 brief 11j (bar 19), the gated arm (160 x 90, 24 frames): a far rest is still under
+/// the upscaler's jitter. With the Walled rig's camera still at A under FSR 2, the
+/// far records on the band along the wall's shadow edge (whose key sample flips with the
+/// jitter) step by at most 0.25 of the band's largest direct luminance from the eighth frame:
+/// the direct part's and the key's means run while the view is still.
+#[test]
+fn a_far_rest_is_still_under_the_jitter_small() {
+    assert_still_under_jitter([160, 90], 24);
+}
+
+/// [`a_far_rest_is_still_under_the_jitter_small`] over 64 frames (every key mean to 57 samples
+/// and eight passes of the jitter's 8 phases).
+#[test]
+#[ignore = "soak"]
+fn a_far_rest_is_still_under_the_jitter() {
+    assert_still_under_jitter([160, 90], 64);
 }
