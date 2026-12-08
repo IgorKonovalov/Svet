@@ -869,6 +869,10 @@ impl Run {
                 hud::start_row(out);
                 out.push_str(&row);
             }
+            if let Some(row) = w.banner_row(now / 1000.0) {
+                hud::start_row(out);
+                out.push_str(row);
+            }
         }
         if !self.hud.visible
             && let Some(v) = self.modes.walkers.viewer()

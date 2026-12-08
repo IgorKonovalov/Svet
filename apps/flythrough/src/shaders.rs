@@ -65,6 +65,10 @@ pub struct ShaderWatch {
     /// The last reload's error (wgpu's message, `file:line: ...` first), kept until one
     /// compiles.
     error: Option<String>,
+    /// The last clean reload's words and the first poll after it (s), for
+    /// [`ShaderWatch::banner_row`]: the next frame's, so the stall of the reload and of the
+    /// first frame drawn with the new pipelines does not eat the row's time.
+    reloaded: Option<(String, Option<f64>)>,
 }
 
 /// What a poll did.
@@ -85,6 +89,7 @@ impl ShaderWatch {
             stamps,
             polled_at: None,
             error: None,
+            reloaded: None,
         }
     }
 
@@ -116,6 +121,15 @@ impl ShaderWatch {
         })
     }
 
+    /// The last clean reload's words (`shaders: reloaded composite.wgsl, 3 pipelines, 412 ms`)
+    /// until the next poll and for [`crate::hud::BANNER_MS`] after it, at `now` (s), while no
+    /// error stands; none otherwise.
+    pub fn banner_row(&self, now: f64) -> Option<&str> {
+        let (words, at) = self.reloaded.as_ref()?;
+        let young = at.is_none_or(|at| (now - at) * 1000.0 < crate::hud::BANNER_MS);
+        (young && self.error.is_none()).then_some(words.as_str())
+    }
+
     /// Reads the files' times again at the next poll whatever the clock, and reloads then.
     pub fn force(&mut self) {
         self.polled_at = None;
@@ -130,6 +144,9 @@ impl ShaderWatch {
         now: f64,
         reload: impl FnOnce(&ModuleOverrides) -> Result<Reloaded, String>,
     ) -> Option<Polled> {
+        if let Some((_, at @ None)) = &mut self.reloaded {
+            *at = Some(now);
+        }
         if self.polled_at.is_some_and(|t| now - t < POLL_SECONDS) {
             return None;
         }
@@ -155,7 +172,7 @@ impl ShaderWatch {
         match reload(&overrides) {
             Ok(r) => {
                 self.error = None;
-                Some(Polled::Reloaded(format!(
+                let words = format!(
                     "shaders: reloaded {}, {} pipelines, {:.0} ms",
                     if changed.len() > 3 {
                         format!("{} modules", changed.len())
@@ -164,7 +181,9 @@ impl ShaderWatch {
                     },
                     r.passes.len(),
                     r.ms
-                )))
+                );
+                self.reloaded = Some((words.clone(), None));
+                Some(Polled::Reloaded(words))
             }
             Err(e) => {
                 self.error = Some(e.clone());
@@ -301,13 +320,25 @@ mod tests {
             ))
         );
         assert!(w.mode().starts_with("watching "));
-        assert_eq!(w.poll(t + 0.3, |_| panic!("reloaded once")), None);
+        // The banner row stands until the next poll (the next frame's, after the stall) and
+        // for BANNER_MS after it.
+        let words = "shaders: reloaded composite.wgsl, 3 pipelines, 412 ms";
+        assert_eq!(w.banner_row(t + 60.0), Some(words));
+        assert_eq!(w.poll(t + 5.0, |_| panic!("reloaded once")), None);
+        assert_eq!(w.banner_row(t + 5.0 + 2.9), Some(words));
+        assert_eq!(w.banner_row(t + 5.0 + 3.1), None);
+        t += 5.0;
 
         touch(&dir, "composite.wgsl", 2);
         let message = "composite.wgsl:214: expected ';'\nin pass composite\n  more\n  and more\n\nwgpu's text";
         let got = w.poll(t + 0.6, |_| Err(message.to_owned()));
         assert_eq!(got, Some(Polled::Failed(message.to_owned())));
         assert_eq!(w.mode(), "error (composite.wgsl:214)");
+        assert_eq!(
+            w.banner_row(t + 0.7),
+            None,
+            "an error hides the last reload's row"
+        );
         assert_eq!(
             w.band(),
             [
