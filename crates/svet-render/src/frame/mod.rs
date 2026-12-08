@@ -49,6 +49,7 @@ pub use self::light_store::{LightStore, LightStoreMut};
 pub use self::lights::*;
 pub(crate) use self::marcher::*;
 pub(crate) use self::pipelines::*;
+pub use self::pipelines::{Reloaded, ShaderError};
 use self::probe_channel::*;
 use self::readback_ring::*;
 pub use self::settings::*;

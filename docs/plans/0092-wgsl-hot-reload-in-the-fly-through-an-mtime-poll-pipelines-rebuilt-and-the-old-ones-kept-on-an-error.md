@@ -1,6 +1,6 @@
 # 0092: WGSL hot reload in the fly-through: an mtime poll, the frame's pipelines rebuilt from disk, the old ones kept and the error shown on a compile failure
 
-> **Status:** approved 2026-11-19 (the owner: "all recommended": questions answered on their recommendations; slot right after Plan 0091, in its lane, before Plan 0090)
+> **Status:** in-progress (approved 2026-11-19, the owner: "all recommended": questions answered on their recommendations; slot right after Plan 0091, in its lane, before Plan 0090)
 > **Created:** 2026-11-19
 > **Milestone:** M7 in `docs/roadmap.md` (tooling)
 > **Related ADRs:** none (no rejected alternative worth a record: the poll, the rebuild and the
@@ -245,14 +245,40 @@ impl Frame {
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: `Frame::reload_shaders` | dev | not started | |
+| 1: `Frame::reload_shaders` | dev | done | committed with this row |
 | 2: the watcher and the band | dev | not started | |
 | 3: the owner's window | human | not started | |
 | 4: readings, widening, docs | dev | not started | |
 
+Readings and gate counts: `docs/plans/logs/0092.md`.
+
 ### Notes
 
-_(empty)_
+- Phase 1, names: the table is `SHADER_MODULES` (the plan's `MODULES`), each entry an
+  `include_str!` of its file, matched to a pass's module by text; `compose_with(modules,
+  overrides)` is `compose_over(modules, arms, overrides)` returning a `Composed` (the source and
+  each module's first line); `Pipelines::rebuild` returns the rebuilt pipelines (`Rebuilt`) and
+  `Pipelines::swap` takes them, instead of a whole new `Pipelines`.
+- Phase 1, bind groups: a rebuild keeps every bind group layout and builds only pipelines, so no
+  `BindCache` entry is dropped; a module that changes a binding is a validation error, the old
+  pipelines kept.
+- Phase 1, the error scope: each pipeline is created inside `push_error_scope(Validation)` and
+  popped with `pollster::block_on` (wgpu 30's native scope is ready at once and thread-local);
+  no `device.poll`. A lazy pass first built after a reload builds its overridden source in a
+  scope and, if that does not compile, the built-in source (`pipeline_over`); that error is not
+  reported.
+- Phase 1, the message: `ShaderError::message` is a header (`composite.wgsl:528: expected `;`,
+  found "}"`, `in pass downsample`), a blank line, then wgpu's text with naga's span rewritten to
+  the module's file and line. Lines of `walk.wgsl` past its arm read short by the arm in a
+  source without the arms.
+- Phase 1, the fixture: no level fixture exists in `svet-render`'s tests; `gpu_reload.rs` uses a
+  cavity in solid rock (`WorldRig`) at 64 x 48. The FSR 2 composite variant joins the reload only
+  while built: the test turns FSR 2 on for its last step. The test reads 105 s on lavapipe
+  (debug, 1-minute load 40 to 64), not the plan's 5 s.
+- Phase 1, `upscale.rs` (in the crate, not in Files touched): the composite's FSR 2 variant is
+  built from the overrides and rebuilt by the reload (`try_composite_hdr`).
+- Phase 1: `scripts/check-surface.mjs` pins the four new root names (`ModuleOverrides`,
+  `Reloaded`, `SHADER_MODULES`, `ShaderError`).
 
 ### Close triggers
 
