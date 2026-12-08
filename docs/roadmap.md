@@ -5,6 +5,11 @@ Each milestone becomes one or more numbered plans in `docs/plans/` when it is dr
 this document are **starting proposals** to be checked against measurements, not specs; the
 budgets they feed are in [`nfr.md`](nfr.md).
 
+In a hurry: [What we are building](#what-we-are-building) is the engine in a screen, and each
+heading under [Milestones](#milestones) carries its status. What the engine does today is the
+[README](../README.md)'s feature list; how a game calls it is
+[the consumer guide](consumer-guide.md).
+
 Written 2026-10-16 from the founding interview. Revise this file when a milestone closes or a
 decision changes; a changed decision also gets an ADR. The external techniques and numbers the
 storage, LOD and lighting proposals below lean on are collected, with links, in
