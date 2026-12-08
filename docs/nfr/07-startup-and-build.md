@@ -223,6 +223,7 @@ notes below the table are the readings as recorded, in the same order.
 | 2026-12-01 | Plan 0091 | `02bd1e7b` | 1651 | 1131.4 | 16.1, loaded | under 19 min by 9 s, indicative |
 | 2026-12-03 | Plan 0125 | `972e1664` | 1819 | 1063.9 | 1.10 before the build, 2.75 at the end | under 19 min; 59 tests over 10 s, none the plan's |
 | 2026-12-05 | Plan 0129 | `083294c4` | 1944 | 1894.3 | 20.7 at the lock, 11.2 at the end, three lanes, loaded | over 19 min by 754 s, indicative, not a reading against the line; 163 tests over 10 s, none the plan's |
+| 2026-12-08 | Plan 0092 | `1319688d` | 1966 | 2523.1 | 7.49 at the start, 12.64 at the end, shared lock beside other lanes' gates, loaded | over 19 min by 1383 s, indicative, not a reading against the line; 237 tests over 10 s, none the plan's (`gpu_reload` 9.7 s) |
 
 ### The readings as recorded
 
@@ -539,6 +540,26 @@ attribute test still passed nextest's 90 s slow marker (15.3 s for the three at 
 execution. The test then ran `--look plain` there, a look Plan 0055 removed; it runs the
 default look now, which has no attribute pass. The Windows `cargo build --workspace` step
 delta is not read: the merge run's cache key changed with the lockfile.
+
+## Shader reload (Plan 0092)
+
+`Reloaded::ms` is the pipelines' creation inside `Frame::reload_shaders` (the frame stalls longer:
+0.7 to 3.4 s more on the RTX in Plan 0092 Phase 3, the readings log's table). No budget.
+**Reading (Plan 0092 Phase 4, 2026-12-08, release `flythrough` at 0fb706b1, headless `--source
+showcase --watch-shaders` on a copy of the shaders, adapter by `--adapter rtx|radeon`, the
+drivers' disk caches on, each edit a constant with digits new to the cache, exclusive perf lock,
+1-minute load 9.5 to 19, so loaded; the rig `live/hotreload/series.sh`, untracked):**
+
+| module (pipelines) | RTX 3080 Laptop, NVIDIA 615.78.08 | Radeon iGPU, RADV Mesa 26.2.5 |
+|---|---|---|
+| `composite.wgsl` (3) | 759, 703, 711 ms | 446, 339, 241 ms |
+| `light.wgsl` (5) | 26 021, 26 573, 26 682 ms | 2398, 2329, 2297 ms |
+
+The RTX's `light.wgsl` figure is the NVIDIA driver's cold compile: the same source in a fresh
+`__GL_SHADER_DISK_CACHE_PATH` read 34 826 ms in a first process and 49 ms in the second, and with
+`__GL_SHADER_DISK_CACHE=0` the start's pipelines took 24 725.5 ms (32.2 ms cached); in Phase 4 one
+edited source reloaded 48 657 ms in the process that first compiled it and 29 ms in the next (a
+fresh cache directory, load 38 to 42). Plan 0092's readings log has the runs. A full cache directory stops keeping new entries.
 
 ## The weekly soak on the dev box
 

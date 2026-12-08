@@ -41,6 +41,7 @@ pub mod report;
 mod run;
 mod scene;
 pub mod setup;
+pub mod shaders;
 pub mod showcase;
 mod streaming;
 pub mod structures;
