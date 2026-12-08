@@ -516,6 +516,9 @@ readings log.
 - Creative pass: the apse at noon is not lifted by architecture: auto exposure -4.89 EV (Phase 6 -4.55); the open east clerestory lights it at 08:00 (readings log).
 - Creative pass: files outside `apps/castle`: `apps/flythrough/src/structures/mod.rs`, `scene.rs`, `cli/flags.rs`, `tests/castle.rs`, `tests/determinism.rs`, `tests/materials.rs`; `docs/flythrough.md`.
 - Creative pass: `scripts/test-changed.test.mjs`' `a_sim_change_builds_sim_and_its_dependents_only` fails since Phase 6 (`19aede60` made `svet-sim` a dev-dependency of `castle`, so `castle` is in its dependents); not fixed here.
+- Owner, 2026-12-08, through the orchestrator: the creative pass's sheet (`live/creative/sheet.png`): "stills look awesome!"
+- Owner question 3 (2026-12-08, applies at Phase 8): "this new castle should probably go into test release binary as well": option (a), a fifth tester scene `castle-sun` with the hills fortress beside `castle`, its camera path flying the approach between the cypresses, the gate and the ward.
+- Owner question 4 (2026-12-08, applies at Phase 8): "add some pictures to readme as well": option (a), wider: the `castle` entry re-shot under the sun, and fortress entries added to `shots.json` from a candidates sheet for the owner's pick (the approach, the skyline at dusk, a noon aerial, the cave's candle ring).
 
 ### Close triggers
 
