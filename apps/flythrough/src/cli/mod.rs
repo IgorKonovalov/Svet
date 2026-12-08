@@ -1001,6 +1001,14 @@ impl Args {
             m.diag.hooks.far_normal_up = true;
             m.diag.hooks.far_window_up = true;
         }
+        // `--far-read motion,FROM,lit`: a clip hit's key visibility held at 1.
+        #[cfg(feature = "far-read")]
+        if self
+            .far_read
+            .is_some_and(crate::run::far_read::FarRead::holds_key)
+        {
+            m.diag.hooks.far_lit = true;
+        }
         m.far = self.far_draw.then_some(hud::FarRow {
             on: true,
             out_of_reach: false,

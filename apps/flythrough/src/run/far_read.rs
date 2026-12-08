@@ -42,17 +42,19 @@ pub(crate) enum Move {
 }
 
 /// The motion reading's arm: its move (none named: the turn under `--glide`) and whether the far
-/// normal is held (`motion,FROM[,still|pan|walk][,held]`).
+/// normal or the clip hits' key visibility is held (`motion,FROM[,still|pan|walk][,held][,lit]`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MotionArm {
     pub(crate) mv: Option<Move>,
     /// The reading hooks `far_normal_up` (clip hits) and `far_window_up` (window hits under the
     /// far normal) on from the run's first frame.
     pub(crate) held: bool,
+    /// The reading hook `far_lit` on from the run's first frame: a clip hit's key visibility is 1.
+    pub(crate) lit: bool,
 }
 
 impl MotionArm {
-    /// The arm's words after FROM, each `still`, `pan`, `walk` or `held`.
+    /// The arm's words after FROM, each `still`, `pan`, `walk`, `held` or `lit`.
     fn parse(words: &str) -> Option<Self> {
         let mut a = Self::default();
         for w in words.split(',').map(str::trim) {
@@ -61,6 +63,7 @@ impl MotionArm {
                 "pan" => a.mv = Some(Move::Pan),
                 "walk" => a.mv = Some(Move::Walk),
                 "held" => a.held = true,
+                "lit" => a.lit = true,
                 _ => return None,
             }
         }
@@ -123,17 +126,24 @@ impl FarRead {
     pub(crate) fn holds_normal(self) -> bool {
         matches!(self, Self::Motion(_, a) if a.held)
     }
+
+    /// Whether the reading holds a clip hit's key visibility at 1 from the run's first frame.
+    pub(crate) fn holds_key(self) -> bool {
+        matches!(self, Self::Motion(_, a) if a.lit)
+    }
 }
 
 /// `--far-read`.
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|steps|seam|shadow|motion,FROM[,BAND,RAMP|,still|pan|walk[,held]]",
+        "still|steps|seam|shadow|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit]]",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
             p.args.far_read = Some(FarRead::parse(v.text).ok_or_else(|| {
-                v.takes("still|steps|seam|shadow|motion,FROM[,BAND,RAMP|,still|pan|walk[,held]]")
+                v.takes(
+                    "still|steps|seam|shadow|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit]]",
+                )
             })?);
             Ok(())
         },
