@@ -938,9 +938,10 @@ From [Plan 0115](plans/done/0115-vegetation-forms-clumps-vines-and-flowers-as-vo
   eye when the golden is next re-blessed.
 - **The unpicked `--woods sizes` and `biomes` (Plan 0122) reached the next close in their
   area:** the backlog's "`--woods sizes` and `biomes` readings owed before either becomes a
-  default" (Plan 0122's leftovers) names their question; the owner confirms it, or a chore
-  removes both. This plan's own arm for the next close: `--vines` (off; its question is the
-  wall-time bar above).
+  default" (Plan 0122's leftovers) names their question. **Kept (owner, 2026-12-08):** `sizes`
+  carries the trees' variety and `biomes` the regions a later world needs; both stay settings
+  until that reading makes one a default. This plan's own arm for the next close: `--vines`
+  (off; its question is the wall-time bar above).
 
 ### Plan 0129's leftovers (close review, 2026-12-05)
 
