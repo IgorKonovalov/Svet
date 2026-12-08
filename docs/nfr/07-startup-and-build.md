@@ -223,6 +223,7 @@ notes below the table are the readings as recorded, in the same order.
 | 2026-12-01 | Plan 0091 | `02bd1e7b` | 1651 | 1131.4 | 16.1, loaded | under 19 min by 9 s, indicative |
 | 2026-12-03 | Plan 0125 | `972e1664` | 1819 | 1063.9 | 1.10 before the build, 2.75 at the end | under 19 min; 59 tests over 10 s, none the plan's |
 | 2026-12-05 | Plan 0129 | `083294c4` | 1944 | 1894.3 | 20.7 at the lock, 11.2 at the end, three lanes, loaded | over 19 min by 754 s, indicative, not a reading against the line; 163 tests over 10 s, none the plan's |
+| 2026-12-08 | Plan 0092 | `1319688d` | 1966 | 2523.1 | 7.49 at the start, 12.64 at the end, shared lock beside other lanes' gates, loaded | over 19 min by 1383 s, indicative, not a reading against the line; 237 tests over 10 s, none the plan's (`gpu_reload` 9.7 s) |
 
 ### The readings as recorded
 

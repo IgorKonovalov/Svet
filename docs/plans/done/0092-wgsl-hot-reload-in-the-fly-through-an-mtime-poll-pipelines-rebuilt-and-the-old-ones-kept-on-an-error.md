@@ -1,12 +1,12 @@
 # 0092: WGSL hot reload in the fly-through: an mtime poll, the frame's pipelines rebuilt from disk, the old ones kept and the error shown on a compile failure
 
-> **Status:** in-progress (approved 2026-11-19, the owner: "all recommended": questions answered on their recommendations; slot right after Plan 0091, in its lane, before Plan 0090)
+> **Status:** done (2026-12-08). Close review clean on its bars: a saved WGSL module rebuilds the frame passes that join it, a compile error keeps the old pipelines and shows in red; one minor (the poll's cost unread), `docs/reviews/2026-12-08-plan-0092-close.md`.
 > **Created:** 2026-11-19
 > **Milestone:** M7 in `docs/roadmap.md` (tooling)
 > **Related ADRs:** none (no rejected alternative worth a record: the poll, the rebuild and the
 > kept pipeline are the only shapes that fit; the pipeline cache's ADR, if one comes, is the
-> backlog's). Builds on [ADR-0061](../adrs/0061-the-apps-input-is-menu-first-a-minimal-fixed-key-set-one-overlay-menu-with-a-palette-from-one-key-table.md)
-> (the mode shown as a menu row and a banner) and [ADR-0009](../adrs/0009-testbed-hud-as-embedded-bitmap-font-overlay-pass.md)
+> backlog's). Builds on [ADR-0061](../../adrs/0061-the-apps-input-is-menu-first-a-minimal-fixed-key-set-one-overlay-menu-with-a-palette-from-one-key-table.md)
+> (the mode shown as a menu row and a banner) and [ADR-0009](../../adrs/0009-testbed-hud-as-embedded-bitmap-font-overlay-pass.md)
 > (the error drawn by the overlay).
 
 ## TL;DR

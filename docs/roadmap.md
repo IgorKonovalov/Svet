@@ -697,10 +697,12 @@ a cheap query.
   (ADR-0099, superseding ADR-0092), the overlay is one row over a 2 s strip with `F3` freezing on the next slow
   frame, and the puffin dump stays for agents; the guide is `docs/profiling.md`, the
   overhead readings are in `docs/nfr/02-frame-budget.md` ("The frame profiler's overhead").
-- WGSL hot reload in the fly-through: Plan 0092 (approved 2026-11-19, no ADR): an
-  mtime poll, the frame's pipelines rebuilt from disk inside an error scope, the old ones kept
-  and the error shown on the window on a compile failure. The owner placed it right
-  after Plan 0091, before Plan 0090, in its lane.
+- WGSL hot reload in the fly-through:
+  [Plan 0092](plans/done/0092-wgsl-hot-reload-in-the-fly-through-an-mtime-poll-pipelines-rebuilt-and-the-old-ones-kept-on-an-error.md)
+  (**closed 2026-12-08**, no ADR): `flythrough --watch-shaders [DIR]` polls the WGSL modules,
+  `Frame::reload_shaders` rebuilds the frame passes that join a changed one inside error
+  scopes, and a compile error keeps the old pipelines and shows in red on the window. The bake,
+  FSR 2, sky, field and exposure pipelines are not reloaded (the plan's followup).
 - The runtime stamp is op kind 2 through `Server`, logged and replayed like an edit (Plan
   0018, v0.15.0).
 - Stamping at authored-building scale: a generated castle and dungeon, a 27-tile `.vox`
