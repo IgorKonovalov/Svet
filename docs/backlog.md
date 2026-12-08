@@ -310,6 +310,9 @@ shadow, stable while it converges. No plan carries it (Plan 0035 lists shafts ou
 over the wall as if the rock were not there, because the haze's in-scattering takes no shadow
 (the owner's still: plan-0033 `live/verdicts/sun-glow-through-mountain.png`). The shadowed
 march above fixes both; nature-first and costed per profile.
+2026-12-08, seen again at the castle's approach at 08:00: the sun's glow shows through the
+fortress's towers and curtain wall (`~/Work/svet-live-archive/owner-stills/plan-0120/
+0120-haze-glow-through-wall.png`). Second owner report, so it is owed a plan, not a pick-up.
 
 ### Smoke and valley fog: a game-writable local media volume (wanted, owner 2026-12-02)
 
