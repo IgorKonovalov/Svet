@@ -246,8 +246,8 @@ impl Frame {
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: `Frame::reload_shaders` | dev | done | code in wip `1aba1971`; closed `834dbef9` |
-| 2: the watcher and the band | dev | done | code in wip `a602d14c`; closed with this row |
-| 3: the owner's window | human | not started | |
+| 2: the watcher and the band | dev | done | code in wip `a602d14c`; closed `ab172a39`; fix `0fb706b1` |
+| 3: the owner's window | human | done by reading (the owner's delegation, 2026-12-08) | committed with this row |
 | 4: readings, widening, docs | dev | not started | |
 
 Readings and gate counts: `docs/plans/logs/0092.md`.
@@ -297,6 +297,14 @@ Readings and gate counts: `docs/plans/logs/0092.md`.
   owner confirmed 2026-12-08.
 - Phase 2, the watch test: its first touched poll now comes `2 * POLL_SECONDS` after the
   no-change loop's last read (it came inside the interval and read nothing).
+- Phase 2, the reload's banner: the words went through `say()`, which only the open menu
+  draws; `0fb706b1` shows them in the banner from the first poll after the reload (found in
+  Phase 3's stills).
+- Phase 3: run headless by the orchestrator's lane on the owner's delegation (2026-12-08), not
+  in the window; the owner judges the band from `live/hotreload/sheet.png`. A light.wgsl edit
+  stalled the frame 25 to 34 s on the RTX when the driver had not cached the source (49 ms when
+  it had); the composite edit 4 s. The banner's ms is the pipelines' creation; the frame stalls
+  0.7 to 3.4 s longer.
 
 ### Close triggers
 
