@@ -14,11 +14,14 @@
 //! A rule may also anchor small prefabs ([`Decoration::anchors`]) from a table given with
 //! [`DecoratedSource::with_prefabs`]. A chunk evaluates the anchors of every voxel whose
 //! prefab could reach it, so a prefab that crosses a chunk edge is written whole by each chunk
-//! it meets, through the stamp's masked write.
+//! it meets, through the stamp's masked write. A rule that declares a site
+//! ([`Decoration::SITE_OFFSETS`]) is sought from it instead: the pass tests the site over the
+//! region its offsets cover and evaluates the anchors only where a holding site names one.
 
 mod cells;
 mod halo;
 mod order;
+mod sites;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -101,12 +104,18 @@ pub struct PassCount {
     pub decides: u64,
     /// Voxels [`Decoration::decide`] gave a material other than the voxel's own input.
     pub changed: u64,
-    /// Tiles of the anchor region skipped as one material.
+    /// Tiles of the search region skipped as one material: the anchor region, or for a rule
+    /// with a site ([`Decoration::SITE_OFFSETS`]) the site region, tested on the site's box.
     pub anchor_tiles_uniform: u64,
-    /// Tiles of the anchor region that [`Decoration::skips`] said anchor nothing.
+    /// Tiles of the search region that [`Decoration::skips`] said anchor nothing.
     pub anchor_tiles_skipped: u64,
-    /// Tiles of the anchor region whose every voxel called [`Decoration::anchors`].
+    /// Tiles of the search region whose every voxel called [`Decoration::anchors`], or with a
+    /// site [`Decoration::site`].
     pub anchor_tiles_searched: u64,
+    /// Calls to [`Decoration::site`].
+    pub site_tests: u64,
+    /// Sites that held.
+    pub sites: u64,
     /// Calls to [`Decoration::anchors`].
     pub anchor_calls: u64,
     /// Anchors found, whether or not their prefab meets the chunk.
@@ -149,6 +158,25 @@ impl Reads {
                 return false;
             }
             k += 1;
+        }
+        true
+    }
+
+    /// Whether a site's box `site` at each of `offsets` lies inside this box, and `site`
+    /// holds its voxel: a site's reads are a part of its anchor's.
+    pub const fn holds_sites(self, offsets: &[[i8; 3]], site: Reads) -> bool {
+        let mut i = 0;
+        while i < offsets.len() {
+            let mut k = 0;
+            while k < 3 {
+                let o = offsets[i][k] as i16;
+                let (lo, hi) = (site.lo[k] as i16, site.hi[k] as i16);
+                if lo > 0 || hi < 0 || o + lo < self.lo[k] as i16 || o + hi > self.hi[k] as i16 {
+                    return false;
+                }
+                k += 1;
+            }
+            i += 1;
         }
         true
     }
@@ -437,6 +465,28 @@ pub trait Decoration: Sync {
         false
     }
 
+    /// The offsets from an anchor to the voxels that can witness it, its sites; none by
+    /// default. With sites the pass tests [`Decoration::site`] over the region they cover and
+    /// calls [`Decoration::anchors`] once at every `s - o` inside the anchor region, for each
+    /// holding site `s` and offset `o`, instead of at every voxel of the anchor region.
+    ///
+    /// **The contract:** `anchors(v)` is `Some` only if `site` holds at `v + o` for some
+    /// offset `o`, so the chunks are the every-voxel search's
+    /// ([`DecoratedSource::without_sites`]). Each site's box [`Decoration::SITE_READS`] at `o`
+    /// lies inside [`Decoration::READS`] (checked at compile time where the rule is used).
+    const SITE_OFFSETS: &'static [[i8; 3]] = &[];
+
+    /// The offsets [`Decoration::site`] reads around the site, holding the site.
+    const SITE_READS: Reads = Reads::cube(0);
+
+    /// Whether the voxel `n.at()` is a site: a pure function of the box
+    /// [`Decoration::SITE_READS`], the seed and the voxel, `false` when that box is one
+    /// material, and covered by [`Decoration::skips`] as the anchors are. Every voxel is a site
+    /// by default.
+    fn site(&self, _n: &Neighborhood<'_>) -> bool {
+        true
+    }
+
     /// Set only by [`NoPass`]: the pass is skipped.
     #[doc(hidden)]
     const PASS_THROUGH: bool = false;
@@ -553,6 +603,18 @@ impl Pass {
         }
     }
 
+    /// The site's pass of rule `R` ([`Decoration::SITE_READS`]), at full detail.
+    fn site<R: Decoration>(seed: u64, pretest: bool) -> Self {
+        let (lo, hi) = R::SITE_READS.at_level(0);
+        Self {
+            lo,
+            hi,
+            seed,
+            level: 0,
+            pretest,
+        }
+    }
+
     /// Whether `rule` skips the tile `[a, b)` (not one material) by what its read boxes hold.
     fn skips<R: Decoration>(&self, rule: &R, cells: &Cells<'_>, a: [i32; 3], b: [i32; 3]) -> bool {
         if !self.pretest {
@@ -614,6 +676,8 @@ pub struct DecoratedSource<S, R, R2 = NoPass> {
     extents: [[u8; 3]; 2],
     /// Whether the passes ask [`Decoration::skips`].
     pretest: bool,
+    /// Whether a rule's anchors are sought from its sites ([`Decoration::SITE_OFFSETS`]).
+    sites: bool,
 }
 
 impl<S, R: Decoration> DecoratedSource<S, R> {
@@ -629,6 +693,10 @@ impl<S, R: Decoration> DecoratedSource<S, R> {
                 R::READS.within(R::REACH),
                 "a rule's read box holds the voxel and lies inside its reach"
             );
+            assert!(
+                R::READS.holds_sites(R::SITE_OFFSETS, R::SITE_READS),
+                "a rule's site boxes lie inside its read box"
+            );
         }
         Self {
             inner,
@@ -638,6 +706,7 @@ impl<S, R: Decoration> DecoratedSource<S, R> {
             prefabs: PrefabRegistry::new(),
             extents: [[0; 3]; 2],
             pretest: true,
+            sites: true,
         }
     }
 
@@ -656,6 +725,10 @@ impl<S, R: Decoration> DecoratedSource<S, R> {
                 R2::READS.within(R2::REACH),
                 "a rule's read box holds the voxel and lies inside its reach"
             );
+            assert!(
+                R2::READS.holds_sites(R2::SITE_OFFSETS, R2::SITE_READS),
+                "a rule's site boxes lie inside its read box"
+            );
         }
         assert!(
             self.prefabs.is_empty(),
@@ -669,6 +742,7 @@ impl<S, R: Decoration> DecoratedSource<S, R> {
             prefabs: self.prefabs,
             extents: [[0; 3]; 2],
             pretest: self.pretest,
+            sites: self.sites,
         }
     }
 }
@@ -699,6 +773,14 @@ impl<S, R: Decoration, R2: Decoration> DecoratedSource<S, R, R2> {
     /// equality tests of a rule's `skips` compare the two.
     pub fn without_pretest(mut self) -> Self {
         self.pretest = false;
+        self
+    }
+
+    /// This source with every rule's anchors sought at every voxel of its anchor region, its
+    /// sites ([`Decoration::SITE_OFFSETS`]) unused. The chunks are the same: the oracle the
+    /// equality tests of a rule's sites compare against.
+    pub fn without_sites(mut self) -> Self {
+        self.sites = false;
         self
     }
 
@@ -826,15 +908,34 @@ impl<S, R: Decoration, R2: Decoration> DecoratedSource<S, R, R2> {
             write_chunk(&mid_cells, &self.second, &pass2, coord, out, n2);
             if e2 != [0; 3] {
                 let at = (coord, e2);
-                find_anchors(&mid_cells, &self.second, &pass2, at, 1, &mut found, n2);
+                self.search(&mid_cells, &self.second, &pass2, at, (1, &mut found), n2);
             }
         }
         if e1 != [0; 3] {
             let at = (coord, e1);
-            find_anchors(&inner_cells, &self.first, &pass1, at, 0, &mut found, n1);
+            self.search(&inner_cells, &self.first, &pass1, at, (0, &mut found), n1);
         }
         if !found.is_empty() {
             self.place(coord, found, out);
+        }
+    }
+
+    /// `rule`'s anchors for chunk `coord` with anchor extents `e`: from its sites when it
+    /// declares some and the source seeks them, else at every voxel of the anchor region.
+    fn search<D: Decoration>(
+        &self,
+        cells: &Cells<'_>,
+        rule: &D,
+        pass: &Pass,
+        at: (ChunkCoord, [u8; 3]),
+        (pass_id, found): (u8, &mut Vec<Anchored>),
+        count: &mut PassCount,
+    ) {
+        if self.sites && !D::SITE_OFFSETS.is_empty() {
+            let site = Pass::site::<D>(pass.seed, self.pretest);
+            sites::find_from_sites(cells, rule, (pass, &site), at, pass_id, found, count);
+        } else {
+            find_anchors(cells, rule, pass, at, pass_id, found, count);
         }
     }
 

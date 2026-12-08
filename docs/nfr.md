@@ -189,6 +189,9 @@ No open miss.
   rules' margin of 23: 4.4x a chunk after Plan 0121, and 13.1x to 18.8x to idle at the default
   residency (Plan 0114, 2026-12-08, loaded). Through the default halo (27 generations) the hills read 11.78 against 174.43 ms a
   chunk and residency to idle 85.5 against 2240 s (f3bd8fe3, loaded; Plan 0113 Phase 5).
+  The vines, anchors sought from their sites: **a loaded miss**, 4.4x the plain chunk at the
+  tunnel's mouth and 6.5x on the surface, the hills' halo the most of it (Plan 0115 Phase 4b,
+  9f847645; drift 2 adds 4 to 9 %); `--vines` stays off by default until its wall-time bar.
 - Planted content under `--woods biomes` (Plan 0122): a near chunk within 2x the bare hills'
   generation: **met, loaded**: 1.13x to 1.44x in a region's core, 1.83x on a border (Plan 0122
   Phase 8, loaded).

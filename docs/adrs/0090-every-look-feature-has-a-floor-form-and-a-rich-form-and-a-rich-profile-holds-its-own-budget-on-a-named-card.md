@@ -14,7 +14,7 @@
 > (parked by the owner on 2026-11-29; its amendment binds the plan that resumes that work);
 > Plans [0113](../plans/done/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md),
 > [0114](../plans/done/0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md) and
-> [0115](../plans/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
+> [0115](../plans/done/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
 
 Drafted on Opus 2026-11-28; read and corrected in the Fable second pass of 2026-12-01.
 
