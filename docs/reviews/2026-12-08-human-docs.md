@@ -19,7 +19,7 @@
 printed command line parses) and stale where nothing does: keys that moved into the menu, a
 default that changed, a crate and a profile added since. The README's examples were the largest
 problem for a newcomer and are now a quarter of their length. Every fix below is applied; what is
-left is listed with its reason.**
+left is handed to the orchestrator, with its reason.**
 
 ## Fixed
 
@@ -42,71 +42,42 @@ left is listed with its reason.**
 | 15 | `README-TESTER.txt`: four profiles; the launcher cycles five (`rich`). "Two programs" over a list of three | `rich` added; "two programs and their data" | `f880564b` |
 | 16 | `svet-world`'s crate doc cites `CLAUDE.md`, which is not in the public repository | Cites ADR-0001 alone | `f14555bc` |
 
-## Left, with the reason
+## Fixed in the second pass
 
-**In the README rows other lanes are editing tonight** (not touched; one token each, for
-whoever merges those rows):
+The coordinator took the recommended answer on everything this review had left for a decision
+("pick recommended and merge") and asked for the fixes on this branch.
 
-- The dig's "Try it" line has no `--lamp on`; its caption and its `shots.json` row have the
-  headlamp on, and the default is off. Recommended: add `--lamp on`.
-- The chapel's "Try it" line ends `--lamp off` at `--eye 32,32,32,0,15`; its caption says "the
-  headlamp on" and its row is `--eye 20,32,34,0,0 --lamp on`. Recommended: the row's flags.
-- The audio section shows the castle's nave, which has nothing to do with audio, and has no
+| # | Finding | Fix | Commit |
+|---|---|---|---|
+| 17 | `--help`'s own text was stale where `flythrough.md` was right: `--day-cycle` named `End`, `--young-filter` `Delete`, `--entity-light` `Insert`; `--no-record-hold` printed `[seeded]` (the default is `held`); `--pre-roll` gave the cave `near` (it is `full`, `default_pre_roll`); `--sky` left out the ruins (`RunMode::open_sky`); `--entities` said "N walkers" | The rows in `apps/flythrough/src/cli/flags.rs` and `cli/outdoor.rs`, wording only | `c1b2d80c` |
+| 18 | Comments naming keys that are not bound: `hud/upscaler.rs` and `hud/modes.rs` (`Period`, `Z`, and `ModeKey`'s variants by `F3` to `F8`, `M`, `Q`, `Comma`, `Semicolon`, `Delete`, `Insert`), `run/tests.rs` (`V`, `Z`, `Period`) | Each names the menu entry; `F7` stays | `c1b2d80c` |
+| 19 | The workspace `Cargo.toml` comment: the version "bumped once per plan at the architect close" | "at a release tag, with the changelog entry" | `c1b2d80c` |
+| 20 | ADR-0057 says the README quotes `one_frame` | A dated paragraph appended to its Outcome | `5f641ffa` |
+| 21 | The headline frame time reads as the floor's | "(the dev machine, not the baseline)" beside it | `c88121c0` |
+| 22 | `shoot-images.mjs --candidates` was undocumented | A sentence in `development.md`'s image section | `c88121c0` |
+| 23 | `svet-entity`'s crate doc said "up to 16 parts" | Names `MAX_PARTS` | `c88121c0` |
+
+**The wishlist** stays as it is, on the recommendation: cut to the items with a milestone at
+the next release.
+
+## Handed to the orchestrator
+
+- **The README rows other lanes are editing tonight** (one token each, for whoever merges
+  those rows). The dig's "Try it" line has no `--lamp on`; its caption and its `shots.json`
+  row have the headlamp on, and the default is off. The chapel's line ends `--lamp off` at
+  `--eye 32,32,32,0,15`; its caption says "the headlamp on" and its row is
+  `--eye 20,32,34,0,0 --lamp on`. The audio section shows the castle's nave and has no
   "Try it" of its own (`--audio`).
-
-**Code, which this review does not write.** `--help`'s own text is stale in places where
-`flythrough.md` is right (`apps/flythrough/src/cli/table.rs`):
-
-- `--day-cycle`: "as End does in the window". `--young-filter` ends "(Delete)",
-  `--entity-light` "(Insert)".
-- `--no-record-hold` prints `[seeded]`; the default is `held` (`NoRecordHold`'s `#[default]`,
-  and `--keys`).
-- `--pre-roll`'s default: "near in a window over the cave or the outdoor hills"; the cave is
-  `full` (`cli/tests/outdoor.rs`,
-  `the_cave_in_a_window_pre_rolls_full_and_the_outdoor_hills_near`).
-- `--sky`: "[on for --source outdoor, else off]" leaves out the ruins.
-- `--entities N`: "N walkers"; it places the library's selected entry.
-- Comments that name unbound keys: `hud/upscaler.rs` and `hud/modes.rs` (`Period`),
-  `run/tests.rs` (`V`, `Z`, `Period`).
-- The workspace `Cargo.toml` comment says the version is "bumped once per plan at the
-  architect close".
-
-Since `flythrough.md` declares `--help` the authority where the two disagree, the help rows are
-worth a `fix(flythrough)` chore. Recommended: one chore, no plan.
-
-**ADR-0057** says the `one_frame` example "is quoted by the crate doc and the README". After
-finding 1 the README links to it and the consumer guide quotes it. The ADR is accepted and not
-edited here; a dated Outcome line is the architect's.
-
-**`docs/flythrough.md` is a reference and a debugging manual in one file.** Long stretches of it
-explain teardown lines (`bake queue slice:`, `frames: bake thread dig wait:`, `slow frame:`),
-and the "everything else is a menu entry" paragraph is one paragraph of over 400 words. A reader
-looking for a flag scrolls past both. Recommended: move the exit-line reference to its own page
-(`docs/flythrough-readings.md`) and break that paragraph into a list by menu page. Not done:
-three lanes add flags to this file tonight and a reflow would conflict with each.
-
-**`shoot-images.mjs --candidates`** is in the script's header and not in the guide's option
-table. Left to the lanes editing the shot list.
-
-**`svet-entity`'s crate doc** says "up to 16 parts" where `entities.md` names `MAX_PARTS`. A
-count in prose; one word, left with the other code items.
-
-**Vegetation** (clumps, flowers, vines; Plan 0115, merged today) has no line in the README's
-Outdoors list. Left: the list sits between image rows in flight, and the line belongs with the
-still that shows it.
-
-## For the owner
-
-Two items touch the project's public claims. Neither blocks the merge.
-
-1. **The headline figure.** "The forest renders a median frame in 8.3 ms at 1920 x 1080 on an
-   RTX 3080 Laptop GPU" matches `docs/nfr.md` (met, `cde2e966`), but the README's status line
-   two paragraphs down says pre-alpha and the floor profile on the baseline class is not
-   measured on a real card. Recommended: keep the sentence and add "the dev machine, not the
-   baseline" so it is not read as the floor.
-2. **The wishlist's order.** The far field is first and the README will gain it soon; the
-   list otherwise mixes roadmap milestones, a backlog entry, an ADR and a reading list.
-   Recommended: keep it, and at the next release cut it to the items with a milestone.
+- **`docs/flythrough.md` is a reference and a debugging manual in one file.** Long stretches
+  of it explain teardown lines (`bake queue slice:`, `frames: bake thread dig wait:`,
+  `slow frame:`), and the "everything else is a menu entry" paragraph is over 400 words. A
+  reader looking for a flag scrolls past both. Recommended: move the exit-line reference to
+  its own page and break that paragraph into a list by menu page, once the lanes adding flags
+  to the file tonight have merged.
+- **Vegetation** (clumps, flowers, vines; Plan 0115) has no line in the README's Outdoors
+  list. It belongs with the still that shows it, in the rows in flight.
+- **Other comments may still name old keys.** The second pass fixed the files named above; a
+  sweep of `apps/flythrough/src` for key names against `toggles.rs` was not made.
 
 ## The newcomer's path, as read
 
