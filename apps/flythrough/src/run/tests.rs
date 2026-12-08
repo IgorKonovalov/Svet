@@ -251,9 +251,9 @@ fn pose_starts_the_level_at_the_rigs_still_camera() {
     );
 }
 
-/// `V` steps the far normal from the default `[4, 8]` through `[8, 12]`, `[2, 6]`, `[1, 2]`, off
-/// and `[4, 8]`, `Z` the sharpening through
-/// 0.25, 0 and 0.5, and `Period` stops and starts `--pan`'s yaw; each press changes the
+/// The menu's `far normal` entry steps the far normal from the default `[4, 8]` through
+/// `[8, 12]`, `[2, 6]`, `[1, 2]`, off and `[4, 8]`, `sharpen` the sharpening through 0.25, 0
+/// and 0.5, and `pan` stops and starts `--pan`'s yaw; each press changes the
 /// banner's text to the new mode, and the stats HUD's aliasing row names all four.
 /// `--pan` parses a number of degrees a second and refuses a non-number and 0; FSR 2's
 /// candidate knobs parse, refuse 0 and a non-word, and show in the fsr2 banner line.
