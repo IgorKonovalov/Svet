@@ -596,6 +596,19 @@ window on the grown forest (`sizes` against `biomes`), the pick made the default
 classic form and the unpicked modes removed with their flags and tests. **Pick up:** after
 Plan 0116's roots fix lands.
 
+### A range past 1 km: levels and radii by pixel footprint, more octaves (owner, 2026-12-08)
+
+The owner's reference is another voxel engine drawing 32 km with no visible shimmer. Plan 0033's
+footprint study (`docs/plans/logs/0033.md`, "Footprint study (2026-12-08)", its section 3 (b) and
+"The reference engine") reads its range as octaves, not radius: with each level's radius sized
+to the pixel's footprint (about 17 clip chunks at a 1080-line frame against today's 22) every
+octave costs the same, so 1.5 km is four levels, 6 km six, 49 km nine. All arithmetic, nothing
+measured. **What it takes:** a new ADR over ADR-0028's radius clause; the level count past
+three (`CLIP_LEVELS`, the hit flags' level bits, the column tiles, deeper mips); the radius
+following the profile's internal frame; VRAM and generation against `docs/nfr.md` sections 3
+and 5. Takes in the entry below. **Pick up:** a plan of its own after Plan 0033 closes, from
+brief 8b's cost of a fourth level and Phase 7's pick of the switch.
+
 ### A horizon past 2 km: clip levels beyond the fourth (2026-12-02)
 
 From the micro voxel landscapes review (trait 2): 3 km mountains seen whole. Plan 0033 draws
