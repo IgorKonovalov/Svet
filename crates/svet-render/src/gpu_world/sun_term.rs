@@ -357,7 +357,7 @@ impl SunTerms {
         self.queue(key, eye)
     }
 
-    /// Stamps `tiles` as computed under the key light at `dir`: no longer stale.
+    /// Stamps `tiles` as computed under the key light at `dir` and clears their stale bits.
     pub(crate) fn stamp(&mut self, tiles: &[SunTile], dir: [f32; 3]) {
         let packed = pack_direction(dir);
         for t in tiles {
