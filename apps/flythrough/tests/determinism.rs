@@ -436,7 +436,8 @@ const BIOMES_VECTOR: [u64; 11] = [
 ];
 
 const FOREST_HASH: u64 = 0x22c9_3c66_ff72_19c7;
-const OUTDOOR_HASH: u64 = 0x9ab2_9cc3_74f8_7715;
+/// Re-pinned for the vines' drift of 2 (Plan 0115 Phase 4's pick: "more drift").
+const OUTDOOR_HASH: u64 = 0xe1bd_83aa_87fa_7f0d;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
 const CASTLE_VOX_HASH: u64 = 0x35a8_89ee_81c4_17e9;
 const CASTLE_VOXEL_HASH: u64 = 0xa2f6_f292_88e1_04e3;

@@ -43,15 +43,19 @@ pub const VINE_MIN: u32 = 3;
 /// The longest vine, in voxels: a longer drop hangs one this long.
 pub const VINE_MAX: u32 = 16;
 /// A vine steps sideways at most once in this many voxels.
-pub const VINE_DRIFT: u8 = 3;
+pub const VINE_DRIFT: u8 = 2;
 /// Strands per length, hashed at the hanging point.
 pub const VINE_VARIANTS: usize = 4;
 /// One hanging point in this many hangs a vine, hashed.
 pub const VINE_ODDS: u64 = 4;
-/// The rule's reach: a strand's box is `VINE_MAX` tall and `2m + 1 <= 11` wide over its
-/// anchor, and the rule reads one voxel under it and, beside and over its top, up to
+/// The rule's reach: a strand's box is `VINE_MAX` tall and `2m + 1 <= ACROSS + 1` wide
+/// over its anchor, and the rule reads one voxel under it and, beside and over its top, up to
 /// `VINE_MAX` over the anchor.
 pub const VINE_REACH: u8 = VINE_MAX as u8;
+
+/// The widest strand's box less one, `2m` at `m = (VINE_MAX - 1) / VINE_DRIFT`: the rule's
+/// read box across.
+const ACROSS: i8 = 2 * ((VINE_MAX - 1) / VINE_DRIFT as u32) as i8;
 
 const LENGTHS: usize = (VINE_MAX - VINE_MIN + 1) as usize;
 /// The tops of the strands of every length, from [`VINE_MIN`]: the rule's sites.
@@ -60,7 +64,7 @@ const TOPS: [[i8; 3]; LENGTHS] = {
     let mut i = 0;
     while i < LENGTHS {
         let top = Vines::top(VINE_MIN + i as u32);
-        // A top is at most (5, 5, 15), inside VINE_REACH.
+        // A top is at most (ACROSS / 2, ACROSS / 2, VINE_MAX - 1), inside VINE_REACH.
         t[i] = [top[0] as i8, top[1] as i8, top[2] as i8];
         i += 1;
     }
@@ -223,9 +227,9 @@ impl Vines {
 impl Decoration for Vines {
     const REACH: u8 = VINE_REACH;
     /// One voxel under a strand's bottom and beside its top; across, the strand's box
-    /// (`2m + 1 <= 11` wide, its cells read to see they are air); up, the top (`h - 1`) and
-    /// the voxel over it.
-    const READS: Reads = Reads::new([-1, -1, -1], [10, 10, VINE_REACH as i8]);
+    /// (`2m + 1 <= ACROSS + 1` wide, its cells read to see they are air); up, the top
+    /// (`h - 1`) and the voxel over it.
+    const READS: Reads = Reads::new([-1, -1, -1], [ACROSS, ACROSS, VINE_REACH as i8]);
     const TURNS: Turns = Turns::None;
     /// A vine's top over its anchor, for every length.
     const SITE_OFFSETS: &'static [[i8; 3]] = &TOPS;
