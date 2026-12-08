@@ -64,7 +64,7 @@ fn line_of(text: &str, needle: &str) -> usize {
 /// returns `Err` whose message leads with `composite.wgsl:<the brace's line>: expected ;` and the next
 /// frame is byte-identical to the one before; the clean override again changes nothing
 /// (`Ok`, no pass); the built-in text swaps back (`Ok`, the same two passes) and the image is
-/// no longer magenta. With FSR 2 on, the composite's FSR 2 variant joins the reload.
+/// not magenta. With FSR 2 on, the composite's FSR 2 variant joins the reload.
 #[test]
 fn a_reload_swaps_a_clean_compile_and_keeps_the_old_on_an_error() {
     let Some(mut rig) = WorldRig::new(cavity(), SIZE, SIZE, camera_looking_x([0.5, 0.5, 0.5]))

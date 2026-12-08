@@ -769,7 +769,7 @@ pub struct Reloaded {
 
 /// A reload that did not compile: the modules whose text changed, and wgpu's message for the
 /// first pipeline that failed, led by `file:line: ` where naga names a line
-/// ([`locate_message`]). The frame keeps drawing with its old pipelines.
+/// (`locate_message`). The frame keeps drawing with its old pipelines.
 #[derive(Debug, Clone)]
 pub struct ShaderError {
     /// The file names of the modules whose text changed.

@@ -231,7 +231,7 @@ pub(crate) static NO_OVERRIDES: ModuleOverrides = ModuleOverrides::new();
 
 /// Every WGSL module a compute pipeline's source joins, by its file name under `src/shaders/`,
 /// with its built-in text: the frame's and the hit pass's, the sky's, the bake's, FSR 2's, the
-/// field's and the exposure's. A module is matched to its name by its text, so [`compose_over`]
+/// field's and the exposure's. A module is matched to its name by its text, so `compose_over`
 /// can take a module's override by name. The HUD's, the present pass's, the loading screen's
 /// and the bloom's sources join no module and are not listed; FSR 2's `motion.wgsl`,
 /// `reconstruct_previous_depth.wgsl` and `depth_clip.wgsl` are listed, though their passes
@@ -437,7 +437,10 @@ pub(crate) fn locate_message(composed: &Composed, label: &str, message: &str) ->
             m.replace_range(range, &format!("{file}:{own}:{col}"));
             format!("{file}:{own}: {headline}\nin pass {label}\n\n{}", m.trim())
         }
-        None => format!("{label}: {}\n\n{}", last(message), message.trim()),
+        None => {
+            let before = message.find(SPAN).map_or(message, |i| &message[..i]);
+            format!("{label}: {}\n\n{}", last(before), message.trim())
+        }
     }
 }
 
@@ -626,11 +629,14 @@ mod tests {
         assert_eq!(c.locate(1), None, "the prelude");
         let m = locate_message(&c, "composite", "error\n   ┌─ wgsl:7:3\n");
         assert_eq!(
-            m, "composite: error\n   ┌─ wgsl:7:3\n",
+            m, "composite: error\n\nerror\n   ┌─ wgsl:7:3",
             "a span in the prelude"
         );
         let m = locate_message(&c, "composite", &format!("error\n   ┌─ wgsl:{line}:3\n"));
-        assert_eq!(m, "composite.wgsl:2: error\n   ┌─ composite.wgsl:2:3\n");
+        assert_eq!(
+            m,
+            "composite.wgsl:2: error\nin pass composite\n\nerror\n   ┌─ composite.wgsl:2:3"
+        );
     }
 
     #[test]

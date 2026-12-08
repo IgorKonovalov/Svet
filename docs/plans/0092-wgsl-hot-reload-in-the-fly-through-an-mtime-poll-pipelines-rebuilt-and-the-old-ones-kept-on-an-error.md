@@ -245,7 +245,7 @@ impl Frame {
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: `Frame::reload_shaders` | dev | done | committed with this row |
+| 1: `Frame::reload_shaders` | dev | done | code in wip `1aba1971`; closed with this row |
 | 2: the watcher and the band | dev | not started | |
 | 3: the owner's window | human | not started | |
 | 4: readings, widening, docs | dev | not started | |
