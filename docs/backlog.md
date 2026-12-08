@@ -936,8 +936,8 @@ From [Plan 0124](plans/done/0124-unbaked-faces-and-the-near-wait-a-graded-sky-an
   streaming plan.
 - **The vines' default flip** (`--vines`, off since 2026-12-03; Plan 0115): flip it back only
   against a wall-time bar on the switched pre-roll (`pre-roll: ... ms of steps`), read with the
-  reach streamed first (now the default) and the hook above. **Pick up:** with Plan 0115's
-  Phase 3.
+  reach streamed first (now the default) and the hook above. **Pick up:** after Plan 0115's
+  Phase 4b (the anchor search from sites, amended 2026-12-08), with the hook.
 - **The budget raises the plan's growth needs** (check-budgets fails on 7 counts at the close;
   the counts are in the readings log, "Close-review fix pass"). The owner's call at the merge;
   `no_record_sky` and `no_record_hold` (2 flags, 2 rows, 2 fields) leave with Plan 0133 Phase 6.

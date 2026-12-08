@@ -148,6 +148,46 @@ own mips, Plan 0116 Phase 5. Nothing here adds a coarse path.
   radii, the vine length and drift, the flower patch density.
 - **Done when:** the picks are in the readings log.
 
+### Phase 4b: The anchors sought from their sites
+- **Owner skill:** dev
+- **What:** `Decoration` gains a declared site, none by default: the offsets from an anchor to
+  the voxels that can witness it, a small read box and a `site` test. The pass tests sites
+  tile by tile on that box and calls `anchors` only where a holding site names an anchor.
+  `Vines` declares the hanging point.
+- **The contract:** `anchors(v)` is `Some` only if `site` holds at `v + o` for some declared
+  offset `o`; a site's read box at `v + o` lies inside `READS` at `v` (checked at compile time,
+  so the inner box does not grow); `skips` covers the site test too. For each holding site the
+  pass calls `anchors` once at every `site - o` inside the anchor region, each anchor once.
+  `anchors` stays the one answer, so the output is the every-voxel search's, which stays for
+  a rule without a site and behind `without_sites()` as the oracle. `Vines`: offsets
+  `Vines::top(h)` for every length; the site reads `[-1, -1, -2]..[1, 1, 1]` and holds where
+  `T` and the two voxels under it are air, the hash at `T` passes `VINE_ODDS` and a side of
+  `T` is a top lip of grass or soil. Removes nothing; adds no flag or setting.
+- **Files touched:** `crates/svet-world/src/decorate/mod.rs` (1081 of 1200 lines: the site
+  search in a new `decorate/sites.rs`), `crates/svet-world/tests/decorate.rs`,
+  `apps/flythrough/src/outdoor/vines.rs`, `apps/flythrough/tests/outdoor.rs`,
+  `apps/flythrough/examples/decor_cost.rs` (a `sites` arm beside the every-voxel one),
+  `docs/consumer-guide.md` where it quotes the trait.
+- **Done when:**
+  1. `sites_find_every_anchor` (`svet-world`, CPU, under 1 s): a test rule that hangs a prefab
+     under a marker, over a seeded field, gives byte-equal chunks and an equal `anchors` count
+     with its site and under `without_sites()`.
+  2. `the_sites_change_no_vine` (`flythrough`, CPU, about 3 s): over the 4 x 4 x 2 chunks
+     around `MOUTH` every chunk hashes the same with the sites and without them, and the
+     vines' anchors are equal in number. `OUTDOOR_HASH` and the decoration vectors are not
+     re-pinned; `the_vines_are_the_same_in_any_chunk_order` stays `Ok`.
+  3. Counts (exact, a property): on `decor_cost`'s surface scene `anchor_calls` is at most
+     14 times the holding sites and under 1 % of the every-voxel search's 12 308 460; the
+     site tiles searched, site tests and calls of both scenes are in the log.
+  4. Time (noisy, a ratio): `decor_cost time`, the two arms interleaved chunk by chunk,
+     "anchors and stamp" with sites at most 0.33x the every-voxel arm on the surface scene
+     and 0.5x on the mouth (a guess: 0.1 to 0.2x, 17 ms to 2 to 3 ms; the every-voxel arm's
+     two runs differ by 2 %). The whole vined chunk is logged beside it, no bar (a guess:
+     about 22 ms surface, 29 ms mouth; the hills' halo is what is left).
+- **Order:** independent of Phase 4 (the voxels are the same); it runs beside the window or
+  after it, and before Phase 5's cost table. The default flip keeps its own bar (the
+  2026-12-03 amendment).
+
 ### Phase 5: The picks as tests, and the cost per profile
 - **Owner skill:** dev
 - **What:** defaults; a golden `vegetation_floor.png` on lavapipe (SSIM floor 0.98) of a
@@ -209,6 +249,12 @@ to idle on that engine; `order_check` leaves the soak mark when it reads under 1
 - No vine longer than Plan 0113's reach (its followup).
 - No foliage physics or interaction.
 
+## Amendments
+
+| date | who | phase | what |
+|---|---|---|---|
+| 2026-12-08 | architect, taken on the recommendation, orchestrator | 4b (new) | The vines' anchor search (17 ms of a 37 ms vined surface chunk, 12.3 M calls for 0 anchors) is sought from declared sites; same voxels, no bar loosened, no scope change. Reasoning in the [readings log](logs/0115.md). |
+
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
@@ -221,6 +267,7 @@ to idle on that engine; `order_check` leaves the soak mark when it reads under 1
 | 3: the floor form's stillness | dev | done (exploration readings); deviation: the reading is a new file `gpu_wobble/vegetation.rs` beside `planted.rs`, registered in `gpu_wobble.rs`, not a block in the rig's file; Plan 0114's ledges and Plan 0090's pop counter not merged, not read; the Portable arm sets no light cap (no test setter, no lamps in the scene) | committed with this row |
 | 4: the owner's window | human | not started | |
 | 5: the picks as tests, the cost per profile | dev | not started | |
+| 4b: the anchors sought from their sites | dev | not started | |
 
 ### Notes
 
