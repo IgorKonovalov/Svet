@@ -275,11 +275,11 @@ against the threading rules).
 | 1: the canyon on paper, then the lake | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 16b696bb |
 | 2: the ruins | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 09bb2bb7 |
 | 3: the far path | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 888f5a68 (wip), bad143ec |
-| 4: the overgrowth rules | dev | done but for the 2.5x generation bar (unmet, Notes); readings in [the log](logs/0114.md); the owed residency read 2026-12-08 | 5608f56b (wip), the row's commit, 97202f27 (residency) |
+| 4: the overgrowth rules | dev | done but for the 2.5x generation bar (unmet, Notes); readings in [the log](logs/0114.md); the owed residency read 2026-12-08 | 5608f56b (wip), 98e4ea6b, 97202f27 (residency) |
 | 5: the vegetation | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | ff959317 |
 | 6: the tester scene and the shots | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 3e71b51d (wip), 654f7352 |
 | 7: the owner's window | human | done (2026-12-08, window 0114): the picks as they are; the ruins tour path slowed 1.5x on the owner's note; readings in [the log](logs/0114.md) | dce2eb60 |
-| 8: the picks as defaults and vectors | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | committed with this row |
+| 8: the picks as defaults and vectors | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 816029e7 |
 
 ### Notes
 
@@ -375,54 +375,50 @@ against the threading rules).
   full).
 - Phase 6: under `--path`, the ruins' spawn is the path's first key (`setup.rs`, outside
   `Files touched`).
-- Phase 6: the two new shots are `facade` (15 m off the lake-facing wall of the lake site's
-  tallest structure, 6 m over the highest top within 1 m) and `cliff` (10 m short of the
-  nearest riser out from the lake's rim along the axes, looking at its lip). The erosion of
-  ADR-0110 leaves few whole risers near the lake: at seed 1 the nearest is 4.5 m high, 55 m
-  north of the lake's centre.
-- Phase 6: files outside `Files touched`: `apps/flythrough/src/cli/parse.rs` (`check_path`:
-  `--source ruins` is `Scene::Ruins`), `src/cli/flags.rs` and `src/cli/mod.rs` (`--shot`'s and
-  `--path`'s names), `docs/flythrough.md`, `dist/README-TESTER.txt` (the fifth scene),
-  `tests/path.rs` (`the_ruins_path_flies_in_air`; the 60 to 75 s test covers both paths),
-  `tests/gpu_path.rs` (`the_ruins_path_run_writes_its_report`, soak-marked like the outdoor
-  one), `apps/ruins/tests/vegetation.rs` (`every_shot_stands_in_air`).
-- Phase 6: `apps/tester/src/menu.rs` needed no change: it cycles `Scene::ALL`, and no count
-  of four is in it.
-- Phase 7: the picks are as they were (seed 1, the densities and the material colours
-  unchanged): the owner's verdict was "fine" on every run he judged. Run 6 (the `cliff` shot)
-  was skipped and has no verdict.
-- Phase 7: on the owner's "pace can be slower", every key time of the `RUINS` path is 1.5x
-  (same route and poses; 74 to 111 s). The 60 to 75 s length test was Plan 0088's bar for the
-  outdoor path; Phase 6 had extended it to the ruins path, and this plan sets no length for
-  it. The test is back to the outdoor path alone (`the_outdoor_path_is_a_minute_or_more`), so
-  the ruins path has no length bar. `dist/README-TESTER.txt`'s "run all benchmarks" now says
-  about 6 minutes.
-- Phase 7: owner question "no length bar for the 111 s ruins path", taken on the
-  recommendation (orchestrator, 2026-12-08): no length bar; the ruins path keeps
-  `the_ruins_path_flies_in_air` alone.
-- Phase 8: the picks needed no code change (seed 1 is `--seed`'s default; densities and
-  colours unchanged), and the Phase 1 and 2 vectors were not re-pinned. Added beside them:
-  `the_demo_vector_holds` (`apps/ruins/tests/vegetation.rs`), 8 chunk hashes of the
+- Phase 6: the two new shots are `facade` and `cliff` (placements in the readings log).
+- Phase 6: files outside `Files touched`: `apps/flythrough/src/cli/parse.rs`, `flags.rs` and
+  `mod.rs` (`--shot`'s and `--path`'s names), `docs/flythrough.md`, `dist/README-TESTER.txt`,
+  `tests/path.rs` (`the_ruins_path_flies_in_air`), `tests/gpu_path.rs` (a soak-marked report
+  run), `apps/ruins/tests/vegetation.rs` (`every_shot_stands_in_air`). `apps/tester/src/menu.rs`
+  needed no change: it cycles `Scene::ALL`.
+- Phase 7: the picks are as they were (seed 1, densities and colours unchanged): "fine" on
+  every run judged; run 6 (`cliff`) skipped, no verdict.
+- Phase 7: on "pace can be slower", every key time of the `RUINS` path is 1.5x (74 to 111 s).
+  The 60 to 75 s length test is back to the outdoor path alone. Owner question "no length
+  bar for the ruins path", taken on the recommendation (orchestrator, 2026-12-08): none.
+- Phase 7: "flying outruns" (run 8) is a backlog line, "Fast flight outruns generation".
+- Phase 8: the picks needed no code change; the Phase 1 and 2 vectors were not re-pinned.
+  Added: `the_demo_vector_holds` (`apps/ruins/tests/vegetation.rs`), 8 chunk hashes of the
   vegetated demo at the picks.
-- Phase 8: the golden `ruins_lake.png` reads 21.8 s on lavapipe (loaded), against the plan's
-  "about 6 s": over the 10 s line, so `ruins_lake_golden` is `sole`-marked and leaves the
-  plain gpu tier. Its world is a fixed 1,800-chunk extent of `ruins::vegetated` over the
-  demo's own table, with no far field; the frame's sky and settings are the fly-through's
-  for `--source ruins --shot lake --profile floor`. The exposure is the outdoor auto
-  exposure made instant.
-- Phase 8: "the vectors pass on both CI arms" is read on Linux only; the Windows arm is CI's.
-- Phase 8: the Budgets row "Section 2, frame, per profile" names Phase 8. Not taken in the
-  lane: absolute frame milliseconds are the orchestrator's tip batch (lane rule 7).
-- Followup noticed, not acted on: under `--source ruins` the fly-through applies
-  `outdoor_styles` (the hills' leaf row ids, 8 to 25) to the ruins' table, where those ids are
-  other rows (stain, foliage, water, ...). It is inert at the default `--leaf-shadow voxel`
-  (no styles); `brick` or `absorb` would style the wrong rows.
-- Phase 7: "flying outruns" (run 8) is a backlog line under "Fast flight outruns generation at
-  30 m/s", dated 2026-12-08. Generation speed is not touched here.
+- Phase 8: `ruins_lake_golden` reads 21.8 s on lavapipe (loaded), not the plan's "about 6 s":
+  over the 10 s line, so `sole`-marked. Its world is a fixed 1,800-chunk extent of
+  `ruins::vegetated` (no far field) under the fly-through's Floor settings and sky; the
+  outdoor auto exposure made instant.
+- Phase 8: the vectors are read on Linux only. The Budgets row "Section 2, frame, per
+  profile" is not taken in the lane (lane rule 7: the tip batch).
 
 ### Close triggers
+
+- **What shipped:** feature. **Public API changed:** nothing under `crates/`; the new crate
+  `ruins` (`apps/ruins`), the fly-through's `--source ruins`, the ruins' `--shot` and `--path`
+  names, `Scene::Ruins`.
+- **Budget readings:** section 5 generation (Phases 2 and 4) and section 3 residency (Phase 4)
+  in the readings log, RTX host, loaded; Phase 4's 2.5x bar unmet (18.5x). Section 2 frame
+  per profile: not read in the lane.
+- **Gate at the tip (816029e7 and this commit, Linux, loaded):** `cargo build` 0;
+  `cargo nextest run --workspace --profile quick` 1580 passed, 54 skipped, 136.4 s; the gpu
+  tier (`test-changed --profile gpu --since main` selects `--workspace`) in four parts under
+  the perf lock, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`: 86 + 70 + 50 + 180 = 386 passed, 0
+  failed; its sole tests 6 passed (`ruins_lake_golden` 31.5 s); doctests 0 failed;
+  workspace clippy (CI's line) 0; fmt 0; `node scripts/ci-cheap.mjs` 20/20 (18/20 before the
+  log was cut to the plan-size cap); `cargo deny check` 1: advisories, RUSTSEC-2026-0649
+  (`serde_json` 1.0.154), `Cargo.lock` as on main `e219cbe1`.
+- **Outstanding `human` phases:** none.
 
 ## Followups
 
 - A standalone demo binary on top of the crate, once the look settles.
 - The preview as a fly-through example over the castle (`castle.rs`), for the castle rebuild.
+- Under `--source ruins` the fly-through applies `outdoor_styles` (the hills' leaf row ids, 8
+  to 25) to the ruins' table, where those ids are other rows. Inert at the default
+  `--leaf-shadow voxel`; `brick` or `absorb` would style the wrong rows.
