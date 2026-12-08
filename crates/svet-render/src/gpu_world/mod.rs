@@ -117,6 +117,7 @@ mod lights;
 pub(crate) mod readings;
 mod slot;
 mod stage;
+mod sun_term;
 mod window;
 
 pub use self::alloc::*;
