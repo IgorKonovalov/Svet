@@ -458,7 +458,7 @@ readings log.
 | 6: the fortress, on the hills only | dev | done; deviations in Notes | committed with this row |
 | creative pass (owner instruction 2026-12-08) | dev | done; deviations in Notes | `c1b97a4d`, `09c59a6c`, then committed with this row |
 | 7: the owner's window | human | done 2026-12-08; deviations in Notes | readings log |
-| 8: the picks, the goldens, the tester, the README shot | dev | in progress: the merge of main `da022b10`, the `castle-sun` scene committed with this row; the goldens and the README wait on the GPU | |
+| 8: the picks, the goldens, the tester, the README shot | dev | in progress: the merge of main `da022b10`, the `castle-sun` scene `e0df90b6`, the sun goldens committed with this row; the README waits on the owner's pick | |
 
 ### Notes
 
@@ -531,7 +531,8 @@ readings log.
 
 - Phase 8: the `castle-sun` scene is the fourth in `Scene::ALL` (after `castle`), so the ruins scene is the sixth. Its flags are `--source outdoor --castle --time 12:00` (the orchestrator's answer, 2026-12-08); `--path castle-sun` needs the hills' default sparse trees and leaf fill, and `--time` joins `--sun` as free (`needed_flags`). Its path rises over the cypresses (28 apart, too close for the air test's 1 m clearance between them) and comes down to the `ward` shot; the air test pins its first key to the `gate` shot and holds the `approach` and `ward` shots' poses.
 - Phase 8: files outside the list: `apps/flythrough/src/cli/parse.rs`, `cli/flags.rs`, `cli/mod.rs`, `cli/tests.rs`, `apps/flythrough/tests/path.rs`, `dist/README-TESTER.txt`, `docs/flythrough.md`. `apps/tester/src/menu.rs` is untouched (it cycles `Scene::ALL`).
-- Phase 8: `castle_vector` read 10.2 s (dev profile, load 7.6 to 13, the owner gaming), over done-when 2's 10 s: it generates every chunk of the cave castle's box, not its tiles only (readings log).
+- Phase 8: the cave's goldens are not re-blessed: `castle_gate.png` and `profile_portable_gate.png` read 0.0000 % of pixels over 2/255 at the tip (the gate pose does not see the church).
+- Phase 8: `castle_vector` read 10.2 s (dev profile, load 7.6 to 13, the owner gaming), over done-when 2's 10 s: it generates every chunk of the cave castle's box, not its tiles only (readings log). Kept as it is on the orchestrator's answer (a), 2026-12-08: the close review reads it on a quiet machine.
 
 ### Close triggers
 
