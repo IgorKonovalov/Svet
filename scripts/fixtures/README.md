@@ -250,6 +250,19 @@ byte, so a change to the format fails there first. `base`: 100 frames of `frame`
 `sync` at 0.5 ms (10 ms on frames 50 and 51), and `--against` it prints `sync` first at `-0.500`.
 `node --test scripts/profile-top.test.mjs` asserts both, with the exact lines.
 
+## `runner-keys/`: for `rehearse-window.mjs --keys-only`
+
+```
+node scripts/rehearse-window.mjs --keys-only --runner scripts/fixtures/runner-keys/session.sh
+```
+
+Expect **exit 1 and exactly four loud lines**, for runs 3 to 6: no `keys:` line, `[Q]` that no
+row binds, `[G]` unavailable without `--level`, and a `keys:` line with no bracketed key. Runs 1,
+2 (`keys: none`) and 7 (`[G]` with `--level 1`, `[left click]`, `[3]` of the belt's `1-9`) pass.
+`flythrough` is a stand-in that prints a few rows of the real `--keys` table in its columns, and
+`lib.sh` is the list mode of the harness's live-runner lib, which CI cannot read.
+`node --test scripts/rehearse-window.test.mjs` asserts the exact output.
+
 ## No tree: `test-changed.mjs`
 
 `node --test scripts/test-changed.test.mjs` reads the workspace's own `cargo metadata --no-deps`
