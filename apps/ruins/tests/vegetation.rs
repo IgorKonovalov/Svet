@@ -277,3 +277,72 @@ fn every_shot_stands_in_air() {
         }
     }
 }
+
+/// The demo world the fly-through streams at the picks (`vegetated` over
+/// `RuinsSource::standalone(1)`, the demo's own basin), around the `facade` shot's target:
+/// the first 8 chunks of the 4 x 4 x 2 window there (ascending, x fastest) that hold moss and
+/// a plant (foliage or flower), each with the FNV-1a hash of its voxels.
+const DEMO_VECTOR: [([i32; 3], u64); 8] = [
+    ([18, 15, -10], 0x24eef3cf2d24146f),
+    ([19, 15, -10], 0x588b51842ad789c8),
+    ([20, 15, -10], 0x6d652e316ffa73f7),
+    ([21, 15, -10], 0x0c2a598a4959441a),
+    ([18, 16, -10], 0x48dee7e65c9cdaea),
+    ([19, 16, -10], 0x8880ee1c29192129),
+    ([20, 16, -10], 0x7ab28d81908ac802),
+    ([21, 16, -10], 0x653ff3ea97cefa75),
+];
+
+/// The picks' world is pinned: [`DEMO_VECTOR`]'s chunks hash as written, and together they
+/// hold the stone, the moss, the stain, the foliage and the flowers.
+#[test]
+fn the_demo_vector_holds() {
+    let src = RuinsSource::standalone(1);
+    let rows = src.rows;
+    let world = vegetated(src);
+    let t = src.shot("facade").expect("seed 1 has a facade shot").target;
+    let c = t.map(|v| v.div_euclid(64));
+    let coords: Vec<ChunkCoord> = (-1..1)
+        .flat_map(|z| {
+            (-2..2)
+                .flat_map(move |y| (-2..2).map(move |x| ChunkCoord([c[0] + x, c[1] + y, c[2] + z])))
+        })
+        .collect();
+    let chunks = generate(&world, &coords);
+    let mut held = std::collections::BTreeSet::new();
+    let vector: Vec<([i32; 3], u64)> = coords
+        .iter()
+        .filter_map(|cc| {
+            let chunk = &chunks[cc];
+            let mut has = std::collections::BTreeSet::new();
+            let mut h = svet_world::hash::Fnv1a::default();
+            for b in chunk.bricks() {
+                for i in 0..svet_world::layout::BRICK_VOXELS {
+                    let m = b.get(i);
+                    has.insert(m);
+                    h.write(&m.to_le_bytes());
+                }
+            }
+            (has.contains(&rows.moss)
+                && (has.contains(&rows.foliage) || has.contains(&rows.flower)))
+            .then(|| {
+                held.extend(has);
+                (cc.0, h.finish())
+            })
+        })
+        .take(8)
+        .collect();
+    for (c, h) in &vector {
+        println!("    ({c:?}, 0x{h:016x}),");
+    }
+    for (name, m) in [
+        ("stone", rows.stone),
+        ("moss", rows.moss),
+        ("stain", rows.stain),
+        ("foliage", rows.foliage),
+        ("flower", rows.flower),
+    ] {
+        assert!(held.contains(&m), "no {name} in the vector's chunks");
+    }
+    assert_eq!(vector, DEMO_VECTOR);
+}

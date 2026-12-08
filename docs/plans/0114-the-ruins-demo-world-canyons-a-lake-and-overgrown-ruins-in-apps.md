@@ -278,8 +278,8 @@ against the threading rules).
 | 4: the overgrowth rules | dev | done but for the 2.5x generation bar (unmet, Notes); readings in [the log](logs/0114.md); the owed residency read 2026-12-08 | 5608f56b (wip), the row's commit, 97202f27 (residency) |
 | 5: the vegetation | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | ff959317 |
 | 6: the tester scene and the shots | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 3e71b51d (wip), 654f7352 |
-| 7: the owner's window | human | done (2026-12-08, window 0114): the picks as they are; the ruins tour path slowed 1.5x on the owner's note; readings in [the log](logs/0114.md) | committed with this row |
-| 8: the picks as defaults and vectors | dev | not started | |
+| 7: the owner's window | human | done (2026-12-08, window 0114): the picks as they are; the ruins tour path slowed 1.5x on the owner's note; readings in [the log](logs/0114.md) | dce2eb60 |
+| 8: the picks as defaults and vectors | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | committed with this row |
 
 ### Notes
 
@@ -397,6 +397,26 @@ against the threading rules).
   it. The test is back to the outdoor path alone (`the_outdoor_path_is_a_minute_or_more`), so
   the ruins path has no length bar. `dist/README-TESTER.txt`'s "run all benchmarks" now says
   about 6 minutes.
+- Phase 7: owner question "no length bar for the 111 s ruins path", taken on the
+  recommendation (orchestrator, 2026-12-08): no length bar; the ruins path keeps
+  `the_ruins_path_flies_in_air` alone.
+- Phase 8: the picks needed no code change (seed 1 is `--seed`'s default; densities and
+  colours unchanged), and the Phase 1 and 2 vectors were not re-pinned. Added beside them:
+  `the_demo_vector_holds` (`apps/ruins/tests/vegetation.rs`), 8 chunk hashes of the
+  vegetated demo at the picks.
+- Phase 8: the golden `ruins_lake.png` reads 21.8 s on lavapipe (loaded), against the plan's
+  "about 6 s": over the 10 s line, so `ruins_lake_golden` is `sole`-marked and leaves the
+  plain gpu tier. Its world is a fixed 1,800-chunk extent of `ruins::vegetated` over the
+  demo's own table, with no far field; the frame's sky and settings are the fly-through's
+  for `--source ruins --shot lake --profile floor`. The exposure is the outdoor auto
+  exposure made instant.
+- Phase 8: "the vectors pass on both CI arms" is read on Linux only; the Windows arm is CI's.
+- Phase 8: the Budgets row "Section 2, frame, per profile" names Phase 8. Not taken in the
+  lane: absolute frame milliseconds are the orchestrator's tip batch (lane rule 7).
+- Followup noticed, not acted on: under `--source ruins` the fly-through applies
+  `outdoor_styles` (the hills' leaf row ids, 8 to 25) to the ruins' table, where those ids are
+  other rows (stain, foliage, water, ...). It is inert at the default `--leaf-shadow voxel`
+  (no styles); `brick` or `absorb` would style the wrong rows.
 - Phase 7: "flying outruns" (run 8) is a backlog line under "Fast flight outruns generation at
   30 m/s", dated 2026-12-08. Generation speed is not touched here.
 
