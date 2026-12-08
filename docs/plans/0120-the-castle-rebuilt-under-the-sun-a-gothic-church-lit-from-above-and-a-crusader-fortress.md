@@ -449,6 +449,7 @@ readings log.
 | 4: light from above | dev | done; deviations in Notes | `80a94d8e` |
 | 5: the mosaic and the floor | dev | done; deviations in Notes | `bb1a76b9` |
 | 6: the fortress, on the hills only | dev | done; deviations in Notes | committed with this row |
+| creative pass (owner instruction 2026-12-08) | dev | done; deviations in Notes | `c1b97a4d`, `09c59a6c`, then committed with this row |
 | 7: the owner's window | human | not started | |
 | 8: the picks, the goldens, the tester, the README shot | dev | not started | |
 
@@ -508,6 +509,13 @@ readings log.
 - Phase 6: `castle_outdoor_vector`'s chunks are around the outer gate's threshold (`castle::OUTER[0]`), not `castle::GATE`.
 - Phase 6: files outside the list: `apps/castle/Cargo.toml` (`svet-sim` as a dev-dependency), `src/hall.rs`, `palette.rs`, `assets/materials.txt`; `apps/flythrough/src/structures/mod.rs`, `scene.rs`, `setup.rs`, `run/keys.rs`, `cli/parse.rs`, `tests/materials.rs`.
 - Phase 7 (taken on the recommendation, the orchestrator, 2026-12-08): the hills site's flat cut, with cliffs up to 9.8 m at the clear box's edges, is judged on screen in the window (the ward and the ramp runs); the apse reading dark at noon (auto exposure -4.55 EV, set by the glass in view) is judged in the window (the noon church runs), coloured light from the glass staying a followup.
+- Creative pass (owner instruction 2026-12-08): free rein over form, composition, detail and materials inside `apps/castle`. Added: rows 26 to 33 (`castle limestone pale`, `ochre`, `cloth red`, `cloth white`, `earth`, `cypress`, `bloom`, `water`; the running table reads 39 rows) and the limestone retinted; ashlar blocks in three tints between basalt courses, plain stone inside the masses; `apps/castle/src/dressing.rs` (twin openwork west spires to `w` 624 with gold crosses, nine banners, striped voussoirs on both gates, the ground course and a processional way, twelve cypresses, way lanterns, bougainvillea, the loggia's roof garden, ramp and hall torches, four domes on the great hall); the cistern holds water; the shots `approach` and `skyline`.
+- Creative pass: the church's apse clerestory is open tracery, a light well rises over the conch and a gilded corona hangs at the crossing; these are in the cave's church too, so `castle_vector` is re-pinned (vox `0x7bad_59b8_954a_1b65`, voxels `0x8ef5_2296_2412_5886`) and `castle_outdoor_vector` once; `the_castle_loads_through_the_scene` reads 66 placements (the corona's chain reaches an upper tile).
+- Creative pass: the hills' cut is banked: `ClearedSource::bank` (`castle::CLEAR_BANK` 100 on the hills, 0 in the cave) clears a voxel only where its height over the box's floor is at least the bank minus its distance to the box's side, so the edges slope instead of standing as cliffs.
+- Creative pass: the crusader box reaches `w` 640 (Phase 6: 450), for the spires; the tiles split `w` every 256.
+- Creative pass: the apse at noon is not lifted by architecture: auto exposure -4.89 EV (Phase 6 -4.55); the open east clerestory lights it at 08:00 (readings log).
+- Creative pass: files outside `apps/castle`: `apps/flythrough/src/structures/mod.rs`, `scene.rs`, `cli/flags.rs`, `tests/castle.rs`, `tests/determinism.rs`, `tests/materials.rs`; `docs/flythrough.md`.
+- Creative pass: `scripts/test-changed.test.mjs`' `a_sim_change_builds_sim_and_its_dependents_only` fails since Phase 6 (`19aede60` made `svet-sim` a dev-dependency of `castle`, so `castle` is in its dependents); not fixed here.
 
 ### Close triggers
 
