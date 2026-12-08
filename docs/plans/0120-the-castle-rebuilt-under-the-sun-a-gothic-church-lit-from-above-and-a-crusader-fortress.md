@@ -318,11 +318,13 @@ structure and determinism stay with them. Phase 8 writes the goldens against the
 
 ### Phase 8: The picks, the goldens, the tester, the README shot
 - **Owner skill:** dev
-- **What:** the picks as the parts' and rows' values; the castle's goldens re-blessed (the
-  cave's, which the church changed; its fortress is today's) and two under the sun; the tester's scene by owner
-  question 3; the README's `castle` entry in `docs/images/shots.json` re-shot under the sun
-  by owner question 4 (`node scripts/shoot-images.mjs --only castle` and its noise set); the
-  backlog entries marked done; the vectors' final pin.
+- **What:** the castle as the window saw it: **no lighting pick**, no row and no part changes
+  (owner, 2026-12-08; the window's light findings are engine work, in the backlog). The
+  castle's goldens re-blessed (the cave's, which the church changed) and two under the sun; a
+  fifth tester scene `castle-sun` (owner question 3: the approach, the gate, the ward); the
+  README's `castle` entry re-shot under the sun and fortress entries from a candidates sheet
+  the owner picks from (owner question 4; `node scripts/shoot-images.mjs`); the backlog
+  entries marked done; the vectors' final pin.
 - **Files touched:** `apps/castle/src/*`, `apps/flythrough/tests/gpu_castle_golden.rs` and
   its goldens, `apps/flythrough/src/path.rs`, `apps/tester/src/menu.rs`,
   `apps/tester/tests/run.rs`, `docs/images/shots.json`, `docs/images/castle.webp`, `README.md`
@@ -335,8 +337,9 @@ structure and determinism stay with them. Phase 8 writes the goldens against the
   2. `castle_vector` and `castle_outdoor_vector` pass on both CI arms at the tip; each is
      under 10 s by building only its tiles.
   3. `each_choice_gives_its_exact_flag_list` and `the_flythrough_accepts_every_choice`
-     (`apps/tester/tests/run.rs`) cover the scene the owner picked in question 3.
-  4. `node scripts/check-images.mjs` exits 0 with the re-shot entry if question 4 is yes.
+     (`apps/tester/tests/run.rs`) cover `castle-sun` beside `castle`.
+  4. `node scripts/check-images.mjs` exits 0 with the re-shot entry and the picked ones.
+  5. `apps/castle/assets/materials.txt` is unchanged from the window's tree (`git diff`).
 
 ## Data shapes
 
@@ -385,11 +388,12 @@ is not touched; the bake's settle on a stamp under the sky is the reading of Pha
   the generation-time class and `--vox castle.vox --vox-op` for the run-time class.
 - **Lane overlap with Plan 0114.** Both edit `setup.rs`, `cli/*` and `scene.rs`; this lane
   starts after 0114's Phases 1 and 2 merge and rebases on each later 0114 merge.
-- **Answered 2026-12-01 (the owner):** 1 (a), 2 (a), **3 (b)**, 4 (a). The tester's `castle`
-  scene moves outdoors (`--source outdoor --castle --time 12:00`); there is no fifth scene. The
-  cave's castle stays for the fly-through and its goldens. The tester's castle bench starts a
-  new history at Phase 8, and the readings log names the last cave reading as the break.
-  Phase 8's tester work follows (b).
+- **Answered (the owner):** 1 (a), 2 (a), 4 (a) on 2026-12-01; **3 (a)** and 4 widened on
+  2026-12-08 (Notes): a fifth tester scene `castle-sun`, the `castle` scene and its bench's
+  history kept; the README gains fortress pictures.
+- **Answered 2026-12-08 (the owner), after the window:** "architecture is great, the only
+  problems are lighting", and "i don't think we should address castle by settings, we should
+  fix root problem instead and merge as is". The plan closes on the castle as built.
 - **Answered 2026-12-08 (the owner), on question 2:** (a) stands, per site. The hall (800 x
   800 x 480) cannot hold the 1200 x 1200 fortress, so the cave's castle is the new church
   inside today's fortress and the crusader fortress is the hills' only (Phase 6).
@@ -412,8 +416,10 @@ is not touched; the bake's settle on a stamp under the sky is the reading of Pha
 - No gameplay, no entities, no audio in the castle; nothing under `crates/` changes. If Phase
   4 finds the composite needs a change for a translucent emitter, the lane stops and the
   architect amends (ADR-0076's rules apply to any composite term).
-- No coloured light through the glass onto the floor (engine work and an ADR; the backlog's
-  entry stays).
+- No coloured light through the glass onto the floor, and no fix or mask for the window's
+  light findings (the glass's glow at dusk, the haze's glow through walls, the blotchy dawn
+  interior, the window smear): engine work, the backlog's "Root light fixes after the castle's
+  window".
 - No staged reveal, demolish or write policy: Plan 0084's; this plan only writes the layers it
   reads.
 - No far copy of the castle: beyond residency the hills draw nothing today; when Plan 0033's
@@ -432,6 +438,7 @@ readings log.
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-08 | owner | 6 (and the Decision, Data shapes, Phase 8's What) | The parts list and the box are per site: the cave keeps the church inside today's 600 x 600 fortress, only the hills get the crusader fortress; Phase 6's bars read the hills' list and gain the cave's fit, its unchanged vector and the shots' refusal. |
+| 2026-12-08 | owner | 8 (and the answered questions, the not-done list, Followups) | No lighting pick: the rows and parts stay as the window saw them and the light findings go to the backlog as engine work; Phase 8 names the `castle-sun` scene and the README's candidates sheet from the owner's answers 3 and 4. |
 
 ## Implementation log
 
@@ -450,7 +457,7 @@ readings log.
 | 5: the mosaic and the floor | dev | done; deviations in Notes | `bb1a76b9` |
 | 6: the fortress, on the hills only | dev | done; deviations in Notes | committed with this row |
 | creative pass (owner instruction 2026-12-08) | dev | done; deviations in Notes | `c1b97a4d`, `09c59a6c`, then committed with this row |
-| 7: the owner's window | human | not started | |
+| 7: the owner's window | human | done 2026-12-08; deviations in Notes | readings log |
 | 8: the picks, the goldens, the tester, the README shot | dev | not started | |
 
 ### Notes
@@ -518,6 +525,8 @@ readings log.
 - Creative pass: `scripts/test-changed.test.mjs`' `a_sim_change_builds_sim_and_its_dependents_only` fails since Phase 6 (`19aede60` made `svet-sim` a dev-dependency of `castle`, so `castle` is in its dependents); not fixed here.
 - Owner, 2026-12-08, through the orchestrator: the creative pass's sheet (`live/creative/sheet.png`): "stills look awesome!"
 - Owner question 3 (2026-12-08, applies at Phase 8): "this new castle should probably go into test release binary as well": option (a), a fifth tester scene `castle-sun` with the hills fortress beside `castle`, its camera path flying the approach between the cypresses, the gate and the ward.
+- Phase 7 (owner, 2026-12-08): one free run at Rich on the hills over all times of day, not the plan's Floor and Rich runs at three hours. Verdict: "architecture is great, the only problems are lighting". Picks: no shape cut or added, no row changed. The four light findings and their stills are in the readings log.
+- Phase 7 (owner, 2026-12-08, on the findings): "i don't think we should address castle by settings, we should fix root problem instead and merge as is i believe". Phase 8 makes no lighting pick; the findings are the backlog's "Root light fixes after the castle's window" and the entries it names.
 - Owner question 4 (2026-12-08, applies at Phase 8): "add some pictures to readme as well": option (a), wider: the `castle` entry re-shot under the sun, and fortress entries added to `shots.json` from a candidates sheet for the owner's pick (the approach, the skyline at dusk, a noon aerial, the cave's candle ring).
 
 ### Close triggers
@@ -533,6 +542,9 @@ _(Facts for the architect. No recommendations, and no suggested version bump.)_
 ## Followups
 
 - The castle as a landmark in the ruins world (owner question 1).
-- Coloured light through the stained glass onto the floor (the backlog; an ADR).
+- The window's light findings as engine work (the backlog's "Root light fixes after the
+  castle's window"): glass lit by the sky behind it, with coloured light onto the floor (an
+  ADR); the haze's glow through walls; the blotchy dawn interior; the window smear. The plan
+  that changes the glass re-blesses Phase 8's sun goldens and re-shoots the README's castle.
 - Plan 0090's stamp scene amendment, with this plan's flags (the backlog's "Plan 0090 owes a
   stamp scene").
