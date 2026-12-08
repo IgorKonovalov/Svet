@@ -135,7 +135,8 @@ videos' first camera path, or when the owner asks for a trailer.
 - **The castle: a Gothic church lit from above, and a crusader fortress** (owner, 2026-11-29),
   with the README's "castle under the sun":
   [Plan 0120](plans/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md)
-  (approved). The long brief is in the archive.
+  (done 2026-12-08: the fortress on the hills, the tester's `castle-sun`, the README's castle
+  under the sun; its close review is next). The long brief is in the archive.
 - **The target look (overgrown ruins in canyons)** and **vegetation in the far field**: ADR-0090,
   Plans 0115 and 0116 (approved; 0112, 0113 and 0114 closed).
 - **Shimmering dark streaks on distant sunlit walls** (owner, Plan 0134's window, 2026-12-05):
@@ -763,8 +764,9 @@ and Plan 0086's flicker amendment. Owed: an architect amendment to
 [Plan 0090](plans/0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md):
 (1) a prefab stamped on the hills at noon, the eye inside, counting the pixels that break rules
 1 to 5 over its settle; (2) the key mean's fade-in at an edit-cast shadow against the owner's
-`F`, which under ADR-0082's defaults applies with light history on only. **Pick up:** before
-Plan 0090's lane (after 0092).
+`F`, which under ADR-0082's defaults applies with light history on only. The scene's flags
+exist since Plan 0120: `--source outdoor --castle` stamps the fortress on the hills at start-up
+(its Phase 1 followup names a pose). **Pick up:** before Plan 0090's lane (after 0092).
 
 ### Builds write less: one gpu test binary, smaller debug info (owner, 2026-12-01)
 
