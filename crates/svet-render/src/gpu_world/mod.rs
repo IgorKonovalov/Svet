@@ -121,10 +121,10 @@ mod window;
 
 pub use self::alloc::*;
 pub use self::budget::MirrorBudget;
-use self::columns::ColumnMap;
-pub use self::columns::{COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE};
 #[cfg(test)]
 pub(crate) use self::columns::COLUMN_MIPS;
+use self::columns::ColumnMap;
+pub use self::columns::{COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE};
 pub(crate) use self::columns::{column_is_final, column_unfinal_at};
 pub use self::far::{FarMeshing, FarUpload};
 pub(crate) use self::far::{FarState, MeshPool};
@@ -754,7 +754,7 @@ impl GpuWorld {
     /// `k`'s tiles in layer `k - 1` addressed as the level's table is, each texel the highest
     /// opaque level cell's top over two level cells an edge, with [`COLUMN_MIPS`] mips of
     /// maxima. One texel a layer until [`GpuWorld::upload_far`] places the far field.
-    pub fn level_columns(&self) -> &wgpu::Texture {
+    pub(crate) fn level_columns(&self) -> &wgpu::Texture {
         &self.level_columns
     }
 

@@ -3,9 +3,9 @@
 //! voxels the lighting pixels hit, with the source that gave it: a near ray's mean, the baked
 //! record, the column horizon or a fade between them (the key slot's tag, `pair.wgsl`'s
 //! `key_slot_decode`). A far record's key is the horizon over the column tiles (Plan 0033 Phase
-//! 6); sources 0 to 2, its ray's before, number the lines of the dumps taken before it. One line a cell, `far shadow FRAME X Y Z SOURCE KEY PIXELS`
-//! with the cell's most common source and its mean key there: two runs' lines join by cell (two
-//! poses), one run's two frames give the difference at a still camera.
+//! 6). One line a cell, `far shadow FRAME X Y Z SOURCE KEY PIXELS` with the cell's most common
+//! source and its mean key there: two runs' lines join by cell (two poses), one run's two frames
+//! give the difference at a still camera.
 
 use super::far_read::region;
 use std::collections::BTreeMap;
@@ -14,8 +14,8 @@ use svet_app::Gpu;
 /// A world cell's edge, voxels.
 const CELL: f32 = 8.0;
 
-/// The sources a lighting pixel's key came from, as the lines number them; 0 to 2 are read in
-/// the dumps of the far ray, before Plan 0033 Phase 6.
+/// The sources a lighting pixel's key came from, as the lines number them; this reading writes 3
+/// to 6, and 0 to 2 name a far record's key ray in dumps that carry one.
 pub(super) const SOURCES: [&str; 7] = [
     "far ray, shadowed (ended in the window)",
     "far ray, lit (left by the window's top)",
@@ -41,12 +41,7 @@ fn decode(y: f32) -> Option<(f32, usize)> {
 }
 
 /// The lines of drawn frame `frame` of `f`, its hit records `records` read.
-pub(super) fn shadow_frame(
-    f: &svet_render::Frame,
-    gpu: &Gpu,
-    records: &[[u16; 4]],
-    frame: u32,
-) {
+pub(super) fn shadow_frame(f: &svet_render::Frame, gpu: &Gpu, records: &[[u16; 4]], frame: u32) {
     let (device, queue) = (&gpu.device, &gpu.queue);
     if f.sky().and_then(|s| s.key_light()).is_none() {
         println!("far read shadow frame {frame}: no key light");

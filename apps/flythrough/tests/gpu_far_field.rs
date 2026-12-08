@@ -1276,7 +1276,7 @@ const STILL_STEP: f64 = 0.25;
 const STILL_FROM: usize = 7;
 
 /// What [`far_rest_jitter`] read over its band: the lighting pixels that are a far record on
-/// [`shadow_edge`] on every frame, those whose key sample differs between two frames, `M`, the
+/// [`shadow_edge`] on every frame, those whose key slot differs between two frames, `M`, the
 /// steps over [`STILL_STEP`] `M` from [`STILL_FROM`] on with the largest (its pixel and frame
 /// and its size over `M`), and the mean step over `M` from it.
 struct JitterReading {
@@ -1311,15 +1311,16 @@ fn far_rest_jitter(size: [u32; 2], frames: usize) -> Option<JitterReading> {
         pitch: -0.2,
         ..camera_looking_x(PASS_A)
     };
-    // Per lighting pixel and frame: on the band, the direct luminance, the key sample (`vis`'s g).
-    let mut series: Vec<Vec<(bool, f64, u8)>> = Vec::with_capacity(frames);
+    // Per lighting pixel and frame: on the band, the direct luminance, the key slot's bits (the
+    // visibility pair's g: a far record's horizon from its jittered hit, with no ray cast).
+    let mut series: Vec<Vec<(bool, f64, u32)>> = Vec::with_capacity(frames);
     for _ in 0..frames {
         frame.render_once(&rig.gpu, &camera, &LightSettings::default());
         let px = lit_pixels(&rig, &frame, size, light);
-        let vis = svet_render::debug::read_rgba8(
+        let pair = svet_render::debug::read_rgba16f(
             &rig.device,
             &rig.queue,
-            svet_render::debug::visibility_samples(&frame),
+            svet_render::debug::visibility_pair(&frame),
         );
         series.push(
             px.iter()
@@ -1328,7 +1329,7 @@ fn far_rest_jitter(size: [u32; 2], frames: usize) -> Option<JitterReading> {
                     (
                         past_s(x) && shadow_edge(x.p),
                         lum3(x.direct),
-                        vis[4 * i + 1],
+                        pair[i][1].to_bits(),
                     )
                 })
                 .collect(),
@@ -1366,21 +1367,21 @@ fn far_rest_jitter(size: [u32; 2], frames: usize) -> Option<JitterReading> {
         mean: sum / n.max(1) as f64,
     };
     println!(
-        "{size:?} {frames} still frames under the jitter: band px {}, unequal key samples {}, M {:.6}; from frame {STILL_FROM} steps over {STILL_STEP} M {} (largest: lighting px, frame, step over M {:?}); mean step over M {:.6}",
+        "{size:?} {frames} still frames under the jitter: band px {}, unequal key slots {}, M {:.6}; from frame {STILL_FROM} steps over {STILL_STEP} M {} (largest: lighting px, frame, step over M {:?}); mean step over M {:.6}",
         r.band, r.unequal, r.m, r.over, r.worst, r.mean
     );
     Some(r)
 }
 
 /// Asserts brief 11j's bar 19 on [`far_rest_jitter`] at `size` over `frames`: at least 16 band
-/// pixels, one or more with unequal key samples, and from the eighth still frame no step over
+/// pixels, one or more with unequal key slots, and from the eighth still frame no step over
 /// 0.25 `M`.
 fn assert_still_under_jitter(size: [u32; 2], frames: usize) {
     let Some(r) = far_rest_jitter(size, frames) else {
         return;
     };
     assert!(r.band >= 16, "{} band pixels", r.band);
-    assert!(r.unequal >= 1, "no band pixel's key sample moves");
+    assert!(r.unequal >= 1, "no band pixel's key slot moves");
     assert!(r.m > 0.0, "no direct light on the band");
     assert_eq!(
         r.over, 0,
@@ -1391,8 +1392,8 @@ fn assert_still_under_jitter(size: [u32; 2], frames: usize) {
 
 /// Plan 0033 brief 11j (bar 19), the gated arm (160 x 90, 24 frames): a far rest is still under
 /// the upscaler's jitter. With the Walled rig's camera still at A under FSR 2, the
-/// far records on the band along the wall's shadow edge (whose key sample flips with the
-/// jitter) step by at most 0.25 of the band's largest direct luminance from the eighth frame:
+/// far records on the band along the wall's shadow edge (whose key slot, the horizon read from
+/// the jittered hit, moves with the jitter) step by at most 0.25 of the band's largest direct luminance from the eighth frame:
 /// the direct part's and the key's means run while the view is still.
 #[test]
 fn a_far_rest_is_still_under_the_jitter_small() {
@@ -1459,7 +1460,10 @@ fn set_sun(rig: &mut FarRig, el: f32) {
     });
     rig.frame.set_sky(Some(Sky {
         altitude_zero_z: 0.0,
-        ..Sky::new(body(sun_from_x(el), [1.0; 3]), body([-1.0, 0.0, -0.2], [0.0; 3]))
+        ..Sky::new(
+            body(sun_from_x(el), [1.0; 3]),
+            body([-1.0, 0.0, -0.2], [0.0; 3]),
+        )
     }));
     rig.frame.reset_history();
 }
@@ -1488,12 +1492,14 @@ struct KeyPx {
 /// pixels.
 fn key_frame(rig: &mut FarRig, camera: &svet_render::Camera, frames: usize) -> Vec<KeyPx> {
     for _ in 0..frames {
-        rig.frame.render_once(&rig.gpu, camera, &LightSettings::default());
+        rig.frame
+            .render_once(&rig.gpu, camera, &LightSettings::default());
     }
     let (d, q) = (&rig.device, &rig.queue);
     let pos = svet_render::debug::read_rgba32f(d, q, svet_render::debug::hit_positions(&rig.frame));
     let info = svet_render::debug::read_rgba16u(d, q, svet_render::debug::hit_records(&rig.frame));
-    let pair = svet_render::debug::read_rgba16f(d, q, svet_render::debug::visibility_pair(&rig.frame));
+    let pair =
+        svet_render::debug::read_rgba16f(d, q, svet_render::debug::visibility_pair(&rig.frame));
     assert_eq!(pos.len(), pair.len(), "the lighting at the full size");
     pos.iter()
         .zip(&info)
@@ -1553,7 +1559,11 @@ fn ground_keys(px: &[KeyPx]) -> Vec<(u16, Option<f32>)> {
 #[test]
 fn a_far_wall_shadows_the_ground_at_the_camera() {
     let world = wall_world();
-    for (on, el, shadowed) in [(true, 10.0, true), (true, 30.0, false), (false, 10.0, false)] {
+    for (on, el, shadowed) in [
+        (true, 10.0, true),
+        (true, 30.0, false),
+        (false, 10.0, false),
+    ] {
         let Some(mut rig) = wall_rig(&world, on, el) else {
             return;
         };
@@ -1580,9 +1590,15 @@ fn a_far_wall_shadows_the_ground_at_the_camera() {
     }
 }
 
+/// [`a_far_top_face_does_not_shadow_itself`]'s vertical field of view, radians: the top's
+/// 0.0059 rad over about half the rows.
+const TOP_VFOV: f32 = 0.012;
+
 /// Plan 0033 Phase 6 bar 2: a far top face does not shadow itself. From (0.5, 0.5, 1500.5)
 /// looking at [`FAR_WALL`]'s top (z = 1000, normal +z, level-2 hits) under the sun 10 degrees
-/// up from +x, every top pixel is lit.
+/// up from +x, every top pixel is lit. The top spans 0.0059 rad of pitch from there (500.5 over
+/// 4000 to 4200 voxels), under one row at the rig's field of view, so the view narrows to
+/// [`TOP_VFOV`] about the top's centre.
 #[test]
 fn a_far_top_face_does_not_shadow_itself() {
     let world = wall_world();
@@ -1591,7 +1607,8 @@ fn a_far_top_face_does_not_shadow_itself() {
     };
     let eye = [0.5, 0.5, 1500.5];
     let camera = svet_render::Camera {
-        pitch: -(500.0f32 / 4100.0).atan(),
+        pitch: -(500.5f32 / 4099.5).atan(),
+        vfov: TOP_VFOV,
         ..camera_looking_x(eye)
     };
     let px = key_frame(&mut rig, &camera, 2);
@@ -1638,8 +1655,7 @@ fn probe_rays_walk_no_clip_level() {
                 .render_once(&rig.gpu, &camera, &LightSettings::at_eye());
         }
         let data = rig.frame.probes().data();
-        let bytes =
-            svet_render::debug::read_buffer(&rig.device, &rig.queue, data, 0, data.size());
+        let bytes = svet_render::debug::read_buffer(&rig.device, &rig.queue, data, 0, data.size());
         let traced = svet_render::debug::traced_probe_rays(&rig.frame);
         println!(
             "levels {levels}: probe bytes {}, non-zero {}, rays traced {traced}",
@@ -1649,7 +1665,10 @@ fn probe_rays_walk_no_clip_level() {
         assert!(traced > 0, "no probe ray traced");
         volumes.push(bytes);
     }
-    assert!(volumes[0] == volumes[1], "the probe volume with level 1 against none");
+    assert!(
+        volumes[0] == volumes[1],
+        "the probe volume with level 1 against none"
+    );
 }
 
 /// Plan 0033 Phase 6 bars 4 and 5: in bar 1's scene under the sun 10 degrees up with the store
@@ -1662,7 +1681,14 @@ fn far_keys_are_still_and_the_store_rule_holds_with_the_sky() {
     let Some(mut rig) = wall_rig(&world, true, 10.0) else {
         return;
     };
-    bake_around(&mut rig.gpu, &mut rig.frame, &world, EYE.map(|v| v as i32), 4, 64);
+    bake_around(
+        &mut rig.gpu,
+        &mut rig.frame,
+        &world,
+        EYE.map(|v| v as i32),
+        4,
+        64,
+    );
     rig.frame.light_mut().set_count_store(true);
     let camera = ground_camera();
     let a = key_frame(&mut rig, &camera, 2);
@@ -1689,14 +1715,21 @@ fn far_keys_are_still_and_the_store_rule_holds_with_the_sky() {
         .zip(&b)
         .filter(|(x, y)| x.found && x.level > 0 && x.slot.to_bits() != y.slot.to_bits())
         .count();
-    let differ = a.iter().zip(&b).filter(|(x, y)| x.slot.to_bits() != y.slot.to_bits()).count();
+    let differ = a
+        .iter()
+        .zip(&b)
+        .filter(|(x, y)| x.slot.to_bits() != y.slot.to_bits())
+        .count();
     println!(
         "missing {}, far pixels {far}, far key slots differing {far_differ}, all key slots differing {differ}",
         stats.missing
     );
     assert_eq!(stats.missing, 0, "store_missing");
     assert!(far > 1000, "{far} far pixels");
-    assert_eq!(far_differ, 0, "far key slots differing between two still frames");
+    assert_eq!(
+        far_differ, 0,
+        "far key slots differing between two still frames"
+    );
 }
 
 /// Plan 0033 Phase 6 bar 6's ground plane with a wall at x 576..640, |y| < 2000, z 0..640
@@ -1704,7 +1737,11 @@ fn far_keys_are_still_and_the_store_rule_holds_with_the_sky() {
 /// chunks.
 fn near_wall_world() -> World {
     let source = PlaneBoxSource::new(GROUND).with_box([576, -2000, 0], [640, 2000, 640], GROUND);
-    World::generate(ChunkExtent::new([-6, -2, -1], [11, 2, 10]), &source, &cave_table())
+    World::generate(
+        ChunkExtent::new([-6, -2, -1], [11, 2, 10]),
+        &source,
+        &cave_table(),
+    )
 }
 
 /// Plan 0033 Phase 6 bar 6: a caster past 512 voxels shadows inside the window. The ground
@@ -1742,7 +1779,10 @@ fn a_caster_past_512_voxels_shadows_inside_the_window() {
                     && near(x.n, [0.0, 0.0, 1.0])
             })
             .collect();
-        let horizon = ground.iter().filter(|x| (2.0..=3.0).contains(&x.slot)).count();
+        let horizon = ground
+            .iter()
+            .filter(|x| (2.0..=3.0).contains(&x.slot))
+            .count();
         let lit = ground
             .iter()
             .filter(|x| key_slot(x.slot).is_some_and(|v| v > 0.0))
@@ -1752,7 +1792,11 @@ fn a_caster_past_512_voxels_shadows_inside_the_window() {
             ground.len()
         );
         assert!(ground.len() > 200, "{} ground pixels", ground.len());
-        assert_eq!(horizon, ground.len(), "every pixel's key the column horizon");
+        assert_eq!(
+            horizon,
+            ground.len(),
+            "every pixel's key the column horizon"
+        );
         if shadowed {
             assert_eq!(lit, 0, "lit ground pixels at {el} degrees");
         } else {

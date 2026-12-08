@@ -283,7 +283,11 @@ impl ColumnSheets {
 /// clip chunk column's tile sits at its coordinate wrapped by `W`, as the level's table entries
 /// do. With no far field placed it is one texel a layer, never read.
 pub(super) fn level_texture(device: &wgpu::Device, edge: u32) -> wgpu::Texture {
-    let side = if edge > 0 { edge * COLUMN_CELLS as u32 } else { 1 };
+    let side = if edge > 0 {
+        edge * COLUMN_CELLS as u32
+    } else {
+        1
+    };
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("level column tiles"),
         size: wgpu::Extent3d {
@@ -312,8 +316,9 @@ pub(super) fn clip_sheet(
     let cell = 1i32 << k;
     let base = z * 64 * cell;
     match chunk {
-        svet_world::lod::ClipChunk::Uniform(m) => flags.opaque[usize::from(*m)]
-            .then(|| Box::new([base + 64 * cell - 1; SHEET_CELLS])),
+        svet_world::lod::ClipChunk::Uniform(m) => {
+            flags.opaque[usize::from(*m)].then(|| Box::new([base + 64 * cell - 1; SHEET_CELLS]))
+        }
         svet_world::lod::ClipChunk::Cells(ch) => {
             let s = full_sheet(ch.bricks(), flags)?;
             let mut out = Box::new([COLUMN_NONE; SHEET_CELLS]);

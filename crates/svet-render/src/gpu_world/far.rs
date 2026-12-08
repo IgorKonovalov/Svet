@@ -309,10 +309,8 @@ impl GpuWorld {
             }
             out.column_tiles[li] = tiles.len() as u32;
         }
-        out.column_bytes = columns::mip_bytes(
-            self.level_columns.width(),
-            self.level_columns.height(),
-        ) * 3;
+        out.column_bytes =
+            columns::mip_bytes(self.level_columns.width(), self.level_columns.height()) * 3;
         for k in 0..BIN_COUNT {
             self.flush_stage(k, enc, &mut st);
         }

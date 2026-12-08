@@ -3,13 +3,13 @@
 // temporal pass and the light pass, which reads it for the near cover source
 // (`key_cover_near`, sky_light.wgsl), after `common.wgsl` and `hitrec.wgsl`.
 //
-// The march has two parts. The near part reads the near map inside the window's footprint:
-// the coarse march's COLUMN_KEY_STEPS distances to COLUMN_KEY_D1 with its refinement, then
+// The march has two parts. The near part reads the near map inside the window's footprint: the
+// coarse march's COLUMN_KEY_STEPS distances to COLUMN_KEY_D1 with its refinement, then
 // COLUMN_KEY_FAR_STEPS more of the same series, each holding the tallest top of its whole span
-// (`span_tallest`) at the distance the ray enters that top's map cell (`descend`). The levels
-// part reads the finest clip level that holds each point outside the footprint, by the same
-// distances, and ends lit where no level holds one or at the far limit. A face whose key comes
-// from the near window (a ray that ends at the window's face, the record, the near horizon) is
+// (`span_tallest`) at the distance the ray enters that top's map cell (`column_descend`). The
+// levels part reads the finest clip level that holds each point outside the footprint, by the same
+// distances, and ends lit where no level holds one or at the far limit. A face whose key comes from
+// the near window (a ray that ends at the window's face, the record, the near horizon) is
 // multiplied by the levels part's visibility (`key_levels_visibility`); a clip level's hit reads
 // both parts from its own position (`far_key_visibility`).
 
@@ -255,7 +255,7 @@ fn span_tallest(q: vec2<f32>, u: vec2<f32>, a: f32, b: f32, size: i32, near: boo
 // the tallest (the nearer of equal) of the boxes of half the edge the ray crosses inside it,
 // down to the source's map cell. A box whose top lies off the ray's path gives the tallest on
 // it.
-fn descend(q: vec2<f32>, u: vec2<f32>, top: ColumnBox, near: bool) -> ColumnBox {
+fn column_descend(q: vec2<f32>, u: vec2<f32>, top: ColumnBox, near: bool) -> ColumnBox {
     var bx = top;
     for (var level = 0u; level < 8u; level++) {
         let s = bx.size / 2;
@@ -292,8 +292,8 @@ fn span_size(len: f32) -> i32 {
     return i32(1u << firstLeadingBit(s));
 }
 
-// The tallest top's tangent over the span `[a, b]` of a far step (`span_tallest`, `descend`),
-// from the near map or the levels; -3e38 where none was read.
+// The tallest top's tangent over the span `[a, b]` of a far step (`span_tallest`,
+// `column_descend`), from the near map or the levels; -3e38 where none was read.
 fn span_tan(q: vec3<f32>, u: vec2<f32>, a: f32, b: f32, len: f32, near: bool) -> f32 {
     if (a >= b) {
         return -3.0e38;
@@ -302,7 +302,7 @@ fn span_tan(q: vec3<f32>, u: vec2<f32>, a: f32, b: f32, len: f32, near: bool) ->
     if (top.size == 0) {
         return -3.0e38;
     }
-    return box_tan(q, u, descend(q.xy, u, top, near));
+    return box_tan(q, u, column_descend(q.xy, u, top, near));
 }
 
 // The near part's tangent from `q` along `u`: the coarse march and its refinement over the near

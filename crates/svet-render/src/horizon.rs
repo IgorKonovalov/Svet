@@ -398,7 +398,11 @@ mod tests {
             let s = size.max(cell);
             let lo = x.map(|v| v.div_euclid(s) * s);
             if x[0].abs() >= reach {
-                return ColumnBox { lo, size: s, h: 3.0e38 };
+                return ColumnBox {
+                    lo,
+                    size: s,
+                    h: 3.0e38,
+                };
             }
             let mut top = -1.0e9_f32;
             for cy in (lo[1]..lo[1] + s).step_by(cell as usize) {
@@ -406,7 +410,11 @@ mod tests {
                     top = top.max(h([cx, cy]));
                 }
             }
-            ColumnBox { lo, size: s, h: top }
+            ColumnBox {
+                lo,
+                size: s,
+                h: top,
+            }
         }
     }
 
@@ -417,11 +425,21 @@ mod tests {
     /// distance (796) would read 0.80.
     #[test]
     fn a_far_step_holds_its_spans_tallest_top_at_its_cells_entry() {
-        let wall = |c: [i32; 2]| if (576..640).contains(&c[0]) { 640.0 } else { 0.0 };
+        let wall = |c: [i32; 2]| {
+            if (576..640).contains(&c[0]) {
+                640.0
+            } else {
+                0.0
+            }
+        };
         let near = boxes(wall, COLUMN_CELL, 1 << 20);
         for x in [0.0_f32, 30.0, 59.0] {
             let q = [x + 1.0, 0.5, 2.5];
-            let coarse = horizon_tan(&|c| wall([c[0] * COLUMN_CELL, c[1] * COLUMN_CELL]), q, [1.0, 0.0]);
+            let coarse = horizon_tan(
+                &|c| wall([c[0] * COLUMN_CELL, c[1] * COLUMN_CELL]),
+                q,
+                [1.0, 0.0],
+            );
             assert!(coarse < 0.01, "x {x}: the coarse march reads {coarse}");
             let t = far_steps_tan(&near, q, [1.0, 0.0], [-3.0e38, 3.0e38]);
             let want = 637.5 / (576.0 - q[0]);
@@ -434,7 +452,13 @@ mod tests {
     /// thousand voxels and more); past the level's reach the walk ends.
     #[test]
     fn a_thin_far_wall_is_held_and_the_level_ends() {
-        let wall = |c: [i32; 2]| if (4000..4200).contains(&c[0]) { 1000.0 } else { 0.0 };
+        let wall = |c: [i32; 2]| {
+            if (4000..4200).contains(&c[0]) {
+                1000.0
+            } else {
+                0.0
+            }
+        };
         let level = boxes(wall, 8, 6000);
         for x in [0.0_f32, 250.0, 499.0] {
             let q = [x, 0.5, 2.5];
@@ -442,7 +466,13 @@ mod tests {
             let want = 997.5 / (4000.0 - x);
             assert!((t - want).abs() < 1e-4, "x {x}: {t} against {want}");
         }
-        let (_, ended) = span_tan(&level, [0.0, 0.5, 2.5], [1.0, 0.0], [5000.0, 7000.0], 2000.0);
+        let (_, ended) = span_tan(
+            &level,
+            [0.0, 0.5, 2.5],
+            [1.0, 0.0],
+            [5000.0, 7000.0],
+            2000.0,
+        );
         assert!(ended, "past the level's reach the walk ends");
     }
 }

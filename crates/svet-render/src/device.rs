@@ -107,10 +107,10 @@ impl GpuWorldConfig {
     /// The device limits a mirror of this config needs from an adapter offering `offered`:
     /// the defaults, with the storage-binding and buffer-size limits raised toward
     /// [`GpuWorldConfig::budget_bytes`] in one pool shard and at least toward the light
-    /// store's default pool (256 MiB), and the storage buffers per stage raised to what the
-    /// frame's shaders bind, each capped at the offer; a pool past the binding cap spreads
-    /// over the shards. `Err` names the storage-buffer count when the offer is below what the
-    /// shaders bind.
+    /// store's default pool (256 MiB), and the storage buffers and sampled textures per stage
+    /// raised to what the frame's shaders bind, each capped at the offer; a pool past the
+    /// binding cap spreads over the shards. `Err` names the storage-buffer or sampled-texture
+    /// count when the offer is below what the shaders bind.
     pub fn limits_within(&self, offered: &wgpu::Limits) -> Result<wgpu::Limits, LimitsError> {
         limits_within(offered, self.budget_bytes)
     }
@@ -155,15 +155,22 @@ const STORAGE_BUFFERS_NEEDED: u32 = crate::gpu_world::MAX_SHARDS
     + crate::gpu_world::OTHER_STORAGE_BUFFERS
     + crate::probes::PROBE_STORAGE_BUFFERS;
 
+/// Sampled textures one shader stage of the frame binds at most: the world group's (the
+/// blue noise, the sky's two LUTs, the near column map and the clip levels' column tiles,
+/// `frame::pipelines`'s `world_layout`) beside the light passes' own; 17, one past
+/// `wgpu::Limits::default()`'s 16.
+const SAMPLED_TEXTURES_NEEDED: u32 = 17;
+
 /// The bytes the store's pool binds by default (`bake::DEFAULT_BAKE_POOL_BYTES`): 256 MiB.
 const STORE_BINDING_BYTES: u64 = crate::bake::DEFAULT_BAKE_POOL_BYTES;
 
 /// Limits to request from an adapter offering `offered`: the defaults, with the
 /// storage-binding and buffer-size limits raised toward what a brick pool of `pool_bytes`
 /// needs in one shard, and at least toward the store's pool at its default size (256 MiB),
-/// and the storage buffers per stage raised to what the frame's shaders bind, each capped at
-/// what is offered; a pool past the size cap spreads over the shards. `Err` names the
-/// storage-buffer count when the offer is below what the shaders bind.
+/// and the storage buffers and sampled textures per stage raised to what the frame's shaders
+/// bind, each capped at what is offered; a pool past the size cap spreads over the shards.
+/// `Err` names the storage-buffer or sampled-texture count when the offer is below what the
+/// shaders bind.
 pub(crate) fn limits_within(
     offered: &wgpu::Limits,
     pool_bytes: u64,
@@ -179,6 +186,11 @@ pub(crate) fn limits_within(
     l.max_buffer_size = offered.max_buffer_size.min(want.max(l.max_buffer_size));
     l.max_storage_buffers_per_shader_stage =
         needed.min(offered.max_storage_buffers_per_shader_stage);
+    let sampled = l
+        .max_sampled_textures_per_shader_stage
+        .max(SAMPLED_TEXTURES_NEEDED);
+    l.max_sampled_textures_per_shader_stage =
+        sampled.min(offered.max_sampled_textures_per_shader_stage);
     if offered.max_storage_buffers_per_shader_stage < STORAGE_BUFFERS_NEEDED {
         return Err(LimitsError {
             limit: "max_storage_buffers_per_shader_stage",
@@ -186,6 +198,17 @@ pub(crate) fn limits_within(
             offered: u64::from(offered.max_storage_buffers_per_shader_stage),
             requested: Box::new(wgpu::Limits {
                 max_storage_buffers_per_shader_stage: needed,
+                ..l
+            }),
+        });
+    }
+    if offered.max_sampled_textures_per_shader_stage < SAMPLED_TEXTURES_NEEDED {
+        return Err(LimitsError {
+            limit: "max_sampled_textures_per_shader_stage",
+            needed: u64::from(SAMPLED_TEXTURES_NEEDED),
+            offered: u64::from(offered.max_sampled_textures_per_shader_stage),
+            requested: Box::new(wgpu::Limits {
+                max_sampled_textures_per_shader_stage: sampled,
                 ..l
             }),
         });
@@ -202,6 +225,7 @@ mod tests {
             max_storage_buffers_per_shader_stage: storage_buffers,
             max_storage_buffer_binding_size: binding,
             max_buffer_size: binding,
+            max_sampled_textures_per_shader_stage: 1 << 20,
             ..wgpu::Limits::default()
         }
     }
@@ -229,5 +253,22 @@ mod tests {
             e.to_string(),
             "the adapter offers 8 max_storage_buffers_per_shader_stage, the frame's shaders need 13"
         );
+    }
+
+    #[test]
+    fn an_offer_below_the_shaders_sampled_textures_is_refused_by_name() {
+        let l = limits_within(&offer(16, 1 << 30), 16 << 20).expect("1 << 20 sampled textures");
+        assert_eq!(l.max_sampled_textures_per_shader_stage, 17);
+        let e = limits_within(
+            &wgpu::Limits {
+                max_sampled_textures_per_shader_stage: 16,
+                ..offer(16, 1 << 30)
+            },
+            16 << 20,
+        )
+        .expect_err("16 sampled textures");
+        assert_eq!(e.limit, "max_sampled_textures_per_shader_stage");
+        assert_eq!((e.needed, e.offered), (17, 16));
+        assert_eq!(e.requested.max_sampled_textures_per_shader_stage, 17);
     }
 }
