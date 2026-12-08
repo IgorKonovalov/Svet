@@ -558,7 +558,8 @@ pub(crate) fn castle_source<S: svet_world::WorldSource>(
     out: Option<&std::path::Path>,
 ) -> svet_world::StampedSource<crate::structures::ClearedSource<S>> {
     let t = now();
-    let file = castle::castle_vox();
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let file = castle::fortress_vox_where(site.fortress, threads, |_| true);
     let listed: usize = file.models.iter().map(|m| m.voxels.len()).sum();
     println!(
         "castle: generated {} models, {listed} voxels listed, in {:.0} ms",
@@ -600,7 +601,7 @@ pub(crate) fn castle_source<S: svet_world::WorldSource>(
         ms_since(t)
     );
     let t = now();
-    let source = crate::castle_stamped(base, site, placements);
+    let source = crate::castle_stamped(base, site, stone, placements);
     println!(
         "castle: placed at {:?} in {:.0} ms",
         site.origin,

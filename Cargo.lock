@@ -311,6 +311,7 @@ version = "0.96.0"
 dependencies = [
  "profiling",
  "svet-assets",
+ "svet-sim",
  "svet-world",
 ]
 

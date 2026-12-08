@@ -9,8 +9,8 @@ use svet_assets::{
 };
 use svet_world::Rot;
 
-use crate::PALETTE_COLORS;
-use crate::parts::{Part, Stage, index_at, parts};
+use crate::parts::{Part, Stage, declared_by, index_at, parts};
+use crate::{Fortress, PALETTE_COLORS};
 
 /// One tile of the castle box: its castle-local minimum corner and its size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,15 +35,26 @@ impl Tile {
     }
 }
 
-/// The 27 tiles: `u` and `v` split at 256, 256, 88; `w` at the dungeon's 100 below the floor,
-/// then 256 and 194 above it. Ordered by layer (dungeon, lower, upper), then `v`, then `u`.
+/// The hall's 27 tiles ([`tiles_of`] the hall's fortress).
 pub fn tiles() -> Vec<Tile> {
-    const UV: [(i32, u32); 3] = [(0, 256), (256, 256), (512, 88)];
+    tiles_of(Fortress::Hall)
+}
+
+/// `fortress`'s tiles: its box's `u` and `v` split every 256 from its minimum (the hall's
+/// 600 at 256, 256, 88; the crusader's 1200 at four 256s and 176), `w` at the 100 below the
+/// floor, then 256 and 194 above it. Ordered by layer (below the floor, lower, upper), then
+/// `v`, then `u`.
+pub fn tiles_of(fortress: Fortress) -> Vec<Tile> {
     const W: [(i32, u32); 3] = [(-100, 100), (0, 256), (256, 194)];
-    let mut out = Vec::with_capacity(27);
+    let (lo, hi) = (fortress.box_lo(), fortress.box_hi());
+    let uv: Vec<(i32, u32)> = (lo[0]..hi[0])
+        .step_by(256)
+        .map(|a| (a, (hi[0] - a).min(256) as u32))
+        .collect();
+    let mut out = Vec::with_capacity(W.len() * uv.len() * uv.len());
     for (w, sw) in W {
-        for (v, sv) in UV {
-            for (u, su) in UV {
+        for &(v, sv) in &uv {
+            for &(u, su) in &uv {
                 out.push(Tile {
                     lo: [u, v, w],
                     size: [su, sv, sw],
@@ -155,18 +166,41 @@ pub fn castle_vox_on(threads: usize) -> VoxFile {
 /// [`castle_vox_on`] built from only the tiles `keep` accepts: a view that needs part of the
 /// castle builds and holds only that part.
 pub fn castle_vox_where(threads: usize, keep: impl Fn(&Tile) -> bool) -> VoxFile {
-    build(threads, keep, true)
+    fortress_vox_where(Fortress::Hall, threads, keep)
+}
+
+/// [`castle_vox_where`] for `fortress`: its parts over its tiles ([`tiles_of`]).
+pub fn fortress_vox_where(
+    fortress: Fortress,
+    threads: usize,
+    keep: impl Fn(&Tile) -> bool,
+) -> VoxFile {
+    build(fortress, threads, keep, true)
 }
 
 /// The castle as one model of the tile's size per tile that lists any voxel, unstaged and on
 /// no layer: [`castle_vox_where`]'s voxels as whole tiles, the reference its stages partition.
 pub fn castle_vox_tiles_where(threads: usize, keep: impl Fn(&Tile) -> bool) -> VoxFile {
-    build(threads, keep, false)
+    fortress_vox_tiles_where(Fortress::Hall, threads, keep)
 }
 
-fn build(threads: usize, keep: impl Fn(&Tile) -> bool, staged: bool) -> VoxFile {
-    let parts = parts();
-    let tiles: Vec<Tile> = tiles().into_iter().filter(|t| keep(t)).collect();
+/// [`castle_vox_tiles_where`] for `fortress`.
+pub fn fortress_vox_tiles_where(
+    fortress: Fortress,
+    threads: usize,
+    keep: impl Fn(&Tile) -> bool,
+) -> VoxFile {
+    build(fortress, threads, keep, false)
+}
+
+fn build(
+    fortress: Fortress,
+    threads: usize,
+    keep: impl Fn(&Tile) -> bool,
+    staged: bool,
+) -> VoxFile {
+    let parts = parts(fortress);
+    let tiles: Vec<Tile> = tiles_of(fortress).into_iter().filter(|t| keep(t)).collect();
     let next = AtomicUsize::new(0);
     let mut built: Vec<Option<Vec<Built>>> = (0..tiles.len()).map(|_| None).collect();
     std::thread::scope(|s| {
@@ -252,8 +286,11 @@ fn build(threads: usize, keep: impl Fn(&Tile) -> bool, staged: bool) -> VoxFile 
     } else {
         std::collections::BTreeMap::new()
     };
+    // The castle's colours up to the list's highest index, so a list's file does not change
+    // with rows only another list writes.
+    let n = usize::from(declared_by(&parts).last().copied().unwrap_or(0));
     let mut palette = svet_assets::vox::DEFAULT_PALETTE;
-    palette[1..=PALETTE_COLORS.len()].copy_from_slice(&PALETTE_COLORS);
+    palette[1..=n].copy_from_slice(&PALETTE_COLORS[..n]);
     VoxFile {
         version: 200,
         models: placed.into_iter().map(|b| b.model).collect(),
@@ -290,4 +327,27 @@ pub fn index_counts(file: &VoxFile) -> [u64; 256] {
         }
     }
     n
+}
+
+/// `fortress`'s index at every castle-local voxel of the box `lo..hi` (maximum exclusive),
+/// `u` fastest, then `v`, then `w`: its parts evaluated over the box directly, the last claim
+/// winning as in the tiles, for a query that needs a slab of the castle and not its file.
+pub fn indices_in(fortress: Fortress, lo: [i32; 3], hi: [i32; 3]) -> Vec<u8> {
+    let size = [0, 1, 2].map(|k| (hi[k] - lo[k]).max(0) as usize);
+    let mut out = vec![0u8; size.iter().product()];
+    for p in parts(fortress).iter().filter(|p| p.meets(lo, hi)) {
+        let a = [0, 1, 2].map(|k| p.lo[k].max(lo[k]));
+        let b = [0, 1, 2].map(|k| p.hi[k].min(hi[k]));
+        for w in a[2]..b[2] {
+            for v in a[1]..b[1] {
+                for u in a[0]..b[0] {
+                    if let Some((i, _)) = (p.rule)(u, v, w) {
+                        let [x, y, z] = [u - lo[0], v - lo[1], w - lo[2]].map(|c| c as usize);
+                        out[x + size[0] * (y + size[1] * z)] = i;
+                    }
+                }
+            }
+        }
+    }
+    out
 }

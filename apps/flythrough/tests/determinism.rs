@@ -224,8 +224,9 @@ fn castle_vector() {
     assert_eq!(voxels, CASTLE_VOXEL_HASH);
 }
 
-/// The castle on the hills of seed 1 (`--source outdoor --castle`, `castle::Site::hills`): the
-/// voxel hash of each of the eight chunks around the gate's threshold (x one west of it and
+/// The castle on the hills of seed 1 (`--source outdoor --castle`, `castle::Site::hills`, the
+/// crusader fortress): the voxel hash of each of the eight chunks around the outer gate's
+/// threshold (x one west of it and
 /// its own, y its own and one north, z one under it and its own), in extent order, generated
 /// under `--source outdoor --castle`'s table from the castle's tiles that meet them, the tiles
 /// built on 1 and on 4 threads to the same bytes and the same chunks. Blessed on Linux.
@@ -235,7 +236,7 @@ fn castle_outdoor_vector() {
     use flythrough::outdoor::OutdoorSource;
     let hills = OutdoorSource::new(1);
     let site = castle::Site::hills(|x, y| hills.height(x, y));
-    let g = VoxelCoord(site.world([castle::GATE[0], castle::GATE[1], 0]))
+    let g = VoxelCoord(site.world([castle::OUTER[0], castle::GATE[1], 0]))
         .chunk()
         .0;
     let (min, max) = ([g[0] - 1, g[1], g[2] - 1], [g[0] + 1, g[1] + 2, g[2] + 1]);
@@ -245,7 +246,8 @@ fn castle_outdoor_vector() {
     let table = flythrough::outdoor_castle_materials();
     let stone = castle::stone_row(&table).expect("the castle's rows");
     let build = |threads: usize| {
-        let file = castle::castle_vox_where(
+        let file = castle::fortress_vox_where(
+            site.fortress,
             threads,
             site.tiles_meeting(min.map(|c| c * 64), max.map(|c| c * 64)),
         );
@@ -254,7 +256,7 @@ fn castle_outdoor_vector() {
             castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
         let world = World::generate(
             extent,
-            &flythrough::castle_stamped(hills, &site, placements),
+            &flythrough::castle_stamped(hills, &site, stone, placements),
             &table,
         );
         let hashes: Vec<u64> = coords
@@ -490,12 +492,12 @@ const CASTLE_VOX_HASH: u64 = 0x38ce_6f4b_98fb_05c3;
 const CASTLE_VOXEL_HASH: u64 = 0xa5a3_6be6_7a27_a404;
 /// [`castle_outdoor_vector`]'s chunks, in extent order.
 const CASTLE_OUTDOOR_HASHES: [u64; 8] = [
-    0x772d_db3e_e38d_a294,
-    0x10e4_291f_280d_5083,
-    0xa06a_7d47_697a_1dbb,
-    0x4e64_9a94_833b_d49d,
-    0x60fa_b2a9_6633_9115,
-    0x96c4_9753_00a7_0dea,
-    0x4d9f_fed5_9c6c_3b2b,
-    0xe8c2_55b1_ba93_a79e,
+    0x63bb_f4c8_ba0b_5f8d,
+    0x4454_8652_e9ba_6d41,
+    0x2d7b_de62_7253_a1b0,
+    0xffe6_19ea_41ca_732e,
+    0x0a71_7d15_226e_6017,
+    0x8102_9969_76fd_a36f,
+    0xf282_75d4_a836_ea28,
+    0xb36a_f9a1_a50d_54b0,
 ];

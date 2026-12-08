@@ -17,8 +17,8 @@ use svet_assets::{
     vox::{VoxMaterial, VoxMaterialKind, decode_frame},
 };
 use svet_world::{
-    AIR, ChunkCoord, MaterialTable, StampedSource, VoxelCoord, WorldSource, layout::Brick,
-    layout::Chunk,
+    AIR, ChunkCoord, MaterialId, MaterialTable, StampedSource, VoxelCoord, WorldSource,
+    layout::Brick, layout::Chunk,
 };
 
 /// The structures library in the source tree; a run reads `structures/` in
@@ -134,40 +134,50 @@ pub fn offset(scene: &VoxScene, spawn: VoxelCoord, at: Option<[i32; 3]>) -> [i32
     [0, 1, 2].map(|k| want[k] - lo[k])
 }
 
-/// A source whose voxels in an inclusive box are air, `base`'s elsewhere.
+/// A source whose voxels in an inclusive box are air, and in a second inclusive box (`fill`,
+/// when given) one material, `base`'s elsewhere.
 #[derive(Clone, Debug)]
 pub struct ClearedSource<S> {
     pub base: S,
     pub lo: [i32; 3],
     pub hi: [i32; 3],
+    pub fill: Option<([i32; 3], [i32; 3], MaterialId)>,
+}
+
+/// `out`'s voxels of chunk `coord` inside the inclusive box `lo..=hi` set to `m`.
+fn paint(coord: ChunkCoord, out: &mut Chunk, lo: [i32; 3], hi: [i32; 3], m: MaterialId) {
+    let c = coord.min_voxel().0;
+    let lo = [0, 1, 2].map(|k| lo[k].max(c[k]));
+    let hi = [0, 1, 2].map(|k| hi[k].min(c[k] + 63));
+    if (0..3).any(|k| lo[k] > hi[k]) {
+        return;
+    }
+    for slot in 0..svet_world::layout::CHUNK_BRICKS {
+        let b = svet_world::layout::brick_of_slot(slot);
+        let bmin = [0, 1, 2].map(|k| c[k] + b[k] * 8);
+        let inside = |p: [i32; 3]| (0..3).all(|k| lo[k] <= p[k] && p[k] <= hi[k]);
+        if (0..3).any(|k| bmin[k] + 7 < lo[k] || bmin[k] > hi[k]) {
+            continue;
+        }
+        let old = out.brick(slot).clone();
+        let brick = Brick::from_fn(|l| {
+            let p = [0, 1, 2].map(|k| bmin[k] + l[k]);
+            if inside(p) {
+                m
+            } else {
+                old.get(svet_world::layout::index_in_brick(l))
+            }
+        });
+        out.set_brick(slot, brick);
+    }
 }
 
 impl<S: WorldSource> WorldSource for ClearedSource<S> {
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         self.base.chunk(coord, out);
-        let c = coord.min_voxel().0;
-        let lo = [0, 1, 2].map(|k| self.lo[k].max(c[k]));
-        let hi = [0, 1, 2].map(|k| self.hi[k].min(c[k] + 63));
-        if (0..3).any(|k| lo[k] > hi[k]) {
-            return;
-        }
-        for slot in 0..svet_world::layout::CHUNK_BRICKS {
-            let b = svet_world::layout::brick_of_slot(slot);
-            let bmin = [0, 1, 2].map(|k| c[k] + b[k] * 8);
-            let inside = |p: [i32; 3]| (0..3).all(|k| lo[k] <= p[k] && p[k] <= hi[k]);
-            if (0..3).any(|k| bmin[k] + 7 < lo[k] || bmin[k] > hi[k]) {
-                continue;
-            }
-            let old = out.brick(slot).clone();
-            let brick = Brick::from_fn(|l| {
-                let p = [0, 1, 2].map(|k| bmin[k] + l[k]);
-                if inside(p) {
-                    AIR
-                } else {
-                    old.get(svet_world::layout::index_in_brick(l))
-                }
-            });
-            out.set_brick(slot, brick);
+        paint(coord, out, self.lo, self.hi, AIR);
+        if let Some((lo, hi, m)) = self.fill {
+            paint(coord, out, lo, hi, m);
         }
     }
 }
@@ -241,7 +251,15 @@ pub fn source<S: WorldSource>(
     let (lo, hi) = clear_box(scene, offset, 0)
         .filter(|_| clear)
         .unwrap_or(([1, 1, 1], [0, 0, 0]));
-    StampedSource::new(ClearedSource { base, lo, hi }, scene.placed_at(offset, 0))
+    StampedSource::new(
+        ClearedSource {
+            base,
+            lo,
+            hi,
+            fill: None,
+        },
+        scene.placed_at(offset, 0),
+    )
 }
 
 /// The chapel's glass and lamp palette indices in `chapel.voxtext`.

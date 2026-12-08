@@ -37,6 +37,12 @@ pub const MOSAIC_RED: u8 = 18;
 pub const FLOOR_WHITE: u8 = 19;
 pub const FLOOR_GREEN: u8 = 20;
 pub const FLOOR_RED: u8 = 21;
+/// The crusader fortress's walls: limestone, and the basalt of its ablaq courses.
+pub const LIMESTONE: u8 = 22;
+pub const BASALT: u8 = 23;
+/// A palm's trunk and its fronds.
+pub const PALM_BARK: u8 = 24;
+pub const PALM_FROND: u8 = 25;
 /// The floor's three rows.
 pub const FLOORS: [u8; 3] = [FLOOR_WHITE, FLOOR_GREEN, FLOOR_RED];
 /// The mosaic's three rows.
@@ -64,7 +70,7 @@ pub fn material_file() -> MaterialFile {
 
 /// The castle's rows in a material table, in their file's order; [`ROW_INDICES`] gives each
 /// one's palette index.
-pub const ROW_NAMES: [&str; 19] = [
+pub const ROW_NAMES: [&str; 23] = [
     "castle stone",
     "castle trim",
     "castle slate",
@@ -84,13 +90,17 @@ pub const ROW_NAMES: [&str; 19] = [
     "castle floor white",
     "castle floor green",
     "castle floor red",
+    "castle limestone",
+    "castle basalt",
+    "castle palm bark",
+    "castle palm frond",
 ];
 
 /// The palette index of each of [`ROW_NAMES`], in its order: [`STONE`] to [`TORCH`], then
-/// [`GLASS_RED`] to [`FLOOR_RED`] (8 and 9 are the dungeon's air and the plinth, which have
+/// [`GLASS_RED`] to [`PALM_FROND`] (8 and 9 are the dungeon's air and the plinth, which have
 /// no row of their own).
-pub const ROW_INDICES: [u8; 19] = [
-    1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+pub const ROW_INDICES: [u8; 23] = [
+    1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
 ];
 
 /// The material ids the castle's rows take, appended to the cave's table by
@@ -98,13 +108,13 @@ pub const ROW_INDICES: [u8; 19] = [
 pub const MATERIAL_BASE: MaterialId = 5;
 
 /// The row palette index `i` takes, as its place in [`ROW_NAMES`]: [`STONE`] to [`TORCH`]
-/// and [`GLASS_RED`] to [`FLOOR_RED`] their own, [`PLINTH`] the stone's; `None` for air (0),
+/// and [`GLASS_RED`] to [`PALM_FROND`] their own, [`PLINTH`] the stone's; `None` for air (0),
 /// [`EXPLICIT_AIR`] and any index the castle does not write.
 pub const fn row_of(i: u8) -> Option<usize> {
     match i {
         STONE..=TORCH => Some(i as usize - 1),
         PLINTH => Some(0),
-        GLASS_RED..=FLOOR_RED => Some(i as usize - 3),
+        GLASS_RED..=PALM_FROND => Some(i as usize - 3),
         _ => None,
     }
 }
@@ -139,9 +149,9 @@ pub fn stone_row(table: &svet_world::MaterialTable) -> Option<MaterialId> {
         .find(|&i| table.get(i).is_some_and(|m| m.name == name))
 }
 
-/// The palette written into the `.vox`: index 1 to 21 as the castle's colours, the rest
-/// MagicaVoxel's default.
-pub(crate) const PALETTE_COLORS: [[u8; 4]; 21] = [
+/// The castle's colours of palette indices 1 to 25. A `.vox` carries those up to its list's
+/// highest index ([`crate::Fortress::colors`]), the rest MagicaVoxel's default.
+pub(crate) const PALETTE_COLORS: [[u8; 4]; 25] = [
     [140, 135, 128, 255], // stone
     [92, 89, 86, 255],    // trim
     [51, 56, 69, 255],    // slate
@@ -163,6 +173,10 @@ pub(crate) const PALETTE_COLORS: [[u8; 4]; 21] = [
     [217, 212, 199, 255], // floor white
     [38, 102, 64, 255],   // floor green
     [140, 38, 31, 255],   // floor red
+    [199, 178, 140, 255], // limestone
+    [46, 43, 41, 255],    // basalt
+    [107, 82, 56, 255],   // palm bark
+    [56, 107, 38, 255],   // palm frond
 ];
 
 /// The map for the tiles above the floor: index 0 leaves the hall's air alone, [`ROW_INDICES`]

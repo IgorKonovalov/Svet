@@ -56,3 +56,13 @@ material castle floor green
   albedo 0.15 0.4 0.25
 material castle floor red
   albedo 0.55 0.15 0.12
+# The crusader fortress (Plan 0120 Phase 6): warm limestone, basalt for the ablaq courses,
+# and the palms.
+material castle limestone
+  albedo 0.78 0.7 0.55
+material castle basalt
+  albedo 0.18 0.17 0.16
+material castle palm bark
+  albedo 0.42 0.32 0.22
+material castle palm frond
+  albedo 0.22 0.42 0.15

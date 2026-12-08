@@ -24,7 +24,7 @@
 //! `--exposure` is given; the banner shows `pose vein` until the camera first moves.
 //!
 //! `flythrough [--seed N] [--level] [--pose vein|patch] [--source cave|level|showcase|outdoor|ruins] [--spawn outside|inside] [--time HH:MM] [--day-length S] [--sky on|off] [--shot NAME] [--vault] [--castle] [--castle-out PATH]
-//! [--castle-shot gate|nave|window|dungeon|crossing|apse|aisle|exterior] [--walk] [--render WxH] [--frames N] [--bench N]
+//! [--castle-shot gate|nave|window|dungeon|crossing|apse|aisle|exterior|ward|ramp|wall|loggia] [--walk] [--render WxH] [--frames N] [--bench N]
 //! [--autopilot] [--census] [--sync-budget MIB] [--sync-ms MS] [--workers N] [--mirror-pack inline|workers] [--mirror-budget MIB] [--residency R_FULL,R_LOD]
 //! [--headless] [--look PRESET] [--face-mix K] [--far-normal LO,HI] [--band-census] [--view VIEW]
 //! [--translucent-layers N] [--hud] [--save PATH] [--replay PATH] [--logic native|wasm[=PATH]]
@@ -191,6 +191,9 @@
 //! `--castle`) also writes the generated `.vox` to `PATH`. `--castle-shot NAME` (implies
 //! `--castle`) starts at one of `flythrough::castle::CastleShot`'s poses instead of the gate
 //! (the spawn), and the menu's `next castle shot` moves the camera to the next shot, printing and showing its name.
+//! The cave's castle keeps the hall's fortress and its dungeon; the hills' stands in the
+//! crusader fortress, whose shots (`ward`, `ramp`, `wall`, `loggia`) the cave refuses, as the
+//! hills refuse `dungeon`.
 //!
 //! The menu's `stamp` stamps that 16-voxel room at runtime, unrotated, with its minimum corner at the voxel
 //! the dig ray hits, and prints what it changed like a dig does.

@@ -328,6 +328,9 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
                 .to_owned(),
         );
     }
+    if args.castle {
+        castle_shot_on_site(args.castle_shot, mode.is_outdoor())?;
+    }
     if args.walk {
         walk_allowed(mode.streams()).map_err(|e| format!("--walk: {e}"))?;
     }
@@ -531,4 +534,24 @@ pub(crate) fn parse_far_normal(v: &str) -> Result<[f32; 2], String> {
     } else {
         Err(err())
     }
+}
+
+/// Whether castle shot `shot` stands in the fortress `--castle` builds: the crusader's on the
+/// hills (`outdoor`), the hall's in the cave; an error naming the source that has it.
+fn castle_shot_on_site(shot: crate::castle::CastleShot, outdoor: bool) -> Result<(), String> {
+    use crate::castle::Fortress;
+    let here = if outdoor {
+        Fortress::Crusader
+    } else {
+        Fortress::Hall
+    };
+    if shot.on(here) {
+        return Ok(());
+    }
+    let name = shot.name();
+    Err(if outdoor {
+        format!("--castle-shot {name} is in the cave's fortress: drop --source outdoor")
+    } else {
+        format!("--castle-shot {name} is in the hills' fortress: add --source outdoor")
+    })
 }

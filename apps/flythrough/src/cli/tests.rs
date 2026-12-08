@@ -320,6 +320,10 @@ fn castle_refuses_the_level_the_vault_and_the_room() {
     assert!(a.castle);
     assert_eq!(a.castle_shot, castle::CastleShot::Nave);
     assert!(parse_args_from(argv(&["--castle-shot", "keep"])).is_err());
+    let e = parse_args_from(argv(&["--castle-shot", "ward"])).err();
+    assert!(e.is_some_and(|e| e.contains("--source outdoor")));
+    assert!(parse_args_from(argv(&["--castle-shot", "ward", "--source", "outdoor"])).is_ok());
+    assert!(parse_args_from(argv(&["--castle-shot", "dungeon", "--source", "outdoor"])).is_err());
     let a = parse_args_from(argv(&["--castle-out", "c.vox"])).unwrap();
     assert!(a.castle);
     assert_eq!(a.castle_out.as_deref(), Some(std::path::Path::new("c.vox")));

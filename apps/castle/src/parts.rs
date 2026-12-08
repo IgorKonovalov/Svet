@@ -1,7 +1,7 @@
 //! The castle as a list of parts, each a castle-local box and an integer rule, and the shapes
 //! the rules share: pointed arches, merlons, octagons and sixteenths of a turn.
 
-use crate::{BOX_HI, BOX_LO, PLINTH, TORCH};
+use crate::{BOX_HI, BOX_LO, Fortress, PLINTH, TORCH};
 
 /// The stage a part's voxels are built in: the `.vox` puts each tile's voxels of a stage in a
 /// model on a layer named for it ([`Stage::name`]), layers in this order, so a staged reveal
@@ -55,16 +55,19 @@ impl Stage {
 type Rule = Box<dyn Fn(i32, i32, i32) -> Option<(u8, Stage)> + Send + Sync>;
 
 /// A part of the castle: a castle-local box (minimum inclusive, maximum exclusive), the
-/// non-zero indices its rule can give, and its rule over the voxels inside the box. Index 0
-/// is air above the floor and needs no declaring.
+/// non-zero indices its rule can give, its rule over the voxels inside the box, and the
+/// source file that made it ([`part_files`]). Index 0 is air above the floor and needs no
+/// declaring.
 pub(crate) struct Part {
     pub(crate) lo: [i32; 3],
     pub(crate) hi: [i32; 3],
     pub(crate) indices: Vec<u8>,
     pub(crate) rule: Rule,
+    pub(crate) file: &'static str,
 }
 
 impl Part {
+    #[track_caller]
     pub(crate) fn new(
         stage: Stage,
         indices: &[u8],
@@ -79,6 +82,7 @@ impl Part {
 
     /// A part whose rule names each voxel's stage itself: one rule over a structure whose
     /// walls, glass and roofs are built in different stages.
+    #[track_caller]
     pub(crate) fn staged(
         indices: &[u8],
         lo: [i32; 3],
@@ -90,10 +94,12 @@ impl Part {
             hi,
             indices: indices.to_vec(),
             rule: Box::new(rule),
+            file: std::panic::Location::caller().file(),
         }
     }
 
     /// A box filled with one index.
+    #[track_caller]
     pub(crate) fn fill(stage: Stage, lo: [i32; 3], hi: [i32; 3], index: u8) -> Self {
         Self::new(stage, &[index], lo, hi, move |_, _, _| Some(index))
     }
@@ -201,6 +207,7 @@ pub(crate) fn turn(x: i32, y: i32) -> i32 {
 }
 
 /// A torch: a 2 x 2 x 3 block of torch material with its minimum corner at `lo`.
+#[track_caller]
 pub(crate) fn torch(lo: [i32; 3]) -> Part {
     Part::fill(
         Stage::Fittings,
@@ -210,10 +217,14 @@ pub(crate) fn torch(lo: [i32; 3]) -> Part {
     )
 }
 
-/// Every part of the castle, in evaluation order: the plinth first, so any later part's claim
-/// below the floor wins over it.
-pub(crate) fn parts() -> Vec<Part> {
-    use crate::fortress::{corner_tower, curtain_walls, dungeon, gatehouse, stair_house};
+/// Every part of `fortress`'s castle, in evaluation order. The hall's: the plinth first, so
+/// any later part's claim below the floor wins over it, its fortress and the church. The
+/// crusader's: [`crate::fortress`]'s list, the church among it.
+pub(crate) fn parts(fortress: Fortress) -> Vec<Part> {
+    use crate::hall::{corner_tower, curtain_walls, dungeon, gatehouse, stair_house};
+    if fortress == Fortress::Crusader {
+        return crate::fortress::fortress_parts();
+    }
     let mut p = vec![Part::fill(
         Stage::Plinth,
         BOX_LO,
@@ -230,6 +241,12 @@ pub(crate) fn parts() -> Vec<Part> {
     p.extend(stair_house());
     p.extend(dungeon());
     p
+}
+
+/// The source file of each of `fortress`'s parts, in evaluation order: where the part was
+/// made (a helper such as a torch counts as its caller's).
+pub fn part_files(fortress: Fortress) -> Vec<&'static str> {
+    parts(fortress).iter().map(|p| p.file).collect()
 }
 
 /// The index at castle-local `(u, v, w)` from `parts`, the last claim winning, and the stage
@@ -250,10 +267,19 @@ pub(crate) fn index_at(parts: &[&Part], u: i32, v: i32, w: i32) -> (u8, Option<S
     out
 }
 
-/// Every non-zero index some part declares it can give, ascending: the palette indices the
-/// castle can write.
+/// Every non-zero index some part of either fortress's list declares it can give, ascending:
+/// the palette indices the castle can write.
 pub fn declared_indices() -> Vec<u8> {
-    let mut out: Vec<u8> = parts().iter().flat_map(|p| p.indices.clone()).collect();
+    let all: Vec<Part> = [Fortress::Hall, Fortress::Crusader]
+        .into_iter()
+        .flat_map(parts)
+        .collect();
+    declared_by(&all)
+}
+
+/// The non-zero indices `parts` declare, ascending.
+pub(crate) fn declared_by(parts: &[Part]) -> Vec<u8> {
+    let mut out: Vec<u8> = parts.iter().flat_map(|p| p.indices.clone()).collect();
     out.sort_unstable();
     out.dedup();
     out

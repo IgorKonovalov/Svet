@@ -447,8 +447,8 @@ readings log.
 | 2: the crate, the palette, the stages | dev | done; deviations in Notes | `94f1725b` (the move), then `1e046475` |
 | 3: the church | dev | done; deviations in Notes | `48659700` |
 | 4: light from above | dev | done; deviations in Notes | `80a94d8e` |
-| 5: the mosaic and the floor | dev | done; deviations in Notes | committed with this row |
-| 6: the fortress, on the hills only | dev | not started | |
+| 5: the mosaic and the floor | dev | done; deviations in Notes | `bb1a76b9` |
+| 6: the fortress, on the hills only | dev | done; deviations in Notes | committed with this row |
 | 7: the owner's window | human | not started | |
 | 8: the picks, the goldens, the tester, the README shot | dev | not started | |
 
@@ -496,6 +496,17 @@ readings log.
 - Phase 5: `the_apse_is_gold` reads `castle::conch_cells`, a new public function (the conch's underside and the apse wall's face in the triforium band).
 - Phase 5: files outside the list: `apps/castle/src/palette.rs`, `lib.rs`, `assets/materials.txt`; `apps/flythrough/tests/materials.rs`, `tests/determinism.rs`, `tests/gpu_outdoor/flicker.rs` (`flicker_castle`'s table from the castle's file: Phase 4's new indices had no slot there).
 - Phase 5: the `apse` and `nave` stills at noon are owed: the owner's window sessions held the GPU lock at the commit (readings log).
+- Phase 5: its `apse` and `nave` stills at noon were taken with Phase 6's build (the church is unchanged by Phase 6), in Phase 6's readings.
+- Phase 6: today's fortress moved to `apps/castle/src/hall.rs` (the hall's list); `fortress.rs` is the crusader fortress. Bar 4's "no part of the cave's list comes from `fortress.rs`" reads each part's source file (`castle::part_files`, `#[track_caller]` on the part constructors).
+- Phase 6: the site names its fortress (`castle::Fortress`, `Site::fortress`), not a parts list. The crusader's box is `castle::CRUSADER_LO..CRUSADER_HI`, `u` and `v` in -300..900 (75 tiles, `castle::tiles_of`), so the church keeps its local coordinates.
+- Phase 6: the hills' site moved to `castle::HILL_SITE` (-280, 680) (re-scanned for the 1200 footprint, readings log), its floor `RAMP_RISE` (56) plus one over the surface at the ramp's foot, not at the gate's threshold.
+- Phase 6: under the outer wall's footprint the ground below the floor is a world fill of castle stone (`Site::fill_box`, `ClearedSource::fill` in the fly-through, `castle_stamped` now takes the stone row), not plinth voxels in the `.vox`: the crusader's list writes no `PLINTH`, only the glacis and the ramp outside the footprint and the cistern's cut into it.
+- Phase 6: the hills hold no dungeon: `--castle-shot dungeon` is refused on the hills, beside the plan's refusal of the four fortress shots in the cave; the shot key cycles the site's shots only (`CastleShot::next_on`).
+- Phase 6: four rows at palette indices 22 to 25 (`castle limestone`, `basalt`, `palm bark`, `palm frond`); a `.vox` carries the castle's colours up to its list's highest index, so the cave's file and `castle_vector` hold. The running table reads 31 rows.
+- Phase 6: the cistern is dry (no water row). The mashrabiya's diagonals are 2 thick every 6 voxels: the 1-thick lattice touched only at edges and floated.
+- Phase 6: `no_fortress_voxel_floats` is a six-way voxel flood from the box's bottom over the fortress's voxels and the fill, as Phase 3's church test, not `find_unsupported` (coarse cells). The bars' tests read the parts through `castle::indices_in`, a new public function (the parts evaluated over a box, no file). `every_hills_shot_has_room_around_its_eye` added; the cave's soak test reads the hall's shots only.
+- Phase 6: `castle_outdoor_vector`'s chunks are around the outer gate's threshold (`castle::OUTER[0]`), not `castle::GATE`.
+- Phase 6: files outside the list: `apps/castle/Cargo.toml` (`svet-sim` as a dev-dependency), `src/hall.rs`, `palette.rs`, `assets/materials.txt`; `apps/flythrough/src/structures/mod.rs`, `scene.rs`, `setup.rs`, `run/keys.rs`, `cli/parse.rs`, `tests/materials.rs`.
 
 ### Close triggers
 

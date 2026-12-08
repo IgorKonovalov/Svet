@@ -114,10 +114,11 @@ fn the_castle_stands_in_the_hall_with_its_gate_facing_the_spawn() {
     assert_eq!(count(&src, &castle_chunks(), stone), listed);
 }
 
-/// `--source outdoor --castle` at seed 1 (Plan 0120 Phase 1), built from the tiles that meet
-/// the gate's threshold and the nave's centre column only: the plinth meets the hill under
-/// every column of the footprint; under the gate's threshold is the castle's stone row and
-/// over it air; the nave's centre column is air from the floor to the vault's underside,
+/// `--source outdoor --castle` at seed 1 (Plan 0120 Phases 1 and 6, the crusader fortress),
+/// built from the tiles that meet the outer gate's threshold and the nave's centre column
+/// only: the hill under every column of the fortress's box is no lower than the box's bottom
+/// (the fill and the glacis meet it); under the threshold is the castle's stone row and over
+/// it air; the nave's centre column is air from the floor to the vault's underside,
 /// which is stone or trim; and a column 32 voxels outside the cleared box is the plain hills'
 /// voxel for voxel.
 #[test]
@@ -126,8 +127,9 @@ fn the_castle_stands_on_the_hill() {
     let hills = OutdoorSource::new(1);
     let site = castle::Site::hills(|x, y| hills.height(x, y));
     let floor = site.origin[2];
-    for v in castle::BOX_LO[1]..castle::BOX_HI[1] {
-        for u in castle::BOX_LO[0]..castle::BOX_HI[0] {
+    let (lo, hi) = (site.fortress.box_lo(), site.fortress.box_hi());
+    for v in lo[1]..hi[1] {
+        for u in lo[0]..hi[0] {
             let [x, y, _] = site.world([u, v, 0]);
             let h = hills.height(x, y);
             assert!(
@@ -136,7 +138,7 @@ fn the_castle_stands_on_the_hill() {
             );
         }
     }
-    let [gu, gv] = castle::GATE;
+    let (gu, gv) = (castle::OUTER[0], castle::GATE[1]);
     let [nu, nv] = castle::NAVE_CENTER;
     let vault = castle::vault_underside(nu, nv);
     let gate = site.tiles_meeting(site.world([gu, gv, -1]), site.world([gu + 1, gv + 1, 1]));
@@ -144,11 +146,11 @@ fn the_castle_stands_on_the_hill() {
         site.world([nu, nv, 0]),
         site.world([nu + 1, nv + 1, vault + 1]),
     );
-    let file = castle::castle_vox_where(4, |t| gate(t) || nave(t));
+    let file = castle::fortress_vox_where(site.fortress, 4, |t| gate(t) || nave(t));
     let table = flythrough::outdoor_castle_materials();
     let stone = castle::stone_row(&table).expect("the castle's rows");
     let placements = castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
-    let src = flythrough::castle_stamped(hills, &site, placements);
+    let src = flythrough::castle_stamped(hills, &site, stone, placements);
     assert_eq!(castle::material_from(stone, STONE), stone);
     assert_eq!(
         at(&src, site.world([gu, gv, -1])),
@@ -173,6 +175,36 @@ fn the_castle_stands_on_the_hill() {
     assert!(stamped == plain, "the column outside the box");
 }
 
+/// The cave's castle fits its hall (Plan 0120 Phase 6): the hall site's box over the floor
+/// lies inside the hall's air before its noise on every axis, its box under the floor inside
+/// the rock plinth, and no part of the hall's list comes from the crusader fortress's file.
+#[test]
+fn the_cave_castle_fits_the_hall() {
+    use flythrough::cave::{HALL_HI, HALL_LO, PLINTH_BOTTOM};
+    let site = castle::Site::HALL;
+    assert_eq!(site.fortress, castle::Fortress::Hall);
+    let (lo, hi) = (site.fortress.box_lo(), site.fortress.box_hi());
+    let (a, b) = (site.world([lo[0], lo[1], 0]), site.world(hi));
+    for k in 0..3 {
+        assert!(
+            HALL_LO[k] <= a[k] && b[k] <= HALL_HI[k],
+            "axis {k}: {a:?}..{b:?}"
+        );
+    }
+    assert!(site.world(lo)[2] >= PLINTH_BOTTOM, "the dungeon's bottom");
+    assert_eq!(site.world([0, 0, 0])[2], HALL_LO[2], "the floor");
+    let files = castle::part_files(castle::Fortress::Hall);
+    assert!(
+        files.iter().all(|f| !f.ends_with("fortress.rs")),
+        "{files:?}"
+    );
+    let crusader = castle::part_files(castle::Fortress::Crusader);
+    assert!(
+        crusader.iter().any(|f| f.ends_with("fortress.rs")),
+        "{crusader:?}"
+    );
+}
+
 /// The castle crate's sources are integer only.
 #[test]
 fn the_castle_generator_holds_no_floating_point() {
@@ -180,6 +212,7 @@ fn the_castle_generator_holds_no_floating_point() {
         ("lib.rs", include_str!("../../castle/src/lib.rs")),
         ("church.rs", include_str!("../../castle/src/church.rs")),
         ("fortress.rs", include_str!("../../castle/src/fortress.rs")),
+        ("hall.rs", include_str!("../../castle/src/hall.rs")),
         ("palette.rs", include_str!("../../castle/src/palette.rs")),
         ("parts.rs", include_str!("../../castle/src/parts.rs")),
         ("shots.rs", include_str!("../../castle/src/shots.rs")),
@@ -264,13 +297,17 @@ fn the_whole_castle_holds_its_parts() {
     }
 }
 
-/// Every shot's eye is air with at least 10 voxels of air along each axis both ways.
+/// Every shot of the hall's castle has its eye in air with at least 10 voxels of air along
+/// each axis both ways.
 #[test]
 #[ignore = "soak"]
 fn every_shot_has_room_around_its_eye() {
     let file = castle::castle_vox();
     let src = flythrough::hall_castle_source(1, castle::castle_prefabs(&file).unwrap());
-    for shot in castle::CastleShot::ALL {
+    for shot in castle::CastleShot::ALL
+        .into_iter()
+        .filter(|s| s.on(castle::Fortress::Hall))
+    {
         let (eye, _, _) = shot.pose();
         assert_eq!(at(&src, eye), AIR, "{shot:?}");
         for k in 0..3 {

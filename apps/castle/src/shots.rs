@@ -1,6 +1,6 @@
 //! The castle's named camera poses, for `--castle-shot` and the shot key.
 
-use crate::{FLOOR, Site, church::NAVE_V};
+use crate::{FLOOR, Fortress, RAMP, Site, church::NAVE_V, ramp_top};
 
 /// A named camera pose in the castle, for `--castle-shot` and the shot key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,10 +21,19 @@ pub enum CastleShot {
     Aisle,
     /// Outside in the ward, west of the church, looking at the west front and the lantern.
     Exterior,
+    /// The crusader fortress's outer ward, its north-west corner, looking east along the
+    /// great hall's loggia.
+    Ward,
+    /// On the ramp's first landing, looking up its second leg at the gate's towers.
+    Ramp,
+    /// On the outer wall's walk north of the gate, looking south along it.
+    Wall,
+    /// Under the loggia, looking east along its arcade.
+    Loggia,
 }
 
 impl CastleShot {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 12] = [
         Self::Gate,
         Self::Nave,
         Self::Window,
@@ -33,6 +42,10 @@ impl CastleShot {
         Self::Apse,
         Self::Aisle,
         Self::Exterior,
+        Self::Ward,
+        Self::Ramp,
+        Self::Wall,
+        Self::Loggia,
     ];
 
     pub fn name(self) -> &'static str {
@@ -45,6 +58,10 @@ impl CastleShot {
             Self::Apse => "apse",
             Self::Aisle => "aisle",
             Self::Exterior => "exterior",
+            Self::Ward => "ward",
+            Self::Ramp => "ramp",
+            Self::Wall => "wall",
+            Self::Loggia => "loggia",
         }
     }
 
@@ -52,10 +69,29 @@ impl CastleShot {
         Self::ALL.into_iter().find(|s| s.name() == name)
     }
 
-    /// The next shot, wrapping after the last.
-    pub fn next(self) -> Self {
+    /// The fortress whose parts the shot looks at, `None` for the church's, which both
+    /// fortresses hold: the dungeon is the hall's, the ward, ramp, wall and loggia the
+    /// crusader's.
+    pub fn fortress(self) -> Option<Fortress> {
+        match self {
+            Self::Dungeon => Some(Fortress::Hall),
+            Self::Ward | Self::Ramp | Self::Wall | Self::Loggia => Some(Fortress::Crusader),
+            _ => None,
+        }
+    }
+
+    /// Whether the shot has its parts in `fortress`.
+    pub fn on(self, fortress: Fortress) -> bool {
+        self.fortress().is_none_or(|f| f == fortress)
+    }
+
+    /// The next shot in `fortress`, wrapping after the last.
+    pub fn next_on(self, fortress: Fortress) -> Self {
         let i = Self::ALL.iter().position(|&s| s == self).unwrap_or(0);
-        Self::ALL[(i + 1) % Self::ALL.len()]
+        (1..=Self::ALL.len())
+            .map(|k| Self::ALL[(i + k) % Self::ALL.len()])
+            .find(|s| s.on(fortress))
+            .unwrap_or(self)
     }
 
     /// The pose in the hall ([`CastleShot::pose_on`] at [`Site::HALL`]).
@@ -76,6 +112,13 @@ impl CastleShot {
             Self::Apse => (at([360, NAVE_V, 80]), 0, 12),
             Self::Aisle => (at([165, NAVE_V - 64, 45]), 0, 5),
             Self::Exterior => (at([115, NAVE_V - 150, 150]), 50, 15),
+            Self::Ward => (at([-100, -100, 30]), 20, 5),
+            Self::Ramp => {
+                let [u, v] = RAMP[1];
+                (at([u, v, ramp_top(40) + 18]), 90, 10)
+            }
+            Self::Wall => (at([-150, 470, 118]), 270, -5),
+            Self::Loggia => (at([175, -38, 20]), 0, 5),
         }
     }
 }
