@@ -248,7 +248,7 @@ impl Frame {
 | 1: `Frame::reload_shaders` | dev | done | code in wip `1aba1971`; closed `834dbef9` |
 | 2: the watcher and the band | dev | done | code in wip `a602d14c`; closed `ab172a39`; fix `0fb706b1` |
 | 3: the owner's window | human | done by reading (the owner's delegation, 2026-12-08) | committed with this row |
-| 4: readings, widening, docs | dev | not started | |
+| 4: readings, widening, docs | dev | done | committed with this row |
 
 Readings and gate counts: `docs/plans/logs/0092.md`.
 
@@ -305,6 +305,18 @@ Readings and gate counts: `docs/plans/logs/0092.md`.
   stalled the frame 25 to 34 s on the RTX when the driver had not cached the source (49 ms when
   it had); the composite edit 4 s. The banner's ms is the pipelines' creation; the frame stalls
   0.7 to 3.4 s longer.
+- The owner's decisions (2026-12-08, "go"): (1) the 25 to 34 s freeze on a cold `light.wgsl`
+  edit is accepted as the NVIDIA driver's cold compile (the readings log's Phase 3 runs);
+  `docs/flythrough.md`'s `--watch-shaders` row says a large module freezes the window while the
+  driver compiles and a full NVIDIA cache keeps no new entries (`~/.cache/nvidia/GLCache`);
+  (2) the banner's ms stays the pipelines' creation alone, the longer freeze is in the readings;
+  (3) the band stays as built (red, two rows, `file:line` first). No widening asked.
+- Phase 4, readings: loaded (1-minute load 9.5 to 19), not a quiet batch; no `--profiler-dump`
+  (the binary has no `profiler` feature). The table is also in `docs/nfr/07-startup-and-build.md`
+  ("Shader reload"), a file outside the list.
+- Phase 4, a file outside the list: `apps/flythrough/src/cli/table.rs` writes an optional
+  flag's value as `[DIR]` in `--help`, so `--help` and `docs/flythrough.md` agree.
+- Phase 4, the gate tier at the tip is the close review's (the orchestrator's instruction).
 
 ### Close triggers
 

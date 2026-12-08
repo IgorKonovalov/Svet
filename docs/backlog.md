@@ -482,8 +482,8 @@ subgroups on the walk. (2) Flags fixed for a pipeline's life (`FLAG_SKIPS`, `FLA
 `coarse_span`, the composite's view-mode chains, `LIGHTING_GRADIENT`) as `override` constants
 (Plan 0044's `COUNT_STEPS` is the pattern). (3) `hit_pos` in `rgba32float` read by every screen
 pass, FSR 2's colour input at full float, the translucent layer written on every pixel. Each
-about 0.1 ms on the RTX, more on the Radeon. **Pick up:** when no lane holds the GPU, after Plan
-0092's hot reload, beside Plan 0110.
+about 0.1 ms on the RTX, more on the Radeon. **Pick up:** when no lane holds the GPU, beside
+Plan 0110; `flythrough --watch-shaders` (Plan 0092) is its edit loop.
 
 ### Shipped settings split from debug levers, one `Lighting` default (owner, 2026-12-04)
 

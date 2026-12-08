@@ -280,6 +280,13 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   Cold sum 1396 ms on the RTX, 458 ms on the RADV iGPU, 299 ms on lavapipe (ce62f0c); 2508 ms on
   Windows WARP under DXC, 76.6 s under FXC (f3ed4a3). `cargo run -p svet-render --release
   --example pipeline_times`.
+- **Shader reload** (`flythrough --watch-shaders`, Plan 0092): no budget, a stall of the frame by
+  design. `Reloaded::ms` for a source new to the driver's cache, three each, on 0fb706b1, loaded
+  (1-minute load 9.5 to 19): `composite.wgsl` (3 pipelines) 759, 703, 711 ms on the RTX and 446,
+  339, 241 ms on the RADV iGPU; `light.wgsl` (5 pipelines) 26 021, 26 573, 26 682 ms on the RTX
+  and 2398, 2329, 2297 ms on the RADV iGPU. A reload is a cache miss for the driver and for any
+  future `wgpu::PipelineCache` (the backlog's two entries); the RTX's light figure is NVIDIA's
+  cold compile (49 ms once its disk cache holds the source).
 
 Open misses:
 

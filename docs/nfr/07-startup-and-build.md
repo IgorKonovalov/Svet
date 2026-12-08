@@ -538,6 +538,26 @@ execution. The test then ran `--look plain` there, a look Plan 0055 removed; it 
 default look now, which has no attribute pass. The Windows `cargo build --workspace` step
 delta is not read: the merge run's cache key changed with the lockfile.
 
+## Shader reload (Plan 0092)
+
+`Reloaded::ms` is the pipelines' creation inside `Frame::reload_shaders` (the frame stalls longer:
+0.7 to 3.4 s more on the RTX in Plan 0092 Phase 3, the readings log's table). No budget.
+**Reading (Plan 0092 Phase 4, 2026-12-08, release `flythrough` at 0fb706b1, headless `--source
+showcase --watch-shaders` on a copy of the shaders, adapter by `--adapter rtx|radeon`, the
+drivers' disk caches on, each edit a constant with digits new to the cache, exclusive perf lock,
+1-minute load 9.5 to 19, so loaded; the rig `live/hotreload/series.sh`, untracked):**
+
+| module (pipelines) | RTX 3080 Laptop, NVIDIA 615.78.08 | Radeon iGPU, RADV Mesa 26.2.5 |
+|---|---|---|
+| `composite.wgsl` (3) | 759, 703, 711 ms | 446, 339, 241 ms |
+| `light.wgsl` (5) | 26 021, 26 573, 26 682 ms | 2398, 2329, 2297 ms |
+
+The RTX's `light.wgsl` figure is the NVIDIA driver's cold compile: the same source in a fresh
+`__GL_SHADER_DISK_CACHE_PATH` read 34 826 ms in a first process and 49 ms in the second, and with
+`__GL_SHADER_DISK_CACHE=0` the start's pipelines took 24 725.5 ms (32.2 ms cached); in Phase 4 one
+edited source reloaded 48 657 ms in the process that first compiled it and 29 ms in the next (a
+fresh cache directory, load 38 to 42). Plan 0092's readings log has the runs. A full cache directory stops keeping new entries.
+
 ## The weekly soak on the dev box
 
 Since 2026-12-01 (owner) the soak tier runs weekly on the dev reference under the perf lock,

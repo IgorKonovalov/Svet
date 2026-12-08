@@ -235,10 +235,10 @@ impl<T> Table<T> {
     pub fn help(&self) -> String {
         let head = |f: &Flag<T>| {
             let names = f.names.join(", ");
-            if f.value.is_empty() {
-                names
-            } else {
-                format!("{names} {}", f.value)
+            match f.act {
+                _ if f.value.is_empty() => names,
+                Act::Optional(_) => format!("{names} [{}]", f.value),
+                _ => format!("{names} {}", f.value),
             }
         };
         let width = self
@@ -340,5 +340,19 @@ mod tests {
         assert_eq!(listed_flags(&help), ["--a", "--n", "--m"]);
         assert!(!help.contains("--old"), "{help}");
         assert!(!help.contains("Removed"), "{help}");
+    }
+
+    /// A flag whose value may be left out reads `[VALUE]` in `--help`.
+    #[test]
+    fn an_optional_value_is_bracketed_in_help() {
+        let flag = Flag::optional(&["--w"], "DIR", "watches", |_: &mut T, _| Ok(()));
+        let t = Table {
+            usage: "t",
+            sections: vec![Section {
+                title: "W",
+                flags: vec![flag],
+            }],
+        };
+        assert!(t.help().contains("  --w [DIR]  watches"), "{}", t.help());
     }
 }
