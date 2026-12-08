@@ -132,6 +132,8 @@ pub(crate) struct Run {
     /// The material file, read again once a second (`crate::materials`); `None` for the
     /// built-in copy.
     pub(crate) materials: Option<crate::materials::Watch>,
+    /// `--watch-shaders`: the WGSL modules polled for a change (`crate::shaders`).
+    pub(crate) shaders: Option<crate::shaders::ShaderWatch>,
     /// `--vox-op`'s ops, until they are submitted.
     pub(crate) vox_ops: Option<crate::structures::VoxOps>,
     /// A structure placed from the belt, until the tick that applies its ops says the notice.

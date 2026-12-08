@@ -431,7 +431,9 @@ fn forest_vector() {
 /// densities, species mixes, ground lists and family remaps): the hash of each of the 2 x 2 x 1
 /// near chunks over the ground at the `grove` and `edge` spawns, of the level-1 clip chunk
 /// holding each spawn's ground, and the first giant item's prefab id. The constants were
-/// blessed on Linux; a mismatch on either CI arm is a defect in an integer path.
+/// blessed on Linux and re-pinned for the ground clump at roughness 0 (Plan 0115 Phase 4's
+/// pick: the grove's level-1 clip chunk and the edge's second near chunk); a mismatch on either
+/// CI arm is a defect in an integer path.
 #[test]
 fn biomes_vector() {
     use flythrough::outdoor::{OutdoorSource, Spawn};
@@ -476,9 +478,9 @@ const BIOMES_VECTOR: [u64; 11] = [
     0xd406_59c9_616f_e2b7,
     0xe57e_d514_076f_9345,
     0x9990_9f04_d236_f0b2,
-    0xa704_5020_c601_b487,
+    0xa142_b6e9_e5a1_7eee,
     0x93f4_9382_8270_5e51,
-    0x7e59_491b_0d27_968c,
+    0xd503_c2aa_d4bd_85ee,
     0xed00_37d0_06ff_2ff6,
     0xed3a_a130_0615_aee8,
     0x30db_8fd3_e95d_e429,
@@ -486,7 +488,8 @@ const BIOMES_VECTOR: [u64; 11] = [
 ];
 
 const FOREST_HASH: u64 = 0x22c9_3c66_ff72_19c7;
-const OUTDOOR_HASH: u64 = 0x9ab2_9cc3_74f8_7715;
+/// Re-pinned for the vines' drift of 2 (Plan 0115 Phase 4's pick: "more drift").
+const OUTDOOR_HASH: u64 = 0xe1bd_83aa_87fa_7f0d;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
 /// [`castle_vector`]'s hashes: the cave's castle carries the church's apse tracery, light well
 /// and corona (Plan 0120) as the hills' does.

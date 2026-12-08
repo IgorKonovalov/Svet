@@ -104,6 +104,9 @@ pub struct Modes {
     /// The render profile's row (`profile: portable +2`, then `restart for: ...` while a
     /// rebuild is pending), written by the run when it changes; empty writes no row.
     pub profile: String,
+    /// The `--watch-shaders` mode (`crate::shaders::ShaderWatch::mode`), written by the run;
+    /// empty without the flag. A row `shaders: <mode>` while set.
+    pub shaders: String,
     pub lighting: svet_render::settings::Lighting,
     pub resolution: svet_render::settings::LightingResolution,
     /// The ore's emission scale pulses.
@@ -336,6 +339,7 @@ impl Modes {
     ) -> Self {
         Self {
             profile: String::new(),
+            shaders: String::new(),
             lighting,
             resolution,
             pulse: false,
@@ -429,6 +433,9 @@ impl Modes {
         if !self.profile.is_empty() {
             out.push_str(&self.profile);
             out.push('\n');
+        }
+        if !self.shaders.is_empty() {
+            let _ = writeln!(out, "shaders: {}", self.shaders);
         }
         for row in HudRow::ALL {
             self.write_row(row, out);

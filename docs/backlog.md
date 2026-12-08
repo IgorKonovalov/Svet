@@ -535,8 +535,8 @@ subgroups on the walk. (2) Flags fixed for a pipeline's life (`FLAG_SKIPS`, `FLA
 `coarse_span`, the composite's view-mode chains, `LIGHTING_GRADIENT`) as `override` constants
 (Plan 0044's `COUNT_STEPS` is the pattern). (3) `hit_pos` in `rgba32float` read by every screen
 pass, FSR 2's colour input at full float, the translucent layer written on every pixel. Each
-about 0.1 ms on the RTX, more on the Radeon. **Pick up:** when no lane holds the GPU, after Plan
-0092's hot reload, beside Plan 0110.
+about 0.1 ms on the RTX, more on the Radeon. **Pick up:** when no lane holds the GPU, beside
+Plan 0110; `flythrough --watch-shaders` (Plan 0092) is its edit loop.
 
 ### Shipped settings split from debug levers, one `Lighting` default (owner, 2026-12-04)
 
@@ -567,6 +567,18 @@ in `svet-world`, an ADR and a plan; scopes inside `svet-world` would reverse ADR
 question). **Pick up:** the throughput item with "The streamed mirror uploads a fraction" below
 (Plan 0135 cut the generation, not the sync); the refocus on the workers when a reading shows the
 queue waiting on `poll` (Plan 0135's workers read CPU-bound, so its arm W was never built).
+
+### Settled start never settles on `--source ruins` (2026-12-08)
+
+`--headless --settled-start --source ruins --shot lake` (seed 1, 1920x1080, release, RTX 3080
+Laptop) exits without drawing: `not settled after 50000 steps (50000 to residency, 0 of the
+queue)`, about 65 s, 17 077 full chunks and the LOD count still growing between two runs
+(27 638, then 36 942). The light queue was empty; residency is what never ends. Found by the
+README's ruins stills, which use `--pre-roll-stepped` and fixed frames instead. Their renders
+vary run to run at a fixed frame count (largest pairs 0.04 to 0.11 against 0.001 to 0.005 for
+the hills' stills), so `ruins-canyon` is `unjudged` in `docs/images/shots.json`. **Pick up:**
+with the far field (Plan 0033) or the next ruins plan: read what the residency plan keeps
+wanting (the LOD shell over the 2 km basin and the plateau beyond).
 
 ### Fast flight outruns generation at 30 m/s (owner's windows, 2026-12-05 and 2026-12-06)
 
@@ -756,6 +768,11 @@ shaft's stepped wall now lit, as `--key-far ray` lights it; the committed still 
 black wall); `canopy` 0.022, `mist-forest` 0.013, `sunrise` 0.0043 and `hud` 0.030 not
 attributed (the canopy still's trees sit shifted, not a light change). **Pick up:** the rest
 with the next re-shoot, before a release tag. Long form in the archive.
+
+**Re-shoot once the far field is on main** (owner, 2026-12-08): the ruins and castle stills
+picked that day show a black band past the streamed extent. When Plan 0033 merges, the
+orchestrator re-shoots every outdoor entry at the same pose and time, with no new pick, and
+shows the owner the result.
 
 ### Plan 0090 owes a stamp scene and a reading of the key mean's fade-in (2026-11-18)
 
@@ -970,6 +987,28 @@ Small items a close review found, none blocking, each a reading or a fix when it
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
 
+### Plan 0115's leftovers (close review, 2026-12-08)
+
+From [Plan 0115](plans/done/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
+(readings in `docs/plans/logs/0115.md`).
+- **The vined chunk misses `docs/nfr.md` section 5's 2x line**: 4.4x the plain chunk at the
+  mouth and 6.5x on the surface after the sites (Phase 4b, loaded), the hills' halo the most of
+  it. `--vines` stays off; its flip is "The vines' default flip" under Plan 0124's leftovers.
+- **The floor form's frame cost on the RTX at Floor is unread:** every delta against the bare
+  hills lies inside the bare arm's spread under load 15 to 40, so the plan's "under 0.3 ms" is
+  neither met nor missed; the RENOIR reads +0.1 ms for the vines at Portable, repeated. **Pick
+  up:** a quiet RTX pair of `bare` against `woodsvines` (`live/cost/batch.sh` on the lane's
+  tree) when a quiet window is scheduled, or with Plan 0127's cost readings.
+- **`vegetation_floor.png` defends the vines more than the clumps:** from the `inside` spawn
+  the clumps lie 130 to 190 voxels out, not readable at 320 x 180. A pose with a clump near the
+  eye when the golden is next re-blessed.
+- **The unpicked `--woods sizes` and `biomes` (Plan 0122) reached the next close in their
+  area:** the backlog's "`--woods sizes` and `biomes` readings owed before either becomes a
+  default" (Plan 0122's leftovers) names their question. **Kept (owner, 2026-12-08):** `sizes`
+  carries the trees' variety and `biomes` the regions a later world needs; both stay settings
+  until that reading makes one a default. This plan's own arm for the next close: `--vines`
+  (off; its question is the wall-time bar above).
+
 ### Plan 0129's leftovers (close review, 2026-12-05)
 
 From [Plan 0129](plans/done/0129-an-engine-runtime-layer-out-of-the-testbed-the-streaming-radius-the-queue-step-the-start-up-stages-and-the-entity-pool.md)
@@ -996,8 +1035,8 @@ From [Plan 0124](plans/done/0124-unbaked-faces-and-the-near-wait-a-graded-sky-an
   streaming plan.
 - **The vines' default flip** (`--vines`, off since 2026-12-03; Plan 0115): flip it back only
   against a wall-time bar on the switched pre-roll (`pre-roll: ... ms of steps`), read with the
-  reach streamed first (now the default) and the hook above. **Pick up:** with Plan 0115's
-  Phase 3.
+  reach streamed first (now the default) and the hook above. **Pick up:** after Plan 0115's
+  Phase 4b (the anchor search from sites, amended 2026-12-08), with the hook.
 - **The budget raises the plan's growth needs** (check-budgets fails on 7 counts at the close;
   the counts are in the readings log, "Close-review fix pass"). The owner's call at the merge;
   `no_record_sky` and `no_record_hold` (2 flags, 2 rows, 2 fields) leave with Plan 0133 Phase 6.

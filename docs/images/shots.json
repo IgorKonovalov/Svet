@@ -287,6 +287,49 @@
         ["--shot", "crystals"]
       ],
       "note": "tolerance: cell share at C 8, L 4; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0.012743, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.358805 (the yaw turned 2 degrees); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
+    },
+    "ruins-lake": {
+      "kind": "still",
+      "file": "ruins-lake.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--pre-roll-stepped", "--source", "ruins", "--shot", "lake", "--time", "09:00", "--render", "1920x1080", "--frames", "1200"],
+      "still_at": 1199,
+      "tolerance": 0.2,
+      "cap_bytes": 300000,
+      "shows": "The ruins demo world's lake in its eroded basin (Outdoors)",
+      "note": "the owner's pick of 2026-12-08 (candidate 1, --time 09:00); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.094027, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.746416 (the yaw turned 2 degrees by --eye at the shot's own pose; 2026-12-08, the release binaries of 2291395e, RTX 3080 Laptop, loaded. The stream's state at a fixed frame count varies run to run (--settled-start never settles on --source ruins, docs/backlog.md), hence the wide set)"
+    },
+    "ruins-facade": {
+      "kind": "still",
+      "file": "ruins-facade.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--pre-roll-stepped", "--source", "ruins", "--shot", "facade", "--time", "16:00", "--render", "1920x1080", "--frames", "1200"],
+      "still_at": 1199,
+      "tolerance": 0.08,
+      "cap_bytes": 300000,
+      "shows": "An overgrown ruin's facade by the lake (Outdoors)",
+      "note": "the owner's pick of 2026-12-08 (candidate 3, --time 16:00); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.039071, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.785398 (the yaw turned 2 degrees by --eye at the shot's own pose; 2026-12-08, the release binaries of 2291395e, RTX 3080 Laptop, loaded. The stream's state at a fixed frame count varies run to run (--settled-start never settles on --source ruins, docs/backlog.md), hence the wide set)"
+    },
+    "ruins-canyon": {
+      "kind": "still",
+      "file": "ruins-canyon.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--pre-roll-stepped", "--source", "ruins", "--shot", "canyon", "--time", "09:00", "--render", "1920x1080", "--frames", "1200"],
+      "still_at": 1199,
+      "tolerance": null,
+      "unjudged": "six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.106637, twice it rounded up (0.3) over the ceiling 0.213923, a third of the smallest wrong share 0.641770 (the yaw turned 2 degrees by --eye at the shot's own pose); 2026-12-08",
+      "cap_bytes": 300000,
+      "shows": "A canyon of the ruins demo world, its rock beds in their own colours (Outdoors)",
+      "note": "the owner's pick of 2026-12-08 (candidate 1, --time 09:00); unjudged by G13; 2026-12-08, the release binaries of 2291395e, RTX 3080 Laptop, loaded. The stream's state at a fixed frame count varies run to run (--settled-start never settles on --source ruins, docs/backlog.md), hence the wide set"
     }
   },
   "frozen": {

@@ -685,6 +685,8 @@ pub struct Args {
     /// `--materials PATH`: the material file (`crate::materials`); `None` for
     /// `assets/materials.txt`.
     pub materials: Option<std::path::PathBuf>,
+    /// `--watch-shaders [DIR]`: the WGSL directory polled for changes (`crate::shaders`).
+    pub watch_shaders: Option<std::path::PathBuf>,
     /// `--vox PATH[@x,y,z][*k]`: a `.vox` scene placed in the streamed cave at the start
     /// (`crate::structures`).
     pub vox: Option<crate::structures::VoxArg>,

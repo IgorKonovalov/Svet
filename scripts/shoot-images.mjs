@@ -34,8 +34,8 @@
 // index.html beside them shows every sheet's tiles with their commands. `--print ID --candidate
 // N` prints the commands that make tile N alone.
 //
-// The lock: the script takes it once per batch (it runs itself under `flock` with the hidden
-// `--batch ID,..`), renders entry after entry inside the hold and starts no render once the
+// The lock: the script takes it exclusive once per batch (it runs itself under `exclusiveLock`,
+// the harness's perf-lock helper or else `flock -x`, with the hidden `--batch ID,..`), renders entry after entry inside the hold and starts no render once the
 // hold is HOLD_S old; a render's timeout is TIMEOUT_S, so no hold passes HOLD_S + TIMEOUT_S.
 // The live-runner check runs before every hold.
 
@@ -44,7 +44,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { LOCK, liveRunner } from "./rehearse-window.mjs";
+import { exclusiveLock, LOCK, liveRunner } from "./rehearse-window.mjs";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const MANIFEST = "docs/images/shots.json";
@@ -119,7 +119,13 @@ export function validate(manifest) {
       if (e.kind === "still" && !Number.isInteger(e.still_at)) errors.push(`${id}: a still's still_at is one frame`);
       if (e.kind === "loop" && !RANGE.test(String(e.still_at))) errors.push(`${id}: a loop's still_at is A..B or A..B/S`);
       if (!e.flags?.includes("--headless")) errors.push(`${id}: a flythrough entry runs --headless`);
-      if (!e.flags?.includes("--settled-start")) errors.push(`${id}: a flythrough entry runs --settled-start`);
+      // A world that never settles (the ruins' LOD shell) takes a fixed pre-roll instead: the
+      // pre-roll stepped on the device and a fixed frame count, so a render does not depend on
+      // the machine's pace either way.
+      const fixedPreRoll = e.flags?.includes("--pre-roll-stepped") && e.flags?.includes("--frames");
+      if (!e.flags?.includes("--settled-start") && !fixedPreRoll) {
+        errors.push(`${id}: a flythrough entry runs --settled-start, or --pre-roll-stepped with --frames`);
+      }
     }
     if (e.source === "clip" && e.kind !== "loop") errors.push(`${id}: a clip entry is a loop`);
   }
@@ -231,7 +237,7 @@ export function framesOf(entry) {
  * already holds it). */
 export function wrap(argv, { lock = LOCK, memory = MEMORY, timeout = TIMEOUT_S } = {}) {
   return [
-    ...(lock ? ["flock", lock] : []), "timeout", String(timeout),
+    ...(lock ? exclusiveLock(lock) : []), "timeout", String(timeout),
     "systemd-run", "--user", "--scope", "--quiet", "-p", `MemoryMax=${memory}`, "-p", "MemorySwapMax=2G", "--",
     ...argv,
   ];
@@ -703,7 +709,7 @@ function main() {
     }
     const asked = Date.now() / 1000;
     const loadAsked = os.loadavg()[0];
-    const b = run(["flock", LOCK, process.execPath, fileURLToPath(import.meta.url), "--batch", todo.join(","),
+    const b = run([...exclusiveLock(LOCK), process.execPath, fileURLToPath(import.meta.url), "--batch", todo.join(","),
       "--manifest", o.manifest, ...(o.check ? ["--check"] : [])]);
     const line = (b.stdout ?? "").split("\n").find((l) => l.startsWith(BATCH_TAG));
     if (b.status !== 0 || !line) {

@@ -292,6 +292,7 @@ cargo run --release -p flythrough -- --source cave --lamp on --eye 32,32,32,180,
 - Exposure follows the sky, so a tunnel at noon stays dark.
 - Aerial haze and a dawn ground mist, lit by the sun and the sky.
 - A forest on rolling hills to fly through in the testbed.
+- A ruins demo world: an eroded canyon basin with a lake and overgrown ruins (`--source ruins`).
 
 ![Looking up through a forest of round voxel crowns on dark trunks at a blue afternoon sky](docs/images/canopy.webp)
 
@@ -305,10 +306,23 @@ cargo run --release -p flythrough -- --source cave --lamp on --eye 32,32,32,180,
 
 <sub>A grove at 06:30, its far trunks fading into the mist.</sub>
 
+![A grassy basin at morning, a blue lake beyond sandy dunes, a ruined stone tower and broken walls in the middle distance, tall orange canyon walls hung with green on both sides](docs/images/ruins-lake.webp)
+
+<sub>The ruins demo world's lake in its eroded canyon at 09:00.</sub>
+
+![A tall ruined stone tower overgrown with moss and vines, standing on grass and sand before a shadowed canyon wall in the afternoon light](docs/images/ruins-facade.webp)
+
+<sub>An overgrown ruin by the lake at 16:00.</sub>
+
+![Looking down a wide canyon at morning: a floor of grass and sand between steep orange rock walls hung with green, ruins on the right rim](docs/images/ruins-canyon.webp)
+
+<sub>A canyon of the ruins demo world at 09:00, its rock beds in their own colours.</sub>
+
 Try it:
 
 ```sh
 cargo run --release -p flythrough -- --source outdoor --trees forest --spawn forest --time 15:00 --eye 0,640,579,270,30
+cargo run --release -p flythrough -- --source ruins --shot lake --time 09:00
 ```
 
 ### Entities

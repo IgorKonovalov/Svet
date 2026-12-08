@@ -1334,6 +1334,42 @@ the drafted defaults, threshold 1, knee 0.5, strength 0.04).** The form is the p
 | Rich | the rich form, 5 levels | 0.641 to 1.075 ms, inside the Rich table's 6.0 ms "Rich forms" line | not read |
 | Portable | off, 0 levels | 0 | 0; the chain read 1.385 to 1.559 ms at 3 levels, over the plan's 1.0 ms bar |
 
+## The vegetation's floor form per profile (Plan 0115)
+
+**The cost per profile (Plan 0115 Phase 5, ADR-0090; 2026-12-08, release `flythrough --features
+profiler` at `d460f960` (the owner's Phase 4 picks: vines drift 2, clump roughness 0),
+`--headless --hud --frames 300 --source outdoor --spawn inside --time 15:00 --lamp off
+--settled-start --profiler-dump`; arms bare `--trees none --vines off`, vines `--trees none
+--vines on`, woods `--trees forest --tree-form grown --vines off` (the grown trees with their
+blob crowns and the scatter's clumps), woods and vines the same `--vines on`; one exclusive perf
+lock per batch; the 1-minute load 7 to 40, so every figure is loaded (indicative)).** The
+clumps, vines and crowns are world voxels: every profile draws the same voxels, through the same
+march, and the rich form (`Leaf` and `Hang` on their faces) is Plan 0081's successor's (Plan
+0127). The `gpu:hit` scope's self p50 from the dump, then the `frames:` line's `march GPU` p50,
+in ms, one row per round. RTX 3080 Laptop (`--adapter NVIDIA`, driver 615.78.08) at 1920 x 1080;
+RADV RENOIR (`--adapter Radeon`, "AMD Radeon Graphics (RADV RENOIR)", Mesa 26.2.5) at 1280 x 720:
+
+| profile, adapter, round | bare | vines | woods | woods and vines |
+|---|---|---|---|---|
+| Floor, RTX, 1 | 1.992 (7.328) | 2.429 (8.630) | 1.985 (7.097) | 1.890 (6.786) |
+| Floor, RTX, 2 | 1.966 (7.253) | 1.849 (7.382) | 1.909 (6.954) | 1.909 (6.863) |
+| Rich, RTX, 1 | 1.968 (7.596) | not read | not read | 1.849 (6.853) |
+| Rich, RTX, 2 | 1.836 (7.927) | not read | not read | 2.018 (7.744) |
+| Portable, RENOIR, 1 | 6.213 (17.232) | 6.318 (17.367) | 6.519 (17.540) | 6.623 (17.654) |
+| Portable, RENOIR, 2 | 6.194 (17.081) | 6.300 (17.131) | 6.515 (17.540) | 6.646 (17.813) |
+
+| profile | form | RTX 3080 Laptop, `gpu:hit` delta against bare | RADV RENOIR, `gpu:hit` delta against bare |
+|---|---|---|---|
+| Portable | the floor form: world voxels only | not read at Portable | vines +0.105 / +0.106; woods +0.306 / +0.321; both +0.410 / +0.452 (the march +0.422 / +0.732) |
+| Floor | the floor form: world voxels only | vines +0.437 / -0.117; woods -0.007 / -0.057; both -0.102 / -0.057 | not read at Floor |
+| Rich | the floor form, until Plan 0081's successor adds the rich form | both -0.119 / +0.182 | not read at Rich |
+
+On the RTX the deltas lie inside the bare arm's own run-to-run spread and the load's swing, so
+the plan's projection (under 0.3 ms) is neither shown met nor missed by a loaded pair; the one
++0.437 (vines, round 1) did not repeat. On the RENOIR both rounds agree to 0.05 ms: the vines
+add about 0.1 ms and the woods about 0.3 ms to the hit pass at Portable. The runs, their quiet
+stamps and the dumps are in [the plan's readings log](../plans/logs/0115.md), Phase 5.
+
 ## The frame profiler's overhead (Plan 0091)
 
 **Plan 0091 Phase 13, 2026-12-01, ea5b2fb8 (the overhead binaries; the dump runs' binary is

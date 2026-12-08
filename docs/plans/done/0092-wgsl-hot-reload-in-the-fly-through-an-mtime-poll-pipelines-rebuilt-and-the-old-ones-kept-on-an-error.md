@@ -1,12 +1,12 @@
 # 0092: WGSL hot reload in the fly-through: an mtime poll, the frame's pipelines rebuilt from disk, the old ones kept and the error shown on a compile failure
 
-> **Status:** approved 2026-11-19 (the owner: "all recommended": questions answered on their recommendations; slot right after Plan 0091, in its lane, before Plan 0090)
+> **Status:** done (2026-12-08). Close review clean on its bars: a saved WGSL module rebuilds the frame passes that join it, a compile error keeps the old pipelines and shows in red; one minor (the poll's cost unread), `docs/reviews/2026-12-08-plan-0092-close.md`.
 > **Created:** 2026-11-19
 > **Milestone:** M7 in `docs/roadmap.md` (tooling)
 > **Related ADRs:** none (no rejected alternative worth a record: the poll, the rebuild and the
 > kept pipeline are the only shapes that fit; the pipeline cache's ADR, if one comes, is the
-> backlog's). Builds on [ADR-0061](../adrs/0061-the-apps-input-is-menu-first-a-minimal-fixed-key-set-one-overlay-menu-with-a-palette-from-one-key-table.md)
-> (the mode shown as a menu row and a banner) and [ADR-0009](../adrs/0009-testbed-hud-as-embedded-bitmap-font-overlay-pass.md)
+> backlog's). Builds on [ADR-0061](../../adrs/0061-the-apps-input-is-menu-first-a-minimal-fixed-key-set-one-overlay-menu-with-a-palette-from-one-key-table.md)
+> (the mode shown as a menu row and a banner) and [ADR-0009](../../adrs/0009-testbed-hud-as-embedded-bitmap-font-overlay-pass.md)
 > (the error drawn by the overlay).
 
 ## TL;DR
@@ -245,22 +245,98 @@ impl Frame {
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: `Frame::reload_shaders` | dev | not started | |
-| 2: the watcher and the band | dev | not started | |
-| 3: the owner's window | human | not started | |
-| 4: readings, widening, docs | dev | not started | |
+| 1: `Frame::reload_shaders` | dev | done | code in wip `1aba1971`; closed `834dbef9` |
+| 2: the watcher and the band | dev | done | code in wip `a602d14c`; closed `ab172a39`; fix `0fb706b1` |
+| 3: the owner's window | human | done by reading (the owner's delegation, 2026-12-08) | committed with this row |
+| 4: readings, widening, docs | dev | done | `ab7461ce` |
+
+Readings and gate counts: `docs/plans/logs/0092.md`.
 
 ### Notes
 
-_(empty)_
+- Phase 1, names: the table is `SHADER_MODULES` (the plan's `MODULES`), each entry an
+  `include_str!` of its file, matched to a pass's module by text; `compose_with(modules,
+  overrides)` is `compose_over(modules, arms, overrides)` returning a `Composed` (the source and
+  each module's first line); `Pipelines::rebuild` returns the rebuilt pipelines (`Rebuilt`) and
+  `Pipelines::swap` takes them, instead of a whole new `Pipelines`.
+- Phase 1, bind groups: a rebuild keeps every bind group layout and builds only pipelines, so no
+  `BindCache` entry is dropped; a module that changes a binding is a validation error, the old
+  pipelines kept.
+- Phase 1, the error scope: each pipeline is created inside `push_error_scope(Validation)` and
+  popped with `pollster::block_on` (wgpu 30's native scope is ready at once and thread-local);
+  no `device.poll`. A lazy pass first built after a reload builds its overridden source in a
+  scope and, if that does not compile, the built-in source (`pipeline_over`); that error is not
+  reported.
+- Phase 1, the message: `ShaderError::message` is a header (`composite.wgsl:528: expected `;`,
+  found "}"`, `in pass downsample`), a blank line, then wgpu's text with naga's span rewritten to
+  the module's file and line. Lines of `walk.wgsl` past its arm read short by the arm in a
+  source without the arms. The snippet's gutter keeps the composed source's line
+  number (`3438` for `composite.wgsl:528`).
+- Phase 1, the fixture: no level fixture exists in `svet-render`'s tests; `gpu_reload.rs` uses a
+  cavity in solid rock (`WorldRig`) at 64 x 48. The FSR 2 composite variant joins the reload only
+  while built: the test turns FSR 2 on for its last step. The test reads 105.9 s and 39.97 s on
+  lavapipe (debug, 1-minute load 17 to 64), not the plan's 5 s. The clean override applied a
+  second time returns `Ok` with no pass (its text is the running one); the built-in text then
+  swaps back and the image is not magenta.
+- Phase 1, `upscale.rs` (in the crate, not in Files touched): the composite's FSR 2 variant is
+  built from the overrides and rebuilt by the reload (`try_composite_hdr`).
+- Phase 1: `tests/surface.rs`' `FRAME_PUB_FNS` 58 -> 59 (`reload_shaders`).
+- Phase 1: `scripts/check-surface.mjs` pins the four new root names (`ModuleOverrides`,
+  `Reloaded`, `SHADER_MODULES`, `ShaderError`).
+- Phase 2, files outside the list: the flag's row is in `cli/model.rs` (with `cli/parse.rs`),
+  not `cli/flags.rs` (at its line cap); `Needs` moved from `toggles.rs` to `toggles/needs.rs`
+  (over its cap) with `Needs::Shaders`; the `shaders` entry is `shaders::ENTRY` listed in
+  `toggles.rs`, not `hud/menu/entries.rs`; `tests/menu.rs`' every-entry test sets the watch's
+  mode as it sets `sky`; the band is the banner's first rows
+  (`run/hud_feed.rs`, drawn red by `run/hud_lines.rs`), not `hud/stats.rs`; `app.rs`,
+  `run/mod.rs`, `lib.rs` and `test_support.rs` carry the watch's field.
+- Phase 2, an action the plan does not name: `Enter` on the `shaders` row reloads at once
+  (`Act::ReloadShaders`, `run/keys.rs`). Kept on the recommendation (orchestrator, 2026-12-08);
+  the owner confirmed it on 2026-12-08.
+- Phase 2, `scripts/budgets.json`: the flythrough flags cap 219 -> 220 for `--watch-shaders`,
+  owner confirmed 2026-12-08.
+- Phase 2, the watch test: its first touched poll now comes `2 * POLL_SECONDS` after the
+  no-change loop's last read (it came inside the interval and read nothing).
+- Phase 2, the reload's banner: the words went through `say()`, which only the open menu
+  draws; `0fb706b1` shows them in the banner from the first poll after the reload (found in
+  Phase 3's stills).
+- Phase 3: run headless by the orchestrator's lane on the owner's delegation (2026-12-08), not
+  in the window; the owner judges the band from `live/hotreload/sheet.png`. A light.wgsl edit
+  stalled the frame 25 to 34 s on the RTX when the driver had not cached the source (49 ms when
+  it had); the composite edit 4 s. The banner's ms is the pipelines' creation; the frame stalls
+  0.7 to 3.4 s longer.
+- The owner's decisions (2026-12-08, "go"): (1) the 25 to 34 s freeze on a cold `light.wgsl`
+  edit is accepted as the NVIDIA driver's cold compile (the readings log's Phase 3 runs);
+  `docs/flythrough.md`'s `--watch-shaders` row says a large module freezes the window while the
+  driver compiles and a full NVIDIA cache keeps no new entries (`~/.cache/nvidia/GLCache`);
+  (2) the banner's ms stays the pipelines' creation alone, the longer freeze is in the readings;
+  (3) the band stays as built (red, two rows, `file:line` first). No widening asked.
+- Phase 4, readings: loaded (1-minute load 9.5 to 19), not a quiet batch; no `--profiler-dump`
+  (the binary has no `profiler` feature). The table is also in `docs/nfr/07-startup-and-build.md`
+  ("Shader reload"), a file outside the list.
+- Phase 4, a file outside the list: `apps/flythrough/src/cli/table.rs` writes an optional
+  flag's value as `[DIR]` in `--help`, so `--help` and `docs/flythrough.md` agree.
+- Phase 4, the gate tier at the tip is the close review's (the orchestrator's instruction).
 
 ### Close triggers
 
-- **What shipped:**
-- **Public API changed:**
-- **Budget readings:**
-- **Gate at the tip:**
-- **Outstanding `human` phases:**
+- **What shipped:** `Frame::reload_shaders` (the frame passes, the hit pass and the composite's
+  FSR 2 variant rebuilt from overridden modules inside validation error scopes, the old kept on
+  an error); `flythrough --watch-shaders [DIR]` (a 250 ms mtime poll, the banner's reload words,
+  the red band, the Debug page's `shaders` row, `Enter` on it reloads); `--help` writes an
+  optional value as `[DIR]`.
+- **Public API changed:** `svet-render` root gains `ModuleOverrides`, `Reloaded`,
+  `SHADER_MODULES`, `ShaderError` and `Frame::reload_shaders` (`FRAME_PUB_FNS` 58 -> 59).
+- **Budget readings:** `nfr.md` section 7, "Shader reload": `Reloaded::ms` on `0fb706b1`, loaded
+  (1-minute load 9.5 to 19), RTX 3080 Laptop: composite 759, 703, 711 ms, light 26021, 26573,
+  26682 ms; Radeon iGPU (RADV): composite 446, 339, 241 ms, light 2398, 2329, 2297 ms. RTX light
+  reload of one source, fresh NVIDIA cache: 48657 ms first process, 29 ms the next. Dependencies:
+  none added (`Cargo.lock` unchanged against main).
+- **Gate at the tip:** not run in the lane (the close review's). The tip check at `ab7461ce`:
+  quick tier 1579/1579 passed (54 skipped); doctests rc 0; workspace clippy rc 0; fmt clean;
+  `ci-cheap.mjs` 20/20; gpu tier 179/179 (`svet-render`) and 208/208 (the apps) passed on
+  lavapipe; `cargo deny check` rc 1 on three `serde_json` advisories that main shares.
+- **Outstanding `human` phases:** none (Phase 3 done by reading on the owner's delegation).
 
 ## Followups
 

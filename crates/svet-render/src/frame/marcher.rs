@@ -28,6 +28,8 @@ pub(crate) struct Marcher {
     pub(super) resume_layout: wgpu::BindGroupLayout,
     /// `pipeline`, `field` and `resume` with `COUNT_STEPS` on, each built on its first use.
     counting: [OnceLock<wgpu::ComputePipeline>; 3],
+    /// The modules a reload swapped in ([`Marcher::swap`]), which a later build joins.
+    overrides: ModuleOverrides,
 }
 
 /// Which of the hit pass's pipelines a dispatch runs.
@@ -84,7 +86,26 @@ impl Marcher {
             out_layout,
             resume_layout,
             counting: std::array::from_fn(|_| OnceLock::new()),
+            overrides: ModuleOverrides::new(),
         }
+    }
+
+    /// Takes a reload's sets (in [`HitPipe`] order; `None` keeps a set as it is) and the
+    /// modules later builds join; the counting variants build again on their next use.
+    pub(super) fn swap(
+        &mut self,
+        bare: Option<[wgpu::ComputePipeline; 3]>,
+        entities: Option<[wgpu::ComputePipeline; 3]>,
+        overrides: &ModuleOverrides,
+    ) {
+        if let Some(set) = bare {
+            self.bare = HitPipes::from(set);
+        }
+        if let Some(set) = entities {
+            self.entities = OnceLock::from(HitPipes::from(set));
+        }
+        self.counting = std::array::from_fn(|_| OnceLock::new());
+        self.overrides.clone_from(overrides);
     }
 
     /// Whether the `ENTITIES`-true set is built.
@@ -132,10 +153,9 @@ impl Marcher {
     ) -> &HitPipes {
         self.entities.get_or_init(|| {
             let layouts = [&self.out_layout, &self.resume_layout];
-            HitPipes::from(
-                HitPipe::ALL
-                    .map(|which| Self::build_one(device, world_layout, layouts, which, true)),
-            )
+            HitPipes::from(HitPipe::ALL.map(|which| {
+                Self::build_one(device, world_layout, layouts, which, true, &self.overrides)
+            }))
         })
     }
 
@@ -163,10 +183,11 @@ impl Marcher {
             };
             let mut constants = vec![("COUNT_STEPS", 1.0)];
             constants.extend_from_slice(field);
-            compute_pipeline_with(
+            pipeline_over(
                 device,
                 label,
-                compose(HIT_MODULES),
+                (HIT_MODULES, false),
+                &self.overrides,
                 &[Some(world_layout), Some(out)],
                 entry,
                 &constants,
@@ -175,15 +196,59 @@ impl Marcher {
     }
 
     /// Pipeline `which` of the hit pass over `world_layout` and the output layouts
-    /// `[out, resume]`, with `ENTITIES` as `entities`. Safe to call from several threads at
-    /// once: each call builds its own pipeline.
+    /// `[out, resume]`, with `ENTITIES` as `entities`, its modules taken from `overrides`
+    /// where it holds them ([`pipeline_over`]). Safe to call from several threads at once:
+    /// each call builds its own pipeline.
     pub(super) fn build_one(
         device: &wgpu::Device,
         world_layout: &wgpu::BindGroupLayout,
+        layouts: [&wgpu::BindGroupLayout; 2],
+        which: HitPipe,
+        entities: bool,
+        overrides: &ModuleOverrides,
+    ) -> wgpu::ComputePipeline {
+        let (out, entry, constants) = Self::desc(layouts, which, entities);
+        pipeline_over(
+            device,
+            which.label(),
+            (HIT_MODULES, false),
+            overrides,
+            &[Some(world_layout), Some(out)],
+            entry,
+            &constants,
+        )
+    }
+
+    /// [`Marcher::build_one`] inside an error scope ([`checked_pipeline`]).
+    pub(super) fn try_build_one(
+        device: &wgpu::Device,
+        world_layout: &wgpu::BindGroupLayout,
+        layouts: [&wgpu::BindGroupLayout; 2],
+        which: HitPipe,
+        entities: bool,
+        overrides: &ModuleOverrides,
+    ) -> Result<wgpu::ComputePipeline, String> {
+        let (out, entry, constants) = Self::desc(layouts, which, entities);
+        checked_pipeline(
+            device,
+            which.label(),
+            &compose_over(HIT_MODULES, false, overrides),
+            &[Some(world_layout), Some(out)],
+            entry,
+            &constants,
+        )
+    }
+
+    /// Pipeline `which`'s output layout of `[out, resume]`, entry point and constants.
+    fn desc(
         [out_layout, resume_layout]: [&wgpu::BindGroupLayout; 2],
         which: HitPipe,
         entities: bool,
-    ) -> wgpu::ComputePipeline {
+    ) -> (
+        &wgpu::BindGroupLayout,
+        &'static str,
+        Vec<(&'static str, f64)>,
+    ) {
         let on = if entities { 1.0 } else { 0.0 };
         let (out, entry, field): (_, _, &[(&str, f64)]) = match which {
             HitPipe::Plain => (out_layout, "main", &[]),
@@ -192,14 +257,7 @@ impl Marcher {
         };
         let mut constants = field.to_vec();
         constants.push(("ENTITIES", on));
-        compute_pipeline_with(
-            device,
-            which.label(),
-            compose(HIT_MODULES),
-            &[Some(world_layout), Some(out)],
-            entry,
-            &constants,
-        )
+        (out, entry, constants)
     }
 }
 

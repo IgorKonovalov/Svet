@@ -16,7 +16,10 @@
 //! ([`svet_world::prefab::build::strand`]), and an anchored prefab's minimum corner sits at
 //! its anchor, so the rule at voxel `v` tries each length `h` with `T = v + (m, m, h - 1)`:
 //! a point has one length, so it is found from exactly one `v`. Every offset read stays in
-//! [`VINE_REACH`]. The rule never changes a voxel's material ([`Decoration::decide`] returns
+//! [`VINE_REACH`]. The pass seeks the anchors from the hanging points: the rule declares the
+//! tops as its sites ([`Decoration::SITE_OFFSETS`]), and its site test is the hanging point's
+//! own (air at `T` and the two voxels under it, the hash, a top lip beside it), which every
+//! vine's top passes. The rule never changes a voxel's material ([`Decoration::decide`] returns
 //! it) and the coarse grid runs no anchors, so [`Vined`] answers the far field from the inner
 //! source's coarse path directly, cell for cell what the decorated coarse path would give.
 
@@ -40,17 +43,33 @@ pub const VINE_MIN: u32 = 3;
 /// The longest vine, in voxels: a longer drop hangs one this long.
 pub const VINE_MAX: u32 = 16;
 /// A vine steps sideways at most once in this many voxels.
-pub const VINE_DRIFT: u8 = 3;
+pub const VINE_DRIFT: u8 = 2;
 /// Strands per length, hashed at the hanging point.
 pub const VINE_VARIANTS: usize = 4;
 /// One hanging point in this many hangs a vine, hashed.
 pub const VINE_ODDS: u64 = 4;
-/// The rule's reach: a strand's box is `VINE_MAX` tall and `2m + 1 <= 11` wide over its
-/// anchor, and the rule reads one voxel under it and, beside and over its top, up to
+/// The rule's reach: a strand's box is `VINE_MAX` tall and `2m + 1 <= ACROSS + 1` wide
+/// over its anchor, and the rule reads one voxel under it and, beside and over its top, up to
 /// `VINE_MAX` over the anchor.
 pub const VINE_REACH: u8 = VINE_MAX as u8;
 
+/// The widest strand's box less one, `2m` at `m = (VINE_MAX - 1) / VINE_DRIFT`: the rule's
+/// read box across.
+const ACROSS: i8 = 2 * ((VINE_MAX - 1) / VINE_DRIFT as u32) as i8;
+
 const LENGTHS: usize = (VINE_MAX - VINE_MIN + 1) as usize;
+/// The tops of the strands of every length, from [`VINE_MIN`]: the rule's sites.
+const TOPS: [[i8; 3]; LENGTHS] = {
+    let mut t = [[0; 3]; LENGTHS];
+    let mut i = 0;
+    while i < LENGTHS {
+        let top = Vines::top(VINE_MIN + i as u32);
+        // A top is at most (ACROSS / 2, ACROSS / 2, VINE_MAX - 1), inside VINE_REACH.
+        t[i] = [top[0] as i8, top[1] as i8, top[2] as i8];
+        i += 1;
+    }
+    t
+};
 const VINE_SALT: u64 = 0x7144_E000_0000_0000;
 const STRAND_SALT: u64 = 0x57A4_0000_0000_0000;
 const ITEM_SALT: u64 = 0x17E4_0000_0000_0000;
@@ -77,6 +96,12 @@ impl<S> Vined<S> {
     /// same chunks, for the tests of [`Vines`]' `skips`.
     pub fn without_pretest(self) -> Self {
         Vined(self.0.without_pretest())
+    }
+
+    /// These vines with their anchors searched at every voxel
+    /// ([`DecoratedSource::without_sites`]): the same chunks, for the tests of [`Vines`]' sites.
+    pub fn without_sites(self) -> Self {
+        Vined(self.0.without_sites())
     }
 
     /// The decoration pass: its inner source, rule, prefab table and margin.
@@ -108,6 +133,17 @@ impl<S: WorldSource> WorldSource for Vined<S> {
 /// Whether `m` is earth a vine hangs from.
 fn ground(m: MaterialId) -> bool {
     m == GRASS || m == SOIL
+}
+
+/// Whether a side of the voxel at offset `t` is the top lip of a face of earth: the voxel
+/// beside it is grass or soil, and the face does not continue up (that voxel's upper
+/// neighbour solid while `t`'s is air).
+fn top_lip(n: &Neighborhood<'_>, t: [i32; 3]) -> bool {
+    SIDES.iter().any(|&[dx, dy]| {
+        let l = [t[0] - dx, t[1] - dy, t[2]];
+        ground(n.get(l))
+            && !(n.get([l[0], l[1], l[2] + 1]) != AIR && n.get([t[0], t[1], t[2] + 1]) == AIR)
+    })
 }
 
 /// The strand of length `VINE_MIN + i` and variant `k` of `seed`.
@@ -162,8 +198,8 @@ impl Vines {
     }
 
     /// The top of a strand of length `h` relative to its anchor: `(m, m, h - 1)`.
-    pub fn top(h: u32) -> [i32; 3] {
-        let m = ((h - 1) / u32::from(VINE_DRIFT)) as i32;
+    pub const fn top(h: u32) -> [i32; 3] {
+        let m = ((h - 1) / VINE_DRIFT as u32) as i32;
         [m, m, h as i32 - 1]
     }
 
@@ -178,12 +214,7 @@ impl Vines {
         if !hash.is_multiple_of(VINE_ODDS) {
             return None;
         }
-        let lip = SIDES.iter().any(|&[dx, dy]| {
-            let l = [t[0] - dx, t[1] - dy, t[2]];
-            ground(n.get(l))
-                && !(n.get([l[0], l[1], l[2] + 1]) != AIR && n.get([t[0], t[1], t[2] + 1]) == AIR)
-        });
-        if !lip {
+        if !top_lip(n, t) {
             return None;
         }
         let i = (h - VINE_MIN) as usize;
@@ -196,10 +227,14 @@ impl Vines {
 impl Decoration for Vines {
     const REACH: u8 = VINE_REACH;
     /// One voxel under a strand's bottom and beside its top; across, the strand's box
-    /// (`2m + 1 <= 11` wide, its cells read to see they are air); up, the top (`h - 1`) and
-    /// the voxel over it.
-    const READS: Reads = Reads::new([-1, -1, -1], [10, 10, VINE_REACH as i8]);
+    /// (`2m + 1 <= ACROSS + 1` wide, its cells read to see they are air); up, the top
+    /// (`h - 1`) and the voxel over it.
+    const READS: Reads = Reads::new([-1, -1, -1], [ACROSS, ACROSS, VINE_REACH as i8]);
     const TURNS: Turns = Turns::None;
+    /// A vine's top over its anchor, for every length.
+    const SITE_OFFSETS: &'static [[i8; 3]] = &TOPS;
+    /// The top, the two voxels under it, its sides and the voxels over those.
+    const SITE_READS: Reads = Reads::new([-1, -1, -2], [1, 1, 1]);
 
     /// No vine hangs without air for its top and grass or soil for its lip.
     fn skips(&self, present: Present) -> bool {
@@ -208,6 +243,16 @@ impl Decoration for Vines {
 
     fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
         n.material()
+    }
+
+    /// A hanging point that hangs a vine of at least [`VINE_MIN`]: air at the voxel and the
+    /// two under it, a top lip beside it, and the hash; the cheapest reads first.
+    fn site(&self, n: &Neighborhood<'_>) -> bool {
+        n.material() == AIR
+            && n.get([0, 0, -1]) == AIR
+            && n.get([0, 0, -2]) == AIR
+            && top_lip(n, [0, 0, 0])
+            && hash3(self.seed ^ VINE_SALT, n.at().0).is_multiple_of(VINE_ODDS)
     }
 
     /// The strand whose minimum corner is `v`, trying each length's top offset
@@ -248,12 +293,12 @@ impl Decoration for Vines {
 }
 
 /// The free-standing growth for the scatter (ADR-0091) to place, not placed here: a clump
-/// ([`blob`] of radii (6, 6, 4), roughness 48, [`LEAF_2`]) and a patch ([`sprinkle`] of 24 over
+/// ([`blob`] of radii (6, 6, 4), roughness 0, [`LEAF_2`]) and a patch ([`sprinkle`] of 24 over
 /// 12 by 12, [`LEAF_3`]; the outdoor rows have no flower row yet), seeded by `seed`.
 pub fn items(seed: u64) -> [Arc<Prefab>; 2] {
     let s = mix64(seed ^ ITEM_SALT);
     [
-        Arc::new(blob(s, [6, 6, 4], 48, LEAF_2)),
+        Arc::new(blob(s, [6, 6, 4], 0, LEAF_2)),
         Arc::new(sprinkle(s ^ 1, [12, 12], 24, LEAF_3)),
     ]
 }

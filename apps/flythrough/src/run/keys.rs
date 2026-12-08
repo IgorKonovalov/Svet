@@ -460,6 +460,12 @@ impl Run {
                 Ok(path) => self.say(format!("profiler: dump written to {}", path.display())),
                 Err(why) => self.say(why),
             },
+            Act::ReloadShaders => {
+                if let Some(w) = self.shaders.as_mut() {
+                    w.force();
+                }
+                self.poll_shaders();
+            }
             Act::Trees => {
                 if self.args.mode.is_outdoor() {
                     self.retree = true;

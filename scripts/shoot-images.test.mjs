@@ -26,8 +26,16 @@ import {
   validate,
   verdict,
 } from "./shoot-images.mjs";
+import { exclusiveLock, LOCK } from "./rehearse-window.mjs";
 
 const SCRIPT = path.join(ROOT, "scripts/shoot-images.mjs");
+/** The exclusive lock prefix on this machine: the harness helper where it exists, else flock. */
+const LOCKED = exclusiveLock(LOCK).join(" ");
+
+test("exclusiveLock runs through the perf-lock helper when there is one, else a plain flock -x", () => {
+  assert.deepEqual(exclusiveLock("/l", "/h/perf-lock.sh"), ["env", "LOCK=/l", "/h/perf-lock.sh", "exclusive"]);
+  assert.deepEqual(exclusiveLock("/l", null), ["flock", "-x", "/l"]);
+});
 
 const FIXTURE = {
   shots: {
@@ -93,7 +101,7 @@ test("validate names a missing field, a bad range and a flag the script adds", (
     "still: no `tolerance`",
     "still: tolerance is not a fraction in 0..1",
     "loop-a: a loop's still_at is A..B or A..B/S",
-    "loop-a: a flythrough entry runs --settled-start",
+    "loop-a: a flythrough entry runs --settled-start, or --pre-roll-stepped with --frames",
     "spin: flags name --out-dir, which the script adds",
     "spin: file still.webp is also still's",
   ]);
@@ -111,11 +119,24 @@ test("framesOf is the one still, the whole range or every S-th frame of it", () 
   assert.deepEqual(validate({ shots: { l: { ...FIXTURE.shots["loop-a"], file: "l.webp", still_at: "3..12/3" } } }), []);
 });
 
+test("a flythrough entry without --settled-start passes with --pre-roll-stepped and --frames, not with one alone", () => {
+  const without = (flags) => {
+    const m = structuredClone(FIXTURE);
+    m.shots.still.flags = flags;
+    return validate(m);
+  };
+  const base = ["--headless", "--source", "ruins", "--render", "320x180"];
+  assert.deepEqual(without([...base, "--pre-roll-stepped", "--frames", "8"]), []);
+  const no = ["still: a flythrough entry runs --settled-start, or --pre-roll-stepped with --frames"];
+  assert.deepEqual(without([...base, "--pre-roll-stepped"]), no);
+  assert.deepEqual(without([...base, "--frames", "8"]), no);
+});
+
 test("--print gives the clear, the locked render and the encode, copy-pasteable", () => {
   assert.deepEqual(printLines("still", FIXTURE.shots.still), [
     "# still: from the repository root",
     "rm -rf target/shots/still",
-    "flock /home/igor/Work/voxel-engine/.git/svet-perf.lock timeout 300 systemd-run --user --scope --quiet -p MemoryMax=6G -p MemorySwapMax=2G -- target/release/flythrough --headless --settled-start --source showcase --render 320x180 --frames 8 --seed 3 --still-at 7 --still-dir target/shots/still",
+    `${LOCKED} timeout 300 systemd-run --user --scope --quiet -p MemoryMax=6G -p MemorySwapMax=2G -- target/release/flythrough --headless --settled-start --source showcase --render 320x180 --frames 8 --seed 3 --still-at 7 --still-dir target/shots/still`,
     "ffmpeg -v error -y -pattern_type glob -i 'target/shots/still/*.png' -frames:v 1 -vf scale=800:-1:flags=lanczos -c:v libwebp -quality 80 -compression_level 6 docs/images/still.webp",
   ]);
   const loop = printLines("loop-a", FIXTURE.shots["loop-a"]);
@@ -190,7 +211,7 @@ test("--print ID --candidate N prints the commands that make that tile alone", (
     "# still candidate 2: from the repository root",
     "rm -rf target/shots/candidates/still/2",
     "mkdir -p target/shots/candidates/still/2",
-    "flock /home/igor/Work/voxel-engine/.git/svet-perf.lock timeout 300 systemd-run --user --scope --quiet -p MemoryMax=6G -p MemorySwapMax=2G -- target/release/flythrough --headless --settled-start --source showcase --render 320x180 --frames 8 --eye 1,2,3,90,-10 --lamp on --seed 3 --still-at 7 --still-dir target/shots/candidates/still/2",
+    `${LOCKED} timeout 300 systemd-run --user --scope --quiet -p MemoryMax=6G -p MemorySwapMax=2G -- target/release/flythrough --headless --settled-start --source showcase --render 320x180 --frames 8 --eye 1,2,3,90,-10 --lamp on --seed 3 --still-at 7 --still-dir target/shots/candidates/still/2`,
     "ffmpeg -v error -y -pattern_type glob -i 'target/shots/candidates/still/2/*.png' -vf 'select=eq(n\\,0)' -frames:v 1 target/shots/candidates/still/2.png",
   ]);
   const loop = { ...FIXTURE.shots["loop-a"], still_at: "36..96", fps: 20, candidates: [[], ["--shot", "chasm"]] };

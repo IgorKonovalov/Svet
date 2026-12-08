@@ -697,10 +697,12 @@ a cheap query.
   (ADR-0099, superseding ADR-0092), the overlay is one row over a 2 s strip with `F3` freezing on the next slow
   frame, and the puffin dump stays for agents; the guide is `docs/profiling.md`, the
   overhead readings are in `docs/nfr/02-frame-budget.md` ("The frame profiler's overhead").
-- WGSL hot reload in the fly-through: Plan 0092 (approved 2026-11-19, no ADR): an
-  mtime poll, the frame's pipelines rebuilt from disk inside an error scope, the old ones kept
-  and the error shown on the window on a compile failure. The owner placed it right
-  after Plan 0091, before Plan 0090, in its lane.
+- WGSL hot reload in the fly-through:
+  [Plan 0092](plans/done/0092-wgsl-hot-reload-in-the-fly-through-an-mtime-poll-pipelines-rebuilt-and-the-old-ones-kept-on-an-error.md)
+  (**closed 2026-12-08**, no ADR): `flythrough --watch-shaders [DIR]` polls the WGSL modules,
+  `Frame::reload_shaders` rebuilds the frame passes that join a changed one inside error
+  scopes, and a compile error keeps the old pipelines and shows in red on the window. The bake,
+  FSR 2, sky, field and exposure pipelines are not reloaded (the plan's followup).
 - The runtime stamp is op kind 2 through `Server`, logged and replayed like an edit (Plan
   0018, v0.15.0).
 - Stamping at authored-building scale: a generated castle and dungeon, a 27-tile `.vox`
@@ -997,8 +999,10 @@ against the baked store: no probe or store term takes sun or sky light.
   (the ruins demo world in `apps/`, the scene the look is judged in; owner, 2026-11-28;
   **closed 2026-12-08**: `--source ruins` streams it planted and overgrown); costly
   ones last, each with both forms: Plan 0034's traced reflection on Rich and
-  [Plan 0115](plans/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
-  (clumps, vines, flowers; sub-voxel leaves on Rich; Phases 1 and 2 on main with
+  [Plan 0115](plans/done/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
+  (clumps, vines, flowers as world voxels; **closed 2026-12-08**: the shape builders, vines under
+  lips sought from their sites, `--vines` off by default until its wall-time bar; the rich form
+  moved to Plan 0127; Phases 1 and 2 on main with
   [Plan 0121](plans/done/0121-the-decoration-passs-own-cost-a-halo-shaped-by-the-rules-reads-and-a-presence-pre-test.md),
   closed 2026-12-03, v0.90.0, the decoration pass's halo shaped by its rules' reads, ADR-0100), then
   [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)

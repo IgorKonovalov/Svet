@@ -913,6 +913,7 @@ impl Run {
         );
         self.poll_viewer(ms_since(self.start));
         self.poll_materials();
+        self.poll_shaders();
         self.aim_entities();
         // The walkers walk before their eye lights are read, so a light rides with its head.
         scoped!("walkers: step", self.modes.walkers.step(step));
