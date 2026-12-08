@@ -21,10 +21,13 @@ pub(crate) enum FarRead {
     /// The seam at level 1's start ([`super::far_seam`]), and the dissolve's band and ramp in
     /// voxels when given (`seam,FROM,BAND,RAMP`; the frame's from frame 1 on).
     Seam(u32, Option<[u16; 2]>),
+    /// The key light's visibility per world cell and its source ([`super::far_shadow`]), at
+    /// the first frame and the last.
+    Shadow(u32),
 }
 
 impl FarRead {
-    /// `KIND,FROM`: `still`, `steps` or `seam`, and the first frame read;
+    /// `KIND,FROM`: `still`, `steps`, `seam` or `shadow`, and the first frame read;
     /// `seam,FROM,BAND,RAMP` also sets the dissolve's widths.
     pub(crate) fn parse(v: &str) -> Option<Self> {
         let (kind, from) = v.split_once(',')?;
@@ -40,13 +43,14 @@ impl FarRead {
             "still" => Some(Self::Still(from)),
             "steps" => Some(Self::Steps(from)),
             "seam" => Some(Self::Seam(from, None)),
+            "shadow" => Some(Self::Shadow(from)),
             _ => None,
         }
     }
 
     fn from(self) -> u32 {
         match self {
-            Self::Still(f) | Self::Steps(f) | Self::Seam(f, _) => f,
+            Self::Still(f) | Self::Steps(f) | Self::Seam(f, _) | Self::Shadow(f) => f,
         }
     }
 }
@@ -55,12 +59,12 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|steps|seam,FROM[,BAND,RAMP]",
+        "still|steps|seam|shadow,FROM[,BAND,RAMP]",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
             p.args.far_read = Some(
                 FarRead::parse(v.text)
-                    .ok_or_else(|| v.takes("still|steps|seam,FROM[,BAND,RAMP]"))?,
+                    .ok_or_else(|| v.takes("still|steps|seam|shadow,FROM[,BAND,RAMP]"))?,
             );
             Ok(())
         },
@@ -241,8 +245,14 @@ impl Run {
                     svet_render::debug::read_rgba16f(device, queue, svet_render::debug::layers(f));
                 r.steps_frame(f, &records, &layers, from, frame >= last);
             }
+            FarRead::Shadow(from) => {
+                if frame == from || frame >= last {
+                    super::far_shadow::shadow_frame(f, &gfx.mirror, gpu, &records, frame);
+                }
+                r.done = frame >= last;
+            }
             // The seam reading returned above.
-            _ => {}
+            FarRead::Seam(..) => {}
         }
     }
 }
