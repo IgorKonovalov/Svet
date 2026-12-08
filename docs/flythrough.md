@@ -112,6 +112,7 @@ row showing the new value.
 | readings | `Enter` | Sample the next frames and print frame-time readings (menu closed) |
 | debug | `F9` | Cycle the view: shaded, normals, hitmask, steps, cracks, albedo |
 | debug | `X` | Cycle the cutaway: auto, on, off |
+| debug | `F3` | `profiler freeze`, under the `profiler` feature: arm the freeze, freeze at once, run again ([Run](#run), below the flags) |
 | debug | `U` | `mirror pack`: workers (the default) or inline (`--mirror-pack`); the mirror uses or drops the images that arrive from the next sync, the workers follow from their next chunk |
 
 Everything else is an entry of the menu (`Tab`) with no key: the dig radius (`moving`), the
@@ -168,7 +169,7 @@ key and sky rays' lift), `queue freeze` (on: the live queue takes no step, so no
 lands) and `key cover` (off, ray: the source that adds the sun back where the key light's
 column horizon reads shadow; `--key-cover`, a render setting). Two FSR 2 levers sit beside them, applied from the next frame and named in the
 upscaler's banner: `render scale` (1.5, 1, 2: FSR 2 at 1 is its antialiasing at native;
-`--scale`) and `jitter phases` (FSR 2's own count, 8, 32; `--jitter-phases`).
+`--internal-scale`) and `jitter phases` (FSR 2's own count, 8, 32; `--jitter-phases`).
 
 The HUD's entities row reads `entities <n>/64 parts <m>/512 over <k> pool <used>/<total> KB`
 (then `tick <us>`, the movers' CPU a tick as the median over the last second, once a body has
@@ -402,7 +403,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--leaf-shadow brick\|voxel\|absorb` | How a canopy shadows the sun and the sky: as its 8^3 bricks (a light's shadow ray stops where it enters a brick holding leaves, so no fleck shows through), voxel by voxel, or as a transmittance (the key light's ray and the sky rays pass the leaves, attenuated by `exp(-0.15 x)` over the path `x` in voxels through them); the banner reads `leaf shadow brick` or `leaf shadow absorb` with a sky set and names nothing for `voxel` [voxel] |
 | `--sun EL,AZ` | Fix the sun at this elevation and azimuth in degrees (clockwise from north, 180 south), the moon opposite; the menu's `time` and `day cycle` leave it, and the banner reads `sun EL/AZ fixed` in place of the time |
 | `--time HH:MM` | The time of day the sky starts at, latitude 45 at an equinox [12:00]; the banner names it while a sky is set |
-| `--day-cycle` | Start with the day cycle running, as `End` does in the window (a reading lever for the key light's re-bake under a moving sun) |
+| `--day-cycle` | Start with the day cycle running, as the menu's `day cycle` entry sets it (a reading lever for the key light's re-bake under a moving sun) |
 | `--day-length S` | Seconds for a whole day while the cycle runs (the menu's `day cycle`) [1200] |
 | `--sun-radius DEG` | The sun's angular radius, 0.05 to 10 degrees: a wider disc softens every sun shadow (the real sun's is 0.2665) [3] |
 | `--moon-radius DEG` | The moon's angular radius, 0.05 to 10 degrees: its disc in the sky and its shadows' softness [3] |
@@ -469,7 +470,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--internal-scale 1\|1.5\|2` | The output size over the internal size [1.5] |
 | `--sharpen S` | FSR 2's sharpening, 0 to 1 [0.5] |
 | `--upscaler off\|fsr2` | The upscaler; `off` renders at the output size [fsr2, or off at scale 1 but under `--profile high`] |
-| `--pan DEG_PER_S` | Turn the camera at a constant yaw rate (`.` stops and starts it) |
+| `--pan DEG_PER_S` | Turn the camera at a constant yaw rate (the menu's `pan` entry stops and starts it) |
 | `--jitter-phases N` | FSR 2's jitter phase count, 1 to 1024 |
 | `--dither on\|off` | FSR 2's static one-level dither [off] |
 | `--color-speckle off\|on\|A` | The voxels' colour, layer 1 (ADR-0090): a fixed per-voxel speckle of four shades, the albedo times `1 + A s` with `s` one of -1, -1/3, 1/3, 1 from a hash of the voxel; on the showcase's palette rows, the hills' grass, soil and rock and the cave's rock, ore and shell, none on another source; `on` at each row's pick (0.05 on the grass and the soil, 0.1 on the rest), `A` at amplitude `A` on every row, 0 to 0.3; the menu's `voxel color` row steps the layers, its `speckle amount` row steps `A` [the profile's: on] |
@@ -492,8 +493,8 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--shadow-walk full\|coarse` | The walk shadow rays take [coarse] |
 | `--store-read face\|normal` | How a cube face reads the store, ADR-0049 [normal] |
 | `--light-weights normal\|face` | The normal the light's filters compare [face] |
-| `--young-filter luma\|edges` | The a-trous weights at a pixel younger than 4 frames: all, or plane and normal only (`Delete`) [luma] |
-| `--entity-light own\|world` | An entity's emissive light: its own sample, or the baked light of the world faces around it (`Insert`) [world] |
+| `--young-filter luma\|edges` | The a-trous weights at a pixel younger than 4 frames: all, or plane and normal only (the menu's `young filter`) [luma] |
+| `--entity-light own\|world` | An entity's emissive light: its own sample, or the baked light of the world faces around it (the menu's `entity light`) [world] |
 | `--filter on\|off` | The a-trous filter runs [on] |
 | `--atrous-iterations 1\|2\|4` | The a-trous iterations a frame runs while the filter is on; the menu steps them [4] |
 | `--light-radius N` | Chunks whose emitters light the frame, 0 to 64 [4; 19 on the showcase] |
@@ -686,7 +687,7 @@ stage's step time).
 | Flag | Does |
 |------|------|
 | `--settings` | Print every render setting the flags give (`svet_render::RenderSettings`, ADR-0055), one line per field: its name, its apply class (`live`, `settle`, `rebuild`) and its value; then exit |
-| `--profile floor\|portable\|performance\|high\|rich` | The render profile (`svet_render::Profile`) the other flags edit, whatever their order: floor (1080p, FSR 2 at 1.5), portable (720p, FSR 2 at 1.5, fewer layers and lights, no lamp bounce, a smaller residency), performance (the window's size, FSR 2 at 2) high (1080p, FSR 2 at 1; not for the slow adapter) or rich (the floor with the look features' rich forms, ADR-0090, held to its own budget on the RTX 3080 Laptop: the voxels' colour's AO ramp over the floor's speckle and drift); its output hint sizes a headless run with no `--render` and the window it opens; the portable profile's sizes its frame in a window too (`--render`). The HUD's first mode row reads `profile: portable +1` with one field edited [floor] |
+| `--profile floor\|portable\|performance\|high\|rich` | The render profile (`svet_render::Profile`) the other flags edit, whatever their order: floor (1080p, FSR 2 at 1.5), portable (720p, FSR 2 at 1.5, fewer layers and lights, no lamp bounce, a smaller residency), performance (the window's size, FSR 2 at 2), high (1080p, FSR 2 at 1; not for the slow adapter) or rich (the floor with the look features' rich forms, ADR-0090, held to its own budget on the RTX 3080 Laptop: the voxels' colour's AO ramp over the floor's speckle and drift); its output hint sizes a headless run with no `--render` and the window it opens; the portable profile's sizes its frame in a window too (`--render`). The HUD's first mode row reads `profile: portable +1` with one field edited [floor] |
 | `--light-cap N` | Slots of the list of lights shaded, the headlamp's included, 1 to 16 [the profile's] |
 | `--bloom off\|3\|5\|N` | The bloom's level count (ADR-0096): the part of each pixel's exposed luminance above a soft knee, blurred over `N` halvings (a 13-tap downsample, a tent upsample) and added before the tone map; it runs under FSR 2 alone, in the shaded view; 3 is the floor form, 5 the rich one, `N` 1 to 5; the look row reads `bloom: 3`, and the menu's `bloom` entry steps off, 3, 5 [the profile's: 3, 0 at portable, 5 at rich] |
 | `--bloom-threshold Y` | The exposed luminance the bloom's knee is centred on, 0.1 to 16; named on the look row when not 1 [1] |
@@ -715,7 +716,8 @@ from the next frame, and the profile row names the fields that wait for a restar
 Flags from earlier plans (`--steady`, `--sampler`, `--emissive-history` and others from Plan
 0057; `--light`, `--preload` and others from Plan 0059; `--jitter` and `--upscaler own` from
 Plan 0102, which removed the engine's own upscaler) are refused with a message that names
-the plan. `--help` lists them.
+the plan. The lists are in `apps/flythrough/src/cli/flags.rs`; `--help` prints only the
+flags that are read.
 
 ## Recording clips
 
