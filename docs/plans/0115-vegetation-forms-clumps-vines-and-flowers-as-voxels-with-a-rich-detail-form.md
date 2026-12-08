@@ -224,6 +224,9 @@ to idle on that engine; `order_check` leaves the soak mark when it reads under 1
 
 ### Notes
 
+- Phase 3 lane question 1 (2026-12-08, taken (a) on the recommendation by the orchestrator): the fly-through has no key for the clump's roughness or radii; Phase 4 judges the roughness from the Phase 3 reading's stills and figures, and the size, the vines and the patches in the fly-through. No new key.
+- Phase 3 lane question 2 (2026-12-08): the vines' anchor search is now the dominant cost of a vined chunk after Plan 0135 (readings log, Phase 3); routed to an architect reading, not acted on in this lane.
+
 ### Close triggers
 
 ## Followups
