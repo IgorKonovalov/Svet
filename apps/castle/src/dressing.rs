@@ -54,7 +54,7 @@ fn west_tower(u: i32, v: i32, w: i32) -> Option<(u8, Stage)> {
     let body = ax.max(ay) <= 47;
     let buttress = ax.max(ay) <= 47 + out && ax.min(ay) >= 33 && !(x > 0 && y < 0);
     if !body {
-        return buttress.then(|| (STONE, Stage::Towers));
+        return buttress.then_some((STONE, Stage::Towers));
     }
     if ax.max(ay) <= 31 {
         // The interior: the belfry's floor, the bell's beam and the bell.
@@ -68,7 +68,7 @@ fn west_tower(u: i32, v: i32, w: i32) -> Option<(u8, Stage)> {
             let rb = 8 + (336 - w) * 12 / 32 + if w < 308 { 2 } else { 0 };
             let r2 = d2(x, y);
             let hollow = w < 328 && r2 < i64::from((rb - 4) * (rb - 4));
-            return (r2 <= i64::from(rb * rb) && !hollow).then(|| (GOLD, Stage::Fittings));
+            return (r2 <= i64::from(rb * rb) && !hollow).then_some((GOLD, Stage::Fittings));
         }
         return None;
     }
@@ -146,9 +146,9 @@ fn west_towers() -> Part {
 /// `r`, terrace at `top`), facing `dir` (a unit step): a cloth 14 wide and `len` long, 2
 /// thick, falling in vertical folds and a slow ripple, its field `field` and a cross of
 /// `cross`, its foot cut in a swallowtail.
-fn banner(c: [i32; 2], r: i32, top: i32, dir: [i32; 2], len: i32, colours: [u8; 2]) -> Part {
+fn banner(c: [i32; 2], r: i32, top: i32, dir: [i32; 2], len: i32, hues: [u8; 2]) -> Part {
     let [cu, cv] = c;
-    let [field, cross] = colours;
+    let [field, cross] = hues;
     let reach = r + 3;
     let ext = reach + 8;
     Part::new(
@@ -254,7 +254,7 @@ fn ground() -> Part {
             }
             let row = u.div_euclid(8);
             let slab = (v + 5 * row.rem_euclid(2)).div_euclid(10);
-            Some(if hash3(row, slab, 2) % 3 == 0 {
+            Some(if hash3(row, slab, 2).is_multiple_of(3) {
                 LIMESTONE
             } else {
                 LIMESTONE_PALE
@@ -295,7 +295,8 @@ fn cypress(cu: i32, cv: i32) -> Part {
             } else {
                 (x, y - 2 * y.signum())
             };
-            let tuft = hash3(u, v, w) % 3 == 0 && within(ix, iy, r) && within(x, y, r + 10);
+            let tuft =
+                hash3(u, v, w).is_multiple_of(3) && within(ix, iy, r) && within(x, y, r + 10);
             tuft.then_some(CYPRESS)
         },
     )
@@ -328,7 +329,7 @@ fn vine(along: i32, out: i32, w: i32, top: i32, backed: bool) -> Option<u8> {
     if (backed && !here(0)) || (out == 1 && !here(1)) {
         return None;
     }
-    let flower = hash3(along.div_euclid(3), w.div_euclid(3), 8) % 3 != 0;
+    let flower = !hash3(along.div_euclid(3), w.div_euclid(3), 8).is_multiple_of(3);
     Some(if flower { BLOOM } else { PALM_FROND })
 }
 
@@ -377,7 +378,7 @@ fn roof_garden() -> Part {
             if w - 58 >= h {
                 return None;
             }
-            let flower = hash3(u.div_euclid(2), v.div_euclid(2), w) % 4 == 0;
+            let flower = hash3(u.div_euclid(2), v.div_euclid(2), w).is_multiple_of(4);
             Some(if flower { BLOOM } else { PALM_FROND })
         },
     )
