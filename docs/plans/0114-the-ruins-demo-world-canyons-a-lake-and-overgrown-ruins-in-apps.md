@@ -275,8 +275,8 @@ against the threading rules).
 | 1: the canyon on paper, then the lake | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 16b696bb |
 | 2: the ruins | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 09bb2bb7 |
 | 3: the far path | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 888f5a68 (wip), bad143ec |
-| 4: the overgrowth rules | dev | done but for the 2.5x generation bar (unmet, Notes); readings in [the log](logs/0114.md) | 5608f56b (wip), committed with this row |
-| 5: the vegetation | dev | not started | |
+| 4: the overgrowth rules | dev | done but for the 2.5x generation bar (unmet, Notes); readings in [the log](logs/0114.md); the owed residency read 2026-12-08 | 5608f56b (wip), the row's commit, 97202f27 (residency) |
+| 5: the vegetation | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | committed with this row |
 | 6: the tester scene and the shots | dev | not started | |
 | 7: the owner's window | human | not started | |
 | 8: the picks as defaults and vectors | dev | not started | |
@@ -340,6 +340,35 @@ against the threading rules).
 - Phase 4: `coarse_halo` was already direct (Phase 3); this phase adds no coarse code. Added
   tests beside the plan's: `the_direct_halo_is_the_default` and the order test's witness
   counts.
+
+- Phase 4: the owed residency (Plan 0121's leftover) is `decor_cost residency --scene canyon
+  [--overgrown]` (97202f27); `apps/flythrough/examples/decor_cost.rs` is outside `Files touched`.
+- Phase 5: the vines are pass 2's anchors (`Stain::anchors`, in `overgrowth.rs`), the strands
+  `VINE_MIN` 3 to `VINE_MAX` 10 (pass 2's reach) long, one hanging point in 8. A vine hangs
+  from a rock or moss lip across a side face (the face's top one, the hills' rule) or from a
+  rock or moss ceiling over its top (an arch, a lintel, an overhang).
+  `every_vine_hangs_from_a_lip` reads `lip` toward the top across the four sides and from
+  above; the strands come from the rule's own `anchors` over pass 1's output, and each one's
+  voxels are checked in the world.
+- Phase 5: one prefab table serves both passes, so the strands (up to 7 x 7 x 10) grow pass 1's
+  anchor reach too. The inner box goes from 78 x 78 x 84 to 84 x 84 x 91 voxels (1.26x), and
+  pass 2's input from 66 x 66 x 74 to 77 x 77 x 84. `the_overgrowth_is_the_same_in_any_order`
+  pins both boxes, so those assertions move to the new ones. `Stain` is no longer `Copy`.
+- Phase 5: the free-standing growth is `vegetation.rs` (`vegetated`, `Vegetated`): a
+  `PlantedSource` over `RuinsSource` under the overgrowth, so moss, tufts and vines read the
+  plants as solid. Two layers: clumps (3 `blob`s, foliage) and flower patches (2 `sprinkle`s).
+  The patches use a new `flower` row, appended to `assets/materials.txt` and `ROW_NAMES`
+  (outside `Files touched`; earlier rows keep their ids). A candidate stands where the moss
+  field grows on a dry top. It sits on the highest top under its layer's footprint. Footprints
+  over water, or with tops that differ by more than `MAX_SEAT` (6), plant nothing. Clumps take
+  a 2-layer footing; patches rest. Plan 0115's hills items are not reused (different rows).
+- Phase 5: `RuinsSource` answers `WorldSource::column` directly (`lib.rs`), for the fill under
+  plants; `the_direct_column_is_the_chunk` checks it. `no_clump_or_patch_floats` judges the
+  plants inside the extent: each one's fill columns, down through its own material, to
+  stone, a bed's rock row, sand or moss.
+- Phase 5: the surface keeps its last region's site in a `thread_local` (as `canyon.rs` keeps
+  its basin). A site is a pure function of the region, so this only saves rebuilding it.
+- Phase 5: the fly-through still streams the bare `RuinsSource`, as Phases 1 to 4 left it.
 
 ### Close triggers
 

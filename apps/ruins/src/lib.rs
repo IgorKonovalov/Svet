@@ -5,7 +5,8 @@
 //! [`canyon`] is the terrain and its lakes, [`ruins`] a structure's voxel rule, [`sites`] what
 //! each region of the site lattice holds and the ground its structures flatten.
 //! [`RuinsSource`] is the source and [`overgrowth`] its decoration rules ([`overgrown`] wraps
-//! the source in them); [`materials`] the demo's own table (air, then its rows);
+//! the source in them), [`vegetation`] the clumps and flower patches its scatter plants
+//! ([`vegetated`] wraps the source in them and the overgrowth); [`materials`] the demo's own table (air, then its rows);
 //! [`preview`] draws a source's height, slope and a material slice as images without a GPU;
 //! [`RuinsSource::shot`] names the cameras a viewer starts at.
 
@@ -19,11 +20,13 @@ pub mod overgrowth;
 pub mod preview;
 pub mod ruins;
 pub mod sites;
+pub mod vegetation;
 
 pub use canyon::{Canyon, Column, Columns, Lake, ROW_NAMES, Rows};
-pub use overgrowth::{Moss, Overgrown, Stain, overgrown};
+pub use overgrowth::{Moss, Overgrown, Stain, overgrown, overgrown_over};
 pub use ruins::{Kind, MAX_HEIGHT, Structure};
 pub use sites::{MAX_WADE, Site, Sites};
+pub use vegetation::{Vegetated, vegetated};
 
 use svet_assets::MaterialFile;
 use svet_world::{
@@ -452,6 +455,27 @@ impl WorldSource for RuinsSource {
                     .rock(c.column.material(p[2], &rows), p[2], c.rock, &rows),
             }
         });
+    }
+
+    /// Direct: the column's site and ground read once, then every voxel as
+    /// [`RuinsSource::material`] gives it.
+    fn column(&self, xy: [i32; 2], z: std::ops::Range<i32>, out: &mut [MaterialId]) {
+        let [x, y] = xy;
+        let site = self.site(x, y);
+        let col = site.column(&self.canyon, x, y);
+        let floor = self.canyon.rock_floor(xy, xy);
+        for (m, zz) in out.iter_mut().zip(z) {
+            *m = if site.ruin([x, y, zz]) {
+                self.rows.stone
+            } else {
+                self.canyon
+                    .rock(col.material(zz, &self.rows), zz, floor, &self.rows)
+            };
+        }
+    }
+
+    fn direct_column(&self) -> bool {
+        true
     }
 
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
