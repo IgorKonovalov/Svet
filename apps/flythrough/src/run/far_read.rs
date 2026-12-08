@@ -24,10 +24,14 @@ pub(crate) enum FarRead {
     /// The key light's visibility per world cell and its source ([`super::far_shadow`]), at
     /// the first frame and the last.
     Shadow(u32),
+    /// Each frame against the one before reprojected through the cameras, per distance class
+    /// ([`super::far_motion`]): under `--glide` the camera also turns
+    /// [`super::far_motion::TURN`] a frame from FROM on.
+    Motion(u32),
 }
 
 impl FarRead {
-    /// `KIND,FROM`: `still`, `steps`, `seam` or `shadow`, and the first frame read;
+    /// `KIND,FROM`: `still`, `steps`, `seam`, `shadow` or `motion`, and the first frame read;
     /// `seam,FROM,BAND,RAMP` also sets the dissolve's widths.
     pub(crate) fn parse(v: &str) -> Option<Self> {
         let (kind, from) = v.split_once(',')?;
@@ -44,13 +48,18 @@ impl FarRead {
             "steps" => Some(Self::Steps(from)),
             "seam" => Some(Self::Seam(from, None)),
             "shadow" => Some(Self::Shadow(from)),
+            "motion" => Some(Self::Motion(from)),
             _ => None,
         }
     }
 
     fn from(self) -> u32 {
         match self {
-            Self::Still(f) | Self::Steps(f) | Self::Seam(f, _) | Self::Shadow(f) => f,
+            Self::Still(f)
+            | Self::Steps(f)
+            | Self::Seam(f, _)
+            | Self::Shadow(f)
+            | Self::Motion(f) => f,
         }
     }
 }
@@ -59,12 +68,12 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|steps|seam|shadow,FROM[,BAND,RAMP]",
+        "still|steps|seam|shadow|motion,FROM[,BAND,RAMP]",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
             p.args.far_read = Some(
                 FarRead::parse(v.text)
-                    .ok_or_else(|| v.takes("still|steps|seam|shadow,FROM[,BAND,RAMP]"))?,
+                    .ok_or_else(|| v.takes("still|steps|seam|shadow|motion,FROM[,BAND,RAMP]"))?,
             );
             Ok(())
         },
@@ -91,6 +100,8 @@ pub(crate) struct FarReading {
     lum_sum: Vec<f64>,
     /// The seam reading's sums.
     pub(super) seam: super::far_seam::Seam,
+    /// The motion reading's sums.
+    motion: super::far_motion::Motion,
     done: bool,
 }
 
@@ -248,6 +259,24 @@ impl Run {
             FarRead::Shadow(from) => {
                 if frame == from || frame >= last {
                     super::far_shadow::shadow_frame(f, gpu, &records, frame);
+                }
+                r.done = frame >= last;
+            }
+            FarRead::Motion(from) => {
+                let s = switch_t(self.args.residency.r_full, far_levels(self.args.profile))[0];
+                r.motion.step(
+                    f,
+                    gpu,
+                    &records,
+                    self.fly.camera,
+                    s,
+                    [from, frame],
+                    frame >= last,
+                );
+                // The reading's own turn under `--glide` (the headless frame's wall time drives
+                // `--pan`); with no glide the camera holds still.
+                if self.args.glide.is_some() {
+                    self.fly.camera.yaw += super::far_motion::TURN;
                 }
                 r.done = frame >= last;
             }
