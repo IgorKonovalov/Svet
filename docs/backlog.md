@@ -312,7 +312,9 @@ over the wall as if the rock were not there, because the haze's in-scattering ta
 march above fixes both; nature-first and costed per profile.
 2026-12-08, seen again at the castle's approach at 08:00: the sun's glow shows through the
 fortress's towers and curtain wall (`~/Work/svet-live-archive/owner-stills/plan-0120/
-0120-haze-glow-through-wall.png`). Second owner report, so it is owed a plan, not a pick-up.
+0120-haze-glow-through-wall.png`), and inside the church: the nave fills with a sunlit glow
+under a closed roof (`0120-haze-glow-inside-church.png`). Second owner report, so it is owed a
+plan, not a pick-up.
 
 ### Smoke and valley fog: a game-writable local media volume (wanted, owner 2026-12-02)
 
