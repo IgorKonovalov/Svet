@@ -996,8 +996,10 @@ against the baked store: no probe or store term takes sun or sky light.
   [Plan 0114](plans/0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md)
   (the ruins demo world in `apps/`, the scene the look is judged in; owner, 2026-11-28); costly
   ones last, each with both forms: Plan 0034's traced reflection on Rich and
-  [Plan 0115](plans/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
-  (clumps, vines, flowers; sub-voxel leaves on Rich; Phases 1 and 2 on main with
+  [Plan 0115](plans/done/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
+  (clumps, vines, flowers as world voxels; **closed 2026-12-08**: the shape builders, vines under
+  lips sought from their sites, `--vines` off by default until its wall-time bar; the rich form
+  moved to Plan 0127; Phases 1 and 2 on main with
   [Plan 0121](plans/done/0121-the-decoration-passs-own-cost-a-halo-shaped-by-the-rules-reads-and-a-presence-pre-test.md),
   closed 2026-12-03, v0.90.0, the decoration pass's halo shaped by its rules' reads, ADR-0100), then
   [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)

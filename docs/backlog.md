@@ -910,6 +910,27 @@ Small items a close review found, none blocking, each a reading or a fix when it
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
 
+### Plan 0115's leftovers (close review, 2026-12-08)
+
+From [Plan 0115](plans/done/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
+(readings in `docs/plans/logs/0115.md`).
+- **The vined chunk misses `docs/nfr.md` section 5's 2x line**: 4.4x the plain chunk at the
+  mouth and 6.5x on the surface after the sites (Phase 4b, loaded), the hills' halo the most of
+  it. `--vines` stays off; its flip is "The vines' default flip" under Plan 0124's leftovers.
+- **The floor form's frame cost on the RTX at Floor is unread:** every delta against the bare
+  hills lies inside the bare arm's spread under load 15 to 40, so the plan's "under 0.3 ms" is
+  neither met nor missed; the RENOIR reads +0.1 ms for the vines at Portable, repeated. **Pick
+  up:** a quiet RTX pair of `bare` against `woodsvines` (`live/cost/batch.sh` on the lane's
+  tree) when a quiet window is scheduled, or with Plan 0127's cost readings.
+- **`vegetation_floor.png` defends the vines more than the clumps:** from the `inside` spawn
+  the clumps lie 130 to 190 voxels out, not readable at 320 x 180. A pose with a clump near the
+  eye when the golden is next re-blessed.
+- **The unpicked `--woods sizes` and `biomes` (Plan 0122) reached the next close in their
+  area:** the backlog's "`--woods sizes` and `biomes` readings owed before either becomes a
+  default" (Plan 0122's leftovers) names their question; the owner confirms it, or a chore
+  removes both. This plan's own arm for the next close: `--vines` (off; its question is the
+  wall-time bar above).
+
 ### Plan 0129's leftovers (close review, 2026-12-05)
 
 From [Plan 0129](plans/done/0129-an-engine-runtime-layer-out-of-the-testbed-the-streaming-radius-the-queue-step-the-start-up-stages-and-the-entity-pool.md)

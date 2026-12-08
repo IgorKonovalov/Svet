@@ -1,7 +1,7 @@
 # 0115: Vegetation forms: clumps, vines and flowers as world voxels, with a rich form of sub-voxel leaves and strands on their faces
 
-> **Status:** in-progress (approved 2026-12-01 by the owner, after the Fable second pass; Phase 6
-> moved to Plan 0081's successor)
+> **Status:** done 2026-12-08: the floor form ships as world voxels and every done-when holds;
+> the vines stay off by default over their generation cost (leftovers in `docs/backlog.md`)
 > **Fable second pass 2026-12-01 (architect):** the draft of 2026-11-28 (Opus) reviewed against
 > main `d2900926`, the `plan-0081` branch's readings log and the review notes of 76e35989
 > (handled: `scatter` renamed `sprinkle`; the line against Plan 0116 drawn and Phase 2 cut to
@@ -12,13 +12,13 @@
 > overgrowth in the far field") is stated, and the wall times and tests' places follow the
 > tree.
 > **Created:** 2026-11-28
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the target look
-> **Related ADRs:** [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
-> (the two forms), [ADR-0063](../adrs/0063-surface-detail-is-a-procedural-shell-marched-at-the-hit-described-per-material-on-the-render-side.md)
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md), the target look
+> **Related ADRs:** [ADR-0090](../../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
+> (the two forms), [ADR-0063](../../adrs/0063-surface-detail-is-a-procedural-shell-marched-at-the-hit-described-per-material-on-the-render-side.md)
 > (the detail layer the moved rich form adds element kinds to),
-> [ADR-0091](../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
+> [ADR-0091](../../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
 > (the scatter that places the free-standing forms, and their far copies),
-> [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
+> [ADR-0028](../../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
 > (the far field the coarse answer serves)
 > **Source:** the owner, 2026-11-28: the target look's "foliage as dense clumps of small
 > voxels, not blades", and after Plan 0081's brief 3d window: "besides grass we should have
@@ -212,7 +212,7 @@ loaded): vines reach 16 and anchor 16, a 32-voxel margin, a hills halo of about 
 voxels, and the halo alone is 7x. `order_check` around `MOUTH` reads 17.9 to 21.5 s against
 about 2 s (soak-marked), `every_vine_hangs_from_a_lip` 3.2 s against under 2 s, and the vined
 residency run did not reach idle in 20 minutes against 82.1 s bare
-([readings log](logs/0115.md), Phase 2). The owner picked the engine fix over shorter vines or
+([readings log](../logs/0115.md), Phase 2). The owner picked the engine fix over shorter vines or
 accepting the reading: a plan on the decoration pass's own cost (`docs/backlog.md`, "The
 decoration pass's own cost") lands first. This plan resumes at Phase 3 after it merges, and
 its first step re-reads Phase 2's two time bars, the generation ratio and the vined residency
@@ -242,7 +242,7 @@ to idle on that engine; `order_check` leaves the soak mark when it reads under 1
 ## What this plan does NOT do
 
 - No trees: their growth system, roots, logs and the spaced placement of anything
-  free-standing are [Plan 0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)'s;
+  free-standing are [Plan 0116](../0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)'s;
   its grower calls this plan's `blob` at the branch tips.
 - No taller grass and no wind: the backlog's "Tall grass, wind and variety" plan (Plan 0081
   parked), and Plan 0036's wind when it lands.
@@ -253,12 +253,12 @@ to idle on that engine; `order_check` leaves the soak mark when it reads under 1
 
 | date | who | phase | what |
 |---|---|---|---|
-| 2026-12-08 | architect, taken on the recommendation, orchestrator | 4b (new) | The vines' anchor search (17 ms of a 37 ms vined surface chunk, 12.3 M calls for 0 anchors) is sought from declared sites; same voxels, no bar loosened, no scope change. Reasoning in the [readings log](logs/0115.md). |
+| 2026-12-08 | architect, taken on the recommendation, orchestrator | 4b (new) | The vines' anchor search (17 ms of a 37 ms vined surface chunk, 12.3 M calls for 0 anchors) is sought from declared sites; same voxels, no bar loosened, no scope change. Reasoning in the [readings log](../logs/0115.md). |
 
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to [`docs/plans/logs/0115.md`](logs/0115.md).
+> attempts and resume notes go to [`docs/plans/logs/0115.md`](../logs/0115.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
