@@ -520,6 +520,18 @@ question). **Pick up:** the throughput item with "The streamed mirror uploads a 
 (Plan 0135 cut the generation, not the sync); the refocus on the workers when a reading shows the
 queue waiting on `poll` (Plan 0135's workers read CPU-bound, so its arm W was never built).
 
+### Settled start never settles on `--source ruins` (2026-12-08)
+
+`--headless --settled-start --source ruins --shot lake` (seed 1, 1920x1080, release, RTX 3080
+Laptop) exits without drawing: `not settled after 50000 steps (50000 to residency, 0 of the
+queue)`, about 65 s, 17 077 full chunks and the LOD count still growing between two runs
+(27 638, then 36 942). The light queue was empty; residency is what never ends. Found by the
+README's ruins stills, which use `--pre-roll-stepped` and fixed frames instead. Their renders
+vary run to run at a fixed frame count (largest pairs 0.04 to 0.11 against 0.001 to 0.005 for
+the hills' stills), so `ruins-canyon` is `unjudged` in `docs/images/shots.json`. **Pick up:**
+with the far field (Plan 0033) or the next ruins plan: read what the residency plan keeps
+wanting (the LOD shell over the 2 km basin and the plateau beyond).
+
 ### Fast flight outruns generation at 30 m/s (owner's windows, 2026-12-05 and 2026-12-06)
 
 Plan 0135 (ADR-0111) doubled the generations a second and the owner's window passed at about

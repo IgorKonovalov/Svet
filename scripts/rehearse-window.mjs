@@ -15,7 +15,7 @@
 // `name flags.. [before=NAME] [dig=F,..]`, `#` comments, single or double quotes group words.
 // `--before` and `--dig` add the same to runner runs.
 //
-// Each run: `flock <perf lock> timeout S systemd-run --scope (memory cap) -- BIN <the run's flags>
+// Each run: `<perf lock, exclusive> timeout S systemd-run --scope (memory cap) -- BIN <the run's flags>
 // --headless --adapter NAME --frames N [--render WxH unless the run sets one] [--dig-at F,..]
 // --still <out>/<run>.ppm --mode-text <out>/<run>.txt`, never windowed, the lock taken per run.
 // It refuses to start, and stops between runs, while a live-session runner is up.
@@ -43,6 +43,16 @@ import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 
 export const LOCK = "/home/igor/Work/voxel-engine/.git/svet-perf.lock";
+/** The harness's perf-lock helper: an exclusive taker that has waited 5 s writes its PID to
+ * `<lock>.xwant`, and shared (lavapipe) takers wait while it lives, so overlapping shared holds
+ * cannot starve a real-adapter render. Absent outside the harness. */
+export const PERF_LOCK_HELPER = "/home/igor/Work/voxel-engine/.claude/skills/orchestrate/references/perf-lock.sh";
+
+/** The argv prefix that runs a command under `lock` exclusive: through `helper` when there is
+ * one (the default: `PERF_LOCK_HELPER` if it exists), else a plain `flock -x`. */
+export function exclusiveLock(lock, helper = fs.existsSync(PERF_LOCK_HELPER) ? PERF_LOCK_HELPER : null) {
+  return helper ? ["env", `LOCK=${lock}`, helper, "exclusive"] : ["flock", "-x", lock];
+}
 export const RUNNER_PATTERN = "^bash .*live/session[0-9]+[a-z]?\\.sh";
 
 // Flags whose sections are not render modes: the run, the session, the world, the model viewer,
@@ -574,7 +584,7 @@ function rehearseOne(run, opts) {
   const command = [bin, ...args].map(quote).join(" ");
   for (const ext of ["ppm", "txt"]) fs.rmSync(path.join(opts.out, `${run.name}.${ext}`), { force: true });
   const wrapped = [
-    ...(opts.lock ? ["flock", opts.lock] : []),
+    ...(opts.lock ? exclusiveLock(opts.lock) : []),
     "timeout",
     String(opts.timeout),
     "systemd-run",
