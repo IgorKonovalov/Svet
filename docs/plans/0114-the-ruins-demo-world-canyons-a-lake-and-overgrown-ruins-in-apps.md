@@ -276,8 +276,8 @@ against the threading rules).
 | 2: the ruins | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 09bb2bb7 |
 | 3: the far path | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 888f5a68 (wip), bad143ec |
 | 4: the overgrowth rules | dev | done but for the 2.5x generation bar (unmet, Notes); readings in [the log](logs/0114.md); the owed residency read 2026-12-08 | 5608f56b (wip), the row's commit, 97202f27 (residency) |
-| 5: the vegetation | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | committed with this row |
-| 6: the tester scene and the shots | dev | not started | |
+| 5: the vegetation | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | ff959317 |
+| 6: the tester scene and the shots | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 3e71b51d (wip), committed with this row |
 | 7: the owner's window | human | not started | |
 | 8: the picks as defaults and vectors | dev | not started | |
 
@@ -369,6 +369,25 @@ against the threading rules).
 - Phase 5: the surface keeps its last region's site in a `thread_local` (as `canyon.rs` keeps
   its basin). A site is a pure function of the region, so this only saves rebuilding it.
 - Phase 5: the fly-through still streams the bare `RuinsSource`, as Phases 1 to 4 left it.
+- Phase 6: owner question "overgrowth in the fly-through", taken on the recommendation
+  (orchestrator, 2026-12-08): `--source ruins` always streams the full demo world
+  (`ruins::vegetated`: planted, then overgrown); no new flag (the fly-through's flag cap is
+  full).
+- Phase 6: under `--path`, the ruins' spawn is the path's first key (`setup.rs`, outside
+  `Files touched`).
+- Phase 6: the two new shots are `facade` (15 m off the lake-facing wall of the lake site's
+  tallest structure, 6 m over the highest top within 1 m) and `cliff` (10 m short of the
+  nearest riser out from the lake's rim along the axes, looking at its lip). The erosion of
+  ADR-0110 leaves few whole risers near the lake: at seed 1 the nearest is 4.5 m high, 55 m
+  north of the lake's centre.
+- Phase 6: files outside `Files touched`: `apps/flythrough/src/cli/parse.rs` (`check_path`:
+  `--source ruins` is `Scene::Ruins`), `src/cli/flags.rs` and `src/cli/mod.rs` (`--shot`'s and
+  `--path`'s names), `docs/flythrough.md`, `dist/README-TESTER.txt` (the fifth scene),
+  `tests/path.rs` (`the_ruins_path_flies_in_air`; the 60 to 75 s test covers both paths),
+  `tests/gpu_path.rs` (`the_ruins_path_run_writes_its_report`, soak-marked like the outdoor
+  one), `apps/ruins/tests/vegetation.rs` (`every_shot_stands_in_air`).
+- Phase 6: `apps/tester/src/menu.rs` needed no change: it cycles `Scene::ALL`, and no count
+  of four is in it.
 
 ### Close triggers
 

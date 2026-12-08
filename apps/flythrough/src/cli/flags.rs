@@ -490,7 +490,7 @@ fn session_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--path"],
-            "cave|showcase|castle|outdoor",
+            "cave|showcase|castle|outdoor|ruins",
             "fly that scene's camera path",
             |p: &mut Parsing, v| {
                 p.args.path =
@@ -573,7 +573,7 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
             &["--shot"],
             "NAME",
             "the shot the camera starts at: the showcase's hall|chasm|crystals, the ruins' \
-             lake|canyon|overlook",
+             lake|canyon|overlook|facade|cliff",
             |p: &mut Parsing, v| {
                 p.given.shot = Some(v.text.to_owned());
                 Ok(())

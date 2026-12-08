@@ -9,7 +9,7 @@ use flythrough::cave::CaveSource;
 use flythrough::outdoor::OutdoorSource;
 use flythrough::path::{
     CASTLE, CAVE, CameraPath, Controls, Drive, Keyframe, OUTDOOR, PATH_SEED, PATHS, PathMode,
-    PathPlayer, SHOWCASE, Scene, TesterAction, TesterInput, key, tester_action,
+    PathPlayer, RUINS, SHOWCASE, Scene, TesterAction, TesterInput, key, tester_action,
 };
 use flythrough::report::{Recorder, RunReport, json};
 use flythrough::showcase::ShowcaseSource;
@@ -195,11 +195,41 @@ fn the_outdoor_path_flies_in_air() {
     );
 }
 
-/// The outdoor path flies 60 to 75 s, the cave path's scale.
+/// `--path ruins`'s world, the ruins demo of the path's seed planted and overgrown
+/// (`ruins::vegetated`, what `--source ruins` streams), read chunk by chunk: no sample of the
+/// path meets rock, a ruin, water, a plant or a vine.
 #[test]
-fn the_outdoor_path_is_a_minute_or_more() {
-    let d = OUTDOOR.duration_s();
-    assert!((60.0..=75.0).contains(&d), "the outdoor path flies {d} s");
+fn the_ruins_path_flies_in_air() {
+    let src = ruins::vegetated(ruins::RuinsSource::standalone(PATH_SEED));
+    let chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
+    let bad = rock_on(&RUINS, |p| {
+        let v = VoxelCoord(p);
+        let mut chunks = chunks.borrow_mut();
+        let c = chunks.entry(v.chunk()).or_insert_with(|| {
+            let mut c = Chunk::default();
+            src.chunk(v.chunk(), &mut c);
+            c
+        });
+        c.brick(v.brick_slot()).get(v.index_in_brick())
+    });
+    assert!(
+        bad.is_empty(),
+        "the ruins path meets the world:\n{}",
+        bad.join("\n")
+    );
+}
+
+/// The outdoor and ruins paths fly 60 to 75 s, the cave path's scale.
+#[test]
+fn the_outdoor_and_ruins_paths_are_a_minute_or_more() {
+    for path in [OUTDOOR, RUINS] {
+        let d = path.duration_s();
+        assert!(
+            (60.0..=75.0).contains(&d),
+            "the {} path flies {d} s",
+            path.name
+        );
+    }
 }
 
 /// Each path names its scene, and the castle's cut keys hold the leg's last pose until the cut.

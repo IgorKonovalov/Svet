@@ -246,3 +246,34 @@ fn the_direct_column_is_the_chunk() {
     assert!(src.direct_column());
     assert_eq!(differ, 0);
 }
+
+/// Every shot of seed 1 is placed, and its eye stands in air 1 m clear along the axes in the
+/// world the fly-through streams (`vegetated`), its target off the eye.
+#[test]
+fn every_shot_stands_in_air() {
+    let src = RuinsSource::standalone(1);
+    let world = vegetated(src);
+    let mut chunks: HashMap<ChunkCoord, Chunk> = HashMap::new();
+    let mut at = |p: [i32; 3]| {
+        let v = VoxelCoord(p);
+        let c = chunks.entry(v.chunk()).or_insert_with(|| {
+            let mut c = Chunk::default();
+            world.chunk(v.chunk(), &mut c);
+            c
+        });
+        c.brick(v.brick_slot()).get(v.index_in_brick())
+    };
+    for name in ruins::SHOT_NAMES {
+        let shot = src
+            .shot(name)
+            .unwrap_or_else(|| panic!("no {name} shot at seed 1"));
+        assert_ne!(shot.eye, shot.target, "{name}");
+        for k in 0..3 {
+            for d in [-10, 0, 10] {
+                let mut p = shot.eye;
+                p[k] += d;
+                assert_eq!(at(p), AIR, "{name}'s eye {:?}: {p:?}", shot.eye);
+            }
+        }
+    }
+}

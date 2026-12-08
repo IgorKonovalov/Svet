@@ -387,8 +387,9 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
         let o = &args.outdoor;
         (o.spawn == Spawn::Outside && o.trees == TreeDensity::Sparse && o.leaf_fill() == LEAF_FILL)
             .then_some(Scene::Outdoor)
+    } else if args.mode.is_ruins() {
+        Some(Scene::Ruins)
     } else if args.mode.is_level()
-        || args.mode.is_ruins()
         || args.mode.room().is_some()
         || args.mode.is_thin_rig()
         || args.mode.is_seam_rig()
