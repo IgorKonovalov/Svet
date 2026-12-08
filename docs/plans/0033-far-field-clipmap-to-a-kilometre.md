@@ -296,15 +296,18 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
   addressed like the level's table (47 x 32 = 1504 texels an edge, 9 048 064 B a level, 27 144 192 B for three, by
   arithmetic). `column_key_visibility` (`key_horizon.wgsl`) continues past the near map's footprint into the finest
   level resident at each step, with **7 more steps** of the same series (ratio `128^(1/11)` = 1.554; `1.554^7` = 21.9
-  covers 512 to 10 240 voxels), and ends lit at the far limit or in an absent level. A clip hit reads it from its own
-  position, lifted by the level's map cell. A near face's source (the ray under `key_cover ray`, the record) is
+  covers 512 to 10 240 voxels), and ends lit at the far limit or in an absent level. A step inside the near map's
+  footprint reads the near map at any distance (today the march ends at 512 voxels inside the window: two thirds of
+  11j-4's misses). Past the refinement's cover a step holds the tallest top of its whole span, at the distance the ray
+  enters that top's cell (`column_cell_entry`), not the step's. A clip hit reads it from its own position, lifted by
+  the level's map cell. A near face's source (the ray under `key_cover ray`, the record) is
   multiplied by the levels' horizon beyond the near window, so a ridge 400 m away still shadows the ground at the
   camera. The rule-by-record and the bake read the near tiles only. Given up (owner, 2026-11-26): a far overhang or a
   canopy seen from below shadows as a column.
 - **Files touched:** `crates/svet-render/src/gpu_world/columns.rs` (the level tiles), the level windows' upload path,
   `shaders/key_horizon.wgsl`, `shaders/shade.wgsl` (it re-casts the key ray in the steps view), `frame/far_field.rs`,
-  `apps/flythrough/tests/ gpu_far_field.rs`, `crates/svet-render/tests/gpu_mirror_tiers.rs`. `probe_update.wgsl` is
-  unchanged, and asserted so.
+  `apps/flythrough/tests/ gpu_far_field.rs`, `crates/svet-render/tests/gpu_mirror_tiers.rs`, `horizon.rs` (the
+  mirror), `run/far_shadow.rs` (a far record's source is the horizon). `probe_update.wgsl` is unchanged, and asserted.
 - **Done when** (each read on the key light's visibility):
   1. `a_far_wall_shadows_the_ground_at_the_camera` (`gpu_far_field.rs`, about 15 s): on the ground plane with a wall at
      x in [4000, 4200), |y| < 2000, z in [0, 1000) voxels (aligned to every level's cells; at `r_full` 4 and `r_clip` 22
@@ -323,6 +326,15 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
      emissive term is 0. Plan 0032's baked-face test and Phase 1's stay green.
   5. Two consecutive frames' key visibility at a still camera are bit-equal (about 8 s, `gpu_far_field`), and Phase 1's
      `Shadow` bar holds with the level tiles present.
+  6. `a_caster_past_512_voxels_shadows_inside_the_window` (exact; `gpu_far_field.rs`, about 15 s, a guess): the ground
+     plane, no clip level, a wall at x in [576, 640), |y| < 2000, z in [0, 640) inside the mirror window (`r_full` 10,
+     or the tree's), the key light toward +x. The ground pixels with hit x in [0, 60) see the wall's top edge at a
+     tangent of 1.11 to 1.24: the visibility reads 0 on all of them at 45 degrees and non-zero on all at 55 (1.43). A
+     tangent taken at the step's distance (796) reads 0.80 and fails. Run once on the parent: non-zero at 45, logged.
+  7. **A reading, no line:** 11j-4's two poses at the tip, pose against pose, and the tip's pose 1 against the saved
+     `live/11j4/pose1.log` (the ray): the share of the ray's shadowed cells the horizon holds, by the occluder's
+     distance (the log's "Brief 6, the ruling" has the split). Named for the window brief. A golden that moves under
+     its floor is named and not re-blessed; one over it stops.
 
 ### Phase 7: The far field's stillness re-read with the picked arm's levers (brief 7)
 - **Owner skill:** dev
@@ -481,11 +493,7 @@ was never built. The options' text, brief 0 as written and what held under every
   on the far cliffs changes shape with the distance. Read in the code (the log's "Brief 11j"): rule C's clauses 2 and
   3 took the key's mean and the direct part's blend away at rest too, where they average the upscaler's jitter
   (`temporal.wgsl:995`, `:1121`); a face's key is a ray past `s` and the column horizon inside it.
-  - **11j-1, the still test first.** `far_pass`'s `Walled` rig with the upscaler on (the hit pass jitters): at the
-    far rest, 64 still frames; per lighting pixel that is a far record on the patch's shadow edge band, the direct
-    part's step between two frames, and `M`, the largest direct luminance read there. Run on the parent `949144c1`
-    (bar 20), on `69d3b1eb`'s shaders and on each one-clause arm of rule C (diagnostics, not committed): the table to
-    the log. If the rig cannot run the upscaler on lavapipe, stop.
+  - **11j-1, the still test first, done (`26b69e74`):** `far_pass`'s `Walled` rig under the upscaler's jitter.
   - **11j-2, rule D: the means run while the view is still.** `Params` carries `still`, the frames since the view
     last changed, the jitter aside (0 on a frame whose view differs from the frame before by `view_still`'s fields,
     or whose history is not valid). In `temporal.wgsl`: (1) at a far record the key slot is the sample where `still`
@@ -494,29 +502,16 @@ was never built. The options' text, brief 0 as written and what held under every
   - **11j-3, the readings, then window 0033g** on the rule D binary: 0033f's runs, and a rest at a far rock face.
     The owner judges the far rocks at rest, the moment after stopping, a pan, and the seam in motion again. The
     runner says the shadow's change of shape is known and is brief 6's.
-  - **11j-4, the shadow's two sources, a reading (no fix here).** From one pose on the canyon shot's approach and
-    one 300 voxels on, the key visibility of the faces seen in both, joined by world cell (8 voxels): the share that
-    disagree lit against shadowed, by the pair of sources (far ray, record, horizon; the ray ended in the window or
-    past it), and a difference still. Under `far-read`, as a mode, no new flag.
-  - **Then brief 6, moved to follow 11j:** as written for the raster, and a far record casts no key ray once the
-    level tiles answer: rule C's centre ray, the far key's slot and rule D's clause 1 leave in its commit. It
-    starts when 0033g's binary is built, unless 11j-4 puts the disagreement elsewhere (then the architect).
+  - **11j-4, the shadow's two sources, a reading, done (`29b7a5c8`):** `--far-read shadow,FROM`; the log's table.
+  - **Then brief 6, moved to follow 11j, starts now** (the architect's ruling on 11j-4, the log's "Brief 6, the
+    ruling"): as written for the raster, with its bar 6, and a far record casts no key ray once the level tiles
+    answer: rule C's centre ray, the far key's slot and rule D's clause 1 leave in its commit.
   - **Not built unless the window asks:** the means kept through a turn (the eye still); a far penumbra; the lag
     at a field or an entity past the far normal's band (backlog). **Files touched (11j):** `shaders/temporal.wgsl`,
     `frame/encode.rs` and the `Params` layout (the tree wins), `gpu_far_field.rs`, `far-read`'s module, the log.
 - **Done when** (bars 1 to 18 as written are in the log, each met or ruled there. Bars 1, bit-equal far hits at a
   still camera, and 2, the stillness line, stand for Phases 7, 10 and 14: a far region's still changed share is at most
-  the larger of twice level 0's in the run and level 0's at the low sun). Brief 11j's, lavapipe, `gpu_far_field`:
-  19. **Still at rest under the jitter (exact):** `a_far_rest_is_still_under_the_jitter_small` (gated, about 10 s, a
-      guess; over the soak line it is born `#[ignore = "soak"]` beside a smaller gated arm): from the eighth still
-      frame no far record in the band steps by more than 0.25 `M` (a step is at most `ALPHA` 0.2 of a difference
-      within `M`); the band holds at least 16 such pixels, one or more with unequal frame samples.
-  20. **The test bites (exact, run once):** on `949144c1` bar 19's count is over 0; the count and the pixel logged.
-  21. **The motion fix holds (exact):** bars 13, 14 and 17 pass as written, gated and in the soak variants the wider
-      rig allows; bar 16's binaries pass, a golden that moves under its floor named and not re-blessed, one over it
-      stops. WGSL code lines at most 8803 (the tip's 8795).
-  22. **Readings, no line:** bar 19's mean step over `M` on `69d3b1eb`'s shaders, `949144c1` and the tip; bar 15's
-      series; on the RTX at High, bar 18's cell again and the same at a turn of 0.1 degrees a frame; 11j-4's table.
+  the larger of twice level 0's in the run and level 0's at the low sun). Brief 11j's bars 19 to 22: met, in the log.
 
 ### Phase 12: What the window needed: the canyon, a live arm switch, the reach (brief 12, done)
 - **Owner skill:** dev
@@ -745,6 +740,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-07 | architect | 11 (brief 11i, new; 11h cut to what stands) | Owner window 0033e: the wash is gone at rest, the seam shows in motion. Read in the code: the ramp's store light rides the direct part's mean and lags at a turned pixel; the key slot's tags blend across the seam and misread as sun in cast shadow. 11i: one carrier for the store's light, no history for a mixed slot, exact tests on 11h's pass rig. |
 | 2026-12-07 | architect | 11 (brief 11i: rule C, new) | Bars 13 and 14 stopped on a third carrier: a far key mean that slid along the surface lags a shadow's edge by up to 256 frames. Rule C: a far record's key is the frame's centre ray with no mean, and the direct part keeps no history under the far light history. Rule A stands on its far-side counts; path 1's arm was aimed at the wrong side. |
 | 2026-12-07 | architect | 11 (brief 11j, new; 11i cut to what stands), 6 | Owner window 0033f: the band is acceptable, the far rocks shimmer at rest, a far shadow changes shape with the distance. Rule D: the far key's mean and the far-only direct blend run while the view is still (`still` in `Params`), with an exact still test under the jitter. The shadow is two key sources across `s`: a reading, then brief 6 moves to follow 11j and ends the far key ray. |
+| 2026-12-08 | architect, taken on the recommendation, orchestrator, 2026-12-08 | 6, 11 (11j-1, 11j-4 cut to what stands) | 11j-4 read: the horizon misses shadows the far ray sees, two thirds of them cast from past its 512 voxels inside the window. Brief 6 stands and starts; its march reads the near map past 512 and takes a span's tallest top at its cell's entry; bar 6 and a reading added, no bar loosened. |
 
 ## Implementation log
 
