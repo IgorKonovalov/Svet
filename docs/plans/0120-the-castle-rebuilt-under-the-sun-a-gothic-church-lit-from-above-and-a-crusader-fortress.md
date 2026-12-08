@@ -458,7 +458,7 @@ readings log.
 | 6: the fortress, on the hills only | dev | done; deviations in Notes | committed with this row |
 | creative pass (owner instruction 2026-12-08) | dev | done; deviations in Notes | `c1b97a4d`, `09c59a6c`, then committed with this row |
 | 7: the owner's window | human | done 2026-12-08; deviations in Notes | readings log |
-| 8: the picks, the goldens, the tester, the README shot | dev | in progress: the merge of main `da022b10`, the `castle-sun` scene `e0df90b6`, the sun goldens committed with this row; the README waits on the owner's pick | |
+| 8: the picks, the goldens, the tester, the README shot | dev | done; done-when 4 deferred by the owner (2026-12-08); deviations in Notes | `da022b10` (merge), `e0df90b6`, `fc320308`, `28e060a3`, `9fed787c`, `9650478f`, `581f6155`, `84aff1f9` (merge), then committed with this row |
 
 ### Notes
 
@@ -534,15 +534,23 @@ readings log.
 - Phase 8: the cave's goldens are not re-blessed: `castle_gate.png` and `profile_portable_gate.png` read 0.0000 % of pixels over 2/255 at the tip (the gate pose does not see the church).
 - Phase 8: `castle_vector` read 10.2 s (dev profile, load 7.6 to 13, the owner gaming), over done-when 2's 10 s: it generates every chunk of the cave castle's box, not its tiles only (readings log). Kept as it is on the orchestrator's answer (a), 2026-12-08: the close review reads it on a quiet machine.
 
+- Phase 8: the README candidates were the `castle` entry's nine `candidates` (no entry without a file before the pick); the owner picked 4, 7 and 9 and the three were shot and committed (`9fed787c`: `castle` re-shot as the approach at noon, `castle-skyline`, `castle-candles`, the README's castle rows). The owner then postponed the pictures until the far field (2026-12-08, "lets postpone pictures for after far field work"): the picks and their poses are in the backlog's "Re-shoot once the far field is on main"; whether `9fed787c` stays is the orchestrator's call. Done-when 4 (`check-images.mjs` exit 0 with the picked entries) is deferred by the owner; it exited 0 at `9fed787c`.
+- Phase 8: `castle-candles`' six renders were byte-identical (largest pair 0); its tolerance is 0.001, the smallest one-significant-figure share, not twice the largest pair.
+- Phase 8: `apps/flythrough/src/cli/tests.rs` went over the 1200-line source cap with the castle-sun test; the two outdoor path tests moved to `cli/tests/paths.rs` (`581f6155`).
+- Phase 8: the backlog's Plan 0120 line is marked done, and the Plan 0090 stamp-scene entry names this plan's flags; the "Taken by" line itself leaves at the close.
+- Merge of main `d8084d36` (`84aff1f9`, after Phase 8's shots): no conflicts; Plan 0115's vegetation forms (vines off by default) leave `castle_outdoor_vector`, the castle-sun path's air test and the sun goldens unchanged (readings log).
+- Followup: the nine-candidate sheet showed the window's light findings on the nave and apse tiles and the dark band past the streamed extent on the aerial; the backlog's entries already hold them.
+- Followup: `scripts/test-changed.test.mjs`' `a_sim_change_builds_sim_and_its_dependents_only` (failing since Phase 6, `19aede60`) passes at the tip: `ci-cheap.mjs` 20 of 20.
+
 ### Close triggers
 
 _(Facts for the architect. No recommendations, and no suggested version bump.)_
 
-- **What shipped:** feature / fix-only / docs-chore-only
-- **Public API changed:** types, traits, functions, shader interfaces, config (list them, or none)
-- **Budget readings:** each `nfr.md` figure touched, with its measured value, machine and commit
-- **Gate at the tip:** the commands run (build, nextest, doctests, clippy, fmt, deny), exit codes, test counts
-- **Outstanding `human` phases:** which, or none
+- **What shipped:** feature.
+- **Public API changed:** a new library crate `apps/castle` (`castle`: `Site`, `Fortress`, `CastleShot`, `Stage`, the tile builders `castle_vox*`, `fortress_vox_where`, `castle_prefabs_on`, `stone_row`, `window_cells`, `conch_cells`, `indices_in`, `part_files`, its material file); in `flythrough`: `pub use castle`, `castle_stamped`, `hall_castle_source`, `outdoor_castle_materials`, `with_castle_rows`, `ClearedSource`'s `fill` and `bank`, `path::Scene::CastleSun` and `path::CASTLE_SUN`, `--castle` and `--vox` honoured on `--source outdoor`, `--path castle-sun`, the castle shots `crossing`, `apse`, `aisle`, `exterior`, `ward`, `ramp`, `wall`, `loggia`, `approach`, `skyline`. Nothing under `crates/` changed, and no shader.
+- **Budget readings:** section 3, `prefab_bytes` on the hills 146 082 780 B (bar 200 MB), the cave 59 559 992 B (the creative pass's build, RTX host, readings log); section 7, first frame with the castle 8.2 to 15.6 s on the hills and 7.4 to 7.5 s in the cave (RTX 3080 Laptop, release, exclusive lock, load1 7.2 to 8.6, loaded, indicative); section 7, `castle_vector` 10.2 s and `castle_outdoor_vector` 1.5 s (dev profile, quick tier, load 7.6 to 13; the 10 s bar kept on the orchestrator's answer (a), read again by the close review); section 5, generation per chunk with the stamp in the Phase 1 and Phase 6 readings. Not taken: sections 2 and 3 on the tester's castle bench (Floor and Rich on the RTX, Portable on the RENOIR), the orchestrator's tip batch.
+- **Gate at the tip:** before the second merge: build 0; quick tier 1598 of 1598 (55 skipped); doctests 0; workspace clippy 0; fmt 0; `cargo deny check` 0; `ci-cheap.mjs` 19 of 20 (file size, fixed by `581f6155`). After the merge `84aff1f9`: build 0; `test-changed --profile quick --since main` 1606 of 1606; clippy 0; fmt 0; `ci-cheap.mjs` 20 of 20; `gpu_castle_golden` 4 of 4 on lavapipe. The gate tier and the sole run are the close review's.
+- **Outstanding `human` phases:** none. Done-when 4 deferred by the owner (2026-12-08) with the pictures.
 
 ## Followups
 
