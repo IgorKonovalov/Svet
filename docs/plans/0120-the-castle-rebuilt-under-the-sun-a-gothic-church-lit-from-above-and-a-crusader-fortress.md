@@ -446,8 +446,8 @@ readings log.
 | 1: the castle on the hills | dev | done; deviations in Notes | `0c240f5d` |
 | 2: the crate, the palette, the stages | dev | done; deviations in Notes | `94f1725b` (the move), then `1e046475` |
 | 3: the church | dev | done; deviations in Notes | `48659700` |
-| 4: light from above | dev | done; deviations in Notes | committed with this row |
-| 5: the mosaic and the floor | dev | not started | |
+| 4: light from above | dev | done; deviations in Notes | `80a94d8e` |
+| 5: the mosaic and the floor | dev | done; deviations in Notes | committed with this row |
 | 6: the fortress, on the hills only | dev | not started | |
 | 7: the owner's window | human | not started | |
 | 8: the picks, the goldens, the tester, the README shot | dev | not started | |
@@ -490,6 +490,12 @@ readings log.
 - Phase 4: the aisle torches became candle stands (iron shafts with a 2 x 2 x 3 candle); an altar with five candles stands in the apse.
 - Phase 4: `every_window_cell_is_glass_or_tracery` reads `castle::window_cells`, the openings listed from their shapes, a new public function of the castle crate (with `castle::Pane`).
 - Phase 4: files outside the list: `apps/castle/src/palette.rs`, `lib.rs`; `apps/flythrough/src/materials.rs` (`CASTLE_ROWS`' length), `scene.rs`, `structures/library.rs` (`castle_map` by `ROW_INDICES`); `tests/castle.rs` (65 placements, the rose probe red), `tests/determinism.rs`, `tests/materials.rs` (the running table's 21 rows); `crates/svet-assets/tests/materials.rs` (the castle glass row read back opaque and emitting).
+- Phase 5: six rows at palette indices 16 to 21, `castle gold`, `castle mosaic blue` and `red`, `castle floor white`, `green` and `red`; the fly-through's running table reads 27 rows (`tests/materials.rs`).
+- Phase 5: the floor is its own part, one course at `w` -1 over the nave and the crossing, which replaces the plinth's top course there (the site's plinth stays under it); the apse and the aisles keep the plain floor.
+- Phase 5: the figures are not seeded: each of the five apse bays has one standing figure (a blue robe under a red halo) by bay position and radius; the tessera grid is a red tessera every fourth `u` and `v` on the gold.
+- Phase 5: `the_apse_is_gold` reads `castle::conch_cells`, a new public function (the conch's underside and the apse wall's face in the triforium band).
+- Phase 5: files outside the list: `apps/castle/src/palette.rs`, `lib.rs`, `assets/materials.txt`; `apps/flythrough/tests/materials.rs`, `tests/determinism.rs`, `tests/gpu_outdoor/flicker.rs` (`flicker_castle`'s table from the castle's file: Phase 4's new indices had no slot there).
+- Phase 5: the `apse` and `nave` stills at noon are owed: the owner's window sessions held the GPU lock at the commit (readings log).
 
 ### Close triggers
 

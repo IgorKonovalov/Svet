@@ -29,6 +29,18 @@ pub const GLASS_VIOLET: u8 = 13;
 pub const GLASS_AZURE: u8 = 14;
 /// A candle's flame.
 pub const CANDLE: u8 = 15;
+/// The apse's mosaic: its gold ground (a low roughness) and its figures' blue and red.
+pub const GOLD: u8 = 16;
+pub const MOSAIC_BLUE: u8 = 17;
+pub const MOSAIC_RED: u8 = 18;
+/// The Cosmatesque floor's white marble, green and red porphyry.
+pub const FLOOR_WHITE: u8 = 19;
+pub const FLOOR_GREEN: u8 = 20;
+pub const FLOOR_RED: u8 = 21;
+/// The floor's three rows.
+pub const FLOORS: [u8; 3] = [FLOOR_WHITE, FLOOR_GREEN, FLOOR_RED];
+/// The mosaic's three rows.
+pub const MOSAICS: [u8; 3] = [GOLD, MOSAIC_BLUE, MOSAIC_RED];
 /// The six glass hues, each an emitting row (Plan 0120 Phase 4: the composite lights no
 /// translucent emitter, so the glass is opaque and glows).
 pub const GLASSES: [u8; 6] = [
@@ -52,7 +64,7 @@ pub fn material_file() -> MaterialFile {
 
 /// The castle's rows in a material table, in their file's order; [`ROW_INDICES`] gives each
 /// one's palette index.
-pub const ROW_NAMES: [&str; 13] = [
+pub const ROW_NAMES: [&str; 19] = [
     "castle stone",
     "castle trim",
     "castle slate",
@@ -66,25 +78,33 @@ pub const ROW_NAMES: [&str; 13] = [
     "castle glass violet",
     "castle glass azure",
     "castle candle",
+    "castle gold",
+    "castle mosaic blue",
+    "castle mosaic red",
+    "castle floor white",
+    "castle floor green",
+    "castle floor red",
 ];
 
 /// The palette index of each of [`ROW_NAMES`], in its order: [`STONE`] to [`TORCH`], then
-/// [`GLASS_RED`] to [`CANDLE`] (8 and 9 are the dungeon's air and the plinth, which have no
-/// row of their own).
-pub const ROW_INDICES: [u8; 13] = [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15];
+/// [`GLASS_RED`] to [`FLOOR_RED`] (8 and 9 are the dungeon's air and the plinth, which have
+/// no row of their own).
+pub const ROW_INDICES: [u8; 19] = [
+    1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+];
 
 /// The material ids the castle's rows take, appended to the cave's table by
 /// `flythrough::castle_materials`: the row [`row_of`] palette index `i` is `MATERIAL_BASE` on.
 pub const MATERIAL_BASE: MaterialId = 5;
 
 /// The row palette index `i` takes, as its place in [`ROW_NAMES`]: [`STONE`] to [`TORCH`]
-/// and [`GLASS_RED`] to [`CANDLE`] their own, [`PLINTH`] the stone's; `None` for air (0),
+/// and [`GLASS_RED`] to [`FLOOR_RED`] their own, [`PLINTH`] the stone's; `None` for air (0),
 /// [`EXPLICIT_AIR`] and any index the castle does not write.
 pub const fn row_of(i: u8) -> Option<usize> {
     match i {
         STONE..=TORCH => Some(i as usize - 1),
         PLINTH => Some(0),
-        GLASS_RED..=CANDLE => Some(i as usize - 3),
+        GLASS_RED..=FLOOR_RED => Some(i as usize - 3),
         _ => None,
     }
 }
@@ -119,9 +139,9 @@ pub fn stone_row(table: &svet_world::MaterialTable) -> Option<MaterialId> {
         .find(|&i| table.get(i).is_some_and(|m| m.name == name))
 }
 
-/// The palette written into the `.vox`: index 1 to 15 as the castle's colours, the rest
+/// The palette written into the `.vox`: index 1 to 21 as the castle's colours, the rest
 /// MagicaVoxel's default.
-pub(crate) const PALETTE_COLORS: [[u8; 4]; 15] = [
+pub(crate) const PALETTE_COLORS: [[u8; 4]; 21] = [
     [140, 135, 128, 255], // stone
     [92, 89, 86, 255],    // trim
     [51, 56, 69, 255],    // slate
@@ -137,6 +157,12 @@ pub(crate) const PALETTE_COLORS: [[u8; 4]; 15] = [
     [128, 51, 204, 255],  // glass violet
     [51, 179, 217, 255],  // glass azure
     [255, 217, 128, 255], // candle
+    [217, 166, 51, 255],  // gold
+    [26, 51, 153, 255],   // mosaic blue
+    [153, 26, 26, 255],   // mosaic red
+    [217, 212, 199, 255], // floor white
+    [38, 102, 64, 255],   // floor green
+    [140, 38, 31, 255],   // floor red
 ];
 
 /// The map for the tiles above the floor: index 0 leaves the hall's air alone, [`ROW_INDICES`]

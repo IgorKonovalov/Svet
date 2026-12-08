@@ -41,3 +41,18 @@ material castle glass azure
 material castle candle
   albedo 1.0 0.85 0.5
   emission 2.5 1.6 0.6
+# The apse's mosaic: a gold ground that catches the light, its figures in blue and red.
+material castle gold
+  albedo 0.85 0.65 0.2
+  roughness 0.25
+material castle mosaic blue
+  albedo 0.1 0.2 0.6
+material castle mosaic red
+  albedo 0.6 0.1 0.1
+# The Cosmatesque floor: white marble, green and red porphyry.
+material castle floor white
+  albedo 0.85 0.83 0.78
+material castle floor green
+  albedo 0.15 0.4 0.25
+material castle floor red
+  albedo 0.55 0.15 0.12

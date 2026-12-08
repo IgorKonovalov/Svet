@@ -1,7 +1,7 @@
-//! The church's structure (Plan 0120 Phase 3) and its glass (Phase 4), read from the written
-//! tiles and the castle's material file.
+//! The church's structure (Plan 0120 Phase 3), its glass (Phase 4), its mosaic and floor
+//! (Phase 5), read from the written tiles and the castle's material file.
 
-use castle::{EXPLICIT_AIR, GLASSES, Pane, STONE, TRIM, Tile};
+use castle::{EXPLICIT_AIR, FLOORS, GLASSES, GOLD, MOSAICS, PLINTH, Pane, STONE, TRIM, Tile};
 
 /// The castle-local indices of the tiles that meet a box, unstaged: a dense copy per tile.
 struct Local {
@@ -246,4 +246,48 @@ fn the_glass_rows_emit_in_six_hues() {
         );
         seen.push((top, ratio));
     }
+}
+
+/// Phase 5: the nave's floor is one course over the plinth at every column (a floor row at
+/// `w` -1, the plinth under it, air over it), every floor voxel is one of the three floor
+/// rows, and each of the three covers at least a tenth of the floor.
+#[test]
+fn the_floor_is_one_course_and_patterned() {
+    let (lo, hi) = (castle::NAVE_LO, castle::NAVE_HI);
+    let local = Local::build([lo[0], lo[1], -2], [hi[0], hi[1], 1]);
+    let mut counts = [0u64; 3];
+    for v in lo[1]..hi[1] {
+        for u in lo[0]..hi[0] {
+            let floor = local.at([u, v, -1]);
+            let k = FLOORS.iter().position(|&f| f == floor);
+            let k = k.unwrap_or_else(|| panic!("({u}, {v}): the floor is {floor}"));
+            counts[k] += 1;
+            assert_eq!(local.at([u, v, -2]), PLINTH, "({u}, {v}) under the floor");
+            assert_eq!(local.at([u, v, 0]), 0, "({u}, {v}) over the floor");
+        }
+    }
+    let total: u64 = counts.iter().sum();
+    println!("the nave's floor: white, green, red {counts:?} of {total}");
+    assert!(
+        counts.iter().all(|&n| 10 * n >= total),
+        "{counts:?} of {total}"
+    );
+}
+
+/// Phase 5: over the conch's cells (`castle::conch_cells`: the dome's underside off its
+/// ribs) every cell is a mosaic row and the gold row is the majority.
+#[test]
+fn the_apse_is_gold() {
+    let (lo, hi) = (castle::CHURCH_LO, castle::CHURCH_HI);
+    let local = Local::build([lo[0].max(400), lo[1], castle::SPRING], hi);
+    let cells = castle::conch_cells();
+    let mut counts = [0u64; 3];
+    for &p in &cells {
+        let i = local.at(p);
+        let k = MOSAICS.iter().position(|&m| m == i);
+        counts[k.unwrap_or_else(|| panic!("{p:?}: {i}"))] += 1;
+    }
+    println!("the conch: gold, blue, red {counts:?} of {}", cells.len());
+    assert_eq!(MOSAICS[0], GOLD);
+    assert!(2 * counts[0] > cells.len() as u64, "{counts:?}");
 }

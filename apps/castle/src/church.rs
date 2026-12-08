@@ -11,7 +11,10 @@
 //! voxels either side of the axis) and doubled where a shape must be symmetric about it.
 
 use crate::parts::{Part, Stage, d2, merlon, oct, pointed_arch, turn};
-use crate::{CANDLE, GLASS, GLASS_AMBER, GLASS_RED, GLASSES, IRON, SLATE, STONE, TRIM, WOOD};
+use crate::{
+    CANDLE, FLOOR_GREEN, FLOOR_RED, FLOOR_WHITE, FLOORS, GLASS, GLASS_AMBER, GLASS_RED, GLASSES,
+    GOLD, IRON, MOSAIC_BLUE, MOSAIC_RED, MOSAICS, SLATE, STONE, TRIM, WOOD,
+};
 
 /// The church's long axis: the central vessel's interior is `v` 260..340.
 pub(crate) const NAVE_V: i32 = 300;
@@ -165,6 +168,15 @@ fn nave_vault(t: i32, a: i32) -> (i32, bool, bool) {
     )
 }
 
+/// The apse's half dome (its conch) at bay position `t` and radius `r` from its centre: its
+/// surface, a parabola from the springing line at the wall to the apex over the centre; ribs
+/// at the bays' ends and the lierne ring; the boss at the centre.
+fn conch(t: i32, r: i32) -> (i32, bool, bool) {
+    let y = 2 * r + 1;
+    let h = APEX - (APEX - SPRING) * y * y / (4 * HALF * HALF);
+    (h, t <= 1 || t >= BAY - 2 || rib(BAY / 2, y, HALF), r <= 1)
+}
+
 /// The lowest voxel of the nave's vault (a rib, a boss or the web's underside) over the
 /// nave's column `(u, v)`, castle-local: every voxel from the floor to one under it is air.
 pub fn vault_underside(u: i32, v: i32) -> i32 {
@@ -269,13 +281,7 @@ fn aisle_wall(t: i32, w: i32, depth: i32, top: i32) -> Cell {
 /// distance `a` from the axis (the radius in the apse, whose central vault is a dome).
 fn section(t: i32, a: i32, w: i32, dome: bool) -> Cell {
     if a < HALF {
-        let (h, rib, boss) = if dome {
-            let y = 2 * a + 1;
-            let h = APEX - (APEX - SPRING) * y * y / (4 * HALF * HALF);
-            (h, t <= 1 || t >= BAY - 2 || rib(BAY / 2, y, HALF), a <= 1)
-        } else {
-            nave_vault(t, a)
-        };
+        let (h, rib, boss) = if dome { conch(t, a) } else { nave_vault(t, a) };
         return vault(h, rib, boss, w);
     }
     if a < HALF + WALL {
@@ -499,7 +505,16 @@ fn church(u: i32, v: i32, w: i32) -> Cell {
         // Five bays over the half turn from +v through +u to -v.
         let th = (1024 - turn(x, y)).rem_euclid(4096);
         let t = (th * 5).rem_euclid(2048) * BAY / 2048;
-        return section(t, r, w, true);
+        let cell = section(t, r, w, true);
+        // The mosaic: the conch's underside where no rib runs, and the wall's face over the
+        // arcade, between the courses.
+        let (h, rib, boss) = conch(t, r);
+        let face = r == HALF && (TRIFORIUM[0]..TRIFORIUM[1]).contains(&w);
+        let underside = r < HALF && w == h && !rib && !boss;
+        if (face && cell == wall(STONE)) || underside {
+            return wall(mosaic(t, r, u, v));
+        }
+        return cell;
     }
     if a >= OUTER || u < WEST {
         return None;
@@ -521,7 +536,7 @@ pub(crate) fn church_parts() -> Vec<Part> {
     let mut p = vec![Part::staged(
         &[
             STONE, TRIM, SLATE, GLASSES[0], GLASSES[1], GLASSES[2], GLASSES[3], GLASSES[4],
-            GLASSES[5],
+            GLASSES[5], MOSAICS[0], MOSAICS[1], MOSAICS[2],
         ],
         CHURCH_LO,
         CHURCH_HI,
@@ -554,6 +569,14 @@ pub(crate) fn church_parts() -> Vec<Part> {
             ));
         }
     }
+    // The Cosmatesque floor: the top course of the plinth under the nave and the crossing.
+    p.push(Part::new(
+        Stage::Walls,
+        &FLOORS,
+        [NAVE_U0, NAVE_V - HALF, -1],
+        [TRANSEPT_U + T_HALF, NAVE_V + HALF, 0],
+        |u, v, _| Some(cosmati(u, v)),
+    ));
     // The altar under the apse's dome, 2 x 3 m and 1 m tall, with five candles along it.
     let (au, av) = (APSE_U + 10, NAVE_V - 15);
     p.push(Part::fill(
@@ -708,6 +731,83 @@ pub fn window_cells() -> Vec<([i32; 3], Pane)> {
                 if d2(2 * du + 1, 2 * dv + 1) < i64::from(2 * OCULUS).pow(2) {
                     out.push(([TRANSEPT_U + du, NAVE_V + dv, w], Pane::Open));
                 }
+            }
+        }
+    }
+    out
+}
+
+/// The Cosmatesque floor's row at castle-local column `(u, v)` of the nave or the crossing: a
+/// quincunx in each nave bay and a larger one under the lantern (a disc of red porphyry in a
+/// guilloche of green and white rings, four small green discs at its corners), on a white
+/// ground crossed by red diagonal bands every 12 voxels and green ones the other way.
+fn cosmati(u: i32, v: i32) -> u8 {
+    let dv = 2 * (v - NAVE_V) + 1;
+    let (du, big) = if u < CROSS_U0 {
+        let t = (u - NAVE_U0).rem_euclid(BAY);
+        (2 * t - (BAY - 1), 12)
+    } else {
+        (2 * (u - TRANSEPT_U) + 1, 20)
+    };
+    let r2 = du * du + dv * dv;
+    let ring = |k: i32| (2 * k) * (2 * k);
+    if r2 < ring(big) {
+        return FLOOR_RED;
+    }
+    if r2 < ring(big + 4) {
+        let band =
+            (i64::from(r2).isqrt() as i32 / 2 - big + turn(du, dv) * 16 / 4096).rem_euclid(2);
+        return if band == 0 { FLOOR_GREEN } else { FLOOR_WHITE };
+    }
+    let off = big + big / 2;
+    let corner = d2(du.abs() - 2 * off, dv.abs() - 2 * (off + 6));
+    if corner < i64::from(ring(big / 2)) {
+        return FLOOR_GREEN;
+    }
+    if (u + v).rem_euclid(12) < 3 {
+        FLOOR_RED
+    } else if (u - v).rem_euclid(12) < 2 {
+        FLOOR_GREEN
+    } else {
+        FLOOR_WHITE
+    }
+}
+
+/// The apse's mosaic at bay position `t` and radius `r` (from its centre, along the conch's
+/// underside or the wall's face): a gold ground set in a tessera grid (a red tessera at every
+/// fourth row and column), and in each of the five bays a standing figure, a blue robe from
+/// `r` 14 to 32 under a red halo from 8 to 13.
+fn mosaic(t: i32, r: i32, u: i32, v: i32) -> u8 {
+    let x = (2 * t - (BAY - 1)).abs();
+    if (8..14).contains(&r) && x < 9 {
+        return MOSAIC_RED;
+    }
+    if (14..32).contains(&r) && x < 11 - (r - 14) / 6 {
+        return MOSAIC_BLUE;
+    }
+    if u.rem_euclid(4) == 0 && v.rem_euclid(4) == 0 {
+        MOSAIC_RED
+    } else {
+        GOLD
+    }
+}
+
+/// The conch's mosaic cells, castle-local: per column of the apse inside its wall, the dome's
+/// underside where no rib or boss runs.
+pub fn conch_cells() -> Vec<[i32; 3]> {
+    let mut out = Vec::new();
+    for u in APSE_U..APSE_U + HALF {
+        for v in NAVE_V - HALF..NAVE_V + HALF {
+            let (x, y) = (2 * (u - APSE_U) + 1, 2 * (v - NAVE_V) + 1);
+            let r = i64::from(x * x + y * y).isqrt() as i32 / 2;
+            if r >= HALF {
+                continue;
+            }
+            let th = (1024 - turn(x, y)).rem_euclid(4096);
+            let t = (th * 5).rem_euclid(2048) * BAY / 2048;
+            let (h, rib, boss) = conch(t, r);
+            if !rib && !boss {
+                out.push([u, v, h]);
             }
         }
     }

@@ -1394,19 +1394,10 @@ mod flicker {
             let file = castle::castle_vox_where(8, |t| !t.dungeon());
             let mut table = flythrough::outdoor_materials();
             let base = table.len() as svet_world::MaterialId;
-            let castle_rows = flythrough::castle_materials(&flythrough::cave_materials());
-            for i in castle::STONE..=castle::TORCH {
-                let row = castle_rows.rows()[usize::from(castle::material(i))].clone();
-                assert_eq!(table.push(row), base + svet_world::MaterialId::from(i) - 1);
+            for (row, i) in castle::material_file().rows.into_iter().zip(castle::ROW_INDICES) {
+                assert_eq!(table.push(row), castle::material_from(base, i));
             }
-            let mut map = svet_assets::VoxMap::new();
-            map.set(0, svet_assets::Slot::Skip);
-            for i in castle::STONE..=castle::TORCH {
-                map.set(
-                    i,
-                    svet_assets::Slot::Material(base + svet_world::MaterialId::from(i) - 1),
-                );
-            }
+            let map = castle::above_map_from(base);
             let source = OutdoorSource::new(1);
             let (eye, _) = source.spawn(Spawn::Outside);
             let (ox, oy) = (eye.0[0] + 40, eye.0[1] - 300);
