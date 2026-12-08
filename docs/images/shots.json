@@ -241,12 +241,15 @@
       "cap_bytes": 300000,
       "shows": "The castle's nave under its vault (Audio)",
       "candidates": [
-        ["--castle-shot", "gate"],
-        ["--castle-shot", "nave"],
-        ["--castle-shot", "window"],
-        ["--castle-shot", "nave", "--lamp", "off"],
-        ["--castle-shot", "nave", "--sky", "on", "--sun", "20,120", "--lamp", "off"],
-        ["--castle-shot", "nave", "--sky", "on", "--sun", "20,120", "--lamp", "on"]
+        { "flags": ["--source", "outdoor", "--castle-shot", "nave", "--time", "12:00", "--lamp", "off", "--frames", "301"], "still_at": 300 },
+        { "flags": ["--source", "outdoor", "--castle-shot", "nave", "--time", "08:00", "--lamp", "off", "--frames", "301"], "still_at": 300 },
+        { "flags": ["--source", "outdoor", "--castle-shot", "apse", "--time", "08:00", "--lamp", "off", "--frames", "301"], "still_at": 300 },
+        { "flags": ["--source", "outdoor", "--castle-shot", "approach", "--time", "12:00", "--lamp", "off", "--frames", "301"], "still_at": 300 },
+        { "flags": ["--source", "outdoor", "--castle-shot", "approach", "--time", "08:00", "--lamp", "off", "--frames", "301"], "still_at": 300 },
+        { "flags": ["--source", "outdoor", "--castle-shot", "ward", "--time", "12:00", "--lamp", "off", "--frames", "301"], "still_at": 300 },
+        { "flags": ["--source", "outdoor", "--castle-shot", "skyline", "--time", "18:30", "--lamp", "off", "--frames", "301"], "still_at": 300 },
+        { "flags": ["--source", "outdoor", "--eye", "-760,300,1050,41,-24", "--time", "12:00", "--lamp", "off", "--frames", "301"], "still_at": 300 },
+        ["--castle-shot", "crossing", "--lamp", "off"]
       ],
       "note": "re-shot (--check read 0.634027 against 0.003, stale since Plan 0128); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.004336, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.515398 (the yaw turned 2 degrees, read before the re-shoot); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
     },
