@@ -773,6 +773,15 @@ with the next re-shoot, before a release tag. Long form in the archive.
 picked that day show a black band past the streamed extent. When Plan 0033 merges, the
 orchestrator re-shoots every outdoor entry at the same pose and time, with no new pick, and
 shows the owner the result.
+The castle's picks (Plan 0120's sheet, 2026-12-08; the owner then postponed the pictures to
+here): tile 4, the cypress approach at noon (`--source outdoor --castle-shot approach --time
+12:00 --lamp off --frames 301`, frame 300; the eye world (-416, 980, 556), yaw 0, pitch 14);
+tile 7, the skyline at dusk (`--source outdoor --castle-shot skyline --time 18:30 --lamp off
+--frames 301`, frame 300; (-570, 390, 698), yaw 45, pitch 12); tile 9, the cave castle's
+crossing (`--castle-shot crossing --lamp off --frames 64`, frame 63; (482, 32, 72), yaw 0,
+pitch 75), each `--headless --settled-start --render 1920x1080` at seed 1. Plan 0120's lane
+committed these three as `castle`, `castle-skyline` and `castle-candles` in
+`docs/images/shots.json` and the README (`9fed787c`), the orchestrator's call to keep or drop.
 
 ### Plan 0090 owes a stamp scene and a reading of the key mean's fade-in (2026-11-18)
 
