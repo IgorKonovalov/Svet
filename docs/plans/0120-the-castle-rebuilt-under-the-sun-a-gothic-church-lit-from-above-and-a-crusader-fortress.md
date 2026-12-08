@@ -507,6 +507,7 @@ readings log.
 - Phase 6: `no_fortress_voxel_floats` is a six-way voxel flood from the box's bottom over the fortress's voxels and the fill, as Phase 3's church test, not `find_unsupported` (coarse cells). The bars' tests read the parts through `castle::indices_in`, a new public function (the parts evaluated over a box, no file). `every_hills_shot_has_room_around_its_eye` added; the cave's soak test reads the hall's shots only.
 - Phase 6: `castle_outdoor_vector`'s chunks are around the outer gate's threshold (`castle::OUTER[0]`), not `castle::GATE`.
 - Phase 6: files outside the list: `apps/castle/Cargo.toml` (`svet-sim` as a dev-dependency), `src/hall.rs`, `palette.rs`, `assets/materials.txt`; `apps/flythrough/src/structures/mod.rs`, `scene.rs`, `setup.rs`, `run/keys.rs`, `cli/parse.rs`, `tests/materials.rs`.
+- Phase 7 (taken on the recommendation, the orchestrator, 2026-12-08): the hills site's flat cut, with cliffs up to 9.8 m at the clear box's edges, is judged on screen in the window (the ward and the ramp runs); the apse reading dark at noon (auto exposure -4.55 EV, set by the glass in view) is judged in the window (the noon church runs), coloured light from the glass staying a followup.
 
 ### Close triggers
 
