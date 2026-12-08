@@ -121,6 +121,10 @@ pub(crate) struct Run {
     /// Whether the frame draws the far field as last set: the menu's entry changes
     /// `modes.far`, and the run sets the frame's when they differ.
     pub(crate) far_applied: bool,
+    /// The levels' starts and the far limit the frame holds as last set (`run::far`'s
+    /// `Run::live_switch`): the footprint switch's, which follows the menu's entry and the
+    /// internal frame's height.
+    pub(crate) far_switch: [f32; 4],
     /// `--far-read`'s running sums.
     #[cfg(feature = "far-read")]
     pub(crate) far_reading: far_read::FarReading,

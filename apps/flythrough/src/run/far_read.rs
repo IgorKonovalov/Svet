@@ -3,7 +3,6 @@
 //! region and the rest's picture, the steps and fragments of the far pixels, and the seam.
 
 use super::Run;
-use super::far::{far_levels, switch_t};
 use crate::cli::flags::Parsing;
 use crate::cli::table::Flag;
 use svet_app::Gpu;
@@ -265,8 +264,7 @@ impl Run {
                     })
                     .collect();
                 if frame == from {
-                    let switch =
-                        switch_t(self.args.residency.r_full, far_levels(self.args.profile));
+                    let switch = self.far_switch;
                     r.mask = frame_mask(f, gpu, &records, &switch);
                 }
                 if let Some((prev, _)) = &r.last {
@@ -333,7 +331,7 @@ impl Run {
                 r.done = frame >= last;
             }
             FarRead::Motion(from, arm) => {
-                let s = switch_t(self.args.residency.r_full, far_levels(self.args.profile))[0];
+                let s = self.far_switch[0];
                 r.motion.step(
                     f,
                     gpu,

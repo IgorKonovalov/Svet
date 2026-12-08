@@ -9,7 +9,6 @@
 //! The first and last frames go to [`FILES`] as PNGs, the leaks painted magenta on a copy.
 
 use super::Run;
-use super::far::{far_levels, switch_t};
 use super::far_read::{linear_luminance, region};
 use svet_app::Gpu;
 
@@ -134,7 +133,7 @@ impl Run {
         let far = svet_render::debug::read_r32i(device, queue, far);
         let display = f.read_rgba8();
         let [internal, output] = [f.internal_size(), f.output_size()];
-        let s = switch_t(self.args.residency.r_full, far_levels(self.args.profile))[0];
+        let s = self.far_switch[0];
         let eye = self.fly.camera.position.to_array();
 
         // The leaks, on the internal pixels.

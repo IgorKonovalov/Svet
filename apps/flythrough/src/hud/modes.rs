@@ -473,7 +473,14 @@ impl Modes {
                     out.push_str("off");
                 }
                 if let Some(far) = &self.far {
-                    let _ = write!(out, ", far field {}", if far.on { "on" } else { "off" });
+                    let _ = write!(out, ", far field {}, ", if far.on { "on" } else { "off" });
+                    write_far_footprint(out, self.look.far_footprint);
+                }
+                // The far sun step while the far field is placed, and off its default always.
+                if self.far.is_some()
+                    || self.look.far_sun_step != svet_render::settings::FarSunStep::Key
+                {
+                    let _ = write!(out, ", far sun step {}", self.look.far_sun_step.name());
                 }
                 let _ = write!(out, ", view {}, ", self.look.view.name());
                 self.bloom.write_words(out);
@@ -1016,6 +1023,18 @@ impl Modes {
         self.write_line(out);
         wrap_from(out, from);
         true
+    }
+}
+
+/// Appends the footprint switch in words (`LookSettings::far_footprint`): `far footprint off`,
+/// `far footprint 1 px`, `far footprint 2 px`.
+pub fn write_far_footprint(out: &mut String, f: svet_render::settings::FarFootprint) {
+    out.push_str("far footprint ");
+    match f.px() {
+        Some(p) => {
+            let _ = write!(out, "{p} px");
+        }
+        None => out.push_str("off"),
     }
 }
 
