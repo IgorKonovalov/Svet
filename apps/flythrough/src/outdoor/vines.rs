@@ -289,12 +289,12 @@ impl Decoration for Vines {
 }
 
 /// The free-standing growth for the scatter (ADR-0091) to place, not placed here: a clump
-/// ([`blob`] of radii (6, 6, 4), roughness 48, [`LEAF_2`]) and a patch ([`sprinkle`] of 24 over
+/// ([`blob`] of radii (6, 6, 4), roughness 0, [`LEAF_2`]) and a patch ([`sprinkle`] of 24 over
 /// 12 by 12, [`LEAF_3`]; the outdoor rows have no flower row yet), seeded by `seed`.
 pub fn items(seed: u64) -> [Arc<Prefab>; 2] {
     let s = mix64(seed ^ ITEM_SALT);
     [
-        Arc::new(blob(s, [6, 6, 4], 48, LEAF_2)),
+        Arc::new(blob(s, [6, 6, 4], 0, LEAF_2)),
         Arc::new(sprinkle(s ^ 1, [12, 12], 24, LEAF_3)),
     ]
 }

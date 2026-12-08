@@ -379,7 +379,9 @@ fn forest_vector() {
 /// densities, species mixes, ground lists and family remaps): the hash of each of the 2 x 2 x 1
 /// near chunks over the ground at the `grove` and `edge` spawns, of the level-1 clip chunk
 /// holding each spawn's ground, and the first giant item's prefab id. The constants were
-/// blessed on Linux; a mismatch on either CI arm is a defect in an integer path.
+/// blessed on Linux and re-pinned for the ground clump at roughness 0 (Plan 0115 Phase 4's
+/// pick: the grove's level-1 clip chunk and the edge's second near chunk); a mismatch on either
+/// CI arm is a defect in an integer path.
 #[test]
 fn biomes_vector() {
     use flythrough::outdoor::{OutdoorSource, Spawn};
@@ -424,9 +426,9 @@ const BIOMES_VECTOR: [u64; 11] = [
     0xd406_59c9_616f_e2b7,
     0xe57e_d514_076f_9345,
     0x9990_9f04_d236_f0b2,
-    0xa704_5020_c601_b487,
+    0xa142_b6e9_e5a1_7eee,
     0x93f4_9382_8270_5e51,
-    0x7e59_491b_0d27_968c,
+    0xd503_c2aa_d4bd_85ee,
     0xed00_37d0_06ff_2ff6,
     0xed3a_a130_0615_aee8,
     0x30db_8fd3_e95d_e429,
