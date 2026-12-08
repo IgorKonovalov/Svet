@@ -1,7 +1,8 @@
-//! The README quotes the minimal window example: the `rust` fence after the README's marker
-//! line is the span between the example's `readme:` marker comments, byte for byte, so the two
-//! cannot drift. The fence is `rust ignore`: `svet-world` compiles the README's fences as its
-//! doctests, and this one is not a whole program; GitHub reads the first word only.
+//! The README quotes the minimal window example's frame: the `rust` fence after the README's
+//! marker line is the span between the example's `readme:` marker comments, less the `impl`
+//! block's indent, so the two cannot drift. The fence is `rust ignore`: `svet-world` compiles
+//! the README's fences as its doctests, and this one is not a whole program; GitHub reads the
+//! first word only.
 
 const README: &str = include_str!("../../../README.md");
 const EXAMPLE: &str = include_str!("../examples/minimal_window.rs");
@@ -11,7 +12,10 @@ const README_MARKER: &str =
     "<!-- quoted from crates/svet-app/examples/minimal_window.rs, between its readme markers -->";
 
 /// The README's fence holds at most this many lines.
-const MAX_FENCE_LINES: usize = 31;
+const MAX_FENCE_LINES: usize = 12;
+
+/// The `impl` block's indent, which the README's fence drops.
+const INDENT: &str = "    ";
 
 /// The text between `begin` and `end` lines of `src`, each found once.
 fn between<'a>(src: &'a str, begin: &str, end: &str) -> &'a str {
@@ -25,7 +29,10 @@ fn between<'a>(src: &'a str, begin: &str, end: &str) -> &'a str {
 
 #[test]
 fn the_readme_fence_is_the_examples_marked_span() {
-    let span = between(EXAMPLE, "// readme:begin\n", "// readme:end\n");
+    let span: String = between(EXAMPLE, "    // readme:begin\n", "    // readme:end\n")
+        .lines()
+        .map(|l| format!("{}\n", l.strip_prefix(INDENT).expect("an indented line")))
+        .collect();
     let fence = between(
         README,
         &format!("{README_MARKER}\n```rust ignore\n"),
