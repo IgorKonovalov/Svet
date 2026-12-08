@@ -35,7 +35,7 @@ pub const SHOWCASE_ROWS: [&str; 7] = [
 ];
 /// The castle's rows after the cave's, in its palette's order ([`with_castle_rows`] joins them
 /// to the file's).
-pub const CASTLE_ROWS: [&str; 7] = crate::castle::ROW_NAMES;
+pub const CASTLE_ROWS: [&str; crate::castle::ROW_NAMES.len()] = crate::castle::ROW_NAMES;
 /// The outdoor hills' rows after the cave's (`crate::outdoor`'s ids).
 pub const OUTDOOR_ROWS: [&str; 30] = [
     "grass",

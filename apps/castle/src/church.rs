@@ -10,8 +10,8 @@
 //! from that place's section. Distances across an axis are folded (`a`, `b`: 0 at the two
 //! voxels either side of the axis) and doubled where a shape must be symmetric about it.
 
-use crate::parts::{Part, Stage, d2, merlon, oct, pointed_arch, torch, turn};
-use crate::{GLASS, SLATE, STONE, TRIM, WOOD};
+use crate::parts::{Part, Stage, d2, merlon, oct, pointed_arch, turn};
+use crate::{CANDLE, GLASS, GLASS_AMBER, GLASS_RED, GLASSES, IRON, SLATE, STONE, TRIM, WOOD};
 
 /// The church's long axis: the central vessel's interior is `v` 260..340.
 pub(crate) const NAVE_V: i32 = 300;
@@ -174,7 +174,8 @@ pub fn vault_underside(u: i32, v: i32) -> i32 {
 
 /// A lancet of two lights at bay position `t` (centred in the bay), `h` over its sill,
 /// `half` wide and `height` tall, in a wall at `depth` from its inner face: the trim mullion
-/// on the centre line, glass in the outer two voxels, air between; stone around the opening.
+/// on the centre line, stained glass ([`stained`]) in the outer two voxels, air between; stone
+/// around the opening.
 fn lancet(t: i32, h: i32, depth: i32, half: i32, height: i32) -> Cell {
     let d = t - BAY / 2;
     if !pointed_arch(d, h, half, height) {
@@ -183,9 +184,41 @@ fn lancet(t: i32, h: i32, depth: i32, half: i32, height: i32) -> Cell {
     if d == -1 || d == 0 {
         Some((TRIM, Stage::Glass))
     } else if depth >= WALL - 2 {
-        Some((GLASS, Stage::Glass))
+        Some((stained(d, h, half, height), Stage::Glass))
     } else {
         AIR
+    }
+}
+
+/// The stained glass of a two-light lancet at `d` across its centre line and `h` over its sill
+/// (`half` wide, `height` tall): a red border 2 voxels deep round the opening; in each light a
+/// column of round medallions 18 voxels apart, each in one of the six hues by its place, inside
+/// an amber ring; and between them a ground of blue and red diamonds 8 voxels across.
+pub(crate) fn stained(d: i32, h: i32, half: i32, height: i32) -> u8 {
+    if !pointed_arch(d, h - 2, half - 2, height - 4) {
+        return GLASS_RED;
+    }
+    // Doubled offsets from the light's centre line and from the medallion's centre.
+    let x = if d >= 0 {
+        2 * d + 1 - half
+    } else {
+        2 * d + 1 + half
+    };
+    let k = (h - 4).div_euclid(18);
+    let y = 2 * (h - 4).rem_euclid(18) + 1 - 18;
+    let r = 2 * (half / 2 - 1);
+    let r2 = x * x + y * y;
+    if r2 < r * r {
+        let side = if d >= 0 { 3 } else { 0 };
+        return GLASSES[(k + side + height).rem_euclid(6) as usize];
+    }
+    if r2 < (r + 2) * (r + 2) {
+        return GLASS_AMBER;
+    }
+    if ((d + h).rem_euclid(8) < 4) == ((d - h).rem_euclid(8) < 4) {
+        GLASS
+    } else {
+        GLASS_RED
     }
 }
 
@@ -298,10 +331,23 @@ fn rose(d: i32, h: i32, r: i32, outer: bool) -> Cell {
     Some(if tracery {
         (TRIM, Stage::Glass)
     } else if outer {
-        (GLASS, Stage::Glass)
+        (rose_glass(x, y, r2 >= ring(19)), Stage::Glass)
     } else {
         (0, Stage::Walls)
     })
+}
+
+/// The rose's glass at doubled offsets `(x, y)` from its centre: by the sixteenth of a turn it
+/// lies in, the inner ring alternating blue and red, the outer ring through the six hues.
+fn rose_glass(x: i32, y: i32, outer: bool) -> u8 {
+    let sector = turn(x, y) * 16 / 4096;
+    if outer {
+        GLASSES[(sector / 2 + 2).rem_euclid(6) as usize]
+    } else if sector % 2 == 0 {
+        GLASS
+    } else {
+        GLASS_RED
+    }
 }
 
 /// A transept arm's column at signed `du` (folded `b`) from the transept's axis and folded
@@ -344,17 +390,11 @@ fn transept(du: i32, b: i32, a: i32, w: i32) -> Cell {
 }
 
 /// The lantern over the crossing at signed `(du, dv)` (folded `(b, a)`): four crossing arches
-/// on corner piers, the tower's walls with two lancets a face from 34 m, a flat stone roof at
+/// on corner piers, the tower's walls with two open lancets a face from 34 m (the light from
+/// above comes in unglazed), a flat stone roof at
 /// 40 m with an oculus open to the sky, a parapet of merlons and a pinnacle on each corner.
 fn lantern(du: i32, dv: i32, b: i32, a: i32, w: i32) -> Cell {
     let towers = |i: u8| Some((i, Stage::Towers));
-    let glass = |outer: bool| {
-        if outer {
-            Some((GLASS, Stage::Glass))
-        } else {
-            AIR
-        }
-    };
     let interior = b < T_HALF && a < HALF;
     if w >= LANTERN_TOP {
         if w < LANTERN_TOP + 6 {
@@ -380,14 +420,14 @@ fn lantern(du: i32, dv: i32, b: i32, a: i32, w: i32) -> Cell {
             return AIR;
         }
         if lights(dv, w - 340) {
-            return glass(b >= T_HALF + WALL - 2);
+            return AIR;
         }
     } else if a >= HALF && b < T_HALF {
         if pointed_arch(du, w, T_HALF, 250) {
             return AIR;
         }
         if lights(du, w - 340) {
-            return glass(a >= HALF + WALL - 2);
+            return AIR;
         }
     }
     towers(STONE)
@@ -476,10 +516,13 @@ fn church(u: i32, v: i32, w: i32) -> Cell {
 }
 
 /// The church's parts: the church's rule over its box, the west portal's two wooden leaves
-/// standing open outward, and a torch in each aisle bay against the outer wall.
+/// standing open outward, a candle stand in each aisle bay, and the altar with its candles.
 pub(crate) fn church_parts() -> Vec<Part> {
     let mut p = vec![Part::staged(
-        &[STONE, TRIM, SLATE, GLASS],
+        &[
+            STONE, TRIM, SLATE, GLASSES[0], GLASSES[1], GLASSES[2], GLASSES[3], GLASSES[4],
+            GLASSES[5],
+        ],
         CHURCH_LO,
         CHURCH_HI,
         church,
@@ -492,10 +535,181 @@ pub(crate) fn church_parts() -> Vec<Part> {
             WOOD,
         ));
     }
+    // A candle stand in each aisle bay against the outer wall: an iron shaft to 1 m and a
+    // 2 x 2 x 3 candle on it.
     for k in 0..4 {
         let u = NAVE_U0 + BAY / 2 + BAY * k - 1;
-        p.push(torch([u, NAVE_V - AISLE_OUT, 40]));
-        p.push(torch([u, NAVE_V + AISLE_OUT - 2, 40]));
+        for v in [NAVE_V - AISLE_OUT, NAVE_V + AISLE_OUT - 2] {
+            p.push(Part::fill(
+                Stage::Fittings,
+                [u, v, 0],
+                [u + 2, v + 2, 10],
+                IRON,
+            ));
+            p.push(Part::fill(
+                Stage::Fittings,
+                [u, v, 10],
+                [u + 2, v + 2, 13],
+                CANDLE,
+            ));
+        }
+    }
+    // The altar under the apse's dome, 2 x 3 m and 1 m tall, with five candles along it.
+    let (au, av) = (APSE_U + 10, NAVE_V - 15);
+    p.push(Part::fill(
+        Stage::Fittings,
+        [au, av, 0],
+        [au + 20, av + 30, 10],
+        STONE,
+    ));
+    for k in 0..5 {
+        let v = av + 3 + 6 * k;
+        p.push(Part::fill(
+            Stage::Fittings,
+            [au + 10, v, 10],
+            [au + 11, v + 1, 14],
+            CANDLE,
+        ));
     }
     p
+}
+
+/// A cell of a window opening and what fills it: glass (a glass row or trim tracery) or open
+/// air (the lantern's lights and the oculus).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pane {
+    Glass,
+    Open,
+}
+
+/// Every cell of every window opening of the church, castle-local, from the openings' shapes
+/// alone: the glass plane (a wall's outer two voxels) of each lancet, rose and the apse's and
+/// ambulatory's lancets, and the full depth of the lantern's lights and its oculus.
+pub fn window_cells() -> Vec<([i32; 3], Pane)> {
+    let mut out = Vec::new();
+    let mut both = |u: i32, a: i32, w: i32, pane: Pane| {
+        for v in [NAVE_V + a, NAVE_V - 1 - a] {
+            out.push(([u, v, w], pane));
+        }
+    };
+    let [cle, cle_top] = CLERESTORY;
+    let bays = (NAVE_U0..CROSS_U0).chain(CROSS_U1..APSE_U);
+    for u in bays {
+        let t = if u < CROSS_U0 {
+            u - NAVE_U0
+        } else {
+            u - CROSS_U1
+        }
+        .rem_euclid(BAY);
+        for depth in WALL - 2..WALL {
+            for w in cle..cle_top {
+                if pointed_arch(t - BAY / 2, w - cle, 12, cle_top - cle) {
+                    both(u, HALF + depth, w, Pane::Glass);
+                }
+            }
+            for w in 20..80 {
+                if pointed_arch(t - BAY / 2, w - 20, 8, 60) {
+                    both(u, AISLE_OUT + depth, w, Pane::Glass);
+                }
+            }
+        }
+    }
+    // The transept's clerestory lancets, its side walls' outer two voxels.
+    for b in T_HALF + WALL - 2..T_HALF + WALL {
+        for u in [TRANSEPT_U + b, TRANSEPT_U - 1 - b] {
+            for a in HALF + WALL..ARM_END {
+                let t = (a - (HALF + WALL)).rem_euclid(BAY);
+                for w in cle..cle_top {
+                    if pointed_arch(t - BAY / 2, w - cle, 12, cle_top - cle) {
+                        both(u, a, w, Pane::Glass);
+                    }
+                }
+            }
+        }
+    }
+    // The roses: the west front's outer two voxels and the transept ends'.
+    for u in WEST..WEST + 2 {
+        for dv in -32..32 {
+            for w in ROSE_W - 32..ROSE_W + 32 {
+                if rose(dv, w - ROSE_W, 32, true).is_some() {
+                    out.push(([u, NAVE_V + dv, w], Pane::Glass));
+                }
+            }
+        }
+        // The west ends of the aisles.
+        for a in HALF + WALL..OUTER {
+            for w in 30..90 {
+                if pointed_arch(a - (HALF + WALL + AISLE_OUT) / 2, w - 30, 8, 60) {
+                    for v in [NAVE_V + a, NAVE_V - 1 - a] {
+                        out.push(([u, v, w], Pane::Glass));
+                    }
+                }
+            }
+        }
+    }
+    for a in ARM_END + WALL - 2..ARM_END + WALL {
+        for du in -28..28 {
+            for w in TRANSEPT_ROSE_W - 28..TRANSEPT_ROSE_W + 28 {
+                if rose(du, w - TRANSEPT_ROSE_W, 28, true).is_some() {
+                    for v in [NAVE_V + a, NAVE_V - 1 - a] {
+                        out.push(([TRANSEPT_U + du, v, w], Pane::Glass));
+                    }
+                }
+            }
+        }
+    }
+    // The apse's and the ambulatory's lancets, by the bay position the apse's rule reads.
+    for u in APSE_U..APSE_U + OUTER {
+        for v in NAVE_V - OUTER..NAVE_V + OUTER {
+            let (x, y) = (2 * (u - APSE_U) + 1, 2 * (v - NAVE_V) + 1);
+            let r = i64::from(x * x + y * y).isqrt() as i32 / 2;
+            let th = (1024 - turn(x, y)).rem_euclid(4096);
+            let t = (th * 5).rem_euclid(2048) * BAY / 2048;
+            for w in 0..cle_top {
+                let glass = if (HALF + WALL - 2..HALF + WALL).contains(&r) {
+                    (cle..cle_top).contains(&w)
+                        && pointed_arch(t - BAY / 2, w - cle, 12, cle_top - cle)
+                } else if (OUTER - 2..OUTER).contains(&r) {
+                    pointed_arch(t - BAY / 2, w - 20, 8, 60)
+                } else {
+                    false
+                };
+                if glass {
+                    out.push(([u, v, w], Pane::Glass));
+                }
+            }
+        }
+    }
+    // The lantern's lights, through the wall, and the oculus.
+    for w in 340..390 {
+        for d in -40..40 {
+            let light =
+                pointed_arch(d + 16, w - 340, 8, 50) || pointed_arch(d - 16, w - 340, 8, 50);
+            if !light {
+                continue;
+            }
+            for depth in 0..WALL {
+                if (-HALF..HALF).contains(&d) {
+                    for u in [TRANSEPT_U + T_HALF + depth, TRANSEPT_U - 1 - T_HALF - depth] {
+                        out.push(([u, NAVE_V + d, w], Pane::Open));
+                    }
+                }
+                if (-T_HALF..T_HALF).contains(&d) {
+                    for v in [NAVE_V + HALF + depth, NAVE_V - 1 - HALF - depth] {
+                        out.push(([TRANSEPT_U + d, v, w], Pane::Open));
+                    }
+                }
+            }
+        }
+    }
+    for w in LANTERN_TOP..LANTERN_TOP + 6 {
+        for dv in -OCULUS..OCULUS {
+            for du in -OCULUS..OCULUS {
+                if d2(2 * du + 1, 2 * dv + 1) < i64::from(2 * OCULUS).pow(2) {
+                    out.push(([TRANSEPT_U + du, NAVE_V + dv, w], Pane::Open));
+                }
+            }
+        }
+    }
+    out
 }

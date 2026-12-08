@@ -1,7 +1,7 @@
 //! `--castle`: the generated castle goes through the `.vox` writer, the parser, the palette
 //! map and `StampedSource` over the hall, and the world it makes holds the castle's parts.
 
-use flythrough::castle::{self, GLASS, IRON, ORIGIN, STONE, TORCH, TRIM};
+use flythrough::castle::{self, IRON, ORIGIN, STONE, TORCH, TRIM};
 use flythrough::cave::{HallSource, ROCK};
 use svet_world::{
     AIR, ChunkCoord, MaterialId, StampedSource, VoxelCoord, WorldSource, layout::BRICK_VOXELS,
@@ -9,7 +9,7 @@ use svet_world::{
 };
 
 /// The castle's models: one per stage of each tile that holds a voxel of it.
-const PLACEMENTS: usize = 67;
+const PLACEMENTS: usize = 65;
 
 /// The castle's source the way `--castle` builds it: generated, encoded, parsed, mapped.
 fn source(file: &svet_assets::VoxFile) -> StampedSource<HallSource> {
@@ -233,7 +233,11 @@ fn the_whole_castle_holds_its_parts() {
         "a transverse rib's crown over the nave's axis"
     );
     assert_eq!(probe([190, 300, rib - 1]), AIR, "under the rib");
-    assert_eq!(probe([142, 310, 178]), m(GLASS), "the west rose's glass");
+    assert_eq!(
+        probe([142, 310, 178]),
+        m(castle::GLASS_RED),
+        "the west rose's inner ring, an odd sixteenth: red"
+    );
     assert_eq!(probe([350, 300, 404]), AIR, "the lantern's oculus");
     assert_eq!(
         probe([350, 270, 404]),

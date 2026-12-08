@@ -445,8 +445,8 @@ readings log.
 |---|---|---|---|
 | 1: the castle on the hills | dev | done; deviations in Notes | `0c240f5d` |
 | 2: the crate, the palette, the stages | dev | done; deviations in Notes | `94f1725b` (the move), then `1e046475` |
-| 3: the church | dev | done; deviations in Notes | committed with this row |
-| 4: light from above | dev | not started | |
+| 3: the church | dev | done; deviations in Notes | `48659700` |
+| 4: light from above | dev | done; deviations in Notes | committed with this row |
 | 5: the mosaic and the floor | dev | not started | |
 | 6: the fortress, on the hills only | dev | not started | |
 | 7: the owner's window | human | not started | |
@@ -483,6 +483,13 @@ readings log.
 - Phase 3: `the_elevation_has_three_storeys` is named `the_elevation_has_three_stories` (`check-spelling.mjs`).
 - Phase 3: new shots `crossing`, `apse`, `aisle`, `exterior` (beside `gate`, `nave`, `window`, `dungeon`); `nave` and `window` moved to the new church.
 - Phase 3: files outside the list: `apps/castle/src/lib.rs` (the box, `NAVE_CENTER` (230, 300), the church's constants), `apps/flythrough/src/cli/flags.rs` and `cli/mod.rs` (the shot list), `docs/flythrough.md`, `apps/flythrough/src/path.rs` (the castle path's nave and window legs moved to the new church: it met the apse and the transept), `src/run/tests.rs` (the shot cycle), `src/run/structure_tests.rs` (the ghost's box [60, 60, 54], `aim_corner([600, 600, 540])`), `tests/castle.rs` (the box's 550, the probes, 67 placements), `tests/determinism.rs` (`castle_vector`'s extent to `z` 7 and its re-pin), `examples/castle_gen.rs` (the same extent).
+- Phase 3: its build and stills readings were taken after its commit and land in the readings log with Phase 4's commit.
+- Phase 4: the glass rows are opaque emitters, decided by reading `hit.wgsl` (the translucent walk adds no emission), not by a one-pane rig still. The lantern's lights are open, not glazed; the oculus is open.
+- Phase 4: the six hues are six rows, `castle glass` (blue, kept by name) and `castle glass red`, `amber`, `green`, `violet`, `azure`, plus `castle candle`, at palette indices 10 to 15 (8 and 9 stay the dungeon's air and the plinth); `castle::ROW_INDICES` gives each row's index. The fly-through's castle table is now read from the castle's file (`scene::with_castle_rows`), not built in code beside it.
+- Phase 4: the stained glass is one rule for every lancet (`church::stained`: a red border, medallions in the six hues inside amber rings, a blue and red diamond ground); the roses by sixteenths of a turn. The medallions' hues repeat bay to bay (no per-window seed).
+- Phase 4: the aisle torches became candle stands (iron shafts with a 2 x 2 x 3 candle); an altar with five candles stands in the apse.
+- Phase 4: `every_window_cell_is_glass_or_tracery` reads `castle::window_cells`, the openings listed from their shapes, a new public function of the castle crate (with `castle::Pane`).
+- Phase 4: files outside the list: `apps/castle/src/palette.rs`, `lib.rs`; `apps/flythrough/src/materials.rs` (`CASTLE_ROWS`' length), `scene.rs`, `structures/library.rs` (`castle_map` by `ROW_INDICES`); `tests/castle.rs` (65 placements, the rose probe red), `tests/determinism.rs`, `tests/materials.rs` (the running table's 21 rows); `crates/svet-assets/tests/materials.rs` (the castle glass row read back opaque and emitting).
 
 ### Close triggers
 

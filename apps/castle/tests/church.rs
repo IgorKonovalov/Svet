@@ -1,6 +1,7 @@
-//! The church's structure (Plan 0120 Phase 3), read from the written tiles.
+//! The church's structure (Plan 0120 Phase 3) and its glass (Phase 4), read from the written
+//! tiles and the castle's material file.
 
-use castle::{EXPLICIT_AIR, STONE, TRIM, Tile};
+use castle::{EXPLICIT_AIR, GLASSES, Pane, STONE, TRIM, Tile};
 
 /// The castle-local indices of the tiles that meet a box, unstaged: a dense copy per tile.
 struct Local {
@@ -180,4 +181,69 @@ fn no_church_voxel_floats() {
         floating.is_empty(),
         "floating church voxels, the first: {floating:?}"
     );
+}
+
+/// Phase 4 done-when 1: every cell of every window opening (`castle::window_cells`, from the
+/// openings' shapes) is a glass row or trim tracery, or air in the lantern's lights and the
+/// oculus; and every one of the six hues is in some window.
+#[test]
+fn every_window_cell_is_glass_or_tracery() {
+    let local = Local::build(castle::CHURCH_LO, castle::CHURCH_HI);
+    let cells = castle::window_cells();
+    let mut hues = [0u64; 6];
+    let mut open = 0;
+    for &(p, pane) in &cells {
+        let i = local.at(p);
+        match pane {
+            Pane::Glass => {
+                let hue = GLASSES.iter().position(|&g| g == i);
+                assert!(hue.is_some() || i == TRIM, "{p:?}: index {i}");
+                if let Some(h) = hue {
+                    hues[h] += 1;
+                }
+            }
+            Pane::Open => {
+                assert_eq!(i, 0, "{p:?} in the lantern");
+                open += 1;
+            }
+        }
+    }
+    println!(
+        "{} window cells, {open} open; glass by hue {hues:?}",
+        cells.len()
+    );
+    assert!(hues.iter().all(|&n| n > 0), "a hue in no window: {hues:?}");
+    assert!(open > 0);
+}
+
+/// Phase 4 done-when 2: the six glass rows emit (each channel at least zero, one above) and
+/// their chromaticities are pairwise distinct: the index of the largest channel and the ratio
+/// of the other two (the first in r, g, b order over the second), in 256ths. Opaque: the
+/// composite adds no emission for a translucent voxel.
+#[test]
+fn the_glass_rows_emit_in_six_hues() {
+    let file = castle::material_file();
+    let mut seen: Vec<(usize, i64)> = Vec::new();
+    for i in GLASSES {
+        let name = castle::row_name(i).expect("a glass row");
+        let (_, m) = file.row(name).expect("the row is in the file");
+        assert!(
+            m.emission.iter().all(|&c| c >= 0.0) && m.emission.iter().any(|&c| c > 0.0),
+            "{name}: {:?}",
+            m.emission
+        );
+        assert!(
+            !m.flags.contains(svet_world::MaterialFlags::TRANSLUCENT),
+            "{name}"
+        );
+        let e = m.emission.map(|c| (c * 256.0).round() as i64);
+        let top = (0..3).max_by_key(|&k| e[k]).expect("three channels");
+        let rest: Vec<i64> = (0..3).filter(|&k| k != top).map(|k| e[k]).collect();
+        let ratio = rest[0] * 256 / rest[1].max(1);
+        assert!(
+            !seen.contains(&(top, ratio)),
+            "{name} repeats a hue: {top}, {ratio}"
+        );
+        seen.push((top, ratio));
+    }
 }

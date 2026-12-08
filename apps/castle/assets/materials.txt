@@ -1,5 +1,5 @@
 # The castle's material table (Plan 0120, ADR-0065), in the .rig line grammar. One row per
-# palette index the castle writes, in palette order: castle::ROW_NAMES names them, and
+# palette index the castle writes: castle::ROW_NAMES names them in this order, and
 # castle::row_of maps each index to one (the plinth takes the stone's). A table takes these
 # rows by name after its own rows; the fly-through adds them to its material file's rows
 # where that file has none of the name.
@@ -14,10 +14,30 @@ material castle wood
 material castle iron
   albedo 0.18 0.18 0.2
   roughness 0.5
+# The stained glass: six opaque emitting rows (Plan 0120 Phase 4: the composite adds no
+# emission for a translucent voxel, only its reflected light and its transmittance), each
+# glowing in its own hue.
 material castle glass
-  albedo 0.25 0.35 0.85
-  flags translucent
-  opacity 0.6
+  albedo 0.2 0.3 0.85
+  emission 0.35 0.55 1.8
 material castle torch
   albedo 1.0 0.7 0.3
   emission 3.0 1.7 0.6
+material castle glass red
+  albedo 0.8 0.12 0.1
+  emission 1.8 0.2 0.15
+material castle glass amber
+  albedo 0.9 0.6 0.15
+  emission 1.8 1.1 0.25
+material castle glass green
+  albedo 0.15 0.65 0.25
+  emission 0.3 1.5 0.45
+material castle glass violet
+  albedo 0.5 0.2 0.8
+  emission 1.0 0.35 1.7
+material castle glass azure
+  albedo 0.2 0.7 0.85
+  emission 0.35 1.3 1.7
+material castle candle
+  albedo 1.0 0.85 0.5
+  emission 2.5 1.6 0.6

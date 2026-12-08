@@ -13,6 +13,7 @@ pub const TRIM: u8 = 2;
 pub const SLATE: u8 = 3;
 pub const WOOD: u8 = 4;
 pub const IRON: u8 = 5;
+/// The blue of the stained glass, the first of [`GLASSES`].
 pub const GLASS: u8 = 6;
 pub const TORCH: u8 = 7;
 /// Air written explicitly: the dungeon's rooms, carved out of the plinth.
@@ -20,6 +21,24 @@ pub const EXPLICIT_AIR: u8 = 8;
 /// The plinth: every voxel of the footprint below the floor that no other part claims. Castle
 /// stone where the site has no rock of its own ([`Site::plinth`]), else left to the ground.
 pub const PLINTH: u8 = 9;
+/// The stained glass's other hues: ruby, amber, green, violet and azure.
+pub const GLASS_RED: u8 = 10;
+pub const GLASS_AMBER: u8 = 11;
+pub const GLASS_GREEN: u8 = 12;
+pub const GLASS_VIOLET: u8 = 13;
+pub const GLASS_AZURE: u8 = 14;
+/// A candle's flame.
+pub const CANDLE: u8 = 15;
+/// The six glass hues, each an emitting row (Plan 0120 Phase 4: the composite lights no
+/// translucent emitter, so the glass is opaque and glows).
+pub const GLASSES: [u8; 6] = [
+    GLASS,
+    GLASS_RED,
+    GLASS_AMBER,
+    GLASS_GREEN,
+    GLASS_VIOLET,
+    GLASS_AZURE,
+];
 
 /// The castle's material file, in the `.rig` line grammar: one row per name of [`ROW_NAMES`],
 /// in its order. A table takes the rows by name after its own (the castle's ids are found
@@ -31,8 +50,9 @@ pub fn material_file() -> MaterialFile {
     MaterialFile::parse(MATERIALS).unwrap_or_else(|e| panic!("castle materials: {e}"))
 }
 
-/// The castle's rows in a material table, in palette order from [`STONE`].
-pub const ROW_NAMES: [&str; 7] = [
+/// The castle's rows in a material table, in their file's order; [`ROW_INDICES`] gives each
+/// one's palette index.
+pub const ROW_NAMES: [&str; 13] = [
     "castle stone",
     "castle trim",
     "castle slate",
@@ -40,19 +60,31 @@ pub const ROW_NAMES: [&str; 7] = [
     "castle iron",
     "castle glass",
     "castle torch",
+    "castle glass red",
+    "castle glass amber",
+    "castle glass green",
+    "castle glass violet",
+    "castle glass azure",
+    "castle candle",
 ];
 
+/// The palette index of each of [`ROW_NAMES`], in its order: [`STONE`] to [`TORCH`], then
+/// [`GLASS_RED`] to [`CANDLE`] (8 and 9 are the dungeon's air and the plinth, which have no
+/// row of their own).
+pub const ROW_INDICES: [u8; 13] = [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15];
+
 /// The material ids the castle's rows take, appended to the cave's table by
-/// `flythrough::castle_materials`: palette index `i` in `1..=7` maps to `MATERIAL_BASE + i - 1`.
+/// `flythrough::castle_materials`: the row [`row_of`] palette index `i` is `MATERIAL_BASE` on.
 pub const MATERIAL_BASE: MaterialId = 5;
 
 /// The row palette index `i` takes, as its place in [`ROW_NAMES`]: [`STONE`] to [`TORCH`]
-/// their own, [`PLINTH`] the stone's; `None` for air (0), [`EXPLICIT_AIR`] and any index the
-/// castle does not write.
+/// and [`GLASS_RED`] to [`CANDLE`] their own, [`PLINTH`] the stone's; `None` for air (0),
+/// [`EXPLICIT_AIR`] and any index the castle does not write.
 pub const fn row_of(i: u8) -> Option<usize> {
     match i {
         STONE..=TORCH => Some(i as usize - 1),
         PLINTH => Some(0),
+        GLASS_RED..=CANDLE => Some(i as usize - 3),
         _ => None,
     }
 }
@@ -87,9 +119,9 @@ pub fn stone_row(table: &svet_world::MaterialTable) -> Option<MaterialId> {
         .find(|&i| table.get(i).is_some_and(|m| m.name == name))
 }
 
-/// The palette written into the `.vox`: index 1 to 9 as the castle's colours, the rest
+/// The palette written into the `.vox`: index 1 to 15 as the castle's colours, the rest
 /// MagicaVoxel's default.
-pub(crate) const PALETTE_COLORS: [[u8; 4]; 9] = [
+pub(crate) const PALETTE_COLORS: [[u8; 4]; 15] = [
     [140, 135, 128, 255], // stone
     [92, 89, 86, 255],    // trim
     [51, 56, 69, 255],    // slate
@@ -99,11 +131,17 @@ pub(crate) const PALETTE_COLORS: [[u8; 4]; 9] = [
     [255, 179, 77, 255],  // torch
     [255, 0, 255, 255],   // explicit air, a colour no material has
     [128, 123, 116, 255], // plinth
+    [204, 31, 26, 255],   // glass red
+    [230, 153, 38, 255],  // glass amber
+    [38, 166, 64, 255],   // glass green
+    [128, 51, 204, 255],  // glass violet
+    [51, 179, 217, 255],  // glass azure
+    [255, 217, 128, 255], // candle
 ];
 
-/// The map for the tiles above the floor: index 0 leaves the hall's air alone, 1 to 7 are the
-/// castle's materials. Indices 8 and 9 are left unset, so an explicit air or plinth voxel above
-/// the floor is an error.
+/// The map for the tiles above the floor: index 0 leaves the hall's air alone, [`ROW_INDICES`]
+/// are the castle's materials. Indices 8 and 9 are left unset, so an explicit air or plinth
+/// voxel above the floor is an error.
 pub fn above_map() -> VoxMap {
     above_map_from(MATERIAL_BASE)
 }
@@ -112,7 +150,7 @@ pub fn above_map() -> VoxMap {
 pub fn above_map_from(stone: MaterialId) -> VoxMap {
     let mut m = VoxMap::new();
     m.set(0, Slot::Skip);
-    for i in STONE..=TORCH {
+    for i in ROW_INDICES {
         m.set(i, Slot::Material(material_from(stone, i)));
     }
     m

@@ -109,8 +109,8 @@ fn a_table_file_round_trips() {
     // The castle's rows live in its own file, read the same way.
     let castle = MaterialFile::parse(&castle_file()).expect("the castle's file parses");
     let glass = castle.row("castle glass").unwrap().1;
-    assert!(glass.flags.contains(MaterialFlags::TRANSLUCENT));
-    assert_eq!(glass.opacity, 0.6);
+    assert!(!glass.flags.contains(MaterialFlags::TRANSLUCENT));
+    assert_eq!(glass.emission, [0.35, 0.55, 1.8]);
     assert_eq!(MaterialFile::parse(&castle.canonical()).unwrap(), castle);
 }
 

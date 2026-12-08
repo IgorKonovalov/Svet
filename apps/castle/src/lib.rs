@@ -34,8 +34,8 @@ mod shots;
 mod tiles;
 
 pub use church::{
-    ARCADE, CHURCH_HI, CHURCH_LO, CLERESTORY, NAVE_HI, NAVE_LO, ROSE_W, SPRING, TRIFORIUM,
-    vault_underside,
+    ARCADE, CHURCH_HI, CHURCH_LO, CLERESTORY, NAVE_HI, NAVE_LO, Pane, ROSE_W, SPRING, TRIFORIUM,
+    vault_underside, window_cells,
 };
 pub use fortress::{BARS_V, CELLS, FLOOR, GATE_TORCH_V, STAIR};
 pub use palette::*;
