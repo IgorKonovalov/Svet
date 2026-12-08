@@ -8,7 +8,7 @@
 > **Related ADRs:** [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md) (proposed with
 > this plan; revised in place 2026-11-17 and 2026-11-26),
 > [ADR-0095](../adrs/0095-the-far-fields-clip-levels-are-rasterised-as-meshes-into-a-depth-prepass-that-bounds-the-compute-march.md)
-> (proposed: the raster arm, pending brief 0); ADR-0003, 0012, 0013, 0027, 0034, 0042, 0046, 0049, 0070, 0079, 0082,
+> (proposed: the raster arm, pending brief 0), ADR-0112 (proposed with brief 7b: the stored sun term); ADR-0003, 0012, 0013, 0027, 0034, 0042, 0046, 0049, 0070, 0079, 0082,
 > 0083, 0090.
 > **Source:** the owner's outdoor answers (2026-10-22: view range about 1 km with the far-field clipmap; the forest as
 > the scene); his priority of 2026-11-03 (a stable image, no flicker or aliasing); the review of 2026-11-10.
@@ -305,35 +305,45 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
 
 ### Phase 7: The far sun term per cell, and the footprint switch (briefs 7a, 7b)
 - **Owner skill:** dev
-- **What:** a clip hit's key light is a term stored per world cell, refreshed only on a sun step or a terrain change
-  and read by every pixel at its cell (answer 14); the footprint switch stays an arm. Exploration: no image stop bar.
+- **What:** wherever the column horizon answers the key light (every clip hit, and the window where a voxel is under
+  6 pixels) a pixel reads a term stored per world cell, refreshed only on a sun step or a terrain change (ADR-0112,
+  answers 14 and 15); the footprint switch and the far step are arms. Exploration: no image stop bar.
 - **7a, done** (the log's "Brief 7a"; as written, the log's "Moved from the plan, 2026-12-08 (the sun term)"): the
   far shimmer in motion is the key's term, through its visibility and the gradient normal's cosine each alone; far
   changed share, base / both held (`heldlit`): 15.15 / 1.65 % (run1, pan), 7.79 / 1.84 % (run2r, walk); `live/p7a.sh`.
-- **7b, the sun term: no setting, the far field's only key answer.**
-  - **Store:** beside the levels' tops textures one `r32uint` texture array, a layer a level, of their size and
-    addressing (one more sampled texture; the device asks 17 since brief 6, the count is logged): per map cell (two
-    level cells: 4, 8, 16 voxels) the visibility (6 bits), the lit depth (10 bits, level cells) and the normal
-    (octahedral, 16 bits); all ones is "not computed". `dev` may re-split the bits, logged; 4 B a cell stays.
+- **7b, the sun term: no setting, the horizon's only form.**
+  - **Store:** beside the levels' tops textures one `r32uint` texture array, a layer a level, and beside the near
+    column map one `r32uint` texture, each of its tops' size and addressing (two more sampled textures; the device
+    asks 17 since brief 6, the count is logged): per map cell (2 voxels near; two level cells: 4, 8, 16) the
+    visibility (6 bits), the lit depth (10 bits, in cells) and the normal (octahedral, 16 bits); all ones is "not
+    computed". `dev` may re-split the bits, logged; 4 B a cell stays.
   - **Normal:** the slope of the tops over 3 x 3 map cells (Sobel), an empty neighbour taking the cell's own top.
-  - **Visibility:** brief 6's walk from the cell's centre at its top, lifted as `far_key_visibility` lifts, over the
-    **level tiles alone** (never the near map, so nothing in it follows the camera but the levels' own scroll);
+  - **Visibility:** brief 6's walk from the cell's centre at its top, lifted as today's read lifts. A level's cell
+    walks the **level tiles alone** (never the near map, so nothing in it follows the camera but the levels' own
+    scroll); a near cell walks the near map inside its footprint and the levels past it;
     `key_over` with its ramp widened by the cell's span, `c tan e / d` (`c` the cell's edge, `d` the distance of
     the top that set the horizon): a fraction. **Depth:** the cell's top less the walk's `max(h - d tan e)`: how far
     under its top the column sees the sun; 1023 is "to the bottom", 0 with a shadowed top.
   - **Refresh:** a compute pass (`far_sun.wgsl`) over at most `FAR_SUN_TILES` = 128 stale tiles a frame (a guess),
     the uncomputed first, then by distance. A tile is stale when (1) the key has turned from its stamp by
-    `key_turned` at `Lighting::key_step`, the bake's rule and setting, or (2) a tops tile was written at any level:
-    that tile, its 8 neighbours (the normal) and every level's tiles under its box swept down-sun by `min(far limit,
-    (its highest top - the levels' lowest top) / tan e)`. Sun down: none. The loader's far stage runs it to empty.
+    `key_turned` at `Lighting::key_step`, the bake's rule and setting, or (2) a tops tile was written, near or
+    level: that tile, its 8 neighbours (the normal) and every layer's tiles under its box swept down-sun by `min(far
+    limit, (its highest top - the lowest top held) / tan e)`. Sun down: none. The loader's far stage runs it to empty.
+  - **`look.far_sun_step`** (`key`, `disc`; a temporary `Live` row, `key` in every profile, a menu entry, its mode
+    on screen): `disc` puts the sun's disc radius in the step's place for the term alone; the bake keeps `key_step`.
   - **Read:** a clip hit loads its level's top and term at the cell under `p - nf / 2`: the visibility is the cell's
     where `top - p.z` is inside the depth (a ramp of one level cell), else 0; the cosine and `E_sky` take the cell's
     normal. A cell not computed reads the next coarser level's, and past the last: lit, +z. No walk and no clip
     normal lookup runs at a clip hit: `far_key_visibility` and the clip normal's 26 lookups go.
-  - **Near, and the handoff:** inside the window nothing moves: its sources are ADR-0082's, traced where they trace
-    today, times `key_levels_visibility`. Over `[s - BAND, s)` a window hit's key visibility and cosine normal mix
-    to level 1's cell term by `(t - (s - BAND)) / BAND`: by distance, no hash, no history. A cell the dissolve
-    turned reads the term alone, so at `s` both sides hold one value. Each level reads its own term.
+  - **Near:** a window hit keeps the record and the ray wherever they answer today (ADR-0082: traced at the bake
+    or in the frame, to about 16 m at 1080 lines and wherever a record holds). Where its source is the horizon
+    (`key_horizon_at`) it reads the near term's visibility at its cell, with the depth, by `KeyFarMix`'s weight as
+    today; its cosine normal goes to the cell's normal by the far normal's weight only within a map cell of its
+    column's top (terrain, not a wall or an overhang), else the gradient normal stays. `key_levels_visibility`
+    still multiplies a traced source.
+  - **The handoff:** over `[s - BAND, s)` a window hit's key visibility and cosine normal mix to level 1's cell
+    term by `(t - (s - BAND)) / BAND`: by distance, no hash, no history; past 16 m both ends are stored terms. A
+    cell the dissolve turned reads level 1's alone, so at `s` both sides hold one value. Each level reads its own.
   - **`look.far_footprint`** (`off`, `1`, `2`; a `Live` row off in every profile, a menu entry, its mode on screen):
     level `k` starts at `min(today's, floor(2^(k-1) f / P))` voxels, `f` the live internal frame's focal length in
     pixels; the radii, the residency and the far limit do not move, and the draw list, the dissolve and the near
@@ -353,29 +363,32 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
      (10, 5) (x in [1280, 1408), y in [640, 768)) written with highest top 1000 over a lowest top 0: the sweep is
      2000 voxels, x in [-720, 1408). Stale: level 1's tiles x -6 to 10 of row 5 and the 7 other neighbours (24),
      level 2's x -3 to 5 of row 2 (9), level 3's x -2 to 2 of row 1 (5): 38, no other. With every tile stamped and
-     `key_step` 3: a turn of 2.9 degrees stales none, 3.1 all; the queue hands out the uncomputed first.
-  3. `the_far_sun_term_is_still_under_jitter` (exact, lavapipe, `gpu_far_field`, about 20 s, a guess): a ramp of
-     one map cell up a map cell toward +x over x in [1024, 2048), |y| < 512 (level 1 at `r_full` 4), the sun at 30
-     degrees on the -x side, a still camera, the jitter running. Over 16 frames the three term textures' bytes are
-     equal and the pass writes 0 tiles; every clip pixel with hit x in [1100, 1900), |y| < 400 holds visibility 1
-     and one cosine, within 0.01 of 0.966 (the slope's normal on the sun), bit-equal in all 16. The same pixels'
-     count that change on brief 6's tree is read once and logged (the control).
-  4. `the_far_sun_term_updates_on_a_sun_step` (exact, lavapipe, `gpu_far_field`, about 20 s, a guess): Phase 6
-     bar 1's wall, the key at 30 degrees: the cells of every level resident with x in [-3000, 2000) read visibility 1, with
+     `key_step` 3: a turn of 2.9 degrees stales none, 3.1 all; the queue hands out the uncomputed first. A near
+     tile (64 voxels) written at x in [1280, 1344), same row and top: 33 near tiles x -12 to 20 and its 7 others.
+  3. `the_sun_term_is_still_under_jitter` (exact, lavapipe, `gpu_far_field`, about 25 s, a guess): a 45 degree
+     ramp of voxels rising toward +x over x in [64, 2048), |y| < 512 (the window and level 1 at `r_full` 4), the sun
+     at 30 degrees on the -x side, a still camera, the jitter running. Over 16 frames the four term textures' bytes
+     are equal and the pass writes 0 tiles; every clip pixel, and every window pixel at the far normal's weight 1
+     whose source is the horizon, with hit x in [200, 1900), |y| < 400 holds visibility 1 and one cosine, within
+     0.01 of 0.966 (the slope's normal on the sun), bit-equal in all 16. The same pixels' count that change on
+     brief 6's tree is read once and logged (the control).
+  4. `the_sun_term_updates_on_a_sun_step` (exact, lavapipe, `gpu_far_field`, about 25 s, a guess): Phase 6
+     bar 1's wall, the key at 30 degrees: the cells of the near map and of every level resident with x in [-3000, 2000) read visibility 1, with
      x in [2400, 3900) 0 (the line is 2268). At 28 degrees: 0 tiles written, the bytes equal. At 10: every stamped
      tile is written once, within `ceil(tiles / 128)` frames; then x in [-3000, -2000) reads 1 and [0, 3900) reads 0
-     (the line is -1671), and a clip pixel there shows it. No frame between shows a tile half written.
+     (the line is -1671), and a clip pixel there shows it. With the step at `disc`, 28 degrees writes them too.
   5. Phase 6's bars 1, 2 and 5 hold with a clip pixel read from the term, and every exact `gpu_far_field` test with
      the switch `off`. A golden the term moves is named with its difference and re-blessed on lavapipe (11c's rule).
   6. **Readings, no line** (RTX 3080 Laptop at High, 7a's rig, exclusive lock): run1's pan and run2r's walk, far,
      band and near changed share, beside `base` and `heldlit` from the 7a binary in the same batch, three runs of
      `heldlit` for the spread; the same with the switch at `1` and `2`, and Floor; the lighting scope against brief
-     6's tree at rest, and the term's pass through a turning sun (`--profiler-dump`); live bytes; 11j-4's poses, pose
-     against pose. The log says in one sentence whether the far share is within 1.25 times `heldlit`'s.
+     6's tree at rest; with `--day-cycle` at the default day, the step at `key` and at `disc`: the pass's scope
+     (`--profiler-dump`), tiles and walks a frame, and the motion shares on the pan; live bytes; 11j-4's poses. The
+     log says in one sentence whether the far share is within 1.25 times `heldlit`'s.
 - **The bar Phase 10 writes** (noisy: a ratio in one batch): on run1's pan and run2r's walk the far changed share
   is at most 1.25 times the same batch's `heldlit` (1.65 and 1.84 % on 2026-12-08). **The 1.25 is a guess** until
   bar 6 reads `heldlit`'s spread; the margin is no tighter. Bars 1 and 2 of Phase 11 stand.
-- **Not here:** a stored term inside the window (the log's owner question); the radii by footprint and a fourth level
+- **Not here:** the levels' horizon over a traced source as a stored read; the radii by footprint and a fourth level
   (brief 8b); a range past 1 km (backlog).
 
 ### Phase 8: The fly-through's switches, HUD rows and readings on both adapters (briefs 8a, 8b, 8c)
@@ -431,8 +444,9 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
 ### Phase 9: The owner's windowed outdoor flight
 - **Owner skill:** human
 - **What:** the outdoor fly-through on Linux at 2560 x 1440 under the defaults, aerial perspective on, banner and HUD
-  visible, with Phase 7's tables at hand; brief 7b's term and switch are judged at High, the switch at Floor too. No camera is
-  held and no `--pre-roll-drain` is passed: the still views are the owner standing still.
+  visible, with Phase 7's tables at hand; 7b is judged at High, its switch at Floor too; with the day running
+  (`--day-cycle`) he flips `far sun step` between `key` and `disc`. No camera is held and no `--pre-roll-drain` is
+  passed.
 - **The flight:** he looks at the horizon at each switch distance in the `levels` view and shaded; flies slow and 30 m/s
   passes along the terrain watching for seams, popping and shimmer in the band; compares clip normals `gradient` against
   `face` and the seam where the near far normal meets them; flies once at `r_full` 24 against 16 (level 1 then starts at
@@ -464,22 +478,12 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
 
 ## The render half's direction (architect, 2026-12-01, the owner's go; the pick, 2026-12-06)
 
-Where this section and Phases 1 to 10 disagree, this wins. The render half opened with brief 0, a spike of the two ways
-of drawing the clip levels: **A, the marched clipmap** (ADR-0028's render clauses), and **B, the hybrid** (ADR-0095: the
-levels meshed and rasterised into a depth prepass that bounds the near march). The arms agreed on 100 % of the far
-pixels, stillness tied and time split by pose; the owner picked B in Phase 13. A beam prepass over marched levels (C)
-was never built. The options' text, brief 0 as written and what held under every option are in the log.
-
-- **The world's far field does not change with the draw.** Plan 0116's far copies and Plan 0115's blobs write cells into
-  the clip chunks. A far tree beyond `s_1` is its envelope's cells, drawn as cubes; the 15 to 60 m wobble of the
-  "distant trees" entry lies inside the near field, its arm is Phase 9's flight at `r_full` 10, and no stand-in for that
-  band is built here (owner, 2026-11-26).
-- **The key light and the hit record.** Phase 6's level tiles are built from the clip chunks' cells on the CPU. Every
-  pass after the hit pass reads the hit record and nothing else of the far field.
-- **Determinism.** `svet-world` does not change. A mesh is a pure function of one clip chunk's cells; a CPU test pins
-  its hash on `PlaneBoxSource`.
-- **Brief 0's skeleton** (`ab01cc36` to `a8e4932e`) is static: the levels are generated around the spawn before the
-  first frame, with no streamer, behind `--far-draw` (the row `build.far_draw`, `Rebuild`).
+Where this section and Phases 1 to 10 disagree, this wins (as written: the log's "Moved from the plan, 2026-12-08
+(answer 15)"). Brief 0 read the marched clipmap (ADR-0028) against the levels rasterised into a depth prepass
+(ADR-0095); the owner picked the raster in Phase 13. What holds under it: the world's far field does not change with
+the draw, and a far tree beyond `s_1` is its envelope's cells; every pass after the hit pass reads the hit record and
+nothing else of the far field; `svet-world` does not change, and a mesh is a pure function of one clip chunk's cells
+(a CPU test pins its hash); brief 0's skeleton is static, generated around the spawn, behind `--far-draw`.
 
 ### Phase 11: The far field is still (briefs 11a to 11j)
 - **Owner skill:** dev
@@ -518,21 +522,14 @@ was never built. The options' text, brief 0 as written and what held under every
 
 ### Phases 12 and 14, brief 14b (done; each as written is the log's "Moved from the plan, 2026-12-08")
 - **Owner skill:** dev
-- **What stands of 12:** the ruins source's `coarse_chunk` and its levels over the canyon; the menu's `far field` entry
-  (group `Look`); the static placement's radii 28, 24, 22 at High for a reach of 1024 voxels from the spawn, with the
-  banner's `static, reach 100 m` and `out of reach` (brief 4a removes both with the placement).
-- **What stands of 14 and 14b:** the march, `FarFilter`, `speckle_full` and `far_light_wide` are gone; the clip
-  records, slots and tables stay for the raster's clip normal; `--far-read`'s `still` stays behind its feature for
-  Phases 7 and 10; four caps of `scripts/budgets.json` are still over, for the close's raise. `Stage::Far`
-  (`svet_runtime::startup`) counts the clip chunks generated and meshed; brief 4a keeps it when the levels stream.
-- **Done when** (met; readings and files in the log): each phase's tests pass as the Implementation log's rows say.
+- **What stands** (as written: the log's "Moved from the plan, 2026-12-08 (answer 15)"): the ruins source's levels
+  over the canyon, the menu's `far field` entry, the static placement's radii 28, 24, 22 at High (brief 4a removes it
+  with the banner's reach words); the march and `FarFilter` are gone, the clip records, slots and tables stay for
+  the clip normal; `--far-read` stays behind its feature; `Stage::Far` counts the clip chunks generated and meshed.
 
 ### Phase 13: The owner picked the arm in a window (done, 2026-12-06)
 - **Owner skill:** human
-- **What stands** (answer 12; his words in the log's "Phase 13: the owner's window"): the raster in every profile;
-  the speckle fade stays; full lighting at High is the fallback, not the pick; far faces at rest look as they do in
-  motion (11e); the voids past the reach (brief 4a's bar 7) and a reach past 100 m (brief 8b's costing).
-- **Done when** (met): the log holds the owner's words on each.
+- **What stands** (answer 12; his words in the log's "Phase 13: the owner's window"): the raster in every profile.
 
 ### Briefs 1b to 8 on the raster
 
@@ -541,7 +538,6 @@ was never built. The options' text, brief 0 as written and what held under every
 | 1b | as written for the skeleton; no clip record or slot is built; brief 0's mesher, pool and pass are its commit; bars 1 to 3 and 6 read on the raster record |
 | 4a | the vertex pool in place of the clip records and slots: bins, ADR-0013's reservation, three scrolling level windows whose entries name a clip chunk's quad range; a `Cells` clip chunk meshed on the worker that generated it beside its slot image, re-meshed at an overlay patch; the sync order as written; `clip_switch` live; bar 7 |
 | 4b | the ring rule per clip chunk (a level's chunk is drawn where the finer level's ball does not guarantee it: the same `s_k`, by chunk), the far limit as the far clip plane, frustum culling per clip chunk, the `levels` view from the record; the clip normal as 11b built it; the band is replaced by the ring's edge, and a per-chunk fade is a lever brief 7 reads, not built first |
-| 6 | as written: the level tiles from the clip chunks' cells, the horizon's 7 more steps; the tiles are written from the `ClipChunk` when its mesh is uploaded, not from a record |
 | 7a, 7b | Phase 7 is written for the raster; its old strip re-read is brief 4b's last reading, the arms renamed: the ring's hard edge against a per-chunk fade; MSAA 4x on the prepass against none |
 | 8a to 8c, 9, 10 | as written; 8c's `--view steps` reads the near march alone; 8b costs the longer reach; Phase 9 adds the ring's edge in flight to what the owner watches |
 
@@ -561,7 +557,7 @@ VRAM, live" reads the vertex pool. ADR-0095 is accepted at the close and ADR-002
 - A clip hit reads no baked store and carries emissive 0; its sky term is `E_sky(n)` unoccluded; it takes the direct
   terms as any hit does.
 - The key light is occluded by far-field geometry through the column horizon over the levels, before any history. A
-  clip hit reads it from a term stored per map cell (Phase 7), not at the hit. No lighting ray walks the far field.
+  pixel reads the horizon from a term stored per map cell (ADR-0112), not at the hit. No lighting ray walks the far field.
 - No secondary ray has a far field, in any profile (answer 12 withdraws answer 8's Rich clause): a far ridge in a
   reflection reads as sky, and Plan 0034's `Trace` sets no far-field variable. The bake never had one.
 - The translucent walk, the glass reflection, the probe rays and the field look have no far field.
@@ -577,12 +573,12 @@ images).
 
 | `nfr.md` figure | line | projection or reading | how the close measures it |
 |---|---|---|---|
-| §3 World in VRAM, live | 3 GB; this plan's bar 0.5 GB | census: 0.135 GB hills, 0.156 to 0.161 GB forest for three levels with records (26 MB reserved) and tables (1.2 MB); plus 27 MB of level column maps and 27 MB of the far sun term (27 144 192 B, 4 B a map cell, arithmetic); a forest over every surface clip chunk would add about 0.13 GB (arithmetic) | the outdoor autopilot's live bytes, both adapters (brief 8b) |
+| §3 World in VRAM, live | 3 GB; this plan's bar 0.5 GB | census: 0.135 GB hills, 0.156 to 0.161 GB forest for three levels with records (26 MB reserved) and tables (1.2 MB); plus 27 MB of level column maps and 37.8 MB of the sun term (27 144 192 B for the levels, 10 653 696 B near at a window of side 51; 4 B a map cell, arithmetic); a forest over every surface clip chunk would add about 0.13 GB (arithmetic) | the outdoor autopilot's live bytes, both adapters (brief 8b) |
 | §3 World in RAM | 4 GB | census: 0.157 to 0.176 GB; overlay bounded by edited chunks | `StreamStats`; `VmHWM` in the flight |
 | §5 Generation throughput | near face 3.3e8 voxels/s at 10 m/s | hills: 0.28 to 0.51 of a worker for the three faces (loaded); the forest under the sampled arm: brief 2c's readings in the log | brief 8b: cells/s/worker and busy share, quiet |
 | §5 Residency latency | 500 ms p95 near | unchanged near; ring p95 under 1.28, 2.56, 5.12 s by level (bars) | brief 8b's autopilot, far field on |
 | §2 Primary rays | 3.0 ms | outdoor horizon view, far field on: under 3.0 ms on the NVIDIA card (bar, a guess; +0.3 to 1.0 ms over off); iGPU recorded | brief 0, then brief 8b: timestamps, median of the last 30 of 300 frames, quiet box, both adapters |
-| §2 Lighting | 4.0 ms at Floor | a clip pixel: two loads, no walk; the term's pass at most 131 072 walks a frame while tiles are stale, none at rest (arithmetic); no projection in ms | brief 8b, at 45 and 10 degrees, both adapters |
+| §2 Lighting | 4.0 ms at Floor | a horizon pixel: two loads, no walk; the term's pass at most 131 072 walks a frame while tiles are stale, none at rest (arithmetic); no projection in ms | brief 8b, at 45 and 10 degrees, both adapters |
 | §2 Primary rays, lighting and frame, forest at low sun | 3.0 ms; 4.0 ms; 16.6 ms | no projection | brief 8c's configurations per adapter; no bar |
 | §2 Streaming line (render thread) | 1.0 ms (a recorded miss) | clip syncs add uploads of surface clip chunks and table entries; no projection | brief 8b's timers, beside off |
 | §2 Frame per profile | Portable 33.3 ms at 720p; Rich 16.6 ms on the RTX 3080 Laptop | Portable: two levels to 512 m; Floor: three to 1 km; Rich: a fourth to about 2 km, a candidate | Phase 8 on the RTX; Phase 10's table |
@@ -643,16 +639,16 @@ on the canyon is what a longer reach may spend (the owner, Phase 13); brief 8b c
   **Brief 11j:** nothing (it adds `still`); **brief 6** then removes the far key ray, its slot and rule D's clause 1.
 - **Brief 4a:** brief 0's static placement (`upload_far`'s one-shot path, `generate_far`) and Phase 12's reach words,
   when the levels stream.
-- **Phase 7's stop rule and first reading,** taken by Phase 11. **Brief 7b:** the walk at a clip hit
-  (`far_key_visibility`), the clip normal's 26 lookups a far pixel with their read of the clip slots, and the two arms
+- **Phase 7's stop rule and first reading,** taken by Phase 11. **Brief 7b:** the walk at a hit
+  (`far_key_visibility`, `key_horizon_at`'s), the clip normal's 26 lookups a far pixel with their read of the clip slots, and the two arms
   the stored term makes redundant before they are built (the column normal: the term's normal is that slope; the
-  raster without jitter: the term does not follow the hit). **Phase 10:** `look.far_footprint` if the window does not
-  pick it, with its entry and shader arm, and the cap lowered by one.
-- **Knob growth (owner, 2026-12-08, answers 13 and 14):** brief 7b adds one render settings row, `look.far_footprint`
-  (one `LookSettings` field, one menu entry); the stored term is a mechanism with no setting, no flag, no `Lighting`
-  or `AutoExposure` field, and takes its step from the existing `lighting.key_step`. Answer 13 raised `render settings
-  rows` 102 to 105 for three rows; 7b's first commit lowers the cap to 103. About 450 lines added, a third WGSL, and
-  about 150 removed (guesses), inside the over-cap state below.
+  raster without jitter: the term does not follow the hit). **Phase 10:** `look.far_sun_step` (the picked step
+  becomes the rule) and `look.far_footprint` if unpicked, each with its entry, and the cap lowered by as many.
+- **Knob growth (owner, 2026-12-08, answers 13 to 15):** brief 7b adds two render settings rows, `look.far_footprint`
+  and the temporary `look.far_sun_step` (two `LookSettings` fields, two menu entries); the stored term has no setting,
+  no flag, no `Lighting` or `AutoExposure` field. Answer 13 raised `render settings rows` 102 to 105 for three rows;
+  7b's first commit lowers the cap to 104. About 550 lines added, a third WGSL, and about 150 removed (guesses),
+  inside the over-cap state below.
 - **Not removed:** ADR-0003's LOD-only ring, which still draws a source that answers `Unsupported`.
 
 **The over-cap state ends at Phase 14.** Five budgets of `scripts/budgets.json` are over their caps since brief 0 (the
@@ -702,6 +698,9 @@ into main before Phase 14**; the close proposes the raster's raise for what is s
     already." And, confirming: "yes, I think storing and refreshing no sun/terrain change only is the way. we need
     proper tracing only in near region". So the far field's only key answer is a term stored per world cell, with no
     evaluation per pixel and frame at a far hit; the near window keeps its sources; the handoff is Phase 7's.
+15. **2026-12-08 (owner, on answer 14's three questions).** "1 b 2 we need to try 3 a": the stored term extends into
+    the near window now, wherever the horizon answers; both far steps (3 degrees and the sun's disc) are tried in the
+    window; no before switch.
 
 ## Amendments
 
@@ -732,6 +731,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-08 | architect, taken on the recommendation, orchestrator, 2026-12-08 | 6, 11 (11j-1, 11j-4 cut to what stands) | 11j-4 read: the horizon misses shadows the far ray sees, two thirds of them cast from past its 512 voxels inside the window. Brief 6 stands and starts; its march reads the near map past 512 and takes a span's tallest top at its cell's entry; bar 6 and a reading added, no bar loosened. |
 | 2026-12-08 | owner, 2026-12-08; architect | 7 (briefs 7a, 7b), 9, 10, 11 to 14b cut to what stands | Answer 13 on the footprint study: Phase 7 is the footprint reading (7a), then three temporary `Live` arms (7b: the switch by footprint, the column normal, the far raster without jitter), after brief 6 and before the window; an exact switch table, a guessed 1.25 motion bar for Phase 10; the settings rows cap rises by three; the old strip re-read moves to brief 4b's end. |
 | 2026-12-08 | owner direction and answer, 2026-12-08; architect | 7 (brief 7b), 6 cut to what stands | Answer 14 on 7a's verdict: a clip hit's key light is a term stored per map cell beside the level tiles (visibility, lit depth, normal; 4 B), refreshed on a sun step (`lighting.key_step`) or a tops write, mixed in by distance over the band. The column normal and the no-jitter arms are cut as redundant; the footprint switch stays; one settings row, the cap to 103; the motion bar's control is `heldlit`. |
+| 2026-12-08 | answer 15, owner, 2026-12-08; architect | 7 (brief 7b) | The stored term extends into the near window wherever the column horizon answers (ADR-0112, proposed; 10.7 MB more), the record and the ray keeping their pixels; a temporary row `look.far_sun_step` (`key`, `disc`) for the window's trial of both steps, the cap to 104; the bars take the near map; no before switch. |
 
 ## Implementation log
 
@@ -784,7 +784,7 @@ Readings, gate counts, attempts and the notes on briefs 1a to 5: [logs/0033.md](
 | 4b: the band, the bounds and the clip normals | dev | not started | |
 | 6: the key light over the far field (rewritten 2026-11-26; brief 6 as amended at 6ecd9b05) | dev | done: the clip levels' column tiles and the march past 512 voxels over the near map and the levels; a far record casts no key ray (rule C's centre ray, rule D's clause 1 out); bars 1 to 6 pass on lavapipe, bar 6 bites on 6ecd9b05 (16 631 of 16 631 lit at 45 degrees); bar 19 reads the key slot (deviation); the device asks 17 sampled textures (deviation); bar 7: far cells flip 2.28 % between the poses (the ray 6.52 %), 0.93 and 0.82 % at rest (3.91, 3.09); the horizon holds 47 and 46 % of the ray's far shadows; gpu_far_field, gpu_bake, gpu_mirror_tiers and bar 16's goldens pass, none re-blessed; WGSL 9023 lines (logs/0033.md) | committed with this row |
 | 7a: the footprint reading (amended 2026-12-08) | dev | stopped for the architect: High at both eyes, pan and walk, read (logs/0033.md); cells 0.5 to 2 px; the still hatching goes with the normal held, but the moving far share rises with it (15.15 -> 18.98 % at run1's pan) and the key light carries 70 to 88 % of it; full lighting a quarter or less; control spread 0.01 points; stills and Floor not read; the `lit` arm built, not run; 7b not built; deviations in the log | 376461f5, committed with this row |
-| 7b: the far sun term per cell, the footprint switch (amended 2026-12-08) | dev | not started | |
+| 7b: the sun term per cell, far and near, the footprint switch and the step (amended 2026-12-08) | dev | not started | |
 | 8a: the fly-through's switches and HUD rows | dev | not started | |
 | 8b: the autopilot and horizon readings | dev | not started | |
 | 8c: the forest under a low sun | dev | not started | |
