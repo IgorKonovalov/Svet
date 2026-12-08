@@ -45,6 +45,9 @@ pub struct LightHooks {
     pub far_material: bool,
     /// A clip level's hit takes its cell's face normal, not the clip normal.
     pub far_face: bool,
+    /// A near walk's hit whose far normal weighs in (`walk.wgsl` `far_normal_weight` over 0)
+    /// takes the normal +z: the window's half of the normal held (`far_normal_up` the clip's).
+    pub far_window_up: bool,
 }
 
 impl LightHooks {
@@ -55,6 +58,7 @@ impl LightHooks {
             (self.far_lit, LIGHTING2_HOOK_FAR_LIT),
             (self.far_material, LIGHTING2_HOOK_FAR_MATERIAL),
             (self.far_face, LIGHTING2_HOOK_FAR_FACE),
+            (self.far_window_up, LIGHTING2_HOOK_FAR_WINDOW_UP),
         ]
         .into_iter()
         .filter(|&(on, _)| on)

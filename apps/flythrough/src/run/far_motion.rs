@@ -8,7 +8,11 @@
 //! the pixel is disoccluded and not compared. The compared pixels count per distance class of the
 //! hit's `t` (near, band, far: before, within and past [`BAND`] voxels of level 1's switch `s`):
 //! the share whose luma (Rec. 709 weights on the display's 8-bit values) changes by more than
-//! [`STEP`] of 255, the mean absolute change and the mean signed change.
+//! [`STEP`] of 255, the mean absolute change and the mean signed change. The same share counts
+//! per footprint ([`FOOT`]: the internal pixels the hit's cell spans, `2^level f / t`), over every
+//! class and over the band and far together. At the first frame compared the reading writes the
+//! display and the footprint per pixel ([`foot_rgb`]), and at the last the share of pairs over
+//! [`STEP`] per pixel, under `target/far-read/`.
 
 use super::far_read::region;
 use svet_app::Gpu;
@@ -29,6 +33,32 @@ const DISOCCLUDED: f32 = 2.0;
 
 /// The distance classes, as the line names them.
 const CLASSES: [&str; 3] = ["near", "band", "far"];
+
+/// The footprint bins' upper bounds, internal pixels a cell (the last bin open).
+const FOOT: [f32; 5] = [0.5, 1.0, 2.0, 4.0, 8.0];
+
+/// Where the reading's pictures go.
+const FILES: &str = "target/far-read";
+
+/// The footprint bin of a cell spanning `px` internal pixels.
+fn foot_bin(px: f32) -> usize {
+    FOOT.iter().filter(|&&b| px >= b).count()
+}
+
+/// The footprint picture's pixel: hue by the hit's level (0 grey, 1 green, 2 blue, 3 magenta),
+/// brightness by its footprint bin (a quarter under half a pixel to full at 8 and over); black
+/// for the sky and entities.
+fn foot_rgb(level: u8, px: f32) -> [u8; 3] {
+    let hue: [f32; 3] = match level {
+        0 => [0.85, 0.85, 0.85],
+        1 => [0.3, 0.9, 0.3],
+        2 => [0.35, 0.5, 1.0],
+        3 => [0.95, 0.3, 0.95],
+        _ => return [0; 3],
+    };
+    let k = [0.22, 0.36, 0.52, 0.68, 0.84, 1.0][foot_bin(px)];
+    hue.map(|c| (255.0 * c * k) as u8)
+}
 
 /// One drawn frame's camera, display and hits.
 struct Shot {
@@ -52,6 +82,13 @@ pub(crate) struct Motion {
     /// Hit pixels seen.
     hits: u64,
     frames: u32,
+    /// Per footprint bin, over every class and over the band and far: pixels compared and
+    /// those changing by more than [`STEP`].
+    foot: [[[u64; 2]; 6]; 2],
+    /// Per display pixel: the pairs it changed by more than [`STEP`] in.
+    heat: Vec<u16>,
+    /// The display's size.
+    size: [u32; 2],
 }
 
 /// A display pixel's luma, of 255.
@@ -118,6 +155,9 @@ impl Motion {
             svet_render::debug::hit_positions(f),
         );
         if let Some(prev) = self.prev.take() {
+            if self.frames == 0 {
+                write_pictures(&display, &pos, records, output, internal, drawn.vfov);
+            }
             self.compare(&prev, &display, &pos, records, output, internal, s);
             self.frames += 1;
         }
@@ -145,6 +185,8 @@ impl Motion {
         s: f32,
     ) {
         let px_angle = 2.0 * (prev.camera.vfov * 0.5).tan() / internal[1] as f32;
+        self.heat.resize((output[0] * output[1]) as usize, 0);
+        self.size = output;
         for i in 0..(output[0] * output[1]) as usize {
             let j = internal_of(i, output, internal);
             if matches!(region(records[j]), 4 | 5) {
@@ -167,11 +209,19 @@ impl Motion {
             }
             let change = luma(&display[4 * i..4 * i + 3]) - luma(&prev.display[4 * k..4 * k + 3]);
             let class = usize::from(p[3] >= s - BAND) + usize::from(p[3] >= s + BAND);
+            let over = change.abs() > STEP;
             let c = &mut self.sums[class];
             c[0] += 1.0;
-            c[1] += f64::from(u8::from(change.abs() > STEP));
+            c[1] += f64::from(u8::from(over));
             c[2] += f64::from(change.abs());
             c[3] += f64::from(change);
+            let bin = foot_bin(cell_px(records[j], p[3], px_angle));
+            for set in [0, 1].into_iter().filter(|&k| k == 0 || class > 0) {
+                let b = &mut self.foot[set][bin];
+                b[0] += 1;
+                b[1] += u64::from(over);
+            }
+            self.heat[i] += u16::from(over);
         }
     }
 
@@ -200,5 +250,69 @@ impl Motion {
             self.hits
         );
         println!("{line}");
+        for (set, name) in self.foot.iter().zip(["all", "band and far"]) {
+            let mut line = format!("far read motion footprint ({name}), px a cell:");
+            let n: u64 = set.iter().map(|b| b[0]).sum();
+            for (k, b) in set.iter().enumerate() {
+                let lo = if k == 0 { 0.0 } else { FOOT[k - 1] };
+                let hi = FOOT.get(k).map_or("up".to_owned(), |h| format!("{h}"));
+                line += &format!(
+                    " [{lo}, {hi}) {:.2} % of px, {:.3} % over;",
+                    100.0 * b[0] as f64 / n.max(1) as f64,
+                    100.0 * b[1] as f64 / b[0].max(1) as f64
+                );
+            }
+            println!("{line}");
+        }
+        let pairs = self.frames.max(1) as f32;
+        let heat: Vec<u8> = self
+            .heat
+            .iter()
+            .flat_map(|&c| [(255.0 * f32::from(c) / pairs).min(255.0) as u8; 3])
+            .collect();
+        let [w, h] = self.size;
+        write(&format!("{FILES}/motion-change.png"), &heat, [w, h]);
     }
+}
+
+/// The internal pixels the cell of hit record `r` at distance `t` spans: `2^level` voxels at an
+/// internal pixel's angle `px_angle`.
+fn cell_px(r: [u16; 4], t: f32, px_angle: f32) -> f32 {
+    let level = region(r).min(3);
+    f32::from(1u16 << level) / (t.max(1.0e-3) * px_angle)
+}
+
+/// Writes `rgb` (`size`) as a PNG at `path`, or says why not.
+fn write(path: &str, rgb: &[u8], [w, h]: [u32; 2]) {
+    let _ = std::fs::create_dir_all(FILES);
+    match super::still::write_png(std::path::Path::new(path), rgb, w, h) {
+        Ok(()) => println!("far read motion: wrote {path}"),
+        Err(e) => eprintln!("far read motion: cannot write {path}: {e}"),
+    }
+}
+
+/// The first compared frame's display and its footprint picture ([`foot_rgb`]) per display
+/// pixel.
+fn write_pictures(
+    display: &[u8],
+    pos: &[[f32; 4]],
+    records: &[[u16; 4]],
+    output: [u32; 2],
+    internal: [u32; 2],
+    vfov: f32,
+) {
+    let px_angle = 2.0 * (vfov * 0.5).tan() / internal[1] as f32;
+    let foot: Vec<u8> = (0..(output[0] * output[1]) as usize)
+        .flat_map(|i| {
+            let j = internal_of(i, output, internal);
+            let r = records[j];
+            foot_rgb(region(r), cell_px(r, pos[j][3], px_angle))
+        })
+        .collect();
+    write(
+        &format!("{FILES}/motion-first.png"),
+        &super::still::rgb(display, false),
+        output,
+    );
+    write(&format!("{FILES}/motion-footprint.png"), &foot, output);
 }

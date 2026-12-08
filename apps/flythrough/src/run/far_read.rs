@@ -25,16 +25,72 @@ pub(crate) enum FarRead {
     /// the first frame and the last.
     Shadow(u32),
     /// Each frame against the one before reprojected through the cameras, per distance class
-    /// ([`super::far_motion`]): under `--glide` the camera also turns
-    /// [`super::far_motion::TURN`] a frame from FROM on.
-    Motion(u32),
+    /// and per footprint ([`super::far_motion`]): with no move named, under `--glide` the camera
+    /// also turns [`super::far_motion::TURN`] a frame from FROM on.
+    Motion(u32, MotionArm),
+}
+
+/// How the motion reading moves the camera.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Move {
+    /// No turn (and the run takes no `--glide`).
+    Still,
+    /// The turn alone from FROM on, with no `--glide`.
+    Pan,
+    /// `--glide` alone, no turn.
+    Walk,
+}
+
+/// The motion reading's arm: its move (none named: the turn under `--glide`) and whether the far
+/// normal is held (`motion,FROM[,still|pan|walk][,held]`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct MotionArm {
+    pub(crate) mv: Option<Move>,
+    /// The reading hooks `far_normal_up` (clip hits) and `far_window_up` (window hits under the
+    /// far normal) on from the run's first frame.
+    pub(crate) held: bool,
+}
+
+impl MotionArm {
+    /// The arm's words after FROM, each `still`, `pan`, `walk` or `held`.
+    fn parse(words: &str) -> Option<Self> {
+        let mut a = Self::default();
+        for w in words.split(',').map(str::trim) {
+            match w {
+                "still" => a.mv = Some(Move::Still),
+                "pan" => a.mv = Some(Move::Pan),
+                "walk" => a.mv = Some(Move::Walk),
+                "held" => a.held = true,
+                _ => return None,
+            }
+        }
+        Some(a)
+    }
+
+    /// Whether the reading turns the camera, the run gliding when `glide`.
+    pub(super) fn turns(self, glide: bool) -> bool {
+        match self.mv {
+            Some(Move::Pan) => true,
+            Some(Move::Still | Move::Walk) => false,
+            None => glide,
+        }
+    }
 }
 
 impl FarRead {
     /// `KIND,FROM`: `still`, `steps`, `seam`, `shadow` or `motion`, and the first frame read;
-    /// `seam,FROM,BAND,RAMP` also sets the dissolve's widths.
+    /// `seam,FROM,BAND,RAMP` also sets the dissolve's widths, `motion,FROM,ARM` the motion's arm
+    /// ([`MotionArm`]).
     pub(crate) fn parse(v: &str) -> Option<Self> {
         let (kind, from) = v.split_once(',')?;
+        if kind == "motion"
+            && let Some((from, words)) = from.split_once(',')
+        {
+            return Some(Self::Motion(
+                from.trim().parse().ok()?,
+                MotionArm::parse(words)?,
+            ));
+        }
         if kind == "seam"
             && let Some((from, widths)) = from.split_once(',')
         {
@@ -48,7 +104,7 @@ impl FarRead {
             "steps" => Some(Self::Steps(from)),
             "seam" => Some(Self::Seam(from, None)),
             "shadow" => Some(Self::Shadow(from)),
-            "motion" => Some(Self::Motion(from)),
+            "motion" => Some(Self::Motion(from, MotionArm::default())),
             _ => None,
         }
     }
@@ -59,8 +115,13 @@ impl FarRead {
             | Self::Steps(f)
             | Self::Seam(f, _)
             | Self::Shadow(f)
-            | Self::Motion(f) => f,
+            | Self::Motion(f, _) => f,
         }
+    }
+
+    /// Whether the reading holds the far normal from the run's first frame.
+    pub(crate) fn holds_normal(self) -> bool {
+        matches!(self, Self::Motion(_, a) if a.held)
     }
 }
 
@@ -68,13 +129,12 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|steps|seam|shadow|motion,FROM[,BAND,RAMP]",
+        "still|steps|seam|shadow|motion,FROM[,BAND,RAMP|,still|pan|walk[,held]]",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
-            p.args.far_read = Some(
-                FarRead::parse(v.text)
-                    .ok_or_else(|| v.takes("still|steps|seam|shadow|motion,FROM[,BAND,RAMP]"))?,
-            );
+            p.args.far_read = Some(FarRead::parse(v.text).ok_or_else(|| {
+                v.takes("still|steps|seam|shadow|motion,FROM[,BAND,RAMP|,still|pan|walk[,held]]")
+            })?);
             Ok(())
         },
     )
@@ -262,7 +322,7 @@ impl Run {
                 }
                 r.done = frame >= last;
             }
-            FarRead::Motion(from) => {
+            FarRead::Motion(from, arm) => {
                 let s = switch_t(self.args.residency.r_full, far_levels(self.args.profile))[0];
                 r.motion.step(
                     f,
@@ -273,9 +333,9 @@ impl Run {
                     [from, frame],
                     frame >= last,
                 );
-                // The reading's own turn under `--glide` (the headless frame's wall time drives
-                // `--pan`); with no glide the camera holds still.
-                if self.args.glide.is_some() {
+                // The reading's own turn (the headless frame's wall time drives `--pan`): its
+                // arm's, or under `--glide` when it names no move.
+                if arm.turns(self.args.glide.is_some()) {
                     self.fly.camera.yaw += super::far_motion::TURN;
                 }
                 r.done = frame >= last;

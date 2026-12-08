@@ -49,6 +49,7 @@ mod canopy {
                     far_lit: false,
                     far_material: false,
                     far_face: false,
+                    far_window_up: false,
                 },
             },
             Arm {
@@ -70,6 +71,7 @@ mod canopy {
                     far_lit: false,
                     far_material: false,
                     far_face: false,
+                    far_window_up: false,
                 },
             },
             Arm {
@@ -91,6 +93,7 @@ mod canopy {
                     far_lit: false,
                     far_material: false,
                     far_face: false,
+                    far_window_up: false,
                 },
             },
             Arm {
@@ -112,6 +115,7 @@ mod canopy {
                     far_lit: false,
                     far_material: false,
                     far_face: false,
+                    far_window_up: false,
                 },
             },
         ];

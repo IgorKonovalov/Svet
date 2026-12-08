@@ -1034,6 +1034,10 @@ fn surface_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit) -> vec3<f32> {
     if (w <= 0.0) {
         return nf;
     }
+    // The reading hook (LightHooks::far_window_up): the far normal's hits held at +z.
+    if ((params.lighting2 & LIGHTING2_HOOK_FAR_WINDOW_UP) != 0u) {
+        return vec3<f32>(0.0, 0.0, 1.0);
+    }
     let g = gradient27_normal(h, nf);
     if (w >= 1.0) {
         return g;

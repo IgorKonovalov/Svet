@@ -249,6 +249,10 @@ pub(crate) const LIGHTING2_HOOK_FAR_MATERIAL: u32 = 1 << 3;
 /// takes its cell's face normal, not the clip normal (the gradient over its level's cells).
 pub(crate) const LIGHTING2_HOOK_FAR_FACE: u32 = 1 << 11;
 
+/// `Params::lighting2` bit, a reading hook ([`super::LightHooks::far_window_up`]): a near walk's
+/// hit where the far normal weighs in takes the normal +z.
+pub(crate) const LIGHTING2_HOOK_FAR_WINDOW_UP: u32 = 1 << 13;
+
 // `Params::lighting2` bits 4 (`1 << 4`), 6 (`1 << 6`) and 12 (`1 << 12`) are free: no setting
 // sets them and no shader reads them. They are not reused for another meaning, so a bit keeps its number.
 
