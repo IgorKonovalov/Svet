@@ -6,6 +6,7 @@
 //! cargo run -p flythrough --example decor_cost -- time [--runs N] [--scene mouth|surface|canyon]
 //! cargo run -p flythrough --example decor_cost -- orders
 //! cargo run -p flythrough --example decor_cost -- residency [--vined] [--workers N]
+//! cargo run -p flythrough --example decor_cost -- residency --scene canyon [--overgrown] [--workers N]
 //! cargo run -p flythrough --example decor_cost -- counts [--threads N]
 //! cargo run -p flythrough --example decor_cost -- bricks
 //! cargo run -p flythrough --example decor_cost -- split
@@ -29,7 +30,8 @@
 //! h 1, the `outside` spawn), bare or with `--vined`, on `--workers` (4) workers until idle,
 //! and prints the time, the resident chunks and the bricks' census (`Full` bricks of the full
 //! chunks and of the LOD-only chunks' mips, and their payload bytes). Cap it from outside
-//! (`timeout`).
+//! (`timeout`). With `--scene canyon` it streams the ruins of seed 1 instead, bare or with
+//! `--overgrown` (moss, stain and tufts), around the `canyon` shot's eye.
 //!
 //! `orders` (no clock) runs `order_check` on 4 threads over the canyon's 64 chunks.
 //!
@@ -94,6 +96,12 @@ fn main() {
                 .map(String::as_str);
             time(flag("--runs").unwrap_or(1), scene)
         }
+        Some("residency") if args.windows(2).any(|w| w == ["--scene", "canyon"]) => {
+            canyon_residency(
+                args.iter().any(|a| a == "--overgrown"),
+                flag("--workers").unwrap_or(4),
+            )
+        }
         Some("residency") => residency(
             args.iter().any(|a| a == "--vined"),
             flag("--workers").unwrap_or(4),
@@ -114,7 +122,7 @@ fn main() {
         Some("cache") => cache(&args[1]),
         _ => {
             eprintln!(
-                "usage: decor_cost time [--runs N] [--scene S] | orders | counts [--threads N] | bricks | order FILE [--workers N] | cache FILE"
+                "usage: decor_cost time [--runs N] [--scene S] | residency [--vined] [--workers N] | residency --scene canyon [--overgrown] [--workers N] | orders | counts [--threads N] | bricks | order FILE [--workers N] | cache FILE"
             );
             std::process::exit(2);
         }
@@ -836,13 +844,46 @@ fn residency(vined_on: bool, workers: usize) {
     }
 }
 
+fn canyon_residency(overgrown_on: bool, workers: usize) {
+    let src = RuinsSource::standalone(SEED);
+    let shot = src
+        .shot("canyon")
+        .expect("seed 1 has a lake near the origin");
+    let spawn = VoxelCoord(shot.eye);
+    let table = ruins::materials();
+    if overgrown_on {
+        stream_from(overgrown(src), &table, spawn, workers, "overgrown canyon");
+    } else {
+        stream_from(src, &table, spawn, workers, "bare canyon");
+    }
+}
+
 fn stream_to_idle<S: WorldSource + Send + Sync + 'static>(
     source: S,
     hills: &OutdoorSource,
     workers: usize,
     label: &str,
 ) {
-    let (_, mut res) = World::new(&outdoor_materials()).into_writer();
+    let spawn = hills.spawn(Spawn::Outside).0;
+    stream_from(
+        source,
+        &outdoor_materials(),
+        spawn,
+        workers,
+        &format!("{label} hills"),
+    );
+}
+
+/// Streams `source`'s default residency around `spawn` on `workers` workers until idle and
+/// prints the time, the resident chunks and the bricks' census.
+fn stream_from<S: WorldSource + Send + Sync + 'static>(
+    source: S,
+    table: &svet_world::MaterialTable,
+    spawn: VoxelCoord,
+    workers: usize,
+    label: &str,
+) {
+    let (_, mut res) = World::new(table).into_writer();
     let world = std::sync::Arc::clone(res.world());
     let mut streamer = Streamer::new(
         Arc::new(source),
@@ -852,7 +893,6 @@ fn stream_to_idle<S: WorldSource + Send + Sync + 'static>(
             persist: PersistConfig::default(),
         },
     );
-    let spawn = hills.spawn(Spawn::Outside).0;
     let t = now();
     streamer.update(&[spawn]);
     streamer.wait_idle(&mut res);
@@ -861,7 +901,7 @@ fn stream_to_idle<S: WorldSource + Send + Sync + 'static>(
     let census = world.brick_census();
     let full = |b: &svet_world::layout::BrickCensus| b.full_by_materials.iter().sum::<u64>();
     println!(
-        "{} hills residency, {workers} workers, spawn {:?}: idle in {secs:.1} s, {} full + {} LOD resident, {} generated; Full bricks {} (full chunks) + {} (mips), payload {} + {} B",
+        "{} residency, {workers} workers, spawn {:?}: idle in {secs:.1} s, {} full + {} LOD resident, {} generated; Full bricks {} (full chunks) + {} (mips), payload {} + {} B",
         label,
         spawn.0,
         st.resident_full,
