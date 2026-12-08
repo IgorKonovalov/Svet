@@ -9,7 +9,7 @@ use flythrough::cave::CaveSource;
 use flythrough::outdoor::OutdoorSource;
 use flythrough::path::{
     CASTLE, CAVE, CameraPath, Controls, Drive, Keyframe, OUTDOOR, PATH_SEED, PATHS, PathMode,
-    PathPlayer, SHOWCASE, Scene, TesterAction, TesterInput, key, tester_action,
+    PathPlayer, RUINS, SHOWCASE, Scene, TesterAction, TesterInput, key, tester_action,
 };
 use flythrough::report::{Recorder, RunReport, json};
 use flythrough::showcase::ShowcaseSource;
@@ -191,6 +191,30 @@ fn the_outdoor_path_flies_in_air() {
     assert!(
         bad.is_empty(),
         "the outdoor path meets the ground or a tree:\n{}",
+        bad.join("\n")
+    );
+}
+
+/// `--path ruins`'s world, the ruins demo of the path's seed planted and overgrown
+/// (`ruins::vegetated`, what `--source ruins` streams), read chunk by chunk: no sample of the
+/// path meets rock, a ruin, water, a plant or a vine.
+#[test]
+fn the_ruins_path_flies_in_air() {
+    let src = ruins::vegetated(ruins::RuinsSource::standalone(PATH_SEED));
+    let chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
+    let bad = rock_on(&RUINS, |p| {
+        let v = VoxelCoord(p);
+        let mut chunks = chunks.borrow_mut();
+        let c = chunks.entry(v.chunk()).or_insert_with(|| {
+            let mut c = Chunk::default();
+            src.chunk(v.chunk(), &mut c);
+            c
+        });
+        c.brick(v.brick_slot()).get(v.index_in_brick())
+    });
+    assert!(
+        bad.is_empty(),
+        "the ruins path meets the world:\n{}",
         bad.join("\n")
     );
 }

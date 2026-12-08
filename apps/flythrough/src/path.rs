@@ -68,10 +68,18 @@ pub enum Scene {
     /// The outdoor hills with the sparse trees, under a fixed low southern sun (`--source
     /// outdoor --spawn outside --trees sparse --sun 10,180`).
     Outdoor,
+    /// The ruins demo world, planted and overgrown (`--source ruins`).
+    Ruins,
 }
 
 impl Scene {
-    pub const ALL: [Self; 4] = [Self::Cave, Self::Showcase, Self::Castle, Self::Outdoor];
+    pub const ALL: [Self; 5] = [
+        Self::Cave,
+        Self::Showcase,
+        Self::Castle,
+        Self::Outdoor,
+        Self::Ruins,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -79,6 +87,7 @@ impl Scene {
             Self::Showcase => "showcase",
             Self::Castle => "castle",
             Self::Outdoor => "outdoor",
+            Self::Ruins => "ruins",
         }
     }
 
@@ -96,6 +105,7 @@ impl Scene {
             Self::Outdoor => &[
                 "--source", "outdoor", "--spawn", "outside", "--trees", "sparse", "--sun", "10,180",
             ],
+            Self::Ruins => &["--source", "ruins"],
         }
     }
 }
@@ -259,8 +269,34 @@ const OUTDOOR_KEYS: &[Keyframe] = &[
     key(73.4, [600.5, 0.5, 386.5], 180.0, 0.0),
 ];
 
+/// The ruins demo world, planted and overgrown: from high over the plateau's edge south of the
+/// first lake, north over the ridge and down into the basin, round to the `lake` shot facing
+/// the water, east over the canyon's floor past the `canyon` shot, back west over the basin to
+/// the `facade` shot facing the tallest ruin's wall, about 3 to 6 m/s (the owner's slower pace). The keys are an air
+/// route read off the columns' tops (`ruins::Sites::top`) at 3 m or more of clearance within
+/// 3 m of the line; the shots' keys are the shots' eyes at [`PATH_SEED`].
+pub const RUINS: CameraPath = CameraPath {
+    name: "ruins",
+    scene: Scene::Ruins,
+    keys: RUINS_KEYS,
+};
+
+const RUINS_KEYS: &[Keyframe] = &[
+    key(0.0, [1000.5, -199.5, 300.5], 74.0, -30.0),
+    key(19.5, [1200.5, 800.5, -279.5], 68.0, -30.0),
+    key(25.5, [1350.5, 1000.5, -329.5], 76.0, -25.0),
+    key(36.0, [1700.5, 1150.5, -559.5], 135.0, -10.0),
+    key(45.0, [1885.5, 1406.5, -531.5], 180.0, -16.0),
+    key(54.0, [2135.5, 1136.5, -500.5], 350.0, -8.0),
+    key(70.5, [2900.5, 1136.5, -539.5], 0.0, -5.0),
+    key(76.5, [3000.5, 1200.5, -529.5], 170.0, 0.0),
+    key(97.5, [1700.5, 1300.5, -499.5], 180.0, -5.0),
+    key(106.5, [1313.5, 1253.5, -497.5], 270.0, -20.0),
+    key(111.0, [1313.5, 1253.5, -497.5], 270.0, -20.0),
+];
+
 /// Every path, by name.
-pub const PATHS: [CameraPath; 4] = [CAVE, SHOWCASE, CASTLE, OUTDOOR];
+pub const PATHS: [CameraPath; 5] = [CAVE, SHOWCASE, CASTLE, OUTDOOR, RUINS];
 
 impl CameraPath {
     /// The path named `name`.

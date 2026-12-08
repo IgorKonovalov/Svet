@@ -993,8 +993,9 @@ against the baked store: no probe or store term takes sun or sky light.
   accepted: speckle and drift at every profile, the AO ramp at Rich, the grain an off setting), Plan 0035's aerial perspective moved ahead
   of its clouds, [Plan 0113](plans/done/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md) (closed 2026-12-01, v0.86.0)
   (overgrowth by shape, a generation pass whose rules the consumer supplies) and
-  [Plan 0114](plans/0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md)
-  (the ruins demo world in `apps/`, the scene the look is judged in; owner, 2026-11-28); costly
+  [Plan 0114](plans/done/0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md)
+  (the ruins demo world in `apps/`, the scene the look is judged in; owner, 2026-11-28;
+  **closed 2026-12-08**: `--source ruins` streams it planted and overgrown); costly
   ones last, each with both forms: Plan 0034's traced reflection on Rich and
   [Plan 0115](plans/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
   (clumps, vines, flowers; sub-voxel leaves on Rich; Phases 1 and 2 on main with

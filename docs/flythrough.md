@@ -382,7 +382,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--save PATH` | Write the session's log file on exit and print the world's hash (with `--level`) |
 | `--replay PATH` | Re-simulate a saved session before the first frame |
 | `--logic native\|wasm[=PATH]` | The server's logic: native [default], or a component (needs `--features wasm` and `scripts/build-guests.sh`) |
-| `--path cave\|showcase\|castle\|outdoor` | Fly that scene's camera path (the scene's own flags and seed 1 required; `outdoor` needs `--source outdoor` with the `outside` spawn, the sparse trees and the default leaf fill, and takes any `--sun` or `--time`) |
+| `--path cave\|showcase\|castle\|outdoor\|ruins` | Fly that scene's camera path (the scene's own flags and seed 1 required; `ruins` needs `--source ruins`; `outdoor` needs `--source outdoor` with the `outside` spawn, the sparse trees and the default leaf fill, and takes any `--sun` or `--time`) |
 | `--path-mode bench\|tour` | Fly the path once by wall time with the lamp off, then exit [bench]; or loop it |
 | `--report DIR` | Write `DIR/run.json` at exit (with `--path`, or with `--queue-rule-reading`: the queue's object alone, scene, path and mode `none`) |
 | `--tester` | Only movement, look, the dig, `F1`, `T` and `Esc` act |
@@ -445,7 +445,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--thin-rig` | A bounded scene of thin features for the field look |
 | `--seam-rig` | A bounded scene of seams for the field look |
 | `--room METERS` | A closed cube of air of that edge, 1 to 100 m |
-| `--shot NAME` | The shot the camera starts at, on a source that has shots: the showcase's `hall\|chasm\|crystals` [hall], the ruins' `lake\|canyon\|overlook` [lake] (placed by the first lake site from the origin) |
+| `--shot NAME` | The shot the camera starts at, on a source that has shots: the showcase's `hall\|chasm\|crystals` [hall], the ruins' `lake\|canyon\|overlook\|facade\|cliff` [lake] (placed by the first lake site from the origin) |
 | `--pose vein\|patch\|beacon\|NAME` | With the level: a still camera, the settle rig's (`vein`, `patch`, `far`, `vein-flight`) or the beacon vein's (`beacon`, 10 m out from the beacon nearest the spawn with a dim and an ordinary vein in view; `beacon-far`, 30 m out on the same line facing it, `--glide 20` flies to `beacon` in 10 s) |
 | `--walk` | Start in walk mode (on a bounded world) |
 | `--glide V` | Move along the heading at `V` voxels a second |

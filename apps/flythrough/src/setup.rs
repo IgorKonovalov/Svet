@@ -490,11 +490,15 @@ pub(crate) fn ruins_camera(args: &Args) -> Camera {
     }
 }
 
-/// The ruins' streamed world: `--shot`'s eye (or `--eye`'s) as the spawn.
+/// The ruins' streamed world, planted and overgrown (`ruins::vegetated`): `--shot`'s eye (or
+/// `--eye`'s, or under `--path` its first key) as the spawn.
 fn ruins_world(args: &Args) -> (VoxelCoord, Pending) {
     let table = world_table(args, &materials(args));
     let source = ruins_source(args, &table);
-    let spawn = eye_voxel(args).unwrap_or_else(|| {
+    let path_start = args
+        .path
+        .map(|p| VoxelCoord(p.sample(0.0).eye.map(|v| v.floor() as i32)));
+    let spawn = eye_voxel(args).or(path_start).unwrap_or_else(|| {
         let p = ruins_camera(args).position;
         VoxelCoord([p.x, p.y, p.z].map(|v| v.floor() as i32))
     });
@@ -515,7 +519,8 @@ fn ruins_world(args: &Args) -> (VoxelCoord, Pending) {
         args.residency.r_lod,
     );
     println!("{}", crate::hud::mirror_sync_row(args.sync_time));
-    let streamer = Streamer::new(Arc::new(source), cfg);
+    // The demo world as designed: the canyon and its ruins, planted, under the overgrowth.
+    let streamer = Streamer::new(Arc::new(ruins::vegetated(source)), cfg);
     (
         spawn,
         Pending::Stream(Box::new(start_streaming(

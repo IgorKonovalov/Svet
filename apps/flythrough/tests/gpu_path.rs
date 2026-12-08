@@ -17,12 +17,26 @@ use flythrough::report::json::{self, Value};
 #[test]
 #[ignore = "soak"]
 fn a_path_run_writes_its_report() {
+    path_run_writes_its_report(Scene::Outdoor);
+}
+
+/// The ruins benchmark the same way: the tester's fifth scene runs headless in benchmark mode.
+#[test]
+#[ignore = "soak"]
+fn the_ruins_path_run_writes_its_report() {
+    path_run_writes_its_report(Scene::Ruins);
+}
+
+fn path_run_writes_its_report(scene: Scene) {
     if !support::has_software_adapter() {
         return;
     }
-    let dir = std::env::temp_dir().join(format!("svet-gpu-path-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "svet-gpu-path-{}-{}",
+        scene.name(),
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
-    let scene = Scene::Outdoor;
     let mode = PathMode::Bench;
     let out = Command::new(env!("CARGO_BIN_EXE_flythrough"))
         .args(scene.flags())
@@ -59,8 +73,8 @@ fn a_path_run_writes_its_report() {
             .and_then(Value::as_f64)
             .unwrap_or_else(|| panic!("no {key} in\n{text}"))
     };
-    assert_eq!(word("scene"), Some("outdoor"), "{text}");
-    assert_eq!(word("path"), Some("outdoor"), "{text}");
+    assert_eq!(word("scene"), Some(scene.name()), "{text}");
+    assert_eq!(word("path"), Some(scene.name()), "{text}");
     assert_eq!(word("mode"), Some("bench"), "{text}");
     assert_eq!(word("lamp"), Some("off"), "{text}");
     assert!(

@@ -27,7 +27,6 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0092](0092-wgsl-hot-reload-in-the-fly-through-an-mtime-poll-pipelines-rebuilt-and-the-old-ones-kept-on-an-error.md) | WGSL hot reload in the fly-through: an mtime poll, pipelines rebuilt from disk, the old kept on an error | approved | M7, no ADR. After 0091 in its lane, before 0090 (owner). |
 | [0103](0103-a-pipeline-cache-for-the-renderer-bytes-the-consumer-keeps.md) | A pipeline cache for the renderer: the driver's cache through wgpu in an engine envelope, bytes the consumer keeps | draft, parked 12-02 | ADR-0087 (proposed). Parked: the driver's cache already warms a second start (logs/0103.md). |
 | [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) | The math hot paths, measured then cut: shader math and f16 by adapter | approved 11-27 | ADR-0088. After M10 (0033-0037) and 0091 (owner). P2 the owner's clock sweep; keep at >= 5 % on RENOIR. |
-| [0114](0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md) | The ruins demo world: canyons, a lake and overgrown ruins, a generic scene in `apps/` | approved 12-01 | M10, `apps/ruins`. P1-4 on main with 0121 (v0.90.0); P4's residency owed. P5 next. |
 | [0115](0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md) | Vegetation forms: clumps, vines and flowers as world voxels, with a rich form of sub-voxel leaves and strands | approved 12-01 | M10, ADR-0090. P1-2 on main with 0121 (v0.90.0); vines off by default (`--vines`). P3 next. |
 | [0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) | Planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs, far copies | approved 12-01 | M10, ADR-0091. P1-6 on main; 3b roots' cost (Q1); 6 far, 6b, 7, 8 wait on 0033. |
 | [0118](0118-the-inspector-app-beside-the-fly-through-and-the-window-trimmed-to-a-glance-row.md) | The inspector app beside the fly-through over a loopback line protocol, and the window trimmed to a glance row | approved 12-01 | M7, ADR-0093. Refreshed after 0091; owner Qs 5-7 answered 12-01. |
@@ -53,9 +52,9 @@ others are mostly headless and run beside it.
 3. **Look track (serial, M10):** 0035's brief 5 set (5f, the part review, the merge; 5g on
    main, 2026-12-05) → 0033's render half (the plan is rewritten once, owner 2026-12-04) → 0034 →
    0115 Phases 3 to 5 → 0127 → 0035's cloud phases → 0037 → 0036 → 0110.
-4. **World lane beside it:** 0114 Phases 5 and 6 → 0123 (Phases 1 to 3 from main, Part B after
-   0033's render half and 0035 brief 5a). 0116's Phases 6, 6b, 7 and 8 wait on 0033's render
-   half. 0120 may start; it serialises with 0114's later phases on the fly-through's setup.
+4. **World lane beside it:** 0123 (Part B after 0033's render half and 0035 brief 5a; 0114
+   closed 2026-12-08). 0116's Phases 6, 6b, 7 and 8 wait on 0033's render half. 0120 may
+   start.
 5. **Tools lane, apps only:** 0118, with 0073 beside it (0118's owner question 1) → 0092 → 0090.
 6. **Entities:** 0082 → 0085; 0084 after 0085, or beside it when only one other lane is open.
 
