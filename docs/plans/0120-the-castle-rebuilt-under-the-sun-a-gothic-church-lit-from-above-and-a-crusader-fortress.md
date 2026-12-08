@@ -47,7 +47,9 @@ meets the hill. Every voxel stays a pure integer function of its coordinate, so 
 the prefabs and the world are bit-identical on every thread count and both CI arms. The first
 thing seen: `--source outdoor --castle --time 12:00 --castle-shot nave`, the nave under its
 vault with the noon sun through the lantern, and in a test the castle's gate threshold
-standing on stone at the hill's height with air above it.
+standing on stone at the hill's height with air above it. The cave's `--castle` gets the new
+church inside today's fortress; the crusader fortress is the hills' only (the hall is too
+small for it).
 
 ## Context & problem
 
@@ -91,8 +93,10 @@ their history).
 
 **The content.** The generator stays a list of parts, each a box and an integer rule, the last
 claim winning, built per tile on any thread count (`castle_vox_where` keeps building a view's
-tiles only). Its box grows to hold the fortress (1200 x 1200 x 700 voxels, `w` from -100;
-tiles of at most 256 an axis follow). Each part carries a **stage** (plinth, walls, towers,
+tiles only). **The parts list and the box are per site**: the church's parts, at the same
+local coordinates, are in both; the cave adds today's fortress in today's 600 x 600 footprint
+(the hall is 800 x 800 x 480), the hills add the crusader fortress in a box grown to hold it
+(1200 x 1200 x 700 voxels, `w` from -100; tiles of at most 256 an axis follow). Each part carries a **stage** (plinth, walls, towers,
 roofs, glass and fittings) and the writer puts each tile's voxels of a stage in a model on a
 layer named for it, so Plan 0084's reveal builds the castle stage by stage with no change
 there. The stained glass is **self-lit**: rows with `emission` in six hues (medallions,
@@ -262,7 +266,7 @@ structure and determinism stay with them. Phase 8 writes the goldens against the
   (CPU, under 2 s): over the conch's cells the gold row is the majority; the stills of the
   `apse` and `nave` shots at noon in the log.
 
-### Phase 6: The fortress (exploration)
+### Phase 6: The fortress, on the hills only (exploration)
 - **Owner skill:** dev
 - **What:** concentric curtain walls on a talus glacis around the church's ward, round towers
   with machicolations and arrow slits, a bent entrance ramp from the hill to the gate (two
@@ -271,9 +275,15 @@ structure and determinism stay with them. Phase 8 writes the goldens against the
   windmill on the wall, palms (a trunk and a crown rule) and mashrabiya screens (a lattice by
   modulus) in the ward; the torches at the gate and the hall; the fortress's shots (`ward`,
   `ramp`, `wall`, `loggia`).
-- **Files touched:** `apps/castle/src/fortress.rs`, `parts.rs`, `shots.rs`,
-  `apps/castle/tests/fortress.rs`.
-- **Done when:**
+- **Sites:** the `Site` names its parts list and its box. The hills' list is the church and
+  the parts above, in the 1200 x 1200 box, its site constant re-scanned for that footprint.
+  The cave's list is the church and today's fortress parts, unchanged by this phase, in
+  today's 600 x 600 footprint. The church's parts and local coordinates are the same in both.
+  The four fortress shots are refused on `--source cave` with an error that names the hills.
+- **Files touched:** `apps/castle/src/fortress.rs`, `lib.rs` (the site's list and box),
+  `parts.rs`, `tiles.rs`, `shots.rs`, `apps/castle/tests/fortress.rs`,
+  `apps/flythrough/tests/castle.rs`, `tests/determinism.rs`, `src/cli/*`, `docs/flythrough.md`.
+- **Done when** (bars 1 to 3 on the hills' list):
   1. `the_ramp_is_walked_to_the_ward` (CPU, about 6 s): `svet_sim`'s character controller,
      stepped along the ramp's axis from its foot on the hill to the gate's threshold, reaches
      the ward with every step's rise at most its step height and never falls (the ramp's slope
@@ -282,10 +292,18 @@ structure and determinism stay with them. Phase 8 writes the goldens against the
      lies inside the outer wall's footprint polygon, and a flood of air cells at the ward's
      floor height inside the outer wall does not reach the box's edge except through the gate
      (one opening).
-  3. `no_fortress_voxel_floats` (CPU, `#[ignore = "soak"]`, about 90 s: the whole castle):
-     `find_unsupported` anchored at the plinth returns zero castle voxels (machicolations and
-     the loggia's overhangs are corbelled to the wall).
-  4. The vectors re-pinned once; the build and bytes readings of Phase 3 taken again.
+  3. `no_fortress_voxel_floats` (CPU, `#[ignore = "soak"]`, about 90 s: the hills' whole
+     castle): `find_unsupported` anchored at the plinth returns zero castle voxels
+     (machicolations and the loggia's overhangs are corbelled to the wall).
+  4. `the_cave_castle_fits_the_hall` (`apps/flythrough/tests/castle.rs`, CPU, under 1 s, from
+     the constants): the cave site's box lies inside the hall's (`HallSource`) on every axis,
+     and no part of the cave's list comes from `fortress.rs`.
+  5. `castle_vector` (the cave) holds unchanged across this phase's commit;
+     `castle_outdoor_vector` is re-pinned once; `the_castle_stands_on_the_hill` holds over the
+     1200 footprint (the site constant moves if not, and the log says where).
+  6. `--castle-shot ward --source cave` is an error naming `--source outdoor`, and parses
+     with it (`cli/tests.rs`, CPU, under 1 s).
+  7. The build and bytes readings of Phase 3 taken again, per site.
 
 ### Phase 7: The owner's window
 - **Owner skill:** human
@@ -301,7 +319,7 @@ structure and determinism stay with them. Phase 8 writes the goldens against the
 ### Phase 8: The picks, the goldens, the tester, the README shot
 - **Owner skill:** dev
 - **What:** the picks as the parts' and rows' values; the castle's goldens re-blessed (the
-  cave's, which the parts changed) and two under the sun; the tester's scene by owner
+  cave's, which the church changed; its fortress is today's) and two under the sun; the tester's scene by owner
   question 3; the README's `castle` entry in `docs/images/shots.json` re-shot under the sun
   by owner question 4 (`node scripts/shoot-images.mjs --only castle` and its noise set); the
   backlog entries marked done; the vectors' final pin.
@@ -326,12 +344,14 @@ structure and determinism stay with them. Phase 8 writes the goldens against the
 // illustrative: apps/castle
 pub enum Stage { Plinth, Walls, Towers, Roofs, Glass, Fittings }
 pub struct Part { lo: [i32; 3], hi: [i32; 3], stage: Stage, rule: Box<dyn Fn(i32, i32, i32) -> Option<u8> + Send + Sync> }
-pub struct Site { pub origin: [i32; 3] }          // the world voxel at castle-local (0, 0, 0); z the hill's height at the gate
+pub enum Fortress { Hall, Crusader }              // the site's parts list beside the church: today's (the cave), Phase 6's (the hills)
+pub struct Site { pub origin: [i32; 3], pub fortress: Fortress }  // the world voxel at castle-local (0, 0, 0); z the hill's height at the gate
 pub fn castle_source<S: WorldSource>(base: S, site: Site, placements: Vec<(Arc<Prefab>, VoxelCoord, Rot)>) -> StampedSource<ClearedSource<S>>;
 ```
 
-The box: `u`, `v` in `0..1200`, `w` in `-100..600` (120 x 120 x 70 m); 5 x 5 x 3 = 75 tiles
-of at most 256 an axis. The `.vox` holds one model per non-empty tile and stage. The palette
+The hills' box: 1200 x 1200 in `u`, `v` around the church (its low corner is the dev's, the
+church's coordinates being the cave's), `w` in `-100..600` (120 x 120 x 70 m); 5 x 5 x 3 = 75
+tiles of at most 256 an axis. The cave's box: `u`, `v` in `0..600`, `w` to Phase 3's top. The `.vox` holds one model per non-empty tile and stage. The palette
 rows live in `apps/castle/assets/materials.txt`; the fly-through appends them after its own
 and the ruins' rows, as Plan 0114 Phase 1 did.
 
@@ -339,7 +359,7 @@ and the ruins' rows, as Plan 0114 Phase 1 did.
 
 | `nfr.md` figure | today | projection (a guess) | how the close measures it |
 |---|---|---|---|
-| Section 3, the castle's prefab bytes in RAM | 45 MB (Plan 0083's close) | 100 to 200 MB: 5.6 times the voxel volume, but the ward's air and the plinth's stone are uniform bricks at one word each; a bar of 200 MB | Phases 3 and 6, `prefab_bytes` |
+| Section 3, the castle's prefab bytes in RAM | 45 MB (Plan 0083's close) | 100 to 200 MB: 5.6 times the voxel volume, but the ward's air and the plinth's stone are uniform bricks at one word each; a bar of 200 MB on the hills' list (the cave's is read beside it) | Phases 3 and 6, `prefab_bytes` |
 | Section 3, the mirror on the castle scene | the tester's castle bench | read at Floor on the RTX and Portable on the RENOIR | Phase 8 |
 | Section 5, generation per chunk with the stamp | the cave's castle, not read | the stamp's blit per chunk is bounded by the placements a chunk meets; read | Phase 1 and Phase 6 readings on the RTX host |
 | Section 7, the castle's build at start-up (first frame 1087 to 2638 ms with the castle today) | | up to 5.6 times today's release build; a bar of 2 times, else the parts' per-column filter is tightened before Phase 7 | Phases 1, 3 and 6, release on the RTX host |
@@ -351,7 +371,7 @@ is not touched; the bake's settle on a stamp under the sky is the reading of Pha
 
 ## Risks & open questions
 
-- **The build cost.** 1200 x 1200 x 700 voxels is 5.6 times today's volume; the per-tile part
+- **The build cost.** The hills' 1200 x 1200 x 700 voxels is 5.6 times today's volume; the per-tile part
   filter (`tile_model`'s "parts whose box covers each column") keeps empty sky and the ward's
   open ground cheap only if no part's box spans the whole site, so the plinth and the ward's
   ground are split per tile. Phase 1 reads today's build first; a 2x bar holds Phases 3 and 6.
@@ -370,12 +390,16 @@ is not touched; the bake's settle on a stamp under the sky is the reading of Pha
   cave's castle stays for the fly-through and its goldens. The tester's castle bench starts a
   new history at Phase 8, and the readings log names the last cave reading as the break.
   Phase 8's tester work follows (b).
+- **Answered 2026-12-08 (the owner), on question 2:** (a) stands, per site. The hall (800 x
+  800 x 480) cannot hold the 1200 x 1200 fortress, so the cave's castle is the new church
+  inside today's fortress and the crusader fortress is the hills' only (Phase 6).
 - **Owner question 1: the ruins world.** (a) **Recommended:** the castle on the hills in this
   plan; a landmark in the ruins world is a phase of the demo's content plan after Plan 0114's
   window (Phase 7), placed through `castle::castle_source` over `RuinsSource` at a fixed site.
   (b) A Phase 9 here that places it now, waiting on 0114 Phase 6's merge.
 - **Owner question 2: the cave's castle.** (a) **Recommended:** `--castle` on `--source
-  cave` stays and gets the new parts (its goldens re-blessed). (b) The cave's castle is
+  cave` stays and gets the new parts (its goldens re-blessed); since 2026-12-08, the church
+  only. (b) The cave's castle is
   removed and `--castle` implies `--source outdoor`.
 - **Owner question 3: the tester's scene.** (a) **Recommended:** a fifth scene `castle-sun`
   (`--source outdoor --castle --time 12:00`) beside `castle`, so the castle bench keeps its
@@ -394,10 +418,20 @@ is not touched; the bake's settle on a stamp under the sky is the reading of Pha
   reads.
 - No far copy of the castle: beyond residency the hills draw nothing today; when Plan 0033's
   render half lands, the castle's far copy rides Plan 0116's far copies of prefabs (ADR-0091).
+- No crusader fortress in the cave and no larger hall: the cave keeps today's fortress.
 - No placement in the ruins world (owner question 1) and no `.vox` authored by hand.
 - No change to Plan 0090's scene table (its amendment is the architect's, owed; this plan
   gives it the flags).
 - No Windows run (owner, 2026-11-15).
+
+## Amendments
+
+An amendment rewrites its phase in place and leaves a row here; its reasoning is in the
+readings log.
+
+| date | who | phase | what changed |
+|---|---|---|---|
+| 2026-12-08 | owner | 6 (and the Decision, Data shapes, Phase 8's What) | The parts list and the box are per site: the cave keeps the church inside today's 600 x 600 fortress, only the hills get the crusader fortress; Phase 6's bars read the hills' list and gain the cave's fit, its unchanged vector and the shots' refusal. |
 
 ## Implementation log
 
@@ -414,7 +448,7 @@ is not touched; the bake's settle on a stamp under the sky is the reading of Pha
 | 3: the church | dev | not started | |
 | 4: light from above | dev | not started | |
 | 5: the mosaic and the floor | dev | not started | |
-| 6: the fortress | dev | not started | |
+| 6: the fortress, on the hills only | dev | not started | |
 | 7: the owner's window | human | not started | |
 | 8: the picks, the goldens, the tester, the README shot | dev | not started | |
 
