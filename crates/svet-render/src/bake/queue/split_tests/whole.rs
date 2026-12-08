@@ -25,17 +25,19 @@ fn whole_rig(estimate: DigEstimate) -> Rig {
     let mut rig = Rig::sized(None, 1, 1);
     let mut t = MaterialTable::new();
     let rock = t.push(Material::named("rock"));
-    let w = World::generate(
+    let (mut w_writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 2]),
         &UniformSource(AIR),
         &t,
-    );
+    )
+    .into_writer();
     // One box a chunk: an edit's extent is bounded.
     for (lo, hi) in [(0, 64), (64, ROCK_TOP)] {
-        w.apply(&box_op([0, 0, lo], [64, 64, hi], Mode::Fill(rock)))
+        w_writer
+            .apply(&box_op([0, 0, lo], [64, 64, hi], Mode::Fill(rock)))
             .expect("resident");
     }
-    rig.world = w;
+    rig.set_world(w_writer);
     rig.mirror.dims = [1, 2];
     rig.mirror.lowest = ROCK_TOP as i32;
     rig.store = Store::new(64 << 20);
@@ -154,16 +156,18 @@ fn ground_rig(hold: bool) -> Rig {
     let mut rig = Rig::sized(None, 1, 1);
     let mut t = MaterialTable::new();
     let rock = t.push(Material::named("rock"));
-    let w = World::generate(
+    let (mut w_writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
         &UniformSource(AIR),
         &t,
-    );
+    )
+    .into_writer();
     for (lo, hi) in [([0, 0, 0], [64, 64, 8]), ([0, 0, 10], [16, 64, 14])] {
-        w.apply(&box_op(lo, hi, Mode::Fill(rock)))
+        w_writer
+            .apply(&box_op(lo, hi, Mode::Fill(rock)))
             .expect("resident");
     }
-    rig.world = w;
+    rig.set_world(w_writer);
     rig.half.hold = hold;
     rig.settings.dig_estimate = DigEstimate::Depth;
     if hold {
@@ -191,7 +195,7 @@ fn ground_rig(hold: bool) -> Rig {
 /// the changed voxels' inclusive bounds (the box the queue reads).
 fn carve_box(rig: &mut Rig, min: [i32; 3], max: [i32; 3]) -> [[i32; 3]; 2] {
     let r = rig
-        .world
+        .writer
         .apply(&box_op(min.map(i64::from), max.map(i64::from), Mode::Carve))
         .expect("resident");
     let (lo, hi) = r.aabb.expect("voxels changed");

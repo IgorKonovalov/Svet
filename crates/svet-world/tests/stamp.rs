@@ -157,9 +157,10 @@ fn vault_is_a_shell_around_air() {
 
 #[test]
 fn vault_stamp_into_solid_rock_reports_exact_counts() {
-    let world = solid3_world();
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let vault = Prefab::vault(16, 4);
-    let r = world.stamp(&vault, [8, 8, 8], Rot::IDENTITY).unwrap();
+    let r = writer.stamp(&vault, [8, 8, 8], Rot::IDENTITY).unwrap();
     assert_eq!(r.changed_from, [(3, 4096)]);
     assert_eq!(r.touched, [ChunkCoord([0, 0, 0])]);
     assert_eq!(
@@ -184,7 +185,7 @@ fn vault_stamp_into_solid_rock_reports_exact_counts() {
     assert_eq!(world.material_at([24, 8, 8]), Some(3));
 
     // Stamping the same prefab again changes nothing.
-    let again = world.stamp(&vault, [8, 8, 8], Rot::IDENTITY).unwrap();
+    let again = writer.stamp(&vault, [8, 8, 8], Rot::IDENTITY).unwrap();
     assert_eq!(again.changed_from, []);
     assert_eq!(again.touched, Vec::<ChunkCoord>::new());
     assert_eq!(again.aabb, None);
@@ -192,13 +193,14 @@ fn vault_stamp_into_solid_rock_reports_exact_counts() {
 
 #[test]
 fn stamp_writes_over_indestructible_and_collapses_uniform_bricks() {
-    let world = solid3_world();
-    world
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    writer
         .stamp(&Prefab::vault(16, 4), [8, 8, 8], Rot::IDENTITY)
         .unwrap();
     // A solid 16³ block of rock over the vault restores the solid world, shell included.
     let rock = Prefab::new([16; 3], vec![3; 4096], None);
-    let r = world.stamp(&rock, [8, 8, 8], Rot::IDENTITY).unwrap();
+    let r = writer.stamp(&rock, [8, 8, 8], Rot::IDENTITY).unwrap();
     assert_eq!(r.changed_from, [(0, 2744), (4, 1352)]);
     assert_eq!(world.voxel_hash(), solid3_world().voxel_hash());
     assert_eq!(
@@ -210,8 +212,9 @@ fn stamp_writes_over_indestructible_and_collapses_uniform_bricks() {
 
 #[test]
 fn rotated_tripod_stamp_writes_only_the_masked_voxels() {
-    let world = solid3_world();
-    let r = world.stamp(&tripod(), [100, 100, 100], Rot::Z90).unwrap();
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let r = writer.stamp(&tripod(), [100, 100, 100], Rot::Z90).unwrap();
     assert_eq!(r.changed_from, [(3, 7)]);
     assert_eq!(world.material_at([101, 102, 100]), Some(5));
     assert_eq!(world.material_at([100, 100, 100]), Some(5));
@@ -231,10 +234,11 @@ fn rotated_tripod_stamp_writes_only_the_masked_voxels() {
 /// keeps one pending placement for the others (ADR-0066).
 #[test]
 fn stamp_outside_the_extent_writes_the_resident_part_and_keeps_the_rest() {
-    let world = solid3_world();
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     // x 120..=135 and y -8..=7 meet chunks [1, -1, 0], [1, 0, 0] (resident) and
     // [2, -1, 0], [2, 0, 0] (outside test_extent).
-    let r = world
+    let r = writer
         .stamp(&Prefab::vault(16, 4), [120, -8, 0], Rot::IDENTITY)
         .unwrap();
     assert_eq!(r.touched, [ChunkCoord([1, -1, 0]), ChunkCoord([1, 0, 0])]);
@@ -251,43 +255,50 @@ fn stamp_outside_the_extent_writes_the_resident_part_and_keeps_the_rest() {
 #[test]
 fn stamps_past_the_limits_are_refused_and_change_nothing() {
     let refused = |what| Err(EditError::OutOfRange { what });
-    let world = solid3_world();
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let before = world.voxel_hash();
     // `coord_max` is 2^30 fixed units, 2^22 voxels.
     let edge = 1 << 22;
     assert_eq!(
-        world.stamp(&Prefab::vault(16, 4), [edge + 1, 0, 0], Rot::IDENTITY),
+        writer.stamp(&Prefab::vault(16, 4), [edge + 1, 0, 0], Rot::IDENTITY),
         refused(Field::Coord)
     );
     assert_eq!(
-        world.stamp(&Prefab::vault(16, 4), [0, 0, -edge - 1], Rot::IDENTITY),
+        writer.stamp(&Prefab::vault(16, 4), [0, 0, -edge - 1], Rot::IDENTITY),
         refused(Field::Coord)
     );
     // The origin is in range; the far corner, 15 voxels on, is not.
     assert_eq!(
-        world.stamp(&Prefab::vault(16, 4), [edge - 8, 0, 0], Rot::IDENTITY),
+        writer.stamp(&Prefab::vault(16, 4), [edge - 8, 0, 0], Rot::IDENTITY),
         refused(Field::Coord)
     );
     assert_eq!(world.voxel_hash(), before);
 
-    let narrow = solid3_world().with_limits(WorldLimits {
-        edit_axis_max: 15,
-        ..WorldLimits::DEFAULT
-    });
+    let (mut narrow_writer, _residency) = solid3_world()
+        .with_limits(WorldLimits {
+            edit_axis_max: 15,
+            ..WorldLimits::DEFAULT
+        })
+        .into_writer();
+    let narrow = std::sync::Arc::clone(narrow_writer.world());
     let before = narrow.voxel_hash();
     assert_eq!(Prefab::vault(16, 4).size(), [16, 16, 16]);
     assert_eq!(
-        narrow.stamp(&Prefab::vault(16, 4), [0, 0, 0], Rot::IDENTITY),
+        narrow_writer.stamp(&Prefab::vault(16, 4), [0, 0, 0], Rot::IDENTITY),
         refused(Field::EditExtent)
     );
     assert_eq!(narrow.voxel_hash(), before);
     // At the limit the stamp runs.
-    let at = solid3_world().with_limits(WorldLimits {
-        edit_axis_max: 16,
-        ..WorldLimits::DEFAULT
-    });
+    let (mut at_writer, _residency) = solid3_world()
+        .with_limits(WorldLimits {
+            edit_axis_max: 16,
+            ..WorldLimits::DEFAULT
+        })
+        .into_writer();
     assert!(
-        at.stamp(&Prefab::vault(16, 4), [0, 0, 0], Rot::IDENTITY)
+        at_writer
+            .stamp(&Prefab::vault(16, 4), [0, 0, 0], Rot::IDENTITY)
             .is_ok()
     );
 }
@@ -298,8 +309,9 @@ fn vault_at(origin: [i32; 3], rot: Rot) -> (Arc<Prefab>, VoxelCoord, Rot) {
 
 #[test]
 fn a_generated_placement_equals_the_runtime_stamp() {
-    let runtime = solid3_world();
-    runtime
+    let (mut runtime_writer, _residency) = solid3_world().into_writer();
+    let runtime = std::sync::Arc::clone(runtime_writer.world());
+    runtime_writer
         .stamp(&Prefab::vault(16, 4), [8, 8, 8], Rot::IDENTITY)
         .unwrap();
 
@@ -327,8 +339,10 @@ fn a_generated_placement_equals_the_runtime_stamp() {
 #[test]
 fn a_placement_straddling_two_chunks_generates_like_the_runtime_stamp() {
     let extent = ChunkExtent::new([0, 0, 0], [2, 1, 1]);
-    let runtime = World::generate(extent, &UniformSource(3), &test_table());
-    let r = runtime
+    let (mut runtime_writer, _residency) =
+        World::generate(extent, &UniformSource(3), &test_table()).into_writer();
+    let runtime = std::sync::Arc::clone(runtime_writer.world());
+    let r = runtime_writer
         .stamp(&Prefab::vault(16, 4), [56, 8, 8], Rot::IDENTITY)
         .unwrap();
     assert_eq!(r.touched, [ChunkCoord([0, 0, 0]), ChunkCoord([1, 0, 0])]);
@@ -371,9 +385,11 @@ fn generation_with_placements_does_not_depend_on_the_thread_count() {
 
     // And it equals the base world with each placement stamped in order, where the stamp
     // fits inside the extent.
-    let runtime = World::generate(extent, &cave_like_source(), &test_table());
+    let (mut runtime_writer, _residency) =
+        World::generate(extent, &cave_like_source(), &test_table()).into_writer();
+    let runtime = std::sync::Arc::clone(runtime_writer.world());
     for (p, origin, rot) in &placements[..4] {
-        runtime.stamp(p, *origin, *rot).unwrap();
+        runtime_writer.stamp(p, *origin, *rot).unwrap();
     }
     let clipped = StampedSource::new(cave_like_source(), placements[..4].to_vec());
     assert_eq!(
@@ -435,13 +451,16 @@ fn edit_target(mode: Mode, old: MaterialId, table: &MaterialTable) -> MaterialId
 }
 
 /// The cave-like world with two vaults stamped in, so material 4 (indestructible) is present.
-fn vaulted_cave() -> World {
-    let w = World::generate(test_extent(), &cave_like_source(), &test_table());
-    w.stamp(&Prefab::vault(16, 4), [-20, -20, -20], Rot::IDENTITY)
+fn vaulted_cave() -> WorldWriter {
+    let (mut w_writer, _residency) =
+        World::generate(test_extent(), &cave_like_source(), &test_table()).into_writer();
+    w_writer
+        .stamp(&Prefab::vault(16, 4), [-20, -20, -20], Rot::IDENTITY)
         .unwrap();
-    w.stamp(&Prefab::vault(16, 4), [30, 2, -5], Rot::IDENTITY)
+    w_writer
+        .stamp(&Prefab::vault(16, 4), [30, 2, -5], Rot::IDENTITY)
         .unwrap();
-    w
+    w_writer
 }
 
 #[test]
@@ -455,8 +474,10 @@ fn stamp_tally_agrees_with_apply_on_random_boxes() {
         Mode::Replace { from: 4, to: 0 },
     ];
     for i in 0..120 {
-        let a = vaulted_cave();
-        let b = vaulted_cave();
+        let (mut a_writer, _residency) = (vaulted_cave(), ());
+        let a = std::sync::Arc::clone(a_writer.world());
+        let (mut b_writer, _residency) = (vaulted_cave(), ());
+        let b = std::sync::Arc::clone(b_writer.world());
         let lo = [0; 3].map(|_| rng.range(-128, 100) as i32);
         let size = [0; 3].map(|_| rng.range(1, 40) as u32);
         let hi = [0, 1, 2].map(|k| (lo[k] + size[k] as i32 - 1).min(127));
@@ -484,14 +505,14 @@ fn stamp_tally_agrees_with_apply_on_random_boxes() {
         }
         let prefab = Prefab::new(size, voxels, Some(mask));
         let fx = |v: i32| i64::from(v) * FIXED_ONE;
-        let ra = a
+        let ra = a_writer
             .apply(&EditOp::box_(
                 Fixed3(lo.map(fx)),
                 Fixed3(hi.map(|v| fx(v + 1))),
                 mode,
             ))
             .unwrap();
-        let rb = b.stamp(&prefab, lo, Rot::IDENTITY).unwrap();
+        let rb = b_writer.stamp(&prefab, lo, Rot::IDENTITY).unwrap();
         assert_eq!(ra, rb, "case {i} {lo:?}..={hi:?} {mode:?}");
         assert_eq!(a.voxel_hash(), b.voxel_hash(), "case {i}");
         assert_eq!(a.stats(), b.stats(), "case {i}");
@@ -501,15 +522,16 @@ fn stamp_tally_agrees_with_apply_on_random_boxes() {
 #[test]
 fn the_vault_stamp_equals_a_carve_then_a_replace() {
     let one = FIXED_ONE;
-    let a = solid3_world();
-    let carve = a
+    let (mut a_writer, _residency) = solid3_world().into_writer();
+    let a = std::sync::Arc::clone(a_writer.world());
+    let carve = a_writer
         .apply(&EditOp::box_(
             Fixed3([9 * one; 3]),
             Fixed3([23 * one; 3]),
             Mode::Carve,
         ))
         .unwrap();
-    let replace = a
+    let replace = a_writer
         .apply(&EditOp::box_(
             Fixed3([8 * one; 3]),
             Fixed3([24 * one; 3]),
@@ -518,8 +540,9 @@ fn the_vault_stamp_equals_a_carve_then_a_replace() {
         .unwrap();
     assert_eq!(carve.changed_from, [(3, 2744)]);
     assert_eq!(replace.changed_from, [(3, 1352)]);
-    let b = solid3_world();
-    let stamp = b
+    let (mut b_writer, _residency) = solid3_world().into_writer();
+    let b = std::sync::Arc::clone(b_writer.world());
+    let stamp = b_writer
         .stamp(&Prefab::vault(16, 4), [8, 8, 8], Rot::IDENTITY)
         .unwrap();
     assert_eq!(stamp.changed_from, [(3, 4096)]);
@@ -533,10 +556,14 @@ fn a_rotated_stamp_equals_the_identity_stamp_of_the_rotated_prefab() {
     let voxels = (0..3 * 5 * 7).map(|i| (i % 6) as MaterialId).collect();
     let q = Prefab::new([3, 5, 7], voxels, None);
     for r in Rot::all() {
-        let a = vaulted_cave();
-        let b = vaulted_cave();
-        let ra = a.stamp(&q, [60, -3, 1], r).unwrap();
-        let rb = b.stamp(&q.rotated(r), [60, -3, 1], Rot::IDENTITY).unwrap();
+        let (mut a_writer, _residency) = (vaulted_cave(), ());
+        let a = std::sync::Arc::clone(a_writer.world());
+        let (mut b_writer, _residency) = (vaulted_cave(), ());
+        let b = std::sync::Arc::clone(b_writer.world());
+        let ra = a_writer.stamp(&q, [60, -3, 1], r).unwrap();
+        let rb = b_writer
+            .stamp(&q.rotated(r), [60, -3, 1], Rot::IDENTITY)
+            .unwrap();
         assert_eq!(ra, rb, "{r:?}");
         assert_eq!(a.voxel_hash(), b.voxel_hash(), "{r:?}");
     }
@@ -706,9 +733,11 @@ fn the_source_path_and_the_op_path_agree() {
     let extent = ChunkExtent::new([0, 0, 0], [2, 2, 2]);
     let source = StampedSource::new(cave_like_source(), placements.clone());
     let generated = World::generate(extent, &source, &test_table());
-    let stamped = World::generate(extent, &cave_like_source(), &test_table());
+    let (mut stamped_writer, _residency) =
+        World::generate(extent, &cave_like_source(), &test_table()).into_writer();
+    let stamped = std::sync::Arc::clone(stamped_writer.world());
     for (p, o, r) in &placements {
-        stamped.stamp(p, *o, *r).unwrap();
+        stamped_writer.stamp(p, *o, *r).unwrap();
     }
     assert_eq!(stamped.store().pending_placements(), 0);
     assert_eq!(generated.voxel_hash(), stamped.voxel_hash());
@@ -729,13 +758,15 @@ fn a_uniform_prefab_is_written_air_one_word_a_brick() {
     assert_eq!(air.get([0, 0, 0]), Some(AIR));
     assert_eq!(air.get([619, 619, 509]), Some(AIR));
 
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
         &UniformSource(3),
         &test_table(),
-    );
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     // The box from (32, 32, 32): its overlap with the one chunk is 32³.
-    let r = world.stamp(&air, [32, 32, 32], Rot::IDENTITY).unwrap();
+    let r = writer.stamp(&air, [32, 32, 32], Rot::IDENTITY).unwrap();
     assert_eq!(r.changed_from, [(3, 32 * 32 * 32)]);
     assert_eq!(r.touched, [ChunkCoord([0, 0, 0])]);
     assert_eq!(

@@ -42,6 +42,7 @@ impl Frame {
             bloom_threshold: self.up.bloom_knobs.threshold,
             bloom_knee: self.up.bloom_knobs.knee,
             bloom_strength: self.up.bloom_knobs.strength,
+            aerial: self.sky.aerial,
         }
     }
 
@@ -137,6 +138,9 @@ impl Frame {
         }
         if any("bloom_strength") {
             self.set_bloom_strength(s.bloom_strength);
+        }
+        if any("aerial") {
+            self.set_aerial(s.aerial);
         }
         if any("bake.") {
             let b = s.bake;

@@ -15,11 +15,12 @@
 //! (`flythrough::level_mirror_budget` with `field` on, so the field surface's band slots and
 //! the dig headroom included). `--stream R_FULL,R_LOD` builds the residency the fly-through
 //! streams around the unbounded cave's spawn (hysteresis 1), on one worker per core, and waits
-//! until it is complete. `--census` adds the brick census (`World::brick_census`): the `Full`
-//! bricks and mip-bricks by count of non-air materials, and their payload bytes today, under
-//! the packed class ladder and under exact planes (ADR-0012). `--veins N` generates, over the
-//! `--chunks` extent, a synthetic world of `N - 1` materials in 2^3 cells with about a third of
-//! the voxels air, and prints its census.
+//! until it is complete; its `feed:` line is the change index's and the edit ring's size
+//! (`World::feed_stats`, ADR-0106). `--census` adds the brick census (`World::brick_census`):
+//! the `Full` bricks and mip-bricks by count of non-air materials, and their payload bytes
+//! today, under the packed class ladder and under exact planes (ADR-0012). `--veins N`
+//! generates, over the `--chunks` extent, a synthetic world of `N - 1` materials in 2^3 cells
+//! with about a third of the voxels air, and prints its census.
 //!
 //! Mirror bytes use the uploader's layout (ADR-0012, `gpu_world::slot_units`): each `Full`
 //! brick or mip-brick takes a slot of 64-byte units (the opaque mask, a header, then 0, 1, 2 or
@@ -469,7 +470,8 @@ fn streamed(seed: u64, r: Residency, census: bool, surface: bool) {
     let source = CaveSource::unbounded(seed);
     let table = cave_materials();
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
-    let world = World::new(&table);
+    let (_, mut res) = World::new(&table).into_writer();
+    let world = std::sync::Arc::clone(res.world());
     let mut streamer = Streamer::new(
         Arc::new(source),
         StreamConfig {
@@ -480,7 +482,7 @@ fn streamed(seed: u64, r: Residency, census: bool, surface: bool) {
     );
     let start = now();
     streamer.update(&[source.spawn()]);
-    streamer.wait_idle(&world);
+    streamer.wait_idle(&mut res);
     let secs = (now() - start).as_secs_f64();
 
     let st = streamer.stats();
@@ -540,6 +542,17 @@ fn streamed(seed: u64, r: Residency, census: bool, surface: bool) {
         mib(cpu_full + cpu_lod),
         cpu_full,
         cpu_lod
+    );
+    let feed = world.feed_stats();
+    println!(
+        "{:LABEL$}{} entries ({} gone), {} ring, {} bytes ({:.2} MiB, {:.1} B an entry)",
+        "feed:",
+        feed.entries,
+        feed.gone,
+        feed.ring,
+        feed.bytes,
+        mib(feed.bytes as u64),
+        feed.bytes as f64 / feed.entries.max(1) as f64
     );
     println!(
         "mirror bytes:      {} ({:.1} MiB): full {}, LOD {}",

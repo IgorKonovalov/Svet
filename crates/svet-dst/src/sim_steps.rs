@@ -7,6 +7,7 @@
 //! of the generated world, applying before each move the op log entries the live walker had
 //! seen, and must reach the same [`CharacterState`] at every move.
 
+use std::sync::Arc;
 use svet_sim::{CharacterController, CharacterState, ControllerSettings, MoveInput, overlaps};
 use svet_world::{FIXED_ONE, OpLog, PrefabRegistry, World};
 
@@ -108,14 +109,15 @@ impl Walker {
         log: &OpLog,
         prefabs: &PrefabRegistry,
     ) -> Result<(), (usize, (Invariant, String))> {
-        let world = start.world();
+        let (mut writer, _) = start.world().into_writer();
+        let world = Arc::clone(writer.world());
         let mut state = CharacterState::new(svet_world::Fixed3(START_FOOT));
         let mut applied = 0;
         for (k, m) in self.moves.iter().enumerate() {
             for e in &log.entries()[applied..m.ops] {
                 if let Some(op) = e.op() {
                     // A logged op applied on the server; its result is the replay check's.
-                    let _ = op.apply(&world, prefabs);
+                    let _ = op.apply(&mut writer, prefabs);
                 }
             }
             applied = m.ops;

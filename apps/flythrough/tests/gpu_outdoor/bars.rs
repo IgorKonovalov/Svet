@@ -22,10 +22,10 @@ fn the_sky_ray_runs_only_where_stale() {
     use support::rules::{F, MEAN_FRAMES, T_FADE};
     use svet_world::{AIR, Mode};
     let floor = |rays: u32| {
-        let world = world_of([4, 4, 1], AIR);
-        fill(&world, [0, 0, 0], [255, 255, 15], flythrough::cave::ROCK);
+        let (mut writer, _residency) = world_of([4, 4, 1], AIR).into_writer();
+        fill(&mut writer, [0, 0, 0], [255, 255, 15], flythrough::cave::ROCK);
         let eye = [80.0, 128.0, 56.0];
-        let mut q = rig(world, &Setup::at(eye))?;
+        let mut q = rig(writer, &Setup::at(eye))?;
         q.camera.pitch = -60f32.to_radians();
         q.frame.light_mut().set_count_store(true);
         q.frame.set_lighting(svet_render::settings::Lighting {

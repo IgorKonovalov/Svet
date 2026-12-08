@@ -586,7 +586,8 @@ fn the_column_map_is_the_top_of_solid() {
         }
     };
     let extent = ChunkExtent::new([0, 0, 0], [3, 3, 3]);
-    let world = World::generate(extent, &FnSource(f), &table());
+    let (mut writer, _residency) = World::generate(extent, &FnSource(f), &table()).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let lod = ChunkCoord([0, 0, 0]);
     let chunk = world.store().remove(lod).expect("generated");
     world.insert_lod(
@@ -654,7 +655,7 @@ fn the_column_map_is_the_top_of_solid() {
     let texel = |m: &[i32]| m[(cell[0] + side * cell[1]) as usize];
     assert_eq!(texel(&map), top);
     let center = |v: [i32; 3]| center_of_voxel(v);
-    world
+    writer
         .apply(&EditOp::box_(
             center([100, 100, top]),
             center([102, 102, top + 1]),
@@ -665,7 +666,7 @@ fn the_column_map_is_the_top_of_solid() {
     let dug = texel(&read(&gpu));
     println!("cell {cell:?}: top {top}, dug {dug}");
     assert_eq!(dug, top - 1, "the dig lowers the texel at its sync");
-    world
+    writer
         .apply(&EditOp::box_(
             center([100, 100, top + 5]),
             center([101, 101, top + 6]),
@@ -688,11 +689,13 @@ fn the_column_maps_highest_top_follows_a_stamp() {
     };
     let h = |x: i32, y: i32| 20 + (x * 7 + y * 13).rem_euclid(37) + 40 * ((x / 64 + y / 64) % 2);
     let f = move |p: [i32; 3]| if p[2] < h(p[0], p[1]) { ROCK } else { AIR };
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [6, 6, 3]),
         &FnSource(f),
         &table(),
-    );
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut gpu = GpuWorld::with_config(
         &device,
         &queue,
@@ -723,7 +726,7 @@ fn the_column_maps_highest_top_follows_a_stamp() {
     let center = |v: [i32; 3]| center_of_voxel(v);
     let (x, y) = (100, 100);
     let top = h(x, y) - 1;
-    world
+    writer
         .apply(&EditOp::box_(
             center([x - 8, y - 8, top - 6]),
             center([x + 8, y + 8, top + 1]),
@@ -732,7 +735,7 @@ fn the_column_maps_highest_top_follows_a_stamp() {
         .expect("the dig");
     sync(&mut gpu);
     check(&gpu, "the dig");
-    world
+    writer
         .apply(&EditOp::box_(
             center([x, y, 150]),
             center([x + 1, y + 1, 151]),

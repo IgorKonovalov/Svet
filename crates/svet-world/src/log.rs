@@ -48,6 +48,7 @@ use crate::material::MaterialId;
 use crate::prefab::{Prefab, PrefabRegistry, Rot};
 use crate::store::World;
 use crate::wire::{KIND_BOUNDARY, Reader, WireError, Writer, decode_op, encode_op};
+use crate::writer::WorldWriter;
 
 /// Magic at the start of a log file.
 pub const LOG_MAGIC: [u8; 4] = *b"VXEL";
@@ -60,10 +61,10 @@ pub const LOG_HEADER_BYTES: usize = 60;
 /// One change to the world, as logged and announced.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Op {
-    /// A shape edit ([`World::apply`]).
+    /// A shape edit ([`WorldWriter::apply`](crate::WorldWriter::apply)).
     Edit(EditOp),
     /// The prefab with content id `prefab`, turned by `rot`, its minimum corner at `origin`
-    /// ([`World::stamp`]).
+    /// ([`WorldWriter::stamp`](crate::WorldWriter::stamp)).
     Stamp {
         /// The prefab's content id.
         prefab: u64,
@@ -73,8 +74,8 @@ pub enum Op {
         rot: Rot,
     },
     /// A rigid drop of the cells' solid voxels by at most `max_drop`, through the voxels of
-    /// cells holding fewer than `yield_below` solid voxels ([`World::drop_region_through`];
-    /// `yield_below == 0` is [`World::drop_region`]). Wire kind 3 when `yield_below == 0`,
+    /// cells holding fewer than `yield_below` solid voxels ([`WorldWriter::drop_region_through`](crate::WorldWriter::drop_region_through);
+    /// `yield_below == 0` is [`WorldWriter::drop_region`](crate::WorldWriter::drop_region)). Wire kind 3 when `yield_below == 0`,
     /// kind 5 otherwise.
     Drop {
         /// The cells whose solid voxels drop.
@@ -85,7 +86,7 @@ pub enum Op {
         yield_below: u16,
     },
     /// The cells' voxels carved, with `fraction` of them piled as `rubble` on the ground
-    /// within `max_depth` below ([`World::remove_region`]).
+    /// within `max_depth` below ([`WorldWriter::remove_region`](crate::WorldWriter::remove_region)).
     Remove {
         /// The cells carved.
         cells: Vec<CellCoord>,
@@ -97,7 +98,7 @@ pub enum Op {
         max_depth: i32,
     },
     /// `count` voxels of `rubble` spread over the cells' footprint columns, on the ground
-    /// within `max_depth` below the top of each ([`World::pile_rubble`]). Wire kind 6.
+    /// within `max_depth` below the top of each ([`WorldWriter::pile_rubble`](crate::WorldWriter::pile_rubble)). Wire kind 6.
     Pile {
         /// The cells whose footprint columns take the rubble.
         cells: Vec<CellCoord>,
@@ -111,9 +112,22 @@ pub enum Op {
 }
 
 impl Op {
-    /// Applies the op to `world`, resolving a stamp's prefab in `prefabs`; a stamp of an id
-    /// not there is refused with [`EditError::UnknownPrefab`] and changes nothing.
-    pub fn apply(&self, world: &World, prefabs: &PrefabRegistry) -> Result<OpResult, EditError> {
+    /// Applies the op through `writer`, resolving a stamp's prefab in `prefabs`; a stamp of an
+    /// id not there is refused with [`EditError::UnknownPrefab`] and changes nothing.
+    pub fn apply(
+        &self,
+        writer: &mut WorldWriter,
+        prefabs: &PrefabRegistry,
+    ) -> Result<OpResult, EditError> {
+        self.apply_to(writer.world(), prefabs)
+    }
+
+    /// [`Op::apply`] on `world` itself, for the writer's own entry points.
+    pub(crate) fn apply_to(
+        &self,
+        world: &World,
+        prefabs: &PrefabRegistry,
+    ) -> Result<OpResult, EditError> {
         match self {
             Self::Edit(e) => world.apply(e).map(OpResult::Edit),
             Self::Stamp {
@@ -639,9 +653,8 @@ impl LogFile {
 }
 
 impl World {
-    /// Applies the log's op entries in `seq` order, resolving stamps in `prefabs`, and
-    /// returns each result, in that order. Boundaries are skipped and have no result.
-    pub fn replay(
+    /// The body of [`WorldWriter::replay`](crate::WorldWriter::replay).
+    pub(crate) fn replay(
         &self,
         log: &OpLog,
         prefabs: &PrefabRegistry,
@@ -654,7 +667,7 @@ impl World {
         entries.sort_by_key(|(seq, _)| *seq);
         entries
             .iter()
-            .map(|(_, op)| op.apply(self, prefabs))
+            .map(|(_, op)| op.apply_to(self, prefabs))
             .collect()
     }
 }

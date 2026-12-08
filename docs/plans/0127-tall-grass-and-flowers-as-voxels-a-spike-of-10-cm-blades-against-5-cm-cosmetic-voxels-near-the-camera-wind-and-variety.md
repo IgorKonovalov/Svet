@@ -15,7 +15,7 @@
 > and ADR-0100 (the decoration pass and its halo), ADR-0101 (regions and the planted mix),
 > ADR-0076 (the light rules: rest, fades), ADR-0063 (the detail layer of Plan 0081, whose
 > drawn blades are dropped). An ADR is owed at the Phase 2 verdict (see Decision).
-> **Replaces:** [Plan 0081](0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md),
+> **Replaces:** [Plan 0081](done/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md),
 > dropped by the owner on 2026-12-03 (its drawn blades looked bad and were cut at every edge).
 > Its readings stay in `docs/plans/logs/0081.md` at the local tag `archive/plan-0081`
 > (`8e8198f4`; the branch was deleted 2026-12-03, backlog review Q6 (a)); Phase 1 reads them

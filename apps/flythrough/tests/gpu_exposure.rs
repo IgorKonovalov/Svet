@@ -106,7 +106,17 @@ fn lamp_off_states(
     states
 }
 
-/// Plan 0040 Phase 4 bar 2 on one pose's lamp-off series under `AutoExposure::eye()`. It prints
+/// The eye these curves read: `AutoExposure::eye()` at strength 1, so the adapted level steps
+/// toward the meter itself (ADR-0033's curve); the strength's pull toward the pivot is
+/// `svet-render`'s `exposure::tests` to pin.
+fn curve_eye() -> AutoExposure {
+    AutoExposure {
+        strength: 1.0,
+        ..AutoExposure::eye()
+    }
+}
+
+/// Plan 0040 Phase 4 bar 2 on one pose's lamp-off series under [`curve_eye`]. It prints
 /// the metered EV before and after and `log2 e` at 0, 0.25, 0.5, 1, 2, 4, 8, 12 and 15 s, and
 /// asserts: after the switch `log2 e` falls by no more than 0.01 EV between two frames; by
 /// 15 s it is within 0.25 EV of its settled value (the key's exposure for the meter, or `max`);
@@ -114,7 +124,7 @@ fn lamp_off_states(
 /// meter. The distance from the closed form for the measured meters, which assumes the meter
 /// steps in one frame, is a printed `reading:` line.
 fn check_curve(name: &str, states: &[ExposureState]) {
-    let eye = AutoExposure::eye();
+    let eye = curve_eye();
     // The exposure frame LAMP_ON + k uses: the state after the frame before it.
     let used = |k: usize| f64::from(states[LAMP_ON - 1 + k].current).log2();
     let before = f64::from(states[LAMP_ON - 1].metered_log2);
@@ -192,7 +202,7 @@ fn the_caves_curve_after_the_lamp_goes_off() {
         return;
     };
     let cam = camera(level.spawn, 0.0, 0.0);
-    let states = lamp_off_states(&level, &cam, Exposure::Auto(AutoExposure::eye()));
+    let states = lamp_off_states(&level, &cam, Exposure::Auto(curve_eye()));
     check_curve("spawn", &states);
 }
 
@@ -212,7 +222,7 @@ fn the_curve_facing_a_vein_follows_the_stepped_model() {
         &camera(p, yaw, pitch),
         Exposure::Auto(AutoExposure {
             highlight_percentile: 0.0,
-            ..AutoExposure::eye()
+            ..curve_eye()
         }),
     );
     check_curve("vein", &states);

@@ -23,21 +23,23 @@ use support::rigs::tone_bytes;
 use svet_render::BakeSettings;
 use svet_render::settings::LightingResolution;
 use svet_render::{Camera, Frame, exposure::Exposure, settings::Lighting, wgpu};
-use svet_world::{ChunkCoord, ChunkExtent, EditOp, FIXED_ONE, Fixed3, MaterialTable, Mode, World};
+use svet_world::{
+    ChunkCoord, ChunkExtent, EditOp, FIXED_ONE, Fixed3, MaterialTable, Mode, World, WorldWriter,
+};
 
 /// A rock block under an ore plate over chunks `[0, 2)^3`: about 1700 faces, three of the block's
 /// sides in the camera's view, with a 64 x 36 frame looking at it.
-fn small_box() -> (World, Camera) {
-    let world = air_world([2, 2, 2], &cave_table());
-    fill(&world, [40, 40, 40], [56, 56, 56], ROCK);
-    fill(&world, [42, 42, 72], [54, 54, 74], ORE);
+fn small_box() -> (WorldWriter, Camera) {
+    let (mut writer, _residency) = air_world([2, 2, 2], &cave_table()).into_writer();
+    fill(&mut writer, [40, 40, 40], [56, 56, 56], ROCK);
+    fill(&mut writer, [42, 42, 72], [54, 54, 74], ORE);
     let camera = Camera {
         position: [30.5, 28.5, 70.5].into(),
         yaw: 45f32.to_radians(),
         pitch: (-35f32).to_radians(),
         vfov: 70f32.to_radians(),
     };
-    (world, camera)
+    (writer, camera)
 }
 
 /// The bake's emissive words take no sky term (Plan 0032 Phase 5, ADR-0027): the brick records'
@@ -46,8 +48,8 @@ fn small_box() -> (World, Camera) {
 /// (ADR-0070) are zero, and with the sky every record carries them.
 #[test]
 fn a_baked_face_ignores_the_sky() {
-    let (world, _) = small_box();
-    let Some(mut rig) = rig_on(world, [16, 16], None) else {
+    let (writer, _) = small_box();
+    let Some(mut rig) = rig_on(writer, [16, 16], None) else {
         return;
     };
     let counts = test_counts(256);
@@ -102,8 +104,8 @@ fn sun_sky(el: f32) -> svet_render::sky::Sky {
 /// bake and one in batches of 7 faces read byte-equal blocks.
 #[test]
 fn the_key_words_bake_identically() {
-    let (world, _) = small_box();
-    let Some(mut rig) = rig_on(world, [16, 16], None) else {
+    let (writer, _) = small_box();
+    let Some(mut rig) = rig_on(writer, [16, 16], None) else {
         return;
     };
     let counts = test_counts(256);
@@ -130,8 +132,8 @@ fn the_key_words_bake_identically() {
 /// those of the bake under the sun at elevation 40, and its two key words are zero.
 #[test]
 fn a_bake_with_no_key_light_leaves_the_other_words() {
-    let (world, _) = small_box();
-    let Some(mut rig) = rig_on(world, [16, 16], None) else {
+    let (writer, _) = small_box();
+    let Some(mut rig) = rig_on(writer, [16, 16], None) else {
         return;
     };
     let counts = test_counts(256);
@@ -158,8 +160,8 @@ fn a_bake_with_no_key_light_leaves_the_other_words() {
 #[test]
 #[ignore = "soak"]
 fn a_bake_does_not_depend_on_its_slicing_or_order() {
-    let (world, _) = small_box();
-    let Some(mut rig) = rig_on(world, [16, 16], None) else {
+    let (writer, _) = small_box();
+    let Some(mut rig) = rig_on(writer, [16, 16], None) else {
         return;
     };
     // Under a sky, so the records' sky visibility words (ADR-0070) are compared too.
@@ -283,8 +285,8 @@ fn four_ways(rig: &mut Rig) {
 /// step, the light pass drew nothing, and no face misses the store.
 #[test]
 fn a_baked_view_is_final_on_its_first_frame() {
-    let (world, camera) = small_box();
-    let Some(mut rig) = rig_on(world, [64, 36], None) else {
+    let (writer, camera) = small_box();
+    let Some(mut rig) = rig_on(writer, [64, 36], None) else {
         return;
     };
     rig.bake(&test_counts(1024));
@@ -354,10 +356,10 @@ fn the_store_counters_count_with_the_override_on() {
         }
         assert_eq!(usize::from(t.push(m)), id);
     }
-    let world = air_world([2, 1, 1], &t);
-    fill(&world, [40, 16, 20], [88, 48, 21], ROCK);
-    fill(&world, [60, 30, 21], [61, 31, 22], ORE);
-    let Some(mut rig) = rig_on(world, [64, 36], None) else {
+    let (mut writer, _residency) = air_world([2, 1, 1], &t).into_writer();
+    fill(&mut writer, [40, 16, 20], [88, 48, 21], ROCK);
+    fill(&mut writer, [60, 30, 21], [61, 31, 22], ORE);
+    let Some(mut rig) = rig_on(writer, [64, 36], None) else {
         return;
     };
     rig.frame
@@ -393,13 +395,13 @@ fn the_store_counters_count_with_the_override_on() {
 /// frame at `size`. z is up; four chunks tall, so the eye above the floors lies inside the
 /// mirrored world.
 fn fallback_rig(size: [u32; 2]) -> Option<Rig> {
-    let world = air_world([5, 2, 4], &cave_table());
+    let (mut writer, _residency) = air_world([5, 2, 4], &cave_table()).into_writer();
     // Floors 4 voxels thick, their top faces at z 8 (layer 0) or 72 (layer 1), inset from the
     // chunk's sides so each floor is its own chunk's.
-    let floor = |c: [i64; 3]| {
+    let mut floor = |c: [i64; 3]| {
         let o = c.map(|v| v * 64);
         fill(
-            &world,
+            &mut writer,
             [o[0] + 4, o[1] + 4, o[2] + 4],
             [o[0] + 60, o[1] + 60, o[2] + 8],
             ROCK,
@@ -408,9 +410,9 @@ fn fallback_rig(size: [u32; 2]) -> Option<Rig> {
     for c in [[0, 0, 0], [0, 0, 1], [1, 0, 0], [1, 1, 0], [4, 0, 0]] {
         floor(c);
     }
-    fill(&world, [28, 28, 20], [36, 36, 22], ORE);
-    fill(&world, [20, 20, 84], [44, 44, 88], ORE);
-    let mut rig = rig_on(world, size, None)?;
+    fill(&mut writer, [28, 28, 20], [36, 36, 22], ORE);
+    fill(&mut writer, [20, 20, 84], [44, 44, 88], ORE);
+    let mut rig = rig_on(writer, size, None)?;
     rig.frame
         .light_mut()
         .bake_until(
@@ -620,8 +622,8 @@ fn the_missing_light_golden() {
 /// holds a lit brick value is within 2 % of the same frame's with the filter on.
 #[test]
 fn the_baked_light_shows_with_the_filter_off() {
-    let (world, camera) = small_box();
-    let Some(mut rig) = rig_on(world, [64, 36], None) else {
+    let (writer, camera) = small_box();
+    let Some(mut rig) = rig_on(writer, [64, 36], None) else {
         return;
     };
     rig.bake(&test_counts(1024));
@@ -670,7 +672,7 @@ fn the_baked_light_shows_with_the_filter_off() {
 /// what a fresh frame at that pose reads, on every pixel with a face.
 #[test]
 fn a_moving_camera_reads_what_a_still_one_reads() {
-    let (world, turned) = small_box();
+    let (writer, turned) = small_box();
     let camera = Camera {
         yaw: turned.yaw - 90f32.to_radians(),
         ..turned
@@ -679,7 +681,7 @@ fn a_moving_camera_reads_what_a_still_one_reads() {
         yaw: turned.yaw - 45f32.to_radians(),
         ..turned
     };
-    let Some(mut rig) = rig_on(world, [64, 36], None) else {
+    let Some(mut rig) = rig_on(writer, [64, 36], None) else {
         return;
     };
     rig.bake(&test_counts(1024));
@@ -763,8 +765,8 @@ fn in_ring(
 /// beyond it is as before, and that frame and frame +64 are bit-identical.
 #[test]
 fn a_dug_hole_is_final_on_its_first_frame() {
-    let (world, camera) = small_box();
-    let Some(mut rig) = rig_on(world, [64, 36], None) else {
+    let (writer, camera) = small_box();
+    let Some(mut rig) = rig_on(writer, [64, 36], None) else {
         return;
     };
     rig.bake(&dig_counts());
@@ -819,10 +821,10 @@ fn a_dug_hole_is_final_on_its_first_frame() {
 /// bit-identical to a fresh bake.
 #[test]
 fn a_dug_emitter_leaves_the_near_ring_at_once() {
-    let world = air_world([1, 1, 1], &cave_table());
-    fill(&world, [8, 8, 20], [40, 40, 21], ROCK);
-    fill(&world, [22, 22, 30], [24, 24, 32], ORE);
-    let Some(mut rig) = rig_on(world, [16, 16], None) else {
+    let (mut writer, _residency) = air_world([1, 1, 1], &cave_table()).into_writer();
+    fill(&mut writer, [8, 8, 20], [40, 40, 21], ROCK);
+    fill(&mut writer, [22, 22, 30], [24, 24, 32], ORE);
+    let Some(mut rig) = rig_on(writer, [16, 16], None) else {
         return;
     };
     rig.bake(&dig_counts());
@@ -856,8 +858,8 @@ fn a_dug_emitter_leaves_the_near_ring_at_once() {
 /// when raised.
 #[test]
 fn a_scale_change_moves_no_bake() {
-    let (world, camera) = small_box();
-    let Some(mut rig) = rig_on(world, [64, 36], None) else {
+    let (writer, camera) = small_box();
+    let Some(mut rig) = rig_on(writer, [64, 36], None) else {
         return;
     };
     rig.frame.set_emission_scale(ORE, 0.0);
@@ -898,8 +900,8 @@ fn a_scale_change_moves_no_bake() {
 /// history has emptied, [`LAMP_EMPTY_FRAMES`] frames after the lamp goes off.
 #[test]
 fn the_lamp_adds_over_the_bake() {
-    let (world, camera) = small_box();
-    let Some(mut rig) = rig_on(world, [64, 36], None) else {
+    let (writer, camera) = small_box();
+    let Some(mut rig) = rig_on(writer, [64, 36], None) else {
         return;
     };
     rig.bake(&test_counts(1024));
@@ -977,10 +979,10 @@ fn a_glass_pane_does_not_brighten_what_it_covers() {
         (t.len() - 1) as svet_world::MaterialId,
     );
     let (_, camera) = small_box();
-    let world = air_world([2, 2, 2], &t);
-    fill(&world, [40, 40, 40], [56, 56, 56], ROCK);
-    fill(&world, [42, 42, 72], [54, 54, 74], ORE);
-    let Some(mut rig) = rig_on(world, [64, 36], None) else {
+    let (mut writer, _residency) = air_world([2, 2, 2], &t).into_writer();
+    fill(&mut writer, [40, 40, 40], [56, 56, 56], ROCK);
+    fill(&mut writer, [42, 42, 72], [54, 54, 74], ORE);
+    let Some(mut rig) = rig_on(writer, [64, 36], None) else {
         return;
     };
     let settings = test_counts(1024);
@@ -1130,18 +1132,18 @@ fn a_glass_pane_filters_by_path_length() {
     });
     let black_id = (t.len() - 1) as svet_world::MaterialId;
     let mats = t.clone();
-    let world = air_world([2, 2, 2], &t);
+    let (mut writer, _residency) = air_world([2, 2, 2], &t).into_writer();
     // The wall and its ore strip above, out of the views.
-    fill(&world, [40, 52, 22], [41, 100, 40], ROCK);
-    fill(&world, [34, 52, 42], [36, 100, 44], ORE);
+    fill(&mut writer, [40, 52, 22], [41, 100, 40], ROCK);
+    fill(&mut writer, [34, 52, 42], [36, 100, 44], ORE);
     // The lit pane's black wall and its ore strip, on the camera's side of the pane.
-    fill(&world, [84, 54, 92], [85, 88, 118], black_id);
-    fill(&world, [100, 56, 114], [104, 84, 116], ORE);
+    fill(&mut writer, [84, 54, 92], [85, 88, 118], black_id);
+    fill(&mut writer, [100, 56, 114], [104, 84, 116], ORE);
     let halves: [([i32; 3], [i32; 3]); 2] =
         [([30, 56, 20], [31, 70, 42]), ([30, 70, 20], [32, 86, 42])];
     let lit_pane = ([96, 56, 96], [98, 84, 112]);
     let size = [64u32, 36];
-    let Some(mut rig) = rig_on(world, size, None) else {
+    let Some(mut rig) = rig_on(writer, size, None) else {
         return;
     };
     let settings = test_counts(1024);
@@ -1350,10 +1352,10 @@ fn a_piece_reads_what_the_whole_world_reads() {
         }
         assert_eq!(usize::from(t.push(m)), id);
     }
-    let world = air_world([2, 1, 1], &t);
-    fill(&world, [40, 16, 20], [88, 48, 21], ROCK);
-    fill(&world, [60, 30, 21], [61, 31, 22], ORE);
-    let Some(mut rig) = rig_on(world, [64, 36], None) else {
+    let (mut writer, _residency) = air_world([2, 1, 1], &t).into_writer();
+    fill(&mut writer, [40, 16, 20], [88, 48, 21], ROCK);
+    fill(&mut writer, [60, 30, 21], [61, 31, 22], ORE);
+    let Some(mut rig) = rig_on(writer, [64, 36], None) else {
         return;
     };
     let settings = dig_counts();
@@ -1710,7 +1712,7 @@ fn a_sealed_cavern_wider_than_the_cap_reads_no_sky() {
         &svet_world::FnSource(f),
         &cave_table(),
     );
-    let Some(mut rig) = rig_on(world, [16, 16], None) else {
+    let Some(mut rig) = rig_on(world.into_writer().0, [16, 16], None) else {
         return;
     };
     rig.frame.set_sky(Some(svet_render::sky::Sky::uniform(1.0)));
@@ -1800,12 +1802,12 @@ fn mean_filtered(rig: &Rig) -> f32 {
 /// stale, and the frame's mean filtered luminance is at or under one sixteenth of the unsealed.
 #[test]
 fn a_sealed_pit_takes_no_sky_light_after_its_rebake() {
-    let world = air_world([1, 1, 1], &cave_table());
-    fill(&world, [0, 0, 0], [64, 64, 48], ROCK);
-    world
+    let (mut writer, _residency) = air_world([1, 1, 1], &cave_table()).into_writer();
+    fill(&mut writer, [0, 0, 0], [64, 64, 48], ROCK);
+    writer
         .apply(&box_op([24, 24, 32], [40, 40, 48], Mode::Carve))
         .expect("the pit is resident");
-    let Some(mut rig) = rig_on(world, [16, 16], None) else {
+    let Some(mut rig) = rig_on(writer, [16, 16], None) else {
         return;
     };
     rig.frame.set_lighting(Lighting {
@@ -1873,15 +1875,15 @@ mod reading {
     #[test]
     #[ignore = "reading"]
     fn the_sky_channel_reads_the_open_fraction() {
-        let world = air_world([4, 4, 2], &cave_table());
-        fill(&world, [0, 0, 0], [256, 256, 16], ROCK);
+        let (mut writer, _residency) = air_world([4, 4, 2], &cave_table()).into_writer();
+        fill(&mut writer, [0, 0, 0], [256, 256, 16], ROCK);
         // The wall: x 240..248 up to z 100; its +x faces at x 247 look out of the window.
-        fill(&world, [240, 200, 16], [248, 250, 100], ROCK);
+        fill(&mut writer, [240, 200, 16], [248, 250, 100], ROCK);
         // The slab: 16 x 16 centred on (92, 92), its underside at z 36.
-        fill(&world, [84, 84, 36], [100, 100, 38], ROCK);
+        fill(&mut writer, [84, 84, 36], [100, 100, 38], ROCK);
         // The closed box: 5-voxel walls and roof about the floor x 185..215, y 185..215.
-        fill(&world, [180, 180, 16], [220, 220, 60], ROCK);
-        world
+        fill(&mut writer, [180, 180, 16], [220, 220, 60], ROCK);
+        writer
             .apply(&EditOp::box_(
                 Fixed3([185, 185, 16].map(|v| v * FIXED_ONE)),
                 Fixed3([215, 215, 55].map(|v| v * FIXED_ONE)),
@@ -1897,7 +1899,7 @@ mod reading {
             ("under the slab +z", [11, 11, 1], 5, 0.83),
             ("closed box floor +z", [25, 25, 1], 5, 0.0),
         ];
-        let Some(mut rig) = rig_on(world, [16, 16], None) else {
+        let Some(mut rig) = rig_on(writer, [16, 16], None) else {
             return;
         };
         rig.frame.set_sky(Some(svet_render::sky::Sky::uniform(1.0)));

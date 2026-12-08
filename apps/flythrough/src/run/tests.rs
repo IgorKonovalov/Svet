@@ -66,6 +66,7 @@ fn a_shown_hud_s_refresh_and_banner_allocate_nothing_after_the_first_frame() {
         pool_live: 1200,
         pool_free: 34,
         pressure: 0.25,
+        terms: [0.25, 0.125],
         budget_bytes: 64 << 20,
         light_samples: 4096,
         sizes: Some(hud::FrameSizes {

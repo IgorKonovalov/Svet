@@ -32,14 +32,16 @@ const UPLOADED: ChunkNote = ChunkNote {
 };
 
 /// A slab of `n` chunks along x, rock over z 0 ..= 7: every chunk a candidate with faces.
-fn slab(n: i32) -> World {
+fn slab(n: i32) -> std::sync::Arc<World> {
     let mut t = MaterialTable::new();
     let rock = t.push(Material::named("rock"));
-    let w = World::generate(
+    let (mut w_writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [n, 1, 1]),
         &UniformSource(AIR),
         &t,
-    );
+    )
+    .into_writer();
+    let w = std::sync::Arc::clone(w_writer.world());
     for x in 0..i64::from(n) {
         let (min, max) = ([64 * x, 0, 0], [64 * x + 63, 63, i64::from(SLAB_TOP) - 1]);
         let op = EditOp::box_(
@@ -47,7 +49,7 @@ fn slab(n: i32) -> World {
             Fixed3(max.map(|v| v * FIXED_ONE)),
             Mode::Fill(rock),
         );
-        w.apply(&op).expect("resident");
+        w_writer.apply(&op).expect("resident");
     }
     w
 }
@@ -119,7 +121,7 @@ impl RenderHalf for Half {
 }
 
 struct Rig {
-    world: World,
+    world: std::sync::Arc<World>,
     mirror: Mirror,
     shadow: Shadow,
     seen: Option<ChunkExtent>,

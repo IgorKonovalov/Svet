@@ -13,7 +13,8 @@ use svet_render::{
 };
 use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow};
 use svet_world::{
-    AIR, ChunkCoord, ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, UniformSource, VoxelCoord, World,
+    AIR, ChunkCoord, ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, UniformSource, VoxelCoord,
+    World, WorldWriter,
 };
 
 pub fn box_op(min: [i64; 3], max: [i64; 3], mode: Mode) -> EditOp {
@@ -24,8 +25,8 @@ pub fn box_op(min: [i64; 3], max: [i64; 3], mode: Mode) -> EditOp {
     )
 }
 
-pub fn fill(world: &World, min: [i64; 3], max: [i64; 3], m: svet_world::MaterialId) {
-    world
+pub fn fill(writer: &mut WorldWriter, min: [i64; 3], max: [i64; 3], m: svet_world::MaterialId) {
+    writer
         .apply(&box_op(min, max, Mode::Fill(m)))
         .expect("the box is resident");
 }
@@ -59,6 +60,8 @@ pub struct Q {
     pub gpu: GpuWorld,
     /// Shared, so a rig can hand it to the bake thread (`svet_render::LightStoreMut::share_bake_world`).
     pub world: std::sync::Arc<World>,
+    /// The world's writer: the edits a test makes.
+    pub writer: WorldWriter,
     pub frame: Frame,
     pub cfg: GpuWorldConfig,
     pub camera: Camera,
@@ -140,11 +143,12 @@ pub fn new_frame(device: &wgpu::Device, queue: &wgpu::Queue, pool_bytes: u64) ->
     frame
 }
 
-/// `world` under a mirror of `setup`'s window (the world's extent by default, light radius 2)
-/// synced once, its focus and camera at `setup.eye`, and the live queue started at
+/// `writer`'s world under a mirror of `setup`'s window (the world's extent by default, light
+/// radius 2) synced once, its focus and camera at `setup.eye`, and the live queue started at
 /// [`counts`] with `setup`'s coarse pass, near ring and slice.
-pub fn rig(world: World, setup: &Setup) -> Option<Q> {
+pub fn rig(writer: WorldWriter, setup: &Setup) -> Option<Q> {
     let (device, queue) = super::software_device(64 << 20)?;
+    let world = std::sync::Arc::clone(writer.world());
     let cfg = GpuWorldConfig {
         budget_bytes: 64 << 20,
         light_radius: setup.light_radius,
@@ -172,7 +176,8 @@ pub fn rig(world: World, setup: &Setup) -> Option<Q> {
         device,
         queue,
         gpu,
-        world: std::sync::Arc::new(world),
+        world,
+        writer,
         frame,
         cfg,
         camera: camera_at(setup.eye),
@@ -316,7 +321,7 @@ impl Q {
 
     /// Applies `op`, mirrors it and tells the queue its box.
     pub fn edit(&mut self, op: &EditOp) {
-        let r = self.world.apply(op).expect("the edit is resident");
+        let r = self.writer.apply(op).expect("the edit is resident");
         let (min, max) = r.aabb.expect("the edit changed voxels");
         self.gpu
             .sync_now(&self.world, &self.device, &self.queue)
@@ -377,22 +382,27 @@ pub fn blocks_of(frame: &Frame, e: ChunkExtent) -> BTreeMap<[i32; 3], Vec<u32>> 
 
 /// Two chunks along x: a rock block across their border under an ore plate, the camera in
 /// chunk 0 looking at it along +x.
-pub fn border_box() -> (World, [f32; 3]) {
-    let world = world_of([2, 1, 1], AIR);
-    fill(&world, [40, 20, 20], [88, 40, 40], ROCK);
-    fill(&world, [44, 24, 40], [84, 36, 42], ORE);
-    (world, [20.5, 30.5, 50.5])
+pub fn border_box() -> (WorldWriter, [f32; 3]) {
+    let (mut writer, _) = world_of([2, 1, 1], AIR).into_writer();
+    fill(&mut writer, [40, 20, 20], [88, 40, 40], ROCK);
+    fill(&mut writer, [44, 24, 40], [84, 36, 42], ORE);
+    (writer, [20.5, 30.5, 50.5])
 }
 
 /// Six chunks in a row along x, a rock block in each chunk of `rocks` (16 voxels from its
 /// borders) and an ore plate in chunk 2.
-pub fn row(rocks: &[i64]) -> World {
-    let world = world_of([6, 1, 1], AIR);
+pub fn row(rocks: &[i64]) -> WorldWriter {
+    let (mut writer, _) = world_of([6, 1, 1], AIR).into_writer();
     for &x in rocks {
-        fill(&world, [x * 64 + 16, 16, 16], [x * 64 + 48, 48, 48], ROCK);
+        fill(
+            &mut writer,
+            [x * 64 + 16, 16, 16],
+            [x * 64 + 48, 48, 48],
+            ROCK,
+        );
     }
-    fill(&world, [140, 28, 48], [150, 36, 50], ORE);
-    world
+    fill(&mut writer, [140, 28, 48], [150, 36, 50], ORE);
+    writer
 }
 
 /// The row's camera, in chunk 2.

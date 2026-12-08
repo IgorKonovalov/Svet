@@ -67,6 +67,11 @@ pub(super) const P_LIGHT_BARE: usize = 11;
 pub(super) const P_LIGHT_STEPS: usize = 12;
 pub(super) const P_LIGHT_ARMS: usize = 13;
 pub(super) const P_LIGHT_BARE_ARMS: usize = 14;
+pub(super) const P_SKY_AERIAL: usize = 15;
+pub(super) const P_SKY_AERIAL_BRUTE: usize = 16;
+
+/// The aerial-perspective passes' modules (`sky_aerial.wgsl`).
+const SKY_AERIAL: &[&str] = &[COMMON_WGSL, SKY_ATMOSPHERE_WGSL, SKY_WGSL, SKY_AERIAL_WGSL];
 
 /// The probe update's modules: its trace and blend share one source.
 const PROBE_UPDATE: &[&str] = &[
@@ -100,7 +105,7 @@ const LIGHT_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// ([`composite_hdr_source`]), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 15] = [
+pub(crate) const PASSES: [PassSpec; 17] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -328,6 +333,7 @@ pub(crate) const PASSES: [PassSpec; 15] = [
                 Io::Float,
                 Io::ReadStorage,
                 Io::ReadStorage,
+                Io::Float,
             ]),
         ],
         arms: false,
@@ -401,6 +407,26 @@ pub(crate) const PASSES: [PassSpec; 15] = [
         constants: &[("ENTITIES", 0.0)],
         groups: &[W, E, Group::SharedWith(P_LIGHT)],
         arms: true,
+        lazy: true,
+    },
+    // The aerial-perspective volume, built while a sky is set and the aerial perspective on,
+    // and its brute-force variant (`sky_aerial.wgsl`).
+    PassSpec {
+        label: "sky aerial",
+        modules: SKY_AERIAL,
+        entry: "sky_aerial",
+        constants: &[],
+        groups: &[W, E, Group::Own(&[Io::Float, F16, Io::Float])],
+        arms: false,
+        lazy: true,
+    },
+    PassSpec {
+        label: "sky aerial brute",
+        modules: SKY_AERIAL,
+        entry: "sky_aerial_brute",
+        constants: &[],
+        groups: &[W, E, Group::SharedWith(P_SKY_AERIAL)],
+        arms: false,
         lazy: true,
     },
 ];

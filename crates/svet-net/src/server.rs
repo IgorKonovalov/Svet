@@ -27,14 +27,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use svet_world::{
     BRICK_EDGE, CellCoord, CoarseGrid, EditError, Fixed3, Hit, InputLog, MaterialId, Op, OpLog,
-    OpResult, Prefab, PrefabRegistry, Region, SupportSettings, VoxelCoord, World, log::LogEntry,
-    prefab::PrefabCollision,
+    OpResult, Prefab, PrefabRegistry, Region, SupportSettings, VoxelCoord, World, WorldWriter,
+    log::LogEntry, prefab::PrefabCollision,
 };
 
 use crate::channel::Channel;
 use crate::logic::{ClientInput, Host, Logic, LogicError};
 use crate::message::{Message, encode_applied, encode_refused};
-use crate::world_host::WorldHost;
+use crate::world_host::WorldView;
 
 /// What one tick did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -57,7 +57,7 @@ pub struct TickReport {
 /// The server: owns the world, the logic and the op and input logs, and runs the tick loop
 /// that applies submitted ops and announces them to every attached client.
 pub struct Server {
-    world: Arc<World>,
+    writer: WorldWriter,
     /// Behind a mutex only so the server is `Sync` for threads calling [`Server::submit`];
     /// every use goes through `&mut self` and `get_mut`, which takes no lock.
     logic: Mutex<Box<dyn Logic>>,
@@ -102,7 +102,7 @@ impl std::fmt::Debug for Server {
 
 /// The host a logic sees during [`Logic::init`] and [`Logic::tick`].
 struct TickHost<'a> {
-    world: &'a World,
+    writer: &'a mut WorldWriter,
     prefabs: &'a PrefabRegistry,
     coarse: &'a mut CoarseGrid,
     support: &'a Support,
@@ -120,10 +120,10 @@ impl TickHost<'_> {
     /// The announcement is encoded from the op and the result in place, and only when a
     /// client is attached; the op then moves into the log.
     fn apply_seq(&mut self, seq: u32, op: Op) -> Result<OpResult, EditError> {
-        let result = op.apply(self.world, self.prefabs);
+        let result = op.apply(self.writer, self.prefabs);
         match &result {
             Ok(r) => {
-                self.coarse.update_aabb(self.world, r.aabb());
+                self.coarse.update_aabb(self.writer.world(), r.aabb());
                 self.applied += 1;
             }
             Err(_) => self.refused += 1,
@@ -145,10 +145,11 @@ impl TickHost<'_> {
 impl TickHost<'_> {
     /// The world-backed host the queries read through: the tick's prefabs, its coarse grid
     /// as `apply_seq` keeps it, and the server's support parameters and anchors.
-    fn view(&self) -> WorldHost<'_> {
-        WorldHost::new(self.world)
-            .with_prefabs(self.prefabs)
-            .with_support(self.coarse, &self.support.params, &self.support.anchors)
+    fn view(&self) -> WorldView<'_> {
+        WorldView::new(
+            self.writer.world(),
+            Some((self.coarse, &self.support.params, &self.support.anchors)),
+        )
     }
 }
 
@@ -175,7 +176,7 @@ impl Host for TickHost<'_> {
     }
 
     fn unsupported(&self, changed: &[CellCoord]) -> Vec<Region> {
-        self.view().unsupported(changed)
+        self.view().unsupported_with_steps(changed).0
     }
 
     fn unsupported_with_steps(&self, changed: &[CellCoord]) -> (Vec<Region>, u64) {
@@ -207,27 +208,28 @@ fn send_all(clients: &[Box<dyn Channel + Send + Sync>], bytes: Vec<u8>) {
 }
 
 impl Server {
-    /// A server on `world` at tick 0 with no prefabs registered. Calls `logic.init` with a
-    /// host and `seed`; ops the logic applies there are logged at tick 0.
-    pub fn new(world: Arc<World>, logic: Box<dyn Logic>, seed: u64) -> Self {
-        Self::with_prefabs(world, PrefabRegistry::new(), logic, seed)
+    /// A server writing its world through `writer`, at tick 0 with no prefabs registered.
+    /// Calls `logic.init` with a host and `seed`; ops the logic applies there are logged at
+    /// tick 0. Readers share the world through [`Server::world`].
+    pub fn new(writer: WorldWriter, logic: Box<dyn Logic>, seed: u64) -> Self {
+        Self::with_prefabs(writer, PrefabRegistry::new(), logic, seed)
     }
 
     /// [`Server::new`] with `prefabs` registered before `logic.init` runs, so stamps from
-    /// `init` resolve. Builds the coarse grid of `world`'s resident chunks first.
+    /// `init` resolve. Builds the coarse grid of the world's resident chunks first.
     pub fn with_prefabs(
-        world: Arc<World>,
+        mut writer: WorldWriter,
         prefabs: PrefabRegistry,
         mut logic: Box<dyn Logic>,
         seed: u64,
     ) -> Self {
         let mut ops = OpLog::new();
         let next_seq = AtomicU32::new(0);
-        let mut coarse = CoarseGrid::build(&world);
+        let mut coarse = CoarseGrid::build(writer.world());
         let support = Support::default();
         {
             let mut host = TickHost {
-                world: &world,
+                writer: &mut writer,
                 prefabs: &prefabs,
                 coarse: &mut coarse,
                 support: &support,
@@ -242,7 +244,7 @@ impl Server {
         }
         let init_error = logic.take_error();
         Self {
-            world,
+            writer,
             logic: Mutex::new(logic),
             ops,
             inputs: InputLog::new(),
@@ -352,7 +354,7 @@ impl Server {
         let tick = self.tick;
         let logic = self.logic.get_mut().unwrap_or_else(PoisonError::into_inner);
         let mut host = TickHost {
-            world: &self.world,
+            writer: &mut self.writer,
             prefabs: &self.prefabs,
             coarse: &mut self.coarse,
             support: &self.support,
@@ -399,24 +401,25 @@ impl Server {
         }
     }
 
-    /// Re-runs a session from its seed, its op log and its input log: a server on `world`
-    /// with `prefabs` registered and `logic` initialised from `seed` runs ticks 0 through the later of the last input's
-    /// and the last op log entry's tick, each on the inputs logged for it, and the op log it
-    /// builds is returned. At a tick with a boundary it first applies that tick's logged op
+    /// Re-runs a session from its seed, its op log and its input log: a server writing through
+    /// `writer` (its caller keeps [`WorldWriter::world`] to read the result) with `prefabs`
+    /// registered and `logic` initialised from `seed` runs ticks 0 through the later of the
+    /// last input's and the last op log entry's tick, each on the inputs logged for it, and
+    /// the op log it builds is returned. At a tick with a boundary it first applies that tick's logged op
     /// entries whose seqs lie at or above its own next seq and below the boundary's (the
     /// directly submitted ops that applied; at tick 0 the lower bound skips the ops `init`
     /// re-produced), records them and the boundary under their logged seqs, and continues the
     /// seq count after the boundary. Equal to the live op log when the logic is a pure
     /// function of its seed and inputs.
     pub fn resimulate(
-        world: Arc<World>,
+        writer: WorldWriter,
         logic: Box<dyn Logic>,
         seed: u64,
         prefabs: &PrefabRegistry,
         ops: &OpLog,
         inputs: &InputLog,
     ) -> OpLog {
-        let mut server = Self::with_prefabs(world, prefabs.clone(), logic, seed);
+        let mut server = Self::with_prefabs(writer, prefabs.clone(), logic, seed);
         let logged = ops.entries();
         let entries = inputs.entries();
         let (mut i, mut j) = (0, 0);
@@ -460,9 +463,10 @@ impl Server {
         server.ops
     }
 
-    /// The authoritative world.
+    /// The authoritative world, for readers to share; it is written only through the
+    /// server.
     pub fn world(&self) -> &Arc<World> {
-        &self.world
+        self.writer.world()
     }
 
     /// Every applied op and every boundary, in seq order.
@@ -502,7 +506,7 @@ mod tests {
     #[test]
     fn an_out_of_range_op_is_refused_on_the_server_and_an_owned_client() {
         let carves = seeded_carves(0x0019, 2);
-        let mut server = Server::new(Arc::new(solid3_world()), Box::new(EchoLogic), 0);
+        let mut server = Server::new(solid3_world().into_writer().0, Box::new(EchoLogic), 0);
         let (near, far) = mem_pair();
         server.attach(far);
         let mut client = Client::owned(solid3_world(), near);
@@ -546,7 +550,10 @@ mod tests {
         log.record(0, 1, out_of_range());
         log.record(0, 2, carves[1]);
         log.record_boundary(0, 3);
-        let replayed = solid3_world().replay(&log, &PrefabRegistry::new());
+        let replayed = solid3_world()
+            .into_writer()
+            .0
+            .replay(&log, &PrefabRegistry::new());
         assert!(replayed[0].is_ok() && replayed[2].is_ok(), "{replayed:?}");
         assert_eq!(
             replayed[1],
@@ -554,9 +561,10 @@ mod tests {
                 what: Field::Radius
             })
         );
-        let world = Arc::new(solid3_world());
+        let (writer, _) = solid3_world().into_writer();
+        let world = Arc::clone(writer.world());
         let rebuilt = Server::resimulate(
-            world.clone(),
+            writer,
             Box::new(EchoLogic),
             0,
             &PrefabRegistry::new(),
@@ -589,12 +597,13 @@ mod tests {
     /// empty count, though the same in-range ray meets rock at once.
     #[test]
     fn refused_queries_read_as_no_hit_and_an_empty_count() {
-        let world = Arc::new(solid3_world());
+        let (writer, _) = solid3_world().into_writer();
+        let world = Arc::clone(writer.world());
         let o = center_of_voxel([0, 0, 0]);
         assert!(world.raycast(o, [256, 0, 0], 1 << 22).unwrap().is_some());
         assert!(world.raycast(o, [256, 0, 0], (1 << 22) + 1).is_err());
         let seen = Arc::new(Mutex::new(None));
-        let mut server = Server::new(world, Box::new(AskOutOfRange(seen.clone())), 0);
+        let mut server = Server::new(writer, Box::new(AskOutOfRange(seen.clone())), 0);
         server.tick();
         assert_eq!(*seen.lock().unwrap(), Some((None, Vec::new())));
     }
@@ -606,7 +615,7 @@ mod tests {
         let cells: Vec<CellCoord> = (0..4097)
             .map(|i| CellCoord([i % 16 - 8, (i / 16) % 16 - 8, i / 256 - 8]))
             .collect();
-        let mut server = Server::new(Arc::new(solid3_world()), Box::new(EchoLogic), 0);
+        let mut server = Server::new(solid3_world().into_writer().0, Box::new(EchoLogic), 0);
         let (near, far) = mem_pair();
         server.attach(far);
         let mut client = Client::owned(solid3_world(), near);
@@ -661,12 +670,12 @@ mod tests {
     /// reads as no regions and no steps; at the cap the query runs.
     #[test]
     fn a_changed_list_past_the_cap_reads_as_no_regions() {
-        let world = Arc::new(crate::test_logic::slab_world());
-        let cap = max_changed_cells(&world);
+        let cap = max_changed_cells(&crate::test_logic::slab_world());
         assert_eq!(cap, 2_146_689);
         for (n, runs) in [(cap + 1, false), (cap, true)] {
+            let (writer, _) = crate::test_logic::slab_world().into_writer();
             let seen = Arc::new(Mutex::new(None));
-            let mut server = Server::new(world.clone(), Box::new(AskSupport(n, seen.clone())), 0);
+            let mut server = Server::new(writer, Box::new(AskSupport(n, seen.clone())), 0);
             server.tick();
             let (regions, steps) = seen.lock().unwrap().take().unwrap();
             assert!(regions.is_empty());
@@ -682,8 +691,9 @@ mod tests {
     #[test]
     fn a_broadcast_encodes_once_and_copies_nothing_per_client() {
         let carves = seeded_carves(0x0052, 1);
-        let world = Arc::new(solid3_world());
-        let mut server = Server::new(world.clone(), Box::new(EchoLogic), 0);
+        let (writer, _) = solid3_world().into_writer();
+        let world = Arc::clone(writer.world());
+        let mut server = Server::new(writer, Box::new(EchoLogic), 0);
         let (near, far) = mem_pair();
         server.attach(far);
         let mut client = Client::shared(world, near);

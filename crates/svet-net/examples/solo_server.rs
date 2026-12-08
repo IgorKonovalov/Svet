@@ -8,7 +8,6 @@
 //! `docs/consumer-guide.md` quotes this file from its first `use` line, and
 //! `scripts/check-guide-examples.mjs` holds the quote equal to it.
 
-use std::sync::Arc;
 use svet_net::{Client, ClientInput, Event, Host, Logic, Server, TickOutput, mem_pair};
 use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Material, MaterialTable, Mode, Op, OpResult};
 use svet_world::{PrefabRegistry, UniformSource, World, center_of_voxel};
@@ -41,7 +40,7 @@ fn main() {
     let rock = table.push(Material::named("rock"));
     let extent = ChunkExtent::new([0; 3], [1; 3]);
     let new_world = || World::generate(extent, &UniformSource(rock), &table);
-    let mut server = Server::new(Arc::new(new_world()), Box::new(Dig), 7);
+    let mut server = Server::new(new_world().into_writer().0, Box::new(Dig), 7);
     let (near, far) = mem_pair();
     server.attach(far);
     // In solo the client shares the server's world; a remote one would own a copy.
@@ -66,9 +65,9 @@ fn main() {
     }
 
     // The op log is the session: replayed on a fresh world it gives the same voxels.
-    let replayed = new_world();
+    let (mut replayed, _) = new_world().into_writer();
     let results = replayed.replay(server.ops(), &PrefabRegistry::new());
     assert!(results.iter().all(Result::is_ok));
-    assert_eq!(replayed.voxel_hash(), server.world().voxel_hash());
+    assert_eq!(replayed.world().voxel_hash(), server.world().voxel_hash());
     assert_eq!(server.ops().len(), 3);
 }

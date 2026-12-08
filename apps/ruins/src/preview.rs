@@ -1,6 +1,6 @@
 //! The authoring preview: a source drawn as three images without a GPU, one pixel per column
 //! of a region. `height` is grey by the top voxel's z (water and ruins included) between
-//! [`canyon::Z_LOW`] (black) and [`canyon::Z_HIGH`] (white); `slope` grey by the surface's
+//! the canyon's [`Canyon::z_range`] (black to white); `slope` grey by the surface's
 //! height difference to the `+x` and `+y` neighbours, `|dx| + |dy|` voxels, capped at 255;
 //! `slice` the material at one `z`, each row its albedo in sRGB and air black. Row `j` of an
 //! image is column `y = Y + H - 1 - j`, so `+y` points up as on a map.
@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::RuinsSource;
-use crate::canyon;
+use crate::canyon::Canyon;
 use svet_world::{AIR, MaterialId, MaterialTable};
 
 /// The three images of one region: `width x height` pixels, the greys one byte a pixel, the
@@ -22,10 +22,11 @@ pub struct Preview {
     pub slice: Vec<u8>,
 }
 
-/// The grey of surface height `z`.
-pub fn height_gray(z: i32) -> u8 {
-    let span = i64::from(canyon::Z_HIGH - canyon::Z_LOW);
-    let v = (i64::from(z) - i64::from(canyon::Z_LOW)).clamp(0, span);
+/// The grey of surface height `z` on `canyon`.
+pub fn height_gray(canyon: &Canyon, z: i32) -> u8 {
+    let (lo, hi) = canyon.z_range();
+    let span = i64::from(hi - lo);
+    let v = (i64::from(z) - i64::from(lo)).clamp(0, span);
     (v * 255 / span) as u8
 }
 
@@ -77,7 +78,7 @@ pub fn draw(source: &RuinsSource, table: &MaterialTable, region: [i32; 4], z: i3
         for i in 0..wu {
             let s = |i: usize, j: usize| surface[i + (wu + 1) * j];
             let px = i + wu * (hu - 1 - j);
-            heights[px] = height_gray(s(i, j));
+            heights[px] = height_gray(&source.canyon, s(i, j));
             let d = (s(i + 1, j) - s(i, j)).abs() + (s(i, j + 1) - s(i, j)).abs();
             slope[px] = d.min(255) as u8;
         }

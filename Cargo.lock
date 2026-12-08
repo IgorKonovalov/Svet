@@ -966,6 +966,7 @@ dependencies = [
  "svet-entity",
  "svet-net",
  "svet-render",
+ "svet-runtime",
  "svet-script-wasm",
  "svet-sim",
  "svet-world",
@@ -2616,6 +2617,7 @@ dependencies = [
  "png",
  "svet-assets",
  "svet-world",
+ "terrain",
 ]
 
 [[package]]
@@ -2986,6 +2988,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "svet-runtime"
+version = "0.96.0"
+dependencies = [
+ "svet-entity",
+ "svet-render",
+ "svet-world",
+]
+
+[[package]]
 name = "svet-script-wasm"
 version = "0.96.0"
 dependencies = [
@@ -3076,6 +3087,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "terrain"
+version = "0.96.0"
+dependencies = [
+ "png",
+ "svet-world",
 ]
 
 [[package]]

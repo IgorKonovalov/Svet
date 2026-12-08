@@ -17,22 +17,24 @@ pub(super) const C: [i32; 3] = [1, 1, 1];
 pub(super) const BOX_TOP: i32 = 191;
 
 /// The window `dims` chunks with a slab of rock in `C`.
-pub(super) fn rock_world(dims: [i32; 3]) -> World {
+pub(super) fn rock_world(dims: [i32; 3]) -> WorldWriter {
     let mut t = MaterialTable::new();
     let rock = t.push(Material::named("rock"));
-    let w = World::generate(ChunkExtent::new([0, 0, 0], dims), &UniformSource(AIR), &t);
+    let (mut w_writer, _residency) =
+        World::generate(ChunkExtent::new([0, 0, 0], dims), &UniformSource(AIR), &t).into_writer();
     let min = C.map(|v| i64::from(v) * 64);
     let max = [min[0] + 63, min[1] + 63, min[2] + i64::from(SLAB_TOP) - 1];
-    w.apply(&box_op(min, max, Mode::Fill(rock)))
+    w_writer
+        .apply(&box_op(min, max, Mode::Fill(rock)))
         .expect("resident");
-    w
+    w_writer
 }
 
 /// The rule's rig: a streamed world (the residency the mirror's full chunks) `z` chunks high,
 /// every chunk mirrored, the camera in `C`, the sky on, every column top over the reach boxes.
 pub(super) fn rule_rig(z: i32) -> Rig {
     let mut rig = Rig::sized(None, 3, 3);
-    rig.world = rock_world([3, 3, z]);
+    rig.set_world(rock_world([3, 3, z]));
     rig.mirror.dims = [3, z];
     rig.mirror.lr = 1;
     rig.mirror.lowest = BURIED;
@@ -290,13 +292,14 @@ pub(super) const D: [i32; 3] = [1, 1, 2];
 pub(super) const N: [i32; 3] = [0, 1, 1];
 
 /// Gives [`D`] in `world` (a [`rock_world`]) the slab of rock at its bottom that `C` has.
-pub(super) fn slab_in_d(world: &World) {
-    let rock = world
+pub(super) fn slab_in_d(writer: &mut WorldWriter) {
+    let rock = writer
+        .world()
         .material_at([C[0] * 64, C[1] * 64, C[2] * 64])
         .expect("C's slab is resident");
     let min = D.map(|v| i64::from(v) * 64);
     let max = [min[0] + 63, min[1] + 63, min[2] + i64::from(SLAB_TOP) - 1];
-    world
+    writer
         .apply(&box_op(min, max, Mode::Fill(rock)))
         .expect("resident");
 }
@@ -323,7 +326,7 @@ fn faces_of(rig: &mut Rig, c: [i32; 3]) -> usize {
 /// neither the mirror nor the world's store; the chunk it took out of the store.
 fn border_rig() -> (Rig, Chunk) {
     let mut rig = partial_rig();
-    slab_in_d(&rig.world);
+    slab_in_d(&mut rig.writer);
     let n = take_n(&rig.world);
     rig.mirror.absent.insert(N);
     (rig, n)

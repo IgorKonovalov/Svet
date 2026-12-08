@@ -16,7 +16,7 @@ use crate::tally::Tally;
 #[cfg(doc)]
 use crate::store::World;
 
-/// The rubble stage of [`World::remove_region`] and [`World::pile_rubble`]: one integer
+/// The rubble stage of [`WorldWriter::remove_region`](crate::WorldWriter::remove_region) and [`WorldWriter::pile_rubble`](crate::WorldWriter::pile_rubble): one integer
 /// accumulator across the footprint's columns in their fixed order, a scan down each column
 /// to its ground, and the upward write of each column's share.
 pub(super) struct RubbleStage {

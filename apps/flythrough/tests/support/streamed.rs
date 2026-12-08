@@ -97,7 +97,8 @@ pub fn streamed_with(
     };
     println!("reading: {} on {adapter}, r_full {r}", s.label);
     let eye = s.eye;
-    let world = World::new(&flythrough::outdoor_materials());
+    let (_, mut res) = World::new(&flythrough::outdoor_materials()).into_writer();
+    let world = std::sync::Arc::clone(res.world());
     let mut streamer = Streamer::new(
         std::sync::Arc::new(DynSource(s.source.clone())),
         StreamConfig {
@@ -117,7 +118,7 @@ pub fn streamed_with(
     );
     streamer.set_radii(1, 1);
     streamer.update(&[eye]);
-    gpu.apply_events(&streamer.wait_idle(&world));
+    gpu.apply_events(&streamer.wait_idle(&mut res));
     gpu.set_focus(eye);
     gpu.sync_now(&world, &device, &queue)
         .expect("the mirror fits");
@@ -129,9 +130,9 @@ pub fn streamed_with(
     for f in 0..=last {
         streamer.update(&[eye]);
         let events = if s.stepped {
-            streamer.wait_idle(&world)
+            streamer.wait_idle(&mut res)
         } else {
-            streamer.poll(&world)
+            streamer.poll(&mut res)
         };
         gpu.apply_events(&events);
         gpu.set_focus(eye);

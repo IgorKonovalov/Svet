@@ -15,7 +15,7 @@ use svet_render::test_support::{FrameSetters, LightSetters};
 use flythrough::cave::{ORE, ROCK};
 use svet_render::internals::FADE;
 use svet_render::settings::LookSettings;
-use svet_world::{AIR, ChunkCoord, World};
+use svet_world::{AIR, ChunkCoord, WorldWriter};
 
 /// The test tiers a brick direction: near, mid, far.
 const TIERS: [u32; 3] = [64, 32, 16];
@@ -26,8 +26,8 @@ fn focal_1080() -> f32 {
 }
 
 /// `rig` with the bands on: the focal length at 1080p, the far-normal band `[2, 6]`, [`TIERS`].
-fn tiered(world: World, setup: &Setup) -> Option<Q> {
-    let mut q = rig(world, setup)?;
+fn tiered(writer: WorldWriter, setup: &Setup) -> Option<Q> {
+    let mut q = rig(writer, setup)?;
     q.focal_px = Some(focal_1080());
     q.frame.set_look(LookSettings {
         far_normal: [2.0, 6.0],
@@ -72,11 +72,11 @@ fn light_of(block: &[u32]) -> f64 {
 
 /// Ten chunks in a row along x: a rock block in chunk 8 (x 520 to 560) and an ore plate beside
 /// it in chunk 8, the rest air.
-fn far_row() -> World {
-    let world = world_of([10, 1, 1], AIR);
-    fill(&world, [520, 16, 16], [560, 48, 48], ROCK);
-    fill(&world, [566, 28, 28], [570, 36, 36], ORE);
-    world
+fn far_row() -> WorldWriter {
+    let (mut writer, _residency) = world_of([10, 1, 1], AIR).into_writer();
+    fill(&mut writer, [520, 16, 16], [560, 48, 48], ROCK);
+    fill(&mut writer, [566, 28, 28], [570, 36, 36], ORE);
+    writer
 }
 
 /// Plan 0096 Phase 3 bar 2 (ADR-0080 rules 2 and 3): chunk 8 of [`far_row`] seen from chunk 0
@@ -142,17 +142,18 @@ fn partial_rig(wall: bool, lod_wall: bool) -> Option<Q> {
     fn every(_: ChunkCoord) -> bool {
         true
     }
-    let world = world_of([13, 1, 1], AIR);
-    fill(&world, [582, 8, 8], [632, 56, 56], ROCK);
+    let (mut writer, _residency) = world_of([13, 1, 1], AIR).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    fill(&mut writer, [582, 8, 8], [632, 56, 56], ROCK);
     if wall {
-        fill(&world, [662, 0, 0], [682, 64, 32], ROCK);
+        fill(&mut writer, [662, 0, 0], [682, 64, 32], ROCK);
     }
-    fill(&world, [712, 24, 16], [716, 40, 48], ORE);
+    fill(&mut writer, [712, 24, 16], [716, 40, 48], ORE);
     if lod_wall {
         support::make_lod(&world, |c| c == ChunkCoord([10, 0, 0]));
     }
     let mut q = tiered(
-        world,
+        writer,
         &Setup {
             light_radius: 2,
             ..Setup::at([32.5, 32.5, 32.5])

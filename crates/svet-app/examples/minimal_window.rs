@@ -9,6 +9,8 @@
 //! `tests/gpu_minimal_window.rs` mounts this file as a module and runs it without a window,
 //! which is why `Demo` is `pub(crate)`.
 
+use std::sync::Arc;
+
 use svet_app::{App, Flow, Gpu, Input, KeyCode, ShellConfig, wgpu};
 use svet_render::{Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow};
 use svet_render::{Presenter, glam::Vec3};
@@ -36,11 +38,12 @@ fn mirror_config() -> GpuWorldConfig {
 
 /// A stone floor 8 voxels deep over 128 x 128 voxels with a wall on it, then three carves: a
 /// box and a sphere make the arch, a sphere the crater.
-fn world() -> World {
+fn world() -> Arc<World> {
     let table = [Material::named("stone")].into_iter().collect();
     let wall = |v: [i32; 3]| (40..88).contains(&v[0]) && (60..68).contains(&v[1]) && v[2] < 40;
     let solid = FnSource(move |v: [i32; 3]| if v[2] < 8 || wall(v) { 1 } else { AIR });
-    let world = World::generate(ChunkExtent::new([0; 3], CHUNKS), &solid, &table);
+    let (mut writer, _residency) =
+        World::generate(ChunkExtent::new([0; 3], CHUNKS), &solid, &table).into_writer();
     for op in [
         EditOp::box_(
             Fixed3::voxels([54, 56, 8]),
@@ -50,9 +53,11 @@ fn world() -> World {
         EditOp::sphere(Fixed3::voxels([64, 64, 26]), 10 * FIXED_ONE, Mode::Carve),
         EditOp::sphere(Fixed3::voxels([36, 30, 8]), 8 * FIXED_ONE, Mode::Carve),
     ] {
-        world.apply(&op).expect("the shape lies in resident chunks");
+        writer
+            .apply(&op)
+            .expect("the shape lies in resident chunks");
     }
-    world
+    Arc::clone(writer.world())
 }
 
 /// The mirror of the world on the GPU, the frame that ray-marches it, the blit to the window

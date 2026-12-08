@@ -43,36 +43,19 @@ fn run_bottoms(parts: &[(i32, [MaterialId; 8])]) -> impl Iterator<Item = i32> + 
 }
 
 impl World {
-    /// Moves the solid voxels of `cells`' bricks straight down, as one rigid piece, by the
-    /// smallest air gap under the region's columns, at most `max_drop`:
-    /// [`World::drop_region_through`] with a yield threshold of 0, which crushes nothing.
-    ///
-    /// Per voxel column of the footprint, the gap is the run of air below the column's lowest
-    /// region voxel down to the first solid voxel, capped at `max_drop`. A column whose region
-    /// voxels are split by a solid voxel outside the region is also scanned below each upper
-    /// run, the region's own voxels counting as free (they move too), so no landed voxel ever
-    /// overwrites a solid voxel outside the region. Every solid voxel moves, an `INDESTRUCTIBLE`
-    /// one included: a rigid move destroys nothing. Fails with `NotResident`, changing nothing,
-    /// when a cell's chunk, or a voxel a scan reaches, is not resident.
-    ///
-    /// The op moves every solid voxel of the named cells' bricks, including voxels that were
-    /// not part of the region the caller had in mind. A caller dropping a piece tick by tick
-    /// names its cells again on every call: after a drop by a multiple of `BRICK_EDGE` the
-    /// piece's voxels lie in its cells shifted down by `dropped / BRICK_EDGE`; after any other
-    /// drop they straddle two cell layers, and the caller re-derives the cells (for example from
-    /// a [`crate::CoarseGrid`] updated with [`DropResult::edit_result`]).
-    ///
-    /// Refused with `OutOfRange { what: RegionCells }`, changing nothing, when `cells` holds
-    /// more than the world's `region_cells_max`.
-    pub fn drop_region(&self, cells: &[CellCoord], max_drop: i32) -> Result<DropResult, EditError> {
+    /// The body of [`WorldWriter::drop_region`](crate::WorldWriter::drop_region).
+    pub(crate) fn drop_region(
+        &self,
+        cells: &[CellCoord],
+        max_drop: i32,
+    ) -> Result<DropResult, EditError> {
         self.drop_region_with::<Brick>(cells, max_drop, 0)
     }
 
-    /// [`World::drop_region`] composed over decoded voxels, written id by id: the reference the
+    /// [`WorldWriter::drop_region`](crate::WorldWriter::drop_region) composed over decoded voxels, written id by id: the reference the
     /// native path is tested against. Feature `bench-internals`.
     #[cfg(feature = "bench-internals")]
-    #[doc(hidden)]
-    pub fn drop_region_decoded(
+    pub(crate) fn drop_region_decoded(
         &self,
         cells: &[CellCoord],
         max_drop: i32,
@@ -80,22 +63,8 @@ impl World {
         self.drop_region_with::<RawBrick>(cells, max_drop, 0)
     }
 
-    /// [`World::drop_region`] through the voxels that yield (ADR-0016): a solid voxel outside
-    /// the region yields when its cell held fewer than `yield_below` solid voxels when the op
-    /// started and its material is not `INDESTRUCTIBLE`.
-    ///
-    /// The gap scan passes through a yielding voxel as if it were air, and stops at a voxel of
-    /// a cell at or above the threshold, at an `INDESTRUCTIBLE` voxel and at a chunk that is not
-    /// resident, as [`World::drop_region`] does. Once the drop `dropped` is known, every
-    /// yielding voxel in the span a region run swept (in each column of the footprint, from
-    /// each run's lowest voxel down by `dropped`) is crushed: it becomes air, or the landed
-    /// region overwrites it. The crushed voxels are [`DropResult::crushed`], and `touched` and
-    /// `aabb` include them. A drop crushes at most `dropped` voxels per run.
-    ///
-    /// `yield_below == 0` yields nothing and is exactly [`World::drop_region`]. With
-    /// `yield_below` equal to the support query's `solid_min`, the drop agrees with the query:
-    /// a cell the query calls load-free does not stop it.
-    pub fn drop_region_through(
+    /// The body of [`WorldWriter::drop_region_through`](crate::WorldWriter::drop_region_through).
+    pub(crate) fn drop_region_through(
         &self,
         cells: &[CellCoord],
         max_drop: i32,
@@ -104,11 +73,10 @@ impl World {
         self.drop_region_with::<Brick>(cells, max_drop, yield_below)
     }
 
-    /// [`World::drop_region_through`] composed over decoded voxels, written id by id: the
+    /// [`WorldWriter::drop_region_through`](crate::WorldWriter::drop_region_through) composed over decoded voxels, written id by id: the
     /// reference the native path is tested against. Feature `bench-internals`.
     #[cfg(feature = "bench-internals")]
-    #[doc(hidden)]
-    pub fn drop_region_through_decoded(
+    pub(crate) fn drop_region_through_decoded(
         &self,
         cells: &[CellCoord],
         max_drop: i32,

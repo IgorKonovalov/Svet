@@ -20,18 +20,19 @@ use support::{box_op, slab_cells, solid_world, timed};
     reason = "the bench times the op alone, between untimed world builds"
 )]
 /// Air over `extent` with each part filled with material 1, in order.
-fn build(extent: ChunkExtent, parts: &[([i32; 3], [i32; 3])]) -> World {
+fn build(extent: ChunkExtent, parts: &[([i32; 3], [i32; 3])]) -> WorldWriter {
     let mut table = MaterialTable::new();
     let rock = table.push(Material::named("rock"));
-    let world = World::generate(extent, &UniformSource(AIR), &table);
+    let (mut writer, _residency) =
+        World::generate(extent, &UniformSource(AIR), &table).into_writer();
     for &(lo, hi) in parts {
-        world.apply(&box_op(lo, hi, Mode::Fill(rock))).unwrap();
+        writer.apply(&box_op(lo, hi, Mode::Fill(rock))).unwrap();
     }
-    world
+    writer
 }
 
 /// The test fixture after the pillar carve: a floor and the 9-cell slab 32 voxels above it.
-fn carved_fixture() -> World {
+fn carved_fixture() -> WorldWriter {
     build(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
         &[([0, 0, 0], [64, 64, 8]), ([24, 24, 40], [48, 48, 48])],
@@ -40,7 +41,7 @@ fn carved_fixture() -> World {
 
 /// The test fixture with the pillar carved but a 32-voxel sliver, `[32, 32, 39]..[36, 40, 40]`,
 /// under the slab: half the 64-voxel threshold.
-fn sliver_fixture() -> World {
+fn sliver_fixture() -> WorldWriter {
     build(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
         &[
@@ -52,8 +53,8 @@ fn sliver_fixture() -> World {
 }
 
 /// A floor and a 16³-cell cube (128³ voxels) 64 voxels above it, in 2 x 2 x 4 chunks.
-fn cube_world() -> (World, Vec<CellCoord>) {
-    let world = build(
+fn cube_world() -> (WorldWriter, Vec<CellCoord>) {
+    let writer = build(
         ChunkExtent::new([0, 0, 0], [2, 2, 4]),
         &[([0, 0, 0], [128, 128, 64]), ([0, 0, 128], [128, 128, 256])],
     );
@@ -65,7 +66,7 @@ fn cube_world() -> (World, Vec<CellCoord>) {
             }
         }
     }
-    (world, cells)
+    (writer, cells)
 }
 
 const PARAMS: SupportSettings = SupportSettings {
@@ -75,9 +76,10 @@ const PARAMS: SupportSettings = SupportSettings {
 };
 
 fn support(c: &mut Criterion) {
-    let world = solid_world();
+    let (mut writer, _residency) = solid_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut grid = CoarseGrid::build(&world);
-    let r = world
+    let r = writer
         .apply(&EditOp::sphere(
             center_of_voxel([0, 0, 0]),
             10 * FIXED_ONE,
@@ -110,8 +112,8 @@ fn drops(c: &mut Criterion) {
         b.iter_custom(|iters| {
             let mut total = Duration::ZERO;
             for _ in 0..iters {
-                let world = carved_fixture();
-                let (r, dt) = timed(|| world.drop_region(&slab, 64).unwrap());
+                let mut writer = carved_fixture();
+                let (r, dt) = timed(|| writer.drop_region(&slab, 64).unwrap());
                 assert_eq!(r.dropped, 32);
                 total += dt;
             }
@@ -122,8 +124,8 @@ fn drops(c: &mut Criterion) {
         b.iter_custom(|iters| {
             let mut total = Duration::ZERO;
             for _ in 0..iters {
-                let world = carved_fixture();
-                let (r, dt) = timed(|| world.drop_region(&slab, 10).unwrap());
+                let mut writer = carved_fixture();
+                let (r, dt) = timed(|| writer.drop_region(&slab, 10).unwrap());
                 assert_eq!(r.dropped, 10);
                 assert_eq!(r.moved, [(1, 4608)]);
                 total += dt;
@@ -137,8 +139,8 @@ fn drops(c: &mut Criterion) {
             b.iter_custom(|iters| {
                 let mut total = Duration::ZERO;
                 for _ in 0..iters {
-                    let world = carved_fixture();
-                    let (r, dt) = timed(|| world.remove_region(&slab, 2, (1, 4), 64).unwrap());
+                    let mut writer = carved_fixture();
+                    let (r, dt) = timed(|| writer.remove_region(&slab, 2, (1, 4), 64).unwrap());
                     assert_eq!(r.placed, 1152);
                     total += dt;
                 }
@@ -152,8 +154,8 @@ fn drops(c: &mut Criterion) {
             b.iter_custom(|iters| {
                 let mut total = Duration::ZERO;
                 for _ in 0..iters {
-                    let world = sliver_fixture();
-                    let (r, dt) = timed(|| world.drop_region_through(&slab, 64, 64).unwrap());
+                    let mut writer = sliver_fixture();
+                    let (r, dt) = timed(|| writer.drop_region_through(&slab, 64, 64).unwrap());
                     assert_eq!(r.dropped, 32);
                     assert_eq!(r.crushed, [(1, 32)]);
                     total += dt;
@@ -166,8 +168,8 @@ fn drops(c: &mut Criterion) {
         b.iter_custom(|iters| {
             let mut total = Duration::ZERO;
             for _ in 0..iters {
-                let world = carved_fixture();
-                let (r, dt) = timed(|| world.pile_rubble(&slab, 2, 32, 64).unwrap());
+                let mut writer = carved_fixture();
+                let (r, dt) = timed(|| writer.pile_rubble(&slab, 2, 32, 64).unwrap());
                 assert_eq!(r.placed, 32);
                 total += dt;
             }
@@ -181,8 +183,8 @@ fn drops(c: &mut Criterion) {
             b.iter_custom(|iters| {
                 let mut total = Duration::ZERO;
                 for _ in 0..iters {
-                    let (world, cells) = cube_world();
-                    let (r, dt) = timed(|| world.drop_region_through(&cells, 64, 64).unwrap());
+                    let (mut writer, cells) = cube_world();
+                    let (r, dt) = timed(|| writer.drop_region_through(&cells, 64, 64).unwrap());
                     assert_eq!(r.dropped, 64);
                     assert_eq!(r.moved, [(1, 2_097_152)]);
                     assert_eq!(r.crushed, []);
@@ -196,8 +198,8 @@ fn drops(c: &mut Criterion) {
         b.iter_custom(|iters| {
             let mut total = Duration::ZERO;
             for _ in 0..iters {
-                let (world, cells) = cube_world();
-                let (r, dt) = timed(|| world.drop_region(&cells, 64).unwrap());
+                let (mut writer, cells) = cube_world();
+                let (r, dt) = timed(|| writer.drop_region(&cells, 64).unwrap());
                 assert_eq!(r.dropped, 64);
                 assert_eq!(r.moved, [(1, 2_097_152)]);
                 total += dt;
@@ -212,8 +214,8 @@ fn drops(c: &mut Criterion) {
                 b.iter_custom(|iters| {
                     let mut total = Duration::ZERO;
                     for _ in 0..iters {
-                        let (world, cells) = cube_world();
-                        let (r, dt) = timed(|| world.drop_region(&cells, by).unwrap());
+                        let (mut writer, cells) = cube_world();
+                        let (r, dt) = timed(|| writer.drop_region(&cells, by).unwrap());
                         assert_eq!(r.dropped, by);
                         assert_eq!(r.moved, [(1, 2_097_152)]);
                         total += dt;

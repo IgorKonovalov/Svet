@@ -188,9 +188,10 @@ fn trace_materials_reports_the_cavity_and_the_rock() {
 
 #[test]
 fn trace_materials_splits_at_a_layer_of_another_material() {
-    let world = carved_world();
+    let mut writer = carved_writer();
+    let world = std::sync::Arc::clone(writer.world());
     // z in [20, 30) becomes material 2 over the whole extent.
-    world
+    writer
         .apply(&EditOp::box_(
             Fixed3([-128 * 256, -128 * 256, 20 * 256]),
             Fixed3([128 * 256, 128 * 256, 30 * 256]),
@@ -478,7 +479,7 @@ fn box_queries_past_the_limits_are_refused() {
         query_voxels_max: 1023,
         ..WorldLimits::DEFAULT
     };
-    let small = carved_world().with_limits(volume);
+    let small = std::sync::Arc::clone(carved_writer_with(volume).world());
     assert_eq!(small.limits(), volume);
     assert_eq!(
         small.count_in_box([0, 0, 0], [1023, 0, 0]),
@@ -486,10 +487,13 @@ fn box_queries_past_the_limits_are_refused() {
             what: Field::QueryVolume
         })
     );
-    let wide = carved_world().with_limits(WorldLimits {
-        query_axis_max: 2048,
-        ..WorldLimits::DEFAULT
-    });
+    let wide = std::sync::Arc::clone(
+        carved_writer_with(WorldLimits {
+            query_axis_max: 2048,
+            ..WorldLimits::DEFAULT
+        })
+        .world(),
+    );
     assert!(wide.count_in_box([0, 0, 0], [1024, 0, 0]).is_ok());
     // A reversed box is empty, whatever its size.
     assert_eq!(world.count_in_box([5000, 0, 0], [0, 0, 0]), Ok(vec![]));

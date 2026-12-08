@@ -38,7 +38,7 @@ fn the_listing_pool_drains_to_the_blocks_the_step_lists() {
     let mut step = Rig::new(None);
     let mut pool = Rig::new(None);
     pool.queue
-        .start_lister(Arc::new(world_of(CHUNKS[0])))
+        .start_lister(Arc::clone(world_of(CHUNKS[0]).world()))
         .expect("the pool's threads start");
     assert!(pool.queue.lists_off_the_loop());
     let (a, b) = (drain(&mut step), drain(&mut pool));
@@ -57,24 +57,26 @@ fn the_listing_pool_drains_to_the_blocks_the_step_lists() {
 /// The world of `n` chunks along x, each holding a lone rock voxel at the middle of each of its
 /// first `k` bricks: every such brick lists six directions of one face each, so a job's samples
 /// are `6 k` times its count, and the listing bound from the chunk's prepared masks is exact.
-fn lone_voxels(n: i32, k: usize) -> World {
+fn lone_voxels(n: i32, k: usize) -> WorldWriter {
     let mut t = MaterialTable::new();
     let rock = t.push(Material::named("rock"));
-    let w = World::generate(
+    let (mut w_writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [n, 1, 1]),
         &UniformSource(AIR),
         &t,
-    );
+    )
+    .into_writer();
     for x in 0..n {
         for slot in 0..k {
             let b = svet_world::layout::brick_of_slot(slot);
             let v = [64 * x + b[0] * 8 + 3, b[1] * 8 + 3, b[2] * 8 + 3].map(i64::from);
             // A box holds the voxels whose centres lie in `min..max`.
-            w.apply(&box_op(v, v.map(|c| c + 1), Mode::Fill(rock)))
+            w_writer
+                .apply(&box_op(v, v.map(|c| c + 1), Mode::Fill(rock)))
                 .expect("resident");
         }
     }
-    w
+    w_writer
 }
 
 /// A sliced rig over [`lone_voxels`]`(n, k)` listing through the pool, its jobs at `count` a
@@ -83,7 +85,7 @@ fn lone_voxels(n: i32, k: usize) -> World {
 fn pooled_rig(n: i32, k: usize, count: u32, slice_ms: f64, masks: bool) -> Rig {
     let mut rig = sliced_rig(n, k, count, slice_ms, masks);
     rig.queue
-        .start_lister(Arc::new(lone_voxels(n, k)))
+        .start_lister(Arc::clone(lone_voxels(n, k).world()))
         .expect("the pool's threads start");
     rig
 }
@@ -91,7 +93,7 @@ fn pooled_rig(n: i32, k: usize, count: u32, slice_ms: f64, masks: bool) -> Rig {
 /// [`pooled_rig`] in lockstep: the openings list inside the step.
 fn sliced_rig(n: i32, k: usize, count: u32, slice_ms: f64, masks: bool) -> Rig {
     let mut rig = Rig::sized(None, n, n);
-    rig.world = lone_voxels(n, k);
+    rig.set_world(lone_voxels(n, k));
     rig.queue.settings.brick_samples = count;
     rig.queue.settings.round = count;
     rig.queue.coarse_samples = 0;
@@ -245,7 +247,7 @@ fn a_pooled_candidate_counts_its_bound_times_the_fill() {
 fn an_opening_that_only_sends_is_not_quiet() {
     let mut rig = Rig::sized(None, 4, 4);
     rig.queue
-        .start_lister(Arc::new(world_of(4)))
+        .start_lister(Arc::clone(world_of(4).world()))
         .expect("the pool's threads start");
     let mut sent = 0;
     for _ in 0..20 {
@@ -326,7 +328,7 @@ fn a_ruled_verdict_is_read_again_where_its_record_is_written() {
     use super::rule::{BOX_TOP, C, jobs, rock_world, rule_rig, settle};
     let mut rig = rule_rig(3);
     rig.queue
-        .start_lister(Arc::new(rock_world([3, 3, 3])))
+        .start_lister(Arc::clone(rock_world([3, 3, 3]).world()))
         .expect("the pool's threads start");
     rig.until("C in the pool's hands", |r| r.queue.in_listing(C));
     assert_eq!(
@@ -356,7 +358,7 @@ fn ruled_in_the_pools_hands() -> Rig {
     use super::rule::{C, rock_world, rule_rig};
     let mut rig = rule_rig(3);
     rig.queue
-        .start_lister(Arc::new(rock_world([3, 3, 3])))
+        .start_lister(Arc::clone(rock_world([3, 3, 3]).world()))
         .expect("the pool's threads start");
     rig.until("C in the pool's hands", |r| r.queue.in_listing(C));
     assert_eq!(
@@ -435,9 +437,10 @@ fn a_pooled_ruled_chunk_is_listed_once_under_a_change_that_keeps_the_rule() {
 fn pooled_border_rig(n_away: bool) -> (Rig, Arc<World>, Chunk) {
     use super::rule::{N, partial_rig, rock_world, slab_in_d, take_n};
     let mut rig = partial_rig();
-    let pooled = Arc::new(rock_world([3, 3, 4]));
-    slab_in_d(&rig.world);
-    slab_in_d(&pooled);
+    let mut pooled_writer = rock_world([3, 3, 4]);
+    slab_in_d(&mut rig.writer);
+    slab_in_d(&mut pooled_writer);
+    let pooled = Arc::clone(pooled_writer.world());
     let n = take_n(&rig.world);
     take_n(&pooled);
     if n_away {
@@ -598,7 +601,7 @@ fn slots_rig(slots: usize, depth: usize) -> Rig {
     rig.queue.set_thread_slots(slots);
     rig.queue.set_thread_depth(depth);
     rig.queue
-        .start_lister(Arc::new(lone_voxels(64, k)))
+        .start_lister(Arc::clone(lone_voxels(64, k).world()))
         .expect("the pool's threads start");
     rig
 }

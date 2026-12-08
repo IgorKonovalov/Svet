@@ -60,7 +60,9 @@ pub struct VeinLevel {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub gpu: GpuWorld,
-    pub world: World,
+    pub world: std::sync::Arc<World>,
+    /// The world's writer: the edits a test makes.
+    pub writer: svet_world::WorldWriter,
     pub adapter: String,
 }
 
@@ -109,7 +111,8 @@ pub fn vein_level_kinds_on(
         ChunkExtent::new([0, 0, 0], flythrough::cave::LEVEL_CHUNKS),
     )
     .with_ore_kinds(kinds);
-    let world = World::generate(source.extent, &source, &table);
+    let (writer, _) = World::generate(source.extent, &source, &table).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
     let (device, queue, adapter) = device(pool)?;
     let cfg = GpuWorldConfig {
@@ -127,6 +130,7 @@ pub fn vein_level_kinds_on(
         queue,
         gpu,
         world,
+        writer,
         adapter,
     })
 }
@@ -145,7 +149,9 @@ pub fn outdoor_level_on(
         [c[0] - r, c[1] - r, c[2] - r / 2],
         [c[0] + r + 1, c[1] + r + 1, c[2] + r / 2 + 1],
     );
-    let world = World::generate(extent, &source, &flythrough::outdoor_materials());
+    let (writer, _) =
+        World::generate(extent, &source, &flythrough::outdoor_materials()).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
     let (device, queue, adapter) = device(pool)?;
     let cfg = GpuWorldConfig {
@@ -167,6 +173,7 @@ pub fn outdoor_level_on(
             queue,
             gpu,
             world,
+            writer,
             adapter,
         },
         eye,

@@ -61,12 +61,18 @@ impl Drop for TempDir {
 /// A world of `UniformSource(3)` streamed around chunk (0, 0, 0) and settled, the radius-10
 /// sphere carved at voxel (32, 32, 32) and its touched chunks noted, settled again. Returns
 /// the streamer and the poll's events after the note.
-fn carved(world: &World, rule: MipRule, persist: PersistConfig) -> (Streamer, StreamEvents) {
+fn carved(
+    writer: &mut WorldWriter,
+    res: &mut svet_world::Residency,
+    rule: MipRule,
+    persist: PersistConfig,
+) -> (Streamer, StreamEvents) {
+    let world = Arc::clone(writer.world());
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(rule, persist));
     s.update(&[at_chunk([0, 0, 0])]);
-    s.wait_idle(world);
+    s.wait_idle(res);
     assert_eq!(s.stats().resident_clip, [257; 3]);
-    let r = world
+    let r = writer
         .apply(&EditOp::sphere(
             center_of_voxel([32, 32, 32]),
             10 * FIXED_ONE,
@@ -75,8 +81,8 @@ fn carved(world: &World, rule: MipRule, persist: PersistConfig) -> (Streamer, St
         .unwrap();
     assert_eq!(r.changed_from, [(3, 4169)]);
     assert_eq!(r.touched, [ORIGIN]);
-    s.note_edits(world, &r.touched);
-    let ev = s.wait_idle(world);
+    s.note_edits(&world, &r.touched);
+    let ev = s.wait_idle(res);
     (s, ev)
 }
 
@@ -113,8 +119,9 @@ fn a_carve_folds_into_every_level() {
         (MipRule::Half, [492, 53, 7]),
         (MipRule::HalfVolume, [492, 60, 8]),
     ] {
-        let world = World::new(&test_table());
-        let (s, ev) = carved(&world, rule, PersistConfig::default());
+        let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+        let world = Arc::clone(writer.world());
+        let (s, ev) = carved(&mut writer, &mut res, rule, PersistConfig::default());
         let got = [1, 2, 3].map(|level| air_cells(&world, level));
         println!("{rule:?}: air cells at levels 1 to 3 {got:?}");
         assert_eq!(got, want, "{rule:?}");
@@ -166,14 +173,15 @@ fn a_regenerated_clip_chunk_equals_the_patched_one() {
             } else {
                 PersistConfig::default()
             };
-            let world = World::new(&test_table());
-            let (mut s, _) = carved(&world, rule, persist);
+            let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+            let world = Arc::clone(writer.world());
+            let (mut s, _) = carved(&mut writer, &mut res, rule, persist);
             let ats = [1, 2, 3].map(|level| ClipCoord::new(level, [0, 0, 0]));
             let patched = ats.map(|at| world.clip(at).unwrap());
             assert!(patched.iter().all(|c| matches!(**c, ClipChunk::Cells(_))));
 
             s.update(&[at_chunk([60, 0, 0])]);
-            let ev = s.wait_idle(&world);
+            let ev = s.wait_idle(&mut res);
             for at in ats {
                 assert!(world.clip(at).is_none(), "{what}: {at:?} resident");
                 assert!(ev.clip_evicted.contains(&at), "{what}: {at:?}");
@@ -197,7 +205,7 @@ fn a_regenerated_clip_chunk_equals_the_patched_one() {
             }
 
             s.update(&[at_chunk([0, 0, 0])]);
-            let ev = s.wait_idle(&world);
+            let ev = s.wait_idle(&mut res);
             assert!(ev.clip_patched.is_empty(), "{what}");
             for (at, before) in ats.iter().zip(&patched) {
                 assert!(
@@ -215,27 +223,27 @@ fn a_regenerated_clip_chunk_equals_the_patched_one() {
 /// not in the store, or without a far field, queues nothing.
 #[test]
 fn no_edit_leaves_the_overlay_empty() {
-    let world = World::new(&test_table());
+    let (world, mut res) = resident(World::new(&test_table()));
     let mut s = Streamer::new(
         Arc::new(UniformSource(3)),
         config(MipRule::Half, PersistConfig::default()),
     );
     s.update(&[at_chunk([0, 0, 0])]);
-    let ev = s.wait_idle(&world);
+    let ev = s.wait_idle(&mut res);
     assert!(ev.clip_patched.is_empty());
     s.note_edits(&world, &[ChunkCoord([40, 0, 0])]);
-    let ev = s.wait_idle(&world);
+    let ev = s.wait_idle(&mut res);
     assert!(ev.is_empty());
     assert_eq!((s.stats().overlay_entries, s.stats().overlay_bytes), (0, 0));
 
     let mut cfg = config(MipRule::Half, PersistConfig::default());
     cfg.residency.clip = None;
-    let world = World::new(&test_table());
+    let (world, mut res) = resident(World::new(&test_table()));
     let mut s = Streamer::new(Arc::new(UniformSource(3)), cfg);
     s.update(&[at_chunk([0, 0, 0])]);
-    s.wait_idle(&world);
+    s.wait_idle(&mut res);
     s.note_edits(&world, &[ORIGIN]);
-    assert!(s.wait_idle(&world).is_empty());
+    assert!(s.wait_idle(&mut res).is_empty());
     assert_eq!(s.stats().overlay_entries, 0);
 }
 
@@ -243,10 +251,16 @@ fn no_edit_leaves_the_overlay_empty() {
 /// the chunk end as its final state's mips, whatever order the builds finish in.
 #[test]
 fn the_newest_build_wins() {
-    let world = World::new(&test_table());
-    let (mut s, _) = carved(&world, MipRule::Half, PersistConfig::default());
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
+    let (mut s, _) = carved(
+        &mut writer,
+        &mut res,
+        MipRule::Half,
+        PersistConfig::default(),
+    );
     for z in [12, 20, 44, 52] {
-        let r = world
+        let r = writer
             .apply(&EditOp::sphere(
                 center_of_voxel([32, 32, z]),
                 6 * FIXED_ONE,
@@ -255,7 +269,7 @@ fn the_newest_build_wins() {
             .unwrap();
         s.note_edits(&world, &r.touched);
     }
-    s.wait_idle(&world);
+    s.wait_idle(&mut res);
     let chunk = world.store().get(ORIGIN).unwrap();
     let mips = ChunkMips::build_with(&chunk.read().unwrap(), MipRule::Half);
     let clip = world.clip(ClipCoord::new(1, [0, 0, 0])).unwrap();

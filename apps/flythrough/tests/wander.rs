@@ -15,7 +15,7 @@ use svet_entity::{EntityId, Pose};
 use svet_sim::SurfaceEvent;
 use svet_world::hash::Fnv1a;
 use svet_world::{
-    AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, FnSource, MaterialTable, Mode, World,
+    AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, FnSource, MaterialTable, Mode, World, WorldWriter,
 };
 
 /// The room's ticks: 25 s at 60 Hz.
@@ -187,8 +187,8 @@ fn the_wander_stays_in_the_room_and_never_embeds() {
 }
 
 /// The carve of a sphere of radius 1 m (10 voxels) at `at` (fixed units).
-fn dig(world: &World, at: [i64; 3]) {
-    world
+fn dig(writer: &mut WorldWriter, at: [i64; 3]) {
+    writer
         .apply(&EditOp::sphere(Fixed3(at), 10 * FIXED_ONE, Mode::Carve))
         .expect("resident");
 }
@@ -201,6 +201,8 @@ fn dig(world: &World, at: [i64; 3]) {
 fn a_dig_under_a_wandering_walker_drops_it() {
     for wandering in [true, false] {
         let (world, t, mut w) = course();
+        let (mut writer, _residency) = world.into_writer();
+        let world = std::sync::Arc::clone(writer.world());
         w.walking = wandering;
         for _ in 0..30 {
             w.tick(&world);
@@ -209,7 +211,7 @@ fn a_dig_under_a_wandering_walker_drops_it() {
         let id = w.placed[0].id;
         let foot = mover(&w, id).ground().expect("a walker").foot.0;
         assert_eq!(foot[2], FIXED_ONE, "on the floor");
-        dig(&world, foot);
+        dig(&mut writer, foot);
         let steps = w.tick(&world);
         let s = steps.iter().find(|(i, _)| *i == id).expect("ticked").1;
         assert!(!s.on_surface, "wander {wandering}: grounded after the dig");
@@ -244,7 +246,7 @@ fn a_dig_under_a_wandering_walker_drops_it() {
             "wander {wandering}: the spider holds the ceiling"
         );
         let c = mover(&w, sid).surface().expect("a spider").center.0;
-        dig(&world, [c[0], c[1], 63 * FIXED_ONE]);
+        dig(&mut writer, [c[0], c[1], 63 * FIXED_ONE]);
         let mut events = Vec::new();
         for _ in 0..240 {
             let steps = w.tick(&world);

@@ -10,11 +10,10 @@
       "flags": ["--headless", "--settled-start", "--source", "cave", "--dig-at", "40", "--render", "1280x720", "--frames", "97", "--eye", "32,32,32,180,-10", "--lamp", "on"],
       "still_at": "36..96",
       "fps": 20,
-      "tolerance": null,
+      "tolerance": 0.02,
       "cap_bytes": 700000,
       "fallback": "gif",
       "shows": "A sphere dug into the cave by the headlamp's light, the light settling on the new walls (World and edits)",
-      "unjudged": "the loop back after Plan 0105 (2026-12-01, chore-backlog-1201); its noise set is not read yet (with the next re-shoot)",
       "candidates": [
         [],
         ["--eye", "32,32,32,90,0"],
@@ -22,7 +21,7 @@
         ["--eye", "32,32,32,180,-10", "--lamp", "off"],
         ["--eye", "32,32,32,180,-10", "--lamp", "off", "--exposure-comp", "1"]
       ],
-      "note": "the loop back on 2026-12-01 (chore-backlog-1201; Plan 0105's held estimate in main since v0.80.0): kind loop, still_at 36..96, fps 20, width 800, quality 70, cap_bytes 700000, fallback gif, as the loop for the re-shoot below names; the release binaries of edc2326e, RTX 3080 Laptop, loaded. Before it: the flags are candidate 3 with the lamp on, the owner's pick of 2026-11-27 ((a): the same pose, where the dig reads); candidate 4 (the lamp off) was the page's image from v0.79.1 until 2026-11-27; a still of the loop's last frame by G3's flash read on these flags (the mean over the changed pixels is over the last frame's by up to 1.236 (frame 50) at 54 of frames 40..95, the two renders apart by at most 0.003); the loop for the re-shoot was kind loop, still_at 36..96, fps 20, width 800, quality 70, cap_bytes 700000, fallback gif; --pre-roll-stepped left off (a render with it ran past the script's 300 s timeout); tolerance: cell share at C 8, L 4; thirteen renders of this entry (the shoot's, eleven more in one hold and the check's, G13; eleven PNGs identical, one other), 78 pairs, largest pair 0.001062, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.573407 (the yaw turned 2 degrees); 2026-11-27, the release binaries of b16a944e, RTX 3080 Laptop, loaded"
+      "note": "re-shot (--check read 0.693604, unjudged; the flags are candidate 3 with the lamp on, the owner's pick of 2026-11-27); the loop's share over its 61 frames; tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.008723, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.573407 (the yaw turned 2 degrees, read 2026-11-27, before the re-shoot); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
     },
     "hall": {
       "kind": "still",
@@ -52,7 +51,7 @@
       "seed": 1,
       "flags": ["--headless", "--settled-start", "--source", "cave", "--lamp", "on", "--render", "1920x1080", "--frames", "64", "--eye", "32,32,32,180,0"],
       "still_at": 63,
-      "tolerance": 0.005,
+      "tolerance": 0.02,
       "cap_bytes": 300000,
       "shows": "A lamp-lit cave, the headlamp's bounce on wet rock (Lighting)",
       "candidates": [
@@ -64,7 +63,7 @@
         ["--eye", "32,32,32,180,0", "--exposure", "0.5"],
         ["--eye", "32,32,32,180,0", "--exposure", "0.25"]
       ],
-      "note": "tolerance: cell share at C 8, L 4; fourteen renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 91 pairs, largest pair 0.002345, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.556637 (the yaw turned 2 degrees); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
+      "note": "re-shot for the brief 5 media and exposure (--check read 0.020398 against 0.005); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.007743, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.556637 (the yaw turned 2 degrees, read 2026-11-27, before the re-shoot); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
     },
     "canopy": {
       "kind": "still",
@@ -75,7 +74,7 @@
       "seed": 1,
       "flags": ["--headless", "--settled-start", "--source", "outdoor", "--trees", "forest", "--spawn", "forest", "--time", "15:00", "--eye", "0,640,579,270,30", "--render", "1920x1080", "--frames", "96"],
       "still_at": 95,
-      "tolerance": 0.006,
+      "tolerance": 0.003,
       "cap_bytes": 300000,
       "shows": "The canopy at 15:00 from under the trees (Outdoors)",
       "candidates": [
@@ -86,7 +85,51 @@
         ["--eye", "0,640,579,270,5"],
         ["--eye", "0,640,579,45,60"]
       ],
-      "note": "tolerance: cell share at C 8, L 4; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0.002611, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.398717 (the yaw turned 2 degrees); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
+      "note": "re-shot for the brief 5 media and exposure (--check read 0.947434 against 0.006); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.001106, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.398717 (the yaw turned 2 degrees, read 2026-11-27, before the re-shoot); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
+    },
+    "sunrise": {
+      "kind": "still",
+      "file": "sunrise.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--settled-start", "--source", "outdoor", "--time", "06:20", "--render", "1920x1080", "--frames", "96"],
+      "still_at": 95,
+      "tolerance": 0.004,
+      "cap_bytes": 300000,
+      "shows": "The sun rising over the ridge through the dawn mist (Outdoors)",
+      "candidates": [
+        [],
+        ["--time", "06:20"],
+        ["--time", "06:45"],
+        ["--time", "06:10"]
+      ],
+      "note": "the owner's pick of 2026-12-05 (candidate 2, --time 06:20, the sun's glow over the ridge); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.001858, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.074513 (the --eye of the spawn, -300,0,549,0,0, which the spawn's own pose does not reproduce exactly; the yaw turned 2 degrees by --eye read 0.467655); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
+    },
+    "mist-forest": {
+      "kind": "still",
+      "file": "mist-forest.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--settled-start", "--source", "outdoor", "--trees", "forest", "--spawn", "grove", "--time", "06:30", "--render", "1920x1080", "--frames", "96"],
+      "still_at": 95,
+      "tolerance": 0.009,
+      "cap_bytes": 300000,
+      "shows": "A grove at dawn, its far trunks fading into the mist (Outdoors)",
+      "candidates": [
+        [],
+        ["--spawn", "grove"],
+        ["--spawn", "edge"],
+        ["--eye", "0,640,579,0,5"],
+        ["--eye", "0,640,579,180,0"],
+        ["--spawn", "grove", "--time", "06:45"],
+        ["--eye", "0,640,579,90,0"],
+        ["--eye", "0,640,579,270,0"]
+      ],
+      "note": "the owner's pick of 2026-12-05 (candidate 2, --spawn grove at 06:30, the trunks fading into the mist); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.004204, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.700531 (the --eye of the spawn, 1479,619,603,90,-10, which the spawn's own pose does not reproduce exactly; the yaw turned 2 degrees by --eye read 0.783540); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
     },
     "skylight": {
       "kind": "still",
@@ -97,7 +140,7 @@
       "seed": 1,
       "flags": ["--headless", "--settled-start", "--source", "outdoor", "--spawn", "inside", "--eye", "96,0,535,180,60", "--dig-at", "30", "--render", "1920x1080", "--frames", "91"],
       "still_at": 90,
-      "tolerance": 0.006,
+      "tolerance": 0.007,
       "cap_bytes": 300000,
       "shows": "The skylight dig: the tunnel's roof opened to the sky (Outdoors or the gallery)",
       "candidates": [
@@ -109,7 +152,7 @@
           "still_at": 60
         }
       ],
-      "note": "tolerance: cell share at C 8, L 4; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0.002743, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.216416 (the yaw turned 2 degrees); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
+      "note": "re-shot for the brief 5 media and exposure (--check read 0.997611 against 0.006); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.003230, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.216416 (the yaw turned 2 degrees, read before the re-shoot); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
     },
     "walkers": {
       "kind": "loop",
@@ -173,8 +216,7 @@
       "seed": 1,
       "flags": ["--headless", "--settled-start", "--source", "cave", "--vox", "apps/flythrough/assets/structures/chapel/chapel.vox", "--render", "1920x1080", "--frames", "64", "--eye", "20,32,34,0,0", "--lamp", "on"],
       "still_at": 63,
-      "tolerance": null,
-      "unjudged": "the owner's pick of 2026-12-03 (candidate 3, the lamp on): the tolerance 0 was read on the lamp-off flags, and the first --check on the new flags read 0.000973; its noise set is not read yet",
+      "tolerance": 0.002,
       "cap_bytes": 300000,
       "shows": "The chapel in the cave in the headlamp's light (Structures)",
       "candidates": [
@@ -184,7 +226,7 @@
         ["--eye", "20,32,34,0,0", "--lamp", "off"],
         ["--eye", "32,32,32,0,15", "--lamp", "off"]
       ],
-      "note": "the flags are candidate 3, the owner's pick of 2026-12-03 (chore-lamp-readme: with the lamp off the chapel read near black); the tolerance below was read on the earlier flags (candidate 5): tolerance: cell share at C 8, L 4; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0, every pair 0, so 0 (G13: 0 until a render differs); smallest wrong share 0.277434 (the yaw turned 2 degrees); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
+      "note": "re-shot (--check read 0.811239, unjudged; the flags are the owner's pick of 2026-12-03, candidate 3, the lamp on); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.000752, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.277434 (the yaw turned 2 degrees, read before the re-shoot); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
     },
     "castle": {
       "kind": "still",
@@ -195,7 +237,7 @@
       "seed": 1,
       "flags": ["--headless", "--settled-start", "--castle-shot", "nave", "--render", "1920x1080", "--frames", "64", "--lamp", "on"],
       "still_at": 63,
-      "tolerance": 0.003,
+      "tolerance": 0.009,
       "cap_bytes": 300000,
       "shows": "The castle's nave under its vault (Audio)",
       "candidates": [
@@ -206,7 +248,7 @@
         ["--castle-shot", "nave", "--sky", "on", "--sun", "20,120", "--lamp", "off"],
         ["--castle-shot", "nave", "--sky", "on", "--sun", "20,120", "--lamp", "on"]
       ],
-      "note": "the flags are candidate 2 with --lamp on (2026-12-03, chore-lamp-readme: the lamp starts off since the lamp chore and the nave read near black without it; the lamp was on by default when candidate 2 was picked), the owner's pick, kept by the bar (Plan 0093 Phase 5d): no sunlit candidate has sun on the nave; tolerance: cell share at C 8, L 4; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0.001062, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.515398 (the yaw turned 2 degrees); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
+      "note": "re-shot (--check read 0.634027 against 0.003, stale since Plan 0128); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.004336, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.515398 (the yaw turned 2 degrees, read before the re-shoot); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
     },
     "hud": {
       "kind": "still",

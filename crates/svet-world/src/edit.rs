@@ -336,7 +336,7 @@ pub(crate) enum Stage {
     Kernel,
     /// The brick moved to its canonical class.
     Canon,
-    /// The changed bounds, the dirty marks and the touched list.
+    /// The changed bounds, the changed-brick masks and the touched list.
     Tally,
     /// The result: the sorted `changed_from`, the aabb, the stats.
     Result,
@@ -403,29 +403,27 @@ impl Stamps for EditStages {
 }
 
 impl World {
-    /// Applies `op` and reports what changed. Fails, changing nothing, when a parameter of the
-    /// shape lies outside the world's [`WorldLimits`](crate::WorldLimits)
-    /// ([`EditError::OutOfRange`]: coordinates, radius, capsule length, or voxel bounds wider
-    /// than `edit_axis_max`) or the shape reaches a chunk that is not resident.
-    pub fn apply(&self, op: &EditOp) -> Result<EditResult, EditError> {
+    /// The body of [`WorldWriter::apply`](crate::WorldWriter::apply).
+    pub(crate) fn apply(&self, op: &EditOp) -> Result<EditResult, EditError> {
         self.apply_with(op, &mut NoCapture, &mut NoStages, &mut 0)
     }
 
-    /// [`World::apply`] and the row-span entries the op allocated: the rows inside its bounds
+    /// [`WorldWriter::apply`](crate::WorldWriter::apply) and the row-span entries the op allocated: the rows inside its bounds
     /// of each brick row of its bounds that it reached (at most 64 per brick row), all of
     /// the bounds' for a sphere. For the span-allocation test; feature `bench-internals`.
     #[cfg(feature = "bench-internals")]
-    #[doc(hidden)]
-    pub fn apply_counting_spans(&self, op: &EditOp) -> Result<(EditResult, usize), EditError> {
+    pub(crate) fn apply_counting_spans(
+        &self,
+        op: &EditOp,
+    ) -> Result<(EditResult, usize), EditError> {
         let mut spans = 0;
         let r = self.apply_with(op, &mut NoCapture, &mut NoStages, &mut spans)?;
         Ok((r, spans))
     }
 
-    /// [`World::apply`] with each stage's wall time added to `stages`. For the edit bench.
+    /// [`WorldWriter::apply`](crate::WorldWriter::apply) with each stage's wall time added to `stages`. For the edit bench.
     #[cfg(feature = "edit-stages")]
-    #[doc(hidden)]
-    pub fn apply_staged(
+    pub(crate) fn apply_staged(
         &self,
         op: &EditOp,
         stages: &mut EditStages,
@@ -433,12 +431,11 @@ impl World {
         self.apply_with(op, &mut NoCapture, stages, &mut 0)
     }
 
-    /// [`World::apply`], and every brick-edit that reaches the row write pushed onto `out` in
+    /// [`WorldWriter::apply`](crate::WorldWriter::apply), and every brick-edit that reaches the row write pushed onto `out` in
     /// op order: the brick before the op and its row spans. For the kernel bench; feature
     /// `bench-internals`.
     #[cfg(feature = "bench-internals")]
-    #[doc(hidden)]
-    pub fn apply_capturing(
+    pub(crate) fn apply_capturing(
         &self,
         op: &EditOp,
         out: &mut Vec<CapturedBrickEdit>,
@@ -504,6 +501,7 @@ impl World {
             let blo = [0, 1, 2].map(|k| (vlo[k] - base[k]) / be);
             let bhi = [0, 1, 2].map(|k| (vhi[k] - base[k]) / be);
             let mut chunk_changed = false;
+            let mut mask = [0u64; 8];
             let mut covs = [Coverage::Outside; CHUNK_EDGE_BRICKS as usize];
             for bz in blo[2]..=bhi[2] {
                 for by in blo[1]..=bhi[1] {
@@ -539,7 +537,7 @@ impl World {
                             capture,
                         };
                         if edit_brick(brick, edit, &mut op_rows, cx, st) {
-                            chunk.mark_dirty(slot);
+                            mask[slot / 64] |= 1 << (slot % 64);
                             chunk_changed = true;
                         }
                         st.at(Stage::Tally);
@@ -548,7 +546,7 @@ impl World {
             }
             if chunk_changed {
                 chunk.mark_edited();
-                self.store.mark_dirty(coord);
+                self.store.note_edit(coord, mask);
                 touched.push(coord);
             }
             drop(chunk);

@@ -116,8 +116,9 @@ fn motion_vectors_match_the_analytic_reprojection() {
 /// (the FSR path is not dispatched), and within the goldens' tolerance of the blessed files.
 #[test]
 fn off_after_fsr2_renders_the_goldens_byte_for_byte() {
-    let world = scene_world();
-    world
+    let (mut writer, _residency) = scene_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    writer
         .apply(&scene_carve(&world))
         .expect("the carve applies");
     let full = world.stats().full_bricks as u64;
@@ -249,7 +250,7 @@ fn the_tone_pass_reproduces_the_composites_bytes() {
 fn the_tone_pass_reproduces_the_composites_bytes_on_every_golden_pose() {
     let poses: [(
         &str,
-        svet_world::World,
+        std::sync::Arc<svet_world::World>,
         svet_render::Camera,
         LightSettings,
         svet_render::settings::LodSettings,
@@ -298,6 +299,8 @@ fn the_tone_pass_reproduces_the_composites_bytes_on_every_golden_pose() {
 #[ignore = "soak"]
 fn the_reactive_mask_marks_edits_light_changes_and_translucency() {
     let (world, camera) = level();
+    let (mut writer, _residency) = world.into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let Some((device, queue, mut gpu)) = level_rig(&world, &camera) else {
         return;
     };
@@ -378,7 +381,7 @@ fn the_reactive_mask_marks_edits_light_changes_and_translucency() {
     for _ in 0..SETTLE {
         frame.render_once(&gpu, &camera, &light);
     }
-    let (aabb, t) = carve_in_view(&world, &camera);
+    let (aabb, t) = carve_in_view(&mut writer, &camera);
     gpu.sync_now(&world, &device, &queue).unwrap();
     frame.invalidate(aabb.0.0, aabb.1.0);
     frame.render_once(&gpu, &camera, &light);
@@ -597,6 +600,8 @@ fn difference_over(a: &[u8], b: &[u8], at: &[usize]) -> (f64, usize) {
 #[ignore = "soak"]
 fn a_carve_leaves_no_ghost_under_fsr2() {
     let (world, camera) = level();
+    let (mut writer, _residency) = world.into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let Some((device, queue, mut gpu)) = level_rig(&world, &camera) else {
         return;
     };
@@ -611,7 +616,7 @@ fn a_carve_leaves_no_ghost_under_fsr2() {
             f.render_once(&gpu, &camera, &light);
         }
     }
-    let (aabb, t) = carve_in_view(&world, &camera);
+    let (aabb, t) = carve_in_view(&mut writer, &camera);
     gpu.sync_now(&world, &device, &queue).unwrap();
     for f in [&mut kept, &mut reset] {
         f.invalidate(aabb.0.0, aabb.1.0);
@@ -752,7 +757,7 @@ fn locks_form_on_the_stripe_edges() {
     }
     let share = locked as f64 / edges.max(1) as f64;
     // The flat patch: the same distance, one material.
-    let flat = svet_world::World::generate(
+    let (mut flat_writer, _residency) = svet_world::World::generate(
         svet_world::ChunkExtent::new([0, 0, 0], [3, 3, 3]),
         &svet_world::UniformSource(svet_world::AIR),
         &{
@@ -763,17 +768,20 @@ fn locks_form_on_the_stripe_edges() {
             });
             t
         },
-    );
-    flat.apply(&svet_world::EditOp::box_(
-        svet_world::Fixed3([WALL_X * svet_world::FIXED_ONE, 0, 0]),
-        svet_world::Fixed3([
-            (WALL_X + 2) * svet_world::FIXED_ONE,
-            192 * svet_world::FIXED_ONE,
-            192 * svet_world::FIXED_ONE,
-        ]),
-        svet_world::Mode::Fill(1),
-    ))
-    .expect("the wall is resident");
+    )
+    .into_writer();
+    let flat = std::sync::Arc::clone(flat_writer.world());
+    flat_writer
+        .apply(&svet_world::EditOp::box_(
+            svet_world::Fixed3([WALL_X * svet_world::FIXED_ONE, 0, 0]),
+            svet_world::Fixed3([
+                (WALL_X + 2) * svet_world::FIXED_ONE,
+                192 * svet_world::FIXED_ONE,
+                192 * svet_world::FIXED_ONE,
+            ]),
+            svet_world::Mode::Fill(1),
+        ))
+        .expect("the wall is resident");
     let Some((device, queue, gpu)) = mirrored(&flat) else {
         return;
     };

@@ -19,7 +19,8 @@ use svet_script_wasm::{WasmConfig, WasmLogic, WorkRates};
 use svet_world::hash::mix64;
 use svet_world::{
     CellCoord, ChunkExtent, CoarseGrid, EditError, EditOp, Field, Fixed3, Hit, MaterialId, Mode,
-    Op, OpResult, PrefabRegistry, Region, UniformSource, VoxelCoord, World, center_of_voxel,
+    Op, OpResult, PrefabRegistry, Region, UniformSource, VoxelCoord, World, WorldWriter,
+    center_of_voxel,
 };
 
 #[test]
@@ -55,8 +56,9 @@ fn fail_stop(config: WasmConfig) -> WasmConfig {
 /// and one attached shared client.
 fn session(name: &str, config: &WasmConfig, seed: u64) -> (Server, Client) {
     let logic = WasmLogic::load(&guest(name), config).expect("the component loads");
-    let world = Arc::new(solid3_world());
-    let mut server = Server::new(world.clone(), Box::new(logic), seed);
+    let (writer, _) = solid3_world().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut server = Server::new(writer, Box::new(logic), seed);
     let (near, far) = mem_pair();
     server.attach(far);
     (server, Client::shared(world, near))
@@ -161,8 +163,8 @@ const SPIN_FUEL: WasmConfig = WasmConfig {
 #[test]
 fn spin_runs_out_of_fuel() {
     let mut logic = WasmLogic::load(&guest("spin"), &SPIN_FUEL).expect("spin loads");
-    let world = solid3_world();
-    let mut host = WorldHost::new(&world);
+    let (mut world_w, _) = solid3_world().into_writer();
+    let mut host = WorldHost::new(&mut world_w);
     logic.try_init(&mut host, 0).expect("spin's init returns");
     assert_eq!(
         logic.try_tick(&mut host, 0, &[]),
@@ -191,8 +193,8 @@ fn restart_run(
 #[test]
 fn after_running_out_of_fuel_the_logic_restarts_then_stops() {
     let mut logic = WasmLogic::load(&guest("spin"), &SPIN_FUEL).expect("spin loads");
-    let world = solid3_world();
-    let mut host = WorldHost::new(&world);
+    let (mut world_w, _) = solid3_world().into_writer();
+    let mut host = WorldHost::new(&mut world_w);
     logic.try_init(&mut host, 0).expect("spin's init returns");
     let restarted = |tick, after, restarts| {
         Some(LogicError::Restarted {
@@ -225,8 +227,8 @@ fn after_running_out_of_fuel_the_logic_restarts_then_stops() {
 #[test]
 fn with_no_restarts_a_logic_out_of_fuel_is_stopped() {
     let mut logic = WasmLogic::load(&guest("spin"), &fail_stop(SPIN_FUEL)).expect("spin loads");
-    let world = solid3_world();
-    let mut host = WorldHost::new(&world);
+    let (mut world_w, _) = solid3_world().into_writer();
+    let mut host = WorldHost::new(&mut world_w);
     logic.try_init(&mut host, 0).expect("spin's init returns");
     assert_eq!(
         restart_run(&mut logic, &mut host, 3),
@@ -317,8 +319,8 @@ fn a_failed_init_restarts_once_per_tick_until_the_cap() {
 #[test]
 fn hog_hits_the_memory_cap() {
     let mut logic = WasmLogic::load(&guest("hog"), &WasmConfig::default()).expect("hog loads");
-    let world = solid3_world();
-    let mut host = WorldHost::new(&world);
+    let (mut world_w, _) = solid3_world().into_writer();
+    let mut host = WorldHost::new(&mut world_w);
     logic.try_init(&mut host, 0).expect("hog's init returns");
     assert_eq!(
         logic.try_tick(&mut host, 0, &[]),
@@ -419,16 +421,18 @@ fn edits_applied_before_a_failure_stay_and_resimulate() {
         ]
     );
 
-    let direct = solid3_world();
+    let (mut direct_writer, _residency) = solid3_world().into_writer();
+    let direct = std::sync::Arc::clone(direct_writer.world());
     for op in &carves {
-        direct.apply(op).expect("the carve applies");
+        direct_writer.apply(op).expect("the carve applies");
     }
     assert_eq!(server.world().voxel_hash(), direct.voxel_hash());
 
-    let fresh = Arc::new(solid3_world());
+    let (fresh_writer, _) = solid3_world().into_writer();
+    let fresh = Arc::clone(fresh_writer.world());
     let logic = WasmLogic::load(&guest("hog"), &config).expect("hog loads");
     let ops = Server::resimulate(
-        fresh.clone(),
+        fresh_writer,
         Box::new(logic),
         0,
         &svet_world::PrefabRegistry::new(),
@@ -459,8 +463,8 @@ fn timers_are_always_ready_and_never_wait() {
         .collect();
     let start = Instant::now();
     for logic in &mut logics {
-        let world = solid3_world();
-        let mut host = WorldHost::new(&world);
+        let (mut world_w, _) = solid3_world().into_writer();
+        let mut host = WorldHost::new(&mut world_w);
         logic.try_init(&mut host, 0).expect("timer's init returns");
         let broadcasts: Vec<_> = (0..3)
             .map(|tick| logic.try_tick(&mut host, tick, &[]))
@@ -483,8 +487,8 @@ fn timers_are_always_ready_and_never_wait() {
 fn stderr_never_fills_and_a_guest_panic_is_a_trap_with_its_message() {
     let mut logic =
         WasmLogic::load(&guest("chatty"), &fail_stop(WasmConfig::default())).expect("chatty loads");
-    let world = solid3_world();
-    let mut host = WorldHost::new(&world);
+    let (mut world_w, _) = solid3_world().into_writer();
+    let mut host = WorldHost::new(&mut world_w);
     logic.try_init(&mut host, 0).expect("chatty's init returns");
     for tick in 0..100 {
         assert_eq!(
@@ -610,7 +614,7 @@ fn rays_input(n: u32, origin: Fixed3, dir: [i64; 3], max: i64) -> ClientInput {
 
 /// One `greedy` tick on `world` under `config`: its outcome and the fuel left after it.
 fn greedy_tick(
-    world: &World,
+    world: &mut WorldWriter,
     config: &WasmConfig,
     input: ClientInput,
 ) -> (Result<TickOutput, LogicError>, Option<u64>) {
@@ -636,7 +640,7 @@ struct CountingHost<'a> {
 }
 
 impl<'a> CountingHost<'a> {
-    fn new(world: &'a World) -> Self {
+    fn new(world: &'a mut WorldWriter) -> Self {
         Self {
             world: WorldHost::new(world),
             counts: std::cell::Cell::new(0),
@@ -675,12 +679,13 @@ impl Host for CountingHost<'_> {
 fn a_greedy_count_in_box_runs_out_of_fuel() {
     let config = WasmConfig::default();
     assert!(10 * (1u64 << 30) > config.fuel_per_tick);
-    let solid = World::generate(
+    let (mut solid, _) = World::generate(
         ChunkExtent::new([0, 0, 0], [16, 16, 16]),
         &UniformSource(3),
         &test_table(),
-    );
-    let mut host = CountingHost::new(&solid);
+    )
+    .into_writer();
+    let mut host = CountingHost::new(&mut solid);
     let (out, _) = greedy_tick_on(&mut host, &config, count_input([0; 3], [1023; 3]));
     assert_eq!(out, Err(LogicError::Fuel { tick: 0 }));
     assert_eq!(
@@ -693,7 +698,7 @@ fn a_greedy_count_in_box_runs_out_of_fuel() {
     assert_eq!(out.unwrap().broadcast, (1u64 << 18).to_le_bytes());
     assert_eq!(host.counts.get(), 1);
     let (zero, zero_left) = greedy_tick(
-        &solid,
+        &mut solid,
         &WasmConfig {
             rates: WorkRates::ZERO,
             ..config
@@ -704,16 +709,16 @@ fn a_greedy_count_in_box_runs_out_of_fuel() {
     assert_eq!(zero_left.unwrap() - left.unwrap(), 10 * (1 << 18) + 100);
 
     // Nothing resident: the count would find no voxel, but the bound is the box's volume.
-    let empty = World::new(&test_table());
-    let mut host = CountingHost::new(&empty);
+    let (mut empty, _) = World::new(&test_table()).into_writer();
+    let mut host = CountingHost::new(&mut empty);
     let (out, _) = greedy_tick_on(&mut host, &config, count_input([0; 3], [1023; 3]));
     assert_eq!(out, Err(LogicError::Fuel { tick: 0 }));
     assert_eq!(host.counts.get(), 0);
     // A box the world refuses (past `query_axis_max`) but whose bound fits is refunded down
     // to `per_call`, as at the exact charge.
-    let (out, _) = greedy_tick(&empty, &config, count_input([0; 3], [1024, 0, 0]));
+    let (out, _) = greedy_tick(&mut empty, &config, count_input([0; 3], [1024, 0, 0]));
     assert_eq!(out.unwrap().broadcast, 0u64.to_le_bytes());
-    let mut host = WorldHost::new(&empty);
+    let mut host = WorldHost::new(&mut empty);
     assert_eq!(charged(&mut host, &count_input([0; 3], [1024, 0, 0])), 100);
 }
 
@@ -723,29 +728,30 @@ fn a_greedy_count_in_box_runs_out_of_fuel() {
 /// again, still without a count.
 #[test]
 fn a_count_one_voxel_wider_than_the_fuel_traps_before_the_host_counts() {
-    let solid = World::generate(
+    let (mut solid, _) = World::generate(
         ChunkExtent::new([0, 0, 0], [2, 2, 2]),
         &UniformSource(3),
         &test_table(),
-    );
+    )
+    .into_writer();
     let input = count_input([0; 3], [63; 3]);
     let zero = WasmConfig {
         rates: WorkRates::ZERO,
         ..WasmConfig::default()
     };
-    let (out, zero_left) = greedy_tick(&solid, &zero, input.clone());
+    let (out, zero_left) = greedy_tick(&mut solid, &zero, input.clone());
     assert!(out.is_ok());
     let own = zero.fuel_per_tick - zero_left.unwrap();
     let config = WasmConfig {
         fuel_per_tick: own + 10 * (1 << 18) + 100,
         ..WasmConfig::default()
     };
-    let (out, left) = greedy_tick(&solid, &config, input);
+    let (out, left) = greedy_tick(&mut solid, &config, input);
     assert_eq!(out.unwrap().broadcast, (1u64 << 18).to_le_bytes());
     assert_eq!(left, Some(0));
 
     let wider = count_input([0; 3], [64; 3]);
-    let mut host = CountingHost::new(&solid);
+    let mut host = CountingHost::new(&mut solid);
     let mut logic = WasmLogic::load(&guest("greedy"), &config).expect("greedy loads");
     logic.try_init(&mut host, 0).expect("greedy's init returns");
     assert_eq!(
@@ -774,10 +780,10 @@ fn a_count_one_voxel_wider_than_the_fuel_traps_before_the_host_counts() {
 /// `WorkRates::ZERO` nothing is charged at all.
 #[test]
 fn rays_are_charged_by_their_steps() {
-    let world = World::new(&test_table());
+    let (mut world, _) = World::new(&test_table()).into_writer();
     let o = center_of_voxel([0, 0, 0]);
     let (dir, max) = ([256, 0, 0], 1i64 << 22);
-    let (hit, s) = world.raycast_with_stats(o, dir, max).unwrap();
+    let (hit, s) = world.world().raycast_with_stats(o, dir, max).unwrap();
     assert_eq!(hit, None);
     assert!((256..=258).contains(&s), "{s} steps");
     let config = WasmConfig::default();
@@ -785,8 +791,8 @@ fn rays_are_charged_by_their_steps() {
         rates: WorkRates::ZERO,
         ..config
     };
-    let left = |config: &WasmConfig, max: i64| {
-        let (out, left) = greedy_tick(&world, config, rays_input(100, o, dir, max));
+    let mut left = |config: &WasmConfig, max: i64| {
+        let (out, left) = greedy_tick(&mut world, config, rays_input(100, o, dir, max));
         assert_eq!(out.unwrap().broadcast, 0u32.to_le_bytes());
         left.unwrap()
     };
@@ -805,13 +811,13 @@ fn rays_are_charged_by_their_steps() {
         fuel_per_tick: used + charge / 2,
         ..config
     };
-    let (out, _) = greedy_tick(&world, &tight, rays_input(100, o, dir, max));
+    let (out, _) = greedy_tick(&mut world, &tight, rays_input(100, o, dir, max));
     assert_eq!(out, Err(LogicError::Fuel { tick: 0 }));
     let tight_zero = WasmConfig {
         rates: WorkRates::ZERO,
         ..tight
     };
-    let (out, _) = greedy_tick(&world, &tight_zero, rays_input(100, o, dir, max));
+    let (out, _) = greedy_tick(&mut world, &tight_zero, rays_input(100, o, dir, max));
     assert!(out.is_ok(), "{out:?}");
 }
 
@@ -870,9 +876,12 @@ fn charged_under(host: &mut dyn Host, config: &WasmConfig, input: &ClientInput) 
 /// refused with `RegionCells`, costs `100 +` its encoded length.
 #[test]
 fn apply_is_charged_by_its_op_bytes() {
-    let world = solid3_world();
+    let (mut world_w, _) = solid3_world().into_writer();
     assert_eq!(
-        charged(&mut WorldHost::new(&world), &junk_apply_input(1, 4096)),
+        charged(
+            &mut WorldHost::new(&mut world_w),
+            &junk_apply_input(1, 4096)
+        ),
         100 + 4096
     );
 
@@ -887,16 +896,16 @@ fn apply_is_charged_by_its_op_bytes() {
     svet_world::wire::encode_op(&mut bytes, &drop);
     assert_eq!(bytes.len(), 1 + 4 + 4 + 12 * 4097);
     assert_eq!(
-        drop.apply(&world, &PrefabRegistry::new()),
+        drop.apply(&mut world_w, &PrefabRegistry::new()),
         Err(EditError::OutOfRange {
             what: Field::RegionCells
         })
     );
     let input = raw_apply_input(1, &bytes);
-    let (out, _) = greedy_tick(&world, &WasmConfig::default(), input.clone());
+    let (out, _) = greedy_tick(&mut world_w, &WasmConfig::default(), input.clone());
     assert_eq!(out.unwrap().broadcast, [svet_script_wasm::ANSWER_REFUSED]);
     assert_eq!(
-        charged(&mut WorldHost::new(&world), &input),
+        charged(&mut WorldHost::new(&mut world_w), &input),
         100 + bytes.len() as u64
     );
 }
@@ -907,15 +916,15 @@ fn apply_is_charged_by_its_op_bytes() {
 /// fit: 90 complete, 200 end the tick on fuel.
 #[test]
 fn a_loop_of_large_undecodable_applies_runs_out_of_fuel() {
-    let world = solid3_world();
+    let (mut world, _) = solid3_world().into_writer();
     let config = WasmConfig {
         fuel_per_tick: 100_000_000,
         ..WasmConfig::default()
     };
     assert_eq!(config.fuel_per_tick / ((1 << 20) + 100), 95);
-    let (out, _) = greedy_tick(&world, &config, junk_apply_input(90, 1 << 20));
+    let (out, _) = greedy_tick(&mut world, &config, junk_apply_input(90, 1 << 20));
     assert_eq!(out.unwrap().broadcast, 90u32.to_le_bytes());
-    let (out, _) = greedy_tick(&world, &config, junk_apply_input(200, 1 << 20));
+    let (out, _) = greedy_tick(&mut world, &config, junk_apply_input(200, 1 << 20));
     assert_eq!(out, Err(LogicError::Fuel { tick: 0 }));
 }
 
@@ -924,10 +933,14 @@ fn a_loop_of_large_undecodable_applies_runs_out_of_fuel() {
 /// limits) reads as no regions and costs only `100 + 12 K`.
 #[test]
 fn unsupported_is_charged_by_its_cells_and_its_flood() {
-    let world = slab_world();
+    let (mut world_w, _) = slab_world().into_writer();
+    let world = std::sync::Arc::clone(world_w.world());
     let grid = CoarseGrid::build(&world);
-    let mut host =
-        WorldHost::new(&world).with_support(&grid, &svet_world::SupportSettings::DEFAULT, &[]);
+    let mut host = WorldHost::new(&mut world_w).with_support(
+        &grid,
+        &svet_world::SupportSettings::DEFAULT,
+        &[],
+    );
     let cells = slab_cells(2, 5);
     let (regions, s) = host.unsupported_with_steps(&cells);
     assert!(regions.is_empty(), "{regions:?}");
@@ -962,15 +975,15 @@ fn apply_cost_charges_the_bounds_and_the_touched_chunks() {
     let registry = PrefabRegistry::new();
 
     // A carve of the box [60, 68) x [0, 8) x [0, 8): 512 voxels across chunks x = 0 and 1.
-    let world = solid3_world();
+    let (mut world_w, _) = solid3_world().into_writer();
     let carve = Op::Edit(box_voxels([60, 0, 0], [68, 8, 8], Mode::Carve));
-    let r = carve.apply(&world, &registry);
+    let r = carve.apply(&mut world_w, &registry);
     assert_eq!(r.as_ref().unwrap().edit_result().touched.len(), 2);
     assert_eq!(rates.apply_cost(&carve, &r), 100 + 10 * (512 + 64 * 2));
 
     // A stamp of the 16^3 vault into air at [100, 100, 56]: its aabb is the vault's 4 096
     // voxels, across chunks z = 0 and 1.
-    let world = slab_world();
+    let (mut world_w, _) = slab_world().into_writer();
     let mut prefabs = PrefabRegistry::new();
     let vault = prefabs.register(slab_vault()).unwrap();
     let stamp = Op::Stamp {
@@ -978,7 +991,7 @@ fn apply_cost_charges_the_bounds_and_the_touched_chunks() {
         origin: VoxelCoord([100, 100, 56]),
         rot: svet_world::Rot::all().next().unwrap(),
     };
-    let r = stamp.apply(&world, &prefabs);
+    let r = stamp.apply(&mut world_w, &prefabs);
     let res = r.as_ref().unwrap();
     assert_eq!(
         res.aabb(),
@@ -990,16 +1003,16 @@ fn apply_cost_charges_the_bounds_and_the_touched_chunks() {
     // With pillar A carved, the slab over it [64, 88) x [16, 40) x [40, 48) drops by its
     // `max_drop` of 8: the changed voxels span z 32..=47, 24 x 24 x 16 = 9 216 voxels, all in
     // chunk (1, 0, 0).
-    let world = slab_world();
+    let (mut world_w, _) = slab_world().into_writer();
     Op::Edit(box_voxels(PILLAR_A.0, PILLAR_A.1, Mode::Carve))
-        .apply(&world, &registry)
+        .apply(&mut world_w, &registry)
         .unwrap();
     let drop = Op::Drop {
         cells: slab_cells(2, 5),
         max_drop: 8,
         yield_below: 0,
     };
-    let r = drop.apply(&world, &registry);
+    let r = drop.apply(&mut world_w, &registry);
     let res = r.as_ref().unwrap();
     assert_eq!(
         res.aabb(),
@@ -1009,13 +1022,13 @@ fn apply_cost_charges_the_bounds_and_the_touched_chunks() {
     assert_eq!(rates.apply_cost(&drop, &r), 100 + 10 * (9216 + 64));
 
     // Refusals: per_call only.
-    let world = solid3_world();
+    let (mut world_w, _) = solid3_world().into_writer();
     let outside = Op::Edit(box_voxels([200, 0, 0], [208, 8, 8], Mode::Carve));
-    let r = outside.apply(&world, &registry);
+    let r = outside.apply(&mut world_w, &registry);
     assert!(matches!(r, Err(EditError::NotResident(_))), "{r:?}");
     assert_eq!(rates.apply_cost(&outside, &r), 100);
     let huge = Op::Edit(EditOp::sphere(Fixed3([0; 3]), i64::MAX, Mode::Carve));
-    let r = huge.apply(&world, &registry);
+    let r = huge.apply(&mut world_w, &registry);
     assert_eq!(
         r,
         Err(EditError::OutOfRange {

@@ -181,14 +181,18 @@ const BOX_MIN: [i64; 3] = [20, 20, 26];
 const BOX_MAX: [i64; 3] = [44, 44, 38];
 
 /// One chunk of solid `glow` with the furnace box carved: its six walls are emissive.
-fn furnace_world() -> (World, MaterialId) {
+fn furnace_world() -> (std::sync::Arc<World>, MaterialId) {
     let (table, glow, _) = furnace_table();
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
         &UniformSource(glow),
         &table,
-    );
-    world.apply(&box_op(BOX_MIN, BOX_MAX, Mode::Carve)).unwrap();
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    writer
+        .apply(&box_op(BOX_MIN, BOX_MAX, Mode::Carve))
+        .unwrap();
     (world, glow)
 }
 
@@ -548,17 +552,18 @@ fn the_channel_holds_the_lamps_bounce_only() {
 /// Two boxes side by side, separated by a 2-voxel wall, only the first with emissive walls:
 /// after 256 frames the dark box's floor-centre indirect irradiance is under 2 % of the lit
 /// box's (no leak through the wall).
-fn two_boxes() -> World {
+fn two_boxes() -> WorldWriter {
     let (table, glow, dull) = furnace_table();
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [2, 1, 1]),
         &UniformSource(dull),
         &table,
-    );
+    )
+    .into_writer();
     // The lit box: a shell of glow around BOX_MIN..BOX_MAX, x up to 44 inclusive.
     let shell_min = BOX_MIN.map(|v| v - 1);
     let shell_max = BOX_MAX.map(|v| v + 1);
-    world
+    writer
         .apply(&box_op(
             shell_min,
             shell_max,
@@ -568,14 +573,16 @@ fn two_boxes() -> World {
             },
         ))
         .unwrap();
-    world.apply(&box_op(BOX_MIN, BOX_MAX, Mode::Carve)).unwrap();
+    writer
+        .apply(&box_op(BOX_MIN, BOX_MAX, Mode::Carve))
+        .unwrap();
     // The dark box: x in [46, 70), behind the glow shell's x = 44 and the dull x = 45.
     let dark_min = [DARK_X0, BOX_MIN[1], BOX_MIN[2]];
     let dark_max = [DARK_X0 + 24, BOX_MAX[1], BOX_MAX[2]];
-    world
+    writer
         .apply(&box_op(dark_min, dark_max, Mode::Carve))
         .unwrap();
-    world
+    writer
 }
 
 /// The dark box's lowest interior x.
@@ -587,7 +594,7 @@ const DARK_X0: i64 = 46;
 #[test]
 #[ignore = "soak"]
 fn no_light_leaks_through_a_two_voxel_wall() {
-    let world = two_boxes();
+    let world = std::sync::Arc::clone(two_boxes().world());
     let full = world.stats().full_bricks as u64;
     let Some((device, queue)) = software_device(((full + 4096) * 512).max(64 << 20)) else {
         return;
@@ -752,7 +759,8 @@ const HOLE_SETTLED_FRAMES: usize = 2048;
 #[test]
 #[ignore = "soak"]
 fn a_hole_in_the_wall_lights_the_dark_box_and_filling_it_darkens_it_again() {
-    let world = two_boxes();
+    let mut writer = two_boxes();
+    let world = std::sync::Arc::clone(writer.world());
     let full = world.stats().full_bricks as u64;
     let Some((device, queue)) = software_device(((full + 4096) * 512).max(64 << 20)) else {
         return;
@@ -764,8 +772,8 @@ fn a_hole_in_the_wall_lights_the_dark_box_and_filling_it_darkens_it_again() {
     lit.run(&gpu, 256);
     dark.run(&gpu, 256);
     let d0 = dark.indirect(&device, &queue)[0];
-    let edit = |mode: Mode, lit: &mut FloorProbe, dark: &mut FloorProbe, gpu: &mut GpuWorld| {
-        let r = world
+    let mut edit = |mode: Mode, lit: &mut FloorProbe, dark: &mut FloorProbe, gpu: &mut GpuWorld| {
+        let r = writer
             .apply(&EditOp::sphere(
                 center_of_voxel([45, 32, 31]),
                 4 * FIXED_ONE,
@@ -872,18 +880,22 @@ fn the_probe_settings_scale_the_rays_a_frame_traces() {
 
 /// One chunk of solid `dull` (albedo 0.5, no emission) with the furnace box carved, and a
 /// table with no emissive row.
-fn dull_box_world() -> World {
+fn dull_box_world() -> std::sync::Arc<World> {
     let mut table = MaterialTable::new();
     let dull = table.push(Material {
         albedo: [0.5; 3],
         ..Material::named("dull")
     });
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
         &UniformSource(dull),
         &table,
-    );
-    world.apply(&box_op(BOX_MIN, BOX_MAX, Mode::Carve)).unwrap();
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    writer
+        .apply(&box_op(BOX_MIN, BOX_MAX, Mode::Carve))
+        .unwrap();
     world
 }
 
@@ -1158,7 +1170,7 @@ fn bounce_box() -> Option<(
     svet_render::wgpu::Queue,
     GpuWorld,
 )> {
-    let world = support::lights::light_box();
+    let world = std::sync::Arc::clone(support::lights::light_box().world());
     let (device, queue) = software_device(128 << 20)?;
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue).unwrap();
@@ -1446,7 +1458,7 @@ fn a_flagged_list_light_lights_what_it_does_not_see() {
         lamp_bounce: true,
         ..rig.frame.lighting()
     });
-    rig.world
+    rig.writer
         .apply(&box_op(
             [74, 2, 2],
             [76, 62, 14],

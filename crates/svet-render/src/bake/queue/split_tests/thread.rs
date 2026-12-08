@@ -19,6 +19,8 @@ mod fade;
 struct ThreadRig {
     rig: Rig,
     world: Arc<World>,
+    /// The shared world's writer: the edits a test makes.
+    writer: WorldWriter,
     link: ThreadLink,
     lists: Lists,
     applied: Vec<Applied>,
@@ -69,7 +71,8 @@ impl ThreadRig {
         prep: impl FnOnce(&mut BakeQueue),
     ) -> Self {
         let mut rig = Rig::sized(None, size, held);
-        let world = Arc::new(world_of(size));
+        let writer = world_of(size);
+        let world = Arc::clone(writer.world());
         let settings = rig.queue.settings.clone();
         prep(&mut rig.queue);
         let side = BakeSide {
@@ -84,6 +87,7 @@ impl ThreadRig {
         Self {
             rig,
             world,
+            writer,
             link,
             lists: Lists {
                 cap: Some(THREAD_LIST_CAP),
@@ -154,7 +158,7 @@ impl ThreadRig {
     /// An edit's box on the shared world, mirrored and handed to the mailbox as the frame does.
     fn carve(&mut self, min: [i32; 3], max: [i32; 3]) {
         let r = self
-            .world
+            .writer
             .apply(&box_op(min.map(i64::from), max.map(i64::from), Mode::Carve))
             .expect("resident");
         let (lo, hi) = r.aabb.expect("voxels changed");

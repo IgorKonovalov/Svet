@@ -70,12 +70,14 @@ fn an_emissive_cube_holds_its_exposed_voxels_as_samples() {
     };
     let (table, glow, dull) = glow_table();
     let coord = ChunkCoord([0, 0, 0]);
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
         &UniformSource(AIR),
         &table,
-    );
-    world
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    writer
         .apply(&box_op([2; 3], [6; 3], Mode::Fill(glow)))
         .unwrap();
     let mut gpu = GpuWorld::with_config(
@@ -106,7 +108,7 @@ fn an_emissive_cube_holds_its_exposed_voxels_as_samples() {
         assert_eq!(s.faces(), want, "{v:?}");
     }
 
-    world.apply(&box_op([2; 3], [3; 3], Mode::Carve)).unwrap();
+    writer.apply(&box_op([2; 3], [3; 3], Mode::Carve)).unwrap();
     gpu.sync_now(&world, &device, &queue).unwrap();
     assert_eq!(gpu.light_samples(), 55);
     // The old range was zeroed and the new one written in the same sync's encoder, in that
@@ -118,7 +120,7 @@ fn an_emissive_cube_holds_its_exposed_voxels_as_samples() {
         "a sample reads zero"
     );
 
-    world
+    writer
         .apply(&box_op(
             [0; 3],
             [64; 3],
@@ -133,7 +135,7 @@ fn an_emissive_cube_holds_its_exposed_voxels_as_samples() {
     assert_eq!(gpu.light_range(coord), None);
 
     // Glow again, then the chunk leaves the mirror.
-    world
+    writer
         .apply(&box_op(
             [0; 3],
             [64; 3],
@@ -235,16 +237,18 @@ fn a_chunk_over_the_cap_keeps_every_kth_sample() {
 
 /// One chunk of rock with a closed box of air, interior x and y `[22, 42)`, z `[20, 30)`,
 /// whose whole ceiling (the layer z = 30 above the interior) is `glow`.
-fn ceiling_box(table: &MaterialTable, glow: MaterialId) -> World {
-    let world = World::generate(
+fn ceiling_box(table: &MaterialTable, glow: MaterialId) -> std::sync::Arc<World> {
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
         &UniformSource(flythrough::cave::ROCK),
         table,
-    );
-    world
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    writer
         .apply(&box_op([22, 22, 20], [42, 42, 30], Mode::Carve))
         .unwrap();
-    world
+    writer
         .apply(&box_op(
             [22, 22, 30],
             [42, 42, 31],
@@ -375,7 +379,8 @@ fn in_dilated(p: [f32; 4], (min, max): (VoxelCoord, VoxelCoord)) -> bool {
 /// light history is on (`Lighting::light_history`, off by default, ADR-0082).
 #[test]
 fn history_dies_in_the_edit_box_and_ages_elsewhere() {
-    let world = cavity_world();
+    let mut writer = cavity_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let Some(mut rig) = LookRig::new(&world, None) else {
         return;
     };
@@ -385,7 +390,7 @@ fn history_dies_in_the_edit_box_and_ages_elsewhere() {
     for _ in 0..16 {
         rig.frame.render_once(&rig.gpu, &camera, &light);
     }
-    let r = world
+    let r = writer
         .apply(&EditOp::sphere(
             center_of_voxel([40, 0, 0]),
             4 * FIXED_ONE,
@@ -427,14 +432,15 @@ fn history_dies_in_the_edit_box_and_ages_elsewhere() {
 /// largest x over the slab (the removed surface's).
 fn dig_held_frames(hold: svet_render::settings::DigHold) -> Option<(Vec<Vec<Option<f32>>>, f32)> {
     use support::queue::{Setup, fill, rig};
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
         &UniformSource(AIR),
         &cave_materials(),
-    );
-    fill(&world, [0, 0, 0], [63, 63, 31], flythrough::cave::ROCK);
+    )
+    .into_writer();
+    fill(&mut writer, [0, 0, 0], [63, 63, 31], flythrough::cave::ROCK);
     let eye = [32.5, 32.5, 50.0];
-    let mut q = rig(world, &Setup::at(eye))?;
+    let mut q = rig(writer, &Setup::at(eye))?;
     q.camera = svet_render::Camera {
         position: eye.into(),
         yaw: 0.0,
@@ -470,7 +476,7 @@ fn dig_held_frames(hold: svet_render::settings::DigHold) -> Option<(Vec<Vec<Opti
         .map(|i| pair[i][0])
         .fold(0.0f32, f32::max);
     let r = q
-        .world
+        .writer
         .apply(&EditOp::sphere(
             center_of_voxel([32, 32, 31]),
             6 * FIXED_ONE,
@@ -545,7 +551,8 @@ fn a_fresh_hole_holds_one_value_between_black_and_white() {
 /// changed material (a `Replace` the frame is not told of) reads 0. The light history is on.
 #[test]
 fn reprojection_holds_across_a_sideways_step_and_a_material_change_resets() {
-    let world = cavity_world();
+    let mut writer = cavity_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let Some(mut rig) = LookRig::new(&world, None) else {
         return;
     };
@@ -554,7 +561,7 @@ fn reprojection_holds_across_a_sideways_step_and_a_material_change_resets() {
     let mut camera = cavity_camera();
     rig.frame.render_once(&rig.gpu, &camera, &light);
     // Material 3 becomes 4 in a slab of the wall ahead, left of the axis.
-    world
+    writer
         .apply(&EditOp::box_(
             Fixed3([30 * FIXED_ONE, 2 * FIXED_ONE, -10 * FIXED_ONE]),
             Fixed3([64 * FIXED_ONE, 12 * FIXED_ONE, 10 * FIXED_ONE]),
@@ -596,26 +603,28 @@ fn reprojection_holds_across_a_sideways_step_and_a_material_change_resets() {
 /// `glow` wall of 64 x 64 voxels at x = 257 (chunk 4, whose box lies 224 voxels from the
 /// camera, inside the light radius; one voxel in from the chunk's face, so its -x faces
 /// against rock are not counted exposed) facing +x into air, hidden from the box by rock.
-fn box_and_far_wall(table: &MaterialTable, glow: MaterialId) -> World {
-    let world = World::generate(
+fn box_and_far_wall(table: &MaterialTable, glow: MaterialId) -> std::sync::Arc<World> {
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [5, 1, 1]),
         &UniformSource(flythrough::cave::ROCK),
         table,
-    );
-    world
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    writer
         .apply(&box_op([22, 22, 20], [42, 42, 30], Mode::Carve))
         .unwrap();
     let ceiling = Mode::Replace {
         from: flythrough::cave::ROCK,
         to: glow,
     };
-    world
+    writer
         .apply(&box_op([22, 22, 30], [42, 42, 31], ceiling))
         .unwrap();
-    world
+    writer
         .apply(&box_op([258, 0, 0], [320, 64, 64], Mode::Carve))
         .unwrap();
-    world
+    writer
         .apply(&box_op([257, 0, 0], [258, 64, 64], ceiling))
         .unwrap();
     world
@@ -712,12 +721,14 @@ fn lamp_cave(
     history: svet_render::settings::HistoryKill,
 ) -> Option<(LookRig, svet_render::Camera)> {
     let source = scene_source();
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         source.extent,
         &source,
         &flythrough::with_emissive_ore(&cave_materials()),
-    );
-    world.apply(&scene_carve(&world)).unwrap();
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    writer.apply(&scene_carve(&world)).unwrap();
     let mut rig = LookRig::new(&world, None)?;
     rig.gpu.set_focus(VoxelCoord([264, 120, 376]));
     for _ in 0..4 {

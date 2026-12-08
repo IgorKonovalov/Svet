@@ -32,13 +32,15 @@ fn look_table() -> MaterialTable {
 
 /// Solid material 3 over chunks `[-2, 2)^3`, carved by a radius-40 sphere centred on voxel
 /// `[0, 0, 0]`.
-fn cavity_world() -> World {
-    let world = World::generate(
+fn cavity_world() -> std::sync::Arc<World> {
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([-2, -2, -2], [2, 2, 2]),
         &UniformSource(3),
         &look_table(),
-    );
-    let r = world
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let r = writer
         .apply(&EditOp::sphere(
             center_of_voxel([0, 0, 0]),
             40 * FIXED_ONE,

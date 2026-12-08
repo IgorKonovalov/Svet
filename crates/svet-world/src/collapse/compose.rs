@@ -274,16 +274,16 @@ impl<B: Composed> Compose<B> {
         }
         for (coord, bricks) in by_chunk {
             let mut chunk = write(&map[&coord]);
-            let mut changed = false;
+            let mut mask = [0u64; 8];
             for (slot, b) in bricks {
                 if *chunk.brick(slot) != b {
                     chunk.set_brick(slot, b);
-                    changed = true;
+                    mask[slot / 64] |= 1 << (slot % 64);
                 }
             }
-            if changed {
+            if mask != [0; 8] {
                 chunk.mark_edited();
-                world.store.mark_dirty(coord);
+                world.store.note_edit(coord, mask);
             }
         }
     }

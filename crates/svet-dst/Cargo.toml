@@ -19,3 +19,7 @@ svet-sim.workspace = true
 [[bin]]
 name = "svet-dst"
 path = "src/main.rs"
+
+[dev-dependencies]
+# The feed mutant's switch (`World::plant_skip_gone`), for the storm's mutant test.
+svet-world = { workspace = true, features = ["test-support"] }

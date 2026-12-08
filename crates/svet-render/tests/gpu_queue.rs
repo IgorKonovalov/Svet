@@ -38,8 +38,8 @@ fn table() -> MaterialTable {
     t
 }
 
-fn fill(world: &World, min: [i64; 3], max: [i64; 3], m: MaterialId) {
-    world
+fn fill(writer: &mut svet_world::WorldWriter, min: [i64; 3], max: [i64; 3], m: MaterialId) {
+    writer
         .apply(&EditOp::box_(
             Fixed3(min.map(|v| v * FIXED_ONE)),
             Fixed3(max.map(|v| v * FIXED_ONE)),
@@ -50,16 +50,23 @@ fn fill(world: &World, min: [i64; 3], max: [i64; 3], m: MaterialId) {
 
 /// Six chunks in a row along x, a rock block in each chunk of `rocks` (16 voxels from its
 /// borders) and an ore plate in chunk 2.
-fn row(rocks: &[i64]) -> World {
-    let world = World::generate(
+fn row(rocks: &[i64]) -> std::sync::Arc<World> {
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [6, 1, 1]),
         &UniformSource(AIR),
         &table(),
-    );
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     for &x in rocks {
-        fill(&world, [x * 64 + 16, 16, 16], [x * 64 + 48, 48, 48], ROCK);
+        fill(
+            &mut writer,
+            [x * 64 + 16, 16, 16],
+            [x * 64 + 48, 48, 48],
+            ROCK,
+        );
     }
-    fill(&world, [140, 28, 48], [150, 36, 50], ORE);
+    fill(&mut writer, [140, 28, 48], [150, 36, 50], ORE);
     world
 }
 
@@ -128,7 +135,7 @@ impl Q {
 /// at `setup.eye`, a 32 x 18 frame with the lamp off at a manual exposure, and the live queue
 /// started at 64 samples a brick direction (rounds of 64) with `setup`'s coarse pass, near
 /// ring and slice.
-fn rig(world: World, setup: &Setup) -> Option<Q> {
+fn rig(world: std::sync::Arc<World>, setup: &Setup) -> Option<Q> {
     let (device, queue) = software_device(64 << 20, wgpu::Features::empty())?;
     let cfg = GpuWorldConfig {
         budget_bytes: 64 << 20,

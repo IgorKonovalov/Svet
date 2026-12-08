@@ -14,6 +14,7 @@ impl Run {
         s.look = self.modes.look;
         s.color = self.modes.color;
         self.modes.bloom.write_into(&mut s);
+        s.aerial = self.modes.aerial;
         s.lighting_resolution = self.modes.resolution;
         s.upscaler = UpscalerChoice::of(&kind);
         s.scale = scale;
@@ -53,6 +54,7 @@ impl Run {
         // The bloom's form (ADR-0090): 3 levels, 5 into the rich profile, none at portable.
         self.args.look.bloom = crate::cli::settings::BloomArgs::of(&to);
         self.modes.bloom = self.args.look.bloom;
+        (self.args.look.aerial, self.modes.aerial) = (to.aerial, to.aerial);
         // The portable profile's output is its hint in a window too: a change resizes the
         // frame with the upscaler's rebuild.
         self.upscaler_changed |= self.args.fixed_output() != fixed;

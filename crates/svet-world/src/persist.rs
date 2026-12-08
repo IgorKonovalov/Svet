@@ -124,8 +124,7 @@ pub fn encode_spill(coord: ChunkCoord, chunk: &Chunk, world_key: u64) -> Vec<u8>
     out
 }
 
-/// Decodes a spill file written under `world_key`. The chunk comes back edited, with every
-/// slot dirty.
+/// Decodes a spill file written under `world_key`. The chunk comes back edited.
 pub fn decode_spill(bytes: &[u8], world_key: u64) -> Result<(ChunkCoord, Chunk), SpillError> {
     if bytes.len() < HEADER + 8 {
         return Err(SpillError::Corrupt);

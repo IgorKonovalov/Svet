@@ -956,11 +956,14 @@ pub fn reset_world(level: &mut VeinLevel) {
         1,
         ChunkExtent::new([0, 0, 0], flythrough::cave::LEVEL_CHUNKS),
     );
-    level.world = World::generate(
+    let (writer, _) = World::generate(
         source.extent,
         &source,
         &flythrough::with_emissive_ore(&flythrough::cave_materials()),
-    );
+    )
+    .into_writer();
+    level.world = std::sync::Arc::clone(writer.world());
+    level.writer = writer;
     let cfg = svet_render::GpuWorldConfig {
         budget_bytes: 256 << 20,
         ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(level.world.extent()))
@@ -1015,7 +1018,7 @@ fn dig_target(px: &Pixels, far: bool) -> ([i32; 3], f32) {
 fn dig(level: &mut VeinLevel, frame: &mut Frame, px: &Pixels, far: bool) -> ([i32; 3], [i32; 3]) {
     let (v, dist) = dig_target(px, far);
     let r = level
-        .world
+        .writer
         .apply(&EditOp::sphere(
             center_of_voxel(v),
             DIG_RADIUS * FIXED_ONE,

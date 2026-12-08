@@ -433,3 +433,12 @@ fixed units per axis (at most 258 cell steps along an axis through empty chunks,
 diagonal); a box query at most 1 024 voxels per axis and `2^30` voxels; a drop or removal
 at most 4 096 cells. A world built `with_limits` takes its own; a server and an owned client
 hold the same limits or refuse different ops.
+
+## The edit bench with the change feed (Plan 0132)
+
+`cargo bench -p svet-world --bench edits` (criterion, the dev reference, the perf lock held;
+base `26e2e2c9` loaded, tip `85493243` quiet), mean base / tip: `worst` (section 4's 100
+carves of 1 m) 846.15 / 859.62 us (+1.6 %), `worst_warm` 846.06 / 862.68 us, `mixed` 694.28 /
+710.21 us, `tool` 3.5768 / 3.6044 ms, `tool_long` 4.2569 / 4.2668 ms, `expand/*` within 2 %.
+An index move and a ring append per changed chunk replace the dirty-set insert; under the
+2.0 ms line, no rise over 10 %.

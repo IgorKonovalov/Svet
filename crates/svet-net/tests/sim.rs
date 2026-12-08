@@ -112,8 +112,9 @@ const DOWN: LinkId = LinkId(1);
 /// server-to-client link has `down` faults.
 /// The link is `net`'s second (`LinkId(1)`), the server end's outgoing one.
 fn session(owned: bool, down: Faults) -> (Server, Client, SimNet) {
-    let world = Arc::new(solid3_world());
-    let mut server = Server::new(world.clone(), Box::new(EchoLogic), 0);
+    let (writer, _) = solid3_world().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut server = Server::new(writer, Box::new(EchoLogic), 0);
     let net = SimNet::new(7);
     let (near, far) = net.pair();
     assert_eq!(far.outgoing(), DOWN);
@@ -208,14 +209,15 @@ fn a_missing_seq_raises_lost_and_the_owned_client_applies_nothing_after() {
     ));
     assert!(client.desynced());
     // The client's world is the server's after seq 0 only.
-    let replayed = solid3_world();
+    let (mut replayed_writer, _residency) = solid3_world().into_writer();
+    let replayed = std::sync::Arc::clone(replayed_writer.world());
     let first: OpLog = {
         let mut log = OpLog::new();
         let e = &server.ops().entries()[0];
         log.record(e.tick(), e.seq(), e.op().expect("an op").clone());
         log
     };
-    let _ = replayed.replay(&first, &PrefabRegistry::new());
+    let _ = replayed_writer.replay(&first, &PrefabRegistry::new());
     assert_eq!(client.world().voxel_hash(), replayed.voxel_hash());
     assert_ne!(client.world().voxel_hash(), server.world().voxel_hash());
 }
@@ -267,8 +269,9 @@ fn a_tick_boundary_is_announced_so_it_is_no_gap() {
 #[test]
 fn a_client_attached_after_seqs_were_used_starts_at_the_first_it_has_not_missed() {
     let carves = seeded_carves(0x0E0F, 4);
-    let world = Arc::new(solid3_world());
-    let mut server = Server::new(world.clone(), Box::new(EchoLogic), 0);
+    let (writer, _) = solid3_world().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut server = Server::new(writer, Box::new(EchoLogic), 0);
     server.submit(carves[0]);
     server.tick();
     // Seq 0 applied and seq 1 its boundary; seq 2 is queued when the client attaches.

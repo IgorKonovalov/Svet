@@ -765,8 +765,9 @@ mod tests {
     /// `write_buffer` calls).
     #[test]
     fn write_allocates_nothing_after_warm_up() {
+        use super::super::Bookkeeping;
         use crate::test_support::counting;
-        use svet_render::internals::{EntityInstances, VolumePool};
+        use svet_render::internals::EntityInstances;
 
         let table = with_walker(&crate::cave_materials());
         let mut w = Walkers::default();
@@ -775,7 +776,7 @@ mod tests {
             assert!(w.place(&table, feet, [0.0, -9.0, 2.0]));
         }
         let mut pool =
-            VolumePool::new(svet_render::settings::BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
+            Bookkeeping::new(svet_render::settings::BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
         assert_eq!(sync_models(&mut w, &mut pool, &table), None);
         w.toggle_walk();
         let mut inst = EntityInstances::new();
@@ -785,7 +786,7 @@ mod tests {
             w.refresh_displays();
             let before = counting::bytes();
             inst.write(
-                &pool,
+                &pool.0,
                 w.displays().iter().map(|(id, h, d)| (*id, *h, Some(d))),
             );
             bytes.push(counting::bytes() - before);
@@ -800,23 +801,23 @@ mod tests {
     /// (4156 B rounded up), and `pool 0/8192 KB` once the pool is cleared and read again.
     #[test]
     fn the_hud_row_shows_the_pool() {
-        use svet_render::internals::VolumePool;
+        use super::super::Bookkeeping;
 
         let table = with_walker(&MaterialTable::new());
         let mut w = Walkers::default();
         assert!(w.place(&table, [0.0; 3], [0.0, -9.0, 0.0]));
         (w.drawn, w.parts, w.over) = (1, 4, 0);
         let mut pool =
-            VolumePool::new(svet_render::settings::BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
+            Bookkeeping::new(svet_render::settings::BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
         assert_eq!(sync_models(&mut w, &mut pool, &table), None);
-        assert_eq!(pool.used_bytes(), 4156);
+        assert_eq!(pool.0.used_bytes(), 4156);
         let row = |w: &Walkers| {
             let mut row = String::new();
             w.write_row(&mut row);
             row
         };
         assert_eq!(row(&w), "entities 1/64 parts 4/512 over 0 pool 5/8192 KB");
-        pool.clear();
+        pool.0.clear();
         assert_eq!(sync_models(&mut w, &mut pool, &table), None);
         assert_eq!(row(&w), "entities 1/64 parts 4/512 over 0 pool 0/8192 KB");
     }

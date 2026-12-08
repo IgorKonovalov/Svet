@@ -15,6 +15,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::sync::Arc;
 
 use svet_net::message::Message;
 use svet_net::sim::Faults;
@@ -151,7 +152,12 @@ impl Tap {
 
 /// `start` with the entries of `log` below seq `below` replayed: what a client that applied
 /// every seq before `below` and nothing after holds.
-pub fn replayed_below(start: World, log: &OpLog, prefabs: &PrefabRegistry, below: u32) -> World {
+pub fn replayed_below(
+    start: World,
+    log: &OpLog,
+    prefabs: &PrefabRegistry,
+    below: u32,
+) -> Arc<World> {
     let mut part = OpLog::new();
     for e in log.entries().iter().filter(|e| e.seq() < below) {
         match e.op() {
@@ -159,8 +165,9 @@ pub fn replayed_below(start: World, log: &OpLog, prefabs: &PrefabRegistry, below
             None => part.record_boundary(e.tick(), e.seq()),
         }
     }
-    let _ = start.replay(&part, prefabs);
-    start
+    let (mut writer, _) = start.into_writer();
+    let _ = writer.replay(&part, prefabs);
+    Arc::clone(writer.world())
 }
 
 #[cfg(test)]

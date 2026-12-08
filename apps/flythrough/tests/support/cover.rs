@@ -319,8 +319,12 @@ impl Columns {
         }
     }
 
-    /// Whether `p` lifted [`SEED_LIFT`] along `n` lies under its own map cell's top.
+    /// Whether `p` lifted [`SEED_LIFT`] along `n` lies under its own map cell's top, where
+    /// `n` faces up (key_horizon.wgsl's own-cell rule; a wall face never reads it).
     pub fn under_own_top(&self, p: [f32; 3], n: [f32; 3]) -> bool {
+        if n[2] <= 0.5 {
+            return false;
+        }
         let q = [0, 1, 2].map(|k| p[k] + n[k] * SEED_LIFT);
         let own = self.cell_height([
             (q[0] / COLUMN_CELL as f32).floor() as i32,
@@ -380,7 +384,7 @@ impl Columns {
             ]
         };
         let own = self.cell_height(cell(q[0], q[1]));
-        if own < 1.0e38 && own > q[2] {
+        if n[2] > 0.5 && own < 1.0e38 && own > q[2] {
             return (0.0, reads);
         }
         let mut tan_h = -3.0e38f32;
@@ -481,7 +485,7 @@ impl Columns {
         let cs = COLUMN_CELL as f32;
         let mut c = [(q[0] / cs).floor() as i32, (q[1] / cs).floor() as i32];
         let own = self.cell_height(c);
-        if own < 1.0e38 && own > q[2] {
+        if n[2] > 0.5 && own < 1.0e38 && own > q[2] {
             return (0.0, 1);
         }
         let s = u.map(|x| if x > 0.0 { 1 } else { -1 });

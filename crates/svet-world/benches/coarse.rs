@@ -52,10 +52,11 @@ fn updates(c: &mut Criterion) {
             b.iter_custom(|iters| {
                 let mut total = Duration::ZERO;
                 for _ in 0..iters {
-                    let world = solid_world();
+                    let (mut writer, _residency) = solid_world().into_writer();
+                    let world = std::sync::Arc::clone(writer.world());
                     let mut grid = CoarseGrid::build(&world);
                     for op in &ops {
-                        let r = world.apply(op).unwrap();
+                        let r = writer.apply(op).unwrap();
                         let (changes, dt) = timed(|| grid.update(&world, &r));
                         std::hint::black_box(changes);
                         total += dt;
@@ -69,11 +70,12 @@ fn updates(c: &mut Criterion) {
         b.iter_custom(|iters| {
             let mut total = Duration::ZERO;
             for _ in 0..iters {
-                let world = solid_world();
+                let (mut writer, _residency) = solid_world().into_writer();
+                let world = std::sync::Arc::clone(writer.world());
                 let mut grid = CoarseGrid::build(&world);
                 let mut map = WalkableMap::build(&grid, WALKABLE);
                 for op in &ops {
-                    let r = world.apply(op).unwrap();
+                    let r = writer.apply(op).unwrap();
                     let changes = grid.update(&world, &r);
                     let (flipped, dt) = timed(|| map.update(&grid, &changes));
                     std::hint::black_box(flipped);

@@ -123,7 +123,7 @@ impl Run {
             hold: None,
             half_angle: 1.0,
             frustum: None,
-            full_radius: stream.map(|s| s.rule.r_full),
+            full_radius: stream.map(|s| s.rule.r_full()),
             lod_radius: stream.map(|s| {
                 let r = s.streamer.config().residency;
                 r.r_lod.max(r.r_full)

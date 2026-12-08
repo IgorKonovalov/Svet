@@ -242,7 +242,8 @@ fn one_tick(world: &World, start: [i64; 3], wish: [i64; 2]) -> (MoveResult, Char
 /// the block's top.
 #[test]
 fn a_move_past_a_corner_never_steps_without_rising() {
-    let world = low_block();
+    let (writer, _residency) = low_block().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let start = [5120 - RADIUS, 5120 - 56, 0];
     let wish = [30, -120];
     let s = sweep(&world, &body_at(start), Fixed3([wish[0], wish[1], 0]));
@@ -393,8 +394,8 @@ fn a_ledge_under_a_low_ceiling_is_climbed_when_the_body_fits_over_it() {
 }
 
 /// Fills air with rock in the voxel box `[lo, hi)`.
-fn fill(world: &World, lo: [i64; 3], hi: [i64; 3]) {
-    world
+fn fill(writer: &mut WorldWriter, lo: [i64; 3], hi: [i64; 3]) {
+    writer
         .apply(&EditOp::box_(
             Fixed3(lo.map(|v| v * 256)),
             Fixed3(hi.map(|v| v * 256)),
@@ -412,11 +413,12 @@ fn idle_tick(world: &World, state: &mut CharacterState) -> MoveResult {
 /// lifted onto the new floor by the next tick, without moving horizontally.
 #[test]
 fn a_fill_under_the_body_lifts_it_onto_the_new_floor() {
-    let world = f1();
+    let (mut writer, _residency) = f1().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut st = CharacterState::new(Fixed3(S));
     idle_tick(&world, &mut st);
     assert!(st.grounded);
-    fill(&world, [-40, -40, 0], [40, 40, 2]);
+    fill(&mut writer, [-40, -40, 0], [40, 40, 2]);
     assert!(overlaps(&world, &body_at(st.foot.0)));
     let r = idle_tick(&world, &mut st);
     assert_eq!(r.lifted, Fixed3([0, 0, 512]));
@@ -432,9 +434,10 @@ fn a_fill_under_the_body_lifts_it_onto_the_new_floor() {
 #[test]
 fn a_fill_past_the_step_height_moves_the_body_aside_or_up() {
     // The fill ends at x = 8 voxels, 640 units behind the axis: +x by one voxel frees it.
-    let world = f1();
+    let (mut writer, _residency) = f1().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut st = CharacterState::new(Fixed3(S));
-    fill(&world, [-40, -40, 0], [8, 40, 5]);
+    fill(&mut writer, [-40, -40, 0], [8, 40, 5]);
     let r = idle_tick(&world, &mut st);
     assert_eq!(r.lifted, Fixed3([256, 0, 0]));
     assert!(!r.embedded);
@@ -443,9 +446,10 @@ fn a_fill_past_the_step_height_moves_the_body_aside_or_up() {
 
     // Under the whole reach no horizontal offset frees it; +z at 5 voxels is the first that
     // does, after +x, -x, +y and -y at that distance.
-    let world = f1();
+    let (mut writer, _residency) = f1().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut st = CharacterState::new(Fixed3(S));
-    fill(&world, [-40, -40, 0], [40, 40, 5]);
+    fill(&mut writer, [-40, -40, 0], [40, 40, 5]);
     let r = idle_tick(&world, &mut st);
     assert_eq!(r.lifted, Fixed3([0, 0, 1280]));
     assert!(!r.embedded);
@@ -457,9 +461,10 @@ fn a_fill_past_the_step_height_moves_the_body_aside_or_up() {
 /// reports `embedded`, tick after tick.
 #[test]
 fn a_body_enclosed_in_solid_reports_embedded_and_stays() {
-    let world = f1();
+    let (mut writer, _residency) = f1().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut st = CharacterState::new(Fixed3(S));
-    fill(&world, [-40, -40, 0], [40, 40, 40]);
+    fill(&mut writer, [-40, -40, 0], [40, 40, 40]);
     for _ in 0..2 {
         let before = st;
         let r = idle_tick(&world, &mut st);
@@ -484,11 +489,12 @@ fn a_tick_on_a_flat_course_collects_its_boxes_once() {
 /// reads the world each tick, with no notification path. The depth is read, not asserted.
 #[test]
 fn a_walker_falls_into_the_hole_dug_under_it() {
-    let world = f1();
+    let (mut writer, _residency) = f1().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut st = CharacterState::new(Fixed3(S));
     idle_tick(&world, &mut st);
     assert!(st.grounded);
-    world
+    writer
         .apply(&EditOp::sphere(
             Fixed3([2688, 2688, -128]),
             1024,

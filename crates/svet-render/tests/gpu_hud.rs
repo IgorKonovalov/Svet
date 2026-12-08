@@ -149,6 +149,38 @@ fn fewer_rows_clear_the_old_ones() {
     assert_eq!(white, bits as usize);
 }
 
+/// With an origin the first cell starts at that pixel: `A` at scale 1 from (8, 16) of a
+/// 32 x 32 target draws its bits there, shifted, and nothing above or left of the origin.
+#[test]
+fn the_origin_moves_the_grid() {
+    let Some((device, queue)) = software_device() else {
+        return;
+    };
+    let (w, h) = (32u32, 32u32);
+    let mut hud = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 1);
+    hud.set_text(&[b"A"]);
+    hud.set_origin(8, 16);
+    let img = draw(
+        &device,
+        &queue,
+        &hud,
+        &cleared_target(&device, &queue, w, h),
+    );
+    let glyph = FONT[usize::from(b'A' - 32)];
+    let bits: u32 = glyph.iter().map(|r| r.count_ones()).sum();
+    let white = img.chunks(4).filter(|p| p[..3] == WHITE).count();
+    assert_eq!(white, bits as usize);
+    for (i, p) in img.chunks(4).enumerate() {
+        let (x, y) = (i as u32 % w, i as u32 / w);
+        if x < 8 || y < 16 {
+            assert_eq!(p, CLEAR, "pixel ({x}, {y}) is above or left of the origin");
+        } else if x < 16 && y < 24 {
+            let set = glyph[(y - 16) as usize] >> (x - 8) & 1 == 1;
+            assert_eq!(p[..3] == WHITE, set, "glyph bit at pixel ({x}, {y})");
+        }
+    }
+}
+
 /// `set_lines` draws what `set_rows` draws for the same lines and colours, a colour past
 /// the end of the slice reading white.
 #[test]

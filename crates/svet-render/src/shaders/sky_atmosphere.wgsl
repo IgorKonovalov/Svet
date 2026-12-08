@@ -46,9 +46,13 @@ struct SkyUniform {
     prev_sky_scale: f32,
     // The key light's visibility mean's cap in frames (temporal.wgsl `key_mean`).
     key_history: u32,
+    // The media (ADR-0030): the haze's strength on the view path (sky_aerial.wgsl), and the
+    // ground mist (composite.wgsl `mist`): its extinction per metre at and under its base, its
+    // falloff in metres, its base's altitude in metres and its phase's g.
+    haze: f32,
     _pad0: u32,
     _pad1: u32,
-    _pad2: u32,
+    mist: vec4<f32>,
 };
 
 const SKY_PI: f32 = 3.14159265358979;
@@ -225,6 +229,45 @@ fn mie_phase(c: f32, g: f32) -> f32 {
 fn one_minus_exp(x: vec3<f32>) -> vec3<f32> {
     let series = x * (1.0 - x * (0.5 - x / 6.0));
     return select(1.0 - exp(-x), series, x < vec3<f32>(0.01));
+}
+
+// The light a sample at `p` (km from the planet's centre, radius `rs`) scatters toward `-d`
+// from the body toward `l` of illuminance `e`, per unit length, before extinction, read from
+// the transmittance LUT `tr` and with SKY_MULTISCATTER the multiple-scattering LUT `ms`.
+fn body_scatter(
+    tr: texture_2d<f32>,
+    ms: texture_2d<f32>,
+    p: vec3<f32>,
+    rs: f32,
+    d: vec3<f32>,
+    l: vec3<f32>,
+    e: vec3<f32>,
+    m: Medium,
+) -> vec3<f32> {
+    if (all(e <= vec3<f32>(0.0))) {
+        return vec3<f32>(0.0);
+    }
+    let mu_l = dot(p / rs, l);
+    let t = transmittance_from(tr, rs, mu_l);
+    let c = dot(d, l);
+    var s = t * (m.rayleigh * rayleigh_phase(c) + m.mie * mie_phase(c, sky.mie_g));
+    if ((sky.flags & SKY_MULTISCATTER) != 0u) {
+        let ms_uv = vec2<f32>(
+            unit_to_uv(clamp(mu_l * 0.5 + 0.5, 0.0, 1.0), f32(SKY_MULTISCATTER_W)),
+            unit_to_uv(
+                clamp((rs - sky.bottom_radius) / (sky.top_radius - sky.bottom_radius), 0.0, 1.0),
+                f32(SKY_MULTISCATTER_H),
+            ),
+        );
+        s += (m.rayleigh + m.mie) * lut_tap(ms, ms_uv, false).xyz;
+    }
+    return e * s;
+}
+
+// [`body_scatter`] of the sun and the moon summed.
+fn bodies_scatter(tr: texture_2d<f32>, ms: texture_2d<f32>, p: vec3<f32>, rs: f32, d: vec3<f32>, m: Medium) -> vec3<f32> {
+    return body_scatter(tr, ms, p, rs, d, sky.sun_dir, sky.sun_e, m)
+        + body_scatter(tr, ms, p, rs, d, sky.moon_dir, sky.moon_e, m);
 }
 
 // `sky.wgsl`'s `sky_radiance` with a sky set, over the sky-view LUT `lut`: the uniform test

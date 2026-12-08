@@ -110,7 +110,8 @@ fn held_rig(world: World) -> Option<Q> {
         light_radius: 1,
         ..Setup::at([200.0, 224.0, (SLAB_Z - 4) as f32])
     };
-    let mut q = rig(world, &setup)?;
+    let (writer, _residency) = world.into_writer();
+    let mut q = rig(writer, &setup)?;
     q.resident = Some(held_out);
     q.frame.light_mut().set_count_store(true);
     q.lod_radius = Some(8);

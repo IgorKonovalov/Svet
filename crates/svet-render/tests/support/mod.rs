@@ -3,6 +3,10 @@
 
 #![allow(dead_code, reason = "shared across test binaries; each uses a subset")]
 
+mod oracle;
+#[allow(unused_imports, reason = "the oracle binaries use it; the rest do not")]
+pub use oracle::{Compared, compare_mirrors};
+
 use std::sync::Arc;
 use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, internals::SyncPoint, wgpu};
 use svet_render::{
@@ -454,7 +458,7 @@ pub fn limits(binding: u64, buffer: u64, storage_buffers: u32) -> wgpu::Limits {
 }
 
 /// A first sync past the reservation uploads the `uploaded` nearest chunks that fit and
-/// defers the other `deferred`, which stay pending with their dirty bits; the next sync,
+/// defers the other `deferred`, which stay pending, whole; the next sync,
 /// with nothing freed, is empty: it fails with `err` and writes nothing.
 pub fn partial_then_empty(
     gpu: &mut GpuWorld,
@@ -478,13 +482,12 @@ pub fn partial_then_empty(
         .collect();
     assert_eq!(waiting.len() as u64, deferred);
     for c in &waiting {
-        let chunk = world.store().get(*c).unwrap();
-        if chunk.read().unwrap().bricks().iter().any(Brick::is_full) {
-            assert!(
-                chunk.read().unwrap().any_dirty(),
-                "{c:?} keeps its dirty bits"
-            );
-        }
+        assert!(gpu.is_pending(*c), "{c:?} waits");
+        assert_eq!(
+            svet_render::debug::queued_bricks(gpu, *c),
+            [u64::MAX; 8],
+            "{c:?} waits whole"
+        );
     }
     let (bytes, live) = (svet_render::debug::bytes_written(gpu), gpu.live_units());
     assert_eq!(gpu.sync_now(world, device, queue).unwrap_err(), err);

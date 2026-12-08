@@ -153,6 +153,97 @@ fn the_chunk_short_cuts_match_the_voxel_function() {
     }
 }
 
+/// Plan 0135 Phase 2: a chunk reads voxel for voxel what [`OutdoorSource::material`] reads, on
+/// two vertical stacks of chunks, one through [`MOUTH`]'s column and one clear of the carve,
+/// each from the chunk over `BASE_Z + MAX_RISE` (air over every column) down to the first
+/// chunk whose every voxel lies under its columns' cave line, with and without a region map.
+#[test]
+fn the_chunk_stacks_match_the_voxel_function() {
+    use svet_world::{
+        BRICK_EDGE, CHUNK_EDGE, ChunkCoord, layout::Brick, layout::CHUNK_BRICKS,
+        layout::brick_of_slot,
+    };
+    let plain = OutdoorSource::new(1);
+    let mapped = plain.with_regions(flythrough::trees::biomes::regions(1));
+    let [lo, hi] = plain.carve_bounds();
+    let clear = [MOUTH[0] + 4096, MOUTH[1] - 4096];
+    for xy in [MOUTH, clear] {
+        let cx = xy.map(|v| v.div_euclid(CHUNK_EDGE));
+        let base_xy = cx.map(|v| v * CHUNK_EDGE);
+        if xy == clear {
+            assert!(
+                (0..2).any(|k| i64::from(base_xy[k]) > hi[k] + 256
+                    || i64::from(base_xy[k] + CHUNK_EDGE) < lo[k] - 256),
+                "the clear stack meets the carve"
+            );
+        }
+        let (mut min_h, mut max_h) = (i32::MAX, i32::MIN);
+        for y in 0..CHUNK_EDGE {
+            for x in 0..CHUNK_EDGE {
+                let h = plain.height(base_xy[0] + x, base_xy[1] + y);
+                (min_h, max_h) = (min_h.min(h), max_h.max(h));
+            }
+        }
+        let top = (BASE_Z + MAX_RISE as i32).div_euclid(CHUNK_EDGE) + 1;
+        let bottom = (min_h - CAVE_DEPTH).div_euclid(CHUNK_EDGE) - 1;
+        assert!(top * CHUNK_EDGE > max_h);
+        assert!((bottom + 1) * CHUNK_EDGE - 1 < min_h - CAVE_DEPTH);
+        // Bricks clear of the carve that would let a cut or the rock band pass unseen: one
+        // under every column's cave line the cave leaves mixed, and one in the band (under the
+        // soil, its top over the lowest column's cave line, its bottom under the highest's)
+        // that holds a cavern voxel.
+        let (mut mixed_deep, mut band_cavern) = (0, 0);
+        for s in [plain, mapped] {
+            for cz in (bottom..=top).rev() {
+                let coord = ChunkCoord([cx[0], cx[1], cz]);
+                let mut chunk = Chunk::default();
+                s.chunk(coord, &mut chunk);
+                let base = coord.min_voxel().0;
+                for slot in 0..CHUNK_BRICKS {
+                    let b = brick_of_slot(slot).map(|v| v * BRICK_EDGE);
+                    let mut air = false;
+                    for i in 0..512usize {
+                        let l = [i % 8, i / 8 % 8, i / 64].map(|v| v as i32);
+                        let p = [0, 1, 2].map(|k| base[k] + b[k] + l[k]);
+                        let m = s.material(p);
+                        air |= m == AIR;
+                        assert_eq!(chunk.brick(slot).get(i), m, "{p:?}");
+                    }
+                    if xy != clear {
+                        continue;
+                    }
+                    let lo = [0, 1, 2].map(|k| base[k] + b[k]);
+                    let (mut bmin, mut bmax) = (i32::MAX, i32::MIN);
+                    for y in 0..BRICK_EDGE {
+                        for x in 0..BRICK_EDGE {
+                            let h = plain.height(lo[0] + x, lo[1] + y);
+                            (bmin, bmax) = (bmin.min(h), bmax.max(h));
+                        }
+                    }
+                    let hi_z = lo[2] + BRICK_EDGE - 1;
+                    if hi_z < bmin - CAVE_DEPTH && !matches!(chunk.brick(slot), Brick::Uniform(_)) {
+                        mixed_deep += 1;
+                    }
+                    if air
+                        && hi_z < bmin - SOIL_DEPTH
+                        && hi_z >= bmin - CAVE_DEPTH
+                        && lo[2] < bmax - CAVE_DEPTH
+                    {
+                        band_cavern += 1;
+                    }
+                }
+            }
+        }
+        if xy == clear {
+            assert!(mixed_deep > 0, "no mixed deep brick on the clear stack");
+            assert!(
+                band_cavern > 0,
+                "no band brick with a cavern on the clear stack"
+            );
+        }
+    }
+}
+
 /// Plan 0032 Phase 8 bar 2: for 16 seeded shapes at the default leaf fill (`LEAF_FILL`, 64),
 /// on the single-tree builder: the trunk's axis column from the base to `base + height - 1`
 /// is bark, the voxel `rc + 1` over the canopy's centre is left unwritten (air over air), and

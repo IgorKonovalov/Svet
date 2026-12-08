@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import {
@@ -13,7 +14,10 @@ import {
   commandOf,
   diffFacts,
   encodePng,
+  hintKeys,
   imageFacts,
+  keyLoud,
+  keyTable,
   loudLines,
   modeFlags,
   nameOf,
@@ -123,6 +127,9 @@ test("a runner script read through the lib's list mode gives its runs, with vari
       ],
     );
     assert.ok(!fs.existsSync(path.join(dir, "fixture.log")), "list mode writes no session log");
+    if (fs.readFileSync(LIB, "utf8").includes("LIVE_HINTS")) {
+      assert.deepEqual(runs.map((r) => r.hint), ["look at the slope", "the ray arm\\n  second line"]);
+    }
     applyPairs(runs, "before", ["2=1"]);
     applyPairs(runs, "dig", ["1=30"]);
     assert.equal(runs[1].before, "1");
@@ -292,4 +299,69 @@ test("the script's file runs as a module without starting a rehearsal", () => {
 test("the dig's line is the mode text's last carved row", () => {
   assert.equal(carvedLine("a\ncarved: nothing (0 chunks, 0.01 ms)\nb\ncarved: rock 9 (1 chunks, 0.1 ms)\n"), "carved: rock 9 (1 chunks, 0.1 ms)");
   assert.equal(carvedLine("no edit\n"), null);
+});
+
+const TABLE = `fixed
+  move                                                                W A S D
+  up and down                                                         Space C
+  dig; in placement mode, place the ghost                             left click / R2
+  the belt's slots while the belt is shown                            1-9
+moving
+  dig radius             dig radius 0.5 m                             menu
+  walk                   fly                                          G / pad North  unavailable: needs --level
+lighting
+  lamp                   lamp off                                     F7
+`;
+
+test("the key table reads --keys' last column: alternatives, several keys, ranges, unavailable", () => {
+  const t = keyTable(TABLE);
+  for (const k of ["W A S D", "W", "D", "Space C", "Space", "C", "left click", "R2", "1-9", "1", "9", "G", "pad North", "F7"]) {
+    assert.ok(t.has(k), k);
+  }
+  for (const k of ["menu", "left", "click", "pad", "dig radius"]) assert.ok(!t.has(k), k);
+  assert.deepEqual(t.get("G"), [{ label: "walk", unavailable: "needs --level" }]);
+  assert.deepEqual(t.get("F7"), [{ label: "lamp", unavailable: null }]);
+});
+
+test("a hint's keys: line gives its bracketed keys, across the runner's \\n escapes", () => {
+  assert.deepEqual(hintKeys("a) go\\n  keys: [W A S D] fly, [F7] lamp"), {
+    line: "keys: [W A S D] fly, [F7] lamp",
+    none: false,
+    keys: ["W A S D", "F7"],
+  });
+  assert.equal(hintKeys("Keys: none").none, true);
+  assert.equal(hintKeys("a) go\nb) look"), null);
+  assert.equal(hintKeys(undefined), null);
+});
+
+test("a run's keys are loud when missing, unbracketed, unbound or unavailable", () => {
+  const t = keyTable(TABLE);
+  const loud = (hint) => keyLoud({ name: "r", hint }, t);
+  assert.deepEqual(loud("keys: [W A S D] fly, [Space] rise, [left click] dig, [3] slot, [W Space] both"), []);
+  assert.deepEqual(loud("keys: none"), []);
+  assert.deepEqual(loud("a) fly"), ["r: the hint has no keys: line"]);
+  assert.deepEqual(loud("keys: the usual"), ["r: the keys: line brackets no key (keys: the usual)"]);
+  assert.deepEqual(loud("keys: [Q] lamp"), ["r: [Q] is no key the binary's --keys lists"]);
+  assert.deepEqual(loud("keys: [G] walk"), ["r: [G] (walk) is unavailable at this run's flags: needs --level"]);
+});
+
+test("the runner-keys fixture bites: exit 1 and exactly runs 3 to 6 loud", () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const r = spawnSync(
+    "node",
+    [path.join(here, "rehearse-window.mjs"), "--keys-only", "--runner", path.join(here, "fixtures/runner-keys/session.sh")],
+    { encoding: "utf8" },
+  );
+  assert.equal(r.status, 1, r.stderr);
+  assert.equal(
+    r.stdout,
+    [
+      "LOUD 3: the hint has no keys: line",
+      "LOUD 4: [Q] is no key the binary's --keys lists",
+      "LOUD 5: [G] (walk) is unavailable at this run's flags: needs --level",
+      "LOUD 6: the keys: line brackets no key (keys: fly around with the usual keys)",
+      "keys: 7 runs read, 4 loud",
+      "",
+    ].join("\n"),
+  );
 });

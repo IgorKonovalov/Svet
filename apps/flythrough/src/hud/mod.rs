@@ -8,13 +8,18 @@
 //! process's RSS from `/proc` is not free either, so both are sampled at a [`Cadence`] and
 //! shown with the sample's age.
 
+mod banner_rows;
 mod color;
+pub mod fps_meter;
+mod media;
 pub mod menu;
 mod modes;
 mod stats;
 mod upscaler;
 
+pub use banner_rows::*;
 pub use color::*;
+pub use media::*;
 pub use modes::*;
 pub use stats::*;
 pub use upscaler::*;

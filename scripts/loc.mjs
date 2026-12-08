@@ -13,8 +13,8 @@
 // Usage:  node scripts/loc.mjs [--top N] [--min-lines N]
 //   --top N        how many of the largest files to list (default 15)
 //   --min-lines N  list only files at or over N lines (default 0)
-// Exit 0 always; this is a reading, not a gate. The file-size gate is a separate script, and
-// scripts/check-budgets.mjs caps the per-crate code lines this counts (`measure`).
+// Exit 0 always; this is a reading, not a gate: the weekly review reads the growth of its lines
+// (owner, 2026-12-07). The file-size gate is a separate script.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";

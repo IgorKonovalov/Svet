@@ -498,14 +498,15 @@ fn a_carve_gives_the_exposed_air_brick_a_band_slot() {
         return;
     };
     let table = flythrough::cave_materials();
-    let world = floor_world(&table);
+    let (mut writer, _residency) = floor_world(&table).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let look = field_look(ViewMode::Shaded);
     let mut rig = field_rig_on(device, queue, &world, [WIDTH, HEIGHT]);
     let (c, slot) = (ChunkCoord([0, 0, 0]), brick_slot([4, 4, 4]));
     let before = rig.gpu.entry(c, slot).unwrap();
     assert_eq!(before & FULL_BIT, 0, "uniform rock before the carve");
     assert_ne!(before & 0xFFFF, 0, "uniform rock before the carve");
-    world
+    writer
         .apply(&EditOp::sphere(
             Fixed3([36, 36, 36].map(|v| v * FIXED_ONE)),
             7 * FIXED_ONE,
@@ -549,25 +550,25 @@ fn field_looks() -> [(&'static str, LookSettings); 1] {
 
 /// The analytic scenes of the field readings: the one-voxel scenes (the box metric's), the
 /// tilted, 45-degree and diagonal slabs, the cavity and the pillar, each with its camera.
-fn field_scenes() -> Vec<(String, World, svet_render::Camera)> {
+fn field_scenes() -> Vec<(String, std::sync::Arc<World>, svet_render::Camera)> {
     let table = flythrough::cave_materials();
-    let mut scenes: Vec<(String, World, svet_render::Camera)> = Feature::ALL
+    let mut scenes: Vec<(String, std::sync::Arc<World>, svet_render::Camera)> = Feature::ALL
         .into_iter()
-        .map(|f| (f.name().to_owned(), f.world(&table), f.camera()))
+        .map(|f| (f.name().to_owned(), f.world(&table).into(), f.camera()))
         .collect();
     scenes.push((
         "tilted slab".into(),
-        tilted_slab_world(&table),
+        tilted_slab_world(&table).into(),
         tilted_slab_camera(),
     ));
     scenes.push((
         "45-degree slab".into(),
-        axis_slab_world(&table),
+        axis_slab_world(&table).into(),
         axis_slab_camera(),
     ));
     scenes.push((
         "diagonal slab".into(),
-        diagonal_slab_world(&table),
+        diagonal_slab_world(&table).into(),
         diagonal_slab_camera(),
     ));
     scenes.push(("cavity".into(), cavity_world(), cavity_camera()));

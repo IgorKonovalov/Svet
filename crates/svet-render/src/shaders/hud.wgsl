@@ -3,7 +3,8 @@
 // pixel math on the fragment's own pixel, so the result is exact on every adapter.
 //
 // Bindings, group 0:
-//   0  uniform  params   scale, and the strip's sample count, ceiling, two lines and pick
+//   0  uniform  params   scale, the strip's sample count, ceiling, two lines and pick, and
+//                        the grid's origin in target pixels
 //   1  storage  cells    256 x 128 u32 cells, row-major with a fixed stride of 256:
 //                        bits 0..8 the ASCII byte (below 32 is blank), bits 8..16 the colour,
 //                        bit 16 the backdrop, bit 17 a tile, bits 18..23 its index, bits
@@ -24,6 +25,10 @@
 // a set glyph bit is the shadow: black at alpha 0.75. Otherwise a pixel in a cell with the
 // backdrop bit is black at alpha 0.7. Everything else is transparent.
 //
+// The grid's cell (0, 0) starts at the target pixel `origin`: a pixel's grid position is its
+// own less the origin, which wraps past the grid above or left of it, so no cell shows there.
+// The strip is placed from the target's own edges.
+//
 // A tile covers its 4 x 4 block of cells, 32 scale target pixels a side, nearest-sampled: the
 // block's pixel `p` shows tile pixel `p * 64 / (32 scale)`.
 //
@@ -42,6 +47,8 @@ struct Params {
     guide_px: u32,
     // The picked sample's index; NONE for none.
     pick: u32,
+    // The target pixel the grid's first cell starts at.
+    origin: vec2<u32>,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -86,15 +93,21 @@ fn font_row(g: u32, row: u32) -> u32 {
     return (font[i / 4u] >> ((i % 4u) * 8u)) & 0xffu;
 }
 
-// The colour index of the text pixel at `q`, or NONE where no glyph bit is set.
-fn text_at(q: vec2<u32>) -> u32 {
+// The cell word under grid pixel `q`, 0 (blank, no backdrop, no tile) past the grid.
+fn cell_at(q: vec2<u32>) -> u32 {
     let cell_px = 8u * params.scale;
     let col = q.x / cell_px;
     let row = q.y / cell_px;
     if col >= GRID_COLS || row >= GRID_ROWS {
-        return NONE;
+        return 0u;
     }
-    let cell = cells[row * GRID_COLS + col];
+    return cells[row * GRID_COLS + col];
+}
+
+// The colour index of the text pixel at grid pixel `q`, or NONE where no glyph bit is set.
+fn text_at(q: vec2<u32>) -> u32 {
+    let cell_px = 8u * params.scale;
+    let cell = cell_at(q);
     let code = cell & 0xffu;
     if code < FIRST || code > LAST {
         return NONE;
@@ -138,26 +151,15 @@ fn strip_at(q: vec2<u32>, height: u32) -> u32 {
     return NONE;
 }
 
-// Whether the cell under `q` carries the backdrop bit.
+// Whether the cell under grid pixel `q` carries the backdrop bit.
 fn backdrop_at(q: vec2<u32>) -> bool {
-    let cell_px = 8u * params.scale;
-    let col = q.x / cell_px;
-    let row = q.y / cell_px;
-    if col >= GRID_COLS || row >= GRID_ROWS {
-        return false;
-    }
-    return (cells[row * GRID_COLS + col] & BACKDROP_BIT) != 0u;
+    return (cell_at(q) & BACKDROP_BIT) != 0u;
 }
 
-// The tile pixel under `q` (rgba), alpha 0 outside a tile cell.
+// The tile pixel under grid pixel `q` (rgba), alpha 0 outside a tile cell.
 fn tile_at(q: vec2<u32>) -> vec4<f32> {
     let cell_px = 8u * params.scale;
-    let col = q.x / cell_px;
-    let row = q.y / cell_px;
-    if col >= GRID_COLS || row >= GRID_ROWS {
-        return vec4<f32>(0.0);
-    }
-    let cell = cells[row * GRID_COLS + col];
+    let cell = cell_at(q);
     if (cell & TILE_BIT) == 0u {
         return vec4<f32>(0.0);
     }
@@ -181,7 +183,8 @@ fn palette(c: u32) -> vec3<f32> {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let q = vec2<u32>(in.pos.xy);
-    let lit = text_at(q);
+    let g = q - params.origin; // the grid pixel; wraps past the grid before the origin
+    let lit = text_at(g);
     if lit != NONE {
         return vec4<f32>(palette(lit), 1.0);
     }
@@ -189,15 +192,15 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     if bar != NONE {
         return vec4<f32>(palette(bar), 1.0);
     }
-    let shadow = q.x >= 1u && q.y >= 1u && text_at(q - vec2<u32>(1u, 1u)) != NONE;
-    let tile = tile_at(q);
+    let shadow = g.x >= 1u && g.y >= 1u && text_at(g - vec2<u32>(1u, 1u)) != NONE;
+    let tile = tile_at(g);
     if tile.a >= 0.5 {
         return vec4<f32>(select(tile.rgb, tile.rgb * (1.0 - SHADOW_ALPHA), shadow), 1.0);
     }
     if shadow {
         return vec4<f32>(0.0, 0.0, 0.0, SHADOW_ALPHA);
     }
-    if backdrop_at(q) {
+    if backdrop_at(g) {
         return vec4<f32>(0.0, 0.0, 0.0, BACKDROP_ALPHA);
     }
     return vec4<f32>(0.0);

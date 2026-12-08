@@ -504,13 +504,13 @@ fn off_renders_at_the_output_size() {
 const ENTITY_MIRROR: u64 = 4096 + 65_536 + (8 << 20) + 4096;
 
 /// The exposure's buffers in `frame_bytes`: the state twice (32 B each), the highlight state
-/// (16 B), the pass's 128-byte uniform and the read-back ring (3 x 256 B): 976 B.
-const EXPOSURE_BUFFERS: u64 = 2 * 32 + 16 + 128 + 3 * 256;
+/// (16 B), the pass's 144-byte uniform and the read-back ring (3 x 256 B): 992 B.
+const EXPOSURE_BUFFERS: u64 = 2 * 32 + 16 + 144 + 3 * 256;
 
 /// The exposure's growth over the figures main's frame held before the sky count and the
 /// highlight: the meter tile from 8 to 16 B over 160 x 90 tiles at 1280 x 720 internal, the
-/// pass's uniform from 96 to 128 B, and the highlight state's 16 B buffer.
-const EXPOSURE_GROWTH: u64 = (16 - 8) * 160 * 90 + (128 - 96) + 16;
+/// pass's uniform from 96 to 144 B, and the highlight state's 16 B buffer.
+const EXPOSURE_GROWTH: u64 = (16 - 8) * 160 * 90 + (144 - 96) + 16;
 
 /// The visibility pair (two `rgba16float` targets, 8 B a lighting pixel each) and the light
 /// pass's visibility samples (`rgba8unorm`, 4 B) at 640 x 360 lighting pixels (ADR-0070).
@@ -530,7 +530,7 @@ fn software() -> Option<(wgpu::Device, wgpu::Queue)> {
 /// less that upscaler's two 1080p `rgba16float` histories (2 x 8 B x 1920 x 1080 =
 /// 33 177 600 B) and its `rgba8unorm` output's growth from 1280 x 720 to 1080p (4 B x
 /// 1 152 000 = 4 608 000 B): 86 952 016 B; plus the entity mirror (8 458 240 B, ADR-0050),
-/// the exposure's growth (`EXPOSURE_GROWTH`, 115 248 B) and the visibility pair (`VIS_PAIR`)
+/// the exposure's growth (`EXPOSURE_GROWTH`, 115 264 B) and the visibility pair (`VIS_PAIR`)
 /// before the store's pool is allocated. The live queue's start allocates the pool at
 /// `Lighting::bake_pool_bytes` (256 MiB) under the adapter's storage binding, 128 MiB on
 /// lavapipe (134 217 728 B).

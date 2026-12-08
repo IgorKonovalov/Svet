@@ -1,8 +1,8 @@
 # ADR-0106: The world is written through a writer it was moved into, and each reader follows its changes by its own cursor
 
-> **Status:** proposed
+> **Status:** accepted (2026-12-05, at Plan 0132's close)
 > **Date:** 2026-12-03
-> **Related plan(s):** [Plan 0132](../plans/0132-the-worlds-writer-and-a-change-cursor-per-reader-sustained-fast-flight-without-a-pile-up.md)
+> **Related plan(s):** [Plan 0132](../plans/done/0132-the-worlds-writer-and-a-change-cursor-per-reader-sustained-fast-flight-without-a-pile-up.md)
 > (drafted 2026-12-03, awaiting the owner's approval; this ADR is accepted at its close). The plan follows [Plan 0125](../plans/done/0125-the-api-surface-a-consumer-root-per-crate-the-scale-from-the-mirror.md)
 > (whose Phase 9 is the interim) and comes before the runtime-layer plan (`docs/backlog.md`,
 > "An engine runtime layer out of the testbed"). Refines [ADR-0002](0002-brick-map-layout-and-per-chunk-locked-access.md)
@@ -478,3 +478,29 @@ determinism untouched. Alternatives H, I and J are added, the Consequences, the 
 (with Plan 0124's streaming) and the DST invariant are rewritten for a lagging reader under a
 streaming storm, and the sketch gains the sustained-flight soak bar. The ADR stays proposed
 until its plan lands.
+
+## Outcome (2026-12-05, Plan 0132's close)
+
+Accepted. The decision held: one `WorldWriter` and one `Residency` per world by move, the edit
+entry points `pub(crate)` on `World`, a change index coalesced per chunk with an edits-only
+ring, a cursor per reader, and the mirror on its own cursor with no world walk (`World::scans()`
+flat on every run). Plan 0132's soak and window: `unread` 0 after each pull, no pull over
+`pull_max` 2048, `pending` at most 450 in the owner's fast flight. Where the tree differs from
+the text above:
+
+- **`GpuWorld::apply_events` still drops the chunks its events evicted.** It frees a fast
+  flight's slots a sync sooner; the `Gone` entries still reach every reader (a mirror passed no
+  events drops them at its next pull), so the feed stays complete and the second drop is a
+  no-op.
+- **The index costs 133 B an entry, 7.34 MiB at the outdoor default** (57 777 resident chunks,
+  read by the census at Plan 0132 Phase 2), not the 255 KiB above, which counted the full ball
+  only. About 8.3 MiB with both caps full: 0.2 % of section 3's 4 GB of RAM. The caps stay 4 096
+  each and `pull_max` 2048; no reading moved them.
+- **One write path past the writer remains.** `ChunkStore::get` hands an `&World` holder an
+  `Arc<RwLock<Chunk>>`, and the public `Chunk::set_brick` under its write lock changes voxels
+  that no cursor reports. "`&World` and `Arc<World>` read and never write" holds for the edit
+  entry points and the store's writers, not for a chunk taken by `get`. Closing it is
+  `docs/backlog.md`, "A read-only chunk handle"; `set_brick` stays public for `WorldSource`
+  fills.
+- **The owner's requirement is not met by this decision alone.** The feed does not pile up, and
+  the loading lag at 30 m/s is the streamer's generation throughput (Plan 0135, ADR-0111).

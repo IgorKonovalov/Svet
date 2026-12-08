@@ -84,11 +84,29 @@ fn luma(p: &[u8]) -> f64 {
     0.2126 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.0722 * f64::from(p[2])
 }
 
+/// The pre-exposed linear value behind a display-encoded channel: the tone pass's
+/// `pow(aces(x), 1 / 2.2)` inverted, Narkowicz's fit solved for `x`. 255 reads the fit's
+/// value at 1 (about 7.2), a lower bound for a clipped channel.
+fn undisplay(c: u8) -> f64 {
+    let m = (f64::from(c) / 255.0).powf(2.2);
+    let (a, b, k) = (2.43 * m - 2.51, 0.59 * m - 0.03, 0.14 * m);
+    (-b - (b * b - 4.0 * a * k).sqrt()) / (2.0 * a)
+}
+
+/// The Rec. 709 luma of an rgba8 pixel's [`undisplay`]ed channels: linear in the exposure.
+fn linear_luma(p: &[u8]) -> f64 {
+    0.2126 * undisplay(p[0]) + 0.7152 * undisplay(p[1]) + 0.0722 * undisplay(p[2])
+}
+
 /// `ore_beacon.png`: the level at `BEACON_POSE` under the three kinds, the lamp off, after
 /// [`STILL_FRAMES`] frames, held to the goldens' floor (0.1 % of pixels over 2/255). In the
 /// same still, from the hit records (each output pixel's internal hit), the beacon's own
-/// pixels' mean luma is above the ordinary ore's, and the ordinary's above the dim's: tone
-/// mapping and the bloom compress the rows' 12 : 1 : 0.25 radiance, so the bar is the order.
+/// pixels' mean linear luma ([`linear_luma`]) is above the ordinary ore's, and the ordinary's
+/// above the dim's: lighting and the bloom move the rows' 12 : 1 : 0.25 radiance, so the bar
+/// is the order. The means are taken before the tone curve: a kind's pixels mix a lit face
+/// near the curve's shoulder with shaded edges, so display means can swap order when the
+/// eye opens (ore's lit face clips while dim's mid tones climb), where linear means scale
+/// with the exposure together.
 /// Soak: the level's mirror and one still are over 10 s on lavapipe.
 #[test]
 #[ignore = "soak"]
@@ -112,8 +130,9 @@ fn ore_beacon_golden_orders_the_kinds() {
         &level.queue,
         svet_render::debug::hit_records(&frame),
     );
-    // Per kind (dim, ore, beacon): the summed luma and the pixel count.
-    let mut sums = [(0.0f64, 0usize); 3];
+    // Per kind (dim, ore, beacon): the summed display luma, the summed linear luma and the
+    // pixel count.
+    let mut sums = [(0.0f64, 0.0f64, 0usize); 3];
     for i in 0..WIDTH * HEIGHT {
         let (x, y) = (i % WIDTH, i / WIDTH);
         let (u, v) = (x * internal[0] / WIDTH, y * internal[1] / HEIGHT);
@@ -122,24 +141,30 @@ fn ore_beacon_golden_orders_the_kinds() {
             continue;
         }
         if let Some(k) = kinds.ids.iter().position(|&id| id == r[2]) {
-            sums[k].0 += luma(&img[4 * i as usize..4 * i as usize + 4]);
-            sums[k].1 += 1;
+            let p = &img[4 * i as usize..4 * i as usize + 4];
+            sums[k].0 += luma(p);
+            sums[k].1 += linear_luma(p);
+            sums[k].2 += 1;
         }
     }
-    let mean = sums.map(|(s, n)| s / n.max(1) as f64);
+    let shown = sums.map(|(s, _, n)| s / n.max(1) as f64);
+    let mean = sums.map(|(_, s, n)| s / n.max(1) as f64);
     println!(
-        "ore_beacon.png: dim {} px mean {:.2}, ore {} px mean {:.2}, beacon {} px mean {:.2} (/255); beacon / ore {:.3}, ore / dim {:.3}",
-        sums[0].1,
+        "ore_beacon.png: dim {} px mean {:.2} linear {:.3}, ore {} px mean {:.2} linear {:.3}, beacon {} px mean {:.2} linear {:.3} (display /255); linear beacon / ore {:.3}, ore / dim {:.3}",
+        sums[0].2,
+        shown[0],
         mean[0],
-        sums[1].1,
+        sums[1].2,
+        shown[1],
         mean[1],
-        sums[2].1,
+        sums[2].2,
+        shown[2],
         mean[2],
         mean[2] / mean[1],
         mean[1] / mean[0]
     );
     assert!(
-        sums.iter().all(|&(_, n)| n > 0),
+        sums.iter().all(|&(_, _, n)| n > 0),
         "every kind is on screen: {sums:?}"
     );
     assert!(mean[2] > mean[1], "the beacon over the ore: {mean:?}");

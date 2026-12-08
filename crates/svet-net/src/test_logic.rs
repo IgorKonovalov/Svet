@@ -200,23 +200,25 @@ pub const PILLAR_B: ([i32; 3], [i32; 3]) = ([72, 88, 8], [80, 96, 40]);
 /// Air over chunks `[0, 2)³` (voxels `[0, 128)`), a floor 8 voxels deep, and two 3 x 3-cell
 /// slabs of rock 32 voxels above it, each on a one-cell pillar ([`PILLAR_A`], [`PILLAR_B`]).
 pub fn slab_world() -> World {
-    let world = World::generate(
-        ChunkExtent::new([0, 0, 0], [2, 2, 2]),
-        &UniformSource(AIR),
-        &test_table(),
-    );
-    for (lo, hi, m) in [
+    // Generated, not edited: the boxes are disjoint and fill air, so the voxels are the ones
+    // five box fills would write, and the world needs no writer before a client owns it.
+    const BOXES: [([i32; 3], [i32; 3], MaterialId); 5] = [
         ([0, 0, 0], [128, 128, 8], SLAB_FLOOR),
         (PILLAR_A.0, PILLAR_A.1, SLAB_ROCK),
         ([64, 16, 40], [88, 40, 48], SLAB_ROCK),
         (PILLAR_B.0, PILLAR_B.1, SLAB_ROCK),
         ([64, 80, 40], [88, 104, 48], SLAB_ROCK),
-    ] {
-        world
-            .apply(&box_voxels(lo, hi, Mode::Fill(m)))
-            .expect("the slab world is resident");
-    }
-    world
+    ];
+    World::generate(
+        ChunkExtent::new([0, 0, 0], [2, 2, 2]),
+        &FnSource(|v: [i32; 3]| {
+            BOXES
+                .iter()
+                .find(|(lo, hi, _)| (0..3).all(|a| lo[a] <= v[a] && v[a] < hi[a]))
+                .map_or(AIR, |&(_, _, m)| m)
+        }),
+        &test_table(),
+    )
 }
 
 /// The 9 cells, ascending, of a slab whose cells span `x` 8..=10, `y` from `y0` and `z` at

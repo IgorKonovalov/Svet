@@ -47,9 +47,11 @@ pub(crate) fn set_sky_and_styles(
     frame: &mut svet_render::Frame,
     tables: &mut Option<TableKey>,
 ) {
-    let sky = modes
-        .sky
-        .then(|| modes.clock.sky(crate::outdoor::BASE_Z as f32));
+    let sky = modes.sky.then(|| {
+        modes
+            .media
+            .on(modes.clock.sky(crate::outdoor::BASE_Z as f32))
+    });
     frame.set_sky(sky);
     if tables.as_ref().is_some_and(|k| k.matches(modes, outdoor)) {
         return;

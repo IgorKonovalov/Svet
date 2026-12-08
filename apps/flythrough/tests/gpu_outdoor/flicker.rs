@@ -657,7 +657,8 @@ mod flicker {
             };
             let source = flythrough::outdoor::OutdoorSource::new(1);
             let (eye, facing) = source.spawn(flythrough::outdoor::Spawn::Outside);
-            let world = World::new(&flythrough::outdoor_materials());
+            let (writer, mut res) = World::new(&flythrough::outdoor_materials()).into_writer();
+            let world = std::sync::Arc::clone(res.world());
             let streamer = RefCell::new(Streamer::new(
                 std::sync::Arc::new(source),
                 StreamConfig {
@@ -680,7 +681,7 @@ mod flicker {
                 let mut st = streamer.borrow_mut();
                 st.set_radii(1, 1);
                 st.update(&[eye]);
-                gpu.apply_events(&st.wait_idle(&world));
+                gpu.apply_events(&st.wait_idle(&mut res));
                 gpu.set_focus(eye);
                 gpu.sync_now(&world, &device, &queue).expect("the mirror fits");
                 st.set_radii(residency.r_full, residency.r_lod);
@@ -690,7 +691,8 @@ mod flicker {
                 queue,
                 gpu,
                 adapter,
-                world: std::sync::Arc::new(world),
+                world,
+                writer,
             };
             let p = eye.0.map(|v| v as f32 + 0.5);
             let d = facing.map(|v| v as f32);
@@ -701,7 +703,7 @@ mod flicker {
             let mut tick = |rig: &mut Rig, f: &mut svet_render::Frame, cam: &Camera| {
                 let mut st = streamer.borrow_mut();
                 st.update(&[eye]);
-                rig.gpu.apply_events(&st.poll(&rig.world));
+                rig.gpu.apply_events(&st.poll(&mut res));
                 rig.gpu.set_focus(eye);
                 let mut enc = rig.device.create_command_encoder(&Default::default());
                 rig.gpu
@@ -1431,7 +1433,7 @@ mod flicker {
                 [o[0] - 10, o[1] - 10, o[2] + 1].map(i64::from),
                 [o[0] + 610, o[1] + 610, o[2] + 410].map(i64::from),
             );
-            let place = |w: &World| {
+            let place = |w: &mut svet_world::WorldWriter| {
                 w.apply(&support::queue::box_op(
                     carve.0,
                     carve.1,
@@ -1450,9 +1452,9 @@ mod flicker {
             };
             // The pool the mirror takes is the placed world's.
             let pool = {
-                let w = World::generate(extent, &source, &table);
-                place(&w);
-                flythrough::level_pool_units(&w, false) * svet_render::internals::UNIT_BYTES
+                let (mut w, _) = World::generate(extent, &source, &table).into_writer();
+                place(&mut w);
+                flythrough::level_pool_units(w.world(), false) * svet_render::internals::UNIT_BYTES
             };
             let world = World::generate(extent, &source, &table);
             let mut rig = mirrored_with(world, eye, pool * 5 / 4)?;
@@ -1480,7 +1482,7 @@ mod flicker {
             );
             settle(&mut rig, &mut s, &cam, 240);
             let t = std::time::Instant::now();
-            let boxes = place(&rig.world);
+            let boxes = place(&mut rig.writer);
             use support::SyncNow;
             rig.gpu
                 .sync_now(&rig.world, &rig.device, &rig.queue)
@@ -1575,6 +1577,8 @@ mod flicker {
             use support::SyncNow;
             use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow};
             let (device, queue, adapter) = support::reading_device(pool)?;
+            let (writer, _) = world.into_writer();
+            let world = std::sync::Arc::clone(writer.world());
             let cfg = GpuWorldConfig {
                 budget_bytes: pool.max(512 << 20),
                 ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
@@ -1592,7 +1596,8 @@ mod flicker {
                 queue,
                 gpu,
                 adapter,
-                world: std::sync::Arc::new(world),
+                world,
+                writer,
             })
         }
 

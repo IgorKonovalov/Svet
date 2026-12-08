@@ -211,18 +211,19 @@ fn order_rig() -> Rig {
     let mut rig = Rig::sized(None, 5, 5);
     let mut t = MaterialTable::new();
     let rock = t.push(Material::named("rock"));
-    let w = World::generate(
+    let (mut w, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [5, 3, 5]),
         &UniformSource(AIR),
         &t,
-    );
+    )
+    .into_writer();
     for c in [F, CU] {
         let min = c.map(|v| i64::from(v) * 64);
         let max = [min[0] + 63, min[1] + 63, min[2] + i64::from(SLAB_TOP) - 1];
         w.apply(&box_op(min, max, Mode::Fill(rock)))
             .expect("resident");
     }
-    rig.world = w;
+    rig.set_world(w);
     rig.mirror.dims = [3, 5];
     rig.mirror.lr = 1;
     rig.mirror.lowest = BOX_TOP;

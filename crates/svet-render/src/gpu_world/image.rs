@@ -541,7 +541,7 @@ impl GpuWorld {
 
     /// Whether `coord`'s held image may stand in for a new full record of `chunk` (ADR-0056,
     /// Plan 0107's four conditions; the caller checked that no full record of the chunk exists,
-    /// and holds its write lock): the field surface off, packed under the mirror's flags, and
+    /// and holds its read lock): the field surface off, packed under the mirror's flags, and
     /// the chunk never edited. A refused image is dropped and counted by its reason; a usable
     /// one stays held until [`GpuWorld::take_image`], so a deferred chunk keeps it.
     pub(super) fn usable_image(

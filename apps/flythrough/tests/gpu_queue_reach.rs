@@ -19,7 +19,7 @@ use flythrough::cave::{ORE, ROCK};
 use std::collections::{BTreeMap, BTreeSet};
 use svet_render::MirrorWindow;
 use svet_render::{BakeSettings, bake::QueueStats};
-use svet_world::{AIR, ChunkCoord, Mode, World};
+use svet_world::{AIR, ChunkCoord, Mode, World, WorldWriter};
 
 /// The record words of `block` that hold a direction's value: each surface brick's six
 /// direction words.
@@ -170,12 +170,12 @@ fn a_fade_moves_a_record_by_its_share_a_frame() {
 fn a_first_block_fades_from_its_fallback() {
     use svet_render::{debug::LightSummaries, settings::MissingLight};
     for mode in [MissingLight::Chain, MissingLight::Black] {
-        let world = world_of([2, 1, 1], AIR);
-        fill(&world, [16, 12, 16], [28, 16, 28], ROCK);
-        fill(&world, [20, 22, 20], [24, 26, 24], ORE);
-        fill(&world, [68, 12, 4], [124, 16, 60], ROCK);
+        let (mut writer, _residency) = world_of([2, 1, 1], AIR).into_writer();
+        fill(&mut writer, [16, 12, 16], [28, 16, 28], ROCK);
+        fill(&mut writer, [20, 22, 20], [24, 26, 24], ORE);
+        fill(&mut writer, [68, 12, 4], [124, 16, 60], ROCK);
         let Some(mut q) = rig(
-            world,
+            writer,
             &Setup {
                 counts: BakeSettings {
                     brick_samples: 4096,
@@ -273,11 +273,11 @@ fn a_first_block_fades_from_its_fallback() {
 /// chunk 0's wall is lit.
 #[test]
 fn a_chunk_waits_for_its_reach() {
-    let world = world_of([2, 1, 1], AIR);
-    fill(&world, [40, 8, 8], [48, 56, 56], ROCK);
-    fill(&world, [70, 28, 28], [74, 36, 36], ORE);
+    let (mut writer, _residency) = world_of([2, 1, 1], AIR).into_writer();
+    fill(&mut writer, [40, 8, 8], [48, 56, 56], ROCK);
+    fill(&mut writer, [70, 28, 28], [74, 36, 36], ORE);
     let Some(mut q) = rig(
-        world,
+        writer,
         &Setup {
             sync_budget: 1,
             ..Setup::at([20.5, 32.5, 32.5])
@@ -326,16 +326,16 @@ fn a_partial_reach_chunk_bakes_and_is_rebaked_when_its_reach_arrives() {
         true
     }
     let scene = || {
-        let world = world_of([3, 3, 3], AIR);
-        fill(&world, [104, 72, 72], [112, 120, 120], ROCK);
-        fill(&world, [134, 92, 92], [138, 100, 100], ORE);
-        world
+        let (mut writer, _residency) = world_of([3, 3, 3], AIR).into_writer();
+        fill(&mut writer, [104, 72, 72], [112, 120, 120], ROCK);
+        fill(&mut writer, [134, 92, 92], [138, 100, 100], ORE);
+        writer
     };
     let (center, lod) = (ChunkCoord([1, 1, 1]), ChunkCoord([2, 1, 1]));
-    let world = scene();
-    support::make_lod(&world, |c| c == lod);
+    let writer = scene();
+    support::make_lod(writer.world(), |c| c == lod);
     let Some(mut q) = rig(
-        world,
+        writer,
         &Setup {
             light_radius: 1,
             ..Setup::at([96.5, 96.5, 96.5])
@@ -373,13 +373,13 @@ fn a_partial_reach_chunk_bakes_and_is_rebaked_when_its_reach_arrives() {
     let requeued = q.q().stats().partial_requeued;
     // The neighbour arrives full.
     let full = scene()
+        .world()
         .store()
         .remove(lod)
         .expect("the twin holds the chunk");
     let full = full.read().expect("the chunk's lock").clone();
     q.world.remove_lod(lod);
     q.world.store().insert(lod, full);
-    q.world.store().mark_dirty(lod);
     q.resident = Some(every);
     q.step();
     assert!(
@@ -417,13 +417,18 @@ fn a_partial_reach_chunk_bakes_and_is_rebaked_when_its_reach_arrives() {
 /// free, so chunk 0's place was not leaked. Moving back to chunk 1 drops chunk 3 the same way.
 #[test]
 fn an_evicted_chunk_frees_its_block_and_its_bookkeeping() {
-    let world = world_of([4, 1, 1], AIR);
+    let (mut writer, _residency) = world_of([4, 1, 1], AIR).into_writer();
     for x in 0..3 {
-        fill(&world, [x * 64 + 16, 16, 16], [x * 64 + 48, 48, 48], ROCK);
+        fill(
+            &mut writer,
+            [x * 64 + 16, 16, 16],
+            [x * 64 + 48, 48, 48],
+            ROCK,
+        );
     }
-    fill(&world, [80, 28, 48], [90, 36, 50], ORE);
+    fill(&mut writer, [80, 28, 48], [90, 36, 50], ORE);
     let Some(mut q) = rig(
-        world,
+        writer,
         &Setup {
             window: Some(MirrorWindow::Follow { side: 3 }),
             ..Setup::at([96.5, 32.5, 32.5])
@@ -493,14 +498,14 @@ fn an_evicted_chunk_frees_its_block_and_its_bookkeeping() {
 
 /// A rock bar of two chunks with a tunnel along x: an ore block at its west end, a plug at
 /// x 30..32, and the tunnel's far end past x 72. The camera sits in the tunnel west of the plug.
-fn tunnel() -> (World, [f32; 3]) {
-    let world = world_of([2, 1, 1], ROCK);
-    world
+fn tunnel() -> (WorldWriter, [f32; 3]) {
+    let (mut writer, _residency) = world_of([2, 1, 1], ROCK).into_writer();
+    writer
         .apply(&box_op([8, 28, 28], [110, 34, 34], Mode::Carve))
         .expect("the tunnel");
-    fill(&world, [10, 30, 30], [12, 32, 32], ORE);
-    fill(&world, [30, 28, 28], [32, 34, 34], ROCK);
-    (world, [20.5, 31.5, 31.5])
+    fill(&mut writer, [10, 30, 30], [12, 32, 32], ORE);
+    fill(&mut writer, [30, 28, 28], [32, 34, 34], ROCK);
+    (writer, [20.5, 31.5, 31.5])
 }
 
 /// The records of bricks at world brick x 9 and beyond (voxel x from 72): the tunnel's far end.
@@ -599,10 +604,10 @@ fn a_dark_carve_opens_no_reach() {
 /// lit; the ore carved away, once the queue is empty every record of the chunk reads 0.
 #[test]
 fn an_emitter_dug_away_darkens_what_it_lit() {
-    let world = world_of([1, 1, 1], AIR);
-    fill(&world, [8, 8, 20], [40, 40, 21], ROCK);
-    fill(&world, [22, 22, 30], [24, 24, 32], ORE);
-    let Some(mut q) = rig(world, &Setup::at([30.5, 30.5, 50.5])) else {
+    let (mut writer, _residency) = world_of([1, 1, 1], AIR).into_writer();
+    fill(&mut writer, [8, 8, 20], [40, 40, 21], ROCK);
+    fill(&mut writer, [22, 22, 30], [24, 24, 32], ORE);
+    let Some(mut q) = rig(writer, &Setup::at([30.5, 30.5, 50.5])) else {
         return;
     };
     q.settle();
@@ -620,12 +625,12 @@ fn an_emitter_dug_away_darkens_what_it_lit() {
 /// Four chunks in a row: rock blocks of 2 x 2 x 3 bricks in chunk 1, 3 x 3 x 3 in chunk 2 and
 /// 2 x 2 x 2 in chunk 3, so chunk 1's block is a little larger than chunk 3's, and chunk 2's
 /// grows when a carve opens its centre brick.
-fn pool_world() -> World {
-    let world = world_of([4, 1, 1], AIR);
-    fill(&world, [80, 16, 16], [96, 32, 40], ROCK);
-    fill(&world, [136, 16, 16], [160, 40, 40], ROCK);
-    fill(&world, [208, 16, 16], [224, 32, 32], ROCK);
-    world
+fn pool_world() -> WorldWriter {
+    let (mut writer, _residency) = world_of([4, 1, 1], AIR).into_writer();
+    fill(&mut writer, [80, 16, 16], [96, 32, 40], ROCK);
+    fill(&mut writer, [136, 16, 16], [160, 40, 40], ROCK);
+    fill(&mut writer, [208, 16, 16], [224, 32, 32], ROCK);
+    writer
 }
 
 /// [`pool_world`] under a window of 3 chunks following the focus, the pool sized so that, with
@@ -834,13 +839,18 @@ fn the_stages_split_by_opening() {
 /// waits to upload and the chunks within the light radius of it (5 and 6) wait for their
 /// reach.
 fn row_n(n: i64, syncs: usize, setup: Setup) -> Option<Q> {
-    let world = world_of([n as i32, 1, 1], AIR);
+    let (mut writer, _residency) = world_of([n as i32, 1, 1], AIR).into_writer();
     for x in 0..n {
-        fill(&world, [x * 64 + 16, 16, 16], [x * 64 + 48, 48, 48], ROCK);
+        fill(
+            &mut writer,
+            [x * 64 + 16, 16, 16],
+            [x * 64 + 48, 48, 48],
+            ROCK,
+        );
     }
-    fill(&world, [140, 28, 48], [150, 36, 50], ORE);
+    fill(&mut writer, [140, 28, 48], [150, 36, 50], ORE);
     let mut q = rig(
-        world,
+        writer,
         &Setup {
             sync_budget: 1,
             ..setup
@@ -1084,24 +1094,24 @@ fn job_samples(world: &World, c: [i32; 3], brick_samples: u32) -> u64 {
 }
 
 /// A slab of `n` x `w` chunks, a 32^3 rock cube in each and an ore patch on chunk 0's.
-fn rock_slab(n: i32, w: i32) -> World {
-    let world = world_of([n, w, 1], AIR);
+fn rock_slab(n: i32, w: i32) -> WorldWriter {
+    let (mut writer, _residency) = world_of([n, w, 1], AIR).into_writer();
     for x in 0..i64::from(n) {
         for y in 0..i64::from(w) {
             fill(
-                &world,
+                &mut writer,
                 [x * 64 + 16, y * 64 + 16, 16],
                 [x * 64 + 48, y * 64 + 48, 48],
                 ROCK,
             );
         }
     }
-    fill(&world, [24, 28, 48], [34, 36, 50], ORE);
-    world
+    fill(&mut writer, [24, 28, 48], [34, 36, 50], ORE);
+    writer
 }
 
 /// A row of `n` chunks, a 32^3 rock cube in each and an ore patch on chunk 0's.
-fn rock_row(n: i32) -> World {
+fn rock_row(n: i32) -> WorldWriter {
     rock_slab(n, 1)
 }
 
@@ -1364,7 +1374,8 @@ fn held_roof(roof: bool) -> Option<(Q, Vec<(ChunkCoord, svet_world::layout::Chun
         light_radius: 1,
         ..Setup::at([160.0, 160.0, 40.0])
     };
-    let mut q = rig(world, &setup)?;
+    let (writer, _residency) = world.into_writer();
+    let mut q = rig(writer, &setup)?;
     q.resident = Some(|_| true);
     q.lod_radius = Some(8);
     q.full_radius = Some(8);

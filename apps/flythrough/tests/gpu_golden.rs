@@ -191,13 +191,13 @@ fn darker_pixels(shadowed: &[u8], plain: &[u8]) -> usize {
 }
 
 /// Fills voxels `[min, max)` with `material`.
-fn fill_voxels(world: &World, min: [i64; 3], max: [i64; 3], material: MaterialId) {
+fn fill_voxels(writer: &mut WorldWriter, min: [i64; 3], max: [i64; 3], material: MaterialId) {
     let op = EditOp::box_(
         Fixed3(min.map(|v| v * FIXED_ONE)),
         Fixed3(max.map(|v| v * FIXED_ONE)),
         Mode::Fill(material),
     );
-    world.apply(&op).expect("the occluder scene is resident");
+    writer.apply(&op).expect("the occluder scene is resident");
 }
 
 #[test]
@@ -205,13 +205,15 @@ fn headlamp_slab_casts_the_computed_shadow() {
     // Air over chunks [0, 2)^3, a rock wall at x [44, 46) and a slab at x [28, 30), y and z
     // [56, 68). Eye and lamp both sit inside the slab's y and z ranges, so the slab's near
     // face shadows an L-shaped band of the wall along the slab's left and top edges.
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [2, 2, 2]),
         &UniformSource(0),
         &cave_materials(),
-    );
-    fill_voxels(&world, [44, 0, 0], [46, 128, 128], ROCK);
-    fill_voxels(&world, [28, 56, 56], [30, 68, 68], ROCK);
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    fill_voxels(&mut writer, [44, 0, 0], [46, 128, 128], ROCK);
+    fill_voxels(&mut writer, [28, 56, 56], [30, 68, 68], ROCK);
     let camera = Camera {
         position: [8.5, 64.5, 64.5].into(),
         yaw: 0.0,
@@ -271,16 +273,18 @@ fn glass_table() -> (MaterialTable, MaterialId) {
 /// The translucent scene: air over chunks `[0, 2)^3`, the rock wall at x `[44, 46)` and a
 /// glass slab at x `[36, 38)`, y and z `[56, 72)`, seen from `(8.5, 64.5, 64.5)` along +x
 /// under the headlamp. `with_glass` false leaves the slab out.
-fn translucent_scene(with_glass: bool) -> World {
+fn translucent_scene(with_glass: bool) -> std::sync::Arc<World> {
     let (table, glass) = glass_table();
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [2, 2, 2]),
         &UniformSource(0),
         &table,
-    );
-    fill_voxels(&world, [44, 0, 0], [46, 128, 128], ROCK);
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    fill_voxels(&mut writer, [44, 0, 0], [46, 128, 128], ROCK);
     if with_glass {
-        fill_voxels(&world, [36, 56, 56], [38, 72, 72], glass);
+        fill_voxels(&mut writer, [36, 56, 56], [38, 72, 72], glass);
     }
     world
 }
@@ -832,13 +836,14 @@ fn dark_cave_table(lit: bool) -> MaterialTable {
 
 /// The golden scene with its carve under `table`, its veins drawing the three ore kinds when
 /// `table` holds the kinds' rows (the fly-through's default, `--ore-kinds three`).
-fn carved_world_under(table: &MaterialTable) -> World {
+fn carved_world_under(table: &MaterialTable) -> WorldWriter {
     let kinds = flythrough::cave::OreKinds::three(table).unwrap_or(flythrough::cave::OreKinds::ONE);
     let source = scene_source().with_ore_kinds(kinds);
-    let world = World::generate(source.extent, &source, table);
-    let r = world.apply(&scene_carve(&world)).unwrap();
+    let (mut writer, _residency) = World::generate(source.extent, &source, table).into_writer();
+    let carve = scene_carve(writer.world());
+    let r = writer.apply(&carve).unwrap();
     assert!(!r.changed_from.is_empty(), "the carve removes rock");
-    world
+    writer
 }
 
 /// A pose in the golden scene facing an ore vein: voxel (264, 120, 376), 15 degrees of yaw
@@ -858,7 +863,7 @@ const SETTLE_FRAMES: u32 = 32;
 
 /// The carved scene's rig under `table`, the lamp off, after [`SETTLE_FRAMES`] frames from
 /// [`vein_camera`] with history; `None` without a software adapter.
-fn settled_dark_cave(table: &MaterialTable) -> Option<(World, LookRig)> {
+fn settled_dark_cave(table: &MaterialTable) -> Option<(WorldWriter, LookRig)> {
     settled_dark_cave_at(table, svet_render::settings::LightingResolution::Full)
 }
 
@@ -869,8 +874,9 @@ const DARK_CAVE_BAKE: (i32, u32) = (1, 64);
 fn settled_dark_cave_at(
     table: &MaterialTable,
     resolution: svet_render::settings::LightingResolution,
-) -> Option<(World, LookRig)> {
-    let world = carved_world_under(table);
+) -> Option<(WorldWriter, LookRig)> {
+    let writer = carved_world_under(table);
+    let world = std::sync::Arc::clone(writer.world());
     let mut rig = LookRig::new(&world, None)?;
     rig.frame.set_resolution(resolution);
     rig.frame.set_lighting(svet_render::settings::Lighting {
@@ -893,7 +899,7 @@ fn settled_dark_cave_at(
         rig.frame
             .render_once(&rig.gpu, &vein_camera(), &LightSettings::default());
     }
-    Some((world, rig))
+    Some((writer, rig))
 }
 
 /// The pixel rectangle (`col0, row0, col1, row1`) the voxels `min ..= max` dilated by one
@@ -967,7 +973,7 @@ fn octa16_decode(u: u16, v: u16) -> [f32; 3] {
     reason = "the carve, the rig and the pre-carve frame"
 )]
 fn carve_reading(
-    world: &World,
+    writer: &mut WorldWriter,
     rig: &mut LookRig,
     carve: &EditOp,
     before: &[u8],
@@ -975,9 +981,10 @@ fn carve_reading(
     info: &[[u16; 4]],
     table: &MaterialTable,
 ) -> CarveReading {
-    let r = world.apply(carve).expect("the carve applies");
+    let r = writer.apply(carve).expect("the carve applies");
     let aabb = r.aabb.expect("the carve removes rock");
-    rig.gpu.sync_now(world, &rig.device, &rig.queue).unwrap();
+    let world = std::sync::Arc::clone(writer.world());
+    rig.gpu.sync_now(&world, &rig.device, &rig.queue).unwrap();
     rig.frame.invalidate(aabb.0.0, aabb.1.0);
     let camera = vein_camera();
     rig.frame
@@ -1050,7 +1057,7 @@ fn carve_reading(
 /// 16 pixels from the box's projection change by more than 8/255.
 #[test]
 fn dark_cave_golden_is_lit_by_its_ore_alone() {
-    let Some((world, mut rig)) = settled_dark_cave(&dark_cave_table(true)) else {
+    let Some((mut writer, mut rig)) = settled_dark_cave(&dark_cave_table(true)) else {
         return;
     };
     let before = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
@@ -1112,7 +1119,7 @@ fn dark_cave_golden_is_lit_by_its_ore_alone() {
         Mode::Carve,
     );
     let table = dark_cave_table(true);
-    let reading = carve_reading(&world, &mut rig, &carve, &before, &pos, &info, &table);
+    let reading = carve_reading(&mut writer, &mut rig, &carve, &before, &pos, &info, &table);
     println!(
         "carve: {} hit pixels in the dilated box, {} not at age 0; {} pixels whose non-emissive pre-carve voxel was carved, {} within 2/255 of before; far: {} of {} over 8/255",
         reading.in_box,
@@ -1153,21 +1160,23 @@ fn the_dark_cave_is_black_with_the_ore_dark() {
 
 /// The slab scene of `headlamp_slab_casts_the_computed_shadow`, with a one-voxel hole through
 /// the slab along x at `(y, z)` when given.
-fn slab_world(hole: Option<[i64; 2]>) -> World {
-    let world = World::generate(
+fn slab_world(hole: Option<[i64; 2]>) -> std::sync::Arc<World> {
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [2, 2, 2]),
         &UniformSource(0),
         &cave_materials(),
-    );
-    fill_voxels(&world, [44, 0, 0], [46, 128, 128], ROCK);
-    fill_voxels(&world, [28, 56, 56], [30, 68, 68], ROCK);
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    fill_voxels(&mut writer, [44, 0, 0], [46, 128, 128], ROCK);
+    fill_voxels(&mut writer, [28, 56, 56], [30, 68, 68], ROCK);
     if let Some([y, z]) = hole {
         let op = EditOp::box_(
             Fixed3([28 * FIXED_ONE, y * FIXED_ONE, z * FIXED_ONE]),
             Fixed3([30 * FIXED_ONE, (y + 1) * FIXED_ONE, (z + 1) * FIXED_ONE]),
             Mode::Carve,
         );
-        world.apply(&op).expect("the slab is resident");
+        writer.apply(&op).expect("the slab is resident");
     }
     world
 }

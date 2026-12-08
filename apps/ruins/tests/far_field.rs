@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use ruins::canyon::{RISER, Z_HIGH, Z_LOW, region_of};
+use ruins::canyon::{RISER, region_of};
 use ruins::{MAX_HEIGHT, RuinsSource, Site};
 use svet_world::{
     AIR, BRICK_EDGE, ChunkCoord, ChunkExtent, MaterialId, WorldSource, decorate::Halo,
@@ -105,16 +105,17 @@ impl Grid {
     fn of_clips(full: ChunkExtent, level: u8, clips: &[(ClipCoord, ClipChunk)]) -> Self {
         let mut grid = Self::new(full, level);
         let per = 64 >> level;
-        let base = full.min.0.map(|v| v as usize * per);
+        // Signed, so a box under z = 0 (the carved basin's floor) offsets as any other.
+        let base = full.min.0.map(|v| i64::from(v) * per as i64);
         for (at, clip) in clips {
-            let o = at.chunk.0.map(|v| v as usize * 64);
+            let o = at.chunk.0.map(|v| i64::from(v) * 64);
             for z in 0..64 {
                 for y in 0..64 {
                     for x in 0..64 {
                         let c = [x, y, z];
-                        let g = [0, 1, 2].map(|k| (o[k] + c[k]).wrapping_sub(base[k]));
+                        let g = [0, 1, 2].map(|k| (o[k] + c[k] as i64 - base[k]) as usize);
                         if (0..3).all(|k| g[k] < grid.dim[k]) {
-                            grid.set(g, clip.cell(c.map(|v| v as i32)));
+                            grid.set(g, clip.cell(c));
                         }
                     }
                 }
@@ -178,10 +179,10 @@ impl Grid {
     }
 }
 
-/// The gate box in level-1 clip chunks: x `[9, 13)`, y `[8, 12)`, z `[4, 6)`, voxels x
-/// `[1152, 1664)`, y `[1024, 1536)`, z `[512, 768)`. At seed 1 it holds the first lake's
-/// surface (level 540), its terraced shores and two blocks of the region's ruins.
-const GATE: ([i32; 3], [i32; 3]) = ([9, 8, 4], [13, 12, 6]);
+/// The gate box in level-1 clip chunks on a basin of 512 cells (1 km a side): x `[9, 13)`, y
+/// `[8, 12)`, z `[-5, -3)`, voxels x `[1152, 1664)`, y `[1024, 1536)`, z `[-640, -384)`: the
+/// first lake on the basin's floor, its walls and the structures beside it.
+const GATE: ([i32; 3], [i32; 3]) = ([9, 8, -5], [13, 12, -3]);
 
 /// One slab's or the whole grid's counts.
 #[derive(Debug, Default)]
@@ -205,8 +206,9 @@ struct Held {
     ruin_voxels: usize,
 }
 
-/// The 4-neighbour column pairs of the box from `vmin`, `vdim` voxels, whose grounds differ by
-/// a riser or more.
+/// The 4-neighbour column pairs of the box from `vmin`, `vdim` voxels whose grounds lie on
+/// different 3 m bands (`ground / RISER` differs), the columns a wall or a slope crosses a
+/// crosses a multiple.
 fn riser_pairs(source: &RuinsSource, site: &Site, vmin: [i32; 3], vdim: [i32; 3]) -> usize {
     let mut n = 0;
     let rows: Vec<i32> = (0..vdim[1]).collect();
@@ -221,7 +223,7 @@ fn riser_pairs(source: &RuinsSource, site: &Site, vmin: [i32; 3], vdim: [i32; 3]
         for x in 0..w - 1 {
             let g = ground[x + w * y];
             for q in [ground[x + 1 + w * y], ground[x + w * (y + 1)]] {
-                n += usize::from((q - g).abs() >= RISER);
+                n += usize::from(q.div_euclid(RISER) != g.div_euclid(RISER));
             }
         }
     }
@@ -260,32 +262,44 @@ fn in_margin(site: &Site, x: i32, y: i32) -> bool {
 /// The bar over [`GATE`] at seed 1: at level 1, every cell where the coarse path's occupancy
 /// and the `Half` downsample's differ lies within one cell (26-neighbourhood) of a solid-air
 /// change of the downsample, except a cell whose test column lies in a structure's flattened
-/// margin ([`in_margin`]: the 2-voxel trench between a higher terrace and a wall, a sub-cell
+/// margin ([`in_margin`]: the 2-voxel trench between a higher ground and a wall, a sub-cell
 /// gap the downsample closes and the centre sample opens), which is counted and printed as
 /// exempt. At levels 1 to 3 every coarse cell is the point sample of its test voxel
 /// `lo + e / 2 - 1`. Prints, per level, the differing, far, exempt and exposed cells and the
 /// share of exposed cells whose material differs; the box must hold the lake's surface, a
-/// riser and ruin voxels.
+/// wall and ruin voxels.
 #[test]
 fn coarse_cells_sit_within_a_cell_of_the_downsample() {
-    let source = RuinsSource::standalone(1);
+    let mut source = RuinsSource::standalone(1);
+    source.canyon.cells = 512;
     let (lo, hi) = GATE;
     let full = ChunkExtent::new(lo.map(|v| v * 2), hi.map(|v| v * 2));
     let coords = full.coords();
-    assert_eq!(coords.len(), 256);
-    let generated: Vec<(Chunk, ChunkMips)> = par_map(&coords, |&c| {
+    assert_eq!(
+        coords.len(),
+        [0, 1, 2]
+            .map(|k| 2 * (hi[k] - lo[k]))
+            .iter()
+            .product::<i32>() as usize
+    );
+    // Generated one chunk wider on every side, so a judged cell on the box's face sees its
+    // whole 26-neighbourhood of the downsample.
+    let grown = ChunkExtent::new(full.min.0.map(|v| v - 1), full.max.0.map(|v| v + 1));
+    let grown_coords = grown.coords();
+    let generated: Vec<(Chunk, ChunkMips)> = par_map(&grown_coords, |&c| {
         let mut chunk = Chunk::default();
         source.chunk(c, &mut chunk);
         let mips = ChunkMips::build_with(&chunk, MipRule::Half);
         (chunk, mips)
     });
-    let (chunks, mips): (HashMap<_, _>, HashMap<_, _>) = coords
+    let (chunks, mips): (HashMap<_, _>, HashMap<_, _>) = grown_coords
         .iter()
         .zip(generated)
         .map(|(&c, (chunk, m))| ((c, chunk), (c, m)))
         .unzip();
     let vmin = full.min.0.map(|v| v * 64);
     let vdim = [0, 1, 2].map(|k| (full.max.0[k] - full.min.0[k]) * 64);
+    let gmin = grown.min.0.map(|v| v * 64);
 
     // The witnesses: a riser between 4-neighbour columns, ruin voxels, the lake's surface.
     let mut held = Held::default();
@@ -301,8 +315,8 @@ fn coarse_cells_sit_within_a_cell_of_the_downsample() {
     let water = source.rows.water;
 
     for level in 1..=3u8 {
-        let lo_clip = full.min.0.map(|v| v >> level);
-        let hi_clip = full.max.0.map(|v| ((v - 1) >> level) + 1);
+        let lo_clip = grown.min.0.map(|v| v >> level);
+        let hi_clip = grown.max.0.map(|v| ((v - 1) >> level) + 1);
         let ats: Vec<ClipCoord> = ChunkExtent::new(lo_clip, hi_clip)
             .coords()
             .into_iter()
@@ -313,20 +327,22 @@ fn coarse_cells_sit_within_a_cell_of_the_downsample() {
             .copied()
             .zip(par_map(&ats, |&at| coarse(&source, at)))
             .collect();
-        let got = Grid::of_clips(full, level, &clips);
-        let want = Grid::of_mips(full, level, &mips);
+        let got = Grid::of_clips(grown, level, &clips);
+        let want = Grid::of_mips(grown, level, &mips);
         let e = 1i32 << level;
+        // The judged cells: the grown grid less its one-chunk margin of `m` cells.
+        let m = 64usize >> level;
         let [dx, dy, dz] = want.dim;
-        let zs: Vec<usize> = (0..dz).collect();
+        let zs: Vec<usize> = (m..dz - m).collect();
         let slabs = par_map(&zs, |&z| {
             let mut t = Tally::default();
-            for y in 0..dy {
-                for x in 0..dx {
+            for y in m..dy - m {
+                for x in m..dx - m {
                     let c = [x, y, z];
                     let (g, w) = (got.get(c), want.get(c));
                     if (g == AIR) != (w == AIR) {
                         t.differ += 1;
-                        let tc = [0, 1].map(|k| vmin[k] + c[k] as i32 * e + e / 2 - 1);
+                        let tc = [0, 1].map(|k| gmin[k] + c[k] as i32 * e + e / 2 - 1);
                         if !want.changes_near(c) && in_margin(&site, tc[0], tc[1]) {
                             t.exempt += 1;
                         } else if !want.changes_near(c) {
@@ -343,7 +359,7 @@ fn coarse_cells_sit_within_a_cell_of_the_downsample() {
                     }
                     // The point sample: the coarse cell is solid exactly when the voxel at
                     // its test voxel `lo + e / 2 - 1` is.
-                    let p = [0, 1, 2].map(|k| vmin[k] + c[k] as i32 * e + e / 2 - 1);
+                    let p = [0, 1, 2].map(|k| gmin[k] + c[k] as i32 * e + e / 2 - 1);
                     t.point_fail += usize::from((g == AIR) != (voxel(&chunks, p) == AIR));
                 }
             }
@@ -379,7 +395,7 @@ fn coarse_cells_sit_within_a_cell_of_the_downsample() {
              than a cell from the downsample's surface and not exempt, {exempt} exempt (a \
              structure's flattened margin); {exposed_differ} of {exposed} exposed \
              cells differ in material ({:.2} %); {point_fail} point-sample failures",
-            dx * dy * dz,
+            (dx - 2 * m) * (dy - 2 * m) * (dz - 2 * m),
             100.0 * exposed_differ as f64 / exposed.max(1) as f64,
         );
         assert_eq!(
@@ -421,7 +437,9 @@ impl<S: WorldSource> WorldSource for Default27<'_, S> {
 /// that material. The structures of rings 0 to 3 stand within [`MAX_HEIGHT`].
 #[test]
 fn the_coarse_halo_is_the_coarse_path() {
-    let source = RuinsSource::standalone(1);
+    let mut source = RuinsSource::standalone(1);
+    source.canyon.cells = 512;
+    let (z_low, z_high) = source.canyon.z_range();
     for ry in -3..=3 {
         for rx in -3..=3 {
             for s in &source.canyon.site([rx, ry]).structures {
@@ -434,8 +452,8 @@ fn the_coarse_halo_is_the_coarse_path() {
     for level in 1..=3u8 {
         let span = 64 << level;
         let [x, y] = lake.center.map(|v| v.div_euclid(span));
-        let z0 = (Z_LOW - 2 * span).div_euclid(span);
-        let z1 = (Z_HIGH + MAX_HEIGHT + span).div_euclid(span);
+        let z0 = (z_low - 2 * span).div_euclid(span);
+        let z1 = (z_high + MAX_HEIGHT + span).div_euclid(span);
         ats.extend((z0..=z1).map(|z| ClipCoord::new(level, [x, y, z])));
     }
     let results = par_map(&ats, |&at| {

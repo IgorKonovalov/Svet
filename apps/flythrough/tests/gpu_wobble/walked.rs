@@ -20,14 +20,14 @@ const MAP_CELL: f32 = 2.0;
 
 /// The map cell that decides the horizon at `p` on a face of normal `n` toward the key light
 /// `l`, as a distance bin: the point lifted by `SEED_LIFT` along the face's normal, "own cell"
-/// where its own column tops it, else the cell of the steepest elevation over the lifted point
+/// where its own column tops it and the face looks up, else the cell of the steepest elevation over the lifted point
 /// walked in half-cell steps along the sun's azimuth to 512 voxels, binned by its distance;
 /// "none above" where no cell rises over the point.
 fn decider(cols: &Columns, p: [f32; 3], n: [f32; 3], l: [f32; 3]) -> &'static str {
     let q = [0, 1, 2].map(|k| p[k] + n[k] * support::cover::SEED_LIFT);
     let cell = |x: f32, y: f32| [(x / MAP_CELL).floor() as i32, (y / MAP_CELL).floor() as i32];
     let own = cols.cell_height(cell(q[0], q[1]));
-    if own < 1.0e38 && own > q[2] {
+    if n[2] > 0.5 && own < 1.0e38 && own > q[2] {
         return "own cell";
     }
     let flat = (l[0] * l[0] + l[1] * l[1]).sqrt().max(1.0e-6);
@@ -100,12 +100,13 @@ pub(super) fn read(i: &Input<'_>) -> String {
     let lit_px: usize = px_of.iter().sum();
 
     out.push_str(&format!(
-        "  march ({} key-lit faces, {lit_px} px): breaks (march 1, reference under 0.5, centre ray blocked) faces / px / share of key-lit px; ramp faces; new dark (march under 0.5, exact 1, reference 0.5 or more) faces / px\n",
+        "  march ({} key-lit faces, {lit_px} px): breaks (march 1, reference under 0.5, centre ray blocked) faces / px / share of key-lit px; ramp faces; new dark (march under 0.5, exact 1, reference 0.5 or more) faces / px; dark where lit (march under 0.5, reference 0.5 or more) faces / px\n",
         i.rows.len()
     ));
     let mut breaks_march = std::collections::HashSet::new();
     {
         let (mut bf, mut bp, mut ramp, mut df, mut dp) = (0, 0, 0, 0, 0);
+        let (mut lf, mut lp) = (0, 0);
         for (k, r) in i.rows.iter().enumerate() {
             let v = r.horizon;
             if v >= 1.0 && r.reference < 0.5 && r.disc <= 0.0 {
@@ -114,13 +115,17 @@ pub(super) fn read(i: &Input<'_>) -> String {
                 breaks_march.insert(k);
             }
             ramp += usize::from(v > 0.0 && v < 1.0);
+            if v < 0.5 && r.reference >= 0.5 {
+                lf += 1;
+                lp += px_of[k];
+            }
             if v < 0.5 && r.exact >= 1.0 && r.reference >= 0.5 {
                 df += 1;
                 dp += px_of[k];
             }
         }
         out.push_str(&format!(
-            "    march              breaks {bf} / {bp} / {:.2} %; ramp {ramp}; new dark {df} / {dp}\n",
+            "    march              breaks {bf} / {bp} / {:.2} %; ramp {ramp}; new dark {df} / {dp}; dark where lit {lf} / {lp}\n",
             100.0 * bp as f64 / lit_px.max(1) as f64
         ));
     }

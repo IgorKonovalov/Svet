@@ -1087,16 +1087,18 @@ fn frozen_share_readings(args: &Args) {
 
 /// Air over chunks `[0, 2)^3`, a rock block at x, y in `[40, 64)`, z in `[40, 64)`, and an ore
 /// plate over it at z `[80, 84)`: the block's corner faces the camera, its faces lit from above.
-fn ore_box() -> (svet_world::World, Camera) {
+fn ore_box() -> (std::sync::Arc<svet_world::World>, Camera) {
     use svet_world::*;
     let table = flythrough::with_emissive_ore(&flythrough::cave_materials());
-    let world = World::generate(
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [2, 2, 2]),
         &UniformSource(AIR),
         &table,
-    );
-    let fill = |min: [i64; 3], max: [i64; 3], m| {
-        world
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let mut fill = |min: [i64; 3], max: [i64; 3], m| {
+        writer
             .apply(&EditOp::box_(
                 Fixed3(min.map(|v| v * FIXED_ONE)),
                 Fixed3(max.map(|v| v * FIXED_ONE)),

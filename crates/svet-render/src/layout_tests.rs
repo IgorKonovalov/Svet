@@ -54,7 +54,8 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             ceiling_ms,
             line_px,
             guide_px,
-            pick
+            pick,
+            origin
         }),
         (_, "Params") => frame_params(),
         (_, "View") => mirror!(crate::camera::View {
@@ -134,7 +135,9 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             sky_scale,
             prev_key_e,
             prev_sky_scale,
-            key_history
+            key_history,
+            haze,
+            mist
         }),
         (_, "Edits") => mirror!(EditsUniform { count, held, boxes }),
         (_, "LightChange") => mirror!(LightChangeUniform {
@@ -204,7 +207,9 @@ fn exposure_mirror(name: &str) -> Mirror {
             hi_tail,
             hi_white,
             lift,
-            hi_pull
+            hi_pull,
+            ev_strength,
+            pivot_sky
         }),
     }
 }

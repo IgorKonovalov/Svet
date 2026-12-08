@@ -79,8 +79,9 @@ fn every_message_tag_round_trips() {
 
 #[test]
 fn one_tick_applies_submitted_ops_in_order_and_the_shared_client_sees_them() {
-    let world = Arc::new(solid3_world());
-    let mut server = Server::new(world.clone(), Box::new(NoLogic), 0);
+    let (writer, _) = solid3_world().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut server = Server::new(writer, Box::new(NoLogic), 0);
     let (near, far) = mem_pair();
     assert_eq!(server.attach(far), 0);
     let mut client = Client::shared(world, near);
@@ -159,8 +160,7 @@ fn one_tick_applies_submitted_ops_in_order_and_the_shared_client_sees_them() {
 
 #[test]
 fn submissions_from_two_threads_are_logged_once_each_in_seq_order() {
-    let world = Arc::new(solid3_world());
-    let mut server = Server::new(world, Box::new(NoLogic), 0);
+    let mut server = Server::new(solid3_world().into_writer().0, Box::new(NoLogic), 0);
     let carves = seeded_carves(0xC0FFEE, 200);
     let (left, right) = carves.split_at(100);
     let mut submitted: Vec<(u32, EditOp)> = std::thread::scope(|s| {
@@ -207,9 +207,10 @@ fn submissions_from_two_threads_are_logged_once_each_in_seq_order() {
     want.sort_by_key(|op| format!("{op:?}"));
     assert_eq!(all, want);
 
-    let fresh = solid3_world();
+    let (mut fresh_writer, _residency) = solid3_world().into_writer();
+    let fresh = std::sync::Arc::clone(fresh_writer.world());
     for (_, op) in &logged {
-        fresh.apply(op).unwrap();
+        fresh_writer.apply(op).unwrap();
     }
     assert_eq!(fresh.voxel_hash(), server.world().voxel_hash());
     assert_ne!(fresh.voxel_hash(), solid3_world().voxel_hash());

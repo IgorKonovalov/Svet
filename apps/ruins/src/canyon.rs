@@ -1,15 +1,16 @@
-//! The canyon: a heightfield of value-noise octaves, carved by a winding channel where a
-//! low-frequency noise crosses zero, terraced into cliffs, with a lake at some regions' sites.
-//! Every value is an integer function of the seed and the voxel coordinate, so chunks
-//! generate in any order on any thread with identical bytes.
+//! The canyon: a basin eroded once from the seed and sampled by its columns, with a lake at
+//! some regions' sites. Every value is an integer function of the seed and the voxel
+//! coordinate, so chunks generate in any order on any thread with identical bytes.
 //!
-//! A column's raw height is `BASE_Z + (sum A_k n_k) >> SHIFT - carve`, `n_k` the value noise
-//! of the octaves in [`OCTAVES`], `carve` the channel's depth there ([`Canyon::channel`]).
-//! Inside a lake's disc the raw height is pulled down to the lake's bowl (under the level
-//! out to half the radius, over it beyond), and in the berm
-//! ring around it raised to the lake's level, so the water is held on every side. The ground
-//! is the raw height floored to a multiple of [`RISER`]: two neighbouring columns differ by 0
-//! or by at least one riser, and a steep slope reads as a cliff of stacked risers.
+//! A [`terrain::Basin`] of [`CARVED_CELL`]-voxel cells centred on the first lake site is eroded
+//! once from the seed (ADR-0110). A column's raw height is the bilinear read at the column
+//! warped by up to [`WARP`] voxels, plus two fine octaves; over the square's last sixteenth it
+//! blends into the plain plateau ([`BASE_Z`] plus the octaves of [`terrain::CANYON_ROTATED`]),
+//! which answers alone beyond. Inside a lake's disc the raw height is pulled down to the
+//! lake's bowl (under the level out to half the radius, over it beyond), and in the berm ring
+//! around it raised to the lake's level, so the water is held on every side. The ground is that
+//! height; stone within [`ROCK_SKIN`] of the lowest ground its 64-voxel tile can reach takes
+//! the row of its bed (the basin's per-seed [`terrain::Beds`]), deeper stone stays `stone`.
 //!
 //! The lakes are sites on a lattice of [`REGION`]-voxel regions (ADR-0091's pattern for
 //! non-local decisions): a region's site, its kind, centre and radius are a hash of the seed
@@ -19,24 +20,14 @@
 
 use svet_world::hash::{ValueNoise, hash3};
 use svet_world::{AIR, CHUNK_EDGE, MaterialId, MaterialTable};
+use terrain::fbm::Octave;
+use terrain::{Basin, BasinSpec, CANYON, CANYON_ROTATED, Warp, fbm2};
 
 /// The raw surface's mean height in voxels.
 pub const BASE_Z: i32 = 600;
-/// The terrain octaves' cell sizes, as powers of two: 2048, 512, 128 and 32 voxels.
-const OCTAVES: [u32; 4] = [11, 9, 7, 5];
-/// The octaves' amplitudes before the shift.
-const AMPLITUDE: [i64; 4] = [180, 80, 30, 10];
 const SHIFT: u32 = 15;
-/// The terrace step: the ground is a multiple of it, so every riser is at least this tall
-/// (3 m).
+/// A lake's level is a multiple of this (3 m), and a structure's ground steps by it.
 pub const RISER: i32 = 30;
-/// The channel noise's cell, as a power of two (2048 voxels); a second octave of a quarter of
-/// its amplitude at a quarter of its cell bends it.
-const CHANNEL_CELL: u32 = 11;
-/// The channel is where the channel noise's magnitude is under this, in noise units.
-const CHANNEL_HALF_WIDTH: i64 = 3000;
-/// The channel's depth at its floor, in voxels (25 m).
-pub const CANYON_DEPTH: i64 = 250;
 /// The site lattice's region edge in voxels (256 m); a multiple of the chunk edge.
 pub const REGION: i32 = 2560;
 /// A region holds a lake when its site hash's low byte is under this (of 256).
@@ -63,42 +54,71 @@ const SITE_SALT: u64 = 0x5172_0000_0000_0000;
 const TERRAIN_SALT: u64 = 0x7E44_0000_0000_0000;
 /// The shore noise's salt.
 const SHORE_SALT: u64 = 0x5409_0000_0000_0000;
-/// The channel noise's salt.
-const CHANNEL_SALT: u64 = 0xCA40_0000_0000_0000;
 
-/// The lowest raw height any column reaches: every octave at its minimum, the channel's full
-/// depth and a lake's bowl under it. The preview's grey scale starts here.
-pub const Z_LOW: i32 = BASE_Z
-    - (((AMPLITUDE[0] + AMPLITUDE[1] + AMPLITUDE[2] + AMPLITUDE[3]) * 32768) >> SHIFT) as i32
-    - CANYON_DEPTH as i32
-    - LAKE_DEPTH as i32
-    - RISER;
-/// The highest raw height any column reaches. The preview's grey scale ends here.
-pub const Z_HIGH: i32 = BASE_Z
-    + (((AMPLITUDE[0] + AMPLITUDE[1] + AMPLITUDE[2] + AMPLITUDE[3]) * 32768) >> SHIFT) as i32;
-
-/// The 16 rim directions a lake's level is sampled along, times 1024.
-const RIM: [[i64; 2]; 16] = [
-    [1024, 0],
-    [946, 392],
-    [724, 724],
-    [392, 946],
-    [0, 1024],
-    [-392, 946],
-    [-724, 724],
-    [-946, 392],
-    [-1024, 0],
-    [-946, -392],
-    [-724, -724],
-    [-392, -946],
-    [0, -1024],
-    [392, -946],
-    [724, -724],
-    [946, -392],
+/// The basin's cell edge, voxels (2 m).
+pub const CARVED_CELL: i32 = 20;
+/// The basin's trunk floor under [`BASE_Z`], voxels (120 m).
+pub const CARVED_DEPTH: i32 = 1200;
+/// The most a column's sample moves either way, voxels.
+pub const WARP: i32 = 50;
+/// The warp's noise cell (256 voxels).
+const WARP_CELL: u32 = 8;
+/// The fine octaves over the basin, at the canyon's shift.
+const FINE: [Octave; 2] = [
+    Octave {
+        cell_log2: 7,
+        amplitude: 6,
+        rotated: true,
+    },
+    Octave {
+        cell_log2: 5,
+        amplitude: 3,
+        rotated: true,
+    },
 ];
+/// The fine octaves' largest excursion either way, voxels.
+pub const FINE_AMP: i32 = 9;
+/// A column is sand where the four cells it reads span at most this, voxels.
+const SAND_SPAN: i32 = 6;
+/// A column's beds are not sharpened where the four cells it reads span at most
+/// this (the plateau and the floors, soft slopes), voxels.
+const FLAT_SPAN: i32 = 30;
+/// They are sharpened in full where the span is at least this (a hard bed's wall), and in
+/// proportion between.
+const STEEP_SPAN: i32 = 60;
+/// The stone under the surface that shows its bed's row, voxels.
+pub const ROCK_SKIN: i32 = 48;
+/// The rock rows a bed may show ([`Rows::rock`]).
+pub const ROCK_ROWS: usize = 6;
+/// The fine octaves' salt.
+const FINE_SALT: u64 = 0xF14E_0000_0000_0000;
+/// The warp's salt.
+const WARP_SALT: u64 = 0x3A40_0000_0000_0000;
+
+/// The octaves' largest excursion either way, voxels.
+const RELIEF: i32 =
+    (((CANYON[0].amplitude + CANYON[1].amplitude + CANYON[2].amplitude + CANYON[3].amplitude)
+        * 32768)
+        >> SHIFT) as i32;
+/// A quarter of the 16 rim directions a lake's level is sampled along, times 1024; the rest
+/// are these turned by 90, 180 and 270 degrees.
+const RIM: [[i64; 2]; 4] = [[1024, 0], [946, 392], [724, 724], [392, 946]];
 
 /// The names of the demo's rows, in the order of its material file.
-pub const ROW_NAMES: [&str; 6] = ["stone", "sand", "moss", "stain", "foliage", "water"];
+pub const ROW_NAMES: [&str; 12] = [
+    "stone",
+    "sand",
+    "moss",
+    "stain",
+    "foliage",
+    "water",
+    "rock-red",
+    "rock-orange",
+    "rock-buff",
+    "rock-cream",
+    "rock-maroon",
+    "rock-tan",
+];
 
 /// The ids of the demo's rows in a scene's table, found by name, so a scene may put its own
 /// rows first.
@@ -110,6 +130,8 @@ pub struct Rows {
     pub stain: MaterialId,
     pub foliage: MaterialId,
     pub water: MaterialId,
+    /// The beds' rows, [`ROW_NAMES`]'s last [`ROCK_ROWS`].
+    pub rock: [MaterialId; ROCK_ROWS],
 }
 
 impl Rows {
@@ -130,7 +152,19 @@ impl Rows {
             stain: id("stain")?,
             foliage: id("foliage")?,
             water: id("water")?,
+            rock: {
+                let mut rock = [AIR; ROCK_ROWS];
+                for (r, name) in rock.iter_mut().zip(&ROW_NAMES[6..]) {
+                    *r = id(name)?;
+                }
+                rock
+            },
         })
+    }
+
+    /// Whether `m` is rock: `stone` or a bed's row.
+    pub fn is_rock(&self, m: MaterialId) -> bool {
+        m == self.stone || self.rock.contains(&m)
     }
 }
 
@@ -178,11 +212,16 @@ impl Column {
     /// except that the top solid cell (the ground's top voxel in `[zt, zt + e)`) takes the
     /// ground's top voxel's, so a sandy floor reads sand at every level.
     pub fn coarse(&self, zl: i32, e: i32, rows: &Rows) -> MaterialId {
+        self.material(self.coarse_z(zl, e), rows)
+    }
+
+    /// The voxel [`Column::coarse`] reads for the cell of `e` voxels from `zl`.
+    pub fn coarse_z(&self, zl: i32, e: i32) -> i32 {
         let zt = zl + e / 2 - 1;
         if zt <= self.ground && self.ground < zt + e {
-            self.material(self.ground, rows)
+            self.ground
         } else {
-            self.material(zt, rows)
+            zt
         }
     }
 }
@@ -199,49 +238,219 @@ pub fn region_of(x: i32, y: i32) -> [i32; 2] {
 
 const _: () = assert!(REGION % CHUNK_EDGE == 0, "a chunk lies inside one region");
 
-/// The canyon of `seed`, unbounded.
+/// The thickest of `b`'s beds, voxels: the most a bed's sharpening lifts a height.
+fn thickest(b: &Basin) -> i32 {
+    b.beds()
+        .beds()
+        .iter()
+        .map(|bed| bed.thickness)
+        .max()
+        .unwrap_or(0)
+}
+
+thread_local! {
+    /// The last basin this thread read, by its seed and size, so a column skips the lock.
+    static BASIN: std::cell::Cell<Option<(u64, u32, &'static Basin)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// The canyon of `seed`, unbounded, on a basin of `cells` cells a side.
 #[derive(Clone, Copy, Debug)]
 pub struct Canyon {
     pub seed: u64,
+    pub cells: u32,
 }
 
 impl Canyon {
+    /// The demo's basin, 2,048 m a side.
+    pub const CELLS: u32 = 1024;
+
+    /// The canyon of `seed` on the demo's basin.
     pub fn new(seed: u64) -> Self {
-        Self { seed }
-    }
-
-    fn octaves(&self) -> [ValueNoise; 4] {
-        OCTAVES.map(|k| ValueNoise::new(self.seed ^ TERRAIN_SALT, k))
-    }
-
-    /// The channel's carve at column `(x, y)` in voxels, and whether the column lies on its
-    /// flat floor: the depth rises linearly from the channel's edge to [`CANYON_DEPTH`] at half
-    /// its half-width and stays there.
-    pub fn channel(&self, x: i32, y: i32) -> (i64, bool) {
-        let a = ValueNoise::new(self.seed ^ CHANNEL_SALT, CHANNEL_CELL);
-        let b = ValueNoise::new(self.seed ^ CHANNEL_SALT ^ 1, CHANNEL_CELL - 2);
-        let c = a.sample([x, y, 0]) + b.sample([x, y, 0]) / 4;
-        let t = CHANNEL_HALF_WIDTH - c.abs();
-        if t <= 0 {
-            return (0, false);
+        Self {
+            seed,
+            cells: Self::CELLS,
         }
-        let half = CHANNEL_HALF_WIDTH / 2;
-        (CANYON_DEPTH * t.min(half) / half, t >= half)
     }
 
-    /// The raw height of column `(x, y)` before the lakes and the terracing, and whether it
-    /// lies on the channel's floor.
+    /// The lowest and highest raw heights any column reaches: the basin's, the plain
+    /// plateau's and the fine octaves', a lake's bowl under them and a bed's lift over them.
+    pub fn z_range(&self) -> (i32, i32) {
+        let b = self.basin();
+        let (lo, hi) = b.extent();
+        (
+            lo.min(BASE_Z - RELIEF) - FINE_AMP - LAKE_DEPTH as i32 - RISER,
+            hi.max(BASE_Z + RELIEF) + FINE_AMP + thickest(b),
+        )
+    }
+
+    /// The basin the canyon samples, built on its first read and shared after.
+    pub fn basin(&self) -> &'static Basin {
+        if let Some((s, c, b)) = BASIN.get()
+            && s == self.seed
+            && c == self.cells
+        {
+            return b;
+        }
+        let b = terrain::basin::shared(&self.basin_spec(self.cells), ROCK_ROWS as u8);
+        BASIN.set(Some((self.seed, self.cells, b)));
+        b
+    }
+
+    /// The basin of `cells` a side centred on the first lake site's centre (or the origin).
+    pub fn basin_spec(&self, cells: u32) -> BasinSpec {
+        let center = (0..=16)
+            .find_map(|ring: i32| {
+                (-ring..=ring)
+                    .flat_map(|y| (-ring..=ring).map(move |x| [x, y]))
+                    .filter(|r| r[0].abs() == ring || r[1].abs() == ring)
+                    .find_map(|r| self.lake_site(r))
+            })
+            .map_or([0, 0], |(c, _)| c);
+        let half = (cells as i32 - 1) * CARVED_CELL / 2;
+        BasinSpec {
+            seed: self.seed,
+            cells: cells as usize,
+            cell: CARVED_CELL,
+            origin: [center[0] - half, center[1] - half],
+            base_z: BASE_Z,
+            plateau: &CANYON_ROTATED,
+            plateau_seed: self.seed ^ TERRAIN_SALT,
+            depth: CARVED_DEPTH,
+        }
+    }
+
+    /// The voxels over which a basin of `cells` blends into the plain plateau: the
+    /// square's last sixteenth (128 m at the demo's size).
+    fn blend(cells: u32) -> i32 {
+        cells as i32 * CARVED_CELL / 16
+    }
+
+    /// The raw height at `p` on `b` and whether the column is sand: the plain plateau
+    /// outside the square, the warped bilinear read plus the fine octaves inside, the two
+    /// blended over [`Canyon::blend`].
+    fn carved(&self, b: &Basin, p: [i32; 2]) -> (i64, bool) {
+        let w = b.weight(p, Self::blend(b.spec().cells as u32));
+        let plain = || i64::from(b.spec().plain(p));
+        if w == 0 {
+            return (plain(), false);
+        }
+        let (q, _) = Warp {
+            seed: self.seed ^ WARP_SALT,
+            cell_log2: WARP_CELL,
+            amount: WARP,
+        }
+        .warp2(p);
+        let (h, span) = b.sample(q);
+        let fine = fbm2(self.seed ^ FINE_SALT, &FINE, SHIFT, p).height >> 16;
+        let z = ((h >> 8) + fine) as i32;
+        // Sharpened only where the ground is steep: a hard bed held at its top over a flat
+        // plateau would read as one level lid.
+        let t = (span - FLAT_SPAN).clamp(0, STEEP_SPAN - FLAT_SPAN);
+        let inner = i64::from(z + (b.beds().sharpen(z) - z) * t / (STEEP_SPAN - FLAT_SPAN));
+        let raw = if w == 65536 {
+            inner
+        } else {
+            (inner * w + plain() * (65536 - w)) >> 16
+        };
+        (raw, span <= SAND_SPAN && w == 65536)
+    }
+
+    /// The lowest and highest ground and surface of any column in the voxel rectangle
+    /// `min..=max`: the basin's mips over the cells the rectangle's warped samples reach,
+    /// widened by the fine octaves and the plain plateau where it blends, and by the lakes of
+    /// the regions it meets.
+    pub fn band(&self, min: [i32; 2], max: [i32; 2]) -> (i32, i32) {
+        let (mut lo, mut hi) = self.dry_band(min, max);
+        let (r0, r1) = (region_of(min[0], min[1]), region_of(max[0], max[1]));
+        for ry in r0[1]..=r1[1] {
+            for rx in r0[0]..=r1[0] {
+                if let Some(l) = self.lake([rx, ry]) {
+                    let reach = l.radius + BERM;
+                    let meets = (0..2)
+                        .all(|k| min[k] <= l.center[k] + reach && max[k] >= l.center[k] - reach);
+                    if meets {
+                        lo = lo.min(l.level - LAKE_DEPTH as i32);
+                        hi = hi.max(l.level);
+                    }
+                }
+            }
+        }
+        (lo, hi)
+    }
+
+    /// [`Canyon::band`] before the lakes.
+    fn dry_band(&self, min: [i32; 2], max: [i32; 2]) -> (i32, i32) {
+        let b = self.basin();
+        let blend = Self::blend(b.spec().cells as u32);
+        let plain = (BASE_Z - RELIEF, BASE_Z + RELIEF);
+        let full = |p: [i32; 2]| b.weight(p, blend) == 65536;
+        let inner = [min, max, [min[0], max[1]], [max[0], min[1]]];
+        let far = (b.spec().cells as i32 - 1) * CARVED_CELL;
+        let o = b.spec().origin;
+        let outside = (0..2).any(|k| max[k] < o[k] || min[k] > o[k] + far);
+        if outside {
+            return plain;
+        }
+        let (blo, bhi) = b.range(min.map(|v| v - WARP), max.map(|v| v + WARP));
+        // The cliffs lift a height by under its bed's thickness.
+        let (mut lo, mut hi) = (blo - FINE_AMP, bhi + FINE_AMP + thickest(b));
+        // The weight falls monotonically toward the edge, so the rectangle stays at full
+        // weight when its corners do and the square's edge does not cross it.
+        if !inner.iter().all(|&p| full(p)) {
+            (lo, hi) = (lo.min(plain.0), hi.max(plain.1));
+        }
+        (lo, hi)
+    }
+
+    /// The lowest stone of the 64-voxel tiles over the voxel rectangle `min..=max` that shows
+    /// its bed's row: [`ROCK_SKIN`] under the lowest dry ground they can reach.
+    pub fn rock_floor(&self, min: [i32; 2], max: [i32; 2]) -> i32 {
+        let tile = |v: i32, up: bool| {
+            v.div_euclid(CHUNK_EDGE) * CHUNK_EDGE + i32::from(up) * (CHUNK_EDGE - 1)
+        };
+        self.dry_band(min.map(|v| tile(v, false)), max.map(|v| tile(v, true)))
+            .0
+            - ROCK_SKIN
+    }
+
+    /// The row voxel `z` of stone takes in a column whose [`Canyon::rock_floor`] is `floor`.
+    pub fn rock(&self, m: MaterialId, z: i32, floor: i32, rows: &Rows) -> MaterialId {
+        if m != rows.stone || z < floor {
+            return m;
+        }
+        rows.rock[usize::from(self.basin().beds().at(z).row)]
+    }
+
+    /// The raw height of column `(x, y)` before the lakes, and whether it is sand.
     pub fn raw(&self, x: i32, y: i32) -> (i64, bool) {
-        let n = self.octaves();
-        let sum: i64 = (0..4).map(|k| AMPLITUDE[k] * n[k].sample([x, y, 0])).sum();
-        let (carve, floor) = self.channel(x, y);
-        (i64::from(BASE_Z) + (sum >> SHIFT) - carve, floor)
+        self.carved(self.basin(), [x, y])
     }
 
     /// The lake of region `r`, if its site holds one: the centre jittered at least `MARGIN`
     /// from the region's edges, the radius in [`LAKE_RADIUS`], the level the lowest raw height
-    /// of 16 points on its rim, terraced.
+    /// of 16 points on its rim, floored to a multiple of [`RISER`].
     pub fn lake(&self, r: [i32; 2]) -> Option<Lake> {
+        let (center, radius) = self.lake_site(r)?;
+        let rim = RIM
+            .iter()
+            .flat_map(|&[a, b]| [[a, b], [-b, a], [-a, -b], [b, -a]])
+            .map(|d| {
+                let p = [0, 1].map(|k| center[k] + (d[k] * i64::from(radius) / 1024) as i32);
+                self.raw(p[0], p[1]).0
+            })
+            .min()
+            .unwrap_or(i64::from(BASE_Z));
+        Some(Lake {
+            center,
+            radius,
+            level: terrace(rim),
+        })
+    }
+
+    /// The centre and radius of region `r`'s lake, if its site holds one: a hash of the seed
+    /// and the region alone, so placing the basin needs no column.
+    fn lake_site(&self, r: [i32; 2]) -> Option<([i32; 2], i32)> {
         let h = hash3(self.seed ^ SITE_SALT, [r[0], r[1], 0]);
         if h & 0xff >= LAKE_SHARE {
             return None;
@@ -254,19 +463,7 @@ impl Canyon {
         ];
         let radius =
             LAKE_RADIUS[0] + ((h >> 40) % (LAKE_RADIUS[1] - LAKE_RADIUS[0] + 1) as u64) as i32;
-        let rim = RIM
-            .iter()
-            .map(|d| {
-                let p = [0, 1].map(|k| center[k] + (d[k] * i64::from(radius) / 1024) as i32);
-                self.raw(p[0], p[1]).0
-            })
-            .min()
-            .unwrap_or(i64::from(BASE_Z));
-        Some(Lake {
-            center,
-            radius,
-            level: terrace(rim),
-        })
+        Some((center, radius))
     }
 
     /// Column `(x, y)` under `lake`, the lake of its region ([`Canyon::lake`]).
@@ -290,7 +487,7 @@ impl Canyon {
                 raw = raw.max(lv);
             }
         }
-        let ground = terrace(raw);
+        let ground = raw as i32;
         let water = match level {
             Some(l) if ground < l => l,
             _ => ground,

@@ -64,10 +64,16 @@ fn voxel(chunks: &HashMap<ChunkCoord, Chunk>, p: [i32; 3]) -> MaterialId {
         .get(index_in_brick(l.map(|v| v % BRICK_EDGE)))
 }
 
-/// The 4 x 4 x 2 chunks the bars run over, at seed 1: x `[1216, 1472)`, y `[1024, 1280)`,
-/// z `[512, 640)`, inside the far field's gate box (`tests/far_field.rs`). It holds terraced
-/// tops, cliffs and the lower storeys of a ruin block, so every rule writes in it.
-const EXTENT: ([i32; 3], [i32; 3]) = ([19, 16, 8], [23, 20, 10]);
+/// The demo source of seed 1 on a test's basin, 256 cells (512 m) a side.
+fn source() -> RuinsSource {
+    let mut s = RuinsSource::standalone(1);
+    s.canyon.cells = 256;
+    s
+}
+
+/// The 4 x 4 x 2 chunks the bars run over, at seed 1: x `[1152, 1408)`, y `[832, 1088)`, z
+/// `[-384, -256)`, beside the first lake on the basin's floor, where every rule writes.
+const EXTENT: ([i32; 3], [i32; 3]) = ([18, 13, -6], [22, 17, -4]);
 
 fn extent() -> ChunkExtent {
     ChunkExtent::new(EXTENT.0, EXTENT.1)
@@ -100,7 +106,9 @@ fn tally(
 
 #[test]
 fn the_overgrowth_is_the_same_in_any_order() {
-    let source = RuinsSource::standalone(1);
+    // The decorated source passes `order_check` over the extent on 4 threads, and every rule
+    // wrote in it.
+    let (source, extent) = (source(), extent());
     let deco = overgrown(source);
     // Moss reads 1 down and 6 up and across, the tufts reach back 6 x 6 x 3, stain reads its
     // sides and 10 up and anchors nothing (ADR-0100's worked boxes).
@@ -112,9 +120,9 @@ fn the_overgrowth_is_the_same_in_any_order() {
         deco.second_input_box(ChunkCoord([0, 0, 0])),
         Some((VoxelCoord([-1, -1, 0]), [66, 66, 74]))
     );
-    assert_eq!(order_check(extent(), &deco, 4), Ok(()));
+    assert_eq!(order_check(extent, &deco, 4), Ok(()));
     // Every rule wrote in the extent, so the check judged each of them.
-    let coords = extent().coords();
+    let coords = extent.coords();
     let [moss, spill, stain, foliage] = tally(
         &source.rows,
         &generate(&source, &coords),
@@ -126,7 +134,7 @@ fn the_overgrowth_is_the_same_in_any_order() {
 
 #[test]
 fn the_moss_follows_the_field() {
-    let source = RuinsSource::standalone(1);
+    let source = source();
     let rows = source.rows;
     let rule = Moss::new(source.seed(), rows);
     let deco = overgrown(source);
@@ -144,7 +152,7 @@ fn the_moss_follows_the_field() {
             for x in lo[0]..hi[0] {
                 let p = [x, y, z];
                 let m = voxel(&inner, p);
-                if m != rows.stone && m != rows.sand {
+                if !rows.is_rock(m) && m != rows.sand {
                     continue;
                 }
                 let open = (1..=i32::from(SKY)).all(|k| voxel(&inner, [x, y, z + k]) == AIR);
@@ -175,7 +183,7 @@ fn the_moss_follows_the_field() {
 
 #[test]
 fn the_rules_answer_every_far_level() {
-    let source = RuinsSource::standalone(1);
+    let source = source();
     let rows = source.rows;
     let deco = overgrown(source);
     let lo = EXTENT.0.map(|c| c * 64);
@@ -224,17 +232,34 @@ impl<S: WorldSource> WorldSource for Default27<'_, S> {
 
 #[test]
 fn the_direct_halo_is_the_default() {
-    let source = RuinsSource::standalone(1);
+    let source = source();
     let deco = overgrown(source);
-    // A ruin block's lower storeys, a cliff, a chunk on a region's edge and one at a corner
-    // of four regions (`canyon::REGION` is 40 chunks).
+    // A ruin block's lower storeys, a wall of the basin beside the lake, a chunk on a region's
+    // edge and two at a corner of four regions (`canyon::REGION` is 40 chunks); each column's
+    // chunk the one its centre's surface crosses.
+    let ruin = (0..2)
+        .flat_map(|y| (0..2).map(move |x| [x, y]))
+        .find_map(|r| source.canyon.site(r).structures.first().copied())
+        .expect("a structure near the origin");
+    let surface = |x: i32, y: i32| {
+        let mut sites = source.sites();
+        [x, y, sites.top(x * 64 + 32, y * 64 + 32).div_euclid(64)]
+    };
     let at = [
-        [20, 16, 9],
-        [19, 18, 9],
-        [40, 18, 8],
-        [40, 40, 9],
-        [39, 39, 9],
+        [0, 1, 2].map(|k| {
+            let c = [
+                ruin.min[0] + ruin.size[0] / 2,
+                ruin.min[1] + ruin.size[1] / 2,
+                ruin.base + 4,
+            ];
+            c[k].div_euclid(64)
+        }),
+        surface(20, 15),
+        surface(40, 18),
+        surface(40, 40),
+        surface(39, 39),
     ];
+    println!("chunks {at:?}");
     let differ = par_map(&at, |&c| {
         let coord = ChunkCoord(c);
         let (min, size) = deco.inner_box(coord);
@@ -266,7 +291,7 @@ fn the_direct_halo_is_the_default() {
 /// over the bars' extent, every chunk hashes the same with it and without it.
 #[test]
 fn the_pretest_changes_no_moss() {
-    let source = RuinsSource::standalone(1);
+    let source = source();
     let coords = extent().coords();
     let hash = |s: &ruins::Overgrown| {
         par_map(&coords, |&c| {
@@ -289,10 +314,11 @@ mod reading {
     #[test]
     #[ignore = "a reading: where the overgrowth lands"]
     fn survey() {
-        let source = RuinsSource::standalone(1);
+        let mut source = RuinsSource::standalone(1);
+        source.canyon.cells = 512;
         let rows = source.rows;
         let deco = overgrown(source);
-        let coords = ChunkExtent::new([18, 16, 8], [26, 24, 12]).coords();
+        let coords = ChunkExtent::new([18, 16, -10], [26, 24, -6]).coords();
         let inner = generate(&source, &coords);
         let outer = generate(&deco, &coords);
         for c in &coords {

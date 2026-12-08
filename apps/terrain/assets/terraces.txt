@@ -1,0 +1,7 @@
+# Terraces for the relief example's hills (heights in voxels, about +-25): a flat tread of 10
+# voxels, then a riser, every 16 voxels of input, each step 16 voxels up.
+smooth
+0 0
+10 2
+14 14
+repeat 16 16

@@ -4,7 +4,7 @@
 //! chunks, gains and drops a chunk's cells when the caller reports the chunk loaded or
 //! evicted, and is updated from an edit's [`EditResult`]: only the bricks inside the result's
 //! `aabb` are recomputed, and the cells that changed come back sorted by `(chunk, slot)`. The
-//! edit itself never touches the grid, and the renderer's dirty bits are not read.
+//! edit itself never touches the grid, and the change feed is not read.
 
 use std::collections::HashMap;
 

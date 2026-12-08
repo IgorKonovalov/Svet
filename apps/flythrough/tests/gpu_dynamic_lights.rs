@@ -160,7 +160,7 @@ fn a_slab_between_the_light_and_the_floor_casts_a_hard_shadow() {
     };
     let floor = rig.frame.lighting().light_floor;
     let light = Light::point([64.0, 32.0, 22.0], 1200.0);
-    rig.world
+    rig.writer
         .apply(&EditOp::box_(
             Fixed3([74, 2, 2].map(|v: i64| v * FIXED_ONE)),
             Fixed3([76, 62, 14].map(|v: i64| v * FIXED_ONE)),
@@ -605,7 +605,7 @@ fn cpu_blocked(world: &svet_world::World, o: [f32; 3], end: [f32; 3]) -> (bool, 
 /// 4k), synced to the rig's mirror.
 fn add_steps(rig: &mut Rig) {
     for k in 0..8i64 {
-        rig.world
+        rig.writer
             .apply(&EditOp::box_(
                 Fixed3([110 + 2 * k, 40, 2].map(|v| v * FIXED_ONE)),
                 Fixed3([126, 62, 6 + 4 * k].map(|v| v * FIXED_ONE)),
@@ -832,17 +832,18 @@ fn a_pulsing_emitter_marks_only_where_its_light_lands() {
     use debug::{read_float, read_rgba8};
     use flythrough::cave::ORE;
     use support::bake::{fill, rig_with, test_counts};
-    let world = svet_world::World::generate(
+    let (mut writer, _residency) = svet_world::World::generate(
         svet_world::ChunkExtent::new([0, 0, 0], [2, 1, 1]),
         &svet_world::UniformSource(ROCK),
         &support::cave_table(),
-    );
+    )
+    .into_writer();
     for (min, max) in [
         ([2, 2, 2], [60, 62, 50]),
         ([62, 2, 2], [100, 30, 30]),
         ([60, 2, 2], [62, 10, 10]),
     ] {
-        world
+        writer
             .apply(&EditOp::box_(
                 Fixed3(min.map(|v: i64| v * FIXED_ONE)),
                 Fixed3(max.map(|v: i64| v * FIXED_ONE)),
@@ -850,8 +851,8 @@ fn a_pulsing_emitter_marks_only_where_its_light_lands() {
             ))
             .expect("resident");
     }
-    fill(&world, [80, 10, 2], [90, 20, 4], ORE);
-    let Some(mut rig) = rig_with(world, None, |device, queue| {
+    fill(&mut writer, [80, 10, 2], [90, 20, 4], ORE);
+    let Some(mut rig) = rig_with(writer, None, |device, queue| {
         box_frame(
             device,
             queue,
@@ -1075,7 +1076,7 @@ mod reading {
         };
         // The pillar: x 90..96, y 29..35, floor to ceiling; the staircase on the far wall:
         // step k over x 110 + 2k..126, z 2..6 + 4k.
-        rig.world
+        rig.writer
             .apply(&EditOp::box_(
                 Fixed3([90, 29, 2].map(|v: i64| v * FIXED_ONE)),
                 Fixed3([96, 35, 50].map(|v: i64| v * FIXED_ONE)),
@@ -1083,7 +1084,7 @@ mod reading {
             ))
             .expect("resident");
         for k in 0..8i64 {
-            rig.world
+            rig.writer
                 .apply(&EditOp::box_(
                     Fixed3([110 + 2 * k, 40, 2].map(|v| v * FIXED_ONE)),
                     Fixed3([126, 62, 6 + 4 * k].map(|v| v * FIXED_ONE)),
@@ -1450,20 +1451,21 @@ mod reading {
         use flythrough::cave::ORE;
         use support::bake::{fill, rig_on, test_counts};
         for native in [true, false] {
-            let world = svet_world::World::generate(
+            let (mut writer, _residency) = svet_world::World::generate(
                 svet_world::ChunkExtent::new([0, 0, 0], [2, 1, 1]),
                 &svet_world::UniformSource(ROCK),
                 &support::cave_table(),
-            );
-            world
+            )
+            .into_writer();
+            writer
                 .apply(&EditOp::box_(
                     Fixed3([2, 2, 2].map(|v: i64| v * FIXED_ONE)),
                     Fixed3([126, 62, 50].map(|v: i64| v * FIXED_ONE)),
                     Mode::Carve,
                 ))
                 .expect("resident");
-            fill(&world, [108, 28, 2], [116, 36, 4], ORE);
-            let Some(mut rig) = rig_on(world, [192, 108], None) else {
+            fill(&mut writer, [108, 28, 2], [116, 36, 4], ORE);
+            let Some(mut rig) = rig_on(writer, [192, 108], None) else {
                 return;
             };
             rig.frame = if native {
@@ -1811,8 +1813,9 @@ mod reading {
     fn reading_a_shadow_edge_after_a_disocclusion() {
         use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, settings::YoungFilter};
         let pillar = ([104i64, 26, 2], [108i64, 38, 30]);
-        let world = light_box();
-        support::bake::fill(&world, [74, 2, 2], [76, 62, 14], ROCK);
+        let mut writer = light_box();
+        let world = std::sync::Arc::clone(writer.world());
+        support::bake::fill(&mut writer, [74, 2, 2], [76, 62, 14], ROCK);
         let Some((device, queue, adapter)) = support::reading_device(64 << 20) else {
             return;
         };
@@ -1827,6 +1830,7 @@ mod reading {
             queue,
             gpu,
             world,
+            writer,
             frame,
             cfg,
         };
@@ -1844,7 +1848,7 @@ mod reading {
         let kinds = [None, Some(support::rigs::fsr2_kind())];
         let youngs = [YoungFilter::Luma, YoungFilter::Edges];
         for (kind, young) in kinds.into_iter().flat_map(|k| youngs.map(|y| (k, y))) {
-            support::bake::fill(&rig.world, pillar.0, pillar.1, ROCK);
+            support::bake::fill(&mut rig.writer, pillar.0, pillar.1, ROCK);
             sync(&mut rig);
             let internal = if kind.is_some() {
                 [128, 72]
@@ -1862,7 +1866,7 @@ mod reading {
                 step(&mut rig, &far);
             }
             let before = hits_of(&rig, &rig.frame);
-            rig.world
+            rig.writer
                 .apply(&EditOp::box_(
                     Fixed3(pillar.0.map(|v| v * FIXED_ONE)),
                     Fixed3(pillar.1.map(|v| v * FIXED_ONE)),

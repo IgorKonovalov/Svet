@@ -195,7 +195,7 @@ fn the_chapel_as_ops_equals_the_chapel_from_the_source() {
         &structures::source(cave, &scene, offset, true),
         &table,
     );
-    let opped = World::generate(extent, &cave, &table);
+    let (mut opped, _) = World::generate(extent, &cave, &table).into_writer();
     let v = structures::ops(&scene, offset, 0, true);
     assert_eq!(v.ops.len(), 1 + scene.placements.len());
     let mut registry = svet_world::PrefabRegistry::new();
@@ -203,8 +203,9 @@ fn the_chapel_as_ops_equals_the_chapel_from_the_source() {
         registry.register(p.clone()).expect("registers");
     }
     for op in &v.ops {
-        op.apply(&opped, &registry).expect("applies");
+        op.apply(&mut opped, &registry).expect("applies");
     }
+    let opped = opped.world();
     assert_eq!(opped.store().pending_placements(), 0);
     assert_eq!(opped.voxel_hash(), sourced.voxel_hash());
 }
@@ -229,7 +230,8 @@ mod reading {
         let placements = castle::castle_prefabs(&file).expect("mapped");
         let table = flythrough::castle_materials(&flythrough::cave_materials());
         for r_full in [16, 6] {
-            let world = World::new(&table);
+            let (mut writer, mut res) = World::new(&table).into_writer();
+            let world = std::sync::Arc::clone(writer.world());
             let mut s = Streamer::new(
                 Arc::new(HallSource::new(1)),
                 StreamConfig {
@@ -245,14 +247,14 @@ mod reading {
             );
             let t = flythrough::now();
             s.update(&[UNBOUNDED_SPAWN]);
-            s.wait_idle(&world);
+            s.wait_idle(&mut res);
             let t1 = flythrough::now();
             let gen_ms = t1.duration_since(t).as_secs_f64() * 1e3;
             let t = flythrough::now();
             let mut touched = std::collections::BTreeSet::new();
             let mut changed = 0u64;
             for (p, o, r) in &placements {
-                let res = world.stamp(p, *o, *r).expect("a stamp applies");
+                let res = writer.stamp(p, *o, *r).expect("a stamp applies");
                 touched.extend(res.touched);
                 changed += res
                     .changed_from
@@ -353,7 +355,9 @@ mod reading {
             air.bytes(),
             ms(t)
         );
-        let world = World::new(&flythrough::castle_materials(&flythrough::cave_materials()));
+        let (mut writer, mut res) =
+            World::new(&flythrough::castle_materials(&flythrough::cave_materials())).into_writer();
+        let world = std::sync::Arc::clone(writer.world());
         let mut s = Streamer::new(
             Arc::new(HallSource::new(1)),
             StreamConfig {
@@ -368,14 +372,14 @@ mod reading {
             },
         );
         s.update(&[UNBOUNDED_SPAWN]);
-        s.wait_idle(&world);
+        s.wait_idle(&mut res);
         let at = [
             castle::ORIGIN[0] - 10,
             castle::ORIGIN[1] - 10,
             castle::ORIGIN[2] - 100,
         ];
         let t = flythrough::now();
-        let r = world
+        let r = writer
             .stamp(&air, at, svet_world::Rot::IDENTITY)
             .expect("applies");
         println!(

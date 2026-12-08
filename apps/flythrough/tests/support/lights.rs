@@ -24,20 +24,21 @@ pub const UP: [f32; 3] = [0.0, 0.0, 1.0];
 
 /// A closed rock box over chunks `[0, 2) x [0, 1) x [0, 1)`, hollow over `[2, 126) x [2, 62) x
 /// [2, 50)`: 124 voxels long, its floor at z 2, no emitter.
-pub fn light_box() -> World {
-    let world = World::generate(
+pub fn light_box() -> svet_world::WorldWriter {
+    let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [2, 1, 1]),
         &UniformSource(ROCK),
         &cave_materials(),
-    );
-    world
+    )
+    .into_writer();
+    writer
         .apply(&EditOp::box_(
             Fixed3([2, 2, 2].map(|v: i64| v * FIXED_ONE)),
             Fixed3([126, 62, 50].map(|v: i64| v * FIXED_ONE)),
             Mode::Carve,
         ))
         .expect("the box is resident");
-    world
+    writer
 }
 
 /// The box's lighting: lamp off, no bounce, manual exposure 1.

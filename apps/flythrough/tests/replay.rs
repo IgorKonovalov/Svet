@@ -58,7 +58,8 @@ fn file_of(ops: OpLog, inputs: InputLog) -> LogFile {
 
 #[test]
 fn the_determinism_vector_replays_from_a_log_file_to_its_hash() {
-    let direct = generate();
+    let (mut direct_writer, _residency) = generate().into_writer();
+    let direct = std::sync::Arc::clone(direct_writer.world());
     let before = direct.voxel_hash();
     let ops = vector_ops(&direct);
     let mut log = OpLog::new();
@@ -68,7 +69,7 @@ fn the_determinism_vector_replays_from_a_log_file_to_its_hash() {
     let mut lh = Fnv1a::default();
     lh.write(&log.encode());
     assert_eq!(lh.finish(), 0x5ac8_737d_db0f_ccec, "the copied ops drifted");
-    let results: Vec<_> = ops.iter().map(|op| direct.apply(op)).collect();
+    let results: Vec<_> = ops.iter().map(|op| direct_writer.apply(op)).collect();
 
     let path = write(&file_of(log, InputLog::new()), "vector.log");
     let (world, hash) = replay_file(&path, Replay::Ops, extent()).unwrap();
@@ -87,9 +88,10 @@ fn the_determinism_vector_replays_from_a_log_file_to_its_hash() {
 
 #[test]
 fn twenty_digs_rebuild_to_the_same_hash_from_ops_and_from_inputs() {
-    let world = Arc::new(generate());
+    let (writer, _) = generate().into_writer();
+    let world = Arc::clone(writer.world());
     let fresh_hash = world.voxel_hash();
-    let mut server = Server::new(world.clone(), Box::new(DigLogic::default()), SEED);
+    let mut server = Server::new(writer, Box::new(DigLogic::default()), SEED);
     let (near, far) = mem_pair();
     server.attach(far);
     let mut client = Client::shared(world.clone(), near);
@@ -150,8 +152,9 @@ fn a_save_of_another_cave_version_is_refused() {
 /// Twenty digs on the cave of `kinds` with `table`, saved: the save and the live world's hash.
 fn dig_session(kinds: OreKinds, table: &MaterialTable, name: &str) -> (PathBuf, u64) {
     let source = CaveSource::new(SEED, extent()).with_ore_kinds(kinds);
-    let world = Arc::new(World::generate(extent(), &source, table));
-    let mut server = Server::new(world.clone(), Box::new(DigLogic::default()), SEED);
+    let (writer, _) = World::generate(extent(), &source, table).into_writer();
+    let world = Arc::clone(writer.world());
+    let mut server = Server::new(writer, Box::new(DigLogic::default()), SEED);
     let (near, far) = mem_pair();
     server.attach(far);
     let mut client = Client::shared(world.clone(), near);
@@ -250,8 +253,9 @@ fn inputs_round_trip_and_a_bench_applies_its_carves() {
         assert_eq!(DigInput::decode(&i.encode()), Ok(i));
     }
 
-    let world = Arc::new(generate());
-    let mut server = Server::new(world.clone(), Box::new(DigLogic::default()), SEED);
+    let (writer, _) = generate().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut server = Server::new(writer, Box::new(DigLogic::default()), SEED);
     let (near, far) = mem_pair();
     server.attach(far);
     let mut client = Client::shared(world, near);
@@ -348,12 +352,13 @@ fn session_ticks() -> Vec<Vec<DigInput>> {
 /// (the vault registered, the default support), with the log file `--save` writes, and the
 /// logic's broadcast lines by tick.
 fn run_session(logic: Box<dyn svet_net::Logic>) -> (World, LogFile, Vec<(usize, String)>) {
-    let world = Arc::new(level());
+    let (writer, _) = level().into_writer();
+    let world = Arc::clone(writer.world());
     let mut prefabs = PrefabRegistry::new();
     prefabs
         .register(Arc::new(flythrough::cave::vault()))
         .unwrap();
-    let mut server = Server::with_prefabs(world.clone(), prefabs, logic, LEVEL_SEED);
+    let mut server = Server::with_prefabs(writer, prefabs, logic, LEVEL_SEED);
     server.set_support(SupportSettings::default(), &[]);
     let (near, far) = mem_pair();
     server.attach(far);
@@ -564,7 +569,7 @@ fn a_save_leaves_no_tmp_and_a_cut_save_keeps_its_whole_entries() {
     );
     let kept = OpLog::decode(&bytes[head..starts[k]]).unwrap();
     assert_eq!(kept.entries(), &file.ops.entries()[..k]);
-    let results = level().replay(&kept, &file.prefabs);
+    let results = level().into_writer().0.replay(&kept, &file.prefabs);
     assert!(results.iter().all(Result::is_ok), "{results:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -44,8 +44,9 @@ fn tick(c: &mut Criterion) {
             b.iter_custom(|iters| {
                 let mut total = Duration::ZERO;
                 for _ in 0..iters {
-                    let world = Arc::new(solid3_world());
-                    let mut server = Server::new(world.clone(), Box::new(EchoLogic), 0);
+                    let (writer, _) = solid3_world().into_writer();
+                    let world = Arc::clone(writer.world());
+                    let mut server = Server::new(writer, Box::new(EchoLogic), 0);
                     let (near, far) = mem_pair();
                     server.attach(far);
                     let mut client = Client::shared(world, near);
@@ -69,10 +70,10 @@ fn tick(c: &mut Criterion) {
         b.iter_custom(|iters| {
             let mut total = Duration::ZERO;
             for _ in 0..iters {
-                let world = solid3_world();
+                let (mut writer, _residency) = solid3_world().into_writer();
                 let t = now();
                 for op in &carves {
-                    std::hint::black_box(world.apply(op).unwrap());
+                    std::hint::black_box(writer.apply(op).unwrap());
                 }
                 total += since(t);
             }
@@ -85,11 +86,12 @@ fn tick(c: &mut Criterion) {
             b.iter_custom(|iters| {
                 let mut total = Duration::ZERO;
                 for _ in 0..iters {
-                    let world = solid3_world();
+                    let (mut writer, _residency) = solid3_world().into_writer();
+                    let world = std::sync::Arc::clone(writer.world());
                     let mut grid = CoarseGrid::build(&world);
                     let t = now();
                     for op in &carves {
-                        let r = world.apply(op).unwrap();
+                        let r = writer.apply(op).unwrap();
                         std::hint::black_box(grid.update_aabb(&world, r.aabb));
                     }
                     total += since(t);

@@ -1,6 +1,0 @@
-# Debug info in the object files beside the build (`-Csplit-debuginfo=unpacked`), not copied
-# into every linked binary, so a test or binary links faster. Linux only: rustc rejects
-# `unpacked` on x86_64-pc-windows-msvc and wasm32, and a profile cannot set it for one target.
-# A rustflags change rebuilds everything once. A RUSTFLAGS in the environment replaces this.
-[target.x86_64-unknown-linux-gnu]
-rustflags = ["-Csplit-debuginfo=unpacked"]

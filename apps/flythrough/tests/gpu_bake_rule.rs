@@ -33,24 +33,25 @@ fn buried_rig(rule: bool) -> Option<support::queue::Q> {
 }
 
 /// [`buried_rig`]'s world.
-fn buried_world() -> svet_world::World {
+fn buried_world() -> svet_world::WorldWriter {
     use support::queue::{box_op, world_of};
-    let world = world_of([7, 7, 7], ROCK);
+    let (mut writer, _residency) = world_of([7, 7, 7], ROCK).into_writer();
     for (min, max) in [
         ([0, 0, 320], [448, 448, 448]),
         ([140, 200, 80], [300, 250, 120]),
     ] {
-        world
+        writer
             .apply(&box_op(min, max, Mode::Carve))
             .expect("the box is resident");
     }
-    world
+    writer
 }
 
-/// [`buried_rig`] over `world` (the buried world, changed before the mirror's first sync).
-fn buried_rig_of(world: svet_world::World, rule: bool) -> Option<support::queue::Q> {
+/// [`buried_rig`] over `writer`'s world (the buried world, changed before the mirror's first
+/// sync).
+fn buried_rig_of(writer: svet_world::WorldWriter, rule: bool) -> Option<support::queue::Q> {
     use support::queue::{Setup, rig};
-    let mut q = rig(world, &Setup::at([224.0, 224.0, 400.0]))?;
+    let mut q = rig(writer, &Setup::at([224.0, 224.0, 400.0]))?;
     q.frame.set_sky(Some(sun_sky(40.0)));
     q.frame
         .light_mut()
@@ -174,9 +175,9 @@ fn every(_: ChunkCoord) -> bool {
 #[ignore = "soak"]
 fn the_cave_under_a_column_waiting_to_upload_is_ruled() {
     let w = ChunkCoord(WAITING);
-    let world = buried_world();
-    let chunk = world.store().remove(w).expect("the rig's chunk");
-    let Some(mut q) = buried_rig_of(world, true) else {
+    let writer = buried_world();
+    let chunk = writer.world().store().remove(w).expect("the rig's chunk");
+    let Some(mut q) = buried_rig_of(writer, true) else {
         return;
     };
     q.resident = Some(not_waiting);
@@ -200,7 +201,6 @@ fn the_cave_under_a_column_waiting_to_upload_is_ruled() {
     q.world
         .store()
         .insert(w, chunk.read().expect("the chunk's lock").clone());
-    q.world.store().mark_dirty(w);
     q.resident = Some(every);
     step_with_no_cave_job(&mut q, "arrived", |q| q.gpu.is_mirrored(w));
     steps_on_with_no_cave_job(&mut q, "arrived");
@@ -226,9 +226,9 @@ fn within_full_radius(c: ChunkCoord) -> bool {
 #[test]
 #[ignore = "soak"]
 fn the_cave_whose_reach_crosses_the_full_radius_is_ruled() {
-    let world = buried_world();
-    support::make_lod(&world, |c| !within_full_radius(c));
-    let Some(mut q) = buried_rig_of(world, true) else {
+    let writer = buried_world();
+    support::make_lod(writer.world(), |c| !within_full_radius(c));
+    let Some(mut q) = buried_rig_of(writer, true) else {
         return;
     };
     q.resident = Some(within_full_radius);
@@ -367,17 +367,17 @@ const FLOOR: [i32; 3] = [3, 4, 1];
 /// roof above the floor's columns' tops (79). `rule` sets the queue's zero rule.
 fn tall_cave_rig(rule: bool, roof: bool) -> Option<support::queue::Q> {
     use support::queue::{Setup, box_op, rig, world_of};
-    let world = world_of([7, 7, 7], ROCK);
+    let (mut writer, _residency) = world_of([7, 7, 7], ROCK).into_writer();
     let top = if roof { 230 } else { 320 };
     for (min, max) in [
         ([0, 0, 320], [448, 448, 448]),
         ([190, 150, 80], [290, 322, top]),
     ] {
-        world
+        writer
             .apply(&box_op(min, max, Mode::Carve))
             .expect("the box is resident");
     }
-    let mut q = rig(world, &Setup::at([224.0, 224.0, 400.0]))?;
+    let mut q = rig(writer, &Setup::at([224.0, 224.0, 400.0]))?;
     q.frame.set_sky(Some(sun_sky(40.0)));
     q.frame
         .light_mut()
@@ -479,12 +479,12 @@ const SLAB_LIT: usize = 64;
 #[test]
 fn a_key_ray_that_leaves_the_windows_side_above_every_top_stays_lit() {
     use support::queue::{Setup, box_op, fill, rig, world_of};
-    let world = world_of([3, 2, 2], ROCK);
-    world
+    let (mut writer, _residency) = world_of([3, 2, 2], ROCK).into_writer();
+    writer
         .apply(&box_op([0, 0, 64], [192, 128, 128], Mode::Carve))
         .expect("the box is resident");
-    fill(&world, [0, 8, 100], [192, 128, 110], ROCK);
-    let Some(mut q) = rig(world, &Setup::at([96.0, 4.0, 80.0])) else {
+    fill(&mut writer, [0, 8, 100], [192, 128, 110], ROCK);
+    let Some(mut q) = rig(writer, &Setup::at([96.0, 4.0, 80.0])) else {
         return;
     };
     let e = 10f32.to_radians();

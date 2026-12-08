@@ -458,8 +458,8 @@ pub struct WorldRig {
     pub device: wgpu::Device,
     /// The device's queue.
     pub queue: wgpu::Queue,
-    /// The world the mirror holds.
-    pub world: World,
+    /// The world the mirror holds (a test that edits it keeps the world's writer).
+    pub world: std::sync::Arc<World>,
     /// The world's GPU mirror.
     pub gpu: GpuWorld,
     /// The frame over the mirror.
@@ -473,19 +473,26 @@ impl WorldRig {
     /// fixed mirror window over its extent synced to full residency ([`WorldRig::sync`]), a
     /// frame rendering at `internal` for an `output` image ([`Frame::with_sizes`]), and
     /// `camera`; `None` with the skip-or-require rule's answer when there is no adapter.
-    pub fn new(world: World, internal: [u32; 2], output: [u32; 2], camera: Camera) -> Option<Self> {
+    pub fn new(
+        world: impl Into<std::sync::Arc<World>>,
+        internal: [u32; 2],
+        output: [u32; 2],
+        camera: Camera,
+    ) -> Option<Self> {
+        let world = world.into();
         let cfg = GpuWorldConfig::new(crate::MirrorWindow::Fixed(world.extent()));
         Self::with_config(world, cfg, internal, output, camera)
     }
 
     /// [`WorldRig::new`] under the mirror config `cfg`.
     pub fn with_config(
-        world: World,
+        world: impl Into<std::sync::Arc<World>>,
         cfg: GpuWorldConfig,
         internal: [u32; 2],
         output: [u32; 2],
         camera: Camera,
     ) -> Option<Self> {
+        let world = world.into();
         let (device, queue) = software_device(pool_bytes_for(&world), wgpu::Features::empty())?;
         let frame = Frame::with_sizes(&device, &queue, internal, output);
         let mut rig = Self::on(device, queue, world, cfg, frame, camera);
@@ -498,11 +505,12 @@ impl WorldRig {
     pub fn on(
         device: wgpu::Device,
         queue: wgpu::Queue,
-        world: World,
+        world: impl Into<std::sync::Arc<World>>,
         cfg: GpuWorldConfig,
         frame: Frame,
         camera: Camera,
     ) -> Self {
+        let world = world.into();
         let gpu = GpuWorld::with_config(&device, &queue, cfg);
         Self {
             device,

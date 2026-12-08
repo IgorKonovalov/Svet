@@ -70,13 +70,14 @@ fn a_replay_over_a_different_world_fails_at_its_move() {
     let start = Start::new(svet_dst::WorldSpec {
         noise_seed: 0xe220_a839_7b1d_cdaf,
     });
-    let world = start.world();
+    let (mut writer, _residency) = start.world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let corner = |v: [i64; 3]| Fixed3(v.map(|c| c * FIXED_ONE));
     for (lo, hi, mode) in [
         ([-24, -24, -16], [24, 24, 20], Mode::Fill(1)),
         ([-20, -20, -15], [20, 20, 15], Mode::Carve),
     ] {
-        world
+        writer
             .apply(&EditOp::box_(corner(lo), corner(hi), mode))
             .unwrap();
     }

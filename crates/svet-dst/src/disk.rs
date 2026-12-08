@@ -286,7 +286,8 @@ pub fn run_schedule(schedule: &Schedule, faults: Faults) -> Result<DiskSummary, 
     let cfg = config();
     let key = cfg.persist.world_key;
     let disk = Arc::new(SimDisk::new(seed, faults));
-    let world = World::new(&table());
+    let (mut writer, mut res) = World::new(&table()).into_writer();
+    let world = Arc::clone(writer.world());
     let source = Arc::new(NoiseSource(schedule.world));
     let mut streamer = Streamer::new(source.clone(), cfg.clone());
     streamer.set_spill_io(disk.clone());
@@ -319,7 +320,7 @@ pub fn run_schedule(schedule: &Schedule, faults: Faults) -> Result<DiskSummary, 
         let settle = match *step {
             StreamStep::Edit { .. } => {
                 let op = step.edit_op(&world).expect("an edit step");
-                if let Ok(r) = world.apply(&op) {
+                if let Ok(r) = writer.apply(&op) {
                     sum.edits_applied += 1;
                     for &c in &r.touched {
                         let b = chunk_bytes(&world, c, key).expect("a touched chunk is resident");
@@ -338,9 +339,9 @@ pub fn run_schedule(schedule: &Schedule, faults: Faults) -> Result<DiskSummary, 
             StreamStep::Settle => true,
         };
         let ev = if settle {
-            streamer.wait_idle(&world)
+            streamer.wait_idle(&mut res)
         } else {
-            streamer.poll(&world)
+            streamer.poll(&mut res)
         };
         for &e in &ev.errors {
             let StreamError::Spill { coord, .. } = e else {
@@ -376,17 +377,17 @@ pub fn run_schedule(schedule: &Schedule, faults: Faults) -> Result<DiskSummary, 
             }
         }
     }
-    let ev = streamer.wait_idle(&world);
+    let ev = streamer.wait_idle(&mut res);
     sum.errors.extend(ev.errors.iter().copied());
     check(&expected, &world, &mut sum, "the drain")?;
     drop(streamer);
 
     sum.cut = disk.crash();
-    let after = World::new(&table());
+    let (_, mut after) = World::new(&table()).into_writer();
     let mut again = Streamer::new(source, cfg);
     again.set_spill_io(disk.clone());
     again.update(&[focus_voxel(focus)]);
-    again.wait_idle(&after);
+    again.wait_idle(&mut after);
     drop(again);
     for (path, bytes) in disk.durable() {
         let named = file_coord(&path).ok_or_else(|| format!("seed {seed}: stray {path:?}"))?;

@@ -24,9 +24,14 @@
 // (another view than the shaded one, or an empty target) the state's adapted and metered
 // levels and its share hold and the HELD flag is set.
 //
-// In auto, with a meter and `dt > 0`, the adapted level steps toward it (`step_capped`: the
-// model's step clamped to the rate cap, `AutoExposure::step` in f32); with the reset bit it jumps to it; without a meter or with
-// `dt` 0 it holds bit for bit. In manual the adapted level holds.
+// In auto, with a meter and `dt > 0`, the adapted level steps toward its target (`step_capped`:
+// the model's step clamped to the rate cap, `AutoExposure::step` in f32); with the reset bit it
+// jumps to it; without a meter or with `dt` 0 it holds bit for bit. In manual the adapted level
+// holds. The target is the meter `t` pulled toward the pivot `p` by `ev_strength` `k`,
+// `p + k (t - p)` (`AutoExposure::target`; at `k` 1 the meter itself), `p` being
+// `log2(0.5 E / pi)` while the frame holds a sky (`pivot_sky`) with `E` over 0 (the sunlit
+// albedo-0.5 face the anchored ceiling is built on; with the anchor on or off) and `log2 key`
+// else (exposure 1.0; `AutoExposure::pivot_log2`). The state's `metered_log2` stays the meter.
 //
 // `previous` becomes the exposure this frame's passes used (the state's `current` in auto,
 // else the manual value: `exposure_now` in common.wgsl) and `current` the one the next frame
@@ -96,6 +101,12 @@ struct ExUniform {
     // `2^-K`: the cap pulls the eye at most `K` EV under `min(e, ceiling)`, `e` the adapted
     // exposure; 0 bounds nothing.
     hi_pull: f32,
+    // How far the eye compensates: the meter's pull toward the pivot (1: the meter itself).
+    ev_strength: f32,
+    // 1 while the frame holds a sky: the pivot is the sunlit ground's (`E` over 0).
+    pivot_sky: f32,
+    _pad0: f32,
+    _pad1: f32,
 };
 
 struct ExState {
@@ -191,17 +202,32 @@ fn step_capped(a: f32, t: f32, dt: f32) -> f32 {
     return a + clamp(next - a, -r, r);
 }
 
+// The sunlit ground's irradiance `E` in luminance: `E_sky(+z)`'s luminance plus its w.
+fn ground_e() -> f32 {
+    let up = sky_e[5];
+    return dot(up.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)) + up.w;
+}
+
 // The anchored ceiling `c_a`, or `max_e` without an anchor or a lit ground (the header).
 fn anchored() -> f32 {
     if (ex.anchor <= 0.0) {
         return ex.max_e;
     }
-    let up = sky_e[5];
-    let e = dot(up.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)) + up.w;
+    let e = ground_e();
     if (e <= 0.0) {
         return ex.max_e;
     }
     return min(ex.anchor * ex.key / (0.5 * e / 3.14159265358979), ex.max_e);
+}
+
+// The adapted level's target from the meter `t` (the header): `t` itself at `ev_strength` 1.
+fn target_of(t: f32) -> f32 {
+    if (ex.ev_strength == 1.0) {
+        return t;
+    }
+    let e = select(0.0, ground_e(), ex.pivot_sky > 0.0);
+    let p = select(log2(ex.key), log2(0.5 * e / 3.14159265358979), e > 0.0);
+    return p + ex.ev_strength * (t - p);
 }
 
 // The ceiling's target at the sky share `f_sky` (the header).
@@ -297,9 +323,9 @@ fn exposure(@builtin(local_invocation_index) lane: u32) {
     s.previous = used;
     if ((ex.mode & EX_AUTO) != 0u) {
         if (metered && (ex.mode & EX_RESET) != 0u) {
-            s.adapted_log2 = s.metered_log2;
+            s.adapted_log2 = target_of(s.metered_log2);
         } else if (metered && ex.dt > 0.0) {
-            s.adapted_log2 = step_capped(s.adapted_log2, s.metered_log2, ex.dt);
+            s.adapted_log2 = step_capped(s.adapted_log2, target_of(s.metered_log2), ex.dt);
         }
         let reset = (ex.mode & EX_RESET) != 0u;
         s.ceiling = step_ceiling(s.ceiling, ceiling_target(s.sky), reset);

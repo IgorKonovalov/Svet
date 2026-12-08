@@ -28,7 +28,7 @@ use svet_render::{
     loading::{LoadingScreen, LoadingView},
     wgpu,
 };
-use svet_world::World;
+use svet_world::{Streamer, World};
 
 #[allow(
     clippy::disallowed_methods,
@@ -113,19 +113,27 @@ pub struct Flythrough {
 }
 
 impl Flythrough {
-    /// The run over `world`, streamed when `stream` is given, built from the app's arguments.
-    pub(crate) fn start_run(&mut self, world: World, stream: Option<Stream>) {
+    /// The run over `world`, streamed when `stream` (the streamer, its worker count and the
+    /// workers' images) is given, built from the app's arguments. The world moves into its
+    /// writer, which the run's server owns; the stream gets the residency handle.
+    pub(crate) fn start_run(
+        &mut self,
+        world: World,
+        stream: Option<(Streamer, usize, svet_render::ImageHook)>,
+    ) {
         let pilot = self
             .args
             .autopilot
             .then(|| Autopilot::new(self.start, self.camera.position, self.args.residency.r_full));
         let coarse = stream.is_none().then(|| Coarse::build(&world));
-        let world = Arc::new(world);
+        let (writer, residency) = world.into_writer();
+        let world = Arc::clone(writer.world());
+        let stream = stream.map(|(s, workers, images)| Stream::new(s, residency, workers, images));
         let logic = self
             .logic
             .take()
             .expect("the logic is loaded once, in main");
-        let mut net = Net::new(&world, logic, self.args.seed);
+        let mut net = Net::new(writer, logic, self.args.seed);
         let vox_ops = crate::setup::vox_ops(&self.args, world.materials());
         let structures = crate::structures::Library::of_args(&self.args, world.materials());
         let entities = crate::entities::library::of_args(&self.args);
@@ -197,6 +205,7 @@ impl Flythrough {
             scroll: ScrollSteps::default(),
             triggers: [false; 2],
             bench_runs: 0,
+            tick_step: crate::run::edit::tick_step(),
             frame: 0,
             gfx: None,
             samples: None,
@@ -228,6 +237,7 @@ impl Flythrough {
             loading: None,
             switch: false,
             retree: false,
+            flight: None,
         });
     }
 
@@ -241,7 +251,7 @@ impl Flythrough {
             Pending::Level(_) | Pending::Failed => return,
         };
         let (world, streamer, workers, images) = *boxed;
-        self.start_run(world, Some(Stream::new(streamer, workers, images)));
+        self.start_run(world, Some((streamer, workers, images)));
     }
 }
 

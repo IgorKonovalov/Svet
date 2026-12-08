@@ -188,6 +188,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     }
     a.set_color_layers(s.color);
     a.look.bloom = crate::cli::settings::BloomArgs::of(s);
+    a.look.aerial = s.aerial;
     a.light_cap = s.light_cap;
     let b = &mut a.bake;
     b.budget = s.bake.budget;
@@ -225,6 +226,7 @@ fn hud_text(run: &mut Run) -> String {
         pool_live: 0,
         pool_free: 0,
         pressure: 0.0,
+        terms: [0.0; 2],
         budget_bytes: 0,
         light_samples: 0,
         sizes: None,

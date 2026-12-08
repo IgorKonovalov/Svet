@@ -117,7 +117,8 @@ struct ShaftRun {
 /// The shaft rig's run ([`a_dig_at_depth_holds_no_light_over_its_landing`]).
 fn shaft_run() -> Option<ShaftRun> {
     let (device, queue) = device()?;
-    let world = floor_world([3, 3, 2], |p| p[2] < SHAFT_GROUND);
+    let (mut writer, _residency) = floor_world([3, 3, 2], |p| p[2] < SHAFT_GROUND).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut gpu = mirror(&device, &queue, &world, None);
     let mut f = dig_frame(&device, &queue);
     f.set_sky(Some(Sky {
@@ -157,9 +158,9 @@ fn shaft_run() -> Option<ShaftRun> {
         n + SHAFT_TAIL
     };
     let mut steps = vec![settle(&mut f, &mut gpu, "the start")];
-    let carve = |f: &mut Frame, gpu: &mut GpuWorld, k: i32| {
+    let mut carve = |f: &mut Frame, gpu: &mut GpuWorld, k: i32| {
         let (lo, hi) = shaft_box(k);
-        let r = world
+        let r = writer
             .apply(&EditOp::box_(
                 Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
                 Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),

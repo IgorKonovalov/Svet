@@ -879,7 +879,7 @@ mod reading {
             (0..3).map(|k| hi[k] - lo[k]).product::<i32>(),
             (crate::now() - t).as_secs_f64()
         );
-        let run = crate::test_support::bare_run(world);
+        let run = crate::test_support::bare_run(world.into_writer().0);
         let eye = eye.0.map(|v| v as f32 + 0.5);
         let castle = [600.0, 600.0, 500.0];
         let pitch = (-15f32).to_radians();

@@ -23,12 +23,12 @@ use crate::run::keys::{ORE_PULSE_MEAN, ore_pulse};
 use crate::run::loading::fade_loading;
 use crate::run::slow_frames::Mark;
 use crate::setup::GfxSample;
-use crate::streaming::pressure_terms;
 use std::time::Instant;
 use svet_app::{Flow, Gpu, Input, KeyCode, MouseButton, PadButton};
 use svet_audio::Command;
 use svet_render::debug::StepHistogram;
-use svet_render::{PassTimer, debug::MarchTimer, settings::ViewMode, wgpu};
+use svet_render::{HudOverlay, PassTimer, debug::MarchTimer, settings::ViewMode, wgpu};
+use svet_runtime::streaming::PressureTerms;
 
 impl Run {
     /// One frame of streaming: update, poll, apply events and sync into the frame's `enc`,
@@ -42,7 +42,7 @@ impl Run {
         scoped!("stream: request chunks", stream.streamer.update(&[cam]));
         let update_ms = ms_since(t);
         let tp = now();
-        let ev = scoped!("stream: take arrivals", stream.streamer.poll(&self.world));
+        let ev = scoped!("stream: take arrivals", stream.poll());
         let poll_ms = ms_since(tp);
         let ta = now();
         gfx.mirror.apply_events(&ev);
@@ -120,7 +120,8 @@ impl Run {
             Err(e) => (gfx.mirror.pending_chunks() as u64, true, Some(e)),
         };
         let m = &gfx.mirror;
-        let [slots, records] = pressure_terms(m);
+        let terms = PressureTerms::of(m);
+        let (slots, records) = (terms.pool, terms.record);
         if (deferred > 0 || empty) && stream.deferrals.syncs == 0 {
             let what = error.map_or_else(|| "deferred chunks".to_owned(), |e| e.to_string());
             eprintln!(
@@ -130,7 +131,7 @@ impl Run {
                 m.spare_units(),
                 m.free_pages().len(),
                 m.pages_issued(),
-                stream.rule.r_full
+                stream.rule.r_full()
             );
         }
         let ended =
@@ -141,7 +142,7 @@ impl Run {
             println!("mirror: deferral streak of {n} syncs ended at tick {tick}");
         }
         let pressure = gfx.mirror.pressure();
-        if let Some(r_full) = stream.rule.step(pressure) {
+        if let Some(r_full) = stream.rule.step(terms) {
             let r = stream.streamer.config().residency;
             stream.streamer.set_radii(r_full, r.r_lod);
             gfx.apply(|s| (s.lod.r_full, s.lod.forced_level) = (r_full, None));
@@ -173,7 +174,7 @@ impl Run {
                 gfx.mirror.mirror_bytes(),
                 gfx.mirror.allocated_bytes(),
                 gfx.mirror.pressure(),
-                stream.rule.r_full
+                stream.rule.r_full()
             );
             println!("{}", bins_line(&gfx.mirror));
             if gfx.mirror.field_surface() {
@@ -215,6 +216,11 @@ impl Run {
         if self.frame > 0 {
             self.hud.frames.record(dt);
             self.hud.run.wall_ms.push(f64::from(dt) * 1e3);
+            if !self.args.headless {
+                let h = &mut self.hud;
+                h.meter
+                    .tick(f64::from(dt) * 1e3, h.run.wall_ms.newest_first());
+            }
             self.freeze_if_over(dt * 1e3);
         }
         if self.frame == 0 {
@@ -611,6 +617,9 @@ impl Run {
             if let Some(t) = hud_timer {
                 t.resolve(&mut enc);
             }
+            if let Some(m) = &gfx.meter {
+                m.encode(&mut enc, surface, w, h);
+            }
         }
         scoped!("frame submit", self.hud.run.slow.submit(&gpu.queue, enc));
         fade_loading(&mut self.loading, gpu, surface);
@@ -694,7 +703,8 @@ impl Run {
             }
             return Flow::Exit;
         }
-        if self.args.frames.is_some_and(|n| self.frame >= n) {
+        if self.args.frames.is_some_and(|n| self.frame >= n) || self.flight_frame(dt) == Flow::Exit
+        {
             self.print_exit_readings(gpu);
             return Flow::Exit;
         }
@@ -711,7 +721,7 @@ impl Run {
         gpu: &Gpu,
         dt: f32,
     ) -> Result<(wgpu::CommandEncoder, Option<f64>, bool), Flow> {
-        scoped!("fixed tick", self.tick(gpu));
+        scoped!("fixed tick", self.tick(gpu, dt));
         if let Some(v) = self.args.glide {
             let step = if self.args.headless {
                 1.0 / 60.0
@@ -831,6 +841,7 @@ impl Run {
                 }
             }
         }
+        self.set_meter(gpu);
         if let Some(n) = self.args.light.lamp_toggle
             && self.frame > 0
             && self.frame.is_multiple_of(n)
@@ -841,6 +852,23 @@ impl Run {
             self.modes.press(hud::ModeKey::Lamp, ms_since(self.start));
         }
         Ok((enc, stream_ms, hud))
+    }
+
+    /// The corner meter's words into its own overlay at its corner, the overlay made on the
+    /// first frame with words; nothing before then, so nothing in a headless run.
+    fn set_meter(&mut self, gpu: &Gpu) {
+        use crate::hud::fps_meter::{METER_SCALE, origin};
+        let words = self.hud.meter.words();
+        let Some(gfx) = self.gfx.as_mut().filter(|_| !words.is_empty()) else {
+            return;
+        };
+        let m = gfx.meter.get_or_insert_with(|| {
+            let f = gpu.surface_format;
+            HudOverlay::new(&gpu.device, &gpu.queue, f, METER_SCALE)
+        });
+        let [x, y] = origin(gpu.size);
+        m.set_origin(x, y);
+        m.set_lines(words, &[]);
     }
 
     /// `--beacon-lights N`: builds the beacon scan once the world's table names the three
@@ -951,13 +979,14 @@ impl Run {
             (s.lighting_resolution, s.look, s.color) = (m.resolution, m.look, m.color);
             (s.bloom_levels, s.bloom_threshold) = (b.levels, b.threshold);
             (s.bloom_knee, s.bloom_strength) = (b.knee, b.strength);
+            s.aerial = m.aerial;
         });
         // The temporal pass counts the store's reads only for a reader of them: the HUD's
         // store row, `--read-missing`, `--dump-black` and `--pre-roll-drain`'s closing line.
         gfx.frame.light_mut().set_count_store(
             hud || self.args.bake.read_missing
                 || self.args.outdoor.dump_black
-                || matches!(self.queue.drain, crate::run::queue::Drain::Draining { .. }),
+                || self.queue.step.draining(),
         );
         gfx.apply(|s| s.missing_light = self.args.bake.missing_light);
         let scale = if self.modes.pulse {

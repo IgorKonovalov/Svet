@@ -234,8 +234,8 @@ impl WorldSource for Five {
 /// Five chunks' 2560 bricks of 6 units take the four pages (682 a page); the sixth would need a
 /// fifth. The sync returns `Ok`: the five nearest read back to their voxels, the other three
 /// are deferred and pending, and nothing of theirs was written (their LOD records and table
-/// entries read back as before, still decoding to their mips; their chunks keep their dirty
-/// bits). After three demotions free their slots, the next sync uploads them.
+/// entries read back as before, still decoding to their mips; they wait whole, as the feed
+/// named their inserts). After three demotions free their slots, the next sync uploads them.
 #[test]
 fn one_page_short_uploads_the_nearest_and_defers_the_rest_untouched() {
     let Some((device, queue)) = device() else {
@@ -290,7 +290,11 @@ fn one_page_short_uploads_the_nearest_and_defers_the_rest_untouched() {
         let lod_world = World::new(&mixed_table());
         lod_world.insert_lod(c, mixed[x as usize].clone());
         rb.assert_lod(&gpu, &lod_world, c);
-        assert!(chunks[x as usize].read().unwrap().any_dirty(), "{c:?}");
+        assert_eq!(
+            svet_render::debug::queued_bricks(&gpu, c),
+            [u64::MAX; 8],
+            "{c:?}"
+        );
     }
 
     // Demote the three nearest (to a checkerboard's uniform mips): their slots free.
@@ -314,14 +318,17 @@ fn one_page_short_uploads_the_nearest_and_defers_the_rest_untouched() {
 /// of 2-unit slots holding a `Floor` chunk, a page of 3-unit slots holding two `Checker`
 /// chunks), two new materials above the floor turn the floor's 64 bricks into 4-unit bricks,
 /// for which no page is left. The sync is empty; the floor chunk's record and table entry
-/// read back as before and still decode to the voxels it had, and it keeps its dirty bits.
+/// read back as before and still decode to the voxels it had, and it waits with the bricks the
+/// fills changed.
 #[test]
 fn a_chunk_whose_bricks_move_past_the_pool_is_deferred_whole() {
     let Some((device, queue)) = device() else {
         return;
     };
     let extent = ChunkExtent::new([0, 0, 0], [3, 1, 1]);
-    let world = World::generate(extent, &FloorAndChecker, &numbered_table(3));
+    let (mut writer, _residency) =
+        World::generate(extent, &FloorAndChecker, &numbered_table(3)).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut gpu = GpuWorld::with_config(
         &device,
         &queue,
@@ -347,7 +354,7 @@ fn a_chunk_whose_bricks_move_past_the_pool_is_deferred_whole() {
     let before = snapshot(&gpu);
 
     for (m, z) in [(2, 4), (3, 5)] {
-        let r = world
+        let r = writer
             .apply(&EditOp::box_(
                 center_of_voxel([0, 0, z]),
                 center_of_voxel([64, 64, z + 1]),
@@ -373,10 +380,11 @@ fn a_chunk_whose_bricks_move_past_the_pool_is_deferred_whole() {
     assert_eq!(snapshot(&gpu), before);
     assert_eq!(gpu.pending_chunks(), 1);
     assert_eq!(gpu.live_units(), live);
-    let chunk = world.store().get(c).unwrap();
-    assert!(
-        chunk.read().unwrap().any_dirty(),
-        "the deferred chunk keeps its dirty bits"
+    // The fills wrote voxel layers z 4 and 5: the bricks of brick layer 0, slots 0..64.
+    assert_eq!(
+        svet_render::debug::queued_bricks(&gpu, c),
+        [u64::MAX, 0, 0, 0, 0, 0, 0, 0],
+        "the deferred chunk waits with the bricks the fills changed"
     );
 }
 
@@ -740,7 +748,8 @@ fn first_sync_light_hash(device: &wgpu::Device, queue: &wgpu::Queue) -> (u64, u6
     lamp.emission = [1.0, 0.8, 0.5];
     t.push(lamp);
     let extent = ChunkExtent::new([0, 0, 0], [4, 4, 4]);
-    let world = World::generate(extent, &Mixed, &t);
+    let (writer, _residency) = World::generate(extent, &Mixed, &t).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut gpu = GpuWorld::with_config(device, queue, small(MirrorWindow::Fixed(extent)));
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     let s = gpu.sync(&world, &mut enc).unwrap();
@@ -810,9 +819,9 @@ fn the_light_walks_skip_only_what_did_not_change() {
         t
     };
     let extent = ChunkExtent::new([0, 0, 0], [6, 2, 6]);
-    let worlds = [
-        World::generate(extent, &Mixed, &table()),
-        World::generate(extent, &Mixed, &table()),
+    let mut writers = [
+        World::generate(extent, &Mixed, &table()).into_writer().0,
+        World::generate(extent, &Mixed, &table()).into_writer().0,
     ];
     let mut mirrors = [false, true].map(|force| {
         let mut g = GpuWorld::with_config(
@@ -851,13 +860,14 @@ fn the_light_walks_skip_only_what_did_not_change() {
     let mut waited = 0;
     for (k, step) in script.iter().enumerate() {
         let mut stats = Vec::new();
-        for (gpu, world) in mirrors.iter_mut().zip(&worlds) {
+        for (gpu, writer) in mirrors.iter_mut().zip(&mut writers) {
+            let world = Arc::clone(writer.world());
             match *step {
                 Idle => {}
                 Focus(c) => gpu.set_focus(VoxelCoord(c.map(|v| v * 64 + 32))),
                 Carve(c) => {
                     let lo = c.map(|v| v * 64 + 8);
-                    world
+                    writer
                         .apply(&EditOp::box_(
                             center_of_voxel(lo),
                             center_of_voxel(lo.map(|v| v + 40)),
@@ -868,7 +878,7 @@ fn the_light_walks_skip_only_what_did_not_change() {
                 Hold(r) => gpu.hold_lights(r),
             }
             let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-            let s = gpu.sync(world, &mut enc).unwrap();
+            let s = gpu.sync(&world, &mut enc).unwrap();
             queue.submit([enc.finish()]);
             stats.push(s);
         }
@@ -1032,7 +1042,9 @@ fn the_light_notes_delta_reads_as_the_whole() {
     let mut lamp = Material::named("two");
     lamp.emission = [1.0, 0.8, 0.5];
     t.push(lamp);
-    let world = World::generate(ChunkExtent::new([0, 0, 0], [10, 2, 10]), &Mixed, &t);
+    let (mut writer, _residency) =
+        World::generate(ChunkExtent::new([0, 0, 0], [10, 2, 10]), &Mixed, &t).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
     let mut gpu = GpuWorld::with_config(
         &device,
         &queue,
@@ -1073,7 +1085,7 @@ fn the_light_notes_delta_reads_as_the_whole() {
             Focus(c) => gpu.set_focus(VoxelCoord(c.map(|v| v * 64 + 32))),
             Carve(c, edge) => {
                 let lo = c.map(|v| v * 64 + if edge < 64 { 8 } else { 0 });
-                world
+                writer
                     .apply(&EditOp::box_(
                         center_of_voxel(lo),
                         center_of_voxel(lo.map(|v| v + edge - 1)),

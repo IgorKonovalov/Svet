@@ -3,6 +3,7 @@
 //! brick and face, the CPU's brick-level value of a face, ADR-0049's staircase and its frames.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::{ORE, ROCK};
@@ -14,7 +15,7 @@ use svet_render::{
 };
 use svet_world::{
     AIR, ChunkCoord, ChunkExtent, EditOp, FIXED_ONE, Fixed3, MaterialTable, Mode, UniformSource,
-    World,
+    World, WorldWriter,
 };
 
 use super::{SyncNow, cave_table};
@@ -24,13 +25,15 @@ pub struct Rig {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub gpu: GpuWorld,
-    pub world: World,
+    pub world: Arc<World>,
+    /// The world's writer: the edits a test makes.
+    pub writer: WorldWriter,
     pub frame: Frame,
     pub cfg: GpuWorldConfig,
 }
 
-pub fn fill(world: &World, min: [i64; 3], max: [i64; 3], m: svet_world::MaterialId) {
-    world
+pub fn fill(writer: &mut WorldWriter, min: [i64; 3], max: [i64; 3], m: svet_world::MaterialId) {
+    writer
         .apply(&EditOp::box_(
             Fixed3(min.map(|v| v * FIXED_ONE)),
             Fixed3(max.map(|v| v * FIXED_ONE)),
@@ -47,10 +50,10 @@ pub fn air_world(size: [i32; 3], table: &MaterialTable) -> World {
     )
 }
 
-/// `world` mirrored whole under a frame at `size` (full-resolution lighting, no jitter, lamp and
-/// probes off, exposure 8).
-pub fn rig_on(world: World, size: [u32; 2], light_radius: Option<i32>) -> Option<Rig> {
-    rig_with(world, light_radius, |device, queue| {
+/// `writer`'s world mirrored whole under a frame at `size` (full-resolution lighting, no jitter,
+/// lamp and probes off, exposure 8).
+pub fn rig_on(writer: WorldWriter, size: [u32; 2], light_radius: Option<i32>) -> Option<Rig> {
+    rig_with(writer, light_radius, |device, queue| {
         new_frame(device, queue, size)
     })
 }
@@ -58,11 +61,12 @@ pub fn rig_on(world: World, size: [u32; 2], light_radius: Option<i32>) -> Option
 /// [`rig_on`] with the frame `make` builds on the rig's device: one `Frame::new` (its
 /// pipelines' compile, about 3 s on lavapipe) for a test whose frame is not [`new_frame`]'s.
 pub fn rig_with(
-    world: World,
+    writer: WorldWriter,
     light_radius: Option<i32>,
     make: impl FnOnce(&wgpu::Device, &wgpu::Queue) -> Frame,
 ) -> Option<Rig> {
     let (device, queue) = super::software_device(64 << 20)?;
+    let world = Arc::clone(writer.world());
     let base = GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()));
     let cfg = GpuWorldConfig {
         budget_bytes: 64 << 20,
@@ -80,6 +84,7 @@ pub fn rig_with(
         queue,
         gpu,
         world,
+        writer,
         frame,
         cfg,
     })
@@ -125,7 +130,7 @@ impl Rig {
         op: &EditOp,
         settings: &BakeSettings,
     ) -> (svet_render::bake::DigReport, [[i32; 3]; 2]) {
-        let r = self.world.apply(op).expect("the dig is resident");
+        let r = self.writer.apply(op).expect("the dig is resident");
         let (min, max) = r.aabb.expect("the dig changed voxels");
         self.gpu
             .sync_now(&self.world, &self.device, &self.queue)
@@ -339,13 +344,13 @@ pub fn luma(rgba: &[u8]) -> Vec<f32> {
 /// [0, 5)`: column `x` in 64..320 holds rock up to `z = x - 64`, its tread facing +z and its
 /// riser -x, and an ore plate at z 300 over it lights the treads more than the risers. The
 /// camera: [`stair_cameras`].
-pub fn staircase() -> World {
-    let world = air_world([5, 1, 5], &cave_table());
+pub fn staircase() -> WorldWriter {
+    let (mut writer, _) = air_world([5, 1, 5], &cave_table()).into_writer();
     for x in 64..320i64 {
-        fill(&world, [x, 0, 0], [x + 1, 64, x - 63], ROCK);
+        fill(&mut writer, [x, 0, 0], [x + 1, 64, x - 63], ROCK);
     }
-    fill(&world, [64, 0, 300], [320, 64, 304], ORE);
-    world
+    fill(&mut writer, [64, 0, 300], [320, 64, 304], ORE);
+    writer
 }
 
 /// The staircase's two cameras at `size` (70 degrees horizontal): far, 194 voxels above the
