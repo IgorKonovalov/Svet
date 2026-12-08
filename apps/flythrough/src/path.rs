@@ -65,6 +65,9 @@ pub enum Scene {
     Showcase,
     /// The castle in the streamed cave's hall (`--castle`).
     Castle,
+    /// The crusader fortress on the outdoor hills at noon (`--source outdoor --castle --time
+    /// 12:00`), the hills' default sparse trees around it.
+    CastleSun,
     /// The outdoor hills with the sparse trees, under a fixed low southern sun (`--source
     /// outdoor --spawn outside --trees sparse --sun 10,180`).
     Outdoor,
@@ -73,10 +76,11 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Cave,
         Self::Showcase,
         Self::Castle,
+        Self::CastleSun,
         Self::Outdoor,
         Self::Ruins,
     ];
@@ -86,6 +90,7 @@ impl Scene {
             Self::Cave => "cave",
             Self::Showcase => "showcase",
             Self::Castle => "castle",
+            Self::CastleSun => "castle-sun",
             Self::Outdoor => "outdoor",
             Self::Ruins => "ruins",
         }
@@ -95,13 +100,15 @@ impl Scene {
         Self::ALL.into_iter().find(|s| s.name() == name)
     }
 
-    /// The fly-through's flags that build this scene. The outdoor scene's `--sun` fixes its
-    /// light and moves no voxel, so a path through it does not require it (`--path`'s rule).
+    /// The fly-through's flags that build this scene. The outdoor scene's `--sun` and the
+    /// castle-sun scene's `--time` fix their light and move no voxel, so a path through them
+    /// does not require them (`--path`'s rule).
     pub fn flags(self) -> &'static [&'static str] {
         match self {
             Self::Cave => &["--source", "cave"],
             Self::Showcase => &["--source", "showcase"],
             Self::Castle => &["--castle"],
+            Self::CastleSun => &["--source", "outdoor", "--castle", "--time", "12:00"],
             Self::Outdoor => &[
                 "--source", "outdoor", "--spawn", "outside", "--trees", "sparse", "--sun", "10,180",
             ],
@@ -230,6 +237,39 @@ const CASTLE_KEYS: &[Keyframe] = &[
     key(31.5, [392.5, 182.5, -68.5], 25.0, 0.0),
 ];
 
+/// The crusader fortress on the hills at noon, at about 3 m/s: from the `gate` shot at the
+/// ramp's foot up its three legs, about 1.8 m over the ramp, through the outer gate's passage
+/// under the half-raised portcullis to the `approach` shot, east along the processional way
+/// between the cypresses to short of the inner gate, up over the cypresses and the palms and
+/// down through the outer ward to the `ward` shot facing the great hall's loggia, then up
+/// over the ward. The cypresses stand too close for a 1 m clearance between them. The keys
+/// are the castle's local poses moved by the hills' site at [`PATH_SEED`] (origin (-280, 680,
+/// 538)); the first key is the `gate` shot's eye, the `approach` and `ward` keys their shots'.
+pub const CASTLE_SUN: CameraPath = CameraPath {
+    name: "castle-sun",
+    scene: Scene::CastleSun,
+    keys: CASTLE_SUN_KEYS,
+};
+
+const CASTLE_SUN_KEYS: &[Keyframe] = &[
+    key(0.0, [-575.5, 780.5, 499.5], 0.0, 0.0),
+    key(1.5, [-575.5, 780.5, 499.5], 0.0, 0.0),
+    key(3.3, [-523.5, 780.5, 506.5], 90.0, 8.0),
+    key(9.0, [-523.5, 960.5, 538.5], 90.0, 5.0),
+    key(10.0, [-515.5, 980.5, 542.5], 0.0, 5.0),
+    key(12.4, [-465.5, 980.5, 551.5], 0.0, 5.0),
+    key(14.0, [-419.5, 980.5, 550.5], 0.0, 10.0),
+    key(14.2, [-415.5, 980.5, 556.5], 0.0, 14.0),
+    key(16.0, [-415.5, 980.5, 556.5], 0.0, 14.0),
+    key(20.0, [-279.5, 980.5, 568.5], 0.0, 12.0),
+    key(23.0, [-269.5, 970.5, 678.5], -60.0, -10.0),
+    key(26.0, [-274.5, 880.5, 673.5], -100.0, -15.0),
+    key(33.0, [-339.5, 680.5, 608.5], -110.0, -8.0),
+    key(37.0, [-379.5, 580.5, 568.5], 20.0, 5.0),
+    key(40.0, [-379.5, 580.5, 568.5], 20.0, 5.0),
+    key(46.0, [-339.5, 620.5, 658.5], 30.0, 10.0),
+];
+
 /// The outdoor hills at about 4 m over the ground: from the `outside` spawn north-east over the
 /// hills and between the sparse trees to the `forest` spawn's column, back south with the low
 /// sun ahead, over the tunnel's mouth and down the tunnel's axis to the chamber, where the last
@@ -296,7 +336,7 @@ const RUINS_KEYS: &[Keyframe] = &[
 ];
 
 /// Every path, by name.
-pub const PATHS: [CameraPath; 5] = [CAVE, SHOWCASE, CASTLE, OUTDOOR, RUINS];
+pub const PATHS: [CameraPath; 6] = [CAVE, SHOWCASE, CASTLE, CASTLE_SUN, OUTDOOR, RUINS];
 
 impl CameraPath {
     /// The path named `name`.

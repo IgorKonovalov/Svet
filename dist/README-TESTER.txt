@@ -26,7 +26,8 @@ The menu
 
 Arrow keys move and change, Enter chooses; or press a row's number.
 
-  1 scene           cave (a streamed cave), showcase (a lit hall), castle, outdoor
+  1 scene           cave (a streamed cave), showcase (a lit hall), castle (in a
+                    cave), castle-sun (a fortress on the hills at noon), outdoor
                     (hills and trees under the sky, then a cave), ruins (a canyon with
                     a lake and overgrown ruins)
   2 mode            benchmark (a fixed flight, the same on every machine, then it closes;
@@ -37,7 +38,7 @@ Arrow keys move and change, Enter chooses; or press a row's number.
                     performance (drawn at half size and upscaled) or high (drawn
                     at full size; for a fast graphics card, not a laptop's built-in one)
   5 run             runs the scene in a second window
-  6 run all benchmarks   the five scenes one after the other (about 6 minutes)
+  6 run all benchmarks   the six scenes one after the other (about 7 minutes)
   7 save report     packs everything into one zip and shows where it is
   8 open report folder
   9 quit            (Esc does the same)

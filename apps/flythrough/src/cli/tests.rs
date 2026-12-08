@@ -1197,3 +1197,71 @@ fn the_outdoor_path_needs_its_scene_and_leaves_the_sun_free() {
         Some("--path cave flies the cave scene; it needs --source cave")
     );
 }
+
+/// `--path castle-sun` needs the castle on the hills with the default sparse trees and leaf
+/// fill (the bank around the cleared box keeps them); `--time` is free. The hall's castle path
+/// stays refused on the hills, and the hills' castle path in the hall.
+#[test]
+fn the_castle_sun_path_needs_the_hills_castle_and_leaves_the_time_free() {
+    let needs = "--path castle-sun flies the castle-sun scene; it needs --source outdoor --castle";
+    for ok in [
+        &[
+            "--source",
+            "outdoor",
+            "--castle",
+            "--time",
+            "12:00",
+            "--path",
+            "castle-sun",
+        ][..],
+        &[
+            "--source",
+            "outdoor",
+            "--castle",
+            "--time",
+            "18:30",
+            "--path",
+            "castle-sun",
+        ],
+        &["--source", "outdoor", "--castle", "--path", "castle-sun"],
+    ] {
+        let a = parse_args_from(argv(ok)).unwrap_or_else(|e| panic!("{ok:?}: {e}"));
+        assert_eq!(a.path.map(|p| p.name), Some("castle-sun"));
+    }
+    for refused in [
+        &["--castle", "--path", "castle-sun"][..],
+        &["--source", "outdoor", "--path", "castle-sun"],
+        &[
+            "--source",
+            "outdoor",
+            "--castle",
+            "--trees",
+            "forest",
+            "--path",
+            "castle-sun",
+        ],
+        &[
+            "--source",
+            "outdoor",
+            "--castle",
+            "--leaf-fill",
+            "128",
+            "--path",
+            "castle-sun",
+        ],
+    ] {
+        assert_eq!(
+            parse_args_from(argv(refused)).err().as_deref(),
+            Some(needs),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(
+        parse_args_from(argv(&[
+            "--source", "outdoor", "--castle", "--path", "castle"
+        ]))
+        .err()
+        .as_deref(),
+        Some("--path castle flies the castle scene; it needs --castle")
+    );
+}

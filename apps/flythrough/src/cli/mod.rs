@@ -40,7 +40,7 @@
 //! [--exposure auto|E]
 //! [--adaptation eye|symmetric|instant] [--adapt LIGHT,CONE,ROD,FLOOR] [--metering centre|average]
 //! [--exposure-comp EV]
-//! [--path cave|showcase|castle|outdoor|ruins] [--path-mode bench|tour] [--report DIR] [--tester]`.
+//! [--path cave|showcase|castle|castle-sun|outdoor|ruins] [--path-mode bench|tour] [--report DIR] [--tester]`.
 //! `--path NAME` flies that scene's camera path (`flythrough::path`; the scene's own flags and
 //! seed 1 are required): `--path-mode bench` (the default) once by wall time (1/60 s a headless
 //! frame) with the lamp off unless `--lamp on` is given, then exits; `tour` loops it, the first move, look or dig hands the camera to the

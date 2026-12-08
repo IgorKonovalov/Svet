@@ -380,9 +380,13 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
     if args.tester && args.hud {
         return Err("--tester keeps the stats HUD out of reach; it does not take --hud".to_owned());
     }
-    let scene = if args.castle {
+    let scene = if args.castle && args.mode.is_outdoor() {
+        // The fortress clears its box, but the hills' trees stand on the bank around it.
+        let o = &args.outdoor;
+        (o.trees == TreeDensity::Sparse && o.leaf_fill() == LEAF_FILL).then_some(Scene::CastleSun)
+    } else if args.castle {
         // The castle's path is laid in the cave's hall.
-        (!args.mode.is_outdoor()).then_some(Scene::Castle)
+        Some(Scene::Castle)
     } else if args.mode.is_showcase() {
         Some(Scene::Showcase)
     } else if args.mode.is_outdoor() {
@@ -428,14 +432,14 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
     Ok(())
 }
 
-/// The flags `--path` requires of `scene`: its [`Scene::flags`] less the `--sun` pair, which
-/// moves no voxel.
+/// The flags `--path` requires of `scene`: its [`Scene::flags`] less the `--sun` and `--time`
+/// pairs, which move no voxel.
 fn needed_flags(scene: Scene) -> String {
     let flags = scene.flags();
     let mut out = Vec::new();
     let mut i = 0;
     while i < flags.len() {
-        if flags[i] == "--sun" {
+        if flags[i] == "--sun" || flags[i] == "--time" {
             i += 2;
             continue;
         }

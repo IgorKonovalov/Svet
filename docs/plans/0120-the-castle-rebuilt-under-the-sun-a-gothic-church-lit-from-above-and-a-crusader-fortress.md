@@ -458,7 +458,7 @@ readings log.
 | 6: the fortress, on the hills only | dev | done; deviations in Notes | committed with this row |
 | creative pass (owner instruction 2026-12-08) | dev | done; deviations in Notes | `c1b97a4d`, `09c59a6c`, then committed with this row |
 | 7: the owner's window | human | done 2026-12-08; deviations in Notes | readings log |
-| 8: the picks, the goldens, the tester, the README shot | dev | not started | |
+| 8: the picks, the goldens, the tester, the README shot | dev | in progress: the merge of main `da022b10`, the `castle-sun` scene committed with this row; the goldens and the README wait on the GPU | |
 
 ### Notes
 
@@ -528,6 +528,10 @@ readings log.
 - Phase 7 (owner, 2026-12-08): one free run at Rich on the hills over all times of day, not the plan's Floor and Rich runs at three hours. Verdict: "architecture is great, the only problems are lighting". Picks: no shape cut or added, no row changed. The four light findings and their stills are in the readings log.
 - Phase 7 (owner, 2026-12-08, on the findings): "i don't think we should address castle by settings, we should fix root problem instead and merge as is i believe". Phase 8 makes no lighting pick; the findings are the backlog's "Root light fixes after the castle's window" and the entries it names.
 - Owner question 4 (2026-12-08, applies at Phase 8): "add some pictures to readme as well": option (a), wider: the `castle` entry re-shot under the sun, and fortress entries added to `shots.json` from a candidates sheet for the owner's pick (the approach, the skyline at dusk, a noon aerial, the cave's candle ring).
+
+- Phase 8: the `castle-sun` scene is the fourth in `Scene::ALL` (after `castle`), so the ruins scene is the sixth. Its flags are `--source outdoor --castle --time 12:00` (the orchestrator's answer, 2026-12-08); `--path castle-sun` needs the hills' default sparse trees and leaf fill, and `--time` joins `--sun` as free (`needed_flags`). Its path rises over the cypresses (28 apart, too close for the air test's 1 m clearance between them) and comes down to the `ward` shot; the air test pins its first key to the `gate` shot and holds the `approach` and `ward` shots' poses.
+- Phase 8: files outside the list: `apps/flythrough/src/cli/parse.rs`, `cli/flags.rs`, `cli/mod.rs`, `cli/tests.rs`, `apps/flythrough/tests/path.rs`, `dist/README-TESTER.txt`, `docs/flythrough.md`. `apps/tester/src/menu.rs` is untouched (it cycles `Scene::ALL`).
+- Phase 8: `castle_vector` read 10.2 s (dev profile, load 7.6 to 13, the owner gaming), over done-when 2's 10 s: it generates every chunk of the cave castle's box, not its tiles only (readings log).
 
 ### Close triggers
 
