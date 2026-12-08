@@ -1022,6 +1022,14 @@ From [Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-
   re-planted in the window (Plans 0116 and 0122); none is attributed yet. **Pick up:** that
   review's `chore-soak-forest` lane, first the pair at `c0aee08f` and `6e4cfba7`; its owner
   questions 1 and 2 wait on the pair.
+- **The weekly soak of 2026-12-06 at 4efd63bb: 7 of 148 failed** (orchestrator, 2026-12-08; log
+  `~/Work/svet-soak-logs/2026-12-06.log`). Taken already: the two `gpu_wobble` tests (the rest bars
+  re-read, a6681417; the far against the before, above), `a_fresh_hole_holds_its_value_until_its_light_lands`
+  (above, `chore-soak-forest`), `thirty_schedules_of_256_steps_mirror_as_fresh_uploads` (the LOD-mips
+  fix f4af924b, unconfirmed by a soak). Not attributed: `gpu_outdoor`'s
+  `a_source_switch_leaves_nothing_behind` and its `_in_60_frames` form, and
+  `ceiling::the_tunnel_exposes_for_its_walls_by_day` (exposure strength 344ea5d2 suspected, not read).
+  **Pick up:** the next weekly soak on a main past 317bd691; any of the three still red goes to a chore.
 - **The lavapipe threads' question stays open** (three against two; the owner's): the gate's
   wall is the lavapipe group's serial sum over its two threads.
 - **`--sky-anchor-floor` takes decimals only** (`0.0625`, not `1/16`), while ADR-0081 and the
