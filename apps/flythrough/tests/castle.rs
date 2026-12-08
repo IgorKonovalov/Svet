@@ -8,8 +8,9 @@ use svet_world::{
     layout::Chunk,
 };
 
-/// The castle's models: one per stage of each tile that holds a voxel of it.
-const PLACEMENTS: usize = 65;
+/// The castle's models: one per stage of each tile that holds a voxel of it (the corona's
+/// chain puts fittings in an upper tile).
+const PLACEMENTS: usize = 66;
 
 /// The castle's source the way `--castle` builds it: generated, encoded, parsed, mapped.
 fn source(file: &svet_assets::VoxFile) -> StampedSource<HallSource> {

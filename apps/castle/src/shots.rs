@@ -30,10 +30,16 @@ pub enum CastleShot {
     Wall,
     /// Under the loggia, looking east along its arcade.
     Loggia,
+    /// In the outer gate's passage, looking east up the processional way between the cypresses
+    /// at the inner gate, the church's west front and its spires framed in it.
+    Approach,
+    /// Over the outer wall's south-west corner, looking north-east across both wards at the
+    /// church's spires and lantern.
+    Skyline,
 }
 
 impl CastleShot {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Gate,
         Self::Nave,
         Self::Window,
@@ -46,6 +52,8 @@ impl CastleShot {
         Self::Ramp,
         Self::Wall,
         Self::Loggia,
+        Self::Approach,
+        Self::Skyline,
     ];
 
     pub fn name(self) -> &'static str {
@@ -62,6 +70,8 @@ impl CastleShot {
             Self::Ramp => "ramp",
             Self::Wall => "wall",
             Self::Loggia => "loggia",
+            Self::Approach => "approach",
+            Self::Skyline => "skyline",
         }
     }
 
@@ -70,12 +80,17 @@ impl CastleShot {
     }
 
     /// The fortress whose parts the shot looks at, `None` for the church's, which both
-    /// fortresses hold: the dungeon is the hall's, the ward, ramp, wall and loggia the
-    /// crusader's.
+    /// fortresses hold: the dungeon is the hall's, the ward, ramp, wall, loggia, approach and
+    /// skyline the crusader's.
     pub fn fortress(self) -> Option<Fortress> {
         match self {
             Self::Dungeon => Some(Fortress::Hall),
-            Self::Ward | Self::Ramp | Self::Wall | Self::Loggia => Some(Fortress::Crusader),
+            Self::Ward
+            | Self::Ramp
+            | Self::Wall
+            | Self::Loggia
+            | Self::Approach
+            | Self::Skyline => Some(Fortress::Crusader),
             _ => None,
         }
     }
@@ -119,6 +134,8 @@ impl CastleShot {
             }
             Self::Wall => (at([-150, 470, 118]), 270, -5),
             Self::Loggia => (at([175, -38, 20]), 0, 5),
+            Self::Approach => (at([-136, 300, 18]), 0, 14),
+            Self::Skyline => (at([-290, -290, 160]), 45, 12),
         }
     }
 }

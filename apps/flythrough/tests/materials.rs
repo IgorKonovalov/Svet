@@ -28,10 +28,10 @@ fn a_field_change_reloads_and_a_shape_change_waits() {
     // The running table: the castle scene's rows, then rows the start added after them.
     let mut running = selection.compose(&file).unwrap();
     running.push(svet_world::Material::named("walker"));
-    // Air, the cave's 4, the castle's 23, the kinds' 2 and the walker.
-    assert_eq!(running.len(), 31);
-    assert_eq!(running.get(28).unwrap().name, "ore dim");
-    assert_eq!(running.get(29).unwrap().name, "ore beacon");
+    // Air, the cave's 4, the castle's 31, the kinds' 2 and the walker.
+    assert_eq!(running.len(), 39);
+    assert_eq!(running.get(36).unwrap().name, "ore dim");
+    assert_eq!(running.get(37).unwrap().name, "ore beacon");
 
     let r = reload(&file, &selection, &running, &text);
     let Reload::Rewrite { changed, .. } = &r else {
@@ -68,7 +68,7 @@ fn a_field_change_reloads_and_a_shape_change_waits() {
     else {
         panic!("{r:?}")
     };
-    let beacon_id = 29;
+    let beacon_id = 37;
     assert_eq!(
         (changed.as_slice(), emission.as_slice()),
         (&[beacon_id][..], &[beacon_id][..])

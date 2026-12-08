@@ -135,17 +135,36 @@ pub fn offset(scene: &VoxScene, spawn: VoxelCoord, at: Option<[i32; 3]>) -> [i32
 }
 
 /// A source whose voxels in an inclusive box are air, and in a second inclusive box (`fill`,
-/// when given) one material, `base`'s elsewhere.
+/// when given) one material, `base`'s elsewhere. With a `bank`, the cleared box's sides lean
+/// back at one voxel up for one in: a voxel `d` in from the box's nearest side and `h` over
+/// its floor is cleared only when `h >= bank - d`, so ground standing over the floor at the
+/// box's edge is left as a slope down to it rather than cut as a cliff.
 #[derive(Clone, Debug)]
 pub struct ClearedSource<S> {
     pub base: S,
     pub lo: [i32; 3],
     pub hi: [i32; 3],
     pub fill: Option<([i32; 3], [i32; 3], MaterialId)>,
+    pub bank: i32,
 }
 
-/// `out`'s voxels of chunk `coord` inside the inclusive box `lo..=hi` set to `m`.
-fn paint(coord: ChunkCoord, out: &mut Chunk, lo: [i32; 3], hi: [i32; 3], m: MaterialId) {
+/// `out`'s voxels of chunk `coord` inside the inclusive box `lo..=hi` set to `m`; with a
+/// `bank`, only those [`ClearedSource`]'s slope clears.
+fn paint(
+    coord: ChunkCoord,
+    out: &mut Chunk,
+    (lo, hi): ([i32; 3], [i32; 3]),
+    m: MaterialId,
+    bank: i32,
+) {
+    let (box_lo, box_hi) = (lo, hi);
+    let cleared = move |p: [i32; 3]| {
+        let d = (p[0] - box_lo[0])
+            .min(box_hi[0] - p[0])
+            .min(p[1] - box_lo[1])
+            .min(box_hi[1] - p[1]);
+        p[2] - box_lo[2] >= bank - d
+    };
     let c = coord.min_voxel().0;
     let lo = [0, 1, 2].map(|k| lo[k].max(c[k]));
     let hi = [0, 1, 2].map(|k| hi[k].min(c[k] + 63));
@@ -162,7 +181,7 @@ fn paint(coord: ChunkCoord, out: &mut Chunk, lo: [i32; 3], hi: [i32; 3], m: Mate
         let old = out.brick(slot).clone();
         let brick = Brick::from_fn(|l| {
             let p = [0, 1, 2].map(|k| bmin[k] + l[k]);
-            if inside(p) {
+            if inside(p) && cleared(p) {
                 m
             } else {
                 old.get(svet_world::layout::index_in_brick(l))
@@ -175,9 +194,9 @@ fn paint(coord: ChunkCoord, out: &mut Chunk, lo: [i32; 3], hi: [i32; 3], m: Mate
 impl<S: WorldSource> WorldSource for ClearedSource<S> {
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         self.base.chunk(coord, out);
-        paint(coord, out, self.lo, self.hi, AIR);
+        paint(coord, out, (self.lo, self.hi), AIR, self.bank);
         if let Some((lo, hi, m)) = self.fill {
-            paint(coord, out, lo, hi, m);
+            paint(coord, out, (lo, hi), m, 0);
         }
     }
 }
@@ -257,6 +276,7 @@ pub fn source<S: WorldSource>(
             lo,
             hi,
             fill: None,
+            bank: 0,
         },
         scene.placed_at(offset, 0),
     )

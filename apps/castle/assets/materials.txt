@@ -59,10 +59,30 @@ material castle floor red
 # The crusader fortress (Plan 0120 Phase 6): warm limestone, basalt for the ablaq courses,
 # and the palms.
 material castle limestone
-  albedo 0.78 0.7 0.55
+  albedo 0.7 0.6 0.44
 material castle basalt
   albedo 0.18 0.17 0.16
 material castle palm bark
   albedo 0.42 0.32 0.22
 material castle palm frond
   albedo 0.22 0.42 0.15
+# The creative pass (Plan 0120, owner 2026-12-08): the ashlar's two other tints, the banners'
+# cloth, the wards' earth, the cypresses, the bougainvillea's flowers and the cistern's water.
+material castle limestone pale
+  albedo 0.8 0.74 0.62
+material castle limestone ochre
+  albedo 0.7 0.52 0.32
+material castle cloth red
+  albedo 0.62 0.06 0.07
+material castle cloth white
+  albedo 0.85 0.82 0.75
+material castle earth
+  albedo 0.5 0.38 0.24
+material castle cypress
+  albedo 0.07 0.17 0.08
+material castle bloom
+  albedo 0.78 0.1 0.45
+material castle water
+  albedo 0.1 0.25 0.3
+  flags translucent
+  opacity 0.6

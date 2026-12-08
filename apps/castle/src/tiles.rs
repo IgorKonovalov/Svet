@@ -42,17 +42,21 @@ pub fn tiles() -> Vec<Tile> {
 
 /// `fortress`'s tiles: its box's `u` and `v` split every 256 from its minimum (the hall's
 /// 600 at 256, 256, 88; the crusader's 1200 at four 256s and 176), `w` at the 100 below the
-/// floor, then 256 and 194 above it. Ordered by layer (below the floor, lower, upper), then
-/// `v`, then `u`.
+/// floor, then every 256 above it to the box's top (the hall's 256 and 194, the crusader's
+/// 256, 256 and 128). Ordered by layer (below the floor, then upward), then `v`, then `u`.
 pub fn tiles_of(fortress: Fortress) -> Vec<Tile> {
-    const W: [(i32, u32); 3] = [(-100, 100), (0, 256), (256, 194)];
     let (lo, hi) = (fortress.box_lo(), fortress.box_hi());
-    let uv: Vec<(i32, u32)> = (lo[0]..hi[0])
-        .step_by(256)
-        .map(|a| (a, (hi[0] - a).min(256) as u32))
-        .collect();
-    let mut out = Vec::with_capacity(W.len() * uv.len() * uv.len());
-    for (w, sw) in W {
+    let split = |a: i32, b: i32| -> Vec<(i32, u32)> {
+        (a..b)
+            .step_by(256)
+            .map(|c| (c, (b - c).min(256) as u32))
+            .collect()
+    };
+    let uv = split(lo[0], hi[0]);
+    let mut layers = split(lo[2], 0);
+    layers.extend(split(0, hi[2]));
+    let mut out = Vec::with_capacity(layers.len() * uv.len() * uv.len());
+    for (w, sw) in layers {
         for &(v, sv) in &uv {
             for &(u, su) in &uv {
                 out.push(Tile {

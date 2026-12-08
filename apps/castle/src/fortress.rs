@@ -11,18 +11,23 @@
 //! cistern).
 
 use crate::parts::{Part, Stage, d2, merlon, pointed_arch, ring_merlon, torch, turn};
-use crate::{BASALT, EXPLICIT_AIR, IRON, LIMESTONE, PALM_BARK, PALM_FROND, SLATE, WOOD};
+use crate::{
+    BASALT, EXPLICIT_AIR, IRON, LIMESTONE, LIMESTONE_OCHRE, LIMESTONE_PALE, PALM_BARK, PALM_FROND,
+    SLATE, WATER, WOOD,
+};
 
+/// The rows [`ablaq`] gives.
+const STONES: [u8; 4] = [LIMESTONE, LIMESTONE_PALE, LIMESTONE_OCHRE, BASALT];
 /// The outer wall's outer faces on `u` and on `v` (minimum inclusive, maximum exclusive).
 pub const OUTER: [i32; 2] = [-160, 760];
-const OUTER_T: i32 = 16;
+pub(crate) const OUTER_T: i32 = 16;
 const OUTER_TOP: i32 = 100;
 /// The inner wall's outer faces on `u` and on `v`, around the church's ward.
 pub const INNER: [i32; 2] = [60, 540];
-const INNER_T: i32 = 20;
+pub(crate) const INNER_T: i32 = 20;
 const INNER_TOP: i32 = 150;
 /// The gates' axis: both gates face west, on `v` 300.
-const GATE_V: i32 = 300;
+pub(crate) const GATE_V: i32 = 300;
 /// The outer gate's passage, `u` and `v` (minimum inclusive, maximum exclusive): the one
 /// opening of the outer wall at the ward's floor.
 pub const OUTER_GATE: ([i32; 2], [i32; 2]) = ([-180, -140], [GATE_V - 15, GATE_V + 15]);
@@ -36,14 +41,46 @@ const RAMP_HALF: i32 = 12;
 /// The ramp's run along its centre line, foot to gate.
 const RAMP_RUN: i32 = 289;
 
-/// The stone of a fortress wall at height `w`: limestone, with a course of basalt 5 voxels
-/// tall every 30 (the ablaq).
-fn ablaq(w: i32) -> u8 {
+/// The stone of a fortress wall at `(u, v, w)`: a course of basalt 5 voxels tall every 30
+/// (the ablaq), and between them ashlar of limestone in courses 5 tall, blocks 12 long with
+/// the joints staggered course to course, each block one of three tints by its hash; the
+/// lowest 2 m weathered toward ochre, as soil splash and damp stain a wall's foot.
+pub(crate) fn ablaq(u: i32, v: i32, w: i32) -> u8 {
+    if w.rem_euclid(30) < 5 {
+        return BASALT;
+    }
+    let course = w.div_euclid(5);
+    let s = 6 * course.rem_euclid(2);
+    let h = hash3((u + s).div_euclid(12), (v + s).div_euclid(12), course) % 16;
+    let ochre = if w < 20 { 6 } else { 2 };
+    if h < ochre {
+        LIMESTONE_OCHRE
+    } else if h < ochre + 4 {
+        LIMESTONE_PALE
+    } else {
+        LIMESTONE
+    }
+}
+
+/// The stone inside a mass, where no face shows it: [`ablaq`]'s courses without the ashlar's
+/// tints, so the bricks there stay uniform (a prefab keeps a uniform brick as one word).
+fn core(w: i32) -> u8 {
     if w.rem_euclid(30) < 5 {
         BASALT
     } else {
         LIMESTONE
     }
+}
+
+/// A hash of three integers to 0..2^16: a seeded mix, the same on every platform.
+pub(crate) fn hash3(a: i32, b: i32, c: i32) -> u32 {
+    let mut x = (a as u32).wrapping_mul(0x9e37_79b1)
+        ^ (b as u32).wrapping_mul(0x85eb_ca77)
+        ^ (c as u32).wrapping_mul(0xc2b2_ae3d);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x2c1b_3c6d);
+    x ^= x >> 12;
+    x & 0xffff
 }
 
 /// How far column `(u, v)` lies outside the outer wall's faces, the larger of the four axis
@@ -85,7 +122,7 @@ pub fn ramp_top(s: i32) -> i32 {
 
 /// The run from the ramp's foot of column `(u, v)` and the parapets' sides there: `None` off
 /// the ramp. The legs run +u, +v, +u along [`RAMP`]; each turn is a flat landing.
-fn ramp_at(u: i32, v: i32) -> Option<(i32, bool)> {
+pub(crate) fn ramp_at(u: i32, v: i32) -> Option<(i32, bool)> {
     let [a, b, c, d] = RAMP;
     let h = RAMP_HALF;
     let near = |x: i32, lo: i32, hi: i32| x < lo + 2 || x >= hi - 2;
@@ -118,7 +155,7 @@ fn ramp_at(u: i32, v: i32) -> Option<(i32, bool)> {
 fn glacis() -> Part {
     Part::new(
         Stage::Plinth,
-        &[LIMESTONE, BASALT],
+        &STONES,
         [-300, -300, -100],
         [900, 900, 24],
         |u, v, w| {
@@ -127,7 +164,8 @@ fn glacis() -> Part {
                 return None;
             }
             let solid = if w < 0 { 2 * d <= -w } else { 2 * d <= 24 - w };
-            solid.then(|| ablaq(w))
+            let deep = w < 0 && 2 * d <= -w - 6;
+            solid.then(|| if deep { core(w) } else { ablaq(u, v, w) })
         },
     )
 }
@@ -138,14 +176,20 @@ fn glacis() -> Part {
 fn ramp() -> Part {
     Part::new(
         Stage::Plinth,
-        &[LIMESTONE, BASALT, EXPLICIT_AIR],
+        &[
+            LIMESTONE,
+            LIMESTONE_PALE,
+            LIMESTONE_OCHRE,
+            BASALT,
+            EXPLICIT_AIR,
+        ],
         [-300, 80, -100],
         [-160, 320, 8],
         |u, v, w| {
             let (s, edge) = ramp_at(u, v)?;
             let top = ramp_top(s);
             if w <= top {
-                return Some(ablaq(w));
+                return Some(ablaq(u, v, w));
             }
             if edge && w <= top + 8 {
                 return Some(LIMESTONE);
@@ -160,7 +204,7 @@ fn ramp() -> Part {
 fn curtain(f: [i32; 2], t: i32, top: i32) -> Part {
     Part::new(
         Stage::Walls,
-        &[LIMESTONE, BASALT],
+        &STONES,
         [f[0], f[0], 0],
         [f[1], f[1], top + 8],
         move |u, v, w| {
@@ -168,7 +212,8 @@ fn curtain(f: [i32; 2], t: i32, top: i32) -> Part {
                 return None;
             }
             if w < top {
-                return Some(ablaq(w));
+                let deep = ring(u, v, [f[0] + 2, f[1] - 2], t - 4);
+                return Some(if deep { core(w) } else { ablaq(u, v, w) });
             }
             let rim = ring(u, v, f, 4);
             (rim && merlon(u + v)).then_some(LIMESTONE)
@@ -185,7 +230,7 @@ fn round_tower(cu: i32, cv: i32, r: i32, top: i32, toward: [i32; 2]) -> Part {
     let reach = r + 4;
     Part::new(
         Stage::Towers,
-        &[LIMESTONE, BASALT],
+        &STONES,
         [cu - reach, cv - reach, 0],
         [cu + reach, cv + reach, top + 10],
         move |u, v, w| {
@@ -198,7 +243,7 @@ fn round_tower(cu: i32, cv: i32, r: i32, top: i32, toward: [i32; 2]) -> Part {
                     return None;
                 }
                 if w >= top - 2 {
-                    return Some(ablaq(w));
+                    return Some(ablaq(u, v, w));
                 }
                 if within(r - 10) {
                     return Some(0);
@@ -220,17 +265,20 @@ fn round_tower(cu: i32, cv: i32, r: i32, top: i32, toward: [i32; 2]) -> Part {
                 if a > 0 && off < 6 && w < 24 {
                     return Some(0);
                 }
-                return Some(ablaq(w));
+                if within(r - 2) && !within(r - 8) {
+                    return Some(core(w));
+                }
+                return Some(ablaq(u, v, w));
             }
             if !within(r + 3) {
                 return None;
             }
             if (top - 8..top - 2).contains(&w) {
                 let out = (w - (top - 8)) / 2 + 1;
-                return (corbel && within(r + out)).then(|| ablaq(w));
+                return (corbel && within(r + out)).then(|| ablaq(u, v, w));
             }
             if (top - 2..top).contains(&w) {
-                return corbel.then(|| ablaq(w));
+                return corbel.then(|| ablaq(u, v, w));
             }
             if w >= top && !within(r + 1) {
                 return (w < top + 6 || ring_merlon(du, dv)).then_some(LIMESTONE);
@@ -321,14 +369,14 @@ fn great_hall() -> Vec<Part> {
         (14..26).contains(&t) && pointed_arch(t - 20, w - lo, 6, tall)
     };
     let mut p = vec![Part::staged(
-        &[LIMESTONE, BASALT, WOOD],
+        &[LIMESTONE, LIMESTONE_PALE, LIMESTONE_OCHRE, BASALT, WOOD],
         [LO[0], LO[1], 0],
         [HI[0], FRONT, ROOF + 8],
         move |u, v, w| {
             if v >= HI[1] {
                 // The loggia.
                 if (ROOF - 24..ROOF - 18).contains(&w) {
-                    return Some((ablaq(w), Stage::Roofs));
+                    return Some((ablaq(u, v, w), Stage::Roofs));
                 }
                 if w >= ROOF - 18 {
                     let rim = v >= FRONT - 4 && merlon(u);
@@ -337,7 +385,7 @@ fn great_hall() -> Vec<Part> {
                 let end = u < LO[0] + 4 || u >= HI[0] - 4;
                 let front = v >= FRONT - 4;
                 let pier = !pointed_arch((u - LO[0]).rem_euclid(30) - 15, w, 12, 44);
-                return ((end || front) && (end || pier)).then(|| (ablaq(w), Stage::Walls));
+                return ((end || front) && (end || pier)).then(|| (ablaq(u, v, w), Stage::Walls));
             }
             if w >= ROOF + 2 {
                 let rim =
@@ -345,7 +393,7 @@ fn great_hall() -> Vec<Part> {
                 return (rim && merlon(u + v)).then_some((LIMESTONE, Stage::Roofs));
             }
             if w >= ROOF {
-                return Some((ablaq(w), Stage::Roofs));
+                return Some((ablaq(u, v, w), Stage::Roofs));
             }
             let shell = u < LO[0] + T || u >= HI[0] - T || v < LO[1] + T || v >= HI[1] - T;
             if !shell {
@@ -363,7 +411,7 @@ fn great_hall() -> Vec<Part> {
                     (0, Stage::Glass)
                 });
             }
-            Some((ablaq(w), Stage::Walls))
+            Some((ablaq(u, v, w), Stage::Walls))
         },
     )];
     p.push(torch([286, HI[1], 26]));
@@ -372,15 +420,23 @@ fn great_hall() -> Vec<Part> {
 }
 
 /// The cistern court in the south of the outer ward: a basin 24 deep cut into the ground,
-/// `u` 210..390 and `v` 610..690, a ramp of steps down its north side, a parapet around its
-/// rim open at the steps, and a well head in its middle.
+/// `u` 210..390 and `v` 610..690, a ramp of steps down its north side into its water (16
+/// deep), a parapet around its rim open at the steps, and a well head in its middle standing
+/// out of the water.
 fn cistern() -> Part {
     const LO: [i32; 2] = [210, 610];
     const HI: [i32; 2] = [390, 690];
     const DEPTH: i32 = 24;
     Part::new(
         Stage::Walls,
-        &[LIMESTONE, BASALT, EXPLICIT_AIR],
+        &[
+            LIMESTONE,
+            LIMESTONE_PALE,
+            LIMESTONE_OCHRE,
+            BASALT,
+            EXPLICIT_AIR,
+            WATER,
+        ],
         [LO[0] - 2, LO[1] - 2, -DEPTH],
         [HI[0] + 2, HI[1] + 2, 8],
         |u, v, w| {
@@ -393,15 +449,18 @@ fn cistern() -> Part {
                 return None;
             }
             let r2 = d2(u - 300, v - 650);
-            if (25..64).contains(&r2) && w < 10 - DEPTH {
-                return Some(ablaq(w));
+            if (25..64).contains(&r2) && w < -4 {
+                return Some(ablaq(u, v, w));
             }
             let floor = if steps {
                 -(v - LO[1]).min(DEPTH)
             } else {
                 -DEPTH
             };
-            (w >= floor).then_some(EXPLICIT_AIR)
+            if w < floor {
+                return None;
+            }
+            Some(if w < -8 { WATER } else { EXPLICIT_AIR })
         },
     )
 }
@@ -415,7 +474,7 @@ fn stables() -> Part {
     const T: i32 = 6;
     const ROOF: i32 = 40;
     Part::staged(
-        &[LIMESTONE, BASALT, WOOD],
+        &[LIMESTONE, LIMESTONE_PALE, LIMESTONE_OCHRE, BASALT, WOOD],
         [LO[0], LO[1], 0],
         [HI[0], HI[1], ROOF + 4],
         |u, v, w| {
@@ -436,7 +495,7 @@ fn stables() -> Part {
             Some(if open {
                 (0, Stage::Walls)
             } else {
-                (ablaq(w), Stage::Walls)
+                (ablaq(u, v, w), Stage::Walls)
             })
         },
     )
@@ -455,12 +514,12 @@ fn windmill() -> Vec<Part> {
     vec![
         Part::new(
             Stage::Towers,
-            &[LIMESTONE, BASALT],
+            &STONES,
             [cu - 12, cv - 12, BASE],
             [cu + 12, cv + 12, TOP],
             move |u, v, w| {
                 let r2 = d2(u - cu, v - cv);
-                (r2 < 144).then(|| if r2 < 64 { 0 } else { ablaq(w) })
+                (r2 < 144).then(|| if r2 < 64 { 0 } else { ablaq(u, v, w) })
             },
         ),
         Part::new(
@@ -564,6 +623,7 @@ fn palms() -> Vec<Part> {
 /// The crusader fortress's parts, the church's between its walls and its ward's buildings.
 pub(crate) fn fortress_parts() -> Vec<Part> {
     let mut p = vec![glacis()];
+    p.extend(crate::dressing::ground_parts());
     p.push(curtain(OUTER, OUTER_T, OUTER_TOP));
     p.push(curtain(INNER, INNER_T, INNER_TOP));
     p.extend(towers());
@@ -575,5 +635,6 @@ pub(crate) fn fortress_parts() -> Vec<Part> {
     p.extend(windmill());
     p.extend(palms());
     p.push(ramp());
+    p.extend(crate::dressing::dressing_parts());
     p
 }

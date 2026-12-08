@@ -569,8 +569,9 @@ pub fn hall_castle_source(
 
 /// `base` with the castle's `placements` (from `castle::castle_prefabs_on` at `site`, in a
 /// table whose castle stone row is `stone`) written over it, after the site's
-/// `castle::Site::clear_box` is cleared to air and its `castle::Site::fill_box` filled with
-/// the castle's stone.
+/// `castle::Site::clear_box` is cleared to air (its sides banked by
+/// `castle::Site::clear_bank`) and its `castle::Site::fill_box` filled with the castle's
+/// stone.
 pub fn castle_stamped<S: svet_world::WorldSource>(
     base: S,
     site: &castle::Site,
@@ -580,7 +581,13 @@ pub fn castle_stamped<S: svet_world::WorldSource>(
     let (lo, hi) = site.clear_box();
     let fill = site.fill_box().map(|(lo, hi)| (lo, hi, stone));
     StampedSource::new(
-        crate::structures::ClearedSource { base, lo, hi, fill },
+        crate::structures::ClearedSource {
+            base,
+            lo,
+            hi,
+            fill,
+            bank: site.clear_bank(),
+        },
         placements,
     )
 }

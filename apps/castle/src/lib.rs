@@ -11,7 +11,7 @@
 //! `u` and `v` in `0..600` and `w` in `-100..450`; the hills' is the crusader fortress in a
 //! 1200 x 1200 box around it, the church at the same local coordinates. A box is split into
 //! tiles of at most 256 per axis ([`tiles_of`]; a `.vox` model's limit). Each tile is a
-//! model whose voxels are palette indices: [`STONE`] to [`PALM_FROND`] are the castle's
+//! model whose voxels are palette indices: [`STONE`] to [`WATER`] are the castle's
 //! materials, [`EXPLICIT_AIR`] is air a part carves, and [`PLINTH`] is the
 //! stone the castle stands on, under the whole footprint below the floor where no other part
 //! claims a voxel. Above the floor index 0 is "leave the world alone" (the hall is already
@@ -30,6 +30,7 @@
 )]
 
 mod church;
+mod dressing;
 mod fortress;
 mod hall;
 mod palette;
@@ -66,9 +67,10 @@ pub const BOX_LO: [i32; 3] = [0, 0, -100];
 /// The hall's castle box's exclusive maximum corner, castle-local.
 pub const BOX_HI: [i32; 3] = [600, 600, 450];
 /// The crusader fortress's box, castle-local ([`Fortress::Crusader`]): 1200 x 1200 around the
-/// hall's box, the church at the same local coordinates.
+/// hall's box, the church at the same local coordinates, 64 m over the floor for the west
+/// towers' spires.
 pub const CRUSADER_LO: [i32; 3] = [-300, -300, -100];
-pub const CRUSADER_HI: [i32; 3] = [900, 900, 450];
+pub const CRUSADER_HI: [i32; 3] = [900, 900, 640];
 
 /// Which fortress stands around the church: the list of parts and the box a site builds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,6 +128,10 @@ pub const HILL_SITE: [i32; 2] = [-280, 680];
 /// Voxels of clear air a cleared site leaves around the castle's box on its sides and above it:
 /// 1 m.
 pub const CLEAR_MARGIN: i32 = 10;
+/// The clear box's bank on the hills ([`Site::clear_bank`]): the hill's highest over the
+/// floor at the site's edge (9.8 m) is left as a slope reaching 10 m in, which ends outside the
+/// glacis's toe (14 m in from the box's side).
+pub const CLEAR_BANK: i32 = 100;
 /// The hall's gate shot's eye, a world voxel: the fly-through cave's spawn pocket, facing the
 /// gate across the hall.
 pub const HALL_GATE_EYE: [i32; 3] = [32, 32, 32];
@@ -189,6 +195,18 @@ impl Site {
             self.world([lo[0] - m, lo[1] - m, 0]),
             self.world([hi[0] + m - 1, hi[1] + m - 1, hi[2] + m - 1]),
         )
+    }
+
+    /// How far the clear box's sides lean back ([`CLEAR_BANK`] on a cleared crusader site, 0
+    /// elsewhere): a voxel `d` in from the box's nearest side and `h` over its floor is
+    /// cleared only when `h >= bank - d`, so a hill standing over the floor at the box's edge
+    /// slopes down to it at one up for one in instead of standing as a cliff.
+    pub fn clear_bank(&self) -> i32 {
+        if self.clear && self.fortress == Fortress::Crusader {
+            CLEAR_BANK
+        } else {
+            0
+        }
     }
 
     /// The inclusive world box filled with castle stone before the castle is stamped: under

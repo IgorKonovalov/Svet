@@ -488,16 +488,19 @@ const BIOMES_VECTOR: [u64; 11] = [
 const FOREST_HASH: u64 = 0x22c9_3c66_ff72_19c7;
 const OUTDOOR_HASH: u64 = 0x9ab2_9cc3_74f8_7715;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
-const CASTLE_VOX_HASH: u64 = 0x38ce_6f4b_98fb_05c3;
-const CASTLE_VOXEL_HASH: u64 = 0xa5a3_6be6_7a27_a404;
-/// [`castle_outdoor_vector`]'s chunks, in extent order.
+/// [`castle_vector`]'s hashes: the cave's castle carries the church's apse tracery, light well
+/// and corona (Plan 0120) as the hills' does.
+const CASTLE_VOX_HASH: u64 = 0x7bad_59b8_954a_1b65;
+const CASTLE_VOXEL_HASH: u64 = 0x8ef5_2296_2412_5886;
+/// [`castle_outdoor_vector`]'s chunks, in extent order: the outer gate's chunks hold the
+/// ashlar, the ground course, the banked clear and the dressing (Plan 0120).
 const CASTLE_OUTDOOR_HASHES: [u64; 8] = [
-    0x63bb_f4c8_ba0b_5f8d,
-    0x4454_8652_e9ba_6d41,
-    0x2d7b_de62_7253_a1b0,
-    0xffe6_19ea_41ca_732e,
-    0x0a71_7d15_226e_6017,
-    0x8102_9969_76fd_a36f,
+    0xf6f8_2f5c_5076_a33d,
+    0x7204_e9df_81ce_5218,
+    0x08da_dd13_9701_60d0,
+    0x7cd0_684f_c0e0_a577,
+    0x64a1_2387_2b08_33d7,
+    0x9bcf_cfbb_39fa_5a46,
     0xf282_75d4_a836_ea28,
-    0xb36a_f9a1_a50d_54b0,
+    0x5d96_01de_eba9_6d80,
 ];

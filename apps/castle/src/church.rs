@@ -19,9 +19,9 @@ use crate::{
 /// The church's long axis: the central vessel's interior is `v` 260..340.
 pub(crate) const NAVE_V: i32 = 300;
 /// The west front's outer face; the nave starts a wall's thickness in.
-const WEST: i32 = 142;
+pub(crate) const WEST: i32 = 142;
 /// The thickness of every wall of the church.
-const WALL: i32 = 8;
+pub(crate) const WALL: i32 = 8;
 /// The nave's first bay; bays are [`BAY`] long along `u`.
 const NAVE_U0: i32 = WEST + WALL;
 const BAY: i32 = 40;
@@ -30,13 +30,13 @@ const CROSS_U0: i32 = NAVE_U0 + 4 * BAY;
 /// The transept's axis: its interior is `u` 318..382.
 const TRANSEPT_U: i32 = CROSS_U0 + 40;
 /// The transept's east wall's outer face; the choir's bay follows.
-const CROSS_U1: i32 = CROSS_U0 + 80;
+pub(crate) const CROSS_U1: i32 = CROSS_U0 + 80;
 /// The apse's centre line: the choir ends and the apse's half circle begins here.
-const APSE_U: i32 = CROSS_U1 + BAY;
+pub(crate) const APSE_U: i32 = CROSS_U1 + BAY;
 /// The central vessel's half width, the aisles' outer walls' inner face, and the church's
 /// half width over the aisles' walls, from the axis.
-const HALF: i32 = 40;
-const AISLE_OUT: i32 = 80;
+pub(crate) const HALF: i32 = 40;
+pub(crate) const AISLE_OUT: i32 = 80;
 const OUTER: i32 = AISLE_OUT + WALL;
 /// The transept's half width, and the inner face of its end walls from the nave's axis.
 const T_HALF: i32 = 32;
@@ -48,7 +48,7 @@ pub const ARCADE: i32 = 100;
 pub const TRIFORIUM: [i32; 2] = [106, 136];
 pub const CLERESTORY: [i32; 2] = [142, 212];
 pub const SPRING: i32 = 218;
-const APEX: i32 = 270;
+pub(crate) const APEX: i32 = 270;
 /// The main roofs: their eaves over the vessel's walls and their ridge, over a half span of 52.
 const EAVES: i32 = 278;
 const RIDGE: i32 = 330;
@@ -84,7 +84,7 @@ const fn wall(i: u8) -> Cell {
 const AIR: Cell = wall(0);
 
 /// The distance of `c` from an axis between `axis - 1` and `axis`: 0 on both sides of it.
-fn fold(c: i32, axis: i32) -> i32 {
+pub(crate) fn fold(c: i32, axis: i32) -> i32 {
     if c < axis { axis - 1 - c } else { c - axis }
 }
 
@@ -200,6 +200,19 @@ fn lancet(t: i32, h: i32, depth: i32, half: i32, height: i32) -> Cell {
     } else {
         AIR
     }
+}
+
+/// Whether the apse's clerestory lancet at bay position `t` is open at `w` (`Some(true)`) or
+/// its trim tracery (`Some(false)`): a border 2 voxels deep round the opening and the
+/// mullion; `None` outside the opening. The apse's
+/// clerestory is unglazed, so the sun reaches the gold.
+fn apse_light(t: i32, w: i32) -> Option<bool> {
+    let [cle, cle_top] = CLERESTORY;
+    let (d, h, height) = (t - BAY / 2, w - cle, cle_top - cle);
+    if !pointed_arch(d, h, 12, height) {
+        return None;
+    }
+    Some(pointed_arch(d, h - 2, 10, height - 4) && d != -1 && d != 0)
 }
 
 /// The stained glass of a two-light lancet at `d` across its centre line and `h` over its sill
@@ -477,6 +490,33 @@ fn roofs(u: i32, a: i32, b: i32, r: Option<i32>, w: i32) -> bool {
     main || b < ROOF_HALF && a < ARM_END + WALL + 4 && slab(w, main_roof(b))
 }
 
+/// The light well over the altar: an oculus of radius [`WELL_R`] through the conch at
+/// [`WELL_U`] on the axis, under a stone tube 2 thick up through the apse's roof, so the sky
+/// over it lights the altar and the gold round it. `None` outside the tube.
+const WELL_U: i32 = APSE_U + 18;
+const WELL_R: i32 = 8;
+
+fn in_well(u: i32, v: i32, r: i32) -> bool {
+    d2(2 * (u - WELL_U) + 1, 2 * (v - NAVE_V) + 1) < i64::from(4 * r * r)
+}
+
+fn light_well(u: i32, v: i32, w: i32) -> Cell {
+    if w >= RIDGE || !in_well(u, v, WELL_R + 2) {
+        return None;
+    }
+    let r = (i64::from(2 * (u - APSE_U) + 1).pow(2) + i64::from(2 * (v - NAVE_V) + 1).pow(2))
+        .isqrt() as i32
+        / 2;
+    let (h, _, _) = conch(0, r);
+    if in_well(u, v, WELL_R) {
+        return (w >= h - 7).then_some((0, Stage::Roofs));
+    }
+    // The tube from the conch's web to the roof's slab.
+    (h..main_roof(r) + 4)
+        .contains(&w)
+        .then_some((STONE, Stage::Roofs))
+}
+
 /// The church's index and stage at castle-local `(u, v, w)`.
 fn church(u: i32, v: i32, w: i32) -> Cell {
     let (dv, a) = (v - NAVE_V, fold(v, NAVE_V));
@@ -485,6 +525,9 @@ fn church(u: i32, v: i32, w: i32) -> Cell {
         return lantern(du, dv, b, a, w);
     }
     if let Some(c) = buttress(u, a, w) {
+        return Some(c);
+    }
+    if let Some(c) = light_well(u, v, w) {
         return Some(c);
     }
     let apse = (u >= APSE_U).then(|| {
@@ -513,6 +556,15 @@ fn church(u: i32, v: i32, w: i32) -> Cell {
         let underside = r < HALF && w == h && !rib && !boss;
         if (face && cell == wall(STONE)) || underside {
             return wall(mosaic(t, r, u, v));
+        }
+        // The clerestory is open tracery: the sun through the south lancets falls on the
+        // gold across the apse.
+        let glass = matches!(cell, Some((g, Stage::Glass)) if GLASSES.contains(&g));
+        if glass
+            && (HALF..HALF + WALL).contains(&r)
+            && let Some(open) = apse_light(t, w)
+        {
+            return Some((if open { 0 } else { TRIM }, Stage::Glass));
         }
         return cell;
     }
@@ -594,7 +646,54 @@ pub(crate) fn church_parts() -> Vec<Part> {
             CANDLE,
         ));
     }
+    p.push(corona());
     p
+}
+
+/// The corona's rim height over the floor, its radius (voxels) and the top of its chains.
+const CORONA_W: i32 = 100;
+const CORONA_R: i32 = 32;
+const CORONA_CHAINS: i32 = 170;
+
+/// A wheel chandelier hung from the conch's boss over the altar: a gilded rim 3 m across with
+/// eight spokes to a hub, twenty-four candles on the rim, four chains from the rim to the
+/// central chain, and the central chain up to the boss.
+fn corona() -> Part {
+    let r = CORONA_R;
+    Part::new(
+        Stage::Fittings,
+        &[GOLD, IRON, CANDLE],
+        [APSE_U - r - 2, NAVE_V - r - 2, CORONA_W],
+        [APSE_U + r + 2, NAVE_V + r + 2, APEX],
+        move |u, v, w| {
+            let (x, y) = (2 * (u - APSE_U) + 1, 2 * (v - NAVE_V) + 1);
+            let (ax, ay) = (x.abs(), y.abs());
+            let r2 = d2(x, y);
+            let ring = |lo: i32, hi: i32| (i64::from(lo * lo)..i64::from(hi * hi)).contains(&r2);
+            if ax <= 1 && ay <= 1 && w >= CORONA_W + 6 {
+                return Some(IRON);
+            }
+            let h = w - CORONA_W;
+            if h < 3 {
+                let spoke = ax <= 1 || ay <= 1 || (ax - ay).abs() <= 2;
+                if ring(2 * r - 6, 2 * r) || (r2 < i64::from(4 * r * r) && spoke) || ring(0, 8) {
+                    return Some(GOLD);
+                }
+                return None;
+            }
+            if h < 6 {
+                if ring(0, 8) {
+                    return Some(GOLD);
+                }
+                let candle = (turn(x, y) * 48 / 4096) % 2 == 0;
+                return (ring(2 * r - 5, 2 * r - 1) && candle).then_some(CANDLE);
+            }
+            // Four chains from the rim, rising inward to the central chain.
+            let along = 2 * r - (w - CORONA_W) * 2 * r / (CORONA_CHAINS - CORONA_W);
+            let chain = |a: i32, b: i32| b <= 1 && (a - along).abs() <= 2;
+            (w < CORONA_CHAINS && (chain(ax, ay) || chain(ay, ax))).then_some(IRON)
+        },
+    )
 }
 
 /// A cell of a window opening and what fills it: glass (a glass row or trim tracery) or open
@@ -689,7 +788,8 @@ pub fn window_cells() -> Vec<([i32; 3], Pane)> {
             let th = (1024 - turn(x, y)).rem_euclid(4096);
             let t = (th * 5).rem_euclid(2048) * BAY / 2048;
             for w in 0..cle_top {
-                let glass = if (HALF + WALL - 2..HALF + WALL).contains(&r) {
+                let clerestory = (HALF + WALL - 2..HALF + WALL).contains(&r);
+                let glass = if clerestory {
                     (cle..cle_top).contains(&w)
                         && pointed_arch(t - BAY / 2, w - cle, 12, cle_top - cle)
                 } else if (OUTER - 2..OUTER).contains(&r) {
@@ -697,8 +797,9 @@ pub fn window_cells() -> Vec<([i32; 3], Pane)> {
                 } else {
                     false
                 };
+                let open = clerestory && apse_light(t, w) == Some(true);
                 if glass {
-                    out.push(([u, v, w], Pane::Glass));
+                    out.push(([u, v, w], if open { Pane::Open } else { Pane::Glass }));
                 }
             }
         }
@@ -793,7 +894,7 @@ fn mosaic(t: i32, r: i32, u: i32, v: i32) -> u8 {
 }
 
 /// The conch's mosaic cells, castle-local: per column of the apse inside its wall, the dome's
-/// underside where no rib or boss runs.
+/// underside where no rib or boss runs and the light well does not pierce it.
 pub fn conch_cells() -> Vec<[i32; 3]> {
     let mut out = Vec::new();
     for u in APSE_U..APSE_U + HALF {
@@ -806,7 +907,7 @@ pub fn conch_cells() -> Vec<[i32; 3]> {
             let th = (1024 - turn(x, y)).rem_euclid(4096);
             let t = (th * 5).rem_euclid(2048) * BAY / 2048;
             let (h, rib, boss) = conch(t, r);
-            if !rib && !boss {
+            if !rib && !boss && !in_well(u, v, WELL_R + 2) {
                 out.push([u, v, h]);
             }
         }
