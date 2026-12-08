@@ -709,6 +709,11 @@ black wall); `canopy` 0.022, `mist-forest` 0.013, `sunrise` 0.0043 and `hud` 0.0
 attributed (the canopy still's trees sit shifted, not a light change). **Pick up:** the rest
 with the next re-shoot, before a release tag. Long form in the archive.
 
+**Re-shoot once the far field is on main** (owner, 2026-12-08): the ruins and castle stills
+picked that day show a black band past the streamed extent. When Plan 0033 merges, the
+orchestrator re-shoots every outdoor entry at the same pose and time, with no new pick, and
+shows the owner the result.
+
 ### Plan 0090 owes a stamp scene and a reading of the key mean's fade-in (2026-11-18)
 
 From Plan 0083's window 83b ("castle flickers badly" inside a castle placed a moment before)
