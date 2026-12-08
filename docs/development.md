@@ -16,6 +16,7 @@ How the repository is laid out, how to build and check it, and how the work is r
 | [`crates/svet-script-wasm`](../crates/svet-script-wasm) | The `wasmtime` host for logic components; `guests/` holds the test components. Not in the default build. |
 | [`crates/svet-audio`](../crates/svet-audio) | `cpal` output, the HRTF mixer on the device callback, occlusion and early reflections through the material table; the HRIR pack under `assets/`. Depends on `svet-world` only. |
 | [`crates/svet-entity`](../crates/svet-entity) | Voxel-model entities: rigid parts as prefabs, fixed-point poses, clips sampled by tick, the entity ray query. Headless and deterministic; depends on `svet-world` only. |
+| [`crates/svet-runtime`](../crates/svet-runtime) | The frame's engine glue as parts a game calls from its own loop: the streaming radius, the light queue's step and drain, start-up stages, the entity pool's recovery, a fixed-step tick. Not deterministic: it reads the GPU mirror. |
 | [`crates/svet-dst`](../crates/svet-dst) | Deterministic simulation testing: seeded scenarios with invariants after every step and a shrinker to a `.dst` file. Dev-only, a default member. |
 | [`apps/flythrough`](../apps/flythrough) | The engine's own testbed binary; `logic/` is its dig logic, built natively or as a component; `assets/entities/` is the entities library. |
 | [`apps/ruins`](../apps/ruins) | The ruins demo world: a seeded canyon carved by erosion, with lakes, as a `WorldSource`, its material file, named shots, and the preview example (height, slope and a material slice as PNGs, no GPU). The fly-through opens it as `--source ruins`. |
@@ -23,7 +24,7 @@ How the repository is laid out, how to build and check it, and how the work is r
 | [`apps/tester`](../apps/tester) | `svet-tester`, the tester build's launcher: a menu that runs the fly-through per scene and packs a report. |
 | [`dist/`](../dist) | What the tester archives ship beside the binaries. |
 | [`scripts/`](../scripts) | The repository gates (`check-*.mjs`), the changed-crates test runner, the guest build, the clip recorder, the image shoot and the tester packaging. |
-| [`docs/`](.) | [Roadmap](roadmap.md), [budgets](nfr.md), [ADRs](adrs/README.md), [plans](plans/README.md), [backlog](backlog.md), [the fly-through's keys and flags](flythrough.md), [the entities](entities.md), [architecture reviews](reviews/), [annotated references](references/). |
+| [`docs/`](.) | [The consumer guide](consumer-guide.md), [roadmap](roadmap.md), [budgets](nfr.md), [ADRs](adrs/README.md), [plans](plans/README.md), [backlog](backlog.md), [the fly-through's keys and flags](flythrough.md), [the entities](entities.md), [profiling](profiling.md), [architecture reviews](reviews/), [annotated references](references/). |
 
 Further crates (Lua scripting, the network transport) are added one plan at a time; the
 roadmap names them.
@@ -170,7 +171,8 @@ committed files and how a row's tolerance is read are in
 Work is plan-driven. A design question becomes an ADR when there is a rejected alternative worth
 remembering ([`docs/adrs/`](adrs/README.md)), then a phased plan in
 [`docs/plans/`](plans/README.md), then code. Decisions are recorded once and cited by number; a
-closed plan moves to `docs/plans/done/` and gets a changelog entry and a version bump. The
+closed plan moves to `docs/plans/done/`. The [changelog](../CHANGELOG.md) entry and the version
+bump are written at a release tag, from the plans closed since the last one. The
 milestones are in the [roadmap](roadmap.md), the budgets every plan states its numbers against
 in [`docs/nfr.md`](nfr.md), and parked ideas in the [backlog](backlog.md).
 
