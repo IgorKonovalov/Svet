@@ -123,6 +123,8 @@ pub use self::alloc::*;
 pub use self::budget::MirrorBudget;
 use self::columns::ColumnMap;
 pub use self::columns::{COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE};
+#[cfg(test)]
+pub(crate) use self::columns::COLUMN_MIPS;
 pub(crate) use self::columns::{column_is_final, column_unfinal_at};
 pub use self::far::{FarMeshing, FarUpload};
 pub(crate) use self::far::{FarState, MeshPool};
@@ -465,6 +467,8 @@ pub struct GpuWorld {
     feed: feed::FeedReader,
     /// The far field placed by [`GpuWorld::upload_far`].
     far: Option<FarState>,
+    /// The clip levels' column tiles ([`GpuWorld::level_columns`]).
+    level_columns: wgpu::Texture,
 }
 
 impl Default for GpuWorldConfig {
@@ -541,6 +545,7 @@ impl GpuWorld {
             images: Images::default(),
             feed: Default::default(),
             far: None,
+            level_columns: columns::level_texture(device, 0),
         }
     }
 
@@ -743,6 +748,14 @@ impl GpuWorld {
     /// chunk coordinate wrapped by the window size, as the chunk table is addressed.
     pub fn column_map(&self) -> &wgpu::Texture {
         self.columns.texture()
+    }
+
+    /// The clip levels' column tiles (Plan 0033 Phase 6): an `r32sint` array texture, level
+    /// `k`'s tiles in layer `k - 1` addressed as the level's table is, each texel the highest
+    /// opaque level cell's top over two level cells an edge, with [`COLUMN_MIPS`] mips of
+    /// maxima. One texel a layer until [`GpuWorld::upload_far`] places the far field.
+    pub fn level_columns(&self) -> &wgpu::Texture {
+        &self.level_columns
     }
 
     /// The lowest top the column map holds, once synced, over chunk column `(cx, cy)`'s

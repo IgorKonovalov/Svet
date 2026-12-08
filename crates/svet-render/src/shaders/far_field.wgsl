@@ -2,8 +2,7 @@
 // cells the clip normal reads, and the dissolve at level 1's start. Composed after walk.wgsl
 // into the hit pass alone: no other walk takes the far field.
 //
-// Bindings, group 0:
-//   20 uniform  far          the far field (`frame/far_field.rs`'s `FarUniform`)
+// The far uniform (group 0, binding 20) and `clip_min` are common.wgsl's.
 // Group 1 (the hit pass's outputs):
 //   7  texture  far_plane    r32float: the raster pass's face plane in voxels on its axis
 //   8  texture  far_record   r32uint: the raster pass's record, FAR_FOUND_BIT with the material
@@ -16,22 +15,6 @@
 // the coordinate modulo W per axis: ABSENT, EMPTY_BIT alone (uniform air, no record),
 // CLIP_UNIFORM_BIT with the material (uniform solid, no record), or a record index (with
 // EMPTY_BIT when no brick holds a solid cell).
-
-struct FarField {
-    // Clip levels drawn (0: no far field), the level windows' edge W, and the table's first
-    // level entry.
-    levels: u32,
-    window: i32,
-    table_base: u32,
-    // Each level's window minimum in its own clip chunks (xyz).
-    min1: vec4<i32>,
-    min2: vec4<i32>,
-    min3: vec4<i32>,
-    // Where levels 1, 2 and 3 start along a ray (voxels from the camera), and the far limit.
-    switch_t: vec4<f32>,
-};
-
-@group(0) @binding(20) var<uniform> far: FarField;
 
 @group(1) @binding(7) var far_plane: texture_2d<f32>;
 
@@ -50,14 +33,6 @@ struct FarHit {
     hit: Hit,
     level: u32,
 };
-
-fn clip_min(k: u32) -> vec3<i32> {
-    switch k {
-        case 1u: { return far.min1.xyz; }
-        case 2u: { return far.min2.xyz; }
-        default: { return far.min3.xyz; }
-    }
-}
 
 // The cell found at voxel `v` on level `clip_k`, as `lookup_walk` answers on the
 // near map: an empty cell's edge (`air` clear for an absent clip chunk), or a solid cell, a

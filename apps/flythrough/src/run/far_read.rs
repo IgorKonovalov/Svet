@@ -247,7 +247,7 @@ impl Run {
             }
             FarRead::Shadow(from) => {
                 if frame == from || frame >= last {
-                    super::far_shadow::shadow_frame(f, &gfx.mirror, gpu, &records, frame);
+                    super::far_shadow::shadow_frame(f, gpu, &records, frame);
                 }
                 r.done = frame >= last;
             }

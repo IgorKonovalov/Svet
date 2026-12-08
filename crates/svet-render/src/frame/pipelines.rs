@@ -724,7 +724,7 @@ impl Frame {
             device,
             &self.pipes.world_layout,
             &[
-                0, 1, 7, 8, 9, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+                0, 1, 7, 8, 9, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
             ],
             &[
                 Res::Buf(&self.state.params),
@@ -746,6 +746,7 @@ impl Frame {
                 Res::Tex(self.sky.bound()[1]),
                 Res::Tex(world.column_map()),
                 Res::Buf(&self.far.uniform),
+                Res::Tex(world.level_columns()),
             ],
         )
     }
@@ -755,7 +756,8 @@ impl Frame {
 /// pools, records, table and materials, the light samples and the emission scales, the blue
 /// noise (12), the exposure state (13), the list of lights (14), the entity mirror (15), and the
 /// sky's uniform (16) and LUTs (17, 18) as `sky.wgsl` declares them, the mirror's column map
-/// (19), and the far field's uniform (20, `far_field.wgsl`).
+/// (19), the far field's uniform (20) and the clip levels' column tiles (21), as `common.wgsl`
+/// declares them.
 fn world_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let storage = |binding| wgpu::BindGroupLayoutEntry {
         binding,
@@ -794,6 +796,16 @@ fn world_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             sampled_texture(17, FLOAT),
             sampled_texture(18, FLOAT),
             sampled_texture(19, wgpu::TextureSampleType::Sint),
+            wgpu::BindGroupLayoutEntry {
+                binding: 21,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Sint,
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                count: None,
+            },
             wgpu::BindGroupLayoutEntry {
                 binding: 16,
                 visibility: wgpu::ShaderStages::COMPUTE,

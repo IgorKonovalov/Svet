@@ -238,7 +238,7 @@ fn shade_px(gid: vec3<u32>) {
                 rays += 1u;
             }
             counts = vec4<f32>(f32(steps), f32(storage), f32(pool), f32(rays));
-            if (any(key_light_at(rec.p, rec.n) > vec3<f32>(0.0))
+            if (any(key_light_at(rec.p, rec.n) > vec3<f32>(0.0)) && rec.level == 0u
                 && !key_from_store(rec, params.views[view_of(full_px(gid.xy))])) {
                 var d = disc_direction(sky.key_dir, sky.key_radius, rand(gid.xy, KEY_DIM), rand(gid.xy, KEY_DIM + 1u));
                 let approach = key_approach_at(rec);
@@ -283,9 +283,16 @@ fn shade_px(gid: vec3<u32>) {
             // reached the sky goes to the temporal pass too, which keeps its running mean.
             let sv = store_voxel(rec.p, ns);
             let sf = store_face(rec.axis, ns);
-            if (key_from_store(rec, view_here)) {
-                if (any(key_light_at(rec.p, n) > vec3<f32>(0.0))
-                    && (params.lighting & LIGHTING_HOOK_KEY_OFF) == 0u) {
+            let key_falls = any(key_light_at(rec.p, n) > vec3<f32>(0.0))
+                && (params.lighting & LIGHTING_HOOK_KEY_OFF) == 0u;
+            if (rec.level > 0u && !reads_store(rec)) {
+                // A far record casts no key ray: the temporal pass reads its horizon over the
+                // column tiles (`far_key_visibility`).
+                if (key_falls) {
+                    vis = vec4<f32>(0.0, 0.0, KEY_FROM_STORE, 0.0);
+                }
+            } else if (key_from_store(rec, view_here)) {
+                if (key_falls) {
                     vis = vec4<f32>(0.0, 0.0, KEY_FROM_STORE, 0.0);
                     let c = key_cover_near(rec, ns, view_here);
                     if (c >= 0.0) {
@@ -293,14 +300,10 @@ fn shade_px(gid: vec3<u32>) {
                     }
                 }
             } else {
-                var kv = key_visibility(rec.p, n, ns, gid.xy, key_approach_at(rec), rec.level > 0u);
-                // The reading hook (LightHooks::far_lit): a clip level's hit is lit.
-                if (kv >= 0.0 && rec.level > 0u
-                    && (params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u) {
-                    kv = 1.0;
-                }
+                let kv = key_visibility(rec.p, n, ns, gid.xy, key_approach_at(rec));
+                // The ray ends at the window's face: past it the clip levels' horizon.
                 if (kv >= 0.0) {
-                    vis = vec4<f32>(0.0, kv, 1.0, 0.0);
+                    vis = vec4<f32>(0.0, kv * key_levels_visibility(rec.p, ns), 1.0, 0.0);
                 }
             }
             let baked = reads_store(rec) && (sky_baked(sv, sf) || sky_chained(sv, sf))

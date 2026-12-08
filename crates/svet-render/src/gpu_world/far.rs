@@ -12,6 +12,7 @@
 //! from the records the mirror reserves, [`GpuWorldConfig::clip_records`] of them past the near
 //! window's, and their slots from the shared bins.
 
+use super::columns::{self, SHEET_CELLS};
 use super::*;
 use crate::far_mesh::{FarMesh, MeshedChunk, mesh_clips};
 use svet_world::lod::ClipCoord;
@@ -62,6 +63,10 @@ pub struct FarUpload {
     pub slot_bytes: u64,
     /// Bytes of the level tables.
     pub table_bytes: u64,
+    /// Per level: clip chunk columns whose column tile holds an opaque top.
+    pub column_tiles: [u32; 3],
+    /// Bytes of the levels' column tiles, their mips with them ([`GpuWorld::level_columns`]).
+    pub column_bytes: u64,
     /// Quads per level (the raster draw).
     pub quads: [u64; 3],
     /// Bytes of the quad pool.
@@ -242,10 +247,15 @@ impl GpuWorld {
         let cube = (w * w * w) as usize;
         let mut min = [[0; 3]; 3];
         let mut st = SyncStats::default();
+        self.level_columns = columns::level_texture(&self.device, w as u32);
         for k in 1..=levels.min(svet_world::lod::CLIP_LEVELS) {
             let li = usize::from(k) - 1;
             min[li] = self.clip_window_min(focus, k);
             let mut table = vec![ABSENT; cube];
+            // Per clip chunk column (x, y) of the window, its tile: the largest top over its
+            // clip chunks' sheets.
+            let mut tiles: std::collections::BTreeMap<[i32; 2], Box<[i32; SHEET_CELLS]>> =
+                std::collections::BTreeMap::new();
             for at in world.clip_coords().into_iter().filter(|c| c.level == k) {
                 if !self.in_clip_window(at.chunk.0, min[li]) {
                     continue;
@@ -253,6 +263,14 @@ impl GpuWorld {
                 let Some(chunk) = world.clip(at) else {
                     continue;
                 };
+                if let Some(sheet) = columns::clip_sheet(k, at.chunk.0[2], &chunk, &self.mats) {
+                    let tile = tiles
+                        .entry([at.chunk.0[0], at.chunk.0[1]])
+                        .or_insert_with(|| Box::new([COLUMN_NONE; SHEET_CELLS]));
+                    for (t, s) in tile.iter_mut().zip(sheet.iter()) {
+                        *t = (*t).max(*s);
+                    }
+                }
                 let wr = at.chunk.0.map(|c| c.rem_euclid(w));
                 let i = (wr[0] + w * (wr[1] + w * wr[2])) as usize;
                 table[i] = match &*chunk {
@@ -274,7 +292,27 @@ impl GpuWorld {
             self.queue
                 .write_buffer(&self.up.table, at, bytemuck::cast_slice(&table));
             out.table_bytes += cube as u64 * 4;
+            // Every column of the window is written, an empty one as COLUMN_NONE.
+            let none = [COLUMN_NONE; SHEET_CELLS];
+            for y in min[li][1]..min[li][1] + w {
+                for x in min[li][0]..min[li][0] + w {
+                    let texels = tiles.get(&[x, y]).map_or(&none, |t| &**t);
+                    columns::write_level_tile(
+                        &self.queue,
+                        &self.level_columns,
+                        w,
+                        li as u32,
+                        [x, y],
+                        texels,
+                    );
+                }
+            }
+            out.column_tiles[li] = tiles.len() as u32;
         }
+        out.column_bytes = columns::mip_bytes(
+            self.level_columns.width(),
+            self.level_columns.height(),
+        ) * 3;
         for k in 0..BIN_COUNT {
             self.flush_stage(k, enc, &mut st);
         }

@@ -199,6 +199,41 @@ struct Lights {
 // chunk column's COLUMN_CELLS^2 tile at its coordinate wrapped by the window size.
 @group(0) @binding(19) var column_map: texture_2d<i32>;
 
+// The far field (`frame/far_field.rs`'s `FarUniform`), which the hit pass reads for the clip
+// levels' cells (far_field.wgsl) and the key light's horizon for their column tiles
+// (key_horizon.wgsl).
+struct FarField {
+    // Clip levels drawn (0: no far field), the level windows' edge W, and the table's first
+    // level entry.
+    levels: u32,
+    window: i32,
+    table_base: u32,
+    // Each level's window minimum in its own clip chunks (xyz).
+    min1: vec4<i32>,
+    min2: vec4<i32>,
+    min3: vec4<i32>,
+    // Where levels 1, 2 and 3 start along a ray (voxels from the camera), and the far limit.
+    switch_t: vec4<f32>,
+};
+
+@group(0) @binding(20) var<uniform> far: FarField;
+
+// The clip levels' column tiles (`GpuWorld::level_columns`): level k's in layer k - 1, per map
+// cell of two level-k cells the highest opaque cell's top voxel's z (COLUMN_NONE for none), a
+// clip chunk column's COLUMN_CELLS^2 tile at its coordinate wrapped by the level windows' edge;
+// COLUMN_MIPS mips of maxima.
+@group(0) @binding(21) var level_columns: texture_2d_array<i32>;
+
+// Level `k`'s window minimum in its own clip chunks.
+fn clip_min(k: u32) -> vec3<i32> {
+    switch k {
+        case 1u: { return far.min1.xyz; }
+        case 2u: { return far.min2.xyz; }
+        default: { return far.min3.xyz; }
+    }
+}
+
+
 // `ExposureState` in exposure.rs: the exposure this frame uses in auto (`current`) and the one
 // the last frame used (`previous`), then the adapted and metered levels, a counter and flags.
 struct ExposureState {

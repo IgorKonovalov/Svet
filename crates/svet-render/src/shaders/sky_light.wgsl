@@ -67,12 +67,11 @@ fn key_ray_len() -> f32 {
 // through SHADOW_ABSORB materials, else 0; -1 where no key light falls on the face (none set, it
 // faces away, or LIGHTING_HOOK_KEY_OFF). Under `approach` (`key_approach_at`) the ray runs toward
 // the disc's centre and the visibility is its closest-approach visibility (walk.wgsl's
-// `approach_on`) times its transmittance; under `center` (a far record, whose sample the temporal
-// pass shows with no mean: no random number, the sample a function of the hit) or
-// LIGHTING_HOOK_KEY_NO_JITTER (a reading hook) the one ray runs toward the disc's centre. Elsewhere
-// the temporal pass keeps its running mean in the visibility pair's g and lights the face by
-// `key_light_at` times that mean (ADR-0070's pair, ADR-0027's ray).
-fn key_visibility(p: vec3<f32>, n: vec3<f32>, ns: vec3<f32>, px: vec2<u32>, approach: bool, center: bool) -> f32 {
+// `approach_on`) times its transmittance; under LIGHTING_HOOK_KEY_NO_JITTER (a reading hook) the
+// one ray runs toward the disc's centre. Elsewhere the temporal pass keeps its running mean in
+// the visibility pair's g and lights the face by `key_light_at` times that mean (ADR-0070's pair,
+// ADR-0027's ray). A clip level's hit casts none (`far_key_visibility`).
+fn key_visibility(p: vec3<f32>, n: vec3<f32>, ns: vec3<f32>, px: vec2<u32>, approach: bool) -> f32 {
     let k = key_light_at(p, n);
     if (all(k <= vec3<f32>(0.0)) || (params.lighting & LIGHTING_HOOK_KEY_OFF) != 0u) {
         return -1.0;
@@ -86,7 +85,7 @@ fn key_visibility(p: vec3<f32>, n: vec3<f32>, ns: vec3<f32>, px: vec2<u32>, appr
         return select(clamp(approach_min, 0.0, 1.0) * exp(-absorb_tau), 0.0, hit);
     }
     var d = disc_direction(sky.key_dir, sky.key_radius, rand(px, KEY_DIM), rand(px, KEY_DIM + 1u));
-    if (center || (params.lighting & LIGHTING_HOOK_KEY_NO_JITTER) != 0u) {
+    if ((params.lighting & LIGHTING_HOOK_KEY_NO_JITTER) != 0u) {
         d = sky.key_dir;
     }
     if (sky_shadowed(sky_origin(p, ns), d, key_ray_len())) {
@@ -105,8 +104,9 @@ const KEY_COVER_OFFSET: f32 = 0.01;
 // (`key_horizon_at`, the temporal pass's own read) and, where that reads under 1, the larger of
 // it and one ray from the face's centre (the level-0 voxel's behind the hit, half a voxel along
 // `ns`) toward the disc's centre, times its transmittance; under LIGHTING_PENUMBRA_APPROACH the
-// ray's closest-approach score. No random number, no history: a function of the face and the
-// frame's key direction. -1 where the arm is off or the face is past the near.
+// ray's closest-approach score; times the clip levels' horizon (`key_levels_visibility`). No
+// random number, no history: a function of the face and the frame's key direction. -1 where the
+// arm is off or the face is past the near.
 fn key_cover_near(rec: HitRecord, ns: vec3<f32>, v: View) -> f32 {
     if ((params.lighting2 & LIGHTING2_KEY_COVER_RAY) == 0u || rec.axis < 0 || rec.entity
         || rec.field) {
@@ -116,8 +116,9 @@ fn key_cover_near(rec: HitRecord, ns: vec3<f32>, v: View) -> f32 {
         return -1.0;
     }
     let h = key_horizon_at(rec.p, ns);
-    if (h >= 1.0) {
-        return h;
+    let lv = key_levels_visibility(rec.p, ns);
+    if (h >= 1.0 || lv <= 0.0) {
+        return h * lv;
     }
     let center = vec3<f32>(store_voxel(rec.p, ns)) + 0.5 + 0.5 * ns;
     let lift = ray_lift;
@@ -130,7 +131,7 @@ fn key_cover_near(rec: HitRecord, ns: vec3<f32>, v: View) -> f32 {
     approach_on = false;
     ray_lift = lift;
     let r = select(select(1.0, clamp(approach_min, 0.0, 1.0), approach) * exp(-absorb_tau), 0.0, hit);
-    return max(h, r);
+    return max(h, r) * lv;
 }
 
 // The random-number dimensions of the sky rays, two a ray, above the key light's.

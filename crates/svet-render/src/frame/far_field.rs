@@ -1,5 +1,5 @@
-//! The far field's frame side (ADR-0028, ADR-0095): the far uniform the hit pass reads
-//! (group 0, binding 20), and the raster pass that draws the clip levels' quads into the plane
+//! The far field's frame side (ADR-0028, ADR-0095): the far uniform the hit pass and the key
+//! light's horizon read (group 0, binding 20), and the raster pass that draws the clip levels' quads into the plane
 //! and record targets the hit pass adopts on a miss.
 
 use super::*;
@@ -8,7 +8,7 @@ use crate::gpu_world::MeshPool;
 /// The raster pass's source (no prelude).
 const FAR_RASTER_WGSL: &str = include_str!("../shaders/far_raster.wgsl");
 
-/// The far uniform, as `far_field.wgsl` declares it.
+/// The far uniform, as `common.wgsl` declares it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct FarUniform {

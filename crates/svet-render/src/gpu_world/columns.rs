@@ -14,6 +14,11 @@
 //! a tile whose wrapped slot now names another column is written again at the next flush.
 //!
 //! On the CPU the map keeps the window's highest top (the largest top of each tile).
+//!
+//! Each tile carries [`COLUMN_MIPS`] mips of maxima, mip `m`'s texel the highest top over
+//! `2^m` map cells an edge, down to one texel a chunk column: the key light's horizon reads a
+//! long step's span through them (`key_horizon.wgsl`). The clip levels keep tiles of the same
+//! form from their clip chunks' cells ([`level_tiles`]), a map cell two level cells an edge.
 
 use std::collections::{HashMap, HashSet};
 
@@ -25,6 +30,8 @@ pub const COLUMN_CELL: i32 = 2;
 pub const COLUMN_CELLS: i32 = 64 / COLUMN_CELL;
 /// A map texel of a column that holds no opaque voxel among the resident chunks.
 pub const COLUMN_NONE: i32 = i32::MIN;
+/// The mips of a tile: 32 x 32 texels down to one.
+pub(crate) const COLUMN_MIPS: u32 = 6;
 
 pub(super) const SHEET_CELLS: usize = (COLUMN_CELLS * COLUMN_CELLS) as usize;
 const SHEET_NONE: u8 = 0xFF;
@@ -65,7 +72,7 @@ impl ColumnMap {
                 height: (tiles[1] * COLUMN_CELLS) as u32,
                 depth_or_array_layers: 1,
             },
-            mip_level_count: 1,
+            mip_level_count: COLUMN_MIPS,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::R32Sint,
@@ -84,9 +91,9 @@ impl ColumnMap {
         &self.texture
     }
 
-    /// The texture's bytes.
+    /// The texture's bytes, its mips with it.
     pub(super) fn bytes(&self) -> u64 {
-        u64::from(self.texture.width()) * u64::from(self.texture.height()) * 4
+        mip_bytes(self.texture.width(), self.texture.height())
     }
 
     /// Writes the tiles of the dirty columns inside the window, and of every tile slot that
@@ -94,8 +101,7 @@ impl ColumnMap {
     pub(super) fn flush(&mut self, queue: &wgpu::Queue, min: [i32; 3], size: [i32; 3]) -> usize {
         let texture = &self.texture;
         self.sheets.flush_with(min, size, |tile, texels| {
-            let per = COLUMN_CELLS as u32;
-            write_texels(queue, texture, tile, [per, per], texels);
+            write_tile(queue, texture, tile, 0, texels);
         })
     }
 }
@@ -270,6 +276,71 @@ impl ColumnSheets {
     }
 }
 
+/// The clip levels' column tiles (Plan 0033 Phase 6): an `r32sint` array texture of three
+/// layers, level `k`'s in layer `k - 1`, each `W 32` texels an edge (`W` the level windows'
+/// edge in clip chunks) with [`COLUMN_MIPS`] mips. A texel is the highest opaque level cell's
+/// top voxel's z over a map cell of two level-`k` cells an edge, [`COLUMN_NONE`] for none; a
+/// clip chunk column's tile sits at its coordinate wrapped by `W`, as the level's table entries
+/// do. With no far field placed it is one texel a layer, never read.
+pub(super) fn level_texture(device: &wgpu::Device, edge: u32) -> wgpu::Texture {
+    let side = if edge > 0 { edge * COLUMN_CELLS as u32 } else { 1 };
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("level column tiles"),
+        size: wgpu::Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: 3,
+        },
+        mip_level_count: if edge > 0 { COLUMN_MIPS } else { 1 },
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R32Sint,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
+/// A clip chunk of level `k` at chunk height `z`: per map cell (two level cells an edge, x
+/// fastest) the highest opaque cell's top voxel's z, absolute; `None` when no cell is opaque.
+/// A uniform solid chunk's every texel is its top voxel's.
+pub(super) fn clip_sheet(
+    k: u8,
+    z: i32,
+    chunk: &svet_world::lod::ClipChunk,
+    flags: &super::slot::MaterialFlags,
+) -> Option<Box<[i32; SHEET_CELLS]>> {
+    let cell = 1i32 << k;
+    let base = z * 64 * cell;
+    match chunk {
+        svet_world::lod::ClipChunk::Uniform(m) => flags.opaque[usize::from(*m)]
+            .then(|| Box::new([base + 64 * cell - 1; SHEET_CELLS])),
+        svet_world::lod::ClipChunk::Cells(ch) => {
+            let s = full_sheet(ch.bricks(), flags)?;
+            let mut out = Box::new([COLUMN_NONE; SHEET_CELLS]);
+            for (o, &t) in out.iter_mut().zip(s.iter()) {
+                if t != SHEET_NONE {
+                    *o = base + (i32::from(t) + 1) * cell - 1;
+                }
+            }
+            Some(out)
+        }
+    }
+}
+
+/// Writes a level's tile: column `col`'s texels, the largest over its clip chunks' sheets, at
+/// its wrapped place in layer `layer` of [`level_texture`] of edge `edge`, with its mips.
+pub(super) fn write_level_tile(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    edge: i32,
+    layer: u32,
+    col: [i32; 2],
+    texels: &[i32; SHEET_CELLS],
+) {
+    let origin = col.map(|c| (c.rem_euclid(edge) * COLUMN_CELLS) as u32);
+    write_tile(queue, texture, origin, layer, texels);
+}
+
 /// A tile's version ([`ColumnSheets::version`]): a hash of its texels, never 0 (unknown).
 pub(super) fn texels_version(texels: &[i32; SHEET_CELLS]) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -278,22 +349,75 @@ pub(super) fn texels_version(texels: &[i32; SHEET_CELLS]) -> u64 {
     h.finish().max(1)
 }
 
-/// Writes `texels` (`size` texels, x fastest) at texel `origin` of `texture`.
+/// The bytes of an `r32sint` texture of `w` x `h` texels and its [`COLUMN_MIPS`] mips.
+pub(super) fn mip_bytes(w: u32, h: u32) -> u64 {
+    (0..COLUMN_MIPS)
+        .map(|m| u64::from((w >> m).max(1)) * u64::from((h >> m).max(1)) * 4)
+        .sum()
+}
+
+/// A tile's mips of maxima: mip `m` (1 to [`COLUMN_MIPS`] - 1) of `32 >> m` texels an edge,
+/// each the largest of its four texels of mip `m - 1`, x fastest.
+pub(super) fn tile_mips(texels: &[i32; SHEET_CELLS]) -> Vec<Vec<i32>> {
+    let mut mips = Vec::with_capacity(COLUMN_MIPS as usize - 1);
+    let mut prev: Vec<i32> = texels.to_vec();
+    let mut e = COLUMN_CELLS as usize;
+    for _ in 1..COLUMN_MIPS {
+        let h = e / 2;
+        let next: Vec<i32> = (0..h * h)
+            .map(|i| {
+                let (x, y) = (2 * (i % h), 2 * (i / h));
+                [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)]
+                    .map(|(a, b)| prev[a + e * b])
+                    .into_iter()
+                    .max()
+                    .unwrap_or(COLUMN_NONE)
+            })
+            .collect();
+        mips.push(next.clone());
+        prev = next;
+        e = h;
+    }
+    mips
+}
+
+/// Writes a tile's texels at texel `origin` of mip 0 of `texture`'s layer `layer`, and its
+/// mips ([`tile_mips`]) at the origin shifted to each.
+fn write_tile(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    origin: [u32; 2],
+    layer: u32,
+    texels: &[i32; SHEET_CELLS],
+) {
+    let per = COLUMN_CELLS as u32;
+    write_texels(queue, texture, origin, layer, 0, [per, per], texels);
+    for (m, mip) in tile_mips(texels).iter().enumerate() {
+        let m = m as u32 + 1;
+        let o = origin.map(|v| v >> m);
+        write_texels(queue, texture, o, layer, m, [per >> m, per >> m], mip);
+    }
+}
+
+/// Writes `texels` (`size` texels, x fastest) at texel `origin` of mip `mip` of `texture`'s
+/// layer `layer`.
 fn write_texels(
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
     origin: [u32; 2],
+    layer: u32,
+    mip: u32,
     size: [u32; 2],
     texels: &[i32],
 ) {
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture,
-            mip_level: 0,
+            mip_level: mip,
             origin: wgpu::Origin3d {
                 x: origin[0],
                 y: origin[1],
-                z: 0,
+                z: layer,
             },
             aspect: wgpu::TextureAspect::All,
         },
@@ -525,6 +649,40 @@ pub(super) fn opaque_layers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tile's mips are maxima: mip 1's texel is the largest of its four, and the last mip's
+    /// one texel the tile's largest; an all-none quad stays none.
+    #[test]
+    fn a_tiles_mips_are_its_maxima() {
+        let mut t = [COLUMN_NONE; SHEET_CELLS];
+        t[0] = 5;
+        t[1 + COLUMN_CELLS as usize] = 9;
+        t[SHEET_CELLS - 1] = 3;
+        let mips = tile_mips(&t);
+        assert_eq!(mips.len(), COLUMN_MIPS as usize - 1);
+        assert_eq!(mips[0].len(), 16 * 16);
+        assert_eq!(mips[0][0], 9, "texels 0, 1, 32 and 33");
+        assert_eq!(mips[0][1], COLUMN_NONE);
+        assert_eq!(mips[0][16 * 16 - 1], 3);
+        assert_eq!(mips.last().map(|m| m.as_slice()), Some(&[9][..]));
+    }
+
+    /// A uniform solid clip chunk's every texel is its top voxel's z, absolute: level 2 at chunk
+    /// height -1 spans z -256..0, so -1. Uniform air, or a material not opaque, has no sheet.
+    #[test]
+    fn a_uniform_clip_chunks_sheet_is_its_top() {
+        let mut flags = super::super::slot::MaterialFlags::new();
+        flags.opaque[1] = true;
+        let solid = svet_world::lod::ClipChunk::Uniform(1);
+        let s = clip_sheet(2, -1, &solid, &flags).expect("solid");
+        assert!(s.iter().all(|&t| t == -1));
+        let s = clip_sheet(3, 2, &solid, &flags).expect("solid");
+        assert!(s.iter().all(|&t| t == 3 * 512 - 1));
+        for m in [0, 2] {
+            let c = svet_world::lod::ClipChunk::Uniform(m);
+            assert!(clip_sheet(1, 0, &c, &flags).is_none(), "material {m}");
+        }
+    }
 
     /// A full chunk's sheet is the highest opaque voxel per two-voxel cell; a level-1 mip
     /// cell counts to its top voxel.

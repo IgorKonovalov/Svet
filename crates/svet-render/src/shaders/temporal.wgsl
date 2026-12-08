@@ -86,8 +86,11 @@
 // pair's g (`key_mean`): over the direct part's history age capped at `key_history`, reset
 // where the direct part's history resets (no accepted taps, an edit box, a fresh pixel) and on
 // the sky-change bit, but not on a change of the list of lights; no clamp (the term is
-// bounded); at a far record (level over 0) the frame's centre-ray sample, no mean. It joins the
-// direct part at the direct part's blend weight. Under
+// bounded); at a far record (level over 0) the horizon over the column tiles from its own
+// position (`far_key_visibility`), no ray and no history, its slot tagged as the horizon's.
+// It joins the direct part at the direct part's blend weight. A near source's value (the cast
+// ray's sample and the near cover, from the light pass; the record and the horizon here) is
+// times the clip levels' horizon past the window (`key_levels_visibility`). Under
 // LIGHTING_KEY_BAKED (ADR-0079) a cube face's far estimate is the store's fresh baked key
 // visibility (`store_key_visibility`: bilinear over the 2 x 2 cells, mixed over the shading
 // normal's directions as the smoothed sky term; never under LIGHTING_KEY_COLUMN), else the
@@ -1100,6 +1103,12 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 let f = key_cover_far(rec.p, lift_n, near);
                 k_far = f.x;
                 far_src = u32(f.y);
+                // The near cover's answer carries the levels' horizon already.
+                if (near < 0.0) {
+                    k_far *= key_levels_visibility(rec.p, lift_n);
+                }
+            } else {
+                k_far *= key_levels_visibility(rec.p, lift_n);
             }
         }
         var k = 0.0;
@@ -1117,15 +1126,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
         } else if (key_cast) {
             // Under the far estimate every mean is seeded (the horizon always answers), so the
-            // seed's weight holds from the reset on. A far record (level over 0) in motion shows
-            // this frame's sample, its ray the disc's centre's (`key_visibility`), and its slot
-            // holds the sample: a mean there lags a cast shadow's edge its hit slides across.
-            // While the view is still its mean runs over at most the still frames and this one,
-            // the jitter's samples of its own footprint.
+            // seed's weight holds from the reset on.
             let seed = select(-1.0, max(k_far, 0.0), far_on);
-            let still = f32(params.history >> 16u);
-            let n_far = select(3e38, still + 1.0, rec.level > 0u);
-            pair.y = select(key_mean(vis.y, g.x, age, reset, seed, n_far), vis.y, rec.level > 0u && still == 0.0);
+            pair.y = key_mean(vis.y, g.x, age, reset, seed);
             k = pair.y;
             if (k_far >= 0.0 && w > 0.0) {
                 let step = (params.lighting & LIGHTING_KEY_STEP) != 0u;
@@ -1136,6 +1139,15 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             let f = key_far_fade(k_far, far_src, hp.y, !reset);
             k = f.x;
             pair.y = f.y;
+        } else if (rec.level > 0u) {
+            // A far record: the horizon over the column tiles from its own position, no
+            // history; lit under the reading hook LightHooks::far_lit.
+            let ray = pixel_ray(full_px(gid.xy));
+            k = far_key_visibility(rec.p, shadow_normal_of(rec, ray.d), rec.level);
+            if ((params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u) {
+                k = 1.0;
+            }
+            pair.y = key_slot_encode(k, KEY_SRC_HORIZON);
         }
         if (ramp.key.y > 0.0) {
             k = mix(ramp.key.x, k, wr);
