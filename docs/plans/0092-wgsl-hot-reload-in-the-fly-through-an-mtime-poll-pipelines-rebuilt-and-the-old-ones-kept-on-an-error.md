@@ -245,8 +245,8 @@ impl Frame {
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: `Frame::reload_shaders` | dev | done | code in wip `1aba1971`; closed with this row |
-| 2: the watcher and the band | dev | not started | |
+| 1: `Frame::reload_shaders` | dev | done | code in wip `1aba1971`; closed `834dbef9` |
+| 2: the watcher and the band | dev | done | code in wip `a602d14c`; closed with this row |
 | 3: the owner's window | human | not started | |
 | 4: readings, widening, docs | dev | not started | |
 
@@ -270,15 +270,33 @@ Readings and gate counts: `docs/plans/logs/0092.md`.
 - Phase 1, the message: `ShaderError::message` is a header (`composite.wgsl:528: expected `;`,
   found "}"`, `in pass downsample`), a blank line, then wgpu's text with naga's span rewritten to
   the module's file and line. Lines of `walk.wgsl` past its arm read short by the arm in a
-  source without the arms.
+  source without the arms. The snippet's gutter keeps the composed source's line
+  number (`3438` for `composite.wgsl:528`).
 - Phase 1, the fixture: no level fixture exists in `svet-render`'s tests; `gpu_reload.rs` uses a
   cavity in solid rock (`WorldRig`) at 64 x 48. The FSR 2 composite variant joins the reload only
-  while built: the test turns FSR 2 on for its last step. The test reads 105 s on lavapipe
-  (debug, 1-minute load 40 to 64), not the plan's 5 s.
+  while built: the test turns FSR 2 on for its last step. The test reads 105.9 s and 39.97 s on
+  lavapipe (debug, 1-minute load 17 to 64), not the plan's 5 s. The clean override applied a
+  second time returns `Ok` with no pass (its text is the running one); the built-in text then
+  swaps back and the image is not magenta.
 - Phase 1, `upscale.rs` (in the crate, not in Files touched): the composite's FSR 2 variant is
   built from the overrides and rebuilt by the reload (`try_composite_hdr`).
+- Phase 1: `tests/surface.rs`' `FRAME_PUB_FNS` 58 -> 59 (`reload_shaders`).
 - Phase 1: `scripts/check-surface.mjs` pins the four new root names (`ModuleOverrides`,
   `Reloaded`, `SHADER_MODULES`, `ShaderError`).
+- Phase 2, files outside the list: the flag's row is in `cli/model.rs` (with `cli/parse.rs`),
+  not `cli/flags.rs` (at its line cap); `Needs` moved from `toggles.rs` to `toggles/needs.rs`
+  (over its cap) with `Needs::Shaders`; the `shaders` entry is `shaders::ENTRY` listed in
+  `toggles.rs`, not `hud/menu/entries.rs`; `tests/menu.rs`' every-entry test sets the watch's
+  mode as it sets `sky`; the band is the banner's first rows
+  (`run/hud_feed.rs`, drawn red by `run/hud_lines.rs`), not `hud/stats.rs`; `app.rs`,
+  `run/mod.rs`, `lib.rs` and `test_support.rs` carry the watch's field.
+- Phase 2, an action the plan does not name: `Enter` on the `shaders` row reloads at once
+  (`Act::ReloadShaders`, `run/keys.rs`). Kept on the recommendation (orchestrator, 2026-12-08);
+  the owner confirmed it on 2026-12-08.
+- Phase 2, `scripts/budgets.json`: the flythrough flags cap 219 -> 220 for `--watch-shaders`,
+  owner confirmed 2026-12-08.
+- Phase 2, the watch test: its first touched poll now comes `2 * POLL_SECONDS` after the
+  no-change loop's last read (it came inside the interval and read nothing).
 
 ### Close triggers
 

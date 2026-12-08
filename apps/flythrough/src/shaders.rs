@@ -282,6 +282,8 @@ mod tests {
             assert_eq!(w.poll(t, |_| panic!("no change, no reload")), None);
             t += 0.05;
         }
+        // Past the poll interval since the loop's last read, so the next poll reads the files.
+        t += 2.0 * POLL_SECONDS;
 
         touch(&dir, "composite.wgsl", 1);
         let mut calls = 0;
