@@ -265,9 +265,9 @@ to idle on that engine; `order_check` leaves the soak mark when it reads under 1
 | 1: the shape builders | dev | done; deviation: `prefab.rs` gains `pub mod build;` and `lib.rs` makes `prefab` public, for the `prefab::build` path | 02a9024d |
 | 2: vines under lips through the overgrowth pass | dev | done; deviations: `setup.rs` streams the hills and the forest through `vined`; vines use the `LEAF` row; lips of grass or soil only, the top lip of a face; `items()` holds the blob and sprinkle (no 0116 table yet); `order_check` test 18 to 22 s (plan about 2 s), marked soak; the lip test 3.2 s (bar under 2 s); the vined residency reading stopped at 20 min | 09f63bf1 |
 | 3: the floor form's stillness | dev | done (exploration readings); deviation: the reading is a new file `gpu_wobble/vegetation.rs` beside `planted.rs`, registered in `gpu_wobble.rs`, not a block in the rig's file; Plan 0114's ledges and Plan 0090's pop counter not merged, not read; the Portable arm sets no light cap (no test setter, no lamps in the scene) | committed with this row |
-| 4: the owner's window | human | not started | |
+| 4: the owner's window | human | done (2026-12-08): vines drift 3 to 5, length as is; clumps and patches as is; blob roughness 0, radii as is; the runner's step-3 viewer did not open (readings log) | committed with this row |
 | 5: the picks as tests, the cost per profile | dev | not started | |
-| 4b: the anchors sought from their sites | dev | done; deviations: `PassCount`'s `anchor_tiles_*` count the site region's tiles under a site; `docs/consumer-guide.md` does not quote the trait, not touched | committed with this row |
+| 4b: the anchors sought from their sites | dev | done; deviations: `PassCount`'s `anchor_tiles_*` count the site region's tiles under a site; `docs/consumer-guide.md` does not quote the trait, not touched | 9f847645 |
 
 ### Notes
 
