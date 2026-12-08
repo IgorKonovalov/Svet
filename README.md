@@ -12,8 +12,8 @@ Svet streams worlds of small voxels that you can dig, fill and build on. Compute
 ray-march the voxels directly, with no meshes. The name is Slavic: *svet* means "light", and
 also "the world".
 
-The forest renders a median frame in 8.3 ms at 1920 x 1080 on an RTX 3080 Laptop GPU. That
-holds while the light in view is still baking.
+The forest renders a median frame in 8.3 ms at 1920 x 1080 on an RTX 3080 Laptop GPU (the dev
+machine, not the baseline). That holds while the light in view is still baking.
 
 It is a library, not a framework. A game picks the crates it needs and keeps its own loop and
 entities.

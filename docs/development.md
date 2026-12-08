@@ -162,7 +162,10 @@ scene, the camera, the clock and the flags that make it. `node scripts/shoot-ima
 renders every row headless and encodes it. `node scripts/check-images.mjs` holds each file
 under its size cap, every image under `docs/images/` to a row or the manifest's `frozen` list,
 and every image reference in the markdown to its alt text. After a change to the
-look, refreshing the images is that command and a commit. The options, the check against the
+look, refreshing the images is that command and a commit. To choose between looks, give a row
+`candidates` (2 to 9 flag sets merged over its own): `node scripts/shoot-images.mjs
+--candidates` renders each into `target/shots/candidates/` and tiles a row's candidates into
+one labelled sheet, with an `index.html` over all of them. The options, the check against the
 committed files and how a row's tolerance is read are in
 [the fly-through's guide](flythrough.md#shooting-the-readmes-images).
 
