@@ -421,6 +421,8 @@ impl Frame {
             p.history = self.state.lighting.light_history_bits(valid);
             // Bit 1: the upscaler's history holds this view's image.
             p.history |= u32::from(valid && !h.view_changed) << 1;
+            let views = &params.views[..(params.view_count as usize).min(MAX_VIEWS)];
+            p.history |= h.step_still(valid, views) << HISTORY_STILL_SHIFT;
             h.view_changed = false;
             for (i, [min, max]) in h.edits.iter().enumerate() {
                 edits.boxes[2 * i] = [min[0], min[1], min[2], 0];

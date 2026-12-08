@@ -307,6 +307,7 @@ impl Frame {
         let h = self.history();
         h.prev_views = h.last_views;
         h.prev_offset = h.last_offset;
+        h.prev_still = h.last_still;
         h.valid = h.encoded;
         h.encoded = false;
         self.cur ^= 1;

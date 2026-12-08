@@ -989,10 +989,13 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             let e_new = select(e_fallback, sample.xyz, stored || rec.level > 0u);
             accum = vec4<f32>(e_new, 0.0);
             // Under `Lighting::light_history_far` alone (`Params::history` bit 2) the direct part
-            // keeps no history, as at every nearer pixel: it is the key (the horizon or a far
-            // record's centre ray, functions of the hit) and a light's, and a blend would carry
-            // only what slid under the camera. The pair, the moments and the age keep theirs.
-            let a_d = select(a, 1.0, (params.history & 4u) != 0u);
+            // keeps no history in motion, as at every nearer pixel: it is the key (the horizon or
+            // a far record's centre ray, functions of the hit) and a light's, and a blend would
+            // carry only what slid under the camera. While the view is still (`still`, bits
+            // 16..32) the history is the footprint's own and the blend averages the jitter: its
+            // weight is 1 / (still + 1) down to `a`. The pair, the moments and the age keep theirs.
+            let a_still = max(a, 1.0 / (f32(params.history >> 16u) + 1.0));
+            let a_d = select(a, a_still, (params.history & 4u) != 0u);
             acc_direct = mix(hd, direct, a_d);
             moments = mix(m.xy, vec2<f32>(l, l * l), a_moments);
             a_direct = a_d;
@@ -1114,11 +1117,15 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
         } else if (key_cast) {
             // Under the far estimate every mean is seeded (the horizon always answers), so the
-            // seed's weight holds from the reset on. A far record (level over 0) shows this
-            // frame's sample, its ray the disc's centre's (`key_visibility`), and its slot holds
-            // the sample: a mean there lags a cast shadow's edge its hit slides across.
+            // seed's weight holds from the reset on. A far record (level over 0) in motion shows
+            // this frame's sample, its ray the disc's centre's (`key_visibility`), and its slot
+            // holds the sample: a mean there lags a cast shadow's edge its hit slides across.
+            // While the view is still its mean runs over at most the still frames and this one,
+            // the jitter's samples of its own footprint.
             let seed = select(-1.0, max(k_far, 0.0), far_on);
-            pair.y = select(key_mean(vis.y, g.x, age, reset, seed), vis.y, rec.level > 0u);
+            let still = f32(params.history >> 16u);
+            let n_far = select(3e38, still + 1.0, rec.level > 0u);
+            pair.y = select(key_mean(vis.y, g.x, age, reset, seed, n_far), vis.y, rec.level > 0u && still == 0.0);
             k = pair.y;
             if (k_far >= 0.0 && w > 0.0) {
                 let step = (params.lighting & LIGHTING_KEY_STEP) != 0u;

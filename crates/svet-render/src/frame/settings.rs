@@ -83,7 +83,8 @@ pub(crate) struct Params {
     /// The slot of the light-sample buffer where the frame's candidate table starts.
     pub(crate) light_table_base: u32,
     /// Bit 0: the previous frame's hit buffer and history are valid (set by
-    /// [`Frame::encode`]).
+    /// [`Frame::encode`]); bits 16..32 the frames the view has been still
+    /// ([`HISTORY_STILL_SHIFT`]).
     pub(crate) history: u32,
     /// The lamp's `offset_right`, `offset_down` and `turn` ([`LightSettings`]): what
     /// [`Frame::encode`] compares between encodes, with the cone and intensity, to decide
@@ -131,6 +132,27 @@ pub(crate) struct Params {
 
 const _: () = assert!(size_of::<Params>().is_multiple_of(16));
 const _: () = assert!(std::mem::offset_of!(Params, lamp).is_multiple_of(16));
+
+/// `Params::history`'s bits from which `still` lies: the frames since the view last changed,
+/// the jitter aside (0 on a frame whose view differs from the frame before by [`view_still`],
+/// or whose history is not valid), at most [`STILL_MAX`]. temporal.wgsl runs a far record's
+/// key mean and the far-only direct part's blend while it is over 0 (under
+/// [`Lighting::light_history_far`]).
+pub(crate) const HISTORY_STILL_SHIFT: u32 = 16;
+
+/// The largest `still` ([`HISTORY_STILL_SHIFT`]) counts to.
+pub(crate) const STILL_MAX: u32 = 0xFFFF;
+
+/// Whether view `a` is view `b` but for the jitter: the same origin, axes and frustum
+/// (`pair.wgsl`'s `view_still`).
+pub(crate) fn view_still(a: &View, b: &View) -> bool {
+    let tans = |v: &View| [v.tan_left, v.tan_right, v.tan_up, v.tan_down];
+    a.origin == b.origin
+        && a.right == b.right
+        && a.up == b.up
+        && a.fwd == b.fwd
+        && tans(a) == tans(b)
+}
 
 /// `Params::lighting` bit: the headlamp lights the frame (slot 0 of the lights uniform).
 pub(crate) const LIGHTING_LAMP: u32 = 1;

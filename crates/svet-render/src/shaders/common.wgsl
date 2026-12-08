@@ -96,7 +96,8 @@ struct Params {
     candidates: u32,
     // The slot of light_samples where the frame's candidate table starts (light.wgsl).
     light_table_base: u32,
-    // Bit 0: the previous frame's hit buffer and history are valid.
+    // Bit 0: the previous frame's hit buffer and history are valid; bits 16..32 the frames since
+    // the view last changed, the jitter aside (`HISTORY_STILL_SHIFT`).
     history: u32,
     _pad5: u32,
     _pad6: u32,
