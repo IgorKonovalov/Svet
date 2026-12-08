@@ -252,7 +252,7 @@ fn entity_filter_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec
         Flag::value(
             &["--young-filter"],
             "luma|edges",
-            "the a-trous weights at a pixel younger than 4 frames: all, or plane and normal only (Delete)",
+            "the a-trous weights at a pixel younger than 4 frames: all, or plane and normal only (the menu's young filter)",
             move |t, v| {
                 part(t).young_filter = v.named(
                     svet_render::settings::YoungFilter::from_name,
@@ -264,7 +264,7 @@ fn entity_filter_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec
         Flag::value(
             &["--entity-light"],
             "own|world",
-            "an entity's emissive light: its own sample, or the baked light of the world faces around it (Insert)",
+            "an entity's emissive light: its own sample, or the baked light of the world faces around it (the menu's entity light)",
             move |t, v| {
                 part(t).entity_light =
                     v.named(svet_render::EntityLight::from_name, "own or world")?;
@@ -816,7 +816,7 @@ fn light_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--entities"],
             "N",
-            "start with N walkers (voxel-model entities) on a 3 m ring around the spawn",
+            "start with N of the library's selected entry (voxel-model entities) on a 3 m ring around the spawn",
             |p: &mut Parsing, v| {
                 p.args.entities = v.parse()?;
                 Ok(())

@@ -1,7 +1,7 @@
 svet-tester @VERSION@ (commit @COMMIT@)
 --------------------------------------
 
-Thank you for testing the voxel engine. This archive holds two programs:
+Thank you for testing the voxel engine. This archive holds two programs and their data:
 
   svet-tester   the launcher: a small window with a menu
   flythrough    the engine's test scene viewer, which the launcher starts for each run
@@ -29,13 +29,14 @@ Arrow keys move and change, Enter chooses; or press a row's number.
   1 scene           cave (a streamed cave), showcase (a lit hall), castle, outdoor
                     (hills and trees under the sky, then a cave), ruins (a canyon with
                     a lake and overgrown ruins)
-  2 mode            benchmark (a fixed flight, the same on every machine, then it closes;
-                    the headlamp is off) or tour (the flight loops; move or look to fly
-                    yourself; the headlamp is on in the cave, the castle and outdoors)
+  2 mode            benchmark (a fixed flight, the same on every machine, then it closes)
+                    or tour (the flight loops; move or look to fly yourself); the
+                    headlamp is off in both
   3 output          1280x720, 1920x1080, or your display's size
   4 profile         floor, portable (720p class: fewer lights and layers),
-                    performance (drawn at half size and upscaled) or high (drawn
-                    at full size; for a fast graphics card, not a laptop's built-in one)
+                    performance (drawn at half size and upscaled), high (drawn at
+                    full size; for a fast graphics card, not a laptop's built-in one)
+                    or rich (floor with richer colour, for the same fast card)
   5 run             runs the scene in a second window
   6 run all benchmarks   the five scenes one after the other (about 6 minutes)
   7 save report     packs everything into one zip and shows where it is

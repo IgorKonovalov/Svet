@@ -28,7 +28,7 @@ default-members = [
 
 [workspace.package]
 # Single source of truth for the engine version. Member crates inherit it via
-# `version.workspace = true`; bumped once per plan at the architect close.
+# `version.workspace = true`; bumped at a release tag, with the changelog entry.
 version = "0.96.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"

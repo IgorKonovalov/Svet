@@ -6,8 +6,8 @@
 //!
 //!     cargo run -p svet-render --example one_frame
 //!
-//! The crate doc of `svet-render` and the README's "Render a frame" section quote this file;
-//! `tests/one_frame.rs` holds them equal and the consumer code short, and
+//! The crate doc of `svet-render` and the consumer guide's "Render" section quote this file;
+//! `tests/one_frame.rs` holds the consumer code short, and
 //! `tests/gpu_one_frame.rs` mounts this file as a module, runs `render` on the software adapter
 //! and pins its image.
 

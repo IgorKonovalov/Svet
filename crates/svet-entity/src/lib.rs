@@ -2,7 +2,7 @@
 //! entity, part and voxel a ray hits (ADR-0050).
 //!
 //! This crate is headless and deterministic, as `svet-world` is: no GPU API, no wall clock, no
-//! unseeded randomness and no float in a result. A [`Model`] is up to 16 [`Part`]s, each a
+//! unseeded randomness and no float in a result. A [`Model`] is up to [`MAX_PARTS`] [`Part`]s, each a
 //! [`svet_world::Prefab`] volume with a parent, a pivot and a detail. A [`Pose`] places the root
 //! with a [`Fixed3`](svet_world::Fixed3) and a [`Quat`] in Q14, and each part relative to its
 //! parent. An [`EntitySet`] holds placed models and answers [`EntitySet::raycast`].
