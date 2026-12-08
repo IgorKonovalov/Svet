@@ -37,7 +37,7 @@ Arrow keys move and change, Enter chooses; or press a row's number.
                     performance (drawn at half size and upscaled) or high (drawn
                     at full size; for a fast graphics card, not a laptop's built-in one)
   5 run             runs the scene in a second window
-  6 run all benchmarks   the five scenes one after the other (about 5 minutes)
+  6 run all benchmarks   the five scenes one after the other (about 6 minutes)
   7 save report     packs everything into one zip and shows where it is
   8 open report folder
   9 quit            (Esc does the same)

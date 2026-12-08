@@ -219,17 +219,11 @@ fn the_ruins_path_flies_in_air() {
     );
 }
 
-/// The outdoor and ruins paths fly 60 to 75 s, the cave path's scale.
+/// The outdoor path flies 60 to 75 s, the cave path's scale.
 #[test]
-fn the_outdoor_and_ruins_paths_are_a_minute_or_more() {
-    for path in [OUTDOOR, RUINS] {
-        let d = path.duration_s();
-        assert!(
-            (60.0..=75.0).contains(&d),
-            "the {} path flies {d} s",
-            path.name
-        );
-    }
+fn the_outdoor_path_is_a_minute_or_more() {
+    let d = OUTDOOR.duration_s();
+    assert!((60.0..=75.0).contains(&d), "the outdoor path flies {d} s");
 }
 
 /// Each path names its scene, and the castle's cut keys hold the leg's last pose until the cut.

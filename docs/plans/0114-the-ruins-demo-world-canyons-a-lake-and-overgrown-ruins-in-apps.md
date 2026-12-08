@@ -277,8 +277,8 @@ against the threading rules).
 | 3: the far path | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 888f5a68 (wip), bad143ec |
 | 4: the overgrowth rules | dev | done but for the 2.5x generation bar (unmet, Notes); readings in [the log](logs/0114.md); the owed residency read 2026-12-08 | 5608f56b (wip), the row's commit, 97202f27 (residency) |
 | 5: the vegetation | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | ff959317 |
-| 6: the tester scene and the shots | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 3e71b51d (wip), committed with this row |
-| 7: the owner's window | human | not started | |
+| 6: the tester scene and the shots | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 3e71b51d (wip), 654f7352 |
+| 7: the owner's window | human | done (2026-12-08, window 0114): the picks as they are; the ruins tour path slowed 1.5x on the owner's note; readings in [the log](logs/0114.md) | committed with this row |
 | 8: the picks as defaults and vectors | dev | not started | |
 
 ### Notes
@@ -388,6 +388,17 @@ against the threading rules).
   one), `apps/ruins/tests/vegetation.rs` (`every_shot_stands_in_air`).
 - Phase 6: `apps/tester/src/menu.rs` needed no change: it cycles `Scene::ALL`, and no count
   of four is in it.
+- Phase 7: the picks are as they were (seed 1, the densities and the material colours
+  unchanged): the owner's verdict was "fine" on every run he judged. Run 6 (the `cliff` shot)
+  was skipped and has no verdict.
+- Phase 7: on the owner's "pace can be slower", every key time of the `RUINS` path is 1.5x
+  (same route and poses; 74 to 111 s). The 60 to 75 s length test was Plan 0088's bar for the
+  outdoor path; Phase 6 had extended it to the ruins path, and this plan sets no length for
+  it. The test is back to the outdoor path alone (`the_outdoor_path_is_a_minute_or_more`), so
+  the ruins path has no length bar. `dist/README-TESTER.txt`'s "run all benchmarks" now says
+  about 6 minutes.
+- Phase 7: "flying outruns" (run 8) is a backlog line under "Fast flight outruns generation at
+  30 m/s", dated 2026-12-08. Generation speed is not touched here.
 
 ### Close triggers
 

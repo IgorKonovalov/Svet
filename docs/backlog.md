@@ -531,6 +531,11 @@ queue waits on, the order of near and far, the mirror's upload) before any fix. 
 video's gates. **Owner, 2026-12-07 (weekly review question 7):** before that window, one architect
 reading of the two existing traces (headless `queued` 151 at 60 s against the window's 23 458 at 41 s),
 with no GPU time.
+**2026-12-08 (Plan 0114's window, run 8):** the ruins demo with its overgrowth on
+(`--source ruins`, `ruins::vegetated`) outruns at ordinary flying speed too: owner, "difficult to
+say, flying outruns". Its generation is the slow case: overgrown 18.5x plain per chunk (Plan 0114
+Phase 4), and 13.1x to 18.8x to idle at the default residency (`docs/plans/logs/0114.md`, "The
+owed residency"). The reading above should include a ruins run.
 
 ### The streamed mirror uploads a fraction of what a fast flight lands (2026-12-04)
 
