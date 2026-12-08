@@ -1,8 +1,10 @@
 # 0114: The ruins demo world: canyons, a lake and overgrown ruins, a generic scene in `apps/` where the target look is judged
 
-> **Status:** in-progress (approved 2026-12-01 by the owner, after the Fable second pass). Owner question 5 of the
-> 2026-11-28 batch (where the demo lives) is answered in ADR-0090's owner answers:
-> `apps/ruins`.
+> **Status:** done (2026-12-08). Close review clean: the canyon, its lakes, the ruins, their
+> far path, the overgrowth and the vegetation streamed as `--source ruins` and the tester's
+> fifth scene; Phase 4's 2.5x bar a reading by the owner's amendment; the frame readings owed.
+> Owner question 5 of the 2026-11-28 batch (where the demo lives) is answered in ADR-0090's
+> owner answers: `apps/ruins`.
 > **Fable second pass 2026-12-01 (architect):** the draft of 2026-11-28 (Opus) reviewed against
 > main `d2900926` and the `plan-0033` branch; this file is the result. Changed: the
 > fly-through flag is `--source`, not `--scene`; the ruins are site functions on a region
@@ -11,18 +13,18 @@
 > 1; what Phases 1 and 2 need from Plan 0033 (nothing); Phase 4's share bar is an oracle;
 > Phase 5 follows Plan 0116's line; the generation arithmetic.
 > **Created:** 2026-11-28
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the target look
-> **Related ADRs:** [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md),
-> [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md), the target look
+> **Related ADRs:** [ADR-0090](../../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md),
+> [ADR-0028](../../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
 > (the source's coarse path for the far field),
-> [ADR-0091](../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
+> [ADR-0091](../../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
 > (the scatter the vegetation rides),
-> [ADR-0072](../adrs/0072-designer-authoring-is-a-layered-text-stack-text-files-a-separate-compiler-an-optional-editor.md)
+> [ADR-0072](../../adrs/0072-designer-authoring-is-a-layered-text-stack-text-files-a-separate-compiler-an-optional-editor.md)
 > (authoring as text; the preview is its reading side)
 > **Source:** the owner, 2026-11-28: "for what game provides, I think we can include small demo
 > here in this repo, so it would be able to showcase engine capabilities, and we keep all in
 > one place. just something generic but beautiful"; the target look
-> (`docs/references/local/wbk-voxel-2026/`); [the terrain and vegetation reading](../references/procedural-terrain-and-vegetation.md)
+> (`docs/references/local/wbk-voxel-2026/`); [the terrain and vegetation reading](../../references/procedural-terrain-and-vegetation.md)
 > ("Regions on a jittered lattice", the pattern the sites use); the backlog's "Authoring
 > previews" (owner, 2026-11-29), taken here.
 > **Starts after:** **Phases 1 and 2 need nothing from Plan 0033 and may start now** on the
@@ -227,8 +229,9 @@ against the threading rules).
 - **What:** the picks as the crate's defaults; the fixed vectors re-blessed; a golden of the
   `lake` shot at Floor on lavapipe (SSIM floor 0.98).
 - **Files touched:** `apps/ruins/src/*`, `apps/flythrough/tests/gpu_ruins.rs` (new).
-- **Done when:** the vectors pass on both CI arms; the golden passes (`gpu_ruins`, about 6 s
-  on lavapipe).
+- **Done when:** the vectors pass on both CI arms; the golden passes (`gpu_ruins`, 21.8 s on
+  lavapipe, loaded: over the 10 s line, so `#[ignore = "sole: ..."]`, the demo's only image
+  test).
 
 ## Budgets
 
@@ -265,6 +268,16 @@ against the threading rules).
   `ValueNoise`; a terrain plan after the window if the cliffs read as lattice.
 - No node graph for the terrain rules (the backlog's entry of 2026-11-29).
 
+## Amendments
+
+An amendment rewrites its phase in place and leaves a row here; its reasoning is in the
+readings log. The dated amendments inside Phases 3, 4 and 7 predate this rule.
+
+| date | who | phase | what changed |
+|---|---|---|---|
+| 2026-12-08 | orchestrator, on the recommendation | 8 | The lake golden stays one `sole` test at 21.8 s (its 1,800 chunks' generation is 8.2 s of it), not about 6 s in the gate. |
+| 2026-12-08 | orchestrator, on the recommendation | close | `cargo deny`'s RUSTSEC-2026-0649 (`serde_json` 1.0.154, `Cargo.lock` as on main) is main's own chore, not this plan's. |
+
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
@@ -272,14 +285,14 @@ against the threading rules).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the canyon on paper, then the lake | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 16b696bb |
-| 2: the ruins | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 09bb2bb7 |
-| 3: the far path | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 888f5a68 (wip), bad143ec |
-| 4: the overgrowth rules | dev | done but for the 2.5x generation bar (unmet, Notes); readings in [the log](logs/0114.md); the owed residency read 2026-12-08 | 5608f56b (wip), 98e4ea6b, 97202f27 (residency) |
-| 5: the vegetation | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | ff959317 |
-| 6: the tester scene and the shots | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 3e71b51d (wip), 654f7352 |
-| 7: the owner's window | human | done (2026-12-08, window 0114): the picks as they are; the ruins tour path slowed 1.5x on the owner's note; readings in [the log](logs/0114.md) | dce2eb60 |
-| 8: the picks as defaults and vectors | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 816029e7 |
+| 1: the canyon on paper, then the lake | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | 16b696bb |
+| 2: the ruins | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | 09bb2bb7 |
+| 3: the far path | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | 888f5a68 (wip), bad143ec |
+| 4: the overgrowth rules | dev | done but for the 2.5x generation bar (unmet, Notes); readings in [the log](../logs/0114.md); the owed residency read 2026-12-08 | 5608f56b (wip), 98e4ea6b, 97202f27 (residency) |
+| 5: the vegetation | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | ff959317 |
+| 6: the tester scene and the shots | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | 3e71b51d (wip), 654f7352 |
+| 7: the owner's window | human | done (2026-12-08, window 0114): the picks as they are; the ruins tour path slowed 1.5x on the owner's note; readings in [the log](../logs/0114.md) | dce2eb60 |
+| 8: the picks as defaults and vectors | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | 816029e7 |
 
 ### Notes
 
