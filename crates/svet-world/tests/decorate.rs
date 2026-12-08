@@ -842,3 +842,77 @@ fn an_undeclared_turn_panics() {
         .unwrap();
     s.chunk(ChunkCoord([0, 0, 0]), &mut Chunk::default());
 }
+
+/// Hangs a column of moss `h` tall (2 to 5) under a marker at `(1, 1, h)` over the anchor,
+/// across a 3 x 3 box of air under it; its sites are the markers, one offset per height.
+struct UnderMarker {
+    columns: [u64; 4],
+}
+
+impl UnderMarker {
+    const TOPS: [[i8; 3]; 4] = [[1, 1, 2], [1, 1, 3], [1, 1, 4], [1, 1, 5]];
+}
+
+impl Decoration for UnderMarker {
+    const REACH: u8 = 5;
+    const READS: Reads = Reads::new([0, 0, 0], [2, 2, 5]);
+    const TURNS: Turns = Turns::None;
+    const SITE_OFFSETS: &'static [[i8; 3]] = &Self::TOPS;
+
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
+        n.material()
+    }
+
+    fn site(&self, n: &Neighborhood<'_>) -> bool {
+        n.material() == MARKER
+    }
+
+    fn anchors(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
+        (2..=5).find_map(|h| {
+            let clear = (0..h).all(|z| (0..3).all(|y| (0..3).all(|x| n.get([x, y, z]) == AIR)));
+            (n.get([1, 1, h]) == MARKER && clear)
+                .then_some((self.columns[h as usize - 2], Rot::IDENTITY))
+        })
+    }
+}
+
+#[test]
+fn sites_find_every_anchor() {
+    let mut table = PrefabRegistry::new();
+    let columns = [2, 3, 4, 5].map(|h| {
+        let p = Prefab::from_fn([3, 3, h], |l| (l[0] == 1 && l[1] == 1).then_some(MOSS));
+        table.register(std::sync::Arc::new(p)).unwrap()
+    });
+    // Stone under a seeded height, and markers at one in 127 voxels of the air over it.
+    let ground = noise_terrain(5, -16, 144);
+    let field = move |v: [i32; 3]| match ground(v) {
+        AIR if svet_world::hash::hash3(77, v).is_multiple_of(127) => MARKER,
+        m => m,
+    };
+    let rule = || UnderMarker { columns };
+    let sites = DecoratedSource::new(FnSource(field), rule(), 4)
+        .with_prefabs(table.clone())
+        .unwrap();
+    let every = DecoratedSource::new(FnSource(field), rule(), 4)
+        .with_prefabs(table)
+        .unwrap()
+        .without_sites();
+    let (mut found, mut calls, mut held) = (0, [0; 2], 0);
+    for c in ChunkExtent::new([0, 0, 0], [2, 1, 2]).coords() {
+        let (min, size) = sites.inner_box(c);
+        let mut halo = Halo::with_box(min, size);
+        sites.inner().halo(&mut halo);
+        let (mut a, mut b) = (Chunk::default(), Chunk::default());
+        let ka = sites.chunk_from_halo(c, &halo, &mut a).passes[0];
+        let kb = every.chunk_from_halo(c, &halo, &mut b).passes[0];
+        assert_eq!(chunk_hash(&a), chunk_hash(&b), "chunk {:?}", c.0);
+        assert_eq!(ka.anchors, kb.anchors, "chunk {:?}", c.0);
+        assert!(ka.anchor_calls <= 4 * ka.sites, "chunk {:?}: {ka:?}", c.0);
+        found += ka.anchors;
+        calls = [calls[0] + ka.anchor_calls, calls[1] + kb.anchor_calls];
+        held += ka.sites;
+    }
+    println!("{found} anchors, {held} sites, anchor calls {calls:?}");
+    assert!(found > 100, "{found} anchors");
+    assert!(calls[0] * 10 < calls[1], "anchor calls {calls:?}");
+}

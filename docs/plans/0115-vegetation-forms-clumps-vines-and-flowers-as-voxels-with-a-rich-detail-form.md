@@ -267,7 +267,7 @@ to idle on that engine; `order_check` leaves the soak mark when it reads under 1
 | 3: the floor form's stillness | dev | done (exploration readings); deviation: the reading is a new file `gpu_wobble/vegetation.rs` beside `planted.rs`, registered in `gpu_wobble.rs`, not a block in the rig's file; Plan 0114's ledges and Plan 0090's pop counter not merged, not read; the Portable arm sets no light cap (no test setter, no lamps in the scene) | committed with this row |
 | 4: the owner's window | human | not started | |
 | 5: the picks as tests, the cost per profile | dev | not started | |
-| 4b: the anchors sought from their sites | dev | not started | |
+| 4b: the anchors sought from their sites | dev | done; deviations: `PassCount`'s `anchor_tiles_*` count the site region's tiles under a site; `docs/consumer-guide.md` does not quote the trait, not touched | committed with this row |
 
 ### Notes
 
