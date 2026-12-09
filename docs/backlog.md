@@ -76,6 +76,8 @@ as built 2.29 / 5.52 / 3.01 %; lighting at full resolution 1.30 / 3.61 / 1.79; w
 filter off too 0.42 / 1.91 / 0.77. The half-resolution lighting's upsample and the filter carry
 about three quarters of the rest flicker, near and far; the plan reads what full-resolution
 lighting costs once its inputs are prefiltered.
+Plan 0033 brief 7g left the far key's full resolution here too (its R: moving cells rose under
+full resolution, and it would end the far's rule D mean); this plan takes it with the near's.
 
 ### A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
 
