@@ -104,19 +104,23 @@ fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
             budget_bytes: 128 << 20,
             clip_window: 32,
             clip_records: 512,
+            clip_quads: 1 << 20,
             ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };
         let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+        gpu.set_focus(svet_world::VoxelCoord([x as i32, 28, 70]));
+        gpu.set_far(levels, [96.0, f32::MAX, f32::MAX, 1.0e9]);
         for _ in 0..2 {
             gpu.sync_now(&world, &device, &queue)
                 .expect("the mirror fits");
         }
-        let mut enc = device.create_command_encoder(&Default::default());
-        let focus = svet_world::VoxelCoord([x as i32, 28, 70]);
-        let meshing = svet_render::FarMeshing::around(&gpu, &world, focus, levels).whole(&world, 4);
-        let up = gpu.upload_far(&world, focus, levels, Some(meshing), &mut enc);
-        assert!(levels == 0 || up.expect("the clip records fit").cells[0] > 0);
-        queue.submit([enc.finish()]);
+        let far = svet_render::debug::far_stats(&gpu);
+        assert!(
+            levels == 0
+                || far
+                    .as_ref()
+                    .is_some_and(|s| s.cells[0] > 0 && s.pending == 0)
+        );
         let mut frame = new_frame(&device, &queue, [16, 16]);
         frame.set_far_field(true, [96.0, f32::MAX, f32::MAX, 1.0e9]);
         frame.render(&gpu, &camera, &LightSettings::at_eye());

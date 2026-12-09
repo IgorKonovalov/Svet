@@ -171,6 +171,11 @@ pub const NAMES: &[Name] = &[
         "a start-up generation thread builds the world's chunks",
     ),
     scope(
+        "stream: mesh clip chunk",
+        Stream,
+        "a stream worker meshes a generated clip chunk's faces for the far field",
+    ),
+    scope(
         "stream: prepare chunk",
         Stream,
         "a stream worker lists a loaded chunk's face masks and its held image",
@@ -260,6 +265,11 @@ pub const NAMES: &[Name] = &[
         "mirror sync: pack bands",
         WorldSync,
         "the field band's packed bricks rewritten around the camera",
+    ),
+    scope(
+        "mirror sync: far field",
+        WorldSync,
+        "the far field's level windows moved, clip chunks uploaded and their quads written",
     ),
     scope(
         "mirror sync: belt copies",

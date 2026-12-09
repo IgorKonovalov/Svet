@@ -1,72 +1,21 @@
-//! The far field in the fly-through (ADR-0028, ADR-0095): the clip levels generated once
-//! around the spawn before streaming starts, meshed and placed in the mirror once by loading's
-//! far stage (`run::loading`),
-//! rasterised under `--far-draw on` and then the menu's `far field` entry, and the readings
-//! `--far-read` takes from the frames it names (`run::far_read`, feature `far-read`).
+//! The far field in the fly-through (ADR-0028, ADR-0095): the clip levels streamed around the
+//! eye with the near chunks (`ClipResidency` on the streamer, meshed on its workers), waited
+//! for by loading's far stage (`run::loading`), rasterised under `--far-draw on` and then the
+//! menu's `far field` entry, and the readings `--far-read` takes from the frames it names
+//! (`run::far_read`, feature `far-read`).
 //!
-//! The placement is static, so each level's guarantee (it holds every cell a ray reads of it)
-//! holds only while the eye stays within [`REACH`] of the spawn: level `k` is placed
-//! `radius_k` clip chunks of `64 2^k` voxels around the spawn's clip chunk on x and y, and a
-//! ray reads it up to the next level's switch distance (the far limit for the last), so the
-//! reach is the least over the levels of `radius_k 64 2^k` less that distance.
+//! The mirror's level windows scroll with the eye, so each level holds its ball wherever the
+//! eye flies; the switch distances follow the streamer's live `r_full` and `r_clip`.
 
 use super::Run;
 use crate::cli::flags::Parsing;
 use crate::cli::table::Flag;
 use crate::setup::Gfx;
-use svet_app::Gpu;
-use svet_render::{FarMeshing, wgpu};
-use svet_world::lod::{CLIP_LEVELS, MipRule};
-use svet_world::{ChunkExtent, VoxelCoord, World, WorldSource};
+use svet_world::lod::{CLIP_LEVELS, ClipResidency};
 
 /// Each level's ball radius in its clip chunks (`ClipResidency::default`'s): the switch
 /// distances' and the far limit's.
 pub(crate) const R_CLIP: i32 = 22;
-
-/// The voxel heights the clip levels are generated over on the outdoor hills: every surface
-/// and its trees lie inside.
-pub(crate) const Z_VOXELS: [i64; 2] = [0, 1024];
-
-/// How far the eye may move from the spawn, voxels on each axis, with every level's
-/// guarantee held: 100 m.
-pub(crate) const REACH: i64 = 1000;
-
-/// Each level's placement radius in its clip chunks under `levels` levels and `r_full`: the
-/// least that holds the cells a ray reads of it within [`REACH`] of the spawn, and at least
-/// [`R_CLIP`].
-pub(crate) fn placement(r_full: i32, levels: u8) -> [i32; 3] {
-    let switch = switch_t(r_full, levels);
-    let mut out = [0; 3];
-    for k in 1..=levels.min(CLIP_LEVELS) {
-        let next = if k < levels {
-            switch[usize::from(k)]
-        } else {
-            switch[3]
-        };
-        let span = 64i64 << k;
-        let r = (next as i64 + REACH + span - 1) / span;
-        out[usize::from(k) - 1] = (r as i32).max(R_CLIP);
-    }
-    out
-}
-
-/// The reach the placement holds, voxels: the least over the levels of the placed half-edge
-/// less the distance a ray reads the level to.
-pub(crate) fn reach(r_full: i32, levels: u8) -> i64 {
-    let switch = switch_t(r_full, levels);
-    let radius = placement(r_full, levels);
-    (1..=levels.min(CLIP_LEVELS))
-        .map(|k| {
-            let next = if k < levels {
-                switch[usize::from(k)]
-            } else {
-                switch[3]
-            };
-            i64::from(radius[usize::from(k) - 1]) * (64 << k) - next as i64
-        })
-        .min()
-        .unwrap_or(0)
-}
 
 /// `--far-draw`, and `--far-read` under the feature `far-read`.
 pub(crate) fn far_flags() -> Vec<Flag<Parsing>> {
@@ -74,7 +23,7 @@ pub(crate) fn far_flags() -> Vec<Flag<Parsing>> {
     let mut flags = vec![Flag::value(
         &["--far-draw"],
         "on|off",
-        "the far field, clip levels placed once around the spawn and rasterised (outdoor, ruins) [off]",
+        "the far field, clip levels streamed around the eye and rasterised (outdoor, ruins) [off]",
         |p: &mut Parsing, v| {
             p.args.far_draw = match v.text {
                 "on" => true,
@@ -98,17 +47,26 @@ pub(crate) fn far_levels(profile: svet_render::Profile) -> u8 {
     }
 }
 
+/// The streamer's far field under `profile`: [`far_levels`] levels of radius [`R_CLIP`].
+pub(crate) fn clip_residency(profile: svet_render::Profile) -> ClipResidency {
+    ClipResidency {
+        levels: far_levels(profile),
+        r_clip: R_CLIP,
+        ..ClipResidency::default()
+    }
+}
+
 /// Where levels 1 to 3 start along a ray and the far limit, voxels: `s_k - w_k / 2` with
 /// `s_1 = (r_full - 2) 64`, `s_k = (r_clip - 2) 64 2^(k - 1)` and `w_k = 64 2^(k - 1)`; the
 /// limit `(r_clip - 2) 64 2^levels`, past which level `levels` is not guaranteed.
-pub(crate) fn switch_t(r_full: i32, levels: u8) -> [f32; 4] {
+pub(crate) fn switch_t(r_full: i32, r_clip: i32, levels: u8) -> [f32; 4] {
     let s = |k: u32, r: i32| ((r - 2) * 64 * (1 << (k - 1))) as f32 - (32 << (k - 1)) as f32;
     let mut out = [f32::MAX; 4];
     out[0] = s(1, r_full);
     for k in 2..=u32::from(levels) {
-        out[k as usize - 1] = s(k, R_CLIP);
+        out[k as usize - 1] = s(k, r_clip);
     }
-    out[3] = ((R_CLIP - 2) * 64 * (1 << levels)) as f32;
+    out[3] = ((r_clip - 2) * 64 * (1 << levels)) as f32;
     out
 }
 
@@ -136,43 +94,22 @@ pub(crate) fn footprint_switch(
     (out, Some(span(levels)))
 }
 
-/// Generates levels 1 to `levels` of `source` into `world` over the clip chunks within each
-/// level's [`placement`] radius of `spawn`'s on x and y and over the voxel heights `z`, on
-/// `threads` threads; prints the radii, the counts, the reach and the wall time.
-pub(crate) fn generate_far<S: WorldSource + Sync + ?Sized>(
-    world: &World,
-    source: &S,
-    (spawn, z): (VoxelCoord, [i64; 2]),
-    (levels, r_full): (u8, i32),
-    threads: usize,
-) {
-    let t = crate::now();
-    let radius = placement(r_full, levels);
-    let mut counts = Vec::new();
-    for k in 1..=levels {
-        let span = 64i64 << k;
-        let r = radius[usize::from(k) - 1];
-        let c = spawn.0.map(|v| i64::from(v).div_euclid(span) as i32);
-        let z = z.map(|v| v.div_euclid(span) as i32);
-        let extent = ChunkExtent::new(
-            [c[0] - r, c[1] - r, z[0]],
-            [c[0] + r + 1, c[1] + r + 1, z[1] + 1],
-        );
-        counts.push(world.generate_clip(k, extent, MipRule::Half, source, threads));
-    }
-    println!(
-        "far field: generated clip chunks per level {counts:?} (radii {radius:?} over z {z:?}, reach {} voxels) in {:.0} ms",
-        reach(r_full, levels),
-        crate::app::ms_since(t)
-    );
-}
-
-/// Mirror bytes the far field adds to the reservation (the census reads 0.135 to 0.184 GB for
-/// three levels).
+/// Mirror bytes the far field adds to the reservation: its quad pool ([`CLIP_QUADS`] a
+/// level) and its records' slots (the census reads 0.135 to 0.184 GB for three levels).
 const FAR_BUDGET: u64 = 256 << 20;
 
+/// Quads the mirror's pool reserves a level: brief 0's square placement of radii 28, 24 and 22
+/// held 4.7 to 4.8 million a level (the log's brief 0 readings), a ball of radius 22 about half
+/// that, and the pool's power-of-two bins leave up to half of a range unused; three levels'
+/// 127 MB fit one 128 MiB storage binding.
+const CLIP_QUADS: u32 = 5_300_000;
+
+/// `Cells` clip chunks the mirror's records hold a level: brief 0's placement held 3241 to
+/// 3921 a level.
+const CLIP_RECORDS: u32 = 4096;
+
 impl Run {
-    /// `cfg` with the far field's level windows and records under `--far-draw`.
+    /// `cfg` with the far field's level windows, records and quads under `--far-draw`.
     pub(crate) fn far_config(
         &self,
         cfg: svet_render::GpuWorldConfig,
@@ -180,51 +117,46 @@ impl Run {
         if !self.args.far_draw {
             return cfg;
         }
-        let cells = self
-            .world
-            .clip_coords()
-            .into_iter()
-            .filter(|&at| {
-                self.world
-                    .clip(at)
-                    .is_some_and(|c| matches!(*c, svet_world::lod::ClipChunk::Cells(_)))
-            })
-            .count();
+        let c = clip_residency(self.args.profile);
+        let levels = u32::from(c.levels);
         svet_render::GpuWorldConfig {
             budget_bytes: cfg.budget_bytes + FAR_BUDGET,
-            clip_window: placement(self.args.residency.r_full, far_levels(self.args.profile))
-                .into_iter()
-                .max()
-                .unwrap_or(R_CLIP)
-                + 1,
-            clip_records: cells as u32,
+            clip_window: c.r_clip + c.hysteresis,
+            clip_records: CLIP_RECORDS * levels,
+            clip_quads: CLIP_QUADS * levels,
             ..cfg
         }
     }
 
-    /// The switch the frame takes now: [`switch_t`] under the footprint switch of the menu's
-    /// `far footprint` entry, at the camera's field of view over an internal frame `height`
-    /// pixels tall.
+    /// The streamer's live `r_full` and the far field's `r_clip`: the switch's radii.
+    fn live_radii(&self) -> (i32, i32) {
+        let r = self
+            .stream
+            .as_ref()
+            .map_or(self.args.residency, |s| s.streamer.config().residency);
+        (r.r_full, r.clip.map_or(R_CLIP, |c| c.r_clip))
+    }
+
+    /// The switch the frame takes now: [`switch_t`] at the live radii under the footprint
+    /// switch of the menu's `far footprint` entry, at the camera's field of view over an
+    /// internal frame `height` pixels tall.
     pub(crate) fn live_switch(&self, height: u32) -> [f32; 4] {
         let levels = far_levels(self.args.profile);
         let focal = svet_render::bake::Bands::focal_px(height, self.fly.camera.vfov);
-        let switch = switch_t(self.args.residency.r_full, levels);
+        let (r_full, r_clip) = self.live_radii();
+        let switch = switch_t(r_full, r_clip, levels);
         footprint_switch(switch, levels, focal, self.modes.look.far_footprint).0
     }
 
-    /// The banner's far row from the eye's distance to the spawn, and the switch applied to the
-    /// frame when the menu's `far field` entry changed it (`Run::far_applied`) or the footprint
-    /// switch moved the levels' starts (`Run::far_switch`: its entry, or the internal frame's
-    /// height): the draw list, the dissolve and the near march's limit follow.
+    /// The switch at the live radii handed to the mirror before each sync (the order of its
+    /// clip uploads), and to the frame when the menu's `far field` entry changed it
+    /// (`Run::far_applied`) or the switch moved (`Run::far_switch`: the radii, the footprint
+    /// entry, or the internal frame's height): the draw list, the dissolve and the near
+    /// march's limit follow.
     pub(crate) fn far_live_step(&mut self) {
-        let Some(row) = self.modes.far.as_mut() else {
+        let Some(row) = self.modes.far.as_ref() else {
             return;
         };
-        let p = self.fly.camera.position;
-        row.out_of_reach = [p.x, p.y, p.z]
-            .iter()
-            .zip(self.spawn.0)
-            .any(|(&e, s)| (f64::from(e) - f64::from(s)).abs() > REACH as f64);
         let on = row.on;
         if !self.far_placed {
             return;
@@ -233,12 +165,14 @@ impl Run {
             return;
         };
         let switch = self.live_switch(height);
-        if on == self.far_applied && switch == self.far_switch {
-            return;
-        }
+        let levels = far_levels(self.args.profile);
         let Some(gfx) = self.gfx.as_mut() else {
             return;
         };
+        gfx.mirror.set_far(levels, switch);
+        if on == self.far_applied && switch == self.far_switch {
+            return;
+        }
         gfx.frame.set_far_field(on, switch);
         if on != self.far_applied {
             println!("far field: {}", if on { "on" } else { "off" });
@@ -250,20 +184,19 @@ impl Run {
         self.far_switch = switch;
     }
 
-    /// Places the far field around the spawn from `meshing` (meshed to its end), turns it on
-    /// and runs the sun term's refresh to empty; prints its rows, or sets the session's
-    /// failure.
-    pub(crate) fn place_far(&mut self, gpu: &Gpu, gfx: &mut Gfx, meshing: FarMeshing) {
+    /// Hands the far field's levels to the mirror, whose syncs from now on take the clip
+    /// chunks the stream generates around the eye; the frame's switch with them.
+    pub(crate) fn set_far(&mut self, gfx: &mut Gfx) {
+        let levels = far_levels(self.args.profile);
+        let switch = self.live_switch(gfx.frame.internal_size()[1]);
+        gfx.mirror.set_far(levels, switch);
+    }
+
+    /// Turns the far field on once loading's far stage has its clip chunks mirrored, and runs
+    /// the sun term's refresh to empty; prints its rows.
+    pub(crate) fn place_far(&mut self, gfx: &mut Gfx) {
         self.far_placed = true;
         self.far_applied = true;
-        let levels = far_levels(self.args.profile);
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let up = gfx
-            .mirror
-            .upload_far(&self.world, self.spawn, levels, Some(meshing), &mut enc);
-        gpu.queue.submit([enc.finish()]);
         let switch = self.live_switch(gfx.frame.internal_size()[1]);
         self.far_switch = switch;
         gfx.frame.set_far_field(true, switch);
@@ -290,17 +223,11 @@ impl Run {
                 super::far_read::cause_delta(&none, &causes)
             );
         }
-        match up {
-            Ok(up) => println!(
-                "far field: on, switch {switch:?}, radii {:?}, reach {} voxels, {up:?}, frame bytes {}",
-                placement(self.args.residency.r_full, levels),
-                reach(self.args.residency.r_full, levels),
-                gfx.frame.frame_bytes()
-            ),
-            Err(e) => {
-                self.failure.set(format!("far field upload failed: {e}"));
-            }
-        }
+        println!(
+            "far field: on, switch {switch:?}, {:?}, frame bytes {}",
+            svet_render::debug::far_stats(&gfx.mirror),
+            gfx.frame.frame_bytes()
+        );
     }
 }
 
@@ -321,7 +248,7 @@ mod tests {
     /// more, and the last level's first voxel under `P` pixels comes back.
     #[test]
     fn the_footprint_switch_holds_a_cell_over_its_pixels() {
-        let base = switch_t(16, 3);
+        let base = switch_t(16, R_CLIP, 3);
         assert_eq!(base, [864.0, 2496.0, 4992.0, 10240.0]);
         let [f1080, f720] = [1080, 720].map(|h| Bands::focal_px(h, 1.0));
         for f in [f1080, f720, 1.0, 1e6] {
@@ -393,7 +320,11 @@ mod tests {
 
         let a = crate::cli::parse_args_from(argv(&["--far-draw", "on"])).expect("parses");
         run.modes.far = a.start_modes(0.0).far;
-        let base = switch_t(run.args.residency.r_full, far_levels(run.args.profile));
+        let base = switch_t(
+            run.args.residency.r_full,
+            R_CLIP,
+            far_levels(run.args.profile),
+        );
         assert!(look(&run).contains("far field on, far footprint off, far sun step key"));
         assert_eq!(run.live_switch(720), base);
         for (want, words) in [

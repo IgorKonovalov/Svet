@@ -1143,17 +1143,11 @@ fn the_clip_keys_name_the_clip_and_the_pause() {
 }
 
 /// Under `--far-draw on` the menu's `far field` entry (Look page) turns the far field off and
-/// on, the banner's far row naming each from its activation (`far field on, static, reach
-/// 100 m`); with the eye past the reach of the
-/// spawn the row ends `out of reach`. The placement holds that reach at every profile's level
-/// count: levels 1 and 2 placed wider than the switch distances' 22 clip chunks.
+/// on, the banner's far row naming each from its activation (`far field on`, `far field off`);
+/// the levels stream with the eye, so the row names no reach and an eye far from the spawn
+/// changes nothing in it (Plan 0033 brief 4a).
 #[test]
 fn the_far_field_banner_names_its_switch() {
-    use crate::run::far::{REACH, placement, reach};
-    assert_eq!(placement(16, 3), [28, 24, 22]);
-    for (r_full, levels) in [(16, 3), (10, 3), (6, 2)] {
-        assert!(reach(r_full, levels) >= REACH, "{r_full} {levels}");
-    }
     let a = parse_args_from(argv(&["--far-draw", "on"])).expect("parses");
     let mut run = bare_run(carved_rock());
     run.modes.far = a.start_modes(0.0).far;
@@ -1166,11 +1160,8 @@ fn the_far_field_banner_names_its_switch() {
             .unwrap_or_else(|| panic!("{banner}"))
     };
     run.far_live_step();
-    assert_eq!(far_row(&run), "far field on, static, reach 100 m");
-    for (on, want) in [
-        (false, "far field off"),
-        (true, "far field on, static, reach 100 m"),
-    ] {
+    assert_eq!(far_row(&run), "far field on");
+    for (on, want) in [(false, "far field off"), (true, "far field on")] {
         enter(&mut run, "far field");
         run.far_live_step();
         assert_eq!(run.modes.far.map(|f| f.on), Some(on));
@@ -1178,5 +1169,5 @@ fn the_far_field_banner_names_its_switch() {
     }
     run.fly.camera.position = Vec3::new(run.spawn.0[0] as f32 + 1001.0, 0.0, 0.0);
     run.far_live_step();
-    assert!(far_row(&run).ends_with("out of reach"), "{}", far_row(&run));
+    assert_eq!(far_row(&run), "far field on");
 }

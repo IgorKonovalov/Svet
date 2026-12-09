@@ -144,7 +144,9 @@ impl Run {
         let pressure = gfx.mirror.pressure();
         if let Some(r_full) = stream.rule.step(terms) {
             let r = stream.streamer.config().residency;
-            stream.streamer.set_radii(r_full, r.r_lod);
+            // Under the far field the LOD-only ring stays empty: level 1 starts at `r_full`.
+            let r_lod = if r.clip.is_some() { r_full } else { r.r_lod };
+            stream.streamer.set_radii(r_full, r_lod);
             gfx.apply(|s| (s.lod.r_full, s.lod.forced_level) = (r_full, None));
             stream.radius_changes += 1;
             println!(

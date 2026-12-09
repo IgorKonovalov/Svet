@@ -77,16 +77,9 @@ pub(crate) struct Upload {
     stats: SyncStats,
 }
 
-/// The far field's clip chunks a far stage step meshes, on every worker thread: about 40 ms of
-/// the ruins' canyon at High on the dev box's CPU.
-const FAR_MESH_BATCH: usize = 1024;
-
-/// The far field's placement between steps: the clip chunks generated before the window opened
-/// (`run::far::generate_far`), counted done, and the meshing of those in the mirror's level
-/// windows ([`svet_render::FarMeshing`]).
+/// The far field's placement between steps: the streaming ticks it took.
 pub(crate) struct FarRun {
-    generated: u64,
-    meshing: svet_render::FarMeshing,
+    syncs: u64,
 }
 
 /// The light pre-roll between steps: the engine's [`PreRoll`], the camera it bakes for and
@@ -256,7 +249,7 @@ impl Loading {
         match &self.stage {
             Stage::Upload(u) => format!("{} chunks", u.stats.chunks),
             Stage::Residency(r) => format!("{} / {} chunks", r.mirrored, r.near.len()),
-            Stage::Far(f) => format!("{} / {} chunks", f.meshing.meshed(), f.meshing.len()),
+            Stage::Far(f) => format!("{} ticks", f.syncs),
             Stage::PreRoll(p) => match p.pre.state() {
                 PreRollState::Near {
                     settled,
@@ -549,22 +542,20 @@ impl Run {
         self.enter_far(gfx, l)
     }
 
-    /// The far stage when the run places the far field (`--far-draw on`), else the pre-roll.
+    /// The far stage when the run places the far field (`--far-draw on`), else the pre-roll:
+    /// the mirror takes the levels (`Run::set_far`) and the stream's clip chunks from now on.
     fn enter_far(&mut self, gfx: &mut Gfx, l: &mut Loading) -> Stage {
         if !self.args.far_draw || self.far_placed {
             return self.enter_pre_roll(gfx, l);
         }
         l.progress.enter(Startup::Far);
-        let levels = crate::run::far::far_levels(self.args.profile);
-        let meshing = svet_render::FarMeshing::around(&gfx.mirror, &self.world, self.spawn, levels);
-        let generated = self.world.clip_coords().len() as u64;
-        l.progress
-            .set(generated, Some(generated + meshing.len() as u64));
-        Stage::Far(Box::new(FarRun { generated, meshing }))
+        self.set_far(gfx);
+        Stage::Far(Box::new(FarRun { syncs: 0 }))
     }
 
-    /// One step of the far stage: the next [`FAR_MESH_BATCH`] clip chunks meshed; once every
-    /// one is, the far field placed (`Run::place_far`) and the pre-roll entered.
+    /// One step of the far stage, a streaming tick (update, poll, apply, sync); once the
+    /// stream has no clip job left and the mirror no clip chunk queued, the far field placed
+    /// (`Run::place_far`) and the pre-roll entered.
     fn far_stage_step(
         &mut self,
         gpu: &Gpu,
@@ -572,18 +563,40 @@ impl Run {
         mut f: Box<FarRun>,
         l: &mut Loading,
     ) -> Stage {
-        let threads = self
-            .args
-            .workers
-            .unwrap_or_else(crate::setup::default_workers);
-        if f.meshing.meshed() < f.meshing.len() {
-            f.meshing.step(&self.world, FAR_MESH_BATCH, threads);
-            let of = f.generated + f.meshing.len() as u64;
-            l.progress
-                .set(f.generated + f.meshing.meshed() as u64, Some(of));
+        let Some(stream) = self.stream.as_mut() else {
+            self.place_far(gfx);
+            return self.enter_pre_roll(gfx, l);
+        };
+        stream.streamer.update(&[self.spawn]);
+        let ev = stream.poll();
+        gfx.mirror.apply_events(&ev);
+        self.queue.prepared.extend(ev.prepared.iter().cloned());
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let synced = gfx.mirror.sync(&self.world, &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        if let Err(e) = synced {
+            self.failure.set(format!("mirror sync failed: {e}"));
+            return Stage::Done;
+        }
+        stream.track(&ev, &gfx.mirror);
+        f.syncs += 1;
+        let flight = stream.streamer.stats().clip_in_flight as u64;
+        let far = svet_render::debug::far_stats(&gfx.mirror).unwrap_or_default();
+        let held: u64 = (0..3)
+            .map(|l| u64::from(far.cells[l] + far.solid[l] + far.air[l]))
+            .sum();
+        l.progress.set(held, Some(held + far.pending + flight));
+        if flight > 0 || far.pending > 0 {
+            std::thread::sleep(Duration::from_millis(1));
             return Stage::Far(f);
         }
-        self.place_far(gpu, gfx, f.meshing);
+        println!(
+            "far stage: {} clip chunks mirrored in {} streaming ticks, {} meshed on the workers",
+            held, f.syncs, far.worker_meshes
+        );
+        self.place_far(gfx);
         self.enter_pre_roll(gfx, l)
     }
 

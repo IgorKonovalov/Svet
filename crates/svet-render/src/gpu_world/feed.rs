@@ -203,7 +203,9 @@ impl GpuWorld {
     }
 
     /// Takes the slot images among `events`' prepared results, holding each until its chunk's
-    /// upload, then drops the chunks `events` evicted, with their images, at once. The chunks `events`
+    /// upload, then drops the chunks `events` evicted, with their images, at once, and takes
+    /// the far field's clip chunks (`GpuWorld::set_far`): the workers' meshes, the loads and
+    /// patches queued, the evictions freed. The chunks `events`
     /// loaded and demoted reach the mirror through the world's change feed at the next `sync`,
     /// and so do the evictions of a caller that passes no events: their `Gone` entries drop
     /// what is still held, and nothing once it was dropped here.
@@ -212,6 +214,7 @@ impl GpuWorld {
         for &c in &events.evicted {
             self.drop_chunk(c);
         }
+        self.take_clip_events(events);
     }
 
     /// Forgets `coord`: its slots and record go to the free lists and its table entry is
@@ -248,6 +251,20 @@ impl GpuWorld {
             self.field.shells.insert(coord);
         }
         self.drop_lights(coord);
+        self.free_record(rec);
+        if self.in_window(coord) {
+            let i = crate::debug::table_index(self, coord);
+            let t = self.window.table[i as usize];
+            if t != ABSENT && t & RECORD_MASK == rec {
+                self.window.table[i as usize] = ABSENT;
+                self.window.table_changed.push(i);
+            }
+        }
+    }
+
+    /// Frees record `rec`'s slots to their bins (a page whose last slot goes is released)
+    /// and the record to the free list, its words zeroed.
+    pub(super) fn free_record(&mut self, rec: u32) {
         let base = rec as usize * RECORD_WORDS;
         let mut slots = Vec::new();
         let mut emptied = Vec::new();
@@ -276,14 +293,6 @@ impl GpuWorld {
             self.pool.bins[k].free.push(u);
         }
         self.recs.free.push(rec);
-        if self.in_window(coord) {
-            let i = crate::debug::table_index(self, coord);
-            let t = self.window.table[i as usize];
-            if t != ABSENT && t & RECORD_MASK == rec {
-                self.window.table[i as usize] = ABSENT;
-                self.window.table_changed.push(i);
-            }
-        }
     }
 }
 

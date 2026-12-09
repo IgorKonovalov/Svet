@@ -645,6 +645,10 @@ impl RenderSettings {
             "a per-frame input: the mirror's focus, the camera's chunk",
         ),
         (
+            "set_far",
+            "a per-frame input: the far field's levels and the live switch distances",
+        ),
+        (
             "set_lights",
             "a per-frame input: the consumer's list of lights",
         ),

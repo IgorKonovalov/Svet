@@ -363,9 +363,8 @@ impl FarField {
         pass.set_pipeline(&self.pipelines[usize::from(counting)]);
         pass.set_bind_group(0, &bind, &[]);
         let mut drawn = RasterDrawn::default();
-        for &i in &draws {
-            let d = &pool.draws[i];
-            pass.draw(6 * d.first..6 * (d.first + d.quads), i as u32..i as u32 + 1);
+        for d in &draws {
+            pass.draw(6 * d.first..6 * (d.first + d.quads), d.slot..d.slot + 1);
             let l = usize::from(d.level) - 1;
             drawn.chunks[l] += 1;
             drawn.quads[l] += u64::from(d.quads);
@@ -471,13 +470,17 @@ fn raster_uniform(v: &View, size: [u32; 2], switch_t: [f32; 4]) -> RasterUniform
 /// The chunks of `pool` the pass draws, in order: those inside the view's frustum whose box
 /// reaches past their level's start and comes nearer than the next level's (or the far
 /// limit).
-fn visible(pool: &MeshPool, u: &RasterUniform, levels: u8, switch_t: [f32; 4]) -> Vec<usize> {
+fn visible(
+    pool: &MeshPool,
+    u: &RasterUniform,
+    levels: u8,
+    switch_t: [f32; 4],
+) -> Vec<crate::gpu_world::DrawChunk> {
     let o = [u.origin[0], u.origin[1], u.origin[2]];
     let dot = |r: &[f32; 4], p: [f32; 3]| r[0] * p[0] + r[1] * p[1] + r[2] * p[2];
     pool.draws
-        .iter()
-        .enumerate()
-        .filter(|(_, d)| {
+        .values()
+        .filter(|d| {
             let k = usize::from(d.level);
             let near: f32 = (0..3)
                 .map(|a| (d.min[a] - o[a]).max(o[a] - d.max[a]).max(0.0).powi(2))
@@ -508,7 +511,7 @@ fn visible(pool: &MeshPool, u: &RasterUniform, levels: u8, switch_t: [f32; 4]) -
             }
             !all.iter().any(|&b| b)
         })
-        .map(|(i, _)| i)
+        .copied()
         .collect()
 }
 

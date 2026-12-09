@@ -1009,10 +1009,7 @@ impl Args {
         {
             m.diag.hooks.far_lit = true;
         }
-        m.far = self.far_draw.then_some(hud::FarRow {
-            on: true,
-            out_of_reach: false,
-        });
+        m.far = self.far_draw.then_some(hud::FarRow { on: true });
         m.profile = self.profile_row(&self.render_settings(), &[]);
         m.set_auto(self.light.adaptation, self.start_auto());
         m.show_look(&self.look.preset, self.look.preset.far_normal, now_ms);

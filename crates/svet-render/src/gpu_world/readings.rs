@@ -188,3 +188,15 @@ pub fn shadow_notes(gpu: &GpuWorld) -> String {
     }
     format!("{n:?}")
 }
+
+/// The chunk table's first level entry: the far field's level windows follow the near
+/// window's entries.
+pub fn clip_table_base(gpu: &GpuWorld) -> u32 {
+    gpu.clip_table_base()
+}
+
+/// The far field's counts (`GpuWorld::set_far`): what it holds, waits on and has moved; none
+/// with no far field set.
+pub fn far_stats(gpu: &GpuWorld) -> Option<FarStats> {
+    gpu.far_stats()
+}

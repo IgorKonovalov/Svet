@@ -20,25 +20,19 @@ pub fn bake_apply_row(mib: usize) -> String {
     format!("bake apply {mib} MiB a frame")
 }
 
-/// The far field as the banner names it: on or off, and the static placement's reach with the
-/// eye beyond it.
+/// The far field as the banner names it: on or off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FarRow {
     pub on: bool,
-    /// Whether the eye is past the reach (`run::far::REACH`) of the spawn on some axis.
-    pub out_of_reach: bool,
 }
 
 impl FarRow {
-    /// `far field on, static, reach 100 m`, with `, out of reach` past it; `far field off`.
+    /// `far field on` or `far field off`.
     pub fn write(&self, out: &mut String) {
-        use std::fmt::Write as _;
-        let _ = write!(out, "far field {}", if self.on { "on" } else { "off" });
-        if self.on {
-            let _ = write!(out, ", static, reach {} m", crate::run::far::REACH / 10);
-            if self.out_of_reach {
-                out.push_str(", out of reach");
-            }
-        }
+        out.push_str(if self.on {
+            "far field on"
+        } else {
+            "far field off"
+        });
     }
 }

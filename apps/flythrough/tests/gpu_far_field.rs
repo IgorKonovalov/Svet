@@ -92,23 +92,19 @@ fn rig_with(
         budget_bytes: budget,
         clip_window: place.clip_window,
         clip_records: place.clip_records,
+        clip_quads: 4 << 20,
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+    gpu.set_focus(place.focus);
+    gpu.set_far(place.levels, switch);
     while svet_render::test_support::sync_now(&mut gpu, world)
         .expect("the mirror fits")
         .pending_chunks
         > 0
+        || svet_render::debug::far_stats(&gpu).is_some_and(|s| s.pending > 0)
     {}
-    let mut enc = device.create_command_encoder(&Default::default());
-    let meshing =
-        svet_render::FarMeshing::around(&gpu, world, place.focus, place.levels).whole(world, 4);
-    let up = gpu
-        .upload_far(world, place.focus, place.levels, Some(meshing), &mut enc)
-        .expect("the clip records fit");
-    queue.submit([enc.finish()]);
-    let _ = device.poll(wgpu::PollType::wait_indefinitely());
-    println!("far upload: {up:?}");
+    println!("far field: {:?}", svet_render::debug::far_stats(&gpu));
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
     frame.set_resolution(svet_render::settings::LightingResolution::Full);
     frame.set_far_field(on, switch);
@@ -230,6 +226,96 @@ fn with_no_clip_levels_the_box_is_absent() {
         .filter(|h| h.found && h.p[0] >= (NEAR.1[0] * 64) as f32)
         .count();
     assert_eq!(beyond, 0, "ground hits past the near extent");
+}
+
+/// Plan 0033 Phase 4 bar 2 (brief 4a), the frame's half: level 1 generated over a strip that
+/// reaches 20 level-1 chunks (2560 voxels) past the eye, with a second box 1500 voxels ahead
+/// of the eye moved there. After the focus moves and the mirror syncs, the frame from the new
+/// eye (outside the near store, so every hit is level 1) hits the second box's face at x =
+/// 4060 with normal -x and level 1, and every other hit lies on the ground at z = 0 with
+/// normal +z and level 1, no nearer than level 1's raster start. Bar 7's claim, headless: the
+/// moved windows' hits equal, on at least 99 % of the far pixels, those of a mirror whose
+/// level is placed around the new eye, and no pixel is a hit in one and a miss in the other.
+#[test]
+fn the_far_field_follows_the_focus() {
+    let shift = 20 * 128;
+    let source = PlaneBoxSource::new(GROUND)
+        .with_box([1500, -100, 0], [1600, 100, 200], GROUND)
+        .with_box([1500 + shift, -100, 0], [1600 + shift, 100, 200], GROUND);
+    let world = World::generate(ChunkExtent::new(NEAR.0, NEAR.1), &source, &cave_table());
+    world.generate_clip(
+        1,
+        ChunkExtent::new(LEVEL1.0, [LEVEL1.1[0] + 20, LEVEL1.1[1], LEVEL1.1[2]]),
+        MipRule::Half,
+        &source,
+        4,
+    );
+    let Some(mut rig) = far_rig(&world, true, 1) else {
+        return;
+    };
+    let eye = [EYE[0] + shift as f32, EYE[1], EYE[2]];
+    rig.gpu.set_focus(VoxelCoord(eye.map(|v| v as i32)));
+    while svet_render::test_support::sync_now(&mut rig.gpu, &world)
+        .expect("the mirror fits")
+        .pending_chunks
+        > 0
+        || svet_render::debug::far_stats(&rig.gpu).is_some_and(|s| s.pending > 0)
+    {}
+    let far = svet_render::debug::far_stats(&rig.gpu).expect("the far field is set");
+    println!("after the move: {far:?}");
+    assert_eq!(far.moves, [1, 0, 0]);
+    let hits = rig.hits_from(&camera_looking_x(eye));
+    let b = &hits[px_index(BOX_PX)];
+    assert!(b.found, "the moved box pixel hits");
+    assert!(
+        (b.p[0] - (1500 + shift) as f32).abs() < 1e-3,
+        "the box face at x {}",
+        b.p[0]
+    );
+    assert!(near(b.n, [-1.0, 0.0, 0.0]), "the box normal {:?}", b.n);
+    assert_eq!(b.level, 1);
+    let mut ground = 0;
+    for (i, h) in hits.iter().enumerate() {
+        if !h.found || h.p[0] >= (1500 + shift) as f32 - 1e-3 {
+            continue;
+        }
+        assert!(
+            h.p[2].abs() < 1e-3,
+            "pixel {i}: a ground hit at z {}",
+            h.p[2]
+        );
+        assert!(near(h.n, [0.0, 0.0, 1.0]), "pixel {i}: normal {:?}", h.n);
+        assert_eq!(h.level, 1, "pixel {i} at t {}", h.p[3]);
+        assert!(h.p[3] >= SWITCH_1 - 16.0, "pixel {i} at t {}", h.p[3]);
+        ground += 1;
+    }
+    println!("ground hits after the move: {ground}");
+    assert!(ground > 1000, "{ground}");
+    // Bar 7's claim headless: the moved windows hit as levels placed around the new eye.
+    let place = Place {
+        focus: VoxelCoord(eye.map(|v| v as i32)),
+        levels: 1,
+        clip_window: CLIP_WINDOW,
+        clip_records: 2048,
+        budget: 192 << 20,
+    };
+    let Some(placed) = rig_at(&world, true, &place, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]) else {
+        return;
+    };
+    let fresh = placed.hits_from(&camera_looking_x(eye));
+    let (mut far_px, mut same, mut split) = (0, 0, 0);
+    for (a, b) in hits.iter().zip(&fresh) {
+        if a.found != b.found {
+            split += 1;
+        }
+        if a.found || b.found {
+            far_px += 1;
+            same += usize::from(a.found && b.found && (a.p[3] - b.p[3]).abs() < 1e-3);
+        }
+    }
+    println!("moved against placed: {same} of {far_px} far pixels equal, {split} hit in one only");
+    assert_eq!(split, 0, "pixels a hit in one and a miss in the other");
+    assert!(same * 100 >= far_px * 99, "{same} of {far_px}");
 }
 
 /// Plan 0033 Phase 1 bar 2: with the near store baked and counted, no face misses it, and

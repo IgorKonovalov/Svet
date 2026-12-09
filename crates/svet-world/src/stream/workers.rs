@@ -78,6 +78,8 @@ pub(super) enum Done {
     Clip {
         at: ClipCoord,
         chunk: Option<ClipChunk>,
+        /// The caller's hook's result on it ([`ChunkPrep::prepare_clip`]), if any.
+        prepared: Option<Prepared>,
     },
     /// An overlay build's mips under the far field's rule.
     Overlay {
@@ -249,6 +251,14 @@ enum Work {
 pub trait ChunkPrep: Send + Sync {
     /// The result for chunk `coord`, a pure function of its content `chunk`.
     fn prepare(&self, coord: ChunkCoord, chunk: &Chunk) -> Prepared;
+
+    /// The result for clip chunk `at` the worker generated, a pure function of its content
+    /// `chunk`, or none (the default). It arrives in [`super::StreamEvents::clip_prepared`]
+    /// unless the edit overlay rewrote the chunk before its insertion.
+    fn prepare_clip(&self, at: ClipCoord, chunk: &ClipChunk) -> Option<Prepared> {
+        let _ = (at, chunk);
+        None
+    }
 }
 
 /// A [`ChunkPrep`] result, opaque to the world. Two are equal when they are the same value.
@@ -269,8 +279,24 @@ impl PartialEq for Prepared {
 
 impl Eq for Prepared {}
 
-/// `done` with the hook's result where it is a full chunk and a hook is set.
+/// `done` with the hook's result where it is a full chunk or a clip chunk and a hook is set.
 fn prepare(shared: &Shared, mut done: Done) -> Done {
+    if let Done::Clip {
+        at,
+        chunk: Some(chunk),
+        prepared,
+    } = &mut done
+    {
+        let hook = shared
+            .prep
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(h) = hook {
+            *prepared = h.prepare_clip(*at, chunk);
+        }
+        return done;
+    }
     if let Done::Full {
         coord,
         chunk,
@@ -354,7 +380,7 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
                 seq,
                 mips: Arc::new(ChunkMips::build_with(&read(&chunk), shared.clip_rule)),
             },
-            Work::Clip(at) => load_clip(shared, source, at),
+            Work::Clip(at) => prepare(shared, load_clip(shared, source, at)),
         }));
         let done = r.unwrap_or_else(Done::Panicked);
         let sent = tx.send(done).is_ok();
@@ -415,7 +441,11 @@ fn load_clip<S: WorldSource + ?Sized>(shared: &Shared, source: &S, at: ClipCoord
         ClipFill::Uniform(m) => Some(ClipChunk::Uniform(m)),
         ClipFill::Cells => Some(ClipChunk::Cells(Box::new(out))),
     };
-    Done::Clip { at, chunk }
+    Done::Clip {
+        at,
+        chunk,
+        prepared: None,
+    }
 }
 
 /// Where a persisted chunk was found: in RAM (taken out, or shared when kept), or a file.

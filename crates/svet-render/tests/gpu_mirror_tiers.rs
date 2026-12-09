@@ -696,3 +696,121 @@ fn a_column_lowest_top_changes_only_with_a_named_chunk() {
     assert!(layers.len() >= 3, "full chunks over chunk z {layers:?}");
     assert!(lod > 0, "LOD-only chunks were held");
 }
+
+/// Every level-1 table entry of `gpu`'s window around its focus against `world`: a clip chunk
+/// the world holds reads as it is (uniform air `EMPTY_BIT`, uniform solid `CLIP_UNIFORM_BIT`
+/// with its material, `Cells` a record whose full bricks decode to the chunk's bricks, each
+/// record named once), one it does not hold `ABSENT`. Returns the entries by kind.
+fn assert_level_table(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    gpu: &GpuWorld,
+    world: &World,
+    min: [i32; 3],
+    w: i32,
+) -> [u32; 4] {
+    use svet_render::internals::{
+        CLIP_UNIFORM_BIT, EMPTY_BIT, ENTRY_WORD, RECORD_MASK, RECORD_WORDS,
+    };
+    let rb = Readback::new(device, queue, gpu);
+    let base = svet_render::debug::clip_table_base(gpu) as usize;
+    let mut kinds = [0u32; 4];
+    let mut records = HashSet::new();
+    for z in min[2]..min[2] + w {
+        for y in min[1]..min[1] + w {
+            for x in min[0]..min[0] + w {
+                let at = lod::ClipCoord::new(1, [x, y, z]);
+                let wr = [x, y, z].map(|c| c.rem_euclid(w));
+                let e = rb.table[base + (wr[0] + w * (wr[1] + w * wr[2])) as usize];
+                match world.clip(at).as_deref() {
+                    None => {
+                        assert_eq!(e, ABSENT, "{at:?}");
+                        kinds[0] += 1;
+                    }
+                    Some(lod::ClipChunk::Uniform(m)) if *m == AIR => {
+                        assert_eq!(e, EMPTY_BIT, "{at:?}");
+                        kinds[1] += 1;
+                    }
+                    Some(lod::ClipChunk::Uniform(m)) => {
+                        assert_eq!(e, CLIP_UNIFORM_BIT | u32::from(*m), "{at:?}");
+                        kinds[2] += 1;
+                    }
+                    Some(lod::ClipChunk::Cells(ch)) => {
+                        assert_eq!(e & CLIP_UNIFORM_BIT, 0, "{at:?}");
+                        let rec = e & RECORD_MASK;
+                        assert!(records.insert(rec), "{at:?}: record {rec} twice");
+                        let r = rec as usize * RECORD_WORDS + ENTRY_WORD;
+                        let mut full = 0;
+                        for i in 0..svet_world::layout::CHUNK_BRICKS {
+                            let b = rb.records[r + i];
+                            if b & FULL_BIT != 0 {
+                                rb.assert_full(b, ch.brick(i), world.materials(), "clip brick");
+                                full += 1;
+                            }
+                        }
+                        assert!(full > 0 || e & EMPTY_BIT != 0, "{at:?}: no full brick");
+                        kinds[3] += 1;
+                    }
+                }
+            }
+        }
+    }
+    kinds
+}
+
+/// Plan 0033 Phase 4 bar 2 (brief 4a): the plane with a box beside each focus, level 1
+/// generated over a strip 60 level-1 chunks long: with the focus at the origin and then 20 level-1 chunks (2560 voxels)
+/// in +x, every level-1 table entry of the window reads back as `World::clip` holds that clip
+/// chunk, and the window moved: the entries that left were freed (the records held after the
+/// move are the window's `Cells` chunks alone) and the ones that entered were written.
+#[test]
+fn the_level_tables_follow_the_focus() {
+    use svet_world::lod::{MipRule, PlaneBoxSource};
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let table = mixed_table();
+    let source = PlaneBoxSource::new(1)
+        .with_box([100, -30, 0], [300, 60, 77], 1)
+        .with_box([2660, -30, 0], [2860, 60, 77], 1);
+    let world = World::generate(ChunkExtent::new([-1, -1, -1], [1, 1, 1]), &source, &table);
+    world.generate_clip(
+        1,
+        ChunkExtent::new([-10, -6, -2], [50, 6, 2]),
+        MipRule::Half,
+        &source,
+        4,
+    );
+    let r = 4;
+    let w = 2 * r + 1;
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        GpuWorldConfig {
+            clip_window: r,
+            clip_records: 256,
+            clip_quads: 1 << 18,
+            ..small(MirrorWindow::Fixed(world.extent()))
+        },
+    );
+    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+    let mut readings = Vec::new();
+    for x in [0, 20 * 128] {
+        gpu.set_focus(VoxelCoord([x, 0, 20]));
+        gpu.sync_now(&world, &device, &queue).expect("fits");
+        let s = svet_render::debug::far_stats(&gpu).expect("the far field is set");
+        assert_eq!(s.pending, 0);
+        let min = [x / 128 - r, -r, -r];
+        let kinds = assert_level_table(&device, &queue, &gpu, &world, min, w);
+        assert_eq!(kinds.iter().sum::<u32>(), (w * w * w) as u32);
+        assert_eq!(
+            [s.air[0], s.solid[0], s.cells[0]],
+            [kinds[1], kinds[2], kinds[3]]
+        );
+        assert!(kinds[3] > 0 && kinds[2] > 0 && kinds[1] > 0, "{kinds:?}");
+        println!("focus x {x}: entries absent, air, solid, cells {kinds:?}; {s:?}");
+        readings.push(s);
+    }
+    assert_eq!(readings[1].moves, [1, 0, 0]);
+    assert!(readings[1].quads[0] > 0);
+}

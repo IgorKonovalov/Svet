@@ -460,6 +460,7 @@ fn the_build_settings_give_the_mirror_config_they_were_read_from() {
             pull_max: GpuWorldConfig::DEFAULT_PULL_MAX,
             clip_window: 0,
             clip_records: 0,
+            clip_quads: 0,
         }
     );
 }

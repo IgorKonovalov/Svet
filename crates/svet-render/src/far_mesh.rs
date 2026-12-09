@@ -1,60 +1,24 @@
 //! The far field's meshes (ADR-0095): each clip chunk's exposed cell faces as quads, merged
-//! greedily per slice, and the pool that holds them on the GPU for the raster pass.
+//! greedily per slice; the mirror's pool holds them on the GPU for the raster pass.
 //!
 //! A cell is solid when its material is opaque; a translucent cell is air, as it is to the
 //! march. A face is exposed when the cell across it is not solid, read across the chunk's faces
 //! from the neighbouring clip chunk of the same level (absent is air). A quad merges the
 //! exposed faces of one slice and one material over a rectangle of cells; its two words are
 //! the layout `far_raster.wgsl` reads. The mesh is a pure function of the chunk and its six
-//! neighbours.
+//! neighbours as the caller hands them (the mirror meshes a `Cells` chunk alone).
 
 use std::sync::Arc;
 
+use svet_world::MaterialId;
 use svet_world::layout::Brick;
-use svet_world::lod::{ClipChunk, ClipCoord};
-use svet_world::{MaterialId, World};
+use svet_world::lod::ClipChunk;
 
 /// Cells along a clip chunk's edge.
 const N: usize = 64;
 
 /// One clip chunk's solid cells: one word per row (index `z * 64 + y`), bit `x`.
 type Rows = Vec<u64>;
-
-/// A meshed clip chunk: its place and its range of the pool's quads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct MeshedChunk {
-    /// The clip chunk.
-    pub at: ClipCoord,
-    /// Its first quad in the pool.
-    pub first: u32,
-    /// Its quads.
-    pub quads: u32,
-}
-
-/// The far field's quads, chunk by chunk in [`ClipCoord`] order.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct FarMesh {
-    /// Two words a quad (`far_raster.wgsl`'s layout).
-    pub quads: Vec<[u32; 2]>,
-    /// The chunks with at least one quad, in order.
-    pub chunks: Vec<MeshedChunk>,
-}
-
-impl FarMesh {
-    /// Quads per level, levels 1 to 3.
-    pub(crate) fn quads_per_level(&self) -> [u64; 3] {
-        let mut n = [0u64; 3];
-        for c in &self.chunks {
-            n[usize::from(c.at.level) - 1] += u64::from(c.quads);
-        }
-        n
-    }
-
-    /// The pool's bytes: the quads and one 16-byte chunk entry per meshed chunk.
-    pub(crate) fn bytes(&self) -> u64 {
-        (self.quads.len() * 8 + self.chunks.len() * 16) as u64
-    }
-}
 
 /// The solid rows of `chunk`, `opaque` telling a solid material from air and translucency.
 fn solid_rows(chunk: &ClipChunk, opaque: &impl Fn(MaterialId) -> bool) -> Rows {
@@ -207,60 +171,6 @@ fn merge(chunk: &ClipChunk, faces: &[[u64; N]], axis: usize, dir: usize, out: &m
     }
 }
 
-/// Meshes every resident clip chunk of `world` in `coords` (ascending) on `threads` threads,
-/// in order.
-pub(crate) fn mesh_clips(
-    world: &World,
-    coords: &[ClipCoord],
-    opaque: impl Fn(MaterialId) -> bool + Sync,
-    threads: usize,
-) -> FarMesh {
-    let threads = threads.clamp(1, coords.len().max(1));
-    let per = coords.len().div_ceil(threads).max(1);
-    let parts: Vec<Vec<(ClipCoord, Vec<[u32; 2]>)>> = std::thread::scope(|s| {
-        let handles: Vec<_> = coords
-            .chunks(per)
-            .map(|part| {
-                let opaque = &opaque;
-                // svet-render is not a deterministic crate: the parts join in order.
-                s.spawn(move || {
-                    part.iter()
-                        .filter_map(|&at| {
-                            let chunk = world.clip(at)?;
-                            let mut quads = Vec::new();
-                            mesh_chunk(
-                                &chunk,
-                                |axis, dir| {
-                                    let mut c = at.chunk.0;
-                                    c[axis] += if dir == 0 { -1 } else { 1 };
-                                    world.clip(ClipCoord::new(at.level, c))
-                                },
-                                opaque,
-                                &mut quads,
-                            );
-                            (!quads.is_empty()).then_some((at, quads))
-                        })
-                        .collect()
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .map(|h| h.join().expect("a mesher thread panicked"))
-            .collect()
-    });
-    let mut mesh = FarMesh::default();
-    for (at, quads) in parts.into_iter().flatten() {
-        mesh.chunks.push(MeshedChunk {
-            at,
-            first: mesh.quads.len() as u32,
-            quads: quads.len() as u32,
-        });
-        mesh.quads.extend(quads);
-    }
-    mesh
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,40 +191,5 @@ mod tests {
         out.clear();
         mesh_chunk(&rock, |_, _| Some(Arc::clone(&rock)), |m| m != 0, &mut out);
         assert!(out.is_empty());
-    }
-
-    /// The plane with a box, level 1 generated over 6 x 4 x 4 clip chunks: the mesh is the same
-    /// on one thread and on four, and stepped 5 chunks at a time; the box's slopes make `Cells`
-    /// chunks with quads.
-    #[test]
-    fn the_mesh_does_not_depend_on_the_thread_count() {
-        use svet_world::lod::{MipRule, PlaneBoxSource};
-        use svet_world::{ChunkExtent, Material, MaterialTable};
-        let mut table = MaterialTable::new();
-        table.push(Material::named("stone"));
-        let source = PlaneBoxSource::new(1).with_box([100, -30, -5], [300, 60, 77], 1);
-        let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &source, &table);
-        world.generate_clip(
-            1,
-            ChunkExtent::new([-1, -2, -2], [5, 2, 2]),
-            MipRule::Half,
-            &source,
-            2,
-        );
-        let coords = world.clip_coords();
-        let one = mesh_clips(&world, &coords, |m| m != 0, 1);
-        let four = mesh_clips(&world, &coords, |m| m != 0, 4);
-        assert_eq!(one.quads, four.quads);
-        assert_eq!(one.chunks.len(), four.chunks.len());
-        let mut stepped = crate::FarMeshing::over(coords.clone());
-        while stepped.meshed() < stepped.len() {
-            assert!(stepped.step(&world, 5, 2) <= 5);
-        }
-        assert_eq!(stepped.mesh(), &one);
-        assert!(
-            one.chunks.len() > 4 && one.quads.len() > 24,
-            "{} quads",
-            one.quads.len()
-        );
     }
 }
