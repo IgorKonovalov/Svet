@@ -1,10 +1,11 @@
 // The sun term's pass (ADR-0112): per queued tile of the near column map or a clip level, every
-// map cell's term from the column tops: the tops' normal by Sobel over its 3 x 3 map cells, and
-// the key light's visibility and lit depth by the column horizon's walk (key_horizon.wgsl) from
+// map cell's prefiltered store (sun_term.wgsl's `Store`): its geometry from the mirror
+// (`store_geometry`), and the key light's visibility and lit depth by the column horizon's walk
+// (key_horizon.wgsl) from
 // the cell's centre at its top, lifted a map cell and a half voxel as the read at a hit lifts. A
 // near cell walks the near map inside the footprint and the levels past it; a level's cell walks
 // the levels alone (`key_levels_tan` holding the near footprint's points), so nothing it reads
-// follows the near window. The texel's bits are sun_term.wgsl's. Composed after common.wgsl,
+// follows the near window. Composed after common.wgsl,
 // mirror.wgsl, walk.wgsl, hitrec.wgsl, the sky's modules, key_horizon.wgsl and sun_term.wgsl.
 //
 // Group 0, its own layout (`frame/far_sun.rs`): of common.wgsl's and sky.wgsl's bindings only
@@ -16,11 +17,9 @@
 // Group 1:
 //   0   storage  sun_tiles        array<vec4<i32>>: per tile its layer (0 the near map, k level
 //                                 k) in x and its column (chunks of that layer) in yz
-//   1   storage  level_terms_out  r32uint array, write: common.wgsl's `level_terms`
-//   2   storage  near_term_out    r32uint, write: common.wgsl's `near_term`
-//   3   storage  store_near_out   rgba32uint, write: the near map's prefiltered store
-//   4   storage  store_levels_out rgba32uint array, write: the levels' prefiltered store
-//   5   texture  store_kept       rgba32uint: per tile of the batch (16 a row, 32 x 32 texels
+//   1   storage  store_near_out   rgba32uint, write: common.wgsl's `near_store`
+//   2   storage  store_levels_out rgba32uint array, write: common.wgsl's `level_store`
+//   3   texture  store_kept       rgba32uint: per tile of the batch (16 a row, 32 x 32 texels
 //                                 each) its store as last written, for a tile whose `w` is 1
 // and of common.wgsl's group 0 also the mirror (1, 2, 3, 7, 8, 9: pool shards, records, table)
 // and the materials (4), which the store's normals read.
@@ -33,15 +32,11 @@
 
 @group(1) @binding(0) var<storage, read> sun_tiles: array<vec4<i32>>;
 
-@group(1) @binding(1) var level_terms_out: texture_storage_2d_array<r32uint, write>;
+@group(1) @binding(1) var store_near_out: texture_storage_2d<rgba32uint, write>;
 
-@group(1) @binding(2) var near_term_out: texture_storage_2d<r32uint, write>;
+@group(1) @binding(2) var store_levels_out: texture_storage_2d_array<rgba32uint, write>;
 
-@group(1) @binding(3) var store_near_out: texture_storage_2d<rgba32uint, write>;
-
-@group(1) @binding(4) var store_levels_out: texture_storage_2d_array<rgba32uint, write>;
-
-@group(1) @binding(5) var store_kept: texture_2d<u32>;
+@group(1) @binding(3) var store_kept: texture_2d<u32>;
 
 @group(1) @binding(6) var mip_src: texture_2d_array<u32>;
 
@@ -76,20 +71,6 @@ fn layer_height(layer: u32, c: vec2<i32>, own: f32) -> f32 {
         h = column_height(textureLoad(level_columns, t, i32(layer - 1u), 0).x);
     }
     return select(h, own, h < -1.0e8);
-}
-
-// The tops' normal at map cell `c` of `layer` (height `own`, map cells `edge` voxels): the Sobel
-// slope over its 3 x 3 cells, an empty neighbour taking `own`.
-fn sobel_normal(layer: u32, c: vec2<i32>, own: f32, edge: f32) -> vec3<f32> {
-    var g = vec2<f32>(0.0);
-    for (var dy = -1; dy <= 1; dy++) {
-        for (var dx = -1; dx <= 1; dx++) {
-            let w = f32(2 - abs(dx) * abs(dy) - (1 - abs(dx)) * (1 - abs(dy)));
-            let h = layer_height(layer, c + vec2<i32>(dx, dy), own);
-            g += vec2<f32>(f32(dx) * w, f32(dy) * w) * h;
-        }
-    }
-    return normalize(vec3<f32>(-g / (8.0 * edge), 1.0));
 }
 
 // Whether cell `c` (of a chunk's `8 e` cells an edge, `e` bricks) of the record a chunk table
@@ -236,7 +217,6 @@ fn far_sun(@builtin(global_invocation_id) gid: vec3<u32>) {
     let c = tile.yz * COLUMN_CELLS + local;
     let edge = f32(COLUMN_CELL << layer);
     let own = layer_height(layer, c, -1.0e9);
-    var packed = term_pack(1.0, TERM_DEPTH_ALL, vec3<f32>(0.0, 0.0, 1.0));
     // A cell with no top: computed, lit, no wall and the up mean up.
     var st = store_none();
     st.found = true;
@@ -246,7 +226,6 @@ fn far_sun(@builtin(global_invocation_id) gid: vec3<u32>) {
         } else {
             st = store_geometry(layer, c, own);
         }
-        let n = sobel_normal(layer, c, own, edge);
         let lift = edge + 0.5;
         let q = vec3<f32>((vec2<f32>(c) + 0.5) * edge, own + lift);
         let key = key_flat();
@@ -264,7 +243,6 @@ fn far_sun(@builtin(global_invocation_id) gid: vec3<u32>) {
             let cell = f32(1u << layer);
             depth = u32(clamp(floor((q.z - term_z) / cell), 0.0, f32(TERM_DEPTH_ALL)));
         }
-        packed = term_pack(vis, depth, n);
         st.frac = vis;
         st.depth = depth;
     }
@@ -272,10 +250,8 @@ fn far_sun(@builtin(global_invocation_id) gid: vec3<u32>) {
     let w = select(vec2<i32>(far.window), params.window_size.xy, layer == 0u);
     let texel = ((tile.yz % w) + w) % w * COLUMN_CELLS + local;
     if (layer == 0u) {
-        textureStore(near_term_out, texel, vec4<u32>(packed));
         textureStore(store_near_out, texel, stored);
     } else {
-        textureStore(level_terms_out, texel, i32(layer - 1u), vec4<u32>(packed));
         textureStore(store_levels_out, texel, i32(layer - 1u), stored);
     }
 }

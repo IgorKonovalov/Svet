@@ -65,8 +65,8 @@ pub struct FarUpload {
     pub table_bytes: u64,
     /// Per level: clip chunk columns whose column tile holds an opaque top.
     pub column_tiles: [u32; 3],
-    /// Bytes of the levels' column tiles, their mips with them ([`GpuWorld::level_columns`]),
-    /// and of their sun term ([`GpuWorld::level_terms`]).
+    /// Bytes of the levels' column tiles, their mips with them (`GpuWorld::level_columns`),
+    /// and of their prefiltered store with its two mips over level 3 (`GpuWorld::sun_store`).
     pub column_bytes: u64,
     /// Quads per level (the raster draw).
     pub quads: [u64; 3],
@@ -249,7 +249,6 @@ impl GpuWorld {
         let mut min = [[0; 3]; 3];
         let mut st = SyncStats::default();
         self.level_columns = columns::level_texture(&self.device, w as u32);
-        self.level_terms = columns::level_term_texture(&self.device, w as u32);
         self.level_store = columns::level_store_textures(&self.device, w as u32);
         for k in 1..=levels.min(svet_world::lod::CLIP_LEVELS) {
             let li = usize::from(k) - 1;
@@ -322,7 +321,6 @@ impl GpuWorld {
         }
         out.column_bytes =
             columns::mip_bytes(self.level_columns.width(), self.level_columns.height()) * 3
-                + columns::texture_bytes(&self.level_terms)
                 + self
                     .level_store
                     .iter()

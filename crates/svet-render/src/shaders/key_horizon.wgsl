@@ -409,30 +409,19 @@ fn key_over_wide(tan_h: f32, widen: f32) -> f32 {
     return clamp((key_flat().z - tan_h) / (2.0 * r + widen) + 0.5, 0.0, 1.0);
 }
 
-// The key light's visibility from the sun term (ADR-0112) at a hit `p` with face normal `nf`,
-// its column read from layer `first` (0 the near map, k level k) or the next coarser computed one
-// (`sun_term_at`): the cell's visibility where `p` lies within the column's lit depth
-// (`term_lit`), 1 where no layer holds a computed cell. An up face whose point lifted a map cell
-// and a half voxel lies under its column's top is inside the heightfield (an overhang's floor):
-// 0, as the walk at the hit read it. 0 where the sun is at or under the horizon.
+// The key light's visibility from the prefiltered store (ADR-0112) at a hit `p` with face
+// normal `nf`, its column read from layer `first` (0 the near map, k level k) or the next
+// coarser computed one: its own face's visible fraction (`store_own_visibility`). 0 where the
+// sun is at or under the horizon.
 fn term_key_visibility(p: vec3<f32>, nf: vec3<f32>, first: u32) -> f32 {
     if (sky.key_dir.z <= 0.0) {
         return 0.0;
     }
-    return term_vis_of(sun_term_at(term_column(p, nf, first), first), p, nf, true);
-}
-
-// `term_key_visibility` read filtered (`term_filtered`) at a hit `dist` voxels along its ray:
-// a clip hit's and the handoff's key. 0 where the sun is at or under the horizon.
-fn term_key_filtered(p: vec3<f32>, nf: vec3<f32>, first: u32, dist: f32) -> f32 {
-    if (sky.key_dir.z <= 0.0) {
-        return 0.0;
-    }
-    return term_filtered(p, nf, first, dist).vis;
+    return store_own_visibility(p, nf, first);
 }
 
 // The column horizon of a cube face's hit `p` with face normal `nf` inside the near window: its
-// near map cell's term (`term_key_visibility`).
+// near map cell's store (`term_key_visibility`).
 fn key_horizon_at(p: vec3<f32>, nf: vec3<f32>) -> f32 {
     return term_key_visibility(p, nf, 0u);
 }

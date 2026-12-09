@@ -6,7 +6,7 @@
 //! sky's uniform and the far uniform, written from the world and the frame's state at each
 //! dispatch, so it runs before a frame has written them.
 //!
-//! Beside the term the pass writes the prefiltered store (ADR-0112 as revised): a tile the
+//! The pass writes the prefiltered store (ADR-0112 as revised): a tile the
 //! stale set lets keep its geometry ([`crate::gpu_world::sun_term::SunTerms::keeps_geometry`])
 //! is copied first into a scratch texture the pass reads it back from; a second dispatch writes
 //! the two mips over level 3 of the batch's level-3 tiles.
@@ -91,20 +91,15 @@ impl FarSun {
             },
             count: None,
         };
-        let out_as = |binding, view_dimension, format| wgpu::BindGroupLayoutEntry {
+        let store_out = |binding, view_dimension| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: c,
             ty: wgpu::BindingType::StorageTexture {
                 access: wgpu::StorageTextureAccess::WriteOnly,
-                format,
+                format: wgpu::TextureFormat::Rgba32Uint,
                 view_dimension,
             },
             count: None,
-        };
-        let out =
-            |binding, view_dimension| out_as(binding, view_dimension, wgpu::TextureFormat::R32Uint);
-        let store_out = |binding, view_dimension| {
-            out_as(binding, view_dimension, wgpu::TextureFormat::Rgba32Uint)
         };
         let read = |binding| wgpu::BindGroupLayoutEntry {
             binding,
@@ -158,11 +153,9 @@ impl FarSun {
                     },
                     count: None,
                 },
-                out(1, arr),
-                out(2, d2),
-                store_out(3, d2),
-                store_out(4, arr),
-                stored(5, d2),
+                store_out(1, d2),
+                store_out(2, arr),
+                stored(3, d2),
             ],
         });
         let pipeline = compute_pipeline(
@@ -373,8 +366,6 @@ impl Frame {
             view(world.column_map(), d2),
             view(world.level_columns(), arr),
         );
-        let near_mip0 = mip(world.near_term(), 0);
-        let level_terms = view(world.level_terms(), arr);
         let (near_store, level_store_v) = (view(near_store, d2), view(level_store, arr));
         let kept = view(&fs.kept, d2);
         fn buf(binding: u32, b: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
@@ -412,11 +403,9 @@ impl Frame {
             layout: &fs.layouts[1],
             entries: &[
                 buf(0, &fs.tiles),
-                tex(1, &level_terms),
-                tex(2, &near_mip0),
-                tex(3, &near_store),
-                tex(4, &level_store_v),
-                tex(5, &kept),
+                tex(1, &near_store),
+                tex(2, &level_store_v),
+                tex(3, &kept),
             ],
         });
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {

@@ -1,19 +1,13 @@
-// The sun term's read (ADR-0112): the key light's horizon stored per column map cell, in the
-// near map's term and the clip levels' (common.wgsl's `near_term` and `level_terms`, written by
-// far_sun.wgsl), with the tops they sit beside. Composed after walk.wgsl and hitrec.wgsl into
-// the hit pass (the shading normal), the light and temporal passes (key_horizon.wgsl's
-// `term_key_visibility`) and the sun term's pass.
-//
-// A texel: bits 0..6 the key's visibility over the cell (0 to TERM_VIS_MAX), bits 6..16 the lit
-// depth in the layer's level cells (a voxel near, 2^k voxels at level k): how far under the
-// cell's top (lifted as the walk lifts it) the column still sees the sun, TERM_DEPTH_ALL to its
-// foot; bits 16..32 the tops' normal, octahedral, a byte an axis (x low) as `round(127 p) + 128`,
-// so never 0. A texel of 0 (as created, or cleared when its tile changes column) is not computed.
+// The prefiltered store's read (ADR-0112 as revised): the key light's horizon and the surface
+// under each column map cell, stored per cell in the near map's store and the clip levels'
+// (common.wgsl's `near_store`, `level_store` and `level_store_mips`, written by far_sun.wgsl),
+// beside the tops. Composed after walk.wgsl and hitrec.wgsl into the hit pass (the shading
+// normal), the light and temporal passes (key_horizon.wgsl's visibility, the temporal pass's
+// lit value) and the sun term's pass.
 
+// The fraction's steps and the line's value for a column lit to its foot.
 const TERM_VIS_MAX: f32 = 63.0;
-const TERM_DEPTH_SHIFT: u32 = 6u;
 const TERM_DEPTH_ALL: u32 = 1023u;
-const TERM_NORMAL_SHIFT: u32 = 16u;
 
 // The column map's texel for a column with no opaque voxel (`gpu_world::COLUMN_NONE`).
 const COLUMN_NONE_I: i32 = -2147483647 - 1;
@@ -55,193 +49,11 @@ fn level_texel(k: u32, x: vec2<i32>) -> vec2<i32> {
     return tile * COLUMN_CELLS + ((x - (chunk << vec2<u32>(6u + k))) >> vec2<u32>(k + 1u));
 }
 
-// A map cell's term, read.
-struct SunTerm {
-    // Whether a computed texel answered.
-    found: bool,
-    vis: f32,
-    depth: u32,
-    n: vec3<f32>,
-    // The cell's height (`column_height`) and its layer's level cell edge, voxels.
-    top: f32,
-    cell: f32,
-};
-
-// Texel `t` packed from visibility `vis`, lit depth `depth` (level cells) and unit normal `n`.
-fn term_pack(vis: f32, depth: u32, n: vec3<f32>) -> u32 {
-    let p = vec2<u32>(round(clamp(octa_fold(n), vec2<f32>(-1.0), vec2<f32>(1.0)) * 127.0) + 128.0);
-    let v = u32(round(clamp(vis, 0.0, 1.0) * TERM_VIS_MAX));
-    return v | (min(depth, TERM_DEPTH_ALL) << TERM_DEPTH_SHIFT) | (p.x << TERM_NORMAL_SHIFT)
-        | (p.y << (TERM_NORMAL_SHIFT + 8u));
-}
-
-// Texel `t` of a cell of height `top` in a layer of level cell `cell`; not found where 0.
-fn term_unpack(t: u32, top: f32, cell: f32) -> SunTerm {
-    let p = vec2<f32>(vec2<u32>(t >> TERM_NORMAL_SHIFT, t >> (TERM_NORMAL_SHIFT + 8u)) & vec2<u32>(0xFFu));
-    return SunTerm(
-        t != 0u,
-        f32(t & 0x3Fu) / TERM_VIS_MAX,
-        (t >> TERM_DEPTH_SHIFT) & TERM_DEPTH_ALL,
-        octa_unfold((p - 128.0) / 127.0),
-        top,
-        cell,
-    );
-}
-
-// The column a hit at `p` with face normal `nf` belongs to, read from layer `first` (0 the near
-// map, k level k): half a level cell back into the solid along `nf`.
-fn term_column(p: vec3<f32>, nf: vec3<f32>, first: u32) -> vec2<i32> {
-    let half = 0.5 * f32(1u << first);
-    return vec2<i32>(floor((p - nf * half).xy));
-}
-
-// The term of column `x` from layer `first` (0 the near map, k level k), the next coarser layer
-// where a cell is not computed (the near map's next is level 1). Where none is computed: not
-// found, lit with the normal up, the top and cell of the first layer that holds `x`.
-fn sun_term_at(x: vec2<i32>, first: u32) -> SunTerm {
-    var none = SunTerm(false, 1.0, TERM_DEPTH_ALL, vec3<f32>(0.0, 0.0, 1.0), -1.0e9, 1.0);
-    var held = false;
-    if (first == 0u && in_near(x)) {
-        let c = near_texel(x);
-        let top = column_height(textureLoad(column_map, c, 0).x);
-        let t = term_unpack(textureLoad(near_term, c, 0).x, top, 1.0);
-        if (t.found) {
-            return t;
-        }
-        none.top = top;
-        held = true;
-    }
-    for (var k = max(first, 1u); k <= far.levels; k++) {
-        let c = level_texel(k, x);
-        if (c.x < 0) {
-            continue;
-        }
-        let l = i32(k - 1u);
-        let top = column_height(textureLoad(level_columns, c, l, 0).x);
-        let t = term_unpack(textureLoad(level_terms, c, l, 0).x, top, f32(1u << k));
-        if (t.found) {
-            return t;
-        }
-        if (!held) {
-            none.top = top;
-            none.cell = f32(1u << k);
-            held = true;
-        }
-    }
-    return none;
-}
-
-// The share of term `t`'s visibility at height `z` of its column: all of it to one level cell
-// under the lit depth (TERM_DEPTH_ALL: the whole column), then 0 over one level cell.
-fn term_lit(t: SunTerm, z: f32) -> f32 {
-    if (t.depth >= TERM_DEPTH_ALL) {
-        return t.vis;
-    }
-    return t.vis * clamp(f32(t.depth) + 1.0 - (t.top - z) / t.cell, 0.0, 1.0);
-}
-
-// The key visibility term `t` gives a hit at `p` with face normal `nf` (`own`: `t` is the hit's
-// own column's): an up face whose point lifted a map cell and a half voxel lies under its own
-// column's top is inside the heightfield (an overhang's floor), 0, as the walk at the hit read
-// it; else the visibility within the lit depth (`term_lit`).
-fn term_vis_of(t: SunTerm, p: vec3<f32>, nf: vec3<f32>, own: bool) -> f32 {
-    if (own && nf.z > 0.5 && t.top > p.z + f32(COLUMN_CELL) * t.cell + 0.5) {
-        return 0.0;
-    }
-    return term_lit(t, p.z);
-}
-
 // A lighting pixel's edge in voxels at a hit `dist` voxels along its ray (view 0's angle).
 fn light_px_voxels(dist: f32) -> f32 {
     let v = params.views[0];
     let px = (v.tan_left + v.tan_right) / f32(max(v.rect.z, 1u));
     return max(dist, 1.0e-3) * px * f32(max(params.light_scale, 1u));
-}
-
-// The term read filtered at a hit: its key visibility, shading normal and whether a computed
-// cell answered.
-struct TermRead {
-    vis: f32,
-    n: vec3<f32>,
-    found: bool,
-};
-
-// Layer `layer`'s term at a hit at `p` with face normal `nf`, bilinear over the four map cells
-// around its column (half a level cell back along `nf`): each tap's visibility at the hit's
-// height by its own lit depth (`term_vis_of`, the up face rule on the hit's own cell), each
-// tap's normal by the branch the hit's own cell takes: where the hit lies within one map cell
-// (two level cells) under its own column's top, the terrain's skin, the tap cell's normal; below
-// it, on a wall's face, the tap normal's horizontal part (`term_wall_normal`). The normal is
-// renormalised. A tap over a column with no top weighs nothing (the own cell alone where none
-// has one). A tap's cell not computed reads the next coarser layer's (`sun_term_at`).
-fn term_bilinear(p: vec3<f32>, nf: vec3<f32>, layer: u32) -> TermRead {
-    let e = f32(COLUMN_CELL << layer);
-    let x = (p - nf * (0.5 * f32(1u << layer))).xy / e;
-    let own = vec2<i32>(floor(x));
-    let q = x - 0.5;
-    let b = vec2<i32>(floor(q));
-    let f = q - floor(q);
-    var taps: array<SunTerm, 4>;
-    var skin = true;
-    for (var i = 0; i < 4; i++) {
-        let c = b + vec2<i32>(i & 1, i >> 1);
-        taps[i] = sun_term_at(c * i32(COLUMN_CELL << layer), layer);
-        if (all(c == own)) {
-            skin = taps[i].top - p.z <= f32(COLUMN_CELL) * taps[i].cell;
-        }
-    }
-    var out = TermRead(0.0, vec3<f32>(0.0), false);
-    var w_sum = 0.0;
-    for (var i = 0; i < 4; i++) {
-        let o = vec2<i32>(i & 1, i >> 1);
-        let t = taps[i];
-        // A column with no top holds no surface: its weight goes to the others.
-        let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1)
-            * select(1.0, 0.0, t.top < -1.0e8);
-        out.found = out.found || t.found;
-        out.vis += w * term_vis_of(t, p, nf, all(b + o == own));
-        out.n += w * select(term_wall_normal(t.n, nf), t.n, skin);
-        w_sum += w;
-    }
-    if (w_sum <= 0.0) {
-        let t = sun_term_at(own * i32(COLUMN_CELL << layer), layer);
-        return TermRead(term_vis_of(t, p, nf, true), select(term_wall_normal(t.n, nf), t.n, skin), t.found);
-    }
-    out.vis /= w_sum;
-    let l = length(out.n);
-    out.n = select(vec3<f32>(0.0, 0.0, 1.0), out.n / l, l > 1.0e-6);
-    return out;
-}
-
-// The term at a hit at `p` with face normal `nf`, `dist` voxels along its ray, from layer
-// `first` (0 the near map, k level k) or coarser: bilinear (`term_bilinear`) in the finest layer
-// whose map cell spans at least one lighting pixel at the hit (`light_px_voxels`), mixed
-// linearly toward the next coarser over the octave, so the read moves with the footprint and
-// has no step between layers. A level's cells nest in the next level's.
-fn term_filtered(p: vec3<f32>, nf: vec3<f32>, first: u32, dist: f32) -> TermRead {
-    let u = log2(light_px_voxels(dist) / f32(COLUMN_CELL));
-    let top = max(far.levels, first);
-    let l = min(u32(max(ceil(u), f32(first))), top);
-    let w = select(clamp(u - f32(l) + 1.0, 0.0, 1.0), 0.0, l >= top);
-    var r = term_bilinear(p, nf, l);
-    if (w > 0.0) {
-        let c = term_bilinear(p, nf, l + 1u);
-        r.vis = mix(r.vis, c.vis, w);
-        r.n = normalize(mix(r.n, c.n, w) + vec3<f32>(0.0, 0.0, 1.0e-6));
-        r.found = r.found || c.found;
-    }
-    return r;
-}
-
-// A wall face's normal from its column's cell normal `n` and its face normal `nf`: `n`'s
-// horizontal part where it leans at least a tenth and faces `nf`'s side, else `nf`.
-fn term_wall_normal(n: vec3<f32>, nf: vec3<f32>) -> vec3<f32> {
-    let h = vec3<f32>(n.xy, 0.0);
-    let l = length(h);
-    if (nf.z == 0.0 && l >= 0.1 && dot(h, nf) > 0.0) {
-        return h / l;
-    }
-    return nf;
 }
 
 // The handoff's weight at a window hit `t` voxels along its ray: `(t - (s - band)) / band` over
@@ -368,4 +180,212 @@ fn store_wall_share(top: f32, h: f32, cell: f32, depth: u32) -> f32 {
     }
     let line = top - (f32(depth) + 0.5) * cell;
     return clamp((top - line) / (h * cell), 0.0, 1.0);
+}
+
+// A layer's tap of the store at world column `x`: the cell's store, its top and its layer's
+// cell edge. Layer 0 the near map, 1 to 3 the levels, 4 and 5 the mips over level 3 (no top:
+// their walls are premultiplied).
+struct SunTap {
+    s: Store,
+    top: f32,
+    cell: f32,
+};
+
+fn sun_tap(x: vec2<i32>, layer: u32) -> SunTap {
+    var out = SunTap(store_none(), -1.0e9, f32(1u << layer));
+    if (layer == 0u) {
+        if (in_near(x)) {
+            let c = near_texel(x);
+            out.top = column_height(textureLoad(column_map, c, 0).x);
+            out.s = store_unpack(textureLoad(near_store, c, 0));
+        }
+        return out;
+    }
+    let k = min(layer, 3u);
+    let c = level_texel(k, x);
+    if (c.x < 0 || k > far.levels) {
+        return out;
+    }
+    if (layer <= 3u) {
+        out.top = column_height(textureLoad(level_columns, c, i32(k - 1u), 0).x);
+        out.s = store_unpack(textureLoad(level_store, c, i32(k - 1u), 0));
+    } else {
+        out.top = 0.0;
+        out.s = store_unpack(textureLoad(level_store_mips, c >> vec2<u32>(layer - 3u), i32(layer - 4u)));
+    }
+    return out;
+}
+
+// The facet class a face of normal `nf` belongs to: 0 up, 1 to 4 the walls (+x, -x, +y, -y),
+// 5 a face looking down (no class: the view's mix answers it).
+fn store_class(nf: vec3<f32>) -> u32 {
+    if (nf.z > 0.5) {
+        return 0u;
+    }
+    if (nf.z < -0.5) {
+        return 5u;
+    }
+    if (abs(nf.x) > abs(nf.y)) {
+        return select(2u, 1u, nf.x > 0.0);
+    }
+    return select(4u, 3u, nf.y > 0.0);
+}
+
+// The visible fraction of class `k` of tap `t` at height `z`, under a footprint of `fp`
+// voxels: the up class its top's; a wall's (the mips' premultiplied) the fraction times the
+// share of the footprint's height on the wall that lies above the shadow line, the footprint
+// centred at `z` clamped inside the wall's extent (a wall shorter than the footprint is read
+// whole), with a ramp of at least half a layer cell either side.
+fn store_frac(t: SunTap, k: u32, z: f32, fp: f32) -> f32 {
+    let s = t.s;
+    if (k == 0u || k > 4u || s.depth >= TERM_DEPTH_ALL) {
+        return s.frac;
+    }
+    let h = s.area[k - 1u] * t.cell;
+    let r = 0.5 * min(fp, h);
+    let zc = clamp(z, t.top - h + r, t.top - r);
+    let rr = max(r, 0.5 * t.cell);
+    let line = t.top - (f32(s.depth) + 0.5) * t.cell;
+    return s.frac * clamp((zc + rr - line) / (2.0 * rr), 0.0, 1.0);
+}
+
+// The visible fraction of tap `t`'s cell at height `z` of its column by the shadow line: all of
+// it to one cell under the line's depth, then 0 over one cell (the term's `term_lit`).
+fn store_line_frac(t: SunTap, z: f32) -> f32 {
+    if (t.s.depth >= TERM_DEPTH_ALL) {
+        return t.s.frac;
+    }
+    let line = t.top - (f32(t.s.depth) + 0.5) * t.cell;
+    return t.s.frac * clamp((z - line) / t.cell + 0.5, 0.0, 1.0);
+}
+
+// The store read at a hit (ADR-0112's `lit_read`).
+struct LitRead {
+    // The key's lit value: the classes' visible fraction times their mean normal's cosine on
+    // the live sun, weighed by area times the view's cosine.
+    lit: f32,
+    // The shading normal: the same weighted mean of the classes' normals, normalised.
+    n: vec3<f32>,
+    found: bool,
+};
+
+// One layer's bilinear read at a hit at `p` with face normal `nf` seen along `d`, the sun
+// toward `l`, a footprint `fp` voxels, the record's face `face` voxels on an edge. Per tap the
+// five classes' lit values and weights (area times the view's cosine) are summed, then one
+// divide; mixed toward the record's own face's class by `clamp(log2(face / fp), 0, 1)`. A tap
+// over no top or not computed weighs nothing; `found` false where none weighs.
+fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, face: f32, layer: u32) -> LitRead {
+    let e = f32(COLUMN_CELL << layer);
+    let x = (p - nf * (0.5 * f32(1u << min(layer, 3u)))).xy / e;
+    let q = x - 0.5;
+    let b = vec2<i32>(floor(q));
+    let f = q - floor(q);
+    let v = -d;
+    let own = store_class(nf);
+    var sg = 0.0;
+    var sl = 0.0;
+    var sn = vec3<f32>(0.0);
+    var og = 0.0;
+    var ol = 0.0;
+    var on = vec3<f32>(0.0);
+    var found = false;
+    for (var i = 0; i < 4; i++) {
+        let o = vec2<i32>(i & 1, i >> 1);
+        let t = sun_tap((b + o) * i32(e), layer);
+        if (!t.s.found || t.top < -1.0e8) {
+            continue;
+        }
+        found = true;
+        let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
+        for (var k = 0u; k < 5u; k++) {
+            var m = t.s.up;
+            var axis = vec3<f32>(0.0, 0.0, 1.0);
+            var a = 4.0;
+            if (k > 0u) {
+                m = t.s.walls[k - 1u];
+                axis = vec3<f32>(vec2<f32>(STORE_SIDES[k - 1u]), 0.0);
+                a = 2.0 * t.s.area[k - 1u];
+            }
+            let lit = store_frac(t, k, p.z, fp) * max(dot(m, l), 0.0);
+            let g = w * a * max(dot(axis, v), 0.0);
+            sg += g;
+            sl += g * lit;
+            sn += g * m;
+            if (k == own) {
+                // The own class with no area on this tap (the face is a neighbour's wall):
+                // the face itself, at its point.
+                let none = a <= 0.0;
+                let mo = select(m, nf, none);
+                let lo = select(lit, store_line_frac(t, p.z) * max(dot(nf, l), 0.0), none);
+                let go = w * max(a, 1.0);
+                og += go;
+                ol += go * lo;
+                on += go * mo;
+            }
+        }
+    }
+    if (!found) {
+        return LitRead(max(dot(nf, l), 0.0), nf, false);
+    }
+    let s = select(clamp(log2(face / max(fp, 1.0e-3)), 0.0, 1.0), 0.0, og <= 0.0);
+    let lit_v = select(0.0, sl / sg, sg > 0.0);
+    let lit_o = select(0.0, ol / og, og > 0.0);
+    let nv = select(nf, normalize(sn), dot(sn, sn) > 1.0e-12);
+    let no = select(nf, normalize(on), dot(on, on) > 1.0e-12);
+    var lit = mix(lit_v, lit_o, s);
+    if (sg <= 0.0) {
+        lit = lit_o;
+    }
+    let n = normalize(mix(nv, no, s) + vec3<f32>(0.0, 0.0, 1.0e-6));
+    return LitRead(lit, n, true);
+}
+
+// The store's lit value and shading normal at a hit at `p` with face normal `nf` seen along
+// `d`, `dist` voxels along its ray, from layer `first` (0 the near map, k level k) or coarser:
+// bilinear (`lit_layer`) in the finest layer whose map cell spans a lighting pixel at the hit
+// (`light_px_voxels`, no upscaler's mip bias), mixed toward the next coarser over the octave,
+// through level 3 and its two mips; a layer where no tap weighs reads the next coarser. The
+// record's face is a cell of layer `first` (a voxel near). The cosine is on `lsun`, the live
+// sun's direction (the shading normal does not depend on it).
+fn lit_read(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, first: u32, dist: f32, lsun: vec3<f32>) -> LitRead {
+    let fp = light_px_voxels(dist);
+    let face = f32(1u << first);
+    let u = log2(fp / f32(COLUMN_CELL));
+    let top = select(first, 5u, far.levels >= 3u);
+    var l = min(u32(max(ceil(u), f32(first))), top);
+    let w = select(clamp(u - f32(l) + 1.0, 0.0, 1.0), 0.0, l >= top);
+    var r = lit_layer(p, nf, d, lsun, fp, face, l);
+    while (!r.found && l < top) {
+        l += 1u;
+        r = lit_layer(p, nf, d, lsun, fp, face, l);
+    }
+    if (w > 0.0 && l < top) {
+        let c = lit_layer(p, nf, d, lsun, fp, face, l + 1u);
+        if (c.found) {
+            r.lit = mix(r.lit, c.lit, w);
+            r.n = normalize(mix(r.n, c.n, w) + vec3<f32>(0.0, 0.0, 1.0e-6));
+        }
+    }
+    return r;
+}
+
+// The key visibility of a hit's own face at `p` with face normal `nf` from the store of its
+// column in layer `first` or the next coarser computed one: the face's class's visible fraction
+// at the point by the shadow line (`store_line_frac`); an up face whose point lies over a map cell
+// under its column's top is inside the heightfield (an overhang's floor), 0; 1 where no layer
+// holds a computed cell.
+fn store_own_visibility(p: vec3<f32>, nf: vec3<f32>, first: u32) -> f32 {
+    let x = vec2<i32>(floor((p - nf * (0.5 * f32(1u << first))).xy));
+    let k = store_class(nf);
+    for (var layer = first; layer <= max(far.levels, first); layer++) {
+        let t = sun_tap(x, layer);
+        if (!t.s.found) {
+            continue;
+        }
+        if (k == 0u && t.top > p.z + f32(COLUMN_CELL) * t.cell + 0.5) {
+            return 0.0;
+        }
+        return store_line_frac(t, p.z);
+    }
+    return 1.0;
 }

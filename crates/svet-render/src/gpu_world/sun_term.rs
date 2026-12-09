@@ -168,7 +168,7 @@ pub struct SunTermCauses {
     pub strip: [[u64; 2]; 2],
     /// Tiles computed because the key turned from their stamp.
     pub turn: [u64; 2],
-    /// Tiles computed because the walks' reads changed whole ([`SunTerms::invalidate`]).
+    /// Tiles computed because the walks' reads changed whole (`SunTerms::invalidate`).
     pub invalidate: [u64; 2],
 }
 

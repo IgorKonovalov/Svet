@@ -1,5 +1,5 @@
 // The far field in the hit pass (ADR-0028, ADR-0095): the raster record's read, its shading
-// normal from the sun term (sun_term.wgsl), and the dissolve at level 1's start. Composed after
+// normal from the prefiltered store (sun_term.wgsl's `lit_read`), and the dissolve at level 1's start. Composed after
 // walk.wgsl and sun_term.wgsl into the hit pass alone: no other walk takes the far field.
 //
 // The far uniform (group 0, binding 20) and `clip_min` are common.wgsl's.
@@ -87,8 +87,8 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     var h = f.hit;
     var n = face_normal(d, h);
     if ((params.lighting2 & LIGHTING2_HOOK_FAR_FACE) == 0u) {
-        // The cell's sun term normal (ADR-0112) at the terrain's skin, the face's below it.
-        n = term_filtered(o + d * h.t, n, f.level, h.t).n;
+        // The store's shading normal (ADR-0112) at the pixel's footprint.
+        n = lit_read(o + d * h.t, n, d, f.level, h.t, vec3<f32>(0.0, 0.0, 1.0)).n;
     }
     // The reading hooks (LightHooks): the face's normal and the cell's material held fixed.
     if ((params.lighting2 & LIGHTING2_HOOK_FAR_NORMAL_UP) != 0u) {

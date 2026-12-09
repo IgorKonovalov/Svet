@@ -54,12 +54,6 @@ pub fn column_map_bytes(gpu: &GpuWorld) -> u64 {
     gpu.columns.bytes()
 }
 
-/// The sun term's textures (ADR-0112): the near map's and the clip levels' (three layers),
-/// `r32uint`, readable by copy (their bits are `far_sun.wgsl`'s).
-pub fn sun_term_textures(gpu: &GpuWorld) -> [&wgpu::Texture; 2] {
-    [gpu.near_term(), gpu.level_terms()]
-}
-
 /// The prefiltered store's textures (ADR-0112 as revised): the near map's, the clip levels'
 /// (three layers) and the two mips over level 3 (one texture of two mips), `rgba32uint`,
 /// readable by copy (their bits are `sun_term.wgsl`'s `Store`).
@@ -79,8 +73,8 @@ pub fn sun_term_causes(gpu: &GpuWorld) -> sun_term::SunTermCauses {
     gpu.sun_terms().causes()
 }
 
-/// The sun term's texel of world column `x` in `layer` (0 the near map, `k` clip level `k`):
-/// its texel in that layer's texture (`sun_term_textures`; a level's in its array layer
+/// The store's texel of world column `x` in `layer` (0 the near map, `k` clip level `k`):
+/// its texel in that layer's texture (`sun_store_textures`; a level's in its array layer
 /// `k - 1`), `None` where the layer's window does not hold the column.
 pub fn sun_term_texel(gpu: &GpuWorld, layer: u8, x: [i32; 2]) -> Option<[u32; 2]> {
     let (min, tiles) = gpu.sun_terms().window(layer)?;

@@ -706,8 +706,8 @@ fn far_rest_reading(size: [u32; 2]) -> Option<(usize, f64, f64, u64)> {
 /// Frame 40 of [`far_rest_reading`] at 160 x 90 and at 320 x 180 with the far light history
 /// off, on lavapipe: the images before the far rest's spatial variance (atrous.wgsl
 /// `far_rest`), which reads no pixel with the history off. Their far faces take the key light
-/// and the shading normal of their near map cell's sun term (ADR-0112).
-const STAIR_OFF_HASH: [u64; 2] = [0xc076_6a09_d92e_e252, 0x678d_d692_608e_c1e2];
+/// and the shading normal of the prefiltered store's read (ADR-0112, `lit_read`).
+const STAIR_OFF_HASH: [u64; 2] = [0xcf19_f52f_093d_1f4d, 0xa5ad_ab9a_e7cc_ba0b];
 
 /// Asserts [`far_rest_reading`] at `size`: more than `min_far` far pixels, frame 40's high-pass
 /// energy at most 1.2 times frame 3's, and the history-off frame's hash `off_hash`.
@@ -1897,11 +1897,14 @@ impl svet_world::WorldSource for Ramp {
 /// x 245 and level 1 (from 128 voxels on) the rest.
 const RAMP_EYE: [f32; 3] = [150.5, 0.5, 106.5];
 
-/// The sun term's textures' bytes: the near map's, then the levels' three layers.
+/// The prefiltered store's mip-0 texels' bytes (brief 7e re-points the term's readers at the
+/// store): the near map's, then the levels' three layers.
 fn term_bytes(rig: &FarRig) -> Vec<u8> {
-    svet_render::debug::sun_term_textures(&rig.gpu)
-        .iter()
-        .flat_map(|t| svet_render::debug::read_texels4(&rig.device, &rig.queue, t))
+    let [near, levels, _] = svet_render::debug::sun_store_textures(&rig.gpu);
+    [near, levels]
+        .into_iter()
+        .flat_map(|t| svet_render::debug::read_rgba32u_mip(&rig.device, &rig.queue, t, 0))
+        .flat_map(|t| t.into_iter().flat_map(u32::to_le_bytes))
         .collect()
 }
 
@@ -1910,9 +1913,10 @@ fn term_bytes(rig: &FarRig) -> Vec<u8> {
 /// at [`RAMP_EYE`] under FSR 2 (the hit pass jitters), over 16 frames the term textures' bytes
 /// are equal and the pass writes 0 tiles; every clip pixel, and every window pixel at the far
 /// normal's weight 1 (a voxel at most the band's 4 pixels) whose key slot is the horizon's,
-/// with hit x in [200, 1900) and |y| under 400, holds visibility 1 and a cosine on the sun
-/// within 0.01 of 0.966 (the face's normal `(-1, 0, 1) / sqrt 2` on `(-cos 30, 0, sin 30)`);
-/// a pixel selected in every frame holds one normal, bit for bit, in all 16.
+/// with hit x in [200, 1900) and |y| under 400, holds visibility 1 (a clip pixel: the store's
+/// lit value within 0.01 of 0.966, brief 7e) and a cosine on the sun within 0.01 of 0.966 (the
+/// face's normal `(-1, 0, 1) / sqrt 2` on `(-cos 30, 0, sin 30)`); a pixel selected in every
+/// frame holds one normal, bit for bit, in all 16. The bytes are the store's (brief 7e).
 #[test]
 fn the_sun_term_is_still_under_jitter() {
     use svet_render::settings::{Fsr2Settings, UpscalerKind};
@@ -1973,12 +1977,23 @@ fn the_sun_term_is_still_under_jitter() {
             }
             let v = key_slot(x.slot);
             let cos = x.n[0] * sun[0] + x.n[1] * sun[1] + x.n[2] * sun[2];
-            assert_eq!(
-                v,
-                Some(1.0),
-                "frame {f}: a picked pixel's visibility, slot {}",
-                x.slot
-            );
+            if x.level > 0 {
+                // A clip pixel's slot holds the store's lit value: visibility 1 times the
+                // cosine (brief 7e).
+                let lit = v.expect("a key slot");
+                assert!(
+                    (lit - want).abs() <= 0.01,
+                    "frame {f}: a picked clip pixel's lit value {lit}, slot {}",
+                    x.slot
+                );
+            } else {
+                assert_eq!(
+                    v,
+                    Some(1.0),
+                    "frame {f}: a picked pixel's visibility, slot {}",
+                    x.slot
+                );
+            }
             assert!(
                 (cos - want).abs() <= 0.01,
                 "frame {f}: a picked pixel's cosine {cos} (normal {:?}, level {})",
@@ -2010,12 +2025,12 @@ fn the_sun_term_is_still_under_jitter() {
     );
 }
 
-/// The visibility field (0..63 over 63) of the term at world column `x` of `layer`, from
+/// The visible fraction (0..63 over 63) of the store at world column `x` of `layer`, from
 /// `bytes` ([`term_bytes`]); `None` where the layer does not hold it.
 fn term_vis(rig: &FarRig, bytes: &[u8], layer: u8, x: [i32; 2]) -> Option<u32> {
     let v = term_texel(rig, bytes, layer, x)?;
-    assert_ne!(v, 0, "layer {layer} column {x:?}: not computed");
-    Some(v & 0x3F)
+    assert_eq!(v & 1, 1, "layer {layer} column {x:?}: not computed");
+    Some((v >> 1) & 0x3F)
 }
 
 /// Per layer, the visibilities of the resident cells on the row y = 0 with x in `range` (a map
@@ -2053,6 +2068,167 @@ fn run_term_out(rig: &mut FarRig, camera: &svet_render::Camera) -> (u32, u32) {
         tiles += n;
         frames += 1;
     }
+}
+
+/// Bar 5's ledge: one level-1 cell (2 voxels) deep at x [192, 256), |y| under 64, on the wall
+/// scene's ground, where level 1 draws it.
+const LEDGE: ([i32; 3], [i32; 3]) = ([192, -64, 0], [256, 64, 2]);
+
+/// The range `[lo, hi]` of the lit values the store's cells a read at up-face hit `p` (`dist`
+/// voxels along its ray, `fp` voxels a lighting pixel) can mix, under the sun toward `l`: the
+/// 2 by 2 taps of `lit_layer` in the footprint's layer and the next coarser (`lit_read`'s
+/// octave), each tap's up class its fraction times the cosine, each wall with area anything
+/// from 0 to its fraction times its cosine (`store_frac` by the line). `None` where a tap is not
+/// held or not computed.
+fn ledge_range(
+    rig: &FarRig,
+    texels: &[Vec<[u32; 4]>; 4],
+    p: [f32; 3],
+    first: u32,
+    fp: f32,
+    l: [f32; 3],
+) -> Option<(f32, f32)> {
+    let u = (fp / 2.0).log2();
+    let lay = (u.ceil().max(first as f32) as u32).min(3);
+    let dot = |a: [f32; 3]| (a[0] * l[0] + a[1] * l[1] + a[2] * l[2]).max(0.0);
+    let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+    for layer in lay..=(lay + 1).min(3) {
+        let e = (2u32 << layer) as f32;
+        let b = [0, 1].map(|a| ((p[a] / e) - 0.5).floor() as i32);
+        for i in 0..4 {
+            let c = [b[0] + (i & 1), b[1] + (i >> 1)];
+            let t = store_at(rig, texels, layer as u8, c.map(|v| v * e as i32))?;
+            let (found, frac, _, g) = store_unpack(t);
+            if !found {
+                return None;
+            }
+            let up = frac * dot(g.up);
+            (lo, hi) = (lo.min(up), hi.max(up));
+            for k in 0..4 {
+                if g.area[k] > 0.0 {
+                    (lo, hi) = (lo.min(0.0), hi.max(frac * dot(g.walls[k])));
+                }
+            }
+        }
+    }
+    Some((lo, hi))
+}
+
+/// Plan 0033 brief 7e bar 5, the store's read under the jitter. On the wall scene with
+/// [`LEDGE`], under FSR 2's jitter and the key 30 degrees up from +x, every level-1 up-face
+/// pixel over the ledge and the ground a level cell around it reads, at each of 16 jitter
+/// phases, a lit value inside the range of the cells its read covers ([`ledge_range`]), and
+/// between two phases where its hit stays on the same face and shifts by half a map cell of its
+/// layer or less moves by at most that range times the shift in cells (x plus y) plus the footprint's octave and face
+/// mixes (twice the change of `log2` of the footprint), each side within the key slot's step
+/// (1/256). Enough pixels straddle the lip (a range of 0.1 or more) to bite.
+#[test]
+fn the_store_read_is_bilinear_under_jitter() {
+    use svet_render::settings::{Fsr2Settings, UpscalerKind};
+    let source = PlaneBoxSource::new(GROUND)
+        .with_box(FAR_WALL.0, FAR_WALL.1, GROUND)
+        .with_box(LEDGE.0, LEDGE.1, GROUND);
+    let world = World::generate(ChunkExtent::new(NEAR.0, NEAR.1), &source, &cave_table());
+    for (k, lo, hi) in [
+        (1, [-24, -8, -1], [23, 8, 8]),
+        (2, [-12, -4, -1], [23, 4, 4]),
+        (3, [-6, -2, -1], [21, 2, 2]),
+    ] {
+        world.generate_clip(k, ChunkExtent::new(lo, hi), MipRule::Half, &source, 4);
+    }
+    let place = Place {
+        focus: VoxelCoord(EYE.map(|v| v as i32)),
+        levels: 3,
+        clip_window: 22,
+        clip_records: 2048,
+        budget: 256 << 20,
+    };
+    let Some(mut rig) = rig_at(&world, true, &place, WALL_SWITCH) else {
+        return;
+    };
+    let l = sun_from_x(30.0);
+    set_sun(&mut rig, 30.0);
+    rig.frame
+        .set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+    // Over the ledge from 160 voxels up, so a jitter phase moves a hit by about half a
+    // level-1 map cell rather than the several a grazing view moves it.
+    let camera = svet_render::Camera {
+        pitch: -0.6,
+        ..camera_looking_x([EYE[0], EYE[1], 160.5])
+    };
+    let texels = store_texels(&rig);
+    let size = rig.frame.internal_size();
+    let tan_x = 35f32.to_radians().tan() * size[0] as f32 / size[1] as f32;
+    let q = 1.0 / 256.0;
+    let on = |x: &KeyPx| {
+        let z = x.p[2].round();
+        x.found
+            && x.level == 1
+            && (x.p[2] - z).abs() < 1e-3
+            && (z == 0.0 || z == 2.0)
+            && (LEDGE.0[0] - 8) as f32 <= x.p[0]
+            && x.p[0] < (LEDGE.1[0] + 8) as f32
+            && x.p[1].abs() < (LEDGE.1[1] + 8) as f32
+    };
+    // Per pixel of the last phase: its hit, lit value, cells' range and footprint.
+    type Read = ([f32; 4], f32, f32, f32);
+    let mut prev: Vec<Option<Read>> = Vec::new();
+    let (mut read, mut pairs, mut lip, mut worst) = (0usize, 0usize, 0usize, 0f32);
+    for f in 0..16 {
+        let px = key_frame(&mut rig, &camera, 1);
+        let scale = ((size[0] * size[1]) as f32 / px.len() as f32).sqrt();
+        let mut now = Vec::with_capacity(px.len());
+        for x in &px {
+            if !on(x) {
+                now.push(None);
+                continue;
+            }
+            let fp = x.p[3] * 2.0 * tan_x / size[0] as f32 * scale;
+            let lit = key_slot(x.slot).expect("a key slot");
+            let (lo, hi) = ledge_range(&rig, &texels, [x.p[0], x.p[1], x.p[2]], 1, fp, l)
+                .unwrap_or_else(|| panic!("frame {f}: a tap not held at {:?}", x.p));
+            assert!(
+                lo - q <= lit && lit <= hi + q,
+                "frame {f}: lit {lit} at {:?} outside its cells' range [{lo}, {hi}]",
+                x.p
+            );
+            read += 1;
+            if hi - lo >= 0.1 {
+                lip += 1;
+            }
+            now.push(Some((x.p, lit, hi - lo, fp)));
+        }
+        for (a, b) in prev.iter().zip(&now) {
+            let (Some(a), Some(b)) = (a, b) else {
+                continue;
+            };
+            let u = (a.3 / 2.0).log2().ceil().max(1.0) as u32;
+            let e = (2u32 << u.min(3)) as f32;
+            let shift = ((b.0[0] - a.0[0]).abs() + (b.0[1] - a.0[1]).abs()) / e;
+            if a.0[2] != b.0[2] || shift > 0.5 {
+                continue;
+            }
+            let octave = 2.0 * ((b.3 / a.3).log2()).abs();
+            let range = a.2.max(b.2);
+            let moved = (b.1 - a.1).abs();
+            let bound = range * (shift + octave) + 2.0 * q;
+            worst = worst.max(moved / bound);
+            assert!(
+                moved <= bound,
+                "frame {f}: lit moved {moved} at {:?} -> {:?} over its bound {bound} (range {range}, \
+                 shift {shift} cells)",
+                a.0,
+                b.0
+            );
+            pairs += 1;
+        }
+        prev = now;
+    }
+    println!(
+        "ledge: {read} reads, {lip} on the lip, {pairs} pairs, the largest move {worst} of its bound"
+    );
+    assert!(lip >= 50, "{lip} reads on the lip");
+    assert!(pairs >= 1000, "{pairs} pairs");
 }
 
 /// Plan 0033 brief 7b bar 4: the sun term updates on a sun step. On Phase 6 bar 1's wall (the
@@ -2121,10 +2297,18 @@ fn the_sun_term_updates_on_a_sun_step() {
     }
     assert!(lit[1..].iter().all(|c| c.0 > 0) && dark.iter().all(|c| c.0 > 0));
     let px = key_frame(&mut rig, &camera, 1);
+    // The store's read is bilinear over the layer and the next coarser: a pixel within reach
+    // of the generated ground's edge at |y| 1024 mixes the edge cell's lit side wall in, so
+    // the shadowed ground is read two mip cells (128 voxels) inside it.
+    const EDGE_IN: f32 = 1024.0 - 128.0;
     let clip: Vec<f32> = px
         .iter()
         .filter(|x| {
-            x.found && x.level > 0 && (0.0..3900.0).contains(&x.p[0]) && x.p[2].abs() < 1e-3
+            x.found
+                && x.level > 0
+                && (0.0..3900.0).contains(&x.p[0])
+                && x.p[1].abs() < EDGE_IN
+                && x.p[2].abs() < 1e-3
         })
         .filter_map(|x| key_slot(x.slot))
         .collect();
@@ -2153,10 +2337,11 @@ fn the_sun_term_updates_on_a_sun_step() {
     );
 }
 
-/// The texel (`sun_term.wgsl`'s bits) of the term at world column `x` of `layer`, from `bytes`
-/// ([`term_bytes`]); `None` where the layer does not hold it.
+/// The first word (`sun_term.wgsl`'s `Store`: bit 0 computed, bits 1..7 the fraction) of the
+/// store at world column `x` of `layer`, from `bytes` ([`term_bytes`]); `None` where the layer
+/// does not hold it.
 fn term_texel(rig: &FarRig, bytes: &[u8], layer: u8, x: [i32; 2]) -> Option<u32> {
-    let [near, levels] = svet_render::debug::sun_term_textures(&rig.gpu);
+    let [near, levels, _] = svet_render::debug::sun_store_textures(&rig.gpu);
     let t = svet_render::debug::sun_term_texel(&rig.gpu, layer, x)?;
     let (w, h) = if layer == 0 {
         (near.width(), near.height())
@@ -2168,7 +2353,7 @@ fn term_texel(rig: &FarRig, bytes: &[u8], layer: u8, x: [i32; 2]) -> Option<u32>
     } else {
         (near.width() * near.height() + (u32::from(layer) - 1) * w * h) as usize
     };
-    let i = 4 * (base + (t[1] * w + t[0]) as usize);
+    let i = 16 * (base + (t[1] * w + t[0]) as usize);
     Some(u32::from_le_bytes([
         bytes[i],
         bytes[i + 1],
@@ -2196,7 +2381,7 @@ fn blended_ground_key(rig: &FarRig, bytes: &[u8], p: [f32; 3], level: u8, px: f3
                 * (if o[1] == 1 { f[1] } else { 1.0 - f[1] });
             let c = [0, 1].map(|a| (b[a] as i32 + o[a]) * (2 << layer));
             let t = term_texel(rig, bytes, layer, c).filter(|&t| t != 0)?;
-            v += w * (t & 0x3F) as f32 / 63.0;
+            v += w * ((t >> 1) & 0x3F) as f32 / 63.0;
         }
         Some(v)
     };
@@ -2219,9 +2404,10 @@ fn blended_ground_key(rig: &FarRig, bytes: &[u8], p: [f32; 3], level: u8, px: f3
 /// degrees; the shadow's line at x 2268, its penumbra 38 voxels), the camera still at (0.5,
 /// 0.5, 1500.5) looking at the line with a 0.4 rad field of view under FSR 2 (the hit pass
 /// jitters, the lighting at the internal size): in each of 16 frames every clip pixel of the
-/// ground with hit x in [1900, 2700) and |y| under 400 holds the key visibility the CPU blends
-/// from the term's texels read back ([`blended_ground_key`]) within 2/255, and at least 100 of
-/// them lie strictly between 0.1 and 0.9.
+/// ground with hit x in [1900, 2700) and |y| under 400 holds the lit value the CPU blends from
+/// the store's fractions read back ([`blended_ground_key`]) times the sun's height (the up
+/// mean's cosine) within 2/255, and at least 100 of them read a visibility (the lit value over
+/// that cosine) strictly between 0.1 and 0.9. Brief 7e re-points it at the store.
 #[test]
 fn the_term_read_is_the_blend_of_its_cells() {
     use svet_render::settings::{Fsr2Settings, UpscalerKind};
@@ -2273,11 +2459,14 @@ fn the_term_read_is_the_blend_of_its_cells() {
                 x.p[3] * per_t,
             )
             .expect("every tap's cell computed");
+            // The slot holds the store's lit value: the visibility times the up normal's
+            // cosine on the sun (the flat ground's up mean is (0, 0, 1) exactly).
+            let lz = sun_from_x(30.0)[2];
             let got = key_slot(x.slot).expect("a key slot");
-            let d = (got - want).abs();
+            let d = (got - want * lz).abs();
             worst = worst.max(d);
             off += usize::from(d > 2.0 / 255.0);
-            between += usize::from(got > 0.1 && got < 0.9);
+            between += usize::from(got / lz > 0.1 && got / lz < 0.9);
         }
         between_min = between_min.min(between);
         println!("frame {f}: strictly between 0.1 and 0.9: {between}");
@@ -2674,6 +2863,14 @@ mod reading {
         std::time::Instant::now()
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a reading of the sun term pass's wall time; nothing asserts on it"
+    )]
+    fn ms_since(t: std::time::Instant) -> f64 {
+        t.elapsed().as_secs_f64() * 1e3
+    }
+
     /// Brief 7e bar 3's reading: the sun term pass's wall time a tile (drain submitted and
     /// waited on, `SVET_TEST_ADAPTER`'s device) on [`wall_world_from`]`([-24, -12, -6])`: every
     /// tile fresh under the key 30 degrees up from +x (the store's geometry baked), then a turn
@@ -2705,7 +2902,7 @@ mod reading {
                 let t = clock();
                 let n = rig.frame.drain_sun_terms(&rig.gpu, EYE).tiles;
                 let _ = rig.device.poll(wgpu::PollType::wait_indefinitely());
-                let ms = t.elapsed().as_secs_f64() * 1e3;
+                let ms = ms_since(t);
                 (n, ms)
             };
             for (arm, el) in [("fresh", 30.0), ("turn", 10.0), ("turn", 30.0)] {

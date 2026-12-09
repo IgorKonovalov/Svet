@@ -86,13 +86,15 @@
 // pair's g (`key_mean`): over the direct part's history age capped at `key_history`, reset
 // where the direct part's history resets (no accepted taps, an edit box, a fresh pixel) and on
 // the sky-change bit, but not on a change of the list of lights; no clamp (the term is
-// bounded); at a far record (level over 0) its cell's sun term (ADR-0112,
-// `term_key_visibility`), no ray and no history, its slot tagged as the horizon's.
+// bounded); at a far record (level over 0) the prefiltered store's lit value at its footprint
+// (ADR-0112, `lit_read`: the visibility and the cosine together, so the key's irradiance is
+// taken toward the sun), no ray and no history, its slot (the lit value) tagged as the
+// horizon's.
 // It joins the direct part at the direct part's blend weight. A traced source's value (the cast
 // ray's sample and the near cover, from the light pass; the record here) is times the clip
 // levels' horizon past the window (`key_levels_visibility`); the horizon, its near map cell's
-// term, holds the levels already. Over the handoff's band before level 1's start
-// (`term_handoff`) a window hit's visibility mixes toward level 1's cell term. Under
+// store, holds the levels already. Over the handoff's band before level 1's start
+// (`term_handoff`) a window hit's visibility times its cosine mixes toward level 1's lit value. Under
 // LIGHTING_KEY_BAKED (ADR-0079) a cube face's far estimate is the store's fresh baked key
 // visibility (`store_key_visibility`: bilinear over the 2 x 2 cells, mixed over the shading
 // normal's directions as the smoothed sky term; never under LIGHTING_KEY_COLUMN), else the
@@ -1123,6 +1125,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
         }
         var k = 0.0;
+        // The store's lit value (visibility times cosine) where it answers: a far record, the
+        // handoff's mix; -1 elsewhere.
+        var lit = -1.0;
         if (key_cast && key_approach_at(rec)) {
             // The approach penumbra (ADR-0079's near): the frame's value as it is, no mean, so
             // a reset changes nothing. The slot needs no history for it, so inside the band it
@@ -1153,26 +1158,41 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             k = f.x;
             pair.y = f.y;
         } else if (rec.level > 0u) {
-            // A far record: its cell's sun term, no history; lit under the reading hook
-            // LightHooks::far_lit.
+            // A far record: the store's lit value (ADR-0112's `lit_read`, the cosine the live
+            // sun's on the stored normals), no history; under the reading hook
+            // LightHooks::far_lit, the visibility 1 on its shading normal.
             let ray = pixel_ray(full_px(gid.xy));
-            k = term_key_filtered(rec.p, shadow_normal_of(rec, ray.d), rec.level, rec.t);
-            if ((params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u) {
-                k = 1.0;
+            lit = lit_read(rec.p, shadow_normal_of(rec, ray.d), ray.d, rec.level, rec.t, sky.key_dir).lit;
+            if (sky.key_dir.z <= 0.0) {
+                lit = 0.0;
             }
-            pair.y = key_slot_encode(k, KEY_SRC_HORIZON);
+            if ((params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u) {
+                lit = max(dot(rec.n, sky.key_dir), 0.0);
+            }
+            pair.y = key_slot_encode(clamp(lit, 0.0, 1.0), KEY_SRC_HORIZON);
         }
         let handoff = select(0.0, term_handoff(rec.t), rec.level == 0u && !on_entity);
-        if (handoff > 0.0) {
-            // The handoff: toward level 1's cell term by distance, so at its start both sides
-            // hold one value.
+        if (handoff > 0.0 && sky.key_dir.z > 0.0) {
+            // The handoff: the near's visibility times its cosine toward level 1's lit value by
+            // distance, so at its start both sides hold one value.
             let ray = pixel_ray(full_px(gid.xy));
-            k = mix(k, term_key_filtered(rec.p, shadow_normal_of(rec, ray.d), 1u, rec.t), handoff);
+            let far_lit = lit_read(rec.p, shadow_normal_of(rec, ray.d), ray.d, 1u, rec.t, sky.key_dir).lit;
+            lit = mix(k * max(dot(rec.n, sky.key_dir), 0.0), far_lit, handoff);
         }
         if (ramp.key.y > 0.0) {
-            k = mix(ramp.key.x, k, wr);
+            // The landing's ramp: from the store's key on the shading normal's cosine.
+            if (lit >= 0.0) {
+                lit = mix(ramp.key.x * max(dot(rec.n, sky.key_dir), 0.0), lit, wr);
+            } else {
+                k = mix(ramp.key.x, k, wr);
+            }
         }
-        t_key = key_light_at(rec.p, rec.n) * k * exposure_now();
+        if (lit >= 0.0) {
+            // A lit value carries its cosine: the key's irradiance toward the sun.
+            t_key = key_light_at(rec.p, sky.key_dir) * lit * exposure_now();
+        } else {
+            t_key = key_light_at(rec.p, rec.n) * k * exposure_now();
+        }
     }
     if (any(t_key > vec3<f32>(0.0))) {
         acc_direct += a_direct * vec4<f32>(t_key, luminance(t_key));
