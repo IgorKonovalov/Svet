@@ -44,7 +44,11 @@ pub(crate) mod edit;
 pub(crate) mod fade;
 pub(crate) mod far;
 #[cfg(feature = "far-read")]
+pub(crate) mod far_band;
+#[cfg(feature = "far-read")]
 pub(crate) mod far_classes;
+#[cfg(feature = "far-read")]
+pub(crate) mod far_dots;
 #[cfg(feature = "far-read")]
 pub(crate) mod far_motion;
 #[cfg(feature = "far-read")]

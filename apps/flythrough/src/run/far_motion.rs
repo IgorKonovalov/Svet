@@ -93,6 +93,8 @@ pub(crate) struct Motion {
     size: [u32; 2],
     /// The classes of the far pixels' changes, under the arm's `cls`.
     classes: Option<super::far_classes::Classes>,
+    /// The dot count, under the arm's `dots`.
+    dots: super::far_dots::Dots,
 }
 
 /// A display pixel's luma, of 255.
@@ -145,7 +147,7 @@ impl Motion {
         camera: svet_render::Camera,
         s: f32,
         (arm, tiles): (super::far_read::MotionArm, u32),
-        [from, frame]: [u32; 2],
+        [from, frame_no]: [u32; 2],
         last: bool,
     ) {
         // The frame was drawn with the camera the step before this one saw: by this step the
@@ -177,6 +179,34 @@ impl Motion {
                 pixels,
             ));
         }
+        if let Some(step) = arm.dots {
+            let samples = svet_render::debug::visibility_samples(f);
+            let light = [samples.width(), samples.height()];
+            let far = svet_render::debug::far_raster_record(f)
+                .map(|t| svet_render::debug::read_r32i(&gpu.device, &gpu.queue, t))
+                .unwrap_or_else(|| vec![0; (internal[0] * internal[1]) as usize]);
+            let frame = super::far_dots::DotFrame {
+                display: &display,
+                pos: &pos,
+                records,
+                far: &far,
+                samples: &svet_render::debug::read_rgba8(&gpu.device, &gpu.queue, samples),
+                pair: &svet_render::debug::read_rgba16f(
+                    &gpu.device,
+                    &gpu.queue,
+                    svet_render::debug::visibility_pair(f),
+                ),
+                light,
+                output,
+                internal,
+                vfov: drawn.vfov,
+                eye: drawn.position.to_array(),
+            };
+            self.dots.frame(&frame, step, s, frame_no);
+            if last {
+                self.dots.line(step);
+            }
+        }
         if let Some(prev) = self.prev.take() {
             if self.frames == 0 {
                 write_pictures(&display, &pos, records, output, internal, drawn.vfov);
@@ -199,7 +229,7 @@ impl Motion {
             light,
         });
         if last {
-            self.lines(from, frame, s);
+            self.lines(from, frame_no, s);
         }
     }
 

@@ -59,7 +59,7 @@ pub(super) struct Classes {
 }
 
 /// The unit normal of a hit record's octahedral snorm16 code (`hitrec.wgsl`'s `octa16_decode`).
-fn octa16(c: [u16; 2]) -> [f32; 3] {
+pub(super) fn octa16(c: [u16; 2]) -> [f32; 3] {
     let p = c.map(|q| f32::from(q as i16) / 32767.0);
     let mut n = [p[0], p[1], 1.0 - p[0].abs() - p[1].abs()];
     if n[2] < 0.0 {

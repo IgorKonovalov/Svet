@@ -27,6 +27,8 @@ pub(crate) enum FarRead {
     /// and per footprint ([`super::far_motion`]): with no move named, under `--glide` the camera
     /// also turns [`super::far_motion::TURN`] a frame from FROM on.
     Motion(u32, MotionArm),
+    /// The display and the hit under each display pixel at FROM ([`super::far_band`]).
+    Band(u32),
 }
 
 /// How the motion reading moves the camera.
@@ -42,7 +44,7 @@ pub(crate) enum Move {
 
 /// The motion reading's arm: its move (none named: the turn under `--glide`), whether the far
 /// normal or the clip hits' key visibility is held, and the footprint switch and the far sun
-/// step it runs at (`motion,FROM[,still|pan|walk][,held][,lit][,foot1|foot2][,disc][,cls][,maskw|maskr]`; under
+/// step it runs at (`motion,FROM[,still|pan|walk][,held][,lit][,foot1|foot2][,disc][,cls][,maskw|maskr][,dots[N]]`; under
 /// `--day-cycle` the sun moves).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MotionArm {
@@ -61,6 +63,8 @@ pub(crate) struct MotionArm {
     pub(crate) classify: bool,
     pub(crate) mask_write: bool,
     pub(crate) mask_read: bool,
+    /// The dot count at its luma step (`dots`, [`super::far_dots::DOT_STEP`]; `dotsN` at `N`).
+    pub(crate) dots: Option<u8>,
 }
 
 impl MotionArm {
@@ -80,7 +84,8 @@ impl MotionArm {
                 "cls" => a.classify = true,
                 "maskw" => a.mask_write = true,
                 "maskr" => a.mask_read = true,
-                _ => return None,
+                "dots" => a.dots = Some(super::far_dots::DOT_STEP),
+                _ => a.dots = Some(w.strip_prefix("dots")?.parse().ok()?),
             }
         }
         Some(a)
@@ -97,7 +102,7 @@ impl MotionArm {
 }
 
 impl FarRead {
-    /// `KIND,FROM`: `still`, `steps`, `seam`, `shadow` or `motion`, and the first frame read;
+    /// `KIND,FROM`: `still`, `steps`, `seam`, `shadow`, `band` or `motion`, and the first frame read;
     /// `seam,FROM,BAND,RAMP` also sets the dissolve's widths, `motion,FROM,ARM` the motion's arm
     /// ([`MotionArm`]).
     pub(crate) fn parse(v: &str) -> Option<Self> {
@@ -123,6 +128,7 @@ impl FarRead {
             "steps" => Some(Self::Steps(from)),
             "seam" => Some(Self::Seam(from, None)),
             "shadow" => Some(Self::Shadow(from)),
+            "band" => Some(Self::Band(from)),
             "motion" => Some(Self::Motion(from, MotionArm::default())),
             _ => None,
         }
@@ -134,7 +140,8 @@ impl FarRead {
             | Self::Steps(f)
             | Self::Seam(f, _)
             | Self::Shadow(f)
-            | Self::Motion(f, _) => f,
+            | Self::Motion(f, _)
+            | Self::Band(f) => f,
         }
     }
 
@@ -165,12 +172,12 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|steps|seam|shadow|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit][,foot1|foot2][,disc][,cls][,maskw|maskr]]",
+        "still|steps|seam|shadow|band|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit][,foot1|foot2][,disc][,cls][,maskw|maskr][,dots[N]]]",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
             p.args.far_read = Some(FarRead::parse(v.text).ok_or_else(|| {
                 v.takes(
-                    "still|steps|seam|shadow|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit][,foot1|foot2][,disc][,cls][,maskw|maskr]]",
+                    "still|steps|seam|shadow|band|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit][,foot1|foot2][,disc][,cls][,maskw|maskr][,dots[N]]]",
                 )
             })?);
             Ok(())
@@ -426,6 +433,15 @@ impl Run {
                     self.fly.camera.yaw += super::far_motion::TURN;
                 }
                 r.done = frame >= last;
+            }
+            FarRead::Band(_) => {
+                let pos = svet_render::debug::read_rgba32f(
+                    device,
+                    queue,
+                    svet_render::debug::hit_positions(f),
+                );
+                super::far_band::dump(&f.read_rgba8(), &records, &pos, f.output_size(), internal);
+                r.done = true;
             }
             // The seam reading returned above.
             FarRead::Seam(..) => {}
