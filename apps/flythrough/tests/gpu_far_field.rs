@@ -693,8 +693,9 @@ fn far_rest_reading(size: [u32; 2]) -> Option<(usize, f64, f64, u64)> {
 
 /// Frame 40 of [`far_rest_reading`] at 160 x 90 and at 320 x 180 with the far light history
 /// off, on lavapipe: the images before the far rest's spatial variance (atrous.wgsl
-/// `far_rest`), which reads no pixel with the history off.
-const STAIR_OFF_HASH: [u64; 2] = [0xeb22_8e14_b962_ba18, 0xf092_8dba_bb99_7234];
+/// `far_rest`), which reads no pixel with the history off. Their far faces take the key light
+/// and the shading normal of their near map cell's sun term (ADR-0112).
+const STAIR_OFF_HASH: [u64; 2] = [0xc076_6a09_d92e_e252, 0x678d_d692_608e_c1e2];
 
 /// Asserts [`far_rest_reading`] at `size`: more than `min_far` far pixels, frame 40's high-pass
 /// energy at most 1.2 times frame 3's, and the history-off frame's hash `off_hash`.
