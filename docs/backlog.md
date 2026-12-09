@@ -157,6 +157,18 @@ spots (bloom picks them up at night), shrubs to giants of 20 to 40 m, a sixth re
 `PlantSurface::mix` (ADR-0101) on a spore-dusted soil, rare. **Ripe:** Plan 0122 closed; a short
 content plan; the giants' far copies follow the loading reading of 2026-12-02.
 
+### Models over 16 parts, and one model attached to another's part (GitHub issue #1, 2026-12-09)
+
+An outside evaluator's rigs (characters, vehicles) run past `MAX_PARTS` 16 with independent
+parts, and asked for models combined in a hierarchy with consistent transforms, picking and
+animation. The 16 is ADR-0050's choice: a leaf of the entity tree lists its parts and a ray
+that enters the entity's box tests each in turn (`entity.wgsl`), so the cost a pixel grows with
+the parts. The firmer limits are the pool's 512 instances (the hit record's slot bits), 64
+entities, a 64-voxel part edge; the parent index is a byte. Two pieces: cull a part by its own
+box inside a leaf (then raise the cap), and a socket (an entity posed from another's part).
+Replied that lighting, the far field and long-distance stability come first; waiting on their
+numbers (parts a rig, depth, rigs on screen).
+
 ### Prefabs shared across placements, not copied
 
 `svet_world::StampedSource` keeps a rotated copy for every placement (a forest of 3 850 trees
