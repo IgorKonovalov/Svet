@@ -224,7 +224,9 @@ impl SunTerms {
 
     /// Records a write of `tile`'s tops texels ([`COLUMN_NONE`] for an empty cell), a chunk
     /// column's upload or drop; the next [`SunTerms::mark`] with the sun up stales its strip.
-    /// A tile outside its layer's window is not resident and is ignored.
+    /// A tile outside its layer's window is not resident and is ignored, and a write of the
+    /// texels the tile last held (by [`super::columns::texels_version`]) marks nothing: the
+    /// pass would store the same bytes.
     pub(crate) fn written(&mut self, tile: SunTile, texels: &[i32; SHEET_CELLS]) {
         let tops = texels
             .iter()
@@ -237,7 +239,10 @@ impl SunTerms {
             let v = super::columns::texels_version(texels);
             let k = usize::from(tile.layer != NEAR);
             self.causes.writes[k] += 1;
-            self.causes.writes_same[k] += u64::from(l.versions[i] == v);
+            if l.versions[i] == v {
+                self.causes.writes_same[k] += 1;
+                return;
+            }
             l.versions[i] = v;
         }
         self.written_tops(tile, tops);
@@ -658,6 +663,50 @@ mod tests {
             },
             &tops(0, 1000),
         );
+        t.mark(Some(&k));
+        let mut want = tiles(NEAR, -12..=20, 10);
+        want.extend(tiles(NEAR, 19..=21, 9));
+        want.extend(tiles(NEAR, 19..=21, 11));
+        want.push(SunTile {
+            layer: NEAR,
+            col: [21, 10],
+        });
+        let want = sorted(want);
+        assert_eq!(want.len(), 40);
+        assert_eq!(sorted(t.stale()), want);
+    }
+
+    /// Plan 0033 brief 7c bar 2: a near tile written again with the texels it holds marks
+    /// nothing; one top raised by 1 marks its 9 and its strip, as the first write did.
+    #[test]
+    fn a_write_of_equal_tops_marks_nothing() {
+        let k = key(0.0);
+        let eye = [0.0; 2];
+        let mut t = SunTerms::new([51, 51], 47);
+        t.place(NEAR, [-25, -25]);
+        for layer in 1..=3 {
+            t.place(layer, [-23, -23]);
+        }
+        let tile = SunTile {
+            layer: NEAR,
+            col: [20, 10],
+        };
+        let held = tops(0, 1000);
+        t.written(tile, &held);
+        t.drain(Some(&k), eye, |_| {});
+        assert!(t.stale().is_empty());
+        assert_eq!(t.uncomputed(), 0);
+
+        t.written(tile, &held);
+        t.mark(Some(&k));
+        assert!(t.stale().is_empty());
+        assert!(t.queue(Some(&k), eye).is_empty());
+        let c = t.causes();
+        assert_eq!((c.writes[0], c.writes_same[0]), (2, 1));
+
+        let mut raised = held;
+        raised[1] += 1;
+        t.written(tile, &raised);
         t.mark(Some(&k));
         let mut want = tiles(NEAR, -12..=20, 10);
         want.extend(tiles(NEAR, 19..=21, 9));
