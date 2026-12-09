@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0113.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0114.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -131,6 +131,7 @@ the status.
 | [0110](0110-a-bounded-simulated-basin-sampled-by-columns.md) | A bounded, simulated basin, sampled by columns | accepted 2026-12-05 (Plan 0123 Part A, Outcome) |
 | [0111](0111-an-lod-load-keeps-its-chunk-for-promotion.md) | An LOD load keeps its chunk for promotion | accepted at Plan 0135's close, 2026-12-06 (Outcome: the cap a `Streamer` setter) |
 | [0112](0112-the-key-lights-horizon-is-stored-per-column-cell-and-refreshed-on-a-sun-step-or-a-tops-write.md) | The key light's horizon is stored per column cell and refreshed on a sun step or a tops write | proposed (Plan 0033) |
+| [0113](0113-lighting-runs-at-the-render-resolution-fsr-2-is-the-one-upscaler-and-prefiltered-light-passes-around-the-spatial-filter.md) | Lighting runs at the render resolution: FSR 2 is the one upscaler, and prefiltered light passes around the spatial filter | proposed (Plan 0136) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded
