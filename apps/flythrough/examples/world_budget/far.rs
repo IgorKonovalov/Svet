@@ -371,6 +371,9 @@ struct Totals {
     /// The first fill (every level's ball of `R + 1`): wall busy and CPU seconds of the calls.
     fill_busy: f64,
     fill_cpu: f64,
+    /// The far field's quads in R (`debug::far_clip_quads`): live, the ranges power-of-two
+    /// bins would take, and the ranges the pool's bins take.
+    quads: [u64; 3],
 }
 
 /// `--source outdoor`.
@@ -482,6 +485,10 @@ pub fn run(seed: u64, a: &FarArgs) {
         totals.forest_workers_cpu,
         totals.fill_busy,
         totals.fill_cpu,
+    );
+    println!(
+        "{:LABEL$}{} live, ranges {} in power-of-two bins, {} in the pool's bins",
+        "total quads:", totals.quads[0], totals.quads[1], totals.quads[2],
     );
     if let Some(forest) = source.forest() {
         tree_census(&world, forest, a, eye);
@@ -637,6 +644,32 @@ fn level_census(
                 .count() as u64;
         }
         world.insert_clip(at, Arc::new(clip));
+    }
+    // The quads the mirror draws in R, each clip chunk as the far field meshes it (`Cells`
+    // alone, uniform against the ball's other clip chunks), and the ranges they take.
+    let in_r: Vec<ClipCoord> = offs
+        .iter()
+        .filter(|o| d2(**o) <= r2)
+        .map(|o| ClipCoord::new(level, [0, 1, 2].map(|k| focus[k] + o[k])))
+        .collect();
+    let (meshes, _, _) = pool(in_r.len(), a.threads, |i| {
+        svet_render::debug::far_clip_quads(world, in_r[i]).unwrap_or(0) as u32
+    });
+    let mut quads = [0u64; 3];
+    for n in meshes.into_iter().filter(|&n| n > 0) {
+        quads[0] += u64::from(n);
+        quads[1] += u64::from(n.div_ceil(8).next_power_of_two() * 8);
+        quads[2] += u64::from(svet_render::debug::far_range_quads(n).expect("a bin"));
+    }
+    println!(
+        "{:LABEL$}{} live, ranges {} in power-of-two bins, {} in the pool's bins",
+        format!("L{level} quads:"),
+        quads[0],
+        quads[1],
+        quads[2],
+    );
+    for (t, q) in t.quads.iter_mut().zip(quads) {
+        *t += q;
     }
     full_per.sort_unstable();
     let census = &world.clip_census()[usize::from(level - 1)];

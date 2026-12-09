@@ -37,10 +37,14 @@ use svet_world::lod::{ClipChunk, ClipCoord};
 /// The table entry bit of a uniform solid clip chunk; its material is under [`MATERIAL_MASK`].
 pub const CLIP_UNIFORM_BIT: u32 = 1 << 31;
 
-/// The smallest quad bin: bin `b` holds ranges of `QUAD_BIN_MIN << b` quads.
+/// The smallest quad bin's range, quads.
 const QUAD_BIN_MIN: u32 = 8;
-/// Quad bins: the largest range is `QUAD_BIN_MIN << (QUAD_BINS - 1)` quads.
-const QUAD_BINS: usize = 20;
+/// Quad bins a doubling of the range: bin `4 o + s` holds ranges of `(QUAD_BIN_MIN << o) (4 +
+/// s) / 4` quads, so a range is at most a quarter over the quads it holds, where power-of-two
+/// bins left up to half of it unused (Plan 0033 brief 4a's High flight filled the pool so).
+const QUAD_BIN_STEPS: usize = 4;
+/// Quad bins: the largest range is `(QUAD_BIN_MIN << 19) 7 / 4` quads.
+const QUAD_BINS: usize = 20 * QUAD_BIN_STEPS;
 /// Bytes of one quad.
 const QUAD_BYTES: u64 = 8;
 /// Bytes of one chunk entry.
@@ -58,16 +62,13 @@ pub(crate) struct DrawChunk {
     pub(crate) max: [f32; 3],
 }
 
-/// The quads on the GPU: the pool reserved once, its bins, and the draws.
+/// The quads on the GPU: the pool reserved once, its ranges, and the draws.
 pub(crate) struct MeshPool {
     pub(crate) quads: wgpu::Buffer,
     pub(crate) chunks: wgpu::Buffer,
     /// The draws by slot.
     pub(crate) draws: BTreeMap<u32, DrawChunk>,
-    capacity: u32,
-    top: u32,
-    free: [Vec<u32>; QUAD_BINS],
-    live: u64,
+    ranges: QuadRanges,
 }
 
 impl MeshPool {
@@ -88,26 +89,60 @@ impl MeshPool {
             quads: buffer("far quads", u64::from(capacity) * QUAD_BYTES),
             chunks: buffer("far chunks", u64::from(slots) * CHUNK_ENTRY_BYTES),
             draws: BTreeMap::new(),
+            ranges: QuadRanges::new(capacity),
+        }
+    }
+
+    fn alloc(&mut self, n: u32) -> Option<u32> {
+        self.ranges.alloc(n)
+    }
+
+    fn release(&mut self, d: &DrawChunk) {
+        self.ranges.release(d.first, d.quads);
+    }
+}
+
+/// The quads range bin `b` holds.
+const fn bin_quads(b: usize) -> u32 {
+    let steps = QUAD_BIN_STEPS as u32;
+    (QUAD_BIN_MIN << (b / QUAD_BIN_STEPS)) / steps * (steps + (b % QUAD_BIN_STEPS) as u32)
+}
+
+/// The pool's ranges, apart from its buffers: bins of [`bin_quads`] each, a free list a bin,
+/// and a cursor below which every range was handed out once; never grown.
+#[derive(Debug)]
+struct QuadRanges {
+    capacity: u32,
+    top: u32,
+    free: Vec<Vec<u32>>,
+    live: u64,
+}
+
+impl QuadRanges {
+    fn new(capacity: u32) -> Self {
+        Self {
             capacity,
             top: 0,
-            free: Default::default(),
+            free: vec![Vec::new(); QUAD_BINS],
             live: 0,
         }
     }
 
-    /// The bin of a range of `n` quads.
+    /// The smallest bin whose range holds `n` quads, none past the largest.
     fn bin(n: u32) -> Option<usize> {
-        let b = n
-            .div_ceil(QUAD_BIN_MIN)
-            .next_power_of_two()
-            .trailing_zeros() as usize;
+        // The doubling `o` whose first range `base` is at most `n` (or the first): `n` under
+        // `2 base` needs `s` quarters of `base` past it, 4 of them being the next doubling's.
+        let o = (n.max(QUAD_BIN_MIN) / QUAD_BIN_MIN).ilog2() as usize;
+        let base = QUAD_BIN_MIN << o;
+        let s = (u64::from(n) * QUAD_BIN_STEPS as u64).div_ceil(u64::from(base));
+        let b = QUAD_BIN_STEPS * o + s.saturating_sub(QUAD_BIN_STEPS as u64) as usize;
         (b < QUAD_BINS).then_some(b)
     }
 
     /// A range of `n` quads, or none when the pool has no room.
     fn alloc(&mut self, n: u32) -> Option<u32> {
         let b = Self::bin(n)?;
-        let size = QUAD_BIN_MIN << b;
+        let size = bin_quads(b);
         let first = if let Some(f) = self.free[b].pop() {
             f
         } else if self.capacity - self.top >= size {
@@ -120,10 +155,11 @@ impl MeshPool {
         Some(first)
     }
 
-    fn release(&mut self, d: &DrawChunk) {
-        let b = Self::bin(d.quads).expect("an allocated range has a bin");
-        self.free[b].push(d.first);
-        self.live -= u64::from(d.quads);
+    /// Frees the range at `first` that [`QuadRanges::alloc`] gave for `n` quads.
+    fn release(&mut self, first: u32, n: u32) {
+        let b = Self::bin(n).expect("an allocated range has a bin");
+        self.free[b].push(first);
+        self.live -= u64::from(n);
     }
 }
 
@@ -208,8 +244,9 @@ pub struct FarStats {
     pub moves: [u64; 3],
     /// Quads drawn per level.
     pub quads: [u64; 3],
-    /// Quads the pool holds live, and its reserved capacity.
-    pub pool_quads: [u64; 2],
+    /// Quads the pool holds live, the quads its ranges took (live, the bins' rounding and the
+    /// free ranges), and its reserved capacity.
+    pub pool_quads: [u64; 3],
     /// Bytes of the levels' column tiles with their mips, and of their prefiltered store.
     pub column_bytes: u64,
     /// Bytes of the level tables.
@@ -313,7 +350,8 @@ impl GpuWorld {
             for d in p.draws.values() {
                 s.quads[usize::from(d.level) - 1] += u64::from(d.quads);
             }
-            s.pool_quads = [p.live, u64::from(p.capacity)];
+            let r = &p.ranges;
+            s.pool_quads = [r.live, u64::from(r.top), u64::from(r.capacity)];
             s.mesh_bytes = p.quads.size() + p.chunks.size();
         }
         s.table_bytes = f.table.len() as u64 * 4;
@@ -343,8 +381,8 @@ impl GpuWorld {
             };
             let l = usize::from(at.level) - 1;
             out[l][0] += 1;
-            out[l][1] += self.mesh_alone(world, &chunk).len() as u64;
-            out[l][2] += self.mesh_beside(world, *at, &chunk).len() as u64;
+            out[l][1] += mesh_alone(world, &chunk).len() as u64;
+            out[l][2] += mesh_beside(world, *at, &chunk).len() as u64;
         }
         out
     }
@@ -619,9 +657,9 @@ impl GpuWorld {
                     far.stats.worker_meshes += 1;
                     m.quads.clone()
                 }
-                None => self.mesh_alone(world, &chunk),
+                None => mesh_alone(world, &chunk),
             },
-            ClipChunk::Uniform(_) => self.mesh_beside(world, at, &chunk),
+            ClipChunk::Uniform(_) => mesh_beside(world, at, &chunk),
         };
         let slot = slot_of(at, w);
         let draws = !quads.is_empty();
@@ -705,7 +743,7 @@ impl GpuWorld {
             let Some(chunk) = world.clip(at) else {
                 continue;
             };
-            let quads = self.mesh_beside(world, at, &chunk);
+            let quads = mesh_beside(world, at, &chunk);
             let slot = slot_of(at, w);
             let pool = far.mesh.as_mut().expect("set_far makes the pool");
             if let Some(d) = pool.draws.remove(&slot) {
@@ -766,37 +804,6 @@ impl GpuWorld {
         }
     }
 
-    /// A `Cells` clip chunk's quads meshed alone, as a stream worker meshes it.
-    fn mesh_alone(&self, world: &World, chunk: &ClipChunk) -> Vec<[u32; 2]> {
-        let table = world.materials();
-        let mut quads = Vec::new();
-        mesh_chunk(
-            chunk,
-            |_, _| None,
-            |id| id != AIR && !table.is_translucent(id),
-            &mut quads,
-        );
-        quads
-    }
-
-    /// A uniform clip chunk's quads against its neighbours as the world holds them (absent is
-    /// air).
-    fn mesh_beside(&self, world: &World, at: ClipCoord, chunk: &ClipChunk) -> Vec<[u32; 2]> {
-        let table = world.materials();
-        let mut quads = Vec::new();
-        mesh_chunk(
-            chunk,
-            |axis, dir| {
-                let mut c = at.chunk.0;
-                c[axis] += if dir == 0 { -1 } else { 1 };
-                world.clip(ClipCoord::new(at.level, c))
-            },
-            |id| id != AIR && !table.is_translucent(id),
-            &mut quads,
-        );
-        quads
-    }
-
     /// One `Cells` clip chunk's record and slots, as a full chunk's with no band; returns its
     /// table entry. On a failure what it took is freed.
     fn upload_clip_record(
@@ -829,6 +836,52 @@ impl GpuWorld {
     }
 }
 
+/// A `Cells` clip chunk's quads meshed alone, as a stream worker meshes it.
+fn mesh_alone(world: &World, chunk: &ClipChunk) -> Vec<[u32; 2]> {
+    let table = world.materials();
+    let mut quads = Vec::new();
+    mesh_chunk(
+        chunk,
+        |_, _| None,
+        |id| id != AIR && !table.is_translucent(id),
+        &mut quads,
+    );
+    quads
+}
+
+/// A uniform clip chunk's quads against its neighbours as the world holds them (absent is
+/// air).
+fn mesh_beside(world: &World, at: ClipCoord, chunk: &ClipChunk) -> Vec<[u32; 2]> {
+    let table = world.materials();
+    let mut quads = Vec::new();
+    mesh_chunk(
+        chunk,
+        |axis, dir| {
+            let mut c = at.chunk.0;
+            c[axis] += if dir == 0 { -1 } else { 1 };
+            world.clip(ClipCoord::new(at.level, c))
+        },
+        |id| id != AIR && !table.is_translucent(id),
+        &mut quads,
+    );
+    quads
+}
+
+/// The quads the far field draws for clip chunk `at` as `world` holds it: a `Cells` one meshed
+/// alone, a uniform one against its neighbours; none when `world` holds no `at`.
+pub(crate) fn clip_quads(world: &World, at: ClipCoord) -> Option<usize> {
+    let chunk = world.clip(at)?;
+    Some(match &*chunk {
+        ClipChunk::Cells(_) => mesh_alone(world, &chunk).len(),
+        ClipChunk::Uniform(_) => mesh_beside(world, at, &chunk).len(),
+    })
+}
+
+/// The quads the pool's range for a mesh of `n` quads takes; none past its largest bin.
+pub(crate) fn range_quads(n: u32) -> Option<u32> {
+    QuadRanges::bin(n).map(bin_quads)
+}
+
 /// Clip chunk `at`'s draw and level table index: its level's window of `w^3` entries, its
 /// coordinate wrapped per axis.
 fn slot_of(at: ClipCoord, w: i32) -> u32 {
@@ -852,5 +905,77 @@ fn note_neighbors(far: &mut FarState, at: ClipCoord) {
                 far.remesh.insert(n);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every quad count up to the largest bin takes the smallest bin whose range holds it, and
+    /// that range is at most a quarter over it (8 quads at the smallest bins); past the largest
+    /// bin there is none.
+    #[test]
+    fn a_quad_range_is_the_smallest_bin_that_holds_it() {
+        assert_eq!(
+            (0..9).map(bin_quads).collect::<Vec<_>>(),
+            [8, 10, 12, 14, 16, 20, 24, 28, 32]
+        );
+        let last = bin_quads(QUAD_BINS - 1);
+        assert_eq!(last, 7_340_032);
+        let mut ns: Vec<u32> = (1..=1 << 16).collect();
+        ns.extend((0..QUAD_BINS).flat_map(|b| {
+            let q = bin_quads(b);
+            [q - 1, q, q + 1]
+        }));
+        for n in ns.into_iter().filter(|&n| n <= last) {
+            let b = QuadRanges::bin(n).unwrap_or_else(|| panic!("{n} has a bin"));
+            let size = bin_quads(b);
+            assert!(size >= n, "{n}: bin {b} holds {size}");
+            assert!(
+                b == 0 || bin_quads(b - 1) < n,
+                "{n}: bin {b} is not the smallest"
+            );
+            assert!(4 * u64::from(size) <= 5 * u64::from(n) + 32, "{n}: {size}");
+        }
+        assert_eq!(QuadRanges::bin(last + 1), None);
+        assert_eq!(QuadRanges::bin(u32::MAX), None);
+    }
+
+    /// A pool filled with a seeded spread of meshes (8 to 40 000 quads, log-uniform) refuses
+    /// only a range past its capacity, and by then holds live at least four fifths of what its
+    /// ranges took. Released ranges serve the same counts again without moving the cursor, and
+    /// the live count goes back to zero.
+    #[test]
+    fn the_quad_pool_fills_to_its_capacity_within_a_quarter() {
+        const CAPACITY: u32 = 4_000_000;
+        let mut r = QuadRanges::new(CAPACITY);
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut held = Vec::new();
+        let refused = loop {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let t = (seed >> 11) as f64 / (1u64 << 53) as f64;
+            let n = (8.0 * 5000f64.powf(t)) as u32;
+            match r.alloc(n) {
+                Some(first) => held.push((first, n)),
+                None => break n,
+            }
+        };
+        let size = bin_quads(QuadRanges::bin(refused).expect("a bin"));
+        assert!(r.top + size > CAPACITY, "refused {refused} with room");
+        let live: u64 = held.iter().map(|&(_, n)| u64::from(n)).sum();
+        assert_eq!(r.live, live);
+        assert!(5 * live >= 4 * u64::from(r.top), "live {live} of {}", r.top);
+        let top = r.top;
+        for &(first, n) in &held {
+            r.release(first, n);
+        }
+        assert_eq!(r.live, 0);
+        for &(_, n) in held.iter().rev() {
+            assert!(r.alloc(n).is_some(), "{n}");
+        }
+        assert_eq!(r.top, top);
     }
 }

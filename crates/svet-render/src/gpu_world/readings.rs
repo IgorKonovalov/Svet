@@ -208,3 +208,16 @@ pub fn far_stats(gpu: &GpuWorld) -> Option<FarStats> {
 pub fn far_mesh_alone_cost(gpu: &GpuWorld, world: &svet_world::World) -> [[u64; 3]; 3] {
     gpu.far_mesh_alone_cost(world)
 }
+
+/// The quads the far field draws for clip chunk `at` as `world` holds it, with no mirror: a
+/// `Cells` clip chunk meshed alone as the stream workers mesh it, a uniform one against its
+/// neighbours (absent is air); none when `world` holds no `at`.
+pub fn far_clip_quads(world: &svet_world::World, at: svet_world::lod::ClipCoord) -> Option<usize> {
+    far::clip_quads(world, at)
+}
+
+/// The quads the far field's pool takes for a mesh of `n` quads (its bin's range); none past
+/// the largest bin.
+pub fn far_range_quads(n: u32) -> Option<u32> {
+    far::range_quads(n)
+}

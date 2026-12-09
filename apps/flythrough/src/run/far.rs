@@ -146,14 +146,14 @@ pub(crate) fn footprint_switch(
     (out, Some(span(levels)))
 }
 
-/// Mirror bytes the far field adds to the reservation: its quad pool ([`CLIP_QUADS`] a
-/// level) and its records' slots (the census reads 0.135 to 0.184 GB for three levels).
+/// Mirror bytes the far field adds to the run's reservation for its records and their slots
+/// (the census reads 0.135 to 0.184 GB for three levels); its quad pool is reserved apart
+/// ([`CLIP_QUADS`]).
 const FAR_BUDGET: u64 = 256 << 20;
 
-/// Quads the mirror's pool reserves a level: brief 0's square placement of radii 28, 24 and 22
-/// held 4.7 to 4.8 million a level (the log's brief 0 readings), a ball of radius 22 about half
-/// that, and the pool's power-of-two bins leave up to half of a range unused; three levels'
-/// 127 MB fit one 128 MiB storage binding.
+/// Quads the mirror's pool reserves a level: the census of the vista's ball of radius 22 reads
+/// 4.0 to 4.5 million live a level and 1.10 times that in the pool's bins (the log's brief 4a
+/// fix); three levels' 127 MB fit one 128 MiB storage binding.
 const CLIP_QUADS: u32 = 5_300_000;
 
 /// `Cells` clip chunks the mirror's records hold a level: brief 0's placement held 3241 to
@@ -307,6 +307,28 @@ mod tests {
             assert!(n.check(&run.modes, &run.run_view()).is_ok(), "{label}");
         }
         run.menu_act(Activated::Toggle(t));
+    }
+
+    /// Under `--far-field on` the mirror reserves the far field's records, quads and window
+    /// past the run's own budget: [`FAR_BUDGET`] on top of [`Run::mirror_budget`], not inside
+    /// it. Off, the budget and the far terms are the run's alone.
+    #[test]
+    fn the_far_field_reserves_its_share_past_the_run_budget() {
+        let mut run = bare_run(carved_rock());
+        let base = svet_render::GpuWorldConfig::default();
+        let budget = run.mirror_budget();
+        let off = run.mirror_config(base);
+        assert_eq!(off.budget_bytes, budget);
+        assert_eq!(
+            (off.clip_window, off.clip_records, off.clip_quads),
+            (0, 0, 0)
+        );
+        run.args.far_draw = true;
+        let on = run.mirror_config(base);
+        assert_eq!(on.budget_bytes, budget + FAR_BUDGET);
+        assert_eq!(on.clip_window, R_CLIP + 1);
+        assert_eq!(on.clip_records, 3 * CLIP_RECORDS);
+        assert_eq!(on.clip_quads, 3 * CLIP_QUADS);
     }
 
     /// Plan 0033 brief 7b, bar 1: at `r_full` 16 over three levels, the levels' starts and the

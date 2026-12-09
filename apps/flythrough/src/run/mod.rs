@@ -552,14 +552,15 @@ impl Run {
         })
     }
 
-    /// `cfg` reserving [`Run::mirror_budget`] with the run's light radius.
+    /// `cfg` reserving [`Run::mirror_budget`] with the run's light radius, and the far field's
+    /// share on top of that budget under `--far-field` ([`Run::far_config`]).
     pub(crate) fn mirror_config(&self, cfg: GpuWorldConfig) -> GpuWorldConfig {
-        GpuWorldConfig {
+        self.far_config(GpuWorldConfig {
             budget_bytes: self.mirror_budget(),
             light_radius: self.args.light.radius(),
             light_samples: self.args.light_samples.unwrap_or(cfg.light_samples),
-            ..self.far_config(cfg)
-        }
+            ..cfg
+        })
     }
 
     /// Sizes the frame to the window (`gpu.size`) unless `--render` or the profile fixes it
