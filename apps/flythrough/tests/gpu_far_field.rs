@@ -2001,20 +2001,7 @@ fn the_sun_term_is_still_under_jitter() {
 /// The visibility field (0..63 over 63) of the term at world column `x` of `layer`, from
 /// `bytes` ([`term_bytes`]); `None` where the layer does not hold it.
 fn term_vis(rig: &FarRig, bytes: &[u8], layer: u8, x: [i32; 2]) -> Option<u32> {
-    let [near, levels] = svet_render::debug::sun_term_textures(&rig.gpu);
-    let t = svet_render::debug::sun_term_texel(&rig.gpu, layer, x)?;
-    let (w, h) = if layer == 0 {
-        (near.width(), near.height())
-    } else {
-        (levels.width(), levels.height())
-    };
-    let base = if layer == 0 {
-        0
-    } else {
-        (near.width() * near.height() + (u32::from(layer) - 1) * w * h) as usize
-    };
-    let i = 4 * (base + (t[1] * w + t[0]) as usize);
-    let v = u32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+    let v = term_texel(rig, bytes, layer, x)?;
     assert_ne!(v, 0, "layer {layer} column {x:?}: not computed");
     Some(v & 0x3F)
 }
@@ -2151,5 +2138,145 @@ fn the_sun_term_updates_on_a_sun_step() {
     assert_eq!(
         disc, stamped,
         "every stamped tile written on the turn to 28 at disc"
+    );
+}
+
+/// The texel (`sun_term.wgsl`'s bits) of the term at world column `x` of `layer`, from `bytes`
+/// ([`term_bytes`]); `None` where the layer does not hold it.
+fn term_texel(rig: &FarRig, bytes: &[u8], layer: u8, x: [i32; 2]) -> Option<u32> {
+    let [near, levels] = svet_render::debug::sun_term_textures(&rig.gpu);
+    let t = svet_render::debug::sun_term_texel(&rig.gpu, layer, x)?;
+    let (w, h) = if layer == 0 {
+        (near.width(), near.height())
+    } else {
+        (levels.width(), levels.height())
+    };
+    let base = if layer == 0 {
+        0
+    } else {
+        (near.width() * near.height() + (u32::from(layer) - 1) * w * h) as usize
+    };
+    let i = 4 * (base + (t[1] * w + t[0]) as usize);
+    Some(u32::from_le_bytes([
+        bytes[i],
+        bytes[i + 1],
+        bytes[i + 2],
+        bytes[i + 3],
+    ]))
+}
+
+/// The key visibility `sun_term.wgsl`'s filtered read gives a ground hit at `p` (z 0, face
+/// normal +z, under its column's top of height 0, so each tap's lit depth passes it and the
+/// up face rule does not apply) of clip level `level`, `dist` voxels along its ray, a lighting
+/// pixel `px` voxels there per voxel of distance: bilinear over the four map cells around its
+/// column in the finest layer whose map cell spans a lighting pixel, mixed toward the next
+/// coarser over the octave. `None` where a tap's cell is not held or not computed.
+fn blended_ground_key(rig: &FarRig, bytes: &[u8], p: [f32; 3], level: u8, px: f32) -> Option<f32> {
+    let layer_vis = |layer: u8| -> Option<f32> {
+        let e = (2i32 << layer) as f32;
+        let q = [p[0] / e - 0.5, p[1] / e - 0.5];
+        let b = q.map(|v| v.floor());
+        let f = [q[0] - b[0], q[1] - b[1]];
+        let mut v = 0.0;
+        for i in 0..4 {
+            let o = [i & 1, i >> 1];
+            let w = (if o[0] == 1 { f[0] } else { 1.0 - f[0] })
+                * (if o[1] == 1 { f[1] } else { 1.0 - f[1] });
+            let c = [0, 1].map(|a| (b[a] as i32 + o[a]) * (2 << layer));
+            let t = term_texel(rig, bytes, layer, c).filter(|&t| t != 0)?;
+            v += w * (t & 0x3F) as f32 / 63.0;
+        }
+        Some(v)
+    };
+    let u = (px / 2.0).log2();
+    let l = (u.ceil().max(f32::from(level)) as u8).min(3);
+    let w = if l >= 3 {
+        0.0
+    } else {
+        (u - f32::from(l) + 1.0).clamp(0.0, 1.0)
+    };
+    let a = layer_vis(l)?;
+    if w == 0.0 {
+        return Some(a);
+    }
+    Some(a + (layer_vis(l + 1)? - a) * w)
+}
+
+/// Plan 0033 brief 7c bar 3: the term read is the blend of its cells. On bar 4's wall (the
+/// levels from x -3072) under the key 30 degrees up from +x and the sun's own radius (0.2665
+/// degrees; the shadow's line at x 2268, its penumbra 38 voxels), the camera still at (0.5,
+/// 0.5, 1500.5) looking at the line with a 0.4 rad field of view under FSR 2 (the hit pass
+/// jitters, the lighting at the internal size): in each of 16 frames every clip pixel of the
+/// ground with hit x in [1900, 2700) and |y| under 400 holds the key visibility the CPU blends
+/// from the term's texels read back ([`blended_ground_key`]) within 2/255, and at least 100 of
+/// them lie strictly between 0.1 and 0.9.
+#[test]
+fn the_term_read_is_the_blend_of_its_cells() {
+    use svet_render::settings::{Fsr2Settings, UpscalerKind};
+    let world = wall_world_from([-24, -12, -6]);
+    let place = Place {
+        focus: VoxelCoord(EYE.map(|v| v as i32)),
+        levels: 3,
+        clip_window: 22,
+        clip_records: 2048,
+        budget: 256 << 20,
+    };
+    let Some(mut rig) = rig_at(&world, true, &place, WALL_SWITCH) else {
+        return;
+    };
+    let _ = set_sun_dir(&mut rig, sun_from_x(30.0));
+    rig.frame
+        .set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+    let eye = [0.5, 0.5, 1500.5];
+    let vfov = 0.4f32;
+    let camera = svet_render::Camera {
+        pitch: -(1500.5f32 / 2267.5).atan(),
+        vfov,
+        ..camera_looking_x(eye)
+    };
+    let bytes = term_bytes(&rig);
+    let size = rig.frame.internal_size();
+    // A lighting pixel's edge per voxel of distance: the view's width over its pixels.
+    let per_t = 2.0 * (vfov * 0.5).tan() * size[0] as f32 / size[1] as f32 / size[0] as f32;
+    let (mut picked, mut off, mut worst, mut between_min) = (0usize, 0usize, 0f32, usize::MAX);
+    for f in 0..16 {
+        let px = key_frame(&mut rig, &camera, 1);
+        let mut between = 0;
+        for x in &px {
+            let on = x.found
+                && x.level > 0
+                && (1900.0..2700.0).contains(&x.p[0])
+                && x.p[1].abs() < 400.0
+                && x.p[2].abs() < 1e-3
+                && near(x.n, [0.0, 0.0, 1.0]);
+            if !on {
+                continue;
+            }
+            picked += 1;
+            let want = blended_ground_key(
+                &rig,
+                &bytes,
+                [x.p[0], x.p[1], x.p[2]],
+                x.level as u8,
+                x.p[3] * per_t,
+            )
+            .expect("every tap's cell computed");
+            let got = key_slot(x.slot).expect("a key slot");
+            let d = (got - want).abs();
+            worst = worst.max(d);
+            off += usize::from(d > 2.0 / 255.0);
+            between += usize::from(got > 0.1 && got < 0.9);
+        }
+        between_min = between_min.min(between);
+        println!("frame {f}: strictly between 0.1 and 0.9: {between}");
+    }
+    println!(
+        "blend: internal {size:?}, {picked} ground pixel-frames, {off} off the blend by more than 2/255, worst {worst:.4}; at least {between_min} between 0.1 and 0.9 a frame"
+    );
+    assert!(picked > 16 * 500, "{picked} ground pixel-frames");
+    assert_eq!(off, 0, "pixel-frames off the CPU's blend (worst {worst})");
+    assert!(
+        between_min >= 100,
+        "{between_min} pixels between 0.1 and 0.9 in a frame"
     );
 }
