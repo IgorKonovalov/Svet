@@ -1,6 +1,6 @@
 # 0136: Full-resolution lighting and the filter cut
 
-> **Status:** approved (2026-12-09)
+> **Status:** in-progress (2026-12-09)
 > **Created:** 2026-12-09
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), on the look track; the light path of every scene
 > **Related ADRs:** ADR-0113 (proposed with this plan); ADR-0018, 0043, 0055, 0079, 0112
@@ -241,7 +241,7 @@ approval raises no cap in `scripts/budgets.json`; Phase 5 lowers none (a close's
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The reading | dev | not started | |
+| 1: The reading | dev | done; readings in the log (RTX, RENOIR, lavapipe); deviations in the log's Phase 1 | 0cfe0c30 (tools, wip), committed with this row |
 | 2: Full by default, far around the filter | dev | not started | |
 | 3: The bars and the rehearsal | dev | not started | |
 | 4: The owner's window | human | not started | |
