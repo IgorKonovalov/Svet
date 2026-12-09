@@ -60,6 +60,17 @@ mip exposure), and world-hashed partial coverage for distant crowns (the sparkli
 antialiasing gain is indirect: FSR 2's history can be shorter once its inputs are prefiltered. An
 architect drafts after 0033 merges, measured against the backlog entries each one names.
 
+**A priority after 0033 (owner, 2026-12-09):** "I really think that this is the right direction,
+both for performance and visuals. We should make it a priority after 33 lands. Maybe some parts
+of engine can be simplified based on that (akin to FSR)." So the plan is also a simplification
+pass: for each prefiltered store it adds, it names what it lets go, the way FSR 2 replaced the
+upscalers before it. Candidates to read, each kept only if a reading says it still earns its
+cost once its input is prefiltered: the temporal accumulation and a-trous passes' share of the
+far and middle bands, `far_normal_weight` and the per-pixel `gradient27_normal`, the near sun's
+per-pixel shadow ray and running mean where the baked fraction covers it, FSR 2's history length
+and reactive masks, and the mip rules a coverage mip replaces on the render side. It runs beside
+the interface rework (they share no files), both first after 0033.
+
 ### A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
 
 "It feels that there is a lot more to cut. We need to keep engine and development lean." When
