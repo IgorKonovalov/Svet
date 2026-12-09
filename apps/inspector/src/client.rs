@@ -63,6 +63,8 @@ pub enum Line {
         words: String,
     },
     Glance(GlanceRow),
+    /// `notice TEXT`: the run's window named a change.
+    Notice(String),
     /// The end of a multi-line answer.
     End,
     /// The connection closed.
@@ -124,6 +126,7 @@ pub fn parse(line: &str) -> Line {
             }),
             _ => other(),
         },
+        "notice" if f.len() == 2 => Line::Notice(f[1].to_owned()),
         "end" => Line::End,
         _ => other(),
     }

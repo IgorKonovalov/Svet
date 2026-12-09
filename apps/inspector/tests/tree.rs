@@ -1,0 +1,100 @@
+//! The tree's rows to the settings panels (Plan 0118 Phase 2): a panel per group in the
+//! tree's order, each entry drawn by its kind, a number bounded by its range, an unavailable
+//! entry disabled with its reason, and the search across groups. CPU only, no window.
+
+use inspector::client::{EntryRow, Kind};
+use inspector::ui::settings::{Widget, panels};
+
+fn row(group: &str, label: &str, kind: Kind, words: &str, range: &str, needs: &str) -> EntryRow {
+    EntryRow {
+        group: group.into(),
+        label: label.into(),
+        kind,
+        words: words.into(),
+        keys: String::new(),
+        range: range.into(),
+        needs: (!needs.is_empty()).then(|| needs.into()),
+    }
+}
+
+/// A fixture tree of 13 groups: in the first four one entry of each kind (a switch, a cycle,
+/// a number, an action) and an unavailable one; in the rest one switch each.
+fn fixture() -> Vec<EntryRow> {
+    let mut t = vec![
+        row("g0", "lamp", Kind::Flip, "lamp on", "", ""),
+        row("g1", "look", Kind::Flip, "look face", "", ""),
+        row(
+            "g2",
+            "dig radius",
+            Kind::Number,
+            "dig radius 0.5 m",
+            "0.1 m..4 m",
+            "",
+        ),
+        row("g3", "drop", Kind::Action, "drop", "", ""),
+        row("g3", "trim", Kind::Number, "no audio", "", "needs --audio"),
+    ];
+    for g in 4..13 {
+        t.push(row(
+            &format!("g{g}"),
+            &format!("s{g}"),
+            Kind::Flip,
+            "x off",
+            "",
+            "",
+        ));
+    }
+    t.push(row(
+        "g12",
+        "lamp bounce",
+        Kind::Flip,
+        "lamp bounce on",
+        "",
+        "",
+    ));
+    t
+}
+
+#[test]
+fn the_tree_becomes_panels_by_group() {
+    let tree = fixture();
+    let p = panels(&tree, "");
+    let groups: Vec<&str> = p.iter().map(|p| p.group).collect();
+    let want: Vec<String> = (0..13).map(|g| format!("g{g}")).collect();
+    assert_eq!(groups, want);
+    assert_eq!(p[0].items[0].widget, Widget::Check { on: true });
+    assert_eq!(p[1].items[0].widget, Widget::Cycle);
+    assert_eq!(
+        p[2].items[0].widget,
+        Widget::Number {
+            value: Some(0.5),
+            range: Some((0.1, 4.0))
+        }
+    );
+    assert_eq!(p[3].items[0].widget, Widget::Action);
+    let unavailable = &p[3].items[1];
+    assert!(!unavailable.enabled);
+    assert_eq!(unavailable.entry.needs.as_deref(), Some("needs --audio"));
+    assert!(
+        p.iter()
+            .flat_map(|p| &p.items)
+            .filter(|i| !i.enabled)
+            .count()
+            == 1
+    );
+
+    // `lam` across groups: the lamp in g0 and the lamp bounce in g12, in the tree's order.
+    let found = panels(&tree, "LAM");
+    let labels: Vec<(&str, &str)> = found
+        .iter()
+        .flat_map(|p| {
+            p.items
+                .iter()
+                .map(move |i| (p.group, i.entry.label.as_str()))
+        })
+        .collect();
+    assert_eq!(labels, [("g0", "lamp"), ("g12", "lamp bounce")]);
+    // Every word must match: `lamp on` leaves both (`on` in their words), `lamp off` none.
+    assert_eq!(panels(&tree, "lamp on").len(), 2);
+    assert!(panels(&tree, "lamp off").is_empty());
+}

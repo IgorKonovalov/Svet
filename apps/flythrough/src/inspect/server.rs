@@ -94,11 +94,12 @@ impl Server {
         }
     }
 
-    /// The watched streams' lines for this frame, dropped for a client while the writer's
-    /// channel is full.
-    pub fn frame(&mut self, glance: &Glance) {
+    /// The watched streams' lines for this frame (`glance` none on a frame with no figures,
+    /// `notice` the window's notice and when it was set), dropped for a client while the
+    /// writer's channel is full.
+    pub fn frame(&mut self, glance: Option<&Glance>, notice: Option<(&str, f64)>) {
         for (id, s) in &mut self.sessions {
-            s.frame(glance, &mut self.lines);
+            s.frame(glance, notice, &mut self.lines);
             for l in self.lines.drain(..) {
                 let _ = self.out.try_send(Out::Line(*id, l));
             }

@@ -5,7 +5,7 @@
     reason = "the scripted client bounds its waits for the server's threads by wall-clock time"
 )]
 
-use flythrough::hud::menu::{EntryKind, entries, start_state};
+use flythrough::hud::menu::{Entry, EntryKind, entries, start_state};
 use flythrough::inspect::{Glance, Server, Session, Sink};
 use flythrough::toggles::press;
 use std::io::{BufRead, BufReader, Write};
@@ -226,16 +226,19 @@ fn a_scripted_client_over_tcp() {
         gpu_ms: Some(7.2),
     };
     for _ in 0..3 {
-        server.frame(&full);
+        server.frame(Some(&full), None);
     }
     for _ in 0..3 {
         assert_eq!(a.line(), "glance\t16.8\t9.1\t4.0\t7.2\t59.5");
     }
-    server.frame(&Glance {
-        bake_ms: None,
-        gpu_ms: None,
-        ..full
-    });
+    server.frame(
+        Some(&Glance {
+            bake_ms: None,
+            gpu_ms: None,
+            ..full
+        }),
+        None,
+    );
     assert_eq!(a.line(), "glance\t16.8\t9.1\t-\t-\t59.5");
 
     // A second client while the first is up.
@@ -259,7 +262,7 @@ fn a_scripted_client_over_tcp() {
     // The first closes: its session ends, the second is still answered.
     drop(a);
     serve_until(&mut server, &mut host, |s| s.clients() == 1);
-    server.frame(&full);
+    server.frame(Some(&full), None);
     b.send("hello\t1");
     let reader = std::thread::spawn(move || b.line());
     while !reader.is_finished() {
@@ -270,4 +273,176 @@ fn a_scripted_client_over_tcp() {
         reader.join().expect("reads"),
         format!("ok\tsvet-inspect\t1\tflythrough\t{version}")
     );
+}
+
+/// The entry labelled `label`.
+fn entry(label: &str) -> Entry {
+    entries()
+        .find(|e| e.label == label)
+        .unwrap_or_else(|| panic!("an entry `{label}`"))
+}
+
+/// Plan 0118 Phase 2: `step dig radius +1` answers the new words and the range; stepping past
+/// the range's end answers the end's words with `held`, never past it; `set` reaches a value
+/// by steps and names the range for one outside it.
+#[test]
+fn a_number_steps_within_its_range() {
+    let mut host = sink();
+    let mut s = Session::default();
+    let dig = entry("dig radius");
+    assert!(dig.is_number());
+    let (start, range) = (
+        dig.words(&host.modes, &host.view),
+        dig.range(&host.modes, &host.view).expect("a range"),
+    );
+    let up = ask(&mut s, &mut host, "step\tdig radius\t+1");
+    let next = dig.words(&host.modes, &host.view);
+    assert_ne!(next, start);
+    assert_eq!(up, [format!("ok\tdig radius\t{next}\t{range}")]);
+    assert_eq!(host.notice.as_deref(), Some(next.as_str()));
+
+    // Up until a step holds: the last reply is the end's words and `held`.
+    let mut last = Vec::new();
+    for _ in 0..1000 {
+        last = ask(&mut s, &mut host, "step\tdig radius\t+1");
+        if last[0].ends_with("\theld") {
+            break;
+        }
+    }
+    let end = dig.words(&host.modes, &host.view);
+    assert_eq!(last, [format!("ok\tdig radius\t{end}\t{range}\theld")]);
+    assert_eq!(
+        ask(&mut s, &mut host, "step\tdig radius\t+1"),
+        [format!("ok\tdig radius\t{end}\t{range}\theld")],
+        "never past the end"
+    );
+
+    // `set` back to the start's value in words, by steps.
+    let start_value = start.strip_prefix("dig radius ").expect("label first");
+    assert_eq!(
+        ask(
+            &mut s,
+            &mut host,
+            &format!("set\tdig radius\t{start_value}")
+        ),
+        [format!("ok\tdig radius\t{start}")]
+    );
+    assert_eq!(dig.words(&host.modes, &host.view), start);
+    assert_eq!(
+        ask(&mut s, &mut host, "set\tdig radius\t9 km"),
+        [format!("err\t3\tout of range: {range}")]
+    );
+    assert_eq!(dig.words(&host.modes, &host.view), start, "unchanged");
+    assert_eq!(
+        ask(&mut s, &mut host, "step\tlamp\t+1"),
+        ["err\t1\tflip, not step"]
+    );
+}
+
+/// Plan 0118 Phase 2: for a three-state cycle of the table (picked by kind and by its
+/// states, not by name), `set` to each state reads it back, and a word of no state answers the
+/// states with the entry unchanged.
+#[test]
+fn set_reaches_a_cycles_state_or_names_them() {
+    let host = sink();
+    // The states of each available switch or cycle, flipped round on a copy of the modes.
+    let cycle = entries()
+        .filter(|e| {
+            matches!(e.kind, EntryKind::Toggle(t) if t.number.is_none())
+                && e.available(&host.modes, &host.view).is_ok()
+        })
+        .find_map(|e| {
+            let EntryKind::Toggle(t) = e.kind else {
+                return None;
+            };
+            let mut m = host.modes.clone();
+            let first = e.words(&m, &host.view);
+            let mut states = vec![e.number_words(&m, &host.view)];
+            for _ in 0..8 {
+                press(t, &mut m, 0.0);
+                if e.words(&m, &host.view) == first {
+                    return (states.len() == 3).then_some((e, states));
+                }
+                states.push(e.number_words(&m, &host.view));
+            }
+            None
+        });
+    let (e, states) = cycle.expect("a three-state cycle in the table");
+    let mut host = host;
+    let mut s = Session::default();
+    for want in states.iter().rev().chain(&states) {
+        let reply = ask(&mut s, &mut host, &format!("set\t{}\t{want}", e.label));
+        let words = e.words(&host.modes, &host.view);
+        assert_eq!(reply, [format!("ok\t{}\t{words}", e.label)]);
+        assert_eq!(&e.number_words(&host.modes, &host.view), want);
+    }
+    let before = e.words(&host.modes, &host.view);
+    let at = e.number_words(&host.modes, &host.view);
+    let i = states.iter().position(|x| *x == at).expect("a state");
+    let from_here: Vec<&str> = states[i..]
+        .iter()
+        .chain(&states[..i])
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        ask(
+            &mut s,
+            &mut host,
+            &format!("set\t{}\tno such words", e.label)
+        ),
+        [format!(
+            "err\t3\tno such state; states: {}",
+            from_here.join(", ")
+        )]
+    );
+    assert_eq!(e.words(&host.modes, &host.view), before, "unchanged");
+}
+
+/// Plan 0118 Phase 2: `act` on an action with no mode answers `ok LABEL` and the host's
+/// action list holds it once; `act` on a flip entry answers `err 1 flip, not act`.
+#[test]
+fn an_action_runs_once() {
+    let mut host = sink();
+    let mut s = Session::default();
+    let action = entries()
+        .find_map(|e| match e.kind {
+            EntryKind::Action(a)
+                if a.mode.is_none()
+                    && a.range.is_none()
+                    && e.available(&host.modes, &host.view).is_ok() =>
+            {
+                Some((e, a))
+            }
+            _ => None,
+        })
+        .expect("an available action with no mode");
+    let (e, a) = action;
+    assert_eq!(
+        ask(&mut s, &mut host, &format!("act\t{}", e.label)),
+        [format!("ok\t{}", e.label)]
+    );
+    assert_eq!(host.acts, [a.act]);
+    assert_eq!(
+        ask(&mut s, &mut host, "act\tlamp"),
+        ["err\t1\tflip, not act"]
+    );
+    assert_eq!(host.acts.len(), 1);
+}
+
+/// Plan 0118 Phase 2: `watch notices` sends each new notice once, as `notice TEXT`, and none
+/// for a frame whose notice did not change.
+#[test]
+fn notices_stream_each_change_once() {
+    let mut host = sink();
+    let mut s = Session::default();
+    assert_eq!(
+        ask(&mut s, &mut host, "watch\tnotices"),
+        ["ok\twatch\tnotices"]
+    );
+    let mut out = Vec::new();
+    s.frame(None, Some(("lamp on", 10.0)), &mut out);
+    s.frame(None, Some(("lamp on", 10.0)), &mut out);
+    s.frame(None, Some(("lamp on", 20.0)), &mut out);
+    s.frame(None, None, &mut out);
+    assert_eq!(out, ["notice\tlamp on", "notice\tlamp on"]);
 }

@@ -1,19 +1,28 @@
 //! One client's session: a line in, its reply lines out, over a [`Host`] (the run, or a
 //! [`Sink`] in the tests). The same code runs with or without the socket's threads.
 
-use super::tree::{entry_row, field, find, kind, nearest};
+use super::tree::{entry_row, field};
+use super::verbs::{act, entry_at, flip, set, step};
 use crate::hud::Modes;
-use crate::hud::menu::{Activated, EntryKind, RunView, entries};
+use crate::hud::menu::{Activated, RunView, entries};
 use crate::toggles::{Act, press};
 
 /// The protocol's version: `hello` checks it, and a change of a verb or a field bumps it.
 pub const VERSION: u32 = 1;
 
 /// The verbs a session answers, in the order an unknown verb's error names them.
-pub const VERBS: &[&str] = &["hello", "tree", "get", "flip", "watch", "unwatch", "rows"];
+pub const VERBS: &[&str] = &[
+    "hello", "tree", "get", "flip", "step", "set", "act", "watch", "unwatch", "rows",
+];
+
+/// The first words of the lines a session sends: the protocol's own vocabulary, which a
+/// client names (a page may share one: `notice`).
+pub const REPLIES: &[&str] = &[
+    "ok", "err", "entry", "value", "glance", "notice", "row", "end",
+];
 
 /// The streams a client may watch.
-pub const STREAMS: &[&str] = &["glance"];
+pub const STREAMS: &[&str] = &["glance", "notices"];
 
 /// The pages `rows` answers.
 pub const PAGES: &[&str] = &["notice"];
@@ -61,13 +70,16 @@ impl Glance {
     }
 }
 
-/// One client's state: what it watches.
+/// One client's state: what it watches, and the last notice it was sent.
 #[derive(Debug, Default)]
 pub struct Session {
     glance: bool,
+    notices: bool,
+    /// The last notice seen and when it was set (the run's clock, ms).
+    seen: Option<(String, f64)>,
 }
 
-fn err(at: usize, why: impl std::fmt::Display) -> String {
+pub(super) fn err(at: usize, why: impl std::fmt::Display) -> String {
     format!("err\t{at}\t{why}")
 }
 
@@ -93,6 +105,9 @@ impl Session {
                 Err(e) => out.push(e),
             },
             "flip" => out.push(flip(arg(1), host)),
+            "step" => out.push(step(arg(1), arg(2), host)),
+            "set" => out.push(set(arg(1), arg(2), host)),
+            "act" => out.push(act(arg(1), host)),
             "watch" | "unwatch" => out.push(self.watch(fields[0] == "watch", arg(1))),
             "rows" => rows(arg(1), host, out),
             "" => out.push(err(1, format!("empty line; verbs: {}", VERBS.join(", ")))),
@@ -103,10 +118,30 @@ impl Session {
         }
     }
 
-    /// The watched streams' lines for this frame into `out`.
-    pub fn frame(&mut self, glance: &Glance, out: &mut Vec<String>) {
-        if self.glance {
-            out.push(glance.line());
+    /// The watched streams' lines for this frame into `out`: the frame's `glance` (none on a
+    /// frame with no figures), and `notice TEXT` when the window's notice changed since the
+    /// last frame (`notice` its text and when it was set).
+    pub fn frame(
+        &mut self,
+        glance: Option<&Glance>,
+        notice: Option<(&str, f64)>,
+        out: &mut Vec<String>,
+    ) {
+        if self.glance
+            && let Some(g) = glance
+        {
+            out.push(g.line());
+        }
+        if let Some((text, at)) = notice
+            && self
+                .seen
+                .as_ref()
+                .is_none_or(|(t, a)| *a != at || t != text)
+        {
+            self.seen = Some((text.to_owned(), at));
+            if self.notices {
+                out.push(format!("notice\t{}", field(text)));
+            }
         }
     }
 
@@ -116,6 +151,10 @@ impl Session {
             Some("glance") => {
                 self.glance = on;
                 format!("ok\t{verb}\tglance")
+            }
+            Some("notices") => {
+                self.notices = on;
+                format!("ok\t{verb}\tnotices")
             }
             Some(s) => err(
                 2,
@@ -143,44 +182,6 @@ fn hello(version: Option<&str>) -> String {
         ),
         None => err(2, format!("hello needs a version; {speaks}")),
     }
-}
-
-/// The entry labelled `label`, or the error line naming the nearest.
-fn entry_at(label: Option<&str>) -> Result<crate::hud::menu::Entry, String> {
-    let Some(label) = label else {
-        return Err(err(2, "needs an entry's label"));
-    };
-    find(label).ok_or_else(|| {
-        err(
-            2,
-            format!(
-                "no entry \"{label}\"; nearest: {}",
-                nearest(label).join(", ")
-            ),
-        )
-    })
-}
-
-/// `flip LABEL`: the menu's `Enter` on a switch or a cycle.
-fn flip(label: Option<&str>, host: &mut dyn Host) -> String {
-    let e = match entry_at(label) {
-        Ok(e) => e,
-        Err(line) => return line,
-    };
-    let EntryKind::Toggle(t) = e.kind else {
-        return err(1, format!("{}, not flip", kind(&e)));
-    };
-    if t.number.is_some() {
-        return err(1, "number, not flip");
-    }
-    if let Err(why) = e.available(host.modes(), &host.view()) {
-        return err(2, format!("{}: {why}", e.label));
-    }
-    host.activate(Activated::Toggle(t));
-    let words = e.words(host.modes(), &host.view());
-    let reply = format!("ok\t{}\t{}", e.label, field(&words));
-    host.show(words);
-    reply
 }
 
 /// `rows PAGE`: the page's rows as the window draws them, `row PAGE N COLOUR TEXT`, then

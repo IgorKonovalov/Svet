@@ -12,7 +12,8 @@ pub struct Tree {
 
 impl Tree {
     /// Takes one line: an `entry` row joins the answer being read, `end` makes it the tree,
-    /// and an `ok LABEL WORDS` or a `value LABEL WORDS` sets that entry's words.
+    /// and an `ok LABEL WORDS ...` (a flip's, a step's or a set's) or a `value LABEL WORDS`
+    /// sets that entry's words.
     pub fn take(&mut self, line: &Line) {
         match line {
             Line::Entry(e) => self.reading.push(e.clone()),
@@ -20,7 +21,7 @@ impl Tree {
                 self.entries = std::mem::take(&mut self.reading);
             }
             Line::Value { label, words } => self.set_words(label, words),
-            Line::Ok(f) if f.len() == 2 => self.set_words(&f[0], &f[1]),
+            Line::Ok(f) if f.len() >= 2 => self.set_words(&f[0], &f[1]),
             _ => {}
         }
     }

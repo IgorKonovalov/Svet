@@ -117,7 +117,10 @@ setup, what its tracks are, and how to find a slow frame.
 `apps/inspector` is a second window beside the fly-through (ADR-0093): an eframe app on its
 glow backend, so it shares no `wgpu` with the engine, talking to a run started with
 `--inspect [ADDR]` (`--inspector` starts both). It names no entry of its own: it draws what the
-run's `tree` gives it.
+run's `tree` gives it, a panel per menu group in a side bar (a switch as a checkbox, a cycle as
+a button showing its words, a number as `-`, a slider within its range and `+`, an action as a
+button, an unavailable entry greyed with its reason on hover) and a search box with the menu
+palette's rule (every word a case-insensitive substring of the label, the words or the group).
 
 ```sh
 cargo run -p flythrough -- --inspector          # the run and the window, 127.0.0.1:8586
@@ -134,7 +137,11 @@ reply's first field is its verb, and an error names the 1-based field it is at
 | `tree` | `entry\tGROUP\tLABEL\tKIND\tWORDS\tKEYS\tRANGE\tNEEDS` per menu entry (`KIND` is `flip`, `number` or `action`; `-` for an empty field), then `end` |
 | `get\tLABEL` | `value\tLABEL\tWORDS` |
 | `flip\tLABEL` | the menu's `Enter` on a switch or a cycle: `ok\tLABEL\tWORDS` with the new words |
+| `step\tLABEL\t+1` / `-1` | an arrow on a number: `ok\tLABEL\tWORDS\tRANGE`, then `held` when the step met the range's end |
+| `set\tLABEL\tWORDS` | the entry flipped or stepped until it reads `WORDS` (its words, its value without the label, or its mode); else back where it was and `err\t3` naming the cycle's states or the range |
+| `act\tLABEL` | the menu's `Enter` on an action: `ok\tLABEL` (and its words, for an action with a mode) |
 | `watch\tglance` / `unwatch\tglance` | `ok\twatch\tglance`, then each frame `glance\tFRAME\tMAIN\tBAKE\tGPU\tFPS` in ms (`-` for a figure the frame did not have) |
+| `watch\tnotices` / `unwatch\tnotices` | `ok\twatch\tnotices`, then `notice\tTEXT` each time the window's notice row changes |
 | `rows\tnotice` | the window's notice row as `row\tnotice\t1\tCOLOUR\tTEXT`, then `end` |
 
 An agent drives the same port with `nc`:

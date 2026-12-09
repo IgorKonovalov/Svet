@@ -701,8 +701,8 @@ stays a capacity figure), and the Data shapes' `rows	memory` line reads as below
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the walking skeleton | dev | done; readings in [logs/0118.md](logs/0118.md) | committed with this row |
-| 2: the menu's pages as panels | dev | not started | |
+| 1: the walking skeleton | dev | done; readings in [logs/0118.md](logs/0118.md) | c7dddb9a |
+| 2: the menu's pages as panels | dev | done | committed with this row |
 | 3: the readings pages, the log, the place | dev | not started | |
 | 4: the window's default | dev | not started | |
 | 5: the tester's stance | dev | not started | |
@@ -735,6 +735,13 @@ each. Empty is fine.)_
   across it); about 41 s on lavapipe, born `#[ignore = "soak"]`. Commit: Phase 1's.
 - Phase 1: `rows` answers the `notice` page alone (Phase 3 adds the others); `tree` carries the
   number's range from the start. Commit: Phase 1's.
+- Phase 2: the verbs `step`, `set` and `act` live in a new `inspect/verbs.rs` beside
+  `session.rs`; the inspector's source scan leaves out the reply words (`session::REPLIES`),
+  `notice` being a page and a reply. Commit: Phase 2's.
+- Phase 2: `act_takes_a_dump_under_the_feature` is a unit test in `inspect/tests.rs` (it needs
+  a run, crate-private) and `.github/workflows/ci.yml`'s `profiler` test line takes
+  `test(/^inspect::tests::/)` beside `binary(profiler)`; an action that sets its own notice
+  keeps it over the label. Commit: Phase 2's.
 - Drift: Plan 0073 is approved, not built: no field table joins `tree` (Phase 2's "when it has
   merged" clause stays open).
 - Phase 1, by hand on the RTX (the inspector's window shows live glance numbers, a click on

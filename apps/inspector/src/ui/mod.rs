@@ -1,7 +1,11 @@
-//! The window: the connection's state and the glance figures at the top, the tree's entries
-//! below, a button per entry the run can flip. Everything it names comes from the lines.
+//! The window: the connection's state and the glance figures at the top, a side bar of the
+//! tree's groups with a search box, and the open group's panel (or, while the search holds a
+//! word, every group's matches). Everything it names comes from the lines.
 
-use crate::client::{Client, GlanceRow, Kind, Line, VERSION};
+pub mod search;
+pub mod settings;
+
+use crate::client::{Client, GlanceRow, Line, VERSION};
 use crate::tree::Tree;
 use std::time::Duration;
 
@@ -19,6 +23,9 @@ pub struct App {
     /// When the tree was last asked for, on egui's clock (s).
     asked: Option<f64>,
     last_err: Option<String>,
+    /// The group the side bar picked; the first while none is.
+    group: Option<String>,
+    search: String,
 }
 
 impl App {
@@ -32,6 +39,8 @@ impl App {
             tree: Tree::default(),
             asked: None,
             last_err: None,
+            group: None,
+            search: String::new(),
         };
         app.connect(ctx);
         app
@@ -44,12 +53,14 @@ impl App {
                 let version = VERSION.to_string();
                 let sent = c
                     .send(&["hello", &version])
-                    .and_then(|()| c.send(&["watch", "glance"]));
+                    .and_then(|()| c.send(&["watch", "glance"]))
+                    .and_then(|()| c.send(&["watch", "notices"]));
                 self.status = match sent {
                     Ok(()) => format!("connected to {}", self.url),
                     Err(e) => format!("{}: {e}", self.url),
                 };
                 self.client = Some(c);
+                self.asked = None;
             }
             Err(e) => {
                 self.status = format!("no fly-through at {} ({e})", self.url);
@@ -63,10 +74,12 @@ impl App {
             return;
         };
         let mut closed = false;
+        let mut changed = false;
         for line in c.poll() {
             match &line {
                 Line::Glance(g) => self.glance = Some(*g),
                 Line::Err { field, why } => self.last_err = Some(format!("field {field}: {why}")),
+                Line::Notice(_) => changed = true,
                 Line::Closed => closed = true,
                 _ => {}
             }
@@ -77,9 +90,11 @@ impl App {
             self.client = None;
             return;
         }
-        if self
-            .asked
-            .is_none_or(|t| now_s - t >= TREE_EVERY.as_secs_f64())
+        // A notice means a value moved in the run: the tree is asked again at once.
+        if changed
+            || self
+                .asked
+                .is_none_or(|t| now_s - t >= TREE_EVERY.as_secs_f64())
         {
             self.asked = Some(now_s);
             if c.send(&["tree"]).is_err() {
@@ -112,32 +127,50 @@ impl App {
         }
     }
 
-    fn entries(&mut self, ui: &mut egui::Ui) {
-        let mut flip = None;
+    fn side(&mut self, ui: &mut egui::Ui) {
+        ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("search"));
+        ui.separator();
+        let mut seen: Vec<&str> = Vec::new();
+        for e in &self.tree.entries {
+            if !seen.contains(&e.group.as_str()) {
+                seen.push(&e.group);
+            }
+        }
+        let open = self
+            .group
+            .clone()
+            .or_else(|| seen.first().map(|g| (*g).to_owned()));
+        for g in seen {
+            if ui.selectable_label(open.as_deref() == Some(g), g).clicked() {
+                self.group = Some(g.to_owned());
+                self.search.clear();
+            }
+        }
+    }
+
+    fn panels(&mut self, ui: &mut egui::Ui) {
+        let mut send = Vec::new();
+        let panels = settings::panels(&self.tree.entries, &self.search);
+        let searching = !self.search.trim().is_empty();
+        let open = self
+            .group
+            .clone()
+            .or_else(|| panels.first().map(|p| p.group.to_owned()));
         egui::ScrollArea::vertical().show(ui, |ui| {
-            for e in &self.tree.entries {
-                ui.horizontal(|ui| {
-                    let on = e.needs.is_none();
-                    let r = match e.kind {
-                        Kind::Flip => ui.add_enabled(on, egui::Button::new(&e.words)),
-                        Kind::Number | Kind::Action => {
-                            ui.add_enabled(false, egui::Label::new(&e.words))
-                        }
-                    };
-                    if r.clicked() {
-                        flip = Some(e.label.clone());
-                    }
-                    if let Some(n) = &e.needs {
-                        r.on_disabled_hover_text(n);
-                    }
-                    if !e.keys.is_empty() {
-                        ui.weak(&e.keys);
-                    }
-                });
+            for p in &panels {
+                if searching {
+                    ui.heading(p.group);
+                } else if open.as_deref() != Some(p.group) {
+                    continue;
+                }
+                settings::draw(ui, p, &mut send);
             }
         });
-        if let (Some(label), Some(c)) = (flip, self.client.as_mut()) {
-            let _ = c.send(&["flip", &label]);
+        if let Some(c) = self.client.as_mut() {
+            for line in send {
+                let fields: Vec<&str> = line.iter().map(String::as_str).collect();
+                let _ = c.send(&fields);
+            }
         }
     }
 }
@@ -146,11 +179,9 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let now_s = ui.input(|i| i.time);
         self.read(now_s);
-        egui::CentralPanel::default().show(ui, |ui| {
-            self.header(ui);
-            ui.separator();
-            self.entries(ui);
-        });
+        egui::Panel::top("glance").show(ui, |ui| self.header(ui));
+        egui::Panel::left("groups").show(ui, |ui| self.side(ui));
+        egui::CentralPanel::default().show(ui, |ui| self.panels(ui));
         // The tree's refresh and the glance arrive as lines, which wake the window; this keeps
         // the once-a-second `tree` asked while nothing else arrives.
         ui.ctx().request_repaint_after(TREE_EVERY);

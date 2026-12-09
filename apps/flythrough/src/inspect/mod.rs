@@ -1,15 +1,20 @@
 //! The inspector's protocol (ADR-0093): `--inspect [ADDR]` opens a loopback port whose clients
-//! speak tab-separated lines whose words are the key table's (`tree`, `get`, `flip`, `watch`,
-//! `rows`), and `--inspector` also starts the `inspector` app beside the fly-through. A client
+//! speak tab-separated lines whose words are the key table's (`tree`, `get`, `flip`, `step`,
+//! `set`, `act`, `watch`, `rows`), and `--inspector` also starts the `inspector` app beside the fly-through. A client
 //! line is the menu's own move on an entry, taken in the frame that drains it
 //! ([`Run::inspect_step`], at the frame's input step), so a `flip` is the menu's `Enter`.
 //!
-//! [`session`] answers one line at a time over a [`Host`] with no thread; [`server`] holds the
-//! socket's threads; [`tree`] writes the rows over `hud::menu::entries`.
+//! [`session`] answers one line at a time over a [`Host`] with no thread; `verbs` moves an
+//! entry as the menu would; [`server`] holds the socket's threads; [`tree`] writes the rows
+//! over `hud::menu::entries`.
 
 pub mod server;
 pub mod session;
 pub mod tree;
+mod verbs;
+
+#[cfg(all(test, feature = "profiler"))]
+mod tests;
 
 pub use server::Server;
 pub use session::{Glance, Host, Session, Sink};
@@ -58,8 +63,8 @@ pub(crate) fn sections() -> Vec<Section<Parsing>> {
                 &["--inspect"],
                 "ADDR",
                 "open a loopback port for the inspector and agents: tab-separated lines (tree, \
-                 get, flip, watch glance, rows notice); port 0 takes a free one and prints it \
-                 [127.0.0.1:8586]",
+                 get, flip, step, set, act, watch glance|notices, rows notice); port 0 takes a \
+                 free one and prints it [127.0.0.1:8586]",
                 |p: &mut Parsing, v| {
                     p.args.inspect.addr = Some(match v {
                         Some(v) => parse_addr(v.text).map_err(|e| format!("{}: {e}", v.flag))?,
@@ -130,11 +135,7 @@ impl Run {
         profiling::scope!("inspector serve");
         server.serve(self);
         // The first frame's delta spans startup, not a frame: no figures to send.
-        if self.frame == 0 {
-            self.inspect = Some(server);
-            return;
-        }
-        let glance = Glance {
+        let glance = (self.frame > 0).then(|| Glance {
             frame_ms: dt * 1e3,
             main_ms: self.hud.cpu_ms,
             bake_ms: self
@@ -142,8 +143,9 @@ impl Run {
                 .bake_thread()
                 .then_some(self.queue.line_step_p50 as f32),
             gpu_ms: self.hud.march_ms,
-        };
-        server.frame(&glance);
+        });
+        let notice = self.notice.as_ref().map(|(t, at)| (t.as_str(), *at));
+        server.frame(glance.as_ref(), notice);
         self.inspect = Some(server);
     }
 }
