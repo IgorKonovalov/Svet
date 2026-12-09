@@ -451,13 +451,13 @@ function ownArgs(run) {
 }
 
 /**
- * The program and arguments that spawn `program`: on Windows a file there with no `.exe` (a shell
- * script, as the runner's stand-in binaries are) goes through `bash`, the shell the runner itself
- * needs; a path with no file is left to the spawn, which finds `program.exe` beside it.
+ * The program and arguments that spawn `program`: on Windows a program with no `.exe` or `.com`
+ * goes through `bash`, the shell the runner itself needs. The runner's `$BIN` reaches here as bash
+ * wrote it, an MSYS path (`/d/a/...`) Node cannot resolve, and bash runs both a shell script
+ * stand-in there and a real binary named without its `.exe`.
  */
 export function spawnable(program, args, platform = process.platform) {
-  const script =
-    platform === "win32" && !/\.(exe|com)$/i.test(program) && fs.statSync(program, { throwIfNoEntry: false })?.isFile();
+  const script = platform === "win32" && !/\.(exe|com)$/i.test(program);
   return script ? ["bash", [program, ...args]] : [program, args];
 }
 

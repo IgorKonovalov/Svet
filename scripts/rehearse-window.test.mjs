@@ -352,7 +352,8 @@ test("on Windows a stand-in binary with no .exe spawns through bash; elsewhere i
   assert.deepEqual(spawnable(script, ["--keys"], "win32"), ["bash", [script, "--keys"]]);
   assert.deepEqual(spawnable(script, ["--keys"], "linux"), [script, ["--keys"]]);
   assert.deepEqual(spawnable("target/x/flythrough.exe", ["--keys"], "win32"), ["target/x/flythrough.exe", ["--keys"]]);
-  assert.deepEqual(spawnable(path.join(here, "no-such-bin"), [], "win32"), [path.join(here, "no-such-bin"), []]);
+  const msys = "/d/a/Svet/Svet/scripts/fixtures/runner-keys/flythrough";
+  assert.deepEqual(spawnable(msys, ["--keys"], "win32"), ["bash", [msys, "--keys"]]);
 });
 
 test("the runner-keys fixture bites: exit 1 and exactly runs 3 to 6 loud", () => {
