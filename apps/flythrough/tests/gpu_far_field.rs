@@ -2236,8 +2236,9 @@ fn centre_ground(v: &svet_render::View, px: [u32; 2]) -> Option<([f32; 3], f32, 
 /// frames every clip pixel of the ground whose centre ray meets the ground ([`centre_ground`])
 /// at x in [1900, 2700) and |y| under 400 holds the key visibility the CPU blends from the
 /// term's texels read back ([`blended_ground_key`]) at that point, a lighting pixel's width
-/// there being its edge across the centre ray (the ray's `t` times the view's width over its
-/// pixels), within 2/255; each such pixel's key slot and normal code are bit-equal in all 16
+/// there being its length along the ground (its edge across the centre ray, the ray's `t`
+/// times the view's width over its pixels, over the ray's `|d.z|` held at 0.125 or more,
+/// `sun_term.wgsl`'s `term_footprint`), within 2/255; each such pixel's key slot and normal code are bit-equal in all 16
 /// frames; and in each frame at least 100 of them lie strictly between 0.1 and 0.9.
 #[test]
 fn the_term_read_is_the_blend_of_its_cells() {
@@ -2279,7 +2280,7 @@ fn the_term_read_is_the_blend_of_its_cells() {
         let mut seen = std::collections::HashSet::new();
         for (i, x) in px.iter().enumerate() {
             let c = [(i % size[0] as usize) as u32, (i / size[0] as usize) as u32];
-            let Some((q, t, _)) = centre_ground(&view, c) else {
+            let Some((q, t, dc)) = centre_ground(&view, c) else {
                 continue;
             };
             let on = x.found
@@ -2293,8 +2294,14 @@ fn the_term_read_is_the_blend_of_its_cells() {
             }
             picked += 1;
             seen.insert(i);
-            let want = blended_ground_key(&rig, &bytes, q, x.level as u8, t * per_t)
-                .expect("every tap's cell computed");
+            let want = blended_ground_key(
+                &rig,
+                &bytes,
+                q,
+                x.level as u8,
+                t * per_t / dc[2].abs().max(0.125),
+            )
+            .expect("every tap's cell computed");
             let got = key_slot(x.slot).expect("a key slot");
             let d = (got - want).abs();
             worst = worst.max(d);
