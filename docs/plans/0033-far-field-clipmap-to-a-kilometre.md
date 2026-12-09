@@ -12,9 +12,8 @@
 > 0083, 0090.
 > **Source:** the owner's outdoor answers (2026-10-22: view range about 1 km with the far-field clipmap; the forest as
 > the scene); his priority of 2026-11-03 (a stable image, no flicker or aliasing); the review of 2026-11-10.
-> **Runs:** brief 7g (7f's weights back, far pairs filtered by position, the hit pass's cut, window 0033j) on 7f's tip, on
-> brief 0's static skeleton. Then the shortened path (answer 16), for the raster only: 4a (with 1b's bars), 4b (with the
-> fly-through's switches), 8 (one batch of readings), the window (9), 10. Plan 0035's brief 5a runs before them.
+> **Runs:** brief 7g done (answer 21). Then the shortened path (answer 16), for the raster only: 4a (with 1b's bars)
+> and 4b (with the fly-through's switches) in one run, the window (9), then 8 (one batch of readings), 10. Plan 0035's brief 5a runs before them.
 > **Paths:** the names below are the tree's as read on 2026-11-26 (main `69d5ce97`) with Plan 0125's renames
 > (`LodSettings`, `GpuWorldConfig`, `MirrorWindow`). `dev` re-reads them at each brief's start and the tree wins. Plan
 > 0081, named by the re-reads for a hit bit and a binding, was dropped on 2026-12-03: no brief waits for it.
@@ -355,7 +354,7 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
 ### Phase 8: The fly-through's switches and HUD rows (in brief 4b), one batch of readings (brief 8)
 - **Owner skill:** dev
 - **What:** the far field's settings, flags, menu entries, banner words and HUD rows, built in brief 4b and cut to
-  what Phase 9 flies; then brief 8, one batch at the tip on both adapters, aerial perspective on at its defaults.
+  what Phase 9 flies; brief 8 after the window (orchestrator, 2026-12-09), one batch at the tip on both adapters, aerial perspective on at its defaults.
 - **Settings** (ADR-0055): `BuildSettings` gains `far_field: FarFieldSettings { levels: u8, r_clip: i32, hysteresis:
   i32, rule: MipRule }` (every field `Rebuild`) and `RenderSettings` gains `far_field.band: bool` and
   `far_field.normals: ClipNormals` (`Settle`), each a `FIELDS` row with a `with_test_value` arm and a `PROFILE_PICKS`
@@ -726,6 +725,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-09 | architect, taken on the recommendation, orchestrator, 2026-12-09 (bar 4's question open, the log) | 7 (brief 7g, new; 7f cut to what stands) | Bars 2, 4 and 6 and the hit pass missed again. Read in the code: the lighting grid holds one jittered record of each 2 x 2 and both filters hand its light on by `(n . n')^32` and `^128` and a plane distance in voxels, so a prefiltered far read is re-picked a pixel. Brief 7g: (i)'s weights reverted (the fallback fixed their tests), far pairs weigh by position in footprints, the hit pass split and cut; the far key at full resolution goes to the backlog's prefiltering plan. No bar loosened. |
 | 2026-12-09 | owner, answer 20 | 7 (7g's done-when 5), 10 | Bar 4 is a logged reading judged in the window, not a gate (the owner saw almost no near against far difference in 0033i). |
 | 2026-12-09 | owner, answer 21 | 7 (brief 7g), 10 | 7g's (ii) dropped; bars 2 and 6 and the far key at full resolution go to Plan 0136 (full-resolution lighting); no 7g window. |
+| 2026-12-09 | orchestrator, taken (the owner: the window sooner) | 4, 8, 9 | 4a and 4b run in one agent; brief 8's batch moves after Phase 9 (the window needs Phase 7's tables, not 8's). No bar or scope changed. |
 
 ## Implementation log
 
