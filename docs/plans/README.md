@@ -38,7 +38,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | M10. Look track after 0115 P3-5; both arms (Q2 a). |
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). P2 after 0133 P6. |
 | [0133](0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md) | The removals: the light history, the field look, unread GPU work, the bake slice, exposure limits | approved 12-04 | ADR-0109 (proposed). Before 0131 P2; P7 after the exposure chore. |
-| [0136](0136-full-resolution-lighting-and-the-filter-cut.md) | Full-resolution lighting and the filter cut | draft | ADR-0113 (proposed). Stacked on 0033 (takes its bars 2 and 6, answer 21); merges after it. Phase 1 is a reading; awaits the owner's approval. |
+| [0136](0136-full-resolution-lighting-and-the-filter-cut.md) | Full-resolution lighting and the filter cut | approved 12-09 | ADR-0113 (proposed). Stacked on 0033 (takes its bars 2 and 6, answer 21); merges after it. Phase 1 (a reading) runs now; Phases 2 on after 0033's 7g. |
 <!-- roster:end -->
 
 ## Sequence

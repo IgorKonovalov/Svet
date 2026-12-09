@@ -1,6 +1,6 @@
 # 0136: Full-resolution lighting and the filter cut
 
-> **Status:** draft (2026-12-09)
+> **Status:** approved (2026-12-09)
 > **Created:** 2026-12-09
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), on the look track; the light path of every scene
 > **Related ADRs:** ADR-0113 (proposed with this plan); ADR-0018, 0043, 0055, 0079, 0112
@@ -103,8 +103,8 @@ phase, image bars and goldens are Phase 5's. Answer 19 carries over: the window 
 
 ### Phase 2: Full resolution by default, far records around the filter
 - **Owner skill:** dev
-- **What:** Every profile's lighting is full; Floor's, Portable's and Rich's render scale as owner question 1
-  settles on Phase 1's cost. In `atrous.wgsl` a far record writes its input in `variance` and each iteration and
+- **What:** Every profile's lighting is full; Floor, Portable and Rich move to FSR 2's ratio 2 where Phase 1 read a
+  miss of their lines at 1.5 (answer 1a). In `atrous.wgsl` a far record writes its input in `variance` and each iteration and
   weighs 0 as a tap. The half tier stays as the window's before arm, its mode on screen (`lighting half`).
 - **Files touched:** `crates/svet-render/src/settings.rs`, `frame/settings.rs`, `shaders/atrous.wgsl`,
   `sun_term.wgsl` (`light_px_voxels`); `apps/flythrough/tests/gpu_far_field.rs`, the golden tests' moved hashes.
@@ -131,7 +131,7 @@ phase, image bars and goldens are Phase 5's. Answer 19 carries over: the window 
   2. **Rest** (0033's bar 6; run1, High, 2000 x 1098): the far's changed share at most 1.25 times the same run's
      near share; near, band and far each at most 0.5 times the base binary's (a guess: R's best arm read 0.18,
      0.35 and 0.26). The band and near halves are the middle-distance target.
-  3. **Motion** (0033's bar 6, restated; run1 pan, run2r walk): the far's out-of-range share at most 1.25 times
+  3. **Motion** (0033's bar 6, restated, answer 1b; run1 pan, run2r walk): the far's out-of-range share at most 1.25 times
      the same run's near's, and each class's at most the base binary's. The plain changed share is logged.
   4. A miss: the tables, one stop for the architect. All pass: the rehearsal sheet has no loud line; the window
      is not opened.
@@ -219,17 +219,16 @@ No new type, buffer or format. The lighting targets are sized as the hit buffer;
 - **Net lines, a guess:** minus 400 to 700 (WGSL about minus 100, Rust and tests the rest; Phase 1's count adds
   about 60 behind the `far-read` feature). The close reads `scripts/loc.mjs`.
 
-**Knob growth:** none added. Net minus one settings row and minus one fly-through flag; no `Lighting` field.
+**Knob growth:** none added. Net minus one settings row and minus one fly-through flag; no `Lighting` field. The
+approval raises no cap in `scripts/budgets.json`; Phase 5 lowers none (a close's call).
 
-## Owner questions
+## Owner answers
 
-1. **Floor's resolution, if full lighting at FSR 2's ratio 1.5 misses its lines in Phase 1.** Recommended: full
-   lighting with Floor at ratio 2, judged against today's Floor in the window. Or: Floor keeps half as a stated
-   exception (the upsample stays in the tree). Or: the two-grid fallback, a larger plan.
-2. **The motion bars.** Recommended: on the pan and the walk count the out-of-range share (flicker), with the
-   plain changed share logged. Or: keep answer 19's plain share (the sharper picture then reads as worse).
-3. **The order.** Recommended: Phase 1 starts now beside 0033's 7g (iii) (it writes one rig file); Phases 2 on
-   wait for 7g to land on `plan-0033`. Or: wait for 0033's close.
+1. **2026-12-09 (owner, relayed by the orchestrator; the recommended option of each question).** The plan is
+   approved. (a) Floor: if full lighting at FSR 2's ratio 1.5 misses its lines in Phase 1, Floor runs full
+   lighting at ratio 2, judged against today's Floor in the window; half is not kept as an exception. (b) The
+   motion bars count the out-of-range share; the plain changed share is logged. (c) Phase 1 starts now, beside
+   Plan 0033's brief 7g (iii); Phases 2 on wait for 7g to land on `plan-0033`.
 
 ## Amendments
 
