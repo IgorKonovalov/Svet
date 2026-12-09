@@ -153,7 +153,8 @@ fn layer_gradient(layer: u32, q: vec3<i32>, fallback: vec3<f32>) -> vec3<f32> {
 // STORE_UP_SCAN under the map cell's top with air above it); each wall class its drop to that
 // side's neighbour's top in layer cells, and the mean normal of the surface cells (opaque, with
 // air across the side) of the side's two layer columns at up to STORE_WALL_SAMPLES heights
-// spread evenly down the drop, alternating the columns.
+// spread evenly down the drop, alternating the columns; the up mean where none is (a riser
+// between the map cell's own columns, not on its side).
 fn store_geometry(layer: u32, c: vec2<i32>, own: f32) -> Store {
     var s = store_none();
     s.found = true;
@@ -198,7 +199,7 @@ fn store_geometry(layer: u32, c: vec2<i32>, own: f32) -> Store {
             }
         }
         s.area = vec4_set(s.area, u32(k), f32(h));
-        s.walls[k] = select(face, sum / max(cnt, 1.0), cnt > 0.0);
+        s.walls[k] = select(s.up, sum / max(cnt, 1.0), cnt > 0.0);
     }
     return s;
 }

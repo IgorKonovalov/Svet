@@ -276,11 +276,32 @@ struct LitRead {
     found: bool,
 };
 
+// The weight of class `k` of tap `t` of `layer` at a hit at height `z` under a footprint `fp`
+// voxels: its area inside the footprint's height `[z - r, z + r]`, `r` half the larger of the
+// footprint and a layer cell. A wall by the overlap of its extent `[top - h, top]` (a saturated
+// area reaches down without bound) with that span, 2 a layer cell; the up class 4 where its top
+// lies in the span, falling to 0 a layer cell past it. The mips over level 3 hold no top: their
+// classes weigh by their whole area.
+fn store_weight(t: SunTap, k: u32, z: f32, fp: f32, layer: u32) -> f32 {
+    if (layer > 3u) {
+        return select(2.0 * t.s.area[max(k, 1u) - 1u], 4.0, k == 0u);
+    }
+    let r = 0.5 * max(fp, t.cell);
+    if (k == 0u) {
+        return 4.0 * clamp(1.0 - (abs(t.top - z) - r) / t.cell, 0.0, 1.0);
+    }
+    let a = t.s.area[k - 1u];
+    let lo = select(t.top - a * t.cell, -3.0e38, a >= STORE_AREA_MAX);
+    let over = max(min(t.top, z + r) - max(lo, z - r), 0.0);
+    return 2.0 * over / t.cell;
+}
+
 // One layer's bilinear read at a hit at `p` with face normal `nf` seen along `d`, the sun
 // toward `l`, a footprint `fp` voxels, the record's face `face` voxels on an edge. Per tap the
-// five classes' lit values and weights (area times the view's cosine) are summed, then one
-// divide; mixed toward the record's own face's class by `clamp(log2(face / fp), 0, 1)`. A tap
-// over no top or not computed weighs nothing; `found` false where none weighs.
+// five classes' lit values and weights (`store_weight` times the view's cosine) are summed,
+// then one divide; mixed toward the record's own face's class by the face's projected short
+// edge over the footprint, `clamp(log2(face |nf . v| / fp), 0, 1)`. A tap over no top or not
+// computed weighs nothing; `found` false where none weighs.
 fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, face: f32, layer: u32) -> LitRead {
     let e = f32(COLUMN_CELL << layer);
     let x = (p - nf * (0.5 * f32(1u << min(layer, 3u)))).xy / e;
@@ -314,7 +335,7 @@ fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, f
                 a = 2.0 * t.s.area[k - 1u];
             }
             let lit = store_frac(t, k, p.z, fp) * max(dot(m, l), 0.0);
-            let g = w * a * max(dot(axis, v), 0.0);
+            let g = w * store_weight(t, k, p.z, fp, layer) * max(dot(axis, v), 0.0);
             sg += g;
             sl += g * lit;
             sn += g * m;
@@ -334,7 +355,7 @@ fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, f
     if (!found) {
         return LitRead(max(dot(nf, l), 0.0), nf, false);
     }
-    let s = select(clamp(log2(face / max(fp, 1.0e-3)), 0.0, 1.0), 0.0, og <= 0.0);
+    let s = select(clamp(log2(face * abs(dot(nf, v)) / max(fp, 1.0e-3)), 0.0, 1.0), 0.0, og <= 0.0);
     let lit_v = select(0.0, sl / sg, sg > 0.0);
     let lit_o = select(0.0, ol / og, og > 0.0);
     let nv = select(nf, normalize(sn), dot(sn, sn) > 1.0e-12);

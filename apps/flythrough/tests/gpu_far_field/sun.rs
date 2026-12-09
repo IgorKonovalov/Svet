@@ -1187,11 +1187,7 @@ fn step_geometry(layer: u8, c: [i32; 2]) -> StoreGeo {
             }
         }
         g.area[k] = h as f32;
-        g.walls[k] = if cnt > 0.0 {
-            sum.map(|v| v / cnt)
-        } else {
-            face
-        };
+        g.walls[k] = if cnt > 0.0 { sum.map(|v| v / cnt) } else { up };
     }
     g
 }
@@ -1432,6 +1428,192 @@ fn the_store_mips_are_means_and_a_turn_keeps_its_geometry() {
         "turn to 10 degrees: {n10} tiles, {moved} of {total} computed texels moved their fraction or line"
     );
     assert!(n10 > 0 && moved > 0, "the turn rewrote nothing");
+}
+
+/// [`Slope`] (`wall` on or off) near and over level 1 as [`pass_world`] builds it, with levels 2
+/// and 3 generated over it too, so a far record's read reaches past level 1's layer.
+fn slope_world_3(wall: bool) -> World {
+    let slope = Slope { wall };
+    let world = World::generate(
+        ChunkExtent::new([-1, -2, -1], [6, 2, 2]),
+        &slope,
+        &cave_table(),
+    );
+    for (k, lo, hi) in [
+        (1, [-1, -1, -1], [4, 1, 2]),
+        (2, [-1, -1, -1], [2, 1, 1]),
+        (3, [-1, -1, -1], [1, 1, 1]),
+    ] {
+        world.generate_clip(k, ChunkExtent::new(lo, hi), MipRule::Half, &slope, 4);
+    }
+    world
+}
+
+/// One quantisation step of the store's up mean (`STORE_UP_M`, 63 a unit): the largest
+/// component difference of two read normals, and of two lit values, that counts as equal.
+const STORE_STEP: f32 = 1.0 / 63.0;
+
+/// [`the_store_read_far_from_a_wall_is_the_open_slopes`]'s frame size: at a lighting pixel of 3 to 9 voxels over the slope before the
+/// wall the read reaches layers 2 to 4.
+const STORE_FAR_SIZE: [u32; 2] = [80, 45];
+
+/// The coarsest layer `sun_term.wgsl`'s `lit_read` reaches for a record of level `first` at
+/// `t` voxels along its ray in a frame `width` pixels wide under `camera`, the lighting at the
+/// full size and levels 1 to 3 placed: the finest layer whose map cell spans the footprint,
+/// and the next coarser where the octave's mix weighs it.
+fn read_layer(camera: &svet_render::Camera, width: u32, first: u32, t: f32) -> u32 {
+    let aspect = STORE_FAR_SIZE[0] as f32 / STORE_FAR_SIZE[1] as f32;
+    let fp = t * 2.0 * (camera.vfov * 0.5).tan() * aspect / width as f32;
+    let u = (fp / 2.0).log2();
+    let l = (u.ceil().max(first as f32) as u32).min(5);
+    if l < 5 && u - l as f32 + 1.0 > 0.0 {
+        l + 1
+    } else {
+        l
+    }
+}
+
+/// One far record of [`store_far_frame`]: its hit, its normal's two octahedral codes, its
+/// level and its key slot.
+struct StoreFarPx {
+    p: [f32; 4],
+    octa: [u16; 2],
+    level: u16,
+    slot: f32,
+}
+
+/// Four frames of [`slope_world_3`] (`wall`) from [`PASS_A`] pitched 0.2 down at
+/// [`STORE_FAR_SIZE`], the sun 45 degrees up from +x, the store drained: every pixel.
+fn store_far_frame(wall: bool) -> Option<Vec<StoreFarPx>> {
+    use svet_render::settings::LookSettings;
+    let world = slope_world_3(wall);
+    let place = Place {
+        focus: VoxelCoord(PASS_A.map(|v| v as i32)),
+        levels: 3,
+        clip_window: CLIP_WINDOW,
+        clip_records: 2048,
+        budget: 256 << 20,
+    };
+    let mut rig = rig_at(&world, true, &place, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9])?;
+    let [w, h] = STORE_FAR_SIZE;
+    rig.frame = Frame::new(&rig.device, &rig.queue, w, h);
+    rig.frame
+        .set_resolution(svet_render::settings::LightingResolution::Full);
+    rig.frame
+        .set_far_field(true, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]);
+    svet_render::debug::set_far_seam(&mut rig.frame, 0.0, 0.0);
+    rig.frame.set_look(LookSettings {
+        far_normal: LookSettings::DEFAULT_FAR_NORMAL,
+        ..LookSettings::default()
+    });
+    rig.frame.set_lighting(svet_render::settings::Lighting {
+        lamp: false,
+        exposure: svet_render::exposure::Exposure::Manual(4.0),
+        ..svet_render::settings::Lighting::default()
+    });
+    turn_sun(&mut rig, sun_from_x(45.0));
+    rig.frame.reset_history();
+    let run = rig.frame.drain_sun_terms(&rig.gpu, PASS_A);
+    println!("wall {wall}: sun term drained {run:?}");
+    let camera = store_far_camera();
+    for _ in 0..4 {
+        rig.frame
+            .render_once(&rig.gpu, &camera, &LightSettings::default());
+    }
+    let (d, q) = (&rig.device, &rig.queue);
+    let pos = svet_render::debug::read_rgba32f(d, q, svet_render::debug::hit_positions(&rig.frame));
+    let info = svet_render::debug::read_rgba16u(d, q, svet_render::debug::hit_records(&rig.frame));
+    let pair =
+        svet_render::debug::read_rgba16f(d, q, svet_render::debug::visibility_pair(&rig.frame));
+    Some(
+        pos.iter()
+            .zip(&info)
+            .zip(&pair)
+            .map(|((p, r), g)| StoreFarPx {
+                p: *p,
+                octa: [r[0], r[1]],
+                level: if r[3] & 1 != 0 { (r[3] >> 7) & 3 } else { 0 },
+                slot: g[1],
+            })
+            .collect(),
+    )
+}
+
+/// [`store_far_frame`]'s camera.
+fn store_far_camera() -> svet_render::Camera {
+    svet_render::Camera {
+        pitch: -0.2,
+        ..camera_looking_x(PASS_A)
+    }
+}
+
+/// How far hit `p` lies on xy from the [`WALL`] and its shadow on [`Slope`] under a sun 45
+/// degrees up from +x: the rectangle from the shadow's start `x0` (where the ray toward the sun
+/// clears the wall's top, `x0 / 4 + (232 - x0) = 120`) to the wall's back, over the wall's y.
+fn from_wall_and_shadow(p: [f32; 4]) -> f32 {
+    let x0 = 4.0 * (WALL.0[0] - WALL.1[2]) as f32 / 3.0;
+    let dx = (x0 - p[0]).max(p[0] - WALL.1[0] as f32).max(0.0);
+    let dy = (p[1].abs() - WALL.1[1] as f32).max(0.0);
+    dx.hypot(dy)
+}
+
+/// Plan 0033 brief 7f (i): the store's read weighs only what the footprint covers. On the walled
+/// slope with levels 1 to 3 resident, every far record on the slope outside the wall's shadow
+/// and more than one map cell of the coarsest layer its read reaches ([`read_layer`]) from the
+/// wall and its shadow holds the normal and the key slot (the lit value, each within
+/// [`STORE_STEP`]) the same pixel holds with no wall. At least 40 such records reach layer 3 or
+/// coarser.
+#[test]
+fn the_store_read_far_from_a_wall_is_the_open_slopes() {
+    let Some(walled) = store_far_frame(true) else {
+        return;
+    };
+    let open = store_far_frame(false).expect("a device");
+    let camera = store_far_camera();
+    let (mut n, mut coarse, mut worst) = (0usize, 0usize, (0.0f32, 0.0f32));
+    let mut by_layer = [0usize; 6];
+    let mut bad = Vec::new();
+    for (i, (a, b)) in walled.iter().zip(&open).enumerate() {
+        if a.level == 0 || a.p != b.p || a.level != b.level || (a.p[2] - a.p[0] / 4.0).abs() > 3.0 {
+            continue;
+        }
+        let layer = read_layer(&camera, STORE_FAR_SIZE[0], u32::from(a.level), a.p[3]);
+        let cell = (2u32 << layer) as f32;
+        if from_wall_and_shadow(a.p) <= cell {
+            continue;
+        }
+        n += 1;
+        by_layer[layer as usize] += 1;
+        coarse += usize::from(layer >= 3);
+        let (na, nb) = (
+            svet_render::test_support::octa16_normal(a.octa[0], a.octa[1]),
+            svet_render::test_support::octa16_normal(b.octa[0], b.octa[1]),
+        );
+        let dn = (0..3).map(|k| (na[k] - nb[k]).abs()).fold(0.0f32, f32::max);
+        let ds = (a.slot - b.slot).abs();
+        worst = (worst.0.max(dn), worst.1.max(ds));
+        if dn > STORE_STEP || ds > STORE_STEP {
+            bad.push((i, a.p, layer, from_wall_and_shadow(a.p), dn, a.slot, b.slot));
+        }
+    }
+    println!(
+        "{n} far records compared (by the read's coarsest layer {by_layer:?}, {coarse} at 3 or coarser); the largest normal step {}, slot step {}; {} over",
+        worst.0,
+        worst.1,
+        bad.len()
+    );
+    for x in bad.iter().take(12) {
+        println!(
+            "  px {} at {:?} layer {} ({} voxels out): normal step {}, slot {} against {}",
+            x.0, x.1, x.2, x.3, x.4, x.5, x.6
+        );
+    }
+    assert!(coarse >= 40, "{coarse} records read layer 3 or coarser");
+    assert!(
+        bad.is_empty(),
+        "{} records differ from the open slope's",
+        bad.len()
+    );
 }
 
 /// Readings, run by hand (`--run-ignored only -E 'test(=sun::reading::<name>)'`).
