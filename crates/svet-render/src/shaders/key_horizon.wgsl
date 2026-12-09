@@ -422,13 +422,16 @@ fn term_key_visibility(p: vec3<f32>, nf: vec3<f32>, first: u32) -> f32 {
     return term_vis_of(sun_term_at(term_column(p, nf, first), first), p, nf, true);
 }
 
-// `term_key_visibility` read filtered (`term_filtered`) at a hit `dist` voxels along its ray:
-// a clip hit's and the handoff's key. 0 where the sun is at or under the horizon.
-fn term_key_filtered(p: vec3<f32>, nf: vec3<f32>, first: u32, dist: f32) -> f32 {
+// `term_key_visibility` read filtered (`term_filtered`) for pixel `px`'s hit at `p`, `t` voxels
+// along its jittered ray, on a face of axis `axis` (none: below 0): read where the pixel's
+// centre ray meets the face's plane (`term_at_pixel`, the plane the nearest whole voxel); a clip
+// hit's and the handoff's key. 0 where the sun is at or under the horizon.
+fn term_key_filtered(px: vec2<u32>, p: vec3<f32>, t: f32, axis: i32, nf: vec3<f32>, first: u32) -> f32 {
     if (sky.key_dir.z <= 0.0) {
         return 0.0;
     }
-    return term_filtered(p, nf, first, dist).vis;
+    let plane = select(0.0, round(p[clamp(axis, 0, 2)]), axis >= 0);
+    return term_at_pixel(px, p, t, axis, plane, nf, first).vis;
 }
 
 // The column horizon of a cube face's hit `p` with face normal `nf` inside the near window: its

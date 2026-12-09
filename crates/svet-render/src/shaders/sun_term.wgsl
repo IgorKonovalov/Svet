@@ -213,13 +213,57 @@ fn term_bilinear(p: vec3<f32>, nf: vec3<f32>, layer: u32) -> TermRead {
     return out;
 }
 
-// The term at a hit at `p` with face normal `nf`, `dist` voxels along its ray, from layer
-// `first` (0 the near map, k level k) or coarser: bilinear (`term_bilinear`) in the finest layer
-// whose map cell spans at least one lighting pixel at the hit (`light_px_voxels`), mixed
-// linearly toward the next coarser over the octave, so the read moves with the footprint and
-// has no step between layers. A level's cells nest in the next level's.
-fn term_filtered(p: vec3<f32>, nf: vec3<f32>, first: u32, dist: f32) -> TermRead {
-    let u = log2(light_px_voxels(dist) / f32(COLUMN_CELL));
+// Where a pixel reads the term (Plan 0033 brief 7d): the point `p` where its unjittered ray
+// meets the hit's face plane, that ray's `t` there and its direction `d`.
+struct TermPoint {
+    p: vec3<f32>,
+    t: f32,
+    d: vec3<f32>,
+};
+
+// The read point of a hit at `p`, `t` voxels along pixel `px`'s jittered ray, on the face plane
+// `plane` of axis `axis`: where the pixel's centre ray (`pixel_ray_offset` with no offset) meets
+// that plane, so a still view reads one point in every frame whatever the jitter. The hit
+// itself where the axis is none, the centre ray is parallel to the plane or meets it behind the
+// eye.
+fn term_point(px: vec2<u32>, p: vec3<f32>, t: f32, axis: i32, plane: f32) -> TermPoint {
+    let r = pixel_ray_offset(px, vec2<f32>(0.0));
+    var out = TermPoint(p, t, r.d);
+    if (axis < 0 || axis > 2) {
+        return out;
+    }
+    let da = r.d[axis];
+    if (da == 0.0) {
+        return out;
+    }
+    let tc = (plane - r.o[axis]) / da;
+    if (tc <= 0.0) {
+        return out;
+    }
+    out.p = select(r.o + r.d * tc, vec3<f32>(plane), vec3<i32>(0, 1, 2) == vec3<i32>(axis));
+    out.t = tc;
+    return out;
+}
+
+// The lighting pixel's edge in voxels at read point `c` (`light_px_voxels` at its `t`).
+fn term_footprint(c: TermPoint) -> f32 {
+    return light_px_voxels(c.t);
+}
+
+// The term filtered (`term_filtered`) at pixel `px`'s read point (`term_point`) of a hit at `p`,
+// `t` along the jittered ray, on the plane `plane` of axis `axis` with face normal `nf`.
+fn term_at_pixel(px: vec2<u32>, p: vec3<f32>, t: f32, axis: i32, plane: f32, nf: vec3<f32>, first: u32) -> TermRead {
+    let c = term_point(px, p, t, axis, plane);
+    return term_filtered(c.p, nf, first, term_footprint(c));
+}
+
+// The term at a hit at `p` with face normal `nf`, a lighting pixel `foot` voxels wide there,
+// from layer `first` (0 the near map, k level k) or coarser: bilinear (`term_bilinear`) in the
+// finest layer whose map cell spans at least `foot`, mixed linearly toward the next coarser over
+// the octave, so the read moves with the footprint and has no step between layers. A level's
+// cells nest in the next level's.
+fn term_filtered(p: vec3<f32>, nf: vec3<f32>, first: u32, foot: f32) -> TermRead {
+    let u = log2(foot / f32(COLUMN_CELL));
     let top = max(far.levels, first);
     let l = min(u32(max(ceil(u), f32(first))), top);
     let w = select(clamp(u - f32(l) + 1.0, 0.0, 1.0), 0.0, l >= top);

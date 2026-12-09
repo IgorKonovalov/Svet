@@ -249,7 +249,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var info = vec4<u32>(0u);
     if (h.found) {
         let v = params.views[view_of(gid.xy)];
-        let n = window_term_normal(v, o, d, h, surface_normal(v, o, d, h));
+        let n = window_term_normal(gid.xy, v, o, d, h, surface_normal(v, o, d, h));
         let flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT);
         pos = vec4<f32>(o + d * h.t, h.t);
         info = vec4<u32>(octa16_encode(n), h.material, flags);
@@ -358,8 +358,9 @@ fn field_resume(@builtin(global_invocation_id) gid: vec3<u32>) {
 // normal's weight `w` is over 0 and the hit lies within one map cell under its column's top with
 // a computed cell (`sun_term_at` from the near map), the cell's normal by `w` in place of the
 // gradient's; and over the handoff's band (`term_handoff`) toward level 1's filtered normal
-// (`term_filtered`). Elsewhere `n`, the walk's (`surface_normal`).
-fn window_term_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit, n: vec3<f32>) -> vec3<f32> {
+// (`term_filtered`), read where pixel `px`'s centre ray meets the face's plane (`term_at_pixel`).
+// Elsewhere `n`, the walk's (`surface_normal`).
+fn window_term_normal(px: vec2<u32>, v: View, o: vec3<f32>, d: vec3<f32>, h: Hit, n: vec3<f32>) -> vec3<f32> {
     if (h.axis < 0 || normal_mode() != NORMAL_FACE) {
         return n;
     }
@@ -375,7 +376,7 @@ fn window_term_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit, n: vec3<f32>)
     }
     let b = term_handoff(h.t);
     if (b > 0.0) {
-        out = normalize(mix(out, term_filtered(p, nf, 1u, h.t).n, b));
+        out = normalize(mix(out, term_at_pixel(px, p, h.t, h.axis, round(p[h.axis]), nf, 1u).n, b));
     }
     return out;
 }
