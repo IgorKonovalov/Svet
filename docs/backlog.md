@@ -29,6 +29,16 @@ plan, Later apps. Reviews of this file: `docs/reviews/*-backlog-review.md` (the 
 
 ## Next up
 
+### Rework the fly-through's interface completely, first after the open plans (owner, 2026-12-09)
+
+"I don't like our interface at all. First thing after these plans finish we should rework it
+completely." Said in Plan 0084's window (staged structures), after the owner could not find how to
+place a structure without a mouse wheel and the menu, the belt and the HUD rows got in the way.
+When 0033, 0084 and 0118 have merged, this is the next plan: an architect interviews the owner on
+what the window should be (menu, placement, the HUD, keys on a trackpad-only laptop), reads 0118's
+inspector and default screen as the starting point, and drafts one plan that replaces rather than
+adds.
+
 ### A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
 
 "It feels that there is a lot more to cut. We need to keep engine and development lean." When
