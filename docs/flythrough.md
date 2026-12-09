@@ -23,12 +23,12 @@ off the profile's value and `shadow walk: coarse` back on it, any other its word
 0.6 m`). The glance row's right end carries a badge, `2 off profile`, while settings are off
 the profile (the profile row's `+2`), with `, diag` while a debug hook is on. The first 3 s
 show `profile floor, source cave  Tab menu, F1 keys`. `F2` cycles the stats pages, `off`,
-`place`, `perf`, `light`, `memory`, `off`, each under 15 rows over the glance row; the
-Readings page's `place page` to `memory page` entries pick one by name. The `perf` page ranks
-the five costliest GPU passes (re-ranked twice a second, `+N others` summing the rest) and the
-`memory` page reads each pool as used of its capacity (`mirror 480 / 3072 MB (16 %)`). The
-menu, `flythrough --inspect`'s `tree`, `--mode-text`, stdout and `run.json` keep every mode
-and every row.
+`place`, `perf`, `light`, `memory`, `off`, each under 15 rows over the glance row and a dim
+backdrop; the Readings page's `place page` to `memory page` entries pick one by name. The
+`perf` page ranks the five costliest GPU passes (re-ranked twice a second, `+N others` summing
+the rest) and the `memory` page reads each pool as used of its capacity
+(`mirror 480 / 3072 MB (16 %)`). The menu, `flythrough --inspect`'s `tree`, `--mode-text`,
+stdout and `run.json` keep every mode and every row.
 
 A window always shows the frame meter in its bottom-left corner, over the stats overlay, the
 banner and the menu alike: `62 fps  max 21.4 ms  avg 58 fps`, the frames per second over the

@@ -960,23 +960,35 @@ impl Run {
         }
     }
 
-    /// Formats this frame's rows and strip into the overlay, timing the formatting; the belt
-    /// under them in placement mode ([`Run::belt_rows`]).
+    /// Formats this frame's rows and strip into the overlay, timing the formatting, over the
+    /// page's backdrop; the belt under them in placement mode ([`Run::belt_rows`]).
     pub(crate) fn update_hud(&mut self, gpu: &Gpu) {
         let window = (!self.args.headless).then_some(gpu.size);
-        self.fill_hud(self.gfx.as_ref().map(|g| GfxSample::of(g, window)));
-        let belt = self.belt_rows(gpu.size, false);
+        let boxes = self.layout_stats(
+            self.gfx.as_ref().map(|g| GfxSample::of(g, window)),
+            gpu.size,
+        );
         let h = &mut self.hud;
         let Some(gfx) = self.gfx.as_mut() else { return };
-        match belt {
-            Some(b) => {
-                let paint = h.paint.with(std::slice::from_ref(&b));
-                gfx.hud.set_lines_painted(&h.text, &h.colors, paint)
-            }
-            None => gfx.hud.set_lines(&h.text, &h.colors),
-        }
+        gfx.hud
+            .set_lines_painted(&h.text, &h.colors, h.paint.with(&boxes));
         gfx.hud.set_samples(&h.strip, hud::CEILING_MS);
         gfx.hud.set_pick(h.pick);
+    }
+
+    /// The stats overlay's rows for a `size` window ([`Run::fill_hud`]) and its backdrops:
+    /// the page's ([`page_backdrop`]), then the belt's in placement mode, else the page's
+    /// again. Without the belt the HUD's paint holds no span or tile.
+    pub(crate) fn layout_stats(&mut self, g: Option<GfxSample>, size: [u32; 2]) -> [HudBox; 2] {
+        self.fill_hud(g);
+        let page = page_backdrop(&self.hud.text);
+        match self.belt_rows(size, false) {
+            Some(belt) => [page, belt],
+            None => {
+                self.hud.paint.clear();
+                [page; 2]
+            }
+        }
     }
 
     /// Prints the frame line over `samples`, under the field look with the smooth share of the
@@ -1124,6 +1136,20 @@ pub(crate) fn read_passes(
         bake: queue.map(|s| (s.steps, s.read_submits, s.ms)),
     });
     read.map(|(ms, _)| ms)
+}
+
+/// The backdrop under a stats page's `text` (its rows and the banner's under them): from the
+/// top-left cell, as many rows as the text and one cell wider than its widest row.
+pub(crate) fn page_backdrop(text: &str) -> HudBox {
+    let (rows, widest) = text
+        .lines()
+        .fold((0u32, 0u32), |(n, w), l| (n + 1, w.max(l.len() as u32)));
+    HudBox {
+        col: 0,
+        row: 0,
+        cols: if rows == 0 { 0 } else { widest + 1 },
+        rows,
+    }
 }
 
 #[cfg(test)]

@@ -1000,8 +1000,9 @@ fn the_badge_counts_the_edits() {
 }
 
 /// Plan 0118 Phase 4: five `F2` presses walk `off, place, perf, light, memory, off`, the
-/// window's rows under 15 on each page; `--hud` starts on `perf`; the readings entries pick
-/// a page by name (`light page`), and the same entry again turns the overlay off.
+/// window's rows under 15 on each page, over the page's backdrop; `--hud` starts on `perf`;
+/// the readings entries pick a page by name (`light page`), and the same entry again turns
+/// the overlay off.
 #[test]
 fn f2_cycles_the_pages() {
     use crate::hud::pages::Page;
@@ -1021,7 +1022,7 @@ fn f2_cycles_the_pages() {
         walked.push(run.shown_page());
         if run.hud.visible {
             run.hud.pass_ms = Some(vec![0.25; svet_render::FRAME_PASSES.len()]);
-            run.fill_hud(Some(crate::setup::GfxSample {
+            let sample = crate::setup::GfxSample {
                 mirror_bytes: 0,
                 pool_live: 0,
                 pool_free: 0,
@@ -1030,9 +1031,19 @@ fn f2_cycles_the_pages() {
                 budget_bytes: 1,
                 light_samples: 0,
                 sizes: None,
-            }));
+            };
+            let [backdrop, _] = run.layout_stats(Some(sample), [1280, 720]);
             let n = run.hud.text.lines().count();
             assert!(n < 15, "{:?}: {n} rows\n{}", run.shown_page(), run.hud.text);
+            // The page draws over its backdrop: every row, and a cell past the widest.
+            let widest = run.hud.text.lines().map(str::len).max().unwrap_or(0);
+            assert_eq!(
+                (backdrop.col, backdrop.row, backdrop.cols, backdrop.rows),
+                (0, 0, widest as u32 + 1, n as u32),
+                "{:?}\n{}",
+                run.shown_page(),
+                run.hud.text
+            );
         }
     }
     use Page::*;
