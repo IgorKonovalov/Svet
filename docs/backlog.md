@@ -49,6 +49,17 @@ the hierarchy, the project's files, and the inspector of the selected thing in c
 component sections with numeric fields). 0118's port and verbs stay as the agents'
 way in; the plan decides what draws the panels inside the one window.
 
+### Prefiltering beyond the far field: normals, coverage mips, distant crowns (owner, 2026-12-09)
+
+"Can we use the same idea for prefiltered store on other areas of app? like antialiasing?" After
+Plan 0033 adopts the prefiltered far store (ADR-0112), three uses rank high in
+[the research](references/prefiltering-across-the-engine.md): a prefiltered normal per brick and
+facet class for the middle band (the shimmering streaks on distant sunlit walls, rounded leaf
+clumps), render-side coverage mips beside the majority mips (the dropped thin roof, the chunk-face
+mip exposure), and world-hashed partial coverage for distant crowns (the sparkling crowns). The
+antialiasing gain is indirect: FSR 2's history can be shorter once its inputs are prefiltered. An
+architect drafts after 0033 merges, measured against the backlog entries each one names.
+
 ### A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
 
 "It feels that there is a lot more to cut. We need to keep engine and development lean." When
