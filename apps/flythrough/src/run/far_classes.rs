@@ -3,8 +3,9 @@
 //! that changes by more than the reading's step against the previous frame, reprojected, is
 //! classed by the lighting pixel under it against the lighting pixel under the reprojected
 //! previous one: (1) another sun term cell (the hit's level or its map cell differs); (2) the
-//! same cell, another branch (the record's shading normal or the key slot differs); (3) the same
-//! cell while the sun term's pass wrote tiles this frame or the one before (other bytes); (4)
+//! same cell, another branch (the record's shading normal turns by over [`NORMAL_COS`]'s angle
+//! or its key slot moves by over [`SLOT_STEP`]: a value the read picks or, filtered, blends);
+//! (3) the same cell while the sun term's pass wrote tiles this frame or the one before (other bytes); (4)
 //! none of these: the upsample's tap or the upscaler. With `maskw` the run writes its own changed
 //! pixels per pair to [`MASK`]; with `maskr` it reads them and leaves out each pixel that changed
 //! under that run (the `heldlit` arm's) in the same pair.
@@ -13,6 +14,12 @@ use super::far_read::region;
 
 /// The per-pair changed-pixel bits a `maskw` run writes and a `maskr` run reads.
 const MASK: &str = "target/far-read-mask.bin";
+
+/// The cosine under which two shading normals differ (about 1 degree).
+const NORMAL_COS: f32 = 0.99985;
+
+/// The key slot's move that counts, of the slot's value (2/255).
+const SLOT_STEP: f32 = 2.0 / 255.0;
 
 /// The class names, as the line prints them.
 const NAMES: [&str; 4] = [
@@ -49,6 +56,27 @@ pub(super) struct Classes {
     read: bool,
     write: bool,
     pair: usize,
+}
+
+/// The unit normal of a hit record's octahedral snorm16 code (`hitrec.wgsl`'s `octa16_decode`).
+fn octa16(c: [u16; 2]) -> [f32; 3] {
+    let p = c.map(|q| f32::from(q as i16) / 32767.0);
+    let mut n = [p[0], p[1], 1.0 - p[0].abs() - p[1].abs()];
+    if n[2] < 0.0 {
+        n = [
+            (1.0 - n[1].abs()).copysign(n[0]),
+            (1.0 - n[0].abs()).copysign(n[1]),
+            n[2],
+        ];
+    }
+    let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    n.map(|v| v / l)
+}
+
+/// The dot product of the normals of two octahedral codes.
+fn dot(a: [u16; 2], b: [u16; 2]) -> f32 {
+    let (a, b) = (octa16(a), octa16(b));
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 /// A lighting pixel's view of a hit: its level, its sun term map cell, its normal code and its
@@ -170,7 +198,7 @@ impl Classes {
             (Some(a), Some(b)) if a.0 == b.0 => {
                 if now.light.tiles > 0 || prev.light.tiles > 0 {
                     2
-                } else if a.1 != b.1 || (a.2 - b.2).abs() > 1.0e-3 {
+                } else if dot(a.1, b.1) < NORMAL_COS || (a.2 - b.2).abs() > SLOT_STEP {
                     1
                 } else {
                     3
