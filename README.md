@@ -147,7 +147,7 @@ For a full loop with streaming, creatures, lights and sound, read [the fly-throu
 Try it:
 
 ```sh
-cargo run --release -p flythrough -- --source cave --dig-at 40 --eye 32,32,32,180,-10
+cargo run --release -p flythrough -- --source cave --dig-at 40 --eye 32,32,32,180,-10 --lamp on
 ```
 
 ### Rendering
@@ -265,7 +265,7 @@ cargo run --release -p flythrough -- --source showcase --entities 1 --entities-w
 Try it:
 
 ```sh
-cargo run --release -p flythrough -- --source cave --vox apps/flythrough/assets/structures/chapel/chapel.vox --eye 32,32,32,0,15 --lamp off
+cargo run --release -p flythrough -- --source cave --vox apps/flythrough/assets/structures/chapel/chapel.vox --eye 20,32,34,0,0 --lamp on
 ```
 
 ![The fortress's processional way at noon: two rows of tall cypresses on pale paving lead to the inner gate between round striped towers, the church's west front and a red-cross banner above it](docs/images/castle.webp)
