@@ -312,7 +312,7 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
     `--lighting full`, `--filter off`, both, and `heldlit`; each run's near and band shares beside its far; `cls` at
     rest. One sentence: the share of the far's changes the half-resolution upsample carries, the filter's, and
     what is left to the read. No expected figure.
-  - **(i) The weights** (`sun_term.wgsl` `lit_layer`; no bake change, the store's bits stand). A class weighs by
+  - **(i) The weights** (`sun_term.wgsl` `lit_layer`; the store's bits stand; one bake line, answer 19's row: a wall class with no surface cell found takes the up mean, not the bare face). A class weighs by
     its area inside the footprint's height about the hit, not by its whole area: a wall by the overlap of its
     extent `[top - h, top]` (a saturated area reaches down without bound) with `[p.z - r, p.z + r]`, `r` half the
     larger of the footprint and a layer cell; the up class by 4 where its top lies in that span, to 0 a layer
@@ -328,7 +328,7 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
   - **The window.** `live/session0033i.sh` on 7f's last binary, rehearsed, with bar 4's readings in the log,
     whatever bars 2, 4 and 6 read. Opening it is the owner's.
   - **Removes:** the far record's `lit_read` in `temporal.wgsl`. No knob, flag or setting added.
-  - **Not here:** a bake change (a riser inside a map cell holds no wall: read at (i), a backlog line if it shows);
+  - **Not here:** a bake change beyond (i)'s one fallback line;
     the horizon's visibility against the near's ray (R2's carrier, judged in the window first); a looser bar.
 - **Files touched (7f):** `shaders/sun_term.wgsl`, `far_field.wgsl`, `hit.wgsl`, `hitrec.wgsl`, `temporal.wgsl`,
   `composite.wgsl` ((iii) only); `apps/flythrough/tests/gpu_far_field.rs` and `gpu_far_field/sun.rs`.
@@ -337,7 +337,7 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
   2. **(i), exact, lavapipe, `gpu_far_field`:** `a_far_rest_is_still_under_the_jitter_small` and
      `no_sun_leaks_into_cast_shadow_at_the_seam_small` pass with no assert or rig changed: they are (i)'s bite. A
      new test, about 15 s: on the walled slope every far ground record outside the wall's shadow and over one map
-     cell of its read's layer from the wall's foot holds the normal and the lit value the same pixel holds
+     cell of the coarsest layer its read reaches from the wall's foot, on a slope with levels 2 and 3 resident, holds the normal and the lit value the same pixel holds
      without the wall, within one quantisation step; `bfd638fe` breaks it. Bars 3 and 5 pass.
   3. **(ii), noisy, a ratio in one batch** (RTX, run1 High at rest, `--profiler-dump`, interleaved with 7c's binary
      twice): the `hit` scope is at most 1.2 times 7c's and `temporal` at most 1.05 (guesses); a miss is logged with
@@ -719,6 +719,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-09 | owner, 2026-12-09: the prefiltered store, after the research; architect | 7 (brief 7e's fixes; 7b to 7d cut), Budgets | Answer 18: 7e keeps R1 and R2 and replaces its fix per fault with a store of prefiltered facets per map cell (mean normals with length, a visible fraction, the shadow line; 16 B, 162.5 MB by arithmetic), baked (i), read trilinearly at the footprint (ii), read by the near at the handoff if the seam needs it (iii); the branch per pixel, the Sobel normal and 7c's filter leave; the dots, near-against-far and 1.25 bars unchanged; ADR-0112 revised in place. |
 | 2026-12-09 | architect, taken on the recommendation, orchestrator, 2026-12-09 | 7 (brief 7f, new; 7e cut to what stands) | Bars 2, 4 and 6 missed under the store. Read in the code: a class weighs by its whole wall, so a tall wall owns the ground at its foot (the two failing tests, the dark tops); the own-face mix ignores foreshortening (the lips); the composite's upsample re-picks its taps by each frame's normals. Brief 7f: a split at rest, the weights by the footprint's height, one read a far pixel, the far key at full resolution if the split names the upsample, window 0033i rehearsed whatever the bars read. No bar loosened; the bars' references are owner questions in the log. |
 | 2026-12-09 | owner, answer 19 | 7 (7f's bars), 10 | Bar 6's reference is the near's own share, bar 2's dots at most `heldlit`'s count, bar 4 pooled a material; a brief's window opens only on passing bars. |
+| 2026-12-09 | orchestrator, taken on the recommendation, 2026-12-09 | 7 (7f (i)) | (i)'s exact stop: a level-1 map cell holding a riser between its columns finds no wall cell and falls back to the bare face, which faces away at a grazing view. One bake line, a wall with no surface cell takes the up mean, lands with (i)'s weights; the new test's layer is the coarsest the read reaches, on a slope with levels 2 and 3. No bar changed. |
 
 ## Implementation log
 
