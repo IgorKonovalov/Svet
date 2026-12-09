@@ -120,13 +120,20 @@ fn bits_get(t: vec4<u32>, off: u32, n: u32) -> u32 {
 }
 
 // ORs `v`'s low `n` bits into `t` at bit `off`.
+// Component `k` of `v` set to `x`, through a whole-vector select (FXC rejects a store to a
+// vector component chosen at run time).
+fn vec4_set(v: vec4<f32>, k: u32, x: f32) -> vec4<f32> {
+    return select(v, vec4<f32>(x), vec4<u32>(0u, 1u, 2u, 3u) == vec4<u32>(k));
+}
+
 fn bits_put(t: ptr<function, vec4<u32>>, off: u32, n: u32, v: u32) {
     let w = off / 32u;
     let s = off % 32u;
     let x = v & ((1u << n) - 1u);
-    (*t)[w] |= x << s;
+    let lane = vec4<u32>(0u, 1u, 2u, 3u);
+    *t = *t | select(vec4<u32>(0u), vec4<u32>(x << s), lane == vec4<u32>(w));
     if (s + n > 32u) {
-        (*t)[w + 1u] |= x >> (32u - s);
+        *t = *t | select(vec4<u32>(0u), vec4<u32>(x >> (32u - s)), lane == vec4<u32>(w + 1u));
     }
 }
 
@@ -165,7 +172,7 @@ fn store_unpack(t: vec4<u32>) -> Store {
     s.frac = f32(bits_get(t, STORE_FRAC_OFF, 6u)) / TERM_VIS_MAX;
     s.depth = bits_get(t, STORE_LINE_OFF, 10u);
     for (var i = 0u; i < 4u; i++) {
-        s.area[i] = f32(bits_get(t, STORE_AREA_OFF + 4u * i, 4u));
+        s.area = vec4_set(s.area, i, f32(bits_get(t, STORE_AREA_OFF + 4u * i, 4u)));
         s.walls[i] = store_get_vec(t, STORE_WALL_OFF + 18u * i, 6u, STORE_WALL_M);
     }
     s.up = store_get_vec(t, STORE_UP_OFF, 7u, STORE_UP_M);

@@ -197,7 +197,7 @@ fn store_geometry(layer: u32, c: vec2<i32>, own: f32) -> Store {
                 cnt += 1.0;
             }
         }
-        s.area[k] = f32(h);
+        s.area = vec4_set(s.area, u32(k), f32(h));
         s.walls[k] = select(face, sum / max(cnt, 1.0), cnt > 0.0);
     }
     return s;
@@ -273,7 +273,7 @@ fn store_mean(at: vec2<i32>, n: i32) -> Store {
             m.frac += s.frac;
             m.up += s.up;
             for (var k = 0; k < 4; k++) {
-                m.area[k] += s.area[k];
+                m.area = vec4_set(m.area, u32(k), m.area[k] + s.area[k]);
                 m.walls[k] += s.walls[k] * store_wall_share(top, s.area[k], cell, s.depth);
             }
         }
