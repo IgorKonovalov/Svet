@@ -176,8 +176,8 @@ fn near(a: [f32; 3], b: [f32; 3]) -> bool {
 }
 
 /// Plan 0033 Phase 1 bar 1: the ground below the horizon and the box: every ground hit on
-/// z = 0 with normal +z, the near level inside the switch, level 1 only past it; the box's face
-/// at x = 1500, normal -x, level 1.
+/// z = 0 with normal +z, the near level inside the switch and level 1 past it; the box's face
+/// at x = 1500, normal -x, level 1; the frame is `far_skeleton.png` on lavapipe.
 #[test]
 fn a_box_at_150_m_is_hit_with_the_far_field_on() {
     let world = far_world();
@@ -197,12 +197,8 @@ fn a_box_at_150_m_is_hit_with_the_far_field_on() {
             h.p[2]
         );
         assert!(near(h.n, [0.0, 0.0, 1.0]), "pixel {i}: normal {:?}", h.n);
-        if t < SWITCH_1 {
-            assert_eq!(h.level, 0, "pixel {i} at t {t}");
-        }
-        if h.level == 1 {
-            assert!(t >= SWITCH_1, "pixel {i}: level 1 at t {t}");
-        }
+        let want = u16::from(t >= SWITCH_1);
+        assert_eq!(h.level, want, "pixel {i} at t {t}");
         ground[usize::from(h.level)] += 1;
     }
     println!("ground hits by level {ground:?}");
@@ -216,6 +212,8 @@ fn a_box_at_150_m_is_hit_with_the_far_field_on() {
     );
     assert!(near(b.n, [-1.0, 0.0, 0.0]), "the box normal {:?}", b.n);
     assert_eq!(b.level, 1);
+    let img = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
+    assert_golden("far_skeleton.png", &img);
 }
 
 /// With no clip levels the box pixel misses, and no ground hit lies past the near extent.

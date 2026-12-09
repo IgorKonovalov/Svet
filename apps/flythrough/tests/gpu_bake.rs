@@ -78,7 +78,8 @@ fn a_baked_face_ignores_the_sky() {
 /// Plan 0033 Phase 1 bars 3 and 7 (brief 0): the far field takes no part in the bake. The
 /// small box baked after a frame of the far field with level 1 placed, from two eyes 40
 /// chunks apart, and with no clip levels: the stores are byte-equal, and so are the bakes'
-/// chunk, face and sample counts (a clip chunk takes no job).
+/// chunk, face and sample counts (a clip chunk takes no job) and the notes the bake half's
+/// `Shadow` takes from the mirror (no clip chunk enters it).
 #[test]
 fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
     use support::SyncNow;
@@ -130,7 +131,12 @@ fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
             )
             .expect("the box fits the pool");
         let blocks = support::bake::frame_blocks(&frame, world.extent());
-        bakes.push(((report.chunks, report.faces, report.samples), blocks));
+        let shadow = svet_render::debug::shadow_notes(&gpu);
+        bakes.push((
+            (report.chunks, report.faces, report.samples),
+            blocks,
+            shadow,
+        ));
     }
     assert!(!bakes[2].1.is_empty());
     assert_eq!(bakes[0], bakes[2], "the far field on against off");

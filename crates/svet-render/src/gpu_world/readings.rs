@@ -173,3 +173,18 @@ impl GpuWorld {
         self.up.belt.trims
     }
 }
+
+/// The bake half's whole copy of the mirror's state as one frame's notes would hand it
+/// (`ShadowNotes` read whole), printed: what `Shadow` would hold after taking them. Plan 0033
+/// Phase 1 bar 7 compares it with the far field on and off.
+pub fn shadow_notes(gpu: &GpuWorld) -> String {
+    let mut n = crate::bake::queue::notes(gpu, None, None, None);
+    // The notes list the mirror's maps in their iteration order: sorted, two mirrors holding
+    // the same state print the same.
+    n.chunks.sort_unstable_by_key(|(c, _)| *c);
+    n.columns.sort_unstable_by_key(|(c, _)| *c);
+    if let Some(l) = n.lights.as_mut() {
+        l.sort_unstable_by_key(|(c, _)| *c);
+    }
+    format!("{n:?}")
+}
