@@ -1496,12 +1496,11 @@ fn key_slot(y: f32) -> Option<f32> {
         .map(|(lo, record)| if record { -1.0 - y } else { y - lo }.clamp(0.0, 1.0))
 }
 
-/// One pixel of a frame of [`key_frame`]: its hit, normal (and its octahedral code) and level,
-/// and its key slot's raw value.
+/// One pixel of a frame of [`key_frame`]: its hit, normal and level, and its key slot's raw
+/// value.
 struct KeyPx {
     p: [f32; 4],
     n: [f32; 3],
-    code: [u16; 2],
     level: u16,
     found: bool,
     slot: f32,
@@ -1526,7 +1525,6 @@ fn key_frame(rig: &mut FarRig, camera: &svet_render::Camera, frames: usize) -> V
         .map(|((p, r), g)| KeyPx {
             p: *p,
             n: svet_render::test_support::octa16_normal(r[0], r[1]),
-            code: [r[0], r[1]],
             level: (r[3] >> 7) & 3,
             found: r[3] & 1 != 0,
             slot: g[1],
@@ -2204,41 +2202,14 @@ fn blended_ground_key(rig: &FarRig, bytes: &[u8], p: [f32; 3], level: u8, px: f3
     Some(a + (layer_vis(l + 1)? - a) * w)
 }
 
-/// The centre ray of internal pixel `px` of `v` (`pixel_ray_offset` in `common.wgsl` with no
-/// offset) and where it meets the ground plane z 0: the point and the ray's `t`; `None` where the
-/// ray does not reach it in front of the eye.
-fn centre_ground(v: &svet_render::View, px: [u32; 2]) -> Option<([f32; 3], f32, [f32; 3])> {
-    let u = [
-        (px[0] as f32 + 0.5) / v.rect[2] as f32,
-        (px[1] as f32 + 0.5) / v.rect[3] as f32,
-    ];
-    let hv = (v.tan_up + v.tan_down) * 0.5;
-    let cv = (v.tan_up - v.tan_down) * 0.5;
-    let nx = u[0] * v.unit_scale - v.unit_offset;
-    let ny = u[1] * 2.0 - 1.0;
-    let d: [f32; 3] = std::array::from_fn(|k| {
-        v.fwd[k] + v.right[k] * (nx * hv * v.aspect) - v.up[k] * (ny * hv - cv)
-    });
-    let l = d.iter().map(|c| c * c).sum::<f32>().sqrt();
-    let d = d.map(|c| c / l);
-    if d[2] == 0.0 {
-        return None;
-    }
-    let t = -v.origin[2] / d[2];
-    (t > 0.0).then(|| ([v.origin[0] + d[0] * t, v.origin[1] + d[1] * t, 0.0], t, d))
-}
-
-/// Plan 0033 brief 7d bar 2 (on brief 7c's bar 3): the term read is the blend of its cells at the
-/// pixel's centre ray. On bar 4's wall (the levels from x -3072) under the key 30 degrees up from
-/// +x and the sun's own radius (0.2665 degrees; the shadow's line at x 2268, its penumbra 38
-/// voxels), the camera still at (0.5, 0.5, 1500.5) looking at the line with a 0.4 rad field of
-/// view under FSR 2 (the hit pass jitters, the lighting at the internal size): in each of 16
-/// frames every clip pixel of the ground whose centre ray meets the ground ([`centre_ground`])
-/// at x in [1900, 2700) and |y| under 400 holds the key visibility the CPU blends from the
-/// term's texels read back ([`blended_ground_key`]) at that point, a lighting pixel's width
-/// there being its edge across the centre ray (the ray's `t` times the view's width over its
-/// pixels), within 2/255; each such pixel's key slot and normal code are bit-equal in all 16
-/// frames; and in each frame at least 100 of them lie strictly between 0.1 and 0.9.
+/// Plan 0033 brief 7c bar 3: the term read is the blend of its cells. On bar 4's wall (the
+/// levels from x -3072) under the key 30 degrees up from +x and the sun's own radius (0.2665
+/// degrees; the shadow's line at x 2268, its penumbra 38 voxels), the camera still at (0.5,
+/// 0.5, 1500.5) looking at the line with a 0.4 rad field of view under FSR 2 (the hit pass
+/// jitters, the lighting at the internal size): in each of 16 frames every clip pixel of the
+/// ground with hit x in [1900, 2700) and |y| under 400 holds the key visibility the CPU blends
+/// from the term's texels read back ([`blended_ground_key`]) within 2/255, and at least 100 of
+/// them lie strictly between 0.1 and 0.9.
 #[test]
 fn the_term_read_is_the_blend_of_its_cells() {
     use svet_render::settings::{Fsr2Settings, UpscalerKind};
@@ -2265,69 +2236,47 @@ fn the_term_read_is_the_blend_of_its_cells() {
     };
     let bytes = term_bytes(&rig);
     let size = rig.frame.internal_size();
-    let view = svet_render::View::of_camera(&camera, [0, 0, size[0], size[1]]);
     // A lighting pixel's edge per voxel of distance: the view's width over its pixels.
     let per_t = 2.0 * (vfov * 0.5).tan() * size[0] as f32 / size[1] as f32 / size[0] as f32;
     let (mut picked, mut off, mut worst, mut between_min) = (0usize, 0usize, 0f32, usize::MAX);
-    // Per pixel index: its first frame's key slot bits and normal code, and whether a later
-    // frame differs or drops it.
-    let mut first: std::collections::HashMap<usize, (u32, [u16; 2])> = Default::default();
-    let mut moved: std::collections::HashSet<usize> = Default::default();
     for f in 0..16 {
         let px = key_frame(&mut rig, &camera, 1);
         let mut between = 0;
-        let mut seen = std::collections::HashSet::new();
-        for (i, x) in px.iter().enumerate() {
-            let c = [(i % size[0] as usize) as u32, (i / size[0] as usize) as u32];
-            let Some((q, t, _)) = centre_ground(&view, c) else {
-                continue;
-            };
+        for x in &px {
             let on = x.found
                 && x.level > 0
-                && (1900.0..2700.0).contains(&q[0])
-                && q[1].abs() < 400.0
+                && (1900.0..2700.0).contains(&x.p[0])
+                && x.p[1].abs() < 400.0
                 && x.p[2].abs() < 1e-3
                 && near(x.n, [0.0, 0.0, 1.0]);
             if !on {
                 continue;
             }
             picked += 1;
-            seen.insert(i);
-            let want = blended_ground_key(&rig, &bytes, q, x.level as u8, t * per_t)
-                .expect("every tap's cell computed");
+            let want = blended_ground_key(
+                &rig,
+                &bytes,
+                [x.p[0], x.p[1], x.p[2]],
+                x.level as u8,
+                x.p[3] * per_t,
+            )
+            .expect("every tap's cell computed");
             let got = key_slot(x.slot).expect("a key slot");
             let d = (got - want).abs();
             worst = worst.max(d);
             off += usize::from(d > 2.0 / 255.0);
             between += usize::from(got > 0.1 && got < 0.9);
-            let key = (x.slot.to_bits(), x.code);
-            if f == 0 {
-                first.insert(i, key);
-            } else if first.get(&i) != Some(&key) {
-                moved.insert(i);
-            }
-        }
-        if f > 0 {
-            moved.extend(first.keys().filter(|i| !seen.contains(i)));
         }
         between_min = between_min.min(between);
         println!("frame {f}: strictly between 0.1 and 0.9: {between}");
     }
     println!(
-        "blend: internal {size:?}, {picked} ground pixel-frames, {off} off the blend by more than 2/255, worst {worst:.4}; at least {between_min} between 0.1 and 0.9 a frame; {} of {} pixels not bit-equal across the frames",
-        moved.len(),
-        first.len()
+        "blend: internal {size:?}, {picked} ground pixel-frames, {off} off the blend by more than 2/255, worst {worst:.4}; at least {between_min} between 0.1 and 0.9 a frame"
     );
     assert!(picked > 16 * 500, "{picked} ground pixel-frames");
     assert_eq!(off, 0, "pixel-frames off the CPU's blend (worst {worst})");
     assert!(
         between_min >= 100,
         "{between_min} pixels between 0.1 and 0.9 in a frame"
-    );
-    assert!(
-        moved.is_empty(),
-        "{} of {} pixels' key slot or normal code not bit-equal across 16 jittered frames",
-        moved.len(),
-        first.len()
     );
 }

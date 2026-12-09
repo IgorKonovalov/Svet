@@ -1156,7 +1156,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             // A far record: its cell's sun term, no history; lit under the reading hook
             // LightHooks::far_lit.
             let ray = pixel_ray(full_px(gid.xy));
-            k = term_key_filtered(full_px(gid.xy), rec.p, rec.t, rec.axis, shadow_normal_of(rec, ray.d), rec.level);
+            k = term_key_filtered(rec.p, shadow_normal_of(rec, ray.d), rec.level, rec.t);
             if ((params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u) {
                 k = 1.0;
             }
@@ -1167,7 +1167,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             // The handoff: toward level 1's cell term by distance, so at its start both sides
             // hold one value.
             let ray = pixel_ray(full_px(gid.xy));
-            k = mix(k, term_key_filtered(full_px(gid.xy), rec.p, rec.t, rec.axis, shadow_normal_of(rec, ray.d), 1u), handoff);
+            k = mix(k, term_key_filtered(rec.p, shadow_normal_of(rec, ray.d), 1u, rec.t), handoff);
         }
         if (ramp.key.y > 0.0) {
             k = mix(ramp.key.x, k, wr);
