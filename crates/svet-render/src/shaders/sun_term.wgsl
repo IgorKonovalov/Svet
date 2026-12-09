@@ -142,11 +142,25 @@ fn term_lit(t: SunTerm, z: f32) -> f32 {
 
 // The shading normal the term gives a hit at `p` with face normal `nf` from layer `first`: the
 // cell's normal where the hit lies within one map cell (two level cells) under its column's top,
-// the terrain's skin; elsewhere (a wall's face, an overhang's underside) `nf`.
+// the terrain's skin. Below it, on a wall's face, the cell normal's horizontal part, the way the
+// tops fall away from the column (one value a cell, as the skin's), where it leans at least a
+// tenth and toward the face's side; elsewhere (an overhang's underside, a face the tops do not
+// explain) `nf`.
 fn term_normal_at(p: vec3<f32>, nf: vec3<f32>, first: u32) -> vec3<f32> {
     let t = sun_term_at(term_column(p, nf, first), first);
     if (t.top - p.z <= f32(COLUMN_CELL) * t.cell) {
         return t.n;
+    }
+    return term_wall_normal(t.n, nf);
+}
+
+// A wall face's normal from its column's cell normal `n` and its face normal `nf`: `n`'s
+// horizontal part where it leans at least a tenth and faces `nf`'s side, else `nf`.
+fn term_wall_normal(n: vec3<f32>, nf: vec3<f32>) -> vec3<f32> {
+    let h = vec3<f32>(n.xy, 0.0);
+    let l = length(h);
+    if (nf.z == 0.0 && l >= 0.1 && dot(h, nf) > 0.0) {
+        return h / l;
     }
     return nf;
 }

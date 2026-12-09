@@ -267,7 +267,14 @@ impl Run {
         let switch = self.live_switch(gfx.frame.internal_size()[1]);
         self.far_switch = switch;
         gfx.frame.set_far_field(true, switch);
-        // The sun term (ADR-0112) run to empty, so the first frame reads every tile.
+        // The sun term (ADR-0112) run to empty under the clock's sun, so the first frame reads
+        // every tile: the frame takes its sky here, before the loop's first frame sets it.
+        super::tables::set_sky_and_styles(
+            &self.modes,
+            self.args.mode.is_outdoor(),
+            &mut gfx.frame,
+            &mut gfx.tables,
+        );
         let p = self.fly.camera.position;
         let sun = gfx.frame.drain_sun_terms(&gfx.mirror, [p.x, p.y, p.z]);
         println!(

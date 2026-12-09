@@ -370,7 +370,7 @@ fn window_term_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit, n: vec3<f32>)
     if (w > 0.0 && (params.lighting2 & LIGHTING2_HOOK_FAR_WINDOW_UP) == 0u) {
         let t = sun_term_at(term_column(p, nf, 0u), 0u);
         if (t.found && t.top - p.z <= f32(COLUMN_CELL) * t.cell) {
-            out = select(normalize(mix(nf, t.n, w)), t.n, w >= 1.0);
+            out = select(normalize(mix(n, t.n, w)), t.n, w >= 1.0);
         }
     }
     let b = term_handoff(h.t);
