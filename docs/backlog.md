@@ -132,11 +132,6 @@ videos' first camera path, or when the owner asks for a trailer.
   (approved, 2026-12-03).
 - **The landing fade rewrites every fading block each step for 16 frames** (2026-11-28):
   [Plan 0131](plans/0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) with ADR-0108 (drafts, 2026-12-03).
-- **The castle: a Gothic church lit from above, and a crusader fortress** (owner, 2026-11-29),
-  with the README's "castle under the sun":
-  [Plan 0120](plans/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md)
-  (done 2026-12-08: the fortress on the hills, the tester's `castle-sun`, the README's castle
-  under the sun; its close review is next). The long brief is in the archive.
 - **The target look (overgrown ruins in canyons)** and **vegetation in the far field**: ADR-0090,
   Plans 0115 and 0116 (approved; 0112, 0113 and 0114 closed).
 - **Shimmering dark streaks on distant sunlit walls** (owner, Plan 0134's window, 2026-12-05):
@@ -781,7 +776,9 @@ tile 7, the skyline at dusk (`--source outdoor --castle-shot skyline --time 18:3
 crossing (`--castle-shot crossing --lamp off --frames 64`, frame 63; (482, 32, 72), yaw 0,
 pitch 75), each `--headless --settled-start --render 1920x1080` at seed 1. Plan 0120's lane
 committed these three as `castle`, `castle-skyline` and `castle-candles` in
-`docs/images/shots.json` and the README (`9fed787c`), the orchestrator's call to keep or drop.
+`docs/images/shots.json` and the README (`9fed787c`), the orchestrator's call to keep or drop. At
+the re-shoot `castle-candles`' tolerance becomes 0: its six renders were byte-identical, and
+Plan 0093's G13 says a set whose every pair reads 0 keeps 0 (Plan 0120's close; 0.001 today).
 
 ### Plan 0090 owes a stamp scene and a reading of the key mean's fade-in (2026-11-18)
 
@@ -995,6 +992,23 @@ the key table; not dropped in favour of the inspector alone.
 Small items a close review found, none blocking, each a reading or a fix when its area is next
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
+
+### Plan 0120's leftovers (close review, 2026-12-09)
+
+- **The integer-only gates miss two castle files**: `flythrough::castle`'s
+  `the_castle_generator_holds_no_floating_point` lists `apps/castle/src/*.rs` by hand without
+  `dressing.rs`, and `scripts/check-determinism.mjs`' generation list lacks `dressing.rs` and
+  `hall.rs`. Neither names a float today. Fix: read the directory in both, a chore.
+- **The hills lose their coarse path and direct halo under `--castle` and `--vox`**: the outermost
+  `StampedSource<ClearedSource<_>>` answers `chunk` only (Plan 0120's Phase 1 followup).
+  Pick up with the LOD shell from the coarse path ("A LOD chunk is a full generation" above) or
+  Plan 0033's far copy of a stamped source, whichever comes first.
+- **`castle_vector` builds every tile and the 1100 chunks of the cave's box**, not only its own
+  tiles as Plan 0120's done-when 2 wrote; it holds the 10 s bar (7.7 to 8.2 s alone at the
+  close, loaded). Trim it only if it crosses the bar again.
+- **Nits**: `apps/castle/tests/palette.rs`' `the_stages_partition_the_castle` comment still names
+  the keep and its west tower (gone since Phase 3); `apps/flythrough/src/cli/mod.rs`' usage line
+  lists the castle shots without `approach` and `skyline`.
 
 ### Plan 0115's leftovers (close review, 2026-12-08)
 

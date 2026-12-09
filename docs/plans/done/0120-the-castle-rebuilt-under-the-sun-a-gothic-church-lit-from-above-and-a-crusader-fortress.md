@@ -1,17 +1,17 @@
 # 0120: The castle rebuilt under the sun: a Gothic church lit from above through self-lit glass, inside a crusader fortress, stamped on the outdoor hills
 
-> **Status:** in-progress (approved 2026-12-01: the owner: "approve both plans"; asked for the rebuild on 2026-11-29 and queued it at the
-> backlog review of 2026-12-01; answered and approved)
+> **Status:** done 2026-12-09 (close review: the castle as built on the hills and in the cave, every
+> named bar held; minors and the owner-deferred README pictures in the backlog)
 > **Created:** 2026-12-01
-> **Milestone:** M7: Tooling in [`docs/roadmap.md`](../roadmap.md) (the testbed's scenes; Plan
+> **Milestone:** M7: Tooling in [`docs/roadmap.md`](../../roadmap.md) (the testbed's scenes; Plan
 > 0042 built the first castle there), judged on M10's look track
-> **Related ADRs:** [ADR-0066](../adrs/0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md)
+> **Related ADRs:** [ADR-0066](../../adrs/0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md)
 > (prefabs as bricks, a stamp at generation time through `StampedSource`),
-> [ADR-0065](../adrs/0065-materials-are-data-a-table-file-in-the-rig-grammar-and-every-vox-palette-entry-becomes-a-row.md)
+> [ADR-0065](../../adrs/0065-materials-are-data-a-table-file-in-the-rig-grammar-and-every-vox-palette-entry-becomes-a-row.md)
 > (every palette entry a material row, the table a text file),
-> [ADR-0067](../adrs/0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md)
+> [ADR-0067](../../adrs/0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md)
 > (stages from a `.vox`'s layers, Plan 0084),
-> [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
+> [ADR-0090](../../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
 > rule 1 (a profile never changes the world: the castle is the same voxels under every
 > profile). No new ADR: the one engine-side alternative (coloured light through glass) is not
 > taken, and the content choices below are the owner's brief.
@@ -446,7 +446,7 @@ readings log.
 > above are the contract. This section records what happened.** Observations, never conclusions:
 > no pass list, no self-assessment. Deviations and unmet done-whens are **always** disclosed.
 > Keep it shorter than `## Implementation phases`. Readings, gate counts, attempts, sweeps and
-> resume notes go to the plan's readings log, [`docs/plans/logs/0120.md`](logs/0120.md).
+> resume notes go to the plan's readings log, [`docs/plans/logs/0120.md`](../logs/0120.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

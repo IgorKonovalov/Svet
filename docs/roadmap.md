@@ -709,6 +709,13 @@ a cheap query.
   scene through the importer and `StampedSource`, with its RAM and generation costs read (Plan
   0042, v0.30.0: 343 566 464 B of prefabs, about 92 % air; sparse prefab storage stays a
   followup).
+- The castle rebuilt under the sun:
+  [Plan 0120](plans/done/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md)
+  (**closed 2026-12-09**, no ADR): the generator is the library crate `apps/castle` (parts as
+  boxes and integer rules on stage layers, its own material file); a Gothic church in the cave's
+  hall and, on the hills under `--source outdoor --castle`, inside a crusader fortress stamped
+  over a banked clear; the tester's `castle-sun` scene. Its light findings are engine work in
+  the backlog ("Root light fixes after the castle's window").
 - Anything from a `.vox` (Plans 0083 and 0084, drafted 2026-11-16, await go): every palette
   entry a material row and the material table a text file (ADR-0065); prefabs stored as bricks
   and a stamp past the residency sphere kept as a placement the world finishes as chunks arrive
@@ -1050,8 +1057,6 @@ against the baked store: no probe or store term takes sun or sky light.
   moon's phases, sky bodies the game lists (a comet's tail, meteors), an aurora shell whose
   glow lights the ground through a hemisphere map read by the sky ray, and a blue-shifted,
   desaturated night tint driven by scene luminance. After Plan 0036.
-- **The castle outdoors** (not drafted): Plan 0042's generated castle on open terrain under
-  the sky, the owner's pick after its flight. After Plan 0032's outdoor source.
 - **Flowing liquids** (ADR-0094, drafted 2026-12-01): a `Liquid` row of the cellular step, one
   logged op a tick in `svet-world`; its plan follows M10.
 - **Headless proof:** each plan's goldens on lavapipe (noon, sunset, night, cave mouth, far
