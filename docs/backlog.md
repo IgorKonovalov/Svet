@@ -169,6 +169,13 @@ box inside a leaf (then raise the cap), and a socket (an entity posed from anoth
 Replied that lighting, the far field and long-distance stability come first; waiting on their
 numbers (parts a rig, depth, rigs on screen).
 
+### The far field's end fades into the haze (owner, window 0033k, 2026-12-09)
+
+From altitude the far field's limit (about 1 km, Plan 0033) reads as a hard edge with the dark
+sky under the horizon past it. The owner: fade to haze, in a later plan. Candidates: the aerial
+perspective's density raised toward the far limit, or a fourth level reaching further.
+Still: `owner-stills/plan-0033/0033k-high-view.png` in the live archive.
+
 ### Prefabs shared across placements, not copied
 
 `svet_world::StampedSource` keeps a rotated copy for every placement (a forest of 3 850 trees
