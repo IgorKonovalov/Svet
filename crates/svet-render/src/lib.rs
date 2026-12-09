@@ -58,6 +58,7 @@ pub mod debug {
     pub use crate::fsr2::Fsr2Stage;
     pub use crate::gpu_util::{compute_pipelines_created, pipeline_cache_data, set_pipeline_cache};
     pub use crate::gpu_world::readings::*;
+    pub use crate::gpu_world::sun_term::SunTermCauses;
     pub use crate::gpu_world::{BELT_CHUNK_BYTES, BinStats, slot_image_maker};
     pub use crate::probes::{ProbeRead, ProbeVolume};
     pub use crate::readback::{

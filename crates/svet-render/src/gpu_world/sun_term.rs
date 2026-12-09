@@ -82,6 +82,10 @@ struct Layer {
     highs: Vec<i32>,
     /// Per slot, a stale bit.
     stale: Vec<u64>,
+    /// Per slot, the [`SunTermCauses`] bits that staled it since its last stamp.
+    causes: Vec<u8>,
+    /// Per slot, the hash of the texels last written (`columns::texels_version`), 0 for none.
+    versions: Vec<u64>,
 }
 
 impl Layer {
@@ -93,7 +97,15 @@ impl Layer {
             stamps: vec![0; n],
             highs: vec![COLUMN_NONE; n],
             stale: vec![0; n.div_ceil(64)],
+            causes: vec![0; n],
+            versions: vec![0; n],
         }
+    }
+
+    /// Stales slot `i` for the [`SunTermCauses`] bit `cause`.
+    fn flag(&mut self, i: usize, cause: u8) {
+        self.set_stale(i, true);
+        self.causes[i] |= cause;
     }
 
     fn slot(&self, c: [i32; 2]) -> usize {
@@ -133,8 +145,37 @@ impl Layer {
         self.stamps[i] = 0;
         self.highs[i] = COLUMN_NONE;
         self.set_stale(i, false);
+        self.causes[i] = 0;
+        self.versions[i] = 0;
     }
 }
+
+/// What staled the tiles the pass computed, summed over the books' life (a reading of
+/// ADR-0112's stale set). Index 0 counts the near layer, 1 the clip levels; a tile staled by
+/// several causes counts under each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SunTermCauses {
+    /// Tops writes recorded in a resident tile.
+    pub writes: [u64; 2],
+    /// Of them, writes whose texels equal the tile's last write.
+    pub writes_same: [u64; 2],
+    /// Tiles computed with no stamp: never computed, or their slot moved to another column.
+    /// The other causes count stamped tiles only.
+    pub fresh: [u64; 2],
+    /// Tiles computed as the written tile or its 8 neighbours, by the writer's layer.
+    pub own: [[u64; 2]; 2],
+    /// Tiles computed as in a written tile's shadow strip, by the writer's layer.
+    pub strip: [[u64; 2]; 2],
+    /// Tiles computed because the key turned from their stamp.
+    pub turn: [u64; 2],
+    /// Tiles computed because the walks' reads changed whole ([`SunTerms::invalidate`]).
+    pub invalidate: [u64; 2],
+}
+
+const CAUSE_OWN: u8 = 1;
+const CAUSE_STRIP: u8 = 4;
+const CAUSE_TURN: u8 = 16;
+const CAUSE_INVALIDATE: u8 = 32;
 
 /// The sun term's stale set over the near map and the clip levels.
 pub(crate) struct SunTerms {
@@ -145,6 +186,8 @@ pub(crate) struct SunTerms {
     lowest: i32,
     /// The packed key and the step's bits at the last turn scan.
     scanned: Option<(u32, u32)>,
+    /// The causes of the tiles stamped so far.
+    causes: SunTermCauses,
 }
 
 impl SunTerms {
@@ -162,6 +205,7 @@ impl SunTerms {
             pending: BTreeMap::new(),
             lowest: COLUMN_NONE,
             scanned: None,
+            causes: SunTermCauses::default(),
         }
     }
 
@@ -188,6 +232,14 @@ impl SunTerms {
             .fold(None, |a: Option<[i32; 2]>, &t| {
                 Some(a.map_or([t, t], |[lo, hi]| [lo.min(t), hi.max(t)]))
             });
+        let l = &mut self.layers[usize::from(tile.layer)];
+        if let Some(i) = l.resident(tile.col) {
+            let v = super::columns::texels_version(texels);
+            let k = usize::from(tile.layer != NEAR);
+            self.causes.writes[k] += 1;
+            self.causes.writes_same[k] += u64::from(l.versions[i] == v);
+            l.versions[i] = v;
+        }
         self.written_tops(tile, tops);
     }
 
@@ -245,7 +297,7 @@ impl SunTerms {
                         .entry(s)
                         .or_insert_with(|| key_turned(s, key.dir, 0.0, step))
                 {
-                    l.set_stale(i, true);
+                    l.flag(i, CAUSE_TURN);
                 }
             }
         }
@@ -257,7 +309,7 @@ impl SunTerms {
         for l in &mut self.layers {
             for i in 0..l.stamps.len() {
                 if l.stamps[i] != 0 {
-                    l.set_stale(i, true);
+                    l.flag(i, CAUSE_INVALIDATE);
                 }
             }
         }
@@ -265,11 +317,12 @@ impl SunTerms {
 
     /// Stales the tiles a write of `tile` reaches, its strip swept from top `high`.
     fn mark_write(&mut self, tile: SunTile, high: i32, key: &SunKey) {
+        let from_level = u8::from(tile.layer != NEAR);
         let src = &mut self.layers[usize::from(tile.layer)];
         for dy in -1..=1 {
             for dx in -1..=1 {
                 if let Some(i) = src.resident([tile.col[0] + dx, tile.col[1] + dy]) {
-                    src.set_stale(i, true);
+                    src.flag(i, CAUSE_OWN << from_level);
                 }
             }
         }
@@ -313,7 +366,7 @@ impl SunTerms {
                     let t0 = [f64::from(cx) * ts, f64::from(cy) * ts];
                     if swept.overlaps(t0, [t0[0] + ts, t0[1] + ts]) {
                         let i = l.slot([cx, cy]);
-                        l.set_stale(i, true);
+                        l.flag(i, CAUSE_STRIP << from_level);
                     }
                 }
             }
@@ -366,13 +419,30 @@ impl SunTerms {
     /// Stamps `tiles` as computed under the key light at `dir` and clears their stale bits.
     pub(crate) fn stamp(&mut self, tiles: &[SunTile], dir: [f32; 3]) {
         let packed = pack_direction(dir);
+        let c = &mut self.causes;
         for t in tiles {
             let l = &mut self.layers[usize::from(t.layer)];
             if let Some(i) = l.resident(t.col) {
+                let k = usize::from(t.layer != NEAR);
+                let fresh = l.stamps[i] == 0;
+                let bits = if fresh { 0 } else { l.causes[i] };
+                c.fresh[k] += u64::from(fresh);
+                for w in 0..2 {
+                    c.own[w][k] += u64::from(bits & (CAUSE_OWN << w) != 0);
+                    c.strip[w][k] += u64::from(bits & (CAUSE_STRIP << w) != 0);
+                }
+                c.turn[k] += u64::from(bits & CAUSE_TURN != 0);
+                c.invalidate[k] += u64::from(bits & CAUSE_INVALIDATE != 0);
                 l.stamps[i] = packed;
                 l.set_stale(i, false);
+                l.causes[i] = 0;
             }
         }
+    }
+
+    /// The causes of the tiles stamped so far.
+    pub(crate) fn causes(&self) -> SunTermCauses {
+        self.causes
     }
 
     /// Runs the queue to empty (the loader's far stage): hands `compute` each frame's worth of

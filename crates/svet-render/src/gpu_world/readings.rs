@@ -67,6 +67,11 @@ pub fn sun_term_books(gpu: &GpuWorld) -> [usize; 3] {
     [s.stale().len(), s.uncomputed(), s.bytes()]
 }
 
+/// What staled the sun term's tiles the pass computed, summed since the mirror's start.
+pub fn sun_term_causes(gpu: &GpuWorld) -> sun_term::SunTermCauses {
+    gpu.sun_terms().causes()
+}
+
 /// The sun term's texel of world column `x` in `layer` (0 the near map, `k` clip level `k`):
 /// its texel in that layer's texture (`sun_term_textures`; a level's in its array layer
 /// `k - 1`), `None` where the layer's window does not hold the column.

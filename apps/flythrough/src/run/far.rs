@@ -281,6 +281,15 @@ impl Run {
             "far sun term: drained {} tiles, {} walks",
             sun.tiles, sun.walks
         );
+        #[cfg(feature = "far-read")]
+        if self.args.far_read.is_some() {
+            let causes = svet_render::debug::sun_term_causes(&gfx.mirror);
+            let none = svet_render::debug::SunTermCauses::default();
+            println!(
+                "far read sun drain: {}",
+                super::far_read::cause_delta(&none, &causes)
+            );
+        }
         match up {
             Ok(up) => println!(
                 "far field: on, switch {switch:?}, radii {:?}, reach {} voxels, {up:?}, frame bytes {}",

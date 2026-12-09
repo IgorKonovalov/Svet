@@ -195,6 +195,8 @@ pub(crate) struct FarReading {
     /// The sun term's pass over the run (ADR-0112): frames it ran, tiles written, the most
     /// tiles a frame.
     sun: [u64; 3],
+    /// The sun term's stale causes at the last frame, for the per-frame line.
+    sun_causes: svet_render::debug::SunTermCauses,
     done: bool,
 }
 
@@ -249,6 +251,26 @@ impl FarReading {
     }
 }
 
+/// The change from `a` to `b` of the sun term's stale causes, each as `[near, levels]`.
+pub(super) fn cause_delta(
+    a: &svet_render::debug::SunTermCauses,
+    b: &svet_render::debug::SunTermCauses,
+) -> String {
+    let d = |x: [u64; 2], y: [u64; 2]| [y[0] - x[0], y[1] - x[1]];
+    format!(
+        "fresh {:?}, own of a near write {:?}, own of a level write {:?}, strip of a near write {:?}, strip of a level write {:?}, turn {:?}, invalidate {:?}; writes {:?}, of them same texels {:?}",
+        d(a.fresh, b.fresh),
+        d(a.own[0], b.own[0]),
+        d(a.own[1], b.own[1]),
+        d(a.strip[0], b.strip[0]),
+        d(a.strip[1], b.strip[1]),
+        d(a.turn, b.turn),
+        d(a.invalidate, b.invalidate),
+        d(a.writes, b.writes),
+        d(a.writes_same, b.writes_same),
+    )
+}
+
 /// The frame pairs the still reading compares.
 const STILL_PAIRS: u32 = 64;
 
@@ -267,6 +289,15 @@ impl Run {
         s[0] += u64::from(sun.tiles > 0);
         s[1] += u64::from(sun.tiles);
         s[2] = s[2].max(u64::from(sun.tiles));
+        let causes = svet_render::debug::sun_term_causes(&gfx.mirror);
+        let was = std::mem::replace(&mut self.far_reading.sun_causes, causes);
+        if causes != was {
+            println!(
+                "far read sun frame {frame}: {} tiles, {}",
+                sun.tiles,
+                cause_delta(&was, &causes)
+            );
+        }
         if frame == last {
             println!(
                 "far read sun: the pass ran {} of {} frames, {} tiles ({} walks), at most {} a frame",
