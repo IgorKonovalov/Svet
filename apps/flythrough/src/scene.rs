@@ -6,9 +6,14 @@ use crate::cave;
 use crate::logic::RUBBLE;
 use crate::showcase;
 use crate::thin_rig;
+use std::sync::Arc;
 use svet_audio::Listener;
 use svet_render::Camera;
-use svet_world::{Material, MaterialFlags, MaterialId, MaterialTable, stream::Residency};
+
+use svet_world::{
+    Material, MaterialFlags, MaterialId, MaterialTable, Prefab, Rot, StampedSource, VoxelCoord,
+    stream::Residency,
+};
 
 /// A still camera on the bounded level (seed 1), with the manual exposure the stillness and
 /// settle rigs pin it at. `--level --pose NAME` starts the fly-through there.
@@ -517,44 +522,74 @@ pub fn color_preset(
         .collect()
 }
 
-/// `table` (the cave's four rows after air) with the castle's seven rows appended at
-/// `castle::MATERIAL_BASE` on, in palette order: stone, trim (darker stone for ribs, tracery
-/// and merlons), slate, wood and iron, opaque; glass, translucent and tinted blue; and torch,
-/// emitting a warm light. None is indestructible, so a dig into the castle is an ordinary edit.
+/// `table` (the cave's four rows after air) with the castle's rows appended at
+/// `castle::MATERIAL_BASE` on, as its material file lists them (`castle::material_file`):
+/// stone, trim, slate, wood and iron, the six emitting glass hues, the torch and the candle.
+/// None is indestructible, so a dig into the castle is an ordinary edit.
 pub fn castle_materials(table: &MaterialTable) -> MaterialTable {
-    let mut t = table.clone();
     assert_eq!(
-        t.len(),
+        table.len(),
         usize::from(castle::MATERIAL_BASE),
         "the castle's rows follow the cave's"
     );
-    let row = |name: &str, albedo: [f32; 3]| Material {
-        albedo,
-        ..Material::named(name)
-    };
-    let rows = [
-        row("castle stone", [0.55, 0.53, 0.50]),
-        row("castle trim", [0.36, 0.35, 0.34]),
-        row("castle slate", [0.20, 0.22, 0.27]),
-        row("castle wood", [0.40, 0.27, 0.15]),
-        Material {
-            roughness: 0.5,
-            ..row("castle iron", [0.18, 0.18, 0.20])
-        },
-        Material {
-            flags: MaterialFlags::TRANSLUCENT,
-            opacity: 0.6,
-            ..row("castle glass", [0.25, 0.35, 0.85])
-        },
-        Material {
-            emission: [3.0, 1.7, 0.6],
-            ..row("castle torch", [1.0, 0.7, 0.3])
-        },
-    ];
-    for (i, m) in (castle::STONE..=castle::TORCH).zip(rows) {
-        assert_eq!(t.push(m), castle::material(i));
+    with_castle_rows(table)
+}
+
+/// The outdoor hills' table with the ore emissive and the castle's rows
+/// ([`castle_materials`]') after it: `--source outdoor --castle`'s, its castle stone row
+/// [`castle::stone_row`].
+pub fn outdoor_castle_materials() -> MaterialTable {
+    with_castle_rows(&with_emissive_ore(&outdoor_materials()))
+}
+
+/// `table` with the castle's file's rows appended in its order, each at the id its palette
+/// index maps to.
+fn with_castle_rows(table: &MaterialTable) -> MaterialTable {
+    let mut t = table.clone();
+    let stone = t.len() as MaterialId;
+    for (row, i) in castle::material_file()
+        .rows
+        .into_iter()
+        .zip(castle::ROW_INDICES)
+    {
+        assert_eq!(t.push(row), castle::material_from(stone, i));
     }
     t
+}
+
+/// The hall in the cave of `seed` with the castle's placements (from `castle::castle_prefabs`)
+/// written over it. Each `Arc` is moved in, so a prefab's unrotated copy is freed as its
+/// rotated one is made.
+pub fn hall_castle_source(
+    seed: u64,
+    placements: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+) -> StampedSource<cave::HallSource> {
+    StampedSource::new(cave::HallSource::new(seed), placements)
+}
+
+/// `base` with the castle's `placements` (from `castle::castle_prefabs_on` at `site`, in a
+/// table whose castle stone row is `stone`) written over it, after the site's
+/// `castle::Site::clear_box` is cleared to air (its sides banked by
+/// `castle::Site::clear_bank`) and its `castle::Site::fill_box` filled with the castle's
+/// stone.
+pub fn castle_stamped<S: svet_world::WorldSource>(
+    base: S,
+    site: &castle::Site,
+    stone: MaterialId,
+    placements: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+) -> StampedSource<crate::structures::ClearedSource<S>> {
+    let (lo, hi) = site.clear_box();
+    let fill = site.fill_box().map(|(lo, hi)| (lo, hi, stone));
+    StampedSource::new(
+        crate::structures::ClearedSource {
+            base,
+            lo,
+            hi,
+            fill,
+            bank: site.clear_bank(),
+        },
+        placements,
+    )
 }
 
 /// `table` with the ore's dim and beacon rows ([`cave::ORE_KIND_ROWS`]) appended, in the
@@ -783,6 +818,12 @@ mod tests {
             compose(&OUTDOOR_ROWS, &[], true),
             with_emissive_ore(&outdoor_materials())
         );
+        let mut hills_castle = OUTDOOR_ROWS.to_vec();
+        hills_castle.extend_from_slice(&CASTLE_ROWS);
+        assert_eq!(
+            compose(&hills_castle, &[], true),
+            outdoor_castle_materials()
+        );
         // The ids the scenes write voxels with name the file's rows.
         let id = |n: &str| file.row(n).map(|(id, _)| id);
         assert_eq!(id("rock"), Some(cave::ROCK));
@@ -804,7 +845,7 @@ mod tests {
             assert_eq!(leaves.get(m).map(|r| r.name.as_str()), Some(n));
         }
         let castle = compose(&CASTLE_ROWS, &[], true);
-        for (i, n) in (castle::STONE..=castle::TORCH).zip(CASTLE_ROWS) {
+        for (i, n) in castle::ROW_INDICES.into_iter().zip(CASTLE_ROWS) {
             assert_eq!(
                 castle.get(castle::material(i)).map(|m| m.name.as_str()),
                 Some(n)
@@ -815,9 +856,11 @@ mod tests {
             rig.get(THIN_RIG_WOOD).map(|m| m.name.as_str()),
             Some("rig wood")
         );
-        // The built-in copy is the file.
+        // The built-in copy is the file, joined to the castle's rows.
         assert_eq!(
-            svet_assets::MaterialFile::parse(crate::materials::BUILT_IN).unwrap(),
+            crate::materials::with_castle_rows(
+                svet_assets::MaterialFile::parse(crate::materials::BUILT_IN).unwrap()
+            ),
             file
         );
     }
@@ -854,7 +897,7 @@ mod tests {
                 let extent = ChunkExtent::new([-1, -4, -1], [4, 5, 4]);
                 let (lo, hi) = (extent.min.0.map(|c| c * 64), extent.max.0.map(|c| c * 64));
                 let file = castle::castle_vox_where(4, castle::tiles_meeting(lo, hi));
-                let src = castle::castle_source(1, castle::castle_prefabs(&file).expect("mapped"));
+                let src = hall_castle_source(1, castle::castle_prefabs(&file).expect("mapped"));
                 let table = castle_materials(&with_emissive_ore(&cave_materials()));
                 std::sync::Arc::new(World::generate(extent, &src, &table))
             }

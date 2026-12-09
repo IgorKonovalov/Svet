@@ -255,7 +255,8 @@ cargo run --release -p flythrough -- --source showcase --entities 1 --entities-w
 - Each palette colour becomes a material: glass, glow or metal.
 - Placed at generation time or at runtime, in any of 24 rotations.
 - Material colours and glow update live from a text file.
-- The testbed generates a castle with a nave, gate and dungeon.
+- The testbed generates a castle: a Gothic church inside a crusader fortress on the hills, or
+  inside a smaller fortress with a dungeon in a cave hall.
 
 ![A chapel built in MagicaVoxel standing in the cave in the headlamp's warm pool of light: a tall stone tower with a narrow window between two lower wings, ore glowing on the rock to the left](docs/images/chapel.webp)
 
@@ -265,6 +266,20 @@ Try it:
 
 ```sh
 cargo run --release -p flythrough -- --source cave --vox apps/flythrough/assets/structures/chapel/chapel.vox --eye 32,32,32,0,15 --lamp off
+```
+
+![The fortress's processional way at noon: two rows of tall cypresses on pale paving lead to the inner gate between round striped towers, the church's west front and a red-cross banner above it](docs/images/castle.webp)
+
+<sub>The generated fortress on the hills at noon, from the outer gate up the cypress way.</sub>
+
+![The fortress at dusk under a violet sky and a rising moon: concentric walls with round towers, the church's twin spires rising behind them, the hills fading into haze](docs/images/castle-skyline.webp)
+
+<sub>The same fortress at 18:30, its spires over the walls.</sub>
+
+Try it:
+
+```sh
+cargo run --release -p flythrough -- --source outdoor --castle-shot approach --time 12:00
 ```
 
 ### Simulation and determinism
@@ -287,14 +302,14 @@ cargo run --release -p flythrough -- --source cave --vox apps/flythrough/assets/
 - Early reflections from the surfaces around the listener.
 - A late reverb sized by the room the listener is in.
 
-![The castle's nave: a ribbed vault over pale stone walls and a round rose window at the far end, in the headlamp's pool of light](docs/images/castle.webp)
+![Looking up into the cave castle's crossing: ribbed vaults meet under the lantern's dark shaft, rose windows and stained-glass lancets glow on both sides, the apse's gold mosaic and a row of candle flames below](docs/images/castle-candles.webp)
 
-<sub>The castle's nave under its vault, lit by the headlamp and its own lamps.</sub>
+<sub>The cave castle's crossing, lit only by its candles and its stained glass.</sub>
 
 Try it:
 
 ```sh
-cargo run --release -p flythrough -- --castle-shot nave
+cargo run --release -p flythrough -- --castle-shot crossing --lamp off
 ```
 
 ### Tooling

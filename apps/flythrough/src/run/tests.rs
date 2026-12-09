@@ -811,7 +811,8 @@ fn f9_cycles_the_views_and_the_banner_names_them() {
 }
 
 /// With the castle, the menu's `next castle shot` moves the camera to the next shot's pose
-/// and puts its name on the banner: gate, nave, window, dungeon, gate. Without it, it does
+/// and puts its name on the banner: gate, nave, window, dungeon, crossing, apse, aisle,
+/// exterior, gate. Without it, it does
 /// nothing.
 #[test]
 fn the_castle_shot_entry_cycles_the_shots() {
@@ -819,7 +820,9 @@ fn the_castle_shot_entry_cycles_the_shots() {
     enter(&mut run, "next castle shot");
     assert!(run.scene.is_none() && run.fly.camera.position == Vec3::splat(0.5));
     run.castle_shot = Some(castle::CastleShot::Gate);
-    for want in ["nave", "window", "dungeon", "gate"] {
+    for want in [
+        "nave", "window", "dungeon", "crossing", "apse", "aisle", "exterior", "gate",
+    ] {
         enter(&mut run, "next castle shot");
         let shot = run.castle_shot.unwrap();
         assert_eq!(shot.name(), want);
@@ -838,7 +841,7 @@ fn the_castle_shot_entry_cycles_the_shots() {
         );
     }
     let (_, yaw, pitch) = castle::CastleShot::Nave.pose();
-    let nave = castle_camera(castle::CastleShot::Nave);
+    let nave = castle_camera(&run.args, castle::CastleShot::Nave);
     assert_eq!(
         (nave.yaw, nave.pitch),
         ((yaw as f32).to_radians(), (pitch as f32).to_radians())

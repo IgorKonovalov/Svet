@@ -132,10 +132,6 @@ videos' first camera path, or when the owner asks for a trailer.
   (approved, 2026-12-03).
 - **The landing fade rewrites every fading block each step for 16 frames** (2026-11-28):
   [Plan 0131](plans/0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) with ADR-0108 (drafts, 2026-12-03).
-- **The castle: a Gothic church lit from above, and a crusader fortress** (owner, 2026-11-29),
-  with the README's "castle under the sun":
-  [Plan 0120](plans/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md)
-  (approved). The long brief is in the archive.
 - **The target look (overgrown ruins in canyons)** and **vegetation in the far field**: ADR-0090,
   Plans 0115 and 0116 (approved; 0112, 0113 and 0114 closed).
 - **Shimmering dark streaks on distant sunlit walls** (owner, Plan 0134's window, 2026-12-05):
@@ -340,6 +336,53 @@ material property (a specular share and an index of refraction per row), each a 
 for the pixels that show one. **What it takes:** an ADR after Plan 0034 lands (one bounce or
 more, the cost per pixel against `docs/nfr.md`, how the bake and the light store see them,
 caustics out of scope). **Pick up:** after Plan 0034's reflection phases.
+
+### Root light fixes after the castle's window: a plan's outline (owner, 2026-12-08)
+
+Plan 0120's window: "architecture is great, the only problems are lighting", then "i don't
+think we should address castle by settings, we should fix root problem instead". The castle
+merges as built; the four findings are engine work (stills in
+`~/Work/svet-live-archive/owner-stills/plan-0120/`, the words in `docs/plans/logs/0120.md`,
+Phase 7). The recommended order, stable image first: (1) a spike at the owner's poses and
+hours that splits the dawn blotches and the window smear into their sources and reads the
+castle's glass as ADR-0047 rows; (2) the haze's in-scatter shadowed ("Light shafts" above,
+twice reported, its mechanism known); (3) the glass (next entry, an ADR); (4) the blotches'
+fix the spike names. One plan or two (2 can ride Plan 0035) is the draft's call.
+**Pick up:** a plan draft right after Plan 0033 closes (owner, 2026-12-08).
+
+### Glass lit by the sky behind it, not self-lit (owner, 2026-12-08)
+
+"At sunset the castle is very bright", from the windows and not from light inside; "the glass
+doesn't look like glass, more like a coloured panel" (`0120-dusk-glass-glow-outside.png`,
+`0120-dusk-glass-lit-vault.png`, `0120-glass-flat-panel-outside.png`). The castle's glass is
+opaque emitting rows, constant against an exposure that moves about 100 times over the day.
+Wanted, from nature: a pane as bright as the daylight it passes, dark from outside, with a
+little of the sky on it, and its colour on the floor. ADR-0047's translucent rows already
+filter what is behind them and pass the light rays whole, so the spike first reads the castle
+with such rows. **What it takes:** an ADR beside ADR-0047: a per-channel transmittance on key,
+sky and bake rays through translucent rows (the absorb walk carries a scalar one), the sky in
+the pane's reflected share, perhaps diffusion. Rejected: an emission scaled by the sky's
+level (it lights the room from no direction and still glows from outside). The plan re-blesses
+Plan 0120's sun goldens and the README's castle. Takes Plan 0120's "coloured light" followup.
+
+### Blotchy indirect light in a dim interior and on walls at dawn (owner, 2026-12-08)
+
+"Strange light inside in the early morning": cloud-like blotches on the church's apse vault at
+dawn (`0120-dawn-apse-blotchy-light.png`), and the same mottling on the sunless outside walls
+(`0120-glass-flat-panel-outside.png`). The source is unread; guesses: the brick records' few
+sky samples shown at a high exposure, or the half-resolution light's denoise. In the same
+still the open apse tracery reads pure white beside the coloured glass: the sky at an interior
+exposure, a matter for the exposure entries, not a glazing pick. **What it takes:** the
+outline's spike (composite, direct, indirect and temporal read apart at the pose, still and
+moving), then the fix it names.
+
+### Smeared stripes over the church's side windows (owner, 2026-12-08)
+
+In `0120-dawn-apse-blotchy-light.png` the nave's side windows carry diagonal smeared stripes
+of the glass's colours along their reveals. Unread; guesses: the emitting glass's light on the
+jambs stretched by the denoise or the upscaler's history at a grazing angle. It may leave when
+the glass stops emitting. **What it takes:** read in the outline's spike with the glass both
+ways; a fix only if it stays.
 
 ### Per-source indirect light (2026-10-22, reaffirmed 2026-11-04)
 
@@ -725,6 +768,17 @@ with the next re-shoot, before a release tag. Long form in the archive.
 picked that day show a black band past the streamed extent. When Plan 0033 merges, the
 orchestrator re-shoots every outdoor entry at the same pose and time, with no new pick, and
 shows the owner the result.
+The castle's picks (Plan 0120's sheet, 2026-12-08; the owner then postponed the pictures to
+here): tile 4, the cypress approach at noon (`--source outdoor --castle-shot approach --time
+12:00 --lamp off --frames 301`, frame 300; the eye world (-416, 980, 556), yaw 0, pitch 14);
+tile 7, the skyline at dusk (`--source outdoor --castle-shot skyline --time 18:30 --lamp off
+--frames 301`, frame 300; (-570, 390, 698), yaw 45, pitch 12); tile 9, the cave castle's
+crossing (`--castle-shot crossing --lamp off --frames 64`, frame 63; (482, 32, 72), yaw 0,
+pitch 75), each `--headless --settled-start --render 1920x1080` at seed 1. Plan 0120's lane
+committed these three as `castle`, `castle-skyline` and `castle-candles` in
+`docs/images/shots.json` and the README (`9fed787c`), the orchestrator's call to keep or drop. At
+the re-shoot `castle-candles`' tolerance becomes 0: its six renders were byte-identical, and
+Plan 0093's G13 says a set whose every pair reads 0 keeps 0 (Plan 0120's close; 0.001 today).
 
 ### Plan 0090 owes a stamp scene and a reading of the key mean's fade-in (2026-11-18)
 
@@ -733,8 +787,9 @@ and Plan 0086's flicker amendment. Owed: an architect amendment to
 [Plan 0090](plans/0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md):
 (1) a prefab stamped on the hills at noon, the eye inside, counting the pixels that break rules
 1 to 5 over its settle; (2) the key mean's fade-in at an edit-cast shadow against the owner's
-`F`, which under ADR-0082's defaults applies with light history on only. **Pick up:** before
-Plan 0090's lane (after 0092).
+`F`, which under ADR-0082's defaults applies with light history on only. The scene's flags
+exist since Plan 0120: `--source outdoor --castle` stamps the fortress on the hills at start-up
+(its Phase 1 followup names a pose). **Pick up:** before Plan 0090's lane (after 0092).
 
 ### Builds write less: one gpu test binary, smaller debug info (owner, 2026-12-01)
 
@@ -937,6 +992,23 @@ the key table; not dropped in favour of the inspector alone.
 Small items a close review found, none blocking, each a reading or a fix when its area is next
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
+
+### Plan 0120's leftovers (close review, 2026-12-09)
+
+- **The integer-only gates miss two castle files**: `flythrough::castle`'s
+  `the_castle_generator_holds_no_floating_point` lists `apps/castle/src/*.rs` by hand without
+  `dressing.rs`, and `scripts/check-determinism.mjs`' generation list lacks `dressing.rs` and
+  `hall.rs`. Neither names a float today. Fix: read the directory in both, a chore.
+- **The hills lose their coarse path and direct halo under `--castle` and `--vox`**: the outermost
+  `StampedSource<ClearedSource<_>>` answers `chunk` only (Plan 0120's Phase 1 followup).
+  Pick up with the LOD shell from the coarse path ("A LOD chunk is a full generation" above) or
+  Plan 0033's far copy of a stamped source, whichever comes first.
+- **`castle_vector` builds every tile and the 1100 chunks of the cave's box**, not only its own
+  tiles as Plan 0120's done-when 2 wrote; it holds the 10 s bar (7.7 to 8.2 s alone at the
+  close, loaded). Trim it only if it crosses the bar again.
+- **Nits**: `apps/castle/tests/palette.rs`' `the_stages_partition_the_castle` comment still names
+  the keep and its west tower (gone since Phase 3); `apps/flythrough/src/cli/mod.rs`' usage line
+  lists the castle shots without `approach` and `skyline`.
 
 ### Plan 0115's leftovers (close review, 2026-12-08)
 

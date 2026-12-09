@@ -490,7 +490,7 @@ fn session_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--path"],
-            "cave|showcase|castle|outdoor|ruins",
+            "cave|showcase|castle|castle-sun|outdoor|ruins",
             "fly that scene's camera path",
             |p: &mut Parsing, v| {
                 p.args.path =
@@ -615,7 +615,7 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::switch(
             &["--castle"],
-            "the castle in the streamed cave's hall",
+            "the castle in the streamed cave's hall, or on the hills under --source outdoor",
             |p: &mut Parsing| p.args.castle = true,
         ),
         Flag::value(
@@ -630,12 +630,12 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--castle-shot"],
-            "gate|nave|window|dungeon",
+            "gate|nave|window|dungeon|crossing|apse|aisle|exterior|ward|ramp|wall|loggia|approach|skyline",
             "the castle pose to start at (implies --castle)",
             |p: &mut Parsing, v| {
                 p.args.castle = true;
                 p.args.castle_shot = castle::CastleShot::parse(v.text)
-                    .ok_or_else(|| v.takes("gate, nave, window or dungeon"))?;
+                    .ok_or_else(|| v.takes("one of the castle shots --help names"))?;
                 Ok(())
             },
         ),

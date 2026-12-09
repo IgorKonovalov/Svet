@@ -18,17 +18,17 @@ const pFlags = (args) => args.flatMap((a, i) => (args[i - 1] === "-p" ? [a] : []
 
 test("a_sim_change_builds_sim_and_its_dependents_only", () => {
   const files = new Set(["crates/svet-sim/src/body.rs"]);
-  assert.deepEqual(withDependents(metadata, ["svet-sim"]), ["flythrough", "svet-app", "svet-dst", "svet-render", "svet-runtime", "svet-sim", "svet-tester"]);
+  assert.deepEqual(withDependents(metadata, ["svet-sim"]), ["castle", "flythrough", "svet-app", "svet-dst", "svet-render", "svet-runtime", "svet-sim", "svet-tester"]);
 
   const tests = buildCommand({ metadata, files, profile: "quick" }).args;
-  assert.deepEqual(pFlags(tests), ["flythrough", "svet-app", "svet-dst", "svet-render", "svet-runtime", "svet-sim", "svet-tester"]);
-  assert.equal(tests.filter((a) => a === "-p").length, 7);
+  assert.deepEqual(pFlags(tests), ["castle", "flythrough", "svet-app", "svet-dst", "svet-render", "svet-runtime", "svet-sim", "svet-tester"]);
+  assert.equal(tests.filter((a) => a === "-p").length, 8);
   assert.ok(!tests.includes("--workspace"));
   assert.deepEqual(tests.slice(tests.indexOf("-E"), tests.indexOf("-E") + 2), ["-E", "rdeps(svet-sim)"]);
 
   const lint = buildCommand({ metadata, files, clippy: true }).args;
   assert.deepEqual(lint, [
-    "clippy", "-p", "flythrough", "-p", "svet-app", "-p", "svet-dst", "-p", "svet-render", "-p", "svet-runtime", "-p", "svet-sim", "-p", "svet-tester",
+    "clippy", "-p", "castle", "-p", "flythrough", "-p", "svet-app", "-p", "svet-dst", "-p", "svet-render", "-p", "svet-runtime", "-p", "svet-sim", "-p", "svet-tester",
     "--all-targets", "--features", "flythrough/wasm,flythrough/profiler", "--", "-D", "warnings",
   ]);
 });
@@ -70,7 +70,7 @@ test("an_asset_another_package_reads_selects_that_package", () => {
 
   const files = new Set(["apps/flythrough/assets/materials.txt"]);
   const args = buildCommand({ metadata, files, profile: "quick" }).args;
-  assert.deepEqual(pFlags(args), ["flythrough", "ruins", "svet-assets", "svet-tester"]);
+  assert.deepEqual(pFlags(args), ["castle", "flythrough", "ruins", "svet-assets", "svet-tester"]);
   assert.deepEqual(args.slice(args.indexOf("-E"), args.indexOf("-E") + 2), ["-E", "rdeps(flythrough) | rdeps(svet-assets)"]);
   // A sibling asset nobody outside the fly-through reads stays the fly-through's.
   const other = selectPackages(metadata, new Set(["apps/flythrough/assets/entities/walker/walker.rig"]));

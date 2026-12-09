@@ -364,7 +364,7 @@ frame targets 184 956 992 B, the 0047 figure above, of which the probe volume is
 With `--indirect off` it would hold 130 267 168 B (arithmetic, not read). The saving is every
 engine `Frame` at `Lighting::default()`, the render tests' host RAM among them.
 
-## Prefabs and the castle (Plans 0008, 0042 and 0083)
+## Prefabs and the castle (Plans 0008, 0042, 0083 and 0120)
 
 **Prefabs (arithmetic, Plan 0008; no reading needed).** A `Prefab` holds 2 B of material plus
 one mask bit per voxel: a 16³ prefab is 8 KiB + 512 B, a 64³ one 512 KiB + 32 KiB. A parsed
@@ -392,6 +392,14 @@ B (about 557 KB, 1 % over the dense 544 KiB). **Reading (Plan 0083 Phase 3, the 
 soak test `the_whole_castle_holds_its_parts`, Ryzen 9 5900HS, CPU only, three dev lanes
 running):** the 21 kept tiles hold 44 966 592 B in bricks against the 343 566 464 B dense,
 13.1 %.
+
+**Reading (Plan 0120's creative pass, 2026-12-08, the castle rebuilt in `apps/castle`, RTX 3080
+Laptop host, release, `--castle` start-up lines):** the hills' castle (the church in the
+crusader fortress, `--source outdoor --castle`) is 139 models, 30 545 884 voxels listed,
+`prefab_bytes` 146 082 780 B against the plan's bar of 200 MB (dense 609 586 586 B); the cave's
+(the church in the hall's fortress) 66 models, 47 980 971 voxels listed, 59 559 992 B (dense
+481 779 364 B), against 45 MB before the plan. The hills write no plinth voxels: the ground
+under the outer wall is a source fill, not prefab bytes. Per phase: `docs/plans/logs/0120.md`.
 
 **`castle_gate_golden`'s build bar (2026-11-05, tree on 42e39ce, lavapipe, Ryzen 9 5900HS, exclusive perf lock, 1-minute load 4.53 to 5.59, so loaded).** `VmHWM` read right after `gate_world`, before a device opens, under a bar of 300 MiB: 164 642 816 B cold, 164 888 576 B warm, 173 621 248 B with `MESA_SHADER_CACHE_DISABLE=true`; 469 794 816 B with every tile built, which fails it. The whole process's peak, printed with no bar: 1 175 887 872 B cold, 1 002 000 384 B warm, 1 171 296 256 B with the cache disabled. This bar replaces the 1 GB figure in Plan 0042's Phase 3 done-when, whose whole-process peak is the frame's and cannot see the tiles it builds. The real RAM budget stays the autopilot's `VmHWM` in section 3.
 

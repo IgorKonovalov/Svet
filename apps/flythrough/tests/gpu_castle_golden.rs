@@ -1,5 +1,7 @@
 //! `castle_gate.png`: the castle's gate golden on the software adapter (lavapipe), from a
-//! world built from only the castle tiles that meet its view. `SVET_BLESS=1` rewrites it.
+//! world built from only the castle tiles that meet its view; `castle_sun_nave.png` and
+//! `castle_sun_ward.png`, the crusader fortress on the hills of seed 1 at noon, the same way.
+//! `SVET_BLESS=1` rewrites them.
 
 mod support;
 
@@ -17,7 +19,7 @@ fn gate_world() -> (svet_world::World, usize) {
         .iter()
         .filter(|t| castle::tiles_meeting(lo, hi)(t))
         .count();
-    let src = castle::castle_source(
+    let src = flythrough::hall_castle_source(
         1,
         castle::castle_prefabs(&file).expect("every index is mapped"),
     );
@@ -143,4 +145,126 @@ fn portable_profile_golden() {
         "portable: {:.4} % differ from the floor",
         f * 100.0
     );
+}
+
+/// The hills' castle at seed 1 over the castle-local box `lo..hi` (rounded out to chunks),
+/// the hills' default sparse trees under it, built from only the castle tiles that meet it,
+/// under the table `--source outdoor --castle` runs with; and the site.
+fn sun_world(lo: [i32; 3], hi: [i32; 3]) -> (svet_world::World, castle::Site) {
+    use flythrough::outdoor::OutdoorSource;
+    use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+    let hills = OutdoorSource::new(1);
+    let site = castle::Site::hills(|x, y| hills.height(x, y));
+    let (wlo, whi) = (site.world(lo), site.world(hi));
+    let extent = svet_world::ChunkExtent::new(
+        wlo.map(|v| v.div_euclid(64)),
+        whi.map(|v| (v + 63).div_euclid(64)),
+    );
+    let (clo, chi) = (extent.min.0.map(|c| c * 64), extent.max.0.map(|c| c * 64));
+    let table = flythrough::outdoor_castle_materials();
+    let stone = castle::stone_row(&table).expect("the castle's rows");
+    let file = castle::fortress_vox_where(site.fortress, 4, site.tiles_meeting(clo, chi));
+    let placements = castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
+    drop(file);
+    let forest = ForestSource::new(hills, TreeDensity::Sparse, LEAF_FILL);
+    let src = flythrough::castle_stamped(forest, &site, stone, placements);
+    (svet_world::World::generate(extent, &src, &table), site)
+}
+
+/// `shot` at noon in `world`, at the outdoor goldens' picks (the half lighting tier, the
+/// outdoor auto exposure with instant adaptation, the lamp off, the sky of 12:00): the store
+/// baked over the eye's chunk and its neighbours, then 64 frames, read back as RGBA8; `None`
+/// without a software adapter. The eye's exposure prints as a reading.
+fn sun_image(
+    world: &svet_world::World,
+    site: &castle::Site,
+    shot: castle::CastleShot,
+) -> Option<Vec<u8>> {
+    use flythrough::daylight::Clock;
+    use support::*;
+    use svet_render::exposure::{AutoExposure, Exposure};
+    let mut rig = LookRig::new(world, None)?;
+    while rig
+        .gpu
+        .sync_now(world, &rig.device, &rig.queue)
+        .expect("mirror fits the adapter")
+        .pending_chunks
+        > 0
+    {}
+    rig.frame
+        .set_resolution(svet_render::settings::LightingResolution::Half);
+    rig.frame.set_lighting(svet_render::settings::Lighting {
+        lamp: false,
+        exposure: Exposure::Auto(AutoExposure {
+            min: flythrough::cli::OUTDOOR_MIN,
+            max: flythrough::cli::OUTDOOR_MAX,
+            ..AutoExposure::instant()
+        }),
+        ..flythrough::default_lighting()
+    });
+    let noon = Clock {
+        minutes: 12.0 * 60.0,
+        ..Clock::default()
+    };
+    rig.frame
+        .set_sky(Some(noon.sky(flythrough::outdoor::BASE_Z as f32)));
+    rig.frame.set_dt(1.0 / 60.0);
+    let (eye, yaw, pitch) = shot.pose_on(site);
+    let camera = svet_render::Camera {
+        position: eye.map(|v| v as f32 + 0.5).into(),
+        yaw: (yaw as f32).to_radians(),
+        pitch: (pitch as f32).to_radians(),
+        vfov: 70f32.to_radians(),
+    };
+    rig.gpu.set_focus(VoxelCoord(eye));
+    rig.bake_around(world, eye, 1, 64);
+    for _ in 0..64 {
+        rig.frame
+            .render_once(&rig.gpu, &camera, &svet_render::LightSettings::default());
+    }
+    let st = svet_render::debug::read_buffer(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::exposure_state(&rig.frame),
+        0,
+        32,
+    );
+    let st = svet_render::exposure::ExposureState::from_bytes(&st);
+    println!(
+        "{} at noon: eye {:+.3} EV, {} light samples",
+        shot.name(),
+        st.current.log2(),
+        rig.gpu.light_samples()
+    );
+    Some(svet_render::debug::read_rgba8(
+        &rig.device,
+        &rig.queue,
+        rig.frame.target(),
+    ))
+}
+
+/// `castle_sun_nave.png`: the hills' church at noon from the `nave` shot, looking west along
+/// the vault at the rose, the light coming in through the lantern, the clerestory and the
+/// glass. The world is the church's box from below its floor to over its spires' tops, so
+/// no light ray leaves it through a wall the world cut off.
+#[test]
+#[ignore = "soak"]
+fn castle_sun_nave_golden() {
+    let (world, site) = sun_world([130, 140, -10], [530, 460, 650]);
+    let Some(img) = sun_image(&world, &site, castle::CastleShot::Nave) else {
+        return;
+    };
+    support::assert_golden("castle_sun_nave.png", &img);
+}
+
+/// `castle_sun_ward.png`: the hills' outer ward at noon from the `ward` shot, looking east
+/// along the great hall's loggia, the outer wall's north-west corner behind the eye.
+#[test]
+#[ignore = "soak"]
+fn castle_sun_ward_golden() {
+    let (world, site) = sun_world([-170, -170, -60], [460, 60, 200]);
+    let Some(img) = sun_image(&world, &site, castle::CastleShot::Ward) else {
+        return;
+    };
+    support::assert_golden("castle_sun_ward.png", &img);
 }

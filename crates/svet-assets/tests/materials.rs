@@ -1,5 +1,5 @@
 //! The material table file (ADR-0065): the fly-through's file against the showcase's rows,
-//! the canonical round trip, and errors that name their lines.
+//! the castle's file, the canonical round trip, and errors that name their lines.
 
 use svet_assets::{MaterialFile, srgb_to_linear};
 use svet_world::{Material, MaterialFlags};
@@ -10,6 +10,14 @@ fn flythrough_file() -> String {
         "/../../apps/flythrough/assets/materials.txt"
     );
     std::fs::read_to_string(p).expect("the fly-through's materials.txt reads")
+}
+
+fn castle_file() -> String {
+    let p = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../apps/castle/assets/materials.txt"
+    );
+    std::fs::read_to_string(p).expect("the castle's materials.txt reads")
 }
 
 /// The file's first seven rows as the fly-through writes them in Rust (`scene.rs`): the
@@ -36,7 +44,7 @@ fn showcase_rows() -> Vec<Material> {
 
 /// Plan 0083 Phase 2 done-when 1: the fly-through's `materials.txt` holds the cave's and the
 /// showcase's first rows row for row (id, name, every field) as its first seven, then the
-/// castle's, the rigs' wood, the outdoor hills', the showcase's base and other glowing rows
+/// rigs' wood, the outdoor hills', the showcase's base and other glowing rows
 /// and the outdoor hills' other leaves, then the cave ore's dim and beacon kinds; `canonical`
 /// of the file parses back equal.
 #[test]
@@ -54,13 +62,6 @@ fn a_table_file_round_trips() {
     assert_eq!(
         names,
         [
-            "castle stone",
-            "castle trim",
-            "castle slate",
-            "castle wood",
-            "castle iron",
-            "castle glass",
-            "castle torch",
             "rig wood",
             "grass",
             "soil",
@@ -102,12 +103,15 @@ fn a_table_file_round_trips() {
             "ore beacon",
         ]
     );
-    let glass = file.row("castle glass").unwrap().1;
-    assert!(glass.flags.contains(MaterialFlags::TRANSLUCENT));
-    assert_eq!(glass.opacity, 0.6);
     let text = file.canonical();
     assert_eq!(MaterialFile::parse(&text).unwrap(), file);
     assert_eq!(MaterialFile::of_table(&table), file);
+    // The castle's rows live in its own file, read the same way.
+    let castle = MaterialFile::parse(&castle_file()).expect("the castle's file parses");
+    let glass = castle.row("castle glass").unwrap().1;
+    assert!(!glass.flags.contains(MaterialFlags::TRANSLUCENT));
+    assert_eq!(glass.emission, [0.35, 0.55, 1.8]);
+    assert_eq!(MaterialFile::parse(&castle.canonical()).unwrap(), castle);
 }
 
 /// Every field and flag, written and read back; `color` decodes sRGB exactly.

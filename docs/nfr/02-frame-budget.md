@@ -891,6 +891,27 @@ Ratios of the light pass: forest/open at fill 128 1.04 (RTX) and 1.17 (RADV), at
 
 At 1280 x 720 in the Floor profile (853 x 480 internal, FSR 2) the RTX's GPU frame p50 sits under Plan 0032's 1080p readings above (5.1 to 5.6 ms) and RADV's under its 37.5 to 45.8; the wall and CPU tails on the RTX are the loaded CPU's (the bake queue's step and the sync, section 5).
 
+**The castle's tester benches (Plan 0120's close review, 2026-12-09, release `flythrough` of
+the lane's tip `e505bc01`; the tester's exact flags plus `--seed 1 --headless --adapter
+rtx|renoir --report DIR`, `castle-sun` being `--source outdoor --castle --time 12:00 --lamp
+off --tester --path castle-sun --path-mode bench --render 1920x1080`, `castle` the cave's
+`--castle --tester --path castle --path-mode bench --render 1920x1080`; one run each, one
+exclusive perf lock hold, 1-minute load 25.6 to 47.4 with four other lanes, so loaded
+(indicative)).** `run.json`'s percentiles in ms; the mirror's live bytes at full residency.
+
+| adapter | scene, profile | wall p50 / p95 / p99 | CPU p50 / p95 / p99 | GPU p50 / p95 / p99 | over 33 / 100 ms | mirror live | first frame after |
+|---|---|---|---|---|---|---|---|
+| RTX 3080 Laptop | `castle-sun`, Floor | 21.0 / 59.3 / 106.7 | 12.3 / 47.8 / 96.3 | 7.03 / 12.68 / 22.61 | 789 / 34 of 2640 | 336 382 060 B | 29.8 s |
+| RTX 3080 Laptop | `castle-sun`, Rich | 19.1 / 55.2 / 89.0 | 9.2 / 44.2 / 80.9 | 7.12 / 11.86 / 13.12 | 803 / 20 of 2640 | 336 382 060 B | 41.6 s |
+| RTX 3080 Laptop | `castle` (the cave), Floor | 17.3 / 34.9 / 55.1 | 11.8 / 29.4 / 50.1 | 4.66 / 6.09 / 7.12 | 101 / 9 of 1770 | 491 137 836 B | 12.7 s |
+| RADV RENOIR | `castle-sun`, Portable | 57.1 / 84.1 / 107.2 | 8.0 / 24.0 / 36.0 | 43.50 / 57.42 / 65.98 | 2640 / 49 of 2640 | 151 413 468 B | 17.8 s |
+
+The cave's castle GPU p50 holds its class against `nfr.md` section 2's Floor reading at the
+castle (`march GPU` p50 4.6 to 6.6 ms); the hills' castle reads with the hills, where that
+line is missed. The castle's build at
+start-up in these runs: generated in 1500 ms and mapped in 1327 ms on the hills (139 prefabs,
+146 082 780 B).
+
 ## The render profiles (Plan 0069)
 
 **The render profiles (Plan 0069 Phase 7, 2026-11-17, release `flythrough` at the code of

@@ -970,4 +970,4 @@ fn exposure_flags() -> Vec<Flag<Parsing>> {
 
 /// The refusal of a world flag beside `--source outdoor`.
 pub(super) const OUTDOOR_REFUSES: &str = "--source outdoor builds its own hills; it does not \
-     take --level, --castle, --vault, --room, --thin-rig, --seam-rig, --save or --replay";
+     take --level, --vault, --room, --thin-rig, --seam-rig, --save or --replay";

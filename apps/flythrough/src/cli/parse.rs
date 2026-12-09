@@ -303,7 +303,7 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
         return Err(SHOWCASE_REFUSES.to_owned());
     }
     args.outdoor.auto = mode.open_sky() && !given.exposure && !given.adaptation;
-    if mode.is_outdoor() && (saves || args.vault || args.castle) {
+    if mode.is_outdoor() && (saves || args.vault) {
         return Err(super::outdoor::OUTDOOR_REFUSES.to_owned());
     }
     if mode.is_ruins() && (saves || args.vault || args.castle) {
@@ -324,10 +324,13 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     }
     if args.castle && (mode.is_level() || args.vault || mode.room().is_some()) {
         return Err(
-            "--castle stands in the streamed cave; it does not take --level (too short for \
-             it), --vault (inside its box) or --room"
+            "--castle stands in the streamed cave or on the outdoor hills; it does not take \
+             --level (too short for it), --vault (inside its box) or --room"
                 .to_owned(),
         );
+    }
+    if args.castle {
+        castle_shot_on_site(args.castle_shot, mode.is_outdoor())?;
     }
     if args.walk {
         walk_allowed(mode.streams()).map_err(|e| format!("--walk: {e}"))?;
@@ -378,7 +381,12 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
     if args.tester && args.hud {
         return Err("--tester keeps the stats HUD out of reach; it does not take --hud".to_owned());
     }
-    let scene = if args.castle {
+    let scene = if args.castle && args.mode.is_outdoor() {
+        // The fortress clears its box, but the hills' trees stand on the bank around it.
+        let o = &args.outdoor;
+        (o.trees == TreeDensity::Sparse && o.leaf_fill() == LEAF_FILL).then_some(Scene::CastleSun)
+    } else if args.castle {
+        // The castle's path is laid in the cave's hall.
         Some(Scene::Castle)
     } else if args.mode.is_showcase() {
         Some(Scene::Showcase)
@@ -425,14 +433,14 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
     Ok(())
 }
 
-/// The flags `--path` requires of `scene`: its [`Scene::flags`] less the `--sun` pair, which
-/// moves no voxel.
+/// The flags `--path` requires of `scene`: its [`Scene::flags`] less the `--sun` and `--time`
+/// pairs, which move no voxel.
 fn needed_flags(scene: Scene) -> String {
     let flags = scene.flags();
     let mut out = Vec::new();
     let mut i = 0;
     while i < flags.len() {
-        if flags[i] == "--sun" {
+        if flags[i] == "--sun" || flags[i] == "--time" {
             i += 2;
             continue;
         }
@@ -532,4 +540,24 @@ pub(crate) fn parse_far_normal(v: &str) -> Result<[f32; 2], String> {
     } else {
         Err(err())
     }
+}
+
+/// Whether castle shot `shot` stands in the fortress `--castle` builds: the crusader's on the
+/// hills (`outdoor`), the hall's in the cave; an error naming the source that has it.
+fn castle_shot_on_site(shot: crate::castle::CastleShot, outdoor: bool) -> Result<(), String> {
+    use crate::castle::Fortress;
+    let here = if outdoor {
+        Fortress::Crusader
+    } else {
+        Fortress::Hall
+    };
+    if shot.on(here) {
+        return Ok(());
+    }
+    let name = shot.name();
+    Err(if outdoor {
+        format!("--castle-shot {name} is in the cave's fortress: drop --source outdoor")
+    } else {
+        format!("--castle-shot {name} is in the hills' fortress: add --source outdoor")
+    })
 }

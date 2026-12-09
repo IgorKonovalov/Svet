@@ -33,16 +33,9 @@ pub const SHOWCASE_BASE_ROWS: [&str; 4] = ["showcase rock", "showcase ore", "she
 pub const SHOWCASE_ROWS: [&str; 7] = [
     "crystal", "amethyst", "ember", "jade", "citrine", "rose", "sapphire",
 ];
-/// The castle's rows after the cave's, in its palette's order.
-pub const CASTLE_ROWS: [&str; 7] = [
-    "castle stone",
-    "castle trim",
-    "castle slate",
-    "castle wood",
-    "castle iron",
-    "castle glass",
-    "castle torch",
-];
+/// The castle's rows after the cave's, in its palette's order ([`with_castle_rows`] joins them
+/// to the file's).
+pub const CASTLE_ROWS: [&str; crate::castle::ROW_NAMES.len()] = crate::castle::ROW_NAMES;
 /// The outdoor hills' rows after the cave's (`crate::outdoor`'s ids).
 pub const OUTDOOR_ROWS: [&str; 30] = [
     "grass",
@@ -183,7 +176,19 @@ pub fn load(path: Option<&Path>) -> Result<(MaterialFile, Option<PathBuf>), Stri
         |p| p.display().to_string(),
     );
     let file = MaterialFile::parse(&text).map_err(|e| format!("{shown}: {e}"))?;
-    Ok((file, watched))
+    Ok((with_castle_rows(file), watched))
+}
+
+/// `file` with each row of the castle's material file (`castle::material_file`, the castle
+/// crate's built-in rows) that `file` has no row of the name of appended, in the castle file's
+/// order. A file that names a castle row keeps its own; the castle's file is not watched.
+pub fn with_castle_rows(mut file: MaterialFile) -> MaterialFile {
+    for row in crate::castle::material_file().rows {
+        if file.row(&row.name).is_none() {
+            file.rows.push(row);
+        }
+    }
+    file
 }
 
 /// What one reload of the file does.
@@ -230,7 +235,7 @@ pub fn reload(
     text: &str,
 ) -> Reload {
     let file = match MaterialFile::parse(text) {
-        Ok(f) => f,
+        Ok(f) => with_castle_rows(f),
         Err(e) => return Reload::Error(e.to_string()),
     };
     let names = |f: &MaterialFile| f.rows.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
@@ -382,7 +387,8 @@ pub fn ore_kinds_apply(args: &crate::cli::Args) -> bool {
         && matches!(args.mode, RunMode::Cave | RunMode::Level)
 }
 
-/// The selection `args` names: the cave's rows, then the castle's under `--castle`, the rigs'
+/// The selection `args` names: the cave's rows, then the castle's under `--castle` (after the
+/// outdoor hills' under `--source outdoor`), the hills' under `--source outdoor`, the rigs'
 /// wood under the thin and seam rigs, then the ore's kinds' rows ([`ore_kinds_apply`]); under
 /// the showcase its own base rows and then its glowing rows (after `--crisp`). Under the ruins
 /// the cave's rows alone: the ruins' own rows follow from their crate's file
@@ -397,16 +403,21 @@ pub fn selection(args: &crate::cli::Args) -> Selection {
             args.look.crisp,
         );
     }
-    let (extra, after): (&[&'static str], &[&'static str]) = if args.castle {
-        (&CASTLE_ROWS, &[])
-    } else if args.mode.is_outdoor() {
+    let (extra, after): (&[&'static str], &[&'static str]) = if args.mode.is_outdoor() {
         (&OUTDOOR_ROWS, &[])
+    } else if args.castle {
+        (&CASTLE_ROWS, &[])
     } else if args.mode.is_thin_rig() || args.mode.is_seam_rig() {
         (&RIG_ROWS, &[])
     } else {
         (&[], &[])
     };
     let mut extra = extra.to_vec();
+    if args.castle && args.mode.is_outdoor() {
+        // The hills' ids are fixed; the castle's rows follow them, found by name
+        // (`castle::stone_row`).
+        extra.extend_from_slice(&CASTLE_ROWS);
+    }
     if ore_kinds_apply(args) {
         extra.extend_from_slice(&crate::cave::ORE_KIND_ROWS);
     }
