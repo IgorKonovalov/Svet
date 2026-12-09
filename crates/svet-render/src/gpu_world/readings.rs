@@ -146,3 +146,30 @@ pub fn feed_backlog(gpu: &GpuWorld, world: &World) -> (usize, usize, usize) {
         gpu.feed.held.left(),
     )
 }
+
+/// The pool's and the staging belt's counters.
+impl GpuWorld {
+    /// Pages ever handed out from the reservation, free ones included: the pool's high-water
+    /// mark in pages.
+    pub fn pages_issued(&self) -> u32 {
+        self.pool.next_page
+    }
+
+    /// Pages handed out whose live slots fell to zero, ascending: free for any bin.
+    pub fn free_pages(&self) -> Vec<u32> {
+        self.pool.free_pages.iter().copied().collect()
+    }
+
+    /// The staging belt's chunks, active, closed, in flight and free, each
+    /// [`BELT_CHUNK_BYTES`] (or one run's size, past it): host memory held mapped for the
+    /// mirror's uploads.
+    pub fn belt_chunks(&self) -> usize {
+        self.up.belt.chunks.len()
+    }
+
+    /// Times a sync left the belt holding more than [`BELT_KEEP_CHUNKS`] chunks and replaced
+    /// it.
+    pub fn belt_trims(&self) -> u64 {
+        self.up.belt.trims
+    }
+}

@@ -30,7 +30,7 @@ const NAMES: [&str; 4] = [
 ];
 
 /// The map's colour per class.
-const COLOURS: [[u8; 3]; 4] = [[230, 60, 60], [60, 200, 60], [70, 110, 255], [230, 230, 60]];
+const COLORS: [[u8; 3]; 4] = [[230, 60, 60], [60, 200, 60], [70, 110, 255], [230, 230, 60]];
 
 /// The lighting grid's offset of its full-resolution sample (`frame::settings::HALF_OFFSET`).
 const HALF_OFFSET: [u32; 2] = [0, 1];
@@ -232,7 +232,7 @@ impl Classes {
                     .enumerate()
                     .max_by_key(|e| e.1)
                     .expect("four classes");
-                if m == 0 { [0; 3] } else { COLOURS[k] }
+                if m == 0 { [0; 3] } else { COLORS[k] }
             })
             .collect();
         super::far_motion::write("target/far-read/motion-classes.png", &rgb, size);
