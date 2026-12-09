@@ -186,6 +186,8 @@ pub enum Act {
     DirectDelay,
     /// Takes the frame readings over the next frames and prints their line.
     Readings,
+    /// Shows a stats page, or turns the overlay off when it shows already.
+    StatsPage(crate::hud::pages::Page),
     /// Runs the dig benchmark.
     Bench,
     /// Stamps the castle prefab at the looked-at surface.
@@ -562,6 +564,10 @@ pub static ACTIONS: &[Action] = &[
     crate::profiler::freeze::FREEZE,
     crate::profiler::freeze::DUMP,
     crate::profiler::freeze::PAGE,
+    crate::hud::notice::PLACE_PAGE,
+    crate::hud::notice::PERF_PAGE,
+    crate::hud::notice::LIGHT_PAGE,
+    crate::hud::notice::MEMORY_PAGE,
     crate::shaders::ENTRY,
 ];
 

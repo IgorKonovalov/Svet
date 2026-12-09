@@ -31,7 +31,7 @@ impl Drop for Killed {
 /// `flythrough --headless --level --frames 48 --inspect 127.0.0.1:0` (lavapipe, 64 x 36, no
 /// light pre-roll): the run prints `inspector: listening on 127.0.0.1:PORT`; after its first
 /// frame a client's `flip lamp` answers `ok lamp lamp ...` with the lamp's new words, and its
-/// `rows notice` on a later frame reads the same words as the notice row; the run then ends at
+/// `rows notice` on a later frame reads the notice row, `lamp: VALUE (profile: ...)`; the run then ends at
 /// its frame count with exit 0. About 41 s on lavapipe (the level's start-up and first frame
 /// under a shared hold), over the soak line.
 #[test]
@@ -103,7 +103,14 @@ fn a_client_flips_the_lamp_of_a_running_flythrough() {
         .to_owned();
     assert!(words.starts_with("lamp "), "{ok}");
     s.write_all(b"rows\tnotice\n").expect("sends");
-    assert_eq!(line(), format!("row\tnotice\t1\twhite\t{words}"));
+    // The lamp writes a profile field: the notice names its value and the profile's while
+    // off it (`lamp: on (profile: off)` on the level).
+    let value = words.strip_prefix("lamp ").expect("the lamp's words");
+    let notice = line();
+    assert!(
+        notice.starts_with(&format!("row\tnotice\t1\twhite\tlamp: {value} (profile: ")),
+        "{notice}"
+    );
     assert_eq!(line(), "end");
     drop(s);
     let status = child.0.wait().expect("the run ends");

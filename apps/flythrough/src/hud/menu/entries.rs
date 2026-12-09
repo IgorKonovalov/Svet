@@ -192,6 +192,7 @@ pub fn start_state(args: &crate::cli::Args) -> (Modes, RunView) {
         streaming,
         coarse: !streaming,
         inert: crate::inert::Inert::default(),
+        stats: args.hud.then_some(crate::hud::pages::Page::Perf),
     };
     (m, v)
 }

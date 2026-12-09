@@ -410,6 +410,8 @@ pub struct HudStats {
     /// The mode block ([`Modes::write_rows`]): every toggle's mode, one row per [`HudRow`];
     /// empty hides it.
     pub modes: String,
+    /// The `perf` page's order of the GPU passes ([`pages::Rank`]).
+    pub rank: pages::Rank,
 }
 
 /// The live queue's row: the chunks in view (the view cone and the near shell) still waiting
@@ -704,6 +706,7 @@ impl HudStats {
             aliasing: None,
             queue: None,
             modes: String::new(),
+            rank: pages::Rank::default(),
         }
     }
 
@@ -800,7 +803,8 @@ impl HudStats {
             format_args!("gpu march {}  hud {}", Ms(self.march_ms), Ms(self.hud_ms)),
         )?;
         if let Some(l) = &self.lighting {
-            lighting_rows(l, out, &mut row)?;
+            let rank = sel.mb.then_some(&self.rank);
+            lighting_rows(l, rank, out, &mut row)?;
         }
         if let Some(e) = &self.exposure {
             row(out, LIGHT, HudColor::White, format_args!("{e}"))?;
@@ -903,41 +907,45 @@ impl HudStats {
                 self.upload_ms
             ),
         )?;
-        row(
-            out,
-            MEMORY,
-            HudColor::White,
-            format_args!(
-                "mirror {} live, gpu pool {} live / {} free slots",
-                Bytes(self.mirror_bytes, mb),
-                self.pool_live,
-                self.pool_free
-            ),
-        )?;
-        if let Some(p) = self.pressure {
-            let color = over(p.pressure, PRESSURE_HIGH);
-            let [units, records] = p.terms;
-            match p.r_full {
-                Some([r, max]) => row(
-                    out,
-                    MEMORY,
-                    color,
-                    format_args!(
-                        "mirror pressure {:.3} (units {units:.3}, records {records:.3}) of {}, r_full {r} of {max}",
-                        p.pressure,
-                        Bytes(p.budget_bytes, mb)
-                    ),
-                )?,
-                None => row(
-                    out,
-                    MEMORY,
-                    color,
-                    format_args!(
-                        "mirror pressure {:.3} (units {units:.3}, records {records:.3}) of {}",
-                        p.pressure,
-                        Bytes(p.budget_bytes, mb)
-                    ),
-                )?,
+        if mb {
+            pages::capacity_rows(self, out, row)?;
+        } else {
+            row(
+                out,
+                MEMORY,
+                HudColor::White,
+                format_args!(
+                    "mirror {} live, gpu pool {} live / {} free slots",
+                    Bytes(self.mirror_bytes, mb),
+                    self.pool_live,
+                    self.pool_free
+                ),
+            )?;
+            if let Some(p) = self.pressure {
+                let color = over(p.pressure, PRESSURE_HIGH);
+                let [units, records] = p.terms;
+                match p.r_full {
+                    Some([r, max]) => row(
+                        out,
+                        MEMORY,
+                        color,
+                        format_args!(
+                            "mirror pressure {:.3} (units {units:.3}, records {records:.3}) of {}, r_full {r} of {max}",
+                            p.pressure,
+                            Bytes(p.budget_bytes, mb)
+                        ),
+                    )?,
+                    None => row(
+                        out,
+                        MEMORY,
+                        color,
+                        format_args!(
+                            "mirror pressure {:.3} (units {units:.3}, records {records:.3}) of {}",
+                            p.pressure,
+                            Bytes(p.budget_bytes, mb)
+                        ),
+                    )?,
+                }
             }
         }
         let w = self.world;
@@ -1026,6 +1034,7 @@ fn over(v: f32, line: f32) -> HudColor {
 /// upscale row when it ran.
 fn lighting_rows(
     l: &LightingRow,
+    rank: Option<&pages::Rank>,
     out: &mut String,
     row: &mut impl FnMut(&mut String, Home, HudColor, fmt::Arguments<'_>) -> fmt::Result,
 ) -> fmt::Result {
@@ -1042,13 +1051,18 @@ fn lighting_rows(
     } else {
         HudColor::White
     };
-    out.write_str("gpu")?;
-    // FSR 2's passes are summed on the upscale row instead.
-    for (name, v) in l.passes.iter().filter(|(n, _)| !n.starts_with("fsr2 ")) {
-        write!(out, " {name} {v:.2}")?;
+    // A page ranks the passes; the dump keeps them in their fixed order.
+    if let Some(rank) = rank {
+        pages::ranked_rows(&l.passes, rank, color, out, row)?;
+    } else {
+        out.write_str("gpu")?;
+        // FSR 2's passes are summed on the upscale row instead.
+        for (name, v) in l.passes.iter().filter(|(n, _)| !n.starts_with("fsr2 ")) {
+            write!(out, " {name} {v:.2}")?;
+        }
+        out.write_str(" ms")?;
+        row(out, PERF, color, format_args!(""))?;
     }
-    out.write_str(" ms")?;
-    row(out, PERF, color, format_args!(""))?;
     // Written piece by piece into the rows' buffer: nothing allocated.
     write!(out, "lights {} samples", l.light_samples)?;
     if let Some(p) = l.live_probes {

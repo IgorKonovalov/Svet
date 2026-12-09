@@ -57,6 +57,7 @@ pub(crate) mod still;
 pub(crate) mod switch;
 pub(crate) mod tables;
 pub(crate) mod tour;
+pub(crate) mod window;
 
 /// The running fly-through, once the world exists.
 pub(crate) struct Run {

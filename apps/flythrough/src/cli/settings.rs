@@ -364,6 +364,13 @@ impl Args {
     /// The fields the flags edited on top of the profile: those whose value differs from the
     /// profile's as the fly-through reads it (`--profile NAME` and no other flag).
     pub(crate) fn profile_edits(&self, now: &RenderSettings) -> Vec<&'static str> {
+        self.profile_base().render_settings().changed_fields(now)
+    }
+
+    /// The arguments the profile alone gives this run (`--profile NAME`, its source and
+    /// session, no other flag): what [`Self::profile_edits`] counts against, and the modes a
+    /// notice names the profile's value from.
+    pub(crate) fn profile_base(&self) -> super::Args {
         let mut base = super::Args::defaults();
         base.seed_profile(self.profile);
         // The bake thread's mode unset is the session's (a window's or a headless run's), not
@@ -373,7 +380,16 @@ impl Args {
         base.mode = self.mode;
         // The hint is the profile's only under an explicit `--profile`; not an edit.
         base.output_hint = self.output_hint;
-        base.render_settings().changed_fields(now)
+        base
+    }
+
+    /// The fields edited off the profile (`now` against [`Self::profile_edits`]'s base), but
+    /// those `pending` a restart: the profile row's `+N` and the window's badge.
+    pub(crate) fn off_profile(&self, now: &RenderSettings, pending: &[&str]) -> usize {
+        self.profile_edits(now)
+            .iter()
+            .filter(|f| !pending.contains(f))
+            .count()
     }
 
     /// The fields of `to` a running fly-through cannot take from the profile it cycled to
@@ -395,11 +411,7 @@ impl Args {
     /// restart (they are not counted as edits).
     pub(crate) fn profile_row(&self, now: &RenderSettings, pending: &[&str]) -> String {
         let mut row = format!("profile: {}", self.profile.name());
-        let n = self
-            .profile_edits(now)
-            .iter()
-            .filter(|f| !pending.contains(f))
-            .count();
+        let n = self.off_profile(now, pending);
         if n > 0 {
             row.push_str(&format!(" +{n}"));
         }

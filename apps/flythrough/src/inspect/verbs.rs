@@ -46,7 +46,7 @@ fn done(e: &Entry, host: &mut dyn Host, extra: &[&str]) -> String {
         reply.push('\t');
         reply.push_str(x);
     }
-    host.show(w);
+    host.show(e.label, w);
     reply
 }
 
@@ -131,7 +131,7 @@ pub(super) fn act(label: Option<&str>, host: &mut dyn Host) -> String {
         // The action's own line (`profiler: dump written to ...`) stays the notice; an action
         // that says nothing shows its label.
         if host.notice() == before.as_deref() {
-            host.show(e.label.to_owned());
+            host.show(e.label, e.label.to_owned());
         }
         format!("ok\t{}", e.label)
     }

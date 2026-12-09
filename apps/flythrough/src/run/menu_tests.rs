@@ -210,7 +210,7 @@ fn the_tester_loop_reaches_the_keys_step_with_the_filter_s_keys_only() {
 /// The overlay is one function of (tester, menu open, stats shown): outside `--tester` the
 /// open menu's page alone whatever the stats; else the stats or the banner. `F1` twice opens
 /// and closes the Keys page and leaves the stats as they were; `F2` with the menu open still
-/// flips them.
+/// steps their page (`perf` to `light`).
 #[test]
 fn the_overlay_is_chosen_by_tester_menu_and_stats() {
     use Overlay::*;
@@ -244,7 +244,8 @@ fn the_overlay_is_chosen_by_tester_menu_and_stats() {
     assert!(!run.menu.is_open() && run.hud.visible);
     frame_keys(&mut run, &pressed(KeyCode::Tab));
     frame_keys(&mut run, &pressed(KeyCode::F2));
-    assert!(run.menu.is_open() && !run.hud.visible);
+    assert!(run.menu.is_open() && run.hud.visible);
+    assert_eq!(run.shown_page(), Some(crate::hud::pages::Page::Light));
 }
 
 /// The keys the menu-only entries had before the minimal key set (ADR-0061's table, the Menu

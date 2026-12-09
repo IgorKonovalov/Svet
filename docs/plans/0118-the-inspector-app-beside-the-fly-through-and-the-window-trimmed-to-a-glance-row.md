@@ -703,8 +703,8 @@ stays a capacity figure), and the Data shapes' `rows	memory` line reads as below
 |---|---|---|---|
 | 1: the walking skeleton | dev | done; readings in [logs/0118.md](logs/0118.md) | c7dddb9a |
 | 2: the menu's pages as panels | dev | done | 03dc8253 |
-| 3: the readings pages, the log, the place | dev | done | committed with this row |
-| 4: the window's default | dev | not started | |
+| 3: the readings pages, the log, the place | dev | done | 7d5c1c2b |
+| 4: the window's default | dev | done (exploration) | committed with this row |
 | 5: the tester's stance | dev | not started | |
 | 6: the owner's window | human | not started | |
 | 7: notes, goldens, readings | dev | not started | |
@@ -757,6 +757,40 @@ each. Empty is fine.)_
 - Phase 3: the sparkline (`ui/glance.rs`, `the_sparkline_holds_240_frames`) is not built, per
   the 2026-12-01 amendment; `the_readings_keep_each_pages_last_answer` tests the readings
   model instead. Commit: Phase 3's.
+- Phase 4: the run's side of the default screen is a new `run/window.rs` (the glance row's
+  feed, the notice, the badge's count, `F2`'s cycle); `hud/notice.rs` holds the text, the
+  glance accumulator and the readings entries. `run/profile.rs` (`live_settings_with`),
+  `cli/settings.rs` (`profile_base`, `off_profile`), `run/mod.rs`, `run/tests.rs`,
+  `run/menu_tests.rs`, `viewer.rs`, `shaders.rs`, `hud/menu/{mod.rs,entries.rs}`,
+  `inspect/{mod.rs,session.rs,verbs.rs}` and `tests/gpu_inspect.rs` touched. Commit: Phase 4's.
+- Phase 4: the lamp writes `lighting.lamp`, a profile field, so its notice follows the profile
+  rule: `lamp: on (profile: off)` on the level (whose profile starts it off), not `lamp off`.
+  `the_default_overlay_is_one_row` and `gpu_inspect` assert that form. `Host::show` takes the
+  entry's label so a flip from the inspector reads as a key press does. Commit: Phase 4's.
+- Phase 4: the glance row's figures are means re-taken every 15 frames (a quarter second), the
+  same writer as the profiler page's first row at one decimal (the page keeps two); it is not
+  drawn while the profiler page shows its own. The badge is at the glance row's right end, not
+  on a row of its own; on a page the page's rows come first and the glance row under them.
+  Commit: Phase 4's.
+- Phase 4: the default screen keeps, beside the glance row and the notice: the shader error
+  band, the model viewer's standing error (now in every overlay, the modes block being on no
+  page), a path run's mode row, `--pose`'s row, the quit question and the pre-roll drain's
+  `HOLD STILL`. The start's notice reads `profile floor, source cave  Tab menu, F1 keys`.
+  Dropped from the window (kept in `--mode-text`'s banner): the pace row, the queue row, the
+  mirror pack row, the mode banner, the upscaler's and the pan's banners. Commit: Phase 4's.
+- Phase 4: the readings entries are four actions, `place page` to `memory page` (on/off from a
+  new `RunView::stats`), each showing its page or turning the overlay off. The stats strip
+  draws on the `perf` page only. The memory page's light store has no capacity row (the store
+  reports none). Commit: Phase 4's.
+- Phase 4: the pass timer runs on every frame outside `--tester` (owner question 7 (a)); the
+  one-in-four fallback is not built (Phase 7 reads the cost). Commit: Phase 4's.
+- Phase 4: the stills of the default screen and each page on the RTX were not taken: a
+  `--still-at` composes the overlay only under the stats overlay, and the lane takes no
+  window; they join Phase 6's window.
+- Found at Phase 4, on Phase 1's files: `node scripts/ci-cheap.mjs` fails Budgets (`flythrough
+  flags` 222 over its cap of 220: `--inspect`, `--inspector`; the plan carries no knob-growth
+  line), Test clocks (8 wall-clock waits in `tests/inspect.rs` and `tests/gpu_inspect.rs`) and
+  Script tests (`scripts/test-changed.test.mjs` expects no `inspector` dependent). Not acted on.
 - Drift: Plan 0073 is approved, not built: no field table joins `tree` (Phase 2's "when it has
   merged" clause stays open).
 - Phase 1, by hand on the RTX (the inspector's window shows live glance numbers, a click on

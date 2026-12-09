@@ -14,9 +14,21 @@ cargo run --release -p flythrough -- --source showcase  # the showcase cavern
 cargo run --release -p flythrough -- --help             # every flag
 ```
 
-Every toggle prints its mode to stdout and shows it in the window: the lighting, look,
-upscaler and queue toggles raise a banner for 3 s, the menu's row shows it, and the stats
-overlay (`F2`) carries the same rows.
+Every toggle prints its mode to stdout and shows it in the window. With no change the window
+holds the crosshair and one glance row, `frame 16.8  main 9.1  bake -  gpu 7.2 ms` (the means
+over a quarter second, coloured by the worst figure against its budget line; `bake -` while
+the bake thread is off). A change shows one notice row for 3 s naming only what changed: a
+toggle that writes a render settings field reads `shadow walk: full (profile: coarse)` while
+off the profile's value and `shadow walk: coarse` back on it, any other its words (`dig radius
+0.6 m`). The glance row's right end carries a badge, `2 off profile`, while settings are off
+the profile (the profile row's `+2`), with `, diag` while a debug hook is on. The first 3 s
+show `profile floor, source cave  Tab menu, F1 keys`. `F2` cycles the stats pages, `off`,
+`place`, `perf`, `light`, `memory`, `off`, each under 15 rows over the glance row; the
+Readings page's `place page` to `memory page` entries pick one by name. The `perf` page ranks
+the five costliest GPU passes (re-ranked twice a second, `+N others` summing the rest) and the
+`memory` page reads each pool as used of its capacity (`mirror 480 / 3072 MB (16 %)`). The
+menu, `flythrough --inspect`'s `tree`, `--mode-text`, stdout and `run.json` keep every mode
+and every row.
 
 A window always shows the frame meter in its bottom-left corner, over the stats overlay, the
 banner and the menu alike: `62 fps  max 21.4 ms  avg 58 fps`, the frames per second over the
@@ -82,7 +94,7 @@ window's top-right corner reads `fps <n>  frame <median> ms p99 <ms>` while it i
 | `1`..`9` | While the belt is shown (placement mode, and the chooser over it): the belt's slots, `4` included; `1`, `4` and `6` then drop, remove and fire nothing. Out of the mode they keep their shortcuts below and no digit enters the mode |
 | `Tab` | The menu; type on any page to search |
 | `F1` | The Keys page (with `--tester`: the help panel) |
-| `F2` | Toggle the stats overlay |
+| `F2` | Cycle the stats pages: off, place, perf, light, memory, off |
 | `Esc` | Clear the search, go back a page, close the menu; with the menu closed, leave placement mode, else ask before quitting: the banner reads `Esc again to quit` for 2 s, a second `Esc` inside that quits, any other key, a click or a pad button cancels (on a path run, end it so its report says how; under `--tester` and while loading the first `Esc` quits) |
 
 While the menu is open the arrows, `Enter`, `Backspace`, `Esc`, the letters, digits and
@@ -377,7 +389,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--autopilot` | Dig, fly 300 m out and back through the streamed cave, print the streaming readings |
 | `--headless` | Render the same frames offscreen, with no window |
 | `--adapter NAME` | Use the first adapter whose name contains it, ignoring case; `fallback` or `lavapipe` name the software adapter, as `SVET_TEST_ADAPTER` does. A name no adapter matches is refused: the run prints the adapters and exits 1 |
-| `--hud` | Start with the stats overlay shown |
+| `--hud` | Start with the stats overlay on its `perf` page |
 | `--census` | Print the brick census on exit |
 | `--save PATH` | Write the session's log file on exit and print the world's hash (with `--level`) |
 | `--replay PATH` | Re-simulate a saved session before the first frame |

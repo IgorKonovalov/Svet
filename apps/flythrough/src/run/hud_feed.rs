@@ -8,7 +8,7 @@ use crate::hud::{self, Cadence, FrameStats, HudStats, WorldSample};
 use crate::now;
 use crate::report::{Series, SyncSeries};
 use crate::run::Run;
-use crate::run::hud_lines::{banner_color, look_line};
+use crate::run::hud_lines::look_line;
 use crate::setup::GfxSample;
 use crate::{LookPreset, percentile};
 use std::fmt::Write as _;
@@ -241,6 +241,8 @@ pub(crate) struct Hud {
     pub(crate) page_age: u32,
     /// The corner meter, never stepped in a headless run.
     pub(crate) meter: hud::fps_meter::CornerMeter,
+    /// The default screen's state: the page `F2` shows, the glance row, the badge's count.
+    pub(crate) window: hud::notice::Window,
 }
 
 /// The shown frames between two reads of the live ring by the profiler page: a quarter of a
@@ -333,19 +335,23 @@ impl Hud {
             page: hud::profiler_page::Page::default(),
             page_age: PAGE_EVERY,
             meter: Default::default(),
+            window: Default::default(),
         }
     }
 
-    /// Formats `stats`, or the profiler's page while it shows (or while frozen), into the
-    /// reused row and colour buffers, timing it, and the ticker's bars into the reused strip.
-    /// Live, the page reads the ring's last frames every [`PAGE_EVERY`] shown frames; frozen,
-    /// the picked frame every time.
+    /// Formats the page `window.page` of `stats` into the reused row and colour buffers,
+    /// timing it: on `perf` the profiler's page while it shows (or while frozen), and the
+    /// ticker's bars into the reused strip, which the other pages leave empty. Live, the page
+    /// reads the ring's last frames every [`PAGE_EVERY`] shown frames; frozen, the picked
+    /// frame every time.
     pub(crate) fn format_rows(&mut self) {
         let t = now();
-        if let Some(f) = &self.frozen {
+        let perf = self.window.page == hud::pages::Page::Perf;
+        let profiler = perf && (self.frozen.is_some() || self.profiler_page);
+        if let Some(f) = self.frozen.as_ref().filter(|_| perf) {
             f.read_page(&mut self.page);
             self.page_age = PAGE_EVERY;
-        } else if self.profiler_page {
+        } else if profiler {
             if self.page_age >= PAGE_EVERY {
                 let shown = if self.armed {
                     hud::profiler_page::Shown::Armed
@@ -357,20 +363,21 @@ impl Hud {
             }
             self.page_age += 1;
         }
-        if self.frozen.is_some() || self.profiler_page {
-            self.text.clear();
-            self.colors.clear();
-            self.page.write(&mut self.text, &mut self.colors);
-        } else {
-            self.stats.write_rows(&mut self.text, &mut self.colors);
-        }
+        let page = profiler.then_some(&self.page);
+        let (text, colors) = (&mut self.text, &mut self.colors);
+        hud::pages::write(self.window.page, &self.stats, page, text, colors);
         self.format_us = ((now() - t).as_secs_f64() * 1e6) as u32;
-        self.pick = hud::write_ticker(
-            &self.frames,
-            self.frozen.as_ref(),
-            self.profiler_page,
-            &mut self.strip,
-        );
+        if perf {
+            self.pick = hud::write_ticker(
+                &self.frames,
+                self.frozen.as_ref(),
+                self.profiler_page,
+                &mut self.strip,
+            );
+        } else {
+            self.strip.clear();
+            self.pick = None;
+        }
     }
 }
 
@@ -636,6 +643,16 @@ impl Run {
             }
             _ => self.hud.stats.lighting = None,
         }
+        let dt_ms = self
+            .hud
+            .frames
+            .samples()
+            .last()
+            .map_or(0.0, |s| f64::from(s) * 1e3);
+        let s = &mut self.hud.stats;
+        if let Some(l) = &s.lighting {
+            s.rank.push(&l.passes, dt_ms);
+        }
         let pos = self.fly.camera.position;
         let mode = if self.walk.is_some() {
             hud::Mode::Walk
@@ -747,12 +764,13 @@ impl Run {
         self.write_banner();
         let h = &mut self.hud;
         h.format_rows();
-        // The mode banner goes under the rows, hiding none of them.
+        // The banner goes under the page's rows, hiding none of them.
+        let from = h.colors.len();
         for line in h.banner.lines() {
             h.text.push_str(line);
             h.text.push('\n');
-            h.colors.push(banner_color(line));
         }
+        self.banner_colors_from(from);
     }
 
     /// The model viewer's first build and its reload once a second, at `now_ms` by the frame
@@ -847,7 +865,7 @@ impl Run {
             args.queue_words()
         });
         out.clear();
-        self.compose_banner(&mut out, w);
+        self.compose_overlay(&mut out, w);
         self.hud.queue_words = words;
         self.hud.banner = out;
     }
@@ -862,7 +880,7 @@ impl Run {
 
     /// Appends the banner's rows to `out`, the live queue's order and withdrawal in `words`.
     /// With the stats HUD hidden the model viewer's standing error is its first row, drawn in
-    /// red ([`banner_colors`]); with the HUD shown the viewer's own row carries it.
+    /// red (`hud_lines::banner_color`); with the HUD shown the viewer's own row carries it.
     pub(crate) fn compose_banner(&self, out: &mut String, words: &str) {
         let now = ms_since(self.start);
         if let Some(w) = &self.shaders {
@@ -1141,7 +1159,8 @@ mod tests {
         }
         assert!(per_frame[0] > 0, "the first frame grows the buffers");
         assert_eq!(per_frame[1..], [0; 99]);
-        assert_eq!(hud.text.lines().count(), 13);
+        // The `perf` page of the fixed stats: fps and frame, cpu, gpu march, format.
+        assert_eq!(hud.text.lines().count(), 4, "{}", hud.text);
         assert_eq!(hud.strip.len(), 100);
     }
 

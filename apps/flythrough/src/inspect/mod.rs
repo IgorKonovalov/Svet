@@ -174,9 +174,10 @@ impl Host for Run {
             .map(|(l, _)| l.as_str())
     }
 
-    /// The notice row from now, unprinted: the menu's own line already printed the change.
-    fn show(&mut self, text: String) {
-        self.notice = Some((text, crate::app::ms_since(self.start)));
+    /// The notice row from now, unprinted: the menu's own line already printed the change. A
+    /// toggle's reads as a key press's ([`Run::show_change`]).
+    fn show(&mut self, label: &str, text: String) {
+        self.show_change(label, text);
     }
 
     /// The page from the HUD's values: refreshed first while the stats overlay is hidden (a

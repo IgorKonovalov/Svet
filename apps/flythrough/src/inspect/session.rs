@@ -38,8 +38,9 @@ pub trait Host {
     fn activate(&mut self, a: Activated);
     /// The notice row the window shows now, if any.
     fn notice(&self) -> Option<&str>;
-    /// Shows `text` in the window's notice row from now, as a change the session made.
-    fn show(&mut self, text: String);
+    /// Shows `text` in the window's notice row from now, as a change the session made to the
+    /// entry `label` (the run names a toggle's change as a key press does).
+    fn show(&mut self, label: &str, text: String);
     /// Writes `page`'s rows as the window draws them into `text`, one per line, and their
     /// colours into `colors`, both cleared first.
     fn page(&mut self, page: Page, text: &mut String, colors: &mut Vec<HudColor>);
@@ -293,7 +294,7 @@ impl Host for Sink {
         self.notice.as_deref()
     }
 
-    fn show(&mut self, text: String) {
+    fn show(&mut self, _label: &str, text: String) {
         self.notice = Some(text);
     }
 

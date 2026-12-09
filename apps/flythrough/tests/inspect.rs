@@ -504,7 +504,8 @@ fn row_lines(page: &str, text: &str, colors: &[svet_render::hud::HudColor]) -> V
 }
 
 /// Plan 0118 Phase 3: `rows memory` is the rows `pages::write(Page::Memory)` hands the
-/// overlay, text and colour, with the bytes in MB; an unknown page names the pages.
+/// overlay, text and colour, with the bytes in MB (the mirror as used of its capacity, Phase
+/// 4); an unknown page names the pages.
 #[test]
 fn rows_of_a_page_equal_the_overlays() {
     use flythrough::hud::pages::{self, Page};
@@ -528,7 +529,7 @@ fn rows_of_a_page_equal_the_overlays() {
     assert!(
         memory
             .iter()
-            .any(|l| l.ends_with("\tmirror 3072 MB live, gpu pool 245760 live / 16384 free slots")),
+            .any(|l| l.ends_with("\tmirror 3072 / 3072 MB (100 %)")),
         "{memory:?}"
     );
     assert!(

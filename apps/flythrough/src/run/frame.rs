@@ -345,7 +345,7 @@ impl Run {
             self.quit_asked = Some(now);
         }
         if !self.args.tester && (i.pressed(KeyCode::F2) || i.pad_pressed(PadButton::Select)) {
-            self.hud.visible = !self.hud.visible;
+            self.cycle_page();
         }
         (pass, None)
     }
@@ -573,8 +573,10 @@ impl Run {
             return Flow::Exit;
         };
         let params = gfx.frame.params(&gfx.mirror, &self.fly.camera, &self.light);
+        // The glance row's `gpu` reads the pass timer on every frame outside `--tester`.
         let timer = gfx.timer.as_ref().filter(|_| {
-            self.samples.is_some()
+            !self.args.tester
+                || self.samples.is_some()
                 || flying
                 || hud
                 || self.recorder.is_some()
@@ -797,6 +799,7 @@ impl Run {
         {
             self.hud.cracks = Some(crack_shares(gpu, &gfx.frame));
         }
+        self.hud.window.cols = (gpu.size[0] / (8 * crate::run::hud_feed::HUD_SCALE)) as usize;
         // The menu draws at its panel's glyph scale; the stats and the banner at the HUD's.
         let scale = match overlay {
             Overlay::Menu => menu::panel_scale(gpu.size[0], gpu.size[1]),
@@ -827,7 +830,7 @@ impl Run {
             Overlay::Banner => {
                 self.write_banner();
                 // The stats' colours are free with the HUD off: the banner's go there.
-                crate::run::hud_lines::banner_colors(&self.hud.banner, &mut self.hud.colors);
+                self.banner_colors_from(0);
                 let belt = self.belt_rows(gpu.size, true);
                 if let Some(gfx) = self.gfx.as_mut() {
                     let (text, colors) = (&self.hud.banner, &self.hud.colors);

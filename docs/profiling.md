@@ -116,9 +116,11 @@ writes `scopes_top` into `run.json`. The flags (`--profiler-dump-wgpu`, `--profi
 
 ## The overlay in the window
 
-The stat overlay answers "is this frame over"; the timeline is Tracy's. Under `--features
-profiler` the menu's `profiler page` (Readings) shows two rows over a frame-time strip of the
-last 2 s:
+The stat overlay answers "is this frame over"; the timeline is Tracy's. The window's glance
+row (`frame 16.8  main 9.1  bake -  gpu 7.2 ms`, `docs/flythrough.md`) is the same row from the
+HUD's own clocks in every build. Under `--features profiler` the menu's `profiler page`
+(Readings) shows two rows in place of the `perf` page (`F2`'s cycle) over a frame-time strip
+of the last 2 s; arming or freezing with `F3` moves the cycle to `perf`:
 
 ```
 frame 19.20  main 18.70  bake 4.00  gpu 9.10 ms
