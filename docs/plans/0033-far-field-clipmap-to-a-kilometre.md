@@ -12,7 +12,7 @@
 > 0083, 0090.
 > **Source:** the owner's outdoor answers (2026-10-22: view range about 1 km with the far-field clipmap; the forest as
 > the scene); his priority of 2026-11-03 (a stable image, no flicker or aliasing); the review of 2026-11-10.
-> **Runs:** brief 7e (window 0033h's two faults) on 7c's code, brief 7d reverted, on brief 0's
+> **Runs:** brief 7e (window 0033h's two readings, then the prefiltered store) on 7c's code, on brief 0's
 > static skeleton. Then the shortened path (answer 16), for the raster only: 4a (with 1b's bars), 4b (with the
 > fly-through's switches), 8 (one batch of readings), the window (9), 10. Plan 0035's brief 5a runs before them.
 > **Paths:** the names below are the tree's as read on 2026-11-26 (main `69d5ce97`) with Plan 0125's renames
@@ -37,8 +37,8 @@ map's horizon continued over the levels, with no lighting ray. Brief 0's spike r
 against the levels rasterised as meshes into a depth prepass (ADR-0095) and found no winner. **The owner picked the
 raster in a window (Phase 13, 2026-12-06): it draws the far field in every profile, and the march is deleted (Phase
 14).** The far light is still at rest (Phase 11). Open: the far slopes' shimmer in motion (window 0033g). Phase 7 read
-it as the key light recomputed at every jittered hit; brief 7b stores the sunlight per world cell and refreshes it only
-when the sun steps or the terrain changes (answer 14), with the footprint switch as an arm. The headless proof
+it as the key light recomputed at every jittered hit; the sunlight is stored per world cell, prefiltered, refreshed only
+when the sun steps or the terrain changes and read at the pixel's footprint (answers 14 and 18). The headless proof
 is a box 150 m away on a ground plane: absent with the far field off, hit at exactly its face with it on.
 
 ## Context & problem
@@ -185,12 +185,12 @@ The phases run as **briefs**, each one commit and one log row:
 | 4a | Phase 1's bars on brief 0's skeleton, then Phase 4's mirror: three scrolling windows, the sync order, meshes from the workers, `clip_switch` live | Phase 1's bars 1, 2, 3, 6 and 7; Phase 4's 2, 6 and 7 | `gpu_far_field`, `gpu_bake`, `gpu_mirror_tiers` |
 | 4b | Phase 4's draw: the ring rule, the bounds, the far limit, the clip normals, the `levels` view; Phase 8's fly-through half: settings, flags, entries, banner words, HUD rows, `--settle-far`, the spawns | Phase 4's bars 1, 3, 4 and 5; Phase 8's 1 and 2 | `gpu_far_field`; quick |
 | 6 | Phase 6 | its bars | `gpu_far_field`, `gpu_mirror_tiers` |
-| 7a to 7e | Phase 7: the footprint reading, the far sun term per cell and its filtered read (built), then 7d, the read point still under the jitter, then 7e, window 0033h's dots and the near against the far; **before every brief below** | 7d's bars 1 to 5, 7e's 1 to 5 | quick; `gpu_far_field`; readings under the lock |
+| 7a to 7e | Phase 7: the footprint reading, the far sun term per cell and its filtered read (built), then 7d (reverted), then 7e: window 0033h's two readings and the prefiltered store in three steps; **before every brief below** | 7e's 1 to 6 | quick; `gpu_far_field`; readings under the lock |
 | 8 | Phase 8 bar 3: one batch of readings at the tip, both adapters | readings | runs under the lock |
 | 9, 10 | as written | | |
 
 The briefs run in the table's order, but 4a and 4b follow 7e. **No Phase 7 brief follows 7d** (answer 16) but 7e,
-for the two faults of window 0033h (answer 17): what they leave goes to the window as tables. Briefs 4a to 8 are
+for the two faults of window 0033h (answer 17) and the store that answers them (answer 18). Briefs 4a to 8 are
 built for the raster only ("Briefs 1b to 8 on the raster").
 
 **Goldens.** Every golden this plan adds is blessed on lavapipe at 320 x 180 under the harness's floor: at most 0.1 % of
@@ -291,23 +291,19 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
 ### Phase 7: The far sun term per cell, and the footprint switch (briefs 7a to 7e)
 - **Owner skill:** dev
 - **What:** wherever the column horizon answers the key light (every clip hit, and the window where a voxel is under
-  6 pixels) a pixel reads a term stored per world cell, refreshed only on a sun step or a terrain change (ADR-0112,
-  answers 14 and 15); the footprint switch and the far step are arms. Exploration: no image stop bar.
+  6 pixels) a pixel reads the key from a store kept per world cell, refreshed only on a sun step or a terrain change
+  (ADR-0112, answers 14, 15 and 18): prefiltered, read at the pixel's footprint (7e). Exploration; 7e's bars stop.
 - **7a, done** (the log's "Brief 7a"): the far shimmer in motion is the key's term, through its visibility and the
   normal's cosine each alone; far changed share, base / both held (`heldlit`): 15.15 / 1.65 % (run1, pan).
 - **7b, built** (`79b5a29c` to `77d45df5`; what stands, the log's "Moved from the plan, 2026-12-09 (brief 7e)"): one
-  `r32uint` texel per map cell beside the near map and each level's tops (the visibility, the lit depth, the tops'
-  Sobel normal), written by `far_sun.wgsl` on a sun step or a tops write. The rows `look.far_footprint` (**window
-  0033h: `off` stays**; the row leaves in Phase 10, answer 17) and `look.far_sun_step` (kept). Bar 6: not met.
-- **7c, built** (`1a90be9a` to `311970a1`; what stands, the same log section): the rest writes 0 tiles; the read
-  is **filtered** (`term_filtered`: bilinear over four map cells in the layer a lighting pixel spans, each tap on
-  the hit's own skin or wall branch). Bar 5: the far share is 1.63 to 6.13 times `heldlit`'s moving, 52 at rest.
-- **7d, built, missed and reverted** (`bc3aa9f8` to `b4619786`; the text as written is in the log's "Moved from the
-  plan, 2026-12-09 (7d closed)"). R stands: with no jitter the far rest share is 0.002 %, so the jitter alone moves
-  a far pixel at rest, and the far normal carries most of it. A and B are reverted, C was never committed.
-- **7e, window 0033h's two faults** (owner's window 0033h, orchestrator, 2026-12-09; the log's "Brief 7e re-read",
-  with `file:line`; causes read in the code, not measured). After 7d's revert, on 7c's code (7d's A and B reverted, C
-  never committed; the 7d row in the Amendments). Readings first, no code:
+  `r32uint` texel per map cell of the near map and each level (visibility, lit depth, the tops' Sobel normal), written
+  by `far_sun.wgsl`. `look.far_footprint` stays `off` and leaves in Phase 10 (answer 17); `look.far_sun_step` is kept.
+- **7c, built** (`1a90be9a` to `311970a1`; the same log section): the rest writes 0 tiles; the read is `term_filtered`
+  (bilinear over four map cells, each tap on the hit's branch). Far share 1.63 to 6.13 times `heldlit`'s moving, 52 at rest.
+- **7d, built, missed and reverted** (`bc3aa9f8` to `b4619786`; the log's "Moved from the plan, 2026-12-09 (7d
+  closed)"). R stands: with no jitter the far rest share is 0.002 %; the far normal carries most of the rest.
+- **7e, window 0033h's two faults, then the prefiltered store** (owner, 2026-12-09; the log's "Brief 7e re-read",
+  with `file:line`; causes read in the code, not measured), on 7c's code. Readings first, no code:
   - **R1, the dots** (the pose of `0033h-2-white-dots-hud.png`: `--eye 1058.6,-604.4,135.1` with the still's
     heading, High, noon, ruins seed 1, `--far-draw on`, settled, at rest and on a 30 m/s glide): the count of
     **dots** on 7c's binary, then 7d's, and under `held`, `lit` and `heldlit`. A dot is a far display pixel (past
@@ -321,31 +317,55 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
     `full`, key off, and face normals on both sides; the near run three times. Per material band, walls and skin apart, on 9 x 9 box means of the 8-bit luma: the
     mean difference and the absolute difference's 95th centile (`d95`), beside the near's own 5-to-95 spread and
     the near-against-near `d95`. One sentence names the carrier: the normal, the key or the rest.
-  - **Fixes, by outcome** (one commit each, then the readings again): (a) `far_raster_hit` fills such a pixel
-    from the plane of a neighbour that holds a record, the mesh as it is; (b) the skin and wall branches meet over
-    a ramp of one map cell, and a face narrower than the lighting pixel takes the footprint's normal and
-    visibility, not its own branch; (c) such a tap weighs nothing, the fallback included, and the read goes a
-    layer coarser; (d) a far record's sky sample is clamped to its 3 x 3 lighting pixels' range. R2 normal: a
-    wall's normal is the tops' slope over the footprint's layer and the next (the cliff's direction, not the
-    stair's), with no lean threshold. R2 key: the lit depth's ramp widens by the key's disc, as the visibility's.
-    **R2's rest (the sky share, the store's light), or a fix that needs a bit or a texture the term lacks: no
-    code, the tables and a stop for the architect** (ADR-0112's).
-- **Files touched (7e):** `shaders/far_field.wgsl`, `sun_term.wgsl`, `far_sun.wgsl`, `shade.wgsl`; the fly-through's
-  `run/far_*.rs` (the dot count and the band measure, under the `--far-read` feature); `tests/gpu_far_field.rs`.
+  - **The store, not a fix per fault** (answer 18; ADR-0112 as revised; the log's "The prefiltered store"; sources
+    in `docs/references/far-field-prefiltered-lighting.md`). Three steps, one commit and a working tree each:
+  - **(i) The bake.** `far_sun.wgsl` writes a second texel per map cell of the near map and each level, at most
+    16 B, beside the term's (which stays this step: the image does not move). Per facet class (up, four sides):
+    the mean of the surface cells' normals with its length kept, by `walk.wgsl`'s 27-count gradient on the
+    layer's own cells in the mirror (a wall's cells down to that side's top, at most 8 a side, a guess); each
+    wall's area; the top's visible fraction (`key_over_wide`) and the shadow line (the lit depth). Two mips over
+    level 3, each the mean of four. The stale set is unchanged: a tile staled by a turn or a strip alone
+    rewrites the fraction and the line and keeps its geometry bits. `--far-read lit` draws the lit value.
+  - **(ii) The read.** `lit_read` replaces `term_filtered`: trilinear over the layers at the lighting pixel's
+    footprint (7c's layer rule, FSR 2's mip bias not applied), the classes weighed by area times the view's
+    cosine, a wall's fraction the share of the footprint's height above the line; toward the record's own face
+    as it grows past the footprint. It gives the key's lit value and the shading normal at a clip hit, the
+    visibility of a near hit's own face where the horizon answers, and both handoff mixes. The term's texture
+    and everything under "removes" below leave in this commit.
+  - **(iii) The handoff, only if bar 4 misses at the band after (ii).** Over the band a near hit's own key
+    times cosine mixes toward the store's lit value from the near map's layer, then level 1's by footprint.
+  - **Removes:** the branch per pixel (up face, skin, wall: `term_vis_of`, `term_wall_normal`), `term_bilinear` (7c's
+    4-cell filter of unit normals), the Sobel normal and its octahedral bits, the `r32uint` term textures. No knob added.
+  - **Memory** (arithmetic, a guess until brief 8's live bytes; the Budgets row): 16 B a cell, 162.5 MB with the mips
+    where the term held 37.8; 0.35 GB of this plan's 0.5 GB bar, 0.48 with a forest on every clip chunk (`nfr.md` §3: 3 GB).
+  - **Time of day.** The cosine is the live sun's on the stored normals, so a sun step moves no brightness. A
+    step restales every tile: one walk a cell as today, at most 131 072 a frame, 13 044 tiles in about 102
+    frames at run1's windows, none at rest. The visibility steps tile by tile as in window 0033h, judged fine.
+  - **Not the store's:** R1 naming a raster hole (a) or a sky sample (d): dots left after (ii) are one stop.
+- **Files touched (7e):** `shaders/far_sun.wgsl`, `sun_term.wgsl`, `far_field.wgsl`, `key_horizon.wgsl`, `hit.wgsl`,
+  `temporal.wgsl`; `frame/far_sun.rs`, `gpu_world/sun_term.rs` and the term's textures; the fly-through's
+  `run/far_*.rs` (the dot count, the band measure, `lit`: the `--far-read` feature); `tests/gpu_far_field.rs`.
 - **Done when (7e):**
-  1. R1's and R2's tables and sentences are in the log before the first fix's commit. No expected figure.
-  2. **Dots** (a count; RTX 3080 Laptop): at R1's pose 0 dots on each of 16 frames at rest and each of 60 on the
-     glide; 7c's binary reads over 0 in the same batch (the control: if it reads 0 the 48 is halved until it bites).
-  3. A `gpu_far_field` test of the named class on a fixture (lavapipe, exact, about 10 s): 0, the parent over 0.
-  4. **Near against far** (noisy, a ratio in one batch): per band, walls and skin, `d95` is at most the larger of
-     4/255 and a quarter of the near's own spread, and the mean difference within 4/255; neither line is tighter
-     than the largest near-against-near `d95`. The 4 is this plan's changed threshold, the quarter a guess.
-  5. 7c's exact test, 7b's bars 3 and 4 and the tests 7d's bar 4 named pass, a moved golden named and re-blessed.
-     One missed: the tables, and one stop.
-  6. Bar 6's rest cell and run1's pan re-read after the last fix, beside 7c's (a reading, no stop): the far normal
-     carried most of the rest share (7d's R), so a wall-normal fix may move it. Still over 1.25 at rest: an
-     architect brief on the display side at a still view (the composite's upsample and the a-trous normal weights,
-     7d's class "none", 53 %).
+  1. R1's and R2's tables and sentences are in the log before (i)'s commit. No expected figure.
+  2. **Dots** (a count; RTX 3080 Laptop), after (ii): at R1's pose 0 dots on each of 16 frames at rest and each
+     of 60 on the glide; 7c's binary reads over 0 in the same batch (if it reads 0 the 48 is halved until it bites).
+  3. **(i), exact, lavapipe, `gpu_far_field`, about 10 s each:** on bar 1's wall scene a flat ground cell holds
+     the up normal (0, 0, 1) at full length and no wall area; a cell over a step of `h` level cells holds that
+     side's area `h` and its mean normal within one quantisation step of the gradient summed on the CPU; a mip cell
+     is the mean of its four; a turn inside the step writes 0 tiles, one past it leaves every geometry bit equal.
+     A reading (no stop): the pass's time a tile, with geometry and turn-only, beside 7c's.
+  4. **Near against far** (noisy, a ratio in one batch), after (ii), and after (iii) if built: per band, walls
+     and skin, `d95` is at most the larger of 4/255 and a quarter of the near's own spread, and the mean
+     difference within 4/255; neither line is tighter than the largest near-against-near `d95`.
+  5. **(ii), exact, lavapipe, about 10 s:** on the wall scene a far pixel on a ledge one level cell deep reads, at
+     each of 16 jitter phases, a lit value inside the range of the cells its filter covers, and moves by at most that
+     range times the jitter's shift in cells (the bilinear bound); the parent breaks it. 7c's exact test, 7b's
+     bars 3 and 4 and the tests 7d's bar 4 named pass, re-pointed at the store where they read the term's bits;
+     a moved golden is named and re-blessed. A reading at run1's eye: the day's turn through one step, the far
+     pixels whose key moves over 2/255 in a frame, and where they lie.
+  6. Bar 6's rest cell, run1's pan and run2r's walk re-read after (ii) and after (iii), at 1.25 times `heldlit`,
+     unchanged. A bar missed after the last step: the tables and one stop; the architect's next brief is then the
+     backstop (a neighbourhood clamp on the far key) or the display side at a still view (7d's class "none").
 - **The bar Phase 10 writes** (noisy: a ratio in one batch): on run1's pan and run2r's walk the far changed share
   is at most 1.25 times the same batch's `heldlit` (spread 0.004 points, 2026-12-09), with 7e's bars 2 and 4. Bars 1
   and 2 of Phase 11 stand.
@@ -534,12 +554,12 @@ images).
 
 | `nfr.md` figure | line | projection or reading | how the close measures it |
 |---|---|---|---|
-| §3 World in VRAM, live | 3 GB; this plan's bar 0.5 GB | census: 0.135 GB hills, 0.156 to 0.161 GB forest for three levels with records (26 MB reserved) and tables (1.2 MB); plus 27 MB of level column maps and 37.8 MB of the sun term (27 144 192 B for the levels, 10 653 696 B near at a window of side 51; 4 B a map cell, arithmetic); a forest over every surface clip chunk would add about 0.13 GB (arithmetic) | the outdoor autopilot's live bytes, both adapters (brief 8) |
+| §3 World in VRAM, live | 3 GB; this plan's bar 0.5 GB | census: 0.135 GB hills, 0.156 to 0.161 GB forest for three levels with records (26 MB reserved) and tables (1.2 MB); plus 27 MB of level column maps and 162.5 MB of the prefiltered store (16 B a map cell: 108 576 768 B for the levels, 42 614 784 B near at a window of side 51, 11 310 080 B of mips; arithmetic, where 7b's term held 37.8 MB); a forest over every surface clip chunk would add about 0.13 GB (arithmetic) | the outdoor autopilot's live bytes, both adapters (brief 8) |
 | §3 World in RAM | 4 GB | census: 0.157 to 0.176 GB; overlay bounded by edited chunks | `StreamStats`; `VmHWM` in the flight |
 | §5 Generation throughput | near face 3.3e8 voxels/s at 10 m/s | hills: 0.28 to 0.51 of a worker for the three faces (loaded); the forest under the sampled arm: brief 2c's readings in the log | brief 8: cells/s/worker and busy share, quiet |
 | §5 Residency latency | 500 ms p95 near | unchanged near; ring p95 under 1.28, 2.56, 5.12 s by level (bars) | brief 8's autopilot, far field on |
 | §2 Primary rays | 3.0 ms | outdoor horizon view, far field on: under 3.0 ms on the NVIDIA card (bar, a guess; +0.3 to 1.0 ms over off); iGPU recorded | brief 0, then brief 8: timestamps, median of the last 30 of 300 frames, quiet box, both adapters |
-| §2 Lighting | 4.0 ms at Floor | a horizon pixel: two loads, no walk; the term's pass at most 131 072 walks a frame while tiles are stale, none at rest (arithmetic); no projection in ms | brief 8, at 45 and 10 degrees, both adapters |
+| §2 Lighting | 4.0 ms at Floor | a horizon pixel: up to 8 loads of the store and 8 of the tops, no walk; the store's pass at most 131 072 walks a frame while tiles are stale, none at rest (arithmetic); no projection in ms | brief 8, at 45 and 10 degrees, both adapters |
 | §2 Streaming line (render thread) | 1.0 ms (a recorded miss) | clip syncs add uploads of surface clip chunks and table entries; no projection | brief 8's timers, beside off |
 | §2 Frame per profile | Portable 33.3 ms at 720p; Rich 16.6 ms on the RTX 3080 Laptop | Portable: two levels to 512 m; every other profile: three to 1 km | brief 8, both adapters; Phase 10's table |
 | §7 Time to first frame | 3 s (proposal; already missed) | clip generation starts under the light pre-roll; the delta is read | brief 8, far field on against off |
@@ -604,6 +624,8 @@ on the canyon is what a longer reach may spend (the owner, Phase 13); the backlo
   the stored term makes redundant before they are built (the column normal: the term's normal is that slope; the
   raster without jitter: the term does not follow the hit). **Phase 10:** `look.far_footprint` (unpicked: answer 17), with
   its entry, and the cap lowered by one; `look.far_sun_step` stays for a consumer's real-size sun (2026-12-09).
+- **Brief 7e (answer 18):** the term's branch per pixel (up face, skin, wall), 7c's 4-cell filter of unit normals, the
+  Sobel normal with its octahedral bits and the `r32uint` term textures; 7e's fix per fault, never built. No knob added.
 - **The shortened path (answer 16), never built:** the exit line and its fallback mark, the strip re-read's arms,
   Rich's fourth-level setting, brief 8c's forest runs. **The close** lists each arm Phase 9 drops as expiring.
 - **Knob growth (owner, 2026-12-08, answers 13 to 15):** brief 7b adds two render settings rows, `look.far_footprint`
@@ -669,6 +691,8 @@ into main before Phase 14**; the close proposes the raster's raise for what is s
 17. **2026-12-09 (owner, window 0033h on 7c's binary; the log's "Window 0033h").** Turning and the far shadows over
     the day are fine; a little shimmer flying and at rest (7d's). The footprint at 2 px is far worse, 1 px almost
     as `off`: `off` stays, both arms expire. Two faults (7e): white dots on the far slopes; near against far.
+18. **2026-12-09 (owner, on the research he asked for).** "yes, prefiltered store is logical next step in my idea":
+    the far key is a prefiltered store read at the pixel's footprint (ADR-0112 as revised), not a fix per fault.
 
 ## Amendments
 
@@ -705,6 +729,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-09 | owner, 2026-12-09: the shortened path | 1, 4, 8, 9, 10; Budgets | Brief 1b folds into 4a and 8a into 4b, less the strip re-read and the per-level exit line; 8b and 8c are one batch at the tip (brief 8), less the longer reach, Rich's fourth level and the forest tables; Phase 9 is one window whose unpicked arms the owner may drop; Phase 10 gains the rest cell at 1.25 times `heldlit`; no Phase 7 brief follows 7d. Each cut item's home and the text as written: the log's "The shortened path". |
 | 2026-12-09 | owner's window 0033h, orchestrator, 2026-12-09; architect | 7 (brief 7e, new; 7b cut to a pointer), 9, 10 | Answer 17: `look.far_footprint` leaves in Phase 10 with both arms. Brief 7e after 7d: the dots read per pixel on 7c's and 7d's binaries and classed, the same band read near and far under two `r_full`, a fix by outcome, a dot bar of 0 and a near-against-far bar; a fix that needs new stored data stops. No bar loosened. |
 | 2026-12-09 | orchestrator, taken on the recommendation, 2026-12-09 | 7 (7d closed, 7e) | 7d missed rest after A, B and C and read worse than 7c on every cell (rest 4.47 against 4.30 %; motion 1.79 to 6.72 times `heldlit`); A broke 7b's bar 3. A and B are reverted, C is dropped, and the exact test's centre-ray form goes with A. Kept: R's split (no jitter 0.002 %: the jitter alone moves a far pixel at rest; the normal carries most). 7e runs on 7c's code and re-reads the rest and pan cells after its fixes; a display-side brief follows only if rest still misses. No bar loosened. |
+| 2026-12-09 | owner, 2026-12-09: the prefiltered store, after the research; architect | 7 (brief 7e's fixes; 7b to 7d cut), Budgets | Answer 18: 7e keeps R1 and R2 and replaces its fix per fault with a store of prefiltered facets per map cell (mean normals with length, a visible fraction, the shadow line; 16 B, 162.5 MB by arithmetic), baked (i), read trilinearly at the footprint (ii), read by the near at the handoff if the seam needs it (iii); the branch per pixel, the Sobel normal and 7c's filter leave; the dots, near-against-far and 1.25 bars unchanged; ADR-0112 revised in place. |
 
 ## Implementation log
 
