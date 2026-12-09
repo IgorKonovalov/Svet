@@ -27,6 +27,7 @@ import {
   readPpm,
   readRunner,
   sheet,
+  spawnable,
   tokenize,
   unnamedFlags,
 } from "./rehearse-window.mjs";
@@ -343,6 +344,15 @@ test("a run's keys are loud when missing, unbracketed, unbound or unavailable", 
   assert.deepEqual(loud("keys: the usual"), ["r: the keys: line brackets no key (keys: the usual)"]);
   assert.deepEqual(loud("keys: [Q] lamp"), ["r: [Q] is no key the binary's --keys lists"]);
   assert.deepEqual(loud("keys: [G] walk"), ["r: [G] (walk) is unavailable at this run's flags: needs --level"]);
+});
+
+test("on Windows a stand-in binary with no .exe spawns through bash; elsewhere it spawns as is", () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const script = path.join(here, "fixtures/runner-keys/flythrough");
+  assert.deepEqual(spawnable(script, ["--keys"], "win32"), ["bash", [script, "--keys"]]);
+  assert.deepEqual(spawnable(script, ["--keys"], "linux"), [script, ["--keys"]]);
+  assert.deepEqual(spawnable("target/x/flythrough.exe", ["--keys"], "win32"), ["target/x/flythrough.exe", ["--keys"]]);
+  assert.deepEqual(spawnable(path.join(here, "no-such-bin"), [], "win32"), [path.join(here, "no-such-bin"), []]);
 });
 
 test("the runner-keys fixture bites: exit 1 and exactly runs 3 to 6 loud", () => {

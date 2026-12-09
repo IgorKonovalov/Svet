@@ -259,7 +259,8 @@ node scripts/rehearse-window.mjs --keys-only --runner scripts/fixtures/runner-ke
 Expect **exit 1 and exactly four loud lines**, for runs 3 to 6: no `keys:` line, `[Q]` that no
 row binds, `[G]` unavailable without `--level`, and a `keys:` line with no bracketed key. Runs 1,
 2 (`keys: none`) and 7 (`[G]` with `--level 1`, `[left click]`, `[3]` of the belt's `1-9`) pass.
-`flythrough` is a stand-in that prints a few rows of the real `--keys` table in its columns, and
+`flythrough` is a stand-in shell script (on Windows the check runs it through `bash`) that prints a
+few rows of the real `--keys` table in its columns, and
 `lib.sh` is the list mode of the harness's live-runner lib, which CI cannot read.
 `node --test scripts/rehearse-window.test.mjs` asserts the exact output.
 
