@@ -8,7 +8,10 @@
 //! the pixel is disoccluded and not compared. The compared pixels count per distance class of the
 //! hit's `t` (near, band, far: before, within and past [`BAND`] voxels of level 1's switch `s`):
 //! the share whose luma (Rec. 709 weights on the display's 8-bit values) changes by more than
-//! [`STEP`] of 255, the mean absolute change and the mean signed change. The same share counts
+//! [`STEP`] of 255, the mean absolute change and the mean signed change, and the out-of-range
+//! share: the pixels whose luma lies more than [`STEP`] outside the range of the previous
+//! display's 3 x 3 about the pixel the point lands in (what the neighbourhood does not explain;
+//! Plan 0136). The same share counts
 //! per footprint ([`FOOT`]: the internal pixels the hit's cell spans, `2^level f / t`), over every
 //! class and over the band and far together. At the first frame compared the reading writes the
 //! display and the footprint per pixel ([`foot_rgb`]), and at the last the share of pairs over
@@ -77,8 +80,8 @@ pub(crate) struct Motion {
     camera: Option<svet_render::Camera>,
     prev: Option<Shot>,
     /// Per class: pixels compared, those changing by more than [`STEP`], the summed absolute
-    /// change and the summed signed change, of 255.
-    sums: [[f64; 4]; 3],
+    /// change and the summed signed change, of 255, and those out of range.
+    sums: [[f64; 5]; 3],
     /// Hit pixels disoccluded, and those landing off the previous view.
     lost: [u64; 2],
     /// Hit pixels seen.
@@ -95,6 +98,8 @@ pub(crate) struct Motion {
     classes: Option<super::far_classes::Classes>,
     /// The dot count, under the arm's `dots`.
     dots: super::far_dots::Dots,
+    /// The near pixels' variance by term, under the arm's `terms`.
+    terms: Option<Terms>,
 }
 
 /// A display pixel's luma, of 255.
@@ -207,6 +212,13 @@ impl Motion {
                 self.dots.line(step);
             }
         }
+        if arm.terms {
+            let t = self.terms.get_or_insert_with(Terms::default);
+            t.frame(f, gpu, (&pos, records), internal, s);
+            if last {
+                t.line();
+            }
+        }
         if let Some(prev) = self.prev.take() {
             if self.frames == 0 {
                 write_pictures(&display, &pos, records, output, internal, drawn.vfov);
@@ -278,11 +290,15 @@ impl Motion {
             let change = luma(&display[4 * i..4 * i + 3]) - luma(&prev.display[4 * k..4 * k + 3]);
             let class = usize::from(p[3] >= s - BAND) + usize::from(p[3] >= s + BAND);
             let over = change.abs() > STEP;
+            let now = luma(&display[4 * i..4 * i + 3]);
+            let [lo, hi] = range_3x3(&prev.display, k, output);
+            let out = now < lo - STEP || now > hi + STEP;
             let c = &mut self.sums[class];
             c[0] += 1.0;
             c[1] += f64::from(u8::from(over));
             c[2] += f64::from(change.abs());
             c[3] += f64::from(change);
+            c[4] += f64::from(u8::from(out));
             let bin = foot_bin(cell_px(records[j], p[3], px_angle));
             for set in [0, 1].into_iter().filter(|&k| k == 0 || class > 0) {
                 let b = &mut self.foot[set][bin];
@@ -321,11 +337,12 @@ impl Motion {
         for (name, c) in CLASSES.iter().zip(&self.sums) {
             let n = c[0].max(1.0);
             line += &format!(
-                " {name} {} px, {:.3} % over {STEP}/255, mean |change| {:.3}, mean change {:+.3};",
+                " {name} {} px, {:.3} % over {STEP}/255, mean |change| {:.3}, mean change {:+.3}, {:.3} % out of range;",
                 c[0],
                 100.0 * c[1] / n,
                 c[2] / n,
-                c[3] / n
+                c[3] / n,
+                100.0 * c[4] / n
             );
         }
         let hits = self.hits.max(1) as f64;
@@ -361,6 +378,146 @@ impl Motion {
         if let Some(c) = &self.classes {
             c.finish(self.size);
         }
+    }
+}
+
+/// The least and largest luma of `display`'s (`size`) 3 x 3 about pixel `k`, the image's edge
+/// clamping the box.
+fn range_3x3(display: &[u8], k: usize, [w, h]: [u32; 2]) -> [f32; 2] {
+    let (x, y) = ((k % w as usize) as i64, (k / w as usize) as i64);
+    let mut r = [f32::MAX, f32::MIN];
+    for (dx, dy) in (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy))) {
+        let (u, v) = (x + dx, y + dy);
+        if u < 0 || v < 0 || u >= i64::from(w) || v >= i64::from(h) {
+            continue;
+        }
+        let j = 4 * (v as usize * w as usize + u as usize);
+        let l = luma(&display[j..j + 3]);
+        r = [r[0].min(l), r[1].max(l)];
+    }
+    r
+}
+
+/// The relative floor under which a moments texel's variance counts as 0: the second moment's
+/// f16 rounding (2^-10) twice over.
+const VAR_FLOOR: f32 = 2.0 / 1024.0;
+
+/// The terms a near pixel's light carries, as [`Terms`] counts them.
+const TERMS: [&str; 6] = [
+    "key ray",
+    "key from the store",
+    "key cover",
+    "sky ray cast",
+    "list lights",
+    "no ray (no key ray, sky ray or list light)",
+];
+
+/// The near pixels' variance by term (`terms`, Plan 0136 Phase 1): per frame, each near hit's
+/// lighting pixel (the internal pixel's, scaled to the lighting grid): whether the temporal
+/// pass's moments hold a variance over 0 (`m2 - m1^2` over [`VAR_FLOOR`] `m2`), and which
+/// terms it carries: the key light's shadow ray (the light pass's visibility samples' b at 1),
+/// the key from the store or the near cover with no ray (b at `KEY_FROM_STORE` or
+/// `KEY_COVER`), a sky ray cast (their a), the list's lights (the direct part's luminance over
+/// 0); and per term the pixels whose sample differs from the frame before's at the same
+/// lighting pixel (the key's g, the sky's r, the direct luminance).
+#[derive(Default)]
+struct Terms {
+    /// Near lighting pixels seen, and of them those with a variance over 0.
+    near: [u64; 2],
+    /// Per term of [`TERMS`]: the pixels carrying it, those of them with a variance over 0,
+    /// and those whose sample changed since the frame before.
+    by: [[u64; 3]; 6],
+    /// The previous frame's samples per lighting pixel: key g, sky r, direct luminance.
+    prev: Vec<[f32; 3]>,
+    frames: u32,
+}
+
+impl Terms {
+    /// Adds frame `f`'s near pixels (hits `pos` and `records` at the `internal` size; level
+    /// 1's switch `s`).
+    fn frame(
+        &mut self,
+        f: &svet_render::Frame,
+        gpu: &Gpu,
+        (pos, records): (&[[f32; 4]], &[[u16; 4]]),
+        internal: [u32; 2],
+        s: f32,
+    ) {
+        use svet_render::debug::{direct, moments, read_rgba8, read_rgba16f, visibility_samples};
+        let (d, q) = (&gpu.device, &gpu.queue);
+        let tex = moments(f);
+        let [lw, lh] = [tex.width(), tex.height()];
+        let mom = read_rgba16f(d, q, tex);
+        let vis = read_rgba8(d, q, visibility_samples(f));
+        let dir = read_rgba16f(d, q, direct(f));
+        let mut now = vec![[f32::NAN; 3]; (lw * lh) as usize];
+        let mut seen = vec![false; (lw * lh) as usize];
+        for j in 0..(internal[0] * internal[1]) as usize {
+            let p = pos[j];
+            if region(records[j]) != 0 || p[3] >= s - BAND || p[3] > 1.0e30 {
+                continue;
+            }
+            let (x, y) = (j as u32 % internal[0], j as u32 / internal[0]);
+            let l = ((y * lh / internal[1]) * lw + x * lw / internal[0]) as usize;
+            if std::mem::replace(&mut seen[l], true) {
+                continue;
+            }
+            let m = mom[l];
+            let var = m[1] - m[0] * m[0] > VAR_FLOOR * m[1].abs();
+            let v = &vis[4 * l..4 * l + 4];
+            let sample = [f32::from(v[1]), f32::from(v[0]), dir[l][3]];
+            now[l] = sample;
+            // b is 255 under a ray, 64 (`KEY_FROM_STORE`, 0.25) or 96 (`KEY_COVER`, 0.375).
+            let carries = [
+                v[2] > 200,
+                (48..80).contains(&v[2]),
+                (80..112).contains(&v[2]),
+                v[3] > 127,
+                dir[l][3] > 0.0,
+            ];
+            let slot = [0, 0, 0, 1, 2];
+            self.near[0] += 1;
+            self.near[1] += u64::from(var);
+            let was = self.prev.get(l).copied().unwrap_or([f32::NAN; 3]);
+            for (k, c) in carries.iter().enumerate() {
+                if *c {
+                    let (b, m) = (&mut self.by[k], slot[k]);
+                    b[0] += 1;
+                    b[1] += u64::from(var);
+                    b[2] += u64::from(!was[m].is_nan() && was[m] != sample[m]);
+                }
+            }
+            if !(carries[0] || carries[3] || carries[4]) {
+                let b = &mut self.by[5];
+                b[0] += 1;
+                b[1] += u64::from(var);
+            }
+        }
+        self.prev = now;
+        self.frames += 1;
+    }
+
+    /// The reading's line: of the near lighting pixels the share with a variance over 0; per
+    /// term, the share of near pixels carrying it, the share of those with a variance over 0,
+    /// and the share whose sample changed since the frame before.
+    fn line(&self) {
+        let n = self.near[0].max(1) as f64;
+        let mut line = format!(
+            "far read terms ({} frames): near {} px, {:.3} % with a variance over 0;",
+            self.frames,
+            self.near[0],
+            100.0 * self.near[1] as f64 / n
+        );
+        for (name, b) in TERMS.iter().zip(&self.by) {
+            let m = b[0].max(1) as f64;
+            line += &format!(
+                " {name} on {:.3} % of near px, {:.3} % of those with a variance, {:.3} % changed;",
+                100.0 * b[0] as f64 / n,
+                100.0 * b[1] as f64 / m,
+                100.0 * b[2] as f64 / m
+            );
+        }
+        println!("{line}");
     }
 }
 
@@ -404,4 +561,23 @@ fn write_pictures(
         output,
     );
     write(&format!("{FILES}/motion-footprint.png"), &foot, output);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The 3 x 3's range is clamped at the image's edge: at a corner it spans the four pixels
+    /// inside, in the middle all nine.
+    #[test]
+    fn the_range_is_the_3x3_inside_the_image() {
+        // A 3 x 2 grey image, the grey value its pixel's index times 10.
+        let display: Vec<u8> = (0..6u8)
+            .flat_map(|i| [10 * i, 10 * i, 10 * i, 255])
+            .collect();
+        let r = |k| range_3x3(&display, k, [3, 2]).map(|l| l.round());
+        assert_eq!(r(0), [0.0, 40.0]);
+        assert_eq!(r(1), [0.0, 50.0]);
+        assert_eq!(r(5), [10.0, 50.0]);
+    }
 }

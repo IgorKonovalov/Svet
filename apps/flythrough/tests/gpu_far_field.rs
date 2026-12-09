@@ -1422,3 +1422,130 @@ fn a_far_rest_is_still_under_the_jitter_small() {
 fn a_far_rest_is_still_under_the_jitter() {
     assert_still_under_jitter([160, 90], 64);
 }
+
+/// Plan 0136 Phase 1's lavapipe reading (item 4), run by hand:
+/// `--run-ignored only -E 'test(=reading::four_arms_at_rest)'`.
+mod reading {
+    use super::*;
+    use svet_render::settings::{Fsr2Settings, LightingResolution, UpscalerKind};
+
+    /// Half the band about `s` that splits near, band and far at this scene's scale, voxels.
+    const BAND: f32 = 16.0;
+    /// The luma change that counts, of 255 (`far_motion.rs`'s `STEP`).
+    const STEP: f64 = 4.0;
+    /// A dot's luma over every pixel of its 5 x 5 ring, of 255 (`far_dots.rs`'s `DOT_STEP`).
+    const DOT: f64 = 48.0;
+    /// The rest's frames, and the first pair counted.
+    const FRAMES: usize = 32;
+    const FROM: usize = 8;
+
+    /// The display's 8-bit luma (Rec. 709 weights).
+    fn luma8(rgba: &[u8]) -> Vec<f64> {
+        rgba.chunks_exact(4)
+            .map(|p| 0.2126 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.0722 * f64::from(p[2]))
+            .collect()
+    }
+
+    /// The rest of [`far_rest_jitter`]'s rig (the walled slope from [`PASS_A`] pitched 0.2 down,
+    /// FSR 2 at the output size, 8 phases) at `size` with the lighting grid at `res` and the
+    /// filter `filter`: per class (near, band, far by `t` about [`SWITCH_1`]) the display pixels
+    /// and the share of frame pairs from [`FROM`] whose luma moves over [`STEP`]; and the dots,
+    /// far pixels past `s + 64` whose luma stands [`DOT`] over all 16 of their 5 x 5 ring.
+    fn arm(size: [u32; 2], res: LightingResolution, filter: bool) -> Option<([[u64; 2]; 3], u64)> {
+        let world = pass_world(Slope { wall: true });
+        let mut rig = far_rig(&world, true, 1)?;
+        let (mut frame, _) = pass_frame(
+            &mut rig,
+            &world,
+            size,
+            0.0,
+            Default::default(),
+            Scene::Walled,
+        );
+        frame.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+        frame.set_resolution(res);
+        frame.set_lighting(svet_render::settings::Lighting {
+            filter,
+            ..frame.settings().lighting
+        });
+        let camera = svet_render::Camera {
+            pitch: -0.2,
+            ..camera_looking_x(PASS_A)
+        };
+        let (out, int) = (frame.output_size(), frame.internal_size());
+        let (w, h) = (out[0] as usize, out[1] as usize);
+        let t_at = |pos: &[[f32; 4]], i: usize| {
+            let (x, y) = ((i % w) as u32, (i / w) as u32);
+            let ix = ((x as f32 + 0.5) * int[0] as f32 / out[0] as f32) as u32;
+            let iy = ((y as f32 + 0.5) * int[1] as f32 / out[1] as f32) as u32;
+            pos[(iy * int[0] + ix) as usize][3]
+        };
+        let (mut sums, mut dots, mut prev) = ([[0u64; 2]; 3], 0u64, None::<Vec<f64>>);
+        for k in 0..FRAMES {
+            frame.render_once(&rig.gpu, &camera, &LightSettings::default());
+            let lum = luma8(&frame.read_rgba8());
+            if k < FROM {
+                prev = Some(lum);
+                continue;
+            }
+            let pos = svet_render::debug::read_rgba32f(
+                &rig.device,
+                &rig.queue,
+                svet_render::debug::hit_positions(&frame),
+            );
+            for i in 0..w * h {
+                let t = t_at(&pos, i);
+                if t > 1.0e30 {
+                    continue;
+                }
+                let class = usize::from(t >= SWITCH_1 - BAND) + usize::from(t >= SWITCH_1 + BAND);
+                let c = &mut sums[class];
+                c[0] += 1;
+                c[1] += u64::from((lum[i] - prev.as_ref().map_or(lum[i], |p| p[i])).abs() > STEP);
+                let (x, y) = (i % w, i / w);
+                if t >= SWITCH_1 + 64.0 && (2..w - 2).contains(&x) && (2..h - 2).contains(&y) {
+                    let ring = (-2i64..=2)
+                        .flat_map(|dy| (-2i64..=2).map(move |dx| (dx, dy)))
+                        .filter(|(dx, dy)| dx.abs() == 2 || dy.abs() == 2);
+                    let j =
+                        |dx: i64, dy: i64| (y as i64 + dy) as usize * w + (x as i64 + dx) as usize;
+                    dots += u64::from(
+                        ring.into_iter()
+                            .all(|(dx, dy)| lum[i] - lum[j(dx, dy)] >= DOT),
+                    );
+                }
+            }
+            prev = Some(lum);
+        }
+        Some((sums, dots))
+    }
+
+    /// The four arms at rest: the lighting grid half and full, the filter on and off; the
+    /// changed share per class and the dots, printed (no assertion: a reading).
+    #[test]
+    #[ignore = "soak"]
+    fn four_arms_at_rest() {
+        let size = [160, 90];
+        for (name, res, filter) in [
+            ("as built", LightingResolution::Half, true),
+            ("full", LightingResolution::Full, true),
+            ("filter off", LightingResolution::Half, false),
+            ("both", LightingResolution::Full, false),
+        ] {
+            let Some((sums, dots)) = arm(size, res, filter) else {
+                return;
+            };
+            let share = |c: [u64; 2]| 100.0 * c[1] as f64 / c[0].max(1) as f64;
+            println!(
+                "reading {size:?} {name}: near {} px {:.3} %, band {} px {:.3} %, far {} px {:.3} % over {STEP}/255 over {} pairs; dots {dots}",
+                sums[0][0] / (FRAMES - FROM) as u64,
+                share(sums[0]),
+                sums[1][0] / (FRAMES - FROM) as u64,
+                share(sums[1]),
+                sums[2][0] / (FRAMES - FROM) as u64,
+                share(sums[2]),
+                FRAMES - FROM
+            );
+        }
+    }
+}

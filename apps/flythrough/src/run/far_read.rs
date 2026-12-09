@@ -44,7 +44,7 @@ pub(crate) enum Move {
 
 /// The motion reading's arm: its move (none named: the turn under `--glide`), whether the far
 /// normal or the clip hits' key visibility is held, and the footprint switch and the far sun
-/// step it runs at (`motion,FROM[,still|pan|walk][,held][,lit][,foot1|foot2][,disc][,cls][,maskw|maskr][,dots[N]]`; under
+/// step it runs at (`motion,FROM[,still|pan|walk][,held][,lit][,foot1|foot2][,disc][,cls][,maskw|maskr][,dots[N]][,terms][,cost]`; under
 /// `--day-cycle` the sun moves).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MotionArm {
@@ -65,6 +65,11 @@ pub(crate) struct MotionArm {
     pub(crate) mask_read: bool,
     /// The dot count at its luma step (`dots`, [`super::far_dots::DOT_STEP`]; `dotsN` at `N`).
     pub(crate) dots: Option<u8>,
+    /// The near pixels' variance by term (`terms`, [`super::far_motion`]'s `Terms`): the
+    /// moments' variance against the key ray, the sky rays and the list of lights.
+    pub(crate) terms: bool,
+    /// The move alone (`cost`): no frame is read back, for a run timed by `--profiler-dump`.
+    pub(crate) cost: bool,
 }
 
 impl MotionArm {
@@ -85,6 +90,8 @@ impl MotionArm {
                 "maskw" => a.mask_write = true,
                 "maskr" => a.mask_read = true,
                 "dots" => a.dots = Some(super::far_dots::DOT_STEP),
+                "terms" => a.terms = true,
+                "cost" => a.cost = true,
                 _ => a.dots = Some(w.strip_prefix("dots")?.parse().ok()?),
             }
         }
@@ -292,13 +299,31 @@ const STILL_PAIRS: u32 = 64;
 const REGIONS: [&str; 6] = ["level 0", "level 1", "level 2", "level 3", "sky", "entity"];
 
 impl Run {
+    /// The motion reading's `cost` arm at `frame` (the run's last `last`): the reading's move
+    /// alone, with no frame read back; whether the reading is one.
+    fn cost_step(&mut self, frame: u32, last: u32) -> bool {
+        let Some(FarRead::Motion(from, arm)) = self.args.far_read else {
+            return false;
+        };
+        if arm.cost && frame >= from && !self.far_reading.done {
+            if arm.turns(self.args.glide.is_some()) {
+                self.fly.camera.yaw += super::far_motion::TURN;
+            }
+            self.far_reading.done = frame >= last;
+        }
+        arm.cost
+    }
+
     /// After drawn frame `frame`: the `--far-read` reading's step, and its line after the
     /// run's last frame.
     pub(crate) fn far_read_step(&mut self, gpu: &Gpu, frame: u32) {
+        let last = self.args.frames.map_or(u32::MAX, |n| n.saturating_sub(1));
+        if self.cost_step(frame, last) {
+            return;
+        }
         let (Some(read), Some(gfx)) = (self.args.far_read, self.gfx.as_mut()) else {
             return;
         };
-        let last = self.args.frames.map_or(u32::MAX, |n| n.saturating_sub(1));
         let sun = svet_render::debug::sun_term_run(&gfx.frame);
         let s = &mut self.far_reading.sun;
         s[0] += u64::from(sun.tiles > 0);
@@ -688,5 +713,20 @@ mod tests {
         );
         assert_eq!(look("still,8"), (FarFootprint::Off, FarSunStep::Key));
         assert_eq!(FarRead::parse("motion,8,foot3"), None);
+    }
+
+    /// `terms` and `cost` set their own flags and no other word does.
+    #[test]
+    fn the_motion_arm_reads_terms_and_cost() {
+        let arm = |v: &str| match FarRead::parse(v) {
+            Some(FarRead::Motion(30, a)) => (a.terms, a.cost, a.mv),
+            r => panic!("{v} parsed as {r:?}"),
+        };
+        assert_eq!(arm("motion,30,pan,terms"), (true, false, Some(Move::Pan)));
+        assert_eq!(
+            arm("motion,30,still,cost"),
+            (false, true, Some(Move::Still))
+        );
+        assert_eq!(arm("motion,30,walk,dots"), (false, false, Some(Move::Walk)));
     }
 }
