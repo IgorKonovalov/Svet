@@ -1506,3 +1506,153 @@ fn a_far_rest_is_still_under_the_jitter_small() {
 fn a_far_rest_is_still_under_the_jitter() {
     assert_still_under_jitter([160, 90], 64);
 }
+
+/// Brief 4b's three levels: `r_full` 4 and `r_clip` 6, so `s_1` 128, `s_2` 512, `s_3` 1024 and
+/// the far limit 2048 voxels; the hit pass's starts are `s_k - w_k / 2` (the fly-through's
+/// `switch_t`).
+const THREE: [f32; 4] = [96.0, 448.0, 896.0, 2048.0];
+
+/// The plane with the near store over [`NEAR`] and levels 1 to 3 generated over each level's
+/// ball of `r_clip` 6 around the eye (two clip chunks deep about z 0).
+fn three_world() -> World {
+    let source = PlaneBoxSource::new(GROUND);
+    let world = World::generate(ChunkExtent::new(NEAR.0, NEAR.1), &source, &cave_table());
+    for k in 1..=3 {
+        world.generate_clip(
+            k,
+            ChunkExtent::new([-6, -6, -1], [6, 6, 1]),
+            MipRule::Half,
+            &source,
+            4,
+        );
+    }
+    world
+}
+
+/// [`three_world`] mirrored with levels 1 to 3 around the eye, drawn at `switch`.
+fn three_rig(world: &World, switch: [f32; 4]) -> Option<FarRig> {
+    let place = Place {
+        focus: VoxelCoord(EYE.map(|v| v as i32)),
+        levels: 3,
+        clip_window: 8,
+        clip_records: 2048,
+        budget: 192 << 20,
+    };
+    rig_at(world, true, &place, switch)
+}
+
+/// Bar 1's claims on `hits`, the hard switch at `s1` (level 1 from there): every hit on the
+/// plane at z = 0 with normal +z, none past the far limit; level 0 nearer than `s1`, level 1 on
+/// [`s1`, 384), 2 on [512, 768) and 3 from 1024; [384, 512) and [768, 1024) are the rings'
+/// overlaps, either level. Returns the hits per level.
+fn assert_three_levels(hits: &[Px], s1: f32) -> [usize; 4] {
+    let mut by = [0usize; 4];
+    for (i, h) in hits.iter().enumerate() {
+        if !h.found {
+            continue;
+        }
+        let t = h.p[3];
+        assert!(h.p[2].abs() < 1e-3, "pixel {i}: a hit at z {}", h.p[2]);
+        assert!(near(h.n, [0.0, 0.0, 1.0]), "pixel {i}: normal {:?}", h.n);
+        assert!(
+            t <= THREE[3],
+            "pixel {i}: a hit at t {t} past the far limit"
+        );
+        let want = match t {
+            t if t < s1 => Some(0),
+            t if t < 384.0 => Some(1),
+            t if (512.0..768.0).contains(&t) => Some(2),
+            t if t >= 1024.0 => Some(3),
+            _ => None,
+        };
+        if let Some(w) = want {
+            assert_eq!(h.level, w, "pixel {i} at t {t}");
+        }
+        by[usize::from(h.level)] += 1;
+    }
+    by
+}
+
+/// Plan 0033 Phase 4 bar 1 (brief 4b): the plane under three levels from 20.5 voxels up,
+/// looking +x, splits by distance into the near level and levels 1 to 3 under the ring rule
+/// (`far_raster.wgsl`), with the hard switch (on the raster the ring's edge stands in place of
+/// the band); no hit lies past the far limit.
+#[test]
+fn three_levels_switch_by_distance() {
+    let world = three_world();
+    let Some(rig) = three_rig(&world, THREE) else {
+        return;
+    };
+    let by = assert_three_levels(&rig.hits(), THREE[0]);
+    println!("hits by level {by:?}");
+    assert!(by.iter().all(|&n| n > 0), "every level hit: {by:?}");
+}
+
+/// Plan 0033 Phase 4 bar 3 (brief 4b): the scene of bar 1 with `r_full` 3 in place of 4 (the
+/// fly-through's `switch_t` at `set_radii(3, 3)`: `s_1` 64, the hard switch at 32): level 1
+/// from 32 and no level-0 hit past it; back at `r_full` 4 the claims of bar 1 hold again.
+#[test]
+fn the_first_switch_follows_the_live_r_full() {
+    let world = three_world();
+    let Some(mut rig) = three_rig(&world, THREE) else {
+        return;
+    };
+    let r3 = [32.0, THREE[1], THREE[2], THREE[3]];
+    for (switch, s1) in [(r3, 32.0), (THREE, THREE[0])] {
+        rig.gpu.set_far(3, switch);
+        rig.frame.set_far_field(true, switch);
+        let by = assert_three_levels(&rig.hits(), s1);
+        println!("switch {switch:?}: hits by level {by:?}");
+        assert!(by[1] > 0, "{by:?}");
+    }
+}
+
+/// Plan 0033 Phase 4 bar 4 (brief 4b): on the 1-in-4 slope `z < x / 4` under a sun 45 degrees
+/// up, every level-1 hit off the box lies within one level-1 cell (2 voxels) of the plane, and
+/// the gradient clip normal's mean angle to the plane's normal (14.04 degrees from +z) is below
+/// the face normal's (the reading hook `far_face`).
+#[test]
+fn clip_normals_gradient_beats_face_on_a_slope() {
+    let world = slope_world();
+    let Some(mut rig) = far_rig(&world, true, 1) else {
+        return;
+    };
+    sun::set_sun(&mut rig, 45.0);
+    let normal = {
+        let l = 17f32.sqrt();
+        [-1.0 / l, 0.0, 4.0 / l]
+    };
+    let mut mean = [0.0f64; 2];
+    for (m, face) in mean.iter_mut().zip([false, true]) {
+        rig.frame
+            .light_mut()
+            .set_light_hooks(svet_render::settings::LightHooks {
+                far_face: face,
+                ..Default::default()
+            });
+        let hits = rig.hits();
+        let (mut sum, mut n) = (0.0f64, 0usize);
+        for (i, h) in hits.iter().enumerate() {
+            let [x, y, z, _] = h.p;
+            let on_box = (598.0..652.0).contains(&x) && y.abs() < 42.0;
+            if !h.found || h.level != 1 || on_box {
+                continue;
+            }
+            let off = (4.0 * z - x).abs() / 17f32.sqrt();
+            assert!(off <= 2.0 + 1e-3, "pixel {i}: {off} voxels off the plane");
+            let c = (0..3)
+                .map(|k| h.n[k] * normal[k])
+                .sum::<f32>()
+                .clamp(-1.0, 1.0);
+            sum += f64::from(c.acos().to_degrees());
+            n += 1;
+        }
+        assert!(n > 1000, "{n} level-1 hits");
+        *m = sum / n as f64;
+    }
+    println!(
+        "mean angle to the slope's normal: gradient {:.2}, face {:.2} degrees",
+        mean[0], mean[1]
+    );
+    assert!(mean[0] < mean[1], "{mean:?}");
+}

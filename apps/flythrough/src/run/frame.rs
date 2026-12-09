@@ -144,8 +144,7 @@ impl Run {
         let pressure = gfx.mirror.pressure();
         if let Some(r_full) = stream.rule.step(terms) {
             let r = stream.streamer.config().residency;
-            // Under the far field the LOD-only ring stays empty: level 1 starts at `r_full`.
-            let r_lod = if r.clip.is_some() { r_full } else { r.r_lod };
+            let (r_full, r_lod) = pressure_radii(r, r_full);
             stream.streamer.set_radii(r_full, r_lod);
             gfx.apply(|s| (s.lod.r_full, s.lod.forced_level) = (r_full, None));
             stream.radius_changes += 1;
@@ -965,7 +964,10 @@ impl Run {
             gfx.apply(|s| crate::run::set_upscaler(s, kind, s.scale));
         }
         gfx.apply(|s| s.lighting = self.modes.lighting);
-        gfx.frame.light_mut().set_light_hooks(self.modes.diag.hooks);
+        // The menu's `far field normals` switch: the face's clip normal by the reading hook.
+        let mut hooks = self.modes.diag.hooks;
+        hooks.far_face |= self.modes.far.is_some_and(|f| f.face);
+        gfx.frame.light_mut().set_light_hooks(hooks);
         gfx.frame.set_dt(step);
         // The testbed's clock moves by the loop's step; the engine holds none.
         self.modes.clock.advance(step);
@@ -1182,4 +1184,11 @@ pub(crate) fn tester_filter(input: &Input) -> Input {
         }
         menu::RouteInput::Wheel | menu::RouteInput::Trigger => false,
     })
+}
+
+/// The radii a pressure step to `r_full` sets on a streamer at `r`: under the far field the
+/// LOD-only ring stays empty (`r_lod` is `r_full`: level 1 starts there), else `r`'s `r_lod`.
+pub(crate) fn pressure_radii(r: svet_world::stream::Residency, r_full: i32) -> (i32, i32) {
+    let r_lod = if r.clip.is_some() { r_full } else { r.r_lod };
+    (r_full, r_lod)
 }

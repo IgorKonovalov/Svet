@@ -127,6 +127,29 @@ impl MeshPool {
     }
 }
 
+/// The box of `quads` (`far_raster.wgsl`'s layout) in cells of their clip chunk, max
+/// exclusive: a clip chunk's draw is culled by the box of its faces, not of its chunk.
+fn quad_bounds(quads: &[[u32; 2]]) -> [[u32; 3]; 2] {
+    let mut b = [[64u32; 3], [0u32; 3]];
+    for q in quads {
+        let c = [q[0] & 63, (q[0] >> 6) & 63, (q[0] >> 12) & 63];
+        let face = (q[0] >> 18) & 7;
+        let axis = (face / 2) as usize;
+        let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+        let mut hi = c;
+        hi[axis] += face & 1;
+        hi[u] += ((q[0] >> 21) & 63) + 1;
+        hi[v] += ((q[1] >> 16) & 63) + 1;
+        let mut lo = c;
+        lo[axis] += face & 1;
+        for a in 0..3 {
+            b[0][a] = b[0][a].min(lo[a]);
+            b[1][a] = b[1][a].max(hi[a]);
+        }
+    }
+    b
+}
+
 /// What a clip chunk mirrored holds: its table entry and whether it draws.
 #[derive(Clone, Copy, Debug)]
 struct Held {
@@ -304,6 +327,28 @@ impl GpuWorld {
         Some(s)
     }
 
+    /// Per level, the `Cells` clip chunks held, their quads meshed alone (as drawn) and meshed
+    /// against their neighbours as `world` holds them: what meshing alone costs.
+    pub(crate) fn far_mesh_alone_cost(&self, world: &World) -> [[u64; 3]; 3] {
+        let mut out = [[0; 3]; 3];
+        let Some(f) = self.far.as_ref() else {
+            return out;
+        };
+        for (at, h) in &f.held {
+            if h.entry == EMPTY_BIT || h.entry & CLIP_UNIFORM_BIT != 0 {
+                continue;
+            }
+            let Some(chunk) = world.clip(*at) else {
+                continue;
+            };
+            let l = usize::from(at.level) - 1;
+            out[l][0] += 1;
+            out[l][1] += self.mesh_alone(world, &chunk).len() as u64;
+            out[l][2] += self.mesh_beside(world, *at, &chunk).len() as u64;
+        }
+        out
+    }
+
     /// Draws levels 1 to `levels` of the far field from the next sync on, their windows around
     /// the focus ([`GpuWorld::set_focus`]); 0 drops the far field. `switch` is where levels 1 to
     /// 3 start along a ray and the far limit, voxels (the frame's `clip_switch`): the queue
@@ -422,7 +467,7 @@ impl GpuWorld {
         {
             far.dirty_columns.insert((at.level, col));
         }
-        note_neighbours(far, at);
+        note_neighbors(far, at);
     }
 
     /// The far field's part of a sync, after the near window's: the windows moved to the
@@ -595,7 +640,7 @@ impl GpuWorld {
                 .insert(at.chunk.0[2], s);
             far.dirty_columns.insert((at.level, col));
         }
-        note_neighbours(far, at);
+        note_neighbors(far, at);
         far.stats.uploaded += 1;
         st.bytes += quads.len() as u64 * QUAD_BYTES + CHUNK_ENTRY_BYTES + 4;
         Ok(())
@@ -626,6 +671,8 @@ impl GpuWorld {
             u64::from(slot) * CHUNK_ENTRY_BYTES,
             bytemuck::cast_slice(&entry),
         );
+        let [qlo, qhi] = quad_bounds(quads);
+        let cell = span / 64;
         pool.draws.insert(
             slot,
             DrawChunk {
@@ -633,8 +680,8 @@ impl GpuWorld {
                 quads: quads.len() as u32,
                 slot,
                 level: at.level,
-                min: lo.map(|v| v as f32),
-                max: lo.map(|v| (v + span) as f32),
+                min: [0, 1, 2].map(|a| (lo[a] + i64::from(qlo[a]) * cell) as f32),
+                max: [0, 1, 2].map(|a| (lo[a] + i64::from(qhi[a]) * cell) as f32),
             },
         );
         true
@@ -791,7 +838,7 @@ fn slot_of(at: ClipCoord, w: i32) -> u32 {
 }
 
 /// Queues the held uniform neighbours of `at` for a new mesh.
-fn note_neighbours(far: &mut FarState, at: ClipCoord) {
+fn note_neighbors(far: &mut FarState, at: ClipCoord) {
     for axis in 0..3 {
         for d in [-1, 1] {
             let mut c = at.chunk.0;

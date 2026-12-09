@@ -5,7 +5,7 @@
 //
 // Bindings, group 0:
 //   0  uniform  raster   the projection of view 0 under the frame's jitter, the camera, the
-//                        level starts (`frame/far_field.rs`'s `RasterUniform`)
+//                        level starts and ends (`frame/far_field.rs`'s `RasterUniform`)
 //   1  storage  quads    two words a quad: x, y, z (6 bits each, cells in the chunk), the face
 //                        (3 bits, axis times 2 plus 1 facing +), the width less 1 (6 bits); the
 //                        material (16 bits) and the height less 1 (6 bits)
@@ -16,10 +16,12 @@
 // after that, cyclically. Its triangles wind counter-clockwise seen from the side its face
 // looks to (a `-` face's corners in the other order), and the pipeline culls back faces: a ray
 // that leaves the near walk through a gap between the two levels' surfaces meets the next
-// front face, never a face from inside the rock. A fragment of level `k` nearer than
-// `switch_t[k - 1]` is discarded: the finer level's chunks cover it. Level 1's entry there is
-// its start less an overlap (`frame/far_field.rs`), so its surface reaches in front of the
-// near walk's end wherever a level-1 cell stands in front of the voxels.
+// front face, never a face from inside the rock. The ring rule: a fragment of level `k` nearer
+// than `switch_t[k - 1]` is discarded (the finer level's chunks cover it), and one at
+// `end_t[k - 1]` or past it (the next level's start, or the far limit). Each level's start is
+// its start less an overlap in its cells (`frame/far_field.rs`), so its surface reaches in
+// front of the finer level's end (level 1's: the near walk's) wherever a cell of it stands in
+// front of the finer surface there; the depth test keeps the nearer of the two.
 
 struct Raster {
     // Rows of the clip transform over `p - origin` and 1: x, y, w; the depth is `near / w`.
@@ -27,9 +29,11 @@ struct Raster {
     row_y: vec4<f32>,
     row_w: vec4<f32>,
     origin: vec4<f32>,
-    // Where the raster draws levels 1, 2 and 3 from (voxels from the camera; level 1 from its
+    // Where the raster draws levels 1, 2 and 3 from (voxels from the camera; each from its
     // start less the overlap), and the far limit.
     switch_t: vec4<f32>,
+    // Where it draws them to: the next level's start, the last level's the far limit.
+    end_t: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> raster: Raster;
@@ -97,7 +101,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ci: u32) -> VOut 
 fn fs(in: VOut) -> FOut {
     let k = (in.rec >> 19u) & 3u;
     let dist = length(in.world - raster.origin.xyz);
-    if (dist < raster.switch_t[k - 1u] || dist > raster.switch_t.w) {
+    if (dist < raster.switch_t[k - 1u] || dist >= raster.end_t[k - 1u]) {
         discard;
     }
     if (COUNT_FRAGMENTS) {

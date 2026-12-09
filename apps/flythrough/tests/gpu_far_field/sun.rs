@@ -42,7 +42,7 @@ fn sun_from_x(el: f32) -> [f32; 3] {
 /// `rig`'s frame under the sun `el` degrees up from +x (no moon), the lamp off, manual
 /// exposure, the far normal's default band (so a face of a voxel under 6 pixels takes the far
 /// estimate), its history dropped and its sun term computed.
-fn set_sun(rig: &mut FarRig, el: f32) {
+pub(super) fn set_sun(rig: &mut FarRig, el: f32) {
     set_sun_dir(rig, sun_from_x(el));
 }
 

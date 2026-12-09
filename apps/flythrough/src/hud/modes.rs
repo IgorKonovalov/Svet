@@ -156,7 +156,7 @@ pub struct Modes {
     /// The view's name after the look's words, from [`Modes::show_view`] with any view but
     /// `shaded`.
     view: Option<&'static str>,
-    /// The far field's arm and reach under `--far-draw` (the menu's `far field` entry), a
+    /// The far field's arm and reach under `--far-field` (the menu's `far field` entry), a
     /// banner row of its own; `None` with no far field placed.
     pub far: Option<super::FarRow>,
     /// Voxels between the probe volume's probes: the line names it (`probes 16`) while the
@@ -331,6 +331,11 @@ impl HudRow {
 }
 
 impl Modes {
+    /// Whether the look is the field's (`NormalMode::Contour`): the far field is off under it.
+    pub fn field_look(&self) -> bool {
+        self.look.normal_mode == svet_render::settings::NormalMode::Contour
+    }
+
     /// The modes at the start, the banner shown from `now_ms`.
     pub fn new(
         lighting: svet_render::settings::Lighting,
@@ -473,7 +478,9 @@ impl Modes {
                     out.push_str("off");
                 }
                 if let Some(far) = &self.far {
-                    let _ = write!(out, ", far field {}, ", if far.on { "on" } else { "off" });
+                    out.push_str(", ");
+                    far.write(out, self.field_look());
+                    out.push_str(", ");
                     write_far_footprint(out, self.look.far_footprint);
                 }
                 // The far sun step while the far field is placed, and off its default always.

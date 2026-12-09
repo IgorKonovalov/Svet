@@ -1141,33 +1141,3 @@ fn the_clip_keys_name_the_clip_and_the_pause() {
     assert!(press(&mut run, KeyCode::ArrowLeft).contains("clip idle"));
     assert!(press(&mut run, KeyCode::ArrowDown).contains("walker #1 playing"));
 }
-
-/// Under `--far-draw on` the menu's `far field` entry (Look page) turns the far field off and
-/// on, the banner's far row naming each from its activation (`far field on`, `far field off`);
-/// the levels stream with the eye, so the row names no reach and an eye far from the spawn
-/// changes nothing in it (Plan 0033 brief 4a).
-#[test]
-fn the_far_field_banner_names_its_switch() {
-    let a = parse_args_from(argv(&["--far-draw", "on"])).expect("parses");
-    let mut run = bare_run(carved_rock());
-    run.modes.far = a.start_modes(0.0).far;
-    let far_row = |run: &Run| {
-        let banner = run.banner().expect("the far row shows");
-        banner
-            .lines()
-            .find(|l| l.starts_with("far field"))
-            .map(str::to_owned)
-            .unwrap_or_else(|| panic!("{banner}"))
-    };
-    run.far_live_step();
-    assert_eq!(far_row(&run), "far field on");
-    for (on, want) in [(false, "far field off"), (true, "far field on")] {
-        enter(&mut run, "far field");
-        run.far_live_step();
-        assert_eq!(run.modes.far.map(|f| f.on), Some(on));
-        assert_eq!(far_row(&run), want);
-    }
-    run.fly.camera.position = Vec3::new(run.spawn.0[0] as f32 + 1001.0, 0.0, 0.0);
-    run.far_live_step();
-    assert_eq!(far_row(&run), "far field on");
-}

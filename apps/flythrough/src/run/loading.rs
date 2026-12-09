@@ -77,9 +77,19 @@ pub(crate) struct Upload {
     stats: SyncStats,
 }
 
-/// The far field's placement between steps: the streaming ticks it took.
+/// Streaming ticks between the far stage's progress lines.
+const FAR_STAGE_LINE: u64 = 256;
+
+/// Streaming ticks with no clip job in flight and no clip chunk mirrored after which the far
+/// stage ends with chunks still pending: the mirror's records or quad pool hold no more.
+const FAR_STAGE_STALL: u32 = 64;
+
+/// The far field's placement between steps: the streaming ticks it took, the clip chunks held
+/// at the last tick and the ticks since that count last moved with nothing in flight.
 pub(crate) struct FarRun {
     syncs: u64,
+    held: u64,
+    stalled: u32,
 }
 
 /// The light pre-roll between steps: the engine's [`PreRoll`], the camera it bakes for and
@@ -542,7 +552,7 @@ impl Run {
         self.enter_far(gfx, l)
     }
 
-    /// The far stage when the run places the far field (`--far-draw on`), else the pre-roll:
+    /// The far stage when the run places the far field (`--far-field on`), else the pre-roll:
     /// the mirror takes the levels (`Run::set_far`) and the stream's clip chunks from now on.
     fn enter_far(&mut self, gfx: &mut Gfx, l: &mut Loading) -> Stage {
         if !self.args.far_draw || self.far_placed {
@@ -550,7 +560,11 @@ impl Run {
         }
         l.progress.enter(Startup::Far);
         self.set_far(gfx);
-        Stage::Far(Box::new(FarRun { syncs: 0 }))
+        Stage::Far(Box::new(FarRun {
+            syncs: 0,
+            held: 0,
+            stalled: 0,
+        }))
     }
 
     /// One step of the far stage, a streaming tick (update, poll, apply, sync); once the
@@ -588,9 +602,35 @@ impl Run {
             .map(|l| u64::from(far.cells[l] + far.solid[l] + far.air[l]))
             .sum();
         l.progress.set(held, Some(held + far.pending + flight));
-        if flight > 0 || far.pending > 0 {
+        if f.syncs.is_multiple_of(FAR_STAGE_LINE) {
+            println!(
+                "far stage: {held} clip chunks mirrored, {} pending, {flight} in flight after {} \
+                 ticks, {:.0} ms; cells {:?}, quads {:?}, pool {:?}, deferred syncs {}",
+                far.pending,
+                f.syncs,
+                ms_since(self.start),
+                far.cells,
+                far.quads,
+                far.pool_quads,
+                far.deferred_syncs
+            );
+        }
+        f.stalled = if flight == 0 && held == f.held {
+            f.stalled + 1
+        } else {
+            0
+        };
+        f.held = held;
+        if flight > 0 || (far.pending > 0 && f.stalled < FAR_STAGE_STALL) {
             std::thread::sleep(Duration::from_millis(1));
             return Stage::Far(f);
+        }
+        if far.pending > 0 {
+            eprintln!(
+                "far stage: {} clip chunks wait for space (records or quad pool full: {} \
+                 deferred syncs, cells {:?}, pool {:?}); the far field placed without them",
+                far.pending, far.deferred_syncs, far.cells, far.pool_quads
+            );
         }
         println!(
             "far stage: {} clip chunks mirrored in {} streaming ticks, {} meshed on the workers",

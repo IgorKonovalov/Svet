@@ -115,12 +115,10 @@ fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
                 .expect("the mirror fits");
         }
         let far = svet_render::debug::far_stats(&gpu);
-        assert!(
-            levels == 0
-                || far
-                    .as_ref()
-                    .is_some_and(|s| s.cells[0] > 0 && s.pending == 0)
-        );
+        let held = far
+            .as_ref()
+            .is_some_and(|s| s.cells[0] > 0 && s.pending == 0);
+        assert!(levels == 0 || held, "{far:?}");
         let mut frame = new_frame(&device, &queue, [16, 16]);
         frame.set_far_field(true, [96.0, f32::MAX, f32::MAX, 1.0e9]);
         frame.render(&gpu, &camera, &LightSettings::at_eye());

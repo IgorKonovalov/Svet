@@ -74,7 +74,7 @@ pub enum Needs {
     Outdoor,
     /// A build with the frame profiler's feature (`crate::profiler::freeze`).
     Profiler,
-    /// `--far-draw on`: the far field placed, to switch on and off.
+    /// `--far-field on`: the far field placed, to switch on and off.
     FarField,
 }
 
@@ -95,7 +95,7 @@ impl Needs {
                 m.source.is_some_and(|s| s.starts_with("outdoor")),
                 "needs --source outdoor",
             ),
-            Self::FarField => (v.far, "needs --far-draw"),
+            Self::FarField => (v.far, "needs --far-field"),
             Self::Profiler => return crate::profiler::freeze::needs(crate::profiler::BUILT),
         };
         if ok { Ok(()) } else { Err(why) }
@@ -721,6 +721,7 @@ pub static TOGGLES: &[Toggle] = &[
         },
     },
     cycle::FAR_FIELD,
+    cycle::FAR_NORMALS,
     cycle::FAR_FOOTPRINT,
     cycle::FAR_SUN_STEP,
     // The voxels' colour layers (ADR-0090), each named on the look row while on.

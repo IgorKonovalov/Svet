@@ -711,8 +711,12 @@ pub struct Args {
     /// `--residency`: the streamed full and LOD radii in chunks, hysteresis as
     /// `RESIDENCY`'s.
     pub(crate) residency: Residency,
-    /// `--far-draw`: whether the far field is drawn, off by default.
+    /// `--far-field`: whether the far field is drawn, off by default.
     pub(crate) far_draw: bool,
+    /// `--far-rule`: the clip levels' mip rule, `level` (`MipRule::Half`) by default.
+    pub(crate) far_rule: svet_world::lod::MipRule,
+    /// `--settle-far`: `--settled-start` that also waits for every clip level's ball.
+    pub(crate) settle_far: bool,
     /// `--far-read`: the far field's reading and its first frame.
     #[cfg(feature = "far-read")]
     pub(crate) far_read: Option<crate::run::far_read::FarRead>,
@@ -1009,7 +1013,7 @@ impl Args {
         {
             m.diag.hooks.far_lit = true;
         }
-        m.far = self.far_draw.then_some(hud::FarRow { on: true });
+        m.far = self.far_draw.then(|| crate::run::far::far_row(self));
         m.profile = self.profile_row(&self.render_settings(), &[]);
         m.set_auto(self.light.adaptation, self.start_auto());
         m.show_look(&self.look.preset, self.look.preset.far_normal, now_ms);

@@ -29,6 +29,7 @@ struct RasterUniform {
     row_w: [f32; 4],
     origin: [f32; 4],
     switch_t: [f32; 4],
+    end_t: [f32; 4],
 }
 
 /// The raster pass's targets at the internal size.
@@ -68,6 +69,8 @@ pub(crate) struct FarField {
     recorded: std::sync::atomic::AtomicBool,
     /// The band's and the ramp's widths, voxels ([`SEAM`]).
     pub(crate) seam: [f32; 2],
+    /// The `levels` view: the composite tints each hit by its level ([`FLAG_FAR_LEVELS`]).
+    pub(crate) levels_view: bool,
 }
 
 /// Voxels level 1's raster starts in front of its start along a ray: the near walk ends at the
@@ -80,15 +83,26 @@ const OVERLAP: f32 = 16.0;
 /// which a far record's light goes from the store's to the far estimate's (`temporal.wgsl`).
 pub(crate) const SEAM: [f32; 2] = [128.0, 128.0];
 
-/// The raster's switch distances from the hit pass's `switch_t`: level 1 from its start less
-/// the band `band` and [`OVERLAP`].
-fn raster_switch(switch_t: [f32; 4], band: f32) -> [f32; 4] {
-    [
-        switch_t[0] - band - OVERLAP,
-        switch_t[1],
-        switch_t[2],
-        switch_t[3],
-    ]
+/// The ring rule (ADR-0095): where the raster draws each of `levels` levels along a ray, from
+/// the hit pass's `switch_t`. Level `k` starts at its start less [`OVERLAP`] times its cell in
+/// voxels (`2^(k - 1)`; level 1 also less the dissolve's band `band`), so its surface reaches
+/// in front of the finer level's last fragments at a grazing angle, and ends at the next
+/// level's start (the last level at the far limit): past it the coarser level, which holds its
+/// whole ball, draws. Returns the starts with the far limit last, and the ends.
+fn raster_switch(switch_t: [f32; 4], band: f32, levels: u8) -> ([f32; 4], [f32; 4]) {
+    let limit = switch_t[3];
+    let start = |k: usize| switch_t[k] - OVERLAP * (1u32 << k) as f32;
+    let end = |k: usize| {
+        if k + 1 < usize::from(levels) {
+            switch_t[k + 1]
+        } else {
+            limit
+        }
+    };
+    (
+        [start(0) - band, start(1), start(2), limit],
+        [end(0), end(1), end(2), limit],
+    )
 }
 
 const PLANE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
@@ -156,6 +170,7 @@ impl FarField {
             on: false,
             switch_t: [0.0; 4],
             seam: SEAM,
+            levels_view: false,
             uniform: buffer(
                 "far",
                 std::mem::size_of::<FarUniform>() as u64,
@@ -237,7 +252,11 @@ impl FarField {
                 bytemuck::bytes_of(&raster_uniform(
                     v,
                     size,
-                    raster_switch(self.switch_t, self.seam[0]),
+                    raster_switch(
+                        self.switch_t,
+                        self.seam[0],
+                        world.far().map_or(0, |f| f.levels),
+                    ),
                 )),
             );
         }
@@ -306,9 +325,9 @@ impl FarField {
         if counting {
             encoder.clear_buffer(&self.counter, 0, None);
         }
-        let switch = raster_switch(self.switch_t, self.seam[0]);
-        let ru = raster_uniform(v, t.size, switch);
-        let draws = visible(pool, &ru, far.levels, switch);
+        let bounds = raster_switch(self.switch_t, self.seam[0], far.levels);
+        let ru = raster_uniform(v, t.size, bounds);
+        let draws = visible(pool, &ru, bounds);
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("far raster"),
             layout: &self.layout,
@@ -445,7 +464,11 @@ fn raster_pipeline(
 /// The clip transform of view `v` on a target `size` pixels: the inverse of `pixel_ray_offset`
 /// (common.wgsl) under the view's jitter, so the fragment at a pixel's centre lies on the ray
 /// the hit pass casts for it.
-fn raster_uniform(v: &View, size: [u32; 2], switch_t: [f32; 4]) -> RasterUniform {
+fn raster_uniform(
+    v: &View,
+    size: [u32; 2],
+    (switch_t, end_t): ([f32; 4], [f32; 4]),
+) -> RasterUniform {
     let [w, h] = size.map(|n| n.max(1) as f32);
     let rect = v.rect.map(|n| n as f32);
     let hv = (v.tan_up + v.tan_down) * 0.5;
@@ -464,17 +487,17 @@ fn raster_uniform(v: &View, size: [u32; 2], switch_t: [f32; 4]) -> RasterUniform
         row_w: [v.fwd[0], v.fwd[1], v.fwd[2], 0.0],
         origin: [v.origin[0], v.origin[1], v.origin[2], 0.0],
         switch_t,
+        end_t,
     }
 }
 
-/// The chunks of `pool` the pass draws, in order: those inside the view's frustum whose box
-/// reaches past their level's start and comes nearer than the next level's (or the far
-/// limit).
+/// The chunks of `pool` the pass draws, in order: those inside the view's frustum whose faces'
+/// box reaches past their level's raster start and comes nearer than its end
+/// ([`raster_switch`]).
 fn visible(
     pool: &MeshPool,
     u: &RasterUniform,
-    levels: u8,
-    switch_t: [f32; 4],
+    (start, end): ([f32; 4], [f32; 4]),
 ) -> Vec<crate::gpu_world::DrawChunk> {
     let o = [u.origin[0], u.origin[1], u.origin[2]];
     let dot = |r: &[f32; 4], p: [f32; 3]| r[0] * p[0] + r[1] * p[1] + r[2] * p[2];
@@ -490,12 +513,7 @@ fn visible(
                 .map(|a| (o[a] - d.min[a]).abs().max((o[a] - d.max[a]).abs()).powi(2))
                 .sum::<f32>()
                 .sqrt();
-            let until = if k < usize::from(levels) {
-                switch_t[k]
-            } else {
-                switch_t[3]
-            };
-            if far < switch_t[k - 1] || near >= until {
+            if far < start[k - 1] || near >= end[k - 1] {
                 return false;
             }
             // Outside the frustum when every corner lies past one of its planes.

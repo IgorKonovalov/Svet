@@ -200,3 +200,11 @@ pub fn clip_table_base(gpu: &GpuWorld) -> u32 {
 pub fn far_stats(gpu: &GpuWorld) -> Option<FarStats> {
     gpu.far_stats()
 }
+
+/// Per level, the `Cells` clip chunks the far field holds, their quads meshed alone as the
+/// stream workers mesh them (and as the pool draws them), and their quads meshed against their
+/// neighbours as `world` holds them. A reading: it meshes every chunk twice on the caller's
+/// thread.
+pub fn far_mesh_alone_cost(gpu: &GpuWorld, world: &svet_world::World) -> [[u64; 3]; 3] {
+    gpu.far_mesh_alone_cost(world)
+}

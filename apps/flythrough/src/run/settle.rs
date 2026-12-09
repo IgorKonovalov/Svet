@@ -8,6 +8,11 @@
 //! at [`SETTLE_STEPS_MAX`] steps it records the session's failure, so the run exits non-zero
 //! and no unsettled frame is drawn. The queue bakes at the drain's
 //! [`PRE_ROLL_DRAIN_MS`] a step while it settles, then the run's budget returns.
+//!
+//! Under `--settle-far` full residency also waits for the far field: no clip job queued or in
+//! flight on the streamer and no clip chunk pending on the mirror. The settle then prints
+//! `settled far:` with each level's resident clip chunks against its ball, `unsettled` when a
+//! level is short of it with the streamer idle.
 
 use crate::app::ms_since;
 use crate::edits::voxel_of;
@@ -57,10 +62,35 @@ impl Run {
         let (Some(stream), Some(gfx)) = (self.stream.as_ref(), self.gfx.as_ref()) else {
             return true;
         };
+        let far_idle = |st: &svet_world::stream::StreamStats| {
+            !self.args.settle_far
+                || (st.queued_clip == 0
+                    && st.clip_in_flight == 0
+                    && svet_render::debug::far_stats(&gfx.mirror).is_none_or(|f| f.pending == 0))
+        };
         stream
             .stats
-            .is_some_and(|st| st.in_flight == 0 && st.queued == 0)
+            .is_some_and(|st| st.in_flight == 0 && st.queued == 0 && far_idle(&st))
             && gfx.mirror.pending_chunks() == 0
+    }
+
+    /// `settled far: levels 2023 2023 2023 of 2023`, `unsettled` first when a level holds
+    /// fewer clip chunks than its ball; `None` with no far field streamed.
+    fn settled_far_line(&self) -> Option<String> {
+        let stream = self.stream.as_ref()?;
+        let clip = stream.streamer.config().residency.clip?;
+        let st = stream.streamer.stats();
+        let ball = svet_world::stream::chunks_in_ball(clip.r_clip) as usize;
+        let resident = &st.resident_clip[..usize::from(clip.levels)];
+        let short = resident.iter().any(|&n| n < ball);
+        Some(format!(
+            "settled far: {}levels {resident:?} of {ball}, mirror {:?}",
+            if short { "unsettled, " } else { "" },
+            self.gfx
+                .as_ref()
+                .and_then(|g| svet_render::debug::far_stats(&g.mirror))
+                .map(|f| (f.cells, f.solid, f.air, f.quads))
+        ))
     }
 
     /// One step of the settle; `true` once it has ended, settled (the `settled:` line printed)
@@ -144,6 +174,11 @@ impl Run {
             s.queue_steps,
             ms_since(began)
         );
+        if self.args.settle_far
+            && let Some(line) = self.settled_far_line()
+        {
+            println!("{line}");
+        }
         self.end_settle()
     }
 

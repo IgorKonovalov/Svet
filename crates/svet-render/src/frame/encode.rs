@@ -717,6 +717,9 @@ impl Frame {
         let bloom_binds = self.bloom_frame();
         let fsr_binds = self.fsr_frame(encoder, &p, bloom_binds.is_some(), binds.voxel_size);
         let counting = self.state.look.view == ViewMode::Steps;
+        if self.far.on && self.far.levels_view {
+            p.flags |= FLAG_FAR_LEVELS;
+        }
         let hit_pipe = if binds.split {
             p.flags |= FLAG_FIELD_SPLIT;
             HitPipe::Plain

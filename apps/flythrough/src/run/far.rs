@@ -1,8 +1,9 @@
 //! The far field in the fly-through (ADR-0028, ADR-0095): the clip levels streamed around the
-//! eye with the near chunks (`ClipResidency` on the streamer, meshed on its workers), waited
-//! for by loading's far stage (`run::loading`), rasterised under `--far-draw on` and then the
-//! menu's `far field` entry, and the readings `--far-read` takes from the frames it names
-//! (`run::far_read`, feature `far-read`).
+//! eye with the near chunks (`ClipResidency` on the streamer under `--far-rule`, meshed on its
+//! workers), waited for by loading's far stage (`run::loading`) and under `--settle-far` by
+//! the settle (`run::settle`), rasterised under `--far-field on` and then the menu's `far
+//! field` cycle (on, the `levels` view, off) and `far field normals` switch, and the readings
+//! `--far-read` takes from the frames it names (`run::far_read`, feature `far-read`).
 //!
 //! The mirror's level windows scroll with the eye, so each level holds its ball wherever the
 //! eye flies; the switch distances follow the streamer's live `r_full` and `r_clip`.
@@ -11,28 +12,55 @@ use super::Run;
 use crate::cli::flags::Parsing;
 use crate::cli::table::Flag;
 use crate::setup::Gfx;
-use svet_world::lod::{CLIP_LEVELS, ClipResidency};
+use svet_world::lod::{CLIP_LEVELS, ClipResidency, MipRule};
 
 /// Each level's ball radius in its clip chunks (`ClipResidency::default`'s): the switch
 /// distances' and the far limit's.
 pub(crate) const R_CLIP: i32 = 22;
 
-/// `--far-draw`, and `--far-read` under the feature `far-read`.
+/// `--far-field`, `--far-rule`, `--settle-far`, and `--far-read` under the feature
+/// `far-read`.
 pub(crate) fn far_flags() -> Vec<Flag<Parsing>> {
     #[allow(unused_mut, reason = "pushed to under the feature far-read")]
-    let mut flags = vec![Flag::value(
-        &["--far-draw"],
-        "on|off",
-        "the far field, clip levels streamed around the eye and rasterised (outdoor, ruins) [off]",
-        |p: &mut Parsing, v| {
-            p.args.far_draw = match v.text {
-                "on" => true,
-                "off" => false,
-                _ => return Err(v.takes("on|off")),
-            };
-            Ok(())
-        },
-    )];
+    let mut flags = vec![
+        Flag::value(
+            &["--far-field"],
+            "on|off",
+            "the far field, clip levels streamed around the eye and rasterised (outdoor, ruins) [off]",
+            |p: &mut Parsing, v| {
+                p.args.far_draw = match v.text {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err(v.takes("on|off")),
+                };
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--far-rule"],
+            "level|volume",
+            "the far field's mip rule at start-up: a cell solid with 4 of its 8 children, level \
+                 by level, or with half of its voxels; the banner's far row names it [level]",
+            |p: &mut Parsing, v| {
+                p.args.far_rule = match v.text {
+                    "level" => MipRule::Half,
+                    "volume" => MipRule::HalfVolume,
+                    _ => return Err(v.takes("level|volume")),
+                };
+                Ok(())
+            },
+        ),
+        Flag::switch(
+            &["--settle-far"],
+            "with --headless: --settled-start that also waits for every far level's ball \
+                 streamed and mirrored; a level short of its ball with the streamer idle \
+                 prints `settled far: unsettled ...`",
+            |p: &mut Parsing| {
+                p.args.settle_far = true;
+                p.args.still.settled = true;
+            },
+        ),
+    ];
     #[cfg(feature = "far-read")]
     flags.push(super::far_read::far_read_flag());
     flags
@@ -47,12 +75,36 @@ pub(crate) fn far_levels(profile: svet_render::Profile) -> u8 {
     }
 }
 
-/// The streamer's far field under `profile`: [`far_levels`] levels of radius [`R_CLIP`].
-pub(crate) fn clip_residency(profile: svet_render::Profile) -> ClipResidency {
+/// The streamer's far field under `profile`: [`far_levels`] levels of radius [`R_CLIP`],
+/// under `rule`.
+pub(crate) fn clip_residency(profile: svet_render::Profile, rule: MipRule) -> ClipResidency {
     ClipResidency {
         levels: far_levels(profile),
         r_clip: R_CLIP,
+        rule,
         ..ClipResidency::default()
+    }
+}
+
+/// `--far-rule`'s word for `rule`.
+pub(crate) fn rule_word(rule: MipRule) -> &'static str {
+    match rule {
+        MipRule::Half => "level",
+        MipRule::HalfVolume => "volume",
+        MipRule::AnySolid => "any",
+    }
+}
+
+/// The banner's far row at the start of a run under `args`: on, its levels and far limit at
+/// [`R_CLIP`], the gradient clip normal, `--far-rule`.
+pub(crate) fn far_row(args: &crate::cli::Args) -> crate::hud::FarRow {
+    let levels = far_levels(args.profile);
+    crate::hud::FarRow {
+        mode: crate::hud::FarMode::On,
+        levels,
+        limit_m: (switch_t(args.residency.r_full, R_CLIP, levels)[3] / 10.0) as u32,
+        face: false,
+        rule: rule_word(args.far_rule),
     }
 }
 
@@ -109,7 +161,7 @@ const CLIP_QUADS: u32 = 5_300_000;
 const CLIP_RECORDS: u32 = 4096;
 
 impl Run {
-    /// `cfg` with the far field's level windows, records and quads under `--far-draw`.
+    /// `cfg` with the far field's level windows, records and quads under `--far-field`.
     pub(crate) fn far_config(
         &self,
         cfg: svet_render::GpuWorldConfig,
@@ -117,7 +169,7 @@ impl Run {
         if !self.args.far_draw {
             return cfg;
         }
-        let c = clip_residency(self.args.profile);
+        let c = clip_residency(self.args.profile, self.args.far_rule);
         let levels = u32::from(c.levels);
         svet_render::GpuWorldConfig {
             budget_bytes: cfg.budget_bytes + FAR_BUDGET,
@@ -157,7 +209,8 @@ impl Run {
         let Some(row) = self.modes.far.as_ref() else {
             return;
         };
-        let on = row.on;
+        let on = row.on(self.modes.field_look());
+        let levels_view = on && row.mode == crate::hud::FarMode::Levels;
         if !self.far_placed {
             return;
         }
@@ -170,6 +223,7 @@ impl Run {
             return;
         };
         gfx.mirror.set_far(levels, switch);
+        svet_render::debug::set_far_levels_view(&mut gfx.frame, levels_view);
         if on == self.far_applied && switch == self.far_switch {
             return;
         }
@@ -234,11 +288,26 @@ impl Run {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::parse_args_from;
     use crate::hud::HudRow;
     use crate::hud::menu::{Activated, EntryKind, entries};
     use crate::test_support::{argv, bare_run, carved_rock};
     use svet_render::bake::Bands;
     use svet_render::settings::{FarFootprint, FarSunStep};
+
+    /// Activates the menu's toggle `label` on `run`, its needs met.
+    fn enter(run: &mut Run, label: &str) {
+        let e = entries()
+            .find(|e| e.label == label)
+            .unwrap_or_else(|| panic!("{label} is an entry"));
+        let EntryKind::Toggle(t) = e.kind else {
+            panic!("{label} is a toggle")
+        };
+        if let Some(n) = t.needs {
+            assert!(n.check(&run.modes, &run.run_view()).is_ok(), "{label}");
+        }
+        run.menu_act(Activated::Toggle(t));
+    }
 
     /// Plan 0033 brief 7b, bar 1: at `r_full` 16 over three levels, the levels' starts and the
     /// far limit in voxels under each footprint switch, `f` the focal length of 1080 and 720
@@ -287,18 +356,6 @@ mod tests {
     /// follows the footprint: its starts move, the far limit stays.
     #[test]
     fn the_far_arms_step_and_show_their_modes() {
-        fn enter(run: &mut Run, label: &str) {
-            let e = entries()
-                .find(|e| e.label == label)
-                .unwrap_or_else(|| panic!("{label} is an entry"));
-            let EntryKind::Toggle(t) = e.kind else {
-                panic!("{label} is a toggle")
-            };
-            if let Some(n) = t.needs {
-                assert!(n.check(&run.modes, &run.run_view()).is_ok(), "{label}");
-            }
-            run.menu_act(Activated::Toggle(t));
-        }
         let look = |run: &Run| run.modes.row(HudRow::Look);
 
         let mut run = bare_run(carved_rock());
@@ -310,7 +367,7 @@ mod tests {
         };
         assert_eq!(
             t.needs.unwrap().check(&run.modes, &run.run_view()),
-            Err("needs --far-draw")
+            Err("needs --far-field")
         );
         enter(&mut run, "far sun step");
         assert_eq!(run.modes.look.far_sun_step, FarSunStep::Disc);
@@ -318,14 +375,14 @@ mod tests {
         enter(&mut run, "far sun step");
         assert!(!look(&run).contains("far sun step"), "{}", look(&run));
 
-        let a = crate::cli::parse_args_from(argv(&["--far-draw", "on"])).expect("parses");
+        let a = crate::cli::parse_args_from(argv(&["--far-field", "on"])).expect("parses");
         run.modes.far = a.start_modes(0.0).far;
         let base = switch_t(
             run.args.residency.r_full,
             R_CLIP,
             far_levels(run.args.profile),
         );
-        assert!(look(&run).contains("far field on, far footprint off, far sun step key"));
+        assert!(look(&run).contains("far field on, 3 levels to 1024 m, normals gradient, rule level, far footprint off, far sun step key"));
         assert_eq!(run.live_switch(720), base);
         for (want, words) in [
             (FarFootprint::Px1, "far footprint 1 px"),
@@ -344,5 +401,124 @@ mod tests {
             enter(&mut run, "far sun step");
             assert!(look(&run).contains(&format!("far sun step {want}")));
         }
+    }
+
+    /// Plan 0033 Phase 8 bar 2 (brief 4b): with the far field on, a pressure step forced by the
+    /// rule (`PRESSURE_HIGH_FRAMES` frames of a full pool) lowers `r_full` from 7 to 6 and sets
+    /// `r_lod` to the new `r_full` ([`crate::run::frame::pressure_radii`]); the streamer holds no
+    /// LOD-only chunk before the step or after it settles, the full tier smaller after.
+    #[test]
+    fn the_pressure_rule_keeps_the_ring_empty() {
+        use svet_runtime::streaming::{PressureTerms, RadiusRule};
+        use svet_world::persist::PersistConfig;
+        use svet_world::stream::{Residency, StreamConfig, Streamer};
+        let residency = Residency {
+            r_full: 7,
+            r_lod: 7,
+            // No hysteresis: the ring between 6 and 7 leaves the full tier at the step, so a
+            // streamer kept at `r_lod` 7 would demote it to LOD-only.
+            hysteresis: 0,
+            clip: Some(svet_world::lod::ClipResidency {
+                levels: 1,
+                r_clip: 3,
+                ..Default::default()
+            }),
+        };
+        let (_, mut res) = svet_world::World::new(&crate::scene::cave_materials()).into_writer();
+        let source = svet_world::lod::PlaneBoxSource::new(crate::cave::ROCK);
+        let mut s = Streamer::new(
+            std::sync::Arc::new(source),
+            StreamConfig {
+                residency,
+                workers: 2,
+                persist: PersistConfig::default(),
+            },
+        );
+        let focus = [svet_world::VoxelCoord([0, 0, 0])];
+        s.update(&focus);
+        s.wait_idle(&mut res);
+        let before = s.stats();
+        println!("before the step: {before:?}");
+        assert!(
+            before.resident_full > 0 && before.resident_clip[0] > 0,
+            "{before:?}"
+        );
+        assert_eq!(before.resident_lod, 0, "before the step");
+        let mut rule = RadiusRule::new(residency);
+        let full = PressureTerms {
+            pool: 1.0,
+            ..PressureTerms::default()
+        };
+        let r_full = (0..1000)
+            .find_map(|_| rule.step(full))
+            .expect("the rule steps down");
+        let (r_full, r_lod) = crate::run::frame::pressure_radii(s.config().residency, r_full);
+        assert_eq!((r_full, r_lod), (6, 6));
+        s.set_radii(r_full, r_lod);
+        s.update(&focus);
+        s.wait_idle(&mut res);
+        assert_eq!(s.config().residency.r_lod, 6);
+        let after = s.stats();
+        println!("after the step: {after:?}");
+        assert!(
+            after.resident_full > 0 && after.resident_full < before.resident_full,
+            "{after:?}"
+        );
+        assert_eq!(after.resident_lod, 0, "after the step");
+    }
+
+    /// Plan 0033 Phase 8 bar 1 (brief 4b): under `--far-field on` three activations of the menu's
+    /// `far field` entry (Look page) find the banner's far row naming `far field levels`, `far
+    /// field off` and `far field on` in turn, shown from each activation; the `far field normals`
+    /// entry flips `normals gradient` to `normals face`; `--far-rule volume` names `rule volume`
+    /// and the default `rule level`; under the field look the row reads `far field off (field
+    /// look)`. The levels stream with the eye, so an eye far from the spawn changes nothing in it.
+    #[test]
+    fn the_far_field_banner_names_each_mode() {
+        let a = parse_args_from(argv(&["--far-field", "on"])).expect("parses");
+        let mut run = bare_run(carved_rock());
+        run.modes.far = a.start_modes(0.0).far;
+        let far_row = |run: &Run| {
+            let banner = run.banner().expect("the far row shows");
+            banner
+                .lines()
+                .find(|l| l.starts_with("far field"))
+                .map(str::to_owned)
+                .unwrap_or_else(|| panic!("{banner}"))
+        };
+        run.far_live_step();
+        let on = "far field on, 3 levels to 1024 m, normals gradient, rule level";
+        assert_eq!(far_row(&run), on);
+        for want in [
+            "far field levels, 3 levels to 1024 m, normals gradient, rule level",
+            "far field off",
+            on,
+        ] {
+            run.modes.banner_at = -1.0e9;
+            enter(&mut run, "far field");
+            assert!(run.modes.banner_at > -1.0e9, "shown from the activation");
+            run.far_live_step();
+            assert_eq!(far_row(&run), want);
+        }
+        enter(&mut run, "far field normals");
+        assert_eq!(
+            far_row(&run),
+            "far field on, 3 levels to 1024 m, normals face, rule level"
+        );
+        enter(&mut run, "far field normals");
+        assert_eq!(far_row(&run), on);
+        let volume = parse_args_from(argv(&["--far-field", "on", "--far-rule", "volume"]))
+            .expect("parses")
+            .start_modes(0.0)
+            .far
+            .expect("placed");
+        assert_eq!(volume.rule, "volume");
+        run.modes.look.normal_mode = svet_render::settings::NormalMode::Contour;
+        assert_eq!(far_row(&run), "far field off (field look)");
+        run.modes.look.normal_mode = svet_render::settings::NormalMode::Face;
+        run.fly.camera.position =
+            svet_render::glam::Vec3::new(run.spawn.0[0] as f32 + 1001.0, 0.0, 0.0);
+        run.far_live_step();
+        assert_eq!(far_row(&run), on);
     }
 }

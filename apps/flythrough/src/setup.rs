@@ -858,14 +858,14 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
 }
 
 /// `source` streamed under `cfg`, with the far field's clip levels streamed around the eye
-/// under `--far-draw` (`run::far::clip_residency`).
+/// under `--far-field` (`run::far::clip_residency`).
 fn far_streamer<S: svet_world::WorldSource + Send + Sync + 'static>(
     source: S,
     args: &Args,
     mut cfg: StreamConfig,
 ) -> Streamer {
     if args.far_draw {
-        cfg.residency.clip = Some(crate::run::far::clip_residency(args.profile));
+        cfg.residency.clip = Some(crate::run::far::clip_residency(args.profile, args.far_rule));
     }
     Streamer::new(Arc::new(source), cfg)
 }

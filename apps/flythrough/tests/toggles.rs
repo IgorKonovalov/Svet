@@ -16,7 +16,13 @@ fn start() -> Modes {
     };
     let mut m = Modes::new(lighting, LightingResolution::Half, 0.0).with_pan(10.0, 0.0);
     m.sky = true;
-    m.far = Some(flythrough::hud::FarRow { on: true });
+    m.far = Some(flythrough::hud::FarRow {
+        mode: flythrough::hud::FarMode::On,
+        levels: 3,
+        limit_m: 1024,
+        face: false,
+        rule: "level",
+    });
     m.lights
         .drop_at(true, [0.0; 3], [1.0, 0.0, 0.0], None)
         .unwrap();

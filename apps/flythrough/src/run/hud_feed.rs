@@ -561,6 +561,26 @@ pub(crate) fn write_queue_note(out: &mut String, stats: Option<svet_render::bake
 }
 
 impl Run {
+    /// The far field's HUD row while it streams: the streamer's clip chunks per level against
+    /// a level's ball, the mirror's far bytes live and the overlay.
+    fn far_sample(&self) -> Option<hud::FarSample> {
+        let stream = self.stream.as_ref()?;
+        let clip = stream.streamer.config().residency.clip?;
+        let st = stream.stats.unwrap_or_else(|| stream.streamer.stats());
+        let far = self
+            .gfx
+            .as_ref()
+            .and_then(|g| svet_render::debug::far_stats(&g.mirror));
+        let live = far.map_or(0, |f| f.pool_quads[0] * 8 + f.table_bytes + f.column_bytes);
+        Some(hud::FarSample {
+            levels: clip.levels,
+            resident: st.resident_clip.map(|n| n as u32),
+            ball: svet_world::stream::chunks_in_ball(clip.r_clip) as u32,
+            live_bytes: live,
+            overlay: (st.overlay_entries as u32, st.overlay_bytes),
+        })
+    }
+
     /// Samples the world's counts for the HUD: `World::stats`, and `Streamer::stats` for the
     /// LOD-only chunks while streaming, timed together; then the process's RSS.
     pub(crate) fn sample_world(&mut self) {
@@ -572,6 +592,7 @@ impl Run {
             .map(|st| st.stats.unwrap_or_else(|| st.streamer.stats()).resident_lod as u32);
         // The world keeps no brick-array pool: no spare arrays to count.
         self.hud.world = WorldSample::from_stats(&s, lod, 0, ms_since(t) as f32);
+        self.hud.world.far = self.far_sample();
         self.hud.rss_bytes = hud::rss_bytes(self.hud.page_bytes);
     }
 
@@ -905,7 +926,7 @@ impl Run {
         }
         if let Some(far) = &self.modes.far {
             hud::start_row(out);
-            far.write(out);
+            far.write(out, self.modes.field_look());
         }
         if let Some(secs) = self.args.bake.pre_roll_drain {
             crate::run::queue::write_drain_banner(

@@ -122,7 +122,7 @@ pub(crate) struct Run {
     pub(crate) window_ms: [Vec<f64>; 2],
     /// Under `--fade-reading`, a sample a frame from the end of the digs on.
     pub(crate) fade: Vec<FadeSample>,
-    /// Whether the far field is placed in the mirror (`--far-draw`).
+    /// Whether the far field is placed in the mirror (`--far-field`).
     pub(crate) far_placed: bool,
     /// Whether the frame draws the far field as last set: the menu's entry changes
     /// `modes.far`, and the run sets the frame's when they differ.

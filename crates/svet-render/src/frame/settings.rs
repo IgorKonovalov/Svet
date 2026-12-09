@@ -370,6 +370,10 @@ pub(crate) const FLAG_COLOR_DRIFT_OCTAVE: u32 = 1 << 15;
 /// dispatch walks the field from there ([`Frame::set_field_split`]).
 pub(crate) const FLAG_FIELD_SPLIT: u32 = 1 << 19;
 
+/// `Params::flags` bit, set by the frame and not by a look: the far field's `levels` view
+/// ([`crate::debug::set_far_levels_view`]): the composite tints each hit by its level.
+pub(crate) const FLAG_FAR_LEVELS: u32 = 1 << 20;
+
 /// `field_resume`'s workgroup size in `hit.wgsl`: the split walk hands at most
 /// `SPLIT_GROUP` times the dispatch limit of rays on, and a frame of more pixels walks the
 /// field unsplit.
