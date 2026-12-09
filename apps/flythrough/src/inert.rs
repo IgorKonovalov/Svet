@@ -63,12 +63,14 @@ fn history_and_seeded(s: &mut RenderSettings) {
     s.lighting.no_record_hold = NoRecordHold::Seeded;
 }
 
-/// The light history and the seeded sky ray with the key ray: where the settings-rows walk
-/// reads the sky history changing the image (without the key ray it changes too few pixels
-/// to count).
+/// The light history and the seeded sky ray with the key ray and the far normal off: where the
+/// settings-rows walk reads the sky history changing the image. Without the key ray it changes
+/// too few pixels to count; under the far normal a window face's shading normal is its sun term
+/// cell's (ADR-0112), one value over a map cell, and the sky history moves fewer of them.
 fn key_ray_history_and_seeded(s: &mut RenderSettings) {
     key_ray(s);
     history_and_seeded(s);
+    s.look.far_normal = [0.0, 0.0];
 }
 
 /// A row that acts through the sky ray alone, inert where none shows; `live_under` an
