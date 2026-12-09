@@ -445,19 +445,41 @@ impl SunTerms {
         }
     }
 
+    /// Per tile of `tiles`, whether the pass keeps its store's geometry (the normals and the
+    /// areas, ADR-0112) and rewrites only the visible fraction and the shadow line: a computed
+    /// tile staled by a turn or a strip alone, as its first texel in its layer's texture. A
+    /// tile never computed, or written itself or beside a write (its 3 x 3), or staled whole,
+    /// has its geometry baked again: `None`.
+    pub(crate) fn keeps_geometry(&self, tiles: &[SunTile]) -> Vec<Option<[u32; 2]>> {
+        tiles
+            .iter()
+            .map(|t| {
+                let l = &self.layers[usize::from(t.layer)];
+                let i = l.resident(t.col)?;
+                let keep = l.stamps[i] != 0
+                    && l.causes[i] & (CAUSE_OWN | CAUSE_OWN << 1 | CAUSE_INVALIDATE) == 0;
+                keep.then(|| {
+                    [0, 1].map(|a| {
+                        (t.col[a].rem_euclid(l.tiles[a]) * super::columns::COLUMN_CELLS) as u32
+                    })
+                })
+            })
+            .collect()
+    }
+
     /// The causes of the tiles stamped so far.
     pub(crate) fn causes(&self) -> SunTermCauses {
         self.causes
     }
 
     /// Runs the queue to empty (the loader's far stage): hands `compute` each frame's worth of
-    /// tiles and stamps them with `key`'s direction. Returns the tiles computed; 0 with the
-    /// key at or below the horizon.
+    /// tiles with [`SunTerms::keeps_geometry`]'s flags and stamps them with `key`'s direction.
+    /// Returns the tiles computed; 0 with the key at or below the horizon.
     pub(crate) fn drain(
         &mut self,
         key: Option<&SunKey>,
         eye: [f64; 2],
-        mut compute: impl FnMut(&[SunTile]),
+        mut compute: impl FnMut(&[SunTile], &[Option<[u32; 2]>]),
     ) -> usize {
         let mut n = 0;
         loop {
@@ -465,7 +487,7 @@ impl SunTerms {
             let Some(k) = key.filter(|_| !tiles.is_empty()) else {
                 return n;
             };
-            compute(&tiles);
+            compute(&tiles, &self.keeps_geometry(&tiles));
             self.stamp(&tiles, k.dir);
             n += tiles.len();
         }
@@ -598,7 +620,7 @@ mod tests {
         }
         assert_eq!(t.uncomputed(), 3 * 2209);
         assert!(t.bytes() < 80 * 1024, "{} B", t.bytes());
-        assert_eq!(t.drain(Some(&k), eye, |_| {}), 3 * 2209);
+        assert_eq!(t.drain(Some(&k), eye, |_, _| {}), 3 * 2209);
         assert!(t.stale().is_empty());
 
         // Level 1's tile (10, 5) rises to 1000 over a lowest top of 0: the sweep is 2000
@@ -630,12 +652,14 @@ mod tests {
         for layer in 1..=3 {
             t.place(layer, [-23, -23]);
         }
-        t.drain(Some(&k), eye, |_| {});
+        t.drain(Some(&k), eye, |_, _| {});
         t.mark(Some(&key(2.9)));
         assert!(t.stale().is_empty());
         assert!(t.queue(Some(&key(2.9)), eye).is_empty());
         t.mark(Some(&key(3.1)));
         assert_eq!(t.stale().len(), 3 * 2209);
+        // A turn alone keeps every tile's geometry (brief 7e's store).
+        assert!(t.keeps_geometry(&t.stale()).iter().all(Option::is_some));
         // Level 3's window scrolls one column toward +x: its far column is never computed and
         // goes ahead of every stale tile, nearer ones included.
         t.place(3, [-22, -23]);
@@ -655,7 +679,7 @@ mod tests {
         for layer in 1..=3 {
             t.place(layer, [-23, -23]);
         }
-        t.drain(Some(&k), eye, |_| {});
+        t.drain(Some(&k), eye, |_, _| {});
         t.written(
             SunTile {
                 layer: NEAR,
@@ -674,6 +698,12 @@ mod tests {
         let want = sorted(want);
         assert_eq!(want.len(), 40);
         assert_eq!(sorted(t.stale()), want);
+        // The written tile's 3 x 3 bake their geometry again; its strip keeps it.
+        let keeps = t.keeps_geometry(&want);
+        for (tile, keep) in want.iter().zip(&keeps) {
+            let own = (19..=21).contains(&tile.col[0]) && (9..=11).contains(&tile.col[1]);
+            assert_eq!(keep.is_some(), !own, "{tile:?}");
+        }
     }
 
     /// Plan 0033 brief 7c bar 2: a near tile written again with the texels it holds marks
@@ -693,7 +723,7 @@ mod tests {
         };
         let held = tops(0, 1000);
         t.written(tile, &held);
-        t.drain(Some(&k), eye, |_| {});
+        t.drain(Some(&k), eye, |_, _| {});
         assert!(t.stale().is_empty());
         assert_eq!(t.uncomputed(), 0);
 

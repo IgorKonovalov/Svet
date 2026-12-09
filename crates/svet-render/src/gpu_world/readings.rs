@@ -60,6 +60,13 @@ pub fn sun_term_textures(gpu: &GpuWorld) -> [&wgpu::Texture; 2] {
     [gpu.near_term(), gpu.level_terms()]
 }
 
+/// The prefiltered store's textures (ADR-0112 as revised): the near map's, the clip levels'
+/// (three layers) and the two mips over level 3 (one texture of two mips), `rgba32uint`,
+/// readable by copy (their bits are `sun_term.wgsl`'s `Store`).
+pub fn sun_store_textures(gpu: &GpuWorld) -> [&wgpu::Texture; 3] {
+    gpu.sun_store()
+}
+
 /// The sun term's books (ADR-0112): the computed tiles marked stale, the resident tiles never
 /// computed, and the books' CPU bytes.
 pub fn sun_term_books(gpu: &GpuWorld) -> [usize; 3] {

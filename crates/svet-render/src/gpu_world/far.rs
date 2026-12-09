@@ -250,6 +250,7 @@ impl GpuWorld {
         let mut st = SyncStats::default();
         self.level_columns = columns::level_texture(&self.device, w as u32);
         self.level_terms = columns::level_term_texture(&self.device, w as u32);
+        self.level_store = columns::level_store_textures(&self.device, w as u32);
         for k in 1..=levels.min(svet_world::lod::CLIP_LEVELS) {
             let li = usize::from(k) - 1;
             min[li] = self.clip_window_min(focus, k);
@@ -321,7 +322,12 @@ impl GpuWorld {
         }
         out.column_bytes =
             columns::mip_bytes(self.level_columns.width(), self.level_columns.height()) * 3
-                + columns::texture_bytes(&self.level_terms);
+                + columns::texture_bytes(&self.level_terms)
+                + self
+                    .level_store
+                    .iter()
+                    .map(columns::texture_bytes)
+                    .sum::<u64>();
         for k in 0..BIN_COUNT {
             self.flush_stage(k, enc, &mut st);
         }

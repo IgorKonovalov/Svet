@@ -255,3 +255,117 @@ fn term_handoff(t: f32) -> f32 {
     }
     return clamp((t - (s - band)) / band, 0.0, 1.0);
 }
+
+// The prefiltered store (ADR-0112 as revised): per map cell of the near map and each level,
+// `rgba32uint`, the parts of the key's lit value that are linear in the surface under the cell.
+// Per facet class (up, and the walls toward +x, -x, +y, -y, `STORE_SIDES`'s order) the mean of
+// the surface cells' 27-count gradient normals with its length kept, each wall's area (its drop
+// in the layer's cells, saturating), the top's visible fraction of the key's disc and the shadow
+// line (the term's lit depth). Bits, low first across the four words: 0 computed (so a computed
+// texel is never 0), 1..7 the fraction, 7..17 the line, 17..33 four areas of 4 bits, 33..54 the
+// up mean as 3 x 7 bits, 54..126 four wall means of 3 x 6 bits; a mean's axis is
+// `round(v m) + m`, `m` 63 or 31. In the two mips over level 3 (`level_store_mips`) the line is
+// TERM_DEPTH_ALL and each wall mean is premultiplied by the share of its wall above the line.
+
+const STORE_FRAC_OFF: u32 = 1u;
+const STORE_LINE_OFF: u32 = 7u;
+const STORE_AREA_OFF: u32 = 17u;
+const STORE_UP_OFF: u32 = 33u;
+const STORE_WALL_OFF: u32 = 54u;
+const STORE_AREA_MAX: f32 = 15.0;
+const STORE_UP_M: f32 = 63.0;
+const STORE_WALL_M: f32 = 31.0;
+
+// The wall classes' outward directions.
+const STORE_SIDES: array<vec2<i32>, 4> =
+    array<vec2<i32>, 4>(vec2<i32>(1, 0), vec2<i32>(-1, 0), vec2<i32>(0, 1), vec2<i32>(0, -1));
+
+// A map cell's store, unpacked.
+struct Store {
+    found: bool,
+    frac: f32,
+    depth: u32,
+    // The walls' areas in the layer's cells (+x, -x, +y, -y).
+    area: vec4<f32>,
+    up: vec3<f32>,
+    walls: array<vec3<f32>, 4>,
+};
+
+fn store_none() -> Store {
+    return Store(false, 1.0, TERM_DEPTH_ALL, vec4<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0),
+        array<vec3<f32>, 4>(vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0)));
+}
+
+// `n` bits of `t` from bit `off` (n under 32).
+fn bits_get(t: vec4<u32>, off: u32, n: u32) -> u32 {
+    let w = off / 32u;
+    let s = off % 32u;
+    var v = t[w] >> s;
+    if (s + n > 32u) {
+        v |= t[w + 1u] << (32u - s);
+    }
+    return v & ((1u << n) - 1u);
+}
+
+// ORs `v`'s low `n` bits into `t` at bit `off`.
+fn bits_put(t: ptr<function, vec4<u32>>, off: u32, n: u32, v: u32) {
+    let w = off / 32u;
+    let s = off % 32u;
+    let x = v & ((1u << n) - 1u);
+    (*t)[w] |= x << s;
+    if (s + n > 32u) {
+        (*t)[w + 1u] |= x >> (32u - s);
+    }
+}
+
+fn store_put_vec(t: ptr<function, vec4<u32>>, off: u32, n: u32, m: f32, v: vec3<f32>) {
+    let q = vec3<u32>(round(clamp(v, vec3<f32>(-1.0), vec3<f32>(1.0)) * m + m));
+    bits_put(t, off, n, q.x);
+    bits_put(t, off + n, n, q.y);
+    bits_put(t, off + 2u * n, n, q.z);
+}
+
+fn store_get_vec(t: vec4<u32>, off: u32, n: u32, m: f32) -> vec3<f32> {
+    let q = vec3<f32>(f32(bits_get(t, off, n)), f32(bits_get(t, off + n, n)), f32(bits_get(t, off + 2u * n, n)));
+    return (q - m) / m;
+}
+
+fn store_pack(s: Store) -> vec4<u32> {
+    var t = vec4<u32>(0u);
+    bits_put(&t, 0u, 1u, 1u);
+    bits_put(&t, STORE_FRAC_OFF, 6u, u32(round(clamp(s.frac, 0.0, 1.0) * TERM_VIS_MAX)));
+    bits_put(&t, STORE_LINE_OFF, 10u, min(s.depth, TERM_DEPTH_ALL));
+    for (var i = 0u; i < 4u; i++) {
+        bits_put(&t, STORE_AREA_OFF + 4u * i, 4u, u32(round(clamp(s.area[i], 0.0, STORE_AREA_MAX))));
+        store_put_vec(&t, STORE_WALL_OFF + 18u * i, 6u, STORE_WALL_M, s.walls[i]);
+    }
+    store_put_vec(&t, STORE_UP_OFF, 7u, STORE_UP_M, s.up);
+    return t;
+}
+
+// Texel `t`; not found where it is 0.
+fn store_unpack(t: vec4<u32>) -> Store {
+    var s = store_none();
+    s.found = (t.x & 1u) != 0u;
+    if (!s.found) {
+        return s;
+    }
+    s.frac = f32(bits_get(t, STORE_FRAC_OFF, 6u)) / TERM_VIS_MAX;
+    s.depth = bits_get(t, STORE_LINE_OFF, 10u);
+    for (var i = 0u; i < 4u; i++) {
+        s.area[i] = f32(bits_get(t, STORE_AREA_OFF + 4u * i, 4u));
+        s.walls[i] = store_get_vec(t, STORE_WALL_OFF + 18u * i, 6u, STORE_WALL_M);
+    }
+    s.up = store_get_vec(t, STORE_UP_OFF, 7u, STORE_UP_M);
+    return s;
+}
+
+// The share of a wall of `h` layer cells of edge `cell` under a top of height `top` that lies
+// above the line of lit depth `depth` (the term's ramp of one cell, `term_lit`'s).
+fn store_wall_share(top: f32, h: f32, cell: f32, depth: u32) -> f32 {
+    if (depth >= TERM_DEPTH_ALL || h <= 0.0) {
+        return 1.0;
+    }
+    let line = top - (f32(depth) + 0.5) * cell;
+    return clamp((top - line) / (h * cell), 0.0, 1.0);
+}

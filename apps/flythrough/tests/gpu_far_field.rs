@@ -72,8 +72,20 @@ struct Place {
 /// `world` mirrored with levels 1 to `place.levels` placed around `place.focus`, drawn when
 /// `on` with the switch distances `switch`.
 fn rig_at(world: &World, on: bool, place: &Place, switch: [f32; 4]) -> Option<FarRig> {
+    let (device, queue) = software_device(place.budget)?;
+    Some(rig_with(device, queue, world, on, place, switch))
+}
+
+/// [`rig_at`] on `device` and `queue`.
+fn rig_with(
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    world: &World,
+    on: bool,
+    place: &Place,
+    switch: [f32; 4],
+) -> FarRig {
     let budget = place.budget;
-    let (device, queue) = software_device(budget)?;
     let cfg = GpuWorldConfig {
         budget_bytes: budget,
         clip_window: place.clip_window,
@@ -101,12 +113,12 @@ fn rig_at(world: &World, on: bool, place: &Place, switch: [f32; 4]) -> Option<Fa
     // The hard switch at level 1's start: the rigs' claims are the levels' by distance; the
     // dissolve's band and ramp are set by the tests that read them.
     svet_render::debug::set_far_seam(&mut frame, 0.0, 0.0);
-    Some(FarRig {
+    FarRig {
         device,
         queue,
         gpu,
         frame,
-    })
+    }
 }
 
 /// One pixel of the hit buffer: its position and `t`, its normal, material and level, and
@@ -2279,4 +2291,430 @@ fn the_term_read_is_the_blend_of_its_cells() {
         between_min >= 100,
         "{between_min} pixels between 0.1 and 0.9 in a frame"
     );
+}
+
+/// The step of brief 7e's store tests: a box of 8 voxels on the plane at x [128, 192), y [-32,
+/// 32), aligned to level 3's map cell (16 voxels), so a level's cell is solid exactly where its
+/// voxels are: a step of 8 near voxels, 4, 2 and 1 cells at levels 1, 2 and 3.
+const STEP: ([i32; 3], [i32; 3]) = ([128, -32, 0], [192, 32, 8]);
+
+/// [`wall_world_from`]'s extents with [`STEP`] in place of the wall.
+fn step_world() -> World {
+    let source = PlaneBoxSource::new(GROUND).with_box(STEP.0, STEP.1, GROUND);
+    let world = World::generate(ChunkExtent::new(NEAR.0, NEAR.1), &source, &cave_table());
+    for (k, lo, hi) in [
+        (1, [-24, -8, -1], [23, 8, 8]),
+        (2, [-12, -4, -1], [23, 4, 4]),
+        (3, [-6, -2, -1], [21, 2, 2]),
+    ] {
+        world.generate_clip(k, ChunkExtent::new(lo, hi), MipRule::Half, &source, 4);
+    }
+    world
+}
+
+/// Whether layer `layer`'s cell `q` (cells of `2^layer` voxels) is solid in [`step_world`].
+fn step_solid(layer: u8, q: [i32; 3]) -> bool {
+    let s = |v: i32| v >> layer;
+    q[2] < 0 || (0..3).all(|a| s(STEP.0[a]) <= q[a] && q[a] < s(STEP.1[a]))
+}
+
+/// The height (top voxel + 1) of map cell `c` of `layer` in [`step_world`].
+fn step_top(layer: u8, c: [i32; 2]) -> i32 {
+    let mut h = 0;
+    for i in 0..4 {
+        let col = [2 * c[0] + (i & 1), 2 * c[1] + (i >> 1)];
+        if step_solid(layer, [col[0], col[1], 0]) {
+            h = h.max((8 >> layer) << layer);
+        }
+    }
+    h
+}
+
+/// `far_sun.wgsl`'s `layer_gradient` on the CPU.
+fn step_gradient(layer: u8, q: [i32; 3], fallback: [f32; 3]) -> [f32; 3] {
+    let mut g = [0f32; 3];
+    for z in -1..=1 {
+        for y in -1..=1 {
+            for x in -1..=1 {
+                if (x, y, z) != (0, 0, 0) && step_solid(layer, [q[0] + x, q[1] + y, q[2] + z]) {
+                    g[0] += x as f32;
+                    g[1] += y as f32;
+                    g[2] += z as f32;
+                }
+            }
+        }
+    }
+    let l = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
+    if l < 1e-6 {
+        fallback
+    } else {
+        g.map(|v| -v / l)
+    }
+}
+
+/// One map cell's store geometry: the up mean, the four walls' means and areas (+x, -x, +y, -y).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct StoreGeo {
+    up: [f32; 3],
+    walls: [[f32; 3]; 4],
+    area: [f32; 4],
+}
+
+const SIDES: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+/// `far_sun.wgsl`'s `store_geometry` on the CPU, over [`step_world`].
+fn step_geometry(layer: u8, c: [i32; 2]) -> StoreGeo {
+    let own = step_top(layer, c);
+    let zt = (own - 1) >> layer;
+    let (mut up, mut n_up) = ([0f32; 3], 0.0);
+    for i in 0..4 {
+        let col = [2 * c[0] + (i & 1), 2 * c[1] + (i >> 1)];
+        for dz in 0..4 {
+            let q = [col[0], col[1], zt - dz];
+            if step_solid(layer, q) {
+                if !step_solid(layer, [q[0], q[1], q[2] + 1]) {
+                    let n = step_gradient(layer, q, [0.0, 0.0, 1.0]);
+                    (0..3).for_each(|a| up[a] += n[a]);
+                    n_up += 1.0;
+                }
+                break;
+            }
+        }
+    }
+    let up = if n_up > 0.0 {
+        up.map(|v| v / n_up)
+    } else {
+        [0.0, 0.0, 1.0]
+    };
+    let mut g = StoreGeo {
+        up,
+        walls: [[0.0; 3]; 4],
+        area: [0.0; 4],
+    };
+    for (k, side) in SIDES.iter().enumerate() {
+        let hn = step_top(layer, [c[0] + side[0], c[1] + side[1]]);
+        let h = (own - hn) >> layer;
+        if h <= 0 {
+            continue;
+        }
+        let n = h.min(8);
+        let first = [2 * c[0] + side[0].max(0), 2 * c[1] + side[1].max(0)];
+        let along = [side[1].abs(), side[0].abs()];
+        let face = [side[0] as f32, side[1] as f32, 0.0];
+        let (mut sum, mut cnt) = ([0f32; 3], 0.0);
+        for j in 0..n {
+            let q = [
+                first[0] + along[0] * (j & 1),
+                first[1] + along[1] * (j & 1),
+                zt - (j * h) / n,
+            ];
+            if step_solid(layer, q) && !step_solid(layer, [q[0] + side[0], q[1] + side[1], q[2]]) {
+                let v = step_gradient(layer, q, face);
+                (0..3).for_each(|a| sum[a] += v[a]);
+                cnt += 1.0;
+            }
+        }
+        g.area[k] = h as f32;
+        g.walls[k] = if cnt > 0.0 {
+            sum.map(|v| v / cnt)
+        } else {
+            face
+        };
+    }
+    g
+}
+
+/// `sun_term.wgsl`'s `bits_get` on a store texel.
+fn store_bits(t: [u32; 4], off: u32, n: u32) -> u32 {
+    let (w, s) = ((off / 32) as usize, off % 32);
+    let mut v = t[w] >> s;
+    if s + n > 32 {
+        v |= t[w + 1] << (32 - s);
+    }
+    v & ((1 << n) - 1)
+}
+
+/// A store texel unpacked: computed, the fraction, the line, and its geometry.
+fn store_unpack(t: [u32; 4]) -> (bool, f32, u32, StoreGeo) {
+    let vec = |off: u32, n: u32, m: f32| {
+        [0, 1, 2].map(|a| (store_bits(t, off + a * n, n) as f32 - m) / m)
+    };
+    let g = StoreGeo {
+        up: vec(33, 7, 63.0),
+        walls: [0, 1, 2, 3].map(|i| vec(54 + 18 * i, 6, 31.0)),
+        area: [0, 1, 2, 3].map(|i| store_bits(t, 17 + 4 * i, 4) as f32),
+    };
+    (
+        t[0] & 1 == 1,
+        store_bits(t, 1, 6) as f32 / 63.0,
+        store_bits(t, 7, 10),
+        g,
+    )
+}
+
+/// The store's texels read back: the near map's, the levels' (three layers) and the two mips
+/// over level 3.
+fn store_texels(rig: &FarRig) -> [Vec<[u32; 4]>; 4] {
+    let [near, levels, mips] = svet_render::debug::sun_store_textures(&rig.gpu);
+    let r = |t, m| svet_render::debug::read_rgba32u_mip(&rig.device, &rig.queue, t, m);
+    [r(near, 0), r(levels, 0), r(mips, 0), r(mips, 1)]
+}
+
+/// The store's texel of world column `x` in `layer` (0 near, `k` level `k`), from `texels`
+/// ([`store_texels`]); `None` where the layer does not hold it.
+fn store_at(rig: &FarRig, texels: &[Vec<[u32; 4]>; 4], layer: u8, x: [i32; 2]) -> Option<[u32; 4]> {
+    let [near, levels, _] = svet_render::debug::sun_store_textures(&rig.gpu);
+    let t = svet_render::debug::sun_term_texel(&rig.gpu, layer, x)?;
+    Some(if layer == 0 {
+        texels[0][(t[1] * near.width() + t[0]) as usize]
+    } else {
+        let (w, h) = (levels.width(), levels.height());
+        texels[1][((u32::from(layer) - 1) * w * h + t[1] * w + t[0]) as usize]
+    })
+}
+
+/// The map cells of `layer` over [`STEP`] and two cells around it.
+fn step_cells(layer: u8) -> Vec<[i32; 2]> {
+    let e = 2 << layer;
+    let span = |a: usize| (STEP.0[a] / e - 2)..(STEP.1[a] / e + 2);
+    span(1).flat_map(|y| span(0).map(move |x| [x, y])).collect()
+}
+
+/// The rig of [`step_world`] at [`wall_rig`]'s placement under the key `el` degrees up from +x.
+fn step_rig(el: f32) -> Option<FarRig> {
+    let place = Place {
+        focus: VoxelCoord(EYE.map(|v| v as i32)),
+        levels: 3,
+        clip_window: 22,
+        clip_records: 2048,
+        budget: 256 << 20,
+    };
+    let mut rig = rig_at(&step_world(), true, &place, WALL_SWITCH)?;
+    set_sun(&mut rig, el);
+    Some(rig)
+}
+
+/// Plan 0033 brief 7e bar 3, the store's geometry. On [`STEP`] under the key 30 degrees up
+/// from +x, every map cell of the near map and each level over the step and two cells around
+/// it is computed and holds the geometry `far_sun.wgsl` bakes, summed on the CPU
+/// ([`step_geometry`]): the areas exactly (a flat ground cell none, a cell over the step `8 /
+/// 2^k` on its side) and each mean within one quantisation step an axis (1/63 up, 1/31 a
+/// wall). A flat ground cell holds the up normal (0, 0, 1) at full length exactly.
+#[test]
+fn the_store_holds_its_cells_geometry() {
+    let Some(rig) = step_rig(30.0) else {
+        return;
+    };
+    let texels = store_texels(&rig);
+    let (mut cells, mut walled, mut flat) = (0, [0; 4], 0);
+    for layer in 0..=3u8 {
+        let e = 2 << layer;
+        for c in step_cells(layer) {
+            let t = store_at(&rig, &texels, layer, [c[0] * e, c[1] * e])
+                .unwrap_or_else(|| panic!("layer {layer} cell {c:?} not held"));
+            let (found, _, _, got) = store_unpack(t);
+            assert!(found, "layer {layer} cell {c:?} not computed");
+            let want = step_geometry(layer, c);
+            assert_eq!(got.area, want.area, "layer {layer} cell {c:?} areas");
+            let within =
+                |a: [f32; 3], b: [f32; 3], q: f32| (0..3).all(|i| (a[i] - b[i]).abs() <= q + 1e-4);
+            assert!(
+                within(got.up, want.up, 1.0 / 63.0),
+                "layer {layer} cell {c:?} up {:?} against {:?}",
+                got.up,
+                want.up
+            );
+            for k in 0..4 {
+                assert!(
+                    within(got.walls[k], want.walls[k], 1.0 / 31.0),
+                    "layer {layer} cell {c:?} wall {k} {:?} against {:?}",
+                    got.walls[k],
+                    want.walls[k]
+                );
+            }
+            if want.area == [0.0; 4] && want.up == [0.0, 0.0, 1.0] {
+                assert_eq!(
+                    got.up,
+                    [0.0, 0.0, 1.0],
+                    "layer {layer} cell {c:?}: a flat cell's up"
+                );
+                flat += 1;
+            }
+            if want.area[1] > 0.0 {
+                assert_eq!(want.area[1], (8 >> layer) as f32);
+                walled[usize::from(layer)] += 1;
+            }
+            cells += 1;
+        }
+    }
+    println!(
+        "store geometry: {cells} cells, {flat} flat, cells over the step's -x side by layer {walled:?}"
+    );
+    assert!(
+        walled.iter().all(|&n| n >= 2) && flat > 100,
+        "the scene's cells"
+    );
+}
+
+/// Plan 0033 brief 7e bar 3, the mips and the turn. On [`STEP`] under the key 30 degrees up from
+/// +x: each texel of the two mips over level 3 over the step is the mean of its four (sixteen)
+/// level-3 texels, each wall mean premultiplied by its wall's share above the line, within one
+/// quantisation step (areas rounded half to even, as WGSL rounds). A turn to 28 degrees (inside the 3 degree step) writes 0
+/// tiles and leaves the store's bytes equal; a turn to 10 writes every tile again and leaves
+/// every geometry bit (17 to 126) of the near map's and the levels' texels equal, while the
+/// fraction or the line moves on some cell.
+#[test]
+fn the_store_mips_are_means_and_a_turn_keeps_its_geometry() {
+    let Some(mut rig) = step_rig(30.0) else {
+        return;
+    };
+    let texels = store_texels(&rig);
+    let [_, levels, mips] = svet_render::debug::sun_store_textures(&rig.gpu);
+    let (lw, lh) = (levels.width(), levels.height());
+    let mut checked = 0;
+    for c in step_cells(3) {
+        let Some(t) = svet_render::debug::sun_term_texel(&rig.gpu, 3, [c[0] * 16, c[1] * 16])
+        else {
+            continue;
+        };
+        for (m, n) in [(1u32, 2i32), (2, 4)] {
+            if t[0] % (n as u32) != 0 || t[1] % (n as u32) != 0 || c[0] % n != 0 || c[1] % n != 0 {
+                continue;
+            }
+            let mut want = (0f32, [0f32; 3], [[0f32; 3]; 4], [0f32; 4]);
+            for dy in 0..n {
+                for dx in 0..n {
+                    let at = (2 * lw * lh + (t[1] + dy as u32) * lw + t[0] + dx as u32) as usize;
+                    let (_, frac, line, g) = store_unpack(texels[1][at]);
+                    want.0 += frac;
+                    (0..3).for_each(|a| want.1[a] += g.up[a]);
+                    for k in 0..4 {
+                        let share = if line >= 1023 || g.area[k] <= 0.0 {
+                            1.0
+                        } else {
+                            ((line as f32 + 0.5) * 8.0 / (g.area[k] * 8.0)).clamp(0.0, 1.0)
+                        };
+                        (0..3).for_each(|a| want.2[k][a] += g.walls[k][a] * share);
+                        want.3[k] += g.area[k];
+                    }
+                }
+            }
+            let inv = 1.0 / (n * n) as f32;
+            let mw = mips.width() >> (m - 1);
+            let got = texels[1 + m as usize][((t[1] / n as u32) * mw + t[0] / n as u32) as usize];
+            let (found, frac, line, g) = store_unpack(got);
+            assert!(found && line == 1023, "mip {m} over {c:?}");
+            assert!(
+                (frac - want.0 * inv).abs() <= 1.0 / 63.0 + 1e-4,
+                "mip {m} over {c:?} frac"
+            );
+            for a in 0..3 {
+                assert!(
+                    (g.up[a] - want.1[a] * inv).abs() <= 1.0 / 63.0 + 1e-4,
+                    "mip {m} over {c:?} up"
+                );
+                for k in 0..4 {
+                    assert!(
+                        (g.walls[k][a] - want.2[k][a] * inv).abs() <= 1.0 / 31.0 + 1e-4,
+                        "mip {m} over {c:?} wall {k}: {:?} against {:?}",
+                        g.walls[k],
+                        want.2[k].map(|v| v * inv)
+                    );
+                }
+            }
+            for k in 0..4 {
+                assert_eq!(
+                    g.area[k],
+                    (want.3[k] * inv).round_ties_even(),
+                    "mip {m} over {c:?} area {k}"
+                );
+            }
+            checked += 1;
+        }
+    }
+    println!("store mips: {checked} texels checked");
+    assert!(checked >= 4, "{checked} mip texels over the step");
+    let camera = ground_camera();
+    turn_sun(&mut rig, sun_from_x(28.0));
+    let (n28, _) = run_term_out(&mut rig, &camera);
+    assert_eq!(n28, 0, "tiles written on a 2 degree turn");
+    assert!(
+        store_texels(&rig) == texels,
+        "the store's bytes after a 2 degree turn"
+    );
+    turn_sun(&mut rig, sun_from_x(10.0));
+    let (n10, _) = run_term_out(&mut rig, &camera);
+    let after = store_texels(&rig);
+    let geo = |t: [u32; 4]| [t[0] >> 17, t[1], t[2], t[3]];
+    let (mut moved, mut total) = (0usize, 0usize);
+    for k in 0..2 {
+        for (a, b) in texels[k].iter().zip(&after[k]) {
+            if a[0] & 1 == 1 {
+                assert_eq!(geo(*a), geo(*b), "a geometry bit moved on the turn");
+                total += 1;
+                moved += usize::from(store_bits(*a, 1, 16) != store_bits(*b, 1, 16));
+            }
+        }
+    }
+    println!(
+        "turn to 10 degrees: {n10} tiles, {moved} of {total} computed texels moved their fraction or line"
+    );
+    assert!(n10 > 0 && moved > 0, "the turn rewrote nothing");
+}
+
+/// Readings, run by hand (`--run-ignored only -E 'test(=reading::<name>)'`).
+mod reading {
+    use super::*;
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a reading of the sun term pass's wall time; nothing asserts on it"
+    )]
+    fn clock() -> std::time::Instant {
+        std::time::Instant::now()
+    }
+
+    /// Brief 7e bar 3's reading: the sun term pass's wall time a tile (drain submitted and
+    /// waited on, `SVET_TEST_ADAPTER`'s device) on [`wall_world_from`]`([-24, -12, -6])`: every
+    /// tile fresh under the key 30 degrees up from +x (the store's geometry baked), then a turn
+    /// to 10 degrees and back to 30 (the turn alone: the geometry kept), each drain three times
+    /// from a fresh rig's books where it repeats (the turn pair alternates).
+    #[test]
+    #[ignore = "reading"]
+    fn sun_pass_time_a_tile() {
+        let world = wall_world_from([-24, -12, -6]);
+        let place = Place {
+            focus: VoxelCoord(EYE.map(|v| v as i32)),
+            levels: 3,
+            clip_window: 22,
+            clip_records: 2048,
+            budget: 256 << 20,
+        };
+        for run in 0..3 {
+            let Some((device, queue, name)) = reading_device(place.budget) else {
+                return;
+            };
+            let mut rig = rig_with(device, queue, &world, true, &place, WALL_SWITCH);
+            rig.frame.set_lighting(svet_render::settings::Lighting {
+                lamp: false,
+                ..svet_render::settings::Lighting::default()
+            });
+            let drain = |rig: &mut FarRig, el: f32| {
+                turn_sun(rig, sun_from_x(el));
+                let _ = rig.device.poll(wgpu::PollType::wait_indefinitely());
+                let t = clock();
+                let n = rig.frame.drain_sun_terms(&rig.gpu, EYE).tiles;
+                let _ = rig.device.poll(wgpu::PollType::wait_indefinitely());
+                let ms = t.elapsed().as_secs_f64() * 1e3;
+                (n, ms)
+            };
+            for (arm, el) in [("fresh", 30.0), ("turn", 10.0), ("turn", 30.0)] {
+                let (n, ms) = drain(&mut rig, el);
+                println!(
+                    "sun pass {name} run {run} {arm} to {el}: {n} tiles in {ms:.1} ms, {:.2} us a tile",
+                    ms * 1e3 / f64::from(n.max(1))
+                );
+            }
+        }
+    }
 }

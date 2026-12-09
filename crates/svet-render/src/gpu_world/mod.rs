@@ -472,6 +472,9 @@ pub struct GpuWorld {
     level_columns: wgpu::Texture,
     /// The clip levels' sun term ([`GpuWorld::level_terms`]).
     level_terms: wgpu::Texture,
+    /// The clip levels' prefiltered store and its two mips over level 3
+    /// ([`GpuWorld::level_store`]).
+    level_store: [wgpu::Texture; 2],
     /// The sun term's stale set (ADR-0112): the column flush and the far field's placement
     /// record their writes, the frame's sun term pass takes its due tiles.
     sun: std::sync::Mutex<sun_term::SunTerms>,
@@ -554,6 +557,7 @@ impl GpuWorld {
             far: None,
             level_columns: columns::level_texture(device, 0),
             level_terms: columns::level_term_texture(device, 0),
+            level_store: columns::level_store_textures(device, 0),
             sun: std::sync::Mutex::new(sun_term::SunTerms::new(
                 [window_size[0].max(1), window_size[1].max(1)],
                 if cfg_clip_window > 0 {
@@ -785,6 +789,18 @@ impl GpuWorld {
     /// texel a layer until [`GpuWorld::upload_far`] places the far field.
     pub(crate) fn level_terms(&self) -> &wgpu::Texture {
         &self.level_terms
+    }
+
+    /// The prefiltered store (ADR-0112; `sun_term.wgsl` documents the bits, 0 not computed):
+    /// the near map's (`rgba32uint`, the near term's size and addressing), the clip levels'
+    /// (three layers as [`GpuWorld::level_terms`]) and the two mips over level 3 (a texture of
+    /// two mips, half the levels' size).
+    pub(crate) fn sun_store(&self) -> [&wgpu::Texture; 3] {
+        [
+            self.columns.store(),
+            &self.level_store[0],
+            &self.level_store[1],
+        ]
     }
 
     /// The sun term's stale set, locked.

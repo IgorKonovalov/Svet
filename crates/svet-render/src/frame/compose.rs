@@ -308,6 +308,11 @@ pub fn shader_sources() -> Vec<ShaderSource> {
     out.push(s("field", crate::field::field_source(), "field_main"));
     out.push(s("far sun", super::far_sun::far_sun_source(), "far_sun"));
     out.push(s(
+        "far sun mips",
+        super::far_sun::far_sun_source(),
+        "far_sun_mips",
+    ));
+    out.push(s(
         "exposure",
         crate::exposure::exposure_source(),
         "exposure",

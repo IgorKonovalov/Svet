@@ -5,6 +5,11 @@
 //! ([`Frame::drain_sun_terms`]). The pass binds its own copies of the frame's parameters, the
 //! sky's uniform and the far uniform, written from the world and the frame's state at each
 //! dispatch, so it runs before a frame has written them.
+//!
+//! Beside the term the pass writes the prefiltered store (ADR-0112 as revised): a tile the
+//! stale set lets keep its geometry ([`crate::gpu_world::sun_term::SunTerms::keeps_geometry`])
+//! is copied first into a scratch texture the pass reads it back from; a second dispatch writes
+//! the two mips over level 3 of the batch's level-3 tiles.
 
 use super::compose::{COMMON_WGSL, HITREC_WGSL, MIRROR_WGSL, SUN_TERM_WGSL, WALK_WGSL, compose};
 use super::*;
@@ -16,6 +21,9 @@ const FAR_SUN_WGSL: &str = include_str!("../shaders/far_sun.wgsl");
 /// The map cells of a tile along each axis over a workgroup's edge: a tile's workgroups along
 /// x and y.
 const GROUPS_PER_TILE: u32 = 32 / 8;
+
+/// The scratch texture's tiles along x (`far_sun.wgsl`'s `store_kept`: 16 a row).
+const KEPT_ROW: u32 = 16;
 
 /// The pass's source as its pipeline composes it.
 pub(super) fn far_sun_source() -> String {
@@ -45,6 +53,11 @@ pub struct SunTermRun {
 pub(crate) struct FarSun {
     pipeline: wgpu::ComputePipeline,
     layouts: [wgpu::BindGroupLayout; 2],
+    /// The store's mips over level 3 (`far_sun_mips`) and its group 1's layout.
+    mips: wgpu::ComputePipeline,
+    mips_layout: wgpu::BindGroupLayout,
+    /// The kept tiles' store as last written, a 32 x 32 block a batch slot.
+    kept: wgpu::Texture,
     tiles: wgpu::Buffer,
     params: wgpu::Buffer,
     sky: wgpu::Buffer,
@@ -78,24 +91,58 @@ impl FarSun {
             },
             count: None,
         };
-        let out = |binding, view_dimension| wgpu::BindGroupLayoutEntry {
+        let out_as = |binding, view_dimension, format| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: c,
             ty: wgpu::BindingType::StorageTexture {
                 access: wgpu::StorageTextureAccess::WriteOnly,
-                format: wgpu::TextureFormat::R32Uint,
+                format,
                 view_dimension,
             },
             count: None,
         };
+        let out =
+            |binding, view_dimension| out_as(binding, view_dimension, wgpu::TextureFormat::R32Uint);
+        let store_out = |binding, view_dimension| {
+            out_as(binding, view_dimension, wgpu::TextureFormat::Rgba32Uint)
+        };
+        let read = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: c,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let stored = |binding, view_dimension| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: c,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Uint,
+                view_dimension,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let d2 = wgpu::TextureViewDimension::D2;
+        let arr = wgpu::TextureViewDimension::D2Array;
         let world = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("far sun world"),
             entries: &[
                 uniform(0),
+                read(1),
+                read(2),
+                read(3),
+                read(4),
+                read(7),
+                read(8),
+                read(9),
                 uniform(16),
-                tops(19, wgpu::TextureViewDimension::D2),
+                tops(19, d2),
                 uniform(20),
-                tops(21, wgpu::TextureViewDimension::D2Array),
+                tops(21, arr),
             ],
         });
         let own = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -111,8 +158,11 @@ impl FarSun {
                     },
                     count: None,
                 },
-                out(1, wgpu::TextureViewDimension::D2Array),
-                out(2, wgpu::TextureViewDimension::D2),
+                out(1, arr),
+                out(2, d2),
+                store_out(3, d2),
+                store_out(4, arr),
+                stored(5, d2),
             ],
         });
         let pipeline = compute_pipeline(
@@ -122,6 +172,18 @@ impl FarSun {
             &[Some(&world), Some(&own)],
             "far_sun",
         );
+        let mips_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("far sun mips"),
+            entries: &[read(0), stored(6, arr), store_out(7, d2), store_out(8, d2)],
+        });
+        let mips = compute_pipeline(
+            device,
+            "far sun mips",
+            far_sun_source(),
+            &[Some(&world), Some(&mips_layout)],
+            "far_sun_mips",
+        );
+        let kept = kept_texture(device);
         let buffer = |label, size: usize, usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -134,6 +196,9 @@ impl FarSun {
         Self {
             pipeline,
             layouts: [world, own],
+            mips,
+            mips_layout,
+            kept,
             tiles: buffer(
                 "far sun tiles",
                 FAR_SUN_TILES * 16,
@@ -150,6 +215,25 @@ impl FarSun {
             seen: std::sync::Mutex::default(),
         }
     }
+}
+
+/// The scratch texture the kept tiles' store is copied to: a 32 x 32 block a batch slot,
+/// [`KEPT_ROW`] a row.
+fn kept_texture(device: &wgpu::Device) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("far sun kept"),
+        size: wgpu::Extent3d {
+            width: 32 * KEPT_ROW,
+            height: 32 * (FAR_SUN_TILES as u32).div_ceil(KEPT_ROW),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba32Uint,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
 }
 
 impl Frame {
@@ -185,9 +269,13 @@ impl Frame {
         }
         *seen = Some(reads);
         let e = world.window();
+        // The store's normals read the mirror (`layer_solid`): no skips or masks, a LOD-only
+        // chunk at level 1.
         let params = Params {
             window_min: e.min.0,
             window_size: e.size(),
+            units_per_shard: world.shard_layout().units_per_shard,
+            forced_level: 1,
             ..bytemuck::Zeroable::zeroed()
         };
         let sky = SkyUniform {
@@ -202,23 +290,80 @@ impl Frame {
     }
 
     /// Records the pass over `tiles` (at most `FAR_SUN_TILES`) into `encoder`, their ids
-    /// written to the queue.
+    /// written to the queue, each tile's `w` 1 where `keep` holds its store's geometry: those
+    /// are copied to the scratch texture first. Then the store's mips over the batch's level-3
+    /// tiles.
     fn dispatch_far_sun(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         world: &GpuWorld,
         tiles: &[SunTile],
+        keep: &[Option<[u32; 2]>],
     ) {
         let fs = &self.far_sun;
         let ids: Vec<[i32; 4]> = tiles
             .iter()
-            .map(|t| [i32::from(t.layer), t.col[0], t.col[1], 0])
+            .zip(keep)
+            .map(|(t, k)| {
+                [
+                    i32::from(t.layer),
+                    t.col[0],
+                    t.col[1],
+                    i32::from(k.is_some()),
+                ]
+            })
             .collect();
         self.queue
             .write_buffer(&fs.tiles, 0, bytemuck::cast_slice(&ids));
+        let [near_store, level_store, store_mips] = world.sun_store();
+        for (i, (t, at)) in tiles.iter().zip(keep).enumerate() {
+            if let Some(at) = at {
+                let (src, z) = if t.layer == 0 {
+                    (near_store, 0)
+                } else {
+                    (level_store, u32::from(t.layer) - 1)
+                };
+                let i = i as u32;
+                encoder.copy_texture_to_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: src,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d {
+                            x: at[0],
+                            y: at[1],
+                            z,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &fs.kept,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d {
+                            x: (i % KEPT_ROW) * 32,
+                            y: (i / KEPT_ROW) * 32,
+                            z: 0,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::Extent3d {
+                        width: 32,
+                        height: 32,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+        }
         let view = |t: &wgpu::Texture, dimension| {
             t.create_view(&wgpu::TextureViewDescriptor {
                 dimension: Some(dimension),
+                ..Default::default()
+            })
+        };
+        let mip = |t: &wgpu::Texture, m| {
+            t.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_mip_level: m,
+                mip_level_count: Some(1),
                 ..Default::default()
             })
         };
@@ -228,11 +373,10 @@ impl Frame {
             view(world.column_map(), d2),
             view(world.level_columns(), arr),
         );
-        let near_mip0 = world.near_term().create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(d2),
-            ..Default::default()
-        });
+        let near_mip0 = mip(world.near_term(), 0);
         let level_terms = view(world.level_terms(), arr);
+        let (near_store, level_store_v) = (view(near_store, d2), view(level_store, arr));
+        let kept = view(&fs.kept, d2);
         fn buf(binding: u32, b: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
             wgpu::BindGroupEntry {
                 binding,
@@ -250,6 +394,13 @@ impl Frame {
             layout: &fs.layouts[0],
             entries: &[
                 buf(0, &fs.params),
+                buf(1, world.pool_shard(0)),
+                buf(2, world.records()),
+                buf(3, world.table()),
+                buf(4, world.materials()),
+                buf(7, world.pool_shard(1)),
+                buf(8, world.pool_shard(2)),
+                buf(9, world.pool_shard(3)),
                 buf(16, &fs.sky),
                 tex(19, &columns),
                 buf(20, &fs.far),
@@ -259,7 +410,14 @@ impl Frame {
         let g1 = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("far sun"),
             layout: &fs.layouts[1],
-            entries: &[buf(0, &fs.tiles), tex(1, &level_terms), tex(2, &near_mip0)],
+            entries: &[
+                buf(0, &fs.tiles),
+                tex(1, &level_terms),
+                tex(2, &near_mip0),
+                tex(3, &near_store),
+                tex(4, &level_store_v),
+                tex(5, &kept),
+            ],
         });
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("far sun"),
@@ -269,6 +427,29 @@ impl Frame {
         pass.set_bind_group(0, &g0, &[]);
         pass.set_bind_group(1, &g1, &[]);
         pass.dispatch_workgroups(GROUPS_PER_TILE, GROUPS_PER_TILE, tiles.len() as u32);
+        drop(pass);
+        if !tiles.iter().any(|t| t.layer == 3) {
+            return;
+        }
+        let (m1, m2) = (mip(store_mips, 0), mip(store_mips, 1));
+        let g1 = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("far sun mips"),
+            layout: &fs.mips_layout,
+            entries: &[
+                buf(0, &fs.tiles),
+                tex(6, &level_store_v),
+                tex(7, &m1),
+                tex(8, &m2),
+            ],
+        });
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("far sun mips"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(&fs.mips);
+        pass.set_bind_group(0, &g0, &[]);
+        pass.set_bind_group(1, &g1, &[]);
+        pass.dispatch_workgroups(GROUPS_PER_TILE / 2, GROUPS_PER_TILE / 2, tiles.len() as u32);
     }
 
     /// The frame's step of the sun term: the stale set's due tiles for the eye at `eye`
@@ -289,7 +470,8 @@ impl Frame {
             let mut sun = world.sun_terms();
             let tiles = sun.due(Some(&k), eye);
             if !tiles.is_empty() {
-                self.dispatch_far_sun(encoder, world, &tiles);
+                let keep = sun.keeps_geometry(&tiles);
+                self.dispatch_far_sun(encoder, world, &tiles, &keep);
                 sun.stamp(&tiles, k.dir);
                 run = SunTermRun {
                     tiles: tiles.len() as u32,
@@ -315,13 +497,13 @@ impl Frame {
         };
         self.write_far_sun(world, k.dir, radius);
         let eye = [f64::from(eye[0]), f64::from(eye[1])];
-        let n = world.sun_terms().drain(Some(&k), eye, |tiles| {
+        let n = world.sun_terms().drain(Some(&k), eye, |tiles, keep| {
             let mut enc = self
                 .device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("far sun drain"),
                 });
-            self.dispatch_far_sun(&mut enc, world, tiles);
+            self.dispatch_far_sun(&mut enc, world, tiles, keep);
             self.queue.submit([enc.finish()]);
         });
         SunTermRun {
