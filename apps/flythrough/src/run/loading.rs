@@ -80,15 +80,17 @@ pub(crate) struct Upload {
 /// Streaming ticks between the far stage's progress lines.
 const FAR_STAGE_LINE: u64 = 256;
 
-/// Streaming ticks with no clip job in flight and no clip chunk mirrored after which the far
-/// stage ends with chunks still pending: the mirror's records or quad pool hold no more.
+/// Streaming ticks with no clip job in flight and no clip chunk mirrored or meshed after which
+/// the far stage ends with chunks still pending: the mirror's records or quad pool hold no more.
 const FAR_STAGE_STALL: u32 = 64;
 
 /// The far field's placement between steps: the streaming ticks it took, the clip chunks held
-/// at the last tick and the ticks since that count last moved with nothing in flight.
+/// and pending at the last tick and the ticks since either count last moved with nothing in
+/// flight.
 pub(crate) struct FarRun {
     syncs: u64,
     held: u64,
+    pending: u64,
     stalled: u32,
 }
 
@@ -560,9 +562,13 @@ impl Run {
         }
         l.progress.enter(Startup::Far);
         self.set_far(gfx);
+        // The far stage's syncs take no time budget, as the pre-roll's: the loading screen is
+        // not frame-paced, and the far field's uploads and new meshes stop at the budget.
+        gfx.mirror.set_sync_budget_time(None);
         Stage::Far(Box::new(FarRun {
             syncs: 0,
             held: 0,
+            pending: 0,
             stalled: 0,
         }))
     }
@@ -615,12 +621,13 @@ impl Run {
                 far.deferred_syncs
             );
         }
-        f.stalled = if flight == 0 && held == f.held {
+        f.stalled = if flight == 0 && held == f.held && far.pending == f.pending {
             f.stalled + 1
         } else {
             0
         };
         f.held = held;
+        f.pending = far.pending;
         if flight > 0 || (far.pending > 0 && f.stalled < FAR_STAGE_STALL) {
             std::thread::sleep(Duration::from_millis(1));
             return Stage::Far(f);

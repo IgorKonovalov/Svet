@@ -27,7 +27,9 @@
 //! ([`ClipMeshPrep`], `StreamEvents::clip_prepared`), or here when no mesh came with it (a
 //! world generated in place, an overlay patch). The mirror holds the workers' meshes from its
 //! start, so the clip chunks streamed before [`GpuWorld::set_far`] keep theirs. A uniform solid clip chunk is meshed here
-//! against its neighbours as resident, and again when one of them comes or goes.
+//! against its neighbours as resident, and again when one of them comes or goes. The uploads
+//! and the new meshes stop once the far field's part of the sync has spent the sync's time
+//! budget, at least one of each a sync.
 
 use super::columns::{self, SHEET_CELLS};
 use super::*;
@@ -231,7 +233,7 @@ pub struct FarStats {
     pub solid: [u32; 3],
     /// Per level: uniform air clip chunks held.
     pub air: [u32; 3],
-    /// Clip chunks waiting for an upload.
+    /// Clip chunks waiting for an upload or, uniform solid ones, for a new mesh.
     pub pending: u64,
     /// Clip chunks uploaded since the mirror started, and of them meshed on a stream worker.
     pub uploaded: u64,
@@ -335,7 +337,7 @@ impl GpuWorld {
         let f = self.far.as_ref()?;
         let mut s = f.stats.clone();
         s.levels = f.levels;
-        s.pending = f.pending.len() as u64;
+        s.pending = (f.pending.len() + f.remesh.len()) as u64;
         s.cells = [0; 3];
         s.solid = [0; 3];
         s.air = [0; 3];
@@ -546,9 +548,10 @@ impl GpuWorld {
             return;
         };
         profiling::scope!("mirror sync: far field");
+        let from = (self.clock.read)(SyncPoint::Start);
         self.scroll(&mut far, world);
-        self.upload_queue(&mut far, world, enc, st);
-        self.remesh_uniform(&mut far, world);
+        self.upload_queue(&mut far, world, enc, st, from);
+        self.remesh_uniform(&mut far, world, from);
         self.flush_far(&mut far);
         self.far = Some(far);
     }
@@ -611,6 +614,7 @@ impl GpuWorld {
         world: &World,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
+        from: std::time::Duration,
     ) {
         if far.pending.is_empty() {
             return;
@@ -642,6 +646,9 @@ impl GpuWorld {
                     far.stats.deferred_syncs += 1;
                     break;
                 }
+            }
+            if self.far_time_spent(from) {
+                break;
             }
         }
     }
@@ -754,8 +761,12 @@ impl GpuWorld {
         true
     }
 
-    /// Meshes again the uniform solid clip chunks whose neighbours came or went.
-    fn remesh_uniform(&mut self, far: &mut FarState, world: &World) {
+    /// Meshes again the uniform solid clip chunks whose neighbours came or went, in coordinate
+    /// order, until the far field's part of the sync has spent the time budget
+    /// ([`GpuWorld::far_time_spent`]): at least one a sync, the rest left for the next. A
+    /// window's move marks a slab of them at once, each meshed against six neighbours, too
+    /// many for one frame.
+    fn remesh_uniform(&mut self, far: &mut FarState, world: &World, from: std::time::Duration) {
         if far.remesh.is_empty() {
             return;
         }
@@ -763,26 +774,46 @@ impl GpuWorld {
         let w = clip_edge(&self.cfg);
         let mut list: Vec<ClipCoord> = far.remesh.drain().collect();
         list.sort_unstable();
-        for at in list {
-            let Some(h) = far.held.get(&at).copied() else {
-                continue;
-            };
-            if h.entry & CLIP_UNIFORM_BIT == 0 {
-                continue;
+        let mut list = list.into_iter();
+        while let Some(at) = list.next() {
+            if self.remesh_one(far, world, at, w) && self.far_time_spent(from) {
+                far.remesh.extend(list);
+                return;
             }
-            let Some(chunk) = world.clip(at) else {
-                continue;
-            };
-            let quads = mesh_beside(world, at, &chunk);
-            let slot = slot_of(at, w);
-            let pool = far.mesh.as_mut().expect("set_far makes the pool");
-            if let Some(d) = pool.draws.remove(&slot) {
-                pool.release(&d);
-            }
-            let draws = !quads.is_empty() && self.write_draw(far, at, slot, &quads);
-            far.held.insert(at, Held { draws, ..h });
-            far.stats.remeshed += 1;
         }
+    }
+
+    /// Whether the far field's part of the sync, begun at `from` on the sync clock, has spent
+    /// the sync's time budget: its own, after the near window's, so a near window that spent
+    /// its budget leaves the far field one upload and one new mesh, not none.
+    fn far_time_spent(&mut self, from: std::time::Duration) -> bool {
+        self.cfg.sync_budget_time.is_some_and(|budget| {
+            (self.clock.read)(SyncPoint::Uploaded).saturating_sub(from) >= budget
+        })
+    }
+
+    /// Meshes uniform solid clip chunk `at` again and writes its draw; false when it is no
+    /// longer held as one, with nothing meshed.
+    fn remesh_one(&mut self, far: &mut FarState, world: &World, at: ClipCoord, w: i32) -> bool {
+        let Some(h) = far.held.get(&at).copied() else {
+            return false;
+        };
+        if h.entry & CLIP_UNIFORM_BIT == 0 {
+            return false;
+        }
+        let Some(chunk) = world.clip(at) else {
+            return false;
+        };
+        let quads = mesh_beside(world, at, &chunk);
+        let slot = slot_of(at, w);
+        let pool = far.mesh.as_mut().expect("set_far makes the pool");
+        if let Some(d) = pool.draws.remove(&slot) {
+            pool.release(&d);
+        }
+        let draws = !quads.is_empty() && self.write_draw(far, at, slot, &quads);
+        far.held.insert(at, Held { draws, ..h });
+        far.stats.remeshed += 1;
+        true
     }
 
     /// Writes the changed level table entries, in runs, and the changed column tiles.
