@@ -39,6 +39,13 @@ what the window should be (menu, placement, the HUD, keys on a trackpad-only lap
 inspector and default screen as the starting point, and drafts one plan that replaces rather than
 adds.
 
+In Plan 0118's window the same day the owner judged the inspector: "it should be a singular app,
+not two separate windows", and pointed at an editor layout as the model: one window, the view in
+the middle, the scene's contents on the left, the selected thing's settings on the right, files
+and the log along the bottom (the reference still is in
+`~/Work/svet-live-archive/owner-stills/plan-0118/`). 0118's port and verbs stay as the agents'
+way in; the plan decides what draws the panels inside the one window.
+
 ### A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
 
 "It feels that there is a lot more to cut. We need to keep engine and development lean." When
