@@ -3,9 +3,10 @@
 //! (update, poll, apply, sync) until full residency (nothing queued or in flight on the
 //! streamer, nothing pending on the mirror), then the stream and the live queue in lockstep
 //! until the queue reads idle ([`drain_idle`]: no job open or pending, no coarse block left to
-//! refine) on [`IDLE_STEPS`] steps in a row with residency still full. It ends by that state,
-//! never by wall time; at [`SETTLE_STEPS_MAX`] steps it records the session's failure, so the
-//! run exits non-zero and no unsettled frame is drawn. The queue bakes at the drain's
+//! refine) on [`IDLE_STEPS`] steps in a row with residency still full, then computes the sun
+//! term's stale tiles, so frame 0's pass has none. It ends by that state, never by wall time;
+//! at [`SETTLE_STEPS_MAX`] steps it records the session's failure, so the run exits non-zero
+//! and no unsettled frame is drawn. The queue bakes at the drain's
 //! [`PRE_ROLL_DRAIN_MS`] a step while it settles, then the run's budget returns.
 
 use crate::app::ms_since;
@@ -129,8 +130,14 @@ impl Run {
         if !settled_after(&mut s.idle_run, idle && self.resident_now()) {
             return false;
         }
+        // The sun term (ADR-0112) run to empty again: the tops the residency wrote after the
+        // far stage's drain staled tiles the pass would otherwise compute over the first frames.
+        let p = self.fly.camera.position;
+        let sun = self.gfx.as_mut().map_or(0, |g| {
+            g.frame.drain_sun_terms(&g.mirror, [p.x, p.y, p.z]).tiles
+        });
         println!(
-            "settled: {} after {} steps ({} to residency, {} of the queue), {:.0} ms",
+            "settled: {} after {} steps ({} to residency, {} of the queue), {:.0} ms; the sun term drained {sun} tiles",
             self.settle_counts(),
             s.steps(),
             s.residency_steps,
