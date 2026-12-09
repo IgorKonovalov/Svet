@@ -42,7 +42,7 @@ pub(crate) enum Move {
 
 /// The motion reading's arm: its move (none named: the turn under `--glide`), whether the far
 /// normal or the clip hits' key visibility is held, and the footprint switch and the far sun
-/// step it runs at (`motion,FROM[,still|pan|walk][,held][,lit][,foot1|foot2][,disc]`; under
+/// step it runs at (`motion,FROM[,still|pan|walk][,held][,lit][,foot1|foot2][,disc][,cls][,maskw|maskr]`; under
 /// `--day-cycle` the sun moves).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MotionArm {
@@ -56,6 +56,11 @@ pub(crate) struct MotionArm {
     pub(crate) footprint: Option<svet_render::settings::FarFootprint>,
     /// `look.far_sun_step` at `disc` from the run's first frame.
     pub(crate) disc: bool,
+    /// R4's classes of the far pixels' changes (`cls`, [`super::far_classes`]), leaving out the
+    /// pixels a `maskw` run changed when `maskr`.
+    pub(crate) classify: bool,
+    pub(crate) mask_write: bool,
+    pub(crate) mask_read: bool,
 }
 
 impl MotionArm {
@@ -72,6 +77,9 @@ impl MotionArm {
                 "foot1" => a.footprint = Some(svet_render::settings::FarFootprint::Px1),
                 "foot2" => a.footprint = Some(svet_render::settings::FarFootprint::Px2),
                 "disc" => a.disc = true,
+                "cls" => a.classify = true,
+                "maskw" => a.mask_write = true,
+                "maskr" => a.mask_read = true,
                 _ => return None,
             }
         }
@@ -157,12 +165,12 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|steps|seam|shadow|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit][,foot1|foot2][,disc]]",
+        "still|steps|seam|shadow|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit][,foot1|foot2][,disc][,cls][,maskw|maskr]]",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
             p.args.far_read = Some(FarRead::parse(v.text).ok_or_else(|| {
                 v.takes(
-                    "still|steps|seam|shadow|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit][,foot1|foot2][,disc]]",
+                    "still|steps|seam|shadow|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit][,foot1|foot2][,disc][,cls][,maskw|maskr]]",
                 )
             })?);
             Ok(())
@@ -408,6 +416,7 @@ impl Run {
                     &records,
                     self.fly.camera,
                     s,
+                    (arm, sun.tiles),
                     [from, frame],
                     frame >= last,
                 );

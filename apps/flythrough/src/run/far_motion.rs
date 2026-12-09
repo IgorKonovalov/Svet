@@ -66,6 +66,8 @@ struct Shot {
     display: Vec<u8>,
     pos: Vec<[f32; 4]>,
     records: Vec<[u16; 4]>,
+    /// The lighting pixels' key slots and the sun term's tiles, under the arm's `cls`.
+    light: Option<super::far_classes::LightShot>,
 }
 
 /// The motion reading's running sums.
@@ -89,6 +91,8 @@ pub(crate) struct Motion {
     heat: Vec<u16>,
     /// The display's size.
     size: [u32; 2],
+    /// The classes of the far pixels' changes, under the arm's `cls`.
+    classes: Option<super::far_classes::Classes>,
 }
 
 /// A display pixel's luma, of 255.
@@ -126,8 +130,9 @@ fn internal_of(i: usize, output: [u32; 2], internal: [u32; 2]) -> usize {
 
 impl Motion {
     /// After drawn frame `f` (its hit `records` read), the run's camera now `camera`, level 1's
-    /// switch `s`: compares it with the frame before, and prints the lines when `last`. The
-    /// first frame read sets the camera only.
+    /// switch `s`, the sun term's pass having written `tiles` this frame: compares it with the
+    /// frame before (and classes its far changes under `arm`'s `cls`), and prints the lines when
+    /// `last`. The first frame read sets the camera only.
     #[allow(
         clippy::too_many_arguments,
         reason = "one frame's buffers, camera and place"
@@ -139,6 +144,7 @@ impl Motion {
         records: &[[u16; 4]],
         camera: svet_render::Camera,
         s: f32,
+        (arm, tiles): (super::far_read::MotionArm, u32),
         [from, frame]: [u32; 2],
         last: bool,
     ) {
@@ -154,11 +160,35 @@ impl Motion {
             &gpu.queue,
             svet_render::debug::hit_positions(f),
         );
+        let light = arm.classify.then(|| {
+            let tex = svet_render::debug::visibility_pair(f);
+            super::far_classes::LightShot {
+                pair: svet_render::debug::read_rgba16f(&gpu.device, &gpu.queue, tex),
+                size: [tex.width(), tex.height()],
+                tiles,
+                eye: drawn.position.to_array(),
+            }
+        });
+        if arm.classify && self.classes.is_none() {
+            let pixels = (output[0] * output[1]) as usize;
+            self.classes = Some(super::far_classes::Classes::new(
+                arm.mask_read,
+                arm.mask_write,
+                pixels,
+            ));
+        }
         if let Some(prev) = self.prev.take() {
             if self.frames == 0 {
                 write_pictures(&display, &pos, records, output, internal, drawn.vfov);
             }
-            self.compare(&prev, &display, &pos, records, output, internal, s);
+            self.compare(
+                &prev,
+                &display,
+                (&pos, records, light.as_ref()),
+                output,
+                internal,
+                s,
+            );
             self.frames += 1;
         }
         self.prev = Some(Shot {
@@ -166,6 +196,7 @@ impl Motion {
             display,
             pos,
             records: records.to_vec(),
+            light,
         });
         if last {
             self.lines(from, frame, s);
@@ -178,15 +209,22 @@ impl Motion {
         &mut self,
         prev: &Shot,
         display: &[u8],
-        pos: &[[f32; 4]],
-        records: &[[u16; 4]],
+        (pos, records, light): (
+            &[[f32; 4]],
+            &[[u16; 4]],
+            Option<&super::far_classes::LightShot>,
+        ),
         output: [u32; 2],
         internal: [u32; 2],
         s: f32,
     ) {
         let px_angle = 2.0 * (prev.camera.vfov * 0.5).tan() / internal[1] as f32;
-        self.heat.resize((output[0] * output[1]) as usize, 0);
+        let pixels = (output[0] * output[1]) as usize;
+        self.heat.resize(pixels, 0);
         self.size = output;
+        if let Some(c) = &mut self.classes {
+            c.next_pair(pixels);
+        }
         for i in 0..(output[0] * output[1]) as usize {
             let j = internal_of(i, output, internal);
             if matches!(region(records[j]), 4 | 5) {
@@ -222,6 +260,24 @@ impl Motion {
                 b[1] += u64::from(over);
             }
             self.heat[i] += u16::from(over);
+            if let (true, Some(c), Some(now), Some(was)) =
+                (over, &mut self.classes, light, prev.light.as_ref())
+            {
+                let side = |j, records, pos, light| super::far_classes::Side {
+                    j,
+                    records,
+                    pos,
+                    light,
+                };
+                c.over(
+                    i,
+                    pixels,
+                    class == 2,
+                    &side(j, records, pos, now),
+                    &side(pj, &prev.records, &prev.pos, was),
+                    internal,
+                );
+            }
         }
     }
 
@@ -272,6 +328,9 @@ impl Motion {
             .collect();
         let [w, h] = self.size;
         write(&format!("{FILES}/motion-change.png"), &heat, [w, h]);
+        if let Some(c) = &self.classes {
+            c.finish(self.size);
+        }
     }
 }
 
@@ -283,7 +342,7 @@ fn cell_px(r: [u16; 4], t: f32, px_angle: f32) -> f32 {
 }
 
 /// Writes `rgb` (`size`) as a PNG at `path`, or says why not.
-fn write(path: &str, rgb: &[u8], [w, h]: [u32; 2]) {
+pub(super) fn write(path: &str, rgb: &[u8], [w, h]: [u32; 2]) {
     let _ = std::fs::create_dir_all(FILES);
     match super::still::write_png(std::path::Path::new(path), rgb, w, h) {
         Ok(()) => println!("far read motion: wrote {path}"),
