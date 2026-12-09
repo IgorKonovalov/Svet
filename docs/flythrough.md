@@ -352,7 +352,8 @@ N`) and `profiler dump` (no key). The first `F3` arms the freeze and shows the s
 with the profiler page: the next frame over the 16.7 ms line pauses the collector and holds
 its last 2 s of frames, the pick on that frame. A second `F3` while armed freezes at once, the
 pick on the newest frame; one while frozen runs the collector again. While frozen the
-banner's row reads `profiler: frozen at frame N`, the ticker shows the held frames, and `Left`
+profiler page's row reads `profiler: frozen on frame N, bar B/M, Left/Right pick` (stdout and
+`--mode-text` say `profiler: frozen at frame N`), the ticker shows the held frames, and `Left`
 and `Right` move the pick (its bar yellow, the column above it grey; the clips' keys while not
 frozen). `profiler dump` writes the ring as it stands (the frozen frames while frozen) at once
 to `profile-<secs>` under `--profiler-dump`'s directory, or under the working directory

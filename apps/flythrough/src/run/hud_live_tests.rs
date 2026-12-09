@@ -756,6 +756,29 @@ fn f3_arms_a_freeze_on_the_next_frame_over_the_line() {
     assert!(!run.hud.armed);
 }
 
+/// Plan 0118 Phase 4: a freeze is named once in the window, by the profiler page's row
+/// (`profiler: frozen on frame N, bar B/M, ...`), with no notice row repeating it; stdout and
+/// the modes banner (`--mode-text`, the tester) keep `profiler: frozen at frame N`.
+#[test]
+fn a_freeze_is_named_by_one_row() {
+    let mut run = level_run();
+    started_ago(&mut run, 3100);
+    run.freeze_with(Some(fed_ring()));
+    run.fill_hud(None);
+    let text = run.hud.text.clone();
+    let frozen: Vec<&str> = text.lines().filter(|r| r.contains("frozen")).collect();
+    assert_eq!(
+        frozen,
+        ["profiler: frozen on frame 239, bar 124/124, Left/Right pick"],
+        "{text:?}"
+    );
+    let banner = run.banner().expect("the banner");
+    assert!(
+        banner.lines().any(|l| l == "profiler: frozen at frame 239"),
+        "{banner}"
+    );
+}
+
 /// The `profiler freeze` entry's row in its three states and the banner: `off` at the start;
 /// `frozen at frame 239` with the banner's row `profiler: frozen at frame 239` once frozen;
 /// `off` again with no frozen row after a second press; and, in a build without the feature,

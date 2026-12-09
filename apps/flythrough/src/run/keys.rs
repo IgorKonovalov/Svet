@@ -530,9 +530,12 @@ impl Run {
                 self.hud.frozen = Some(f);
                 self.show_page(crate::hud::pages::Page::Perf);
                 self.modes.diag.profiler_frozen = Some(at);
+                // The profiler page's row names the freeze in the window; stdout keeps the
+                // change, and no notice row repeats it.
                 let mut words = String::new();
                 freeze::write_banner(&mut words, at);
-                self.say(words);
+                note(&words);
+                self.notice = None;
             }
             None => {
                 freeze::resume();
