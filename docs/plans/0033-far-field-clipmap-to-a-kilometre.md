@@ -12,9 +12,8 @@
 > 0083, 0090.
 > **Source:** the owner's outdoor answers (2026-10-22: view range about 1 km with the far-field clipmap; the forest as
 > the scene); his priority of 2026-11-03 (a stable image, no flicker or aliasing); the review of 2026-11-10.
-> **Runs:** brief 7c (what the far sun term's moving pixels wait on: readings, then the filtered read), on brief 0's
-> static skeleton, before
-> the owner's next window. The later render briefs (1b, 4a, 4b, 8a to 8c, 9, 10) run after them, for the raster
+> **Runs:** brief 7d (the far term's read point still under the jitter: a reading, then the centre ray), on brief 0's
+> static skeleton. The later render briefs (1b, 4a, 4b, 8a to 8c, 9, 10) run after them, for the raster
 > only. Plan 0035's brief 5a (aerial perspective) runs before them.
 > **Paths:** the names below are the tree's as read on 2026-11-26 (main `69d5ce97`) with Plan 0125's renames
 > (`LodSettings`, `GpuWorldConfig`, `MirrorWindow`). `dev` re-reads them at each brief's start and the tree wins. Plan
@@ -187,13 +186,13 @@ The phases run as **briefs**, each one commit and one log row:
 | 4a | Phase 4, mirror: three windows, scrolling, clip records, the sync order, slot images from the workers, `clip_switch` live | bars 2 and 6 | `gpu_mirror_tiers` |
 | 4b | Phase 4, walk: the band, the bounds, the far limit, the clip normals, the `levels` view | bars 1, 3, 4 and 5 | `gpu_far_field` |
 | 6 | Phase 6 | its bars | `gpu_far_field`, `gpu_mirror_tiers` |
-| 7a, 7b, 7c | Phase 7: the footprint reading and the far sun term per cell (built), then 7c, its read filtered; **before the owner's next window and every brief below** | 7c's bars 1 to 5 | quick; `gpu_far_field`; readings under the lock |
+| 7a to 7d | Phase 7: the footprint reading, the far sun term per cell and its filtered read (built), then 7d, the read point still under the jitter; **before every brief below** (window 0033h may open on 7c's binary meanwhile) | 7d's bars 1 to 5 | quick; `gpu_far_field`; readings under the lock |
 | 8a | Phase 8: the switches, the banner, the HUD rows, the flags, `--settle-far`, the exit line, the two spawns | bars 1 and 2 | quick |
 | 8b | Phase 8 bars 3 and 4: the autopilot and the horizon readings | readings | runs under the lock |
 | 8c | Phase 8 bars 5 and 6: the forest under a low sun | readings | runs under the lock |
 | 9, 10 | as written | | |
 
-The briefs run in the table's order, but 1b, 4a and 4b follow 7c; 4b ends with the strip re-read Phase 7 held.
+The briefs run in the table's order, but 1b, 4a and 4b follow 7d; 4b ends with the strip re-read Phase 7 held.
 Briefs 1b to 8 are built for the raster only ("Briefs 1b to 8 on the raster").
 
 **Goldens.** Every golden this plan adds is blessed on lavapipe at 320 x 180 under the harness's floor: at most 0.1 % of
@@ -303,7 +302,7 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
     [4000, 4200), |y| < 2000, z in [0, 1000) voxels, the key toward +x: the ground is shadowed for x > 4000 - 1000 /
     tan(elevation), from 2268 at 30 degrees and from -1671 at 10.
 
-### Phase 7: The far sun term per cell, and the footprint switch (briefs 7a, 7b, 7c)
+### Phase 7: The far sun term per cell, and the footprint switch (briefs 7a to 7d)
 - **Owner skill:** dev
 - **What:** wherever the column horizon answers the key light (every clip hit, and the window where a voxel is under
   6 pixels) a pixel reads a term stored per world cell, refreshed only on a sun step or a terrain change (ADR-0112,
@@ -330,63 +329,52 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
     sun `disc` is the key step, so it is no step of a window (on the recommendation, 2026-12-09).
   - Bars 1 to 5: met (bars 3 and 4 as `gpu_far_field` tests). Bar 6, read: the far share is 2.0 to 8.1 times
     `heldlit`'s (run1 pan High 13.30 against 1.65 %); the term's normal alone 13.6 %, its visibility alone 18.0 %.
-- **7c, what the moving far pixels wait on: four readings, then the read's filter** (the log's "Brief 7c re-read",
-  with `file:line`). The term is still per cell, and one lighting pixel takes one cell: a map cell is 0.5 to 2
-  lighting pixels and its neighbour differs by a whole step, so a jittered or moving hit picks another value at every
-  cell edge. `heldlit` holds one value over every cell, which the term does not. A reading of the code, not measured.
-  - **R1, no code:** 7b's rig at rest (`motion,30,still`), `term0` beside `heldlit` (on the 7b binary), run1 at
-    High: the far share, and the tiles the pass writes per frame.
-  - **R2, the rewrites:** the tiles written per frame by layer and by cause (a write of equal tops, a neighbour, a
-    strip, a fresh slot, `invalidate`), at rest and on the pan. Candidates: `columns.rs` reports every flushed near
-    tile as written, changed or not.
-  - **R3, one reading hook, deleted with the mechanism's commit:** a clip hit reads its term one and two layers
-    coarser (`sun_term_at`'s `first`): run1's pan at High, the far share against the cell's lighting pixels.
-  - **R4, per pixel** (`--far-read`): each far pixel over 4/255 under `term0` and not under `heldlit` on run1's
-    pan, by its lighting pixel's record against the reprojected previous one: (1) another cell; (2) the same cell,
-    another branch (skin or wall normal, the depth ramp, the up-face rule); (3) the same cell, other bytes (a
-    rewrite); (4) none of these (the upsample's tap, FSR 2). The shares and a map; one sentence names the largest.
-  - **The rest (always):** a write whose tops equal the tile's last marks nothing, or R2's cause fixed.
-  - **Class 1 or R3 falling (expected): the filtered read.** The term at a hit is bilinear over the four map cells
-    around its column, each tap's visibility by its own lit depth at the hit's height and each tap's normal by the
-    skin and wall rule, the normal renormalised; from the finest layer whose map cell spans at least one lighting
-    pixel at the hit, mixed linearly to the next coarser over the octave (a level's cells nest in the next level's).
-    The hit pass, the temporal pass and the handoff read it. No texture, no setting: 16 loads where 2 are.
-  - **Class 2:** the three branches become ramps over one map cell. **Class 4, read again after the filter:** at a
-    far record `composite.wgsl`'s `lit_at` weighs its taps bilinearly alone. `dev` builds the classes R4 names over a
-    fifth of the pixels, the largest first, and reads bar 6's pan after each.
-  - **The landing (7b's question 1, on the recommendation):** in `temporal.wgsl` a key slot whose taps are a fade
-    and this frame's far source alone takes its heaviest fade tap's slot, unblended, and keeps fading; every other
-    mix of sources resets (brief 11i's rule B).
-  - **`lighting.sky_history` (question 2, on the recommendation):** a `live_under` arrangement where it moves 20
-    pixels or more (`apps/flythrough/src/inert.rs`), picked from a reading of the pixels it moves, after the
-    filtered read lands; the floor and the row's claim stand.
-- **Files touched (7c):** `shaders/sun_term.wgsl`, `key_horizon.wgsl`, `far_field.wgsl`, `hit.wgsl`,
-  `temporal.wgsl`, `composite.wgsl` (class 4 only), `gpu_world/sun_term.rs`, `columns.rs`, `frame/settings/hooks.rs`
-  (R3, then out), the fly-through's `run/far_read.rs` and `inert.rs`, `tests/gpu_far_field.rs`, `gpu_sun/key.rs`'s
-  neighbours. The tree wins.
-- **Done when (7c):**
-  1. R1 to R4 are tables in the log with R4's sentence. No expected figure.
-  2. `a_write_of_equal_tops_marks_nothing` (exact, CPU, `sun_term.rs`, under 1 s): every tile stamped, a tile written
-     with the texels it holds: 0 stale; with one top raised by 1: its 9 and its strip. And a reading: run1 at rest
-     and on the pan, 90 frames after the drain: the pass writes 0 tiles in every frame.
-  3. `the_term_read_is_the_blend_of_its_cells` (exact, lavapipe, `gpu_far_field`, about 25 s, a guess): bar 4's wall
-     at 30 degrees, the sun's radius 0.2665 degrees. Every clip pixel of the ground with hit x in [1900, 2700) (the
-     line is 2268), |y| < 400 holds the key visibility the CPU blends from the term's texels read back
-     (`readings::sun_term_texel`) by the rule above at its hit, within 2/255, in each of 16 jittered frames; at
-     least 100 of them lie strictly between 0.1 and 0.9. On 7b's tip the count of pixels off that blend by more
-     than 2/255 is read once and logged (the control), and is over 0.
-  4. Bars 3 and 4 hold as written. `a_records_landing_at_the_far_is_one_fade` passes unchanged, and brief 11i's
-     gated bars 13 and 14 pass. `every_settings_row_changes_the_image_or_is_listed_inert` passes. A golden or hash
-     the filter moves is named with its difference and re-blessed on lavapipe (11c's rule); `gpu_far_field`,
-     `gpu_sun`, `gpu_outdoor_golden` and the `sole` run pass.
-  5. **Readings, no line** (7b's rig and batch order, exclusive lock): the four cells' far, band and near share
-     under `term0`, beside `heldlit` three times, and run1 at rest; the lighting and hit scopes at rest as a ratio
-     to 7b's tip, interleaved. One sentence: whether the far share is within 1.25 times `heldlit`'s. If not, R4
-     is read again at the tip and goes to the architect.
+- **7c, built** (`1a90be9a` to `311970a1`; as written, the log's "Moved from the plan, 2026-12-09 (brief 7d)"; as
+  built, the log's "Brief 7c"). What stands: a write of equal tops marks nothing and the settled start drains the
+  term, so the pass writes 0 tiles at rest; the read is **filtered** (`sun_term.wgsl` `term_filtered`): bilinear over
+  four map cells in the finest layer whose cell spans a lighting pixel, mixed to the next coarser, each tap on the
+  hit's own skin or wall branch, at clip hits and the handoff (the window's own near read stays one cell); the
+  landing keeps its fade by its heaviest tap; `lighting.sky_history`'s `live_under` turns the far normal off. Bars 1
+  to 4 met. Bar 5, read: the far share is 1.63 to 6.13 times `heldlit`'s moving (run1 pan High 10.01 against
+  1.63 %) and 52 times at rest (4.30 against 0.082 %).
+- **7d, the read point is still under the jitter** (the log's "Brief 7d re-read", with `file:line`). At rest the
+  term's bytes are constant and the point they are read at is not: the far normal and key are read at the jittered
+  hit, whose position, face and footprint change each frame; the normal feeds the sky term and two filters with no
+  history. A reading of the code, not measured.
+  - **R, no code** (7c's binary and rig, run1 High at rest, one batch): `term`, `heldlit` three times, `held`, `lit`,
+    `cls`, and `term` under `--upscaler off`. A table; one sentence names the carrier (the normal or the visibility)
+    and whether the unjittered arm changes any far pixel.
+  - **A, the centre ray:** a far record's term (the normal in `far_field.wgsl`, the key and the handoff in
+    `temporal.wgsl` and `hit.wgsl`) is read where the pixel's unjittered ray (`pixel_ray_offset(px, 0)`) meets the
+    record's plane; the jittered hit where that ray is parallel to the plane or the point is behind the eye. The
+    record's position, `t` and face stay the jittered hit's.
+  - **B, the footprint along the ground:** the layer's footprint is `light_px_voxels(dist) / max(|dc.z|, 0.125)`,
+    `dc` the centre ray (the 0.125 a guess).
+  - **C, only where bar 3 is missed after B:** at a still view a far record's sky term joins the direct part under
+    rule D's weight, and the filter and the composite add none for it; in motion as today.
+  - The rest cell and run1's pan are read after each step. No setting, no texture, no hook kept.
+- **Files touched (7d):** `shaders/far_field.wgsl`, `sun_term.wgsl`, `key_horizon.wgsl`, `hit.wgsl`,
+  `temporal.wgsl`; `atrous.wgsl` and `composite.wgsl` (step C only); `tests/gpu_far_field.rs`. The tree wins.
+- **Done when (7d):**
+  1. R's table and sentence are in the log before step A's commit. No expected figure.
+  2. `the_term_read_is_the_blend_of_its_cells` (exact, lavapipe, `gpu_far_field`, about 25 s as read): as 7c wrote
+     it, the CPU's blend taken at the centre ray's point with step B's layer, within 2/255; and each of those pixels'
+     key slot and normal code is bit-equal across the 16 jittered frames, at least 100 of them strictly between 0.1
+     and 0.9. On 7c's tip the count of pixels not bit-equal is read once and logged (the control), and is over 0.
+  3. **The rest bar** (noisy, a ratio in one batch; RTX 3080 Laptop, exclusive lock): run1 High at rest, the far
+     changed share is at most 1.25 times the same batch's `heldlit` (0.080 to 0.082 %, three runs, 2026-12-09).
+     Missed after step C: `cls` at rest, and a stop for the architect.
+  4. 7b's bars 3 and 4, `a_records_landing_at_the_far_is_one_fade`, brief 11i's gated bars 13 and 14 and
+     `every_settings_row_changes_the_image_or_is_listed_inert` pass; a golden or hash a step moves is named with its
+     difference and re-blessed on lavapipe (11c's rule); `gpu_far_field`, `gpu_sun`, `gpu_outdoor_golden` and the
+     `sole` run pass.
+  5. **Readings, no line and no stop** (7c's batch order): the four motion cells' far, band and near share beside
+     `heldlit` three times; the hit and temporal scopes at rest as a ratio to 7c's tip, interleaved. One sentence:
+     whether the far share is within 1.25 times `heldlit`'s moving. The tables go to the owner's window either way.
 - **The bar Phase 10 writes** (noisy: a ratio in one batch): on run1's pan and run2r's walk the far changed share
   is at most 1.25 times the same batch's `heldlit` (spread 0.004 points, 2026-12-09). Bars 1 and 2 of Phase 11 stand.
-- **Not here:** a history of the far key in motion (rule C); a looser motion bar; the radii by footprint and a fourth
-  level (brief 8b); a range past 1 km (backlog).
+- **Not here:** a history of the far key or normal in motion (rule C); the far raster without jitter; a looser
+  motion bar; the radii by footprint and a fourth level (brief 8b); a range past 1 km (backlog).
 
 ### Phase 8: The fly-through's switches, HUD rows and readings on both adapters (briefs 8a, 8b, 8c)
 - **Owner skill:** dev
@@ -730,6 +718,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-08 | owner direction and answer, 2026-12-08; architect | 7 (brief 7b), 6 cut to what stands | Answer 14 on 7a's verdict: a clip hit's key light is a term stored per map cell beside the level tiles (visibility, lit depth, normal; 4 B), refreshed on a sun step (`lighting.key_step`) or a tops write, mixed in by distance over the band. The column normal and the no-jitter arms are cut as redundant; the footprint switch stays; one settings row, the cap to 103; the motion bar's control is `heldlit`. |
 | 2026-12-08 | answer 15, owner, 2026-12-08; architect | 7 (brief 7b) | The stored term extends into the near window wherever the column horizon answers (ADR-0112, proposed; 10.7 MB more), the record and the ray keeping their pixels; a temporary row `look.far_sun_step` (`key`, `disc`) for the window's trial of both steps, the cap to 104; the bars take the near map; no before switch. |
 | 2026-12-09 | architect, taken on the recommendation, orchestrator, 2026-12-09 | 7 (brief 7c, new; 7b cut to what stands), 9 | Bar 6 missed (2.0 to 8.1 times `heldlit`). Read in the code: the term is still per cell, but one lighting pixel loads one cell half to two pixels wide. Brief 7c: four readings, the rest writes no tile, then the read filtered over the cells under the lighting pixel; the landing keeps its fade; `far_sun_step` stays, out of the window. No bar loosened. |
+| 2026-12-09 | architect, taken on the recommendation, orchestrator, 2026-12-09 | 7 (brief 7d, new; 7c cut to what stands) | Bar 6 missed again (1.63 to 6.13 times `heldlit` moving) and the far changes at rest with the term's bytes constant (4.30 against 0.082 %). Read in the code: the term is read at the jittered hit. Brief 7d: a split at rest, then the read at the pixel's centre ray, the layer by the footprint along the ground, and the sky term under rule D at rest if the rest bar is still missed; a rest bar of 1.25 times `heldlit`; rule C stands. No bar loosened. |
 
 ## Implementation log
 
@@ -784,6 +773,7 @@ Readings, gate counts, attempts and the notes on briefs 1a to 5: [logs/0033.md](
 | 7a: the footprint reading (amended 2026-12-08) | dev | stopped for the architect: High at both eyes, pan and walk, read (logs/0033.md); cells 0.5 to 2 px; the still hatching goes with the normal held, but the moving far share rises with it (15.15 -> 18.98 % at run1's pan) and the key light carries 70 to 88 % of it; full lighting a quarter or less; control spread 0.01 points; stills and Floor not read; the `lit` arm built, not run; 7b not built; deviations in the log | 376461f5, committed with this row |
 | 7b: the sun term per cell, far and near, the footprint switch and the step (amended 2026-12-08) | dev | built, two stops: the term (near map and three levels), its pass, drain and reads; bars 3 and 4 pass on lavapipe (0 of 9446 moved; 6139 tiles in 48 frames); the history-off stair hashes and `media_dawn` re-blessed as the term's effect; stopped: `a_records_landing_at_the_far_is_one_fade` (a step 0.0703 over 0.0664, brief 11i's rule B) and `every_settings_row_changes_the_image_or_is_listed_inert` (`lighting.sky_history` 16 px, floor 20), questions; bar 6 (RTX): the far share 2.0 to 8.1 times `heldlit` (run1 pan High 13.30 against 1.65 %), not within 1.25; deviations: the far stage drains under the sky and a clip wall takes its cell's horizontal normal (77d45df5), no `--profiler-dump` at the 6G cap, debug readings `sun_term_texel` and `read_texels4`; functional +1204 lines (Rust +1063, WGSL +141), tests +535 (logs/0033.md) | 6d9665a4 |
 | 7c: the readings, the filtered read, Q1 and Q2 | dev | stopped for the architect at bar 6: R1 (rest: far 5.71 % against heldlit 0.08), R3 (a coarser cell does not lower the far share), R4 (before: 64 % of far changes keep their lighting pixel's values; at the tip: 51 % move a value within a cell); the filtered read (bilinear over the four cells of the finest layer at least a lighting pixel wide) at clip hits and the handoff, the rest writes skipped and drained (the pass runs 0 of 90 frames at rest), Q1 and Q2 built; bars 2, 3, 13 and 14 pass; bar 6 not met: far share 1.63 to 6.13 times heldlit moving (run1 High pan 10.01 against 1.63 %, 7b 13.30); the rest frame's hit +0.58 ms; window 0033h re-rehearsed; deviations in the log's notes | 1a90be9a, 6246c315, 463bec91, e2d432dc, 735f7685, 0cbbc85d, 984e612d, 311970a1, committed with this row |
+| 7d: the read point still under the jitter | dev | not started | |
 | 8a: the fly-through's switches and HUD rows | dev | not started | |
 | 8b: the autopilot and horizon readings | dev | not started | |
 | 8c: the forest under a low sun | dev | not started | |
