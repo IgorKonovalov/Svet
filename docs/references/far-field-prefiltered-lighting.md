@@ -8,7 +8,9 @@ owner's request; his answer on it: "yes, prefiltered store is logical next step 
 **None of these was opened by the architect.** Each entry is the research report's summary of
 the source, **(not opened)** in this file's sense; a sentence marked **(from memory)** is the
 architect's and was not checked against the text; so are the first names, years, venues and
-subtitles the report does not give. Numbers marked **(derived here)** are ours.
+subtitles the report does not give. Numbers marked **(derived here)** are ours. An entry marked
+**(checked)** was read against the copy saved in the gitignored `docs/references/local/`
+(2026-12-09), named in it.
 
 ## The principle the sources share
 
@@ -29,14 +31,18 @@ at: both left a choice per pixel between the top face, the skin and the wall.
   **"Generalized Decoupled and Object Space Shading System"**, Oxide Games, 2022.
   <https://www.oxidegames.com/wp-content/uploads/2022/07/Generalized-Decoupled-and-Object-Space-Shading-System.pdf>.
   The surface is shaded into its own parameterisation, mips of the lit result are built, and
-  the raster does a filtered lookup. **The one idea taken:** the far raster looks light up; it
+  the raster does a filtered lookup. **(Checked,** 2016, `oxide-2016-object-space-lighting.pdf`
+  and `oxide-2022-decoupled-object-space-shading.pdf`: shading accumulates into a master shading
+  texture, mips are computed on it, and the raster references it.) **The one idea taken:** the far raster looks light up; it
   does not compute it. Our parameterisation is the column map's cells, which the far field
   already holds per level.
 - **"Rock-Solid Shading: Image Stability Without Sacrificing Detail"**, Dan Baker and Stephen
   Hill, SIGGRAPH 2012 Advances in Real-Time Rendering.
   <https://advances.realtimerendering.com/s2012/Ubisoft/Rock-Solid%20Shading.pdf>. Light at the
   base mip and build the mips from that; lighting evaluated unfiltered on a minified surface
-  shimmers. **The one idea taken:** the far shimmer is aliasing of the lighting's inputs, so
+  shimmers. **(Checked,** `baker-hill-2012-rock-solid-shading.pdf`: texture-space shading,
+  "light at the base mip texture resolution and generate mipmaps"; highlights shimmer under
+  object, camera or light motion.) **The one idea taken:** the far shimmer is aliasing of the lighting's inputs, so
   the cure is in what is stored, not in a history.
 - **Object and texture space lighting**, a forum thread with Sebastian Aaltonen on virtual
   textured terrain. <https://forum.beyond3d.com/threads/object-texture-space-lighting.57676/>.
@@ -51,21 +57,25 @@ at: both left a choice per pixel between the top face, the skin and the wall.
 - **"Mipmapping Normal Maps"**, Michael Toksvig, 2005.
   <https://www.researchgate.net/publication/220494180_Mipmapping_Normal_Maps>. Average the
   normals without renormalising; the shortened length is the spread of the normals under the
-  texel. **The one idea taken:** a cell stores the mean normal of its surface with its length
+  texel. **(Checked,** `toksvig-2005-mipmapping-normal-maps.pdf`: the average of unit normals is
+  shorter than unit length, and the shortening is used as a measure of their spread.) **The one idea taken:** a cell stores the mean normal of its surface with its length
   kept, so cells average into coarser cells and a linear filter over them is valid.
 - **"LEAN Mapping"**, Marc Olano and Dan Baker, I3D 2010.
   <https://dl.acm.org/doi/pdf/10.1145/1730804.1730834>. First and second moments of the normal
-  filter linearly and combine across layers. **(From memory:** our key term is a diffuse cosine,
-  which needs the first moment only.)
+  filter linearly and combine across layers. **(Checked,** `olano-baker-2010-lean-mapping.pdf`:
+  filtering diffuse-shaded bumps can use the un-normalised mean normal, so our key term, a
+  diffuse cosine, needs the first moment only.)
 - **"Specular Showdown in the Wild West"**, Stephen Hill, 2011.
   <https://blog.selfshadow.com/2011/07/22/specular-showdown/>. A survey of the normal variance
   methods; background.
-- **A sparse voxel octree level of detail with an averaged BRDF and normal distribution**
-  (the title is not in the report).
+- **"Level-of-Detail for Production-Scale Path Tracing"**, M. Prus, C. Eisenacher and
+  M. Stamminger, VMV 2015.
   <https://diglib.eg.org/server/api/core/bitstreams/67704986-a9f7-44a7-afe1-3fdeb6c6a267/content>.
-  A coarse voxel carries the average of what the fine voxels under it would have shown, by
-  direction. **The one idea taken:** a coarse cell's value is the area-weighted mean over the
-  fine surface under it, walls included, kept per facing direction.
+  **(Checked,** `prus-eisenacher-stamminger-2015-lod-production-path-tracing.pdf`: a sparse voxel
+  octree with averaged BRDF parameters and a normal distribution per voxel; shading builds a BRDF
+  from the averaged parameters and evaluates it with a normal sampled from the distribution.)
+  **The one idea taken:** a coarse cell's value is the area-weighted mean over the fine surface
+  under it, walls included.
 - **"Efficient Sparse Voxel Octrees"**, Samuli Laine and Tero Karras, I3D 2010.
   <https://users.aalto.fi/~laines9/publications/laine2010i3d_paper.pdf>. Coarse voxels carry
   filtered contours and shading attributes of their children; background for the same idea.
@@ -76,7 +86,9 @@ at: both left a choice per pixel between the top face, the skin and the wall.
   point and direction answers a shadow test with no ray. Our column horizon (ADR-0079) is this.
 - **Terrain horizon angles**, Naty Hoffman and Kenny Mitchell.
   <https://www.farpeek.com/hoffmitch.pdf>. Horizon angles per terrain texel along the sun's
-  path, compared softly. **The one idea taken:** the compare is a ramp, so the stored
+  path, compared softly. **(Checked,** `hoffman-mitchell-terrain-horizon-angles.pdf`: horizon
+  angles stored per lightmap texel along the sun's arc, and a linear ramp across the sun's
+  disc, Eq. 7.) **The one idea taken:** the compare is a ramp, so the stored
   visibility is a fraction and filters.
 - **A heightfield visibility pyramid**, Snyder et al., 2008.
   <https://cim.mcgill.ca/~derek/files/hfvisib.pdf>. Horizon queries answered from a pyramid of
