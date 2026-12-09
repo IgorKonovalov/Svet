@@ -366,6 +366,9 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
 /// and `--tester` only with a path, `--report` with a path or `--queue-rule-reading` (a run
 /// whose `run.json` carries the queue's object alone).
 pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String> {
+    if args.tester && args.inspect.addr.is_some() {
+        return Err(crate::inspect::TESTER_REFUSAL.to_owned());
+    }
     let Some(path) = args.path else {
         let report = args.report.is_some() && !args.bake.queue_rule_reading;
         if path_mode_flag || report || args.tester {

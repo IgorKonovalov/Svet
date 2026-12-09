@@ -28,6 +28,11 @@ use crate::run::Run;
 use std::net::SocketAddr;
 use svet_render::hud::HudColor;
 
+/// Why a `--tester` run refuses `--inspect` and `--inspector`: the tester's build opens no
+/// port (ADR-0093), and its archive ships no inspector.
+pub const TESTER_REFUSAL: &str =
+    "--tester opens no port; it does not take --inspect or --inspector";
+
 /// The port `--inspect` opens with no address.
 pub const DEFAULT_PORT: u16 = 8586;
 
@@ -194,5 +199,28 @@ impl Host for Run {
         let h = &self.hud;
         let profiler = (h.frozen.is_some() || h.profiler_page).then_some(&h.page);
         crate::hud::pages::write(page, &h.stats, profiler, text, colors);
+    }
+}
+
+#[cfg(test)]
+mod tester_tests {
+    use crate::test_support::argv;
+
+    /// Plan 0118 Phase 5: `--tester --inspect` and `--tester --inspector` are refused at parse
+    /// with the reason (the binary exits 2 on a parse error); without `--tester` both parse.
+    #[test]
+    fn a_tester_run_opens_no_port() {
+        let base = ["--path", "cave", "--tester"];
+        for flag in ["--inspect", "--inspector"] {
+            let mut v = base.to_vec();
+            v.push(flag);
+            let e = crate::cli::parse_args_from(argv(&v))
+                .err()
+                .expect("refused");
+            assert_eq!(e, super::TESTER_REFUSAL, "{flag}");
+            assert!(e.contains("--tester opens no port"));
+            let plain = crate::cli::parse_args_from(argv(&["--path", "cave", flag]));
+            assert!(plain.is_ok(), "{flag}: {:?}", plain.err());
+        }
     }
 }

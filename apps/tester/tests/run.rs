@@ -158,7 +158,7 @@ fn flythrough() -> PathBuf {
 }
 
 /// Every choice's flag list parses in the fly-through (`--check-args`), so a renamed flag fails
-/// here, not in a tester's run.
+/// here, not in a tester's run; none of them names `--inspect` or `--inspector`.
 #[test]
 fn the_flythrough_accepts_every_choice() {
     let fly = flythrough();
@@ -173,6 +173,8 @@ fn the_flythrough_accepts_every_choice() {
                         profile,
                     };
                     let args = fly_args(&spec, Some([2560, 1440]), Path::new("unused"));
+                    // Plan 0118 Phase 5: the tester opens no inspector's port.
+                    assert!(!args.iter().any(|a| a.starts_with("--inspect")), "{args:?}");
                     let out = Command::new(&fly)
                         .arg("--check-args")
                         .args(&args)

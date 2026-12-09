@@ -704,8 +704,8 @@ stays a capacity figure), and the Data shapes' `rows	memory` line reads as below
 | 1: the walking skeleton | dev | done; readings in [logs/0118.md](logs/0118.md) | c7dddb9a |
 | 2: the menu's pages as panels | dev | done | 03dc8253 |
 | 3: the readings pages, the log, the place | dev | done | 7d5c1c2b |
-| 4: the window's default | dev | done (exploration) | committed with this row |
-| 5: the tester's stance | dev | not started | |
+| 4: the window's default | dev | done (exploration) | b37f02db |
+| 5: the tester's stance | dev | done | committed with this row |
 | 6: the owner's window | human | not started | |
 | 7: notes, goldens, readings | dev | not started | |
 
@@ -787,6 +787,13 @@ each. Empty is fine.)_
 - Phase 4: the stills of the default screen and each page on the RTX were not taken: a
   `--still-at` composes the overlay only under the stats overlay, and the lane takes no
   window; they join Phase 6's window.
+- Phase 5: the refusal is a `TESTER_REFUSAL` const in `inspect/mod.rs`, checked first in
+  `cli/parse.rs`'s `check_path`; its test is `inspect::tester_tests`. The `fly_args` assertion
+  (no `--inspect` in any run's flags) went into `apps/tester/tests/run.rs`'s
+  `the_flythrough_accepts_every_choice`; `apps/tester/src/run.rs` is unchanged.
+  `the_archive_lists_no_inspector` is a new test in `scripts/package-tester.test.mjs` over the
+  script's text; `scripts/package-tester.sh` and `dist/README-TESTER.txt` are unchanged. The
+  inspector's `--help` already named the flag and the pins (Phase 1). Commit: Phase 5's.
 - Found at Phase 4, on Phase 1's files: `node scripts/ci-cheap.mjs` fails Budgets (`flythrough
   flags` 222 over its cap of 220: `--inspect`, `--inspector`; the plan carries no knob-growth
   line), Test clocks (8 wall-clock waits in `tests/inspect.rs` and `tests/gpu_inspect.rs`) and
