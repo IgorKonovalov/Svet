@@ -88,7 +88,7 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     var n = face_normal(d, h);
     if ((params.lighting2 & LIGHTING2_HOOK_FAR_FACE) == 0u) {
         // The cell's sun term normal (ADR-0112) at the terrain's skin, the face's below it.
-        n = term_normal_at(o + d * h.t, n, f.level);
+        n = term_filtered(o + d * h.t, n, f.level, h.t).n;
     }
     // The reading hooks (LightHooks): the face's normal and the cell's material held fixed.
     if ((params.lighting2 & LIGHTING2_HOOK_FAR_NORMAL_UP) != 0u) {

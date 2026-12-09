@@ -419,11 +419,16 @@ fn term_key_visibility(p: vec3<f32>, nf: vec3<f32>, first: u32) -> f32 {
     if (sky.key_dir.z <= 0.0) {
         return 0.0;
     }
-    let t = sun_term_at(term_column(p, nf, first), first);
-    if (nf.z > 0.5 && t.top > p.z + f32(COLUMN_CELL) * t.cell + 0.5) {
+    return term_vis_of(sun_term_at(term_column(p, nf, first), first), p, nf, true);
+}
+
+// `term_key_visibility` read filtered (`term_filtered`) at a hit `dist` voxels along its ray:
+// a clip hit's and the handoff's key. 0 where the sun is at or under the horizon.
+fn term_key_filtered(p: vec3<f32>, nf: vec3<f32>, first: u32, dist: f32) -> f32 {
+    if (sky.key_dir.z <= 0.0) {
         return 0.0;
     }
-    return term_lit(t, p.z);
+    return term_filtered(p, nf, first, dist).vis;
 }
 
 // The column horizon of a cube face's hit `p` with face normal `nf` inside the near window: its

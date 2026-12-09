@@ -140,18 +140,90 @@ fn term_lit(t: SunTerm, z: f32) -> f32 {
     return t.vis * clamp(f32(t.depth) + 1.0 - (t.top - z) / t.cell, 0.0, 1.0);
 }
 
-// The shading normal the term gives a hit at `p` with face normal `nf` from layer `first`: the
-// cell's normal where the hit lies within one map cell (two level cells) under its column's top,
-// the terrain's skin. Below it, on a wall's face, the cell normal's horizontal part, the way the
+// The shading normal term `t` gives a hit at `p` with face normal `nf`: the cell's normal
+// where the hit lies within one map cell (two level cells) under the column's top, the
+// terrain's skin. Below it, on a wall's face, the cell normal's horizontal part, the way the
 // tops fall away from the column (one value a cell, as the skin's), where it leans at least a
 // tenth and toward the face's side; elsewhere (an overhang's underside, a face the tops do not
 // explain) `nf`.
-fn term_normal_at(p: vec3<f32>, nf: vec3<f32>, first: u32) -> vec3<f32> {
-    let t = sun_term_at(term_column(p, nf, first), first);
+fn term_normal_of(t: SunTerm, p: vec3<f32>, nf: vec3<f32>) -> vec3<f32> {
     if (t.top - p.z <= f32(COLUMN_CELL) * t.cell) {
         return t.n;
     }
     return term_wall_normal(t.n, nf);
+}
+
+// The key visibility term `t` gives a hit at `p` with face normal `nf` (`own`: `t` is the hit's
+// own column's): an up face whose point lifted a map cell and a half voxel lies under its own
+// column's top is inside the heightfield (an overhang's floor), 0, as the walk at the hit read
+// it; else the visibility within the lit depth (`term_lit`).
+fn term_vis_of(t: SunTerm, p: vec3<f32>, nf: vec3<f32>, own: bool) -> f32 {
+    if (own && nf.z > 0.5 && t.top > p.z + f32(COLUMN_CELL) * t.cell + 0.5) {
+        return 0.0;
+    }
+    return term_lit(t, p.z);
+}
+
+// A lighting pixel's edge in voxels at a hit `dist` voxels along its ray (view 0's angle).
+fn light_px_voxels(dist: f32) -> f32 {
+    let v = params.views[0];
+    let px = (v.tan_left + v.tan_right) / f32(max(v.rect.z, 1u));
+    return max(dist, 1.0e-3) * px * f32(max(params.light_scale, 1u));
+}
+
+// The term read filtered at a hit: its key visibility, shading normal and whether a computed
+// cell answered.
+struct TermRead {
+    vis: f32,
+    n: vec3<f32>,
+    found: bool,
+};
+
+// Layer `layer`'s term at a hit at `p` with face normal `nf`, bilinear over the four map cells
+// around its column (half a level cell back along `nf`): each tap's visibility at the hit's
+// height by its own lit depth (`term_vis_of`, the up face rule on the hit's own cell), each
+// tap's normal by the skin and wall rule (`term_normal_of`), the normal renormalised. A tap's
+// cell not computed reads the next coarser layer's (`sun_term_at`).
+fn term_bilinear(p: vec3<f32>, nf: vec3<f32>, layer: u32) -> TermRead {
+    let e = f32(COLUMN_CELL << layer);
+    let x = (p - nf * (0.5 * f32(1u << layer))).xy / e;
+    let own = vec2<i32>(floor(x));
+    let q = x - 0.5;
+    let b = vec2<i32>(floor(q));
+    let f = q - floor(q);
+    var out = TermRead(0.0, vec3<f32>(0.0), false);
+    for (var i = 0; i < 4; i++) {
+        let o = vec2<i32>(i & 1, i >> 1);
+        let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
+        let c = b + o;
+        let t = sun_term_at(c * i32(COLUMN_CELL << layer), layer);
+        out.found = out.found || t.found;
+        out.vis += w * term_vis_of(t, p, nf, all(c == own));
+        out.n += w * term_normal_of(t, p, nf);
+    }
+    let l = length(out.n);
+    out.n = select(vec3<f32>(0.0, 0.0, 1.0), out.n / l, l > 1.0e-6);
+    return out;
+}
+
+// The term at a hit at `p` with face normal `nf`, `dist` voxels along its ray, from layer
+// `first` (0 the near map, k level k) or coarser: bilinear (`term_bilinear`) in the finest layer
+// whose map cell spans at least one lighting pixel at the hit (`light_px_voxels`), mixed
+// linearly toward the next coarser over the octave, so the read moves with the footprint and
+// has no step between layers. A level's cells nest in the next level's.
+fn term_filtered(p: vec3<f32>, nf: vec3<f32>, first: u32, dist: f32) -> TermRead {
+    let u = log2(light_px_voxels(dist) / f32(COLUMN_CELL));
+    let top = max(far.levels, first);
+    let l = min(u32(max(ceil(u), f32(first))), top);
+    let w = select(clamp(u - f32(l) + 1.0, 0.0, 1.0), 0.0, l >= top);
+    var r = term_bilinear(p, nf, l);
+    if (w > 0.0) {
+        let c = term_bilinear(p, nf, l + 1u);
+        r.vis = mix(r.vis, c.vis, w);
+        r.n = normalize(mix(r.n, c.n, w) + vec3<f32>(0.0, 0.0, 1.0e-6));
+        r.found = r.found || c.found;
+    }
+    return r;
 }
 
 // A wall face's normal from its column's cell normal `n` and its face normal `nf`: `n`'s

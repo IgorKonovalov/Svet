@@ -357,8 +357,8 @@ fn field_resume(@builtin(global_invocation_id) gid: vec3<u32>) {
 // A window hit's shading normal under the sun term (ADR-0112), in face mode: where the far
 // normal's weight `w` is over 0 and the hit lies within one map cell under its column's top with
 // a computed cell (`sun_term_at` from the near map), the cell's normal by `w` in place of the
-// gradient's; and over the handoff's band (`term_handoff`) toward level 1's (`term_normal_at`).
-// Elsewhere `n`, the walk's (`surface_normal`).
+// gradient's; and over the handoff's band (`term_handoff`) toward level 1's filtered normal
+// (`term_filtered`). Elsewhere `n`, the walk's (`surface_normal`).
 fn window_term_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit, n: vec3<f32>) -> vec3<f32> {
     if (h.axis < 0 || normal_mode() != NORMAL_FACE) {
         return n;
@@ -375,7 +375,7 @@ fn window_term_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit, n: vec3<f32>)
     }
     let b = term_handoff(h.t);
     if (b > 0.0) {
-        out = normalize(mix(out, term_normal_at(p, nf, 1u), b));
+        out = normalize(mix(out, term_filtered(p, nf, 1u, h.t).n, b));
     }
     return out;
 }

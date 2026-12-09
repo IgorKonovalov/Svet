@@ -847,6 +847,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // The key slot's sources among the taps taken (a bit per `KEY_SRC_*`): two or more and the
     // blend of the slot is no value of either, so it holds no history.
     var key_srcs = 0u;
+    // The heaviest tap's weight and its key slot, unblended.
+    var slot_w = 0.0;
+    var slot_y = 0.0;
     // The dig hold (`in_dig_hold`): a pixel with no light history in a held box reprojects the
     // pair alone, taken in `pair_taken`.
     let hist = light_history_at(gid.xy, rec);
@@ -896,6 +899,10 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             hp += w * tp;
             if (w > 0.0) {
                 key_srcs |= 1u << u32(key_slot_decode(tp.y).y);
+                if (w > slot_w) {
+                    slot_w = w;
+                    slot_y = tp.y;
+                }
             }
             if (w > best_w) {
                 best_w = w;
@@ -1091,6 +1098,11 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // A slot blended from taps of two sources holds no history: a far pixel takes this
         // frame's sample, a store pixel its far estimate at once.
         let reset = !accepted || fresh || u32(g.y) == KEY_SRC_NONE || countOneBits(key_srcs) > 1u;
+        // A slot whose taps are a landing's fade and this frame's far source alone takes its
+        // heaviest tap's slot, unblended (a blend across the two tags decodes to neither): a
+        // fade fades on toward the far estimate, the far source's own value holds it. Every
+        // other mix resets (rule B).
+        let fade_mix = (key_srcs & (1u << KEY_SRC_FADE)) != 0u && countOneBits(key_srcs) == 2u;
         // The far estimate (ADR-0079) at a cube face under LIGHTING_KEY_BAKED: the record
         // where fresh (not under LIGHTING_KEY_COLUMN), else the column map's horizon; read
         // where no ray was cast, inside the far normal's band, and to seed a reset mean.
@@ -1118,7 +1130,8 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             k = vis.y;
             pair.y = vis.y;
             if (k_far >= 0.0 && w > 0.0) {
-                let f = key_far_fade(k_far, far_src, hp.y, !reset);
+                let fade = fade_mix && accepted && !fresh && (key_srcs & (1u << far_src)) != 0u;
+                let f = key_far_fade(k_far, far_src, select(hp.y, slot_y, fade), !reset || fade);
                 pair.y = f.y;
                 let step = (params.lighting & LIGHTING_KEY_STEP) != 0u;
                 k = select(mix(vis.y, f.x, w), select(vis.y, f.x, w >= 0.5), step);
@@ -1135,14 +1148,15 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
         } else if (k_far >= 0.0) {
             // No ray: the far estimate with no screen history, one fade at a source's switch.
-            let f = key_far_fade(k_far, far_src, hp.y, !reset);
+            let fade = fade_mix && accepted && !fresh && (key_srcs & (1u << far_src)) != 0u;
+            let f = key_far_fade(k_far, far_src, select(hp.y, slot_y, fade), !reset || fade);
             k = f.x;
             pair.y = f.y;
         } else if (rec.level > 0u) {
             // A far record: its cell's sun term, no history; lit under the reading hook
             // LightHooks::far_lit.
             let ray = pixel_ray(full_px(gid.xy));
-            k = term_key_visibility(rec.p, shadow_normal_of(rec, ray.d), rec.level);
+            k = term_key_filtered(rec.p, shadow_normal_of(rec, ray.d), rec.level, rec.t);
             if ((params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u) {
                 k = 1.0;
             }
@@ -1153,7 +1167,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             // The handoff: toward level 1's cell term by distance, so at its start both sides
             // hold one value.
             let ray = pixel_ray(full_px(gid.xy));
-            k = mix(k, term_key_visibility(rec.p, shadow_normal_of(rec, ray.d), 1u), handoff);
+            k = mix(k, term_key_filtered(rec.p, shadow_normal_of(rec, ray.d), 1u, rec.t), handoff);
         }
         if (ramp.key.y > 0.0) {
             k = mix(ramp.key.x, k, wr);
