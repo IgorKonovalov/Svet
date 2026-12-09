@@ -71,6 +71,12 @@ per-pixel shadow ray and running mean where the baked fraction covers it, FSR 2'
 and reactive masks, and the mip rules a coverage mip replaces on the render side. It runs beside
 the interface rework (they share no files), both first after 0033.
 
+A reading for it (Plan 0033 brief 7f R, RTX, ruins at rest, changed share near / band / far):
+as built 2.29 / 5.52 / 3.01 %; lighting at full resolution 1.30 / 3.61 / 1.79; with the a-trous
+filter off too 0.42 / 1.91 / 0.77. The half-resolution lighting's upsample and the filter carry
+about three quarters of the rest flicker, near and far; the plan reads what full-resolution
+lighting costs once its inputs are prefiltered.
+
 ### A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
 
 "It feels that there is a lot more to cut. We need to keep engine and development lean." When
