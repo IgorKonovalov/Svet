@@ -36,7 +36,8 @@ filtered over the cell, the depth under the cell's top to which the column still
 and the normal of the tops' slope. A compute pass writes a tile's texels when the key light has
 turned past a step since the tile's stamp or when a tops tile that can shadow it was written;
 with the sun and the terrain still it does not run. A pixel takes the visibility and the normal
-of its cell and the cosine from the live sun. The near window's record and ray keep answering
+of the cells under it and the cosine from the live sun: one cell's as brief 7b built it, a blend
+over the cells under the lighting pixel if brief 7c's readings name the cell's edge. The near window's record and ray keep answering
 where they answer today (ADR-0082's sources and its hand-over stand); the term replaces only
 the walk.
 
@@ -50,6 +51,10 @@ the walk.
 - A clip level's shading normal no longer reads the clip slots.
 
 ### Negative
+- **Still per cell is not still per pixel.** Brief 7b read the far share in motion at 2 to 8
+  times the held control's with one cell loaded per lighting pixel (run1's pan, RTX 3080 Laptop at
+  High: 13.30 against 1.65 %): a cell is half a lighting pixel to two wide and steps against its
+  neighbour, so the term's read needs a filter over the pixel's footprint (Plan 0033 brief 7c).
 - **State to keep right.** A stale rule (the sun's step, the shadow strip of a written tile)
   that is wrong shows as a shadow that does not move or a strip that lags. The stale set has an
   exact CPU test; the strip is conservative.
