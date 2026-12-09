@@ -12,8 +12,8 @@
 > 0083, 0090.
 > **Source:** the owner's outdoor answers (2026-10-22: view range about 1 km with the far-field clipmap; the forest as
 > the scene); his priority of 2026-11-03 (a stable image, no flicker or aliasing); the review of 2026-11-10.
-> **Runs:** brief 7d (the far term's read point still under the jitter: a reading, then the centre ray), on brief 0's
-> static skeleton, then brief 7e (window 0033h's two faults). Then the shortened path (answer 16), for the raster only: 4a (with 1b's bars), 4b (with the
+> **Runs:** brief 7e (window 0033h's two faults) on 7c's code, brief 7d reverted, on brief 0's
+> static skeleton. Then the shortened path (answer 16), for the raster only: 4a (with 1b's bars), 4b (with the
 > fly-through's switches), 8 (one batch of readings), the window (9), 10. Plan 0035's brief 5a runs before them.
 > **Paths:** the names below are the tree's as read on 2026-11-26 (main `69d5ce97`) with Plan 0125's renames
 > (`LodSettings`, `GpuWorldConfig`, `MirrorWindow`). `dev` re-reads them at each brief's start and the tree wins. Plan
@@ -302,42 +302,12 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
 - **7c, built** (`1a90be9a` to `311970a1`; what stands, the same log section): the rest writes 0 tiles; the read
   is **filtered** (`term_filtered`: bilinear over four map cells in the layer a lighting pixel spans, each tap on
   the hit's own skin or wall branch). Bar 5: the far share is 1.63 to 6.13 times `heldlit`'s moving, 52 at rest.
-- **7d, the read point is still under the jitter** (the log's "Brief 7d re-read", with `file:line`). At rest the
-  term's bytes are constant and the point they are read at is not: the far normal and key are read at the jittered
-  hit, whose position, face and footprint change each frame; the normal feeds the sky term and two filters with no
-  history. A reading of the code, not measured.
-  - **R, no code** (7c's binary and rig, run1 High at rest, one batch): `term`, `heldlit` three times, `held`, `lit`,
-    `cls`, and `term` under `--upscaler off`. A table; one sentence names the carrier (the normal or the visibility)
-    and whether the unjittered arm changes any far pixel.
-  - **A, the centre ray:** a far record's term (the normal in `far_field.wgsl`, the key and the handoff in
-    `temporal.wgsl` and `hit.wgsl`) is read where the pixel's unjittered ray (`pixel_ray_offset(px, 0)`) meets the
-    record's plane; the jittered hit where that ray is parallel to the plane or the point is behind the eye. The
-    record's position, `t` and face stay the jittered hit's.
-  - **B, the footprint along the ground:** the layer's footprint is `light_px_voxels(dist) / max(|dc.z|, 0.125)`,
-    `dc` the centre ray (the 0.125 a guess).
-  - **C, only where bar 3 is missed after B:** at a still view a far record's sky term joins the direct part under
-    rule D's weight, and the filter and the composite add none for it; in motion as today.
-  - The rest cell and run1's pan are read after each step. No setting, no texture, no hook kept.
-- **Files touched (7d):** `shaders/far_field.wgsl`, `sun_term.wgsl`, `key_horizon.wgsl`, `hit.wgsl`,
-  `temporal.wgsl`; `atrous.wgsl` and `composite.wgsl` (step C only); `tests/gpu_far_field.rs`. The tree wins.
-- **Done when (7d):**
-  1. R's table and sentence are in the log before step A's commit. No expected figure.
-  2. `the_term_read_is_the_blend_of_its_cells` (exact, lavapipe, `gpu_far_field`, about 25 s as read): as 7c wrote
-     it, the CPU's blend taken at the centre ray's point with step B's layer, within 2/255; and each of those pixels'
-     key slot and normal code is bit-equal across the 16 jittered frames, at least 100 of them strictly between 0.1
-     and 0.9. On 7c's tip the count of pixels not bit-equal is read once and logged (the control), and is over 0.
-  3. **The rest bar** (noisy, a ratio in one batch; RTX 3080 Laptop, exclusive lock): run1 High at rest, the far
-     changed share is at most 1.25 times the same batch's `heldlit` (0.080 to 0.082 %, three runs, 2026-12-09).
-     Missed after step C: `cls` at rest, and a stop for the architect.
-  4. 7b's bars 3 and 4, `a_records_landing_at_the_far_is_one_fade`, brief 11i's gated bars 13 and 14 and
-     `every_settings_row_changes_the_image_or_is_listed_inert` pass; a golden or hash a step moves is named with its
-     difference and re-blessed on lavapipe (11c's rule); `gpu_far_field`, `gpu_sun`, `gpu_outdoor_golden` and the
-     `sole` run pass.
-  5. **Readings, no line and no stop** (7c's batch order): the four motion cells' far, band and near share beside
-     `heldlit` three times; the hit and temporal scopes at rest as a ratio to 7c's tip, interleaved. One sentence:
-     whether the far share is within 1.25 times `heldlit`'s moving. The tables go to the owner's window either way.
+- **7d, built, missed and reverted** (`bc3aa9f8` to `b4619786`; the text as written is in the log's "Moved from the
+  plan, 2026-12-09 (7d closed)"). R stands: with no jitter the far rest share is 0.002 %, so the jitter alone moves
+  a far pixel at rest, and the far normal carries most of it. A and B are reverted, C was never committed.
 - **7e, window 0033h's two faults** (owner's window 0033h, orchestrator, 2026-12-09; the log's "Brief 7e re-read",
-  with `file:line`; causes read in the code, not measured). After 7d, on its binary. Readings first, no code:
+  with `file:line`; causes read in the code, not measured). After 7d's revert, on 7c's code (7d's A and B reverted, C
+  never committed; the 7d row in the Amendments). Readings first, no code:
   - **R1, the dots** (the pose of `0033h-2-white-dots-hud.png`: `--eye 1058.6,-604.4,135.1` with the still's
     heading, High, noon, ruins seed 1, `--far-draw on`, settled, at rest and on a 30 m/s glide): the count of
     **dots** on 7c's binary, then 7d's, and under `held`, `lit` and `heldlit`. A dot is a far display pixel (past
@@ -370,7 +340,12 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
   4. **Near against far** (noisy, a ratio in one batch): per band, walls and skin, `d95` is at most the larger of
      4/255 and a quarter of the near's own spread, and the mean difference within 4/255; neither line is tighter
      than the largest near-against-near `d95`. The 4 is this plan's changed threshold, the quarter a guess.
-  5. 7d's bars 2 to 4 pass, a moved golden named and re-blessed. Bar 2 or 4 missed: the tables, and one stop.
+  5. 7c's exact test, 7b's bars 3 and 4 and the tests 7d's bar 4 named pass, a moved golden named and re-blessed.
+     One missed: the tables, and one stop.
+  6. Bar 6's rest cell and run1's pan re-read after the last fix, beside 7c's (a reading, no stop): the far normal
+     carried most of the rest share (7d's R), so a wall-normal fix may move it. Still over 1.25 at rest: an
+     architect brief on the display side at a still view (the composite's upsample and the a-trous normal weights,
+     7d's class "none", 53 %).
 - **The bar Phase 10 writes** (noisy: a ratio in one batch): on run1's pan and run2r's walk the far changed share
   is at most 1.25 times the same batch's `heldlit` (spread 0.004 points, 2026-12-09), with 7e's bars 2 and 4. Bars 1
   and 2 of Phase 11 stand.
@@ -729,6 +704,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-09 | architect, taken on the recommendation, orchestrator, 2026-12-09 | 7 (brief 7d, new; 7c cut to what stands) | Bar 6 missed again (1.63 to 6.13 times `heldlit` moving) and the far changes at rest with the term's bytes constant (4.30 against 0.082 %). Read in the code: the term is read at the jittered hit. Brief 7d: a split at rest, then the read at the pixel's centre ray, the layer by the footprint along the ground, and the sky term under rule D at rest if the rest bar is still missed; a rest bar of 1.25 times `heldlit`; rule C stands. No bar loosened. |
 | 2026-12-09 | owner, 2026-12-09: the shortened path | 1, 4, 8, 9, 10; Budgets | Brief 1b folds into 4a and 8a into 4b, less the strip re-read and the per-level exit line; 8b and 8c are one batch at the tip (brief 8), less the longer reach, Rich's fourth level and the forest tables; Phase 9 is one window whose unpicked arms the owner may drop; Phase 10 gains the rest cell at 1.25 times `heldlit`; no Phase 7 brief follows 7d. Each cut item's home and the text as written: the log's "The shortened path". |
 | 2026-12-09 | owner's window 0033h, orchestrator, 2026-12-09; architect | 7 (brief 7e, new; 7b cut to a pointer), 9, 10 | Answer 17: `look.far_footprint` leaves in Phase 10 with both arms. Brief 7e after 7d: the dots read per pixel on 7c's and 7d's binaries and classed, the same band read near and far under two `r_full`, a fix by outcome, a dot bar of 0 and a near-against-far bar; a fix that needs new stored data stops. No bar loosened. |
+| 2026-12-09 | orchestrator, taken on the recommendation, 2026-12-09 | 7 (7d closed, 7e) | 7d missed rest after A, B and C and read worse than 7c on every cell (rest 4.47 against 4.30 %; motion 1.79 to 6.72 times `heldlit`); A broke 7b's bar 3. A and B are reverted, C is dropped, and the exact test's centre-ray form goes with A. Kept: R's split (no jitter 0.002 %: the jitter alone moves a far pixel at rest; the normal carries most). 7e runs on 7c's code and re-reads the rest and pan cells after its fixes; a display-side brief follows only if rest still misses. No bar loosened. |
 
 ## Implementation log
 
