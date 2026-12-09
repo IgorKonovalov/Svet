@@ -291,6 +291,11 @@ centre), partial coverage in the far voxel data, a cached or rasterised stand-in
 **A plan reads first:** a blind pair at the canopy start, defaults against the upscaler off, the
 same clip with the key light off. **Pick up:** with Plan 0033's render half. Long forms in the
 archive.
+Window 0033k (2026-12-09): from the far field's level 1 (about 90 m) the crowns are smooth
+plastic domes against the near's leafy voxels, trunks pink (owner: "trees does not look right";
+the rest of the image "close to ideal"). Stills `owner-stills/plan-0033/0033k-trees-*.png`. The
+prefiltering entry's item 3 (leaf coverage a mip cell, hashed in world space, the cell's mean
+normal) is the fix; the first tree work after Plan 0033.
 
 ### A second of settling after a turn: FSR 2's history (owner, 2026-11-26)
 
