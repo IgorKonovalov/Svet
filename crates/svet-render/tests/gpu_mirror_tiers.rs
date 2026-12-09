@@ -814,3 +814,68 @@ fn the_level_tables_follow_the_focus() {
     assert_eq!(readings[1].moves, [1, 0, 0]);
     assert!(readings[1].quads[0] > 0);
 }
+
+/// Plan 0033 Phase 9's stutter: clip chunks the stream generates before the far field is set
+/// (the start-up's near residency) keep their stream workers' meshes. The streamer generates
+/// level 1 around the origin with `ChunkWork` as its hook, the mirror takes the events with no
+/// far state, then `set_far` places the level: every `Cells` clip chunk it uploads is meshed on
+/// a worker, none on the render thread.
+#[test]
+fn clip_chunks_streamed_before_the_far_field_keep_their_worker_meshes() {
+    use svet_world::lod::{ClipResidency, MipRule, PlaneBoxSource};
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let table = mixed_table();
+    let (_, mut res) = World::new(&table).into_writer();
+    let world = Arc::clone(res.world());
+    let source = PlaneBoxSource::new(1)
+        .with_box([100, -30, 0], [300, 60, 77], 2)
+        .with_box([-500, 200, -40], [-260, 420, 90], 1);
+    let r_clip = 3;
+    let mut s = Streamer::new(
+        Arc::new(source),
+        StreamConfig {
+            residency: Residency {
+                r_full: 1,
+                r_lod: 1,
+                hysteresis: 1,
+                clip: Some(ClipResidency {
+                    levels: 1,
+                    r_clip,
+                    hysteresis: 1,
+                    rule: MipRule::Half,
+                }),
+            },
+            workers: 4,
+            persist: PersistConfig::default(),
+        },
+    );
+    s.set_prep(Some(Arc::new(svet_render::bake::ChunkWork::new(&table))));
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        GpuWorldConfig {
+            clip_window: r_clip + 1,
+            clip_records: 256,
+            clip_quads: 1 << 18,
+            ..small(MirrorWindow::Follow { side: 5 })
+        },
+    );
+    let focus = VoxelCoord([0, 0, 20]);
+    s.update(&[focus]);
+    let ev = s.wait_idle(&mut res);
+    assert!(
+        !ev.clip_prepared.is_empty(),
+        "the workers meshed no clip chunk"
+    );
+    gpu.apply_events(&ev);
+    gpu.set_focus(focus);
+    gpu.sync_now(&world, &device, &queue).expect("fits");
+    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+    gpu.sync_now(&world, &device, &queue).expect("fits");
+    let st = svet_render::debug::far_stats(&gpu).expect("the far field is set");
+    assert_eq!(st.pending, 0);
+    assert!(st.cells[0] > 0, "{st:?}");
+    assert_eq!(st.worker_meshes, u64::from(st.cells[0]), "{st:?}");
+}

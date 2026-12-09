@@ -474,6 +474,9 @@ pub struct GpuWorld {
     feed: feed::FeedReader,
     /// The far field set by [`GpuWorld::set_far`].
     far: Option<FarState>,
+    /// The stream workers' clip chunk meshes taken while no far state exists (before
+    /// [`GpuWorld::set_far`], or after it dropped the far field), handed to the next one.
+    clip_meshes: far::ClipMeshes,
     /// The clip levels' column tiles ([`GpuWorld::level_columns`]).
     level_columns: wgpu::Texture,
     /// The clip levels' prefiltered store and its two mips over level 3
@@ -559,6 +562,7 @@ impl GpuWorld {
             images: Images::default(),
             feed: Default::default(),
             far: None,
+            clip_meshes: Default::default(),
             level_columns: columns::level_texture(device, 0),
             level_store: columns::level_store_textures(device, 0),
             sun: std::sync::Mutex::new(sun_term::SunTerms::new(

@@ -272,6 +272,26 @@ pub const NAMES: &[Name] = &[
         "the far field's level windows moved, clip chunks uploaded and their quads written",
     ),
     scope(
+        "mirror sync: far scroll",
+        WorldSync,
+        "the far field's level windows moved to the focus and the entering clip chunks queued",
+    ),
+    scope(
+        "mirror sync: far upload",
+        WorldSync,
+        "the queued clip chunks uploaded, ring first, under the sync's byte budget",
+    ),
+    scope(
+        "mirror sync: far mesh beside",
+        WorldSync,
+        "a uniform solid clip chunk meshed against its neighbours on the render thread",
+    ),
+    scope(
+        "mirror sync: far remesh",
+        WorldSync,
+        "the uniform solid clip chunks whose neighbours came or went meshed again",
+    ),
+    scope(
         "mirror sync: belt copies",
         WorldSync,
         "staged bricks, records and tables copied through the staging belt",

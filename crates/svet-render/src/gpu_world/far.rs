@@ -25,7 +25,8 @@
 //! clip chunk is meshed alone (its neighbours as air: the faces at its sides are drawn, hidden
 //! by the neighbour where it is solid) on the stream worker that generated it
 //! ([`ClipMeshPrep`], `StreamEvents::clip_prepared`), or here when no mesh came with it (a
-//! world generated in place, an overlay patch). A uniform solid clip chunk is meshed here
+//! world generated in place, an overlay patch). The mirror holds the workers' meshes from its
+//! start, so the clip chunks streamed before [`GpuWorld::set_far`] keep theirs. A uniform solid clip chunk is meshed here
 //! against its neighbours as resident, and again when one of them comes or goes.
 
 use super::columns::{self, SHEET_CELLS};
@@ -209,7 +210,7 @@ pub(crate) struct FarState {
     held: HashMap<ClipCoord, Held>,
     pending: HashSet<ClipCoord>,
     remesh: HashSet<ClipCoord>,
-    prepared: HashMap<ClipCoord, std::sync::Arc<ClipMesh>>,
+    prepared: ClipMeshes,
     /// Per level, per clip chunk column: the sheets of its clip chunks by chunk height.
     sheets: [ColumnSheets; 3],
     dirty_columns: HashSet<(u8, [i32; 2])>,
@@ -254,6 +255,9 @@ pub struct FarStats {
     /// Bytes of the quad pool and the chunk entries, reserved.
     pub mesh_bytes: u64,
 }
+
+/// The workers' meshes of the clip chunks the world holds, by clip chunk, until uploaded.
+pub(crate) type ClipMeshes = HashMap<ClipCoord, std::sync::Arc<ClipMesh>>;
 
 /// A `Cells` clip chunk's quads meshed alone ([`ClipMeshPrep`]).
 pub(crate) struct ClipMesh {
@@ -429,7 +433,7 @@ impl GpuWorld {
             held: HashMap::new(),
             pending: HashSet::new(),
             remesh: HashSet::new(),
-            prepared: HashMap::new(),
+            prepared: std::mem::take(&mut self.clip_meshes),
             sheets: Default::default(),
             dirty_columns: HashSet::new(),
             table,
@@ -438,11 +442,13 @@ impl GpuWorld {
         });
     }
 
-    /// Frees every record and slot `far` held.
+    /// Frees every record and slot `far` held; its meshes not yet uploaded stay for the next
+    /// far state.
     fn drop_far(&mut self, far: FarState) {
         for h in far.held.values() {
             self.free_clip_record(h.entry);
         }
+        self.clip_meshes = far.prepared;
     }
 
     /// Frees the record a clip chunk's table entry names, if any.
@@ -457,6 +463,7 @@ impl GpuWorld {
     /// the loaded and patched clip chunks queued, the evicted ones freed.
     pub(super) fn take_clip_events(&mut self, events: &StreamEvents) {
         let Some(mut far) = self.far.take() else {
+            self.hold_clip_meshes(events);
             return;
         };
         for (at, p) in &events.clip_prepared {
@@ -478,6 +485,23 @@ impl GpuWorld {
             self.free_clip(&mut far, at);
         }
         self.far = Some(far);
+    }
+
+    /// Holds the workers' meshes while no far state exists: the clip chunks the stream loads
+    /// before [`GpuWorld::set_far`] (the start-up's residency) are uploaded with them, not
+    /// meshed on the render thread. Nothing is held when the mirror reserves no far field.
+    fn hold_clip_meshes(&mut self, events: &StreamEvents) {
+        if self.cfg.clip_window == 0 {
+            return;
+        }
+        for (at, p) in &events.clip_prepared {
+            if let Ok(m) = p.0.clone().downcast::<ClipMesh>() {
+                self.clip_meshes.insert(*at, m);
+            }
+        }
+        for at in events.clip_patched.iter().chain(&events.clip_evicted) {
+            self.clip_meshes.remove(at);
+        }
     }
 
     /// Frees clip chunk `at`'s record, quads and sheet and writes its entry absent.
@@ -531,6 +555,7 @@ impl GpuWorld {
 
     /// Moves each level's window to the focus's clip chunk of that level.
     fn scroll(&mut self, far: &mut FarState, world: &World) {
+        profiling::scope!("mirror sync: far scroll");
         let w = clip_edge(&self.cfg);
         let focus = self.window.focus.0;
         let mut coords: Option<Vec<ClipCoord>> = None;
@@ -590,6 +615,7 @@ impl GpuWorld {
         if far.pending.is_empty() {
             return;
         }
+        profiling::scope!("mirror sync: far upload");
         let f = self.window.focus.0.map(|c| f64::from(c) * 64.0 + 32.0);
         let key = |at: &ClipCoord| {
             let span = at.span() as f64;
@@ -659,7 +685,10 @@ impl GpuWorld {
                 }
                 None => mesh_alone(world, &chunk),
             },
-            ClipChunk::Uniform(_) => mesh_beside(world, at, &chunk),
+            ClipChunk::Uniform(_) => {
+                profiling::scope!("mirror sync: far mesh beside");
+                mesh_beside(world, at, &chunk)
+            }
         };
         let slot = slot_of(at, w);
         let draws = !quads.is_empty();
@@ -730,6 +759,7 @@ impl GpuWorld {
         if far.remesh.is_empty() {
             return;
         }
+        profiling::scope!("mirror sync: far remesh");
         let w = clip_edge(&self.cfg);
         let mut list: Vec<ClipCoord> = far.remesh.drain().collect();
         list.sort_unstable();
