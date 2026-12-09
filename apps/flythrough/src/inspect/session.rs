@@ -3,9 +3,11 @@
 
 use super::tree::{entry_row, field};
 use super::verbs::{act, entry_at, flip, set, step};
-use crate::hud::Modes;
 use crate::hud::menu::{Activated, RunView, entries};
+use crate::hud::pages::{self, Page};
+use crate::hud::{HudStats, Modes};
 use crate::toggles::{Act, press};
+use svet_render::hud::HudColor;
 
 /// The protocol's version: `hello` checks it, and a change of a verb or a field bumps it.
 pub const VERSION: u32 = 1;
@@ -25,7 +27,7 @@ pub const REPLIES: &[&str] = &[
 pub const STREAMS: &[&str] = &["glance", "notices"];
 
 /// The pages `rows` answers.
-pub const PAGES: &[&str] = &["notice"];
+pub const PAGES: &[&str] = &["place", "perf", "light", "memory", "notice"];
 
 /// What a session reads and changes: the modes, the run's flags beside them, the menu's
 /// activations as the run takes them, and the notice the window shows.
@@ -38,6 +40,9 @@ pub trait Host {
     fn notice(&self) -> Option<&str>;
     /// Shows `text` in the window's notice row from now, as a change the session made.
     fn show(&mut self, text: String);
+    /// Writes `page`'s rows as the window draws them into `text`, one per line, and their
+    /// colours into `colors`, both cleared first.
+    fn page(&mut self, page: Page, text: &mut String, colors: &mut Vec<HudColor>);
 }
 
 /// The frame's figures a `glance` line carries, in ms: the frame's wall time, the render
@@ -77,6 +82,9 @@ pub struct Session {
     notices: bool,
     /// The last notice seen and when it was set (the run's clock, ms).
     seen: Option<(String, f64)>,
+    /// Reused buffers: a page's rows and their colours.
+    text: String,
+    colors: Vec<HudColor>,
 }
 
 pub(super) fn err(at: usize, why: impl std::fmt::Display) -> String {
@@ -109,7 +117,7 @@ impl Session {
             "set" => out.push(set(arg(1), arg(2), host)),
             "act" => out.push(act(arg(1), host)),
             "watch" | "unwatch" => out.push(self.watch(fields[0] == "watch", arg(1))),
-            "rows" => rows(arg(1), host, out),
+            "rows" => self.rows(arg(1), host, out),
             "" => out.push(err(1, format!("empty line; verbs: {}", VERBS.join(", ")))),
             verb => out.push(err(
                 1,
@@ -145,6 +153,41 @@ impl Session {
         }
     }
 
+    /// `rows PAGE`: the page's rows as the window draws them, `row PAGE N COLOUR TEXT` from
+    /// `N` 1, then `end`.
+    fn rows(&mut self, page: Option<&str>, host: &mut dyn Host, out: &mut Vec<String>) {
+        match page {
+            Some("notice") => {
+                if let Some(n) = host.notice() {
+                    out.push(format!("row\tnotice\t1\twhite\t{}", field(n)));
+                }
+                out.push("end".to_owned());
+            }
+            Some(p) => match Page::of_name(p) {
+                Some(page) => {
+                    host.page(page, &mut self.text, &mut self.colors);
+                    for (n, (line, &c)) in self.text.lines().zip(&self.colors).enumerate() {
+                        out.push(format!(
+                            "row\t{p}\t{}\t{}\t{}",
+                            n + 1,
+                            color_name(c),
+                            field(line)
+                        ));
+                    }
+                    out.push("end".to_owned());
+                }
+                None => out.push(err(
+                    2,
+                    format!("no page \"{p}\"; pages: {}", PAGES.join(", ")),
+                )),
+            },
+            None => out.push(err(
+                2,
+                format!("rows needs a page; pages: {}", PAGES.join(", ")),
+            )),
+        }
+    }
+
     fn watch(&mut self, on: bool, stream: Option<&str>) -> String {
         let verb = if on { "watch" } else { "unwatch" };
         match stream {
@@ -172,8 +215,9 @@ fn hello(version: Option<&str>) -> String {
     let speaks = format!("this fly-through speaks {VERSION}");
     match version.map(str::parse::<u32>) {
         Some(Ok(VERSION)) => format!(
-            "ok\tsvet-inspect\t{VERSION}\tflythrough\t{}",
-            env!("CARGO_PKG_VERSION")
+            "ok\tsvet-inspect\t{VERSION}\tflythrough\t{}\t{}",
+            env!("CARGO_PKG_VERSION"),
+            PAGES.join(",")
         ),
         Some(Ok(n)) => err(2, format!("protocol {n}; {speaks}")),
         Some(Err(_)) => err(
@@ -184,24 +228,13 @@ fn hello(version: Option<&str>) -> String {
     }
 }
 
-/// `rows PAGE`: the page's rows as the window draws them, `row PAGE N COLOUR TEXT`, then
-/// `end`.
-fn rows(page: Option<&str>, host: &dyn Host, out: &mut Vec<String>) {
-    match page {
-        Some("notice") => {
-            if let Some(n) = host.notice() {
-                out.push(format!("row\tnotice\t1\twhite\t{}", field(n)));
-            }
-            out.push("end".to_owned());
-        }
-        Some(p) => out.push(err(
-            2,
-            format!("no page \"{p}\"; pages: {}", PAGES.join(", ")),
-        )),
-        None => out.push(err(
-            2,
-            format!("rows needs a page; pages: {}", PAGES.join(", ")),
-        )),
+/// The name a row's colour goes by on the line.
+fn color_name(c: HudColor) -> &'static str {
+    match c {
+        HudColor::White => "white",
+        HudColor::Yellow => "yellow",
+        HudColor::Red => "red",
+        HudColor::Gray => "gray",
     }
 }
 
@@ -215,6 +248,8 @@ pub struct Sink {
     pub notice: Option<String>,
     /// The run's clock the flips read, ms.
     pub now_ms: f64,
+    /// The stats the pages are written from: [`HudStats::fixed`] to start.
+    pub stats: HudStats,
 }
 
 impl Sink {
@@ -225,6 +260,7 @@ impl Sink {
             acts: Vec::new(),
             notice: None,
             now_ms: 0.0,
+            stats: HudStats::fixed(),
         }
     }
 }
@@ -259,5 +295,9 @@ impl Host for Sink {
 
     fn show(&mut self, text: String) {
         self.notice = Some(text);
+    }
+
+    fn page(&mut self, page: Page, text: &mut String, colors: &mut Vec<HudColor>) {
+        pages::write(page, &self.stats, None, text, colors);
     }
 }

@@ -23,8 +23,10 @@ use crate::cli::flags::Parsing;
 use crate::cli::table::{Flag, Section};
 use crate::hud::Modes;
 use crate::hud::menu::{Activated, RunView};
+use crate::hud::pages::Page;
 use crate::run::Run;
 use std::net::SocketAddr;
+use svet_render::hud::HudColor;
 
 /// The port `--inspect` opens with no address.
 pub const DEFAULT_PORT: u16 = 8586;
@@ -175,5 +177,21 @@ impl Host for Run {
     /// The notice row from now, unprinted: the menu's own line already printed the change.
     fn show(&mut self, text: String) {
         self.notice = Some((text, crate::app::ms_since(self.start)));
+    }
+
+    /// The page from the HUD's values: refreshed first while the stats overlay is hidden (a
+    /// shown one refreshed them this frame); the `perf` page is the profiler's while that
+    /// page shows, as in the window.
+    fn page(&mut self, page: Page, text: &mut String, colors: &mut Vec<HudColor>) {
+        if !self.hud.visible {
+            let g = self
+                .gfx
+                .as_ref()
+                .map(|g| crate::setup::GfxSample::of(g, None));
+            self.refresh_hud_stats(g);
+        }
+        let h = &self.hud;
+        let profiler = (h.frozen.is_some() || h.profiler_page).then_some(&h.page);
+        crate::hud::pages::write(page, &h.stats, profiler, text, colors);
     }
 }

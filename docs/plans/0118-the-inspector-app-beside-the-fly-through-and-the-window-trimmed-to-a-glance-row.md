@@ -702,8 +702,8 @@ stays a capacity figure), and the Data shapes' `rows	memory` line reads as below
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the walking skeleton | dev | done; readings in [logs/0118.md](logs/0118.md) | c7dddb9a |
-| 2: the menu's pages as panels | dev | done | committed with this row |
-| 3: the readings pages, the log, the place | dev | not started | |
+| 2: the menu's pages as panels | dev | done | 03dc8253 |
+| 3: the readings pages, the log, the place | dev | done | committed with this row |
 | 4: the window's default | dev | not started | |
 | 5: the tester's stance | dev | not started | |
 | 6: the owner's window | human | not started | |
@@ -742,6 +742,21 @@ each. Empty is fine.)_
   a run, crate-private) and `.github/workflows/ci.yml`'s `profiler` test line takes
   `test(/^inspect::tests::/)` beside `binary(profiler)`; an action that sets its own notice
   keeps it over the label. Commit: Phase 2's.
+- Phase 3: `hello`'s answer gains a sixth field, the pages `rows` answers
+  (`place,perf,light,memory,notice`), so the inspector asks pages it does not name. Commit:
+  Phase 3's.
+- Phase 3: `HudStats` gains `profile` (the render profile's name), a `place` row after the
+  eye's row, so the place row carries the profile; with a profile set it is in the whole dump
+  too (`hud:` on stdout gains `profile NAME`). The last edit and the pad rows sit on `place`,
+  the GPU passes' row on `perf`, the store and size rows on `light`. Commit: Phase 3's.
+- Phase 3: `rows PAGE` refreshes the HUD's values first while the stats overlay is hidden
+  (`Run::refresh_hud_stats`, the window size left out of the size row then). The allocation
+  done-when writes `rows perf` through the page writer into the session's kind of reused
+  buffers inside the counted frames; the reply lines' own strings are outside it. Commit:
+  Phase 3's.
+- Phase 3: the sparkline (`ui/glance.rs`, `the_sparkline_holds_240_frames`) is not built, per
+  the 2026-12-01 amendment; `the_readings_keep_each_pages_last_answer` tests the readings
+  model instead. Commit: Phase 3's.
 - Drift: Plan 0073 is approved, not built: no field table joins `tree` (Phase 2's "when it has
   merged" clause stays open).
 - Phase 1, by hand on the RTX (the inspector's window shows live glance numbers, a click on

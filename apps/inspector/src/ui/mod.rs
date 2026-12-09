@@ -1,17 +1,29 @@
-//! The window: the connection's state and the glance figures at the top, a side bar of the
-//! tree's groups with a search box, and the open group's panel (or, while the search holds a
-//! word, every group's matches). Everything it names comes from the lines.
+//! The window: the connection's state, the glance figures and the tabs at the top; the
+//! settings tab's side bar of the tree's groups with a search box and the open group's panel
+//! (or, while the search holds a word, every group's matches); the readings tab's pages; the
+//! log tab's notices. The title bar carries the first page's rows (the eye's place). Everything
+//! it names comes from the lines.
 
+pub mod log;
+pub mod readings;
 pub mod search;
 pub mod settings;
 
-use crate::client::{Client, GlanceRow, Line, VERSION};
+use crate::client::{Client, GlanceRow, Line, VERSION, hello_pages};
 use crate::tree::Tree;
 use std::time::Duration;
 
 /// How often the window asks for the whole tree again, so keys pressed in the fly-through's
 /// window show here.
 pub const TREE_EVERY: Duration = Duration::from_secs(1);
+
+/// The window's tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Settings,
+    Readings,
+    Log,
+}
 
 /// The window's state.
 pub struct App {
@@ -26,6 +38,13 @@ pub struct App {
     /// The group the side bar picked; the first while none is.
     group: Option<String>,
     search: String,
+    tab: Tab,
+    /// The pages `hello` named; `rows` asks each with the tree.
+    pages: Vec<String>,
+    readings: readings::Readings,
+    log: log::Log,
+    /// The title last set, so the viewport is told only of a change.
+    title: String,
 }
 
 impl App {
@@ -41,6 +60,11 @@ impl App {
             last_err: None,
             group: None,
             search: String::new(),
+            tab: Tab::Settings,
+            pages: Vec::new(),
+            readings: readings::Readings::default(),
+            log: log::Log::default(),
+            title: String::new(),
         };
         app.connect(ctx);
         app
@@ -79,27 +103,55 @@ impl App {
             match &line {
                 Line::Glance(g) => self.glance = Some(*g),
                 Line::Err { field, why } => self.last_err = Some(format!("field {field}: {why}")),
-                Line::Notice(_) => changed = true,
+                Line::Notice(text) => {
+                    self.log.push(now_s, text);
+                    changed = true;
+                }
+                Line::Ok(f) if self.pages.is_empty() => self.pages = hello_pages(f),
                 Line::Closed => closed = true,
                 _ => {}
             }
             self.tree.take(&line);
+            self.readings.take(&line);
         }
         if closed {
             self.status = format!("{} closed", self.url);
             self.client = None;
             return;
         }
-        // A notice means a value moved in the run: the tree is asked again at once.
+        // A notice means a value moved in the run: the tree and the pages are asked again
+        // at once.
         if changed
             || self
                 .asked
                 .is_none_or(|t| now_s - t >= TREE_EVERY.as_secs_f64())
         {
             self.asked = Some(now_s);
-            if c.send(&["tree"]).is_err() {
+            let mut sent = c.send(&["tree"]);
+            for p in &self.pages {
+                sent = sent.and_then(|()| c.send(&["rows", p]));
+            }
+            if sent.is_err() {
                 self.client = None;
             }
+        }
+    }
+
+    /// The title: the first page's rows on one line, after the address.
+    fn title(&self) -> String {
+        let place = self
+            .pages
+            .first()
+            .map(|p| self.readings.page(p))
+            .unwrap_or_default()
+            .iter()
+            .map(|r| r.text.as_str())
+            .collect::<Vec<_>>()
+            .join("; ");
+        if place.is_empty() {
+            format!("inspector {}", self.url)
+        } else {
+            format!("inspector {}: {place}", self.url)
         }
     }
 
@@ -125,6 +177,15 @@ impl App {
         if let Some(e) = &self.last_err {
             ui.colored_label(egui::Color32::YELLOW, e);
         }
+        ui.horizontal(|ui| {
+            for (tab, name) in [
+                (Tab::Settings, "Settings"),
+                (Tab::Readings, "Readings"),
+                (Tab::Log, "Log"),
+            ] {
+                ui.selectable_value(&mut self.tab, tab, name);
+            }
+        });
     }
 
     fn side(&mut self, ui: &mut egui::Ui) {
@@ -179,9 +240,25 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let now_s = ui.input(|i| i.time);
         self.read(now_s);
+        let title = self.title();
+        if title != self.title {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
         egui::Panel::top("glance").show(ui, |ui| self.header(ui));
-        egui::Panel::left("groups").show(ui, |ui| self.side(ui));
-        egui::CentralPanel::default().show(ui, |ui| self.panels(ui));
+        match self.tab {
+            Tab::Settings => {
+                egui::Panel::left("groups").show(ui, |ui| self.side(ui));
+                egui::CentralPanel::default().show(ui, |ui| self.panels(ui));
+            }
+            Tab::Readings => {
+                egui::CentralPanel::default().show(ui, |ui| readings::draw(ui, &self.readings));
+            }
+            Tab::Log => {
+                egui::CentralPanel::default().show(ui, |ui| log::draw(ui, &self.log));
+            }
+        }
         // The tree's refresh and the glance arrive as lines, which wake the window; this keeps
         // the once-a-second `tree` asked while nothing else arrives.
         ui.ctx().request_repaint_after(TREE_EVERY);

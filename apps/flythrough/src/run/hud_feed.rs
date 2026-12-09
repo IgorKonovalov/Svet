@@ -671,6 +671,7 @@ impl Run {
         s.cutaway = self.modes.look.cutaway.then_some(self.modes.cutaway.name());
         s.chunk = voxel_of(pos).chunk().0;
         s.mode = mode;
+        s.profile.clone_from(&self.modes.profile);
         s.format_us = h.format_us;
         self.modes
             .fill_exposure_row(s.exposure.get_or_insert_with(Default::default));

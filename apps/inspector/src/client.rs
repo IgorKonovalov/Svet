@@ -46,6 +46,30 @@ pub struct GlanceRow {
     pub fps: Option<f32>,
 }
 
+/// One `row` line of a `rows` answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowLine {
+    pub page: String,
+    /// The row's place on its page, from 1.
+    pub n: u32,
+    /// The colour's name: `white`, `yellow`, `red` or `gray`.
+    pub color: String,
+    pub text: String,
+}
+
+/// The pages a `hello` answer names (its sixth field), in its order; none for a line that is
+/// not one.
+pub fn hello_pages(fields: &[String]) -> Vec<String> {
+    match fields {
+        [proto, _, _, _, pages, ..] if proto == "svet-inspect" => pages
+            .split(',')
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// A line the fly-through sent, parsed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Line {
@@ -65,6 +89,8 @@ pub enum Line {
     Glance(GlanceRow),
     /// `notice TEXT`: the run's window named a change.
     Notice(String),
+    /// `row PAGE N COLOUR TEXT`.
+    Row(RowLine),
     /// The end of a multi-line answer.
     End,
     /// The connection closed.
@@ -127,6 +153,15 @@ pub fn parse(line: &str) -> Line {
             _ => other(),
         },
         "notice" if f.len() == 2 => Line::Notice(f[1].to_owned()),
+        "row" if f.len() == 5 => match f[2].parse() {
+            Ok(n) => Line::Row(RowLine {
+                page: f[1].to_owned(),
+                n,
+                color: f[3].to_owned(),
+                text: f[4].to_owned(),
+            }),
+            Err(_) => other(),
+        },
         "end" => Line::End,
         _ => other(),
     }

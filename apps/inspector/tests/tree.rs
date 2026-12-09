@@ -2,7 +2,7 @@
 //! tree's order, each entry drawn by its kind, a number bounded by its range, an unavailable
 //! entry disabled with its reason, and the search across groups. CPU only, no window.
 
-use inspector::client::{EntryRow, Kind};
+use inspector::client::{EntryRow, Kind, Line};
 use inspector::ui::settings::{Widget, panels};
 
 fn row(group: &str, label: &str, kind: Kind, words: &str, range: &str, needs: &str) -> EntryRow {
@@ -97,4 +97,47 @@ fn the_tree_becomes_panels_by_group() {
     // Every word must match: `lamp on` leaves both (`on` in their words), `lamp off` none.
     assert_eq!(panels(&tree, "lamp on").len(), 2);
     assert!(panels(&tree, "lamp off").is_empty());
+}
+
+/// Plan 0118 Phase 3: the readings keep each page's last whole answer, rows in order with
+/// their colours, and `hello` names the pages to ask; the fixture's page names are made up,
+/// the inspector reads them from the lines.
+#[test]
+fn the_readings_keep_each_pages_last_answer() {
+    use inspector::client::{hello_pages, parse};
+    use inspector::ui::readings::Readings;
+    let hello = parse("ok\tsvet-inspect\t1\tflythrough\t0.0.0\tone,two");
+    let Line::Ok(f) = &hello else {
+        panic!("{hello:?}")
+    };
+    assert_eq!(hello_pages(f), ["one", "two"]);
+    assert!(hello_pages(&["lamp".to_owned(), "lamp on".to_owned()]).is_empty());
+    let mut r = Readings::default();
+    for l in [
+        "row\tone\t1\twhite\tfirst",
+        "row\tone\t2\tyellow\tsecond",
+        "end",
+        "row\ttwo\t1\tred\tthird",
+        "end",
+    ] {
+        r.take(&parse(l));
+    }
+    let one: Vec<(&str, &str)> = r
+        .page("one")
+        .iter()
+        .map(|x| (x.color.as_str(), x.text.as_str()))
+        .collect();
+    assert_eq!(one, [("white", "first"), ("yellow", "second")]);
+    assert_eq!(r.page("two")[0].text, "third");
+    for l in ["row\tone\t1\tred\tanew", "end"] {
+        r.take(&parse(l));
+    }
+    assert_eq!(r.page("one").len(), 1);
+    assert_eq!(r.page("one")[0].text, "anew");
+    assert_eq!(
+        r.page("two").len(),
+        1,
+        "an answer for one page leaves the other's"
+    );
+    assert!(r.page("three").is_empty());
 }

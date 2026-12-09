@@ -120,7 +120,11 @@ glow backend, so it shares no `wgpu` with the engine, talking to a run started w
 run's `tree` gives it, a panel per menu group in a side bar (a switch as a checkbox, a cycle as
 a button showing its words, a number as `-`, a slider within its range and `+`, an action as a
 button, an unavailable entry greyed with its reason on hover) and a search box with the menu
-palette's rule (every word a case-insensitive substring of the label, the words or the group).
+palette's rule (every word a case-insensitive substring of the label, the words or the group). A
+`Readings` tab draws every page `hello` names as `rows` gives it (monospace, in the overlay's
+colours), a `Log` tab every notice with the time it came, and the title bar the first page's
+rows (the eye's chunk and place, the profile). The tree and the pages are asked once a second
+and at each notice.
 
 ```sh
 cargo run -p flythrough -- --inspector          # the run and the window, 127.0.0.1:8586
@@ -133,7 +137,7 @@ reply's first field is its verb, and an error names the 1-based field it is at
 
 | Line | Answer |
 |------|--------|
-| `hello\t1` | `ok\tsvet-inspect\t1\tflythrough\tVERSION`, or `err\t2` naming the version the run speaks |
+| `hello\t1` | `ok\tsvet-inspect\t1\tflythrough\tVERSION\tPAGES` (the pages `rows` answers, comma-separated), or `err\t2` naming the version the run speaks |
 | `tree` | `entry\tGROUP\tLABEL\tKIND\tWORDS\tKEYS\tRANGE\tNEEDS` per menu entry (`KIND` is `flip`, `number` or `action`; `-` for an empty field), then `end` |
 | `get\tLABEL` | `value\tLABEL\tWORDS` |
 | `flip\tLABEL` | the menu's `Enter` on a switch or a cycle: `ok\tLABEL\tWORDS` with the new words |
@@ -142,7 +146,7 @@ reply's first field is its verb, and an error names the 1-based field it is at
 | `act\tLABEL` | the menu's `Enter` on an action: `ok\tLABEL` (and its words, for an action with a mode) |
 | `watch\tglance` / `unwatch\tglance` | `ok\twatch\tglance`, then each frame `glance\tFRAME\tMAIN\tBAKE\tGPU\tFPS` in ms (`-` for a figure the frame did not have) |
 | `watch\tnotices` / `unwatch\tnotices` | `ok\twatch\tnotices`, then `notice\tTEXT` each time the window's notice row changes |
-| `rows\tnotice` | the window's notice row as `row\tnotice\t1\tCOLOUR\tTEXT`, then `end` |
+| `rows\tPAGE` | the page's rows as the window draws them, `row\tPAGE\tN\tCOLOUR\tTEXT` from `N` 1 (`white`, `yellow`, `red`, `gray`), then `end`: `place`, `perf`, `light` and `memory` (the stats rows split, bytes in MB; `perf` is the profiler's two rows while its page shows), and `notice` (the notice row) |
 
 An agent drives the same port with `nc`:
 

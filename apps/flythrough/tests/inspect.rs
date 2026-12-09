@@ -7,6 +7,9 @@
 
 use flythrough::hud::menu::{Entry, EntryKind, entries, start_state};
 use flythrough::inspect::{Glance, Server, Session, Sink};
+
+/// The pages `hello` names.
+const PAGES: &str = "place,perf,light,memory,notice";
 use flythrough::toggles::press;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
@@ -125,7 +128,9 @@ fn a_flip_is_the_menus_enter() {
     let version = env!("CARGO_PKG_VERSION");
     assert_eq!(
         ask(&mut s, &mut host, "hello\t1"),
-        [format!("ok\tsvet-inspect\t1\tflythrough\t{version}")]
+        [format!(
+            "ok\tsvet-inspect\t1\tflythrough\t{version}\t{PAGES}"
+        )]
     );
     assert_eq!(
         ask(&mut s, &mut host, "hello\t9"),
@@ -208,7 +213,7 @@ fn a_scripted_client_over_tcp() {
     replies.extend(got);
     assert_eq!(
         replies[0],
-        format!("ok\tsvet-inspect\t1\tflythrough\t{version}")
+        format!("ok\tsvet-inspect\t1\tflythrough\t{version}\t{PAGES}")
     );
     assert!(replies[1].starts_with("entry\t"), "{}", replies[1]);
     assert_eq!(replies[expected - 3], "end");
@@ -271,7 +276,7 @@ fn a_scripted_client_over_tcp() {
     }
     assert_eq!(
         reader.join().expect("reads"),
-        format!("ok\tsvet-inspect\t1\tflythrough\t{version}")
+        format!("ok\tsvet-inspect\t1\tflythrough\t{version}\t{PAGES}")
     );
 }
 
@@ -445,4 +450,165 @@ fn notices_stream_each_change_once() {
     s.frame(None, Some(("lamp on", 20.0)), &mut out);
     s.frame(None, None, &mut out);
     assert_eq!(out, ["notice\tlamp on", "notice\tlamp on"]);
+}
+
+/// Stats with every row on: each optional row set, two modes rows.
+fn every_row() -> flythrough::hud::HudStats {
+    use flythrough::hud::*;
+    HudStats {
+        over: Some(Default::default()),
+        allocs: Some(Default::default()),
+        pace: Some("fifo"),
+        lighting: Some(LightingRow {
+            passes: vec![("light", 1.25), ("fsr2 accumulate", 0.5)],
+            store: Some(Default::default()),
+            sizes: Some(FrameSizes {
+                upscaling: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        exposure: Some(Default::default()),
+        sky: Some(Default::default()),
+        aliasing: Some("aliasing taa".to_owned()),
+        queue: Some("in view: 0 waiting".to_owned()),
+        modes: "source level\nlighting lamp off".to_owned(),
+        cutaway: Some("slab"),
+        steps: Some(Default::default()),
+        cracks: Some(Default::default()),
+        pressure: Some(Pressure {
+            pressure: 0.5,
+            budget_bytes: 3_221_225_472,
+            ..Default::default()
+        }),
+        pad: Some(Default::default()),
+        profile: "profile: floor".to_owned(),
+        ..HudStats::fixed()
+    }
+}
+
+/// The `row` lines `rows PAGE` would send for `text` and `colors`.
+fn row_lines(page: &str, text: &str, colors: &[svet_render::hud::HudColor]) -> Vec<String> {
+    use svet_render::hud::HudColor;
+    let name = |c: &HudColor| match c {
+        HudColor::White => "white",
+        HudColor::Yellow => "yellow",
+        HudColor::Red => "red",
+        HudColor::Gray => "gray",
+    };
+    text.lines()
+        .zip(colors)
+        .enumerate()
+        .map(|(n, (l, c))| format!("row\t{page}\t{}\t{}\t{l}", n + 1, name(c)))
+        .collect()
+}
+
+/// Plan 0118 Phase 3: `rows memory` is the rows `pages::write(Page::Memory)` hands the
+/// overlay, text and colour, with the bytes in MB; an unknown page names the pages.
+#[test]
+fn rows_of_a_page_equal_the_overlays() {
+    use flythrough::hud::pages::{self, Page};
+    let mut host = sink();
+    host.stats = every_row();
+    host.stats.mirror_bytes = 3_221_014_080;
+    host.stats.upload_ms = 2.0;
+    let mut s = Session::default();
+    for page in Page::ALL {
+        let (mut text, mut colors) = (String::new(), Vec::new());
+        pages::write(page, &host.stats, None, &mut text, &mut colors);
+        assert!(!colors.is_empty(), "{page:?}");
+        let mut want = row_lines(page.name(), &text, &colors);
+        want.push("end".to_owned());
+        assert_eq!(
+            ask(&mut s, &mut host, &format!("rows\t{}", page.name())),
+            want
+        );
+    }
+    let memory = ask(&mut s, &mut host, "rows\tmemory");
+    assert!(
+        memory
+            .iter()
+            .any(|l| l.ends_with("\tmirror 3072 MB live, gpu pool 245760 live / 16384 free slots")),
+        "{memory:?}"
+    );
+    assert!(
+        memory
+            .iter()
+            .any(|l| l.contains("\tyellow\tupload 1 MB, 3 chunks, 2.000 ms")),
+        "{memory:?}"
+    );
+    assert_eq!(
+        ask(&mut s, &mut host, "rows\tnowhere"),
+        ["err\t2\tno page \"nowhere\"; pages: place, perf, light, memory, notice"]
+    );
+}
+
+/// Plan 0118 Phase 3: every row the stats HUD writes is on exactly one page, read from the
+/// writers: the pages' rows, in order, are the whole set's rows of that home; the modes rows
+/// are on none; the whole dump keeps every row, its bytes in B; the profiler's page's two rows
+/// stand in `perf` alone.
+#[test]
+fn the_pages_hold_every_stats_row_once() {
+    use flythrough::hud::pages::{self, Home, Page};
+    use flythrough::hud::profiler_page;
+    let stats = every_row();
+    let (mut all, mut colors, mut homes) = (String::new(), Vec::new(), Vec::new());
+    stats.write_homes(&mut all, &mut colors, &mut homes);
+    let all: Vec<&str> = all.lines().collect();
+    assert_eq!(all.len(), homes.len());
+    assert_eq!(all.len(), colors.len());
+    let mut dump = (String::new(), Vec::new());
+    stats.write_rows(&mut dump.0, &mut dump.1);
+    assert_eq!(
+        dump.0.lines().count(),
+        all.len(),
+        "the dump keeps every row"
+    );
+    assert!(dump.0.contains(" B live"), "{}", dump.0);
+    let mut seen = vec![0usize; all.len()];
+    for page in Page::ALL {
+        let (mut text, mut c) = (String::new(), Vec::new());
+        stats.write_page(page, &mut text, &mut c);
+        let want: Vec<&str> = all
+            .iter()
+            .zip(&homes)
+            .filter(|(_, h)| **h == Home::Page(page))
+            .map(|(l, _)| *l)
+            .collect();
+        assert!(!want.is_empty(), "{page:?} holds a row");
+        assert_eq!(text.lines().collect::<Vec<_>>(), want, "{page:?}");
+        for (i, h) in homes.iter().enumerate() {
+            if *h == Home::Page(page) {
+                seen[i] += 1;
+            }
+        }
+    }
+    for (i, h) in homes.iter().enumerate() {
+        let on = usize::from(*h != Home::Modes);
+        assert_eq!(seen[i], on, "{:?} {}", h, all[i]);
+    }
+    let modes: Vec<&str> = stats.modes.lines().collect();
+    let in_modes: Vec<&str> = all
+        .iter()
+        .zip(&homes)
+        .filter(|(_, h)| **h == Home::Modes)
+        .map(|(l, _)| *l)
+        .collect();
+    assert_eq!(in_modes, modes);
+    let profiler = profiler_page::Page::default();
+    let (mut want, mut want_c) = (String::new(), Vec::new());
+    profiler.write(&mut want, &mut want_c);
+    assert_eq!(want.lines().count(), 2);
+    for page in Page::ALL {
+        let (mut text, mut c) = (String::new(), Vec::new());
+        pages::write(page, &stats, Some(&profiler), &mut text, &mut c);
+        let holds = want.lines().all(|l| text.lines().any(|t| t == l));
+        assert_eq!(holds, page == Page::Perf, "{page:?}: {text}");
+        if page == Page::Perf {
+            assert_eq!(
+                (text.as_str(), c.as_slice()),
+                (want.as_str(), want_c.as_slice())
+            );
+        }
+    }
 }
