@@ -90,6 +90,16 @@ pub const NAMES: &[Name] = &[
         "the renderer records the frame's passes into the encoder",
     ),
     scope(
+        "far sun term",
+        Frame,
+        "the sun term's due tiles taken from the stale set, their pass recorded and stamped",
+    ),
+    scope(
+        "far sun term: drain",
+        Frame,
+        "the loader's far stage runs the sun term's pass until no tile is due",
+    ),
+    scope(
         "frame submit",
         Frame,
         "the frame's command buffer handed to the GPU queue",

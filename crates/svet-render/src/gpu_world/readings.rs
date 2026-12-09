@@ -54,6 +54,19 @@ pub fn column_map_bytes(gpu: &GpuWorld) -> u64 {
     gpu.columns.bytes()
 }
 
+/// The sun term's textures (ADR-0112): the near map's and the clip levels' (three layers),
+/// `r32uint`, readable by copy (their bits are `far_sun.wgsl`'s).
+pub fn sun_term_textures(gpu: &GpuWorld) -> [&wgpu::Texture; 2] {
+    [gpu.near_term(), gpu.level_terms()]
+}
+
+/// The sun term's books (ADR-0112): the computed tiles marked stale, the resident tiles never
+/// computed, and the books' CPU bytes.
+pub fn sun_term_books(gpu: &GpuWorld) -> [usize; 3] {
+    let s = gpu.sun_terms();
+    [s.stale().len(), s.uncomputed(), s.bytes()]
+}
+
 /// The column map's sheets held for chunks outside the window: 0 once a sync has moved
 /// the window, because the move drops every leaving chunk with its sheet. The bake's
 /// shadow reads a column's lowest top as a delta of the noted chunks on that invariant.

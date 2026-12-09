@@ -248,7 +248,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var pos = vec4<f32>(0.0, 0.0, 0.0, BIG);
     var info = vec4<u32>(0u);
     if (h.found) {
-        let n = surface_normal(params.views[view_of(gid.xy)], o, d, h);
+        let v = params.views[view_of(gid.xy)];
+        let n = window_term_normal(v, o, d, h, surface_normal(v, o, d, h));
         let flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT);
         pos = vec4<f32>(o + d * h.t, h.t);
         info = vec4<u32>(octa16_encode(n), h.material, flags);
@@ -351,4 +352,30 @@ fn field_resume(@builtin(global_invocation_id) gid: vec3<u32>) {
     let v = vec3<i32>(r) + params.window_min * 64;
     far_begin();
     field_pixel(px, true, bitcast<f32>(e.y), v, i32(e.w >> 16u) - 1);
+}
+
+// A window hit's shading normal under the sun term (ADR-0112), in face mode: where the far
+// normal's weight `w` is over 0 and the hit lies within one map cell under its column's top with
+// a computed cell (`sun_term_at` from the near map), the cell's normal by `w` in place of the
+// gradient's; and over the handoff's band (`term_handoff`) toward level 1's (`term_normal_at`).
+// Elsewhere `n`, the walk's (`surface_normal`).
+fn window_term_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit, n: vec3<f32>) -> vec3<f32> {
+    if (h.axis < 0 || normal_mode() != NORMAL_FACE) {
+        return n;
+    }
+    let nf = face_normal(d, h);
+    let p = o + d * h.t;
+    var out = n;
+    let w = far_normal_weight(v, h.t);
+    if (w > 0.0 && (params.lighting2 & LIGHTING2_HOOK_FAR_WINDOW_UP) == 0u) {
+        let t = sun_term_at(term_column(p, nf, 0u), 0u);
+        if (t.found && t.top - p.z <= f32(COLUMN_CELL) * t.cell) {
+            out = select(normalize(mix(nf, t.n, w)), t.n, w >= 1.0);
+        }
+    }
+    let b = term_handoff(h.t);
+    if (b > 0.0) {
+        out = normalize(mix(out, term_normal_at(p, nf, 1u), b));
+    }
+    return out;
 }

@@ -225,6 +225,27 @@ impl FarField {
     /// Writes the far uniform for `world` and the raster uniform for view `v` of a target
     /// `size` pixels.
     pub(crate) fn write(&self, queue: &wgpu::Queue, world: &GpuWorld, v: &View, size: [u32; 2]) {
+        queue.write_buffer(
+            &self.uniform,
+            0,
+            bytemuck::bytes_of(&self.uniform_for(world)),
+        );
+        if self.on {
+            queue.write_buffer(
+                &self.raster_uniform,
+                0,
+                bytemuck::bytes_of(&raster_uniform(
+                    v,
+                    size,
+                    raster_switch(self.switch_t, self.seam[0]),
+                )),
+            );
+        }
+    }
+
+    /// The far uniform for `world`: its levels and windows while the far field is drawn, no
+    /// level otherwise, and the switch distances.
+    pub(crate) fn uniform_for(&self, world: &GpuWorld) -> FarUniform {
         let mut u = FarUniform {
             switch_t: self.switch_t,
             ..FarUniform::default()
@@ -239,18 +260,14 @@ impl FarField {
                 u.min[k] = [m[0], m[1], m[2], 0];
             }
         }
-        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
-        if self.on {
-            queue.write_buffer(
-                &self.raster_uniform,
-                0,
-                bytemuck::bytes_of(&raster_uniform(
-                    v,
-                    size,
-                    raster_switch(self.switch_t, self.seam[0]),
-                )),
-            );
-        }
+        u
+    }
+
+    /// The far uniform's levels and the far limit's bits, as [`FarField::uniform_for`] writes
+    /// them: what the sun term's walks read of the far field.
+    pub(crate) fn sun_reads(&self, world: &GpuWorld) -> (u32, u32) {
+        let u = self.uniform_for(world);
+        (u.levels, u.switch_t[3].to_bits())
     }
 
     /// The dissolve's words for `Params::far_seam`: level 1's start, the band and the ramp,

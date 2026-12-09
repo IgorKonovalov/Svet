@@ -1,6 +1,6 @@
-// The far field in the hit pass (ADR-0028, ADR-0095): the raster record's read, the clip levels'
-// cells the clip normal reads, and the dissolve at level 1's start. Composed after walk.wgsl
-// into the hit pass alone: no other walk takes the far field.
+// The far field in the hit pass (ADR-0028, ADR-0095): the raster record's read, its shading
+// normal from the sun term (sun_term.wgsl), and the dissolve at level 1's start. Composed after
+// walk.wgsl and sun_term.wgsl into the hit pass alone: no other walk takes the far field.
 //
 // The far uniform (group 0, binding 20) and `clip_min` are common.wgsl's.
 // Group 1 (the hit pass's outputs):
@@ -26,78 +26,10 @@ const FAR_FOUND_BIT: u32 = 0x80000000u;
 // The hit flags' level bits (hitrec.wgsl's HIT_LEVEL_SHIFT reads them).
 const FAR_LEVEL_SHIFT: u32 = 7u;
 
-// The level `clip_lookup` reads its cells at.
-var<private> clip_k: u32 = 1u;
-
 struct FarHit {
     hit: Hit,
     level: u32,
 };
-
-// The cell found at voxel `v` on level `clip_k`, as `lookup_walk` answers on the
-// near map: an empty cell's edge (`air` clear for an absent clip chunk), or a solid cell, a
-// uniform one's material in `material` and a Full brick's record entry in `full`. A solid
-// cell's `through` is its edge.
-fn clip_lookup(v: vec3<i32>) -> Cell {
-    let k = clip_k;
-    let span = 64 << k;
-    let chunk = floor_div(v, span);
-    let w = far.window;
-    let rel = chunk - clip_min(k);
-    if (any(rel < vec3<i32>(0)) || any(rel >= vec3<i32>(w))) {
-        return Cell(span, 0u, ABSENT, 0u, 0, false);
-    }
-    if (!walk.in_chunk || any(chunk != walk.chunk)) {
-        walk.in_chunk = true;
-        walk.chunk = chunk;
-        walk.in_brick = false;
-        walk.bits_word = ABSENT;
-        let wr = ((chunk % w) + w) % w;
-        if (COUNT_STEPS) {
-            loads += 1u;
-        }
-        let e = chunk_table[far.table_base + (k - 1u) * u32(w * w * w) + u32(wr.x + w * (wr.y + w * wr.z))];
-        walk.entry = e;
-        walk.level = 0u;
-        walk.first = 0u;
-        walk.base = (e & RECORD_MASK) * RECORD_WORDS;
-    }
-    let e = walk.entry;
-    if (e == ABSENT) {
-        return Cell(span, 0u, ABSENT, 0u, 0, false);
-    }
-    if ((e & CLIP_UNIFORM_BIT) != 0u) {
-        return Cell(0, e & MATERIAL_MASK, ABSENT, 0u, span, false);
-    }
-    if ((e & EMPTY_BIT) != 0u) {
-        return Cell(span, 0u, ABSENT, 0u, 0, true);
-    }
-    let cell = 1 << k;
-    let c = (v - chunk * span) >> vec3<u32>(k);
-    let b = c / 8;
-    if (!group_occupied(b)) {
-        return Cell(16 * cell, 0u, ABSENT, 0u, 0, true);
-    }
-    if (!walk.in_brick || any(b != walk.brick)) {
-        walk.in_brick = true;
-        walk.brick = b;
-        walk.brick_entry = record_word(walk.base + ENTRY_WORD + u32(b.x + 8 * (b.y + 8 * b.z)));
-    }
-    let entry = walk.brick_entry;
-    if (entry == 0u || (entry & (FULL_BIT | TRANSLUCENT_BIT)) == TRANSLUCENT_BIT) {
-        return Cell(8 * cell, 0u, ABSENT, 0u, 0, true);
-    }
-    if ((entry & FULL_BIT) == 0u) {
-        return Cell(0, entry & MATERIAL_MASK, ABSENT, 0u, 8 * cell, false);
-    }
-    let l = vec3<u32>(c - b * 8);
-    let i = l.x + 8u * (l.y + 8u * l.z);
-    let size = mask_skip(entry & UNIT_MASK, l, i);
-    if (size != 0) {
-        return Cell(size * cell, 0u, ABSENT, 0u, 0, true);
-    }
-    return Cell(0, 0u, entry, i, cell, false);
-}
 
 // Whether the far field draws this frame.
 fn far_on() -> bool {
@@ -155,7 +87,8 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     var h = f.hit;
     var n = face_normal(d, h);
     if ((params.lighting2 & LIGHTING2_HOOK_FAR_FACE) == 0u) {
-        n = clip_normal(h, f.level, n);
+        // The cell's sun term normal (ADR-0112) at the terrain's skin, the face's below it.
+        n = term_normal_at(o + d * h.t, n, f.level);
     }
     // The reading hooks (LightHooks): the face's normal and the cell's material held fixed.
     if ((params.lighting2 & LIGHTING2_HOOK_FAR_NORMAL_UP) != 0u) {
@@ -170,30 +103,6 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     out.info = vec4<u32>(octa16_encode(n), h.material, flags);
     out.found = true;
     return out;
-}
-
-// A clip hit's shading normal: the occupancy gradient over the 3 x 3 x 3 cells of level `k`
-// around hit `h`'s cell (walk.wgsl's `gradient27_normal` one level up), `nf` where it vanishes.
-// A clip cell spans at most a pixel or two (the switch distances place it so), so its face
-// flips under the jitter between the top and side of one cell where the gradient over its
-// neighbours does not; the near walk's far normal weighs the same gradient in at a voxel of
-// that size (`far_normal_weight` 1).
-fn clip_normal(h: Hit, k: u32, nf: vec3<f32>) -> vec3<f32> {
-    clip_k = k;
-    reset_walk();
-    let cell = 1 << k;
-    var g = vec3<f32>(0.0);
-    for (var z = -1; z <= 1; z++) {
-        for (var y = -1; y <= 1; y++) {
-            for (var x = -1; x <= 1; x++) {
-                let o = vec3<i32>(x, y, z);
-                if (any(o != vec3<i32>(0)) && clip_lookup(h.voxel + o * cell).size == 0) {
-                    g += vec3<f32>(o);
-                }
-            }
-        }
-    }
-    return normal_from_gradient(g, nf);
 }
 
 // The raster pass's hit at pixel `px` for the ray `o + d t`: the face's plane read back and

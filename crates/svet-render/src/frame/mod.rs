@@ -26,6 +26,8 @@ mod compose;
 mod dispatch;
 mod encode;
 pub(crate) mod far_field;
+pub(crate) mod far_sun;
+pub use self::far_sun::SunTermRun;
 mod light_store;
 mod lights;
 mod marcher;
@@ -118,6 +120,8 @@ pub struct Frame {
     threads: crate::ThreadPlan,
     /// The far field's uniform and raster pass ([`Frame::set_far_field`]).
     far: far_field::FarField,
+    /// The sun term's pass (ADR-0112, [`Frame::drain_sun_terms`]).
+    far_sun: far_sun::FarSun,
 }
 
 impl Frame {
@@ -197,6 +201,7 @@ impl Frame {
             sky: SkyState::new(device),
             mark_colors: crate::entities::MARK_COLORS,
             far: far_field::FarField::new(device),
+            far_sun: far_sun::FarSun::new(device),
         }
     }
 

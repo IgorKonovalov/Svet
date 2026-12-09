@@ -1440,7 +1440,7 @@ fn sun_from_x(el: f32) -> [f32; 3] {
 
 /// `rig`'s frame under the sun `el` degrees up from +x (no moon), the lamp off, manual
 /// exposure, the far normal's default band (so a face of a voxel under 6 pixels takes the far
-/// estimate), its history dropped.
+/// estimate), its history dropped and its sun term computed.
 fn set_sun(rig: &mut FarRig, el: f32) {
     use svet_render::settings::LookSettings;
     use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
@@ -1466,6 +1466,9 @@ fn set_sun(rig: &mut FarRig, el: f32) {
         )
     }));
     rig.frame.reset_history();
+    // The sun term run to empty, as the loader's far stage runs it (ADR-0112).
+    let run = rig.frame.drain_sun_terms(&rig.gpu, EYE);
+    println!("sun {el}: sun term drained {run:?}");
 }
 
 /// The key slot's value (`pair.wgsl`'s `key_slot_decode`): a mean in 0..1, a record as

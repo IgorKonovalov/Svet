@@ -1,7 +1,7 @@
 //! The far field in the mirror (ADR-0028, ADR-0095): the pool of quads the raster pass draws,
-//! and the clip levels' static tables, records and slots the clip normal reads around a hit
-//! (`far_field.wgsl`'s `clip_lookup`). Both are placed once around a focus from the clip chunks
-//! the world holds; nothing scrolls, streams or patches.
+//! the clip levels' static tables, records and slots, and their column tiles with the sun term
+//! beside them (ADR-0112). All are placed once around a focus from the clip chunks the world
+//! holds; nothing scrolls, streams or patches.
 //!
 //! The chunk table holds, past the near window's entries, one window of `W^3` entries a level,
 //! `W = 2 clip_window + 1` clip chunks on an edge around the focus's clip chunk of that level,
@@ -65,7 +65,8 @@ pub struct FarUpload {
     pub table_bytes: u64,
     /// Per level: clip chunk columns whose column tile holds an opaque top.
     pub column_tiles: [u32; 3],
-    /// Bytes of the levels' column tiles, their mips with them ([`GpuWorld::level_columns`]).
+    /// Bytes of the levels' column tiles, their mips with them ([`GpuWorld::level_columns`]),
+    /// and of their sun term ([`GpuWorld::level_terms`]).
     pub column_bytes: u64,
     /// Quads per level (the raster draw).
     pub quads: [u64; 3],
@@ -248,9 +249,11 @@ impl GpuWorld {
         let mut min = [[0; 3]; 3];
         let mut st = SyncStats::default();
         self.level_columns = columns::level_texture(&self.device, w as u32);
+        self.level_terms = columns::level_term_texture(&self.device, w as u32);
         for k in 1..=levels.min(svet_world::lod::CLIP_LEVELS) {
             let li = usize::from(k) - 1;
             min[li] = self.clip_window_min(focus, k);
+            self.sun_terms().place(k, [min[li][0], min[li][1]]);
             let mut table = vec![ABSENT; cube];
             // Per clip chunk column (x, y) of the window, its tile: the largest top over its
             // clip chunks' sheets.
@@ -305,12 +308,20 @@ impl GpuWorld {
                         [x, y],
                         texels,
                     );
+                    self.sun_terms().written(
+                        super::sun_term::SunTile {
+                            layer: k,
+                            col: [x, y],
+                        },
+                        texels,
+                    );
                 }
             }
             out.column_tiles[li] = tiles.len() as u32;
         }
         out.column_bytes =
-            columns::mip_bytes(self.level_columns.width(), self.level_columns.height()) * 3;
+            columns::mip_bytes(self.level_columns.width(), self.level_columns.height()) * 3
+                + columns::texture_bytes(&self.level_terms);
         for k in 0..BIN_COUNT {
             self.flush_stage(k, enc, &mut st);
         }

@@ -224,6 +224,13 @@ struct FarField {
 // COLUMN_MIPS mips of maxima.
 @group(0) @binding(21) var level_columns: texture_2d_array<i32>;
 
+// The sun term (ADR-0112, `GpuWorld::level_terms` and `GpuWorld::near_term`): per map cell of
+// the clip levels' column tiles (level k's in layer k - 1) and of the near column map, as they
+// are addressed, the key light's term (sun_term.wgsl reads it, far_sun.wgsl writes it).
+@group(0) @binding(22) var level_terms: texture_2d_array<u32>;
+
+@group(0) @binding(23) var near_term: texture_2d<u32>;
+
 // Level `k`'s window minimum in its own clip chunks.
 fn clip_min(k: u32) -> vec3<i32> {
     switch k {

@@ -41,6 +41,7 @@ pub(crate) const HITREC_WGSL: &str = include_str!("../shaders/hitrec.wgsl");
 pub(crate) const FIELD_WALK_WGSL: &str = include_str!("../shaders/field_walk.wgsl");
 pub(crate) const HIT_WGSL: &str = include_str!("../shaders/hit.wgsl");
 pub(crate) const FAR_FIELD_WGSL: &str = include_str!("../shaders/far_field.wgsl");
+pub(crate) const SUN_TERM_WGSL: &str = include_str!("../shaders/sun_term.wgsl");
 pub(crate) const EMISSIVE_WGSL: &str = include_str!("../shaders/emissive.wgsl");
 pub(crate) const EDITS_WGSL: &str = include_str!("../shaders/edits.wgsl");
 pub(crate) const ENTITY_WGSL: &str = include_str!("../shaders/entity.wgsl");
@@ -55,6 +56,7 @@ pub(crate) const HIT_MODULES: &[&str] = &[
     HITREC_WGSL,
     ENTITY_WGSL,
     FIELD_WALK_WGSL,
+    SUN_TERM_WGSL,
     FAR_FIELD_WGSL,
     HIT_WGSL,
 ];
@@ -304,6 +306,7 @@ pub fn shader_sources() -> Vec<ShaderSource> {
     }
     out.push(s("bake", crate::bake::bake_source(), "bake_round"));
     out.push(s("field", crate::field::field_source(), "field_main"));
+    out.push(s("far sun", super::far_sun::far_sun_source(), "far_sun"));
     out.push(s(
         "exposure",
         crate::exposure::exposure_source(),

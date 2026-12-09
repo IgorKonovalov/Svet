@@ -250,8 +250,9 @@ impl Run {
         self.far_switch = switch;
     }
 
-    /// Places the far field around the spawn from `meshing` (meshed to its end) and turns it
-    /// on; prints its row, or sets the session's failure.
+    /// Places the far field around the spawn from `meshing` (meshed to its end), turns it on
+    /// and runs the sun term's refresh to empty; prints its rows, or sets the session's
+    /// failure.
     pub(crate) fn place_far(&mut self, gpu: &Gpu, gfx: &mut Gfx, meshing: FarMeshing) {
         self.far_placed = true;
         self.far_applied = true;
@@ -266,6 +267,13 @@ impl Run {
         let switch = self.live_switch(gfx.frame.internal_size()[1]);
         self.far_switch = switch;
         gfx.frame.set_far_field(true, switch);
+        // The sun term (ADR-0112) run to empty, so the first frame reads every tile.
+        let p = self.fly.camera.position;
+        let sun = gfx.frame.drain_sun_terms(&gfx.mirror, [p.x, p.y, p.z]);
+        println!(
+            "far sun term: drained {} tiles, {} walks",
+            sun.tiles, sun.walks
+        );
         match up {
             Ok(up) => println!(
                 "far field: on, switch {switch:?}, radii {:?}, reach {} voxels, {up:?}, frame bytes {}",

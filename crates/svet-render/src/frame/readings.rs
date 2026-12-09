@@ -49,6 +49,16 @@ pub fn read_store_pool(frame: &Frame) -> Vec<u32> {
     bytemuck::pod_collect_to_vec(&bytes)
 }
 
+/// The sun term's pass in the last encoded frame (ADR-0112): the tiles it wrote and their
+/// walks.
+pub fn sun_term_run(frame: &Frame) -> super::SunTermRun {
+    *frame
+        .far_sun
+        .last
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Sets the far field's dissolve widths, voxels: the band before level 1's start where its
 /// cells turn in by their hash, and the ramp past it where a far record's light goes from the
 /// store's to the far estimate's (0 and 0: the hard switch; the default `[128, 128]`). For the

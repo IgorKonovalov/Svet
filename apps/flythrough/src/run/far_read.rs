@@ -171,6 +171,9 @@ pub(crate) struct FarReading {
     pub(super) seam: super::far_seam::Seam,
     /// The motion reading's sums.
     motion: super::far_motion::Motion,
+    /// The sun term's pass over the run (ADR-0112): frames it ran, tiles written, the most
+    /// tiles a frame.
+    sun: [u64; 3],
     done: bool,
 }
 
@@ -238,6 +241,21 @@ impl Run {
             return;
         };
         let last = self.args.frames.map_or(u32::MAX, |n| n.saturating_sub(1));
+        let sun = svet_render::debug::sun_term_run(&gfx.frame);
+        let s = &mut self.far_reading.sun;
+        s[0] += u64::from(sun.tiles > 0);
+        s[1] += u64::from(sun.tiles);
+        s[2] = s[2].max(u64::from(sun.tiles));
+        if frame == last {
+            println!(
+                "far read sun: the pass ran {} of {} frames, {} tiles ({} walks), at most {} a frame",
+                s[0],
+                frame + 1,
+                s[1],
+                s[1] * 1024,
+                s[2]
+            );
+        }
         if let FarRead::Seam(from, widths) = read {
             self.seam_step(gpu, [from, frame, last], widths);
             return;

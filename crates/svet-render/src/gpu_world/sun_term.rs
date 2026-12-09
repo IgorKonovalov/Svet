@@ -21,13 +21,6 @@
 //!
 //! A slot whose window scrolled it onto another column is never computed. With the key light at
 //! or below the horizon nothing is marked or queued; writes wait for the sun.
-#![cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "the sun term's pass (Plan 0033 brief 7b) wires the stale set in a later unit"
-    )
-)]
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -219,6 +212,7 @@ impl SunTerms {
     }
 
     /// The lowest top held, the strips' floor; `None` before a tile held a top.
+    #[cfg(test)]
     pub(crate) fn lowest_held(&self) -> Option<i32> {
         (self.lowest != COLUMN_NONE).then_some(self.lowest)
     }
@@ -251,6 +245,18 @@ impl SunTerms {
                         .entry(s)
                         .or_insert_with(|| key_turned(s, key.dir, 0.0, step))
                 {
+                    l.set_stale(i, true);
+                }
+            }
+        }
+    }
+
+    /// Stales every computed tile: what the walks read changed whole (the far field drawn or
+    /// not, the far limit).
+    pub(crate) fn invalidate(&mut self) {
+        for l in &mut self.layers {
+            for i in 0..l.stamps.len() {
+                if l.stamps[i] != 0 {
                     l.set_stale(i, true);
                 }
             }

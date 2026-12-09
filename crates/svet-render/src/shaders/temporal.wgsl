@@ -86,15 +86,17 @@
 // pair's g (`key_mean`): over the direct part's history age capped at `key_history`, reset
 // where the direct part's history resets (no accepted taps, an edit box, a fresh pixel) and on
 // the sky-change bit, but not on a change of the list of lights; no clamp (the term is
-// bounded); at a far record (level over 0) the horizon over the column tiles from its own
-// position (`far_key_visibility`), no ray and no history, its slot tagged as the horizon's.
-// It joins the direct part at the direct part's blend weight. A near source's value (the cast
-// ray's sample and the near cover, from the light pass; the record and the horizon here) is
-// times the clip levels' horizon past the window (`key_levels_visibility`). Under
+// bounded); at a far record (level over 0) its cell's sun term (ADR-0112,
+// `term_key_visibility`), no ray and no history, its slot tagged as the horizon's.
+// It joins the direct part at the direct part's blend weight. A traced source's value (the cast
+// ray's sample and the near cover, from the light pass; the record here) is times the clip
+// levels' horizon past the window (`key_levels_visibility`); the horizon, its near map cell's
+// term, holds the levels already. Over the handoff's band before level 1's start
+// (`term_handoff`) a window hit's visibility mixes toward level 1's cell term. Under
 // LIGHTING_KEY_BAKED (ADR-0079) a cube face's far estimate is the store's fresh baked key
 // visibility (`store_key_visibility`: bilinear over the 2 x 2 cells, mixed over the shading
 // normal's directions as the smoothed sky term; never under LIGHTING_KEY_COLUMN), else the
-// column map's horizon toward the sun (`column_key_visibility`). Where the light pass cast no
+// column map's horizon toward the sun (`key_horizon_at`). Where the light pass cast no
 // key ray (the sample's b KEY_FROM_STORE: the far normal's weight `w` at 1, or at least one
 // half under LIGHTING_KEY_STEP) the visibility is that estimate with no screen history, a
 // switch of its source riding one fade (`key_far_fade`, the pair's g tagged by the source);
@@ -1103,10 +1105,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 let f = key_cover_far(rec.p, lift_n, near);
                 k_far = f.x;
                 far_src = u32(f.y);
-                // The near cover's answer carries the levels' horizon already.
-                if (near < 0.0) {
-                    k_far *= key_levels_visibility(rec.p, lift_n);
-                }
+                // The near cover's answer and the term carry the levels' horizon already.
             } else {
                 k_far *= key_levels_visibility(rec.p, lift_n);
             }
@@ -1140,14 +1139,21 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             k = f.x;
             pair.y = f.y;
         } else if (rec.level > 0u) {
-            // A far record: the horizon over the column tiles from its own position, no
-            // history; lit under the reading hook LightHooks::far_lit.
+            // A far record: its cell's sun term, no history; lit under the reading hook
+            // LightHooks::far_lit.
             let ray = pixel_ray(full_px(gid.xy));
-            k = far_key_visibility(rec.p, shadow_normal_of(rec, ray.d), rec.level);
+            k = term_key_visibility(rec.p, shadow_normal_of(rec, ray.d), rec.level);
             if ((params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u) {
                 k = 1.0;
             }
             pair.y = key_slot_encode(k, KEY_SRC_HORIZON);
+        }
+        let handoff = select(0.0, term_handoff(rec.t), rec.level == 0u && !on_entity);
+        if (handoff > 0.0) {
+            // The handoff: toward level 1's cell term by distance, so at its start both sides
+            // hold one value.
+            let ray = pixel_ray(full_px(gid.xy));
+            k = mix(k, term_key_visibility(rec.p, shadow_normal_of(rec, ray.d), 1u), handoff);
         }
         if (ramp.key.y > 0.0) {
             k = mix(ramp.key.x, k, wr);

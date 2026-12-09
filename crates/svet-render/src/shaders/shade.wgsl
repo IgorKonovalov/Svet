@@ -286,8 +286,8 @@ fn shade_px(gid: vec3<u32>) {
             let key_falls = any(key_light_at(rec.p, n) > vec3<f32>(0.0))
                 && (params.lighting & LIGHTING_HOOK_KEY_OFF) == 0u;
             if (rec.level > 0u && !reads_store(rec)) {
-                // A far record casts no key ray: the temporal pass reads its horizon over the
-                // column tiles (`far_key_visibility`).
+                // A far record casts no key ray: the temporal pass reads its cell's sun term
+                // (`term_key_visibility`).
                 if (key_falls) {
                     vis = vec4<f32>(0.0, 0.0, KEY_FROM_STORE, 0.0);
                 }

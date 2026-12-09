@@ -117,7 +117,7 @@ mod lights;
 pub(crate) mod readings;
 mod slot;
 mod stage;
-mod sun_term;
+pub(crate) mod sun_term;
 mod window;
 
 pub use self::alloc::*;
@@ -470,6 +470,11 @@ pub struct GpuWorld {
     far: Option<FarState>,
     /// The clip levels' column tiles ([`GpuWorld::level_columns`]).
     level_columns: wgpu::Texture,
+    /// The clip levels' sun term ([`GpuWorld::level_terms`]).
+    level_terms: wgpu::Texture,
+    /// The sun term's stale set (ADR-0112): the column flush and the far field's placement
+    /// record their writes, the frame's sun term pass takes its due tiles.
+    sun: std::sync::Mutex<sun_term::SunTerms>,
 }
 
 impl Default for GpuWorldConfig {
@@ -510,6 +515,7 @@ impl GpuWorld {
             cfg.budget_bytes,
             cfg.record_chunks.unwrap_or(n as u64) + u64::from(cfg.clip_records),
         );
+        let (cfg_clip_window, cfg_clip_edge) = (cfg.clip_window, far::clip_edge(&cfg));
         let clip_entries = if cfg.clip_window > 0 {
             3 * (far::clip_edge(&cfg) as usize).pow(3)
         } else {
@@ -547,6 +553,15 @@ impl GpuWorld {
             feed: Default::default(),
             far: None,
             level_columns: columns::level_texture(device, 0),
+            level_terms: columns::level_term_texture(device, 0),
+            sun: std::sync::Mutex::new(sun_term::SunTerms::new(
+                [window_size[0].max(1), window_size[1].max(1)],
+                if cfg_clip_window > 0 {
+                    cfg_clip_edge
+                } else {
+                    0
+                },
+            )),
         }
     }
 
@@ -757,6 +772,26 @@ impl GpuWorld {
     /// maxima. One texel a layer until [`GpuWorld::upload_far`] places the far field.
     pub(crate) fn level_columns(&self) -> &wgpu::Texture {
         &self.level_columns
+    }
+
+    /// The near sun term (ADR-0112): an `r32uint` texture of the column map's mip 0's size and
+    /// addressing, a texel a map cell (`far_sun.wgsl` documents the bits; 0 not computed).
+    pub(crate) fn near_term(&self) -> &wgpu::Texture {
+        self.columns.term()
+    }
+
+    /// The clip levels' sun term (ADR-0112): an `r32uint` array texture of three layers, level
+    /// `k`'s in layer `k - 1`, of [`GpuWorld::level_columns`]' mip 0's size and addressing. One
+    /// texel a layer until [`GpuWorld::upload_far`] places the far field.
+    pub(crate) fn level_terms(&self) -> &wgpu::Texture {
+        &self.level_terms
+    }
+
+    /// The sun term's stale set, locked.
+    pub(crate) fn sun_terms(&self) -> std::sync::MutexGuard<'_, sun_term::SunTerms> {
+        self.sun
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The lowest top the column map holds, once synced, over chunk column `(cx, cy)`'s
@@ -1150,9 +1185,13 @@ impl GpuWorld {
         }
         self.flush_records(enc, &mut st);
         self.flush_table(enc, &mut st);
-        st.column_tiles = self
-            .columns
-            .flush(&self.queue, self.window.min, self.window.size) as u64;
+        let sun = self
+            .sun
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        st.column_tiles =
+            self.columns
+                .flush(&self.queue, self.window.min, self.window.size, sun) as u64;
 
         st.pending_chunks = self.window.pending.len() as u64;
         st.light_free_ranges = self.lights.ranges.free_count() as u64;

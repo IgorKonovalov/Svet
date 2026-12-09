@@ -1,24 +1,27 @@
-// The key light's column horizon (ADR-0079, ADR-0084): the march over the column map, read at
-// the hit, continued over the clip levels' column tiles (Plan 0033 Phase 6). Composed into the
-// temporal pass and the light pass, which reads it for the near cover source
-// (`key_cover_near`, sky_light.wgsl), after `common.wgsl` and `hitrec.wgsl`.
+// The key light's column horizon (ADR-0079, ADR-0084): the march over the column map,
+// continued over the clip levels' column tiles (Plan 0033 Phase 6), which the sun term's pass
+// (far_sun.wgsl) walks once a map cell (ADR-0112), and the term's read at a hit. Composed into
+// the temporal pass, the light pass, which reads it for the near cover source (`key_cover_near`,
+// sky_light.wgsl), and the sun term's pass, after `common.wgsl`, `hitrec.wgsl` and
+// `sun_term.wgsl`.
 //
 // The march has two parts. The near part reads the near map inside the window's footprint: the
 // coarse march's COLUMN_KEY_STEPS distances to COLUMN_KEY_D1 with its refinement, then
 // COLUMN_KEY_FAR_STEPS more of the same series, each holding the tallest top of its whole span
 // (`span_tallest`) at the distance the ray enters that top's map cell (`column_descend`). The
 // levels part reads the finest clip level that holds each point outside the footprint, by the same
-// distances, and ends lit where no level holds one or at the far limit. A face whose key comes from
-// the near window (a ray that ends at the window's face, the record, the near horizon) is
-// multiplied by the levels part's visibility (`key_levels_visibility`); a clip level's hit reads
-// both parts from its own position (`far_key_visibility`).
+// distances, and ends lit where no level holds one or at the far limit. A near map cell's term
+// walks both parts, a level's cell the levels part alone (`key_levels_tan` holding the near
+// footprint's points). A face whose key comes from a traced source of the near window (a ray that
+// ends at the window's face, the record) is multiplied by the levels part's visibility
+// (`key_levels_visibility`); the horizon at a hit is its cell's term (`term_key_visibility`).
 
 // How far a seed's column test (`column_estimate`, pair.wgsl) and the key light's horizon lift
 // the hit along the face normal, in voxels: past the column map's cell, so the point is not
 // read in the wall's own cell (whose top is the wall's).
 const SEED_LIFT: f32 = f32(COLUMN_CELL) + 0.5;
 
-// The key light's horizon over the column map (ADR-0079, `column_key_visibility`): the coarse
+// The key light's horizon over the column map (ADR-0079, `key_near_tan`): the coarse
 // march's distances, COLUMN_KEY_STEPS of them in a geometric series from COLUMN_KEY_D0 to
 // COLUMN_KEY_D1 voxels, and the most cells the refinement walks inside one of its intervals.
 const COLUMN_KEY_STEPS: u32 = 12u;
@@ -37,8 +40,29 @@ const COLUMN_DESCENT_BOXES: u32 = 4u;
 // The column tiles' mips (`gpu_world::COLUMN_MIPS`): 32 texels a tile's edge down to one.
 const COLUMN_MIPS: u32 = 6u;
 
-// The column map's texel for a column with no opaque voxel (`gpu_world::COLUMN_NONE`).
-const COLUMN_NONE_I: i32 = -2147483647 - 1;
+// The sun term's accumulator (far_sun.wgsl): while `term_note` is on, every top the walk reads
+// at entry distance `t` (`horizon_note`) raises `term_z` to `h - t tan e` (`term_tan_e`) where
+// `t` is past the walk's origin, and the largest tangent's top sets `term_d`, its distance. The
+// walk's answers do not change with it.
+var<private> term_note: bool = false;
+var<private> term_tan_e: f32 = 0.0;
+var<private> term_tan: f32 = -3.0e38;
+var<private> term_d: f32 = 1.0;
+var<private> term_z: f32 = -3.0e38;
+
+// Notes a top of height `h` read at entry distance `t` with tangent `tan_v` (`term_note`).
+fn horizon_note(h: f32, t: f32, tan_v: f32) {
+    if (!term_note) {
+        return;
+    }
+    if (tan_v > term_tan) {
+        term_tan = tan_v;
+        term_d = t;
+    }
+    if (t > 0.0) {
+        term_z = max(term_z, h - t * term_tan_e);
+    }
+}
 
 // The column map's height (the top voxel's z plus 1) over map cell `c` (global cell
 // coordinates, COLUMN_CELL voxels an edge): -1e9 where the column holds no opaque voxel, and
@@ -55,11 +79,6 @@ fn column_cell_height(c: vec2<i32>) -> f32 {
     let tile = ((k % w) + w) % w;
     let top = textureLoad(column_map, tile * COLUMN_CELLS + (x - k * 64) / COLUMN_CELL, 0).x;
     return column_height(top);
-}
-
-// A column texel's height: its top plus 1, -1e9 for a column with no opaque voxel.
-fn column_height(top: i32) -> f32 {
-    return select(f32(top) + 1.0, -1.0e9, top == COLUMN_NONE_I);
 }
 
 // The ray parameter at which a horizontal ray from `q` along unit `u` enters map cell `c`
@@ -97,8 +116,11 @@ fn column_horizon_tan(q: vec3<f32>, u: vec2<f32>, skip_out: bool) -> f32 {
                 break;
             }
         } else {
-            let t = max(column_cell_entry(q.xy, u, c), 0.5);
-            tan_h = max(tan_h, (h - q.z) / t);
+            let entry = column_cell_entry(q.xy, u, c);
+            let t = max(entry, 0.5);
+            let tan_c = (h - q.z) / t;
+            horizon_note(h, entry, tan_c);
+            tan_h = max(tan_h, tan_c);
             let score = (h - q.z) / d_prev;
             if (score > best) {
                 best = score;
@@ -122,7 +144,9 @@ fn column_horizon_tan(q: vec3<f32>, u: vec2<f32>, skip_out: bool) -> f32 {
                 break;
             }
             if (t > 0.5) {
-                tan_h = max(tan_h, (h - q.z) / t);
+                let tan_c = (h - q.z) / t;
+                horizon_note(h, t, tan_c);
+                tan_h = max(tan_h, tan_c);
             }
             // The next cell: across the face the ray leaves through first.
             let far = vec2<f32>(c * COLUMN_CELL) + select(vec2<f32>(0.0), vec2<f32>(f32(COLUMN_CELL)), u > vec2<f32>(0.0));
@@ -151,18 +175,6 @@ struct ColumnBox {
     size: i32,
     h: f32,
 };
-
-// The near window's footprint in voxels: its lowest corner (xy) and its highest, exclusive (zw).
-fn near_footprint() -> vec4<i32> {
-    let lo = params.window_min.xy * 64;
-    return vec4<i32>(lo, lo + params.window_size.xy * 64);
-}
-
-// Whether column `x` lies inside the near window's footprint.
-fn in_near(x: vec2<i32>) -> bool {
-    let f = near_footprint();
-    return all(x >= f.xy) && all(x < f.zw);
-}
 
 // The near map's box of edge `size` (a power of two, held to COLUMN_CELL to a chunk's 64)
 // holding column `x`, which lies inside the footprint: its tile's mip of that edge.
@@ -282,7 +294,10 @@ fn column_descend(q: vec2<f32>, u: vec2<f32>, top: ColumnBox, near: bool) -> Col
 
 // The tangent of box `b`'s top from `q` along `u`, at the distance the ray enters it.
 fn box_tan(q: vec3<f32>, u: vec2<f32>, b: ColumnBox) -> f32 {
-    return (b.h - q.z) / max(box_span(q.xy, u, b).x, 0.5);
+    let entry = box_span(q.xy, u, b).x;
+    let tan_b = (b.h - q.z) / max(entry, 0.5);
+    horizon_note(b.h, entry, tan_b);
+    return tan_b;
 }
 
 // A far step's box edge for a span of length `len`: `len / COLUMN_SPAN_PARTS` rounded down to
@@ -325,10 +340,11 @@ fn key_near_tan(q: vec3<f32>, u: vec2<f32>) -> f32 {
     return tan_h;
 }
 
-// The levels part's tangent from `q` along `u`: the coarse march's points outside the near
-// footprint on the finest level holding each, then the far steps' spans outside it; it ends
-// where no level holds a point, or past the far limit. -3e38 with no level placed.
-fn key_levels_tan(q: vec3<f32>, u: vec2<f32>) -> f32 {
+// The levels part's tangent from `q` along `u`: the coarse march's points on the finest level
+// holding each, then the far steps' spans; with `skip_near` only those outside the near footprint
+// (the near part reads inside it). It ends where no level holds a point, or past the far limit.
+// -3e38 with no level placed.
+fn key_levels_tan(q: vec3<f32>, u: vec2<f32>, skip_near: bool) -> f32 {
     var tan_h = -3.0e38;
     if (far.levels == 0u) {
         return tan_h;
@@ -338,7 +354,7 @@ fn key_levels_tan(q: vec3<f32>, u: vec2<f32>) -> f32 {
     for (var k = 0u; k < COLUMN_KEY_STEPS; k++) {
         let x = vec2<i32>(floor(q.xy + u * d));
         d *= ratio;
-        if (in_near(x)) {
+        if (skip_near && in_near(x)) {
             continue;
         }
         let bx = level_box(x, COLUMN_CELL);
@@ -349,7 +365,7 @@ fn key_levels_tan(q: vec3<f32>, u: vec2<f32>) -> f32 {
     }
     let f = near_footprint();
     var foot = ray_rect(q.xy, u, vec2<f32>(f.xy), vec2<f32>(f.zw));
-    if (foot.x >= foot.y) {
+    if (!skip_near || foot.x >= foot.y) {
         foot = vec2<f32>(3.0e38);
     }
     column_ended = false;
@@ -384,35 +400,31 @@ fn key_flat() -> vec3<f32> {
 // `clamp((tan e - tan h) / (2 tan r) + 1/2, 0, 1)`, `e` the sun's elevation, `r` the disc's
 // radius: 1 above every top, 0 under one, the disc's width of ramp between.
 fn key_over(tan_h: f32) -> f32 {
-    let r = max(tan(sky.key_radius), 1.0e-4);
-    return clamp((key_flat().z - tan_h) / (2.0 * r) + 0.5, 0.0, 1.0);
+    return key_over_wide(tan_h, 0.0);
 }
 
-// The key light's visibility at hit `p` with face normal `n` from the column map's tops
-// (ADR-0079's horizon, no state): the hit lifted SEED_LIFT voxels along `n` to `q`; the near
-// part's tangent toward the sun (`key_near_tan`). Where `n` faces up, a point under its own
-// cell's top reads 0 (inside the heightfield). 0 where the sun is at or under the horizon.
-fn column_key_visibility(p: vec3<f32>, n: vec3<f32>) -> f32 {
+// `key_over` with its ramp widened by `widen` (a tangent): the sun term's filter over a cell.
+fn key_over_wide(tan_h: f32, widen: f32) -> f32 {
+    let r = max(tan(sky.key_radius), 1.0e-4);
+    return clamp((key_flat().z - tan_h) / (2.0 * r + widen) + 0.5, 0.0, 1.0);
+}
+
+// The key light's visibility from the sun term (ADR-0112) at a hit `p` with face normal `nf`,
+// its column read from layer `first` (0 the near map, k level k) or the next coarser computed one
+// (`sun_term_at`): the cell's visibility where `p` lies within the column's lit depth
+// (`term_lit`), 1 where no layer holds a computed cell. 0 where the sun is at or under the
+// horizon.
+fn term_key_visibility(p: vec3<f32>, nf: vec3<f32>, first: u32) -> f32 {
     if (sky.key_dir.z <= 0.0) {
         return 0.0;
     }
-    let q = p + n * SEED_LIFT;
-    // Under its own column's top a point lifted up is inside the heightfield: shadowed at any
-    // elevation, as the sky's column test reads it (`column_estimate`). A wall face skips the
-    // rule and reads the march alone: lifted sideways off a wall that steps across in plan, the
-    // point lands in the next step's cell, under its top, while the face (and the smoothed
-    // normal that shades it) looks at the sun. A grid-aligned wall lifts into open air, where
-    // the march reads the same.
-    if (n.z > 0.5 && under_own_column(q)) {
-        return 0.0;
-    }
-    return key_over(key_near_tan(q, key_flat().xy));
+    return term_lit(sun_term_at(term_column(p, nf, first), first), p.z);
 }
 
-// The column horizon of a cube face's hit `p` with face normal `nf`, read at the hit
-// (`column_key_visibility`).
+// The column horizon of a cube face's hit `p` with face normal `nf` inside the near window: its
+// near map cell's term (`term_key_visibility`).
 fn key_horizon_at(p: vec3<f32>, nf: vec3<f32>) -> f32 {
-    return column_key_visibility(p, nf);
+    return term_key_visibility(p, nf, 0u);
 }
 
 // The levels part's visibility at a near face's hit `p` with face normal `nf`, lifted
@@ -422,23 +434,5 @@ fn key_levels_visibility(p: vec3<f32>, nf: vec3<f32>) -> f32 {
     if (far.levels == 0u || sky.key_dir.z <= 0.0) {
         return 1.0;
     }
-    return key_over(key_levels_tan(p + nf * SEED_LIFT, key_flat().xy));
-}
-
-// A clip level's hit's key light (Plan 0033 Phase 6): the horizon over both parts from the hit
-// `p` lifted along its face normal `nf` by the level's map cell (two level cells) and a half,
-// no ray and no history. An up face whose lifted point lies under its own box's top (the near
-// map's cell, or the finest level's map cell) reads 0.
-fn far_key_visibility(p: vec3<f32>, nf: vec3<f32>, level: u32) -> f32 {
-    if (sky.key_dir.z <= 0.0) {
-        return 0.0;
-    }
-    let q = p + nf * (f32(COLUMN_CELL << level) + 0.5);
-    let x = vec2<i32>(floor(q.xy));
-    let own = column_box(x, COLUMN_CELL, in_near(x));
-    if (nf.z > 0.5 && own.h < 1.0e38 && own.h > q.z) {
-        return 0.0;
-    }
-    let u = key_flat().xy;
-    return key_over(max(key_near_tan(q, u), key_levels_tan(q, u)));
+    return key_over(key_levels_tan(p + nf * SEED_LIFT, key_flat().xy, true));
 }

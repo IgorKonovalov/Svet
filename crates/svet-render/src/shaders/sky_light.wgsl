@@ -70,7 +70,7 @@ fn key_ray_len() -> f32 {
 // `approach_on`) times its transmittance; under LIGHTING_HOOK_KEY_NO_JITTER (a reading hook) the
 // one ray runs toward the disc's centre. Elsewhere the temporal pass keeps its running mean in
 // the visibility pair's g and lights the face by `key_light_at` times that mean (ADR-0070's pair,
-// ADR-0027's ray). A clip level's hit casts none (`far_key_visibility`).
+// ADR-0027's ray). A clip level's hit casts none (`term_key_visibility`).
 fn key_visibility(p: vec3<f32>, n: vec3<f32>, ns: vec3<f32>, px: vec2<u32>, approach: bool) -> f32 {
     let k = key_light_at(p, n);
     if (all(k <= vec3<f32>(0.0)) || (params.lighting & LIGHTING_HOOK_KEY_OFF) != 0u) {

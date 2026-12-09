@@ -24,6 +24,8 @@ use std::collections::{HashMap, HashSet};
 
 use svet_world::{ChunkCoord, layout::Brick};
 
+use super::sun_term::{NEAR, SunTerms, SunTile};
+
 /// A map cell's edge in voxels.
 pub const COLUMN_CELL: i32 = 2;
 /// A chunk's footprint in map cells, per axis.
@@ -41,6 +43,8 @@ pub(super) type Sheet = Box<[u8; SHEET_CELLS]>;
 
 pub(super) struct ColumnMap {
     texture: wgpu::Texture,
+    /// The near sun term (ADR-0112, [`term_texture`]): a texel per texel of mip 0.
+    term: wgpu::Texture,
     sheets: ColumnSheets,
 }
 
@@ -81,8 +85,15 @@ impl ColumnMap {
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
+        let term = term_texture(
+            device,
+            "near sun term",
+            [texture.width(), texture.height()],
+            1,
+        );
         Self {
             texture,
+            term,
             sheets: ColumnSheets::new(tiles),
         }
     }
@@ -91,18 +102,37 @@ impl ColumnMap {
         &self.texture
     }
 
-    /// The texture's bytes, its mips with it.
+    /// The near sun term's texture.
+    pub(super) fn term(&self) -> &wgpu::Texture {
+        &self.term
+    }
+
+    /// The texture's bytes, its mips with it, and the near sun term's.
     pub(super) fn bytes(&self) -> u64 {
-        mip_bytes(self.texture.width(), self.texture.height())
+        mip_bytes(self.texture.width(), self.texture.height()) + texture_bytes(&self.term)
     }
 
     /// Writes the tiles of the dirty columns inside the window, and of every tile slot that
-    /// now names another column. Returns the tiles written.
-    pub(super) fn flush(&mut self, queue: &wgpu::Queue, min: [i32; 3], size: [i32; 3]) -> usize {
-        let texture = &self.texture;
-        self.sheets.flush_with(min, size, |tile, texels| {
-            write_tile(queue, texture, tile, 0, texels);
-        })
+    /// now names another column, whose sun term texels it clears to not computed. Places the
+    /// sun term's near layer at the window and records each tile written in `sun`. Returns
+    /// the tiles written.
+    pub(super) fn flush(
+        &mut self,
+        queue: &wgpu::Queue,
+        min: [i32; 3],
+        size: [i32; 3],
+        sun: &mut SunTerms,
+    ) -> usize {
+        sun.place(NEAR, [min[0], min[1]]);
+        let (texture, term) = (&self.texture, &self.term);
+        self.sheets
+            .flush_with(min, size, |tile, col, fresh, texels| {
+                write_tile(queue, texture, tile, 0, texels);
+                if fresh {
+                    clear_term_tile(queue, term, tile, 0);
+                }
+                sun.written(SunTile { layer: NEAR, col }, texels);
+            })
     }
 }
 
@@ -231,12 +261,13 @@ impl ColumnSheets {
     }
 
     /// The tiles of the dirty columns inside the window, and of every tile slot that now names
-    /// another column, each handed to `write` with its texel origin. Returns the tiles written.
+    /// another column, each handed to `write` with its texel origin, its column, whether its
+    /// slot held another column (or none) before, and its texels. Returns the tiles written.
     fn flush_with(
         &mut self,
         min: [i32; 3],
         size: [i32; 3],
-        mut write: impl FnMut([u32; 2], &[i32; SHEET_CELLS]),
+        mut write: impl FnMut([u32; 2], [i32; 2], bool, &[i32; SHEET_CELLS]),
     ) -> usize {
         let t = self.tiles;
         for y in min[1]..min[1] + t[1] {
@@ -260,11 +291,12 @@ impl ColumnSheets {
             }
             tile_of(&self.sheets, c, z_range.clone(), &mut texels);
             let s = self.slot(c);
+            let fresh = self.held[s] != Some(c);
             self.held[s] = Some(c);
             let tile = [0, 1].map(|k| (c[k].rem_euclid(t[k]) * COLUMN_CELLS) as u32);
             self.slot_lows[s] = texels.iter().copied().min().unwrap_or(COLUMN_NONE);
             self.slot_versions[s] = texels_version(&texels);
-            write(tile, &texels);
+            write(tile, c, fresh, &texels);
             n += 1;
         }
         n
@@ -302,6 +334,64 @@ pub(super) fn level_texture(device: &wgpu::Device, edge: u32) -> wgpu::Texture {
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     })
+}
+
+/// A sun term texture (ADR-0112): `r32uint`, `side` texels, `layers` layers, one mip, written
+/// by the sun term's pass (`far_sun.wgsl`) and read by the frame's passes. A texel is a map
+/// cell's term (`far_sun.wgsl` documents the bits); 0, as created, is not computed.
+pub(super) fn term_texture(
+    device: &wgpu::Device,
+    label: &str,
+    side: [u32; 2],
+    layers: u32,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: side[0].max(1),
+            height: side[1].max(1),
+            depth_or_array_layers: layers,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R32Uint,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::STORAGE_BINDING
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
+/// The clip levels' sun term ([`term_texture`]): three layers of [`level_texture`]'s mip 0's
+/// size and addressing.
+pub(super) fn level_term_texture(device: &wgpu::Device, edge: u32) -> wgpu::Texture {
+    let side = if edge > 0 {
+        edge * COLUMN_CELLS as u32
+    } else {
+        1
+    };
+    term_texture(device, "level sun term", [side, side], 3)
+}
+
+/// The bytes of a one-mip texture of four bytes a texel.
+pub(super) fn texture_bytes(t: &wgpu::Texture) -> u64 {
+    u64::from(t.width()) * u64::from(t.height()) * u64::from(t.depth_or_array_layers()) * 4
+}
+
+/// Clears a tile's sun term texels at texel `origin` of `term`'s layer `layer` to not computed.
+fn clear_term_tile(queue: &wgpu::Queue, term: &wgpu::Texture, origin: [u32; 2], layer: u32) {
+    let per = COLUMN_CELLS as u32;
+    write_texels(
+        queue,
+        term,
+        origin,
+        layer,
+        0,
+        [per, per],
+        &[0i32; SHEET_CELLS],
+    );
 }
 
 /// A clip chunk of level `k` at chunk height `z`: per map cell (two level cells an edge, x
@@ -842,7 +932,7 @@ mod tests {
                     }
                 }
                 _ => {
-                    map.flush_with(min, size, |_, _| {});
+                    map.flush_with(min, size, |_, _, _, _| {});
                     flushes += 1;
                 }
             }
