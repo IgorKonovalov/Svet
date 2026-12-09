@@ -412,13 +412,18 @@ fn key_over_wide(tan_h: f32, widen: f32) -> f32 {
 // The key light's visibility from the sun term (ADR-0112) at a hit `p` with face normal `nf`,
 // its column read from layer `first` (0 the near map, k level k) or the next coarser computed one
 // (`sun_term_at`): the cell's visibility where `p` lies within the column's lit depth
-// (`term_lit`), 1 where no layer holds a computed cell. 0 where the sun is at or under the
-// horizon.
+// (`term_lit`), 1 where no layer holds a computed cell. An up face whose point lifted a map cell
+// and a half voxel lies under its column's top is inside the heightfield (an overhang's floor):
+// 0, as the walk at the hit read it. 0 where the sun is at or under the horizon.
 fn term_key_visibility(p: vec3<f32>, nf: vec3<f32>, first: u32) -> f32 {
     if (sky.key_dir.z <= 0.0) {
         return 0.0;
     }
-    return term_lit(sun_term_at(term_column(p, nf, first), first), p.z);
+    let t = sun_term_at(term_column(p, nf, first), first);
+    if (nf.z > 0.5 && t.top > p.z + f32(COLUMN_CELL) * t.cell + 0.5) {
+        return 0.0;
+    }
+    return term_lit(t, p.z);
 }
 
 // The column horizon of a cube face's hit `p` with face normal `nf` inside the near window: its
