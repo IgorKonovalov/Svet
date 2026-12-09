@@ -368,8 +368,16 @@ fn window_term_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit, n: vec3<f32>)
     var out = n;
     let w = far_normal_weight(v, h.t);
     if (w > 0.0 && (params.lighting2 & LIGHTING2_HOOK_FAR_WINDOW_UP) == 0u) {
-        let t = sun_tap(vec2<i32>(floor((p - nf * 0.5).xy)), 0u);
-        if (t.s.found && t.top - p.z <= f32(COLUMN_CELL) * t.cell) {
+        // The own cell's computed bit and top alone: `lit_read` reads its store.
+        let x = vec2<i32>(floor((p - nf * 0.5).xy));
+        var found = false;
+        var top = -1.0e9;
+        if (in_near(x)) {
+            let c = near_texel(x);
+            found = (textureLoad(near_store, c, 0).x & 1u) != 0u;
+            top = column_height(textureLoad(column_map, c, 0).x);
+        }
+        if (found && top - p.z <= f32(COLUMN_CELL)) {
             let s = lit_read(p, nf, d, 0u, h.t, vec3<f32>(0.0, 0.0, 1.0)).n;
             out = select(normalize(mix(n, s, w)), s, w >= 1.0);
         }

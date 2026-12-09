@@ -19,6 +19,11 @@ const HIT_INSTANCE_SHIFT: u32 = 6u;
 // A world hit's far field level (bits 7..8, far_field.wgsl): 0 near.
 const HIT_LEVEL_SHIFT: u32 = 7u;
 
+// A far record's key lit value from the store (bits 9..15, far_field.wgsl), in HIT_LIT_MAX
+// steps.
+const HIT_LIT_SHIFT: u32 = 9u;
+const HIT_LIT_MAX: f32 = 127.0;
+
 // The store's words (`bake::Store`): three unused words, the window's origin and size in
 // chunks, the flags, then a word per window chunk, its block's first word or 0. A block is 512
 // directory words (a brick's offset from the block's start just past its record << 11; 0 none),
@@ -137,10 +142,13 @@ struct HitRecord {
     instance: u32,
     // The far field's level of a world hit (0 near, 1 to 3 a clip level).
     level: u32,
+    // A far record's key lit value read from the store in the hit pass; -1 for any other hit.
+    lit: f32,
 };
 
 fn unpack_hit(pos: vec4<f32>, info: vec4<u32>) -> HitRecord {
     let flags = info.w;
+    let level = select((flags >> HIT_LEVEL_SHIFT) & 3u, 0u, (flags & HIT_ENTITY) != 0u);
     return HitRecord(
         (flags & HIT_FOUND) != 0u,
         (flags & HIT_FIELD) != 0u,
@@ -151,8 +159,14 @@ fn unpack_hit(pos: vec4<f32>, info: vec4<u32>) -> HitRecord {
         pos.w,
         octa16_decode(info.xy),
         (flags & HIT_ENTITY) != 0u,
-        flags >> HIT_INSTANCE_SHIFT,
-        select((flags >> HIT_LEVEL_SHIFT) & 3u, 0u, (flags & HIT_ENTITY) != 0u),
+        // A world hit's bits from HIT_INSTANCE_SHIFT stop below HIT_LIT_SHIFT: its level.
+        select(
+            (flags & ((1u << HIT_LIT_SHIFT) - 1u)) >> HIT_INSTANCE_SHIFT,
+            flags >> HIT_INSTANCE_SHIFT,
+            (flags & HIT_ENTITY) != 0u,
+        ),
+        level,
+        select(-1.0, f32(flags >> HIT_LIT_SHIFT) / HIT_LIT_MAX, level > 0u),
     );
 }
 

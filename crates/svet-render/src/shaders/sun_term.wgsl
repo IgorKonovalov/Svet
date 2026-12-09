@@ -179,6 +179,27 @@ fn store_unpack(t: vec4<u32>) -> Store {
     return s;
 }
 
+// Texel `t`'s fields but the wall means (`store_wall_mean` reads one): the read's unpack.
+fn store_unpack_head(t: vec4<u32>) -> Store {
+    var s = store_none();
+    s.found = (t.x & 1u) != 0u;
+    if (!s.found) {
+        return s;
+    }
+    s.frac = f32(bits_get(t, STORE_FRAC_OFF, 6u)) / TERM_VIS_MAX;
+    s.depth = bits_get(t, STORE_LINE_OFF, 10u);
+    for (var i = 0u; i < 4u; i++) {
+        s.area = vec4_set(s.area, i, f32(bits_get(t, STORE_AREA_OFF + 4u * i, 4u)));
+    }
+    s.up = store_get_vec(t, STORE_UP_OFF, 7u, STORE_UP_M);
+    return s;
+}
+
+// Texel `t`'s wall mean `i` (+x, -x, +y, -y).
+fn store_wall_mean(t: vec4<u32>, i: u32) -> vec3<f32> {
+    return store_get_vec(t, STORE_WALL_OFF + 18u * i, 6u, STORE_WALL_M);
+}
+
 // The share of a wall of `h` layer cells of edge `cell` under a top of height `top` that lies
 // above the line of lit depth `depth` (the term's ramp of one cell, `term_lit`'s).
 fn store_wall_share(top: f32, h: f32, cell: f32, depth: u32) -> f32 {
@@ -189,23 +210,25 @@ fn store_wall_share(top: f32, h: f32, cell: f32, depth: u32) -> f32 {
     return clamp((top - line) / (h * cell), 0.0, 1.0);
 }
 
-// A layer's tap of the store at world column `x`: the cell's store, its top and its layer's
-// cell edge. Layer 0 the near map, 1 to 3 the levels, 4 and 5 the mips over level 3 (no top:
-// their walls are premultiplied).
+// A layer's tap of the store at world column `x`: the cell's store without its wall means
+// (`store_unpack_head`), its texel, its top and its layer's cell edge. Layer 0 the near map, 1 to
+// 3 the levels, 4 and 5 the mips over level 3 (no top: their walls are premultiplied).
 struct SunTap {
     s: Store,
+    raw: vec4<u32>,
     top: f32,
     cell: f32,
 };
 
 fn sun_tap(x: vec2<i32>, layer: u32) -> SunTap {
-    var out = SunTap(store_none(), -1.0e9, f32(1u << layer));
+    var out = SunTap(store_none(), vec4<u32>(0u), -1.0e9, f32(1u << layer));
     if (layer == 0u) {
         if (in_near(x)) {
             let c = near_texel(x);
             out.top = column_height(textureLoad(column_map, c, 0).x);
-            out.s = store_unpack(textureLoad(near_store, c, 0));
+            out.raw = textureLoad(near_store, c, 0);
         }
+        out.s = store_unpack_head(out.raw);
         return out;
     }
     let k = min(layer, 3u);
@@ -215,11 +238,12 @@ fn sun_tap(x: vec2<i32>, layer: u32) -> SunTap {
     }
     if (layer <= 3u) {
         out.top = column_height(textureLoad(level_columns, c, i32(k - 1u), 0).x);
-        out.s = store_unpack(textureLoad(level_store, c, i32(k - 1u), 0));
+        out.raw = textureLoad(level_store, c, i32(k - 1u), 0);
     } else {
         out.top = 0.0;
-        out.s = store_unpack(textureLoad(level_store_mips, c >> vec2<u32>(layer - 3u), i32(layer - 4u)));
+        out.raw = textureLoad(level_store_mips, c >> vec2<u32>(layer - 3u), i32(layer - 4u));
     }
+    out.s = store_unpack_head(out.raw);
     return out;
 }
 
@@ -330,12 +354,20 @@ fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, f
             var axis = vec3<f32>(0.0, 0.0, 1.0);
             var a = 4.0;
             if (k > 0u) {
-                m = t.s.walls[k - 1u];
                 axis = vec3<f32>(vec2<f32>(STORE_SIDES[k - 1u]), 0.0);
                 a = 2.0 * t.s.area[k - 1u];
             }
+            let facing = max(dot(axis, v), 0.0);
+            // A class facing away from the view or with no area weighs nothing: unless it is
+            // the record's own, it is not read, and a wall with no area is not unpacked.
+            if (k != own && (facing <= 0.0 || a <= 0.0)) {
+                continue;
+            }
+            if (k > 0u) {
+                m = select(nf, store_wall_mean(t.raw, k - 1u), a > 0.0);
+            }
             let lit = store_frac(t, k, p.z, fp) * max(dot(m, l), 0.0);
-            let g = w * store_weight(t, k, p.z, fp, layer) * max(dot(axis, v), 0.0);
+            let g = w * store_weight(t, k, p.z, fp, layer) * facing;
             sg += g;
             sl += g * lit;
             sn += g * m;

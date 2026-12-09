@@ -124,6 +124,10 @@ pub(crate) struct Params {
     /// start, the band before it and the ramp past it, voxels; 0 in x is off. Set by
     /// [`Frame::encode`].
     pub(crate) far_seam: [f32; 4],
+    /// The key light's direction (xyz, the sky uniform's `key_dir`) and 1 in w while the sky
+    /// has one, else 0: the hit pass reads a far record's lit value from the store under it
+    /// (`far_field.wgsl`). Set by [`Frame::encode`].
+    pub(crate) far_key: [f32; 4],
     /// The headlamp as a list light ([`Light::headlamp`]): [`Frame::encode`] puts it in the
     /// lights uniform's slot 0 while [`LIGHTING_LAMP`] is set. The shaders read these words as
     /// padding; the lights uniform (`common.wgsl`'s `lights`) is what they shade.

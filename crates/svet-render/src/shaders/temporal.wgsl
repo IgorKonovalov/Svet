@@ -1154,12 +1154,10 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             k = f.x;
             pair.y = f.y;
         } else if (rec.level > 0u) {
-            // A far record: the store's lit value, no history; under the reading hook
-            // LightHooks::far_lit, the visibility 1 on its shading normal.
-            let ray = pixel_ray(full_px(gid.xy));
-            let lr = lit_read(rec.p, shadow_normal_of(rec, ray.d), ray.d, rec.level, rec.t, sky.key_dir);
+            // A far record: the store's lit value the hit pass read (`rec.lit`), no history;
+            // under the reading hook LightHooks::far_lit, the visibility 1 on its shading normal.
             let hook = (params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u;
-            lit = select(select(lr.lit, 0.0, sky.key_dir.z <= 0.0), max(dot(rec.n, sky.key_dir), 0.0), hook);
+            lit = select(select(rec.lit, 0.0, sky.key_dir.z <= 0.0), max(dot(rec.n, sky.key_dir), 0.0), hook);
             pair.y = key_slot_encode(clamp(lit, 0.0, 1.0), KEY_SRC_HORIZON);
         }
         let handoff = select(0.0, term_handoff(rec.t), rec.level == 0u && !on_entity);

@@ -86,10 +86,14 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     }
     var h = f.hit;
     var n = face_normal(d, h);
+    // The store's one read (ADR-0112) at the pixel's footprint under the key light: the shading
+    // normal and the key's lit value, kept in the record for the temporal pass.
+    let key = select(vec3<f32>(0.0, 0.0, 1.0), params.far_key.xyz, params.far_key.w > 0.0);
+    let lr = lit_read(o + d * h.t, n, d, f.level, h.t, key);
     if ((params.lighting2 & LIGHTING2_HOOK_FAR_FACE) == 0u) {
-        // The store's shading normal (ADR-0112) at the pixel's footprint.
-        n = lit_read(o + d * h.t, n, d, f.level, h.t, vec3<f32>(0.0, 0.0, 1.0)).n;
+        n = lr.n;
     }
+    let lit = u32(round(clamp(lr.lit, 0.0, 1.0) * HIT_LIT_MAX));
     // The reading hooks (LightHooks): the face's normal and the cell's material held fixed.
     if ((params.lighting2 & LIGHTING2_HOOK_FAR_NORMAL_UP) != 0u) {
         h.axis = 2;
@@ -98,7 +102,8 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     if ((params.lighting2 & LIGHTING2_HOOK_FAR_MATERIAL) != 0u) {
         h.material = 1u;
     }
-    let flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT) | (f.level << FAR_LEVEL_SHIFT);
+    let flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT) | (f.level << FAR_LEVEL_SHIFT)
+        | (lit << HIT_LIT_SHIFT);
     out.pos = vec4<f32>(o + d * h.t, h.t);
     out.info = vec4<u32>(octa16_encode(n), h.material, flags);
     out.found = true;

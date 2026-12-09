@@ -138,6 +138,9 @@ struct Params {
     // record's light goes from the store's to the far estimate's (temporal.wgsl), voxels; 0 in
     // x is off.
     far_seam: vec4<f32>,
+    // The key light's direction (`sky.key_dir`) and 1 in w while the sky has one, else 0: a far
+    // record's lit value is read under it in the hit pass (far_field.wgsl).
+    far_key: vec4<f32>,
     // The headlamp as the CPU builds it (`Params::lamp`); the shaders read `lights`.
     _lamp: array<vec4<u32>, 4>,
 };
