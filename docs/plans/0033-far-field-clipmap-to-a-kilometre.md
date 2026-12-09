@@ -321,10 +321,7 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
   - **(i) The weights go back.** `sun_term.wgsl`'s `lit_layer` weighs as `bfd638fe`'s (a class by its whole area,
     the own mix by `face / fp`); the bake's fallback and (ii)'s skip of the classes facing away stay: the arm read
     as `flythrough-7foldw` (dots 135 and 773 against 7f's 189 and 845; both of 7f's failing tests pass on it).
-  - **(ii) Between two far records the filters weigh by position alone.** In `composite.wgsl`'s `lit_at` and
-    `atrous.wgsl`'s `edge_weight`, where both hits are far records the normal's power leaves and the plane
-    distance is counted in footprints: `exp(-|n . dp| / (2 fp))`, `fp` the lighting pixel's edge at the hit
-    (`light_px_voxels`; the 2 a guess). A pair with a near record keeps its weights (11i's taps' source test).
+  - **(ii) dropped (answer 21)**: Plan 0136 takes the filters; the text is in the log's "Moved from the plan, 2026-12-09 (7g ii)".
   - **(iii) The hit pass under its bar.** Re-read after (i). Over 1.2: two reading builds (the far record's read
     skipped, the window's two reads skipped; not committed) split the pass, and the cut goes to the larger.
   - **The window.** `live/session0033j.sh` on 7g's last binary, rehearsed only when bars 2 and 6 pass (answers 19, 20).
@@ -341,10 +338,7 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
   2. **(i), exact, lavapipe, `gpu_far_field`:** `a_far_rest_is_still_under_the_jitter_small`,
      `no_sun_leaks_into_cast_shadow_at_the_seam_small` and bars 3 and 5 pass with no assert or rig changed; a
      moved hash is named and re-blessed.
-  3. **(ii), exact, lavapipe, `gpu_far_field`, two new tests, about 15 s each.** On the open slope with the filter
-     off, every far pixel whose four lighting taps are far records of the slope holds their bilinear mean, within
-     one f16 step: `1e834b6a` breaks it. On the walled slope a far pixel of the wall's top whose tap lies on the
-     ground over 8 footprints behind takes none of that tap's light. 11h's to 11j's tests pass unchanged.
+  3. **(ii)**: dropped (answer 21), its done-when moved with it.
   4. **(iii), noisy, a ratio in one batch** (RTX, run1 High at rest, `--profiler-dump`, interleaved with 7c's and
      7f's binaries twice): `hit` at most 1.2 times 7c's; `atrous` and `composite` at most 1.05 times 7f's (a
      guess). A miss: the split, the cost in ms beside `nfr.md` section 2 (High has no gate; Floor is brief 8's), one stop.
@@ -686,6 +680,9 @@ into main before Phase 14**; the close proposes the raster's raise for what is s
     far almost no difference and no band, Floor not bad; dots on shadowed slopes, a little flicker mid-distance.
 20. **2026-12-09 (owner, the recommended option).** Bar 4 (the near against the far, pooled a material) is a
     logged reading the owner judges in the window, not a gate; no visibility brief follows 7g for it.
+21. **2026-12-09 (owner, the recommended option).** Full-resolution lighting with the filter cut is Plan 0136,
+    stacked on this plan. Brief 7g keeps R, (i) and (iii) and drops (ii); bars 2 and 6 move to Plan 0136 (read
+    and logged here, not gates); 7g opens no window. Phase 9's window judges the far look as built.
 
 ## Amendments
 
@@ -728,6 +725,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-09 | orchestrator, taken on the recommendation, 2026-12-09 | 7 (7f (i)) | (i)'s exact stop: a level-1 map cell holding a riser between its columns finds no wall cell and falls back to the bare face, which faces away at a grazing view. One bake line, a wall with no surface cell takes the up mean, lands with (i)'s weights; the new test's layer is the coarsest the read reaches, on a slope with levels 2 and 3. No bar changed. |
 | 2026-12-09 | architect, taken on the recommendation, orchestrator, 2026-12-09 (bar 4's question open, the log) | 7 (brief 7g, new; 7f cut to what stands) | Bars 2, 4 and 6 and the hit pass missed again. Read in the code: the lighting grid holds one jittered record of each 2 x 2 and both filters hand its light on by `(n . n')^32` and `^128` and a plane distance in voxels, so a prefiltered far read is re-picked a pixel. Brief 7g: (i)'s weights reverted (the fallback fixed their tests), far pairs weigh by position in footprints, the hit pass split and cut; the far key at full resolution goes to the backlog's prefiltering plan. No bar loosened. |
 | 2026-12-09 | owner, answer 20 | 7 (7g's done-when 5), 10 | Bar 4 is a logged reading judged in the window, not a gate (the owner saw almost no near against far difference in 0033i). |
+| 2026-12-09 | owner, answer 21 | 7 (brief 7g), 10 | 7g's (ii) dropped; bars 2 and 6 and the far key at full resolution go to Plan 0136 (full-resolution lighting); no 7g window. |
 
 ## Implementation log
 
