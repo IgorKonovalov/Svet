@@ -606,13 +606,29 @@ octave costs the same, so 1.5 km is four levels, 6 km six, 49 km nine. All arith
 measured. **What it takes:** a new ADR over ADR-0028's radius clause; the level count past
 three (`CLIP_LEVELS`, the hit flags' level bits, the column tiles, deeper mips); the radius
 following the profile's internal frame; VRAM and generation against `docs/nfr.md` sections 3
-and 5. Takes in the entry below. **Pick up:** a plan of its own after Plan 0033 closes, from
-brief 8b's cost of a fourth level and Phase 7's pick of the switch.
+and 5. Takes in the entry below. **From Plan 0033's shortened path (owner, 2026-12-09), nothing
+read:** the cost of a longer reach (larger radii and a fourth level for every profile, on the
+raster's pool: VRAM and the far raster's time per step against the control; the 374.5 MiB the
+march held on the canyon is what it may spend) and Rich's fourth level to about 2 km as a
+candidate setting, the owner's pick in a window. **Pick up:** a plan of its own after Plan 0033
+closes; its first phase reads that cost, from Phase 7's pick of the switch.
+
+### The far field's cut readings: the strip re-read, the exit line, the forest tables (owner, 2026-12-09)
+
+Plan 0033's shortened path cut three reading items no pick waited on; each as written is in
+`docs/plans/logs/0033.md` ("Moved from the plan, 2026-12-09 (the shortened path)" and
+"2026-12-05"). The strip re-read: the ring's hard edge against a per-chunk fade, and MSAA 4x on
+the far prepass against none. The per-level exit line: ground pixels, their mean luminance and
+the fallback pixels per hit level, with a fallback mark in the hit flags. The forest under a low
+sun: five configurations per adapter and the far-tree shadow ratio per level; the owner judges
+the far forest by eye. **What it takes:** each is a rig and one batch under the lock. **Pick
+up:** only if the owner's Phase 9 window names the ring's edge, late far chunks or the far
+forest's cost as a defect.
 
 ### A horizon past 2 km: clip levels beyond the fourth (2026-12-02)
 
 From the micro voxel landscapes review (trait 2): 3 km mountains seen whole. Plan 0033 draws
-three levels to about 1 km at Floor, a fourth to about 2 km as a Rich candidate. **What it
+three levels to about 1 km; the fourth, once a Rich candidate, is the entry above's. **What it
 takes:** a fifth level (3.2 m cells, about 4.5 km), deeper mips, the VRAM per level against
 `docs/nfr.md` section 3. **Wanted by** Plan 0123 Part B (1.5 km of relief; its "Amended
 2026-12-02 (owner)" lists the needs and projects the VRAM). **Pick up:** a plan of its own,
