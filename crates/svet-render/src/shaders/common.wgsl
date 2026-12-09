@@ -269,7 +269,8 @@ const BIG: f32 = 3.0e38;
 
 // Params.flags bits: the prelude's FLAG_SHADOWS, FLAG_MASKS, FLAG_SKIPS, FLAG_CUTAWAY,
 // FLAG_COLOR_SPECKLE, FLAG_COLOR_DRIFT, FLAG_COLOR_RAMP and FLAG_COLOR_GRAIN (color.wgsl) and FLAG_FIELD_SPLIT (the field look's split walk: the hit pipeline's `main` walks to the first
-// field brick and hands the ray to `field_resume`, `split_pixel`), the normal mode at
+// field brick and hands the ray to `field_resume`, `split_pixel`), FLAG_FAR_LEVELS (the far
+// field's `levels` view, composite.wgsl), the normal mode at
 // NORMAL_SHIFT and the view at VIEW_SHIFT.
 const VIEW_BITS: u32 = 7u;
 

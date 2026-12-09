@@ -29,6 +29,9 @@ pub(crate) enum FarRead {
     Motion(u32, MotionArm),
     /// The display and the hit under each display pixel at FROM ([`super::far_band`]).
     Band(u32),
+    /// At FROM, the far field's counts and, per level, its `Cells` clip chunks' quads meshed
+    /// alone (as the stream workers mesh them) against meshed beside their neighbours.
+    Meshes(u32),
 }
 
 /// How the motion reading moves the camera.
@@ -136,6 +139,7 @@ impl FarRead {
             "seam" => Some(Self::Seam(from, None)),
             "shadow" => Some(Self::Shadow(from)),
             "band" => Some(Self::Band(from)),
+            "meshes" => Some(Self::Meshes(from)),
             "motion" => Some(Self::Motion(from, MotionArm::default())),
             _ => None,
         }
@@ -148,7 +152,8 @@ impl FarRead {
             | Self::Seam(f, _)
             | Self::Shadow(f)
             | Self::Motion(f, _)
-            | Self::Band(f) => f,
+            | Self::Band(f)
+            | Self::Meshes(f) => f,
         }
     }
 
@@ -179,12 +184,12 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|steps|seam|shadow|band|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit][,foot1|foot2][,disc][,cls][,maskw|maskr][,dots[N]]]",
+        "still|steps|seam|shadow|band|meshes|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit][,foot1|foot2][,disc][,cls][,maskw|maskr][,dots[N]]]",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
             p.args.far_read = Some(FarRead::parse(v.text).ok_or_else(|| {
                 v.takes(
-                    "still|steps|seam|shadow|band|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit][,foot1|foot2][,disc][,cls][,maskw|maskr][,dots[N]]]",
+                    "still|steps|seam|shadow|band|meshes|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit][,foot1|foot2][,disc][,cls][,maskw|maskr][,dots[N]]]",
                 )
             })?);
             Ok(())
@@ -231,6 +236,26 @@ pub(super) fn region(r: [u16; 4]) -> u8 {
         5
     } else {
         ((flags >> 7) & 3) as u8
+    }
+}
+
+impl Run {
+    /// The meshes reading at `frame`: at `from`, the far field's counts and the cost of
+    /// meshing each `Cells` clip chunk alone; true under the meshes reading.
+    fn meshes_step(&self, frame: u32) -> bool {
+        let Some(FarRead::Meshes(from)) = self.args.far_read else {
+            return false;
+        };
+        let Some(gfx) = self.gfx.as_ref().filter(|_| frame == from) else {
+            return true;
+        };
+        let cost = svet_render::debug::far_mesh_alone_cost(&gfx.mirror, &self.world);
+        println!(
+            "far read meshes frame {frame}: {:?}; per level [cells chunks, quads alone, quads \
+             beside] {cost:?}",
+            svet_render::debug::far_stats(&gfx.mirror)
+        );
+        true
     }
 }
 
@@ -318,7 +343,7 @@ impl Run {
     /// run's last frame.
     pub(crate) fn far_read_step(&mut self, gpu: &Gpu, frame: u32) {
         let last = self.args.frames.map_or(u32::MAX, |n| n.saturating_sub(1));
-        if self.cost_step(frame, last) {
+        if self.meshes_step(frame) || self.cost_step(frame, last) {
             return;
         }
         let (Some(read), Some(gfx)) = (self.args.far_read, self.gfx.as_mut()) else {
@@ -468,8 +493,8 @@ impl Run {
                 super::far_band::dump(&f.read_rgba8(), &records, &pos, f.output_size(), internal);
                 r.done = true;
             }
-            // The seam reading returned above.
-            FarRead::Seam(..) => {}
+            // The seam and meshes readings returned above.
+            FarRead::Seam(..) | FarRead::Meshes(_) => {}
         }
     }
 }

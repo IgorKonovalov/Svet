@@ -92,23 +92,19 @@ fn rig_with(
         budget_bytes: budget,
         clip_window: place.clip_window,
         clip_records: place.clip_records,
+        clip_quads: 4 << 20,
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+    gpu.set_focus(place.focus);
+    gpu.set_far(place.levels, switch);
     while svet_render::test_support::sync_now(&mut gpu, world)
         .expect("the mirror fits")
         .pending_chunks
         > 0
+        || svet_render::debug::far_stats(&gpu).is_some_and(|s| s.pending > 0)
     {}
-    let mut enc = device.create_command_encoder(&Default::default());
-    let meshing =
-        svet_render::FarMeshing::around(&gpu, world, place.focus, place.levels).whole(world, 4);
-    let up = gpu
-        .upload_far(world, place.focus, place.levels, Some(meshing), &mut enc)
-        .expect("the clip records fit");
-    queue.submit([enc.finish()]);
-    let _ = device.poll(wgpu::PollType::wait_indefinitely());
-    println!("far upload: {up:?}");
+    println!("far field: {:?}", svet_render::debug::far_stats(&gpu));
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
     frame.set_resolution(svet_render::settings::LightingResolution::Full);
     frame.set_far_field(on, switch);
@@ -176,8 +172,8 @@ fn near(a: [f32; 3], b: [f32; 3]) -> bool {
 }
 
 /// Plan 0033 Phase 1 bar 1: the ground below the horizon and the box: every ground hit on
-/// z = 0 with normal +z, the near level inside the switch, level 1 only past it; the box's face
-/// at x = 1500, normal -x, level 1.
+/// z = 0 with normal +z, the near level inside the switch and level 1 past it; the box's face
+/// at x = 1500, normal -x, level 1; the frame is `far_skeleton.png` on lavapipe.
 #[test]
 fn a_box_at_150_m_is_hit_with_the_far_field_on() {
     let world = far_world();
@@ -197,12 +193,8 @@ fn a_box_at_150_m_is_hit_with_the_far_field_on() {
             h.p[2]
         );
         assert!(near(h.n, [0.0, 0.0, 1.0]), "pixel {i}: normal {:?}", h.n);
-        if t < SWITCH_1 {
-            assert_eq!(h.level, 0, "pixel {i} at t {t}");
-        }
-        if h.level == 1 {
-            assert!(t >= SWITCH_1, "pixel {i}: level 1 at t {t}");
-        }
+        let want = u16::from(t >= SWITCH_1);
+        assert_eq!(h.level, want, "pixel {i} at t {t}");
         ground[usize::from(h.level)] += 1;
     }
     println!("ground hits by level {ground:?}");
@@ -216,6 +208,8 @@ fn a_box_at_150_m_is_hit_with_the_far_field_on() {
     );
     assert!(near(b.n, [-1.0, 0.0, 0.0]), "the box normal {:?}", b.n);
     assert_eq!(b.level, 1);
+    let img = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
+    assert_golden("far_skeleton.png", &img);
 }
 
 /// With no clip levels the box pixel misses, and no ground hit lies past the near extent.
@@ -232,6 +226,96 @@ fn with_no_clip_levels_the_box_is_absent() {
         .filter(|h| h.found && h.p[0] >= (NEAR.1[0] * 64) as f32)
         .count();
     assert_eq!(beyond, 0, "ground hits past the near extent");
+}
+
+/// Plan 0033 Phase 4 bar 2 (brief 4a), the frame's half: level 1 generated over a strip that
+/// reaches 20 level-1 chunks (2560 voxels) past the eye, with a second box 1500 voxels ahead
+/// of the eye moved there. After the focus moves and the mirror syncs, the frame from the new
+/// eye (outside the near store, so every hit is level 1) hits the second box's face at x =
+/// 4060 with normal -x and level 1, and every other hit lies on the ground at z = 0 with
+/// normal +z and level 1, no nearer than level 1's raster start. Bar 7's claim, headless: the
+/// moved windows' hits equal, on at least 99 % of the far pixels, those of a mirror whose
+/// level is placed around the new eye, and no pixel is a hit in one and a miss in the other.
+#[test]
+fn the_far_field_follows_the_focus() {
+    let shift = 20 * 128;
+    let source = PlaneBoxSource::new(GROUND)
+        .with_box([1500, -100, 0], [1600, 100, 200], GROUND)
+        .with_box([1500 + shift, -100, 0], [1600 + shift, 100, 200], GROUND);
+    let world = World::generate(ChunkExtent::new(NEAR.0, NEAR.1), &source, &cave_table());
+    world.generate_clip(
+        1,
+        ChunkExtent::new(LEVEL1.0, [LEVEL1.1[0] + 20, LEVEL1.1[1], LEVEL1.1[2]]),
+        MipRule::Half,
+        &source,
+        4,
+    );
+    let Some(mut rig) = far_rig(&world, true, 1) else {
+        return;
+    };
+    let eye = [EYE[0] + shift as f32, EYE[1], EYE[2]];
+    rig.gpu.set_focus(VoxelCoord(eye.map(|v| v as i32)));
+    while svet_render::test_support::sync_now(&mut rig.gpu, &world)
+        .expect("the mirror fits")
+        .pending_chunks
+        > 0
+        || svet_render::debug::far_stats(&rig.gpu).is_some_and(|s| s.pending > 0)
+    {}
+    let far = svet_render::debug::far_stats(&rig.gpu).expect("the far field is set");
+    println!("after the move: {far:?}");
+    assert_eq!(far.moves, [1, 0, 0]);
+    let hits = rig.hits_from(&camera_looking_x(eye));
+    let b = &hits[px_index(BOX_PX)];
+    assert!(b.found, "the moved box pixel hits");
+    assert!(
+        (b.p[0] - (1500 + shift) as f32).abs() < 1e-3,
+        "the box face at x {}",
+        b.p[0]
+    );
+    assert!(near(b.n, [-1.0, 0.0, 0.0]), "the box normal {:?}", b.n);
+    assert_eq!(b.level, 1);
+    let mut ground = 0;
+    for (i, h) in hits.iter().enumerate() {
+        if !h.found || h.p[0] >= (1500 + shift) as f32 - 1e-3 {
+            continue;
+        }
+        assert!(
+            h.p[2].abs() < 1e-3,
+            "pixel {i}: a ground hit at z {}",
+            h.p[2]
+        );
+        assert!(near(h.n, [0.0, 0.0, 1.0]), "pixel {i}: normal {:?}", h.n);
+        assert_eq!(h.level, 1, "pixel {i} at t {}", h.p[3]);
+        assert!(h.p[3] >= SWITCH_1 - 16.0, "pixel {i} at t {}", h.p[3]);
+        ground += 1;
+    }
+    println!("ground hits after the move: {ground}");
+    assert!(ground > 1000, "{ground}");
+    // Bar 7's claim headless: the moved windows hit as levels placed around the new eye.
+    let place = Place {
+        focus: VoxelCoord(eye.map(|v| v as i32)),
+        levels: 1,
+        clip_window: CLIP_WINDOW,
+        clip_records: 2048,
+        budget: 192 << 20,
+    };
+    let Some(placed) = rig_at(&world, true, &place, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]) else {
+        return;
+    };
+    let fresh = placed.hits_from(&camera_looking_x(eye));
+    let (mut far_px, mut same, mut split) = (0, 0, 0);
+    for (a, b) in hits.iter().zip(&fresh) {
+        if a.found != b.found {
+            split += 1;
+        }
+        if a.found || b.found {
+            far_px += 1;
+            same += usize::from(a.found && b.found && (a.p[3] - b.p[3]).abs() < 1e-3);
+        }
+    }
+    println!("moved against placed: {same} of {far_px} far pixels equal, {split} hit in one only");
+    assert_eq!(split, 0, "pixels a hit in one and a miss in the other");
+    assert!(same * 100 >= far_px * 99, "{same} of {far_px}");
 }
 
 /// Plan 0033 Phase 1 bar 2: with the near store baked and counted, no face misses it, and
@@ -709,7 +793,7 @@ fn far_rest_reading(size: [u32; 2]) -> Option<(usize, f64, f64, u64)> {
 /// off, on lavapipe: the images before the far rest's spatial variance (atrous.wgsl
 /// `far_rest`), which reads no pixel with the history off. Their far faces take the key light
 /// and the shading normal of the prefiltered store's read (ADR-0112, `lit_read`).
-const STAIR_OFF_HASH: [u64; 2] = [0xb891_4130_2d22_c448, 0xc97b_554a_f740_6ed9];
+const STAIR_OFF_HASH: [u64; 2] = [0x6eb0_8dac_9acc_5dd0, 0x9cb7_7b4a_01ab_112d];
 
 /// Asserts [`far_rest_reading`] at `size`: more than `min_far` far pixels, frame 40's high-pass
 /// energy at most 1.2 times frame 3's, and the history-off frame's hash `off_hash`.
@@ -1421,6 +1505,156 @@ fn a_far_rest_is_still_under_the_jitter_small() {
 #[ignore = "soak"]
 fn a_far_rest_is_still_under_the_jitter() {
     assert_still_under_jitter([160, 90], 64);
+}
+
+/// Brief 4b's three levels: `r_full` 4 and `r_clip` 6, so `s_1` 128, `s_2` 512, `s_3` 1024 and
+/// the far limit 2048 voxels; the hit pass's starts are `s_k - w_k / 2` (the fly-through's
+/// `switch_t`).
+const THREE: [f32; 4] = [96.0, 448.0, 896.0, 2048.0];
+
+/// The plane with the near store over [`NEAR`] and levels 1 to 3 generated over each level's
+/// ball of `r_clip` 6 around the eye (two clip chunks deep about z 0).
+fn three_world() -> World {
+    let source = PlaneBoxSource::new(GROUND);
+    let world = World::generate(ChunkExtent::new(NEAR.0, NEAR.1), &source, &cave_table());
+    for k in 1..=3 {
+        world.generate_clip(
+            k,
+            ChunkExtent::new([-6, -6, -1], [6, 6, 1]),
+            MipRule::Half,
+            &source,
+            4,
+        );
+    }
+    world
+}
+
+/// [`three_world`] mirrored with levels 1 to 3 around the eye, drawn at `switch`.
+fn three_rig(world: &World, switch: [f32; 4]) -> Option<FarRig> {
+    let place = Place {
+        focus: VoxelCoord(EYE.map(|v| v as i32)),
+        levels: 3,
+        clip_window: 8,
+        clip_records: 2048,
+        budget: 192 << 20,
+    };
+    rig_at(world, true, &place, switch)
+}
+
+/// Bar 1's claims on `hits`, the hard switch at `s1` (level 1 from there): every hit on the
+/// plane at z = 0 with normal +z, none past the far limit; level 0 nearer than `s1`, level 1 on
+/// [`s1`, 384), 2 on [512, 768) and 3 from 1024; [384, 512) and [768, 1024) are the rings'
+/// overlaps, either level. Returns the hits per level.
+fn assert_three_levels(hits: &[Px], s1: f32) -> [usize; 4] {
+    let mut by = [0usize; 4];
+    for (i, h) in hits.iter().enumerate() {
+        if !h.found {
+            continue;
+        }
+        let t = h.p[3];
+        assert!(h.p[2].abs() < 1e-3, "pixel {i}: a hit at z {}", h.p[2]);
+        assert!(near(h.n, [0.0, 0.0, 1.0]), "pixel {i}: normal {:?}", h.n);
+        assert!(
+            t <= THREE[3],
+            "pixel {i}: a hit at t {t} past the far limit"
+        );
+        let want = match t {
+            t if t < s1 => Some(0),
+            t if t < 384.0 => Some(1),
+            t if (512.0..768.0).contains(&t) => Some(2),
+            t if t >= 1024.0 => Some(3),
+            _ => None,
+        };
+        if let Some(w) = want {
+            assert_eq!(h.level, w, "pixel {i} at t {t}");
+        }
+        by[usize::from(h.level)] += 1;
+    }
+    by
+}
+
+/// Plan 0033 Phase 4 bar 1 (brief 4b): the plane under three levels from 20.5 voxels up,
+/// looking +x, splits by distance into the near level and levels 1 to 3 under the ring rule
+/// (`far_raster.wgsl`), with the hard switch (on the raster the ring's edge stands in place of
+/// the band); no hit lies past the far limit.
+#[test]
+fn three_levels_switch_by_distance() {
+    let world = three_world();
+    let Some(rig) = three_rig(&world, THREE) else {
+        return;
+    };
+    let by = assert_three_levels(&rig.hits(), THREE[0]);
+    println!("hits by level {by:?}");
+    assert!(by.iter().all(|&n| n > 0), "every level hit: {by:?}");
+}
+
+/// Plan 0033 Phase 4 bar 3 (brief 4b): the scene of bar 1 with `r_full` 3 in place of 4 (the
+/// fly-through's `switch_t` at `set_radii(3, 3)`: `s_1` 64, the hard switch at 32): level 1
+/// from 32 and no level-0 hit past it; back at `r_full` 4 the claims of bar 1 hold again.
+#[test]
+fn the_first_switch_follows_the_live_r_full() {
+    let world = three_world();
+    let Some(mut rig) = three_rig(&world, THREE) else {
+        return;
+    };
+    let r3 = [32.0, THREE[1], THREE[2], THREE[3]];
+    for (switch, s1) in [(r3, 32.0), (THREE, THREE[0])] {
+        rig.gpu.set_far(3, switch);
+        rig.frame.set_far_field(true, switch);
+        let by = assert_three_levels(&rig.hits(), s1);
+        println!("switch {switch:?}: hits by level {by:?}");
+        assert!(by[1] > 0, "{by:?}");
+    }
+}
+
+/// Plan 0033 Phase 4 bar 4 (brief 4b): on the 1-in-4 slope `z < x / 4` under a sun 45 degrees
+/// up, every level-1 hit off the box lies within one level-1 cell (2 voxels) of the plane, and
+/// the gradient clip normal's mean angle to the plane's normal (14.04 degrees from +z) is below
+/// the face normal's (the reading hook `far_face`).
+#[test]
+fn clip_normals_gradient_beats_face_on_a_slope() {
+    let world = slope_world();
+    let Some(mut rig) = far_rig(&world, true, 1) else {
+        return;
+    };
+    sun::set_sun(&mut rig, 45.0);
+    let normal = {
+        let l = 17f32.sqrt();
+        [-1.0 / l, 0.0, 4.0 / l]
+    };
+    let mut mean = [0.0f64; 2];
+    for (m, face) in mean.iter_mut().zip([false, true]) {
+        rig.frame
+            .light_mut()
+            .set_light_hooks(svet_render::settings::LightHooks {
+                far_face: face,
+                ..Default::default()
+            });
+        let hits = rig.hits();
+        let (mut sum, mut n) = (0.0f64, 0usize);
+        for (i, h) in hits.iter().enumerate() {
+            let [x, y, z, _] = h.p;
+            let on_box = (598.0..652.0).contains(&x) && y.abs() < 42.0;
+            if !h.found || h.level != 1 || on_box {
+                continue;
+            }
+            let off = (4.0 * z - x).abs() / 17f32.sqrt();
+            assert!(off <= 2.0 + 1e-3, "pixel {i}: {off} voxels off the plane");
+            let c = (0..3)
+                .map(|k| h.n[k] * normal[k])
+                .sum::<f32>()
+                .clamp(-1.0, 1.0);
+            sum += f64::from(c.acos().to_degrees());
+            n += 1;
+        }
+        assert!(n > 1000, "{n} level-1 hits");
+        *m = sum / n as f64;
+    }
+    println!(
+        "mean angle to the slope's normal: gradient {:.2}, face {:.2} degrees",
+        mean[0], mean[1]
+    );
+    assert!(mean[0] < mean[1], "{mean:?}");
 }
 
 /// Plan 0136 Phase 1's lavapipe reading (item 4), run by hand:

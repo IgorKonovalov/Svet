@@ -173,3 +173,51 @@ impl GpuWorld {
         self.up.belt.trims
     }
 }
+
+/// The bake half's whole copy of the mirror's state as one frame's notes would hand it
+/// (`ShadowNotes` read whole), printed: what `Shadow` would hold after taking them. Plan 0033
+/// Phase 1 bar 7 compares it with the far field on and off.
+pub fn shadow_notes(gpu: &GpuWorld) -> String {
+    let mut n = crate::bake::queue::notes(gpu, None, None, None);
+    // The notes list the mirror's maps in their iteration order: sorted, two mirrors holding
+    // the same state print the same.
+    n.chunks.sort_unstable_by_key(|(c, _)| *c);
+    n.columns.sort_unstable_by_key(|(c, _)| *c);
+    if let Some(l) = n.lights.as_mut() {
+        l.sort_unstable_by_key(|(c, _)| *c);
+    }
+    format!("{n:?}")
+}
+
+/// The chunk table's first level entry: the far field's level windows follow the near
+/// window's entries.
+pub fn clip_table_base(gpu: &GpuWorld) -> u32 {
+    gpu.clip_table_base()
+}
+
+/// The far field's counts (`GpuWorld::set_far`): what it holds, waits on and has moved; none
+/// with no far field set.
+pub fn far_stats(gpu: &GpuWorld) -> Option<FarStats> {
+    gpu.far_stats()
+}
+
+/// Per level, the `Cells` clip chunks the far field holds, their quads meshed alone as the
+/// stream workers mesh them (and as the pool draws them), and their quads meshed against their
+/// neighbours as `world` holds them. A reading: it meshes every chunk twice on the caller's
+/// thread.
+pub fn far_mesh_alone_cost(gpu: &GpuWorld, world: &svet_world::World) -> [[u64; 3]; 3] {
+    gpu.far_mesh_alone_cost(world)
+}
+
+/// The quads the far field draws for clip chunk `at` as `world` holds it, with no mirror: a
+/// `Cells` clip chunk meshed alone as the stream workers mesh it, a uniform one against its
+/// neighbours (absent is air); none when `world` holds no `at`.
+pub fn far_clip_quads(world: &svet_world::World, at: svet_world::lod::ClipCoord) -> Option<usize> {
+    far::clip_quads(world, at)
+}
+
+/// The quads the far field's pool takes for a mesh of `n` quads (its bin's range); none past
+/// the largest bin.
+pub fn far_range_quads(n: u32) -> Option<u32> {
+    far::range_quads(n)
+}

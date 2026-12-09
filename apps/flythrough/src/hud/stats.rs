@@ -231,6 +231,41 @@ pub struct WorldSample {
     pub age_frames: u32,
     /// What the sampling call cost, in milliseconds.
     pub call_ms: f32,
+    /// The far field's residency and bytes while it streams; `None` hides its row.
+    pub far: Option<FarSample>,
+}
+
+/// The far field's row of the HUD: clip chunks resident per level against their ball, the
+/// mirror's far bytes live and the edit overlay.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FarSample {
+    /// Levels streamed, and each level's resident clip chunks.
+    pub levels: u8,
+    pub resident: [u32; 3],
+    /// Clip chunks in a level's ball (`svet_world::stream::chunks_in_ball`).
+    pub ball: u32,
+    /// The mirror's far field bytes live: its quads, level tables and column tiles.
+    pub live_bytes: u64,
+    /// Edit overlay entries and their bytes.
+    pub overlay: (u32, u64),
+}
+
+impl fmt::Display for FarSample {
+    /// `far levels 2023 2023 2023 of 2023, 94 MiB live, overlay 0 (0 B)`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("far levels")?;
+        for r in &self.resident[..usize::from(self.levels.min(3))] {
+            write!(f, " {r}")?;
+        }
+        write!(
+            f,
+            " of {}, {} MiB live, overlay {} ({} B)",
+            self.ball,
+            self.live_bytes >> 20,
+            self.overlay.0,
+            self.overlay.1
+        )
+    }
 }
 
 impl WorldSample {
@@ -250,6 +285,7 @@ impl WorldSample {
             cpu_bytes: cpu_bytes_estimate(chunks, full_bricks, pool_arrays),
             age_frames: 0,
             call_ms,
+            far: None,
         }
     }
 }
@@ -675,6 +711,7 @@ impl HudStats {
                 cpu_bytes: 252_182_528,
                 age_frames: 12,
                 call_ms: 0.875,
+                far: None,
             },
             rss_bytes: Some(734_003_200),
             last_edit: Some(EditLine {
@@ -896,6 +933,17 @@ impl HudStats {
                 HudColor::White,
                 format_args!("world {} chunks, {} full bricks", w.chunks, w.full_bricks),
             )?,
+        }
+        if let Some(far) = w.far {
+            let short = far.resident[..usize::from(far.levels.min(3))]
+                .iter()
+                .any(|&r| r < far.ball);
+            let color = if short {
+                HudColor::Yellow
+            } else {
+                HudColor::White
+            };
+            row(out, color, format_args!("{far}"))?;
         }
         row(
             out,

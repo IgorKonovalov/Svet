@@ -632,6 +632,11 @@ impl RenderSettings {
             "a test hook: the aerial term integrated per pixel, the volume's reference",
         ),
         (
+            "set_far_levels_view",
+            "a debug view: the far field's hits tinted by their level, the window's `levels` \
+             view of the far field's menu cycle",
+        ),
+        (
             "set_far_seam",
             "a reading and test hook: the far field's dissolve widths, the band and the ramp, \
              against their constants",
@@ -643,6 +648,10 @@ impl RenderSettings {
         (
             "set_focus",
             "a per-frame input: the mirror's focus, the camera's chunk",
+        ),
+        (
+            "set_far",
+            "a per-frame input: the far field's levels and the live switch distances",
         ),
         (
             "set_lights",

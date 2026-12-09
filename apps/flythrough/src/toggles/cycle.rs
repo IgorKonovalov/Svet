@@ -51,8 +51,9 @@ pub(crate) fn next_budget(b: svet_render::bake::Budget) -> svet_render::bake::Bu
     BUDGET_CYCLE[i.map_or(0, |i| (i + 1) % BUDGET_CYCLE.len())]
 }
 
-/// The menu's `far field` entry: turns the placed far field on and off with no rebuild, shown
-/// in the banner's far row ([`crate::hud::FarRow`]) from the step; the look row names it.
+/// The menu's `far field` entry: steps the placed far field on, the `levels` view and off
+/// with no rebuild, its words the banner's far row ([`crate::hud::FarRow`]), shown from the
+/// step.
 pub(super) const FAR_FIELD: super::Toggle = super::Toggle {
     press: super::Press::Menu,
     name: "far field",
@@ -60,17 +61,41 @@ pub(super) const FAR_FIELD: super::Toggle = super::Toggle {
     needs: Some(super::Needs::FarField),
     number: None,
     row: crate::hud::HudRow::Look,
-    get: |m| match &m.far {
-        Some(far) => format!("far field {}", if far.on { "on" } else { "off" }),
-        None => String::new(),
-    },
+    get: far_words,
     flip: |m, now| {
         if let Some(far) = m.far.as_mut() {
-            far.on = !far.on;
+            far.mode = far.mode.next();
         }
         m.banner_at = now;
     },
 };
+
+/// The menu's `far field normals` entry: the clip normal the gradient's or the face's, stepped
+/// with no restart, its words the banner's far row.
+pub(super) const FAR_NORMALS: super::Toggle = super::Toggle {
+    press: super::Press::Menu,
+    name: "far field normals",
+    group: crate::hud::menu::Group::Look,
+    needs: Some(super::Needs::FarField),
+    number: None,
+    row: crate::hud::HudRow::Look,
+    get: far_words,
+    flip: |m, now| {
+        if let Some(far) = m.far.as_mut() {
+            far.face = !far.face;
+        }
+        m.banner_at = now;
+    },
+};
+
+/// The banner's far row in words, empty with no far field placed.
+fn far_words(m: &Modes) -> String {
+    let mut out = String::new();
+    if let Some(far) = &m.far {
+        far.write(&mut out, m.field_look());
+    }
+    out
+}
 
 /// The menu's `far footprint` entry (Plan 0033 brief 7b's temporary arm): off, 1 px, 2 px,
 /// stepped with no restart. The run applies the switch it gives the next frame

@@ -78,7 +78,8 @@ fn a_baked_face_ignores_the_sky() {
 /// Plan 0033 Phase 1 bars 3 and 7 (brief 0): the far field takes no part in the bake. The
 /// small box baked after a frame of the far field with level 1 placed, from two eyes 40
 /// chunks apart, and with no clip levels: the stores are byte-equal, and so are the bakes'
-/// chunk, face and sample counts (a clip chunk takes no job).
+/// chunk, face and sample counts (a clip chunk takes no job) and the notes the bake half's
+/// `Shadow` takes from the mirror (no clip chunk enters it).
 #[test]
 fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
     use support::SyncNow;
@@ -103,19 +104,21 @@ fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
             budget_bytes: 128 << 20,
             clip_window: 32,
             clip_records: 512,
+            clip_quads: 1 << 20,
             ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };
         let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+        gpu.set_focus(svet_world::VoxelCoord([x as i32, 28, 70]));
+        gpu.set_far(levels, [96.0, f32::MAX, f32::MAX, 1.0e9]);
         for _ in 0..2 {
             gpu.sync_now(&world, &device, &queue)
                 .expect("the mirror fits");
         }
-        let mut enc = device.create_command_encoder(&Default::default());
-        let focus = svet_world::VoxelCoord([x as i32, 28, 70]);
-        let meshing = svet_render::FarMeshing::around(&gpu, &world, focus, levels).whole(&world, 4);
-        let up = gpu.upload_far(&world, focus, levels, Some(meshing), &mut enc);
-        assert!(levels == 0 || up.expect("the clip records fit").cells[0] > 0);
-        queue.submit([enc.finish()]);
+        let far = svet_render::debug::far_stats(&gpu);
+        let held = far
+            .as_ref()
+            .is_some_and(|s| s.cells[0] > 0 && s.pending == 0);
+        assert!(levels == 0 || held, "{far:?}");
         let mut frame = new_frame(&device, &queue, [16, 16]);
         frame.set_far_field(true, [96.0, f32::MAX, f32::MAX, 1.0e9]);
         frame.render(&gpu, &camera, &LightSettings::at_eye());
@@ -130,7 +133,12 @@ fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
             )
             .expect("the box fits the pool");
         let blocks = support::bake::frame_blocks(&frame, world.extent());
-        bakes.push(((report.chunks, report.faces, report.samples), blocks));
+        let shadow = svet_render::debug::shadow_notes(&gpu);
+        bakes.push((
+            (report.chunks, report.faces, report.samples),
+            blocks,
+            shadow,
+        ));
     }
     assert!(!bakes[2].1.is_empty());
     assert_eq!(bakes[0], bakes[2], "the far field on against off");

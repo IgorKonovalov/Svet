@@ -122,7 +122,7 @@ pub(crate) struct Run {
     pub(crate) window_ms: [Vec<f64>; 2],
     /// Under `--fade-reading`, a sample a frame from the end of the digs on.
     pub(crate) fade: Vec<FadeSample>,
-    /// Whether the far field is placed in the mirror (`--far-draw`).
+    /// Whether the far field is placed in the mirror (`--far-field`).
     pub(crate) far_placed: bool,
     /// Whether the frame draws the far field as last set: the menu's entry changes
     /// `modes.far`, and the run sets the frame's when they differ.
@@ -552,14 +552,15 @@ impl Run {
         })
     }
 
-    /// `cfg` reserving [`Run::mirror_budget`] with the run's light radius.
+    /// `cfg` reserving [`Run::mirror_budget`] with the run's light radius, and the far field's
+    /// share on top of that budget under `--far-field` ([`Run::far_config`]).
     pub(crate) fn mirror_config(&self, cfg: GpuWorldConfig) -> GpuWorldConfig {
-        GpuWorldConfig {
+        self.far_config(GpuWorldConfig {
             budget_bytes: self.mirror_budget(),
             light_radius: self.args.light.radius(),
             light_samples: self.args.light_samples.unwrap_or(cfg.light_samples),
-            ..self.far_config(cfg)
-        }
+            ..cfg
+        })
     }
 
     /// Sizes the frame to the window (`gpu.size`) unless `--render` or the profile fixes it

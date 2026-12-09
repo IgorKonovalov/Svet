@@ -111,13 +111,14 @@ pub mod internals {
     };
     pub use crate::gpu_world::{
         ABSENT, BELT_KEEP_CHUNKS, BIN_COUNT, BINS, BITS_WORDS, CLASS_MASK, CLASS_SHIFT,
-        CLASS_UNIFORM, CLASS_WIDE, COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE, EMPTY_BIT, ENTRY_WORD,
-        FULL_BIT, HEADER_BAND_BIT, HEADER_BAND_PREFIX_WORD, HEADER_BAND_WORD,
-        HEADER_TRANSLUCENT_WORD, LIGHT_SAMPLE_BYTES, LOD_BIT, LOD_LEVEL_ENTRY, LightSample,
-        MATERIAL_FLOATS, MATERIAL_MASK, PAGE_BYTES, PAGE_UNITS, PALETTE_ENTRIES, PLACEHOLDER_BYTES,
-        RECORD_BYTES, RECORD_MASK, RECORD_WORDS, SLOT_BINS, ShardLayout, SyncClock, SyncPoint,
-        TRANSLUCENT_BIT, UNIT_BYTES, UNIT_MASK, UNIT_WORDS, band_bin_of, bin_of, budget_for,
-        class_code, exposed_emitters, layer_prefix, payload_units, slot_units, slots_per_page,
+        CLASS_UNIFORM, CLASS_WIDE, CLIP_UNIFORM_BIT, COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE,
+        EMPTY_BIT, ENTRY_WORD, FULL_BIT, HEADER_BAND_BIT, HEADER_BAND_PREFIX_WORD,
+        HEADER_BAND_WORD, HEADER_TRANSLUCENT_WORD, LIGHT_SAMPLE_BYTES, LOD_BIT, LOD_LEVEL_ENTRY,
+        LightSample, MATERIAL_FLOATS, MATERIAL_MASK, PAGE_BYTES, PAGE_UNITS, PALETTE_ENTRIES,
+        PLACEHOLDER_BYTES, RECORD_BYTES, RECORD_MASK, RECORD_WORDS, SLOT_BINS, ShardLayout,
+        SyncClock, SyncPoint, TRANSLUCENT_BIT, UNIT_BYTES, UNIT_MASK, UNIT_WORDS, band_bin_of,
+        bin_of, budget_for, class_code, exposed_emitters, layer_prefix, payload_units, slot_units,
+        slots_per_page,
     };
     pub use crate::loading::contract::LOADING_WGSL;
     pub use crate::probes::{MAX_AGE, ProbeUniform, SLICES, TestProbe, WINDOW_FRAMES};
@@ -167,8 +168,8 @@ pub use frame::{
     PassTimer, RasterDrawn, SunTermRun,
 };
 pub use gpu_world::{
-    FarMeshing, FarUpload, GpuWorld, GpuWorldConfig, GpuWorldError, ImageHook, ImageHookStats,
-    MirrorBudget, MirrorWindow, Packing, SyncStats,
+    FarStats, GpuWorld, GpuWorldConfig, GpuWorldError, ImageHook, ImageHookStats, MirrorBudget,
+    MirrorWindow, Packing, SyncStats,
 };
 pub use hud::HudOverlay;
 pub use light::LightSettings;

@@ -127,8 +127,10 @@ pub(crate) use self::columns::COLUMN_MIPS;
 use self::columns::ColumnMap;
 pub use self::columns::{COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE};
 pub(crate) use self::columns::{column_is_final, column_unfinal_at};
-pub use self::far::{FarMeshing, FarUpload};
-pub(crate) use self::far::{FarState, MeshPool};
+pub use self::far::CLIP_UNIFORM_BIT;
+pub(crate) use self::far::ClipMeshPrep;
+pub use self::far::FarStats;
+pub(crate) use self::far::{DrawChunk, FarState, MeshPool};
 pub use self::format::*;
 pub(crate) use self::image::DEFAULT_IMAGE_CAP_BYTES;
 pub(crate) use self::image::HeldImage;
@@ -404,6 +406,9 @@ pub struct GpuWorldConfig {
     pub clip_window: i32,
     /// Chunk records reserved for the far field's `Cells` clip chunks, past the near ones.
     pub clip_records: u32,
+    /// Quads reserved for the far field's meshes (8 bytes each, ADR-0013): the pool the raster
+    /// pass draws from, created once at this size.
+    pub clip_quads: u32,
 }
 
 /// The defaults [`GpuWorldConfig::new`] gives, by name.
@@ -441,6 +446,7 @@ impl GpuWorldConfig {
             pull_max: Self::DEFAULT_PULL_MAX,
             clip_window: 0,
             clip_records: 0,
+            clip_quads: 0,
         }
     }
 }
@@ -466,8 +472,11 @@ pub struct GpuWorld {
     columns: ColumnMap,
     images: Images,
     feed: feed::FeedReader,
-    /// The far field placed by [`GpuWorld::upload_far`].
+    /// The far field set by [`GpuWorld::set_far`].
     far: Option<FarState>,
+    /// The stream workers' clip chunk meshes taken while no far state exists (before
+    /// [`GpuWorld::set_far`], or after it dropped the far field), handed to the next one.
+    clip_meshes: far::ClipMeshes,
     /// The clip levels' column tiles ([`GpuWorld::level_columns`]).
     level_columns: wgpu::Texture,
     /// The clip levels' prefiltered store and its two mips over level 3
@@ -553,6 +562,7 @@ impl GpuWorld {
             images: Images::default(),
             feed: Default::default(),
             far: None,
+            clip_meshes: Default::default(),
             level_columns: columns::level_texture(device, 0),
             level_store: columns::level_store_textures(device, 0),
             sun: std::sync::Mutex::new(sun_term::SunTerms::new(
@@ -770,7 +780,7 @@ impl GpuWorld {
     /// The clip levels' column tiles (Plan 0033 Phase 6): an `r32sint` array texture, level
     /// `k`'s tiles in layer `k - 1` addressed as the level's table is, each texel the highest
     /// opaque level cell's top over two level cells an edge, with [`COLUMN_MIPS`] mips of
-    /// maxima. One texel a layer until [`GpuWorld::upload_far`] places the far field.
+    /// maxima. One texel a layer until [`GpuWorld::set_far`] sets the far field.
     pub(crate) fn level_columns(&self) -> &wgpu::Texture {
         &self.level_columns
     }
@@ -1132,6 +1142,12 @@ impl GpuWorld {
             self.lap(Stage::Pack);
             profiling::scope!("mirror sync: pack bands");
             result = self.fix_band(world, enc, &mut st);
+        }
+        if result.is_ok() {
+            // The far field after the near window's chunks (Plan 0033 brief 4a), in the same
+            // stages: its records and slots are the near's, its quads its own pool's.
+            self.lap(Stage::Alloc);
+            self.sync_far(world, enc, &mut st);
         }
         if result.is_ok()
             && st.chunks == 0

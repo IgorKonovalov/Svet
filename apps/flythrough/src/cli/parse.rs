@@ -94,6 +94,8 @@ impl Args {
             mirror_budget: None,
             residency: RESIDENCY,
             far_draw: false,
+            far_rule: svet_world::lod::MipRule::Half,
+            settle_far: false,
             #[cfg(feature = "far-read")]
             far_read: None,
             hud: false,

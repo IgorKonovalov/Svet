@@ -12,9 +12,8 @@
 > 0083, 0090.
 > **Source:** the owner's outdoor answers (2026-10-22: view range about 1 km with the far-field clipmap; the forest as
 > the scene); his priority of 2026-11-03 (a stable image, no flicker or aliasing); the review of 2026-11-10.
-> **Runs:** brief 7g (7f's weights back, far pairs filtered by position, the hit pass's cut, window 0033j) on 7f's tip, on
-> brief 0's static skeleton. Then the shortened path (answer 16), for the raster only: 4a (with 1b's bars), 4b (with the
-> fly-through's switches), 8 (one batch of readings), the window (9), 10. Plan 0035's brief 5a runs before them.
+> **Runs:** brief 7g done (answer 21). Then the shortened path (answer 16), for the raster only: 4a (with 1b's bars)
+> and 4b (with the fly-through's switches) in one run, the window (9), then 8 (one batch of readings), 10. Plan 0035's brief 5a runs before them.
 > **Paths:** the names below are the tree's as read on 2026-11-26 (main `69d5ce97`) with Plan 0125's renames
 > (`LodSettings`, `GpuWorldConfig`, `MirrorWindow`). `dev` re-reads them at each brief's start and the tree wins. Plan
 > 0081, named by the re-reads for a hit bit and a binding, was dropped on 2026-12-03: no brief waits for it.
@@ -321,13 +320,10 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
   - **(i) The weights go back.** `sun_term.wgsl`'s `lit_layer` weighs as `bfd638fe`'s (a class by its whole area,
     the own mix by `face / fp`); the bake's fallback and (ii)'s skip of the classes facing away stay: the arm read
     as `flythrough-7foldw` (dots 135 and 773 against 7f's 189 and 845; both of 7f's failing tests pass on it).
-  - **(ii) Between two far records the filters weigh by position alone.** In `composite.wgsl`'s `lit_at` and
-    `atrous.wgsl`'s `edge_weight`, where both hits are far records the normal's power leaves and the plane
-    distance is counted in footprints: `exp(-|n . dp| / (2 fp))`, `fp` the lighting pixel's edge at the hit
-    (`light_px_voxels`; the 2 a guess). A pair with a near record keeps its weights (11i's taps' source test).
+  - **(ii) dropped (answer 21)**: Plan 0136 takes the filters; the text is in the log's "Moved from the plan, 2026-12-09 (7g ii)".
   - **(iii) The hit pass under its bar.** Re-read after (i). Over 1.2: two reading builds (the far record's read
     skipped, the window's two reads skipped; not committed) split the pass, and the cut goes to the larger.
-  - **The window.** `live/session0033j.sh` on 7g's last binary, rehearsed only when bars 2, 4 and 6 pass (answer 19).
+  - **The window.** `live/session0033j.sh` on 7g's last binary, rehearsed only when bars 2 and 6 pass (answers 19, 20).
   - **Removes:** `store_weight` and (i)'s own mix; `sun::the_store_read_far_from_a_wall_is_the_open_slopes` with
     its rig (no arm breaks it); the normal's power between far records in both filters. No knob, flag or setting.
   - **Not here:** the far key at the display's resolution (7f's (iii): R's moving cells rose under full resolution,
@@ -341,18 +337,16 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
   2. **(i), exact, lavapipe, `gpu_far_field`:** `a_far_rest_is_still_under_the_jitter_small`,
      `no_sun_leaks_into_cast_shadow_at_the_seam_small` and bars 3 and 5 pass with no assert or rig changed; a
      moved hash is named and re-blessed.
-  3. **(ii), exact, lavapipe, `gpu_far_field`, two new tests, about 15 s each.** On the open slope with the filter
-     off, every far pixel whose four lighting taps are far records of the slope holds their bilinear mean, within
-     one f16 step: `1e834b6a` breaks it. On the walled slope a far pixel of the wall's top whose tap lies on the
-     ground over 8 footprints behind takes none of that tap's light. 11h's to 11j's tests pass unchanged.
+  3. **(ii)**: dropped (answer 21), its done-when moved with it.
   4. **(iii), noisy, a ratio in one batch** (RTX, run1 High at rest, `--profiler-dump`, interleaved with 7c's and
      7f's binaries twice): `hit` at most 1.2 times 7c's; `atrous` and `composite` at most 1.05 times 7f's (a
      guess). A miss: the split, the cost in ms beside `nfr.md` section 2 (High has no gate; Floor is brief 8's), one stop.
-  5. **Bars 2, 4 and 6 under answer 19** (RTX, after (ii)): dots at most `heldlit`'s own count at rest and on the
-     glide; bar 4 pooled a material; bar 6's three cells at most 1.25 times the same run's near share. A miss:
+  5. **Bars 2 and 6 under answer 19** (RTX, after (ii)): dots at most `heldlit`'s own count at rest and on the
+     glide; bar 6's three cells at most 1.25 times the same run's near share; bar 4 pooled a material is logged,
+     not a gate (answer 20). A miss:
      the tables, one stop for the architect. All pass: window 0033j rehearsed, not opened.
 - **The bar Phase 10 writes** (noisy: a ratio in one batch): on run1's pan and run2r's walk the far changed share
-  is at most 1.25 times the same run's near changed share (answer 19), with 7e's bars 2 and 4 under answer 19. Bars 1
+  is at most 1.25 times the same run's near changed share (answer 19), with 7e's bar 2 under answer 19 and bar 4 a logged reading (answer 20). Bars 1
   and 2 of Phase 11 stand.
 - **Not here:** a history of the far key or normal in motion (rule C); the far raster without jitter; a looser
   motion bar; the radii by footprint and a fourth level (brief 8b); a range past 1 km (backlog).
@@ -360,7 +354,7 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
 ### Phase 8: The fly-through's switches and HUD rows (in brief 4b), one batch of readings (brief 8)
 - **Owner skill:** dev
 - **What:** the far field's settings, flags, menu entries, banner words and HUD rows, built in brief 4b and cut to
-  what Phase 9 flies; then brief 8, one batch at the tip on both adapters, aerial perspective on at its defaults.
+  what Phase 9 flies; brief 8 after the window (orchestrator, 2026-12-09), one batch at the tip on both adapters, aerial perspective on at its defaults.
 - **Settings** (ADR-0055): `BuildSettings` gains `far_field: FarFieldSettings { levels: u8, r_clip: i32, hysteresis:
   i32, rule: MipRule }` (every field `Rebuild`) and `RenderSettings` gains `far_field.band: bool` and
   `far_field.normals: ClipNormals` (`Settle`), each a `FIELDS` row with a `with_test_value` arm and a `PROFILE_PICKS`
@@ -683,6 +677,11 @@ into main before Phase 14**; the close proposes the raster's raise for what is s
     reading); bar 2's dots are at most `heldlit`'s own count in the same batch, not 0; bar 4 pools walls and skin a
     material. The window on a brief opens only when its bars pass. 0033i on 7e: image overall good, near against
     far almost no difference and no band, Floor not bad; dots on shadowed slopes, a little flicker mid-distance.
+20. **2026-12-09 (owner, the recommended option).** Bar 4 (the near against the far, pooled a material) is a
+    logged reading the owner judges in the window, not a gate; no visibility brief follows 7g for it.
+21. **2026-12-09 (owner, the recommended option).** Full-resolution lighting with the filter cut is Plan 0136,
+    stacked on this plan. Brief 7g keeps R, (i) and (iii) and drops (ii); bars 2 and 6 move to Plan 0136 (read
+    and logged here, not gates); 7g opens no window. Phase 9's window judges the far look as built.
 
 ## Amendments
 
@@ -724,6 +723,9 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-09 | owner, answer 19 | 7 (7f's bars), 10 | Bar 6's reference is the near's own share, bar 2's dots at most `heldlit`'s count, bar 4 pooled a material; a brief's window opens only on passing bars. |
 | 2026-12-09 | orchestrator, taken on the recommendation, 2026-12-09 | 7 (7f (i)) | (i)'s exact stop: a level-1 map cell holding a riser between its columns finds no wall cell and falls back to the bare face, which faces away at a grazing view. One bake line, a wall with no surface cell takes the up mean, lands with (i)'s weights; the new test's layer is the coarsest the read reaches, on a slope with levels 2 and 3. No bar changed. |
 | 2026-12-09 | architect, taken on the recommendation, orchestrator, 2026-12-09 (bar 4's question open, the log) | 7 (brief 7g, new; 7f cut to what stands) | Bars 2, 4 and 6 and the hit pass missed again. Read in the code: the lighting grid holds one jittered record of each 2 x 2 and both filters hand its light on by `(n . n')^32` and `^128` and a plane distance in voxels, so a prefiltered far read is re-picked a pixel. Brief 7g: (i)'s weights reverted (the fallback fixed their tests), far pairs weigh by position in footprints, the hit pass split and cut; the far key at full resolution goes to the backlog's prefiltering plan. No bar loosened. |
+| 2026-12-09 | owner, answer 20 | 7 (7g's done-when 5), 10 | Bar 4 is a logged reading judged in the window, not a gate (the owner saw almost no near against far difference in 0033i). |
+| 2026-12-09 | owner, answer 21 | 7 (brief 7g), 10 | 7g's (ii) dropped; bars 2 and 6 and the far key at full resolution go to Plan 0136 (full-resolution lighting); no 7g window. |
+| 2026-12-09 | orchestrator, taken (the owner: the window sooner) | 4, 8, 9 | 4a and 4b run in one agent; brief 8's batch moves after Phase 9 (the window needs Phase 7's tables, not 8's). No bar or scope changed. |
 
 ## Implementation log
 
@@ -771,8 +773,9 @@ Readings, gate counts, attempts and the notes on briefs 1a to 5: [logs/0033.md](
 | 11j-2: rule D, the means run while the view is still | dev | done: `still` in `Params::history` bits 16..32 (deviation: no new word); bar 19 passes (0 steps over 0.25 M, mean 0.000334 M against 0.052632 on the parent); bar 21: bar 16's binaries 71 of 71, both soak variants pass, WGSL 8798 (line 8803); the first gpu run stopped past its projection (logs/0033.md) | 0af9cb61 |
 | 11j-4: the shadow's two sources, a reading | dev | done: `--far-read shadow,FROM` (new file `run/far_shadow.rs`, deviation); canyon eye and 300 voxels on, RTX: 19379 cells joined, 7.05 % disagree; far ray against the column horizon 423 of 1735 (all shadowed by the ray, lit by the horizon), far ray against a near ray 0 of 628; far ray flips 912 of 13993 between poses, 637 of 17120 at a still camera (logs/0033.md) | 29b7a5c8 |
 | 11j-3: the readings, window 0033g prepared and rehearsed | dev | done: bars 19 to 22 read (logs/0033.md); `live/bin/flythrough-11j`, runner `live/session0033g.sh` (keys lines), rehearsal 5 runs ok, no loud line; the window not opened; quick 1581 of 1581, clippy clean, ci-cheap 18 of 20 (the four known caps) | 411be12e |
-| 4a: Phase 1's bars on the skeleton, then three levels in the mirror, scrolling | dev | not started | |
-| 4b: the ring rule, the far limit and the clip normals; the fly-through's switches and HUD rows | dev | not started | |
+| 4a: Phase 1's bars on the skeleton, then three levels in the mirror, scrolling | dev | built, stopped short of its readings: Phase 1's bars as tests (bar 1 two-sided and `far_skeleton.png`, bars 3 and 7 with `Shadow`'s notes); the windows scroll and stream; Phase 4 bar 2 and bar 7's claim headless pass (13 000 of 13 000 far pixels equal); on a real High flight the far stage stalled with 9 829 clip chunks deferred (records or quad pool full), now ended after 64 still ticks with a loud line; the flight's quad and record counts, the meshing-alone cost and bar 7's ruins pose wait on the perf lock. Deviations: svet-world's `prepare_clip`, `GpuWorldConfig::clip_quads`, `Cells` meshed alone, `debug::far_stats`, `debug::clip_table_base`, `debug::far_mesh_alone_cost`, `CLIP_UNIFORM_BIT` in internals, `set_far` in `NOT_SETTINGS`, two profiler scope rows, surface pins (logs/0033.md) | 7fa45c33, 946b03d5, c77dad5a, committed with this row |
+| 4b: the ring rule, the far limit and the clip normals; the fly-through's switches and HUD rows | dev | done but its RTX run: the ring rule's ends in the raster, draws culled by their quads' box, the `levels` view (`Params::flags` bit 20), the `far field` cycle and `far field normals` switch, `--far-field` (renamed from `--far-draw`, default still off), `--far-rule`, `--settle-far`, spawns `vista`, `south`, `far-south`, the banner row and the HUD's `far levels` row; Phase 4 bars 1, 3, 4 and Phase 8 bars 1, 2 pass; bar 5's goldens wait for Phase 10 (rule 2b). Deviations: the clip normal switch drives the hook `far_face` (no settings row), `--far-radius` and Phase 8's settings rows not built, flags 224 over the cap 219 (logs/0033.md) | committed with this row |
+| 4a fix: the far stage's stall at the vista | dev | the quad pool's power-of-two bins took 18.80 M quads for the vista ball's 12.74 M live (the CPU census, logs/0033.md) against a pool of 15.9 M: bins now step a quarter of a doubling (14.04 M), and the forest census (19.95 M in the bins) sizes the pool at 8.4 M quads a level (201.6 MB, was 127.2); `Run::mirror_config` no longer drops `FAR_BUDGET` (the far's records and slots came out of the near's 3 GiB). Deviations: `debug::far_clip_quads`, `debug::far_range_quads`, `FarStats::pool_quads` gains the ranges taken, the census's quad lines in `world_budget` (logs/0033.md) | committed with this row |
 | 6: the key light over the far field (rewritten 2026-11-26; brief 6 as amended at 6ecd9b05) | dev | done: the clip levels' column tiles and the march past 512 voxels over the near map and the levels; a far record casts no key ray (rule C's centre ray, rule D's clause 1 out); bars 1 to 6 pass on lavapipe, bar 6 bites on 6ecd9b05 (16 631 of 16 631 lit at 45 degrees); bar 19 reads the key slot (deviation); the device asks 17 sampled textures (deviation); bar 7: far cells flip 2.28 % between the poses (the ray 6.52 %), 0.93 and 0.82 % at rest (3.91, 3.09); the horizon holds 47 and 46 % of the ray's far shadows; gpu_far_field, gpu_bake, gpu_mirror_tiers and bar 16's goldens pass, none re-blessed; WGSL 9023 lines (logs/0033.md) | committed with this row |
 | 7a: the footprint reading (amended 2026-12-08) | dev | stopped for the architect: High at both eyes, pan and walk, read (logs/0033.md); cells 0.5 to 2 px; the still hatching goes with the normal held, but the moving far share rises with it (15.15 -> 18.98 % at run1's pan) and the key light carries 70 to 88 % of it; full lighting a quarter or less; control spread 0.01 points; stills and Floor not read; the `lit` arm built, not run; 7b not built; deviations in the log | 376461f5, committed with this row |
 | 7b: the sun term per cell, far and near, the footprint switch and the step (amended 2026-12-08) | dev | built, two stops: the term (near map and three levels), its pass, drain and reads; bars 3 and 4 pass on lavapipe (0 of 9446 moved; 6139 tiles in 48 frames); the history-off stair hashes and `media_dawn` re-blessed as the term's effect; stopped: `a_records_landing_at_the_far_is_one_fade` (a step 0.0703 over 0.0664, brief 11i's rule B) and `every_settings_row_changes_the_image_or_is_listed_inert` (`lighting.sky_history` 16 px, floor 20), questions; bar 6 (RTX): the far share 2.0 to 8.1 times `heldlit` (run1 pan High 13.30 against 1.65 %), not within 1.25; deviations: the far stage drains under the sky and a clip wall takes its cell's horizontal normal (77d45df5), no `--profiler-dump` at the 6G cap, debug readings `sun_term_texel` and `read_texels4`; functional +1204 lines (Rust +1063, WGSL +141), tests +535 (logs/0033.md) | 6d9665a4 |
@@ -784,16 +787,15 @@ Readings, gate counts, attempts and the notes on briefs 1a to 5: [logs/0033.md](
 | 7f R and (i): the split, the weights by the footprint, the bake's riser | dev | R (7e's binary, RTX): at rest the upsample alone carries 42 % of the far share over heldlit, the filter 6 %, both 77 %, the read 23 %, so (iii) not built; (i) as briefed left both tests failing (the riser inside a map cell held the bare face); with the amendment's bake fallback (the up mean) both pass, with or without the weights; the new exact test passes and does not bite on bfd638fe (a wall weighs only within a map cell); the stair hashes re-blessed (logs/0033.md) | 1eba4c11 |
 | 7f (ii): one read a far pixel | dev | the hit pass reads the store once a far record, the lit value in the record's flag bits 9..15, the temporal pass's far read gone; the key in `Params::far_key` (deviation: files outside the brief's); a world hit's instance stops below the lit bits (the first build lost the far history under the jitter); the read skips classes facing away and unpacks a wall only when read; `gpu_far_field` 24 of 24; timing and bars in the next row (logs/0033.md) | 1e834b6a |
 | 7f: the bars and the window | dev | stopped (the bars miss; the window only on passing bars, orchestrator 2026-12-09): dots 189 at rest and 845 on the glide against heldlit's 32 and 65 (7e's weights with the fallback 135 and 773); bar 4 over by part and pooled; bar 6 far 2.96 / 6.48 / 2.90 against heldlit's lines 0.10 / 2.04 / 2.31 and the near's 2.64 / 5.72 / 11.62 (rest, pan, walk); the hit pass 1.26 and 1.28 times 7c's (bar 1.2), the temporal 0.92 and 0.93; `live/session0033j.sh` written, not rehearsed (logs/0033.md) | committed with this row |
+| 7g R and (i): the normal after the read; the weights back | dev | R (RTX): `held` carries 62 % of 7foldw's rest dots over heldlit and 33 % of the glide's, 63 / 31 / 58 % of the far share (rest, pan, walk); (i) `store_weight` and the foreshortened own mix reverted, the fallback kept, the new store test and its rig removed; gpu_far_field 21 of 21, portability 2 of 2, the stair hashes re-blessed (0x6eb08dac9acc5dd0, 0x9cb77b4a01ab112d); (ii) dropped by answer 21 before its commit | 2323f8f8 |
+| 7g (iii) and the bars: the hit pass re-read | dev | done, no cut: `hit` 7g / 7c 1.19 and 1.12 in one interleaved batch (under 1.2); the split read anyway (the far record's read 2.08 and 1.10 ms, the window's two reads 1.58 and 0.37 ms); one atrous outlier on 7g-b (2.78 times 7f's, unexplained, the same binary's other run 1.03). Bars logged, not a gate (answers 20, 21): dots 135 / 768 against heldlit 28 / 69; bar 4 pooled 12 under, 11 and 16 over; bar 6 far 2.73 / 6.30 / 2.66 against 1.25 times the near 2.55 / 5.64 / 11.45. Gpu tier 409 of 409; no window | committed with this row |
+| 9 fix: the flight stutter's known cause | dev | the mirror holds the workers' clip meshes while no far state exists, so clip chunks streamed before `set_far` are not meshed on the render thread; `clip_chunks_streamed_before_the_far_field_keep_their_worker_meshes` passes (0 of 6 on the base). The flight's stutter is not this: High p99 249.8 / 251.9 ms and max 271.7 / 357.6 ms, base / fix (Floor 250.3 / 259.5, 346.7 / 339.9), p50 about 20 ms; the profiler names `remesh_uniform` (up to 279 ms a call) and the uniform chunks' `mesh_beside` on the render thread at each window scroll, not changed (scope). Pink trunks and the 9.3 s switch logged, not fixed. Deviations: four profiler scope rows (logs/0033.md, "Phase 9 findings") | committed with this row |
 | 8: the readings, one batch at the tip | dev | not started | |
-| 9: The owner's windowed outdoor flight | human | not started | |
+| 9: The owner's windowed outdoor flight | human | done (owner, window 0033k): picks gradient clip normals (`face` expires at the close); the arms not flown (`--far-rule volume`, `--leaf-fill` 128, `r_full` 24 and 10) dropped, defaults kept, expiring at the close; findings: tree crowns at far level 1 read as smooth domes against the near's leafy voxels, flight stutter at High and Floor (mirror sync over budget), a 9.3 s frame on the normals switch, trunks pink at level 1 (logs/0033.md, "Phase 9") | no code |
 | 10: The picks as tests | dev | not started | |
 
 ### Notes
 
-- Brief 6's owner questions, taken on the recommendation (orchestrator, 2026-12-08): (1) the
-  sampled-texture limit stays at 17; (2) the horizon holding about 46 % of the ray's far shadows
-  (misses at 1000 to 1500 voxels) is judged in the next window before any fix; (3) WGSL 9023
-  lines against the cap 8410: a dated raise at the close, or a trim brief if the close review
-  says so.
+- Brief 6's owner questions (orchestrator, 2026-12-08): moved to the log's "Moved from the plan, 2026-12-09 (Notes)".
 - Brief 7b's question 5 (`look.far_sun_step`, `key` and `disc`, stays as the engine's row, out of the
   window, not cut at Phase 10): owner confirmed 2026-12-09.

@@ -504,6 +504,10 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             c += e * ex;
         }
         c = media_at(px, rec, c, ex);
+        // The far field's `levels` view: levels 1, 2 and 3 tinted red, green and blue.
+        if ((params.flags & FLAG_FAR_LEVELS) != 0u && rec.level > 0u) {
+            c *= select(vec3<f32>(0.45), vec3<f32>(1.0), vec3<u32>(1u, 2u, 3u) == vec3<u32>(rec.level));
+        }
     }
     if (view == VIEW_CRACKS) {
         // The palette in display values, as the normals view writes its colours: the

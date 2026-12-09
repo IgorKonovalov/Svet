@@ -495,3 +495,56 @@ fn an_unsupported_source_has_no_far_field() {
     assert!(ev.clip_loaded.is_empty() && ev.clip_evicted.is_empty());
     assert_eq!(ev.loaded.len() as u64, chunks_in_ball(1));
 }
+
+/// A hook whose clip result is the clip chunk itself, `Cells` only; its full chunks' result is
+/// nothing the test reads.
+struct ClipCopy;
+
+impl svet_world::stream::ChunkPrep for ClipCopy {
+    fn prepare(&self, _: ChunkCoord, _: &Chunk) -> svet_world::stream::Prepared {
+        svet_world::stream::Prepared(Arc::new(()))
+    }
+
+    fn prepare_clip(
+        &self,
+        at: ClipCoord,
+        chunk: &ClipChunk,
+    ) -> Option<svet_world::stream::Prepared> {
+        matches!(chunk, ClipChunk::Cells(_))
+            .then(|| svet_world::stream::Prepared(Arc::new((at, chunk.clone()))))
+    }
+}
+
+/// Plan 0033 brief 4a: the workers run the hook's `prepare_clip` on each clip chunk they
+/// generate. On the hills settled at three levels, `clip_prepared` names every `Cells` clip
+/// chunk of `clip_loaded` once, in its order, and no uniform one; each result is of its own
+/// coordinate and equals the chunk the world holds.
+#[test]
+fn the_workers_prepare_each_cells_clip_chunk() {
+    let (world, mut res) = resident(World::new(&test_table()));
+    let mut s = Streamer::new(Arc::new(Hills { seed: 3 }), config(2, Some(clip(3, 3)), 4));
+    s.set_prep(Some(Arc::new(ClipCopy)));
+    s.update(&[VoxelCoord([32, 32, 32])]);
+    let ev = s.wait_idle(&mut res);
+    let cells: Vec<ClipCoord> = ev
+        .clip_loaded
+        .iter()
+        .copied()
+        .filter(|&at| matches!(*world.clip(at).expect("loaded"), ClipChunk::Cells(_)))
+        .collect();
+    let named: Vec<ClipCoord> = ev.clip_prepared.iter().map(|(at, _)| *at).collect();
+    assert!(!cells.is_empty() && cells.len() < ev.clip_loaded.len());
+    assert_eq!(named, cells);
+    for (at, p) in &ev.clip_prepared {
+        let (got, chunk) =
+            p.0.downcast_ref::<(ClipCoord, ClipChunk)>()
+                .expect("the hook's result");
+        assert_eq!(got, at);
+        assert_eq!(chunk, &*world.clip(*at).expect("resident"));
+    }
+    println!(
+        "{} clip chunks loaded, {} prepared",
+        ev.clip_loaded.len(),
+        named.len()
+    );
+}

@@ -59,6 +59,12 @@ pub fn sun_term_run(frame: &Frame) -> super::SunTermRun {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// The far field's `levels` view when `on`: the shaded image with each hit tinted by its level
+/// (near untinted; levels 1, 2 and 3 red, green and blue), from the hit record.
+pub fn set_far_levels_view(frame: &mut Frame, on: bool) {
+    frame.far.levels_view = on;
+}
+
 /// Sets the far field's dissolve widths, voxels: the band before level 1's start where its
 /// cells turn in by their hash, and the ramp past it where a far record's light goes from the
 /// store's to the far estimate's (0 and 0: the hard switch; the default `[128, 128]`). For the
