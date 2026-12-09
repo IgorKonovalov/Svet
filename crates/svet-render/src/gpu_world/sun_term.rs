@@ -415,6 +415,13 @@ impl SunTerms {
         out
     }
 
+    /// `layer`'s window: its first column and its size in tiles, x and y; `None` before it is
+    /// placed.
+    pub(crate) fn window(&self, layer: u8) -> Option<([i32; 2], [i32; 2])> {
+        let l = &self.layers[usize::from(layer)];
+        l.min.map(|m| (m, l.tiles))
+    }
+
     /// Resident tiles never computed.
     pub(crate) fn uncomputed(&self) -> usize {
         self.layers

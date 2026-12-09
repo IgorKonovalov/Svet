@@ -67,6 +67,23 @@ pub fn sun_term_books(gpu: &GpuWorld) -> [usize; 3] {
     [s.stale().len(), s.uncomputed(), s.bytes()]
 }
 
+/// The sun term's texel of world column `x` in `layer` (0 the near map, `k` clip level `k`):
+/// its texel in that layer's texture (`sun_term_textures`; a level's in its array layer
+/// `k - 1`), `None` where the layer's window does not hold the column.
+pub fn sun_term_texel(gpu: &GpuWorld, layer: u8, x: [i32; 2]) -> Option<[u32; 2]> {
+    let (min, tiles) = gpu.sun_terms().window(layer)?;
+    let span = sun_term::tile_span(layer);
+    let col = x.map(|v| v.div_euclid(span));
+    if (0..2).any(|a| !(0..tiles[a]).contains(&(col[a] - min[a]))) {
+        return None;
+    }
+    let cell = super::columns::COLUMN_CELL << layer;
+    Some([0, 1].map(|a| {
+        (col[a].rem_euclid(tiles[a]) * super::columns::COLUMN_CELLS + (x[a] - col[a] * span) / cell)
+            as u32
+    }))
+}
+
 /// The column map's sheets held for chunks outside the window: 0 once a sync has moved
 /// the window, because the move drops every leaving chunk with its sheet. The bake's
 /// shadow reads a column's lowest top as a delta of the noted chunks on that invariant.

@@ -62,7 +62,7 @@ pub mod debug {
     pub use crate::probes::{ProbeRead, ProbeVolume};
     pub use crate::readback::{
         StepHistogram, f16_to_f32, read_buffer, read_float, read_r32i, read_rgba8, read_rgba16f,
-        read_rgba16u, read_rgba32f,
+        read_rgba16u, read_rgba32f, read_texels4,
     };
 }
 

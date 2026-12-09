@@ -1421,12 +1421,17 @@ const WALL_SWITCH: [f32; 4] = [SWITCH_1, 2560.0, 5120.0, 10240.0];
 /// over what the views and the horizon toward +x cross: |y| under 1024 voxels, x from the eye
 /// to each level's window's end (`r_clip` 22) and z to the wall's top.
 fn wall_world() -> World {
+    wall_world_from([-4, -2, -1])
+}
+
+/// [`wall_world`] with each level's clip chunks generated from x `west[k - 1]` (its chunks).
+fn wall_world_from(west: [i32; 3]) -> World {
     let source = PlaneBoxSource::new(GROUND).with_box(FAR_WALL.0, FAR_WALL.1, GROUND);
     let world = World::generate(ChunkExtent::new(NEAR.0, NEAR.1), &source, &cave_table());
     for (k, lo, hi) in [
-        (1, [-4, -8, -1], [23, 8, 8]),
-        (2, [-2, -4, -1], [23, 4, 4]),
-        (3, [-1, -2, -1], [21, 2, 2]),
+        (1, [west[0], -8, -1], [23, 8, 8]),
+        (2, [west[1], -4, -1], [23, 4, 4]),
+        (3, [west[2], -2, -1], [21, 2, 2]),
     ] {
         world.generate_clip(k, ChunkExtent::new(lo, hi), MipRule::Half, &source, 4);
     }
@@ -1443,13 +1448,12 @@ fn sun_from_x(el: f32) -> [f32; 3] {
 /// exposure, the far normal's default band (so a face of a voxel under 6 pixels takes the far
 /// estimate), its history dropped and its sun term computed.
 fn set_sun(rig: &mut FarRig, el: f32) {
+    set_sun_dir(rig, sun_from_x(el));
+}
+
+/// [`set_sun`] with the sun toward the unit `dir`; the tiles the drain wrote.
+fn set_sun_dir(rig: &mut FarRig, dir: [f32; 3]) -> u32 {
     use svet_render::settings::LookSettings;
-    use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
-    let body = |direction, illuminance| Body {
-        direction,
-        illuminance,
-        angular_radius: SUN_ANGULAR_RADIUS,
-    };
     rig.frame.set_look(LookSettings {
         far_normal: LookSettings::DEFAULT_FAR_NORMAL,
         ..LookSettings::default()
@@ -1459,17 +1463,27 @@ fn set_sun(rig: &mut FarRig, el: f32) {
         exposure: svet_render::exposure::Exposure::Manual(4.0),
         ..svet_render::settings::Lighting::default()
     });
-    rig.frame.set_sky(Some(Sky {
-        altitude_zero_z: 0.0,
-        ..Sky::new(
-            body(sun_from_x(el), [1.0; 3]),
-            body([-1.0, 0.0, -0.2], [0.0; 3]),
-        )
-    }));
+    turn_sun(rig, dir);
     rig.frame.reset_history();
     // The sun term run to empty, as the loader's far stage runs it (ADR-0112).
     let run = rig.frame.drain_sun_terms(&rig.gpu, EYE);
-    println!("sun {el}: sun term drained {run:?}");
+    println!("sun {dir:?}: sun term drained {run:?}");
+    run.tiles
+}
+
+/// The sky of `rig`'s frame with the sun toward the unit `dir` (no moon), and nothing else
+/// changed: no history dropped, no sun term computed.
+fn turn_sun(rig: &mut FarRig, dir: [f32; 3]) {
+    use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
+    let body = |direction, illuminance| Body {
+        direction,
+        illuminance,
+        angular_radius: SUN_ANGULAR_RADIUS,
+    };
+    rig.frame.set_sky(Some(Sky {
+        altitude_zero_z: 0.0,
+        ..Sky::new(body(dir, [1.0; 3]), body([-1.0, 0.0, -0.2], [0.0; 3]))
+    }));
 }
 
 /// The key slot's value (`pair.wgsl`'s `key_slot_decode`): a mean in 0..1, a record as
@@ -1807,4 +1821,335 @@ fn a_caster_past_512_voxels_shadows_inside_the_window() {
             assert_eq!(lit, ground.len(), "lit ground pixels at {el} degrees");
         }
     }
+}
+
+/// Plan 0033 brief 7b bar 3's ramp: rock under `z = x - 64` over x 64..2048 with |y| under 512
+/// (a 45 degree face toward -x), a plateau at z 1984 past it, and the plane `z < 0` everywhere.
+#[derive(Clone, Copy)]
+struct Ramp;
+
+impl Ramp {
+    fn solid(v: [i32; 3]) -> bool {
+        v[2] < 0 || ((-512..512).contains(&v[1]) && v[0] >= 64 && v[2] < v[0].min(2048) - 64)
+    }
+
+    /// The one material of the full chunk at `lo` when it has one.
+    fn plain(lo: [i32; 3]) -> Option<MaterialId> {
+        let hi = lo.map(|v| v + 63);
+        let across = lo[1] >= -512 && hi[1] < 512;
+        let off = lo[1] >= 512 || hi[1] < -512 || hi[0] < 64;
+        if hi[2] < 0 || (across && lo[0] >= 64 && hi[2] < lo[0].min(2048) - 64) {
+            Some(GROUND)
+        } else if lo[2] >= 0 && (off || lo[2] >= hi[0].min(2048) - 64) {
+            Some(svet_world::AIR)
+        } else {
+            None
+        }
+    }
+}
+
+impl svet_world::WorldSource for Ramp {
+    fn chunk(&self, coord: svet_world::ChunkCoord, out: &mut svet_world::layout::Chunk) {
+        svet_world::FnSource(|v| {
+            if Self::solid(v) {
+                GROUND
+            } else {
+                svet_world::AIR
+            }
+        })
+        .chunk(coord, out);
+    }
+
+    fn coarse_chunk(
+        &self,
+        at: svet_world::lod::ClipCoord,
+        rule: MipRule,
+        out: &mut svet_world::layout::Chunk,
+    ) -> svet_world::lod::ClipFill {
+        for full in at.full_chunks().coords() {
+            match Self::plain(full.min_voxel().0) {
+                Some(m) => svet_world::lod::write_uniform(out, at, full, m),
+                None => {
+                    let mut chunk = svet_world::layout::Chunk::default();
+                    self.chunk(full, &mut chunk);
+                    let mips = svet_world::lod::ChunkMips::build_with(&chunk, rule);
+                    svet_world::lod::write_mips(out, at, full, &mips);
+                }
+            }
+        }
+        svet_world::lod::ClipFill::Cells
+    }
+}
+
+/// The eye of bar 3: 20 voxels over the ramp at x 150, so the window holds the ramp to about
+/// x 245 and level 1 (from 128 voxels on) the rest.
+const RAMP_EYE: [f32; 3] = [150.5, 0.5, 106.5];
+
+/// The sun term's textures' bytes: the near map's, then the levels' three layers.
+fn term_bytes(rig: &FarRig) -> Vec<u8> {
+    svet_render::debug::sun_term_textures(&rig.gpu)
+        .iter()
+        .flat_map(|t| svet_render::debug::read_texels4(&rig.device, &rig.queue, t))
+        .collect()
+}
+
+/// Plan 0033 brief 7b bar 3: the sun term is still under the jitter. On [`Ramp`] with the
+/// window and level 1 at `r_full` 4, the sun 30 degrees up on the -x side and the camera still
+/// at [`RAMP_EYE`] under FSR 2 (the hit pass jitters), over 16 frames the term textures' bytes
+/// are equal and the pass writes 0 tiles; every clip pixel, and every window pixel at the far
+/// normal's weight 1 (a voxel at most the band's 4 pixels) whose key slot is the horizon's,
+/// with hit x in [200, 1900) and |y| under 400, holds visibility 1 and a cosine on the sun
+/// within 0.01 of 0.966 (the face's normal `(-1, 0, 1) / sqrt 2` on `(-cos 30, 0, sin 30)`);
+/// a pixel selected in every frame holds one normal, bit for bit, in all 16.
+#[test]
+fn the_sun_term_is_still_under_jitter() {
+    use svet_render::settings::{Fsr2Settings, UpscalerKind};
+    let world = World::generate(
+        ChunkExtent::new([-4, -4, -1], [4, 4, 3]),
+        &Ramp,
+        &cave_table(),
+    );
+    world.generate_clip(
+        1,
+        ChunkExtent::new([-2, -4, -1], [17, 4, 16]),
+        MipRule::Half,
+        &Ramp,
+        4,
+    );
+    let place = Place {
+        focus: VoxelCoord(RAMP_EYE.map(|v| v as i32)),
+        levels: 1,
+        clip_window: CLIP_WINDOW,
+        clip_records: 4096,
+        budget: 256 << 20,
+    };
+    let Some(mut rig) = rig_at(&world, true, &place, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]) else {
+        return;
+    };
+    let e = 30f32.to_radians();
+    let sun = [-e.cos(), 0.0, e.sin()];
+    let _ = set_sun_dir(&mut rig, sun);
+    rig.frame
+        .set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+    let camera = svet_render::Camera {
+        pitch: 0.55,
+        ..camera_looking_x(RAMP_EYE)
+    };
+    let bytes0 = term_bytes(&rig);
+    let size = rig.frame.internal_size();
+    let tan_x = 35f32.to_radians().tan() * size[0] as f32 / size[1] as f32;
+    let want = (2f32.sqrt() / 2.0) * (e.cos() + e.sin());
+    let mut picked: Vec<Vec<Option<(u32, u32)>>> = Vec::new();
+    let (mut clip, mut window, mut written) = (0usize, 0usize, 0u32);
+    for f in 0..16 {
+        let px = key_frame(&mut rig, &camera, 1);
+        written += svet_render::debug::sun_term_run(&rig.frame).tiles;
+        let mut frame = Vec::with_capacity(px.len());
+        for x in &px {
+            let on = x.found && (200.0..1900.0).contains(&x.p[0]) && x.p[1].abs() < 400.0;
+            let span = size[0] as f32 / (2.0 * tan_x * x.p[3].max(1e-3));
+            let horizon = (2.0..=3.0).contains(&x.slot);
+            let pick = on && (x.level > 0 || (horizon && span <= 4.0));
+            if !pick {
+                frame.push(None);
+                continue;
+            }
+            if x.level > 0 {
+                clip += 1;
+            } else {
+                window += 1;
+            }
+            let v = key_slot(x.slot);
+            let cos = x.n[0] * sun[0] + x.n[1] * sun[1] + x.n[2] * sun[2];
+            assert_eq!(
+                v,
+                Some(1.0),
+                "frame {f}: a picked pixel's visibility, slot {}",
+                x.slot
+            );
+            assert!(
+                (cos - want).abs() <= 0.01,
+                "frame {f}: a picked pixel's cosine {cos} (normal {:?}, level {})",
+                x.n,
+                x.level
+            );
+            frame.push(Some((x.n[0].to_bits(), x.n[2].to_bits())));
+        }
+        picked.push(frame);
+    }
+    let every: Vec<usize> = (0..picked[0].len())
+        .filter(|&i| picked.iter().all(|f| f[i].is_some()))
+        .collect();
+    let moved = every
+        .iter()
+        .filter(|&&i| picked.iter().any(|f| f[i] != picked[0][i]))
+        .count();
+    println!(
+        "ramp: internal {size:?}, picked clip px {clip}, window px {window} over 16 frames; in every frame {}, normal moved {moved}; tiles written {written}",
+        every.len()
+    );
+    assert!(clip > 16 * 100, "{clip} clip pixels over 16 frames");
+    assert!(window > 16 * 20, "{window} window pixels over 16 frames");
+    assert_eq!(written, 0, "the pass's tiles at a still sun");
+    assert_eq!(moved, 0, "pixels whose normal moved over the 16 frames");
+    assert!(
+        term_bytes(&rig) == bytes0,
+        "the term's bytes over 16 frames"
+    );
+}
+
+/// The visibility field (0..63 over 63) of the term at world column `x` of `layer`, from
+/// `bytes` ([`term_bytes`]); `None` where the layer does not hold it.
+fn term_vis(rig: &FarRig, bytes: &[u8], layer: u8, x: [i32; 2]) -> Option<u32> {
+    let [near, levels] = svet_render::debug::sun_term_textures(&rig.gpu);
+    let t = svet_render::debug::sun_term_texel(&rig.gpu, layer, x)?;
+    let (w, h) = if layer == 0 {
+        (near.width(), near.height())
+    } else {
+        (levels.width(), levels.height())
+    };
+    let base = if layer == 0 {
+        0
+    } else {
+        (near.width() * near.height() + (u32::from(layer) - 1) * w * h) as usize
+    };
+    let i = 4 * (base + (t[1] * w + t[0]) as usize);
+    let v = u32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+    assert_ne!(v, 0, "layer {layer} column {x:?}: not computed");
+    Some(v & 0x3F)
+}
+
+/// Per layer, the visibilities of the resident cells on the row y = 0 with x in `range` (a map
+/// cell's step), as (cells, cells at `want`).
+fn term_row(
+    rig: &FarRig,
+    bytes: &[u8],
+    range: std::ops::Range<i32>,
+    want: u32,
+) -> [(usize, usize); 4] {
+    let mut out = [(0, 0); 4];
+    for (layer, o) in out.iter_mut().enumerate() {
+        let step = 2 << layer;
+        for x in range.clone().step_by(step) {
+            if let Some(v) = term_vis(rig, bytes, layer as u8, [x, 0]) {
+                o.0 += 1;
+                o.1 += usize::from(v == want);
+            }
+        }
+    }
+    out
+}
+
+/// Frames of `rig` from `camera` until the sun term's pass writes no tile: the tiles written
+/// and the frames that wrote some.
+fn run_term_out(rig: &mut FarRig, camera: &svet_render::Camera) -> (u32, u32) {
+    let (mut tiles, mut frames) = (0, 0);
+    loop {
+        rig.frame
+            .render_once(&rig.gpu, camera, &LightSettings::default());
+        let n = svet_render::debug::sun_term_run(&rig.frame).tiles;
+        if n == 0 {
+            return (tiles, frames);
+        }
+        tiles += n;
+        frames += 1;
+    }
+}
+
+/// Plan 0033 brief 7b bar 4: the sun term updates on a sun step. On Phase 6 bar 1's wall (the
+/// levels generated from x -3072, -3072 and -3072 voxels west, inside each window) under the
+/// key 30 degrees up from +x, the resident cells of the near map and every level on y = 0 read
+/// visibility 1 with x in [-3000, 2000) and 0 with x in [2400, 3900) (the wall's shadow starts at
+/// 2268). At 28 degrees no tile is written and the bytes hold. At 10 degrees every stamped tile
+/// is written once, within `ceil(tiles / 128)` frames; then x in [-3000, -2000) reads 1 and [0,
+/// 3900) reads 0 (the shadow from -1671), and a clip pixel on the ground there reads key 0. With
+/// `look.far_sun_step` at `disc`, back at 30 degrees, the turn to 28 writes them too.
+#[test]
+fn the_sun_term_updates_on_a_sun_step() {
+    use svet_render::settings::{FarSunStep, LookSettings};
+    let world = wall_world_from([-24, -12, -6]);
+    let place = Place {
+        focus: VoxelCoord(EYE.map(|v| v as i32)),
+        levels: 3,
+        clip_window: 22,
+        clip_records: 2048,
+        budget: 256 << 20,
+    };
+    let Some(mut rig) = rig_at(&world, true, &place, WALL_SWITCH) else {
+        return;
+    };
+    let stamped = set_sun_dir(&mut rig, sun_from_x(30.0));
+    let camera = ground_camera();
+    let b30 = term_bytes(&rig);
+    let lit = term_row(&rig, &b30, -3000..2000, 63);
+    let dark = term_row(&rig, &b30, 2400..3900, 0);
+    println!("30 degrees: lit row {lit:?}, dark row {dark:?}");
+    for (k, (all, at)) in lit.iter().chain(&dark).enumerate() {
+        assert_eq!(
+            all,
+            at,
+            "layer {}: cells off their value at 30 degrees",
+            k % 4
+        );
+    }
+    assert!(lit[1..].iter().all(|c| c.0 > 0) && dark[1..].iter().all(|c| c.0 > 0));
+    assert!(lit[0].0 > 0, "no near cell on the lit row");
+    turn_sun(&mut rig, sun_from_x(28.0));
+    let (n28, _) = run_term_out(&mut rig, &camera);
+    assert_eq!(n28, 0, "tiles written on a 2 degree turn at the key step");
+    assert!(
+        term_bytes(&rig) == b30,
+        "the term's bytes after a 2 degree turn"
+    );
+    turn_sun(&mut rig, sun_from_x(10.0));
+    let (n10, frames) = run_term_out(&mut rig, &camera);
+    let books = svet_render::debug::sun_term_books(&rig.gpu);
+    println!("10 degrees: {n10} tiles in {frames} frames, books {books:?}, {stamped} tiles");
+    assert_eq!(n10, stamped, "every stamped tile written once");
+    assert!(frames <= stamped.div_ceil(128), "{frames} frames");
+    assert_eq!(books[0..2], [0, 0], "stale or uncomputed tiles left");
+    let b10 = term_bytes(&rig);
+    let lit = term_row(&rig, &b10, -3000..-2000, 63);
+    let dark = term_row(&rig, &b10, 0..3900, 0);
+    println!("10 degrees: lit row {lit:?}, dark row {dark:?}");
+    for (k, (all, at)) in lit.iter().chain(&dark).enumerate() {
+        assert_eq!(
+            all,
+            at,
+            "layer {}: cells off their value at 10 degrees",
+            k % 4
+        );
+    }
+    assert!(lit[1..].iter().all(|c| c.0 > 0) && dark.iter().all(|c| c.0 > 0));
+    let px = key_frame(&mut rig, &camera, 1);
+    let clip: Vec<f32> = px
+        .iter()
+        .filter(|x| {
+            x.found && x.level > 0 && (0.0..3900.0).contains(&x.p[0]) && x.p[2].abs() < 1e-3
+        })
+        .filter_map(|x| key_slot(x.slot))
+        .collect();
+    println!("10 degrees: clip ground pixels {}", clip.len());
+    assert!(clip.len() > 100, "{} clip ground pixels", clip.len());
+    assert!(
+        clip.iter().all(|&v| v == 0.0),
+        "a lit clip ground pixel at 10 degrees"
+    );
+    rig.frame.set_look(LookSettings {
+        far_sun_step: FarSunStep::Disc,
+        ..rig.frame.look()
+    });
+    turn_sun(&mut rig, sun_from_x(30.0));
+    let (back, _) = run_term_out(&mut rig, &camera);
+    turn_sun(&mut rig, sun_from_x(28.0));
+    let (disc, _) = run_term_out(&mut rig, &camera);
+    println!("disc: {back} tiles back at 30 degrees, {disc} on the turn to 28");
+    assert_eq!(
+        back, stamped,
+        "every stamped tile written back at 30 degrees"
+    );
+    assert_eq!(
+        disc, stamped,
+        "every stamped tile written on the turn to 28 at disc"
+    );
 }

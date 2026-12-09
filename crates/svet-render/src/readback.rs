@@ -25,7 +25,8 @@ pub fn read_rgba8(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Te
     read_texels(device, queue, texture, 4)
 }
 
-/// The pixels of a texture of `texel` bytes per pixel, tightly packed, rows top to bottom.
+/// The pixels of a texture of `texel` bytes per pixel, tightly packed, rows top to bottom, its
+/// array layers in order.
 fn read_texels(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -33,12 +34,13 @@ fn read_texels(
     texel: u32,
 ) -> Vec<u8> {
     let (w, h) = (texture.width(), texture.height());
+    let layers = texture.depth_or_array_layers();
     let row = w * texel;
     let padded =
         row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
     let staging = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("readback texels"),
-        size: u64::from(padded * h),
+        size: u64::from(padded * h) * u64::from(layers),
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
@@ -71,6 +73,16 @@ pub fn read_r32i(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Tex
         .chunks(4)
         .map(|p| i32::from_le_bytes([p[0], p[1], p[2], p[3]]))
         .collect()
+}
+
+/// The bytes of a texture of 4-byte texels (`r32uint`, `r32sint`), rows top to bottom, its
+/// array layers in order.
+pub fn read_texels4(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+) -> Vec<u8> {
+    read_texels(device, queue, texture, 4)
 }
 
 /// The pixels of an `rgba32float` texture, rows top to bottom.
