@@ -376,8 +376,12 @@ impl Args {
         // The bake thread's mode unset is the session's (a window's or a headless run's), not
         // an edit.
         base.headless = self.headless;
-        // The source's start exposure (the cave's ceiling and bound) is not an edit.
+        // The source's start values (the cave's ceiling and bound, an open sky's exposure
+        // range, the showcase shot's exposure and light radius) are not edits.
         base.mode = self.mode;
+        base.shot = self.shot;
+        base.ruins_shot = self.ruins_shot;
+        base.settle_source(false, false);
         // The hint is the profile's only under an explicit `--profile`; not an edit.
         base.output_hint = self.output_hint;
         base
@@ -715,5 +719,45 @@ mod tests {
             );
         }
         assert!(parse_args_from(argv(&["--render", "wide"])).is_err());
+    }
+
+    /// A plain start of every source, under every profile, each shot of the sources with
+    /// shots, in a window and headless, edits no field: the window shows no badge until a flag
+    /// or a key moves one off the profile.
+    #[test]
+    fn a_plain_start_of_any_source_is_on_the_profile() {
+        let shots = |m: crate::cli::RunMode| -> Vec<&'static str> {
+            match m {
+                crate::cli::RunMode::Showcase => crate::showcase::SHOTS.map(|s| s.name).to_vec(),
+                crate::cli::RunMode::Ruins => ruins::SHOT_NAMES.to_vec(),
+                _ => vec![],
+            }
+        };
+        for m in crate::cli::SOURCES {
+            let src = m.source_name().expect("a source has a name");
+            let mut runs: Vec<Vec<&str>> = vec![vec!["--source", src]];
+            runs.extend(
+                shots(m)
+                    .into_iter()
+                    .map(|s| vec!["--source", src, "--shot", s]),
+            );
+            for run in runs {
+                for profile in std::iter::once(None).chain(Profile::ALL.map(Some)) {
+                    for headless in [false, true] {
+                        let mut v = run.clone();
+                        if let Some(p) = profile {
+                            v.extend(["--profile", p.name()]);
+                        }
+                        if headless {
+                            v.push("--headless");
+                        }
+                        let a = parse_args_from(argv(&v)).expect("parses");
+                        let now = a.render_settings();
+                        assert_eq!(a.profile_edits(&now), Vec::<&str>::new(), "{v:?}");
+                        assert_eq!(a.off_profile(&now, &[]), 0, "{v:?}");
+                    }
+                }
+            }
+        }
     }
 }
