@@ -450,6 +450,17 @@ function ownArgs(run) {
   return args;
 }
 
+/**
+ * The program and arguments that spawn `program`: on Windows a file there with no `.exe` (a shell
+ * script, as the runner's stand-in binaries are) goes through `bash`, the shell the runner itself
+ * needs; a path with no file is left to the spawn, which finds `program.exe` beside it.
+ */
+export function spawnable(program, args, platform = process.platform) {
+  const script =
+    platform === "win32" && !/\.(exe|com)$/i.test(program) && fs.statSync(program, { throwIfNoEntry: false })?.isFile();
+  return script ? ["bash", [program, ...args]] : [program, args];
+}
+
 /** The loud lines of every run's keys: each run's `BIN <flags> --keys --headless`, no GPU work. */
 export function checkKeys(runs, bin) {
   if (runs.length && runs.every((r) => r.hint === undefined)) {
@@ -458,7 +469,10 @@ export function checkKeys(runs, bin) {
   const loud = [];
   for (const run of runs) {
     const program = bin ?? run.program;
-    const r = spawnSync(program, [...ownArgs(run), "--keys", "--headless"], { encoding: "utf8", timeout: 60_000 });
+    const r = spawnSync(...spawnable(program, [...ownArgs(run), "--keys", "--headless"]), {
+      encoding: "utf8",
+      timeout: 60_000,
+    });
     if (r.status !== 0) {
       loud.push(`${run.name}: ${program} --keys failed: ${(r.stderr || r.error?.message || "").trim().split("\n")[0]}`);
       continue;
