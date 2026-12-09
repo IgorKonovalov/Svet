@@ -15,10 +15,6 @@ const TERM_DEPTH_SHIFT: u32 = 6u;
 const TERM_DEPTH_ALL: u32 = 1023u;
 const TERM_NORMAL_SHIFT: u32 = 16u;
 
-// The least slope `|d.z|` a read's footprint divides by (`term_footprint`): at most eight times
-// a lighting pixel's edge, three layers up. A guess (Plan 0033 brief 7d).
-const TERM_GRAZE_MIN: f32 = 0.125;
-
 // The column map's texel for a column with no opaque voxel (`gpu_world::COLUMN_NONE`).
 const COLUMN_NONE_I: i32 = -2147483647 - 1;
 
@@ -249,11 +245,9 @@ fn term_point(px: vec2<u32>, p: vec3<f32>, t: f32, axis: i32, plane: f32) -> Ter
     return out;
 }
 
-// The lighting pixel's length in voxels along the ground at read point `c`: its edge across
-// the centre ray (`light_px_voxels` at its `t`) over the ray's slope to the ground, `|d.z|`,
-// held at TERM_GRAZE_MIN or more, so a grazing view reads a coarser layer (a mip's choice).
+// The lighting pixel's edge in voxels at read point `c` (`light_px_voxels` at its `t`).
 fn term_footprint(c: TermPoint) -> f32 {
-    return light_px_voxels(c.t) / max(abs(c.d.z), TERM_GRAZE_MIN);
+    return light_px_voxels(c.t);
 }
 
 // The term filtered (`term_filtered`) at pixel `px`'s read point (`term_point`) of a hit at `p`,
