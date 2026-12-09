@@ -811,6 +811,7 @@ each. Empty is fine.)_
 - Phase 1, by hand on the RTX (the inspector's window shows live glance numbers, a click on
   `lamp` shows in the fly-through's window): not taken; no window can open in this lane. It
   joins Phase 6's window.
+- Rehearsal 0118a's three Phase 4 faults: `323ba379`, `e50c9e97`, `60b92d1b` (readings log).
 
 ### Close triggers
 
