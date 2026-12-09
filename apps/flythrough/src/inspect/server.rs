@@ -74,22 +74,42 @@ impl Server {
     /// Answers every line the clients sent since the last call, in order, over `host`.
     pub fn serve(&mut self, host: &mut dyn Host) {
         while let Ok((id, event)) = self.events.try_recv() {
-            match event {
-                Event::Open => self.sessions.push((id, Session::default())),
-                Event::Line(line) => {
-                    let Some((_, s)) = self.sessions.iter_mut().find(|(c, _)| *c == id) else {
-                        continue;
-                    };
-                    s.handle(&line, host, &mut self.lines);
-                    for l in self.lines.drain(..) {
-                        // A reply waits for room; the writer gone means the process is ending.
-                        let _ = self.out.send(Out::Line(id, l));
-                    }
+            self.take(id, event, host);
+        }
+    }
+
+    /// Waits for the clients' next event (a connect, a line or a close), then answers it and
+    /// every one behind it as [`Server::serve`] does; returns the events taken. The tests'
+    /// step: it waits on the channel, never on a clock.
+    pub fn serve_next(&mut self, host: &mut dyn Host) -> usize {
+        let Ok((id, event)) = self.events.recv() else {
+            return 0;
+        };
+        self.take(id, event, host);
+        let mut taken = 1;
+        while let Ok((id, event)) = self.events.try_recv() {
+            self.take(id, event, host);
+            taken += 1;
+        }
+        taken
+    }
+
+    fn take(&mut self, id: ClientId, event: Event, host: &mut dyn Host) {
+        match event {
+            Event::Open => self.sessions.push((id, Session::default())),
+            Event::Line(line) => {
+                let Some((_, s)) = self.sessions.iter_mut().find(|(c, _)| *c == id) else {
+                    return;
+                };
+                s.handle(&line, host, &mut self.lines);
+                for l in self.lines.drain(..) {
+                    // A reply waits for room; the writer gone means the process is ending.
+                    let _ = self.out.send(Out::Line(id, l));
                 }
-                Event::Closed => {
-                    self.sessions.retain(|(c, _)| *c != id);
-                    let _ = self.out.send(Out::Close(id));
-                }
+            }
+            Event::Closed => {
+                self.sessions.retain(|(c, _)| *c != id);
+                let _ = self.out.send(Out::Close(id));
             }
         }
     }

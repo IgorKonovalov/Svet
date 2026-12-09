@@ -1,10 +1,5 @@
 //! The inspector's protocol (Plan 0118, ADR-0093): the session's answers over the menu's
 //! entries, and a scripted client over the loopback socket. CPU only, no device, no window.
-#![allow(
-    clippy::disallowed_methods,
-    reason = "the scripted client bounds its waits for the server's threads by wall-clock time"
-)]
-
 use flythrough::hud::menu::{Entry, EntryKind, entries, start_state};
 use flythrough::inspect::{Glance, Server, Session, Sink};
 
@@ -13,7 +8,7 @@ const PAGES: &str = "place,perf,light,memory,notice";
 use flythrough::toggles::press;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A sink at the modes and run flags a plain run starts with.
 fn sink() -> Sink {
@@ -168,13 +163,19 @@ impl Client {
     }
 }
 
-/// Steps `server` over `host` until `done` holds or 5 s pass.
+/// Steps `server` over `host`, each step waiting on the clients' channel, until `done` holds.
 fn serve_until(server: &mut Server, host: &mut Sink, done: impl Fn(&Server) -> bool) {
-    let t = Instant::now();
     while !done(server) {
-        assert!(t.elapsed() < Duration::from_secs(5), "timed out serving");
-        server.serve(host);
-        std::thread::sleep(Duration::from_millis(1));
+        server.serve_next(host);
+    }
+}
+
+/// Steps `server` over `host` until it has taken `n` events from clients that neither connect
+/// nor close meanwhile: `n` lines answered.
+fn serve_lines(server: &mut Server, host: &mut Sink, n: usize) {
+    let mut taken = 0;
+    while taken < n {
+        taken += server.serve_next(host);
     }
 }
 
@@ -194,8 +195,6 @@ fn a_scripted_client_over_tcp() {
     for line in ["hello\t1", "tree", "flip\tlamp", "watch\tglance"] {
         a.send(line);
     }
-    let mut replies = Vec::new();
-    let t = Instant::now();
     let expected = 1 + entries().count() + 1 + 1 + 1;
     let reader = std::thread::spawn(move || {
         let mut got = Vec::new();
@@ -204,13 +203,8 @@ fn a_scripted_client_over_tcp() {
         }
         (a, got)
     });
-    while !reader.is_finished() {
-        assert!(t.elapsed() < Duration::from_secs(5));
-        server.serve(&mut host);
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    let (mut a, got) = reader.join().expect("the client reads");
-    replies.extend(got);
+    serve_lines(&mut server, &mut host, 4);
+    let (mut a, replies) = reader.join().expect("the client reads");
     assert_eq!(
         replies[0],
         format!("ok\tsvet-inspect\t1\tflythrough\t{version}\t{PAGES}")
@@ -250,17 +244,9 @@ fn a_scripted_client_over_tcp() {
     let mut b = Client::connect(addr);
     serve_until(&mut server, &mut host, |s| s.clients() == 2);
     b.send("get\tlamp");
-    let reader = std::thread::spawn(move || {
-        let l = b.line();
-        (b, l)
-    });
-    while !reader.is_finished() {
-        server.serve(&mut host);
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    let (mut b, l) = reader.join().expect("the second client reads");
+    serve_lines(&mut server, &mut host, 1);
     assert_eq!(
-        l,
+        b.line(),
         format!("value\tlamp\t{}", lamp.words(&host.modes, &host.view))
     );
 
@@ -269,13 +255,9 @@ fn a_scripted_client_over_tcp() {
     serve_until(&mut server, &mut host, |s| s.clients() == 1);
     server.frame(Some(&full), None);
     b.send("hello\t1");
-    let reader = std::thread::spawn(move || b.line());
-    while !reader.is_finished() {
-        server.serve(&mut host);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    serve_lines(&mut server, &mut host, 1);
     assert_eq!(
-        reader.join().expect("reads"),
+        b.line(),
         format!("ok\tsvet-inspect\t1\tflythrough\t{version}\t{PAGES}")
     );
 }

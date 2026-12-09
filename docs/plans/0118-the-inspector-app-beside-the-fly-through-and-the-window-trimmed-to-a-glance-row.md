@@ -798,6 +798,14 @@ each. Empty is fine.)_
   flags` 222 over its cap of 220: `--inspect`, `--inspector`; the plan carries no knob-growth
   line), Test clocks (8 wall-clock waits in `tests/inspect.rs` and `tests/gpu_inspect.rs`) and
   Script tests (`scripts/test-changed.test.mjs` expects no `inspector` dependent). Not acted on.
+- Fix after Phase 5: the test clocks moved onto channel waits (`Server::serve_next`, a blocking
+  `recv` then the drain; `gpu_inspect` reads the run's stdout with `recv`), and
+  `scripts/test-changed.test.mjs` expects `inspector` among the dependents of `flythrough` and
+  `svet-assets`. Budgets (`flythrough flags` 222 of 220) is left for the owner; Script tests
+  still fails on it through `check-budgets.test.mjs`. Commit: the `fix(flythrough)` after
+  Phase 5's.
+- Taken on the recommendation (orchestrator, 2026-12-09): the lamp's notice follows the
+  profile rule (`lamp: on (profile: off)`), as Phase 4 built it, not the TL;DR's `lamp off`.
 - Drift: Plan 0073 is approved, not built: no field table joins `tree` (Phase 2's "when it has
   merged" clause stays open).
 - Phase 1, by hand on the RTX (the inspector's window shows live glance numbers, a click on

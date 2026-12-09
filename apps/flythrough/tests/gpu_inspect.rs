@@ -1,11 +1,6 @@
 //! The inspector's protocol against a running fly-through (Plan 0118 Phase 1): a headless run
 //! on the software adapter with `--inspect 127.0.0.1:0` prints its port, and a client's
 //! `flip lamp` is taken by the frame loop and read back from the notice on a later frame.
-#![allow(
-    clippy::disallowed_methods,
-    reason = "the client bounds its wait for the run's replies by wall-clock time"
-)]
-
 mod support;
 
 use std::io::{BufRead, BufReader, Write};
@@ -72,9 +67,10 @@ fn a_client_flips_the_lamp_of_a_running_flythrough() {
             let _ = tx.send(l);
         }
     });
-    let wait = Duration::from_secs(60);
+    // The stdout lines wait on the channel; the run ending closes it, so a run that never
+    // prints the line fails here instead of waiting.
     let addr = loop {
-        let l = lines.recv_timeout(wait).expect("the listening line");
+        let l = lines.recv().expect("the listening line");
         if let Some(a) = l.strip_prefix("inspector: listening on ") {
             break a.to_owned();
         }
@@ -82,13 +78,14 @@ fn a_client_flips_the_lamp_of_a_running_flythrough() {
     // The first frame holds the start-up's work for seconds; the flip goes in after it, so
     // the notice is read back on a frame within the window's 3 s.
     loop {
-        let l = lines.recv_timeout(wait).expect("the first frame's line");
+        let l = lines.recv().expect("the first frame's line");
         if l.starts_with("first frame after") {
             break;
         }
     }
     let mut s = TcpStream::connect(&addr).expect("connects");
-    s.set_read_timeout(Some(wait)).expect("timeout");
+    s.set_read_timeout(Some(Duration::from_secs(60)))
+        .expect("timeout");
     let mut read = BufReader::new(s.try_clone().expect("clone"));
     let mut line = || {
         let mut l = String::new();
