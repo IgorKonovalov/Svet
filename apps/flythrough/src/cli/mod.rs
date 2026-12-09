@@ -1151,7 +1151,11 @@ impl Args {
 
     /// The look the fly-through starts in.
     pub(crate) fn start_look(&self) -> LookSettings {
-        LookSettings {
+        #[cfg_attr(
+            not(feature = "far-read"),
+            allow(unused_mut, reason = "the far reading's arm")
+        )]
+        let mut look = LookSettings {
             normal_mode: self.look.preset.normal_mode,
             view: self.look.view,
             translucent_layers: self.look.translucent_layers,
@@ -1159,7 +1163,13 @@ impl Args {
             tuning: self.look.preset.tuning,
             far_normal: self.look.preset.far_normal,
             ..LookSettings::default()
+        };
+        // `--far-read motion,FROM,foot1|foot2|disc`: the two temporary rows, menu-only else.
+        #[cfg(feature = "far-read")]
+        if let Some(r) = self.far_read {
+            r.look(&mut look);
         }
+        look
     }
 }
 

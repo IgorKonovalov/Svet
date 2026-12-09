@@ -40,8 +40,10 @@ pub(crate) enum Move {
     Walk,
 }
 
-/// The motion reading's arm: its move (none named: the turn under `--glide`) and whether the far
-/// normal or the clip hits' key visibility is held (`motion,FROM[,still|pan|walk][,held][,lit]`).
+/// The motion reading's arm: its move (none named: the turn under `--glide`), whether the far
+/// normal or the clip hits' key visibility is held, and the footprint switch and the far sun
+/// step it runs at (`motion,FROM[,still|pan|walk][,held][,lit][,foot1|foot2][,disc]`; under
+/// `--day-cycle` the sun moves).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MotionArm {
     pub(crate) mv: Option<Move>,
@@ -50,6 +52,10 @@ pub(crate) struct MotionArm {
     pub(crate) held: bool,
     /// The reading hook `far_lit` on from the run's first frame: a clip hit's key visibility is 1.
     pub(crate) lit: bool,
+    /// `look.far_footprint` from the run's first frame (`foot1`, `foot2`); none: the profile's.
+    pub(crate) footprint: Option<svet_render::settings::FarFootprint>,
+    /// `look.far_sun_step` at `disc` from the run's first frame.
+    pub(crate) disc: bool,
 }
 
 impl MotionArm {
@@ -63,6 +69,9 @@ impl MotionArm {
                 "walk" => a.mv = Some(Move::Walk),
                 "held" => a.held = true,
                 "lit" => a.lit = true,
+                "foot1" => a.footprint = Some(svet_render::settings::FarFootprint::Px1),
+                "foot2" => a.footprint = Some(svet_render::settings::FarFootprint::Px2),
+                "disc" => a.disc = true,
                 _ => return None,
             }
         }
@@ -130,18 +139,30 @@ impl FarRead {
     pub(crate) fn holds_key(self) -> bool {
         matches!(self, Self::Motion(_, a) if a.lit)
     }
+
+    /// `look`'s footprint switch and far sun step as the reading's arm sets them.
+    pub(crate) fn look(self, look: &mut svet_render::settings::LookSettings) {
+        if let Self::Motion(_, a) = self {
+            if let Some(f) = a.footprint {
+                look.far_footprint = f;
+            }
+            if a.disc {
+                look.far_sun_step = svet_render::settings::FarSunStep::Disc;
+            }
+        }
+    }
 }
 
 /// `--far-read`.
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|steps|seam|shadow|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit]]",
+        "still|steps|seam|shadow|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit][,foot1|foot2][,disc]]",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
             p.args.far_read = Some(FarRead::parse(v.text).ok_or_else(|| {
                 v.takes(
-                    "still|steps|seam|shadow|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit]]",
+                    "still|steps|seam|shadow|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit][,foot1|foot2][,disc]]",
                 )
             })?);
             Ok(())
@@ -584,5 +605,32 @@ fn rest_dump(
     match written {
         Ok(()) => println!("far read rest: wrote {} ({w} x {h})", dir.display()),
         Err(e) => eprintln!("far read rest: cannot write {}: {e}", dir.display()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use svet_render::settings::{FarFootprint, FarSunStep, LookSettings};
+
+    /// The motion reading's arm words set the two temporary rows, and nothing else does.
+    #[test]
+    fn the_motion_arm_sets_the_footprint_and_the_far_step() {
+        let look = |v: &str| {
+            let mut l = LookSettings::default();
+            FarRead::parse(v).expect("parses").look(&mut l);
+            (l.far_footprint, l.far_sun_step)
+        };
+        assert_eq!(look("motion,8,pan"), (FarFootprint::Off, FarSunStep::Key));
+        assert_eq!(
+            look("motion,8,pan,foot1"),
+            (FarFootprint::Px1, FarSunStep::Key)
+        );
+        assert_eq!(
+            look("motion,8,walk,foot2,disc"),
+            (FarFootprint::Px2, FarSunStep::Disc)
+        );
+        assert_eq!(look("still,8"), (FarFootprint::Off, FarSunStep::Key));
+        assert_eq!(FarRead::parse("motion,8,foot3"), None);
     }
 }
