@@ -327,7 +327,7 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
     (`light_px_voxels`; the 2 a guess). A pair with a near record keeps its weights (11i's taps' source test).
   - **(iii) The hit pass under its bar.** Re-read after (i). Over 1.2: two reading builds (the far record's read
     skipped, the window's two reads skipped; not committed) split the pass, and the cut goes to the larger.
-  - **The window.** `live/session0033j.sh` on 7g's last binary, rehearsed only when bars 2, 4 and 6 pass (answer 19).
+  - **The window.** `live/session0033j.sh` on 7g's last binary, rehearsed only when bars 2 and 6 pass (answers 19, 20).
   - **Removes:** `store_weight` and (i)'s own mix; `sun::the_store_read_far_from_a_wall_is_the_open_slopes` with
     its rig (no arm breaks it); the normal's power between far records in both filters. No knob, flag or setting.
   - **Not here:** the far key at the display's resolution (7f's (iii): R's moving cells rose under full resolution,
@@ -348,11 +348,12 @@ log, "Moved from the plan, 2026-12-06". A brief takes the next free binding, bit
   4. **(iii), noisy, a ratio in one batch** (RTX, run1 High at rest, `--profiler-dump`, interleaved with 7c's and
      7f's binaries twice): `hit` at most 1.2 times 7c's; `atrous` and `composite` at most 1.05 times 7f's (a
      guess). A miss: the split, the cost in ms beside `nfr.md` section 2 (High has no gate; Floor is brief 8's), one stop.
-  5. **Bars 2, 4 and 6 under answer 19** (RTX, after (ii)): dots at most `heldlit`'s own count at rest and on the
-     glide; bar 4 pooled a material; bar 6's three cells at most 1.25 times the same run's near share. A miss:
+  5. **Bars 2 and 6 under answer 19** (RTX, after (ii)): dots at most `heldlit`'s own count at rest and on the
+     glide; bar 6's three cells at most 1.25 times the same run's near share; bar 4 pooled a material is logged,
+     not a gate (answer 20). A miss:
      the tables, one stop for the architect. All pass: window 0033j rehearsed, not opened.
 - **The bar Phase 10 writes** (noisy: a ratio in one batch): on run1's pan and run2r's walk the far changed share
-  is at most 1.25 times the same run's near changed share (answer 19), with 7e's bars 2 and 4 under answer 19. Bars 1
+  is at most 1.25 times the same run's near changed share (answer 19), with 7e's bar 2 under answer 19 and bar 4 a logged reading (answer 20). Bars 1
   and 2 of Phase 11 stand.
 - **Not here:** a history of the far key or normal in motion (rule C); the far raster without jitter; a looser
   motion bar; the radii by footprint and a fourth level (brief 8b); a range past 1 km (backlog).
@@ -683,6 +684,8 @@ into main before Phase 14**; the close proposes the raster's raise for what is s
     reading); bar 2's dots are at most `heldlit`'s own count in the same batch, not 0; bar 4 pools walls and skin a
     material. The window on a brief opens only when its bars pass. 0033i on 7e: image overall good, near against
     far almost no difference and no band, Floor not bad; dots on shadowed slopes, a little flicker mid-distance.
+20. **2026-12-09 (owner, the recommended option).** Bar 4 (the near against the far, pooled a material) is a
+    logged reading the owner judges in the window, not a gate; no visibility brief follows 7g for it.
 
 ## Amendments
 
@@ -724,6 +727,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 | 2026-12-09 | owner, answer 19 | 7 (7f's bars), 10 | Bar 6's reference is the near's own share, bar 2's dots at most `heldlit`'s count, bar 4 pooled a material; a brief's window opens only on passing bars. |
 | 2026-12-09 | orchestrator, taken on the recommendation, 2026-12-09 | 7 (7f (i)) | (i)'s exact stop: a level-1 map cell holding a riser between its columns finds no wall cell and falls back to the bare face, which faces away at a grazing view. One bake line, a wall with no surface cell takes the up mean, lands with (i)'s weights; the new test's layer is the coarsest the read reaches, on a slope with levels 2 and 3. No bar changed. |
 | 2026-12-09 | architect, taken on the recommendation, orchestrator, 2026-12-09 (bar 4's question open, the log) | 7 (brief 7g, new; 7f cut to what stands) | Bars 2, 4 and 6 and the hit pass missed again. Read in the code: the lighting grid holds one jittered record of each 2 x 2 and both filters hand its light on by `(n . n')^32` and `^128` and a plane distance in voxels, so a prefiltered far read is re-picked a pixel. Brief 7g: (i)'s weights reverted (the fallback fixed their tests), far pairs weigh by position in footprints, the hit pass split and cut; the far key at full resolution goes to the backlog's prefiltering plan. No bar loosened. |
+| 2026-12-09 | owner, answer 20 | 7 (7g's done-when 5), 10 | Bar 4 is a logged reading judged in the window, not a gate (the owner saw almost no near against far difference in 0033i). |
 
 ## Implementation log
 
@@ -790,10 +794,6 @@ Readings, gate counts, attempts and the notes on briefs 1a to 5: [logs/0033.md](
 
 ### Notes
 
-- Brief 6's owner questions, taken on the recommendation (orchestrator, 2026-12-08): (1) the
-  sampled-texture limit stays at 17; (2) the horizon holding about 46 % of the ray's far shadows
-  (misses at 1000 to 1500 voxels) is judged in the next window before any fix; (3) WGSL 9023
-  lines against the cap 8410: a dated raise at the close, or a trim brief if the close review
-  says so.
+- Brief 6's owner questions (orchestrator, 2026-12-08): moved to the log's "Moved from the plan, 2026-12-09 (Notes)".
 - Brief 7b's question 5 (`look.far_sun_step`, `key` and `disc`, stays as the engine's row, out of the
   window, not cut at Phase 10): owner confirmed 2026-12-09.
