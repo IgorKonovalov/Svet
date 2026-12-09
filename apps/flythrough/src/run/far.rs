@@ -151,10 +151,12 @@ pub(crate) fn footprint_switch(
 /// ([`CLIP_QUADS`]).
 const FAR_BUDGET: u64 = 256 << 20;
 
-/// Quads the mirror's pool reserves a level: the census of the vista's ball of radius 22 reads
-/// 4.0 to 4.5 million live a level and 1.10 times that in the pool's bins (the log's brief 4a
-/// fix); three levels' 127 MB fit one 128 MiB storage binding.
-const CLIP_QUADS: u32 = 5_300_000;
+/// Quads the mirror's pool reserves a level, the three levels sharing one pool: the census of
+/// the vista's ball of radius 22 under the forest takes 19.95 million in the pool's bins (18.10
+/// million live, 9.27 million of the ranges at level 1; the log's brief 4a fix), and three
+/// levels hold 26 % over that: 201.6 MB, past a 128 MiB storage binding (an adapter that binds
+/// no more holds the pool to its binding).
+const CLIP_QUADS: u32 = 8_400_000;
 
 /// `Cells` clip chunks the mirror's records hold a level: brief 0's placement held 3241 to
 /// 3921 a level.
