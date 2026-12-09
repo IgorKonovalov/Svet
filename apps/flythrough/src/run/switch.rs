@@ -333,6 +333,7 @@ impl Flythrough {
         };
         self.audio = old.audio.take();
         self.room_probe = old.room_probe.take();
+        self.inspect = old.inspect.take();
         let (from, frame) = (old.args.mode, old.frame);
         drop(old);
         self.args = args;

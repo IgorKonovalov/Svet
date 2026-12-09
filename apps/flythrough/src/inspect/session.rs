@@ -1,0 +1,262 @@
+//! One client's session: a line in, its reply lines out, over a [`Host`] (the run, or a
+//! [`Sink`] in the tests). The same code runs with or without the socket's threads.
+
+use super::tree::{entry_row, field, find, kind, nearest};
+use crate::hud::Modes;
+use crate::hud::menu::{Activated, EntryKind, RunView, entries};
+use crate::toggles::{Act, press};
+
+/// The protocol's version: `hello` checks it, and a change of a verb or a field bumps it.
+pub const VERSION: u32 = 1;
+
+/// The verbs a session answers, in the order an unknown verb's error names them.
+pub const VERBS: &[&str] = &["hello", "tree", "get", "flip", "watch", "unwatch", "rows"];
+
+/// The streams a client may watch.
+pub const STREAMS: &[&str] = &["glance"];
+
+/// The pages `rows` answers.
+pub const PAGES: &[&str] = &["notice"];
+
+/// What a session reads and changes: the modes, the run's flags beside them, the menu's
+/// activations as the run takes them, and the notice the window shows.
+pub trait Host {
+    fn modes(&self) -> &Modes;
+    fn view(&self) -> RunView;
+    /// The menu's `Enter` (or an arrow's step) on an entry, as the run takes it.
+    fn activate(&mut self, a: Activated);
+    /// The notice row the window shows now, if any.
+    fn notice(&self) -> Option<&str>;
+    /// Shows `text` in the window's notice row from now, as a change the session made.
+    fn show(&mut self, text: String);
+}
+
+/// The frame's figures a `glance` line carries, in ms: the frame's wall time, the render
+/// thread's CPU from the frame's start to its submit (`main`), the bake thread's step (none
+/// while it is off) and the GPU passes' total (none while the pass timer is off).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Glance {
+    pub frame_ms: f32,
+    pub main_ms: f32,
+    pub bake_ms: Option<f32>,
+    pub gpu_ms: Option<f32>,
+}
+
+impl Glance {
+    /// `glance FRAME MAIN BAKE GPU FPS`, one decimal, `-` for a figure absent this frame.
+    pub fn line(&self) -> String {
+        let opt = |v: Option<f32>| v.map_or_else(|| "-".to_owned(), |v| format!("{v:.1}"));
+        let fps = if self.frame_ms > 0.0 {
+            format!("{:.1}", 1000.0 / self.frame_ms)
+        } else {
+            "-".to_owned()
+        };
+        format!(
+            "glance\t{:.1}\t{:.1}\t{}\t{}\t{fps}",
+            self.frame_ms,
+            self.main_ms,
+            opt(self.bake_ms),
+            opt(self.gpu_ms)
+        )
+    }
+}
+
+/// One client's state: what it watches.
+#[derive(Debug, Default)]
+pub struct Session {
+    glance: bool,
+}
+
+fn err(at: usize, why: impl std::fmt::Display) -> String {
+    format!("err\t{at}\t{why}")
+}
+
+impl Session {
+    /// Answers one line from the client into `out`, one reply line each push.
+    pub fn handle(&mut self, line: &str, host: &mut dyn Host, out: &mut Vec<String>) {
+        let line = line.trim_end_matches(['\r', '\n']);
+        let fields: Vec<&str> = line.split('\t').collect();
+        let arg = |i: usize| fields.get(i).copied().filter(|f| !f.is_empty());
+        match fields[0] {
+            "hello" => out.push(hello(arg(1))),
+            "tree" => {
+                let (m, v) = (host.modes(), host.view());
+                out.extend(entries().map(|e| entry_row(&e, m, &v)));
+                out.push("end".to_owned());
+            }
+            "get" => match entry_at(arg(1)) {
+                Ok(e) => out.push(format!(
+                    "value\t{}\t{}",
+                    e.label,
+                    field(&e.words(host.modes(), &host.view()))
+                )),
+                Err(e) => out.push(e),
+            },
+            "flip" => out.push(flip(arg(1), host)),
+            "watch" | "unwatch" => out.push(self.watch(fields[0] == "watch", arg(1))),
+            "rows" => rows(arg(1), host, out),
+            "" => out.push(err(1, format!("empty line; verbs: {}", VERBS.join(", ")))),
+            verb => out.push(err(
+                1,
+                format!("no verb \"{verb}\"; verbs: {}", VERBS.join(", ")),
+            )),
+        }
+    }
+
+    /// The watched streams' lines for this frame into `out`.
+    pub fn frame(&mut self, glance: &Glance, out: &mut Vec<String>) {
+        if self.glance {
+            out.push(glance.line());
+        }
+    }
+
+    fn watch(&mut self, on: bool, stream: Option<&str>) -> String {
+        let verb = if on { "watch" } else { "unwatch" };
+        match stream {
+            Some("glance") => {
+                self.glance = on;
+                format!("ok\t{verb}\tglance")
+            }
+            Some(s) => err(
+                2,
+                format!("no stream \"{s}\"; streams: {}", STREAMS.join(", ")),
+            ),
+            None => err(
+                2,
+                format!("{verb} needs a stream; streams: {}", STREAMS.join(", ")),
+            ),
+        }
+    }
+}
+
+fn hello(version: Option<&str>) -> String {
+    let speaks = format!("this fly-through speaks {VERSION}");
+    match version.map(str::parse::<u32>) {
+        Some(Ok(VERSION)) => format!(
+            "ok\tsvet-inspect\t{VERSION}\tflythrough\t{}",
+            env!("CARGO_PKG_VERSION")
+        ),
+        Some(Ok(n)) => err(2, format!("protocol {n}; {speaks}")),
+        Some(Err(_)) => err(
+            2,
+            format!("protocol \"{}\"; {speaks}", version.unwrap_or("")),
+        ),
+        None => err(2, format!("hello needs a version; {speaks}")),
+    }
+}
+
+/// The entry labelled `label`, or the error line naming the nearest.
+fn entry_at(label: Option<&str>) -> Result<crate::hud::menu::Entry, String> {
+    let Some(label) = label else {
+        return Err(err(2, "needs an entry's label"));
+    };
+    find(label).ok_or_else(|| {
+        err(
+            2,
+            format!(
+                "no entry \"{label}\"; nearest: {}",
+                nearest(label).join(", ")
+            ),
+        )
+    })
+}
+
+/// `flip LABEL`: the menu's `Enter` on a switch or a cycle.
+fn flip(label: Option<&str>, host: &mut dyn Host) -> String {
+    let e = match entry_at(label) {
+        Ok(e) => e,
+        Err(line) => return line,
+    };
+    let EntryKind::Toggle(t) = e.kind else {
+        return err(1, format!("{}, not flip", kind(&e)));
+    };
+    if t.number.is_some() {
+        return err(1, "number, not flip");
+    }
+    if let Err(why) = e.available(host.modes(), &host.view()) {
+        return err(2, format!("{}: {why}", e.label));
+    }
+    host.activate(Activated::Toggle(t));
+    let words = e.words(host.modes(), &host.view());
+    let reply = format!("ok\t{}\t{}", e.label, field(&words));
+    host.show(words);
+    reply
+}
+
+/// `rows PAGE`: the page's rows as the window draws them, `row PAGE N COLOUR TEXT`, then
+/// `end`.
+fn rows(page: Option<&str>, host: &dyn Host, out: &mut Vec<String>) {
+    match page {
+        Some("notice") => {
+            if let Some(n) = host.notice() {
+                out.push(format!("row\tnotice\t1\twhite\t{}", field(n)));
+            }
+            out.push("end".to_owned());
+        }
+        Some(p) => out.push(err(
+            2,
+            format!("no page \"{p}\"; pages: {}", PAGES.join(", ")),
+        )),
+        None => out.push(err(
+            2,
+            format!("rows needs a page; pages: {}", PAGES.join(", ")),
+        )),
+    }
+}
+
+/// A host over modes alone: a toggle flips and a number steps as the run's would, an action
+/// is kept in [`Sink::acts`] in place of the run's, and the notice is what the session shows.
+/// The tests' host.
+pub struct Sink {
+    pub modes: Modes,
+    pub view: RunView,
+    pub acts: Vec<Act>,
+    pub notice: Option<String>,
+    /// The run's clock the flips read, ms.
+    pub now_ms: f64,
+}
+
+impl Sink {
+    pub fn new(modes: Modes, view: RunView) -> Self {
+        Self {
+            modes,
+            view,
+            acts: Vec::new(),
+            notice: None,
+            now_ms: 0.0,
+        }
+    }
+}
+
+impl Host for Sink {
+    fn modes(&self) -> &Modes {
+        &self.modes
+    }
+
+    fn view(&self) -> RunView {
+        self.view
+    }
+
+    fn activate(&mut self, a: Activated) {
+        match a {
+            Activated::Toggle(t) => {
+                press(t, &mut self.modes, self.now_ms);
+            }
+            Activated::Step(t, d) => {
+                if let Some(n) = t.number {
+                    (n.step)(&mut self.modes, d);
+                }
+            }
+            Activated::Action(act) => self.acts.push(act),
+            Activated::Refused(_) | Activated::Choose { .. } | Activated::Assign { .. } => {}
+        }
+    }
+
+    fn notice(&self) -> Option<&str> {
+        self.notice.as_deref()
+    }
+
+    fn show(&mut self, text: String) {
+        self.notice = Some(text);
+    }
+}

@@ -112,6 +112,39 @@ setup, what its tracks are, and how to find a slow frame.
   DIR` ranks, and `run.json` gains `scopes_top`; the menu's `profiler page` shows the frame
   graph in the window. The flags are in [the fly-through's guide](flythrough.md).
 
+### Inspector
+
+`apps/inspector` is a second window beside the fly-through (ADR-0093): an eframe app on its
+glow backend, so it shares no `wgpu` with the engine, talking to a run started with
+`--inspect [ADDR]` (`--inspector` starts both). It names no entry of its own: it draws what the
+run's `tree` gives it.
+
+```sh
+cargo run -p flythrough -- --inspector          # the run and the window, 127.0.0.1:8586
+cargo run -p inspector -- --url 127.0.0.1:8586  # the window, against a run already up
+```
+
+The protocol, version 1: one line a message, tab-separated fields (`\t` below), UTF-8; a
+reply's first field is its verb, and an error names the 1-based field it is at
+(`err\t2\tno entry "lampp"; nearest: lamp, lamp bounce`).
+
+| Line | Answer |
+|------|--------|
+| `hello\t1` | `ok\tsvet-inspect\t1\tflythrough\tVERSION`, or `err\t2` naming the version the run speaks |
+| `tree` | `entry\tGROUP\tLABEL\tKIND\tWORDS\tKEYS\tRANGE\tNEEDS` per menu entry (`KIND` is `flip`, `number` or `action`; `-` for an empty field), then `end` |
+| `get\tLABEL` | `value\tLABEL\tWORDS` |
+| `flip\tLABEL` | the menu's `Enter` on a switch or a cycle: `ok\tLABEL\tWORDS` with the new words |
+| `watch\tglance` / `unwatch\tglance` | `ok\twatch\tglance`, then each frame `glance\tFRAME\tMAIN\tBAKE\tGPU\tFPS` in ms (`-` for a figure the frame did not have) |
+| `rows\tnotice` | the window's notice row as `row\tnotice\t1\tCOLOUR\tTEXT`, then `end` |
+
+An agent drives the same port with `nc`:
+
+```sh
+cargo run -p flythrough -- --headless --frames 600 --inspect 127.0.0.1:8586 &
+printf 'flip\tlamp\n' | nc -q 1 127.0.0.1 8586       # ok\tlamp\tlamp on
+printf 'watch\tglance\n' | nc -q 1 127.0.0.1 8586    # ok, then a glance line a frame
+```
+
 ## Checks
 
 CI runs the gate on every push on Linux and Windows ([`ci.yml`](../.github/workflows/ci.yml) is

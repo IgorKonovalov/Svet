@@ -212,6 +212,7 @@ impl Run {
             return flow;
         }
         let input = pass.input();
+        self.inspect_step(dt);
         // The first frame's delta spans startup, not a frame.
         if self.frame > 0 {
             self.hud.frames.record(dt);

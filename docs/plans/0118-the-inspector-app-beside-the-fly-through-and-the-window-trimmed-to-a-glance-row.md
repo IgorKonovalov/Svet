@@ -1,6 +1,6 @@
 # 0118: The inspector app beside the fly-through over a loopback line protocol, and the window trimmed to a glance row
 
-> **Status:** approved 2026-12-01 (the owner: "approve 118"; drafted 2026-12-01; the owner's picks of 2026-12-01 on the HUD reading, the
+> **Status:** in-progress (approved 2026-12-01; the owner: "approve 118"; drafted 2026-12-01; the owner's picks of 2026-12-01 on the HUD reading, the
 > rest on its recommendations; the four owner questions answered 2026-12-01; amended 2026-12-02,
 > the ranked `perf` and capacity `memory` pages, below)
 > **Created:** 2026-12-01
@@ -701,7 +701,7 @@ stays a capacity figure), and the Data shapes' `rows	memory` line reads as below
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the walking skeleton | dev | not started | |
+| 1: the walking skeleton | dev | done; readings in [logs/0118.md](logs/0118.md) | committed with this row |
 | 2: the menu's pages as panels | dev | not started | |
 | 3: the readings pages, the log, the place | dev | not started | |
 | 4: the window's default | dev | not started | |
@@ -714,6 +714,32 @@ stays a capacity figure), and the Data shapes' `rows	memory` line reads as below
 _(Deviations from the plan, with the commit, stated without justification. Done-whens not
 satisfiable as stated, and what was done instead. Followups noticed and not acted on. One line
 each. Empty is fine.)_
+
+- Phase 1: the session's notice is the entry's words (`lamp on`), not the line `toggles::press`
+  returns (the toggle's whole HUD row); `a_flip_is_the_menus_enter` asserts the words and that
+  the press line holds them. Commit: Phase 1's.
+- Phase 1: the session talks to the run through a `Host` trait (`Run`, and a `Sink` over modes
+  for the tests), the server has a reader thread per client beside the listener and the writer,
+  the frame's one call is `Run::inspect_step` right after the input step, and the server rides
+  `Flythrough` across a source switch (`run/switch.rs`, `app.rs`, `setup.rs`, `test_support.rs`,
+  `cli/parse.rs` touched). Commit: Phase 1's.
+- Phase 1: the flag rows sit in `inspect::sections()`, chained from `cli/settings.rs`'s
+  `late_sections`, not `cli/mod.rs`; `menu::start_state` is split out of `keys_text` so the
+  tests start where `--keys` does. `--inspector` (start the app) lands here too. Commit:
+  Phase 1's.
+- Phase 1: `apps/inspector` has a `lib.rs` (the client, the tree, the UI) for its tests, and a
+  dev-dependency on `flythrough` for the source scan. `deny.toml`'s font licences are a
+  `[[licenses.exceptions]]` row for `epaint_default_fonts` alone. Commit: Phase 1's.
+- Phase 1: `gpu_inspect` runs `--frames 48 --pre-roll off --near 0 --coarse 0` and flips after
+  the first frame (the first frame holds the start-up for seconds and the notice's 3 s lapse
+  across it); about 41 s on lavapipe, born `#[ignore = "soak"]`. Commit: Phase 1's.
+- Phase 1: `rows` answers the `notice` page alone (Phase 3 adds the others); `tree` carries the
+  number's range from the start. Commit: Phase 1's.
+- Drift: Plan 0073 is approved, not built: no field table joins `tree` (Phase 2's "when it has
+  merged" clause stays open).
+- Phase 1, by hand on the RTX (the inspector's window shows live glance numbers, a click on
+  `lamp` shows in the fly-through's window): not taken; no window can open in this lane. It
+  joins Phase 6's window.
 
 ### Close triggers
 

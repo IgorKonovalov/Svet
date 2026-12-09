@@ -99,6 +99,8 @@ pub struct Flythrough {
     pub(crate) run: Option<Run>,
     pub(crate) audio: Option<Audio>,
     pub(crate) room_probe: Option<RoomProbe>,
+    /// `--inspect`'s server, handed to the run and back across a switch.
+    pub(crate) inspect: Option<crate::inspect::Server>,
     /// The gamepad, `None` under `--pad off`, headless, the autopilot, or when `gilrs`
     /// cannot start.
     pub(crate) pad: Option<Pad>,
@@ -230,6 +232,7 @@ impl Flythrough {
             help: false,
             materials: crate::materials::watch(&self.args),
             shaders: crate::shaders::watch(&self.args),
+            inspect: self.inspect.take(),
             vox_ops,
             structure_placed: None,
             menu: Default::default(),

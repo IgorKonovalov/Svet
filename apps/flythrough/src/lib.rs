@@ -26,6 +26,7 @@ pub mod entities;
 mod fly;
 pub mod hud;
 pub mod inert;
+pub mod inspect;
 pub mod lights;
 mod look;
 pub mod materials;

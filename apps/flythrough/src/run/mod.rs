@@ -134,6 +134,8 @@ pub(crate) struct Run {
     pub(crate) materials: Option<crate::materials::Watch>,
     /// `--watch-shaders`: the WGSL modules polled for a change (`crate::shaders`).
     pub(crate) shaders: Option<crate::shaders::ShaderWatch>,
+    /// `--inspect`: the inspector's server (`crate::inspect`), carried across a source switch.
+    pub(crate) inspect: Option<crate::inspect::Server>,
     /// `--vox-op`'s ops, until they are submitted.
     pub(crate) vox_ops: Option<crate::structures::VoxOps>,
     /// A structure placed from the belt, until the tick that applies its ops says the notice.

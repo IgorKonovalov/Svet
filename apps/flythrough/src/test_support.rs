@@ -156,6 +156,7 @@ pub(crate) fn bare_run(writer: WorldWriter) -> Run {
         help: false,
         materials: None,
         shaders: None,
+        inspect: None,
         vox_ops: None,
         structure_placed: None,
         menu: Default::default(),

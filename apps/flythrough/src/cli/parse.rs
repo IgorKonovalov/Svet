@@ -82,6 +82,7 @@ impl Args {
             clip: None,
             materials: None,
             watch_shaders: None,
+            inspect: Default::default(),
             vox: None,
             vox_clear: true,
             vox_op: false,

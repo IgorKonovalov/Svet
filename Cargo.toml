@@ -24,6 +24,7 @@ default-members = [
     "apps/ruins",
     "apps/terrain",
     "apps/tester",
+    "apps/inspector",
 ]
 
 [workspace.package]
@@ -58,6 +59,11 @@ cpal = "=0.18.2"
 # The tester's zip writer's CRC-32 per entry, at the version the lockfile already carries.
 crc32fast = "=1.5.2"
 criterion = { version = "=0.8.2", default-features = false, features = ["cargo_bench_support"] }
+# The inspector app's window (ADR-0093) and its widgets: the glow backend, so the inspector shares
+# no `wgpu` with the engine (eframe's `wgpu` feature turns on `wgpu/default`, which a workspace
+# build would unify into the engine's backends). Only `apps/inspector` depends on them.
+eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+egui = { version = "=0.37.0", default-features = false }
 env_logger = { version = "=0.11.11", default-features = false }
 # The probe component's entropy source: what a logic crate reaching for randomness would use.
 getrandom = { version = "=0.4.3", default-features = false }

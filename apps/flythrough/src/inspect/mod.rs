@@ -1,0 +1,177 @@
+//! The inspector's protocol (ADR-0093): `--inspect [ADDR]` opens a loopback port whose clients
+//! speak tab-separated lines whose words are the key table's (`tree`, `get`, `flip`, `watch`,
+//! `rows`), and `--inspector` also starts the `inspector` app beside the fly-through. A client
+//! line is the menu's own move on an entry, taken in the frame that drains it
+//! ([`Run::inspect_step`], at the frame's input step), so a `flip` is the menu's `Enter`.
+//!
+//! [`session`] answers one line at a time over a [`Host`] with no thread; [`server`] holds the
+//! socket's threads; [`tree`] writes the rows over `hud::menu::entries`.
+
+pub mod server;
+pub mod session;
+pub mod tree;
+
+pub use server::Server;
+pub use session::{Glance, Host, Session, Sink};
+
+use crate::cli::flags::Parsing;
+use crate::cli::table::{Flag, Section};
+use crate::hud::Modes;
+use crate::hud::menu::{Activated, RunView};
+use crate::run::Run;
+use std::net::SocketAddr;
+
+/// The port `--inspect` opens with no address.
+pub const DEFAULT_PORT: u16 = 8586;
+
+/// `--inspect` and `--inspector`: the address to open, and whether to start the app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InspectArgs {
+    pub addr: Option<SocketAddr>,
+    pub launch: bool,
+}
+
+/// The default address, `127.0.0.1:8586`.
+pub fn default_addr() -> SocketAddr {
+    SocketAddr::from(([127, 0, 0, 1], DEFAULT_PORT))
+}
+
+/// `ADDR` as a loopback socket address: `IP:PORT`, the IP a loopback one.
+pub fn parse_addr(text: &str) -> Result<SocketAddr, String> {
+    let addr: SocketAddr = text
+        .parse()
+        .map_err(|e| format!("\"{text}\" is no IP:PORT ({e})"))?;
+    if !addr.ip().is_loopback() {
+        return Err(format!(
+            "{addr} is not loopback; the inspector listens on 127.0.0.1 only"
+        ));
+    }
+    Ok(addr)
+}
+
+/// The inspector's rows of `--help`.
+pub(crate) fn sections() -> Vec<Section<Parsing>> {
+    vec![Section {
+        title: "Inspector",
+        flags: vec![
+            Flag::optional(
+                &["--inspect"],
+                "ADDR",
+                "open a loopback port for the inspector and agents: tab-separated lines (tree, \
+                 get, flip, watch glance, rows notice); port 0 takes a free one and prints it \
+                 [127.0.0.1:8586]",
+                |p: &mut Parsing, v| {
+                    p.args.inspect.addr = Some(match v {
+                        Some(v) => parse_addr(v.text).map_err(|e| format!("{}: {e}", v.flag))?,
+                        None => default_addr(),
+                    });
+                    Ok(())
+                },
+            ),
+            Flag::switch(
+                &["--inspector"],
+                "--inspect at its address, and start the inspector app beside the fly-through",
+                |p: &mut Parsing| {
+                    p.args.inspect.launch = true;
+                    p.args.inspect.addr.get_or_insert_with(default_addr);
+                },
+            ),
+        ],
+    }]
+}
+
+/// The run's server for `--inspect`: `None` without the flag, or with the reason printed
+/// when the port does not open. Prints `inspector: listening on ADDR`, and under
+/// `--inspector` starts the app.
+pub(crate) fn open(args: &InspectArgs) -> Option<Server> {
+    let addr = args.addr?;
+    let server = match Server::bind(addr) {
+        Ok(s) => s,
+        Err(e) => {
+            println!("inspector: {addr} did not open ({e})");
+            return None;
+        }
+    };
+    println!("inspector: listening on {}", server.addr());
+    if args.launch {
+        launch(server.addr());
+    }
+    Some(server)
+}
+
+/// Starts the `inspector` binary beside the fly-through's with `--url ADDR`, or prints why not.
+fn launch(addr: SocketAddr) {
+    let exe = std::env::current_exe().ok().and_then(|e| {
+        let name = format!("inspector{}", std::env::consts::EXE_SUFFIX);
+        Some(e.parent()?.join(name))
+    });
+    let Some(exe) = exe.filter(|e| e.is_file()) else {
+        println!(
+            "inspector: no inspector binary beside the fly-through (cargo build -p inspector)"
+        );
+        return;
+    };
+    match std::process::Command::new(&exe)
+        .args(["--url", &addr.to_string()])
+        .spawn()
+    {
+        Ok(child) => println!("inspector: started {} (pid {})", exe.display(), child.id()),
+        Err(e) => println!("inspector: {} did not start ({e})", exe.display()),
+    }
+}
+
+impl Run {
+    /// The inspector's turn in the frame, after the menu's step: every client line answered
+    /// over the run, then the watched streams with the last frame's figures (`dt` its wall).
+    pub(crate) fn inspect_step(&mut self, dt: f32) {
+        let Some(mut server) = self.inspect.take() else {
+            return;
+        };
+        profiling::scope!("inspector serve");
+        server.serve(self);
+        // The first frame's delta spans startup, not a frame: no figures to send.
+        if self.frame == 0 {
+            self.inspect = Some(server);
+            return;
+        }
+        let glance = Glance {
+            frame_ms: dt * 1e3,
+            main_ms: self.hud.cpu_ms,
+            bake_ms: self
+                .args
+                .bake_thread()
+                .then_some(self.queue.line_step_p50 as f32),
+            gpu_ms: self.hud.march_ms,
+        };
+        server.frame(&glance);
+        self.inspect = Some(server);
+    }
+}
+
+impl Host for Run {
+    fn modes(&self) -> &Modes {
+        &self.modes
+    }
+
+    fn view(&self) -> RunView {
+        self.run_view()
+    }
+
+    /// The menu's activation, through [`Run::menu_act`]: what the menu's `Enter` does.
+    fn activate(&mut self, a: Activated) {
+        self.menu_act(a);
+    }
+
+    fn notice(&self) -> Option<&str> {
+        let now = crate::app::ms_since(self.start);
+        self.notice
+            .as_ref()
+            .filter(|(_, at)| now - at < crate::hud::BANNER_MS)
+            .map(|(l, _)| l.as_str())
+    }
+
+    /// The notice row from now, unprinted: the menu's own line already printed the change.
+    fn show(&mut self, text: String) {
+        self.notice = Some((text, crate::app::ms_since(self.start)));
+    }
+}

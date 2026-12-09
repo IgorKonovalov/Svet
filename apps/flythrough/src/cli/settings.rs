@@ -13,6 +13,7 @@ use svet_render::{
 pub(super) fn late_sections() -> Vec<Section<Parsing>> {
     let mut s = Vec::from(super::loading::sections());
     s.extend(sections());
+    s.extend(crate::inspect::sections());
     s
 }
 
