@@ -140,19 +140,6 @@ fn term_lit(t: SunTerm, z: f32) -> f32 {
     return t.vis * clamp(f32(t.depth) + 1.0 - (t.top - z) / t.cell, 0.0, 1.0);
 }
 
-// The shading normal term `t` gives a hit at `p` with face normal `nf`: the cell's normal
-// where the hit lies within one map cell (two level cells) under the column's top, the
-// terrain's skin. Below it, on a wall's face, the cell normal's horizontal part, the way the
-// tops fall away from the column (one value a cell, as the skin's), where it leans at least a
-// tenth and toward the face's side; elsewhere (an overhang's underside, a face the tops do not
-// explain) `nf`.
-fn term_normal_of(t: SunTerm, p: vec3<f32>, nf: vec3<f32>) -> vec3<f32> {
-    if (t.top - p.z <= f32(COLUMN_CELL) * t.cell) {
-        return t.n;
-    }
-    return term_wall_normal(t.n, nf);
-}
-
 // The key visibility term `t` gives a hit at `p` with face normal `nf` (`own`: `t` is the hit's
 // own column's): an up face whose point lifted a map cell and a half voxel lies under its own
 // column's top is inside the heightfield (an overhang's floor), 0, as the walk at the hit read
@@ -182,8 +169,11 @@ struct TermRead {
 // Layer `layer`'s term at a hit at `p` with face normal `nf`, bilinear over the four map cells
 // around its column (half a level cell back along `nf`): each tap's visibility at the hit's
 // height by its own lit depth (`term_vis_of`, the up face rule on the hit's own cell), each
-// tap's normal by the skin and wall rule (`term_normal_of`), the normal renormalised. A tap's
-// cell not computed reads the next coarser layer's (`sun_term_at`).
+// tap's normal by the branch the hit's own cell takes: where the hit lies within one map cell
+// (two level cells) under its own column's top, the terrain's skin, the tap cell's normal; below
+// it, on a wall's face, the tap normal's horizontal part (`term_wall_normal`). The normal is
+// renormalised. A tap over a column with no top weighs nothing (the own cell alone where none
+// has one). A tap's cell not computed reads the next coarser layer's (`sun_term_at`).
 fn term_bilinear(p: vec3<f32>, nf: vec3<f32>, layer: u32) -> TermRead {
     let e = f32(COLUMN_CELL << layer);
     let x = (p - nf * (0.5 * f32(1u << layer))).xy / e;
@@ -191,16 +181,33 @@ fn term_bilinear(p: vec3<f32>, nf: vec3<f32>, layer: u32) -> TermRead {
     let q = x - 0.5;
     let b = vec2<i32>(floor(q));
     let f = q - floor(q);
+    var taps: array<SunTerm, 4>;
+    var skin = true;
+    for (var i = 0; i < 4; i++) {
+        let c = b + vec2<i32>(i & 1, i >> 1);
+        taps[i] = sun_term_at(c * i32(COLUMN_CELL << layer), layer);
+        if (all(c == own)) {
+            skin = taps[i].top - p.z <= f32(COLUMN_CELL) * taps[i].cell;
+        }
+    }
     var out = TermRead(0.0, vec3<f32>(0.0), false);
+    var w_sum = 0.0;
     for (var i = 0; i < 4; i++) {
         let o = vec2<i32>(i & 1, i >> 1);
-        let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
-        let c = b + o;
-        let t = sun_term_at(c * i32(COLUMN_CELL << layer), layer);
+        let t = taps[i];
+        // A column with no top holds no surface: its weight goes to the others.
+        let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1)
+            * select(1.0, 0.0, t.top < -1.0e8);
         out.found = out.found || t.found;
-        out.vis += w * term_vis_of(t, p, nf, all(c == own));
-        out.n += w * term_normal_of(t, p, nf);
+        out.vis += w * term_vis_of(t, p, nf, all(b + o == own));
+        out.n += w * select(term_wall_normal(t.n, nf), t.n, skin);
+        w_sum += w;
     }
+    if (w_sum <= 0.0) {
+        let t = sun_term_at(own * i32(COLUMN_CELL << layer), layer);
+        return TermRead(term_vis_of(t, p, nf, true), select(term_wall_normal(t.n, nf), t.n, skin), t.found);
+    }
+    out.vis /= w_sum;
     let l = length(out.n);
     out.n = select(vec3<f32>(0.0, 0.0, 1.0), out.n / l, l > 1.0e-6);
     return out;
