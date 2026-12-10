@@ -72,7 +72,6 @@ const PLUMBING_SECTIONS = new Set([
 const NOT_MODES = new Set([
   "--spawn",
   "--trees",
-  "--leaf-fill",
   "--sun",
   "--time",
   "--day-length",

@@ -718,8 +718,6 @@ pub struct Args {
     pub(crate) residency: Residency,
     /// `--far-field`: whether the far field is drawn, off by default.
     pub(crate) far_draw: bool,
-    /// `--far-rule`: the clip levels' mip rule, `level` (`MipRule::Half`) by default.
-    pub(crate) far_rule: svet_world::lod::MipRule,
     /// `--settle-far`: `--settled-start` that also waits for every clip level's ball.
     pub(crate) settle_far: bool,
     /// `--far-read`: the far field's reading and its first frame.

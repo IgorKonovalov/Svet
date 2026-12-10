@@ -673,7 +673,6 @@ pub static TOGGLES: &[Toggle] = &[
         },
     },
     cycle::FAR_FIELD,
-    cycle::FAR_NORMALS,
     cycle::FAR_SUN_STEP,
     // The voxels' colour layers (ADR-0090), each named on the look row while on.
     color!("voxel color", hud::color_words, |m| {

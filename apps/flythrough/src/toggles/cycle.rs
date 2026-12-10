@@ -70,24 +70,6 @@ pub(super) const FAR_FIELD: super::Toggle = super::Toggle {
     },
 };
 
-/// The menu's `far field normals` entry: the clip normal the gradient's or the face's, stepped
-/// with no restart, its words the banner's far row.
-pub(super) const FAR_NORMALS: super::Toggle = super::Toggle {
-    press: super::Press::Menu,
-    name: "far field normals",
-    group: crate::hud::menu::Group::Look,
-    needs: Some(super::Needs::FarField),
-    number: None,
-    row: crate::hud::HudRow::Look,
-    get: far_words,
-    flip: |m, now| {
-        if let Some(far) = m.far.as_mut() {
-            far.face = !far.face;
-        }
-        m.banner_at = now;
-    },
-};
-
 /// The banner's far row in words, empty with no far field placed.
 fn far_words(m: &Modes) -> String {
     let mut out = String::new();

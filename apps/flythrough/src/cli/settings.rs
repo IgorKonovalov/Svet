@@ -86,14 +86,12 @@ fn sections() -> Vec<Section<Parsing>> {
                 &["--light-hooks"],
                 "NAME[,NAME]",
                 "the light passes' reading hooks: keyoff (no key light ray), skyalways (the sky \
-                 ray whatever the record), farface (a clip hit's face normal, not the clip's) \
-                 [none]",
+                 ray whatever the record) [none]",
                 |p: &mut Parsing, v| {
                     for name in v.string().split(',') {
                         match name {
                             "keyoff" => p.args.light_hooks.key_off = true,
                             "skyalways" => p.args.light_hooks.sky_ray_always = true,
-                            "farface" => p.args.light_hooks.far_face = true,
                             _ => return Err(format!("--light-hooks: {name} is no hook")),
                         }
                     }

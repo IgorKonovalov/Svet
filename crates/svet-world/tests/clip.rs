@@ -1,5 +1,4 @@
-//! The far field's world half (ADR-0028): the two readings of the half rule against the
-//! any-solid rule, the exposed layer, the source's coarse path and the world's clip chunks.
+//! The far field's world half (ADR-0028): the half rule against the any-solid rule, the exposed layer, the source's coarse path and the world's clip chunks.
 
 use svet_world::layout::Chunk;
 use svet_world::lod::{
@@ -9,7 +8,7 @@ use svet_world::lod::{
 
 use svet_world::*;
 
-const RULES: [MipRule; 3] = [MipRule::AnySolid, MipRule::Half, MipRule::HalfVolume];
+const RULES: [MipRule; 2] = [MipRule::AnySolid, MipRule::Half];
 
 /// Every cell of level `n` of a chunk's mips with its coordinate.
 fn cells(n: usize) -> impl Iterator<Item = [i32; 3]> {
@@ -31,7 +30,7 @@ fn aligned_source() -> PlaneBoxSource {
         .with_box([96, 0, 64], [160, 32, 96], 7)
 }
 
-/// Level by level, by volume and any-solid agree where every cell is wholly one material: on
+/// The half rule and any-solid agree where every cell is wholly one material: on
 /// full chunks' mips (a plane at local z = 24 and the boxed source's chunks), and on the clip
 /// chunks the boxed source's coarse path gives at levels 1 to 3, where every cell holds the
 /// material of its voxels.
@@ -49,11 +48,6 @@ fn half_rule_matches_on_aligned_planes() {
         assert_eq!(
             any,
             ChunkMips::build_with(chunk, MipRule::Half),
-            "chunk {i}"
-        );
-        assert_eq!(
-            any,
-            ChunkMips::build_with(chunk, MipRule::HalfVolume),
             "chunk {i}"
         );
     }
@@ -104,8 +98,7 @@ fn half_rule_matches_on_aligned_planes() {
 }
 
 /// A chunk of air above local z = 32, material 9 in the layer z = 31 and material 2 below:
-/// every cell of the top solid layer of levels 1 to 3 holds 9 under both readings of the
-/// half rule, where the any-solid majority ties four 9 children against four 2 children to
+/// every cell of the top solid layer of levels 1 to 3 holds 9 under the half rule, where the any-solid majority ties four 9 children against four 2 children to
 /// the lower id.
 #[test]
 fn half_rule_keeps_the_exposed_layer() {
@@ -115,18 +108,16 @@ fn half_rule_keeps_the_exposed_layer() {
         _ => 2,
     });
     let chunk = chunk_of(&src, [0, 0, 0]);
-    for rule in [MipRule::Half, MipRule::HalfVolume] {
-        let mips = ChunkMips::build_with(&chunk, rule);
-        for n in 1..=3 {
-            let top = (32 >> n) - 1;
-            for c in cells(n) {
-                let want = match c[2] {
-                    z if z > top => AIR,
-                    z if z == top => 9,
-                    _ => 2,
-                };
-                assert_eq!(mips.cell(n, c), want, "{rule:?} level {n} cell {c:?}");
-            }
+    let mips = ChunkMips::build_with(&chunk, MipRule::Half);
+    for n in 1..=3 {
+        let top = (32 >> n) - 1;
+        for c in cells(n) {
+            let want = match c[2] {
+                z if z > top => AIR,
+                z if z == top => 9,
+                _ => 2,
+            };
+            assert_eq!(mips.cell(n, c), want, "level {n} cell {c:?}");
         }
     }
     let any = ChunkMips::build_with(&chunk, MipRule::AnySolid);
@@ -138,9 +129,8 @@ fn half_rule_keeps_the_exposed_layer() {
 /// Bar 5b. Exposure is read inside the chunk: a chunk solid throughout has no exposed voxel,
 /// and its top layer (local z = 63), whose only air would lie across the chunk's top face,
 /// takes the plain majority, ties to the lower id. Material 9 over 2: every cell of levels 1
-/// to 3 is 2 under both readings. Material 2 over 9: the top layer's cells are 2 at levels 1
-/// to 3 under `Half` (4 against 4 at every level), and under `HalfVolume` 2 at level 1 (4
-/// against 4) and 9 at levels 2 and 3 (16 against 48, 64 against 448); every other cell is 9.
+/// to 3 is 2. Material 2 over 9: the top layer's cells are 2 at levels 1 to 3 (4 against 4 at
+/// every level); every other cell is 9.
 #[test]
 fn a_top_layer_on_the_chunk_face_takes_the_plain_majority() {
     let layered = |top: MaterialId, below: MaterialId| {
@@ -150,31 +140,19 @@ fn a_top_layer_on_the_chunk_face_takes_the_plain_majority() {
         )
     };
     let nine_over_two = layered(9, 2);
-    for rule in [MipRule::Half, MipRule::HalfVolume] {
-        let mips = ChunkMips::build_with(&nine_over_two, rule);
-        for n in 1..=3 {
-            for c in cells(n) {
-                assert_eq!(
-                    mips.cell(n, c),
-                    2,
-                    "9 over 2, {rule:?} level {n} cell {c:?}"
-                );
-            }
+    let mips = ChunkMips::build_with(&nine_over_two, MipRule::Half);
+    for n in 1..=3 {
+        for c in cells(n) {
+            assert_eq!(mips.cell(n, c), 2, "9 over 2, level {n} cell {c:?}");
         }
     }
     let two_over_nine = layered(2, 9);
-    for (rule, top) in [(MipRule::Half, [2, 2, 2]), (MipRule::HalfVolume, [2, 9, 9])] {
-        let mips = ChunkMips::build_with(&two_over_nine, rule);
-        for n in 1..=3 {
-            let top_z = (64 >> n) - 1;
-            for c in cells(n) {
-                let want = if c[2] == top_z { top[n - 1] } else { 9 };
-                assert_eq!(
-                    mips.cell(n, c),
-                    want,
-                    "2 over 9, {rule:?} level {n} cell {c:?}"
-                );
-            }
+    let mips = ChunkMips::build_with(&two_over_nine, MipRule::Half);
+    for n in 1..=3 {
+        let top_z = (64 >> n) - 1;
+        for c in cells(n) {
+            let want = if c[2] == top_z { 2 } else { 9 };
+            assert_eq!(mips.cell(n, c), want, "2 over 9, level {n} cell {c:?}");
         }
     }
 }
@@ -213,53 +191,50 @@ fn the_plane_box_coarse_path_is_the_downsample() {
         }
     }
     // [-1, 0, 0] meets no box at any level; the other four meet one at every level.
-    assert_eq!(checked, 3 * 3 * 4);
+    assert_eq!(checked, 2 * 3 * 4);
 }
 
 /// The cells a rule gives differ from another rule's where a cell is partly filled: one
-/// voxel per level-1 cell is air to Half and HalfVolume and solid to AnySolid.
+/// voxel per level-1 cell is air to Half and solid to AnySolid.
 #[test]
 fn the_rules_differ_on_a_sparse_cell() {
     let src = FnSource(|v: [i32; 3]| if v.iter().all(|c| c % 2 == 0) { 4 } else { AIR });
     let chunk = chunk_of(&src, [0, 0, 0]);
     let any = ChunkMips::build_with(&chunk, MipRule::AnySolid);
-    for rule in [MipRule::Half, MipRule::HalfVolume] {
-        let mips = ChunkMips::build_with(&chunk, rule);
-        for n in 1..=3 {
-            for c in cells(n) {
-                assert_eq!(any.cell(n, c), 4);
-                assert_eq!(mips.cell(n, c), AIR, "{rule:?} level {n} cell {c:?}");
-            }
+    let mips = ChunkMips::build_with(&chunk, MipRule::Half);
+    for n in 1..=3 {
+        for c in cells(n) {
+            assert_eq!(any.cell(n, c), 4);
+            assert_eq!(mips.cell(n, c), AIR, "level {n} cell {c:?}");
         }
     }
 }
 
-/// The two readings part on a partly filled level-2 cell (4 voxels on an edge, 8 level-1
-/// children): by volume it keeps at least 32 of its 64 voxels, level by level at least 4 of
-/// its children, each a level-1 cell with at least 4 of its 8 voxels.
+/// The half rule counts a partly filled level-2 cell (4 voxels on an edge, 8 level-1 children)
+/// level by level: solid with at least 4 of its children, each a level-1 cell with at least 4
+/// of its 8 voxels, whatever its voxel count.
 #[test]
-fn the_readings_count_differently() {
+fn the_half_rule_counts_children_not_voxels() {
     let level2 = |src: &dyn Fn([i32; 3]) -> bool| {
         let c = chunk_of(
             &FnSource(|v: [i32; 3]| if src(v) { 6 } else { AIR }),
             [0, 0, 0],
         );
-        [MipRule::Half, MipRule::HalfVolume]
-            .map(|r| ChunkMips::build_with(&c, r).cell(2, [0, 0, 0]))
+        ChunkMips::build_with(&c, MipRule::Half).cell(2, [0, 0, 0])
     };
     // A slab 2 voxels thick: 32 of 64 voxels, and its 4 lower children full.
-    assert_eq!(level2(&|v| v[2] < 2), [6, 6]);
-    // The slab less one voxel: 31 of 64 by volume, air; the child missing it keeps 7 of 8,
-    // so level by level 4 children still hold.
-    assert_eq!(level2(&|v| v[2] < 2 && v != [0, 0, 0]), [6, AIR]);
-    // Three full children and five holding 3 voxels each: 24 + 15 = 39 of 64 by volume,
-    // solid; level by level 3 of 8 children, air.
+    assert_eq!(level2(&|v| v[2] < 2), 6);
+    // The slab less one voxel: 31 of 64 voxels; the child missing it keeps 7 of 8, so 4
+    // children still hold.
+    assert_eq!(level2(&|v| v[2] < 2 && v != [0, 0, 0]), 6);
+    // Three full children and five holding 3 voxels each: 24 + 15 = 39 of 64 voxels, but 3 of
+    // 8 children, air.
     let full = [[0, 0, 0], [1, 0, 0], [0, 1, 0]];
     let three = |v: [i32; 3]| {
         let (child, l) = (v.map(|c| c >> 1), v.map(|c| c & 1));
         full.contains(&child) || full.contains(&l)
     };
-    assert_eq!(level2(&|v| v.iter().all(|&c| c < 4) && three(v)), [AIR, 6]);
+    assert_eq!(level2(&|v| v.iter().all(|&c| c < 4) && three(v)), AIR);
 }
 
 /// `UniformSource` answers one material; a source with no coarse path answers `Unsupported`
@@ -299,8 +274,8 @@ fn generate_clip_does_not_depend_on_the_thread_count() {
     let extent = ChunkExtent::new([-1, -2, -1], [2, 1, 1]);
     let a = World::new(&MaterialTable::new());
     let b = World::new(&MaterialTable::new());
-    assert_eq!(a.generate_clip(1, extent, MipRule::HalfVolume, &s, 1), 18);
-    assert_eq!(b.generate_clip(1, extent, MipRule::HalfVolume, &s, 7), 18);
+    assert_eq!(a.generate_clip(1, extent, MipRule::Half, &s, 1), 18);
+    assert_eq!(b.generate_clip(1, extent, MipRule::Half, &s, 7), 18);
     assert_eq!(a.clip_coords(), b.clip_coords());
     for at in a.clip_coords() {
         assert_eq!(a.clip(at), b.clip(at), "{at:?}");
@@ -357,11 +332,10 @@ fn solid_cells(chunk: &Chunk, rule: MipRule, m: MaterialId) -> [usize; 3] {
     })
 }
 
-/// A canopy block and a trunk in a chunk of air, counted cell by cell under both readings of
-/// the half rule: a 24-voxel block aligned to the 2-voxel cells, the same block one voxel off,
-/// and a radius-2 trunk 32 voxels tall. The expected counts are worked per axis (a cell's
-/// solid children or voxels are the product of its axes' counts; a cell keeps at 4 of 8
-/// children level by level, or half its `8^k` voxels by volume).
+/// A canopy block and a trunk in a chunk of air, counted cell by cell under the half rule: a
+/// 24-voxel block aligned to the 2-voxel cells, the same block one voxel off, and a radius-2
+/// trunk 32 voxels tall. The expected counts are worked per axis (a cell's solid children are
+/// the product of its axes' counts; a cell keeps at 4 of 8 children).
 #[test]
 fn half_rule_canopy_block_and_trunk() {
     const LEAF: MaterialId = 8;
@@ -388,19 +362,8 @@ fn half_rule_canopy_block_and_trunk() {
         }),
         [0, 0, 0],
     );
-    for rule in [MipRule::Half, MipRule::HalfVolume] {
-        assert_eq!(
-            solid_cells(&aligned, rule, LEAF),
-            [1728, 216, 27],
-            "{rule:?}"
-        );
-        assert_eq!(solid_cells(&trunk, rule, BARK), [48, 0, 0], "{rule:?}");
-    }
-    // 11^3 + 3 x 2 x 11^2 at level 1 under both; then 125 + 75 + 15 + 1 + 75 and 27 + 3 x 2 x 2
-    // level by level, 5^3 + 3 x 25 + 3 x 5 and 3^3 by volume.
+    assert_eq!(solid_cells(&aligned, MipRule::Half, LEAF), [1728, 216, 27]);
+    assert_eq!(solid_cells(&trunk, MipRule::Half, BARK), [48, 0, 0]);
+    // 11^3 + 3 x 2 x 11^2 at level 1; then 125 + 75 + 15 + 1 + 75 and 27 + 3 x 2 x 2.
     assert_eq!(solid_cells(&shifted, MipRule::Half, LEAF), [2057, 291, 39]);
-    assert_eq!(
-        solid_cells(&shifted, MipRule::HalfVolume, LEAF),
-        [2057, 215, 27]
-    );
 }
