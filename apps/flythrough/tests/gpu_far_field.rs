@@ -7,6 +7,8 @@
 //! light is the accumulated part, and no sun leaks into cast shadow where the seam passes. A far
 //! rest under the upscaler's jitter is still along a cast shadow's edge.
 
+#[path = "gpu_far_field/golden.rs"]
+mod golden;
 #[path = "gpu_far_field/sun.rs"]
 mod sun;
 mod support;
