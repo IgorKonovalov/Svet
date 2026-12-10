@@ -155,6 +155,8 @@ impl Motion {
         [from, frame_no]: [u32; 2],
         last: bool,
     ) {
+        // With no far field (`s` 0, a cave) every hit is near.
+        let s = if s > 0.0 { s } else { f32::MAX };
         // The frame was drawn with the camera the step before this one saw: by this step the
         // run's camera has moved on to the next frame's.
         let Some(drawn) = self.camera.replace(camera) else {

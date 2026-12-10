@@ -283,7 +283,7 @@ Recommended option first. Not taken: each changes the plan's scope.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: The reading | dev | done; readings in the log (RTX, RENOIR, lavapipe); deviations in the log's Phase 1 | 0cfe0c30 (tools, wip), committed with this row |
-| 1b: The read's form | dev | not started | |
+| 1b: The read's form | dev | read; the pick rule's branch is a stop for the architect (no form under as built's 674 dots; `fp2` 921); readings and deviations in the log's Phase 1b | committed with this row |
 | 2: Full by default, stored light around the filter | dev | not started; waits for questions 2 and 3 | |
 | 3: The bars and the rehearsal | dev | not started | |
 | 4: The owner's window | human | not started | |
