@@ -18,7 +18,7 @@ FSR 2's ratio 2 cost 0.88 to 0.96 of today's. The white-dot count goes the other
 none of 1b's four forms of the far read brings it back under today's; the best, the read at today's two-pixel
 footprint, reads 14. The re-read says why. The count is of bright specks in one frame, standing ones included, so
 it falls with every blur laid on the far's light; its reference, `heldlit`, is a far field with no shading at
-all. No read reaches that without blurring away what this plan sharpens. Three owner questions are open.
+all. No read reaches that without blurring away what this plan sharpens. The owner took the recommended answer to all three questions (answer 2).
 
 ## Context & problem
 
@@ -95,7 +95,7 @@ flowchart LR
 Phases 1b to 3 are before the owner's window: CPU and exact tests stay with their phase, image bars and goldens are
 Phase 5's. Answer 19 carries over: the window opens only on Phase 3's bars. Phase 1b is taken on the
 recommendation (orchestrator, 2026-12-10): a reading, no bar loosened, no scope changed. Phases 2 to 5 are
-written for the recommended answers and wait for questions 2, 3 and 4.
+written for the recommended answers, which the owner took (answer 2).
 
 ### Phase 1: The reading, full resolution with the filter on and off
 - **Owner skill:** dev
@@ -286,7 +286,12 @@ approval raises no cap in `scripts/budgets.json`; Phase 5 lowers none (a close's
    motion bars count the out-of-range share; the plain changed share is logged. (c) Phase 1 starts now, beside
    Plan 0033's brief 7g (iii); Phases 2 on wait for 7g to land on `plan-0033`.
 
-## Owner questions
+2. **2026-12-10 (owner, "go recommended", relayed by the orchestrator).** Questions 2, 3 and 4 take (a): stored
+   light passes around the filter near and far; the far read is `fp2` and the dots bar goes to the prefiltering
+   plan, the dots logged here and shown in the window beside today's; the rest bar compares far with near by the
+   out-of-range share. Phases 2 to 5 stand as amended on 2026-12-10.
+
+## Owner questions (answered: answer 2)
 
 Recommended option first. Not taken: each changes the plan's scope or a bar. Readings: the log's "Phase 1b" and
 "Phase 1b re-read".
@@ -320,9 +325,9 @@ Recommended option first. Not taken: each changes the plan's scope or a bar. Rea
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-10 | architect, on the recommendation (orchestrator) | 1b (new) | Phase 1 contradicts ADR-0113's dots premise, so a reading of the far read's form and of what still needs the filter runs before Phase 2. |
-| 2026-12-10 | architect; waits for questions 2 and 3 | 2 to 5 | Stored light passes around the filter near and far, the far read takes 1b's form, Floor's frame gains a bar; the reasoning is the log's "Phase 1 re-read". |
+| 2026-12-10 | architect; owner answer 2 | 2 to 5 | Stored light passes around the filter near and far, the far read takes 1b's form, Floor's frame gains a bar; the reasoning is the log's "Phase 1 re-read". |
 | 2026-12-10 | architect, taken on the recommendation, orchestrator, 2026-12-10 | 2, 3 | On 1b's stop: Phase 2's item 4 loses its "if" (the footprint must be named once the grid's factor leaves, and two render pixels is today's read); Phase 3 logs the dots a frame with the standing share and at `--sharpen 0`, and the cave with the filter on and off. No bar loosened, no scope changed. |
-| 2026-12-10 | architect; waits for questions 2, 3 and 4 | 2 to 4 | On 1b's stop: the dots bar becomes a reading (question 3), the rest bar's far against near takes the out-of-range share (question 4), Floor, Portable and Rich move to ratio 2 together, High gains the before arm; the reasoning is the log's "Phase 1b re-read". |
+| 2026-12-10 | architect; owner answer 2 | 2 to 4 | On 1b's stop: the dots bar becomes a reading (question 3), the rest bar's far against near takes the out-of-range share (question 4), Floor, Portable and Rich move to ratio 2 together, High gains the before arm; the reasoning is the log's "Phase 1b re-read". |
 
 ## Implementation log
 
