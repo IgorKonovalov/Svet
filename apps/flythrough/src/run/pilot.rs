@@ -228,6 +228,12 @@ impl Run {
             p.far_peak_live = p.far_peak_live.max(far_live_bytes(&f));
             p.far_peak_pending = p.far_peak_pending.max(f.pending);
             p.far_pending.push(f.pending as f64);
+            p.far_holes
+                .push(f64::from(svet_render::debug::far_unmirrored_in_view(
+                    &gfx.frame,
+                    &gfx.mirror,
+                    &self.world,
+                )));
         }
         p.peak_mirror = p.peak_mirror.max(gfx.mirror.mirror_bytes());
         p.peak_allocated = p.peak_allocated.max(gfx.mirror.allocated_bytes());
@@ -419,6 +425,14 @@ fn far_lines(
         percentile(&mut p.far_pending, 95.0),
         p.far_peak_pending,
         far.pending
+    );
+    let with = p.far_holes.iter().filter(|&&n| n > 0.0).count();
+    println!(
+        "autopilot: far unmirrored in view (clip chunks the frame's view and ring would draw, waiting for an upload): p50 {:.0}, p99 {:.0}, max {:.0} over {} frames; {with} frames with any",
+        percentile(&mut p.far_holes, 50.0),
+        percentile(&mut p.far_holes, 99.0),
+        percentile(&mut p.far_holes, 100.0),
+        p.far_holes.len()
     );
     let generated = st.generated_clip - p.clip_at_takeoff;
     let per = generated as f64 / secs / stream.workers as f64;

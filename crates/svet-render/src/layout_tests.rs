@@ -162,6 +162,10 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             "frame::far_field::FarUniform",
             size_of::<crate::frame::far_field::FarUniform>(),
         ),
+        (_, "Raster") => raw(
+            "frame::far_field::RasterUniform",
+            size_of::<crate::frame::far_field::RasterUniform>(),
+        ),
         (_, "BakeJob") => raw("bake::JOB_BYTES", crate::bake::JOB_BYTES as usize),
         _ => return None,
     })

@@ -207,6 +207,13 @@ pub fn clip_mirrored(gpu: &GpuWorld, at: svet_world::lod::ClipCoord) -> bool {
     gpu.clip_mirrored(at)
 }
 
+/// Holds clip chunk `at` out of the mirror (`on`): freed at once, its table entry written
+/// absent at the next sync, and kept pending without an upload until released (`!on`); a
+/// test's stand-in for a clip chunk that has not arrived. Nothing with no far field set.
+pub fn hold_clip(gpu: &mut GpuWorld, at: svet_world::lod::ClipCoord, on: bool) {
+    gpu.hold_clip(at, on);
+}
+
 /// The far field's column tiles of level `level` (1 to 3) as the GPU holds them, mip 0, rows
 /// top to bottom: each level window's columns at their coordinates modulo the window's edge.
 pub fn far_column_texels(gpu: &GpuWorld, level: u8) -> Vec<i32> {

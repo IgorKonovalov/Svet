@@ -66,15 +66,7 @@ fn every_shader_file_is_composed_or_read_alone() {
                 .into_owned()
         })
         .collect();
-    assert_eq!(
-        alone,
-        [
-            "far_raster.wgsl",
-            "hud.wgsl",
-            "loading.wgsl",
-            "present.wgsl"
-        ]
-    );
+    assert_eq!(alone, ["hud.wgsl", "loading.wgsl", "present.wgsl"]);
 }
 
 /// FXC, the D3D12 HLSL compiler, rejects a store to a vector component chosen at run time

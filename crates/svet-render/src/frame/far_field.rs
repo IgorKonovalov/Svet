@@ -5,8 +5,13 @@
 use super::*;
 use crate::gpu_world::MeshPool;
 
-/// The raster pass's source (no prelude).
+/// The raster pass's own source; [`raster_source`] puts the prelude before it.
 const FAR_RASTER_WGSL: &str = include_str!("../shaders/far_raster.wgsl");
+
+/// The raster pass's source: the prelude (`ABSENT`), then `far_raster.wgsl`.
+pub(crate) fn raster_source() -> String {
+    super::compose::compose(&[FAR_RASTER_WGSL])
+}
 
 /// The far uniform, as `common.wgsl` declares it.
 #[repr(C)]
@@ -20,10 +25,13 @@ pub(crate) struct FarUniform {
     switch_t: [f32; 4],
 }
 
+/// A raster pass's view and its ring's starts and ends ([`raster_switch`]).
+pub(crate) type RasterView = (RasterUniform, ([f32; 4], [f32; 4]));
+
 /// The raster uniform, as `far_raster.wgsl` declares it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-struct RasterUniform {
+pub(crate) struct RasterUniform {
     row_x: [f32; 4],
     row_y: [f32; 4],
     row_w: [f32; 4],
@@ -65,6 +73,8 @@ pub(crate) struct FarField {
     targets: Option<RasterTargets>,
     stub: [wgpu::Texture; 2],
     pub(crate) drawn: std::sync::Mutex<RasterDrawn>,
+    /// The last raster pass's view and ring: what [`unmirrored_in_view`] reads.
+    pub(crate) last_view: std::sync::Mutex<Option<RasterView>>,
     /// Whether the last [`FarField::encode`] recorded the pass, its timestamps with it.
     recorded: std::sync::atomic::AtomicBool,
     /// The band's and the ramp's widths, voxels ([`SEAM`]).
@@ -163,6 +173,8 @@ impl FarField {
                 entry(1, wgpu::BufferBindingType::Storage { read_only: true }, vs),
                 entry(2, wgpu::BufferBindingType::Storage { read_only: true }, vs),
                 entry(3, wgpu::BufferBindingType::Storage { read_only: false }, fs),
+                entry(4, wgpu::BufferBindingType::Storage { read_only: true }, fs),
+                entry(5, wgpu::BufferBindingType::Uniform, fs),
             ],
         });
         let pipelines = [false, true].map(|count| raster_pipeline(device, &layout, count));
@@ -196,6 +208,7 @@ impl FarField {
                 texture(device, "far record stub", [1, 1], RECORD_FORMAT),
             ],
             drawn: std::sync::Mutex::default(),
+            last_view: std::sync::Mutex::default(),
             recorded: std::sync::atomic::AtomicBool::new(false),
         }
     }
@@ -327,7 +340,11 @@ impl FarField {
         }
         let bounds = raster_switch(self.switch_t, self.seam[0], far.levels);
         let ru = raster_uniform(v, t.size, bounds);
-        let draws = visible(pool, &ru, bounds);
+        let draws = visible(pool, &ru, bounds, |k, c| world.finer_mirrored(k, c));
+        *self
+            .last_view
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((ru, bounds));
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("far raster"),
             layout: &self.layout,
@@ -347,6 +364,14 @@ impl FarField {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: self.counter.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: world.table().as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: self.uniform.as_entire_binding(),
                 },
             ],
         });
@@ -406,7 +431,7 @@ fn raster_pipeline(
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("far raster"),
-        source: wgpu::ShaderSource::Wgsl(FAR_RASTER_WGSL.into()),
+        source: wgpu::ShaderSource::Wgsl(raster_source().into()),
     });
     let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("far raster"),
@@ -491,46 +516,84 @@ fn raster_uniform(
     }
 }
 
+/// A box `[min, max]` of level `k` against the view `u` and the raster's `(start, end)`: its
+/// nearest point from the eye and its farthest, and whether some corner lies inside the
+/// frustum's planes (a box every corner of which lies past one plane is outside).
+fn box_in_view(u: &RasterUniform, min: [f32; 3], max: [f32; 3]) -> (f32, f32, bool) {
+    let o = [u.origin[0], u.origin[1], u.origin[2]];
+    let dot = |r: &[f32; 4], p: [f32; 3]| r[0] * p[0] + r[1] * p[1] + r[2] * p[2];
+    let near: f32 = (0..3)
+        .map(|a| (min[a] - o[a]).max(o[a] - max[a]).max(0.0).powi(2))
+        .sum::<f32>()
+        .sqrt();
+    let far: f32 = (0..3)
+        .map(|a| (o[a] - min[a]).abs().max((o[a] - max[a]).abs()).powi(2))
+        .sum::<f32>()
+        .sqrt();
+    let mut all = [true; 5];
+    for c in 0..8 {
+        let p = [0, 1, 2].map(|a| (if c >> a & 1 == 0 { min[a] } else { max[a] }) - o[a]);
+        let (x, y, w) = (dot(&u.row_x, p), dot(&u.row_y, p), dot(&u.row_w, p));
+        let out = [x < -w, x > w, y < -w, y > w, w < 1.0];
+        for (a, b) in all.iter_mut().zip(out) {
+            *a &= b;
+        }
+    }
+    (near, far, !all.iter().any(|&b| b))
+}
+
 /// The chunks of `pool` the pass draws, in order: those inside the view's frustum whose faces'
-/// box reaches past their level's raster start and comes nearer than its end
-/// ([`raster_switch`]).
+/// box comes nearer than their level's end and reaches past its raster start
+/// ([`raster_switch`]), or, at levels 2 and 3, lies inside the start over a finer clip chunk
+/// not mirrored (`finer_mirrored` false), which the chunk is drawn in place of.
 fn visible(
     pool: &MeshPool,
     u: &RasterUniform,
     (start, end): ([f32; 4], [f32; 4]),
+    finer_mirrored: impl Fn(u8, [i32; 3]) -> bool,
 ) -> Vec<crate::gpu_world::DrawChunk> {
-    let o = [u.origin[0], u.origin[1], u.origin[2]];
-    let dot = |r: &[f32; 4], p: [f32; 3]| r[0] * p[0] + r[1] * p[1] + r[2] * p[2];
     pool.draws
         .values()
         .filter(|d| {
             let k = usize::from(d.level);
-            let near: f32 = (0..3)
-                .map(|a| (d.min[a] - o[a]).max(o[a] - d.max[a]).max(0.0).powi(2))
-                .sum::<f32>()
-                .sqrt();
-            let far: f32 = (0..3)
-                .map(|a| (o[a] - d.min[a]).abs().max((o[a] - d.max[a]).abs()).powi(2))
-                .sum::<f32>()
-                .sqrt();
-            if far < start[k - 1] || near >= end[k - 1] {
-                return false;
-            }
-            // Outside the frustum when every corner lies past one of its planes.
-            let mut all = [true; 5];
-            for c in 0..8 {
-                let p =
-                    [0, 1, 2].map(|a| (if c >> a & 1 == 0 { d.min[a] } else { d.max[a] }) - o[a]);
-                let (x, y, w) = (dot(&u.row_x, p), dot(&u.row_y, p), dot(&u.row_w, p));
-                let out = [x < -w, x > w, y < -w, y > w, w < 1.0];
-                for (a, b) in all.iter_mut().zip(out) {
-                    *a &= b;
-                }
-            }
-            !all.iter().any(|&b| b)
+            let (near, far, inside) = box_in_view(u, d.min, d.max);
+            inside
+                && near < end[k - 1]
+                && (far >= start[k - 1] || k > 1 && !finer_mirrored(d.level, d.chunk))
         })
         .copied()
         .collect()
+}
+
+/// Of `world`'s far field's clip chunks waiting for an upload (`gpu`'s pending set), those
+/// the last raster pass's view and ring would draw: inside the frustum, reaching past their
+/// level's raster start and nearer than its end, and not uniform air in `world` (a hole the
+/// coarser level covers, or sky where none does). 0 before a raster pass.
+pub(crate) fn unmirrored_in_view(
+    last: Option<RasterView>,
+    gpu: &GpuWorld,
+    world: &svet_world::World,
+) -> u32 {
+    let Some((u, (start, end))) = last else {
+        return 0;
+    };
+    let mut n = 0;
+    gpu.for_each_pending_clip(|at| {
+        let k = usize::from(at.level);
+        let lo = at.min_voxel().map(|v| v as f32);
+        let span = at.span() as f32;
+        let (near, far, inside) = box_in_view(&u, lo, lo.map(|v| v + span));
+        if !inside || near >= end[k - 1] || far < start[k - 1] {
+            return;
+        }
+        if world.clip(at).is_some_and(
+            |c| matches!(*c, svet_world::lod::ClipChunk::Uniform(m) if m == svet_world::AIR),
+        ) {
+            return;
+        }
+        n += 1;
+    });
+    n
 }
 
 #[cfg(test)]
@@ -540,7 +603,7 @@ mod tests {
     /// The raster pass's source parses and validates under naga.
     #[test]
     fn the_raster_source_validates() {
-        let module = wgpu::naga::front::wgsl::parse_str(FAR_RASTER_WGSL).expect("parses");
+        let module = wgpu::naga::front::wgsl::parse_str(&raster_source()).expect("parses");
         wgpu::naga::valid::Validator::new(
             wgpu::naga::valid::ValidationFlags::all(),
             wgpu::naga::valid::Capabilities::default(),

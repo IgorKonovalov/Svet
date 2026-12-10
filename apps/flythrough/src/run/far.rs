@@ -1,7 +1,7 @@
 //! The far field in the fly-through (ADR-0028, ADR-0095): the clip levels streamed around the
 //! eye with the near chunks (`ClipResidency` on the streamer under `--far-rule`, meshed on its
-//! workers), waited for by loading's far stage (`run::loading`) and under `--settle-far` by
-//! the settle (`run::settle`), rasterised under `--far-field on` and then the menu's `far
+//! workers), filling behind the first frame (`run::loading`), waited for under `--settle-far`
+//! by the settle (`run::settle`), rasterised under `--far-field on` and then the menu's `far
 //! field` cycle (on, the `levels` view, off) and `far field normals` switch, and the readings
 //! `--far-read` takes from the frames it names (`run::far_read`, feature `far-read`).
 //!
@@ -186,6 +186,7 @@ impl Run {
         if !self.far_placed {
             return;
         }
+        self.far_fill_line();
         let switch = self.live_switch();
         let levels = far_levels(self.args.profile);
         let Some(gfx) = self.gfx.as_mut() else {
@@ -207,6 +208,37 @@ impl Run {
         self.far_switch = switch;
     }
 
+    /// After the first frame, once: `far field: filled N ms after the first frame` when every
+    /// level's ball is resident and mirrored (no clip job queued or in flight, nothing
+    /// pending in the mirror's far field).
+    fn far_fill_line(&mut self) {
+        let (Some(stream), Some(gfx)) = (self.stream.as_ref(), self.gfx.as_ref()) else {
+            return;
+        };
+        let (Some(first), Some(clip)) = (
+            stream.tally.first_ms,
+            stream.streamer.config().residency.clip,
+        ) else {
+            return;
+        };
+        if self.far_filled {
+            return;
+        }
+        let st = stream.streamer.stats();
+        let ball = svet_world::stream::chunks_in_ball(clip.r_clip) as usize;
+        let whole = st.resident_clip[..usize::from(clip.levels)]
+            .iter()
+            .all(|&n| n >= ball);
+        let pending = svet_render::debug::far_stats(&gfx.mirror).map_or(0, |f| f.pending);
+        if whole && st.queued_clip == 0 && st.clip_in_flight == 0 && pending == 0 {
+            self.far_filled = true;
+            println!(
+                "far field: filled {:.0} ms after the first frame (every level's ball of {ball} mirrored)",
+                crate::app::ms_since(self.start) - first
+            );
+        }
+    }
+
     /// Hands the far field's levels to the mirror, whose syncs from now on take the clip
     /// chunks the stream generates around the eye; the frame's switch with them.
     pub(crate) fn set_far(&mut self, gfx: &mut Gfx) {
@@ -215,8 +247,8 @@ impl Run {
         gfx.mirror.set_far(levels, switch);
     }
 
-    /// Turns the far field on once loading's far stage has its clip chunks mirrored, and runs
-    /// the sun term's refresh to empty; prints its rows.
+    /// Turns the far field on as loading leaves the near residency, its clip chunks still
+    /// arriving, and runs the sun term's refresh over what is mirrored; prints its rows.
     pub(crate) fn place_far(&mut self, gfx: &mut Gfx) {
         self.far_placed = true;
         self.far_applied = true;

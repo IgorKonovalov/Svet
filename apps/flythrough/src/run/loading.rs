@@ -53,7 +53,6 @@ pub(crate) const PIPELINES: &str = Startup::Pipelines.name();
 pub(crate) const ARMS: &str = Startup::Arms.name();
 pub(crate) const UPLOAD: &str = Startup::Upload.name();
 pub(crate) const RESIDENCY: &str = Startup::Residency.name();
-pub(crate) const FAR: &str = Startup::Far.name();
 pub(crate) const NEAR: &str = Startup::Near.name();
 pub(crate) const COARSE: &str = Startup::Coarse.name();
 pub(crate) const FIELD: &str = Startup::Field.name();
@@ -75,23 +74,6 @@ pub(crate) struct Upload {
     syncs: u32,
     ms: f64,
     stats: SyncStats,
-}
-
-/// Streaming ticks between the far stage's progress lines.
-const FAR_STAGE_LINE: u64 = 256;
-
-/// Streaming ticks with no clip job in flight and no clip chunk mirrored or meshed after which
-/// the far stage ends with chunks still pending: the mirror's records or quad pool hold no more.
-const FAR_STAGE_STALL: u32 = 64;
-
-/// The far field's placement between steps: the streaming ticks it took, the clip chunks held
-/// and pending at the last tick and the ticks since either count last moved with nothing in
-/// flight.
-pub(crate) struct FarRun {
-    syncs: u64,
-    held: u64,
-    pending: u64,
-    stalled: u32,
 }
 
 /// The light pre-roll between steps: the engine's [`PreRoll`], the camera it bakes for and
@@ -174,7 +156,6 @@ pub(crate) enum Stage {
     Arms(Box<Stage>),
     Upload(Upload),
     Residency(Residency),
-    Far(Box<FarRun>),
     PreRoll(Box<PreRollRun>),
     /// `--settled-start`'s wait for full residency and an idle queue ([`crate::run::settle`]).
     Settle(Box<crate::run::settle::Settle>),
@@ -245,7 +226,6 @@ impl Loading {
             Stage::Arms(_) => ARMS,
             Stage::Upload(_) => UPLOAD,
             Stage::Residency(_) => RESIDENCY,
-            Stage::Far(_) => FAR,
             Stage::PreRoll(p) => match p.pre.state() {
                 PreRollState::Near { .. } => NEAR,
                 _ => COARSE,
@@ -261,7 +241,6 @@ impl Loading {
         match &self.stage {
             Stage::Upload(u) => format!("{} chunks", u.stats.chunks),
             Stage::Residency(r) => format!("{} / {} chunks", r.mirrored, r.near.len()),
-            Stage::Far(f) => format!("{} ticks", f.syncs),
             Stage::PreRoll(p) => match p.pre.state() {
                 PreRollState::Near {
                     settled,
@@ -364,7 +343,6 @@ impl Run {
                 streamed,
                 self.args.field_surface(),
                 self.light_arms_at_start(),
-                self.args.far_draw && !self.far_placed,
             ),
             screen,
             bar: EasedBar::default(),
@@ -485,7 +463,6 @@ impl Run {
             }
             Stage::Upload(u) => self.upload_step(gpu, &mut gfx, u, loading),
             Stage::Residency(r) => self.residency_step(gpu, &mut gfx, r, loading),
-            Stage::Far(f) => self.far_stage_step(gpu, &mut gfx, f, loading),
             Stage::PreRoll(p) => self.pre_roll_stage(gpu, &mut gfx, p, loading),
             Stage::Field => {
                 if gfx.mirror.field_surface() {
@@ -551,100 +528,6 @@ impl Run {
             s.light_bricks,
             s.light_us as f64 / 1e3
         );
-        self.enter_far(gfx, l)
-    }
-
-    /// The far stage when the run places the far field (`--far-field on`), else the pre-roll:
-    /// the mirror takes the levels (`Run::set_far`) and the stream's clip chunks from now on.
-    fn enter_far(&mut self, gfx: &mut Gfx, l: &mut Loading) -> Stage {
-        if !self.args.far_draw || self.far_placed {
-            return self.enter_pre_roll(gfx, l);
-        }
-        l.progress.enter(Startup::Far);
-        self.set_far(gfx);
-        // The far stage's syncs take no time budget, as the pre-roll's: the loading screen is
-        // not frame-paced, and the far field's uploads and new meshes stop at the budget.
-        gfx.mirror.set_sync_budget_time(None);
-        Stage::Far(Box::new(FarRun {
-            syncs: 0,
-            held: 0,
-            pending: 0,
-            stalled: 0,
-        }))
-    }
-
-    /// One step of the far stage, a streaming tick (update, poll, apply, sync); once the
-    /// stream has no clip job left and the mirror no clip chunk queued, the far field placed
-    /// (`Run::place_far`) and the pre-roll entered.
-    fn far_stage_step(
-        &mut self,
-        gpu: &Gpu,
-        gfx: &mut Gfx,
-        mut f: Box<FarRun>,
-        l: &mut Loading,
-    ) -> Stage {
-        let Some(stream) = self.stream.as_mut() else {
-            self.place_far(gfx);
-            return self.enter_pre_roll(gfx, l);
-        };
-        stream.streamer.update(&[self.spawn]);
-        stream.tick_ms.push(ms_since(self.start));
-        let ev = stream.poll();
-        gfx.mirror.apply_events(&ev);
-        self.queue.prepared.extend(ev.prepared.iter().cloned());
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let synced = gfx.mirror.sync(&self.world, &mut enc);
-        gpu.queue.submit([enc.finish()]);
-        if let Err(e) = synced {
-            self.failure.set(format!("mirror sync failed: {e}"));
-            return Stage::Done;
-        }
-        stream.track(&ev, &gfx.mirror);
-        f.syncs += 1;
-        let flight = stream.streamer.stats().clip_in_flight as u64;
-        let far = svet_render::debug::far_stats(&gfx.mirror).unwrap_or_default();
-        let held: u64 = (0..3)
-            .map(|l| u64::from(far.cells[l] + far.solid[l] + far.air[l]))
-            .sum();
-        l.progress.set(held, Some(held + far.pending + flight));
-        if f.syncs.is_multiple_of(FAR_STAGE_LINE) {
-            println!(
-                "far stage: {held} clip chunks mirrored, {} pending, {flight} in flight after {} \
-                 ticks, {:.0} ms; cells {:?}, quads {:?}, pool {:?}, deferred syncs {}",
-                far.pending,
-                f.syncs,
-                ms_since(self.start),
-                far.cells,
-                far.quads,
-                far.pool_quads,
-                far.deferred_syncs
-            );
-        }
-        f.stalled = if flight == 0 && held == f.held && far.pending == f.pending {
-            f.stalled + 1
-        } else {
-            0
-        };
-        f.held = held;
-        f.pending = far.pending;
-        if flight > 0 || (far.pending > 0 && f.stalled < FAR_STAGE_STALL) {
-            std::thread::sleep(Duration::from_millis(1));
-            return Stage::Far(f);
-        }
-        if far.pending > 0 {
-            eprintln!(
-                "far stage: {} clip chunks wait for space (records or quad pool full: {} \
-                 deferred syncs, cells {:?}, pool {:?}); the far field placed without them",
-                far.pending, far.deferred_syncs, far.cells, far.pool_quads
-            );
-        }
-        println!(
-            "far stage: {} clip chunks mirrored in {} streaming ticks, {} meshed on the workers",
-            held, f.syncs, far.worker_meshes
-        );
-        self.place_far(gfx);
         self.enter_pre_roll(gfx, l)
     }
 
@@ -659,7 +542,7 @@ impl Run {
         l: &mut Loading,
     ) -> Stage {
         let Some(stream) = self.stream.as_mut() else {
-            return self.enter_far(gfx, l);
+            return self.enter_pre_roll(gfx, l);
         };
         let mirror = &mut gfx.mirror;
         stream.streamer.update(&[self.spawn]);
@@ -712,7 +595,7 @@ impl Run {
             r.near.len(),
             ms_since(self.start)
         );
-        self.enter_far(gfx, l)
+        self.enter_pre_roll(gfx, l)
     }
 
     /// Loading's end: the band census and the loading lines.
@@ -962,6 +845,24 @@ pub(crate) fn draw_view(
 #[cfg(test)]
 mod tests {
     use super::{NEAR, grouped, near_detail};
+
+    /// Plan 0033's close review, Finding 1: a streamed start, the far field on or off, loads
+    /// through no stage between the near residency and the pre-roll; the far field is placed
+    /// where the pre-roll ends (`Run::place_far_after_pre_roll`) and fills behind the first
+    /// frame.
+    #[test]
+    fn no_stage_waits_for_the_far_field() {
+        use svet_runtime::startup::{Stage, Stages};
+        assert_eq!(
+            Stages::list(true, false, false),
+            [
+                Stage::Pipelines,
+                Stage::Residency,
+                Stage::Near,
+                Stage::Coarse
+            ],
+        );
+    }
 
     /// The near stage's row (`stage: detail`, as the loading screen draws it) names the reach
     /// chunks still owed, and drops that clause once none are.

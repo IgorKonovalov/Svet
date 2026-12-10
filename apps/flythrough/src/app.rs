@@ -214,6 +214,7 @@ impl Flythrough {
             far_placed: false,
             far_applied: false,
             far_switch: [0.0; 4],
+            far_filled: false,
             #[cfg(feature = "far-read")]
             far_reading: Default::default(),
             stream,

@@ -230,6 +230,82 @@ fn with_no_clip_levels_the_box_is_absent() {
     assert_eq!(beyond, 0, "ground hits past the near extent");
 }
 
+/// Plan 0033's close review, Finding 1 (the raster's fallback): on the plane under levels 1
+/// and 2, one level-1 ring clip chunk under the view, x 128..256 and y 0..128 (its level-2
+/// chunk wholly inside level 2's start), held out of the mirror: every pixel whose ray met the
+/// ground inside that chunk's footprint (less a level-2 cell at its edges) with the chunk
+/// mirrored, at level 1, hits level 2 at z = 0 within one level-2 cell (4 voxels), and none is
+/// sky. Released and mirrored again, the same pixels carry level 1. Finding 3's counter
+/// (`debug::far_unmirrored_in_view`) reads the held chunk as 1; a second held level-1 chunk past
+/// level 2's start (x 512..640, which level 1 does not draw) adds none.
+#[test]
+fn an_unmirrored_finer_clip_chunk_shows_the_coarser_level() {
+    let world = three_world();
+    let place = Place {
+        focus: VoxelCoord(EYE.map(|v| v as i32)),
+        levels: 2,
+        clip_window: 8,
+        clip_records: 2048,
+        budget: 192 << 20,
+    };
+    let switch = [THREE[0], THREE[1], f32::MAX, 1024.0];
+    let Some(mut rig) = rig_at(&world, true, &place, switch) else {
+        return;
+    };
+    let held = svet_world::lod::ClipCoord::new(1, [1, 0, -1]);
+    let inside = |p: &[f32; 4]| (132.0..252.0).contains(&p[0]) && (4.0..124.0).contains(&p[1]);
+    let mirrored = rig.hits();
+    let footprint: Vec<usize> = (0..mirrored.len())
+        .filter(|&i| mirrored[i].found && inside(&mirrored[i].p))
+        .collect();
+    for &i in &footprint {
+        assert_eq!(
+            mirrored[i].level, 1,
+            "pixel {i} mirrored at {:?}",
+            mirrored[i].p
+        );
+    }
+    println!("footprint pixels {}", footprint.len());
+    assert!(
+        footprint.len() > 200,
+        "{} footprint pixels",
+        footprint.len()
+    );
+    svet_render::debug::hold_clip(&mut rig.gpu, held, true);
+    svet_render::test_support::sync_now(&mut rig.gpu, &world).expect("the mirror fits");
+    assert!(!svet_render::debug::clip_mirrored(&rig.gpu, held));
+    let hits = rig.hits();
+    let mut by = [0usize; 3];
+    for &i in &footprint {
+        let h = &hits[i];
+        assert!(h.found, "pixel {i}: sky where the level-1 chunk is held");
+        assert_eq!(h.level, 2, "pixel {i} at {:?}", h.p);
+        assert!(h.p[2].abs() <= 4.0 + 1e-3, "pixel {i}: z {}", h.p[2]);
+        by[usize::from(h.level)] += 1;
+    }
+    println!("held: footprint pixels by level {by:?}");
+    let holes =
+        |rig: &FarRig| svet_render::debug::far_unmirrored_in_view(&rig.frame, &rig.gpu, &world);
+    assert_eq!(holes(&rig), 1, "the held ring chunk");
+    let past = svet_world::lod::ClipCoord::new(1, [4, 0, -1]);
+    svet_render::debug::hold_clip(&mut rig.gpu, past, true);
+    svet_render::test_support::sync_now(&mut rig.gpu, &world).expect("the mirror fits");
+    let _ = rig.hits();
+    assert_eq!(
+        holes(&rig),
+        1,
+        "a held chunk past level 1's end counts none"
+    );
+    svet_render::debug::hold_clip(&mut rig.gpu, past, false);
+    svet_render::debug::hold_clip(&mut rig.gpu, held, false);
+    svet_render::test_support::sync_now(&mut rig.gpu, &world).expect("the mirror fits");
+    assert!(svet_render::debug::clip_mirrored(&rig.gpu, held));
+    let back = rig.hits();
+    for &i in &footprint {
+        assert!(back[i].found && back[i].level == 1, "pixel {i} released");
+    }
+}
+
 /// Plan 0033 Phase 4 bar 2 (brief 4a), the frame's half: level 1 generated over a strip that
 /// reaches 20 level-1 chunks (2560 voxels) past the eye, with a second box 1500 voxels ahead
 /// of the eye moved there. After the focus moves and the mirror syncs, the frame from the new

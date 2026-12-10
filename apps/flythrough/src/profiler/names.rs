@@ -279,7 +279,18 @@ pub const NAMES: &[Name] = &[
     scope(
         "mirror sync: far upload",
         WorldSync,
-        "the queued clip chunks uploaded, ring first, under the sync's byte and time budgets",
+        "the queued clip chunks uploaded, the coarsest level first, under the sync's byte and \
+         time budgets",
+    ),
+    scope(
+        "mirror sync: far upload: order",
+        WorldSync,
+        "the queued clip chunks keyed and ordered again after the focus chunk or the switch moved",
+    ),
+    scope(
+        "mirror sync: far upload: writes",
+        WorldSync,
+        "one queued clip chunk uploaded: its entry, record, quads and column sheet",
     ),
     scope(
         "mirror sync: far mesh beside",

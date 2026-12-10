@@ -520,6 +520,7 @@ pub fn shader_sources() -> Vec<ShaderSource> {
         crate::exposure::exposure_source(),
         "exposure",
     ));
+    out.push(s("far raster", super::far_field::raster_source(), "fs"));
     out
 }
 

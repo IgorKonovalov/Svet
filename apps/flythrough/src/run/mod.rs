@@ -130,6 +130,9 @@ pub(crate) struct Run {
     /// The levels' starts and the far limit the frame holds as last set (`run::far`'s
     /// `Run::live_switch`): the live radii's.
     pub(crate) far_switch: [f32; 4],
+    /// Whether every far level's ball has been read mirrored after the first frame (its
+    /// `far field: filled` line printed).
+    pub(crate) far_filled: bool,
     /// `--far-read`'s running sums.
     #[cfg(feature = "far-read")]
     pub(crate) far_reading: far_read::FarReading,
