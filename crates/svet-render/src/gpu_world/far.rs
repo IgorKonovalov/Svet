@@ -28,8 +28,8 @@
 //! world generated in place, an overlay patch). The mirror holds the workers' meshes from its
 //! start, so the clip chunks streamed before [`GpuWorld::set_far`] keep theirs. A uniform solid clip chunk is meshed here
 //! against its neighbours as resident, and again when one of them comes or goes. The uploads
-//! and the new meshes stop once the far field's part of the sync has spent the sync's time
-//! budget, at least one of each a sync.
+//! and the new meshes, and the column tiles' writes, stop once the far field's part of the sync
+//! has spent the sync's time budget, at least one of each a sync.
 
 use super::columns::{self, SHEET_CELLS};
 use super::*;
@@ -233,7 +233,8 @@ pub struct FarStats {
     pub solid: [u32; 3],
     /// Per level: uniform air clip chunks held.
     pub air: [u32; 3],
-    /// Clip chunks waiting for an upload or, uniform solid ones, for a new mesh.
+    /// Clip chunks waiting for an upload or, uniform solid ones, for a new mesh, and column
+    /// tiles waiting for a write.
     pub pending: u64,
     /// Clip chunks uploaded since the mirror started, and of them meshed on a stream worker.
     pub uploaded: u64,
@@ -241,6 +242,8 @@ pub struct FarStats {
     pub worker_meshes: u64,
     /// Uniform solid clip chunks meshed again since the start (a neighbour came or went).
     pub remeshed: u64,
+    /// Column tiles written since the start.
+    pub columns_written: u64,
     /// Syncs whose clip uploads stopped at a full record list or quad pool.
     pub deferred_syncs: u64,
     /// Window moves, levels 1 to 3.
@@ -337,7 +340,7 @@ impl GpuWorld {
         let f = self.far.as_ref()?;
         let mut s = f.stats.clone();
         s.levels = f.levels;
-        s.pending = (f.pending.len() + f.remesh.len()) as u64;
+        s.pending = (f.pending.len() + f.remesh.len() + f.dirty_columns.len()) as u64;
         s.cells = [0; 3];
         s.solid = [0; 3];
         s.air = [0; 3];
@@ -552,7 +555,7 @@ impl GpuWorld {
         self.scroll(&mut far, world);
         self.upload_queue(&mut far, world, enc, st, from);
         self.remesh_uniform(&mut far, world, from);
-        self.flush_far(&mut far);
+        self.flush_far(&mut far, from);
         self.far = Some(far);
     }
 
@@ -816,9 +819,14 @@ impl GpuWorld {
         true
     }
 
-    /// Writes the changed level table entries, in runs, and the changed column tiles.
-    fn flush_far(&mut self, far: &mut FarState) {
+    /// Writes the changed level table entries, in runs, and the changed column tiles with their
+    /// sun terms, in order, until the far field's part of the sync has spent the time budget
+    /// ([`GpuWorld::far_time_spent`]): at least one tile a sync, the rest left for the next. A
+    /// window's move dirties a row of columns at once, each merged from its clip chunks' sheets.
+    fn flush_far(&mut self, far: &mut FarState, from: std::time::Duration) {
+        profiling::scope!("mirror sync: far flush");
         if !far.table_dirty.is_empty() {
+            profiling::scope!("mirror sync: far table");
             let mut d = std::mem::take(&mut far.table_dirty);
             d.sort_unstable();
             d.dedup();
@@ -838,11 +846,13 @@ impl GpuWorld {
                 i = j;
             }
         }
+        profiling::scope!("mirror sync: far columns");
         let w = clip_edge(&self.cfg);
         let none = [COLUMN_NONE; SHEET_CELLS];
         let mut cols: Vec<(u8, [i32; 2])> = far.dirty_columns.drain().collect();
         cols.sort_unstable();
-        for (k, col) in cols {
+        let mut cols = cols.into_iter();
+        while let Some((k, col)) = cols.next() {
             let l = usize::from(k) - 1;
             let min = far.min[l];
             if k > far.levels || !in_window([col[0], col[1], min[2]], min, w) {
@@ -862,6 +872,11 @@ impl GpuWorld {
             columns::write_level_tile(&self.queue, &self.level_columns, w, l as u32, col, &tile);
             self.sun_terms()
                 .written(super::sun_term::SunTile { layer: k, col }, &tile);
+            far.stats.columns_written += 1;
+            if self.far_time_spent(from) {
+                far.dirty_columns.extend(cols);
+                return;
+            }
         }
     }
 

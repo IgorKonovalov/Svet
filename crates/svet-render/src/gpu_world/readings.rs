@@ -201,6 +201,56 @@ pub fn far_stats(gpu: &GpuWorld) -> Option<FarStats> {
     gpu.far_stats()
 }
 
+/// The far field's column tiles of level `level` (1 to 3) as the GPU holds them, mip 0, rows
+/// top to bottom: each level window's columns at their coordinates modulo the window's edge.
+pub fn far_column_texels(gpu: &GpuWorld, level: u8) -> Vec<i32> {
+    let t = &gpu.level_columns;
+    let (w, h) = (t.width(), t.height());
+    let row = 4 * w;
+    let padded = row.div_ceil(256) * 256;
+    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("far column texels"),
+        size: u64::from(padded * h),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    enc.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture: t,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: 0,
+                y: 0,
+                z: u32::from(level) - 1,
+            },
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(h),
+            },
+        },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+    gpu.queue.submit([enc.finish()]);
+    let bytes = crate::readback::read_buffer(&gpu.device, &gpu.queue, &buffer, 0, buffer.size());
+    bytes
+        .chunks(padded as usize)
+        .flat_map(|r| r[..row as usize].chunks(4))
+        .map(|b| i32::from_le_bytes(b.try_into().expect("four bytes")))
+        .collect()
+}
+
 /// Per level, the `Cells` clip chunks the far field holds, their quads meshed alone as the
 /// stream workers mesh them (and as the pool draws them), and their quads meshed against their
 /// neighbours as `world` holds them. A reading: it meshes every chunk twice on the caller's
