@@ -12,13 +12,13 @@
 
 ## TL;DR
 
-The lighting runs at the render resolution in every profile and the half tier leaves. Phase 1 read it: with full
-resolution and no filter the flicker at rest falls to a fifth near, a quarter at middle distance and far, and Floor
-at FSR 2's ratio 2 costs no more than today's Floor. It also read the opposite of what ADR-0113 expected for the
-white dots: 190 becomes 643. The dots come from the far store's read, which sharpens with the lighting grid and
-picks its value by the face the jittered ray lands on; the half grid and the filter were hiding it. So the plan
-changes: a short reading (Phase 1b) names the read's fix, the filter leaves every pixel whose light is stored, near
-as well as far, and the read is fixed here. Two owner questions are open.
+The lighting runs at the render resolution in every profile and the half tier leaves. Phases 1 and 1b read it: at
+full resolution with no filter the flicker at rest falls to about a fifth, near and far, and Floor's settings at
+FSR 2's ratio 2 cost 0.88 to 0.96 of today's. The white-dot count goes the other way, 8 a frame today and 43, and
+none of 1b's four forms of the far read brings it back under today's; the best, the read at today's two-pixel
+footprint, reads 14. The re-read says why. The count is of bright specks in one frame, standing ones included, so
+it falls with every blur laid on the far's light; its reference, `heldlit`, is a far field with no shading at
+all. No read reaches that without blurring away what this plan sharpens. Three owner questions are open.
 
 ## Context & problem
 
@@ -26,17 +26,29 @@ as well as far, and the read is fixed here. Two owner questions are open.
   near / band / far, %: as built 2.11 / 3.86 / 2.96; full 1.10 / 2.05 / 1.57; filter off 1.38 / 2.85 / 2.53; both
   0.38 / 1.06 / 0.63. The out-of-range metric holds (albedo 0, 0.019, 0.019 of the changed share). Dots at rest and
   on the glide: 190 / 850 as built, 643 / 1614 with both; `heldlit` 31 / 61.
-- **Why the dots rise** (the log's "Phase 1 re-read"). A far record's key is `lit_read` at the jittered hit
-  (`far_field.wgsl:92`). Its footprint is the lighting pixel's (`sun_term.wgsl:56`), so at full resolution it
-  halves: one layer finer (`:415`) and one octave more of the mix toward the hit face's own class (`:336`, `:390`).
-  Nothing averages it after: no history in motion (`temporal.wgsl:1156-1161`), its own texel in the composite
-  (`composite.wgsl:139-141`). Phase 1's binary predates Plan 0033's 7g (i), which reverted weights that add dots.
-- **The filter smooths stored light.** At High no near pixel casts a key ray, 0.03 % a sky ray, none a list light;
-  yet the filter costs 7.7 of 36 ms and raises the rest share (near 0.38 to 1.10).
-- **The far's rest remainder is the same read**: one jitter phase takes the far to 0.014; the normal and the key
-  held together to 0.085, under the near.
-- **Cost** (frame ms; RTX loaded, indicative). High: 19 as built, 36 full, 25 both. Floor on the RTX: 10 shipped;
-  full at 1.5 16 to 17; full at 2 10.7, 8.8 with the filter off. RADV RENOIR Floor: 79, 135 to 154, 88, 77.
+- **Phase 1b** (RTX, the merged tip `aefe8861`; the log's "Phase 1b"). Dots at R1's pose, summed over 16 frames
+  at rest / 60 on the glide: as built 122 / 552; full 304 / 982; filter off 172 / 614; both 686 / 1217; `fp2`
+  227 / 694; `own0` 298 / 863; `fp2own0` 238 / 692; `cell` 281 / 884; `heldlit` 23 / 23, with both 29 / 15.
+  run1's changed share at rest, near / band / far, %: as built 2.04 / 3.67 / 2.72; both 0.36 / 1.46 / 0.61;
+  `fp2` 0.30 / 0.88 / 0.53. Out of range on the pan: as built 0.550 / 0.949 / 0.445; `fp2` 0.093 / 0.267 / 0.084.
+- **What a dot is** (the log's "Phase 1b re-read"; `far_dots.rs`). A far display pixel, after FSR 2 and its
+  sharpening, at least 48 of 255 brighter than every pixel on the edge of the 5 x 5 square around it, in one
+  frame. No frame is compared with another: at rest the same pixels count frame after frame (as built 7 or 8
+  in each of 16). About half sit on a depth edge. The arms order by the blur on the far's lit value: none 43 a
+  frame, two pixels 14, the half grid's upsample 11, the filter 8, a constant 1.4.
+- **What `heldlit` holds.** Every far record takes the normal +z (`far_field.wgsl:98-101`) and the key's lit
+  value is that normal's cosine (`temporal.wgsl:1159-1160`): one number for the whole far field. It removes the
+  light's variation in space, so no grid or filter changes its count. It is the reference with no shading, not a
+  mechanism.
+- **What the bar waits on.** `own0` and `cell` leave the dots, so the carrier is neither the face pick nor the
+  jitter but the store's own contrast at a cell one to two pixels wide, and coverage at depth edges, which the
+  read does not have: the prefiltering plan's.
+- **The filter smooths stored light.** In the ruins at Floor no near pixel casts a key ray, 0.05 % a sky ray,
+  none a list light, and 19 % still carry a variance: stored reads moving with the jitter. In the cave the lamp
+  lights 57 to 59 % of the pixels and 0.001 % carry a variance, so at rest the filter passes almost nothing there.
+- **Cost** (1b, frame over as shipped in the same pass). Rich on the RTX: full at 1.5 1.58 to 1.69, with the
+  filter off 1.23 to 1.30; full at 2 1.13 to 1.37, with the filter off 0.88 to 0.90. Portable on the RADV
+  RENOIR: 1.64 to 1.65, 1.38 to 1.40; 1.09 to 1.11, 0.96.
 - **Budgets:** `docs/nfr.md` section 2, Floor's lighting (4.0 ms), denoise (2.0 ms) and frame (16.6 ms) lines.
 - **The consumer** needs a still image in the dark, where the lamp's and the list lights' rays are traced: the
   filter stays for those pixels. The owner's standing priority is a stable image first (2026-11-03).
@@ -56,9 +68,11 @@ until the close.
 
 **The shape** (candidates weighed in the log): (1) full resolution in every profile; (2) a pixel with no traced
 sample this frame passes around the filter and is no tap, near or far (question 2); (3) the far read's footprint
-and own-face mix take the form Phase 1b reads (question 3). Rejected: full resolution only from Performance up
-(answer 1a; Floor at 2 with the filter cut costs under today's); the read anchored at the cell's centre as the
-shipped form (a cell is wider than a pixel at each level's start: blocks), read in 1b as the bound only.
+is two render pixels at any grid, today's (1b's `fp2`), and the dots bar waits for the far's prefilter (question
+3). Rejected: full resolution only from Performance up (answer 1a); the read with no own-face mix (`fp2own0`
+gains nothing on `fp2`: 930 dots against 921, the band at rest 1.007 against 0.880); the read at the cell's
+centre (`cell`: 281 and 884 dots, and blocks); a footprint of the ring's five pixels (it meets the dots bar by
+blurring the far's shading away).
 
 ## Architecture diagram
 
@@ -80,8 +94,8 @@ flowchart LR
 
 Phases 1b to 3 are before the owner's window: CPU and exact tests stay with their phase, image bars and goldens are
 Phase 5's. Answer 19 carries over: the window opens only on Phase 3's bars. Phase 1b is taken on the
-recommendation (orchestrator, 2026-12-10): a reading, no bar loosened, no scope changed. Phases 2 to 5 wait for
-questions 2 and 3.
+recommendation (orchestrator, 2026-12-10): a reading, no bar loosened, no scope changed. Phases 2 to 5 are
+written for the recommended answers and wait for questions 2, 3 and 4.
 
 ### Phase 1: The reading, full resolution with the filter on and off
 - **Owner skill:** dev
@@ -111,13 +125,13 @@ questions 2 and 3.
   and `fp2own0`; within a tenth, the earlier in that order. If none reads under item 1's as built, a stop for
   the architect with the tables.
 
-### Phase 2: Full by default, stored light around the filter, the read fixed
+### Phase 2: Full by default, stored light around the filter, the read's footprint
 - **Owner skill:** dev
-- **What:** Every profile's lighting is full; Floor moves to FSR 2's ratio 2 (answer 1a), Rich and Portable where
-  1b read a miss at 1.5. `lit_read` takes 1b's form. In `atrous.wgsl` a pixel with no traced sample writes its
-  input and weighs 0 as a tap. The half tier stays as the window's before arm (`lighting half` on screen).
+- **What:** Every profile's lighting is full; Floor, Portable and Rich move to FSR 2's ratio 2 (answer 1a).
+  `light_px_voxels` reads two render pixels at any grid (1b's `fp2`). In `atrous.wgsl` a pixel with no traced
+  sample writes its input and weighs 0 as a tap. The half tier stays as the window's before arm.
 - **Files touched:** `crates/svet-render/src/settings.rs`, `frame/settings.rs`, `shaders/atrous.wgsl`,
-  `temporal.wgsl` (the moments' kind), `sun_term.wgsl` (`light_px_voxels`, `lit_layer`), `far_field.wgsl`;
+  `temporal.wgsl` (the moments' kind), `sun_term.wgsl` (`light_px_voxels`);
   `apps/flythrough/tests/gpu_far_field.rs`, the golden tests' moved hashes.
 - **Done when:**
   1. **Exact, lavapipe, `gpu_far_field`, new, about 15 s:** on the open slope at full resolution every pixel with
@@ -127,43 +141,51 @@ questions 2 and 3.
      holds the same light with the store-lit pixels around it lit and dark (a stored pixel is no tap).
   3. **A property, lavapipe, `gpu_far_field`, new, about 15 s:** in a closed room under the lamp, a pixel in the
      lamp's penumbra differs with `lighting.filter` on and off (the traced light is still filtered).
-  4. **Exact, CPU or lavapipe, about 5 s:** the far read at one hit is bit-identical at the half and the full
-     grid (its footprint no longer follows the grid), if 1b's pick holds `fp2`.
+  4. **Exact, lavapipe, `gpu_far_field`, new, about 15 s:** on the open slope the hit buffer's far records
+     (normal and lit value) are bit-identical at `lighting half` and `full` (the footprint no longer follows the
+     grid).
   5. `a_far_rest_is_still_under_the_jitter_small`, `no_sun_leaks_into_cast_shadow_at_the_seam_small` and 0033's
      bars 3 and 5 pass with no assert changed; each moved golden is named in the log and re-blessed on lavapipe.
   6. **Noisy, a ratio in one batch** (RTX, run1 High at rest, `--profiler-dump`, interleaved twice with Phase 1's
      full arm): `atrous` is at most 1.0 times that arm's; the ratio is logged.
-  7. The settings table prints `full` for every profile; the window's HUD shows the lighting mode.
+  7. The settings table prints `full` for every profile; the window's HUD shows the lighting mode
+     (`lighting half` or `full`).
 
 ### Phase 3: The bars before the window, and the runner rehearsed
 - **Owner skill:** dev
-- **What:** One batch of the bars below on Phase 2's binary beside the base binary (the stacked base's code,
-  rebuilt), then `live/session0136.sh` rehearsed with `scripts/rehearse-window.mjs`, and one reading in the
-  window's shape (windowed size, HUD on, free pacing) of the frame at High and Floor.
-- **Files touched:** `live/p0136-bars.sh`, `live/session0136.sh`, `docs/plans/logs/0136.md`.
+- **What:** One batch of the bars and readings below on Phase 2's binary beside the base binary (the stacked
+  base's code, rebuilt), then `live/session0136.sh` rehearsed with `scripts/rehearse-window.mjs`, and one reading
+  in the window's shape (windowed size, HUD on, free pacing) of the frame at High and Floor.
+- **Files touched:** `live/p0136-bars.sh`, `live/session0136.sh`, `apps/flythrough/src/run/far_dots.rs` (the
+  standing share), `docs/plans/logs/0136.md`.
 - **Done when** (noisy: ratios in one batch on the RTX, each margin at least the spread of three base runs):
-  1. **Dots** (0033's bar 2; R1's pose, 2555 x 1403, High, noon): at rest and on the glide at most `heldlit`'s
-     own count.
-  2. **Rest** (0033's bar 6; run1, High, 2000 x 1098): the far's changed share at most 1.25 times the same run's
-     near share; near, band and far each at most 0.5 times the base binary's (Phase 1's both read 0.18, 0.27 and
-     0.21).
+  1. **Dots, a reading under question 3 (a)** (R1's pose, 2555 x 1403, High, noon; Phase 2's binary, the base
+     and `heldlit`): a frame, at rest and on the glide; at rest the share standing (a dot at the same display
+     pixel the frame before); the same at `--sharpen 0`. No expected figure. As approved this is a bar at
+     `heldlit`'s count, which no arm built meets (1.4 a frame against 7.6 to 43).
+  2. **Rest** (0033's bar 6; run1, High, 2000 x 1098): near, band and far each at most 0.5 times the base
+     binary's changed share (1b's `fp2` read 0.15, 0.24 and 0.19). Under question 4 (a) the far's out-of-range
+     share is at most 1.25 times the same run's near's (1b: 0.002 against 0.004); as approved it is the changed
+     share, which 1b read at 1.75.
   3. **Motion** (0033's bar 6, restated, answer 1b; run1 pan, run2r walk): the far's out-of-range share at most
      1.25 times the same run's near's, and each class's at most the base binary's. The plain changed share is
      logged.
-  4. **Floor's frame** (a guess; RTX and RADV RENOIR, `--profiler-dump`, interleaved twice): at ratio 2 at most
-     1.10 times Floor as shipped.
-  5. A miss: the tables, one stop for the architect. All pass: the rehearsal sheet has no loud line; the window
+  4. **Floor's frame** (RTX and RADV RENOIR, `--profiler-dump`, interleaved twice): at ratio 2 at most 1.10
+     times Floor as shipped (1b read Rich at 0.88 to 0.90 and Portable at 0.96).
+  5. **The cave, a reading** (`--source cave --lamp on`, Floor, at rest and on a walk, `lighting.filter` on and
+     off): the changed and out-of-range shares, logged with one sentence on whether the lamp's light differs.
+  6. A miss: the tables, one stop for the architect. All pass: the rehearsal sheet has no loud line; the window
      is not opened.
 
 ### Phase 4: The owner's window
 - **Owner skill:** human
-- **What:** `live/session0136.sh`, one run a binary and source, the arms as keys inside it: the ruins at High and
-  at Floor, at rest, on a turn and on a walk, at 0033i's poses; the cave under the lamp at Floor. Floor carries
-  the before arm (half at 1.5) because its scale is a judgment call: steadier light against softer geometry.
+- **What:** `live/session0136.sh`, the arms as keys: the ruins at High and Floor, at rest, on a turn and a walk,
+  at 0033i's poses and R1's; the cave under the lamp at Floor. Both carry the before arm (`lighting half`; Floor
+  at 1.5) as judgment calls: High's standing dots against shimmer, Floor's steadier light against softer geometry.
 - **Files touched:** none.
 - **Done when:** the owner has said, for High and for Floor, whether the dots and the flicker at rest, on the
-  turn and on the walk are gone near, at middle distance and far, and has picked Floor's arm. His words go in the
-  log; a fault he names is a brief by amendment.
+  turn and on the walk are gone near, at middle distance and far, whether the far's dots at High are a fault
+  beside today's, and has picked Floor's arm. His words go in the log; a fault he names is a brief by amendment.
 
 ### Phase 5: The half tier leaves; bars, goldens and the tip's readings
 - **Owner skill:** dev
@@ -198,6 +220,9 @@ No new type, buffer or format. The lighting targets are sized as the hit buffer;
   2.0 line (as shipped 1.9 to 2.9); lighting 1.1 to 1.5 against 4.0. The RENOIR misses the frame in every arm,
   shipped too.
 - **High** has no gate: 19 ms as built, 25 with both switches on the RTX (1.3 times).
+- **Measured, indicative** (1b, `aefe8861`, full at ratio 2 with the filter off): Rich on the RTX 8.8 ms against
+  9.8 to 10.0 as shipped, denoise 2.2 against the 2.0 line (as shipped 1.9 to 2.0; with the filter 4.1 to 5.0);
+  Portable on the RENOIR 32.3 against 33.5 to 33.8.
 - **A guess:** the pass-around costs the filter's dispatch with an early out a stored pixel; Phase 2's item 6
   and Phase 3's item 4 read it.
 - **VRAM** (`nfr.md` section 3, measured): `frame_bytes` at Floor 274.1 MB shipped, 338.3 at full and 1.5, 237.9
@@ -206,10 +231,14 @@ No new type, buffer or format. The lighting targets are sized as the hit buffer;
 
 ## Risks & open questions
 
-- **No form of the read reaches bar 2.** No arm has met `heldlit`'s count yet (0033's best read 135). Then 1b's
-  stop, and the bar's form is an owner question.
-- **A scene whose near is traced** (the cave under the lamp) keeps the filter's cost at full resolution: 1b's
-  item 3 and the tip's batch read it; Floor's scale answers it.
+- **The dots bar is out of this plan's reach** (question 3). Its reference has no shading; the grid, the filter's
+  scope and the read's footprint only move the count with the blur. Not read: how many dots a supersampled
+  reference holds, and what the sharpening adds (Phase 3 reads the second).
+- **More standing dots than today** at High (`fp2` 14 a frame against 8 at R1's pose) is what question 3 (a)
+  ships; the window judges it beside today's.
+- **The cave under the lamp** keeps the filter's cost at full resolution while its variance there reads near 0
+  at rest: Phase 3's item 5 and the tip's batch read it. The filter's removal there is not this plan's.
+- **Lavapipe's small scene** read the near stiller with the filter (Phase 1): Phase 2's exact tests settle it.
 - **The `atrous` scope steps** by doublings in blocks of about six frames in some runs while `temporal` stays
   flat; the iteration count is fixed per frame (`frame/encode.rs:940`). Unexplained; 1b and the tip log it.
 - **Shared shaders with Plan 0033**, whose 7g has landed and which still runs its later briefs in
@@ -218,8 +247,8 @@ No new type, buffer or format. The lighting targets are sized as the hit buffer;
   writes its bars against the grid it has then; if 0136 is approved, Phase 10's bars 2 and 6 are this plan's.
 - **Plan 0133** (approved) removes the light history from `temporal.wgsl` and `atrous.wgsl` (`far_rest`,
   `light_history_far`). Whichever lands second re-reads; neither waits.
-- **The far's remainder at rest** (1.64 times the near with both switches) is the read at the jittered hit:
-  Phase 2's form of the read is its mechanism, Phase 3's item 2 its bar.
+- **The far's remainder at rest** (1.75 times the near's changed share with `fp2`, 0.5 times its out-of-range
+  share) is the read at the jittered hit: question 4, Phase 3's item 2.
 - **Rule D's mean of the far key and 11j's exact rest test** stand: the temporal pass still owns the key.
 - **Lavapipe wall time:** four times the lighting pixels in every GPU test; Phase 2 logs the gpu tier's wall time
   against `nfr.md` section 7's soak line.
@@ -239,8 +268,8 @@ No new type, buffer or format. The lighting targets are sized as the hit buffer;
 - `LightingResolution`, `RenderSettings::lighting_resolution` and its row, `--lighting`, the menu's toggle,
   `set_resolution`; `HALF_OFFSET`, `Params::light_scale` and the two light offsets, `full_px`, `on_light_grid`.
 - `composite.wgsl`'s `downsample` entry and `lit_at`'s four taps with the `(n . n')^32 * exp(-plane)` weights.
-- The a-trous filter on every store-lit pixel, `far_rest` with it, and the read's mix toward the own face if
-  1b picks `own0`. Phase 1b's four reading builds are never committed.
+- The a-trous filter on every store-lit pixel and `far_rest` with it; the grid's factor in `light_px_voxels`.
+  The read's mix toward the own face stays (`own0` gains nothing). Phase 1b's reading builds are never committed.
 - `half_resolution_dark_cave_golden_stays_near_the_full_one`; the half tier's arms in the cli, HUD and run tests.
 - Brief 7g (ii) is never built (0033 answer 21).
 - **Net lines, a guess:** minus 400 to 700 (WGSL about minus 100, Rust and tests the rest; Phase 1's count adds
@@ -259,15 +288,32 @@ approval raises no cap in `scripts/budgets.json`; Phase 5 lowers none (a close's
 
 ## Owner questions
 
-Recommended option first. Not taken: each changes the plan's scope.
+Recommended option first. Not taken: each changes the plan's scope or a bar. Readings: the log's "Phase 1b" and
+"Phase 1b re-read".
 
-2. **The filter leaves every pixel whose light is stored, near as well as far.** (a) Yes: the filter runs only
-   where a ray was cast this frame (the lamp, list lights, a stale sky cell). At High outdoors that is almost no
-   pixel; the rest flicker near reads 0.38 against 1.10 with the filter, and Floor costs under today's. (b) As
-   approved, the near stays filtered: Floor at ratio 2 reads 1.10 times today's on the slow adapter.
-3. **The far store's read is fixed in this plan.** (a) Yes: its footprint and own-face mix take the form Phase 1b
-   reads; without it the plan as approved reads 643 dots against 190. (b) The read stays and the dots bar moves
-   to the prefiltering plan: this plan would ship more dots than today.
+2. **The filter leaves every pixel whose light is stored, near as well as far.**
+   (a) Yes: the filter runs only where a ray was cast this frame (the lamp, list lights, a stale sky cell). In the
+   ruins at Floor that is 0.05 % of the near pixels; what the filter blurs there is stored light. Near flicker at
+   rest 0.36 % against today's 2.04; Floor, Portable and Rich at ratio 2 cost 0.88 to 0.96 of today's.
+   (b) The near stays filtered, as approved: 1.09 to 1.37 times today's at ratio 2, denoise 4.1 to 5.0 ms against
+   the 2.0 line, near flicker 1.10 (Phase 1).
+   The dots do not decide this one: they are far pixels, which pass around the filter in both.
+3. **The far dots: the bar moves to the prefiltering plan; this plan keeps the read at today's footprint.**
+   No form of the read reaches today's count (122 at rest, 552 on the glide; the best, `fp2`, 227 and 694), and
+   none can reach `heldlit`'s 23 short of blurring the far's shading away: the count is of bright specks in one
+   frame, standing ones included, and `heldlit` is the far with no shading.
+   (a) Phase 2 builds `fp2` (686 dots become 227; the far's shimmer on the pan a fifth of today's, 0.084 against
+   0.445). The bar "at most `heldlit`'s count" goes to the prefiltering plan with the mechanism it needs (coverage
+   at depth edges); here the dots are logged and shown in the window beside today's. This ships about 14 standing
+   dots a frame at High where today has 8.
+   (b) The far records stay under a spatial filter at full resolution: not read (one more reading before Phase
+   2); it gives back far flicker and the filter's cost, and reverses ADR-0113's item 3.
+   (c) The bar stays and the plan stops until the prefiltering plan lands.
+4. **The rest bar compares the far with the near by the out-of-range share, as the motion bars do (answer 1b).**
+   (a) Yes: with `fp2` the far reads 0.002 % against the near's 0.004 (today 0.198 and 0.232); "each class at
+   most half of today's changed share" stays (read: 0.15, 0.24, 0.19).
+   (b) As approved, the far's changed share at most 1.25 times the near's: every form reads 1.69 to 1.76 (today
+   1.34) because the near fell to a seventh and the far to a fifth; the plan stops there too.
 
 ## Amendments
 
@@ -275,6 +321,8 @@ Recommended option first. Not taken: each changes the plan's scope.
 |---|---|---|---|
 | 2026-12-10 | architect, on the recommendation (orchestrator) | 1b (new) | Phase 1 contradicts ADR-0113's dots premise, so a reading of the far read's form and of what still needs the filter runs before Phase 2. |
 | 2026-12-10 | architect; waits for questions 2 and 3 | 2 to 5 | Stored light passes around the filter near and far, the far read takes 1b's form, Floor's frame gains a bar; the reasoning is the log's "Phase 1 re-read". |
+| 2026-12-10 | architect, taken on the recommendation, orchestrator, 2026-12-10 | 2, 3 | On 1b's stop: Phase 2's item 4 loses its "if" (the footprint must be named once the grid's factor leaves, and two render pixels is today's read); Phase 3 logs the dots a frame with the standing share and at `--sharpen 0`, and the cave with the filter on and off. No bar loosened, no scope changed. |
+| 2026-12-10 | architect; waits for questions 2, 3 and 4 | 2 to 4 | On 1b's stop: the dots bar becomes a reading (question 3), the rest bar's far against near takes the out-of-range share (question 4), Floor, Portable and Rich move to ratio 2 together, High gains the before arm; the reasoning is the log's "Phase 1b re-read". |
 
 ## Implementation log
 
