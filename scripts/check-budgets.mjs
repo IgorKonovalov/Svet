@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Assert the growth budgets: the counts that grow one "cheap" knob or one more mode at a time
+// Assert the knob budgets: the counts that grow one "cheap" knob or one more mode at a time
 // stay at or under the caps in scripts/budgets.json.
 //
 // More code is less performance and more bugs (owner, 2026-12-04). The two overcomplication
 // reviews of that day (docs/reviews/2026-12-04-overcomplication-*.md) found the fly-through's
-// flags, the render settings, the lighting knobs and the shaders had each grown by small steps
-// no one step looked wrong in. A budget nobody re-reads regrows unnoticed, so it is a gate:
+// flags, the render settings and the lighting knobs had each grown by small steps no one step
+// looked wrong in. A budget nobody re-reads regrows unnoticed, so it is a gate:
 //
 //   flythrough flags      distinct flags the fly-through's flag table reads: every
 //                         `Flag::switch|value|optional` row under apps/flythrough/src/ (its
@@ -14,16 +14,14 @@
 //   render settings rows  rows of `RenderSettings::FIELDS` (crates/svet-render/src/settings.rs)
 //   Lighting fields       fields of `pub struct Lighting` (crates/svet-render/src/frame/settings.rs)
 //   AutoExposure fields   fields of `pub struct AutoExposure` (crates/svet-render/src/exposure.rs)
-//   WGSL code lines       non-blank, non-comment lines of the .wgsl files under
-//                         crates/svet-render/src/shaders/
-//   code lines: <area>    each crate's and app's Rust code lines as scripts/loc.mjs counts
-//                         them (not tests, comments or blank lines); every crates/ or apps/
-//                         area with code needs a budget, so a new crate arrives with one
+//
+// Lines of code and WGSL are not capped here: the weekly review reads their growth with
+// scripts/loc.mjs (owner, 2026-12-07, docs/reviews/2026-12-07-weekly.md).
 //
 // RAISING A CAP. Each budget is `{ "base": N, "cap": N }`: `base` is the count the budget was
 // set at, `cap` the most the gate allows. A raise is an edit to budgets.json that lifts `cap`
 // and adds `"raised": "<YYYY-MM-DD> <reason>, <who approved it>"`, e.g.
-// `"raised": "2026-12-20 the far field's two shaders, owner"`. The gate fails a cap over its
+// `"raised": "2026-12-20 the far field's two flags, owner"`. The gate fails a cap over its
 // base that carries no such note, so a raise is a reviewed line in a diff, never a silent
 // bump. A later raise replaces the note. Lowering
 // the cap to lock in a removal is an edit too, and needs no note.
@@ -39,7 +37,6 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { measure } from "./loc.mjs";
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -47,7 +44,6 @@ const FLAG_DIR = "apps/flythrough/src/";
 const FIELDS_FILE = "crates/svet-render/src/settings.rs";
 const LIGHTING_FILE = "crates/svet-render/src/frame/settings.rs";
 const EXPOSURE_FILE = "crates/svet-render/src/exposure.rs";
-const SHADER_DIR = "crates/svet-render/src/shaders/";
 const RAISED = /^\d{4}-\d{2}-\d{2} \S.*, \S.*$/;
 
 function tracked(root, prefix) {
@@ -125,32 +121,14 @@ export function structFields(root, file, name) {
   return n;
 }
 
-/** Non-blank, non-comment lines of the shaders, as scripts/loc.mjs counts WGSL. */
-export function wgslLines(root) {
-  let n = 0;
-  for (const file of tracked(root, SHADER_DIR).filter((p) => p.endsWith(".wgsl"))) {
-    for (const l of readFileSync(join(root, file), "utf8").split("\n")) {
-      const s = l.trim();
-      if (s && !s.startsWith("//")) n++;
-    }
-  }
-  return n;
-}
-
 /** Every counted quantity under `root`, by budget name. */
 export function counts(root) {
-  const out = new Map([
+  return new Map([
     ["flythrough flags", flythroughFlags(root)],
     ["render settings rows", settingsRows(root)],
     ["Lighting fields", structFields(root, LIGHTING_FILE, "Lighting")],
     ["AutoExposure fields", structFields(root, EXPOSURE_FILE, "AutoExposure")],
-    ["WGSL code lines", wgslLines(root)],
   ]);
-  const { stats } = measure(root);
-  for (const [area, s] of [...stats.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    if (/^(crates|apps)\//.test(area) && s.code) out.set(`code lines: ${area}`, s.code);
-  }
-  return out;
 }
 
 /** The findings and the table rows of `root` against its scripts/budgets.json. */

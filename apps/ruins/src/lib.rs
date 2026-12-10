@@ -5,7 +5,8 @@
 //! [`canyon`] is the terrain and its lakes, [`ruins`] a structure's voxel rule, [`sites`] what
 //! each region of the site lattice holds and the ground its structures flatten.
 //! [`RuinsSource`] is the source and [`overgrowth`] its decoration rules ([`overgrown`] wraps
-//! the source in them); [`materials`] the demo's own table (air, then its rows);
+//! the source in them), [`vegetation`] the clumps and flower patches its scatter plants
+//! ([`vegetated`] wraps the source in them and the overgrowth); [`materials`] the demo's own table (air, then its rows);
 //! [`preview`] draws a source's height, slope and a material slice as images without a GPU;
 //! [`RuinsSource::shot`] names the cameras a viewer starts at.
 
@@ -19,11 +20,13 @@ pub mod overgrowth;
 pub mod preview;
 pub mod ruins;
 pub mod sites;
+pub mod vegetation;
 
 pub use canyon::{Canyon, Column, Columns, Lake, ROW_NAMES, Rows};
-pub use overgrowth::{Moss, Overgrown, Stain, overgrown};
+pub use overgrowth::{Moss, Overgrown, Stain, overgrown, overgrown_over};
 pub use ruins::{Kind, MAX_HEIGHT, Structure};
 pub use sites::{MAX_WADE, Site, Sites};
+pub use vegetation::{Vegetated, vegetated};
 
 use svet_assets::MaterialFile;
 use svet_world::{
@@ -46,8 +49,9 @@ pub fn materials() -> MaterialTable {
 }
 
 /// The shots a viewer starts at, by name: over a lake's shore facing its centre, over the
-/// canyon's floor looking down along it, and high over a lake from afar.
-pub const SHOT_NAMES: [&str; 3] = ["lake", "canyon", "overlook"];
+/// canyon's floor looking down along it, high over a lake from afar, close to a ruin's wall,
+/// and below a terrace's riser looking up at its lip.
+pub const SHOT_NAMES: [&str; 5] = ["lake", "canyon", "overlook", "facade", "cliff"];
 
 /// A named camera: the eye voxel and the voxel it looks at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,8 +119,13 @@ impl RuinsSource {
     /// ([`Canyon::first_lake`]), which lies on the basin's floor near its middle: `lake` 15 m
     /// past its rim and 8 m over the ground, looking at its centre; `canyon` 40 m east of the
     /// rim, 15 m over the lowest column within 60 m north or south, looking 80 m on east;
-    /// `overlook` from the rim 230 m south-west of the lake and 50 m over the plateau. `None`
-    /// for another name or a seed without a lake near the origin.
+    /// `overlook` from the rim 230 m south-west of the lake and 50 m over the plateau;
+    /// `facade` 15 m in front of the tallest structure of the lake's site, on the side facing
+    /// the lake, 6 m over the highest top within 1 m, looking at the wall's middle; `cliff` 10 m short of the
+    /// nearest riser out from the lake's rim along the four axes (a rise of at least
+    /// [`canyon::RISER`] from one column to the next), 3 m over the ground, looking at its lip. `None` for another name, a seed
+    /// without a lake near the origin, a lake site without a structure, or no riser within
+    /// 200 m.
     pub fn shot(&self, name: &str) -> Option<Shot> {
         let name = SHOT_NAMES.into_iter().find(|&n| n == name)?;
         let lake = self.canyon.first_lake()?;
@@ -138,6 +147,62 @@ impl RuinsSource {
                     .unwrap_or(cy);
                 let far = sites.top(x + 800, y);
                 shot([x, y, sites.top(x, y) + 150], [x + 800, y, far])
+            }
+            "facade" => {
+                let site = sites.site(cx, cy).clone();
+                let center = |s: &Structure| [0, 1].map(|k| s.min[k] + s.size[k] / 2);
+                let near = |s: &Structure| {
+                    let c = center(s);
+                    i64::from(c[0] - cx).pow(2) + i64::from(c[1] - cy).pow(2)
+                };
+                let s = site
+                    .structures
+                    .iter()
+                    .max_by_key(|s| (s.height, -near(s)))?;
+                let c = center(s);
+                let to = [cx - c[0], cy - c[1]];
+                // The face toward the lake: the axis it lies farther along, then its side.
+                let k = usize::from(to[1].abs() > to[0].abs());
+                let face = if to[k] > 0 {
+                    s.min[k] + s.size[k]
+                } else {
+                    s.min[k] - 1
+                };
+                let mut eye = c;
+                eye[k] = face + 150 * to[k].signum();
+                let mut target = c;
+                target[k] = face;
+                // Over the highest top within 1 m, so a neighbour's wall does not touch it.
+                let ground = (-10..=10)
+                    .flat_map(|dy| (-10..=10).map(move |dx| [dx, dy]))
+                    .map(|d| sites.top(eye[0] + d[0], eye[1] + d[1]))
+                    .max()
+                    .unwrap_or(s.base);
+                let z = ground.max(s.base) + 60;
+                shot(
+                    [eye[0], eye[1], z],
+                    [target[0], target[1], s.base + s.height / 2],
+                )
+            }
+            "cliff" => {
+                // The nearest riser out from the rim along the four axes: the first column
+                // whose next one outward is a riser higher.
+                let rise = |sites: &mut Sites<'_>, d: [i32; 2]| {
+                    (lake.radius..lake.radius + 2000).find(|&i| {
+                        let a = [cx + d[0] * i, cy + d[1] * i];
+                        sites.top(a[0] + d[0], a[1] + d[1]) - sites.top(a[0], a[1]) >= canyon::RISER
+                    })
+                };
+                let (i, d) = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+                    .into_iter()
+                    .filter_map(|d| rise(&mut sites, d).map(|i| (i, d)))
+                    .min_by_key(|&(i, _)| i)?;
+                let at = |i: i32| [cx + d[0] * i, cy + d[1] * i];
+                let (eye, lip) = (at(i - 100), at(i + 1));
+                shot(
+                    [eye[0], eye[1], sites.top(eye[0], eye[1]) + 30],
+                    [lip[0], lip[1], sites.top(lip[0], lip[1])],
+                )
             }
             _ => shot(
                 [cx - 800, cy - 2200, canyon::BASE_Z + 500],
@@ -452,6 +517,27 @@ impl WorldSource for RuinsSource {
                     .rock(c.column.material(p[2], &rows), p[2], c.rock, &rows),
             }
         });
+    }
+
+    /// Direct: the column's site and ground read once, then every voxel as
+    /// [`RuinsSource::material`] gives it.
+    fn column(&self, xy: [i32; 2], z: std::ops::Range<i32>, out: &mut [MaterialId]) {
+        let [x, y] = xy;
+        let site = self.site(x, y);
+        let col = site.column(&self.canyon, x, y);
+        let floor = self.canyon.rock_floor(xy, xy);
+        for (m, zz) in out.iter_mut().zip(z) {
+            *m = if site.ruin([x, y, zz]) {
+                self.rows.stone
+            } else {
+                self.canyon
+                    .rock(col.material(zz, &self.rows), zz, floor, &self.rows)
+            };
+        }
+    }
+
+    fn direct_column(&self) -> bool {
+        true
     }
 
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {

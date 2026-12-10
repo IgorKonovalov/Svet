@@ -1,8 +1,10 @@
 # 0114: The ruins demo world: canyons, a lake and overgrown ruins, a generic scene in `apps/` where the target look is judged
 
-> **Status:** in-progress (approved 2026-12-01 by the owner, after the Fable second pass). Owner question 5 of the
-> 2026-11-28 batch (where the demo lives) is answered in ADR-0090's owner answers:
-> `apps/ruins`.
+> **Status:** done (2026-12-08). Close review clean: the canyon, its lakes, the ruins, their
+> far path, the overgrowth and the vegetation streamed as `--source ruins` and the tester's
+> fifth scene; Phase 4's 2.5x bar a reading by the owner's amendment; the frame readings owed.
+> Owner question 5 of the 2026-11-28 batch (where the demo lives) is answered in ADR-0090's
+> owner answers: `apps/ruins`.
 > **Fable second pass 2026-12-01 (architect):** the draft of 2026-11-28 (Opus) reviewed against
 > main `d2900926` and the `plan-0033` branch; this file is the result. Changed: the
 > fly-through flag is `--source`, not `--scene`; the ruins are site functions on a region
@@ -11,18 +13,18 @@
 > 1; what Phases 1 and 2 need from Plan 0033 (nothing); Phase 4's share bar is an oracle;
 > Phase 5 follows Plan 0116's line; the generation arithmetic.
 > **Created:** 2026-11-28
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the target look
-> **Related ADRs:** [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md),
-> [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md), the target look
+> **Related ADRs:** [ADR-0090](../../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md),
+> [ADR-0028](../../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
 > (the source's coarse path for the far field),
-> [ADR-0091](../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
+> [ADR-0091](../../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
 > (the scatter the vegetation rides),
-> [ADR-0072](../adrs/0072-designer-authoring-is-a-layered-text-stack-text-files-a-separate-compiler-an-optional-editor.md)
+> [ADR-0072](../../adrs/0072-designer-authoring-is-a-layered-text-stack-text-files-a-separate-compiler-an-optional-editor.md)
 > (authoring as text; the preview is its reading side)
 > **Source:** the owner, 2026-11-28: "for what game provides, I think we can include small demo
 > here in this repo, so it would be able to showcase engine capabilities, and we keep all in
 > one place. just something generic but beautiful"; the target look
-> (`docs/references/local/wbk-voxel-2026/`); [the terrain and vegetation reading](../references/procedural-terrain-and-vegetation.md)
+> (`docs/references/local/wbk-voxel-2026/`); [the terrain and vegetation reading](../../references/procedural-terrain-and-vegetation.md)
 > ("Regions on a jittered lattice", the pattern the sites use); the backlog's "Authoring
 > previews" (owner, 2026-11-29), taken here.
 > **Starts after:** **Phases 1 and 2 need nothing from Plan 0033 and may start now** on the
@@ -227,8 +229,9 @@ against the threading rules).
 - **What:** the picks as the crate's defaults; the fixed vectors re-blessed; a golden of the
   `lake` shot at Floor on lavapipe (SSIM floor 0.98).
 - **Files touched:** `apps/ruins/src/*`, `apps/flythrough/tests/gpu_ruins.rs` (new).
-- **Done when:** the vectors pass on both CI arms; the golden passes (`gpu_ruins`, about 6 s
-  on lavapipe).
+- **Done when:** the vectors pass on both CI arms; the golden passes (`gpu_ruins`, 21.8 s on
+  lavapipe, loaded: over the 10 s line, so `#[ignore = "sole: ..."]`, the demo's only image
+  test).
 
 ## Budgets
 
@@ -265,6 +268,16 @@ against the threading rules).
   `ValueNoise`; a terrain plan after the window if the cliffs read as lattice.
 - No node graph for the terrain rules (the backlog's entry of 2026-11-29).
 
+## Amendments
+
+An amendment rewrites its phase in place and leaves a row here; its reasoning is in the
+readings log. The dated amendments inside Phases 3, 4 and 7 predate this rule.
+
+| date | who | phase | what changed |
+|---|---|---|---|
+| 2026-12-08 | orchestrator, on the recommendation | 8 | The lake golden stays one `sole` test at 21.8 s (its 1,800 chunks' generation is 8.2 s of it), not about 6 s in the gate. |
+| 2026-12-08 | orchestrator, on the recommendation | close | `cargo deny`'s RUSTSEC-2026-0649 (`serde_json` 1.0.154, `Cargo.lock` as on main) is main's own chore, not this plan's. |
+
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
@@ -272,14 +285,14 @@ against the threading rules).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the canyon on paper, then the lake | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 16b696bb |
-| 2: the ruins | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 09bb2bb7 |
-| 3: the far path | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 888f5a68 (wip), bad143ec |
-| 4: the overgrowth rules | dev | done but for the 2.5x generation bar (unmet, Notes); readings in [the log](logs/0114.md) | 5608f56b (wip), committed with this row |
-| 5: the vegetation | dev | not started | |
-| 6: the tester scene and the shots | dev | not started | |
-| 7: the owner's window | human | not started | |
-| 8: the picks as defaults and vectors | dev | not started | |
+| 1: the canyon on paper, then the lake | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | 16b696bb |
+| 2: the ruins | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | 09bb2bb7 |
+| 3: the far path | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | 888f5a68 (wip), bad143ec |
+| 4: the overgrowth rules | dev | done but for the 2.5x generation bar (unmet, Notes); readings in [the log](../logs/0114.md); the owed residency read 2026-12-08 | 5608f56b (wip), 98e4ea6b, 97202f27 (residency) |
+| 5: the vegetation | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | ff959317 |
+| 6: the tester scene and the shots | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | 3e71b51d (wip), 654f7352 |
+| 7: the owner's window | human | done (2026-12-08, window 0114): the picks as they are; the ruins tour path slowed 1.5x on the owner's note; readings in [the log](../logs/0114.md) | dce2eb60 |
+| 8: the picks as defaults and vectors | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | 816029e7 |
 
 ### Notes
 
@@ -341,9 +354,84 @@ against the threading rules).
   tests beside the plan's: `the_direct_halo_is_the_default` and the order test's witness
   counts.
 
+- Phase 4: the owed residency (Plan 0121's leftover) is `decor_cost residency --scene canyon
+  [--overgrown]` (97202f27); `apps/flythrough/examples/decor_cost.rs` is outside `Files touched`.
+- Phase 5: the vines are pass 2's anchors (`Stain::anchors`, in `overgrowth.rs`), the strands
+  `VINE_MIN` 3 to `VINE_MAX` 10 (pass 2's reach) long, one hanging point in 8. A vine hangs
+  from a rock or moss lip across a side face (the face's top one, the hills' rule) or from a
+  rock or moss ceiling over its top (an arch, a lintel, an overhang).
+  `every_vine_hangs_from_a_lip` reads `lip` toward the top across the four sides and from
+  above; the strands come from the rule's own `anchors` over pass 1's output, and each one's
+  voxels are checked in the world.
+- Phase 5: one prefab table serves both passes, so the strands (up to 7 x 7 x 10) grow pass 1's
+  anchor reach too. The inner box goes from 78 x 78 x 84 to 84 x 84 x 91 voxels (1.26x), and
+  pass 2's input from 66 x 66 x 74 to 77 x 77 x 84. `the_overgrowth_is_the_same_in_any_order`
+  pins both boxes, so those assertions move to the new ones. `Stain` is no longer `Copy`.
+- Phase 5: the free-standing growth is `vegetation.rs` (`vegetated`, `Vegetated`): a
+  `PlantedSource` over `RuinsSource` under the overgrowth, so moss, tufts and vines read the
+  plants as solid. Two layers: clumps (3 `blob`s, foliage) and flower patches (2 `sprinkle`s).
+  The patches use a new `flower` row, appended to `assets/materials.txt` and `ROW_NAMES`
+  (outside `Files touched`; earlier rows keep their ids). A candidate stands where the moss
+  field grows on a dry top. It sits on the highest top under its layer's footprint. Footprints
+  over water, or with tops that differ by more than `MAX_SEAT` (6), plant nothing. Clumps take
+  a 2-layer footing; patches rest. Plan 0115's hills items are not reused (different rows).
+- Phase 5: `RuinsSource` answers `WorldSource::column` directly (`lib.rs`), for the fill under
+  plants; `the_direct_column_is_the_chunk` checks it. `no_clump_or_patch_floats` judges the
+  plants inside the extent: each one's fill columns, down through its own material, to
+  stone, a bed's rock row, sand or moss.
+- Phase 5: the surface keeps its last region's site in a `thread_local` (as `canyon.rs` keeps
+  its basin). A site is a pure function of the region, so this only saves rebuilding it.
+- Phase 5: the fly-through still streams the bare `RuinsSource`, as Phases 1 to 4 left it.
+- Phase 6: owner question "overgrowth in the fly-through", taken on the recommendation
+  (orchestrator, 2026-12-08): `--source ruins` always streams the full demo world
+  (`ruins::vegetated`: planted, then overgrown); no new flag (the fly-through's flag cap is
+  full).
+- Phase 6: under `--path`, the ruins' spawn is the path's first key (`setup.rs`, outside
+  `Files touched`).
+- Phase 6: the two new shots are `facade` and `cliff` (placements in the readings log).
+- Phase 6: files outside `Files touched`: `apps/flythrough/src/cli/parse.rs`, `flags.rs` and
+  `mod.rs` (`--shot`'s and `--path`'s names), `docs/flythrough.md`, `dist/README-TESTER.txt`,
+  `tests/path.rs` (`the_ruins_path_flies_in_air`), `tests/gpu_path.rs` (a soak-marked report
+  run), `apps/ruins/tests/vegetation.rs` (`every_shot_stands_in_air`). `apps/tester/src/menu.rs`
+  needed no change: it cycles `Scene::ALL`.
+- Phase 7: the picks are as they were (seed 1, densities and colours unchanged): "fine" on
+  every run judged; run 6 (`cliff`) skipped, no verdict.
+- Phase 7: on "pace can be slower", every key time of the `RUINS` path is 1.5x (74 to 111 s).
+  The 60 to 75 s length test is back to the outdoor path alone. Owner question "no length
+  bar for the ruins path", taken on the recommendation (orchestrator, 2026-12-08): none.
+- Phase 7: "flying outruns" (run 8) is a backlog line, "Fast flight outruns generation".
+- Phase 8: the picks needed no code change; the Phase 1 and 2 vectors were not re-pinned.
+  Added: `the_demo_vector_holds` (`apps/ruins/tests/vegetation.rs`), 8 chunk hashes of the
+  vegetated demo at the picks.
+- Phase 8: `ruins_lake_golden` reads 21.8 s on lavapipe (loaded), not the plan's "about 6 s":
+  over the 10 s line, so `sole`-marked. Its world is a fixed 1,800-chunk extent of
+  `ruins::vegetated` (no far field) under the fly-through's Floor settings and sky; the
+  outdoor auto exposure made instant.
+- Phase 8: the vectors are read on Linux only. The Budgets row "Section 2, frame, per
+  profile" is not taken in the lane (lane rule 7: the tip batch).
+
 ### Close triggers
+
+- **What shipped:** feature. **Public API changed:** nothing under `crates/`; the new crate
+  `ruins` (`apps/ruins`), the fly-through's `--source ruins`, the ruins' `--shot` and `--path`
+  names, `Scene::Ruins`.
+- **Budget readings:** section 5 generation (Phases 2 and 4) and section 3 residency (Phase 4)
+  in the readings log, RTX host, loaded; Phase 4's 2.5x bar unmet (18.5x). Section 2 frame
+  per profile: not read in the lane.
+- **Gate at the tip (816029e7 and this commit, Linux, loaded):** `cargo build` 0;
+  `cargo nextest run --workspace --profile quick` 1580 passed, 54 skipped, 136.4 s; the gpu
+  tier (`test-changed --profile gpu --since main` selects `--workspace`) in four parts under
+  the perf lock, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`: 86 + 70 + 50 + 180 = 386 passed, 0
+  failed; its sole tests 6 passed (`ruins_lake_golden` 31.5 s); doctests 0 failed;
+  workspace clippy (CI's line) 0; fmt 0; `node scripts/ci-cheap.mjs` 20/20 (18/20 before the
+  log was cut to the plan-size cap); `cargo deny check` 1: advisories, RUSTSEC-2026-0649
+  (`serde_json` 1.0.154), `Cargo.lock` as on main `e219cbe1`.
+- **Outstanding `human` phases:** none.
 
 ## Followups
 
 - A standalone demo binary on top of the crate, once the look settles.
 - The preview as a fly-through example over the castle (`castle.rs`), for the castle rebuild.
+- Under `--source ruins` the fly-through applies `outdoor_styles` (the hills' leaf row ids, 8
+  to 25) to the ruins' table, where those ids are other rows. Inert at the default
+  `--leaf-shadow voxel`; `brick` or `absorb` would style the wrong rows.

@@ -913,3 +913,48 @@ fn the_pretest_changes_no_vine() {
     assert_eq!(a.len(), 32);
     assert_eq!(a, b);
 }
+
+/// Plan 0115 Phase 4b: the vines' anchors sought from their sites ([`Vines`]' hanging points)
+/// change no voxel: over the 4 x 4 x 2 chunks around the mouth every chunk hashes the same with
+/// the sites and searched at every voxel ([`Vined::without_sites`]), from one halo, and the
+/// vines' anchors are equal in number, chunk by chunk.
+#[test]
+fn the_sites_change_no_vine() {
+    let (_, source, extent) = vines_around_the_mouth();
+    let every = source.clone().without_sites();
+    let (sites, every) = (source.pass(), every.pass());
+    let coords = extent.coords();
+    let mut all = BTreeMap::new();
+    std::thread::scope(|sc| {
+        let workers: Vec<_> = coords
+            .chunks(coords.len().div_ceil(8))
+            .map(|run| {
+                sc.spawn(move || {
+                    run.iter()
+                        .map(|&c| {
+                            let (min, size) = sites.inner_box(c);
+                            let mut halo = Halo::with_box(min, size);
+                            sites.inner().halo(&mut halo);
+                            let read = |s: &svet_world::decorate::DecoratedSource<_, Vines>| {
+                                let mut chunk = Chunk::default();
+                                let k = s.chunk_from_halo(c, &halo, &mut chunk).passes[0];
+                                (svet_world::decorate::chunk_hash(&chunk), k.anchors)
+                            };
+                            (c.0, (read(sites), read(every)))
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        for w in workers {
+            all.extend(w.join().expect("a generating thread panicked"));
+        }
+    });
+    assert_eq!(all.len(), 32);
+    let mut anchors = 0;
+    for (c, (a, b)) in &all {
+        assert_eq!(a, b, "chunk {c:?}");
+        anchors += a.1;
+    }
+    assert!(anchors > 0, "no vine around the mouth");
+}

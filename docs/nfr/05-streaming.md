@@ -120,8 +120,7 @@
   workers (r_full 16, r_lod 24, h 1, the `outside` spawn): 83.8 s bare, 361.5 s vined (4.3x;
   over 20 minutes before), 17 077 full and 40 700 LOD-only chunks either way, `Full` bricks
   770 391 bare and 770 554 vined in the full chunks, 551 378 in the mips. The canyon's
-  residency to idle is unread: its rig was an untracked file of Plan 0114's lane, and is owed
-  to Plan 0114 (`docs/backlog.md`, "Plan 0121's leftovers"). Every figure: [Plan 0121's
+  residency to idle: see Plan 0114's reading below. Every figure: [Plan 0121's
   readings log](../plans/logs/0121.md), Phases 2 to 4.
 - **The hills' carve test per brick (Plan 0121 Phase 5, 2026-12-03, 0e80fa3c, the same rig,
   quiet under `quiet-gate.sh`, the cores capped at 3.30 of 4.68 GHz):** the vined mouth chunk
@@ -129,6 +128,23 @@
   Phase 1's) = 102.8 ms; the bare mouth chunk 27.2 to 11.2 ms; the bricks of the mouth's inner
   boxes built voxel by voxel 42 905 to 16 083 (deterministic). Output bit-identical. The vined
   residency was not re-read after it. Plan 0121's readings log, Phase 5.
+- **The overgrown canyon's residency to idle (Plan 0114, 2026-12-08, main e219cbe1's world
+  before the vegetation, `decor_cost residency --scene canyon [--overgrown]`, dev profile at
+  opt-level 2, Ryzen 9 5900HS, 4 workers, the default residency around the `canyon` shot,
+  exclusive perf lock, interleaved, loaded: 1-minute load 15 to 33, indicative):** bare 9.0 and
+  10.9 s, overgrown 168.9 and 142.4 s (18.8x and 13.1x); 57 777 chunks generated either way;
+  payload 202.3 + 114.2 MB bare, 209.5 + 117.6 MB overgrown (full + mips). On the terraced
+  canyon at Phase 4 (2026-12-01): 21.7 against 306.6 s, and 18.5x per chunk. Plan 0114's
+  readings log, Phase 4.
+- **The vines' anchors sought from their sites (Plan 0115 Phase 4b, 2026-12-08, 9f847645,
+  `decor_cost time --runs 2`, dev profile, one thread, Ryzen 9 5900HS, exclusive perf lock,
+  1-minute load 36 to 59: loaded, indicative):** "anchors and stamp" from the sites 0.216x the
+  every-voxel search at the mouth and 0.178x on the surface (2.05 against 9.5 ms, 3.0 against
+  16.9 ms a chunk); the whole vined chunk 27.1 to 27.3 ms at the mouth (4.4x plain) and 21.8 to
+  22.1 ms on the surface (6.5x), against the 2x line of `docs/nfr.md` section 5. The owner's
+  drift 2 (Phase 4) adds 4 to 9 % to the whole chunk in an interleaved pair. Exact counts:
+  surface anchor calls 12 308 460 to 0, mouth 3 110 076 to 4 635 (322 anchors either way).
+  [Plan 0115's readings log](../plans/logs/0115.md), Phases 4b and 4.
 
 ## Planted content and the region kinds (Plan 0122)
 

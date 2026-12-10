@@ -247,9 +247,9 @@ mod tests {
     /// seeded `Cells` chunk, each between six seeded `Cells` neighbours (and with some sides
     /// absent, and uniform), mesh to the same quads, in the same order, either way.
     #[test]
-    fn a_neighbours_facing_slice_meshes_as_its_whole_rows() {
+    fn a_neighbors_facing_slice_meshes_as_its_whole_rows() {
         let opaque = |m: MaterialId| m != 0 && m != 4;
-        let centres = [Arc::new(ClipChunk::Uniform(2)), seeded_cells(99)];
+        let centers = [Arc::new(ClipChunk::Uniform(2)), seeded_cells(99)];
         let sides: Vec<Arc<ClipChunk>> = (0..6).map(|i| seeded_cells(7 + i)).collect();
         let rock = Arc::new(ClipChunk::Uniform(1));
         let arms: [&dyn Fn(usize, usize) -> Option<Arc<ClipChunk>>; 3] = [
@@ -264,11 +264,11 @@ mod tests {
             },
         ];
         let mut total = 0;
-        for (c, centre) in centres.iter().enumerate() {
+        for (c, center) in centers.iter().enumerate() {
             for (k, beside) in arms.iter().enumerate() {
                 let (mut whole, mut slice) = (Vec::new(), Vec::new());
-                mesh_chunk_rows(centre, beside, opaque, &mut whole, false);
-                mesh_chunk_rows(centre, beside, opaque, &mut slice, true);
+                mesh_chunk_rows(center, beside, opaque, &mut whole, false);
+                mesh_chunk_rows(center, beside, opaque, &mut slice, true);
                 assert!(!whole.is_empty(), "centre {c}, arm {k}: no quad");
                 assert_eq!(slice, whole, "centre {c}, arm {k}");
                 total += whole.len();

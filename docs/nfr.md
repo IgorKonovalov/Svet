@@ -185,9 +185,13 @@ No open miss.
   re-read on the current tree owed.
 - The decoration pass (ADR-0097): a decorated chunk within **2x** the inner source's
   generation at `H = 8`, for a source with a direct `halo`: **a guess, not read under its
-  condition**; no source has a direct `halo` yet, and Plan 0114 owes `RuinsSource` one and the
-  reading. Through the default halo (27 generations) the hills read 11.78 against 174.43 ms a
+  condition**. The one source with a direct `halo`, `RuinsSource` (Plan 0114), reads only at its
+  rules' margin of 23: 4.4x a chunk after Plan 0121, and 13.1x to 18.8x to idle at the default
+  residency (Plan 0114, 2026-12-08, loaded). Through the default halo (27 generations) the hills read 11.78 against 174.43 ms a
   chunk and residency to idle 85.5 against 2240 s (f3bd8fe3, loaded; Plan 0113 Phase 5).
+  The vines, anchors sought from their sites: **a loaded miss**, 4.4x the plain chunk at the
+  tunnel's mouth and 6.5x on the surface, the hills' halo the most of it (Plan 0115 Phase 4b,
+  9f847645; drift 2 adds 4 to 9 %); `--vines` stays off by default until its wall-time bar.
 - Planted content under `--woods biomes` (Plan 0122): a near chunk within 2x the bare hills'
   generation: **met, loaded**: 1.13x to 1.44x in a region's core, 1.83x on a border (Plan 0122
   Phase 8, loaded).
@@ -280,6 +284,13 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   Cold sum 1396 ms on the RTX, 458 ms on the RADV iGPU, 299 ms on lavapipe (ce62f0c); 2508 ms on
   Windows WARP under DXC, 76.6 s under FXC (f3ed4a3). `cargo run -p svet-render --release
   --example pipeline_times`.
+- **Shader reload** (`flythrough --watch-shaders`, Plan 0092): no budget, a stall of the frame by
+  design. `Reloaded::ms` for a source new to the driver's cache, three each, on 0fb706b1, loaded
+  (1-minute load 9.5 to 19): `composite.wgsl` (3 pipelines) 759, 703, 711 ms on the RTX and 446,
+  339, 241 ms on the RADV iGPU; `light.wgsl` (5 pipelines) 26 021, 26 573, 26 682 ms on the RTX
+  and 2398, 2329, 2297 ms on the RADV iGPU. A reload is a cache miss for the driver and for any
+  future `wgpu::PipelineCache` (the backlog's two entries); the RTX's light figure is NVIDIA's
+  cold compile (49 ms once its disk cache holds the source).
 
 Open misses:
 

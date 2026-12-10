@@ -252,7 +252,7 @@ fn entity_filter_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec
         Flag::value(
             &["--young-filter"],
             "luma|edges",
-            "the a-trous weights at a pixel younger than 4 frames: all, or plane and normal only (Delete)",
+            "the a-trous weights at a pixel younger than 4 frames: all, or plane and normal only (the menu's young filter)",
             move |t, v| {
                 part(t).young_filter = v.named(
                     svet_render::settings::YoungFilter::from_name,
@@ -264,7 +264,7 @@ fn entity_filter_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec
         Flag::value(
             &["--entity-light"],
             "own|world",
-            "an entity's emissive light: its own sample, or the baked light of the world faces around it (Insert)",
+            "an entity's emissive light: its own sample, or the baked light of the world faces around it (the menu's entity light)",
             move |t, v| {
                 part(t).entity_light =
                     v.named(svet_render::EntityLight::from_name, "own or world")?;
@@ -490,7 +490,7 @@ fn session_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--path"],
-            "cave|showcase|castle|outdoor",
+            "cave|showcase|castle|castle-sun|outdoor|ruins",
             "fly that scene's camera path",
             |p: &mut Parsing, v| {
                 p.args.path =
@@ -573,7 +573,7 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
             &["--shot"],
             "NAME",
             "the shot the camera starts at: the showcase's hall|chasm|crystals, the ruins' \
-             lake|canyon|overlook",
+             lake|canyon|overlook|facade|cliff",
             |p: &mut Parsing, v| {
                 p.given.shot = Some(v.text.to_owned());
                 Ok(())
@@ -615,7 +615,7 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::switch(
             &["--castle"],
-            "the castle in the streamed cave's hall",
+            "the castle in the streamed cave's hall, or on the hills under --source outdoor",
             |p: &mut Parsing| p.args.castle = true,
         ),
         Flag::value(
@@ -630,12 +630,12 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--castle-shot"],
-            "gate|nave|window|dungeon",
+            "gate|nave|window|dungeon|crossing|apse|aisle|exterior|ward|ramp|wall|loggia|approach|skyline",
             "the castle pose to start at (implies --castle)",
             |p: &mut Parsing, v| {
                 p.args.castle = true;
                 p.args.castle_shot = castle::CastleShot::parse(v.text)
-                    .ok_or_else(|| v.takes("gate, nave, window or dungeon"))?;
+                    .ok_or_else(|| v.takes("one of the castle shots --help names"))?;
                 Ok(())
             },
         ),
@@ -816,7 +816,7 @@ fn light_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--entities"],
             "N",
-            "start with N walkers (voxel-model entities) on a 3 m ring around the spawn",
+            "start with N of the library's selected entry (voxel-model entities) on a 3 m ring around the spawn",
             |p: &mut Parsing, v| {
                 p.args.entities = v.parse()?;
                 Ok(())

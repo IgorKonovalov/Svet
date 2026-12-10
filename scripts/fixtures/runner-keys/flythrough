@@ -1,0 +1,18 @@
+#!/bin/sh
+# A stand-in for the fly-through's `--keys`: a few rows of its key table, in its columns. Walk (G)
+# is unavailable without --level, as the real table says it.
+case " $* " in *" --keys "*) ;; *) echo "flythrough: only --keys here" >&2; exit 2 ;; esac
+case " $* " in *" --level "*) walk="" ;; *) walk="  unavailable: needs --level" ;; esac
+cat <<X
+fixed
+  move                                                                W A S D
+  up and down                                                         Space C
+  look                                                                mouse
+  dig; in placement mode, place the ghost                             left click / R2
+  the belt's slots while the belt is shown                            1-9
+moving
+  dig radius             dig radius 0.5 m                             menu
+  walk                   fly                                          G / pad North$walk
+lighting
+  lamp                   lamp off                                     F7
+X

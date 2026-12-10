@@ -662,6 +662,7 @@ fn every_menu_only_entry_is_reached_by_its_words() {
         .with_pan(10.0, 0.0)
         .with_source(Some("outdoor, trees sparse"));
     m.sky = true;
+    m.shaders = "watching shaders".to_owned();
     let v = full_view();
     let keys: Vec<KeyCode> = flythrough::hud::menu::all_keys();
     for e in entries().filter(|e| e.keys().is_empty()) {

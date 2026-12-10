@@ -251,9 +251,9 @@ fn pose_starts_the_level_at_the_rigs_still_camera() {
     );
 }
 
-/// `V` steps the far normal from the default `[4, 8]` through `[8, 12]`, `[2, 6]`, `[1, 2]`, off
-/// and `[4, 8]`, `Z` the sharpening through
-/// 0.25, 0 and 0.5, and `Period` stops and starts `--pan`'s yaw; each press changes the
+/// The menu's `far normal` entry steps the far normal from the default `[4, 8]` through
+/// `[8, 12]`, `[2, 6]`, `[1, 2]`, off and `[4, 8]`, `sharpen` the sharpening through 0.25, 0
+/// and 0.5, and `pan` stops and starts `--pan`'s yaw; each press changes the
 /// banner's text to the new mode, and the stats HUD's aliasing row names all four.
 /// `--pan` parses a number of degrees a second and refuses a non-number and 0; FSR 2's
 /// candidate knobs parse, refuse 0 and a non-word, and show in the fsr2 banner line.
@@ -811,7 +811,8 @@ fn f9_cycles_the_views_and_the_banner_names_them() {
 }
 
 /// With the castle, the menu's `next castle shot` moves the camera to the next shot's pose
-/// and puts its name on the banner: gate, nave, window, dungeon, gate. Without it, it does
+/// and puts its name on the banner: gate, nave, window, dungeon, crossing, apse, aisle,
+/// exterior, gate. Without it, it does
 /// nothing.
 #[test]
 fn the_castle_shot_entry_cycles_the_shots() {
@@ -819,7 +820,9 @@ fn the_castle_shot_entry_cycles_the_shots() {
     enter(&mut run, "next castle shot");
     assert!(run.scene.is_none() && run.fly.camera.position == Vec3::splat(0.5));
     run.castle_shot = Some(castle::CastleShot::Gate);
-    for want in ["nave", "window", "dungeon", "gate"] {
+    for want in [
+        "nave", "window", "dungeon", "crossing", "apse", "aisle", "exterior", "gate",
+    ] {
         enter(&mut run, "next castle shot");
         let shot = run.castle_shot.unwrap();
         assert_eq!(shot.name(), want);
@@ -838,7 +841,7 @@ fn the_castle_shot_entry_cycles_the_shots() {
         );
     }
     let (_, yaw, pitch) = castle::CastleShot::Nave.pose();
-    let nave = castle_camera(castle::CastleShot::Nave);
+    let nave = castle_camera(&run.args, castle::CastleShot::Nave);
     assert_eq!(
         (nave.yaw, nave.pitch),
         ((yaw as f32).to_radians(), (pitch as f32).to_radians())

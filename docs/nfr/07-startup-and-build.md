@@ -223,6 +223,7 @@ notes below the table are the readings as recorded, in the same order.
 | 2026-12-01 | Plan 0091 | `02bd1e7b` | 1651 | 1131.4 | 16.1, loaded | under 19 min by 9 s, indicative |
 | 2026-12-03 | Plan 0125 | `972e1664` | 1819 | 1063.9 | 1.10 before the build, 2.75 at the end | under 19 min; 59 tests over 10 s, none the plan's |
 | 2026-12-05 | Plan 0129 | `083294c4` | 1944 | 1894.3 | 20.7 at the lock, 11.2 at the end, three lanes, loaded | over 19 min by 754 s, indicative, not a reading against the line; 163 tests over 10 s, none the plan's |
+| 2026-12-08 | Plan 0092 | `1319688d` | 1966 | 2523.1 | 7.49 at the start, 12.64 at the end, shared lock beside other lanes' gates, loaded | over 19 min by 1383 s, indicative, not a reading against the line; 237 tests over 10 s, none the plan's (`gpu_reload` 9.7 s) |
 
 ### The readings as recorded
 
@@ -272,6 +273,8 @@ notes below the table are the readings as recorded, in the same order.
 **Reading (Plan 0128 Phase 6, 2026-12-04, the merge of main `abf015ff` (v0.94.0) into plan-0128 at `89c957d7`, dev reference on lavapipe, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, exclusive perf lock after Plan 0124's batch, 16G cap, 12 build jobs, guests and the gate's binaries built before the lock, `quiet_wait` passed, `--status-level pass`):** 1835 run, 1835 passed (2 slow), 306 skipped, **1076.1 s, under the 19 min line by 64 s, over Plan 0087's 849.9 s by 226 s; quiet at the start (load1 1.91, Tctl 49 C, GPU P0), load1 2.91 and 80 C at the end, but Plan 0124's lane built and ran its quick tier beside it from about 03:08 to 03:12, so the reading is loaded in that window.** The tests in it (`gpu_indirect`'s and `gpu_golden`'s) read 2 to 6 times their quiet alone times (4.6 to 9.8 s); with those two binaries at Phase 2's figures the wall is about 985 s, an estimate. The wall is the lavapipe group's serial sum over its two threads (1064 s of 2129); no GPU test reads over 10 s alone, so the difference to 849.9 s is the group's size, not one test (`docs/plans/logs/0128.md`, Phase 6, names the binaries). Phase 2's quiet gate on `7ca07ad6` read 1820 run, 1030.6 s, load1 1.94. 45.8 min serial; 56 tests over 10 s in the tier (13.6 min), 11 of them CPU tests, which stay.
 
 **Reading (Plan 0128 close review, 2026-12-04, the lane's tip `0ae0a4df` (main `abf015ff`, v0.94.0, merged at `89c957d7`; only documents and the version changed after it), dev reference on lavapipe, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, exclusive perf lock with no wait, 16G cap, guests and the gate's binaries built before the lock, `quiet_wait` passed, `--status-level pass`, every other lane's build held off by the orchestrator):** 1835 run, 1835 passed, 306 skipped, **958.6 s (nextest's summary), under the 19 min line by 181 s, over Plan 0087's 849.9 s by 109 s with 472 more tests; quiet: `quiet before: load 0.23 1.55 4.39 cpu 60C mhz 3997 gpu 39,1245MHz,P0 at 03:28:02`, `quiet after: load 2.73 3.45 4.34 cpu 81C mhz 3848 gpu 49,210MHz,P8 at 03:44:01`.** The plan's undisturbed wall: 117.5 s under Phase 6's disturbed 1076.1 s and 26 s under its 985 s estimate. 41.9 min serial; 39 tests over 10 s in the tier (8.4 min): the CPU vectors and castle builds Phase 3 left (`determinism::castle_vector` 23.8, `biomes_vector` 23.6, `castle::the_castle_loads_through_the_scene` 22.0, `path::the_castle_path_flies_in_air` 18.2, two `structure_tests`), which stay by the SOAK rule, and GPU tests that read under 10 s alone (`docs/plans/logs/0128.md`, Phases 2 and 6), over it here by the tier's contention (`gpu_bake`'s `a_baked_view_is_final_on_its_first_frame` 22.6 and `a_dug_emitter_leaves_the_near_ring_at_once` 21.7 ran beside the CPU group; 5.0 and 4.1 s alone).
+
+**Reading (Plan 0114 close review, 2026-12-08, the lane's tip `75e7d69d` (main `e219cbe1` in its history; only documents changed after it), dev reference on lavapipe, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, exclusive perf lock, 4 jobs and a 6G cap (five lanes open), guests and the gate's binaries built before the lock, `--status-level pass`, 1-minute load 8.4 at the start and 3.6 at the end; not quiet-gated, so indicative):** 1939 run, 1939 passed, 314 skipped, **1259.9 s**, over the 19 min line by 120 s at a 4-job cap. 48 tests over the 10 s line, none this plan's: its slowest gate tests are CPU, `the_ruins_path_flies_in_air` 3.9 s and `the_demo_vector_holds` 2.8 s. The sole run (`test-changed --profile gate --sole --since main`, shared perf lock): 6 passed, `ruins_lake_golden` 72.0 s beside the other five.
 
 ## CI's walls, the tiers' first readings and the control renders (Plans 0043 to 0072)
 
@@ -537,6 +540,26 @@ attribute test still passed nextest's 90 s slow marker (15.3 s for the three at 
 execution. The test then ran `--look plain` there, a look Plan 0055 removed; it runs the
 default look now, which has no attribute pass. The Windows `cargo build --workspace` step
 delta is not read: the merge run's cache key changed with the lockfile.
+
+## Shader reload (Plan 0092)
+
+`Reloaded::ms` is the pipelines' creation inside `Frame::reload_shaders` (the frame stalls longer:
+0.7 to 3.4 s more on the RTX in Plan 0092 Phase 3, the readings log's table). No budget.
+**Reading (Plan 0092 Phase 4, 2026-12-08, release `flythrough` at 0fb706b1, headless `--source
+showcase --watch-shaders` on a copy of the shaders, adapter by `--adapter rtx|radeon`, the
+drivers' disk caches on, each edit a constant with digits new to the cache, exclusive perf lock,
+1-minute load 9.5 to 19, so loaded; the rig `live/hotreload/series.sh`, untracked):**
+
+| module (pipelines) | RTX 3080 Laptop, NVIDIA 615.78.08 | Radeon iGPU, RADV Mesa 26.2.5 |
+|---|---|---|
+| `composite.wgsl` (3) | 759, 703, 711 ms | 446, 339, 241 ms |
+| `light.wgsl` (5) | 26 021, 26 573, 26 682 ms | 2398, 2329, 2297 ms |
+
+The RTX's `light.wgsl` figure is the NVIDIA driver's cold compile: the same source in a fresh
+`__GL_SHADER_DISK_CACHE_PATH` read 34 826 ms in a first process and 49 ms in the second, and with
+`__GL_SHADER_DISK_CACHE=0` the start's pipelines took 24 725.5 ms (32.2 ms cached); in Phase 4 one
+edited source reloaded 48 657 ms in the process that first compiled it and 29 ms in the next (a
+fresh cache directory, load 38 to 42). Plan 0092's readings log has the runs. A full cache directory stops keeping new entries.
 
 ## The weekly soak on the dev box
 

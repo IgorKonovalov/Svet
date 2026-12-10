@@ -18,6 +18,7 @@ mod exposure;
 mod mirror_pack;
 mod ore_kinds;
 mod outdoor;
+mod paths;
 mod still;
 mod threads;
 
@@ -320,9 +321,26 @@ fn castle_refuses_the_level_the_vault_and_the_room() {
     assert!(a.castle);
     assert_eq!(a.castle_shot, castle::CastleShot::Nave);
     assert!(parse_args_from(argv(&["--castle-shot", "keep"])).is_err());
+    let e = parse_args_from(argv(&["--castle-shot", "ward"])).err();
+    assert!(e.is_some_and(|e| e.contains("--source outdoor")));
+    assert!(parse_args_from(argv(&["--castle-shot", "ward", "--source", "outdoor"])).is_ok());
+    assert!(parse_args_from(argv(&["--castle-shot", "dungeon", "--source", "outdoor"])).is_err());
     let a = parse_args_from(argv(&["--castle-out", "c.vox"])).unwrap();
     assert!(a.castle);
     assert_eq!(a.castle_out.as_deref(), Some(std::path::Path::new("c.vox")));
+    // On the hills: the castle stands there, and `--vox` places its scene there.
+    let a = parse_args_from(argv(&["--castle", "--source", "outdoor"])).unwrap();
+    assert!(a.castle && a.mode.is_outdoor());
+    let chapel = format!("{}/chapel/chapel.vox", crate::structures::LIBRARY);
+    let a = parse_args_from(argv(&["--vox", &chapel, "--source", "outdoor"])).unwrap();
+    assert!(a.mode.is_outdoor() && a.vox.is_some());
+    let table = crate::setup::base_table(&a, &crate::setup::materials(&a));
+    let spawn = crate::setup::vox_anchor(&a);
+    let hills = crate::outdoor::OutdoorSource::new(1);
+    assert_eq!(spawn, hills.spawn(Default::default()).0);
+    let (scene, _, line) = crate::setup::vox_placed(&a, &table, spawn).expect("the chapel loads");
+    let (n, p) = (scene.placements.len(), scene.prefabs.len());
+    assert!(n > 0 && line.starts_with(&format!("vox {chapel}: {n} placements of {p} prefabs,")));
 }
 
 /// Every edit is in the log now, so `--vault` combines with `--save` and `--replay` (the
@@ -597,12 +615,7 @@ fn the_outdoor_source_and_its_flags_parse() {
         Exposure::Auto(AutoExposure::eye())
     );
     assert_eq!(start(&["--level"]), Exposure::Auto(AutoExposure::eye()));
-    for extra in [
-        &["--castle"][..],
-        &["--vault"],
-        &["--room", "12"],
-        &["--level"],
-    ] {
+    for extra in [&["--vault"][..], &["--room", "12"], &["--level"]] {
         let mut v = vec!["--source", "outdoor"];
         v.extend_from_slice(extra);
         let e = parse_args_from(argv(&v)).err().expect("refused");
@@ -1134,54 +1147,4 @@ fn the_trees_and_the_fixed_sun_parse_and_show() {
     assert_eq!(clock.sky(0.0).sun.direction, before);
     let d = crate::daylight::fixed_direction([10.0, 180.0]);
     assert!(d[0].abs() < 1e-6 && d[1] < 0.0 && (d[2] - 10f32.to_radians().sin()).abs() < 1e-6);
-}
-
-/// `--path outdoor` needs the outdoor source with the `outside` spawn, the sparse trees and
-/// the default leaf fill (the voxels the path is laid around); `--sun` and `--time` are free.
-/// Every refusal names the flags it needs; another scene's path stays refused outdoors.
-#[test]
-fn the_outdoor_path_needs_its_scene_and_leaves_the_sun_free() {
-    let needs = "--path outdoor flies the outdoor scene; it needs --source outdoor --spawn \
-                 outside --trees sparse";
-    let a = parse_args_from(argv(&[
-        "--source", "outdoor", "--spawn", "outside", "--trees", "sparse", "--sun", "10,180",
-        "--path", "outdoor",
-    ]))
-    .expect("the scene's flags parse");
-    assert_eq!(a.path.map(|p| p.name), Some("outdoor"));
-    let a = parse_args_from(argv(&[
-        "--source", "outdoor", "--path", "outdoor", "--time", "12:00",
-    ]))
-    .expect("the defaults and a clock parse");
-    assert_eq!(a.path.map(|p| p.name), Some("outdoor"));
-    for refused in [
-        &["--path", "outdoor"][..],
-        &["--source", "cave", "--path", "outdoor"],
-        &[
-            "--source", "outdoor", "--trees", "forest", "--path", "outdoor",
-        ],
-        &[
-            "--source", "outdoor", "--spawn", "forest", "--path", "outdoor",
-        ],
-        &[
-            "--source",
-            "outdoor",
-            "--leaf-fill",
-            "128",
-            "--path",
-            "outdoor",
-        ],
-    ] {
-        assert_eq!(
-            parse_args_from(argv(refused)).err().as_deref(),
-            Some(needs),
-            "{refused:?}"
-        );
-    }
-    assert_eq!(
-        parse_args_from(argv(&["--source", "outdoor", "--path", "cave"]))
-            .err()
-            .as_deref(),
-        Some("--path cave flies the cave scene; it needs --source cave")
-    );
 }

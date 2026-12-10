@@ -53,7 +53,7 @@ it as a `.tracy` file.
     threads.
   - Tracy's own threads (`Tracy Profiler`, `Tracy Symbol Worker`, ...) appear only with
     sampling on.
-- **The GPU tracks**, `gpu` (the frame's 22 passes, each `gpu:<pass>`) and `gpu bake` (one
+- **The GPU tracks**, `gpu` (the frame's passes, each `gpu:<pass>`) and `gpu bake` (one
   `gpu:bake` span per bake step that read its timer). They are the frame timer's readings
   placed end to end from the moment the fly-through hands them over, on the CPU's clock: one
   to three frames after the frame that drew them, so read their lengths, not their alignment

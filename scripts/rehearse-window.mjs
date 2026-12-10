@@ -7,6 +7,7 @@
 //   node scripts/rehearse-window.mjs --adapter NAME --out DIR (--runner live/sessionN.sh | --list FILE)
 //        [--bin PATH] [--frames N] [--render WxH] [--before RUN=BEFORE].. [--dig RUN=F,..]..
 //        [--floor SHARE] [--tolerance LEVELS] [--named-ok FLAG,..] [--timeout S] [--memory SIZE]
+//   node scripts/rehearse-window.mjs --keys-only --runner live/sessionN.sh
 //
 // The runs come from a runner script (each `run "label" "hint" "$BIN" flags..` line, read by
 // running the script with LIVE_LIST set, which turns the live-runner lib's `run` into a recorder;
@@ -14,7 +15,7 @@
 // `name flags.. [before=NAME] [dig=F,..]`, `#` comments, single or double quotes group words.
 // `--before` and `--dig` add the same to runner runs.
 //
-// Each run: `flock <perf lock> timeout S systemd-run --scope (memory cap) -- BIN <the run's flags>
+// Each run: `<perf lock, exclusive> timeout S systemd-run --scope (memory cap) -- BIN <the run's flags>
 // --headless --adapter NAME --frames N [--render WxH unless the run sets one] [--dig-at F,..]
 // --still <out>/<run>.ppm --mode-text <out>/<run>.txt`, never windowed, the lock taken per run.
 // It refuses to start, and stops between runs, while a live-session runner is up.
@@ -25,6 +26,13 @@
 // A loud line: a run that wrote no still, a still all one colour, two arms whose pictures differ
 // in under the floor's share of pixels (the same picture), a mode text that does not name a
 // render flag the run passes, or a run that digs whose dig carved nothing (its `carved:` row).
+// A runner's runs are also read for their keys (`--keys-only` reads only that, with no GPU work):
+// a run's hint carries one `keys:` line naming each key the owner presses in brackets
+// (`keys: [W A S D] fly, [mouse] look, [F7] lamp`, or `keys: none`), and the line is loud when
+// it is missing, names no bracketed key, or names a key the run's own `BIN <flags> --keys` (the
+// binary's key table, the source of truth; `--help` lists no keys) does not bind or lists as
+// unavailable at those flags. The lib records the hints in `LIVE_HINTS`. Run `--keys-only` from
+// the runner's worktree, as its handover does, so a relative `BIN` resolves.
 // Exit 1 when any loud line fires, 2 on a usage error.
 
 import { spawnSync } from "node:child_process";
@@ -35,6 +43,16 @@ import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 
 export const LOCK = "/home/igor/Work/voxel-engine/.git/svet-perf.lock";
+/** The harness's perf-lock helper: an exclusive taker that has waited 5 s writes its PID to
+ * `<lock>.xwant`, and shared (lavapipe) takers wait while it lives, so overlapping shared holds
+ * cannot starve a real-adapter render. Absent outside the harness. */
+export const PERF_LOCK_HELPER = "/home/igor/Work/voxel-engine/.claude/skills/orchestrate/references/perf-lock.sh";
+
+/** The argv prefix that runs a command under `lock` exclusive: through `helper` when there is
+ * one (the default: `PERF_LOCK_HELPER` if it exists), else a plain `flock -x`. */
+export function exclusiveLock(lock, helper = fs.existsSync(PERF_LOCK_HELPER) ? PERF_LOCK_HELPER : null) {
+  return helper ? ["env", `LOCK=${lock}`, helper, "exclusive"] : ["flock", "-x", lock];
+}
 export const RUNNER_PATTERN = "^bash .*live/session[0-9]+[a-z]?\\.sh";
 
 // Flags whose sections are not render modes: the run, the session, the world, the model viewer,
@@ -165,21 +183,38 @@ export function parseRecords(buf) {
   return uniqueNames(runs);
 }
 
-/** The runs of a runner script: runs it with `LIVE_LIST` set, so its `run` lines only record. */
+/** The hints the lib's recorder wrote (`LIVE_HINTS`): per run, NUL-terminated, label then hint. */
+export function parseHints(buf) {
+  const parts = buf.toString("utf8").split("\0");
+  parts.pop();
+  const out = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) out.push({ label: parts[i], hint: parts[i + 1] });
+  return out;
+}
+
+/**
+ * The runs of a runner script: runs it with `LIVE_LIST` and `LIVE_HINTS` set, so its `run` lines
+ * only record. Each run gets its `hint`; `hint` stays undefined when the lib records no hints.
+ */
 export function readRunner(runner) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rehearse-"));
   const list = path.join(tmp, "runs");
+  const hints = path.join(tmp, "hints");
   try {
     fs.writeFileSync(list, "");
+    fs.writeFileSync(hints, "");
     const r = spawnSync("bash", [runner], {
-      env: { ...process.env, LIVE_LIST: list },
+      env: { ...process.env, LIVE_LIST: list, LIVE_HINTS: hints },
       stdio: ["ignore", "pipe", "pipe"],
       encoding: "utf8",
     });
     if (r.status !== 0) {
       throw new Error(`${runner} in list mode exited ${r.status}: ${(r.stderr || r.stdout).trim()}`);
     }
-    return parseRecords(fs.readFileSync(list));
+    const runs = parseRecords(fs.readFileSync(list));
+    const recorded = parseHints(fs.readFileSync(hints));
+    if (recorded.length === runs.length) runs.forEach((run, i) => (run.hint = recorded[i].hint));
+    return runs;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -333,6 +368,121 @@ export function carvedLine(text) {
 /** Whether a run digs: a `dig=` of the rehearsal's, or its own `--dig-at`. */
 export const digs = (run) => !!run.dig || run.args.includes("--dig-at");
 
+// ---------------------------------------------------------------------------- the keys
+
+/** A key column's alternatives (`W A S D / pad North`) as the names a hint may bracket. */
+function keyNames(column) {
+  const out = [];
+  for (const alt of column.split(" / ")) {
+    if (alt === "menu") continue;
+    out.push(alt);
+    const range = /^(\d)-(\d)$/.exec(alt);
+    if (range) for (let d = Number(range[1]); d <= Number(range[2]); d++) out.push(String(d));
+    const words = alt.split(" ");
+    // `W A S D` and `Space C` are several keys; `left click` and `pad North` are one.
+    if (words.length > 1 && words.every((w) => /^[A-Z0-9`]/.test(w) || w.length === 1)) out.push(...words);
+  }
+  return out;
+}
+
+/**
+ * `flythrough --keys`' table as a map from a key's name to the entries it presses, each
+ * `{ label, unavailable }` (`unavailable` the reason the table gives at the run's flags, or null).
+ * An entry line is indented; its key column is the last one, two spaces or more from the rest.
+ */
+export function keyTable(text) {
+  const table = new Map();
+  for (const line of text.split("\n")) {
+    if (!line.startsWith("  ")) continue;
+    let body = line.trimEnd();
+    let unavailable = null;
+    const u = /\s{2}unavailable: (.*)$/.exec(body);
+    if (u) {
+      unavailable = u[1];
+      body = body.slice(0, u.index);
+    }
+    const cols = body.trim().split(/\s{2,}/);
+    if (cols.length < 2) continue;
+    for (const name of keyNames(cols.at(-1))) {
+      if (!table.has(name)) table.set(name, []);
+      table.get(name).push({ label: cols[0], unavailable });
+    }
+  }
+  return table;
+}
+
+/** A hint's `keys:` line (the hint's `\n` escapes split lines too): the line, `none`, the bracketed keys. */
+export function hintKeys(hint) {
+  const line = (hint ?? "").split(/\n|\\n/).map((l) => l.trim()).find((l) => /^keys:/i.test(l));
+  if (line === undefined) return null;
+  const rest = line.slice(5).trim();
+  return { line, none: /^none\b/i.test(rest), keys: [...rest.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1].trim()) };
+}
+
+/** The loud lines of one run's keys against its key table (`keyTable` at the run's flags). */
+export function keyLoud(run, table) {
+  const named = hintKeys(run.hint);
+  if (!named) return [`${run.name}: the hint has no keys: line`];
+  if (named.none) return [];
+  if (!named.keys.length) return [`${run.name}: the keys: line brackets no key (${named.line})`];
+  const loud = [];
+  for (const key of named.keys) {
+    const entries = table.get(key) ?? (key.split(" ").every((w) => table.has(w)) ? key.split(" ").flatMap((w) => table.get(w)) : null);
+    if (!entries) loud.push(`${run.name}: [${key}] is no key the binary's --keys lists`);
+    else if (entries.every((e) => e.unavailable)) {
+      loud.push(`${run.name}: [${key}] (${entries[0].label}) is unavailable at this run's flags: ${entries[0].unavailable}`);
+    }
+  }
+  return loud;
+}
+
+/** The run's flags minus the rehearsal's own: what `--keys` and the rehearsal both start from. */
+function ownArgs(run) {
+  const args = [];
+  for (let i = 0; i < run.args.length; i++) {
+    const a = run.args[i];
+    if (OWN_FLAGS.has(a)) {
+      i += OWN_FLAGS.get(a);
+      continue;
+    }
+    args.push(a);
+  }
+  return args;
+}
+
+/**
+ * The program and arguments that spawn `program`: on Windows a program with no `.exe` or `.com`
+ * goes through `bash`, the shell the runner itself needs. The runner's `$BIN` reaches here as bash
+ * wrote it, an MSYS path (`/d/a/...`) Node cannot resolve, and bash runs both a shell script
+ * stand-in there and a real binary named without its `.exe`.
+ */
+export function spawnable(program, args, platform = process.platform) {
+  const script = platform === "win32" && !/\.(exe|com)$/i.test(program);
+  return script ? ["bash", [program, ...args]] : [program, args];
+}
+
+/** The loud lines of every run's keys: each run's `BIN <flags> --keys --headless`, no GPU work. */
+export function checkKeys(runs, bin) {
+  if (runs.length && runs.every((r) => r.hint === undefined)) {
+    return ["the live-runner lib records no hints (it predates LIVE_HINTS), so no run's keys are checked"];
+  }
+  const loud = [];
+  for (const run of runs) {
+    const program = bin ?? run.program;
+    const r = spawnSync(...spawnable(program, [...ownArgs(run), "--keys", "--headless"]), {
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    if (r.status !== 0) {
+      loud.push(`${run.name}: ${program} --keys failed: ${(r.stderr || r.error?.message || "").trim().split("\n")[0]}`);
+      continue;
+    }
+    run.keysLoud = keyLoud(run, keyTable(r.stdout));
+    loud.push(...run.keysLoud);
+  }
+  return loud;
+}
+
 // ---------------------------------------------------------------------------- the sheet
 
 const pct = (x) => `${(x * 100).toFixed(x < 0.01 && x > 0 ? 3 : 1)} %`;
@@ -428,15 +578,7 @@ export function liveRunner() {
 
 /** The binary's flags for one run: its own minus the rehearsal's, then the rehearsal's. */
 export function commandOf(run, opts, out) {
-  const args = [];
-  for (let i = 0; i < run.args.length; i++) {
-    const a = run.args[i];
-    if (OWN_FLAGS.has(a)) {
-      i += OWN_FLAGS.get(a);
-      continue;
-    }
-    args.push(a);
-  }
+  const args = ownArgs(run);
   args.push("--headless", "--adapter", opts.adapter, "--frames", String(opts.frames));
   if (!args.includes("--render")) args.push("--render", opts.render);
   if (run.dig) {
@@ -456,7 +598,7 @@ function rehearseOne(run, opts) {
   const command = [bin, ...args].map(quote).join(" ");
   for (const ext of ["ppm", "txt"]) fs.rmSync(path.join(opts.out, `${run.name}.${ext}`), { force: true });
   const wrapped = [
-    ...(opts.lock ? ["flock", opts.lock] : []),
+    ...(opts.lock ? exclusiveLock(opts.lock) : []),
     "timeout",
     String(opts.timeout),
     "systemd-run",
@@ -496,7 +638,8 @@ function rehearseOne(run, opts) {
 const USAGE = `usage: node scripts/rehearse-window.mjs --adapter NAME --out DIR (--runner FILE | --list FILE)
   [--bin PATH] [--frames N (60)] [--render WxH (640x360)] [--before RUN=BEFORE].. [--dig RUN=F,..]..
   [--floor SHARE (0.001)] [--tolerance LEVELS (2)] [--named-ok FLAG,..] [--timeout S (600)]
-  [--memory SIZE (6G)] [--lock PATH (the perf lock)]`;
+  [--memory SIZE (6G)] [--lock PATH (the perf lock)]
+       node scripts/rehearse-window.mjs --keys-only --runner FILE [--bin PATH]`;
 
 export function parseCli(argv) {
   const opts = {
@@ -533,12 +676,17 @@ export function parseCli(argv) {
       case "--timeout": opts.timeout = Number(v()); break;
       case "--memory": opts.memory = v(); break;
       case "--lock": opts.lock = v(); break;
+      case "--keys-only": opts.keysOnly = true; break;
       case "-h":
       case "--help": opts.help = true; break;
       default: throw new Error(`unknown argument ${a}`);
     }
   }
   if (opts.help) return opts;
+  if (opts.keysOnly) {
+    if (!opts.runner) throw new Error("--keys-only needs --runner");
+    return opts;
+  }
   if (!opts.adapter || !opts.out) throw new Error("--adapter and --out are required");
   if (!!opts.runner === !!opts.list) throw new Error("give one of --runner and --list");
   if (opts.list && !opts.bin) throw new Error("--list needs --bin");
@@ -557,6 +705,19 @@ function main() {
   if (opts.help) {
     console.log(USAGE);
     return 0;
+  }
+  if (opts.keysOnly) {
+    let runs;
+    try {
+      runs = readRunner(opts.runner);
+    } catch (e) {
+      console.error(e.message);
+      return 2;
+    }
+    const loud = checkKeys(runs, opts.bin);
+    for (const l of loud) console.log(`LOUD ${l}`);
+    console.log(`keys: ${runs.length} runs read, ${loud.length} loud`);
+    return loud.length ? 1 : 0;
   }
   const up = liveRunner();
   if (up) {
@@ -584,6 +745,7 @@ function main() {
   }
   opts.checked = modeFlags(help.stdout);
   for (const f of opts.namedOk) opts.checked.delete(f);
+  const keysLoud = opts.runner ? checkKeys(runs, opts.bin) : [];
 
   const results = [];
   for (const run of runs) {
@@ -601,7 +763,7 @@ function main() {
     const b = r.before && byName.get(r.before);
     if (r.image && b?.image) r.diff = diffFacts(r.image, b.image, opts.tolerance);
   }
-  const loud = loudLines(results, opts.floor);
+  const loud = [...keysLoud, ...loudLines(results, opts.floor)];
   const meta = {
     binary: `${bin} ${fs.existsSync(`${bin}.commit`) ? fs.readFileSync(`${bin}.commit`, "utf8").trim() : ""}`.trim(),
     adapter: opts.adapter,

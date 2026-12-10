@@ -18,7 +18,7 @@
 > **Starts after:** [Plan 0063](0063-rigs-and-clips-keyframe-animation-a-model-viewer-and-text-authoring.md)
 > has closed (the viewer, `--model`, the clip keys), the clip-recorder chore stacked on it has
 > merged (the library's layout, the spider, `docs/entities.md`), and
-> [Plan 0076](../0076-a-key-help-overlay-for-the-fly-through-from-the-key-table.md) has merged
+> [Plan 0076](../done/0076-a-key-help-overlay-for-the-fly-through-from-the-key-table.md) has merged
 > (`ACTIONS`, the help panel's groups and the source scan this plan's keys must pass). Plan 0076
 > itself follows Plans 0062 and 0075, so all four edits to `toggles.rs` land before this lane
 > branches. Before the lane starts the architect re-reads Phases 1 to 3 against that tip: the

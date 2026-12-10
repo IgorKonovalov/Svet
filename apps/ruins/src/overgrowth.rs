@@ -13,6 +13,14 @@
 //! - **Anchors** (pass 1, full detail only): on one mossed top in [`TUFT_ODDS`], hashed, a
 //!   foliage tuft ([`tufts`]) stands over it, the top under the footprint's minimum corner,
 //!   when the voxels under its footprint are stone or sand and its box is air.
+//! - **Vines** (pass 2's anchors, full detail only): a strand of the engine's
+//!   ([`svet_world::prefab::build::strand`], [`vines`]) hangs from a **hanging point**: an air
+//!   voxel `T` with air under it and, across a side face, a rock or moss voxel `L` that is a
+//!   lip toward `T` (the top one of a face: not where the voxel over `L` is solid and the one
+//!   over `T` air), or a rock or moss voxel straight over it (a ceiling: an arch, a lintel, an
+//!   overhang). The drop is the air run from `T` down; a point with a drop of at least
+//!   [`VINE_MIN`] hangs a vine on one in [`VINE_ODDS`] (hashed at `T`), `min(VINE_MAX, drop)`
+//!   long, one of [`VINE_VARIANTS`] strands of that length, when every voxel of it is air.
 //!
 //! Every distance is in the [`Neighborhood`]'s units through [`Neighborhood::cells`], so the
 //! same rules answer the far field's coarse grid, where a cell is the unit and the reach
@@ -22,7 +30,8 @@
 
 use std::sync::Arc;
 
-use svet_world::hash::{ValueNoise, hash3};
+use svet_world::hash::{ValueNoise, hash3, mix64};
+use svet_world::prefab::build::strand;
 use svet_world::{
     AIR, MaterialId, Prefab, PrefabRegistry, Rot, VoxelCoord, decorate::DecoratedSource,
     decorate::Decoration, decorate::Neighborhood, decorate::Present, decorate::Reads,
@@ -46,6 +55,18 @@ pub const TUFT_ODDS: u64 = 128;
 /// The tufts' radii: a tuft of radius `r` is `2r + 1` voxels across and `r + 1` tall.
 pub const TUFT_RADII: [u32; 3] = [1, 2, 3];
 
+/// The shortest drop that hangs a vine, in voxels.
+pub const VINE_MIN: u32 = 3;
+/// The longest vine, in voxels: pass 2's reach, as the strand's top and the voxel over it are
+/// read from its anchor.
+pub const VINE_MAX: u32 = STAIN[1] as u32;
+/// A vine steps sideways at most once in this many voxels.
+pub const VINE_DRIFT: u8 = 3;
+/// Strands per length, hashed at the hanging point.
+pub const VINE_VARIANTS: usize = 4;
+/// One hanging point in this many hangs a vine, hashed.
+pub const VINE_ODDS: u64 = 8;
+
 /// Pass 1's reach: a spill reads its lip up to `SPILL_MAX - 1` above and the lip's sky over
 /// that; a tuft reads its footprint up to its width.
 const MOSS_REACH: u8 = SPILL_MAX - 1 + SKY;
@@ -58,22 +79,74 @@ const FIELD_SALT: u64 = 0x0F1E_0000_0000_0000;
 const SPILL_SALT: u64 = 0x5B11_0000_0000_0000;
 const STAIN_SALT: u64 = 0x57A1_0000_0000_0000;
 const TUFT_SALT: u64 = 0x70F7_0000_0000_0000;
+const VINE_SALT: u64 = 0x7144_E000_0000_0000;
+const STRAND_SALT: u64 = 0x57A4_0000_0000_0000;
+/// Vine lengths, [`VINE_MIN`] to [`VINE_MAX`].
+const LENGTHS: usize = (VINE_MAX - VINE_MIN + 1) as usize;
+/// The widest strand's sideways steps: its box is `2 * DRIFT_MAX + 1` across.
+const DRIFT_MAX: i8 = ((VINE_MAX - 1) / VINE_DRIFT as u32) as i8;
 
 /// The four side faces' offsets.
 const SIDES: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-/// The demo world with its overgrowth: [`Moss`], then [`Stain`], with the [`tufts`].
+/// The demo world with its overgrowth: [`Moss`], then [`Stain`], with the [`tufts`] and the
+/// [`vines`].
 pub type Overgrown = DecoratedSource<RuinsSource, Moss, Stain>;
 
 /// `source` with its overgrowth, seeded by its own seed.
 pub fn overgrown(source: RuinsSource) -> Overgrown {
-    let seed = source.seed();
-    let rows = source.rows;
-    DecoratedSource::new(source, Moss::new(seed, rows), seed)
-        .then(Stain::new(seed, rows))
-        .with_prefabs(tufts(rows.foliage).0)
-        .unwrap_or_else(|e| panic!("the tufts fit the pass: {e}"))
+    let (seed, rows) = (source.seed(), source.rows);
+    overgrown_over(source, seed, rows)
 }
+
+/// `inner`, a source over the demo's `rows`, with the overgrowth of `seed`: the passes and
+/// the table of the [`tufts`] and the [`vines`].
+pub fn overgrown_over<S>(inner: S, seed: u64, rows: Rows) -> DecoratedSource<S, Moss, Stain> {
+    let (mut table, _) = tufts(rows.foliage);
+    vines(seed, rows.foliage, &mut table);
+    DecoratedSource::new(inner, Moss::new(seed, rows), seed)
+        .then(Stain::new(seed, rows))
+        .with_prefabs(table)
+        .unwrap_or_else(|e| panic!("the tufts and the vines fit the pass: {e}"))
+}
+
+/// The strand of length `VINE_MIN + i` and variant `k` of `seed`, of `foliage`.
+fn vine_strand(seed: u64, i: usize, k: usize, foliage: MaterialId) -> Prefab {
+    let h = VINE_MIN + i as u32;
+    let s = mix64(seed ^ STRAND_SALT ^ ((i as u64) << 8) ^ k as u64);
+    strand(s, h, VINE_DRIFT, foliage)
+}
+
+/// The vines of `seed` in `foliage`, registered into `table`: per length from [`VINE_MIN`]
+/// and variant, the strand's id and its written voxels as offsets from its minimum corner.
+pub fn vines(seed: u64, foliage: MaterialId, table: &mut PrefabRegistry) -> Strands {
+    (0..LENGTHS)
+        .map(|i| {
+            std::array::from_fn(|k| {
+                let p = vine_strand(seed, i, k, foliage);
+                let s = p.size().map(|v| v as i32);
+                let mut cells = Vec::new();
+                for z in 0..s[2] {
+                    for y in 0..s[1] {
+                        for x in 0..s[0] {
+                            if p.get([x, y, z]).is_some() {
+                                cells.push([x, y, z]);
+                            }
+                        }
+                    }
+                }
+                let id = table
+                    .register(Arc::new(p))
+                    .unwrap_or_else(|e| panic!("a vine's id collides: {e:?}"));
+                (id, cells)
+            })
+        })
+        .collect()
+}
+
+/// Per vine length from [`VINE_MIN`] and variant, the strand's id and its written voxels as
+/// offsets from its minimum corner ([`vines`]).
+pub type Strands = Vec<[(u64, Vec<[i32; 3]>); VINE_VARIANTS]>;
 
 /// The tuft prefabs, one per [`TUFT_RADII`] entry, of `foliage`: a half ellipsoid of radius
 /// `r` across and `r + 1` tall, its flat side down, the footprint's minimum corner at the
@@ -234,16 +307,69 @@ impl Decoration for Moss {
     }
 }
 
-/// Pass 2: stain on rock faces under moss.
-#[derive(Clone, Copy, Debug)]
+/// Pass 2: stain on rock faces under moss, vines anchored under lips and ceilings.
+#[derive(Clone, Debug)]
 pub struct Stain {
     rows: Rows,
     seed: u64,
+    /// The [`vines`]' strands.
+    strands: Strands,
 }
 
 impl Stain {
     pub fn new(seed: u64, rows: Rows) -> Self {
-        Self { rows, seed }
+        let strands = vines(seed, rows.foliage, &mut PrefabRegistry::new());
+        Self {
+            rows,
+            seed,
+            strands,
+        }
+    }
+
+    /// The top of a strand of length `h` relative to its anchor: `(m, m, h - 1)`, `m` its
+    /// sideways steps.
+    pub fn vine_top(h: u32) -> [i32; 3] {
+        let m = ((h - 1) / u32::from(VINE_DRIFT)) as i32;
+        [m, m, h as i32 - 1]
+    }
+
+    /// The longest strand of drift `m`: the largest `h <= VINE_MAX` with `(h - 1) /
+    /// VINE_DRIFT == m`.
+    fn last_of_drift(m: i32) -> u32 {
+        ((m as u32 + 1) * u32::from(VINE_DRIFT)).min(VINE_MAX)
+    }
+
+    /// Whether `m` holds a vine: rock or moss.
+    fn holds(&self, m: MaterialId) -> bool {
+        self.rows.is_rock(m) || m == self.rows.moss
+    }
+
+    /// Whether offset `t` of `n` is a hanging point's top by its holds alone (the module's
+    /// doc): a ceiling over it, or a lip beside it that is a face's top one. The air at and
+    /// under `t` is the caller's.
+    pub fn hangs_from(&self, n: &Neighborhood<'_>, t: [i32; 3]) -> bool {
+        let over_t = n.get([t[0], t[1], t[2] + 1]);
+        self.holds(over_t)
+            || SIDES.iter().any(|&[dx, dy]| {
+                let l = [t[0] - dx, t[1] - dy, t[2]];
+                self.holds(n.get(l)) && !(n.get([l[0], l[1], l[2] + 1]) != AIR && over_t == AIR)
+            })
+    }
+
+    /// The strand (its id) anchored at `n`'s voxel with its top at `t`, length `h`, when `t`
+    /// hangs a vine that long (the module's doc), given that the column under `t` is a drop
+    /// of `h`.
+    fn hang(&self, n: &Neighborhood<'_>, h: u32, t: [i32; 3]) -> Option<u64> {
+        let v = n.at().0;
+        let world_t = [0, 1, 2].map(|k| v[k] + t[k]);
+        let hash = hash3(self.seed ^ VINE_SALT, world_t);
+        if !hash.is_multiple_of(VINE_ODDS) || !self.hangs_from(n, t) {
+            return None;
+        }
+        let i = (h - VINE_MIN) as usize;
+        let k = ((hash >> 32) % VINE_VARIANTS as u64) as usize;
+        let (id, cells) = &self.strands[i][k];
+        cells.iter().all(|&c| n.get(c) == AIR).then_some(*id)
     }
 
     /// The stain's depth under moss in column `(x, y)`, in [`STAIN`].
@@ -255,13 +381,15 @@ impl Stain {
 
 impl Decoration for Stain {
     const REACH: u8 = STAIN[1];
-    /// The four sides, and the column up to the deepest stain.
-    const READS: Reads = Reads::new([-1, -1, 0], [1, 1, STAIN[1] as i8]);
-    const ANCHORS: bool = false;
+    /// The four sides and the column up to the deepest stain; a vine's box from one voxel
+    /// under and beside its anchor up to the voxel over its top ([`VINE_MAX`]) and across
+    /// its widest strand.
+    const READS: Reads = Reads::new([-1, -1, -1], [2 * DRIFT_MAX, 2 * DRIFT_MAX, STAIN[1] as i8]);
+    const TURNS: Turns = Turns::None;
 
-    /// No stain without stone, the air across its face and the moss above it together.
+    /// No stain or vine without air beside or under rock or moss.
     fn skips(&self, present: Present) -> bool {
-        !(present.has(AIR) && has_rock(&self.rows, present) && present.has(self.rows.moss))
+        !(present.has(AIR) && (has_rock(&self.rows, present) || present.has(self.rows.moss)))
     }
 
     fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
@@ -281,5 +409,41 @@ impl Decoration for Stain {
             }
         }
         m
+    }
+
+    /// The strand whose minimum corner is `v`, trying each length's top offset
+    /// ([`Stain::vine_top`]) from the shortest. Lengths that share a drift `m` share the
+    /// column `(m, m)` over `v`, read once for the voxel under it and its air run up, so a
+    /// length whose column is no drop of it is passed over before the hash.
+    fn anchors(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> Option<(u64, Rot)> {
+        let mut column = None;
+        for h in VINE_MIN..=VINE_MAX {
+            let t = Self::vine_top(h);
+            let m = t[0];
+            let (floor, run) = match column {
+                Some((cm, floor, run)) if cm == m => (floor, run),
+                _ => {
+                    let floor = n.get([m, m, -1]) != AIR;
+                    // The air run is read only where some length of this drift can use it.
+                    let last = Self::last_of_drift(m);
+                    let run = if floor || last == VINE_MAX {
+                        (0..last as i32)
+                            .take_while(|&z| n.get([m, m, z]) == AIR)
+                            .count() as u32
+                    } else {
+                        0
+                    };
+                    column = Some((m, floor, run));
+                    (floor, run)
+                }
+            };
+            if (h < VINE_MAX && !floor) || run < h {
+                continue;
+            }
+            if let Some(id) = self.hang(n, h, t) {
+                return Some((id, Rot::default()));
+            }
+        }
+        None
     }
 }

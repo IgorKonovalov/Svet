@@ -234,6 +234,7 @@ impl Flythrough {
             surface: None,
             help: false,
             materials: crate::materials::watch(&self.args),
+            shaders: crate::shaders::watch(&self.args),
             vox_ops,
             structure_placed: None,
             menu: Default::default(),

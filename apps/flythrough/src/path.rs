@@ -65,20 +65,34 @@ pub enum Scene {
     Showcase,
     /// The castle in the streamed cave's hall (`--castle`).
     Castle,
+    /// The crusader fortress on the outdoor hills at noon (`--source outdoor --castle --time
+    /// 12:00`), the hills' default sparse trees around it.
+    CastleSun,
     /// The outdoor hills with the sparse trees, under a fixed low southern sun (`--source
     /// outdoor --spawn outside --trees sparse --sun 10,180`).
     Outdoor,
+    /// The ruins demo world, planted and overgrown (`--source ruins`).
+    Ruins,
 }
 
 impl Scene {
-    pub const ALL: [Self; 4] = [Self::Cave, Self::Showcase, Self::Castle, Self::Outdoor];
+    pub const ALL: [Self; 6] = [
+        Self::Cave,
+        Self::Showcase,
+        Self::Castle,
+        Self::CastleSun,
+        Self::Outdoor,
+        Self::Ruins,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Cave => "cave",
             Self::Showcase => "showcase",
             Self::Castle => "castle",
+            Self::CastleSun => "castle-sun",
             Self::Outdoor => "outdoor",
+            Self::Ruins => "ruins",
         }
     }
 
@@ -86,16 +100,19 @@ impl Scene {
         Self::ALL.into_iter().find(|s| s.name() == name)
     }
 
-    /// The fly-through's flags that build this scene. The outdoor scene's `--sun` fixes its
-    /// light and moves no voxel, so a path through it does not require it (`--path`'s rule).
+    /// The fly-through's flags that build this scene. The outdoor scene's `--sun` and the
+    /// castle-sun scene's `--time` fix their light and move no voxel, so a path through them
+    /// does not require them (`--path`'s rule).
     pub fn flags(self) -> &'static [&'static str] {
         match self {
             Self::Cave => &["--source", "cave"],
             Self::Showcase => &["--source", "showcase"],
             Self::Castle => &["--castle"],
+            Self::CastleSun => &["--source", "outdoor", "--castle", "--time", "12:00"],
             Self::Outdoor => &[
                 "--source", "outdoor", "--spawn", "outside", "--trees", "sparse", "--sun", "10,180",
             ],
+            Self::Ruins => &["--source", "ruins"],
         }
     }
 }
@@ -194,10 +211,11 @@ const CAVE_KEYS: &[Keyframe] = &[
 ];
 
 /// The castle in the streamed cave's hall, its four shots in order: from the gate (the spawn)
-/// up and south over the approach; a cut into the keep, west along the nave; a cut to the
-/// lancet outside, then west and up along the keep's south side; a cut to the dungeon's
-/// corridor, panning along the cells. No passage into the keep or down the stair is 1 m clear on
-/// every side (the stair house's doorway is 13 voxels wide), so the legs join by cuts.
+/// up and south over the approach; a cut into the church before the crossing, west along the
+/// nave to the rose; a cut outside the north aisle, facing its lancets and flyers, then west and
+/// up past the west front's corner; a cut to the dungeon's corridor, panning along the cells. No
+/// passage into the church or down the stair is 1 m clear on every side (the stair house's
+/// doorway is 13 voxels wide), so the legs join by cuts.
 pub const CASTLE: CameraPath = CameraPath {
     name: "castle",
     scene: Scene::Castle,
@@ -208,15 +226,48 @@ const CASTLE_KEYS: &[Keyframe] = &[
     key(0.0, [32.5, 32.5, 32.5], 0.0, 0.0),
     key(1.5, [32.5, 32.5, 32.5], 0.0, 0.0),
     key(6.7, [99.5, -56.5, 141.5], -45.0, -10.0),
-    cut(8.0, [602.5, 32.5, 112.5], 180.0, 12.0),
-    key(13.0, [453.5, 15.5, 93.5], 180.0, 5.0),
-    key(14.1, [435.5, 33.5, 111.5], 180.0, 5.0),
-    cut(15.5, [492.5, -107.5, 112.5], 90.0, 0.0),
-    key(17.0, [492.5, -107.5, 112.5], 90.0, 0.0),
-    key(22.3, [339.5, -148.0, 117.5], 150.0, 10.0),
-    key(24.1, [303.5, -128.5, 153.5], 135.0, 0.0),
+    cut(8.0, [427.5, 32.5, 112.5], 180.0, 12.0),
+    key(13.0, [312.5, 26.5, 102.5], 180.0, 5.0),
+    key(14.1, [297.5, 32.5, 122.5], 180.0, 10.0),
+    cut(15.5, [362.5, -117.5, 112.5], 90.0, 10.0),
+    key(17.0, [362.5, -117.5, 112.5], 90.0, 10.0),
+    key(22.3, [272.5, -148.0, 117.5], 150.0, 10.0),
+    key(24.1, [232.5, -128.5, 153.5], 135.0, 0.0),
     cut(25.5, [392.5, 182.5, -68.5], -25.0, 0.0),
     key(31.5, [392.5, 182.5, -68.5], 25.0, 0.0),
+];
+
+/// The crusader fortress on the hills at noon, at about 3 m/s: from the `gate` shot at the
+/// ramp's foot up its three legs, about 1.8 m over the ramp, through the outer gate's passage
+/// under the half-raised portcullis to the `approach` shot, east along the processional way
+/// between the cypresses to short of the inner gate, up over the cypresses and the palms and
+/// down through the outer ward to the `ward` shot facing the great hall's loggia, then up
+/// over the ward. The cypresses stand too close for a 1 m clearance between them. The keys
+/// are the castle's local poses moved by the hills' site at [`PATH_SEED`] (origin (-280, 680,
+/// 538)); the first key is the `gate` shot's eye, the `approach` and `ward` keys their shots'.
+pub const CASTLE_SUN: CameraPath = CameraPath {
+    name: "castle-sun",
+    scene: Scene::CastleSun,
+    keys: CASTLE_SUN_KEYS,
+};
+
+const CASTLE_SUN_KEYS: &[Keyframe] = &[
+    key(0.0, [-575.5, 780.5, 499.5], 0.0, 0.0),
+    key(1.5, [-575.5, 780.5, 499.5], 0.0, 0.0),
+    key(3.3, [-523.5, 780.5, 506.5], 90.0, 8.0),
+    key(9.0, [-523.5, 960.5, 538.5], 90.0, 5.0),
+    key(10.0, [-515.5, 980.5, 542.5], 0.0, 5.0),
+    key(12.4, [-465.5, 980.5, 551.5], 0.0, 5.0),
+    key(14.0, [-419.5, 980.5, 550.5], 0.0, 10.0),
+    key(14.2, [-415.5, 980.5, 556.5], 0.0, 14.0),
+    key(16.0, [-415.5, 980.5, 556.5], 0.0, 14.0),
+    key(20.0, [-279.5, 980.5, 568.5], 0.0, 12.0),
+    key(23.0, [-269.5, 970.5, 678.5], -60.0, -10.0),
+    key(26.0, [-274.5, 880.5, 673.5], -100.0, -15.0),
+    key(33.0, [-339.5, 680.5, 608.5], -110.0, -8.0),
+    key(37.0, [-379.5, 580.5, 568.5], 20.0, 5.0),
+    key(40.0, [-379.5, 580.5, 568.5], 20.0, 5.0),
+    key(46.0, [-339.5, 620.5, 658.5], 30.0, 10.0),
 ];
 
 /// The outdoor hills at about 4 m over the ground: from the `outside` spawn north-east over the
@@ -258,8 +309,34 @@ const OUTDOOR_KEYS: &[Keyframe] = &[
     key(73.4, [600.5, 0.5, 386.5], 180.0, 0.0),
 ];
 
+/// The ruins demo world, planted and overgrown: from high over the plateau's edge south of the
+/// first lake, north over the ridge and down into the basin, round to the `lake` shot facing
+/// the water, east over the canyon's floor past the `canyon` shot, back west over the basin to
+/// the `facade` shot facing the tallest ruin's wall, about 3 to 6 m/s (the owner's slower pace). The keys are an air
+/// route read off the columns' tops (`ruins::Sites::top`) at 3 m or more of clearance within
+/// 3 m of the line; the shots' keys are the shots' eyes at [`PATH_SEED`].
+pub const RUINS: CameraPath = CameraPath {
+    name: "ruins",
+    scene: Scene::Ruins,
+    keys: RUINS_KEYS,
+};
+
+const RUINS_KEYS: &[Keyframe] = &[
+    key(0.0, [1000.5, -199.5, 300.5], 74.0, -30.0),
+    key(19.5, [1200.5, 800.5, -279.5], 68.0, -30.0),
+    key(25.5, [1350.5, 1000.5, -329.5], 76.0, -25.0),
+    key(36.0, [1700.5, 1150.5, -559.5], 135.0, -10.0),
+    key(45.0, [1885.5, 1406.5, -531.5], 180.0, -16.0),
+    key(54.0, [2135.5, 1136.5, -500.5], 350.0, -8.0),
+    key(70.5, [2900.5, 1136.5, -539.5], 0.0, -5.0),
+    key(76.5, [3000.5, 1200.5, -529.5], 170.0, 0.0),
+    key(97.5, [1700.5, 1300.5, -499.5], 180.0, -5.0),
+    key(106.5, [1313.5, 1253.5, -497.5], 270.0, -20.0),
+    key(111.0, [1313.5, 1253.5, -497.5], 270.0, -20.0),
+];
+
 /// Every path, by name.
-pub const PATHS: [CameraPath; 4] = [CAVE, SHOWCASE, CASTLE, OUTDOOR];
+pub const PATHS: [CameraPath; 6] = [CAVE, SHOWCASE, CASTLE, CASTLE_SUN, OUTDOOR, RUINS];
 
 impl CameraPath {
     /// The path named `name`.
