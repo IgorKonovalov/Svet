@@ -97,30 +97,6 @@ fn far_words(m: &Modes) -> String {
     out
 }
 
-/// The menu's `far footprint` entry (Plan 0033 brief 7b's temporary arm): off, 1 px, 2 px,
-/// stepped with no restart. The run applies the switch it gives the next frame
-/// (`Run::far_live_step`); the look row names it.
-pub(super) const FAR_FOOTPRINT: super::Toggle = super::Toggle {
-    press: super::Press::Menu,
-    name: "far footprint",
-    group: crate::hud::menu::Group::Look,
-    needs: Some(super::Needs::FarField),
-    number: None,
-    row: crate::hud::HudRow::Look,
-    get: |m| {
-        let mut out = String::new();
-        crate::hud::write_far_footprint(&mut out, m.look.far_footprint);
-        out
-    },
-    flip: |m, now| {
-        use svet_render::settings::FarFootprint;
-        let all = FarFootprint::ALL;
-        let i = all.iter().position(|&f| f == m.look.far_footprint);
-        m.look.far_footprint = all[i.map_or(0, |i| (i + 1) % all.len())];
-        m.banner_at = now;
-    },
-};
-
 /// The menu's `far sun step` entry (Plan 0033 brief 7b's temporary arm): the key's step or the
 /// sun's disc for the far sun term's staleness, stepped with no restart; the look row names it.
 pub(super) const FAR_SUN_STEP: super::Toggle = super::Toggle {
