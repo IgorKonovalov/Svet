@@ -588,6 +588,7 @@ impl Run {
             return self.enter_pre_roll(gfx, l);
         };
         stream.streamer.update(&[self.spawn]);
+        stream.tick_ms.push(ms_since(self.start));
         let ev = stream.poll();
         gfx.mirror.apply_events(&ev);
         self.queue.prepared.extend(ev.prepared.iter().cloned());

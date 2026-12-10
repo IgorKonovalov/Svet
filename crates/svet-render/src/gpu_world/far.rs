@@ -339,6 +339,14 @@ impl GpuWorld {
         self.far.as_ref()
     }
 
+    /// Whether clip chunk `at` is mirrored: held, with no upload of it pending
+    /// (`debug::clip_mirrored`).
+    pub(crate) fn clip_mirrored(&self, at: ClipCoord) -> bool {
+        self.far
+            .as_ref()
+            .is_some_and(|f| f.held.contains_key(&at) && !f.pending.contains(&at))
+    }
+
     /// The far field's counts: what it holds, waits on, and has moved
     /// (`debug::far_stats`).
     pub(crate) fn far_stats(&self) -> Option<FarStats> {

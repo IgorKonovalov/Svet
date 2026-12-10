@@ -201,6 +201,12 @@ pub fn far_stats(gpu: &GpuWorld) -> Option<FarStats> {
     gpu.far_stats()
 }
 
+/// Whether clip chunk `at` is mirrored: held by the far field with no upload of it pending;
+/// false with no far field set.
+pub fn clip_mirrored(gpu: &GpuWorld, at: svet_world::lod::ClipCoord) -> bool {
+    gpu.clip_mirrored(at)
+}
+
 /// The far field's column tiles of level `level` (1 to 3) as the GPU holds them, mip 0, rows
 /// top to bottom: each level window's columns at their coordinates modulo the window's edge.
 pub fn far_column_texels(gpu: &GpuWorld, level: u8) -> Vec<i32> {

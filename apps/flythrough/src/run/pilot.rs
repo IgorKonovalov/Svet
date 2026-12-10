@@ -2,11 +2,12 @@
 
 use crate::app::{ms_since, peak_rss_bytes};
 use crate::autopilot::{
-    Autopilot, Leg, PILOT_LEG_SECS, PILOT_LIFT, PILOT_RADIUS, PILOT_REACH, PILOT_SPEED,
+    Autopilot, Leg, PILOT_LEG_SECS, PILOT_LIFT, PILOT_RADIUS, PILOT_REACH, PILOT_SPEED, past_switch,
 };
 use crate::edits::{center_fixed, edit_line, voxel_of};
 use crate::now;
 use crate::run::Run;
+use crate::run::hud_feed::far_live_bytes;
 use crate::run::hud_lines::{belt_line, probe_bytes_line};
 use crate::setup::Gfx;
 use crate::{chunks_hash, percentile};
@@ -14,7 +15,7 @@ use svet_app::Flow;
 use svet_render::FRAME_PASSES;
 use svet_render::glam::Vec3;
 use svet_runtime::streaming::PressureTerms;
-use svet_world::{EditOp, FIXED_ONE, Mode, stream::Tier};
+use svet_world::{CHUNK_EDGE, EditOp, FIXED_ONE, Mode, stream::Tier};
 
 impl Run {
     /// Moves the camera along the autopilot's legs; returns `Flow::Exit` once it has printed
@@ -99,10 +100,9 @@ impl Run {
                 p.leg = Leg::Out;
                 p.leg_start = now();
                 p.latency_from = stream.latency_ms.len();
-                p.generated_at_takeoff = stream
-                    .stats
-                    .unwrap_or_else(|| stream.streamer.stats())
-                    .generated_chunks;
+                let st = stream.stats.unwrap_or_else(|| stream.streamer.stats());
+                p.generated_at_takeoff = st.generated_chunks;
+                p.clip_at_takeoff = st.generated_clip;
                 println!("autopilot: flying +x at 10 m/s for 30 s");
             }
             Leg::Out | Leg::Back => {
@@ -169,6 +169,22 @@ impl Run {
         };
         let now_ms = ms_since(self.start);
         let queue_ms = self.queue.last_step_cpu;
+        let eye = voxel_of(self.fly.camera.position).chunk();
+        if let (Some(p), Some(stream)) = (self.pilot.as_mut(), self.stream.as_mut()) {
+            let res = stream.streamer.config().residency;
+            let r_clip = res.clip.map_or(0, |c| c.r_clip);
+            stream.clip_awaiting.get_or_insert_with(Default::default);
+            for (at, inserted, mirrored) in stream.clip_latency_ms.drain(..) {
+                let k = usize::from(at.level - 1);
+                let ring = past_switch(at, eye, res.r_full, r_clip);
+                for (j, ms) in [inserted, mirrored].into_iter().enumerate() {
+                    p.clip_ms[k][j].push(ms);
+                    if ring {
+                        p.ring_ms[k][j].push(ms);
+                    }
+                }
+            }
+        }
         let (Some(p), Some(stream), Some(gfx)) =
             (self.pilot.as_mut(), self.stream.as_ref(), self.gfx.as_ref())
         else {
@@ -202,6 +218,17 @@ impl Run {
             p.light_wait_ms = p.light_wait_ms.max(stream.light_wait_ms);
             p.peak_light = p.peak_light.max(gfx.mirror.light_samples());
         }
+        if let Some(clip) = stream.streamer.config().residency.clip {
+            let st = stream.stats.unwrap_or_else(|| stream.streamer.stats());
+            for k in 0..usize::from(clip.levels) {
+                p.far_least[k] = p.far_least[k].min(st.resident_clip[k]);
+            }
+        }
+        if let Some(f) = svet_render::debug::far_stats(&gfx.mirror) {
+            p.far_peak_live = p.far_peak_live.max(far_live_bytes(&f));
+            p.far_peak_pending = p.far_peak_pending.max(f.pending);
+            p.far_pending.push(f.pending as f64);
+        }
         p.peak_mirror = p.peak_mirror.max(gfx.mirror.mirror_bytes());
         p.peak_allocated = p.peak_allocated.max(gfx.mirror.allocated_bytes());
         p.peak_pressure = p.peak_pressure.max(gfx.mirror.pressure());
@@ -221,6 +248,7 @@ impl Run {
 
     pub(crate) fn pilot_report(&mut self) {
         let resident = self.resident_ram();
+        let eye = voxel_of(self.fly.camera.position).chunk();
         let (Some(p), Some(stream), Some(gfx)) =
             (self.pilot.as_mut(), self.stream.as_mut(), self.gfx.as_ref())
         else {
@@ -356,6 +384,85 @@ impl Run {
             "autopilot: generated {generated} chunks in about {secs:.1} s on {} workers: {:.3e} voxels/s/worker",
             stream.workers,
             generated as f64 * 262_144.0 / secs / stream.workers as f64
+        );
+        far_lines(p, stream, &st, secs, gfx, eye);
+    }
+}
+
+/// Prints the autopilot's far field readings over the flight, with the far field streamed:
+/// each level's resident clip chunks against its ball at the end and the flight's least, the
+/// mirror's far bytes live and pending at their peak, the clip chunks generated per worker
+/// (64^3 cells each), and per level the wanted-to-inserted latency of all its clip chunks and
+/// of the ring's against one of the level's own chunk steps at the flight's speed.
+fn far_lines(
+    p: &mut Autopilot,
+    stream: &crate::streaming::Stream,
+    st: &svet_world::stream::StreamStats,
+    secs: f64,
+    gfx: &Gfx,
+    eye: svet_world::ChunkCoord,
+) {
+    let r_full = stream.streamer.config().residency.r_full;
+    let Some(clip) = stream.streamer.config().residency.clip else {
+        return;
+    };
+    let n = usize::from(clip.levels);
+    let ball = svet_world::stream::chunks_in_ball(clip.r_clip);
+    let far = svet_render::debug::far_stats(&gfx.mirror).unwrap_or_default();
+    println!(
+        "autopilot: far levels resident {:?} of {ball} at the end, least {:?} over the flight; far live peak {} B (now {} B); far pending p50 {:.0}, p95 {:.0}, peak {} over the flight (now {})",
+        &st.resident_clip[..n],
+        &p.far_least[..n],
+        p.far_peak_live,
+        far_live_bytes(&far),
+        percentile(&mut p.far_pending, 50.0),
+        percentile(&mut p.far_pending, 95.0),
+        p.far_peak_pending,
+        far.pending
+    );
+    let generated = st.generated_clip - p.clip_at_takeoff;
+    let per = generated as f64 / secs / stream.workers as f64;
+    println!(
+        "autopilot: far generated {generated} clip chunks in about {secs:.1} s on {} workers: {per:.2} chunks/s/worker, {:.3e} cells/s/worker",
+        stream.workers,
+        per * 262_144.0
+    );
+    // The clip chunks still waiting for the mirror join its latencies at their age now.
+    let mut waiting = [0usize; 3];
+    let now_ms = stream.tick_ms.last().copied().unwrap_or(0.0);
+    for (&at, &(wanted, _)) in stream.clip_awaiting.iter().flatten() {
+        let k = usize::from(at.level - 1);
+        let from = stream
+            .tick_ms
+            .get(wanted.max(1) as usize - 1)
+            .copied()
+            .unwrap_or(now_ms);
+        waiting[k] += 1;
+        p.clip_ms[k][1].push(now_ms - from);
+        if past_switch(at, eye, r_full, clip.r_clip) {
+            p.ring_ms[k][1].push(now_ms - from);
+        }
+    }
+    for (k, &wait) in waiting.iter().enumerate().take(n) {
+        let step_s = f64::from(CHUNK_EDGE << (k + 1)) / f64::from(PILOT_SPEED);
+        for (j, what) in ["inserted", "mirrored"].into_iter().enumerate() {
+            let (all, ring) = (&mut p.clip_ms[k][j], &mut p.ring_ms[k][j]);
+            println!(
+                "autopilot: far level {} latency wanted to {what}: p50 {:.0} ms, p95 {:.0} ms, max {:.0} ms over {} chunks; ring p95 {:.0} ms, max {:.0} ms over {} chunks (one step {step_s:.2} s)",
+                k + 1,
+                percentile(all, 50.0),
+                percentile(all, 95.0),
+                percentile(all, 100.0),
+                all.len(),
+                percentile(ring, 95.0),
+                percentile(ring, 100.0),
+                ring.len()
+            );
+        }
+        println!(
+            "autopilot: far level {} inserted, not yet mirrored at the end: {} (in the mirrored line at their age then, a lower bound)",
+            k + 1,
+            wait
         );
     }
 }

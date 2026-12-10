@@ -560,6 +560,11 @@ pub(crate) fn write_queue_note(out: &mut String, stats: Option<svet_render::bake
     }
 }
 
+/// The mirror's far field bytes live: its quads (8 B each), level tables and column tiles.
+pub(crate) fn far_live_bytes(f: &svet_render::FarStats) -> u64 {
+    f.pool_quads[0] * 8 + f.table_bytes + f.column_bytes
+}
+
 impl Run {
     /// The far field's HUD row while it streams: the streamer's clip chunks per level against
     /// a level's ball, the mirror's far bytes live and the overlay.
@@ -571,7 +576,7 @@ impl Run {
             .gfx
             .as_ref()
             .and_then(|g| svet_render::debug::far_stats(&g.mirror));
-        let live = far.map_or(0, |f| f.pool_quads[0] * 8 + f.table_bytes + f.column_bytes);
+        let live = far.as_ref().map_or(0, far_live_bytes);
         Some(hud::FarSample {
             levels: clip.levels,
             resident: st.resident_clip.map(|n| n as u32),
