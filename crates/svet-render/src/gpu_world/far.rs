@@ -40,6 +40,9 @@ use svet_world::lod::{ClipChunk, ClipCoord};
 /// The table entry bit of a uniform solid clip chunk; its material is under [`MATERIAL_MASK`].
 pub const CLIP_UNIFORM_BIT: u32 = 1 << 31;
 
+/// Syncs in a row a spent share may leave the waiting new meshes for; the next meshes one.
+const REMESH_WAIT: u32 = 8;
+
 /// The smallest quad bin's range, quads.
 const QUAD_BIN_MIN: u32 = 8;
 /// Quad bins a doubling of the range: bin `4 o + s` holds ranges of `(QUAD_BIN_MIN << o) (4 +
@@ -212,6 +215,8 @@ pub(crate) struct FarState {
     held: HashMap<ClipCoord, Held>,
     pending: HashSet<ClipCoord>,
     remesh: HashSet<ClipCoord>,
+    /// Syncs in a row whose spent share left the waiting new meshes for later.
+    remesh_waited: u32,
     prepared: ClipMeshes,
     /// Per level, per clip chunk column: the sheets of its clip chunks by chunk height.
     sheets: [ColumnSheets; 3],
@@ -438,6 +443,7 @@ impl GpuWorld {
             held: HashMap::new(),
             pending: HashSet::new(),
             remesh: HashSet::new(),
+            remesh_waited: 0,
             prepared: std::mem::take(&mut self.clip_meshes),
             sheets: Default::default(),
             dirty_columns: HashSet::new(),
@@ -766,13 +772,19 @@ impl GpuWorld {
 
     /// Meshes again the uniform solid clip chunks whose neighbours came or went, in coordinate
     /// order, until the far field's part of the sync has spent the time budget
-    /// ([`GpuWorld::far_time_spent`]): at least one a sync, the rest left for the next. A
+    /// ([`GpuWorld::far_time_spent`]); a sync whose share is spent before it meshes none, but
+    /// one after [`REMESH_WAIT`] such syncs in a row, the rest left for the next. A
     /// window's move marks a slab of them at once, each meshed against six neighbours, too
     /// many for one frame.
     fn remesh_uniform(&mut self, far: &mut FarState, world: &World, from: std::time::Duration) {
         if far.remesh.is_empty() {
             return;
         }
+        if far.remesh_waited < REMESH_WAIT && self.far_time_spent(from) {
+            far.remesh_waited += 1;
+            return;
+        }
+        far.remesh_waited = 0;
         profiling::scope!("mirror sync: far remesh");
         let w = clip_edge(&self.cfg);
         let mut list: Vec<ClipCoord> = far.remesh.drain().collect();
