@@ -22,12 +22,26 @@ type Rows = Vec<u64>;
 
 /// The solid rows of `chunk`, `opaque` telling a solid material from air and translucency.
 fn solid_rows(chunk: &ClipChunk, opaque: &impl Fn(MaterialId) -> bool) -> Rows {
+    solid_rows_of(chunk, opaque, None)
+}
+
+/// The solid rows of `chunk`'s bricks whose coordinate on `face.0` is `face.1` (every brick
+/// for `None`); the other bricks' bits stay clear. A neighbour's face slice is all a mesh
+/// reads of it: its 64 bricks of that side, not its 512.
+fn solid_rows_of(
+    chunk: &ClipChunk,
+    opaque: &impl Fn(MaterialId) -> bool,
+    face: Option<(usize, usize)>,
+) -> Rows {
     match chunk {
         ClipChunk::Uniform(m) => vec![if opaque(*m) { u64::MAX } else { 0 }; N * N],
         ClipChunk::Cells(ch) => {
             let mut rows = vec![0u64; N * N];
             for slot in 0..512 {
                 let b = svet_world::layout::brick_of_slot(slot).map(|v| v as usize);
+                if face.is_some_and(|(axis, at)| b[axis] != at) {
+                    continue;
+                }
                 let brick = ch.brick(slot);
                 let mut mask = svet_world::layout::solid_mask(brick);
                 if let Brick::Full(_) = brick {
@@ -66,6 +80,19 @@ pub(crate) fn mesh_chunk(
     opaque: impl Fn(MaterialId) -> bool,
     out: &mut Vec<[u32; 2]>,
 ) {
+    mesh_chunk_rows(chunk, beside, opaque, out, true);
+}
+
+/// [`mesh_chunk`], each neighbour's solid rows built over its facing slice of bricks alone
+/// (`face_only`, the brick layer against `chunk`: the last along the axis toward minus, the
+/// first toward plus) or over the whole neighbour.
+fn mesh_chunk_rows(
+    chunk: &ClipChunk,
+    beside: impl Fn(usize, usize) -> Option<Arc<ClipChunk>>,
+    opaque: impl Fn(MaterialId) -> bool,
+    out: &mut Vec<[u32; 2]>,
+    face_only: bool,
+) {
     if let ClipChunk::Uniform(m) = chunk
         && !opaque(*m)
     {
@@ -77,7 +104,8 @@ pub(crate) fn mesh_chunk(
     for axis in 0..3 {
         let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
         for dir in 0..2 {
-            let nb = beside(axis, dir).map(|c| solid_rows(&c, &opaque));
+            let face = face_only.then_some((axis, if dir == 0 { 7 } else { 0 }));
+            let nb = beside(axis, dir).map(|c| solid_rows_of(&c, &opaque, face));
             for f in faces.iter_mut() {
                 *f = [0; N];
             }
@@ -191,5 +219,61 @@ mod tests {
         out.clear();
         mesh_chunk(&rock, |_, _| Some(Arc::clone(&rock)), |m| m != 0, &mut out);
         assert!(out.is_empty());
+    }
+
+    /// A seeded `Cells` clip chunk: per brick uniform air, uniform stone or mixed cells of
+    /// air, three opaque materials and a translucent one (4), from a 64-bit LCG.
+    fn seeded_cells(seed: u64) -> Arc<ClipChunk> {
+        let mut x = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        let mut next = move || {
+            x = x
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (x >> 33) as u32
+        };
+        let mut ch = svet_world::layout::Chunk::uniform(0);
+        for slot in 0..512 {
+            let brick = match next() % 4 {
+                0 => Brick::Uniform(0),
+                1 => Brick::Uniform(1 + (next() % 3) as MaterialId),
+                _ => Brick::from_fn(|_| (next() % 5) as MaterialId),
+            };
+            ch.set_brick(slot, brick);
+        }
+        Arc::new(ClipChunk::Cells(Box::new(ch)))
+    }
+
+    /// The facing slice reads what the whole neighbour's rows read: a uniform stone chunk and a
+    /// seeded `Cells` chunk, each between six seeded `Cells` neighbours (and with some sides
+    /// absent, and uniform), mesh to the same quads, in the same order, either way.
+    #[test]
+    fn a_neighbours_facing_slice_meshes_as_its_whole_rows() {
+        let opaque = |m: MaterialId| m != 0 && m != 4;
+        let centres = [Arc::new(ClipChunk::Uniform(2)), seeded_cells(99)];
+        let sides: Vec<Arc<ClipChunk>> = (0..6).map(|i| seeded_cells(7 + i)).collect();
+        let rock = Arc::new(ClipChunk::Uniform(1));
+        let arms: [&dyn Fn(usize, usize) -> Option<Arc<ClipChunk>>; 3] = [
+            &|a, d| Some(Arc::clone(&sides[2 * a + d])),
+            &|a, d| (a != 1).then(|| Arc::clone(&sides[2 * a + d])),
+            &|a, d| {
+                Some(if d == 0 {
+                    Arc::clone(&rock)
+                } else {
+                    Arc::clone(&sides[2 * a + d])
+                })
+            },
+        ];
+        let mut total = 0;
+        for (c, centre) in centres.iter().enumerate() {
+            for (k, beside) in arms.iter().enumerate() {
+                let (mut whole, mut slice) = (Vec::new(), Vec::new());
+                mesh_chunk_rows(centre, beside, opaque, &mut whole, false);
+                mesh_chunk_rows(centre, beside, opaque, &mut slice, true);
+                assert!(!whole.is_empty(), "centre {c}, arm {k}: no quad");
+                assert_eq!(slice, whole, "centre {c}, arm {k}");
+                total += whole.len();
+            }
+        }
+        assert!(total > 6 * 6, "{total} quads");
     }
 }
