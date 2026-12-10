@@ -495,6 +495,18 @@ form (the frames pass, the scenes for its readings) in the archive.
 
 ## Performance and the frame
 
+### The far field's meshing off the render thread (Plan 0033 Phase 9 stutter work, 2026-12-10)
+
+The far field's syncs are now time-budgeted (Plan 0033, 163d9c28 to 044c53e3): the worst frame at 30 m/s over
+the forest fell from about 340 ms to under 70 ms on the RTX 3080 Laptop at 2560 x 1440. However, the median
+while flying rose from about 21 ms to about 28 ms at High and Floor, because the budgeted work runs on every
+frame while the backlog lasts. Next costs, from the profiler (the plan's log, rounds c to e):
+- `remesh_uniform` drains, sorts and refills the whole waiting set on each sync;
+- `upload_queue` sorts the whole pending set by distance;
+- `far mesh beside` runs about 95 times a frame.
+**The fix:** an ordered queue kept across syncs, then the clip meshing on the stream workers. **When:** with the
+prefiltering plan or before the showcase videos' fast-flight shot.
+
 ### A LOD chunk is a full generation, mipped: the LOD shell from the coarse path (2026-12-02)
 
 From [the loading review](reviews/2026-12-02-loading-and-black-trunks.md), Finding 3. Each LOD
