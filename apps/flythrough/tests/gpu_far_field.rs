@@ -1611,10 +1611,10 @@ fn the_first_switch_follows_the_live_r_full() {
 
 /// Plan 0033 Phase 4 bar 4 (brief 4b): on the 1-in-4 slope `z < x / 4` under a sun 45 degrees
 /// up, every level-1 hit off the box lies within one level-1 cell (2 voxels) of the plane, and
-/// the gradient clip normal's mean angle to the plane's normal (14.04 degrees from +z) is below
-/// the face normal's (the reading hook `far_face`).
+/// the clip normal's mean angle to the plane's normal (14.04 degrees from +z) is under 20
+/// degrees (13.10 read on lavapipe at the close review).
 #[test]
-fn clip_normals_gradient_beats_face_on_a_slope() {
+fn the_clip_normal_follows_a_slope() {
     let world = slope_world();
     let Some(mut rig) = far_rig(&world, true, 1) else {
         return;
@@ -1624,37 +1624,25 @@ fn clip_normals_gradient_beats_face_on_a_slope() {
         let l = 17f32.sqrt();
         [-1.0 / l, 0.0, 4.0 / l]
     };
-    let mut mean = [0.0f64; 2];
-    for (m, face) in mean.iter_mut().zip([false, true]) {
-        rig.frame
-            .light_mut()
-            .set_light_hooks(svet_render::settings::LightHooks {
-                far_face: face,
-                ..Default::default()
-            });
-        let hits = rig.hits();
-        let (mut sum, mut n) = (0.0f64, 0usize);
-        for (i, h) in hits.iter().enumerate() {
-            let [x, y, z, _] = h.p;
-            let on_box = (598.0..652.0).contains(&x) && y.abs() < 42.0;
-            if !h.found || h.level != 1 || on_box {
-                continue;
-            }
-            let off = (4.0 * z - x).abs() / 17f32.sqrt();
-            assert!(off <= 2.0 + 1e-3, "pixel {i}: {off} voxels off the plane");
-            let c = (0..3)
-                .map(|k| h.n[k] * normal[k])
-                .sum::<f32>()
-                .clamp(-1.0, 1.0);
-            sum += f64::from(c.acos().to_degrees());
-            n += 1;
+    let hits = rig.hits();
+    let (mut sum, mut n) = (0.0f64, 0usize);
+    for (i, h) in hits.iter().enumerate() {
+        let [x, y, z, _] = h.p;
+        let on_box = (598.0..652.0).contains(&x) && y.abs() < 42.0;
+        if !h.found || h.level != 1 || on_box {
+            continue;
         }
-        assert!(n > 1000, "{n} level-1 hits");
-        *m = sum / n as f64;
+        let off = (4.0 * z - x).abs() / 17f32.sqrt();
+        assert!(off <= 2.0 + 1e-3, "pixel {i}: {off} voxels off the plane");
+        let c = (0..3)
+            .map(|k| h.n[k] * normal[k])
+            .sum::<f32>()
+            .clamp(-1.0, 1.0);
+        sum += f64::from(c.acos().to_degrees());
+        n += 1;
     }
-    println!(
-        "mean angle to the slope's normal: gradient {:.2}, face {:.2} degrees",
-        mean[0], mean[1]
-    );
-    assert!(mean[0] < mean[1], "{mean:?}");
+    assert!(n > 1000, "{n} level-1 hits");
+    let mean = sum / n as f64;
+    println!("mean angle to the slope's normal: {mean:.2} degrees");
+    assert!(mean < 20.0, "{mean:.2} degrees");
 }

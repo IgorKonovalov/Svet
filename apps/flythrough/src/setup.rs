@@ -886,7 +886,7 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
         trees.name(),
         args.outdoor.tree_form().name(),
         args.outdoor.woods().name(),
-        args.outdoor.leaf_fill(),
+        crate::trees::LEAF_FILL,
         if args.outdoor.vines() { "on" } else { "off" },
         args.outdoor.spawn.name(),
         spawn.0,
@@ -904,7 +904,7 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
     } else {
         let forest = match args.outdoor.tree_form() {
             crate::trees::TreeForm::Classic => {
-                crate::trees::ForestSource::new(hills, trees, args.outdoor.leaf_fill())
+                crate::trees::ForestSource::new(hills, trees, crate::trees::LEAF_FILL)
             }
             crate::trees::TreeForm::Grown => crate::trees::ForestSource::woods(
                 hills,
@@ -978,7 +978,7 @@ fn stream_over<S: svet_world::WorldSource + Send + Sync + 'static>(
 /// (`run::far::clip_residency`).
 fn far_config(args: &Args, mut cfg: StreamConfig) -> StreamConfig {
     if args.far_draw {
-        cfg.residency.clip = Some(crate::run::far::clip_residency(args.profile, args.far_rule));
+        cfg.residency.clip = Some(crate::run::far::clip_residency(args.profile));
     }
     cfg
 }

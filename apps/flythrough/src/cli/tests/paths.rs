@@ -3,8 +3,8 @@
 use crate::cli::parse_args_from;
 use crate::test_support::argv;
 
-/// `--path outdoor` needs the outdoor source with the `outside` spawn, the sparse trees and
-/// the default leaf fill (the voxels the path is laid around); `--sun` and `--time` are free.
+/// `--path outdoor` needs the outdoor source with the `outside` spawn and the sparse trees
+/// (the voxels the path is laid around); `--sun` and `--time` are free.
 /// Every refusal names the flags it needs; another scene's path stays refused outdoors.
 #[test]
 fn the_outdoor_path_needs_its_scene_and_leaves_the_sun_free() {
@@ -30,14 +30,6 @@ fn the_outdoor_path_needs_its_scene_and_leaves_the_sun_free() {
         &[
             "--source", "outdoor", "--spawn", "forest", "--path", "outdoor",
         ],
-        &[
-            "--source",
-            "outdoor",
-            "--leaf-fill",
-            "128",
-            "--path",
-            "outdoor",
-        ],
     ] {
         assert_eq!(
             parse_args_from(argv(refused)).err().as_deref(),
@@ -53,8 +45,7 @@ fn the_outdoor_path_needs_its_scene_and_leaves_the_sun_free() {
     );
 }
 
-/// `--path castle-sun` needs the castle on the hills with the default sparse trees and leaf
-/// fill (the bank around the cleared box keeps them); `--time` is free. The hall's castle path
+/// `--path castle-sun` needs the castle on the hills with the default sparse trees (the bank around the cleared box keeps them); `--time` is free. The hall's castle path
 /// stays refused on the hills, and the hills' castle path in the hall.
 #[test]
 fn the_castle_sun_path_needs_the_hills_castle_and_leaves_the_time_free() {
@@ -92,15 +83,6 @@ fn the_castle_sun_path_needs_the_hills_castle_and_leaves_the_time_free() {
             "--castle",
             "--trees",
             "forest",
-            "--path",
-            "castle-sun",
-        ],
-        &[
-            "--source",
-            "outdoor",
-            "--castle",
-            "--leaf-fill",
-            "128",
             "--path",
             "castle-sun",
         ],

@@ -14,7 +14,7 @@ use crate::path::{PATH_SEED, PathMode, Scene};
 use crate::setup::CrispRows;
 use crate::showcase::SHOTS;
 use crate::streaming::{SYNC_BUDGET_MIB, SYNC_MS};
-use crate::trees::{LEAF_FILL, TreeDensity};
+use crate::trees::TreeDensity;
 use crate::{LogicChoice, LookPreset, RESIDENCY};
 use svet_app::Pacing;
 use svet_render::settings::{LookSettings, ViewMode};
@@ -95,7 +95,6 @@ impl Args {
             mirror_budget: None,
             residency: RESIDENCY,
             far_draw: false,
-            far_rule: svet_world::lod::MipRule::Half,
             settle_far: false,
             #[cfg(feature = "far-read")]
             far_read: None,
@@ -389,18 +388,17 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
     let scene = if args.castle && args.mode.is_outdoor() {
         // The fortress clears its box, but the hills' trees stand on the bank around it.
         let o = &args.outdoor;
-        (o.trees == TreeDensity::Sparse && o.leaf_fill() == LEAF_FILL).then_some(Scene::CastleSun)
+        (o.trees == TreeDensity::Sparse).then_some(Scene::CastleSun)
     } else if args.castle {
         // The castle's path is laid in the cave's hall.
         Some(Scene::Castle)
     } else if args.mode.is_showcase() {
         Some(Scene::Showcase)
     } else if args.mode.is_outdoor() {
-        // The spawn, the trees and their leaf fill place voxels the path is laid around;
+        // The spawn and the trees place voxels the path is laid around;
         // `--sun` and `--time` move none and stay free.
         let o = &args.outdoor;
-        (o.spawn == Spawn::Outside && o.trees == TreeDensity::Sparse && o.leaf_fill() == LEAF_FILL)
-            .then_some(Scene::Outdoor)
+        (o.spawn == Spawn::Outside && o.trees == TreeDensity::Sparse).then_some(Scene::Outdoor)
     } else if args.mode.is_ruins() {
         Some(Scene::Ruins)
     } else if args.mode.is_level()

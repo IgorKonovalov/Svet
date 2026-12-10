@@ -965,10 +965,7 @@ impl Run {
             gfx.apply(|s| crate::run::set_upscaler(s, kind, s.scale));
         }
         gfx.apply(|s| s.lighting = self.modes.lighting);
-        // The menu's `far field normals` switch: the face's clip normal by the reading hook.
-        let mut hooks = self.modes.diag.hooks;
-        hooks.far_face |= self.modes.far.is_some_and(|f| f.face);
-        gfx.frame.light_mut().set_light_hooks(hooks);
+        gfx.frame.light_mut().set_light_hooks(self.modes.diag.hooks);
         gfx.frame.set_dt(step);
         // The testbed's clock moves by the loop's step; the engine holds none.
         self.modes.clock.advance(step);

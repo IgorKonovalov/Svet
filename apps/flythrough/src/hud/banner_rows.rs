@@ -48,19 +48,14 @@ impl FarMode {
     }
 }
 
-/// The far field as the banner names it: `far field on, 3 levels to 1024 m, normals
-/// gradient, rule level`, `far field levels, ...`, `far field off`, and under the field look
-/// `far field off (field look)`.
+/// The far field as the banner names it: `far field on, 3 levels to 1024 m`, `far field
+/// levels, ...`, `far field off`, and under the field look `far field off (field look)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FarRow {
     pub mode: FarMode,
     /// Clip levels streamed, and the far limit in metres.
     pub levels: u8,
     pub limit_m: u32,
-    /// The clip normal is the face's (the reading hook `far_face`), not the gradient's.
-    pub face: bool,
-    /// `--far-rule`: `level` (`MipRule::Half`) or `volume` (`MipRule::HalfVolume`).
-    pub rule: &'static str,
 }
 
 impl FarRow {
@@ -78,14 +73,7 @@ impl FarRow {
         }
         let _ = write!(out, "far field {}", self.mode.name());
         if self.mode != FarMode::Off {
-            let _ = write!(
-                out,
-                ", {} levels to {} m, normals {}, rule {}",
-                self.levels,
-                self.limit_m,
-                if self.face { "face" } else { "gradient" },
-                self.rule
-            );
+            let _ = write!(out, ", {} levels to {} m", self.levels, self.limit_m);
         }
     }
 }

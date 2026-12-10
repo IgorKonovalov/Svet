@@ -6,7 +6,7 @@ use super::flags::Parsing;
 use super::table::{Flag, Section};
 use crate::daylight::{Clock, parse_sun, parse_time};
 use crate::outdoor::Spawn;
-use crate::trees::{LEAF_FILL, TreeDensity, TreeForm, Woods};
+use crate::trees::{TreeDensity, TreeForm, Woods};
 
 /// The outdoor testbed's flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -31,8 +31,6 @@ pub struct OutdoorArgs {
     /// `--vines on|off`: the hills and the forest stream through the vines' decoration pass
     /// (`outdoor::vines::vined`); off by default.
     pub(crate) vines: bool,
-    /// `--leaf-fill N`: a canopy voxel is kept under this of 256; unset, [`LEAF_FILL`].
-    pub(crate) leaf_fill: Option<u32>,
     /// `--tree-form classic|grown`: the trees' prefabs.
     pub(crate) tree_form: TreeForm,
     /// `--woods first|sizes|biomes`: the grown form's layers.
@@ -131,11 +129,6 @@ pub struct OutdoorArgs {
 }
 
 impl OutdoorArgs {
-    /// `--leaf-fill`, else [`LEAF_FILL`].
-    pub fn leaf_fill(&self) -> u32 {
-        self.leaf_fill.unwrap_or(LEAF_FILL)
-    }
-
     pub fn trees(&self) -> TreeDensity {
         self.trees
     }
@@ -497,8 +490,7 @@ fn vines_flag() -> Flag<Parsing> {
     )
 }
 
-/// `--trees`, `--vines`, `--tree-form`, `--woods` and `--leaf-fill`: the trees on the outdoor
-/// hills.
+/// `--trees`, `--vines`, `--tree-form` and `--woods`: the trees on the outdoor hills.
 fn tree_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::value(
@@ -538,16 +530,6 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
             |p: &mut Parsing, v| {
                 let names = Woods::ALL.map(|w| (w.name(), w));
                 p.args.outdoor.woods = v.word(&names, "first, sizes or biomes")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--leaf-fill"],
-            "N",
-            "the canopy voxels kept, of 256, 1 to 256 [64]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.leaf_fill =
-                    Some(v.parse_if(|n: &u32| (1..=256).contains(n), "1 to 256")?);
                 Ok(())
             },
         ),

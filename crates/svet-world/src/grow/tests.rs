@@ -440,7 +440,7 @@ fn tiled_levels_are_the_cube_ones() {
         let rules: &[MipRule] = if i == 3 {
             &[MipRule::Half]
         } else {
-            &[MipRule::AnySolid, MipRule::Half, MipRule::HalfVolume]
+            &[MipRule::AnySolid, MipRule::Half]
         };
         for &rule in rules {
             for shift in [[0, 0, 0], [3, -5, 1]] {
