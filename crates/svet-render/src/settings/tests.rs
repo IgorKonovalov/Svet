@@ -241,6 +241,14 @@ fn every_profile_holds_the_calm_picks() {
     }
 }
 
+/// Plan 0033's close review, Finding 2 (answer 12, Phase 8): every profile draws the far field.
+#[test]
+fn every_profile_draws_the_far_field() {
+    for p in Profile::ALL {
+        assert!(RenderSettings::profile(p).build.far_draw, "{}", p.name());
+    }
+}
+
 /// Plan 0033 brief 7b's far sun step: every profile holds it at the key's, and it is a live row
 /// that steps through its names.
 #[test]

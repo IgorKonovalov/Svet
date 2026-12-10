@@ -51,6 +51,15 @@ pub fn parse_args_from(argv: impl IntoIterator<Item = String>) -> Result<Args, S
 }
 
 impl Args {
+    /// Whether the run's world source has the far field's coarse path (ADR-0028): the outdoor
+    /// hills and the ruins, not wrapped by a stamped castle or `--vox` scene (those answer
+    /// `ClipFill::Unsupported`).
+    pub(crate) fn coarse_path(&self) -> bool {
+        matches!(self.mode, RunMode::Outdoor | RunMode::Ruins)
+            && !self.castle
+            && (self.vox.is_none() || self.vox_op)
+    }
+
     /// Every flag's default.
     pub(super) fn defaults() -> Self {
         let lighting = crate::default_lighting();
@@ -280,6 +289,12 @@ fn settle_shot(args: &mut Args, mode: RunMode, name: &str) -> Result<(), String>
 fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     args.mode = run_mode(given)?;
     let mode = args.mode;
+    args.far_draw = given.far_field.unwrap_or_else(|| {
+        svet_render::RenderSettings::profile(args.profile)
+            .build
+            .far_draw
+            && args.coarse_path()
+    });
     if let Some(name) = &given.shot {
         settle_shot(args, mode, name)?;
     }

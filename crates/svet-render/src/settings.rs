@@ -328,6 +328,7 @@ impl RenderSettings {
     /// | `lighting.lamp_bounce` | on | off | on | on | on |
     /// | `lighting.light_history_far` | on | on | on | on | on |
     /// | `build.residency` | 16, 24, 1 | 12, 18, 1 | 16, 24, 1 | 16, 24, 1 | 16, 24, 1 |
+    /// | `build.far_draw` | on | on | on | on | on |
     /// | `lod.r_full` | 16 | 12 | 16 | 16 | 16 |
     /// | `build.mirror_budget_bytes` | 3 GiB | 3 GiB x (12 / 16)^3 | 3 GiB | 3 GiB | 3 GiB |
     /// | `bake.budget` | 1.5 ms a frame | 0.75 ms a frame | 1.5 ms a frame | 1.5 ms a frame | 1.5 ms a frame |
@@ -378,6 +379,10 @@ impl RenderSettings {
             build: BuildSettings {
                 mirror_budget_bytes: FLOOR_MIRROR_BYTES,
                 sync_budget_bytes: 2 << 20,
+                // The far field in every profile (ADR-0095); the caller sizes its levels
+                // (two at Portable in the fly-through) and draws it where its source has a
+                // coarse path.
+                far_draw: true,
                 ..BuildSettings::default()
             },
             output_hint: Some([1920, 1080]),

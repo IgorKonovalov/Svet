@@ -280,11 +280,13 @@ pub(super) fn profile_in(argv: &[String]) -> Result<Option<Profile>, String> {
 
 /// The `Rebuild`-class fields the fly-through sets itself whatever the profile
 /// ([`super::Args::render_settings`]: `build.record_chunks` sized to the residency,
-/// `build.sync_budget_time` from `--sync-ms`, `output_hint` applied by the profile's cycle), so a
-/// profile that differs in them waits for no restart.
-pub(crate) const FLYTHROUGH_REBUILD_FIELDS: [&str; 3] = [
+/// `build.sync_budget_time` from `--sync-ms`, `build.far_draw` by the source's coarse path,
+/// `output_hint` applied by the profile's cycle), so a profile that differs in them waits for
+/// no restart.
+pub(crate) const FLYTHROUGH_REBUILD_FIELDS: [&str; 4] = [
     "build.record_chunks",
     "build.sync_budget_time",
+    "build.far_draw",
     "output_hint",
 ];
 
@@ -366,8 +368,12 @@ impl Args {
         // The bake thread's mode unset is the session's (a window's or a headless run's), not
         // an edit.
         base.headless = self.headless;
-        // The source's start exposure (the cave's ceiling and bound) is not an edit.
+        // The source's start exposure (the cave's ceiling and bound) is not an edit, nor the
+        // far field the profile draws where the source has a coarse path.
         base.mode = self.mode;
+        (base.castle, base.vox_op) = (self.castle, self.vox_op);
+        base.vox.clone_from(&self.vox);
+        base.far_draw = RenderSettings::profile(self.profile).build.far_draw && base.coarse_path();
         // The hint is the profile's only under an explicit `--profile`; not an edit.
         base.output_hint = self.output_hint;
         base.render_settings().changed_fields(now)
@@ -526,6 +532,8 @@ mod tests {
         s.bake_thread = true;
         s.build.sync_budget_time = Some(std::time::Duration::from_millis(6));
         s.build.record_chunks = Some(crate::stream_record_chunks(s.build.residency));
+        // The cave has no coarse path: no far field whatever the profile.
+        s.build.far_draw = false;
         if !hint {
             s.output_hint = None;
         }
@@ -612,6 +620,9 @@ mod tests {
                     .iter()
                     .find(|(n, _)| *n == name)
                 {
+                    // The fly-through draws the far field where its source has a coarse path;
+                    // the cave has none.
+                    Some(_) if name == "build.far_draw" => assert_eq!(value, Some("false")),
                     Some((_, picks)) => assert_eq!(value, Some(picks[i]), "{} {line}", p.name()),
                     // The fly-through sizes its records to the profile's residency.
                     None if name == "build.record_chunks" => {}

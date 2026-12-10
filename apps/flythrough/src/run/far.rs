@@ -26,13 +26,14 @@ pub(crate) fn far_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--far-field"],
             "on|off",
-            "the far field, clip levels streamed around the eye and rasterised (outdoor, ruins) [off]",
+            "the far field, clip levels streamed around the eye and rasterised (outdoor, ruins) \
+                 [the profile's (on) where the source has a coarse path, else off]",
             |p: &mut Parsing, v| {
-                p.args.far_draw = match v.text {
+                p.given.far_field = Some(match v.text {
                     "on" => true,
                     "off" => false,
                     _ => return Err(v.takes("on|off")),
-                };
+                });
                 Ok(())
             },
         ),

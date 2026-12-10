@@ -1148,3 +1148,25 @@ fn the_trees_and_the_fixed_sun_parse_and_show() {
     let d = crate::daylight::fixed_direction([10.0, 180.0]);
     assert!(d[0].abs() < 1e-6 && d[1] < 0.0 && (d[2] - 10f32.to_radians().sin()).abs() < 1e-6);
 }
+
+/// Plan 0033's close review, Finding 2: the far field follows the profile (on in every one) on
+/// the sources with a coarse path, the outdoor hills and the ruins, at every profile; the cave,
+/// the castle and a `--vox` scene on the hills (sources that answer `Unsupported`) stay off;
+/// `--far-field` overrides either way.
+#[test]
+fn the_far_field_follows_the_profile_where_the_source_has_a_coarse_path() {
+    let far = |a: &[&str]| parse_args_from(argv(a)).expect("parses").far_draw;
+    for p in ["floor", "portable", "performance", "high", "rich"] {
+        assert!(far(&["--source", "outdoor", "--profile", p]), "outdoor {p}");
+        assert!(far(&["--source", "ruins", "--profile", p]), "ruins {p}");
+        assert!(!far(&["--source", "cave", "--profile", p]), "cave {p}");
+    }
+    assert!(far(&["--source", "outdoor"]));
+    assert!(!far(&["--source", "cave"]));
+    assert!(!far(&[]));
+    assert!(!far(&["--castle", "--source", "outdoor"]));
+    let chapel = format!("{}/chapel/chapel.vox", crate::structures::LIBRARY);
+    assert!(!far(&["--vox", &chapel, "--source", "outdoor"]));
+    assert!(!far(&["--source", "outdoor", "--far-field", "off"]));
+    assert!(far(&["--source", "cave", "--far-field", "on"]));
+}

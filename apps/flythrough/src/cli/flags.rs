@@ -43,6 +43,8 @@ pub(crate) struct Given {
     pub(crate) path_mode: bool,
     pub(crate) face_mix: Option<f32>,
     pub(crate) far_normal: Option<[f32; 2]>,
+    /// `--far-field on|off`; without it the profile's, on a source with a coarse path.
+    pub(crate) far_field: Option<bool>,
 }
 
 /// The refusal of a flag that chose the per-face table, the reference or a cut: the binary has
