@@ -80,7 +80,10 @@ fn a_baked_face_ignores_the_sky() {
 /// chunks apart, and with no clip levels: the stores are byte-equal, and so are the bakes'
 /// chunk, face and sample counts (a clip chunk takes no job) and the notes the bake half's
 /// `Shadow` takes from the mirror (no clip chunk enters it).
+///
+/// About 56 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
     use support::SyncNow;
     use svet_render::test_support::FrameOnce;

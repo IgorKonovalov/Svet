@@ -211,18 +211,21 @@ fn assert_far_goldens(r_full: i32, r_clip: i32, frames: u32, shaded: &str, level
 
 /// Plan 0033 Phase 4 bar 5: `far_field.png` and `far_levels.png` at `r_full` 4 and `r_clip` 6
 /// (levels from 96, 448 and 896 voxels, the far limit 2048), 32 frames each. About 26 s on
-/// lavapipe: [`the_hills_far_field_hits_every_level`] is its gated arm.
+/// lavapipe; `three_levels_switch_by_distance` is the gated test of every level's hit.
 #[test]
 #[ignore = "soak"]
 fn far_field_goldens() {
     assert_far_goldens(4, 6, 32, "far_field.png", Some("far_levels.png"));
 }
 
-/// The gated arm of [`far_field_goldens`]: the hills at `r_full` 4 and `r_clip` 4 (levels from
+/// The smaller arm of [`far_field_goldens`]: the hills at `r_full` 4 and `r_clip` 4 (levels from
 /// 96, 192 and 384 voxels, the far limit 1024), the near store within 2 chunks (past level 1's
-/// start), one frame with no bake and no sun term (the goldens' cost): every level is hit, none
-/// past the far limit.
+/// start), one frame with no bake and no sun term: hits by level 0 to 3 are exactly 17 899,
+/// 8 960, 6 128 and 3 560 (Plan 0033 Phase 10's reading), none past the far limit. About 10 s on
+/// lavapipe, the frame's creation its floor; `three_levels_switch_by_distance` is the gated test
+/// of every level's hit.
 #[test]
+#[ignore = "soak"]
 fn the_hills_far_field_hits_every_level() {
     let Some(hills) = Hills::new(4, 4, 2) else {
         return;
@@ -231,7 +234,7 @@ fn the_hills_far_field_hits_every_level() {
     hills.render(&mut frame, 1);
     let (by, far) = hills.levels(&frame);
     println!("hits by level {by:?}, the farthest at t {far}");
-    assert!(by.iter().all(|&n| n > 0), "every level hit: {by:?}");
+    assert_eq!(by, [17_899, 8_960, 6_128, 3_560], "hits by level");
     assert!(
         far <= hills.switch[3],
         "a hit at t {far} past the far limit"
