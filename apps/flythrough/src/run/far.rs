@@ -122,30 +122,6 @@ pub(crate) fn switch_t(r_full: i32, r_clip: i32, levels: u8) -> [f32; 4] {
     out
 }
 
-/// The footprint switch (`LookSettings::far_footprint`) over `switch` ([`switch_t`]) for a frame
-/// of focal length `focal_px` in internal pixels: level `k` starts at
-/// `min(switch[k - 1], floor(2^(k - 1) f / P))` voxels, so every level but the last ends where
-/// its cell (`2^k` voxels) still spans `P` pixels or more; the far limit (`switch[3]`) stays.
-/// With it, the last level's first voxel distance under `P` pixels, `floor(2^levels f / P)`.
-/// Off: `switch` as it is and `None`.
-pub(crate) fn footprint_switch(
-    switch: [f32; 4],
-    levels: u8,
-    focal_px: f32,
-    footprint: svet_render::settings::FarFootprint,
-) -> ([f32; 4], Option<f32>) {
-    let Some(p) = footprint.px() else {
-        return (switch, None);
-    };
-    let span = |k: u8| (f64::from(1u32 << k) * f64::from(focal_px) / f64::from(p)).floor() as f32;
-    let mut out = switch;
-    for k in 1..=levels.min(CLIP_LEVELS) {
-        let i = usize::from(k) - 1;
-        out[i] = out[i].min(span(k - 1));
-    }
-    (out, Some(span(levels)))
-}
-
 /// Mirror bytes the far field adds to the run's reservation for its records and their slots
 /// (the census reads 0.135 to 0.184 GB for three levels); its quad pool is reserved apart
 /// ([`CLIP_QUADS`]).
@@ -191,22 +167,16 @@ impl Run {
         (r.r_full, r.clip.map_or(R_CLIP, |c| c.r_clip))
     }
 
-    /// The switch the frame takes now: [`switch_t`] at the live radii under the footprint
-    /// switch of the menu's `far footprint` entry, at the camera's field of view over an
-    /// internal frame `height` pixels tall.
-    pub(crate) fn live_switch(&self, height: u32) -> [f32; 4] {
-        let levels = far_levels(self.args.profile);
-        let focal = svet_render::bake::Bands::focal_px(height, self.fly.camera.vfov);
+    /// The switch the frame takes now: [`switch_t`] at the live radii.
+    pub(crate) fn live_switch(&self) -> [f32; 4] {
         let (r_full, r_clip) = self.live_radii();
-        let switch = switch_t(r_full, r_clip, levels);
-        footprint_switch(switch, levels, focal, self.modes.look.far_footprint).0
+        switch_t(r_full, r_clip, far_levels(self.args.profile))
     }
 
     /// The switch at the live radii handed to the mirror before each sync (the order of its
     /// clip uploads), and to the frame when the menu's `far field` entry changed it
-    /// (`Run::far_applied`) or the switch moved (`Run::far_switch`: the radii, the footprint
-    /// entry, or the internal frame's height): the draw list, the dissolve and the near
-    /// march's limit follow.
+    /// (`Run::far_applied`) or the switch moved (`Run::far_switch`: the radii): the draw list,
+    /// the dissolve and the near march's limit follow.
     pub(crate) fn far_live_step(&mut self) {
         let Some(row) = self.modes.far.as_ref() else {
             return;
@@ -216,10 +186,7 @@ impl Run {
         if !self.far_placed {
             return;
         }
-        let Some(height) = self.gfx.as_ref().map(|g| g.frame.internal_size()[1]) else {
-            return;
-        };
-        let switch = self.live_switch(height);
+        let switch = self.live_switch();
         let levels = far_levels(self.args.profile);
         let Some(gfx) = self.gfx.as_mut() else {
             return;
@@ -244,7 +211,7 @@ impl Run {
     /// chunks the stream generates around the eye; the frame's switch with them.
     pub(crate) fn set_far(&mut self, gfx: &mut Gfx) {
         let levels = far_levels(self.args.profile);
-        let switch = self.live_switch(gfx.frame.internal_size()[1]);
+        let switch = self.live_switch();
         gfx.mirror.set_far(levels, switch);
     }
 
@@ -253,7 +220,7 @@ impl Run {
     pub(crate) fn place_far(&mut self, gfx: &mut Gfx) {
         self.far_placed = true;
         self.far_applied = true;
-        let switch = self.live_switch(gfx.frame.internal_size()[1]);
+        let switch = self.live_switch();
         self.far_switch = switch;
         gfx.frame.set_far_field(true, switch);
         // The sun term (ADR-0112) run to empty under the clock's sun, so the first frame reads
@@ -294,8 +261,7 @@ mod tests {
     use crate::hud::HudRow;
     use crate::hud::menu::{Activated, EntryKind, entries};
     use crate::test_support::{argv, bare_run, carved_rock};
-    use svet_render::bake::Bands;
-    use svet_render::settings::{FarFootprint, FarSunStep};
+    use svet_render::settings::FarSunStep;
 
     /// Activates the menu's toggle `label` on `run`, its needs met.
     fn enter(run: &mut Run, label: &str) {
@@ -333,66 +299,17 @@ mod tests {
         assert_eq!(on.clip_quads, 3 * CLIP_QUADS);
     }
 
-    /// Plan 0033 brief 7b, bar 1: at `r_full` 16 over three levels, the levels' starts and the
-    /// far limit in voxels under each footprint switch, `f` the focal length of 1080 and 720
-    /// internal lines at a vertical field of 1 radian (the bar's figures; the fly-through's
-    /// camera is 70 degrees, and the run passes its own). Off is `switch_t` bit for bit at any
-    /// frame. Every level but the last ends where its cell (`2^k` voxels) spans `P` pixels or
-    /// more, and the last level's first voxel under `P` pixels comes back.
+    /// The menu's `far sun step` entry (Look page) steps its value with no restart, and the
+    /// look row names it while the far field is placed and off its default always; no
+    /// `far footprint` entry or word is left (Plan 0033 Phase 10, answer 17). The run's switch
+    /// is [`switch_t`] at the live radii.
     #[test]
-    fn the_footprint_switch_holds_a_cell_over_its_pixels() {
-        let base = switch_t(16, R_CLIP, 3);
-        assert_eq!(base, [864.0, 2496.0, 4992.0, 10240.0]);
-        let [f1080, f720] = [1080, 720].map(|h| Bands::focal_px(h, 1.0));
-        for f in [f1080, f720, 1.0, 1e6] {
-            let (s, under) = footprint_switch(base, 3, f, FarFootprint::Off);
-            assert_eq!(s.map(f32::to_bits), base.map(f32::to_bits));
-            assert_eq!(under, None);
-        }
-        for (p, f, starts, under) in [
-            (FarFootprint::Px1, f1080, [864.0, 1976.0, 3953.0], 7907.0),
-            (FarFootprint::Px1, f720, [658.0, 1317.0, 2635.0], 5271.0),
-            (FarFootprint::Px2, f1080, [494.0, 988.0, 1976.0], 3953.0),
-            (FarFootprint::Px2, f720, [329.0, 658.0, 1317.0], 2635.0),
-        ] {
-            let (s, last) = footprint_switch(base, 3, f, p);
-            assert_eq!(s, [starts[0], starts[1], starts[2], 10240.0], "{p:?} {f}");
-            assert_eq!(last, Some(under), "{p:?} {f}");
-            let px = p.px().unwrap() as f32;
-            for (k, end) in s.iter().enumerate().take(3).skip(1) {
-                let cell = (1u32 << k) as f32;
-                assert!(
-                    cell * f / end >= px,
-                    "{p:?} {f}: level {k} ends under {px} px"
-                );
-            }
-            assert!(
-                8.0 * f / under >= px && 8.0 * f / (under + 1.0) < px,
-                "{p:?} {f}"
-            );
-        }
-    }
-
-    /// The menu's `far footprint` and `far sun step` entries (Look page) step their values
-    /// with no restart, and the look row names the one in force: the footprint while the far
-    /// field is placed (`far footprint off`, `1 px`, `2 px`), the sun step then too and off its
-    /// default always. Without a far field the footprint entry is refused. The run's switch
-    /// follows the footprint: its starts move, the far limit stays.
-    #[test]
-    fn the_far_arms_step_and_show_their_modes() {
+    fn the_far_sun_step_steps_and_shows_its_mode() {
         let look = |run: &Run| run.modes.row(HudRow::Look);
 
         let mut run = bare_run(carved_rock());
-        assert!(!look(&run).contains("far footprint"), "{}", look(&run));
+        assert!(entries().all(|e| e.label != "far footprint"));
         assert!(!look(&run).contains("far sun step"), "{}", look(&run));
-        let footprint = entries().find(|e| e.label == "far footprint").unwrap();
-        let EntryKind::Toggle(t) = footprint.kind else {
-            panic!("a toggle")
-        };
-        assert_eq!(
-            t.needs.unwrap().check(&run.modes, &run.run_view()),
-            Err("needs --far-field")
-        );
         enter(&mut run, "far sun step");
         assert_eq!(run.modes.look.far_sun_step, FarSunStep::Disc);
         assert!(look(&run).contains(", far sun step disc"), "{}", look(&run));
@@ -406,21 +323,11 @@ mod tests {
             R_CLIP,
             far_levels(run.args.profile),
         );
-        assert!(look(&run).contains("far field on, 3 levels to 1024 m, normals gradient, rule level, far footprint off, far sun step key"));
-        assert_eq!(run.live_switch(720), base);
-        for (want, words) in [
-            (FarFootprint::Px1, "far footprint 1 px"),
-            (FarFootprint::Px2, "far footprint 2 px"),
-            (FarFootprint::Off, "far footprint off"),
-        ] {
-            enter(&mut run, "far footprint");
-            assert_eq!(run.modes.look.far_footprint, want);
-            assert!(look(&run).contains(words), "{}", look(&run));
-            assert_eq!((t.get)(&run.modes), words);
-            let s = run.live_switch(720);
-            assert_eq!(s[3], base[3], "the far limit stays");
-            assert_eq!(s == base, want == FarFootprint::Off, "{s:?}");
-        }
+        assert!(look(&run).contains(
+            "far field on, 3 levels to 1024 m, normals gradient, rule level, far sun step key"
+        ));
+        assert!(!look(&run).contains("far footprint"), "{}", look(&run));
+        assert_eq!(run.live_switch(), base);
         for want in ["disc", "key"] {
             enter(&mut run, "far sun step");
             assert!(look(&run).contains(&format!("far sun step {want}")));

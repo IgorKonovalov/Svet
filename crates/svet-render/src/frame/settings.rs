@@ -564,44 +564,8 @@ pub struct LookSettings {
     /// normal, a smoothstep between. `hi <= lo` (`[0.0, 0.0]`) is off: the face normal, with no
     /// neighbour read. The shadow ray keeps the face normal. No other normal mode reads it.
     pub far_normal: [f32; 2],
-    /// Where the clip levels start along a ray: today's switch, or each level from the
-    /// distance its cell spans a set number of internal pixels (a temporary arm of Plan 0033
-    /// brief 7b).
-    pub far_footprint: FarFootprint,
     /// The sun step that stales the far sun term (a temporary arm of Plan 0033 brief 7b).
     pub far_sun_step: FarSunStep,
-}
-
-/// Where clip level `k` starts along a ray: `Off` at the placement's switch, else at
-/// `min(switch_k, floor(2^(k - 1) f / P))` voxels, `f` the internal frame's focal length in
-/// pixels and `P` the pixels a level's cell holds at least before the next level takes over.
-/// The radii, the residency and the far limit stay; only the starts move.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum FarFootprint {
-    /// The placement's switch distances.
-    #[default]
-    Off,
-    /// A level's cell spans at least 1 pixel before the next starts.
-    Px1,
-    /// At least 2 pixels.
-    Px2,
-}
-
-named_enum!(FarFootprint {
-    Off => "off",
-    Px1 => "1",
-    Px2 => "2",
-});
-
-impl FarFootprint {
-    /// The pixels a level's cell spans at least where the next level starts; `None` off.
-    pub fn px(self) -> Option<u32> {
-        match self {
-            Self::Off => None,
-            Self::Px1 => Some(1),
-            Self::Px2 => Some(2),
-        }
-    }
 }
 
 /// The angle the key light turns from a far sun term cell's stamp before the cell is stale
@@ -631,7 +595,6 @@ impl Default for LookSettings {
             cutaway: false,
             tuning: SurfaceTuning::default(),
             far_normal: [0.0; 2],
-            far_footprint: FarFootprint::Off,
             far_sun_step: FarSunStep::Key,
         }
     }

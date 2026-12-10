@@ -8,8 +8,8 @@
     },
     "render settings rows": {
       "base": 99,
-      "cap": 104,
-      "raised": "2026-12-08 brief 7b's first commit lowered it 105 to 104 for look.far_footprint and look.far_sun_step, the third approved row unused; 2026-12-08 Plan 0033's knob-growth line (brief 7b's three temporary Live rows look.far_footprint, look.far_column_normal, look.far_jitter; Phase 10 takes back the unpicked and lowers the cap), the owner's answer 2 (a) to the footprint study, owner; before it 102: Plan 0124's sky chain, cover cap and flight defaults and Plan 0035 brief 5 set, owner confirmed 2026-12-05"
+      "cap": 103,
+      "raised": "2026-12-10 Plan 0033 Phase 10 lowered it 104 to 103, look.far_footprint gone (answer 17); 2026-12-08 brief 7b's first commit lowered it 105 to 104 for look.far_footprint and look.far_sun_step, the third approved row unused; 2026-12-08 Plan 0033's knob-growth line (brief 7b's three temporary Live rows look.far_footprint, look.far_column_normal, look.far_jitter; Phase 10 takes back the unpicked and lowers the cap), the owner's answer 2 (a) to the footprint study, owner; before it 102: Plan 0124's sky chain, cover cap and flight defaults and Plan 0035 brief 5 set, owner confirmed 2026-12-05"
     },
     "Lighting fields": {
       "base": 40,

@@ -241,36 +241,20 @@ fn every_profile_holds_the_calm_picks() {
     }
 }
 
-/// Plan 0033 brief 7b's two temporary arms: every profile holds the footprint switch off and
-/// the far sun step at the key's, and both are live rows that step through their names.
+/// Plan 0033 brief 7b's far sun step: every profile holds it at the key's, and it is a live row
+/// that steps through its names.
 #[test]
-fn every_profile_holds_the_far_arms_off() {
-    use crate::frame::{FarFootprint, FarSunStep};
+fn every_profile_holds_the_far_sun_step_at_the_keys() {
+    use crate::frame::FarSunStep;
     for p in Profile::ALL {
         let s = RenderSettings::profile(p);
-        assert_eq!(
-            (s.look.far_footprint, s.look.far_sun_step),
-            (FarFootprint::Off, FarSunStep::Key),
-            "{}",
-            p.name()
-        );
+        assert_eq!(s.look.far_sun_step, FarSunStep::Key, "{}", p.name());
     }
-    for name in ["look.far_footprint", "look.far_sun_step"] {
-        assert_eq!(RenderSettings::class_of(name), Some(ApplyClass::Live));
-    }
-    let names = |a: &[&'static str]| a.to_vec();
     assert_eq!(
-        names(&FarFootprint::ALL.map(FarFootprint::name)),
-        ["off", "1", "2"]
+        RenderSettings::class_of("look.far_sun_step"),
+        Some(ApplyClass::Live)
     );
-    assert_eq!(
-        names(&FarSunStep::ALL.map(FarSunStep::name)),
-        ["key", "disc"]
-    );
-    assert_eq!(
-        FarFootprint::ALL.map(FarFootprint::px),
-        [None, Some(1), Some(2)]
-    );
+    assert_eq!(FarSunStep::ALL.map(FarSunStep::name), ["key", "disc"]);
 }
 
 /// Each field's test value changes that field alone.
