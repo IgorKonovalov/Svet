@@ -12,8 +12,9 @@
 //                                        in the steps view its walk counters, in the cracks
 //                                        view the field walk's leak
 //   3  texture_2d<f32>   irradiance_in   the irradiance at each hit, rgb: the filter's
-//                                        output, or with the filter off the temporal pass's
-//                                        accumulated emissive part
+//                                        output (a -1 where the texel passed around it), or
+//                                        with the filter off the temporal pass's accumulated
+//                                        emissive part
 //   4  storage texture   target_tex      rgba8unorm output
 //   5  texture_2d<f32>   light_pos_in    the lighting grid's hit positions (the hit buffer at
 //                                        full resolution)
@@ -32,7 +33,8 @@
 //   9  texture_2d<u32>   transmit_in     the hit pass's r32uint transmittance per channel,
 //                                        rgb9e5 (`t9e5_unpack`)
 //  10  texture_2d<f32>   direct_acc_in   the temporal pass's accumulated direct part (rgb),
-//                                        read with the filter off
+//                                        read with the filter off and where a texel passed
+//                                        around it (as are 11 to 13)
 //  11  texture_2d<f32>   vis_in          this frame's visibility samples (1 in a where the sky
 //                                        ray was cast), read with the filter off
 //  12  texture_2d<f32>   pair_in         the visibility pair the temporal pass wrote this frame,
@@ -114,11 +116,12 @@ var<workgroup> meter_sum: array<vec4<f32>, 64>;
 // The irradiance at lighting texel `q`: the filter's rgb, or with the filter off the temporal
 // pass's accumulation, its emissive rgb plus the accumulated direct rgb plus the pair's sky
 // term where the ray was cast (`sky_pair_term`); with the indirect flag, the gathered indirect
-// rgb added.
+// rgb added. A texel that passed around the filter (its variance -1, atrous.wgsl) holds the
+// accumulation as it is and takes the same sum as with the filter off.
 fn irradiance_at(q: vec2<i32>) -> vec3<f32> {
     let v = textureLoad(irradiance_in, q, 0);
     var e = v.xyz;
-    if ((params.lighting & LIGHTING_FILTER_OFF) != 0u) {
+    if ((params.lighting & LIGHTING_FILTER_OFF) != 0u || v.w < 0.0) {
         e += textureLoad(direct_acc_in, q, 0).xyz;
         let rec = unpack_hit(textureLoad(light_pos_in, q, 0), textureLoad(light_info_in, q, 0));
         e += sky_pair_term(sky_e, textureLoad(pair_in, q, 0).x, textureLoad(vis_in, q, 0).a, rec.n) * light_ramp_far(rec);

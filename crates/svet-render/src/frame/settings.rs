@@ -750,12 +750,11 @@ named_enum!(HistoryKill {
 /// The resolution the light, gradient, temporal and a-trous passes run at.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LightingResolution {
-    /// The internal resolution.
-    Full,
-    /// Half of it on each edge (the default: the only tier under the lighting line on the dev
-    /// box), on a hit buffer sampled from the full one (one pixel of each
-    /// 2 x 2, the lower-left one every frame); the composite upsamples by depth and normal.
+    /// The internal resolution (the default, ADR-0113).
     #[default]
+    Full,
+    /// Half of it on each edge, on a hit buffer sampled from the full one (one pixel of each
+    /// 2 x 2, the lower-left one every frame); the composite upsamples by depth and normal.
     Half,
 }
 

@@ -49,12 +49,16 @@ fn level_texel(k: u32, x: vec2<i32>) -> vec2<i32> {
     return tile * COLUMN_CELLS + ((x - (chunk << vec2<u32>(6u + k))) >> vec2<u32>(k + 1u));
 }
 
-// A lighting pixel's edge in voxels at a hit `dist` voxels along its ray (view 0's angle).
+// The far read's footprint in voxels at a hit `dist` voxels along its ray (view 0's angle): two
+// render pixels at any lighting grid (ADR-0113), the half grid's lighting pixel.
 fn light_px_voxels(dist: f32) -> f32 {
     let v = params.views[0];
     let px = (v.tan_left + v.tan_right) / f32(max(v.rect.z, 1u));
-    return max(dist, 1.0e-3) * px * f32(max(params.light_scale, 1u));
+    return max(dist, 1.0e-3) * px * READ_FOOTPRINT_PX;
 }
+
+// The far read's footprint in render pixels.
+const READ_FOOTPRINT_PX: f32 = 2.0;
 
 // The handoff's weight at a window hit `t` voxels along its ray: `(t - (s - band)) / band` over
 // the dissolve's band `[s - band, s)` before level 1's start `s` (`Params::far_seam`), 0 before

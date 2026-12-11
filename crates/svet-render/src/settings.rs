@@ -321,7 +321,8 @@ impl RenderSettings {
     /// | field | Floor | Portable | Performance | High | Rich |
     /// |---|---|---|---|---|---|
     /// | `output_hint` | 1920 x 1080 | 1280 x 720 | none | 1920 x 1080 | 1920 x 1080 |
-    /// | `scale` | 1.5 | 1.5 | 2 | 1 | 1.5 |
+    /// | `lighting_resolution` | full | full | full | full | full |
+    /// | `scale` | 2 | 2 | 2 | 1 | 2 |
     /// | `upscaler` | FSR 2 | FSR 2 | FSR 2 | FSR 2 | FSR 2 |
     /// | `look.translucent_layers` | 4 | 2 | 4 | 4 | 4 |
     /// | `light_cap` | 16 | 4 | 16 | 16 | 16 |
@@ -361,8 +362,8 @@ impl RenderSettings {
                 ..crate::settings::ColorLayers::default()
             },
             lod: LodSettings::default(),
-            lighting_resolution: LightingResolution::Half,
-            scale: RenderScale::OneHalf,
+            lighting_resolution: LightingResolution::Full,
+            scale: RenderScale::Two,
             upscaler: UpscalerChoice::Fsr2,
             fsr2: Fsr2Settings {
                 sharpness: 0.5,

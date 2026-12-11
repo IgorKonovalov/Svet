@@ -5,8 +5,13 @@
 // part and a fallback hit's emissive part; a pixel whose emissive part is the store's (the
 // moments' w, temporal.wgsl) carries a cell's mean, whose variance is the cell's and not the
 // pixel's, so that part passes around the filter and the last iteration adds it back
-// (ADR-0043). Compiled after common.wgsl, hitrec.wgsl and the sky's modules, whose bindings (group 0), hit-record and sky helpers it
-// uses.
+// (ADR-0043). A pixel at which no ray was cast this frame (the moments' w over KIND_PASSES -
+// 0.5, temporal.wgsl `passes_filter`) passes around the filter whole (ADR-0113): every entry
+// writes its accumulation with the variance -1, the mark the composite reads to add its stored
+// parts as it does with the filter off (composite.wgsl `irradiance_at`), and it is no tap of
+// the filter, of the variance's 3 x 3 blur, of the 7 x 7 estimate or of the pool. Compiled
+// after common.wgsl, hitrec.wgsl and the sky's modules, whose bindings (group 0), hit-record and
+// sky helpers it uses.
 //
 // Two entry points:
 //   `variance` writes each hit's filtered irradiance and its luminance variance: from the moments
@@ -58,7 +63,8 @@
 //   7  texture_2d<f32>   accum_pass_in   the temporal pass's accumulation, read by the last
 //                                        iteration for the store's emissive part
 //   8  texture_2d<f32>   moments_pass_in the temporal pass's moments (z: the age; w: the part is
-//                                        the store's, 2 with the pair's sky term in it)
+//                                        the store's, 2 with the pair's sky term in it, plus
+//                                        KIND_PASSES where the pixel passes around the filter)
 //  10  texture_2d<f32>   vis_in          this frame's visibility samples: a tap whose cast flag
 //                                        (a > 0.5, w under 1.5) differs from the centre's
 //                                        weighs 0
@@ -80,6 +86,12 @@ const SIGMA_PLANE: f32 = 1.0;
 const SIGMA_LUM: f32 = 4.0;
 // The f16 moments' rounding residue as a share of the second moment: three steps of 2^-11.
 const MOMENT_ROUNDING: f32 = 0.0015;
+
+// Whether a pixel whose moments' w is `w` passes around the filter (temporal.wgsl
+// `passes_filter`).
+fn passes(w: f32) -> bool {
+    return w > KIND_PASSES - 0.5;
+}
 
 fn load_hit(q: vec2<i32>) -> HitRecord {
     return unpack_hit(textureLoad(hit_pos_in, q, 0), textureLoad(hit_info_in, q, 0));
@@ -187,9 +199,12 @@ fn pooled_pair(px: vec2<i32>, rec: HitRecord, mw: vec4<f32>) -> Pooled {
                 if (e <= 0.0) {
                     continue;
                 }
+                let tm = textureLoad(moments_in, q, 0);
+                if (passes(tm.w)) {
+                    continue;
+                }
                 let tp = textureLoad(pair_in, q, 0);
                 let tv = textureLoad(vis_in, q, 0);
-                let tm = textureLoad(moments_in, q, 0);
                 if (ws > 0.0 && tv.a > 0.5 && tm.w < 1.5) {
                     let w = e * max(tp.w, 1.0);
                     sx += w * tp.x;
@@ -227,6 +242,10 @@ fn variance(@builtin(global_invocation_id) gid: vec3<u32>) {
     let direct = textureLoad(direct_acc_in, px, 0);
     let mw = textureLoad(moments_in, px, 0);
     let rec = load_hit(px);
+    if (passes(mw.w)) {
+        textureStore(filter_out, px, vec4<f32>(acc.xyz, -1.0));
+        return;
+    }
     // The pair's sky term where the ray was cast (temporal.wgsl keeps it out of the direct
     // part): filtered with the rest.
     // A pixel whose moments' w is 2 carries its pair's term in the stored part instead.
@@ -262,12 +281,13 @@ fn variance(@builtin(global_invocation_id) gid: vec3<u32>) {
                     continue;
                 }
                 let other = load_hit(q);
-                if (!other.found) {
+                let tm = textureLoad(moments_in, q, 0);
+                if (!other.found || passes(tm.w)) {
                     continue;
                 }
                 let w = edge_weight(rec, other, eye);
                 w_sum += w;
-                mm += w * textureLoad(moments_in, q, 0).xy;
+                mm += w * tm.xy;
             }
         }
         if (w_sum > 0.0) {
@@ -302,6 +322,10 @@ fn atrous(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let mp = textureLoad(moments_pass_in, px, 0);
+    if (passes(mp.w)) {
+        textureStore(filter_out_atrous, px, center);
+        return;
+    }
     // The store's emissive part, added back after the last iteration.
     var passed = vec3<f32>(0.0);
     if (step.last != 0u && mp.w > 0.5) {
@@ -315,7 +339,7 @@ fn atrous(@builtin(global_invocation_id) gid: vec3<u32>) {
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let q = px + vec2<i32>(x, y);
-            if (inside(q)) {
+            if (inside(q) && !passes(textureLoad(moments_pass_in, q, 0).w)) {
                 let w = select(0.5, 1.0, x == 0) * select(0.5, 1.0, y == 0);
                 var_sum += w * textureLoad(src_in, q, 0).w;
                 var_w += w;
@@ -344,7 +368,7 @@ fn atrous(@builtin(global_invocation_id) gid: vec3<u32>) {
                 continue;
             }
             let other = load_hit(q);
-            if (!other.found || filtered_cast(q) != center_cast) {
+            if (!other.found || passes(textureLoad(moments_pass_in, q, 0).w) || filtered_cast(q) != center_cast) {
                 continue;
             }
             let tap = textureLoad(src_in, q, 0);

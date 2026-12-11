@@ -524,8 +524,8 @@ fn the_outdoor_source_and_its_flags_parse() {
         Some("--time takes HH:MM from 00:00 to 23:59, not 25:00")
     );
     assert!(parse_args_from(argv(&["--spawn", "roof"])).is_err());
-    // The picks of Plan 0032's window: both bodies at 3 degrees, one sky ray, the half tier
-    // (the exposure preset is pinned below, the trees by
+    // The picks of Plan 0032's window: both bodies at 3 degrees, one sky ray; the lighting at
+    // full resolution (ADR-0113) (the exposure preset is pinned below, the trees by
     // `the_trees_and_the_fixed_sun_parse_and_show`).
     let d = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
     assert_eq!(
@@ -534,7 +534,7 @@ fn the_outdoor_source_and_its_flags_parse() {
     );
     assert_eq!(
         (d.start_lighting().sky_rays, d.light.resolution),
-        (1, LightingResolution::Half)
+        (1, LightingResolution::Full)
     );
     let sky = d.outdoor.clock.sky(0.0);
     assert_eq!(
@@ -709,14 +709,14 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
         (
             ShadowWalk::Coarse,
             HistoryKill::Edits,
-            LightingResolution::Half,
+            LightingResolution::Full,
             4
         )
     );
     // The line the fly-through prints at the start with no lighting flags, and under the table.
     assert_eq!(
         d.start_modes(0.0).line(),
-        "source cave, ore three, 5 % beacons, beacon lights 0, lighting half, store read normal, weights face, shadow walk coarse, history edits, lamp off, lamp bounce on at 64 rays 1/8, probes 16, filter 4, young luma, entity light world, ore pulse off, exposure auto eye +0.00 EV"
+        "source cave, ore three, 5 % beacons, beacon lights 0, lighting full, store read normal, weights face, shadow walk coarse, history edits, lamp off, lamp bounce on at 64 rays 1/8, probes 16, filter 4, young luma, entity light world, ore pulse off, exposure auto eye +0.00 EV"
     );
     // `--young-filter` reaches the frame's lighting; luma by default.
     assert_eq!(
@@ -785,13 +785,13 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
     }
 }
 
-/// `--internal-scale` and `--sharpen` parse their values, default to 1.5 and 0.5, and refuse
+/// `--internal-scale` and `--sharpen` parse their values, default to 2 and 0.5, and refuse
 /// an unknown value.
 #[test]
 fn internal_scale_and_sharpen_parse_and_refuse_unknown_values() {
     let parse = |a: &[&str]| parse_args_from(argv(a));
     let d = parse(&[]).unwrap();
-    assert_eq!(d.look.internal_scale, RenderScale::OneHalf);
+    assert_eq!(d.look.internal_scale, RenderScale::Two);
     assert_eq!(d.look.sharpen, 0.5);
     assert_eq!(parse(&["--sharpen", "0"]).unwrap().look.sharpen, 0.0);
     assert_eq!(parse(&["--sharpen", "0.8"]).unwrap().look.sharpen, 0.8);
@@ -841,7 +841,7 @@ fn upscaler_picks_the_kind_and_scale() {
         let (kind, scale) = args.upscaler_settings(args.start_upscaler());
         (kind.name(), scale)
     };
-    assert_eq!(settings(&[]), ("fsr2", RenderScale::OneHalf));
+    assert_eq!(settings(&[]), ("fsr2", RenderScale::Two));
     let none = parse(&[]).unwrap();
     match none.upscaler_settings(none.start_upscaler()).0 {
         UpscalerKind::Fsr2(s) => assert_eq!(s.sharpness, 0.5),
@@ -893,7 +893,7 @@ fn the_own_upscalers_flags_are_refused_with_the_removal() {
 }
 
 /// The owner's picks (Plan 0055 Phase 4, the far normal's band Plan 0098's): no flag starts in
-/// face normals with the far normal at `[4, 8]`, in FSR 2 at scale 1.5 with sharpening 0.5.
+/// face normals with the far normal at `[4, 8]`, in FSR 2 at scale 2 with sharpening 0.5.
 #[test]
 fn the_start_look_and_upscaler_are_the_owners_picks() {
     let a = parse_args_from(argv(&[])).unwrap();
@@ -905,7 +905,7 @@ fn the_start_look_and_upscaler_are_the_owners_picks() {
         "look face (normals face, face mix 0, far normal 4..8), view shaded"
     );
     let (kind, scale) = a.upscaler_settings(a.start_upscaler());
-    assert_eq!((kind.name(), scale), ("fsr2", RenderScale::OneHalf));
+    assert_eq!((kind.name(), scale), ("fsr2", RenderScale::Two));
     match kind {
         UpscalerKind::Fsr2(s) => assert_eq!(s.sharpness, 0.5),
         k => panic!("{k:?}"),

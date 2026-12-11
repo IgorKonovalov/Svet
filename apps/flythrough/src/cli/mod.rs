@@ -811,10 +811,10 @@ pub struct Args {
     pub(crate) flight: FlightArgs,
 }
 
-/// The internal scale by default (`--internal-scale`): 1.5, so the fly-through starts in our
-/// upscaler at 720p for 1080p (the owner's default after ADR-0034's comparison, Plan 0041
-/// Phase 7). `--upscaler off` or `--internal-scale 1` is Plan 0024's frame.
-pub const DEFAULT_SCALE: RenderScale = RenderScale::OneHalf;
+/// The internal scale by default (`--internal-scale`): the floor profile's, 2, so the
+/// fly-through starts in FSR 2 at 960 x 540 for 1080p with the lighting at that resolution
+/// (ADR-0113). `--upscaler off` or `--internal-scale 1` is Plan 0024's frame.
+pub const DEFAULT_SCALE: RenderScale = RenderScale::Two;
 
 /// FSR 2's sharpening strength by default (`--sharpen`).
 pub const DEFAULT_SHARPEN: f32 = 0.5;

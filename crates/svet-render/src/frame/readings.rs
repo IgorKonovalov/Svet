@@ -147,7 +147,8 @@ pub const SOURCE_HORIZON: u8 = 10;
 pub const COVER_CAP: f32 = 0.15;
 
 /// The divisor of the source word in the moments' w (`pair.wgsl`'s `source_fraction`): the w
-/// is the pixel's kind (0, 1 or 2) plus the word over this, a fraction under 0.5 for every word.
+/// is the pixel's kind (0, 1 or 2, plus 4 where it passes around the spatial filter, ADR-0113)
+/// plus the word over this, a fraction under 0.5 for every word.
 pub const SOURCE_SCALE: f32 = 32.0;
 
 /// The source word in a [`moments`] texel's w: its fraction times [`SOURCE_SCALE`].

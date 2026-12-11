@@ -198,8 +198,8 @@ fn no_ray_fade(t: f32, hp: vec4<f32>, accepted: bool, cap: f32) -> vec2<f32> {
 const FADE_EPS: f32 = 1.0 / 255.0;
 
 // The sky term's source at a hit, a reading's word (COUNT_STORE only), added to the moments'
-// w as `source / 32` (`source_fraction`): every reader of that w compares it against 0.5 or
-// 1.5, which a fraction under 0.5 leaves as it was. SOURCE_NONE: no store face, an entity or
+// w as `source / 32` (`source_fraction`): every reader of that w compares it against 0.5, 1.5
+// or KIND_PASSES - 0.5, which a fraction under 0.5 leaves as it was. SOURCE_NONE: no store face, an entity or
 // the sky off; RECORD: the face's own cell holds a fresh record (no ray); RECORD_STALE: it
 // holds one marked stale (the ray cast); OWN_SUMMARY and COLUMN: no record, the prior's value
 // from the chunk's own summary or the column held (`store_sky_fallback`; no ray); NO_VALUE: no

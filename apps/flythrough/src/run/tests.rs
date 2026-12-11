@@ -298,7 +298,7 @@ fn the_aliasing_toggles_show_in_the_banner() {
             &run.modes,
             run.modes.pan.as_ref()
         ),
-        "upscaler fsr2, scale 1.5, sharpen 0.5; far normal 4..8; store read normal, weights face, lighting half; pan 1.1 deg/s"
+        "upscaler fsr2, scale 1.5, sharpen 0.5; far normal 4..8; store read normal, weights face, lighting full; pan 1.1 deg/s"
     );
     let knobs = parse_args_from(argv(&["--jitter-phases", "8", "--dither", "on"]))
         .expect("the candidate knobs parse");
@@ -333,7 +333,7 @@ fn the_aliasing_toggles_show_in_the_banner() {
 /// The fly-through starts in the owner's picks of Plan 0061 Phase 4 and Plan 0098 (ADR-0082):
 /// far normal `[4, 8]`,
 /// the store read by the shading normal, the light's filters weighed by face, the light at
-/// half resolution; the start banner's mode rows and the aliasing row name all four.
+/// full resolution (ADR-0113); the start banner's mode rows and the aliasing row name all four.
 #[test]
 fn the_default_look_is_the_windows_pick() {
     use svet_render::settings::{LightWeights, StoreRead};
@@ -345,7 +345,7 @@ fn the_default_look_is_the_windows_pick() {
         (
             StoreRead::Normal,
             LightWeights::Face,
-            LightingResolution::Half
+            LightingResolution::Full
         )
     );
     assert_eq!(d.start_look().far_normal, [4.0, 8.0]);
@@ -359,7 +359,7 @@ fn the_default_look_is_the_windows_pick() {
         [
             "look face, far normal 4..8",
             "source cave, ore three, 5 % beacons",
-            "beacon lights 0, lighting half"
+            "beacon lights 0, lighting full"
         ]
     );
     let run = bare_run(carved_rock());
@@ -370,7 +370,7 @@ fn the_default_look_is_the_windows_pick() {
             &run.modes,
             None
         ),
-        "upscaler off, scale 1; far normal 4..8; store read normal, weights face, lighting half; no pan"
+        "upscaler off, scale 1; far normal 4..8; store read normal, weights face, lighting full; no pan"
     );
 }
 
@@ -428,27 +428,27 @@ fn the_store_read_toggle_shows_in_the_banner() {
         (
             "store read",
             "store read face",
-            "store read face, weights face, lighting half",
+            "store read face, weights face, lighting full",
         ),
         (
             "light weights",
             "weights normal",
-            "store read face, weights normal, lighting half",
+            "store read face, weights normal, lighting full",
         ),
         (
             "lighting resolution",
-            "lighting full",
-            "store read face, weights normal, lighting full",
+            "lighting half",
+            "store read face, weights normal, lighting half",
         ),
         (
             "store read",
             "store read normal",
-            "store read normal, weights normal, lighting full",
+            "store read normal, weights normal, lighting half",
         ),
         (
             "light weights",
             "weights face",
-            "store read normal, weights face, lighting full",
+            "store read normal, weights face, lighting half",
         ),
     ] {
         let (banner, row) = press(&mut run, key);

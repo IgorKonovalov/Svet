@@ -5,8 +5,11 @@
 //! at rest keeps the picture of its first frames, and a far record past level 1's start keeps no
 //! light from a pass that brought it inside as a store face; over the ramp past it the store's
 //! light is the accumulated part, and no sun leaks into cast shadow where the seam passes. A far
-//! rest under the upscaler's jitter is still along a cast shadow's edge.
+//! rest under the upscaler's jitter is still along a cast shadow's edge. At full resolution a
+//! pixel with no traced sample passes around the spatial filter and is no tap of it.
 
+#[path = "gpu_far_field/filter.rs"]
+mod filter;
 #[path = "gpu_far_field/golden.rs"]
 mod golden;
 #[path = "gpu_far_field/sun.rs"]

@@ -22,8 +22,9 @@
 //                                        history reused, 0 after a reset; then 1 where the
 //                                        emissive part is the store's (the a-trous passes it
 //                                        through), 2 where the pair's sky term rides with it,
-//                                        else 0; with COUNT_STORE plus the sky term's source
-//                                        word over 16 (`sky_source`)
+//                                        else 0; plus KIND_PASSES where no ray was cast
+//                                        (`passes_filter`); with COUNT_STORE plus the sky
+//                                        term's source word over 32 (`sky_source`)
 //   9  uniform           edits           the frame's edit boxes (edits.wgsl's `Edits`)
 //  10  texture_2d<f32>   strata_in       the gradient pass's strata (gradient.wgsl), read in
 //                                        the gradient mode (Params.lighting bit 3): the
@@ -649,6 +650,30 @@ const HISTORY_DIST_PER_T: f32 = 0.03;
 
 // The visibility pair's functions and the history's agreement tests are pair.wgsl's.
 
+// Whether hit `rec` passes around the a-trous filter (the moments' w plus KIND_PASSES): no ray
+// was cast at it this frame, as the light pass casts them (shade.wgsl, light.wgsl). A ray is
+// the key light's shadow ray (the visibility sample `vis`'s b at 1), the sky rays (its a) at a
+// hit inside level 1's start, a list light's shadow ray (on, with shadows, its term over 0:
+// `light_lit`) or a near hit's own emissive sample (one that reads no store, `stored` false).
+// A far record's sky rays feed the pair's long mean, which the composite reads as it reads the
+// store's light.
+fn passes_filter(rec: HitRecord, vis: vec4<f32>, stored: bool) -> bool {
+    if (!rec.found) {
+        return false;
+    }
+    let far_rec = rec.level > 0u && !reads_store(rec);
+    if (vis.z > 2.0 * KEY_FROM_STORE || (!far_rec && (vis.a > 0.5 || !stored))) {
+        return false;
+    }
+    for (var i = 0u; i < lights.count; i++) {
+        let li = lights.l[i];
+        if ((li.flags & LIGHT_SHADOWS) != 0u && light_term(li, rec.p, rec.n) > 0.0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= params.light_size.x || gid.y >= params.light_size.y) {
@@ -803,6 +828,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             // A face's pixel is never fresh here (no light, no shadow ray); a moved part's is.
             let fresh_w = select(0.0, 1.0, fresh);
+            let pass_mark = select(0.0, KIND_PASSES, passes_filter(rec, vis, true));
             if (no_ray && rec_face) {
                 // This return keeps no history: a record's switch of source fades here.
                 sky_term = source_faded(sky_term, head, nr_voxel, rec, nf);
@@ -813,7 +839,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             textureStore(accum_out, px, min(vec4<f32>(lit, fresh_w), vec4<f32>(HDR_MAX)));
             textureStore(direct_out, px, vec4<f32>(0.0));
-            textureStore(moments_out, px, vec4<f32>(0.0, 0.0, held, select(1.0, 2.0, dig_held) + source_fraction(source, on_entity)));
+            textureStore(moments_out, px, vec4<f32>(0.0, 0.0, held, select(1.0, 2.0, dig_held) + pass_mark + source_fraction(source, on_entity)));
             textureStore(pair_out, px, seed);
             return;
         }
@@ -1193,5 +1219,6 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // The moments of a luminance at most MOMENT_LUM_MAX: the rescaled history can carry them
     // past it, and the second moment's bound, 65 025, is still a finite half.
     let m_max = vec2<f32>(MOMENT_LUM_MAX, MOMENT_LUM_MAX * MOMENT_LUM_MAX);
-    textureStore(moments_out, px, vec4<f32>(min(moments, m_max), age, kind + source_fraction(source, on_entity)));
+    let pass_mark = select(0.0, KIND_PASSES, passes_filter(rec, vis, stored));
+    textureStore(moments_out, px, vec4<f32>(min(moments, m_max), age, kind + pass_mark + source_fraction(source, on_entity)));
 }

@@ -472,7 +472,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--view VIEW` | `shaded`, `normals`, `hitmask`, `steps`, `cracks` or `albedo` [shaded] |
 | `--translucent-layers N` | Translucent voxels composited before the hit [4; 0 ignores them] |
 | `--cutaway auto\|on\|off` | The cutaway view's start state [auto: on while the camera is in rock] |
-| `--internal-scale 1\|1.5\|2` | The output size over the internal size [1.5] |
+| `--internal-scale 1\|1.5\|2` | The output size over the internal size [2] |
 | `--sharpen S` | FSR 2's sharpening, 0 to 1 [0.5] |
 | `--upscaler off\|fsr2` | The upscaler; `off` renders at the output size [fsr2, or off at scale 1 but under `--profile high`] |
 | `--pan DEG_PER_S` | Turn the camera at a constant yaw rate (the menu's `pan` entry stops and starts it) |
@@ -505,7 +505,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--light-radius N` | Chunks whose emitters light the frame, 0 to 64 [4; 19 on the showcase] |
 | `--light-floor F` | A list light reaches `sqrt(intensity / F)` voxels, `F` 0 or more; 0 is no reach (ADR-0044) [0.1] |
 | `--history edits\|gradient` | What kills the temporal history [edits] |
-| `--lighting full\|half` | The lighting passes' resolution [half] |
+| `--lighting full\|half` | The lighting passes' resolution [full] |
 | `--probe-spacing N` | Voxels between probes, 4 to 64 [16] |
 | `--probe-rays N` | Rays each updated probe traces, 1 to 64 [64] |
 | `--probe-slices N` | The probes refreshed a frame, one in N: 8, 16 or 32 [8] |
