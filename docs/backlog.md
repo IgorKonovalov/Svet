@@ -49,38 +49,6 @@ the hierarchy, the project's files, and the inspector of the selected thing in c
 component sections with numeric fields). 0118's port and verbs stay as the agents'
 way in; the plan decides what draws the panels inside the one window.
 
-### Prefiltering beyond the far field: normals, coverage mips, distant crowns (owner, 2026-12-09)
-
-"Can we use the same idea for prefiltered store on other areas of app? like antialiasing?" After
-Plan 0033 adopts the prefiltered far store (ADR-0112), three uses rank high in
-[the research](references/prefiltering-across-the-engine.md): a prefiltered normal per brick and
-facet class for the middle band (the shimmering streaks on distant sunlit walls, rounded leaf
-clumps), render-side coverage mips beside the majority mips (the dropped thin roof, the chunk-face
-mip exposure), and world-hashed partial coverage for distant crowns (the sparkling crowns). The
-antialiasing gain is indirect: FSR 2's history can be shorter once its inputs are prefiltered. An
-architect drafts after 0033 merges, measured against the backlog entries each one names.
-
-**A priority after 0033 (owner, 2026-12-09):** "I really think that this is the right direction,
-both for performance and visuals. We should make it a priority after 33 lands. Maybe some parts
-of engine can be simplified based on that (akin to FSR)." So the plan is also a simplification
-pass: for each prefiltered store it adds, it names what it lets go, the way FSR 2 replaced the
-upscalers before it. Candidates to read, each kept only if a reading says it still earns its
-cost once its input is prefiltered: the temporal accumulation and a-trous passes' share of the
-far and middle bands, `far_normal_weight` and the per-pixel `gradient27_normal`, the near sun's
-per-pixel shadow ray and running mean where the baked fraction covers it, FSR 2's history length
-and reactive masks, and the mip rules a coverage mip replaces on the render side. It runs beside
-the interface rework (they share no files), both first after 0033.
-
-A reading for it (Plan 0033 brief 7f R, RTX, ruins at rest, changed share near / band / far):
-as built 2.29 / 5.52 / 3.01 %; lighting at full resolution 1.30 / 3.61 / 1.79; with the a-trous
-filter off too 0.42 / 1.91 / 0.77. The half-resolution lighting's upsample and the filter carry
-about three quarters of the rest flicker, near and far; the plan reads what full-resolution
-lighting costs once its inputs are prefiltered.
-Plan 0033 brief 7g left the far key's full resolution here too (its R: moving cells rose under
-full resolution, and it would end the far's rule D mean); this plan takes it with the near's.
-**Drafted 2026-12-11:** [Plan 0137](plans/0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md)
-(ADR-0114). The entry leaves when the plan is approved.
-
 ### A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
 
 "It feels that there is a lot more to cut. We need to keep engine and development lean." When
@@ -309,12 +277,12 @@ show "dots sparkling" at the top left in motion (Plan 0104's close; clips under
 every frame. Three ways, none measured: no jitter in the far band (far rays through the pixel
 centre), partial coverage in the far voxel data, a cached or rasterised stand-in (Plan 0033).
 **A plan reads first:** a blind pair at the canopy start, defaults against the upscaler off, the
-same clip with the key light off. **Pick up:** with the prefiltering plan (Plan 0033 closed
+same clip with the key light off. **Taken by Plan 0137** (approved 2026-12-11; Plan 0033 closed
 2026-12-11). Long forms in the archive.
 Window 0033k (2026-12-09): from the far field's level 1 (about 90 m) the crowns are smooth
 plastic domes against the near's leafy voxels, trunks pink (owner: "trees does not look right";
 the rest of the image "close to ideal"). Stills `owner-stills/plan-0033/0033k-trees-*.png`. The
-prefiltering entry's item 3 (leaf coverage a mip cell, hashed in world space, the cell's mean
+research's item 3 (leaf coverage a mip cell, hashed in world space, the cell's mean
 normal) is the fix; the first tree work after Plan 0033.
 
 ### A second of settling after a turn: FSR 2's history (owner, 2026-11-26)
@@ -542,7 +510,7 @@ brief 8b, whichever reads the hit pass first.
 With the far field (Plan 0033's close, 2026-12-11): the horizon view's hit pass reads 1.16 to
 1.37 times its control on the RTX, 3.22 to 3.34 ms (`e32d9012`, loaded). The far raster is 1.2
 ms of it on the RTX and 6.1 ms on the RENOIR whatever the sun: vertex work on sub-pixel quads.
-**The lever:** fewer quads past level 1, by merged coplanar faces or the prefiltering plan's
+**The lever:** fewer quads past level 1, by merged coplanar faces or a later plan's
 coarser stand-in.
 
 ### The far field's meshing off the render thread (Plan 0033 Phase 9 stutter work, 2026-12-10)
@@ -555,7 +523,7 @@ frame while the backlog lasts. Next costs, from the profiler (the plan's log, ro
 - `upload_queue` sorts the whole pending set by distance;
 - `far mesh beside` runs about 95 times a frame.
 **The fix:** an ordered queue kept across syncs, then the clip meshing on the stream workers. **When:** with the
-prefiltering plan or before the showcase videos' fast-flight shot.
+next far-field plan or before the showcase videos' fast-flight shot (Plan 0137 does not take it).
 Plan 0033's close (2026-12-11): the ordered queue landed (`a59ee59c`). `far mesh beside` is now the cost left,
 5.3 ms p50 a frame on the RENOIR at Portable and 4.4 on the RTX. Pending clip chunks in view, on the RENOIR's
 flight: p50 0, bursts to 204 and 3186 in 4 to 8 % of frames (`docs/nfr.md` §5, a miss). **Open question:** how
@@ -965,7 +933,8 @@ with the next re-shoot, before a release tag. Long form in the archive.
 stills): the far field ends the black band past the streamed extent, and `mist-forest`'s far slopes lose
 their stair steps. Seen in the side-by-side sheets: `sunrise` and `canopy` show a blocky patch pattern on
 the near ground, `sunrise`'s nearest crown has a stepped edge, and there is less sun glare than before. It is
-a look item for the prefiltering plan or the lighting root-fix draft, whichever comes first.
+Plan 0137's Phase 1 reads its source; the plan takes it if the source is a store read, else it
+goes to the lighting root-fix draft with the reading (owner, 2026-12-11).
 The castle's picks (Plan 0120's sheet, 2026-12-08; the owner then postponed the pictures to
 here): tile 4, the cypress approach at noon (`--source outdoor --castle-shot approach --time
 12:00 --lamp off --frames 301`, frame 300; the eye world (-416, 980, 556), yaw 0, pitch 14);

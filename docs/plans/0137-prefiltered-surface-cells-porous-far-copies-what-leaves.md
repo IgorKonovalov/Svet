@@ -1,12 +1,12 @@
 # 0137: Prefiltered surface cells, porous far copies, what leaves
 
-> **Status:** draft (2026-12-11)
+> **Status:** approved (2026-12-11)
 > **Created:** 2026-12-11
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), on the look track; the shading of every scene
 > **Related ADRs:** ADR-0114 (proposed with this plan); ADR-0042, 0079, 0082, 0086, 0091, 0095, 0112, 0113
 > **Runs:** Phases 1 and 4 at approval, beside Plans 0136 and 0133. Phases 2, 3 and 5 after 0136 merges and
 > 0133's Phase 6 lands. The window after 0136's, before Plan 0116's Phase 7 and Plan 0035's cloud phases.
-> **Source:** the owner, 2026-12-09 (the backlog's "Prefiltering beyond the far field");
+> **Source:** the owner, 2026-12-09 (the backlog's "Prefiltering beyond the far field", removed at approval);
 > [the research](../references/prefiltering-across-the-engine.md); Plan 0033's close; Plan 0136's answer 2.
 > **Readings** go in `docs/plans/logs/0137.md`.
 
@@ -227,7 +227,7 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
   2. **Noisy, a ratio in one batch** (RTX, High, Phase 1's poses): the band's error against the reference is
      at most 0.75 times the base binary's, and near and far at most 1.0 plus the spread of three base runs.
   3. **Noisy, a ratio:** far dots a frame at R1's pose at most 1.25 times the reference image's own count
-     (owner question 4); Plan 0136's count is logged beside it.
+     (answer 1, question 4); Plan 0136's count is logged beside it.
   4. **Noisy, a ratio** (`--profiler-dump`, interleaved twice, RTX and RADV RENOIR, Floor): `hit`, `temporal`
      and the frame each at most 1.0 plus the spread; `far raster` at most 1.10.
   5. Every moved default golden is re-blessed once on lavapipe and named in the log; a new golden
@@ -307,7 +307,7 @@ voxels; a cell with none stores count 0 and is no tap.
 ## What this removes
 
 Each store, what it lets go, and the proof. A candidate inside the control's spread on every Phase 5 table
-leaves on the recommendation (owner question 5); one that moves a table is the owner's pick in Phase 7.
+leaves without a window arm (answer 1, question 5); one that moves a table is the owner's pick in Phase 7.
 
 | store | lets go | proved by |
 |---|---|---|
@@ -327,7 +327,16 @@ leaves on the recommendation (owner question 5); one that moves a table is the o
 Net at the close, by the picks: up to minus two render settings rows (`look.normal_mode`,
 `fsr2.reactive_light`). The approval raises no cap.
 
-## Owner questions
+## Owner answers
+
+1. **2026-12-11 (owner, relayed by the orchestrator; the recommended option of each question).** The plan is
+   approved. 1 (a): surface cells in the mirror. 2 (a): porous far copies, judged beside the envelope in
+   this plan's window. 3 (a): Phases 1 and 4 start now beside Plans 0136 and 0133; the render phases wait
+   for 0136's merge and 0133's Phase 6. 4 (a): the dots bar's reference is the supersampled image. 5 (a): a
+   candidate inside the control's spread leaves without a window arm. 6 (a): the blocky patches are this
+   plan's if Phase 1 reads their source as a store read. No cap is raised (knob growth: none).
+
+## Owner questions (answered: answer 1)
 
 Recommended option first.
 
