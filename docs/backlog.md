@@ -959,10 +959,11 @@ black wall); `canopy` 0.022, `mist-forest` 0.013, `sunrise` 0.0043 and `hud` 0.0
 attributed (the canopy still's trees sit shifted, not a light change). **Pick up:** the rest
 with the next re-shoot, before a release tag. Long form in the archive.
 
-**Re-shoot once the far field is on main** (owner, 2026-12-08): the ruins and castle stills
-picked that day show a black band past the streamed extent. When Plan 0033 merges, the
-orchestrator re-shoots every outdoor entry at the same pose and time, with no new pick, and
-shows the owner the result.
+**Re-shot after Plan 0033 merged** (orchestrator, 2026-12-11, main 2f3c9eec; the owner took all 16 moved
+stills): the far field ends the black band past the streamed extent, and `mist-forest`'s far slopes lose
+their stair steps. Seen in the side-by-side sheets: `sunrise` and `canopy` show a blocky patch pattern on
+the near ground, `sunrise`'s nearest crown has a stepped edge, and there is less sun glare than before. It is
+a look item for the prefiltering plan or the lighting root-fix draft, whichever comes first.
 The castle's picks (Plan 0120's sheet, 2026-12-08; the owner then postponed the pictures to
 here): tile 4, the cypress approach at noon (`--source outdoor --castle-shot approach --time
 12:00 --lamp off --frames 301`, frame 300; the eye world (-416, 980, 556), yaw 0, pitch 14);
@@ -974,14 +975,6 @@ committed these three as `castle`, `castle-skyline` and `castle-candles` in
 `docs/images/shots.json` and the README (`9fed787c`), the orchestrator's call to keep or drop. At
 the re-shoot `castle-candles`' tolerance becomes 0: its six renders were byte-identical, and
 Plan 0093's G13 says a set whose every pair reads 0 keeps 0 (Plan 0120's close; 0.001 today).
-
-**Over at Plan 0033's close** (`--check`, 2026-12-11, on `plan-0033` at `c3bb4fd7`, load1 3.62 at the
-hold, `live/close2-shoot.log` in its worktree): moved by the far field on in every profile and the lane's light
-(the near window's sun term, `light_history_far`): `canopy` 0.61, `sunrise` 1.00, `mist-forest` 0.79,
-`skylight` 0.52, `castle` 0.46, `castle-skyline` 0.14, `ruins-lake` 0.64, `ruins-facade` 0.80 (`ruins-canyon`
-0.51, unjudged). Over by a little, with no far field in the shot: `hall` 0.0048 against 0.003, `castle-candles`
-0.0086 against 0.001, `hud` 0.034 against 0.03, `dig` 0.091 against 0.02. Re-shoot them all once 0033 is on
-main, with the hills-at-a-low-sun entry above; the owner judges the far field's stills.
 
 ### Plan 0090 owes a stamp scene and a reading of the key mean's fade-in (2026-11-18)
 
