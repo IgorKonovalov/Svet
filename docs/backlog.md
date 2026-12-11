@@ -78,6 +78,8 @@ about three quarters of the rest flicker, near and far; the plan reads what full
 lighting costs once its inputs are prefiltered.
 Plan 0033 brief 7g left the far key's full resolution here too (its R: moving cells rose under
 full resolution, and it would end the far's rule D mean); this plan takes it with the near's.
+**Drafted 2026-12-11:** [Plan 0137](plans/0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md)
+(ADR-0114). The entry leaves when the plan is approved.
 
 ### A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
 
