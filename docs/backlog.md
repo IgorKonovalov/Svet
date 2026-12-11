@@ -895,6 +895,14 @@ ships the library.
 
 ## Tooling, tests and process
 
+### The settled start counts steps, not progress (Plan 0136's lane, 2026-12-11)
+
+At a 1-minute load of 27 to 100, `--settled-start` runs failed with "not settled after 50000
+steps" while full residency took 66 to 70 s; on a quiet machine the same binary settled in 19
+steps. The cap counts fast-spinning steps, so a loaded machine fails a bar batch that would
+settle. **The fix:** a cap on progress (pending work not falling for N steps) or on wall time,
+not on a step count. A tool chore. **Pick up:** before the next night of parallel lanes with bar batches.
+
 ### The README's images: what is left after the re-shoot of 2026-12-03
 
 Plan 0093 closed on the owner's word; chore-lamp-readme re-shot every entry at v0.92.0. Left:
