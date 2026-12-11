@@ -111,7 +111,7 @@ the status.
 | [0090](0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md) | Every look feature has a floor form and a rich form, and a rich profile holds its own frame budget on a named card | accepted 2026-12-01 (Plan 0112), Outcome |
 | [0091](0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md) | Planted content is a pull-safe scatter over a table of prefabs, with far copies from each prefab's own mips | proposed, draft (Plan 0116) |
 | [0092](0092-the-profilers-views-a-stat-overlay-in-the-window-and-puffin-viewer-beside-it.md) | The profiler's views are a stat overlay in the window and puffin_viewer beside it, live over puffin_http | superseded by ADR-0099 (Plan 0091), never accepted |
-| [0093](0093-the-inspector-is-a-separate-eframe-app-over-a-loopback-line-protocol-from-the-key-table.md) | The inspector is a separate eframe app over a loopback line protocol from the key table; the window keeps a glance row and a changed-only notice | proposed, draft (Plan 0118); refreshed 12-01 after ADR-0099 |
+| [0093](0093-the-inspector-is-a-separate-eframe-app-over-a-loopback-line-protocol-from-the-key-table.md) | The inspector is a separate eframe app over a loopback line protocol from the key table; the window keeps a glance row and a changed-only notice | superseded by 0115 (never accepted) |
 | [0094](0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) | Chunk-scale dynamics are a seeded cellular step over active bricks, one logged op a tick in `svet-world`; large events are the logic's ops, not a scheduler of their own | proposed, draft (plan after M10) |
 | [0095](0095-the-far-fields-clip-levels-are-rasterised-as-meshes-into-a-depth-prepass-that-bounds-the-compute-march.md) | The far field's clip levels are rasterised as meshes into a depth prepass that bounds the compute march; the near field and every secondary ray stay marched | accepted 12-11 (0033), Outcome |
 | [0096](0096-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md) | Bloom is a dual-filter chain over the upscaled image, after FSR 2 and before the tone arithmetic; a level count is the form | accepted (Plan 0119) |
@@ -131,7 +131,7 @@ the status.
 | [0110](0110-a-bounded-simulated-basin-sampled-by-columns.md) | A bounded, simulated basin, sampled by columns | accepted 2026-12-05 (Plan 0123 Part A, Outcome) |
 | [0111](0111-an-lod-load-keeps-its-chunk-for-promotion.md) | An LOD load keeps its chunk for promotion | accepted at Plan 0135's close, 2026-12-06 (Outcome: the cap a `Streamer` setter) |
 | [0112](0112-the-key-lights-horizon-is-stored-per-column-cell-and-refreshed-on-a-sun-step-or-a-tops-write.md) | The key light's horizon is stored per column cell and refreshed on a sun step or a tops write | accepted 2026-12-11 (Plan 0033), Outcome |
-| [0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md) | The editor is one window: egui panels around the fly-through's run in one process, and the line protocol stays the agents' way in | proposed (Plan 0138); replaces 0093 |
+| [0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md) | The editor is one window: egui panels around the fly-through's run in one process, and the line protocol stays the agents' way in | proposed (Plan 0138) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

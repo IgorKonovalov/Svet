@@ -179,8 +179,8 @@ videos' first camera path, or when the owner asks for a trailer.
   Plan 0084's window and window 0118a; the reference stills are in
   `~/Work/svet-live-archive/owner-stills/plan-0118/`), **the in-window menu's future beside
   the inspector** and **a typed command line in the window**:
-  [Plan 0138](plans/0138-one-editor-window-around-the-fly-through.md) with ADR-0115 (drafts,
-  2026-12-11).
+  [Plan 0138](plans/0138-one-editor-window-around-the-fly-through.md) with ADR-0115 (approved
+  2026-12-11; Plan 0118 abandoned, Plan 0073 cut to its settings file).
 - **Tall grass, wind and variety; Finer than 10 cm where it shows; Plan 0115's rich forms
   `Leaf` and `Hang`; the wind of "Methods worth copying"; grass per region**:
   [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
@@ -203,10 +203,10 @@ videos' first camera path, or when the owner asks for a trailer.
 - **Weather thickens the haze**: Plan 0036's Decision, the weather haze (amended 2026-12-02).
 - **The view's end: a haze fitted to the far limit**: Plan 0035's brief 5a in Phase 5 (amended 2026-12-02).
 - **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's Phases 3 and 4 (amended 2026-12-02).
-- **The view distance shown in metres**: Plan 0073's "Amended 2026-12-02 (owner, Far Lands
-  review)", Phase 3.
+- **The view distance shown in metres**: Plan 0073's field table (its Phase 1; the menu of its
+  Phase 3 was withdrawn 2026-12-11), drawn by Plan 0138's inspector.
 - **The perf and memory pages as ranked top passes and pools used of capacity**: Plan 0118
-  Phase 4 ("Amended 2026-12-02").
+  Phase 4, built on branch `plan-0118` and carried by Plan 0138, judged in its Phase 5.
 - **Chunk-scale world dynamics**:
   [ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)
   (proposed); its plan after M10, the owner's word.
@@ -1062,7 +1062,7 @@ for the stats. The headless tests cover the mapping. At the next window session 
 
 Seen 2026-11-21 (`docs/plans/logs/0098.md`, scene A; RTX): the `steps` view drops the window to
 about 14 fps and the compositor flags it unresponsive. Unread: the view's own pass, or a cheaper
-path it disables. Pick up with the debug views (M7) or Plan 0118's inspector.
+path it disables. Pick up with the debug views (M7) or Plan 0138's editor.
 ### The forest dig at depth is checked by name on the RTX alone (2026-11-27)
 
 From Plan 0105: the forest's bars at depth (`gpu_outdoor`'s `dig_depth::reading`) could not become
@@ -1156,7 +1156,7 @@ the world. **What it takes:** a line list the app fills each frame (world-space 
 colour), drawn by one pass after the composite and depth-tested against the hit buffer's distance;
 `svet-render` owns the pass, the app owns the list. Size M. M7's debug views (material ids, coarse
 grids, flags) need it as their canvas; Plan 0091 leaves it here. **Pick up** with the first M7
-debug view, after Plan 0118.
+debug view, after Plan 0138.
 ### A typed command line in the window, on the inspector's words (2026-12-02)
 
 From [`reviews/2026-12-02-far-lands-render-distance-and-menus-look.md`](reviews/2026-12-02-far-lands-render-distance-and-menus-look.md) (menu 4): a slash-command console
@@ -1165,9 +1165,11 @@ history of answers, and unknown commands in red. Our palette finds and flips an 
 no argument. **What it takes:** the palette accepts a typed line in Plan 0118's protocol words
 (`set time 21:00`, `flip lamp`), completion from the key table, the answer as the notice row;
 one grammar for the owner, the agents and the inspector; apps only. Needs text events ("Mouse
-pointing and text events", above). **Pick up:** after Plan 0118 closes. **Owner-decided
-2026-12-02 (a):** after Plan 0118, the palette accepts typed protocol lines with completion from
-the key table; not dropped in favour of the inspector alone.
+pointing and text events", above). **Owner-decided
+2026-12-02 (a):** the palette accepts typed protocol lines with completion from the key table;
+not dropped in favour of the inspector alone. **2026-12-11:** Plan 0138 Phase 3 builds the
+console in the editor; the bare fly-through's palette waits on the owner's answer at Plan
+0138's window (whether the `Tab` menu stays). **Pick up:** after Plan 0138 closes.
 
 ## Close-review leftovers, by plan
 
@@ -1579,8 +1581,11 @@ Plan 0118 keeps ADR-0061's menu whole and adds the inspector. "If we add a separ
 engine - menu should be there." After 0118's window, a plan decides which pages stay in the game
 window and which live only in the inspector (a superseding ADR for part of ADR-0061). **Owner,
 2026-12-02 (a):** the menu stays ADR-0009's grid; the polished look (a proportional font, framed
-panels, a pointer; The Far Lands' panels) goes into the inspector and the editor app. **Pick
-up:** after Plan 0118 closes.
+panels, a pointer; The Far Lands' panels) goes into the inspector and the editor app.
+**2026-12-11:** Plan 0118 is abandoned for Plan 0138's one editor window; the bare fly-through
+keeps the menu through that plan and the owner answers at its Phase 5 window whether it goes
+(a removal is a small plan of its own with a superseding ADR for part of ADR-0061). **Pick
+up:** after Plan 0138's window.
 
 ### Designer authoring: level and logic text, a separate compiler, an editor over the text
 
@@ -1602,7 +1607,7 @@ with gizmos, snapping and a preview of what an operation clears, voxel tools (br
 selection, copy as prefab, scatter and erode), undo by the op log, play mode. The placing
 interface from a survey of best practices (Unity, Godot, Unreal, Minecraft, Teardown, Valheim,
 Satisfactory, MagicaVoxel). **Open:** the toolkit, and whether it moves ahead of ADR-0072's
-spike. Plan 0118's inspector is the first step. Long form in the archive.
+spike. **2026-12-11:** the toolkit is egui (ADR-0115) and Plan 0138's editor is the first step. Long form in the archive.
 
 ### Building by hand: a belt of materials, a ghost preview, brushes, undo (Archreon, 2026-12-01)
 

@@ -1,9 +1,10 @@
 # ADR-0093: The inspector is a separate eframe app over a loopback line protocol from the key table; the window keeps a glance row and a changed-only notice
 
-> **Status:** proposed (draft, 2026-12-01; refreshed 2026-12-01 after Plan 0091's close, against
-> ADR-0099)
+> **Status:** superseded by [ADR-0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md)
+> (2026-12-11; never accepted: the owner rejected the second window at Plan 0118's window 0118a.
+> ADR-0115 keeps the protocol of parts 3, 4 and 6)
 > **Date:** 2026-12-01
-> **Related plan(s):** [Plan 0118](../plans/0118-the-inspector-app-beside-the-fly-through-and-the-window-trimmed-to-a-glance-row.md)
+> **Related plan(s):** [Plan 0118](../plans/done/0118-the-inspector-app-beside-the-fly-through-and-the-window-trimmed-to-a-glance-row.md)
 > (builds it). Rests on [ADR-0009](0009-testbed-hud-as-embedded-bitmap-font-overlay-pass.md)
 > (the overlay), [ADR-0061](0061-the-apps-input-is-menu-first-a-minimal-fixed-key-set-one-overlay-menu-with-a-palette-from-one-key-table.md)
 > (the menu and the key table), [ADR-0054](0054-the-tester-build-is-a-launcher-that-runs-the-flythrough-per-scene.md)

@@ -1,6 +1,6 @@
 # 0138: One editor window around the fly-through
 
-> **Status:** draft 2026-12-11
+> **Status:** approved 2026-12-11
 > **Created:** 2026-12-11
 > **Milestone:** M7 (tooling) in `docs/roadmap.md`
 > **Related ADRs:** ADR-0115 (proposed with this plan), ADR-0093 (replaced), ADR-0009,
@@ -51,9 +51,9 @@ from `plan-0118`'s tip with main merged in (no history rewritten), and Phase 1 d
 `apps/inspector`. Reused: the fly-through's side whole (`apps/flythrough/src/inspect/`, its
 tests, the pages writer, the notice, the default screen of its Phase 4, the tester's refusal
 of its Phase 5) and, moved into `apps/editor`, the inspector's tree model, its settings,
-readings and log panels and its source scan. At approval Plan 0118 is marked `abandoned`
-(replaced by this plan), its row leaves the index and ADR-0093 reads `superseded by
-ADR-0115`; its Phases 6 and 7 are this plan's Phases 5 and 6.
+readings and log panels and its source scan. Plan 0118 is `abandoned` (2026-12-11, replaced
+by this plan; its file is under `done/`, where the branch's copy follows it at the lane's
+merge of main) and ADR-0093 reads `superseded by ADR-0115`; its Phases 6 and 7 are this plan's Phases 5 and 6.
 
 **The 0118 arms that expire here:** the `inspector` binary and its child launch; `--inspector`
 and the Debug page's `inspector` action; the workspace's `eframe` pin with `glow`, `glutin`
@@ -61,11 +61,11 @@ and GL; the socket client (`apps/inspector/src/client.rs`) as the panels' transp
 and carried to the window: the bare fly-through's default screen (glance row, changed-only
 notice, badge, `F2`'s pages).
 
-**What happens to Plan 0073.** At approval it is cut to its file half, by an amendment: the
+**What happens to Plan 0073.** It is cut to its file half (amended 2026-12-11): the
 field table, the file and its layers, `--settings`, save and reset (its Phases 1, 2 and 4)
 stay and run beside this plan. Its text-grid settings menu, the tester's menu rows and their
 window (Phases 3, 5, 6, 7) are withdrawn: the editor's inspector draws the field table's rows
-when `tree` carries them. Owner question 3.
+when `tree` carries them; whichever of the two plans lands second joins the table to `tree`.
 
 **Plan 0137** shares no source file with this plan. The merge-order files are
 `scripts/budgets.json`, `docs/flythrough.md`, `Cargo.lock` and the index READMEs; a setting
@@ -136,7 +136,8 @@ menu that shows its state there. Their CPU tests of data and API stay with them.
 - **Owner skill:** dev
 - **What:** The protocol gains `scene` (the run's things as a tree: the world's source, the
   sky and sun, lights, entities, placed structures, the camera and its paths) and each node
-  names the groups and rows that are its settings. The hierarchy panel draws it; a selection
+  names the groups and rows that are its settings.
+- **Shape:** The hierarchy panel draws it; a selection
   fills the inspector with collapsible sections and numeric fields. Arm: the inspector shows
   the selection's sections, or every group with a search.
 - **Files touched:** `apps/flythrough/src/inspect/` (`scene.rs` new, `session.rs`,
@@ -152,7 +153,8 @@ menu that shows its state there. Their CPU tests of data and API stay with them.
 - **Owner skill:** dev
 - **What:** A project panel lists the files the run can take (`files`: scenes, prefabs,
   models, camera paths, the settings file, by kind) and a double click acts by kind through a
-  verb. The console shows every line a panel sent and its reply and accepts typed lines with
+  verb.
+- **Shape:** The console shows every line a panel sent and its reply and accepts typed lines with
   completion from `tree`. The status bar carries the glance row, the last notice and the
   `N off profile` badge; the readings pages are tabs. Arm: the glance row in the status bar,
   or over the view.
@@ -170,9 +172,10 @@ menu that shows its state there. Their CPU tests of data and API stay with them.
 ### Phase 4: The top, the view's input and no wheel (exploration)
 - **Owner skill:** dev
 - **What:** The main menu (File, Edit, View, Run, Help from the key table's actions) and a
-  toolbar: the source, the profile, the view mode, play, pause and step (`pause` holds the
+  toolbar: the source, the profile, the view mode, play, pause and step.
+- **Shape:** (`pause` holds the
   run's tick and time of day, `step` advances one tick; if the run has no single hold point
-  the toolbar ships without them and the log says why). `F11` gives the view the whole
+  the toolbar ships without them and the log says why.) `F11` gives the view the whole
   window. An axis gizmo sits in the view's corner. Every wheel-bound move has a toolbar
   button or a field. Arm: the view takes the input on a click, or on `Tab` only.
 - **Files touched:** `apps/flythrough/src/inspect/verbs.rs`, `run/` (the hold point),
@@ -264,6 +267,11 @@ pub trait App {
 
 ### Owner questions
 
+**Answered 2026-12-11 (owner): the recommended option (a) of all seven.** So: egui in a new
+`svet-editor`; the bare fly-through keeps its `Tab` menu until the window; Plan 0073 is cut to
+its file half; 0118's default screen comes with the branch; fixed regions; both input arms
+built; the tester archive unchanged.
+
 1. **The toolkit and the shape (ADR-0115).** (a, recommended) egui panels in one process
    around the run, in a new `svet-editor`; the `flythrough` binary keeps no UI library.
    (b) Our own panels on the text overlay: no dependency, a guess of thousands of lines.
@@ -304,15 +312,15 @@ pub trait App {
 - `apps/inspector` (the binary, its socket client, its child launch) and the workspace's
   `eframe` pin with `glow`, `glutin` and the GL crates: they never reach main.
 - `--inspector` and the Debug page's `inspector` action.
-- Plan 0118 (abandoned at approval) and ADR-0093 (superseded), with 0118's two-window
+- Plan 0118 (abandoned) and ADR-0093 (superseded), with 0118's two-window
   rehearsal runner.
-- Plan 0073's menu phases (owner question 3).
+- Plan 0073's menu phases (withdrawn 2026-12-11).
 - In Phase 6: every View-menu arm the owner does not pick and every region the owner drops.
 - Not removed, and the question each still answers: ADR-0061's `Tab` menu and palette in
   the bare fly-through ("a tester or a run without the editor changes a setting"; owner
   question 2); ADR-0009's overlay (the bare binary's HUD and the goldens).
 
-**Knob growth:** fly-through flags +1 (`--inspect`; cap 223 to 224). No render settings row,
+**Knob growth:** fly-through flags +1 (`--inspect`; cap 223 to 224, raised at approval). No render settings row,
 no `Lighting` or `AutoExposure` field. `svet-editor` takes the fly-through's flags and adds
 none; its View-menu arms are not flags and leave in Phase 6.
 
