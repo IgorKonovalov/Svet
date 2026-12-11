@@ -128,9 +128,11 @@ pub(crate) struct Run {
     /// `modes.far`, and the run sets the frame's when they differ.
     pub(crate) far_applied: bool,
     /// The levels' starts and the far limit the frame holds as last set (`run::far`'s
-    /// `Run::live_switch`): the footprint switch's, which follows the menu's entry and the
-    /// internal frame's height.
+    /// `Run::live_switch`): the live radii's.
     pub(crate) far_switch: [f32; 4],
+    /// Whether every far level's ball has been read mirrored after the first frame (its
+    /// `far field: filled` line printed).
+    pub(crate) far_filled: bool,
     /// `--far-read`'s running sums.
     #[cfg(feature = "far-read")]
     pub(crate) far_reading: far_read::FarReading,
@@ -159,6 +161,8 @@ pub(crate) struct Run {
     /// The material file, read again once a second (`crate::materials`); `None` for the
     /// built-in copy.
     pub(crate) materials: Option<crate::materials::Watch>,
+    /// `--watch-shaders`: the WGSL modules polled for a change (`crate::shaders`).
+    pub(crate) shaders: Option<crate::shaders::ShaderWatch>,
     /// `--vox-op`'s ops, until they are submitted.
     pub(crate) vox_ops: Option<crate::structures::VoxOps>,
     /// A structure placed from the belt, until the tick that applies its ops says the notice.

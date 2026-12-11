@@ -99,10 +99,6 @@ const INERT: &[(&str, Why)] = &[
         Why::Absent("the field look, whose mirror holds the field's band slots (a rebuild)"),
     ),
     (
-        "look.far_footprint",
-        Why::Absent("clip levels placed, whose switch the fly-through sets from the row"),
-    ),
-    (
         "look.far_sun_step",
         Why::Absent("a sun that turns between frames, which stales the far sun term"),
     ),

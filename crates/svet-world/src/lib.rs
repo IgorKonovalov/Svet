@@ -2,7 +2,7 @@
 //!
 //! This crate is headless and deterministic. It links no GPU API, reads no wall clock and
 //! owns no unseeded randomness. The same edit operation applied to the same world produces
-//! identical voxels and identical edit results on every platform (CLAUDE.md, ADR-0001).
+//! identical voxels and identical edit results on every platform (ADR-0001).
 //!
 //! Storage is a brick map (ADR-0002): `u16` voxels in 8³ bricks that are `Uniform` or `Full`
 //! (a `Full` brick a packed occupancy mask, palette and bit planes, ADR-0012), 64³ chunks behind

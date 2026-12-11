@@ -8,8 +8,8 @@ use flythrough::castle;
 use flythrough::cave::CaveSource;
 use flythrough::outdoor::OutdoorSource;
 use flythrough::path::{
-    CASTLE, CAVE, CameraPath, Controls, Drive, Keyframe, OUTDOOR, PATH_SEED, PATHS, PathMode,
-    PathPlayer, SHOWCASE, Scene, TesterAction, TesterInput, key, tester_action,
+    CASTLE, CASTLE_SUN, CAVE, CameraPath, Controls, Drive, Keyframe, OUTDOOR, PATH_SEED, PATHS,
+    PathMode, PathPlayer, RUINS, SHOWCASE, Scene, TesterAction, TesterInput, key, tester_action,
 };
 use flythrough::report::{Recorder, RunReport, json};
 use flythrough::showcase::ShowcaseSource;
@@ -145,7 +145,7 @@ fn the_cave_path_flies_in_air() {
 #[test]
 fn the_castle_path_flies_in_air() {
     let file = castle::castle_vox();
-    let src = castle::castle_source(
+    let src = flythrough::hall_castle_source(
         PATH_SEED,
         castle::castle_prefabs(&file).expect("every index is mapped"),
     );
@@ -163,6 +163,64 @@ fn the_castle_path_flies_in_air() {
     assert!(
         bad.is_empty(),
         "the castle path meets stone:\n{}",
+        bad.join("\n")
+    );
+}
+
+/// `--path castle-sun`'s world: the crusader fortress stamped on the hills of the path's seed
+/// with the default sparse trees, as `--source outdoor --castle` streams it, built from the
+/// castle's tiles that meet the path's box: no sample meets the castle, the hill or a tree.
+/// The first key is the `gate` shot's eye and pose, and the path passes the `approach` and
+/// `ward` shots' poses, at the site this world places.
+#[test]
+fn the_castle_sun_path_flies_in_air() {
+    let hills = OutdoorSource::new(PATH_SEED);
+    let site = castle::Site::hills(|x, y| hills.height(x, y));
+    let pose = |shot: castle::CastleShot| {
+        let (eye, yaw, pitch) = shot.pose_on(&site);
+        (eye.map(|v| v as f32 + 0.5), yaw as f32, pitch as f32)
+    };
+    let keys: Vec<_> = CASTLE_SUN
+        .keys
+        .iter()
+        .map(|k| (k.eye, k.yaw_deg, k.pitch_deg))
+        .collect();
+    assert_eq!(
+        keys[0],
+        pose(castle::CastleShot::Gate),
+        "origin {:?}",
+        site.origin
+    );
+    for shot in [castle::CastleShot::Approach, castle::CastleShot::Ward] {
+        assert!(keys.contains(&pose(shot)), "{shot:?} at {:?}", pose(shot));
+    }
+    let (mut lo, mut hi) = ([i32::MAX; 3], [i32::MIN; 3]);
+    for k in CASTLE_SUN.keys {
+        for a in 0..3 {
+            lo[a] = lo[a].min(k.eye[a].floor() as i32 - 2 * CLEARANCE);
+            hi[a] = hi[a].max(k.eye[a].floor() as i32 + 2 * CLEARANCE + 1);
+        }
+    }
+    let table = flythrough::outdoor_castle_materials();
+    let stone = castle::stone_row(&table).expect("the castle's rows");
+    let file = castle::fortress_vox_where(site.fortress, 4, site.tiles_meeting(lo, hi));
+    let placements = castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
+    let forest = ForestSource::new(hills, TreeDensity::Sparse, LEAF_FILL);
+    let src = flythrough::castle_stamped(forest, &site, stone, placements);
+    let chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
+    let bad = rock_on(&CASTLE_SUN, |p| {
+        let v = VoxelCoord(p);
+        let mut chunks = chunks.borrow_mut();
+        let c = chunks.entry(v.chunk()).or_insert_with(|| {
+            let mut c = Chunk::default();
+            src.chunk(v.chunk(), &mut c);
+            c
+        });
+        c.brick(v.brick_slot()).get(v.index_in_brick())
+    });
+    assert!(
+        bad.is_empty(),
+        "the castle-sun path meets the world:\n{}",
         bad.join("\n")
     );
 }
@@ -191,6 +249,30 @@ fn the_outdoor_path_flies_in_air() {
     assert!(
         bad.is_empty(),
         "the outdoor path meets the ground or a tree:\n{}",
+        bad.join("\n")
+    );
+}
+
+/// `--path ruins`'s world, the ruins demo of the path's seed planted and overgrown
+/// (`ruins::vegetated`, what `--source ruins` streams), read chunk by chunk: no sample of the
+/// path meets rock, a ruin, water, a plant or a vine.
+#[test]
+fn the_ruins_path_flies_in_air() {
+    let src = ruins::vegetated(ruins::RuinsSource::standalone(PATH_SEED));
+    let chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
+    let bad = rock_on(&RUINS, |p| {
+        let v = VoxelCoord(p);
+        let mut chunks = chunks.borrow_mut();
+        let c = chunks.entry(v.chunk()).or_insert_with(|| {
+            let mut c = Chunk::default();
+            src.chunk(v.chunk(), &mut c);
+            c
+        });
+        c.brick(v.brick_slot()).get(v.index_in_brick())
+    });
+    assert!(
+        bad.is_empty(),
+        "the ruins path meets the world:\n{}",
         bad.join("\n")
     );
 }

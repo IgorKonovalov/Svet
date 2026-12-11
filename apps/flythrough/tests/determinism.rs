@@ -200,7 +200,7 @@ fn the_unbounded_cave_matches_the_bounded_one_in_the_interior() {
 }
 
 /// The castle's vector: FNV-1a 64 over its encoded `.vox` bytes, and the voxel hash of the
-/// 990 chunks its box meets (x 2..=11, y -5..=5, z -2..=6) generated from the hall of seed 1
+/// 1100 chunks its box meets (x 2..=11, y -5..=5, z -2..=7) generated from the hall of seed 1
 /// with the castle stamped over it, under the castle's table. Blessed on Linux.
 #[test]
 fn castle_vector() {
@@ -212,9 +212,9 @@ fn castle_vector() {
     let vox = h.finish();
     let placements = castle::castle_prefabs(&file).expect("every index is mapped");
     drop(file);
-    let source = castle::castle_source(1, placements);
+    let source = flythrough::hall_castle_source(1, placements);
     let table = flythrough::castle_materials(&cave_materials());
-    let world = World::generate(ChunkExtent::new([2, -5, -2], [12, 6, 7]), &source, &table);
+    let world = World::generate(ChunkExtent::new([2, -5, -2], [12, 6, 8]), &source, &table);
     let voxels = world.voxel_hash();
     println!(
         "castle vector: vox 0x{vox:016x} ({} B), voxels 0x{voxels:016x}",
@@ -222,6 +222,58 @@ fn castle_vector() {
     );
     assert_eq!(vox, CASTLE_VOX_HASH);
     assert_eq!(voxels, CASTLE_VOXEL_HASH);
+}
+
+/// The castle on the hills of seed 1 (`--source outdoor --castle`, `castle::Site::hills`, the
+/// crusader fortress): the voxel hash of each of the eight chunks around the outer gate's
+/// threshold (x one west of it and
+/// its own, y its own and one north, z one under it and its own), in extent order, generated
+/// under `--source outdoor --castle`'s table from the castle's tiles that meet them, the tiles
+/// built on 1 and on 4 threads to the same bytes and the same chunks. Blessed on Linux.
+#[test]
+fn castle_outdoor_vector() {
+    use flythrough::castle;
+    use flythrough::outdoor::OutdoorSource;
+    let hills = OutdoorSource::new(1);
+    let site = castle::Site::hills(|x, y| hills.height(x, y));
+    let g = VoxelCoord(site.world([castle::OUTER[0], castle::GATE[1], 0]))
+        .chunk()
+        .0;
+    let (min, max) = ([g[0] - 1, g[1], g[2] - 1], [g[0] + 1, g[1] + 2, g[2] + 1]);
+    let extent = ChunkExtent::new(min, max);
+    let coords = extent.coords();
+    assert_eq!(coords.len(), 8);
+    let table = flythrough::outdoor_castle_materials();
+    let stone = castle::stone_row(&table).expect("the castle's rows");
+    let build = |threads: usize| {
+        let file = castle::fortress_vox_where(
+            site.fortress,
+            threads,
+            site.tiles_meeting(min.map(|c| c * 64), max.map(|c| c * 64)),
+        );
+        let bytes = svet_assets::encode(&file);
+        let placements =
+            castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
+        let world = World::generate(
+            extent,
+            &flythrough::castle_stamped(hills, &site, stone, placements),
+            &table,
+        );
+        let hashes: Vec<u64> = coords
+            .iter()
+            .map(|&c| flythrough::chunks_hash(&world, &[c]).expect("every chunk is resident"))
+            .collect();
+        (bytes, hashes)
+    };
+    let (one, hashes) = build(1);
+    let (four, again) = build(4);
+    assert!(one == four, "the tiles' bytes depend on the thread count");
+    assert_eq!(hashes, again);
+    println!(
+        "castle outdoor vector: origin {:?}, {hashes:#018x?}",
+        site.origin
+    );
+    assert_eq!(hashes, CASTLE_OUTDOOR_HASHES);
 }
 
 /// The showcase's vector: [`flythrough::chunks_hash`] over all 1176 chunks of seed 1 in
@@ -379,7 +431,9 @@ fn forest_vector() {
 /// densities, species mixes, ground lists and family remaps): the hash of each of the 2 x 2 x 1
 /// near chunks over the ground at the `grove` and `edge` spawns, of the level-1 clip chunk
 /// holding each spawn's ground, and the first giant item's prefab id. The constants were
-/// blessed on Linux; a mismatch on either CI arm is a defect in an integer path.
+/// blessed on Linux and re-pinned for the ground clump at roughness 0 (Plan 0115 Phase 4's
+/// pick: the grove's level-1 clip chunk and the edge's second near chunk); a mismatch on either
+/// CI arm is a defect in an integer path.
 #[test]
 fn biomes_vector() {
     use flythrough::outdoor::{OutdoorSource, Spawn};
@@ -424,9 +478,9 @@ const BIOMES_VECTOR: [u64; 11] = [
     0xd406_59c9_616f_e2b7,
     0xe57e_d514_076f_9345,
     0x9990_9f04_d236_f0b2,
-    0xa704_5020_c601_b487,
+    0xa142_b6e9_e5a1_7eee,
     0x93f4_9382_8270_5e51,
-    0x7e59_491b_0d27_968c,
+    0xd503_c2aa_d4bd_85ee,
     0xed00_37d0_06ff_2ff6,
     0xed3a_a130_0615_aee8,
     0x30db_8fd3_e95d_e429,
@@ -434,7 +488,22 @@ const BIOMES_VECTOR: [u64; 11] = [
 ];
 
 const FOREST_HASH: u64 = 0x22c9_3c66_ff72_19c7;
-const OUTDOOR_HASH: u64 = 0x9ab2_9cc3_74f8_7715;
+/// Re-pinned for the vines' drift of 2 (Plan 0115 Phase 4's pick: "more drift").
+const OUTDOOR_HASH: u64 = 0xe1bd_83aa_87fa_7f0d;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
-const CASTLE_VOX_HASH: u64 = 0x35a8_89ee_81c4_17e9;
-const CASTLE_VOXEL_HASH: u64 = 0xa2f6_f292_88e1_04e3;
+/// [`castle_vector`]'s hashes: the cave's castle carries the church's apse tracery, light well
+/// and corona (Plan 0120) as the hills' does.
+const CASTLE_VOX_HASH: u64 = 0x7bad_59b8_954a_1b65;
+const CASTLE_VOXEL_HASH: u64 = 0x8ef5_2296_2412_5886;
+/// [`castle_outdoor_vector`]'s chunks, in extent order: the outer gate's chunks hold the
+/// ashlar, the ground course, the banked clear and the dressing (Plan 0120).
+const CASTLE_OUTDOOR_HASHES: [u64; 8] = [
+    0xf6f8_2f5c_5076_a33d,
+    0x7204_e9df_81ce_5218,
+    0x08da_dd13_9701_60d0,
+    0x7cd0_684f_c0e0_a577,
+    0x64a1_2387_2b08_33d7,
+    0x9bcf_cfbb_39fa_5a46,
+    0xf282_75d4_a836_ea28,
+    0x5d96_01de_eba9_6d80,
+];

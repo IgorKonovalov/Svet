@@ -279,7 +279,18 @@ pub const NAMES: &[Name] = &[
     scope(
         "mirror sync: far upload",
         WorldSync,
-        "the queued clip chunks uploaded, ring first, under the sync's byte budget",
+        "the queued clip chunks uploaded, the coarsest level first, under the sync's byte and \
+         time budgets",
+    ),
+    scope(
+        "mirror sync: far upload: order",
+        WorldSync,
+        "the queued clip chunks keyed and ordered again after the focus chunk or the switch moved",
+    ),
+    scope(
+        "mirror sync: far upload: writes",
+        WorldSync,
+        "one queued clip chunk uploaded: its entry, record, quads and column sheet",
     ),
     scope(
         "mirror sync: far mesh beside",
@@ -290,6 +301,22 @@ pub const NAMES: &[Name] = &[
         "mirror sync: far remesh",
         WorldSync,
         "the uniform solid clip chunks whose neighbours came or went meshed again",
+    ),
+    scope(
+        "mirror sync: far flush",
+        WorldSync,
+        "the far field's changed level table entries and column tiles written",
+    ),
+    scope(
+        "mirror sync: far table",
+        WorldSync,
+        "the far field's changed level table entries written, in runs",
+    ),
+    scope(
+        "mirror sync: far columns",
+        WorldSync,
+        "the far field's changed column tiles merged and written with their sun terms, under the \
+         sync's time budget",
     ),
     scope(
         "mirror sync: belt copies",

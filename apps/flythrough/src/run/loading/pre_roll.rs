@@ -230,6 +230,7 @@ impl Run {
             PreRollState::Done(s) => {
                 self.restore_sync_budget(mirror);
                 self.end_pre_roll(frame, &p, &s);
+                self.place_far_after_pre_roll(gfx);
                 l.progress.enter(Startup::Coarse);
                 l.progress.next();
                 if self.args.still.settled {
@@ -238,6 +239,18 @@ impl Run {
                     Stage::Field
                 }
             }
+        }
+    }
+
+    /// The far field placed when the run draws one (`--far-field on`), as the pre-roll ends
+    /// and the run's own sync budget is back: the mirror takes the levels (`Run::set_far`)
+    /// and the stream's clip chunks from the next sync on, and uploads them under that budget
+    /// behind the first frame, coarsest level first; the raster shows a coarser level where a
+    /// finer clip chunk has not arrived. The pre-roll's syncs, with no budget, never see them.
+    fn place_far_after_pre_roll(&mut self, gfx: &mut Gfx) {
+        if self.args.far_draw && !self.far_placed {
+            self.set_far(gfx);
+            self.place_far(gfx);
         }
     }
 

@@ -107,8 +107,8 @@ rays do the same, so an entity casts the list lights' shadows. Probe and bake ra
 never see an entity, so it does not light or occlude the baked light. An entity hit is shaded
 by the list lights like a world hit and shows its material's emission. Its share of the world's
 emissive light comes from its own sample of the emitters (`own`) or from the baked light of the
-world faces around it (`world`): `--entity-light own|world` or `Insert` in the fly-through
-(`flythrough --help` names the default).
+world faces around it (`world`): `--entity-light own|world` or the menu's `entity light` entry in
+the fly-through ([its guide](flythrough.md#lighting) names the default).
 
 The headless query is `svet_entity::EntitySet::raycast`: it returns the entity, the part, the
 model voxel, the face and the distance, in integer arithmetic. It does not see the world; the
@@ -128,8 +128,9 @@ consumer raycasts the world first and gives its distance as the entities' limit.
    missing one is refused as
    ``rig line N: part `X` uses palette indices [..] with no `material` line``.
 3. **Look at it live.** `flythrough --source showcase --model path/x.rig --clip walk`, then
-   `` ` `` places it on the looked-at surface (or `--entities N` places a ring); `Left` and
-   `Right` change the clip and `Down` pauses. Save the `.rig` or the `.vox` and the viewer
+   `` ` `` opens the chooser with the model selected, `Enter` takes it into placement mode and
+   a left click places it at the aim (or `--entities N` places a ring); `Left` and `Right`
+   change the clip and `Down` pauses. Save the `.rig` or the `.vox` and the viewer
    reloads it within a second, keeping every placed copy; an error keeps the old model and
    shows `rig line N: ...` in the banner.
 4. **Add it to the library.** Put `x.voxtext`, `x.vox` and `x.rig` in

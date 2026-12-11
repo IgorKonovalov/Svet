@@ -58,7 +58,7 @@ pub const TREE_RADIUS: u16 = 30;
 pub const TREE_VARIANTS: usize = 16;
 /// [`TreeDensity::Sparse`]'s density.
 pub const SPARSE_DENSITY: u16 = 2816;
-/// `--leaf-fill` by default: a canopy voxel is kept when its hash's low byte is under this.
+/// The leaf fill: a canopy voxel is kept when its hash's low byte is under this.
 pub const LEAF_FILL: u32 = 64;
 /// The trunk reaches this many voxels under the base, so no tree floats on a slope.
 pub const TRUNK_SINK: i32 = 12;

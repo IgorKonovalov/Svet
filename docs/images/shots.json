@@ -235,20 +235,40 @@
       "quality": 82,
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--settled-start", "--castle-shot", "nave", "--render", "1920x1080", "--frames", "64", "--lamp", "on"],
-      "still_at": 63,
-      "tolerance": 0.009,
+      "flags": ["--headless", "--settled-start", "--source", "outdoor", "--castle-shot", "approach", "--time", "12:00", "--render", "1920x1080", "--frames", "301", "--lamp", "off"],
+      "still_at": 300,
+      "tolerance": 0.04,
       "cap_bytes": 300000,
-      "shows": "The castle's nave under its vault (Audio)",
-      "candidates": [
-        ["--castle-shot", "gate"],
-        ["--castle-shot", "nave"],
-        ["--castle-shot", "window"],
-        ["--castle-shot", "nave", "--lamp", "off"],
-        ["--castle-shot", "nave", "--sky", "on", "--sun", "20,120", "--lamp", "off"],
-        ["--castle-shot", "nave", "--sky", "on", "--sun", "20,120", "--lamp", "on"]
-      ],
-      "note": "re-shot (--check read 0.634027 against 0.003, stale since Plan 0128); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.004336, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.515398 (the yaw turned 2 degrees, read before the re-shoot); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
+      "shows": "The crusader fortress's cypress way at noon, from the outer gate (Structures)",
+      "note": "re-shot under the sun for Plan 0120 Phase 8, the owner's pick of 2026-12-08 (candidate 4; was the cave's nave); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.015310, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.984558 (the yaw turned 2 degrees, --eye -416,980,556,2,14); 2026-12-08, the release binaries of e0df90b6, RTX 3080 Laptop, the script's own lock holds, load1 4.05 to 22.46 at the holds (loaded)"
+    },
+    "castle-skyline": {
+      "kind": "still",
+      "file": "castle-skyline.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--settled-start", "--source", "outdoor", "--castle-shot", "skyline", "--time", "18:30", "--render", "1920x1080", "--frames", "301", "--lamp", "off"],
+      "still_at": 300,
+      "tolerance": 0.02,
+      "cap_bytes": 300000,
+      "shows": "The fortress and the church's spires over the hills at dusk (Structures)",
+      "note": "shot for Plan 0120 Phase 8, the owner's pick of 2026-12-08 (candidate 7); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.005796, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.777566 (the yaw turned 2 degrees, --eye -570,390,698,47,12); 2026-12-08, the release binaries of e0df90b6, RTX 3080 Laptop, the script's own lock holds, load1 4.05 to 22.46 at the holds (loaded)"
+    },
+    "castle-candles": {
+      "kind": "still",
+      "file": "castle-candles.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--settled-start", "--castle-shot", "crossing", "--render", "1920x1080", "--frames", "64", "--lamp", "off"],
+      "still_at": 63,
+      "tolerance": 0.001,
+      "cap_bytes": 300000,
+      "shows": "The cave castle's crossing under the candle ring and the stained glass (Audio)",
+      "note": "shot for Plan 0120 Phase 8, the owner's pick of 2026-12-08 (candidate 9); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.000000 (the six files byte-identical), twice it is 0, so the tolerance is the smallest one-significant-figure share, 0.001; smallest wrong share 0.795796 (the yaw turned 2 degrees, --castle --eye 482,32,72,2,75); 2026-12-08, the release binaries of e0df90b6, RTX 3080 Laptop, the script's own lock holds, load1 4.05 to 22.46 at the holds (loaded)"
     },
     "hud": {
       "kind": "still",
@@ -267,6 +287,49 @@
         ["--shot", "crystals"]
       ],
       "note": "tolerance: cell share at C 8, L 4; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0.012743, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.358805 (the yaw turned 2 degrees); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
+    },
+    "ruins-lake": {
+      "kind": "still",
+      "file": "ruins-lake.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--pre-roll-stepped", "--source", "ruins", "--shot", "lake", "--time", "09:00", "--render", "1920x1080", "--frames", "1200"],
+      "still_at": 1199,
+      "tolerance": 0.2,
+      "cap_bytes": 300000,
+      "shows": "The ruins demo world's lake in its eroded basin (Outdoors)",
+      "note": "the owner's pick of 2026-12-08 (candidate 1, --time 09:00); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.094027, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.746416 (the yaw turned 2 degrees by --eye at the shot's own pose; 2026-12-08, the release binaries of 2291395e, RTX 3080 Laptop, loaded. The stream's state at a fixed frame count varies run to run (--settled-start never settles on --source ruins, docs/backlog.md), hence the wide set)"
+    },
+    "ruins-facade": {
+      "kind": "still",
+      "file": "ruins-facade.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--pre-roll-stepped", "--source", "ruins", "--shot", "facade", "--time", "16:00", "--render", "1920x1080", "--frames", "1200"],
+      "still_at": 1199,
+      "tolerance": 0.08,
+      "cap_bytes": 300000,
+      "shows": "An overgrown ruin's facade by the lake (Outdoors)",
+      "note": "the owner's pick of 2026-12-08 (candidate 3, --time 16:00); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.039071, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.785398 (the yaw turned 2 degrees by --eye at the shot's own pose; 2026-12-08, the release binaries of 2291395e, RTX 3080 Laptop, loaded. The stream's state at a fixed frame count varies run to run (--settled-start never settles on --source ruins, docs/backlog.md), hence the wide set)"
+    },
+    "ruins-canyon": {
+      "kind": "still",
+      "file": "ruins-canyon.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--pre-roll-stepped", "--source", "ruins", "--shot", "canyon", "--time", "09:00", "--render", "1920x1080", "--frames", "1200"],
+      "still_at": 1199,
+      "tolerance": null,
+      "unjudged": "six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.106637, twice it rounded up (0.3) over the ceiling 0.213923, a third of the smallest wrong share 0.641770 (the yaw turned 2 degrees by --eye at the shot's own pose); 2026-12-08",
+      "cap_bytes": 300000,
+      "shows": "A canyon of the ruins demo world, its rock beds in their own colours (Outdoors)",
+      "note": "the owner's pick of 2026-12-08 (candidate 1, --time 09:00); unjudged by G13; 2026-12-08, the release binaries of 2291395e, RTX 3080 Laptop, loaded. The stream's state at a fixed frame count varies run to run (--settled-start never settles on --source ruins, docs/backlog.md), hence the wide set"
     }
   },
   "frozen": {

@@ -19,6 +19,7 @@ default-members = [
     "crates/svet-runtime",
     "crates/svet-sim",
     "crates/svet-world",
+    "apps/castle",
     "apps/flythrough",
     "apps/flythrough/logic",
     "apps/ruins",
@@ -28,7 +29,7 @@ default-members = [
 
 [workspace.package]
 # Single source of truth for the engine version. Member crates inherit it via
-# `version.workspace = true`; bumped once per plan at the architect close.
+# `version.workspace = true`; bumped at a release tag, with the changelog entry.
 version = "0.96.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
@@ -163,6 +164,10 @@ debug = "line-tables-only"
 opt-level = 2
 
 [profile.dev.package.flythrough]
+opt-level = 2
+
+# The castle's tests build its tiles, tens of millions of voxels through the parts' rules.
+[profile.dev.package.castle]
 opt-level = 2
 
 # The demo world's tests decorate it: the decoration pass is generic, so it is compiled in the

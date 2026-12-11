@@ -1,7 +1,8 @@
 //! Plan 0032's goldens: the sky of an empty world at noon, sunset and night, the outdoor
 //! hills of seed 1 at noon, sunset and night and in the cave mouth, the forest at sunset, and
 //! (Plan 0095) the forest at 15:00 under ADR-0079's key light, (Plan 0035) the hills at dawn
-//! under the media's defaults, each at the testbed's picks
+//! under the media's defaults, (Plan 0115) the vegetation's floor form from inside the
+//! tunnel, each at the testbed's picks
 //! (both bodies at `daylight::BODY_RADIUS_DEG`, one sky ray, the half lighting tier, the
 //! outdoor auto exposure, `--trees sparse` at `LEAF_FILL` unless a test names another).
 //! Lavapipe, 320 x 180, blessed with `SVET_BLESS=1`.
@@ -203,7 +204,18 @@ impl Hills {
 
     /// [`Hills::spanning`] over `source`.
     fn of(source: &ForestSource, spawn: Spawn, lo: [i32; 3], hi: [i32; 3]) -> Option<Self> {
-        let (eye, facing) = source.base().spawn(spawn);
+        Self::over(source, source.base(), spawn, lo, hi)
+    }
+
+    /// [`Hills::spanning`] over any `source` on the hills `base`, whose spawn it takes.
+    fn over(
+        source: &(impl WorldSource + Sync),
+        base: &OutdoorSource,
+        spawn: Spawn,
+        lo: [i32; 3],
+        hi: [i32; 3],
+    ) -> Option<Self> {
+        let (eye, facing) = base.spawn(spawn);
         let c = eye.chunk().0;
         let extent = ChunkExtent::new(
             [0, 1, 2].map(|k| c[k] + lo[k]),
@@ -614,4 +626,33 @@ mod reading {
         let mut forest = Hills::new(Spawn::Forest, TreeDensity::Forest, 6).expect("the adapter");
         read(&mut forest, "outdoor_forest_sunset.png", at([17, 45]));
     }
+}
+
+/// Plan 0115 Phase 5: `vegetation_floor.png`, the floor form of the vegetation at the owner's
+/// picks (Phase 4): the `inside` spawn facing out of the tunnel at 15:00, the vines (drift 2)
+/// hanging along the mouth's walls and the grown woods' first layers at forest density outside,
+/// their clumps (roughness 0) and patches among the shrubs, over the chunks 4 back to the
+/// spawn's in x, 1 to each side and 1 up and down; under the defaults with the headlamp off,
+/// no bake, 16 frames, matches the bless with an SSIM of at least 0.98.
+#[test]
+fn vegetation_floor_golden() {
+    use flythrough::outdoor::vines::vined;
+    use flythrough::trees::Woods;
+    let hills = OutdoorSource::new(1);
+    let woods = ForestSource::woods(hills, TreeDensity::Forest, Woods::First, 4, Vec::new());
+    let source = vined(woods, 1);
+    let Some(mut h) = Hills::over(&source, &hills, Spawn::Inside, [-4, -1, -1], [0, 1, 1]) else {
+        return;
+    };
+    let camera = h.camera();
+    let mut frame = h.frame(at([15, 0]), |l| Lighting {
+        penumbra: flythrough::DEFAULT_PENUMBRA,
+        lamp: false,
+        ..l
+    });
+    for _ in 0..16 {
+        frame.render_once(&h.gpu, &camera, &LightSettings::default());
+    }
+    let img = svet_render::debug::read_rgba8(&h.device, &h.queue, frame.target());
+    support::assert_golden_ssim("vegetation_floor.png", &img, 0.98);
 }

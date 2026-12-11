@@ -6,7 +6,7 @@ use super::flags::Parsing;
 use super::table::{Flag, Section};
 use crate::daylight::{Clock, parse_sun, parse_time};
 use crate::outdoor::Spawn;
-use crate::trees::{LEAF_FILL, TreeDensity, TreeForm, Woods};
+use crate::trees::{TreeDensity, TreeForm, Woods};
 
 /// The outdoor testbed's flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -31,8 +31,6 @@ pub struct OutdoorArgs {
     /// `--vines on|off`: the hills and the forest stream through the vines' decoration pass
     /// (`outdoor::vines::vined`); off by default.
     pub(crate) vines: bool,
-    /// `--leaf-fill N`: a canopy voxel is kept under this of 256; unset, [`LEAF_FILL`].
-    pub(crate) leaf_fill: Option<u32>,
     /// `--tree-form classic|grown`: the trees' prefabs.
     pub(crate) tree_form: TreeForm,
     /// `--woods first|sizes|biomes`: the grown form's layers.
@@ -131,11 +129,6 @@ pub struct OutdoorArgs {
 }
 
 impl OutdoorArgs {
-    /// `--leaf-fill`, else [`LEAF_FILL`].
-    pub fn leaf_fill(&self) -> u32 {
-        self.leaf_fill.unwrap_or(LEAF_FILL)
-    }
-
     pub fn trees(&self) -> TreeDensity {
         self.trees
     }
@@ -363,7 +356,7 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
         ),
         Flag::switch(
             &["--day-cycle"],
-            "start with the day cycle running, as End does in the window (a reading lever \
+            "start with the day cycle running, as the menu's day cycle entry sets it (a reading lever \
                  for the key light's re-bake under a moving sun)",
             |p: &mut Parsing| p.args.outdoor.clock.running = true,
         ),
@@ -403,7 +396,7 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
         Flag::value(
             &["--sky"],
             "on|off",
-            "a sky over the world (svet_render::Sky) [on for --source outdoor, else off]",
+            "a sky over the world (svet_render::Sky) [on for --source outdoor and --source ruins, else off]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.sky = Some(v.on_off()?);
                 Ok(())
@@ -472,7 +465,7 @@ pub(super) fn with_drain_flags(mut flags: Vec<Flag<Parsing>>) -> Vec<Flag<Parsin
     flags.push(Flag::value(
         &["--pre-roll"],
         "full|near|off",
-        "where the start-up's light pre-roll ends: full, the near chunks in full and then the coarse pass for up to 5 s; near, at the near chunks (the coarse pass runs in the live queue behind the first frame); off, at once, no near chunk held (a reading's arm); the live queue after the first frame is the same in all three; near and off refuse --pre-roll-drain [near in a window over the cave or the outdoor hills; full over a bounded scene, under --headless and with --pre-roll-drain]",
+        "where the start-up's light pre-roll ends: full, the near chunks in full and then the coarse pass for up to 5 s; near, at the near chunks (the coarse pass runs in the live queue behind the first frame); off, at once, no near chunk held (a reading's arm); the live queue after the first frame is the same in all three; near and off refuse --pre-roll-drain [near in a window over the outdoor hills; full over every other source, under --headless and with --pre-roll-drain]",
         |p: &mut Parsing, v| {
             p.args.bake.pre_roll =
                 Some(v.named(super::PreRollMode::from_name, "full, near or off")?);
@@ -497,8 +490,7 @@ fn vines_flag() -> Flag<Parsing> {
     )
 }
 
-/// `--trees`, `--vines`, `--tree-form`, `--woods` and `--leaf-fill`: the trees on the outdoor
-/// hills.
+/// `--trees`, `--vines`, `--tree-form` and `--woods`: the trees on the outdoor hills.
 fn tree_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::value(
@@ -538,16 +530,6 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
             |p: &mut Parsing, v| {
                 let names = Woods::ALL.map(|w| (w.name(), w));
                 p.args.outdoor.woods = v.word(&names, "first, sizes or biomes")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--leaf-fill"],
-            "N",
-            "the canopy voxels kept, of 256, 1 to 256 [64]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.leaf_fill =
-                    Some(v.parse_if(|n: &u32| (1..=256).contains(n), "1 to 256")?);
                 Ok(())
             },
         ),
@@ -770,7 +752,7 @@ fn key_face_flags() -> Vec<Flag<Parsing>> {
             &["--no-record-hold"],
             "held|seeded",
             "that value shown with no sky ray until the record lands (the landing faded under \
-                 --source-fade on), or the sky ray cast and seeded from it [seeded]",
+                 --source-fade on), or the sky ray cast and seeded from it [held]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.no_record_hold = v.named(
                     svet_render::settings::NoRecordHold::from_name,
@@ -990,4 +972,4 @@ fn exposure_flags() -> Vec<Flag<Parsing>> {
 
 /// The refusal of a world flag beside `--source outdoor`.
 pub(super) const OUTDOOR_REFUSES: &str = "--source outdoor builds its own hills; it does not \
-     take --level, --castle, --vault, --room, --thin-rig, --seam-rig, --save or --replay";
+     take --level, --vault, --room, --thin-rig, --seam-rig, --save or --replay";

@@ -90,3 +90,9 @@ closure world to a PNG through `headless_device`, `GpuWorld`, `Frame::apply_sett
 - **The device helper** is `headless_device(DevicePreference) -> Result<_, DeviceError>`, not
   the `LimitsError` the plan sketched: a missing adapter and a refused device are errors of
   their own.
+
+**2026-12-08 (the owner's request, the human-docs review):** the README no longer quotes
+`one_frame`. Its "Render a frame" section runs the example and links to it; the crate doc
+(a compiled doctest) and the consumer guide (`scripts/check-guide-examples.mjs`) quote it
+whole, so the contract is held in those two places and `tests/one_frame.rs` lost its README
+test.

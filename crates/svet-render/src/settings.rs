@@ -328,6 +328,7 @@ impl RenderSettings {
     /// | `lighting.lamp_bounce` | on | off | on | on | on |
     /// | `lighting.light_history_far` | on | on | on | on | on |
     /// | `build.residency` | 16, 24, 1 | 12, 18, 1 | 16, 24, 1 | 16, 24, 1 | 16, 24, 1 |
+    /// | `build.far_draw` | on | on | on | on | on |
     /// | `lod.r_full` | 16 | 12 | 16 | 16 | 16 |
     /// | `build.mirror_budget_bytes` | 3 GiB | 3 GiB x (12 / 16)^3 | 3 GiB | 3 GiB | 3 GiB |
     /// | `bake.budget` | 1.5 ms a frame | 0.75 ms a frame | 1.5 ms a frame | 1.5 ms a frame | 1.5 ms a frame |
@@ -378,6 +379,10 @@ impl RenderSettings {
             build: BuildSettings {
                 mirror_budget_bytes: FLOOR_MIRROR_BYTES,
                 sync_budget_bytes: 2 << 20,
+                // The far field in every profile (ADR-0095); the caller sizes its levels
+                // (two at Portable in the fly-through) and draws it where its source has a
+                // coarse path.
+                far_draw: true,
                 ..BuildSettings::default()
             },
             output_hint: Some([1920, 1080]),
@@ -488,7 +493,6 @@ impl RenderSettings {
         ("look.cutaway", Live),
         ("look.tuning.face_mix", Live),
         ("look.far_normal", Live),
-        ("look.far_footprint", Live),
         ("look.far_sun_step", Live),
         ("color.speckle", Live),
         ("color.drift", Live),
@@ -983,7 +987,7 @@ fn flip(b: &mut bool) {
 #[cfg(any(test, feature = "test-support"))]
 /// [`RenderSettings::with_test_value`] for the look's field `name`; false for no field.
 fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
-    use crate::frame::{FarFootprint, FarSunStep, NormalMode, ViewMode};
+    use crate::frame::{FarSunStep, NormalMode, ViewMode};
     match name {
         "normal_mode" => other(&mut l.normal_mode, NormalMode::Face, NormalMode::Trilinear8),
         "view" => other(&mut l.view, ViewMode::Shaded, ViewMode::Normals),
@@ -993,7 +997,6 @@ fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
         "cutaway" => flip(&mut l.cutaway),
         "tuning.face_mix" => l.tuning.face_mix = 0.5 - l.tuning.face_mix,
         "far_normal" => l.far_normal = l.far_normal.map(|v| v + 1.0),
-        "far_footprint" => other(&mut l.far_footprint, FarFootprint::Off, FarFootprint::Px1),
         "far_sun_step" => other(&mut l.far_sun_step, FarSunStep::Key, FarSunStep::Disc),
         _ => return false,
     }

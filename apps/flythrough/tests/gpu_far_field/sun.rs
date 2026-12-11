@@ -169,7 +169,10 @@ fn ground_keys(px: &[KeyPx]) -> Vec<(u16, Option<f32>)> {
 /// So every ground pixel with hit x in [0, 500), near or far, reads a key visibility of 0 at 10
 /// degrees, and non-zero at 30 degrees and at 10 with the far field off. The wall is 200 voxels
 /// thick, under the last steps' spacing: a march that steps over it reads it lit.
+///
+/// About 64 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn a_far_wall_shadows_the_ground_at_the_camera() {
     let world = wall_world();
     for (on, el, shadowed) in [
@@ -212,7 +215,10 @@ const TOP_VFOV: f32 = 0.012;
 /// up from +x, every top pixel is lit. The top spans 0.0059 rad of pitch from there (500.5 over
 /// 4000 to 4200 voxels), under one row at the rig's field of view, so the view narrows to
 /// [`TOP_VFOV`] about the top's centre.
+///
+/// About 24 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn a_far_top_face_does_not_shadow_itself() {
     let world = wall_world();
     let Some(mut rig) = wall_rig(&world, true, 10.0) else {
@@ -245,7 +251,10 @@ fn a_far_top_face_does_not_shadow_itself() {
 /// Plan 0033 Phase 6 bar 3: the probe rays walk no clip level. In Phase 1's scene with the lamp
 /// and its bounce on, the probe volume's bytes are equal with level 1 resident and drawn and
 /// with no clip level.
+///
+/// About 20 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn probe_rays_walk_no_clip_level() {
     let world = far_world();
     let mut volumes = Vec::new();
@@ -288,7 +297,10 @@ fn probe_rays_walk_no_clip_level() {
 /// baked and counted, no face misses it and every clip pixel's emissive sample is 0; at the still
 /// camera two consecutive frames' key slots are bit-equal on every far record (the horizon
 /// over the column tiles, no ray and no history).
+///
+/// About 27 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn far_keys_are_still_and_the_store_rule_holds_with_the_sky() {
     let world = wall_world();
     let Some(mut rig) = wall_rig(&world, true, 10.0) else {
@@ -363,7 +375,10 @@ fn near_wall_world() -> World {
 /// reads 0 on all of them under the sun 45 degrees up from +x and non-zero on all at 55 degrees
 /// (1.43). A tangent read at the step's distance (796) reads 0.80; the march to 512 voxels
 /// reads none.
+///
+/// About 14 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn a_caster_past_512_voxels_shadows_inside_the_window() {
     let world = near_wall_world();
     let place = Place {
@@ -500,7 +515,10 @@ fn term_bytes(rig: &FarRig) -> Vec<u8> {
 /// lit value within 0.01 of 0.966, brief 7e) and a cosine on the sun within 0.01 of 0.966 (the
 /// face's normal `(-1, 0, 1) / sqrt 2` on `(-cos 30, 0, sin 30)`); a pixel selected in every
 /// frame holds one normal, bit for bit, in all 16. The bytes are the store's (brief 7e).
+///
+/// About 23 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn the_sun_term_is_still_under_jitter() {
     use svet_render::settings::{Fsr2Settings, UpscalerKind};
     let world = World::generate(
@@ -705,7 +723,10 @@ fn ledge_range(
 /// layer or less moves by at most that range times the shift in cells (x plus y) plus the footprint's octave and face
 /// mixes (twice the change of `log2` of the footprint), each side within the key slot's step
 /// (1/256). Enough pixels straddle the lip (a range of 0.1 or more) to bite.
+///
+/// About 34 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn the_store_read_is_bilinear_under_jitter() {
     use svet_render::settings::{Fsr2Settings, UpscalerKind};
     let source = PlaneBoxSource::new(GROUND)
@@ -822,7 +843,10 @@ fn the_store_read_is_bilinear_under_jitter() {
 /// is written once, within `ceil(tiles / 128)` frames; then x in [-3000, -2000) reads 1 and [0,
 /// 3900) reads 0 (the shadow from -1671), and a clip pixel on the ground there reads key 0. With
 /// `look.far_sun_step` at `disc`, back at 30 degrees, the turn to 28 writes them too.
+///
+/// About 46 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn the_sun_term_updates_on_a_sun_step() {
     use svet_render::settings::{FarSunStep, LookSettings};
     let world = wall_world_from([-24, -12, -6]);
@@ -991,7 +1015,10 @@ fn blended_ground_key(rig: &FarRig, bytes: &[u8], p: [f32; 3], level: u8, px: f3
 /// the store's fractions read back ([`blended_ground_key`]) times the sun's height (the up
 /// mean's cosine) within 2/255, and at least 100 of them read a visibility (the lit value over
 /// that cosine) strictly between 0.1 and 0.9. Brief 7e re-points it at the store.
+///
+/// About 35 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn the_term_read_is_the_blend_of_its_cells() {
     use svet_render::settings::{Fsr2Settings, UpscalerKind};
     let world = wall_world_from([-24, -12, -6]);
@@ -1268,7 +1295,10 @@ fn step_rig(el: f32) -> Option<FarRig> {
 /// ([`step_geometry`]): the areas exactly (a flat ground cell none, a cell over the step `8 /
 /// 2^k` on its side) and each mean within one quantisation step an axis (1/63 up, 1/31 a
 /// wall). A flat ground cell holds the up normal (0, 0, 1) at full length exactly.
+///
+/// About 29 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn the_store_holds_its_cells_geometry() {
     let Some(rig) = step_rig(30.0) else {
         return;
@@ -1331,7 +1361,10 @@ fn the_store_holds_its_cells_geometry() {
 /// tiles and leaves the store's bytes equal; a turn to 10 writes every tile again and leaves
 /// every geometry bit (17 to 126) of the near map's and the levels' texels equal, while the
 /// fraction or the line moves on some cell.
+///
+/// About 37 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn the_store_mips_are_means_and_a_turn_keeps_its_geometry() {
     let Some(mut rig) = step_rig(30.0) else {
         return;

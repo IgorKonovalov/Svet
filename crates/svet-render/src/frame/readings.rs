@@ -59,6 +59,18 @@ pub fn sun_term_run(frame: &Frame) -> super::SunTermRun {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// The far field's clip chunks the last frame's view would draw (inside the frustum and
+/// their level's ring) that wait for an upload, uniform air in `world` aside: each a hole the
+/// coarser level covers, or sky where none does. 0 before a frame with the far field drawn.
+pub fn far_unmirrored_in_view(frame: &Frame, gpu: &GpuWorld, world: &svet_world::World) -> u32 {
+    let last = *frame
+        .far
+        .last_view
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    super::far_field::unmirrored_in_view(last, gpu, world)
+}
+
 /// The far field's `levels` view when `on`: the shaded image with each hit tinted by its level
 /// (near untinted; levels 1, 2 and 3 red, green and blue), from the hit record.
 pub fn set_far_levels_view(frame: &mut Frame, on: bool) {

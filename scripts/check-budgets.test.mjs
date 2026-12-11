@@ -15,19 +15,15 @@ test("the_fixture_counts_each_seeded_quantity_exactly", () => {
     "render settings rows": 3,
     "Lighting fields": 3,
     "AutoExposure fields": 2,
-    "WGSL code lines": 5,
-    "code lines: apps/flythrough": 27,
-    "code lines: crates/seeded-new": 1,
-    "code lines: crates/svet-render": 20,
   });
 });
 
 test("the_fixture_names_the_four_seeded_findings_and_nothing_else", () => {
   assert.deepEqual(check(FIXTURE).findings, [
     "flythrough flags -> 5, over its cap of 3",
-    "code lines: crates/seeded-new -> 1, no budget in scripts/budgets.json: add one",
+    "render settings rows -> 3, no budget in scripts/budgets.json: add one",
     'AutoExposure fields -> cap 2 over its base 1 without a "raised": "<date> <reason>, <who>" note',
-    "code lines: crates/svet-gone -> budget for nothing the gate counts: remove it",
+    "WGSL code lines -> budget for nothing the gate counts: remove it",
   ]);
 });
 
@@ -61,6 +57,4 @@ test("the_repository_is_within_its_caps_and_every_counter_reads_something", () =
   assert.ok(got["render settings rows"] >= 50, `${got["render settings rows"]} rows`);
   assert.ok(got["Lighting fields"] >= 20, `${got["Lighting fields"]} Lighting fields`);
   assert.ok(got["AutoExposure fields"] >= 10, `${got["AutoExposure fields"]} AutoExposure fields`);
-  assert.ok(got["WGSL code lines"] >= 4000, `${got["WGSL code lines"]} WGSL lines`);
-  assert.ok(got["code lines: crates/svet-world"] >= 5000, "svet-world code lines");
 });

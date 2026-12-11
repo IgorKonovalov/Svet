@@ -161,7 +161,7 @@ impl Run {
             return false;
         }
         // The sun term (ADR-0112) run to empty again: the tops the residency wrote after the
-        // far stage's drain staled tiles the pass would otherwise compute over the first frames.
+        // far field's placement's drain staled tiles the pass would otherwise compute over the first frames.
         let p = self.fly.camera.position;
         let sun = self.gfx.as_mut().map_or(0, |g| {
             g.frame.drain_sun_terms(&g.mirror, [p.x, p.y, p.z]).tiles

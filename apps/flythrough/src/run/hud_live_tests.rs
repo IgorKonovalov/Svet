@@ -19,10 +19,6 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("lighting.key_step", "the library's default"),
     ("look.cutaway", "a key's, off at the start"),
     (
-        "look.far_footprint",
-        "a menu entry's, off at the start (no flag: Plan 0033 brief 7b's temporary arm)",
-    ),
-    (
         "look.far_sun_step",
         "a menu entry's, key at the start (no flag: Plan 0033 brief 7b's temporary arm)",
     ),

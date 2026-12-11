@@ -4,8 +4,8 @@
 //!
 //!     cargo run --release -p svet-app --example minimal_window
 //!
-//! The span between the `readme:` markers is quoted in the README's `Use it as a library`
-//! section; `tests/readme_example.rs` holds the two byte-equal, and
+//! The span between the `readme:` markers (the frame) is quoted in the README's `Use it as a
+//! library` section; `tests/readme_example.rs` holds the two equal, and
 //! `tests/gpu_minimal_window.rs` mounts this file as a module and runs it without a window,
 //! which is why `Demo` is `pub(crate)`.
 
@@ -64,7 +64,6 @@ fn world() -> Arc<World> {
 /// and the headlamp at the world's scale.
 pub(crate) struct Demo(pub(crate) Option<(GpuWorld, Frame, Presenter, LightSettings)>);
 
-// readme:begin
 impl App for Demo {
     fn device_request(&mut self, adapter: &wgpu::Adapter) -> (wgpu::Features, wgpu::Limits) {
         let limits = mirror_config().limits(adapter).expect("a capable adapter");
@@ -85,6 +84,7 @@ impl App for Demo {
         baked.expect("the light store holds the world");
         self.0 = Some((mirror, frame, Presenter::new(dev, gpu.surface_format), lamp));
     }
+    // readme:begin
     fn frame(&mut self, gpu: &Gpu, input: &Input, dt: f32, out: &wgpu::TextureView) -> Flow {
         let (mirror, frame, presenter, lamp) = self.0.as_mut().expect("init ran");
         let quit = input.pressed(KeyCode::Escape);
@@ -95,8 +95,8 @@ impl App for Demo {
         gpu.queue.submit([enc.finish()]);
         if quit { Flow::Exit } else { Flow::Continue }
     }
+    // readme:end
 }
-// readme:end
 
 fn main() -> Result<(), svet_app::ShellError> {
     svet_app::run(ShellConfig::default(), Demo(None))

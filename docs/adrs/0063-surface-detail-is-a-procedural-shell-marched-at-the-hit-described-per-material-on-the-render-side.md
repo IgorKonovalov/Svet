@@ -21,7 +21,7 @@
 > as ADR-0082 set it), so no element is drawn where the shading normal is the far one; the
 > owner confirms both at Plan 0081's questions 1 and 2.
 > **Date:** 2026-11-16
-> **Related plan(s):** [Plan 0081](../plans/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md)
+> **Related plan(s):** [Plan 0081](../plans/done/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md)
 > (builds it); [Plan 0032](../plans/done/0032-sun-and-sky-hillaire-atmosphere-time-of-day-and-an-outdoor-testbed.md)
 > (the outdoor source whose `grass` row is its first user);
 > [Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)

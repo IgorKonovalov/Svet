@@ -256,18 +256,24 @@ fn row_named(table: &MaterialTable, name: &str) -> Option<MaterialId> {
         .find(|&i| table.get(i).is_some_and(|m| m.name == name))
 }
 
-/// The castle's palette against `table`: index `i` in `1..=7` to the row named
-/// `crate::materials::CASTLE_ROWS[i - 1]`, index 8 (the dungeon's written air) to air, index 0
-/// left alone. Under `--castle` those rows are `castle::material(i)`, so this is
-/// `castle::dungeon_map`.
+/// The castle's palette against `table`: each of `castle::ROW_INDICES` to the row of
+/// `crate::materials::CASTLE_ROWS` in its place, index 8 (the dungeon's written air) to air, index 9
+/// (the plinth) to the stone row, index 0 left alone. Under `--castle` those rows are
+/// `castle::material(i)`, so this is `castle::dungeon_map_on` at a site that writes its
+/// plinth (`castle::Site::hills`): a placed castle stands on its own stone wherever it lands.
 pub fn castle_map(table: &MaterialTable) -> Result<VoxMap, String> {
     let mut m = VoxMap::new();
     m.set(0, Slot::Skip);
-    for (k, n) in crate::materials::CASTLE_ROWS.iter().enumerate() {
+    for (n, i) in crate::materials::CASTLE_ROWS
+        .iter()
+        .zip(crate::castle::ROW_INDICES)
+    {
         let id = row_named(table, n).ok_or_else(|| format!("no `{n}` row"))?;
-        m.set(k as u8 + 1, Slot::Material(id));
+        m.set(i, Slot::Material(id));
     }
     m.set(crate::castle::EXPLICIT_AIR, Slot::Air);
+    let stone = m.get(crate::castle::STONE);
+    m.set(crate::castle::PLINTH, stone);
     Ok(m)
 }
 
@@ -345,7 +351,7 @@ impl Library {
     }
 
     /// Takes the castle's scene, its icon's model and its ghost's body when its worker has
-    /// made them: the words to say (`castle built: 21 placements, 600 x 600 x 500 voxels`, or
+    /// made them: the words to say (`castle built: 58 placements, 600 x 600 x 488 voxels`, or
     /// the error).
     pub fn poll(&mut self) -> Option<String> {
         for e in &mut self.entries {

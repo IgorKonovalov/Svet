@@ -225,9 +225,10 @@ pub(crate) fn look_line(look: &LookSettings, preset: &LookPreset) -> String {
     )
 }
 
-/// A banner row's colour: red for the model viewer's error row, yellow otherwise.
+/// A banner row's colour: red for the model viewer's error row and the shader error band's
+/// rows (`crate::shaders::is_band_row`), yellow otherwise.
 pub(crate) fn banner_color(line: &str) -> HudColor {
-    if crate::viewer::is_error_row(line) {
+    if crate::viewer::is_error_row(line) || crate::shaders::is_band_row(line) {
         HudColor::Red
     } else {
         HudColor::Yellow

@@ -5,6 +5,11 @@ Each milestone becomes one or more numbered plans in `docs/plans/` when it is dr
 this document are **starting proposals** to be checked against measurements, not specs; the
 budgets they feed are in [`nfr.md`](nfr.md).
 
+In a hurry: [What we are building](#what-we-are-building) is the engine in a screen, and each
+heading under [Milestones](#milestones) carries its status. What the engine does today is the
+[README](../README.md)'s feature list; how a game calls it is
+[the consumer guide](consumer-guide.md).
+
 Written 2026-10-16 from the founding interview. Revise this file when a milestone closes or a
 decision changes; a changed decision also gets an ADR. The external techniques and numbers the
 storage, LOD and lighting proposals below lean on are collected, with links, in
@@ -697,16 +702,25 @@ a cheap query.
   (ADR-0099, superseding ADR-0092), the overlay is one row over a 2 s strip with `F3` freezing on the next slow
   frame, and the puffin dump stays for agents; the guide is `docs/profiling.md`, the
   overhead readings are in `docs/nfr/02-frame-budget.md` ("The frame profiler's overhead").
-- WGSL hot reload in the fly-through: Plan 0092 (approved 2026-11-19, no ADR): an
-  mtime poll, the frame's pipelines rebuilt from disk inside an error scope, the old ones kept
-  and the error shown on the window on a compile failure. The owner placed it right
-  after Plan 0091, before Plan 0090, in its lane.
+- WGSL hot reload in the fly-through:
+  [Plan 0092](plans/done/0092-wgsl-hot-reload-in-the-fly-through-an-mtime-poll-pipelines-rebuilt-and-the-old-ones-kept-on-an-error.md)
+  (**closed 2026-12-08**, no ADR): `flythrough --watch-shaders [DIR]` polls the WGSL modules,
+  `Frame::reload_shaders` rebuilds the frame passes that join a changed one inside error
+  scopes, and a compile error keeps the old pipelines and shows in red on the window. The bake,
+  FSR 2, sky, field and exposure pipelines are not reloaded (the plan's followup).
 - The runtime stamp is op kind 2 through `Server`, logged and replayed like an edit (Plan
   0018, v0.15.0).
 - Stamping at authored-building scale: a generated castle and dungeon, a 27-tile `.vox`
   scene through the importer and `StampedSource`, with its RAM and generation costs read (Plan
   0042, v0.30.0: 343 566 464 B of prefabs, about 92 % air; sparse prefab storage stays a
   followup).
+- The castle rebuilt under the sun:
+  [Plan 0120](plans/done/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md)
+  (**closed 2026-12-09**, no ADR): the generator is the library crate `apps/castle` (parts as
+  boxes and integer rules on stage layers, its own material file); a Gothic church in the cave's
+  hall and, on the hills under `--source outdoor --castle`, inside a crusader fortress stamped
+  over a banked clear; the tester's `castle-sun` scene. Its light findings are engine work in
+  the backlog ("Root light fixes after the castle's window").
 - Anything from a `.vox` (Plans 0083 and 0084, drafted 2026-11-16, await go): every palette
   entry a material row and the material table a text file (ADR-0065); prefabs stored as bricks
   and a stamp past the residency sphere kept as a placement the world finishes as chunks arrive
@@ -976,7 +990,7 @@ against the baked store: no probe or store term takes sun or sky light.
   frames over 33 ms and none over 100 ms, the owner: "gone mostly". A hitch line now stands in
   `docs/nfr.md` section 2. **Left open** (the backlog's "Plan 0111's leftovers"): the queue
   lock under load (6g), the column map's strip flush (6h's cut), `alloc` over its line.
-- **A surface detail layer** ([Plan 0081](plans/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md),
+- **A surface detail layer** ([Plan 0081](plans/done/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md),
   drafted 2026-11-16, awaits the owner's go; ADR-0063 proposed): grass, moss, strands,
   fungus caps, flowers, pebbles and snow tufts as a procedural shell marched in the hit pass
   where a ray meets a face whose material has a style, lit as a hit, faded to the face's
@@ -993,11 +1007,14 @@ against the baked store: no probe or store term takes sun or sky light.
   accepted: speckle and drift at every profile, the AO ramp at Rich, the grain an off setting), Plan 0035's aerial perspective moved ahead
   of its clouds, [Plan 0113](plans/done/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md) (closed 2026-12-01, v0.86.0)
   (overgrowth by shape, a generation pass whose rules the consumer supplies) and
-  [Plan 0114](plans/0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md)
-  (the ruins demo world in `apps/`, the scene the look is judged in; owner, 2026-11-28); costly
+  [Plan 0114](plans/done/0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md)
+  (the ruins demo world in `apps/`, the scene the look is judged in; owner, 2026-11-28;
+  **closed 2026-12-08**: `--source ruins` streams it planted and overgrown); costly
   ones last, each with both forms: Plan 0034's traced reflection on Rich and
-  [Plan 0115](plans/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
-  (clumps, vines, flowers; sub-voxel leaves on Rich; Phases 1 and 2 on main with
+  [Plan 0115](plans/done/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
+  (clumps, vines, flowers as world voxels; **closed 2026-12-08**: the shape builders, vines under
+  lips sought from their sites, `--vines` off by default until its wall-time bar; the rich form
+  moved to Plan 0127; Phases 1 and 2 on main with
   [Plan 0121](plans/done/0121-the-decoration-passs-own-cost-a-halo-shaped-by-the-rules-reads-and-a-presence-pre-test.md),
   closed 2026-12-03, v0.90.0, the decoration pass's halo shaped by its rules' reads, ADR-0100), then
   [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)
@@ -1045,8 +1062,6 @@ against the baked store: no probe or store term takes sun or sky light.
   moon's phases, sky bodies the game lists (a comet's tail, meteors), an aurora shell whose
   glow lights the ground through a hemisphere map read by the sky ray, and a blue-shifted,
   desaturated night tint driven by scene luminance. After Plan 0036.
-- **The castle outdoors** (not drafted): Plan 0042's generated castle on open terrain under
-  the sky, the owner's pick after its flight. After Plan 0032's outdoor source.
 - **Flowing liquids** (ADR-0094, drafted 2026-12-01): a `Liquid` row of the cellular step, one
   logged op a tick in `svet-world`; its plan follows M10.
 - **Headless proof:** each plan's goldens on lavapipe (noon, sunset, night, cave mouth, far

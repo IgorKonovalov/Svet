@@ -1,6 +1,7 @@
 //! The model viewer's, the entities library's and the assets' flags (`crate::viewer`,
 //! `crate::entities::library`, `crate::materials`, `crate::structures`): `--model`, `--clip`,
-//! `--library-dir`, `--library`, `--materials`, the `--vox` flags and `--structures-dir`.
+//! `--library-dir`, `--library`, `--materials`, the `--vox` flags, `--structures-dir` and
+//! `--watch-shaders` (`crate::shaders`).
 
 use super::flags::Parsing;
 use super::table::Flag;
@@ -16,6 +17,19 @@ pub(super) fn model_flags() -> Vec<Flag<Parsing>> {
              until fixed",
             |p: &mut Parsing, v| {
                 p.args.model = Some(v.text.into());
+                Ok(())
+            },
+        ),
+        Flag::optional(
+            &["--watch-shaders"],
+            "DIR",
+            "read the renderer's WGSL modules from DIR (the tree's crates/svet-render/src/\
+             shaders) four times a second; a saved change rebuilds the passes that join it, a \
+             compile error shows in red at the top while the old picture holds",
+            |p: &mut Parsing, v| {
+                p.args.watch_shaders = Some(v.map_or_else(crate::shaders::default_dir, |v| {
+                    std::path::PathBuf::from(v.text)
+                }));
                 Ok(())
             },
         ),

@@ -214,6 +214,7 @@ impl Flythrough {
             far_placed: false,
             far_applied: false,
             far_switch: [0.0; 4],
+            far_filled: false,
             #[cfg(feature = "far-read")]
             far_reading: Default::default(),
             stream,
@@ -234,6 +235,7 @@ impl Flythrough {
             surface: None,
             help: false,
             materials: crate::materials::watch(&self.args),
+            shaders: crate::shaders::watch(&self.args),
             vox_ops,
             structure_placed: None,
             menu: Default::default(),

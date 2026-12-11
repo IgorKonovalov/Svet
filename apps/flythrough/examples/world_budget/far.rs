@@ -4,12 +4,11 @@
 //! ```text
 //! cargo run --release -p flythrough --example world_budget -- --source outdoor --far 3,22 --trees none
 //! cargo run --release -p flythrough --example world_budget -- --source outdoor --far 3,22 \
-//!     --trees forest --far-rule level --leaf-fill 64 --far-canopy voxels
+//!     --trees forest --leaf-fill 64 --far-canopy voxels
 //! ```
 //!
 //! Flags: `--far LEVELS,R` (clip levels 1 to `LEVELS`, radius `R` clip chunks; default 3,22),
-//! `--trees none|sparse|forest` (default none), `--far-rule level|volume` (`MipRule::Half` or
-//! `HalfVolume`, default level), `--leaf-fill N` (default the trees' `LEAF_FILL`),
+//! `--trees none|sparse|forest` (default none), `--leaf-fill N` (default the trees' `LEAF_FILL`),
 //! `--far-canopy envelope|voxels` (default envelope: the classic trees' far copies from their
 //! envelope or their voxels, `trees::FarCanopy`), `--spawn outside|inside|forest` (default
 //! forest with trees, outside without), `--eye X,Y[,LIFT]` (the eye at column `(X, Y)`, `LIFT`
@@ -79,7 +78,6 @@ pub struct FarArgs {
     levels: u8,
     r: i32,
     trees: TreeDensity,
-    rule: MipRule,
     leaf_fill: u32,
     canopy: FarCanopy,
     spawn: Option<Spawn>,
@@ -99,7 +97,6 @@ impl Default for FarArgs {
             levels: 3,
             r: 22,
             trees: TreeDensity::None,
-            rule: MipRule::Half,
             leaf_fill: LEAF_FILL,
             canopy: FarCanopy::Envelope,
             spawn: None,
@@ -128,13 +125,6 @@ impl FarArgs {
                     .iter()
                     .find(|d| d.name() == v)
                     .unwrap_or_else(|| usage(v));
-            }
-            "--far-rule" => {
-                self.rule = match v {
-                    "level" => MipRule::Half,
-                    "volume" => MipRule::HalfVolume,
-                    _ => usage(v),
-                };
             }
             "--leaf-fill" => self.leaf_fill = v.parse().unwrap_or_else(|_| usage(v)),
             "--far-canopy" => {
@@ -413,13 +403,9 @@ pub fn run(seed: u64, a: &FarArgs) {
     };
     let focus_full = ChunkCoord(eye.map(|v| v.div_euclid(CHUNK_EDGE)));
     let table = outdoor_materials();
-    let rule = match a.rule {
-        MipRule::HalfVolume => "volume",
-        _ => "level",
-    };
     println!(
         "{:LABEL$}seed {seed}, {pose} eye {eye:?}, levels {}, R {}, trees {} (leaf fill {}, \
-         far canopy {}), rule {rule}, {} threads",
+         far canopy {}), {} threads",
         "outdoor far field:",
         a.levels,
         a.r,
@@ -513,20 +499,15 @@ fn fly(seed: u64, a: &FarArgs, source: Source, seconds: u32) {
         seconds,
         levels: a.levels,
         r: a.r,
-        rule: a.rule,
+        rule: MipRule::Half,
         threads: a.threads,
         eye: [x, y, source.hills().height(x, y) + lift],
     };
     println!(
-        "{:LABEL$}seed {seed}, trees {} (far canopy {}), rule {}",
+        "{:LABEL$}seed {seed}, trees {} (far canopy {})",
         "outdoor flight:",
         a.trees.name(),
         a.canopy.name(),
-        if a.rule == MipRule::HalfVolume {
-            "volume"
-        } else {
-            "level"
-        },
     );
     let table = outdoor_materials();
     match source {
@@ -558,7 +539,7 @@ fn level_census(
         let mut chunk = Chunk::default();
         let start = now();
         let c0 = cpu();
-        let fill = src.coarse_chunk(at, a.rule, &mut chunk);
+        let fill = src.coarse_chunk(at, MipRule::Half, &mut chunk);
         let cpu_s = cpu() - c0;
         let busy = (now() - start).as_secs_f64();
         let clip = match fill {

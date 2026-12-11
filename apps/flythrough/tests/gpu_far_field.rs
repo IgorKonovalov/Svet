@@ -7,6 +7,8 @@
 //! light is the accumulated part, and no sun leaks into cast shadow where the seam passes. A far
 //! rest under the upscaler's jitter is still along a cast shadow's edge.
 
+#[path = "gpu_far_field/golden.rs"]
+mod golden;
 #[path = "gpu_far_field/sun.rs"]
 mod sun;
 mod support;
@@ -174,7 +176,10 @@ fn near(a: [f32; 3], b: [f32; 3]) -> bool {
 /// Plan 0033 Phase 1 bar 1: the ground below the horizon and the box: every ground hit on
 /// z = 0 with normal +z, the near level inside the switch and level 1 past it; the box's face
 /// at x = 1500, normal -x, level 1; the frame is `far_skeleton.png` on lavapipe.
+///
+/// About 16 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn a_box_at_150_m_is_hit_with_the_far_field_on() {
     let world = far_world();
     let Some(rig) = far_rig(&world, true, 1) else {
@@ -228,6 +233,82 @@ fn with_no_clip_levels_the_box_is_absent() {
     assert_eq!(beyond, 0, "ground hits past the near extent");
 }
 
+/// Plan 0033's close review, Finding 1 (the raster's fallback): on the plane under levels 1
+/// and 2, one level-1 ring clip chunk under the view, x 128..256 and y 0..128 (its level-2
+/// chunk wholly inside level 2's start), held out of the mirror: every pixel whose ray met the
+/// ground inside that chunk's footprint (less a level-2 cell at its edges) with the chunk
+/// mirrored, at level 1, hits level 2 at z = 0 within one level-2 cell (4 voxels), and none is
+/// sky. Released and mirrored again, the same pixels carry level 1. Finding 3's counter
+/// (`debug::far_unmirrored_in_view`) reads the held chunk as 1; a second held level-1 chunk past
+/// level 2's start (x 512..640, which level 1 does not draw) adds none.
+#[test]
+fn an_unmirrored_finer_clip_chunk_shows_the_coarser_level() {
+    let world = three_world();
+    let place = Place {
+        focus: VoxelCoord(EYE.map(|v| v as i32)),
+        levels: 2,
+        clip_window: 8,
+        clip_records: 2048,
+        budget: 192 << 20,
+    };
+    let switch = [THREE[0], THREE[1], f32::MAX, 1024.0];
+    let Some(mut rig) = rig_at(&world, true, &place, switch) else {
+        return;
+    };
+    let held = svet_world::lod::ClipCoord::new(1, [1, 0, -1]);
+    let inside = |p: &[f32; 4]| (132.0..252.0).contains(&p[0]) && (4.0..124.0).contains(&p[1]);
+    let mirrored = rig.hits();
+    let footprint: Vec<usize> = (0..mirrored.len())
+        .filter(|&i| mirrored[i].found && inside(&mirrored[i].p))
+        .collect();
+    for &i in &footprint {
+        assert_eq!(
+            mirrored[i].level, 1,
+            "pixel {i} mirrored at {:?}",
+            mirrored[i].p
+        );
+    }
+    println!("footprint pixels {}", footprint.len());
+    assert!(
+        footprint.len() > 200,
+        "{} footprint pixels",
+        footprint.len()
+    );
+    svet_render::debug::hold_clip(&mut rig.gpu, held, true);
+    svet_render::test_support::sync_now(&mut rig.gpu, &world).expect("the mirror fits");
+    assert!(!svet_render::debug::clip_mirrored(&rig.gpu, held));
+    let hits = rig.hits();
+    let mut by = [0usize; 3];
+    for &i in &footprint {
+        let h = &hits[i];
+        assert!(h.found, "pixel {i}: sky where the level-1 chunk is held");
+        assert_eq!(h.level, 2, "pixel {i} at {:?}", h.p);
+        assert!(h.p[2].abs() <= 4.0 + 1e-3, "pixel {i}: z {}", h.p[2]);
+        by[usize::from(h.level)] += 1;
+    }
+    println!("held: footprint pixels by level {by:?}");
+    let holes =
+        |rig: &FarRig| svet_render::debug::far_unmirrored_in_view(&rig.frame, &rig.gpu, &world);
+    assert_eq!(holes(&rig), 1, "the held ring chunk");
+    let past = svet_world::lod::ClipCoord::new(1, [4, 0, -1]);
+    svet_render::debug::hold_clip(&mut rig.gpu, past, true);
+    svet_render::test_support::sync_now(&mut rig.gpu, &world).expect("the mirror fits");
+    let _ = rig.hits();
+    assert_eq!(
+        holes(&rig),
+        1,
+        "a held chunk past level 1's end counts none"
+    );
+    svet_render::debug::hold_clip(&mut rig.gpu, past, false);
+    svet_render::debug::hold_clip(&mut rig.gpu, held, false);
+    svet_render::test_support::sync_now(&mut rig.gpu, &world).expect("the mirror fits");
+    assert!(svet_render::debug::clip_mirrored(&rig.gpu, held));
+    let back = rig.hits();
+    for &i in &footprint {
+        assert!(back[i].found && back[i].level == 1, "pixel {i} released");
+    }
+}
+
 /// Plan 0033 Phase 4 bar 2 (brief 4a), the frame's half: level 1 generated over a strip that
 /// reaches 20 level-1 chunks (2560 voxels) past the eye, with a second box 1500 voxels ahead
 /// of the eye moved there. After the focus moves and the mirror syncs, the frame from the new
@@ -236,7 +317,10 @@ fn with_no_clip_levels_the_box_is_absent() {
 /// normal +z and level 1, no nearer than level 1's raster start. Bar 7's claim, headless: the
 /// moved windows' hits equal, on at least 99 % of the far pixels, those of a mirror whose
 /// level is placed around the new eye, and no pixel is a hit in one and a miss in the other.
+///
+/// About 26 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn the_far_field_follows_the_focus() {
     let shift = 20 * 128;
     let source = PlaneBoxSource::new(GROUND)
@@ -320,7 +404,10 @@ fn the_far_field_follows_the_focus() {
 
 /// Plan 0033 Phase 1 bar 2: with the near store baked and counted, no face misses it, and
 /// every level-1 pixel's emissive sample is exactly 0.
+///
+/// About 16 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn a_clip_hit_reads_no_store_and_is_not_missing() {
     let world = far_world();
     let Some(mut rig) = far_rig(&world, true, 1) else {
@@ -361,7 +448,10 @@ fn a_clip_hit_reads_no_store_and_is_not_missing() {
 /// Plan 0033 Phase 11 bar 1: with the camera still and no upscaler (so no jitter), two
 /// consecutive frames' hit buffers are bit-equal, the position and `t`, the normal (the clip
 /// normal's gradient), the material and the flags with the level.
+///
+/// About 11 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn a_still_camera_gets_the_same_far_hits_every_frame() {
     let world = far_world();
     let Some(rig) = far_rig(&world, true, 1) else {
@@ -402,7 +492,10 @@ fn a_still_camera_gets_the_same_far_hits_every_frame() {
 /// eye's chunk and one on each side, the switch to level 1 at 64 voxels) and levels 1 and 2
 /// placed around the eye over the canyon's heights. More than 1000 pixels miss with the far
 /// field off and are hits of level 1 or 2 with it on.
+///
+/// About 64 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn the_canyon_has_a_far_field() {
     let source = ruins::RuinsSource::standalone(1);
     let shot = source.shot("canyon").expect("seed 1 has the canyon shot");
@@ -809,12 +902,15 @@ fn assert_far_rest(size: [u32; 2], min_far: usize, off_hash: u64) {
     assert_eq!(hash, off_hash, "the history-off frame's hash on lavapipe");
 }
 
-/// Plan 0033 brief 11e-2 (bar 6), the owner's pick, the gated size (160 x 90): a far face at
+/// Plan 0033 brief 11e-2 (bar 6), the owner's pick, the smaller size (160 x 90): a far face at
 /// rest under the far light history keeps the picture of the filter it had while young. Over
 /// the far pixels of [`far_rest_reading`], frame 40's high-pass energy is at most 1.2 times
 /// frame 3's (every age under the filter's `VARIANCE_AGE`, so its variance is the spatial
 /// estimate); with the history off frame 40 hashes to [`STAIR_OFF_HASH`]'s first.
+///
+/// About 16 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn a_far_face_at_rest_keeps_the_open_filters_picture_small() {
     assert_far_rest([160, 90], 2_500, STAIR_OFF_HASH[0]);
 }
@@ -1263,14 +1359,17 @@ fn assert_far_pass(size: [u32; 2], ramp: f32, min_patch: usize) -> Option<PassRe
     Some(r)
 }
 
-/// Plan 0033 brief 11h (bars 8 and 9) and brief 11i (bar 13), the gated size (160 x 90) and
+/// Plan 0033 brief 11h (bars 8 and 9) and brief 11i (bar 13), the smaller size (160 x 90) and
 /// the 64-voxel ramp: a far record keeps no light from its time in the store, and the store's
 /// light has no history. After a pass from A in to a rest with the shaded patch inside `s`
 /// (store pixels, accumulated over 0) and back to A, no pixel hit at level 1 or more past the
 /// ramp holds accumulated light on any frame, though at least half the patch's pixels past `s`
 /// took the store pixels' histories; in the ramp the store's share is the accumulated part,
 /// and no patch pixel's direct part (no key term on the shaded patch) holds light.
+///
+/// About 21 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn a_far_record_keeps_no_light_from_the_store_small() {
     assert_far_pass([160, 90], 64.0, 150);
 }
@@ -1327,12 +1426,15 @@ fn assert_no_sun(size: [u32; 2], ramp: f32, min_patch: usize) -> Option<PassRead
     Some(r)
 }
 
-/// Plan 0033 brief 11i (bars 12 and 14), the gated size (160 x 90) and no ramp: no sun leaks
+/// Plan 0033 brief 11i (bars 12 and 14), the smaller size (160 x 90) and no ramp: no sun leaks
 /// into cast shadow at the seam. The patch looks at the sun from a wall's shadow; on the pass
 /// from A in to a rest inside `s` and back, where its pixels turn from far records (the key
 /// ray's mean in their key slot) to store pixels (the column horizon's tag) and back, no patch
 /// pixel's direct part holds light on any frame, at rest or in motion.
+///
+/// About 19 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn no_sun_leaks_into_cast_shadow_at_the_seam_small() {
     assert_no_sun([160, 90], 0.0, 150);
 }
@@ -1489,12 +1591,15 @@ fn assert_still_under_jitter(size: [u32; 2], frames: usize) {
     );
 }
 
-/// Plan 0033 brief 11j (bar 19), the gated arm (160 x 90, 24 frames): a far rest is still under
+/// Plan 0033 brief 11j (bar 19), the smaller arm (160 x 90, 24 frames): a far rest is still under
 /// the upscaler's jitter. With the Walled rig's camera still at A under FSR 2, the
 /// far records on the band along the wall's shadow edge (whose key slot, the horizon read from
 /// the jittered hit, moves with the jitter) step by at most 0.25 of the band's largest direct luminance from the eighth frame:
 /// the direct part's and the key's means run while the view is still.
+///
+/// About 17 s on lavapipe: a soak test.
 #[test]
+#[ignore = "soak"]
 fn a_far_rest_is_still_under_the_jitter_small() {
     assert_still_under_jitter([160, 90], 24);
 }
@@ -1609,10 +1714,10 @@ fn the_first_switch_follows_the_live_r_full() {
 
 /// Plan 0033 Phase 4 bar 4 (brief 4b): on the 1-in-4 slope `z < x / 4` under a sun 45 degrees
 /// up, every level-1 hit off the box lies within one level-1 cell (2 voxels) of the plane, and
-/// the gradient clip normal's mean angle to the plane's normal (14.04 degrees from +z) is below
-/// the face normal's (the reading hook `far_face`).
+/// the clip normal's mean angle to the plane's normal (14.04 degrees from +z) is under 20
+/// degrees (13.10 read on lavapipe at the close review).
 #[test]
-fn clip_normals_gradient_beats_face_on_a_slope() {
+fn the_clip_normal_follows_a_slope() {
     let world = slope_world();
     let Some(mut rig) = far_rig(&world, true, 1) else {
         return;
@@ -1622,39 +1727,27 @@ fn clip_normals_gradient_beats_face_on_a_slope() {
         let l = 17f32.sqrt();
         [-1.0 / l, 0.0, 4.0 / l]
     };
-    let mut mean = [0.0f64; 2];
-    for (m, face) in mean.iter_mut().zip([false, true]) {
-        rig.frame
-            .light_mut()
-            .set_light_hooks(svet_render::settings::LightHooks {
-                far_face: face,
-                ..Default::default()
-            });
-        let hits = rig.hits();
-        let (mut sum, mut n) = (0.0f64, 0usize);
-        for (i, h) in hits.iter().enumerate() {
-            let [x, y, z, _] = h.p;
-            let on_box = (598.0..652.0).contains(&x) && y.abs() < 42.0;
-            if !h.found || h.level != 1 || on_box {
-                continue;
-            }
-            let off = (4.0 * z - x).abs() / 17f32.sqrt();
-            assert!(off <= 2.0 + 1e-3, "pixel {i}: {off} voxels off the plane");
-            let c = (0..3)
-                .map(|k| h.n[k] * normal[k])
-                .sum::<f32>()
-                .clamp(-1.0, 1.0);
-            sum += f64::from(c.acos().to_degrees());
-            n += 1;
+    let hits = rig.hits();
+    let (mut sum, mut n) = (0.0f64, 0usize);
+    for (i, h) in hits.iter().enumerate() {
+        let [x, y, z, _] = h.p;
+        let on_box = (598.0..652.0).contains(&x) && y.abs() < 42.0;
+        if !h.found || h.level != 1 || on_box {
+            continue;
         }
-        assert!(n > 1000, "{n} level-1 hits");
-        *m = sum / n as f64;
+        let off = (4.0 * z - x).abs() / 17f32.sqrt();
+        assert!(off <= 2.0 + 1e-3, "pixel {i}: {off} voxels off the plane");
+        let c = (0..3)
+            .map(|k| h.n[k] * normal[k])
+            .sum::<f32>()
+            .clamp(-1.0, 1.0);
+        sum += f64::from(c.acos().to_degrees());
+        n += 1;
     }
-    println!(
-        "mean angle to the slope's normal: gradient {:.2}, face {:.2} degrees",
-        mean[0], mean[1]
-    );
-    assert!(mean[0] < mean[1], "{mean:?}");
+    assert!(n > 1000, "{n} level-1 hits");
+    let mean = sum / n as f64;
+    println!("mean angle to the slope's normal: {mean:.2} degrees");
+    assert!(mean < 20.0, "{mean:.2} degrees");
 }
 
 /// Plan 0136 Phase 1's lavapipe reading (item 4), run by hand:

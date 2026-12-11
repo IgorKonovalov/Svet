@@ -15,9 +15,11 @@
 //! freed (record, slots, quads) and the entries entering are written absent, then queued from
 //! the clip chunks the world holds there. A clip chunk the stream loads or the overlay patches
 //! is queued; one it evicts is freed. The syncs upload the queue after the near window's
-//! chunks, the ring first (clip chunks its level draws: some point past the level's start)
-//! and then the fallback (wholly inside the finer level's start), each nearest first, under
-//! the sync's byte budget; one that does not fit the records or the quad pool waits.
+//! chunks, the coarsest level first, so a finer clip chunk not yet arrived always has a coarser
+//! one to show in its place (`far_raster.wgsl`); inside a level the ring first (clip chunks its
+//! level draws: some point past the level's start) and then the fallback (wholly inside the
+//! finer level's start), each nearest first, under the sync's byte budget; one that does not
+//! fit the records or the quad pool waits.
 //!
 //! The quads live in one buffer reserved at the mirror's creation (ADR-0013,
 //! [`GpuWorldConfig::clip_quads`]), handed out in power-of-two bins and never grown. A clip
@@ -27,16 +29,21 @@
 //! ([`ClipMeshPrep`], `StreamEvents::clip_prepared`), or here when no mesh came with it (a
 //! world generated in place, an overlay patch). The mirror holds the workers' meshes from its
 //! start, so the clip chunks streamed before [`GpuWorld::set_far`] keep theirs. A uniform solid clip chunk is meshed here
-//! against its neighbours as resident, and again when one of them comes or goes.
+//! against its neighbours as resident, and again when one of them comes or goes. The uploads
+//! and the new meshes, and the column tiles' writes, stop once the far field's part of the sync
+//! has spent the sync's time budget, at least one of each a sync.
 
 use super::columns::{self, SHEET_CELLS};
 use super::*;
 use crate::far_mesh::mesh_chunk;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use svet_world::lod::{ClipChunk, ClipCoord};
 
 /// The table entry bit of a uniform solid clip chunk; its material is under [`MATERIAL_MASK`].
 pub const CLIP_UNIFORM_BIT: u32 = 1 << 31;
+
+/// Syncs in a row a spent share may leave the waiting new meshes for; the next meshes one.
+const REMESH_WAIT: u32 = 8;
 
 /// The smallest quad bin's range, quads.
 const QUAD_BIN_MIN: u32 = 8;
@@ -52,13 +59,14 @@ const QUAD_BYTES: u64 = 8;
 const CHUNK_ENTRY_BYTES: u64 = 16;
 
 /// A meshed chunk as the raster pass draws it: its quads, its draw (the instance, its level
-/// table entry's index), its level and its box in voxels.
+/// table entry's index), its level, its clip chunk coordinate and its box in voxels.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct DrawChunk {
     pub(crate) first: u32,
     pub(crate) quads: u32,
     pub(crate) slot: u32,
     pub(crate) level: u8,
+    pub(crate) chunk: [i32; 3],
     pub(crate) min: [f32; 3],
     pub(crate) max: [f32; 3],
 }
@@ -194,6 +202,28 @@ struct Held {
     draws: bool,
 }
 
+/// A queued clip chunk's place in the upload order: the coarsest level first, then in each
+/// level the ring before the fallback, then nearest the focus first.
+type OrderKey = (std::cmp::Reverse<u8>, bool, u64);
+
+/// What the upload order was keyed against: the focus chunk and the switch's bits.
+type OrderAt = ([i32; 3], [u32; 4]);
+
+/// Clip chunk `at`'s [`OrderKey`] against the focus chunk and the level starts: fallback when
+/// its farthest corner lies inside its level's start, by its centre's squared distance from
+/// the focus chunk's centre.
+fn order_key(at: ClipCoord, (focus, switch): OrderAt) -> OrderKey {
+    let f = focus.map(|c| f64::from(c) * 64.0 + 32.0);
+    let span = at.span() as f64;
+    let lo = at.min_voxel();
+    let d2: f64 = (0..3)
+        .map(|a| (lo[a] as f64 + span / 2.0 - f[a]).powi(2))
+        .sum();
+    let far_corner = d2.sqrt() + span * 0.5 * 3f64.sqrt();
+    let start = f64::from(f32::from_bits(switch[usize::from(at.level) - 1]));
+    (std::cmp::Reverse(at.level), far_corner < start, d2 as u64)
+}
+
 /// One level's clip chunk columns: each its clip chunks' sheets by chunk height.
 type ColumnSheets = HashMap<[i32; 2], BTreeMap<i32, Box<[i32; SHEET_CELLS]>>>;
 
@@ -209,7 +239,16 @@ pub(crate) struct FarState {
     switch: [f32; 4],
     held: HashMap<ClipCoord, Held>,
     pending: HashSet<ClipCoord>,
+    /// The pending clip chunks in upload order, kept across syncs: keyed once against
+    /// `order_at`, rebuilt when the focus chunk or the switch moves (or a window's move drops
+    /// a slab of them), so a sync takes the next ones without sorting the whole set.
+    order: BTreeSet<(OrderKey, ClipCoord)>,
+    order_at: Option<OrderAt>,
+    /// Clip chunks a test holds out of the mirror (`debug::hold_clip`): pending, never uploaded.
+    held_back: HashSet<ClipCoord>,
     remesh: HashSet<ClipCoord>,
+    /// Syncs in a row whose spent share left the waiting new meshes for later.
+    remesh_waited: u32,
     prepared: ClipMeshes,
     /// Per level, per clip chunk column: the sheets of its clip chunks by chunk height.
     sheets: [ColumnSheets; 3],
@@ -218,6 +257,26 @@ pub(crate) struct FarState {
     table: Vec<u32>,
     table_dirty: Vec<u32>,
     stats: FarStats,
+}
+
+impl FarState {
+    /// Queues clip chunk `at` for an upload.
+    fn pend(&mut self, at: ClipCoord) {
+        if self.pending.insert(at)
+            && let Some(o) = self.order_at
+        {
+            self.order.insert((order_key(at, o), at));
+        }
+    }
+
+    /// Takes clip chunk `at` off the upload queue.
+    fn unpend(&mut self, at: ClipCoord) {
+        if self.pending.remove(&at)
+            && let Some(o) = self.order_at
+        {
+            self.order.remove(&(order_key(at, o), at));
+        }
+    }
 }
 
 /// The far field's counts as the mirror holds it (`debug::far_stats`).
@@ -231,7 +290,8 @@ pub struct FarStats {
     pub solid: [u32; 3],
     /// Per level: uniform air clip chunks held.
     pub air: [u32; 3],
-    /// Clip chunks waiting for an upload.
+    /// Clip chunks waiting for an upload or, uniform solid ones, for a new mesh, and column
+    /// tiles waiting for a write.
     pub pending: u64,
     /// Clip chunks uploaded since the mirror started, and of them meshed on a stream worker.
     pub uploaded: u64,
@@ -239,6 +299,8 @@ pub struct FarStats {
     pub worker_meshes: u64,
     /// Uniform solid clip chunks meshed again since the start (a neighbour came or went).
     pub remeshed: u64,
+    /// Column tiles written since the start.
+    pub columns_written: u64,
     /// Syncs whose clip uploads stopped at a full record list or quad pool.
     pub deferred_syncs: u64,
     /// Window moves, levels 1 to 3.
@@ -329,13 +391,62 @@ impl GpuWorld {
         self.far.as_ref()
     }
 
+    /// Whether every level-`k - 1` clip chunk under level-`k` clip chunk `chunk` (k 2 or 3) has
+    /// its table entry written (present or uniform air): where one has not, the raster draws
+    /// level `k` inside its start in its place (`far_raster.wgsl`).
+    pub(crate) fn finer_mirrored(&self, k: u8, chunk: [i32; 3]) -> bool {
+        let Some(f) = self.far.as_ref() else {
+            return true;
+        };
+        let w = clip_edge(&self.cfg);
+        let finer = k - 1;
+        let min = f.min[usize::from(finer) - 1];
+        (0..8).all(|i| {
+            let c = [0, 1, 2].map(|a| 2 * chunk[a] + (i >> a & 1));
+            in_window(c, min, w) && f.table[slot_of(ClipCoord::new(finer, c), w) as usize] != ABSENT
+        })
+    }
+
+    /// Calls `f` with each clip chunk waiting for an upload.
+    pub(crate) fn for_each_pending_clip(&self, mut f: impl FnMut(ClipCoord)) {
+        if let Some(far) = self.far.as_ref() {
+            far.pending.iter().copied().for_each(&mut f);
+        }
+    }
+
+    /// Holds clip chunk `at` out of the mirror (`on`): freed and kept pending, never uploaded
+    /// while held; released (`!on`), the next sync uploads it (`debug::hold_clip`).
+    pub(crate) fn hold_clip(&mut self, at: ClipCoord, on: bool) {
+        let Some(mut far) = self.far.take() else {
+            return;
+        };
+        if on {
+            far.held_back.insert(at);
+            if far.held.contains_key(&at) {
+                self.free_clip(&mut far, at);
+            }
+            far.pend(at);
+        } else {
+            far.held_back.remove(&at);
+        }
+        self.far = Some(far);
+    }
+
+    /// Whether clip chunk `at` is mirrored: held, with no upload of it pending
+    /// (`debug::clip_mirrored`).
+    pub(crate) fn clip_mirrored(&self, at: ClipCoord) -> bool {
+        self.far
+            .as_ref()
+            .is_some_and(|f| f.held.contains_key(&at) && !f.pending.contains(&at))
+    }
+
     /// The far field's counts: what it holds, waits on, and has moved
     /// (`debug::far_stats`).
     pub(crate) fn far_stats(&self) -> Option<FarStats> {
         let f = self.far.as_ref()?;
         let mut s = f.stats.clone();
         s.levels = f.levels;
-        s.pending = f.pending.len() as u64;
+        s.pending = (f.pending.len() + f.remesh.len() + f.dirty_columns.len()) as u64;
         s.cells = [0; 3];
         s.solid = [0; 3];
         s.air = [0; 3];
@@ -432,7 +543,11 @@ impl GpuWorld {
             switch,
             held: HashMap::new(),
             pending: HashSet::new(),
+            order: BTreeSet::new(),
+            order_at: None,
+            held_back: HashSet::new(),
             remesh: HashSet::new(),
+            remesh_waited: 0,
             prepared: std::mem::take(&mut self.clip_meshes),
             sheets: Default::default(),
             dirty_columns: HashSet::new(),
@@ -476,12 +591,12 @@ impl GpuWorld {
                 far.prepared.remove(&at);
             }
             if at.level <= far.levels {
-                far.pending.insert(at);
+                far.pend(at);
             }
         }
         for &at in &events.clip_evicted {
             far.prepared.remove(&at);
-            far.pending.remove(&at);
+            far.unpend(at);
             self.free_clip(&mut far, at);
         }
         self.far = Some(far);
@@ -546,10 +661,11 @@ impl GpuWorld {
             return;
         };
         profiling::scope!("mirror sync: far field");
+        let from = (self.clock.read)(SyncPoint::Start);
         self.scroll(&mut far, world);
-        self.upload_queue(&mut far, world, enc, st);
-        self.remesh_uniform(&mut far, world);
-        self.flush_far(&mut far);
+        self.upload_queue(&mut far, world, enc, st, from);
+        self.remesh_uniform(&mut far, world, from);
+        self.flush_far(&mut far, from);
         self.far = Some(far);
     }
 
@@ -581,6 +697,7 @@ impl GpuWorld {
             }
             far.pending
                 .retain(|at| at.level != k || in_window(at.chunk.0, min, w));
+            far.order_at = None;
             far.prepared
                 .retain(|at, _| at.level != k || in_window(at.chunk.0, min, w));
             self.sun_terms().place(k, [min[0], min[1]]);
@@ -597,51 +714,56 @@ impl GpuWorld {
                     && in_window(at.chunk.0, min, w)
                     && !(was && in_window(at.chunk.0, old, w))
                 {
-                    far.pending.insert(at);
+                    far.pend(at);
                 }
             }
         }
     }
 
-    /// Uploads the queued clip chunks, ring first, then fallback, each nearest the focus
-    /// first, until the sync's byte budget is spent or the records or the quad pool are full.
+    /// Uploads the queued clip chunks, the coarsest level first and in each level the ring
+    /// first, then fallback, each nearest the focus first, until the sync's byte budget is
+    /// spent or the records or the quad pool are full.
     fn upload_queue(
         &mut self,
         far: &mut FarState,
         world: &World,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
+        from: std::time::Duration,
     ) {
         if far.pending.is_empty() {
             return;
         }
         profiling::scope!("mirror sync: far upload");
-        let f = self.window.focus.0.map(|c| f64::from(c) * 64.0 + 32.0);
-        let key = |at: &ClipCoord| {
-            let span = at.span() as f64;
-            let lo = at.min_voxel();
-            let d2: f64 = (0..3)
-                .map(|a| (lo[a] as f64 + span / 2.0 - f[a]).powi(2))
-                .sum();
-            let far_corner = d2.sqrt() + span * 0.5 * 3f64.sqrt();
-            let start = f64::from(far.switch[usize::from(at.level) - 1]);
-            (far_corner < start, d2 as u64, at.level, at.chunk.0)
-        };
-        let mut order: Vec<ClipCoord> = far.pending.iter().copied().collect();
-        order.sort_unstable_by_key(key);
+        let at_now: OrderAt = (self.window.focus.0, far.switch.map(f32::to_bits));
+        if far.order_at != Some(at_now) {
+            profiling::scope!("mirror sync: far upload: order");
+            far.order_at = Some(at_now);
+            far.order = far
+                .pending
+                .iter()
+                .map(|&at| (order_key(at, at_now), at))
+                .collect();
+        }
         let budget = self.cfg.sync_budget_bytes;
-        for at in order {
-            if st.bytes >= budget {
+        while st.bytes < budget {
+            let Some(&(_, at)) = far.order.iter().find(|(_, at)| !far.held_back.contains(at))
+            else {
                 break;
-            }
-            match self.upload_clip(far, world, at, enc, st) {
-                Ok(()) => {
-                    far.pending.remove(&at);
-                }
+            };
+            let up = {
+                profiling::scope!("mirror sync: far upload: writes");
+                self.upload_clip(far, world, at, enc, st)
+            };
+            match up {
+                Ok(()) => far.unpend(at),
                 Err(()) => {
                     far.stats.deferred_syncs += 1;
                     break;
                 }
+            }
+            if self.far_time_spent(from) {
+                break;
             }
         }
     }
@@ -747,6 +869,7 @@ impl GpuWorld {
                 quads: quads.len() as u32,
                 slot,
                 level: at.level,
+                chunk: at.chunk.0,
                 min: [0, 1, 2].map(|a| (lo[a] + i64::from(qlo[a]) * cell) as f32),
                 max: [0, 1, 2].map(|a| (lo[a] + i64::from(qhi[a]) * cell) as f32),
             },
@@ -754,40 +877,75 @@ impl GpuWorld {
         true
     }
 
-    /// Meshes again the uniform solid clip chunks whose neighbours came or went.
-    fn remesh_uniform(&mut self, far: &mut FarState, world: &World) {
+    /// Meshes again the uniform solid clip chunks whose neighbours came or went, in coordinate
+    /// order, until the far field's part of the sync has spent the time budget
+    /// ([`GpuWorld::far_time_spent`]); a sync whose share is spent before it meshes none, but
+    /// one after [`REMESH_WAIT`] such syncs in a row, the rest left for the next. A
+    /// window's move marks a slab of them at once, each meshed against six neighbours, too
+    /// many for one frame.
+    fn remesh_uniform(&mut self, far: &mut FarState, world: &World, from: std::time::Duration) {
         if far.remesh.is_empty() {
             return;
         }
+        if far.remesh_waited < REMESH_WAIT && self.far_time_spent(from) {
+            far.remesh_waited += 1;
+            return;
+        }
+        far.remesh_waited = 0;
         profiling::scope!("mirror sync: far remesh");
         let w = clip_edge(&self.cfg);
         let mut list: Vec<ClipCoord> = far.remesh.drain().collect();
         list.sort_unstable();
-        for at in list {
-            let Some(h) = far.held.get(&at).copied() else {
-                continue;
-            };
-            if h.entry & CLIP_UNIFORM_BIT == 0 {
-                continue;
+        let mut list = list.into_iter();
+        while let Some(at) = list.next() {
+            if self.remesh_one(far, world, at, w) && self.far_time_spent(from) {
+                far.remesh.extend(list);
+                return;
             }
-            let Some(chunk) = world.clip(at) else {
-                continue;
-            };
-            let quads = mesh_beside(world, at, &chunk);
-            let slot = slot_of(at, w);
-            let pool = far.mesh.as_mut().expect("set_far makes the pool");
-            if let Some(d) = pool.draws.remove(&slot) {
-                pool.release(&d);
-            }
-            let draws = !quads.is_empty() && self.write_draw(far, at, slot, &quads);
-            far.held.insert(at, Held { draws, ..h });
-            far.stats.remeshed += 1;
         }
     }
 
-    /// Writes the changed level table entries, in runs, and the changed column tiles.
-    fn flush_far(&mut self, far: &mut FarState) {
+    /// Whether the far field's part of the sync, begun at `from` on the sync clock, has spent
+    /// the sync's time budget: its own, after the near window's, so a near window that spent
+    /// its budget leaves the far field one upload and one new mesh, not none.
+    fn far_time_spent(&mut self, from: std::time::Duration) -> bool {
+        self.cfg.sync_budget_time.is_some_and(|budget| {
+            (self.clock.read)(SyncPoint::Uploaded).saturating_sub(from) >= budget
+        })
+    }
+
+    /// Meshes uniform solid clip chunk `at` again and writes its draw; false when it is no
+    /// longer held as one, with nothing meshed.
+    fn remesh_one(&mut self, far: &mut FarState, world: &World, at: ClipCoord, w: i32) -> bool {
+        let Some(h) = far.held.get(&at).copied() else {
+            return false;
+        };
+        if h.entry & CLIP_UNIFORM_BIT == 0 {
+            return false;
+        }
+        let Some(chunk) = world.clip(at) else {
+            return false;
+        };
+        let quads = mesh_beside(world, at, &chunk);
+        let slot = slot_of(at, w);
+        let pool = far.mesh.as_mut().expect("set_far makes the pool");
+        if let Some(d) = pool.draws.remove(&slot) {
+            pool.release(&d);
+        }
+        let draws = !quads.is_empty() && self.write_draw(far, at, slot, &quads);
+        far.held.insert(at, Held { draws, ..h });
+        far.stats.remeshed += 1;
+        true
+    }
+
+    /// Writes the changed level table entries, in runs, and the changed column tiles with their
+    /// sun terms, in order, until the far field's part of the sync has spent the time budget
+    /// ([`GpuWorld::far_time_spent`]): at least one tile a sync, the rest left for the next. A
+    /// window's move dirties a row of columns at once, each merged from its clip chunks' sheets.
+    fn flush_far(&mut self, far: &mut FarState, from: std::time::Duration) {
+        profiling::scope!("mirror sync: far flush");
         if !far.table_dirty.is_empty() {
+            profiling::scope!("mirror sync: far table");
             let mut d = std::mem::take(&mut far.table_dirty);
             d.sort_unstable();
             d.dedup();
@@ -807,11 +965,13 @@ impl GpuWorld {
                 i = j;
             }
         }
+        profiling::scope!("mirror sync: far columns");
         let w = clip_edge(&self.cfg);
         let none = [COLUMN_NONE; SHEET_CELLS];
         let mut cols: Vec<(u8, [i32; 2])> = far.dirty_columns.drain().collect();
         cols.sort_unstable();
-        for (k, col) in cols {
+        let mut cols = cols.into_iter();
+        while let Some((k, col)) = cols.next() {
             let l = usize::from(k) - 1;
             let min = far.min[l];
             if k > far.levels || !in_window([col[0], col[1], min[2]], min, w) {
@@ -831,6 +991,11 @@ impl GpuWorld {
             columns::write_level_tile(&self.queue, &self.level_columns, w, l as u32, col, &tile);
             self.sun_terms()
                 .written(super::sun_term::SunTile { layer: k, col }, &tile);
+            far.stats.columns_written += 1;
+            if self.far_time_spent(from) {
+                far.dirty_columns.extend(cols);
+                return;
+            }
         }
     }
 

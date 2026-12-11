@@ -1,7 +1,6 @@
 //! The run's key and pad dispatch, and the cycles its keys step through.
 
 use crate::app::ms_since;
-use crate::castle;
 use crate::cli::walk_allowed;
 use crate::entities::Pick;
 use crate::entities::belt;
@@ -17,7 +16,7 @@ use crate::path::Drive;
 use crate::profiler::freeze;
 use crate::run::Run;
 use crate::run::hud_feed::Samples;
-use crate::setup::{castle_banner, castle_camera};
+use crate::setup::{castle_banner, castle_camera, castle_site};
 use crate::toggles::{ACTIONS, Act, BELT_KEYS, KEY_CLIP_BACK, KEY_CLIP_ON, TOGGLES, press};
 use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
 use svet_audio::{Command, PlaySettings};
@@ -462,6 +461,12 @@ impl Run {
                 Ok(path) => self.say(format!("profiler: dump written to {}", path.display())),
                 Err(why) => self.say(why),
             },
+            Act::ReloadShaders => {
+                if let Some(w) = self.shaders.as_mut() {
+                    w.force();
+                }
+                self.poll_shaders();
+            }
             Act::Trees => {
                 if self.args.mode.is_outdoor() {
                     self.retree = true;
@@ -544,13 +549,14 @@ impl Run {
 
     /// The camera at the next castle shot, its banner shown.
     fn next_castle_shot(&mut self) {
-        let Some(shot) = self.castle_shot.map(castle::CastleShot::next) else {
+        let fortress = castle_site(&self.args).fortress;
+        let Some(shot) = self.castle_shot.map(|s| s.next_on(fortress)) else {
             return self.say("castle: no castle in this run");
         };
         self.castle_shot = Some(shot);
         self.fly.camera = Camera {
             vfov: self.fly.camera.vfov,
-            ..castle_camera(shot)
+            ..castle_camera(&self.args, shot)
         };
         let line = castle_banner(shot);
         self.say(line.clone());

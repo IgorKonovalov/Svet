@@ -1,6 +1,6 @@
 # 0076: A key help overlay for the fly-through, written from the key table
 
-> **Status:** superseded by Plan 0080 (2026-11-16, the owner approved the fold: Phase 1 is 0080's Phase 1, Phase 2 sits in 0080's Phase 3, the panel is the menu's Keys page)
+> **Status:** superseded by Plan 0080 (2026-11-16, the owner approved the fold: Phase 1 is 0080's Phase 1, Phase 2 sits in 0080's Phase 3, the panel is the menu's Keys page); moved to `done/` 2026-12-07 (weekly review of 2026-12-07, answer 9)
 > **Created:** 2026-11-16
 > **Milestone:** none of its own. The testbed (`apps/flythrough`); nothing under `crates/` changes.
 > **Related ADRs:** none new. Rests on ADR-0009 (the text overlay, no UI library) and ADR-0054
@@ -10,7 +10,7 @@
 > loading), so this lane branches from the main that holds both and lists their keys.
 > **Amended 2026-11-16 (architect; the owner approved it 2026-11-16 with Plan 0080):** the owner asked the same day for a menu
 > system in place of a full keyboard ("keep using keys to minimal"). ADR-0061 and
-> [Plan 0080](done/0080-the-fly-throughs-menu-one-overlay-a-palette-and-the-minimal-key-set.md) answer
+> [Plan 0080](0080-the-fly-throughs-menu-one-overlay-a-palette-and-the-minimal-key-set.md) answer
 > it, and the recommendation (0080's owner question 6) is to **fold this plan into Plan 0080**:
 > its Phase 1 (the `ACTIONS` table, the groups, `--keys`, the source scan) is 0080's Phase 1 as
 > written here; its Phase 2 (`F1` opens the help, `Enter` takes the readings, the `F1` renames)

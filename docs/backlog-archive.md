@@ -559,7 +559,7 @@ The backlog keeps a short form of each of these, or a pointer to the plan that t
 
 #### The castle: a Gothic church lit from above, and a crusader fortress (owner, 2026-11-29)
 
-**Taken 2026-12-01 by [Plan 0120](plans/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md) (draft)**; the body stays until its go.
+**Taken 2026-12-01 by [Plan 0120](plans/done/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md) (draft)**; the body stays until its go.
 
 The owner asked for a castle rebuild (`apps/flythrough/src/castle.rs`: integer parts, 8 palette
 slots, one blue glass, stamped in a cave hall, so no daylight reaches it). **His brief:** the

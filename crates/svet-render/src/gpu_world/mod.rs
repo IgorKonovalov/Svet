@@ -144,11 +144,11 @@ pub(crate) use self::window::*;
 /// Where a sync reads its clock ([`SyncClock`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyncPoint {
-    /// Once, at the sync's start.
+    /// At the sync's start, and where its far field part starts.
     Start,
     /// After selection sized a pending chunk (one without a kept size).
     Sized,
-    /// After a chunk's record was written.
+    /// After a chunk's record was written, or a far field clip chunk's mesh.
     Uploaded,
 }
 

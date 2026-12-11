@@ -20,8 +20,6 @@ fn start() -> Modes {
         mode: flythrough::hud::FarMode::On,
         levels: 3,
         limit_m: 1024,
-        face: false,
-        rule: "level",
     });
     m.lights
         .drop_at(true, [0.0; 3], [1.0, 0.0, 0.0], None)

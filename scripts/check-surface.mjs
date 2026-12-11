@@ -73,16 +73,17 @@ const PINS = {
     "find_unsupported_with_stats", "fixed", "grow", "hash", "layout", "lod", "log", "noise",
     "persist", "plant", "prefab", "regions", "scatter", "stream", "wire",
   ],
-  // 51
+  // 55
   "svet-render": [
     "BakeError", "BakeSettings", "Camera", "DeviceError", "DevicePreference", "DisplayPose",
     "EntityLight", "EntityMirror", "EntityUploadError", "FRAME_PASSES", "FarStats", "Frame",
     "FrameInput", "GpuWorld", "GpuWorldConfig", "GpuWorldError", "HudOverlay", "ImageHook",
     "ImageHookStats", "Light", "LightSettings", "LightStore", "LightStoreMut", "LimitsError",
-    "MAX_LIGHTS", "Mark", "MirrorBudget", "MirrorWindow", "ModelHandle", "Packing", "PassTimer",
-    "Presenter", "Profile", "RasterDrawn", "RenderSettings", "SunTermRun", "SyncStats",
-    "ThreadPlan", "View", "bake", "debug", "entities", "exposure", "glam", "headless_device",
-    "hud", "loading", "settings", "sky", "threads", "wgpu",
+    "MAX_LIGHTS", "Mark", "MirrorBudget", "MirrorWindow", "ModelHandle", "ModuleOverrides",
+    "Packing", "PassTimer", "Presenter", "Profile", "RasterDrawn", "Reloaded", "RenderSettings",
+    "SHADER_MODULES", "ShaderError", "SunTermRun", "SyncStats", "ThreadPlan", "View", "bake",
+    "debug", "entities", "exposure", "glam", "headless_device", "hud", "loading", "settings", "sky",
+    "threads", "wgpu",
   ],
   // 5
   "svet-runtime": [
