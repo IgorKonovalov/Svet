@@ -47,10 +47,9 @@ pub(crate) struct Given {
     pub(crate) far_field: Option<bool>,
 }
 
-/// The refusal of a flag that chose the per-face table, the reference or a cut: the binary has
-/// no such light, the live queue's store is the only one (ADR-0046), so the flag is an error
-/// rather than ignored, and an old runner script fails loudly instead of measuring the wrong
-/// light.
+/// Refuses a flag that chose the per-face table, the reference or a cut: the binary has no such
+/// light, the live queue's store is the only one (ADR-0046), so the flag is an error rather than
+/// ignored, and an old runner script fails loudly instead of measuring the wrong light.
 pub(crate) fn gone_since_0059(flag: &str) -> String {
     format!(
         "{flag} is gone since Plan 0059: the per-face table, the reference and the cuts were \
@@ -538,8 +537,7 @@ fn session_flags() -> Vec<Flag<Parsing>> {
     ]
 }
 
-/// The world's rows: the source, the rigs, the room, the castle, the vault and the camera's
-/// start.
+/// The world's rows: the source, the rigs, the room, the castle, the vault, the camera's start.
 fn scene_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::switch(

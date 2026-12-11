@@ -1,10 +1,10 @@
 //! The sun term's pass (ADR-0112, `far_sun.wgsl`): each frame the stale set's due tiles
 //! ([`crate::gpu_world::sun_term::SunTerms::due`], at most `FAR_SUN_TILES`) under the sky's key
 //! light, the step of `look.far_sun_step` and the far limit, their ids uploaded, one dispatch
-//! over them and their stamps. The loader's far stage runs the queue to empty
-//! ([`Frame::drain_sun_terms`]). The pass binds its own copies of the frame's parameters, the
-//! sky's uniform and the far uniform, written from the world and the frame's state at each
-//! dispatch, so it runs before a frame has written them.
+//! over them and their stamps. The fly-through runs the queue to empty
+//! ([`Frame::drain_sun_terms`]) from `Run::place_far` at the pre-roll's end. The pass binds its
+//! own copies of the frame's parameters, the sky's uniform and the far uniform, written from the
+//! world and the frame's state at each dispatch, so it runs before a frame has written them.
 //!
 //! The pass writes the prefiltered store (ADR-0112 as revised): a tile the
 //! stale set lets keep its geometry ([`crate::gpu_world::sun_term::SunTerms::keeps_geometry`])
@@ -476,9 +476,10 @@ impl Frame {
     }
 
     /// Runs the sun term's pass until no tile of `world` is due for an eye at `eye` (voxels):
-    /// each frame's worth of tiles in its own submission. The loader's far stage calls it once
-    /// the far field is placed and drawn, so the first frame reads every tile computed. Returns
-    /// the tiles written; 0 with no key light or the key at or below the horizon.
+    /// each frame's worth of tiles in its own submission. The fly-through calls it from
+    /// `Run::place_far` at the pre-roll's end, once the far field is placed and drawn, so the
+    /// first frame reads every tile computed. Returns the tiles written; 0 with no key light or
+    /// the key at or below the horizon.
     pub fn drain_sun_terms(&self, world: &GpuWorld, eye: [f32; 3]) -> SunTermRun {
         profiling::scope!("far sun term: drain");
         let Some((k, radius)) = self.sun_key() else {
