@@ -1,6 +1,6 @@
 # 0133: The removals: the light history, the field look, the unread GPU work, the bake slice as three numbers
 
-> **Status:** approved (2026-12-04).
+> **Status:** in progress (2026-12-11, lane plan-0133).
 > **Created:** 2026-12-04, from
 > [the engine overcomplication review](../reviews/2026-12-04-overcomplication-engine.md),
 > findings 1, 2, 3 and 7, and the owner's picks of the same day: Q2 (a), Q1 (b), Q4 (a), Q7 (b).
@@ -381,7 +381,7 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the tags and the control set | dev | not started | |
+| 1: the tags and the control set | dev | done; the timing control's readings follow in the log; `sky_rays` left `INERT_WHEN` and `entity_light` the walk's `INERT` (the entity acts on both); a store-hash reading added to `gpu_bake_tiers` | committed with this row |
 | 2: the field look leaves the tree | dev | not started | |
 | 3: the bake slice is three numbers | dev | not started | |
 | 4: the unread GPU work is gated | dev | not started | |
@@ -391,6 +391,10 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 | 8: the readings, the docs and the tip | dev | not started | |
 
 ### Notes
+
+- Readings log: `docs/plans/logs/0133.md` (the drift read at the lane's start is its first section).
+- Phase 1: `apps/flythrough/src/inert.rs` and `apps/flythrough/tests/gpu_bake_tiers.rs` (`reading::store_hash_by_profile`) are outside the phase's files.
+- Phase 6 stopped before work: `lighting.light_history_far` is on in every profile since 65947902 (Plan 0033), so the light history acts at the far under the defaults (log, drift section).
 
 ### Close triggers
 

@@ -1,8 +1,9 @@
 //! Every row of the render settings changes the image under the fly-through's defaults, or is
 //! listed inert with its reason (lavapipe): one frame over one small world that holds what the
 //! rows act on (the sun's light and shadow, a sheltered part the headlamp lights, a baked half
-//! and an unbaked half, translucent panes, an emitter, list lights), each row flipped from the
-//! defaults to its test value (`RenderSettings::with_test_value`) and rendered from a reset.
+//! and an unbaked half, translucent panes, an emitter, list lights, an entity in the sun), each
+//! row flipped from the defaults to its test value (`RenderSettings::with_test_value`) and
+//! rendered from a reset.
 
 mod support;
 
@@ -84,7 +85,6 @@ const INERT: &[(&str, Why)] = &[
         "lighting.sky_down_skip",
         Why::Open("no pixel under key far ray, key far baked or the light history, or both"),
     ),
-    ("lighting.entity_light", Why::Absent("an entity in view")),
     (
         "lighting.candidates",
         Why::Open("no pixel here, under the defaults or with the light history on"),
@@ -233,13 +233,21 @@ struct Fixture {
     /// The world's writer: the edits a test makes.
     writer: WorldWriter,
     camera: Camera,
+    /// The entity in the sun: a rock block standing on the grass.
+    entities: svet_entity::EntitySet,
+    model: std::sync::Arc<svet_entity::Model>,
 }
+
+/// The entity's size in its voxels and its root (its centre) in world voxels: on the grass
+/// outside the shelter, in view through the opening, beside the pillar.
+const ENTITY_SIZE: [u32; 3] = [6, 6, 12];
+const ENTITY_AT: [f32; 3] = [56.0, 24.0, 14.0];
 
 /// Two chunks along +x: rock to z 8 under a rock shelter (a roof at z 28 and three walls,
 /// open toward +x) in the first, grass to z 8 and a rock pillar in the second; three glass
 /// panes, a flight of steps (a riser every third voxel, for the far normal) and an emissive ore
-/// block inside the shelter, another ore block outside; the camera inside looking out through
-/// the opening, slightly down.
+/// block inside the shelter, another ore block outside; a rock entity standing on the grass in
+/// the sun; the camera inside looking out through the opening, slightly down.
 fn fixture() -> Option<Fixture> {
     use support::SyncNow;
     let mut table = flythrough::with_emissive_ore(&flythrough::outdoor_materials());
@@ -296,6 +304,21 @@ fn fixture() -> Option<Fixture> {
         > 0
     {}
     let camera = flythrough::camera_looking_at([8.5, 32.5, 15.5], [60.0, 32.5, 10.0]);
+    let n = ENTITY_SIZE.iter().product::<u32>() as usize;
+    let model = std::sync::Arc::new(
+        svet_entity::Model::new(vec![svet_entity::Part {
+            volume: std::sync::Arc::new(svet_world::Prefab::new(ENTITY_SIZE, vec![rock; n], None)),
+            parent: None,
+            pivot: ENTITY_SIZE.map(|s| (s * 128) as i32),
+            detail: 1,
+            coarse: 1,
+        }])
+        .expect("one part"),
+    );
+    let mut pose = svet_entity::Pose::rest(&model);
+    pose.root = svet_world::Fixed3(ENTITY_AT.map(|v| (v * 256.0).round() as i64));
+    let mut entities = svet_entity::EntitySet::new();
+    entities.insert(model.clone(), pose).expect("the pose fits");
     Some(Fixture {
         device,
         queue,
@@ -303,6 +326,8 @@ fn fixture() -> Option<Fixture> {
         world,
         writer,
         camera,
+        entities,
+        model,
     })
 }
 
@@ -356,6 +381,14 @@ fn new_frame(fx: &mut Fixture, s: &RenderSettings) -> Frame {
     f.set_sky(Some(sky()));
     f.set_lights(&lights());
     f.set_dt(1.0 / 60.0);
+    let h = f
+        .entity_mirror_mut()
+        .upload_model(&fx.model, fx.world.materials())
+        .expect("the pool has room");
+    let (id, _, _) = fx.entities.iter().next().expect("the entity");
+    let list = [(id, h)];
+    f.set_entities(&fx.entities, &list);
+    f.set_entities(&fx.entities, &list);
     f.light_mut()
         .bake_until(
             &mut fx.gpu,

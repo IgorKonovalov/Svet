@@ -98,7 +98,6 @@ pub static INERT_WHEN: &[InertRow] = &[
         holds: key_column_no_cover_ray,
         live_under: Some(key_ray),
     },
-    sky_ray("lighting.sky_rays", Some("sky rays"), history_and_seeded),
     sky_ray("lighting.sky_history", None, key_ray_history_and_seeded),
     // Under the auto exposure its preset's own weights meter; under a manual one the meter
     // feeds the exposure readout alone.
