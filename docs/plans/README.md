@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0136.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0139.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -31,6 +31,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | M10. Look track; 0115 closed 12-08. Both arms (Q2 a). |
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). P2 after 0133 P6. |
 | [0133](0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md) | The removals: the light history, the field look, unread GPU work, the bake slice, exposure limits | approved 12-04 | ADR-0109 (proposed). After 0033 merges (owner); P7 after the exposure chore. |
+| [0137](0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md) | Prefiltered surface cells in the near band, porous far copies for crowns, and what each store lets go | approved 12-11 | M10, ADR-0114 (proposed). P1 and P4 beside 0136 and 0133; the render phases after 0136 merges and 0133 P6. |
 <!-- roster:end -->
 
 ## Sequence
@@ -45,7 +46,8 @@ others are mostly headless and run beside it.
 2. **Next:** 0131 (its Phase 2 after 0133's Phase 6, so after 0033). 0129 closed 2026-12-05 (ADR-0107
    accepted). 0135 closed 2026-12-06
    (a partial win; ADR-0111 accepted).
-3. **Look track (serial, M10):** 0034 →
+3. **Look track (serial, M10):** 0137 (approved 12-11; the owner's first pick after 0033; its window after
+   0136's) → 0034 →
    0127 → 0035's cloud phases → 0037 → 0036 → 0110 (0115 closed 2026-12-08).
 4. **World lane beside it:** 0123 (Part B, 0033's render half now closed; 0114
    closed 2026-12-08). 0116's Phases 6, 6b, 7 and 8 can start, 0033's render half closed. 0120 closed
