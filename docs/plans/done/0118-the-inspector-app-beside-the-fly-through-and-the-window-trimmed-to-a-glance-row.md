@@ -1,26 +1,27 @@
 # 0118: The inspector app beside the fly-through over a loopback line protocol, and the window trimmed to a glance row
 
-> **Status:** approved 2026-12-01 (the owner: "approve 118"; drafted 2026-12-01; the owner's picks of 2026-12-01 on the HUD reading, the
-> rest on its recommendations; the four owner questions answered 2026-12-01; amended 2026-12-02,
-> the ranked `perf` and capacity `memory` pages, below)
+> **Status:** abandoned 2026-12-11. Replaced by [Plan 0138](../0138-one-editor-window-around-the-fly-through.md)
+> after the owner's verdict at window 0118a (2026-12-09): one editor window, not a second app.
+> Built to Phase 5 on branch `plan-0118`, never merged; Plan 0138's lane starts from that tip.
+> Approved 2026-12-01.
 > **Created:** 2026-12-01
 > **Milestone:** M7 in `docs/roadmap.md` (tooling: the testbed's readout and its debug views).
 > Apps only: `apps/flythrough` and a new `apps/inspector`; nothing under `crates/`.
-> **Related ADRs:** [ADR-0093](../adrs/0093-the-inspector-is-a-separate-eframe-app-over-a-loopback-line-protocol-from-the-key-table.md)
+> **Related ADRs:** [ADR-0093](../../adrs/0093-the-inspector-is-a-separate-eframe-app-over-a-loopback-line-protocol-from-the-key-table.md)
 > (proposed: the process boundary, eframe on glow, the line protocol from the key table, the
-> window's default). Rests on [ADR-0009](../adrs/0009-testbed-hud-as-embedded-bitmap-font-overlay-pass.md),
-> [ADR-0061](../adrs/0061-the-apps-input-is-menu-first-a-minimal-fixed-key-set-one-overlay-menu-with-a-palette-from-one-key-table.md),
-> [ADR-0054](../adrs/0054-the-tester-build-is-a-launcher-that-runs-the-flythrough-per-scene.md)
+> window's default). Rests on [ADR-0009](../../adrs/0009-testbed-hud-as-embedded-bitmap-font-overlay-pass.md),
+> [ADR-0061](../../adrs/0061-the-apps-input-is-menu-first-a-minimal-fixed-key-set-one-overlay-menu-with-a-palette-from-one-key-table.md),
+> [ADR-0054](../../adrs/0054-the-tester-build-is-a-launcher-that-runs-the-flythrough-per-scene.md)
 > and ADR-0092 (branch `plan-0091`), none of which it changes.
-> **Source:** the owner, 2026-12-01, on [the HUD reading](../references/debug-hud-and-tool-windows.md):
+> **Source:** the owner, 2026-12-01, on [the HUD reading](../../references/debug-hud-and-tool-windows.md):
 > shape (B), a separate inspector app; the default screen is the crosshair, an always-on
 > glance row and a one-row notice; the banner names only what changed, with a `N off profile`
 > badge. The reading's questions 3, 5 and 7 take their recommendations (the badge is enough,
 > `F2` cycles fixed pages, testers see one row).
-> **Starts after:** [Plan 0091](done/0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md)
+> **Starts after:** [Plan 0091](0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md)
 > has merged (its Phases 10 and 13 rewrite `hud/stats` and the banner this plan trims, and its
 > `perf` page is this plan's `F2` perf page). Beside the look track, as its own lane. Its
-> relation to [Plan 0073](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)
+> relation to [Plan 0073](../0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)
 > is owner question 1.
 > **Amended 2026-12-01 (architect, refresh after Plan 0091):** drafted before Plan 0091 closed;
 > its section of that name, after "What this plan does NOT do", re-maps the phases to ADR-0099
@@ -508,7 +509,7 @@ backlog's "The in-window menu's future beside the inspector". The questions as a
 
 This plan was drafted while Plan 0091 was in progress and named its views as ADR-0092 drew
 them. Plan 0091 closed on 2026-12-01 (v0.86.0, main `b29b17af`) with
-[ADR-0099](../adrs/0099-the-profilers-deep-view-is-tracy-behind-an-app-feature-and-the-window-keeps-a-stat-row-a-2-s-strip-and-a-freeze-key.md)
+[ADR-0099](../../adrs/0099-the-profilers-deep-view-is-tracy-behind-an-app-feature-and-the-window-keeps-a-stat-row-a-2-s-strip-and-a-freeze-key.md)
 accepted in place of ADR-0092, and ADR-0093 is refreshed to match. Where this section and the
 body above differ, this section holds. The approval stands; nothing here changes a phase's
 owner or the order.
@@ -638,7 +639,7 @@ the one-in-four fallback over 0.05 ms.
 
 ### Amended 2026-12-02 (owner, Far Lands review)
 
-The owner, 2026-12-02, on [the Far Lands review](../reviews/2026-12-02-far-lands-render-distance-and-menus-look.md)
+The owner, 2026-12-02, on [the Far Lands review](../../reviews/2026-12-02-far-lands-render-distance-and-menus-look.md)
 (menu 3; its owner question "the ranked top passes and pools used of capacity", answer (a)):
 the `perf` and `memory` pages take the shape of that game's debug panel, which answers "what
 costs most now" and "how full is each pool" in a few rows. The backlog's "The perf and memory

@@ -1,8 +1,12 @@
 # 0073: A settings menu and a settings file for the fly-through and the tester
 
-> **Status:** approved (owner, 2026-11-12: the design questions and every open question below
-> took its recommendation, so this plan starts after Plans 0069 and 0071 have merged; amended
-> 2026-12-02, the distance rows in metres, below)
+> **Status:** approved 2026-11-12, amended 2026-12-11
+> **Amended 2026-12-11 (owner, Plan 0138's approval, its question 3):** the plan is its
+> settings-file half. Phases 1, 2 and 4 stay (the field table, the file and its layers,
+> `--settings`, save and reset). Phases 3, 5, 6 and 7 (the text-grid settings menu, the
+> tester's menu rows, their window and its notes) are **withdrawn**: the editor of
+> [Plan 0138](0138-one-editor-window-around-the-fly-through.md) draws the field table's rows.
+> Every note below about the menu (2026-11-12, 2026-11-16, 2026-12-02) is read under this one.
 > **Created:** 2026-11-12
 > **Milestone:** none of its own. The testbed and the tester build (M7, Plan 0068) on Plan
 > 0069's settings surface; M10's plans add rows to it.
@@ -48,14 +52,13 @@
 
 ## TL;DR
 
-The fly-through and the tester gain a settings file and an in-window menu over Plan 0069's
-`RenderSettings`. A field table in the fly-through's library gives every `FIELDS` leaf a TOML
-key, a kind, its flag and a getter and setter; the effective settings are the profile, then the
-file, then the flags, then the in-window edits. `Tab` opens the menu on the HUD overlay: the
-profile on top, the groups, and per field its value, its apply class and a mark when it differs
-from the profile; a save row writes the file. The first thing the owner sees is `flythrough
---config my.toml --settings` printing every field with its value, class and source (`profile`,
-`file`, `flag`); the first thing in the window is `Tab` and a field stepped live.
+The fly-through gains a settings file over Plan 0069's `RenderSettings`. A field table in the
+fly-through's library gives every `FIELDS` leaf a TOML key, a kind, its flag and a getter and
+setter; the effective settings are the profile, then the file, then the flags, then the edits
+made in the run. Save and reset are two actions of the key table. No menu is built here
+(amended 2026-12-11): the editor of Plan 0138 draws the fields and an agent reaches them over
+its line protocol. The first thing the owner sees is `flythrough --config my.toml --settings`
+printing every field with its value, class and source (`profile`, `file`, `flag`).
 
 ## Context & problem
 
@@ -179,43 +182,20 @@ check`, the doc and tier gates. Readings and the window's notes go to `docs/plan
 
 ### Phase 3: the menu in the fly-through
 - **Owner skill:** dev
-- **What:** `SettingsMenu` drawn on the HUD overlay, opened and closed by `Tab`, editing the
-  window layer and applying through `Frame::apply_settings` each time a value changes.
-- **Files touched:** `apps/flythrough/src/settings/menu.rs` (new), `apps/flythrough/src/hud.rs`,
-  the fly-through's frame and key handling (`main.rs` or its split).
-- **Shape:** the first page has the profile row (`profile < portable >  +2`, the same function as
-  `F4`), one row per group (the leaf's first segment) with its edit count, and the reset, save and
-  close rows. A group's page has one row per field: name, `< value >`, the class (`Live`,
-  `Settle`, `Rebuild`) and `*` when it differs from the profile; a `Rebuild` field whose edit is
-  not yet in effect is red with `restart`. The footer names the selected field's source, its flag
-  and the file's path. Keys while open: arrows move and step, `Enter` steps or opens, `Backspace`
-  resets the field to the layers below the window, `Esc` goes back a page and closes from the
-  first; the wheel moves the selection, left click steps forward and right click back. While open,
-  mouse look, the left-click dig and the scroll's own use pause, and `Escape` does not end the
-  run; every other key keeps its binding, and a key toggle that changes a `RenderSettings` field
-  writes the window layer, so the menu shows it. `--tester` runs have no menu.
-- **Done when:**
-  - `the_menu_draws_its_rows`: for Floor with one file edit and one window edit of a `Rebuild`
-    field, the text and colours given to the overlay for the first page and that group's page
-    equal the fixture in the test: the edited rows carry `*`, the selected row is yellow, the
-    pending `Rebuild` row is red with `restart`, and every row names its class.
-  - `the_menu_keys_edit_the_window_layer`: from the first page, opening the `look` group and
-    stepping `translucent_layers` right once puts the next value in the window layer and the
-    profile row reads `+1`; `Backspace` empties the layer; `Esc` twice closes the menu.
-  - `key_routing_with_the_menu_open`: a function over a key and the menu's state routes `Escape`,
-    the arrows, `Enter`, `Backspace`, the wheel and both clicks to the menu while it is open, and
-    every other key in the fly-through's key table to its toggle as when closed; closed, `Escape`
-    ends the run as before.
-  - `a_key_toggle_shows_in_the_menu`: for each key toggle that changes a `RenderSettings` field
-    (listed in the test from the key table), pressing it changes that field's menu value and
-    marks its source `window`; its HUD mode row and stdout line are unchanged.
-  - Windowed check folded into Phase 6: a `Live` step changes the image on the next frame and a
-    `Settle` step shows the settle.
+- **Withdrawn 2026-12-11** (Plan 0138's approval). No settings menu is drawn on the HUD overlay. The editor's inspector
+  draws the field table through the protocol's `tree`, and a field is edited by `set`, which
+  writes the run's layer as a key toggle does; whichever of this plan and Plan 0138 lands
+  second joins the table to `tree` (`apps/flythrough/src/inspect/tree.rs`). The distance rows
+  in metres (amended 2026-12-02) are a kind of the field table, in Phase 1.
 
 ### Phase 4: save and reset
 - **Owner skill:** dev
-- **What:** the save row writes the file the run read (the `--config` path, else the default
-  path, creating its folder), and the reset rows clear the window's edits or all edits.
+- **What:** two actions of the key table, `settings save` and `settings reset`: save writes
+  the file the run read (the `--config` path, else the default path, creating its folder),
+  reset clears the run's edits.
+- **Amended 2026-12-11:** no menu row; where the text below says
+  "the save row", "the window's edits" or "HUD row" read the action, the run's edits and the
+  notice.
 - **Files touched:** `apps/flythrough/src/settings/{file,menu,layers}.rs`.
 - **Shape:** the file holds `profile` when it is not Floor, and under `[render]` only the leaves
   whose effective value differs from the profile, from the file and window layers, never the
@@ -234,43 +214,16 @@ check`, the doc and tier gates. Readings and the window's notes go to `docs/plan
 
 ### Phase 5: the tester
 - **Owner skill:** dev
-- **What:** the launcher's menu gains a settings row opening `SettingsMenu`, the tester keeps its
-  own file, and each run gets its settings as a file in its folder.
-- **Files touched:** `apps/tester/Cargo.toml`, `apps/tester/src/{menu,run,main}.rs`,
-  `apps/tester/src/zip.rs` if the listing needs it.
-- **Shape:** the tester's file is `svet-tester/settings.toml` in the config folder, with
-  `profile`, `[render]` and a `[tester]` table (scene, mode, output) its menu starts from and its
-  save writes. The launcher has no frame: every class applies at the next run, and the menu still
-  shows each field's class. Each run writes its effective settings to `<run_dir>/settings.toml`
-  and passes `--config settings.toml` (the child's working directory is the run folder); the
-  child reads nothing else (Phase 2). `--auto` reads the tester's file too. The profile row
-  replaces Plan 0069's profile choice in the launcher's menu; the output choice stays.
-- **Done when:**
-  - `fly_args` table test (Plan 0068 Phase 2's): every run's arguments carry `--config
-    settings.toml`, the child accepts them under `--check-args`, and the written file loads to
-    the launcher's effective settings.
-  - `the_tester_file_round_trips`: scene, mode, output, profile and one render edit, saved and
-    loaded, equal the menu's state before the save.
-  - The report zip's test lists `settings.toml` in each run's folder.
-  - The launcher's menu text test (Plan 0068's) holds the settings row and the profile row, and
-    no other row changed.
+- **Withdrawn 2026-12-11** (Plan 0138's approval). The tester's launcher menu and its profile choice stay as they are; a
+  tester's run takes its settings from the profile and the launcher's flags.
 
 ### Phase 6: the owner's window
 - **Owner skill:** human
-- **What:** the owner uses the menu in the fly-through and the tester on the dev box.
-- **Done when:** the owner's words are in the readings log for: (a) `Tab` as the key, and the
-  menu's reading at the window's size; (b) a `Live`, a `Settle` and a `Rebuild` field each behave
-  as their class says; (c) a save, a restart with no flags, and the same settings back; (d) the
-  key toggles and `F4` still work with the menu open and closed, and show in it; (e) the tester's
-  settings row, a run at an edited Portable, and the report's `settings.toml`; (f) anything to
-  move, rename or regroup.
+- **Withdrawn 2026-12-11.** The settings are judged in Plan 0138's window, in the editor.
 
 ### Phase 7: the window's notes
 - **Owner skill:** dev
-- **What:** Phase 6's notes go in.
-- **Files touched:** `apps/flythrough/src/settings/`, `apps/tester/src/menu.rs`, as the notes need.
-- **Done when:** each note in the readings log names its commit or the owner's "leave it"; the
-  text tests of Phases 3 and 5 hold the changed rows; the gate at the tip exits 0.
+- **Withdrawn 2026-12-11** (Plan 0138's approval). Nothing to apply.
 
 ## Data shapes
 
@@ -385,11 +338,11 @@ the phases above are left as written; this adds to **Phase 3**'s rows.
 |---|---|---|---|
 | 1: the file read and layered, printed by `--settings` | dev | not started | |
 | 2: the file's edges: warnings, the default path, who reads it | dev | not started | |
-| 3: the menu in the fly-through | dev | not started | |
+| 3: the menu in the fly-through | dev | withdrawn 2026-12-11 | |
 | 4: save and reset | dev | not started | |
-| 5: the tester | dev | not started | |
-| 6: the owner's window | human | not started | |
-| 7: the window's notes | dev | not started | |
+| 5: the tester | dev | withdrawn 2026-12-11 | |
+| 6: the owner's window | human | withdrawn 2026-12-11 | |
+| 7: the window's notes | dev | withdrawn 2026-12-11 | |
 
 ### Notes
 
