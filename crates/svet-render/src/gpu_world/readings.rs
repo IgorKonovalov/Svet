@@ -54,6 +54,42 @@ pub fn column_map_bytes(gpu: &GpuWorld) -> u64 {
     gpu.columns.bytes()
 }
 
+/// The prefiltered store's textures (ADR-0112 as revised): the near map's, the clip levels'
+/// (three layers) and the two mips over level 3 (one texture of two mips), `rgba32uint`,
+/// readable by copy (their bits are `sun_term.wgsl`'s `Store`).
+pub fn sun_store_textures(gpu: &GpuWorld) -> [&wgpu::Texture; 3] {
+    gpu.sun_store()
+}
+
+/// The sun term's books (ADR-0112): the computed tiles marked stale, the resident tiles never
+/// computed, and the books' CPU bytes.
+pub fn sun_term_books(gpu: &GpuWorld) -> [usize; 3] {
+    let s = gpu.sun_terms();
+    [s.stale().len(), s.uncomputed(), s.bytes()]
+}
+
+/// What staled the sun term's tiles the pass computed, summed since the mirror's start.
+pub fn sun_term_causes(gpu: &GpuWorld) -> sun_term::SunTermCauses {
+    gpu.sun_terms().causes()
+}
+
+/// The store's texel of world column `x` in `layer` (0 the near map, `k` clip level `k`):
+/// its texel in that layer's texture (`sun_store_textures`; a level's in its array layer
+/// `k - 1`), `None` where the layer's window does not hold the column.
+pub fn sun_term_texel(gpu: &GpuWorld, layer: u8, x: [i32; 2]) -> Option<[u32; 2]> {
+    let (min, tiles) = gpu.sun_terms().window(layer)?;
+    let span = sun_term::tile_span(layer);
+    let col = x.map(|v| v.div_euclid(span));
+    if (0..2).any(|a| !(0..tiles[a]).contains(&(col[a] - min[a]))) {
+        return None;
+    }
+    let cell = super::columns::COLUMN_CELL << layer;
+    Some([0, 1].map(|a| {
+        (col[a].rem_euclid(tiles[a]) * super::columns::COLUMN_CELLS + (x[a] - col[a] * span) / cell)
+            as u32
+    }))
+}
+
 /// The column map's sheets held for chunks outside the window: 0 once a sync has moved
 /// the window, because the move drops every leaving chunk with its sheet. The bake's
 /// shadow reads a column's lowest top as a delta of the noted chunks on that invariant.
@@ -109,4 +145,142 @@ pub fn feed_backlog(gpu: &GpuWorld, world: &World) -> (usize, usize, usize) {
         gpu.feed.entering.len(),
         gpu.feed.held.left(),
     )
+}
+
+/// The pool's and the staging belt's counters.
+impl GpuWorld {
+    /// Pages ever handed out from the reservation, free ones included: the pool's high-water
+    /// mark in pages.
+    pub fn pages_issued(&self) -> u32 {
+        self.pool.next_page
+    }
+
+    /// Pages handed out whose live slots fell to zero, ascending: free for any bin.
+    pub fn free_pages(&self) -> Vec<u32> {
+        self.pool.free_pages.iter().copied().collect()
+    }
+
+    /// The staging belt's chunks, active, closed, in flight and free, each
+    /// [`BELT_CHUNK_BYTES`] (or one run's size, past it): host memory held mapped for the
+    /// mirror's uploads.
+    pub fn belt_chunks(&self) -> usize {
+        self.up.belt.chunks.len()
+    }
+
+    /// Times a sync left the belt holding more than [`BELT_KEEP_CHUNKS`] chunks and replaced
+    /// it.
+    pub fn belt_trims(&self) -> u64 {
+        self.up.belt.trims
+    }
+}
+
+/// The bake half's whole copy of the mirror's state as one frame's notes would hand it
+/// (`ShadowNotes` read whole), printed: what `Shadow` would hold after taking them. Plan 0033
+/// Phase 1 bar 7 compares it with the far field on and off.
+pub fn shadow_notes(gpu: &GpuWorld) -> String {
+    let mut n = crate::bake::queue::notes(gpu, None, None, None);
+    // The notes list the mirror's maps in their iteration order: sorted, two mirrors holding
+    // the same state print the same.
+    n.chunks.sort_unstable_by_key(|(c, _)| *c);
+    n.columns.sort_unstable_by_key(|(c, _)| *c);
+    if let Some(l) = n.lights.as_mut() {
+        l.sort_unstable_by_key(|(c, _)| *c);
+    }
+    format!("{n:?}")
+}
+
+/// The chunk table's first level entry: the far field's level windows follow the near
+/// window's entries.
+pub fn clip_table_base(gpu: &GpuWorld) -> u32 {
+    gpu.clip_table_base()
+}
+
+/// The far field's counts (`GpuWorld::set_far`): what it holds, waits on and has moved; none
+/// with no far field set.
+pub fn far_stats(gpu: &GpuWorld) -> Option<FarStats> {
+    gpu.far_stats()
+}
+
+/// Whether clip chunk `at` is mirrored: held by the far field with no upload of it pending;
+/// false with no far field set.
+pub fn clip_mirrored(gpu: &GpuWorld, at: svet_world::lod::ClipCoord) -> bool {
+    gpu.clip_mirrored(at)
+}
+
+/// Holds clip chunk `at` out of the mirror (`on`): freed at once, its table entry written
+/// absent at the next sync, and kept pending without an upload until released (`!on`); a
+/// test's stand-in for a clip chunk that has not arrived. Nothing with no far field set.
+pub fn hold_clip(gpu: &mut GpuWorld, at: svet_world::lod::ClipCoord, on: bool) {
+    gpu.hold_clip(at, on);
+}
+
+/// The far field's column tiles of level `level` (1 to 3) as the GPU holds them, mip 0, rows
+/// top to bottom: each level window's columns at their coordinates modulo the window's edge.
+pub fn far_column_texels(gpu: &GpuWorld, level: u8) -> Vec<i32> {
+    let t = &gpu.level_columns;
+    let (w, h) = (t.width(), t.height());
+    let row = 4 * w;
+    let padded = row.div_ceil(256) * 256;
+    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("far column texels"),
+        size: u64::from(padded * h),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    enc.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture: t,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: 0,
+                y: 0,
+                z: u32::from(level) - 1,
+            },
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(h),
+            },
+        },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+    gpu.queue.submit([enc.finish()]);
+    let bytes = crate::readback::read_buffer(&gpu.device, &gpu.queue, &buffer, 0, buffer.size());
+    bytes
+        .chunks(padded as usize)
+        .flat_map(|r| r[..row as usize].chunks(4))
+        .map(|b| i32::from_le_bytes(b.try_into().expect("four bytes")))
+        .collect()
+}
+
+/// Per level, the `Cells` clip chunks the far field holds, their quads meshed alone as the
+/// stream workers mesh them (and as the pool draws them), and their quads meshed against their
+/// neighbours as `world` holds them. A reading: it meshes every chunk twice on the caller's
+/// thread.
+pub fn far_mesh_alone_cost(gpu: &GpuWorld, world: &svet_world::World) -> [[u64; 3]; 3] {
+    gpu.far_mesh_alone_cost(world)
+}
+
+/// The quads the far field draws for clip chunk `at` as `world` holds it, with no mirror: a
+/// `Cells` clip chunk meshed alone as the stream workers mesh it, a uniform one against its
+/// neighbours (absent is air); none when `world` holds no `at`.
+pub fn far_clip_quads(world: &svet_world::World, at: svet_world::lod::ClipCoord) -> Option<usize> {
+    far::clip_quads(world, at)
+}
+
+/// The quads the far field's pool takes for a mesh of `n` quads (its bin's range); none past
+/// the largest bin.
+pub fn far_range_quads(n: u32) -> Option<u32> {
+    far::range_quads(n)
 }

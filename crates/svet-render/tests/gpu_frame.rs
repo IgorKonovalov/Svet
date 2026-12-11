@@ -374,11 +374,11 @@ fn a_resize_builds_both_parities_once() {
     );
 }
 
-/// The compute pipelines a new frame builds: 13, read across `Frame::new` on lavapipe, the
-/// frame's own with no upscaler (FSR 2 builds its pipelines when it is selected); and no
-/// timed pass of the frame is an `upscale` or a `sharpen` pass.
+/// The compute pipelines a new frame builds: 15, read across `Frame::new` on lavapipe, the
+/// frame's own with no upscaler (FSR 2 builds its pipelines when it is selected), the sun
+/// term's pass and its store's mips among them; and no timed pass of the frame is an `upscale` or a `sharpen` pass.
 #[test]
-fn a_new_frame_builds_thirteen_pipelines_and_no_upscale_or_sharpen_pass() {
+fn a_new_frame_builds_fifteen_pipelines_and_no_upscale_or_sharpen_pass() {
     for pass in ["upscale", "sharpen"] {
         assert!(
             !svet_render::FRAME_PASSES.contains(&pass),
@@ -392,14 +392,14 @@ fn a_new_frame_builds_thirteen_pipelines_and_no_upscale_or_sharpen_pass() {
     let _frame = Frame::new(&device, &queue, 64, 48);
     let built = svet_render::debug::compute_pipelines_created() - made;
     println!("Frame::new built {built} compute pipelines");
-    assert_eq!(built, 13);
+    assert_eq!(built, 15);
 }
 
 /// A frame whose start-up pipelines are created on 4 threads renders the first frame of the
 /// one-chunk floor byte for byte as one created on 1 does, and both create the same pipelines
-/// once each: the 13 a new frame builds (by the process's pipeline count across each
+/// once each: the 15 a new frame builds (by the process's pipeline count across each
 /// creation; 12 of them the start-up build's, the hit pass's three and every non-lazy pass of
-/// the table, the other the exposure pass's), each listed in `pipeline_build_times` under a
+/// the table, the others the exposure pass's and the sun term's two), each listed in `pipeline_build_times` under a
 /// label of its own. The entity set's build is left out: on lavapipe it takes the test past
 /// the soak line.
 #[test]
@@ -425,8 +425,9 @@ fn the_passes_built_on_four_threads_are_the_passes_built_on_one() {
             2,
             "the listers the consumer's workers leave"
         );
-        assert_eq!(created, 13, "{threads} threads: the frame's creation");
-        // The 13 less the exposure pass's, which the frame builds beside the table.
+        assert_eq!(created, 15, "{threads} threads: the frame's creation");
+        // The 15 less the exposure pass's and the sun term's two, which the frame builds beside
+        // the table.
         assert_eq!(
             svet_render::debug::pipeline_build_times(&frame).len(),
             12,

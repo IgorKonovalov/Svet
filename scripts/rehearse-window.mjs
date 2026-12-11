@@ -15,7 +15,7 @@
 // `name flags.. [before=NAME] [dig=F,..]`, `#` comments, single or double quotes group words.
 // `--before` and `--dig` add the same to runner runs.
 //
-// Each run: `flock <perf lock> timeout S systemd-run --scope (memory cap) -- BIN <the run's flags>
+// Each run: `<perf lock, exclusive> timeout S systemd-run --scope (memory cap) -- BIN <the run's flags>
 // --headless --adapter NAME --frames N [--render WxH unless the run sets one] [--dig-at F,..]
 // --still <out>/<run>.ppm --mode-text <out>/<run>.txt`, never windowed, the lock taken per run.
 // It refuses to start, and stops between runs, while a live-session runner is up.
@@ -43,6 +43,16 @@ import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 
 export const LOCK = "/home/igor/Work/voxel-engine/.git/svet-perf.lock";
+/** The harness's perf-lock helper: an exclusive taker that has waited 5 s writes its PID to
+ * `<lock>.xwant`, and shared (lavapipe) takers wait while it lives, so overlapping shared holds
+ * cannot starve a real-adapter render. Absent outside the harness. */
+export const PERF_LOCK_HELPER = "/home/igor/Work/voxel-engine/.claude/skills/orchestrate/references/perf-lock.sh";
+
+/** The argv prefix that runs a command under `lock` exclusive: through `helper` when there is
+ * one (the default: `PERF_LOCK_HELPER` if it exists), else a plain `flock -x`. */
+export function exclusiveLock(lock, helper = fs.existsSync(PERF_LOCK_HELPER) ? PERF_LOCK_HELPER : null) {
+  return helper ? ["env", `LOCK=${lock}`, helper, "exclusive"] : ["flock", "-x", lock];
+}
 export const RUNNER_PATTERN = "^bash .*live/session[0-9]+[a-z]?\\.sh";
 
 // Flags whose sections are not render modes: the run, the session, the world, the model viewer,
@@ -62,7 +72,6 @@ const PLUMBING_SECTIONS = new Set([
 const NOT_MODES = new Set([
   "--spawn",
   "--trees",
-  "--leaf-fill",
   "--sun",
   "--time",
   "--day-length",
@@ -440,6 +449,17 @@ function ownArgs(run) {
   return args;
 }
 
+/**
+ * The program and arguments that spawn `program`: on Windows a program with no `.exe` or `.com`
+ * goes through `bash`, the shell the runner itself needs. The runner's `$BIN` reaches here as bash
+ * wrote it, an MSYS path (`/d/a/...`) Node cannot resolve, and bash runs both a shell script
+ * stand-in there and a real binary named without its `.exe`.
+ */
+export function spawnable(program, args, platform = process.platform) {
+  const script = platform === "win32" && !/\.(exe|com)$/i.test(program);
+  return script ? ["bash", [program, ...args]] : [program, args];
+}
+
 /** The loud lines of every run's keys: each run's `BIN <flags> --keys --headless`, no GPU work. */
 export function checkKeys(runs, bin) {
   if (runs.length && runs.every((r) => r.hint === undefined)) {
@@ -448,7 +468,10 @@ export function checkKeys(runs, bin) {
   const loud = [];
   for (const run of runs) {
     const program = bin ?? run.program;
-    const r = spawnSync(program, [...ownArgs(run), "--keys", "--headless"], { encoding: "utf8", timeout: 60_000 });
+    const r = spawnSync(...spawnable(program, [...ownArgs(run), "--keys", "--headless"]), {
+      encoding: "utf8",
+      timeout: 60_000,
+    });
     if (r.status !== 0) {
       loud.push(`${run.name}: ${program} --keys failed: ${(r.stderr || r.error?.message || "").trim().split("\n")[0]}`);
       continue;
@@ -574,7 +597,7 @@ function rehearseOne(run, opts) {
   const command = [bin, ...args].map(quote).join(" ");
   for (const ext of ["ppm", "txt"]) fs.rmSync(path.join(opts.out, `${run.name}.${ext}`), { force: true });
   const wrapped = [
-    ...(opts.lock ? ["flock", opts.lock] : []),
+    ...(opts.lock ? exclusiveLock(opts.lock) : []),
     "timeout",
     String(opts.timeout),
     "systemd-run",

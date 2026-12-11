@@ -86,18 +86,14 @@ fn sections() -> Vec<Section<Parsing>> {
             Flag::value(
                 &["--light-hooks"],
                 "NAME[,NAME]",
-                "the light passes' reading hooks (a reading lever): keyoff (no key light ray), \
-                 skyalways (the sky ray cast whatever the record) [none]",
+                "the light passes' reading hooks: keyoff (no key light ray), skyalways (the sky \
+                 ray whatever the record) [none]",
                 |p: &mut Parsing, v| {
                     for name in v.string().split(',') {
                         match name {
                             "keyoff" => p.args.light_hooks.key_off = true,
                             "skyalways" => p.args.light_hooks.sky_ray_always = true,
-                            _ => {
-                                return Err(format!(
-                                    "--light-hooks takes keyoff or skyalways, not {name}"
-                                ));
-                            }
+                            _ => return Err(format!("--light-hooks: {name} is no hook")),
                         }
                     }
                     Ok(())
@@ -283,11 +279,13 @@ pub(super) fn profile_in(argv: &[String]) -> Result<Option<Profile>, String> {
 
 /// The `Rebuild`-class fields the fly-through sets itself whatever the profile
 /// ([`super::Args::render_settings`]: `build.record_chunks` sized to the residency,
-/// `build.sync_budget_time` from `--sync-ms`, `output_hint` applied by the profile's cycle), so a
-/// profile that differs in them waits for no restart.
-pub(crate) const FLYTHROUGH_REBUILD_FIELDS: [&str; 3] = [
+/// `build.sync_budget_time` from `--sync-ms`, `build.far_draw` by the source's coarse path,
+/// `output_hint` applied by the profile's cycle), so a profile that differs in them waits for
+/// no restart.
+pub(crate) const FLYTHROUGH_REBUILD_FIELDS: [&str; 4] = [
     "build.record_chunks",
     "build.sync_budget_time",
+    "build.far_draw",
     "output_hint",
 ];
 
@@ -377,11 +375,15 @@ impl Args {
         // an edit.
         base.headless = self.headless;
         // The source's start values (the cave's ceiling and bound, an open sky's exposure
-        // range, the showcase shot's exposure and light radius) are not edits.
+        // range, the showcase shot's exposure and light radius) are not edits, nor the far
+        // field the profile draws where the source has a coarse path.
         base.mode = self.mode;
         base.shot = self.shot;
         base.ruins_shot = self.ruins_shot;
+        (base.castle, base.vox_op) = (self.castle, self.vox_op);
+        base.vox.clone_from(&self.vox);
         base.settle_source(false, false);
+        base.far_draw = RenderSettings::profile(self.profile).build.far_draw && base.coarse_path();
         // The hint is the profile's only under an explicit `--profile`; not an edit.
         base.output_hint = self.output_hint;
         base
@@ -479,6 +481,7 @@ impl Args {
                 field_surface: self.field_surface(),
                 residency: self.residency,
                 workers: self.workers,
+                far_draw: self.far_draw,
                 ..BuildSettings::default()
             },
             output_hint: self.render_fixed().or(self.output_hint),
@@ -544,6 +547,8 @@ mod tests {
         s.bake_thread = true;
         s.build.sync_budget_time = Some(std::time::Duration::from_millis(6));
         s.build.record_chunks = Some(crate::stream_record_chunks(s.build.residency));
+        // The cave has no coarse path: no far field whatever the profile.
+        s.build.far_draw = false;
         if !hint {
             s.output_hint = None;
         }
@@ -630,6 +635,9 @@ mod tests {
                     .iter()
                     .find(|(n, _)| *n == name)
                 {
+                    // The fly-through draws the far field where its source has a coarse path;
+                    // the cave has none.
+                    Some(_) if name == "build.far_draw" => assert_eq!(value, Some("false")),
                     Some((_, picks)) => assert_eq!(value, Some(picks[i]), "{} {line}", p.name()),
                     // The fly-through sizes its records to the profile's residency.
                     None if name == "build.record_chunks" => {}

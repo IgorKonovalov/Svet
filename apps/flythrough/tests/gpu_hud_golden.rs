@@ -22,13 +22,22 @@ const CELL: u32 = 8;
 /// The strip's height at scale 1 (`STRIP_PX` of `svet-render`'s HUD).
 const STRIP: u32 = 64;
 
+/// The library's default lighting with the fly-through's far light history
+/// (`flythrough::default_lighting`), which its lighting row names only when it is off.
+fn start_lighting() -> svet_render::settings::Lighting {
+    svet_render::settings::Lighting {
+        light_history_far: flythrough::default_lighting().light_history_far,
+        ..svet_render::settings::Lighting::default()
+    }
+}
+
 /// `HudStats::fixed()` with the mode block the fly-through shows at its start: the five rows
-/// of `Modes::write_rows` at the default lighting and resolution, as the banner golden builds
-/// the start's modes.
+/// of `Modes::write_rows` at [`start_lighting`] and the default resolution, as the banner
+/// golden builds the start's modes.
 fn fixed_stats() -> HudStats {
     let mut stats = HudStats::fixed();
     flythrough::hud::Modes::new(
-        svet_render::settings::Lighting::default(),
+        start_lighting(),
         svet_render::settings::LightingResolution::default(),
         0.0,
     )
@@ -263,7 +272,7 @@ fn hud_off_is_the_primary_golden_byte_for_byte() {
 #[test]
 fn mode_banner_golden_shows_the_modes_with_the_hud_off() {
     let line = flythrough::hud::Modes::new(
-        svet_render::settings::Lighting::default(),
+        start_lighting(),
         svet_render::settings::LightingResolution::default(),
         0.0,
     )

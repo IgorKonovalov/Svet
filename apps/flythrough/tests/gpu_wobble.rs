@@ -139,9 +139,7 @@ struct Arm {
     fly: usize,
     /// The normals view (`normals`): the shading normal as colour, for the term split.
     normals: bool,
-    /// Plan 0098 Phase 5's arms: `Lighting::far_light_wide` (`wide`) and
-    /// `Lighting::light_history_far` (`hfar`).
-    far_light_wide: bool,
+    /// Plan 0098 Phase 5's arm: `Lighting::light_history_far` (`hfar`).
     light_history_far: bool,
     /// Plan 0100 Phase 6's arm: the source under cover (`keycover=off|ray`).
     key_cover: svet_render::settings::KeyCover,
@@ -171,9 +169,8 @@ impl Arm {
     /// `step`, `disc` and the far normal 4..8), `native` (as `off1`), `scale=X` (the upscaler's scale), `farn=LO/HI` (the far
     /// normal's band), `lfade` (`Lighting::landing_fade` on), `sfade` (`Lighting::source_fade`
     /// on), `fly=N` (the fly's frames) and
-    /// `normals` (the normals view); Plan 0098 Phase 5's arms `wide` (`far_light_wide`) and
-    /// `hfar` (`light_history_far`); Plan 0098 Phase 9's `hist` (`light_history` on, after
-    /// `calm`) and `baked` (`key_far baked`); Plan 0100 Phase 3's `coarse=N`, `ff=N|none` and
+    /// `normals` (the normals view); Plan 0098 Phase 5's arm `hfar` (`light_history_far`);
+    /// Plan 0098 Phase 9's `hist` (`light_history` on, after `calm`) and `baked` (`key_far baked`); Plan 0100 Phase 3's `coarse=N`, `ff=N|none` and
     /// `skyface`; Phase 6's `keycover=off|ray`; Phase 8b's `out=WxH`.
     fn parse() -> Self {
         Self::from_spec(&std::env::var("SVET_WOBBLE").unwrap_or_else(|_| "default".into()))
@@ -224,7 +221,6 @@ impl Arm {
             source_fade: flythrough::default_lighting().source_fade,
             fly: 180,
             normals: false,
-            far_light_wide: false,
             light_history_far: false,
             key_cover: flythrough::default_lighting().key_cover,
             coarse: svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
@@ -296,7 +292,6 @@ impl Arm {
                 "lfade" => a.landing_fade = true,
                 "sfade" => a.source_fade = true,
                 "normals" => a.normals = true,
-                "wide" => a.far_light_wide = true,
                 "hfar" => a.light_history_far = true,
                 "fly" => a.fly = v.parse().unwrap(),
                 "keycover" => {
@@ -395,7 +390,6 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
         light_history: arm.light_history,
         landing_fade: arm.landing_fade,
         source_fade: arm.source_fade,
-        far_light_wide: arm.far_light_wide,
         light_history_far: arm.light_history_far,
         key_cover: arm.key_cover,
         sky_normal: if arm.sky_face {

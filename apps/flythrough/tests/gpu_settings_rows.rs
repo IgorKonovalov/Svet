@@ -99,6 +99,10 @@ const INERT: &[(&str, Why)] = &[
         Why::Absent("the field look, whose mirror holds the field's band slots (a rebuild)"),
     ),
     (
+        "look.far_sun_step",
+        Why::Absent("a sun that turns between frames, which stales the far sun term"),
+    ),
+    (
         "field_split",
         Why::Absent("the field look, whose mirror holds the field's band slots (a rebuild)"),
     ),
@@ -166,6 +170,7 @@ const INERT: &[(&str, Why)] = &[
         "build.workers",
         Why::Rebuild("the streamer's generation threads"),
     ),
+    ("build.far_draw", Why::Absent("clip levels in the mirror")),
     (
         "output_hint",
         Why::Rebuild("a size the consumer reads; the engine never applies it"),

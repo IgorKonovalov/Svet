@@ -108,6 +108,7 @@ mod alloc;
 mod budget;
 mod columns;
 mod emitters;
+pub(crate) mod far;
 mod feed;
 mod fit;
 mod format;
@@ -116,13 +117,20 @@ mod lights;
 pub(crate) mod readings;
 mod slot;
 mod stage;
+pub(crate) mod sun_term;
 mod window;
 
 pub use self::alloc::*;
 pub use self::budget::MirrorBudget;
+#[cfg(test)]
+pub(crate) use self::columns::COLUMN_MIPS;
 use self::columns::ColumnMap;
 pub use self::columns::{COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE};
 pub(crate) use self::columns::{column_is_final, column_unfinal_at};
+pub use self::far::CLIP_UNIFORM_BIT;
+pub(crate) use self::far::ClipMeshPrep;
+pub use self::far::FarStats;
+pub(crate) use self::far::{DrawChunk, FarState, MeshPool};
 pub use self::format::*;
 pub(crate) use self::image::DEFAULT_IMAGE_CAP_BYTES;
 pub(crate) use self::image::HeldImage;
@@ -136,11 +144,11 @@ pub(crate) use self::window::*;
 /// Where a sync reads its clock ([`SyncClock`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyncPoint {
-    /// Once, at the sync's start.
+    /// At the sync's start, and where its far field part starts.
     Start,
     /// After selection sized a pending chunk (one without a kept size).
     Sized,
-    /// After a chunk's record was written.
+    /// After a chunk's record was written, or a far field clip chunk's mesh.
     Uploaded,
 }
 
@@ -392,6 +400,15 @@ pub struct GpuWorldConfig {
     /// Change feed entries one sync pulls at most, and the chunks each sliced pass visits
     /// (`feed.rs`); a sync with neither budget reads the feed to its end.
     pub pull_max: usize,
+    /// The far field's level windows' radius in clip chunks (ADR-0028): each level's window
+    /// is `2 clip_window + 1` clip chunks on an edge, its table entries past the near
+    /// window's; 0 for no far field.
+    pub clip_window: i32,
+    /// Chunk records reserved for the far field's `Cells` clip chunks, past the near ones.
+    pub clip_records: u32,
+    /// Quads reserved for the far field's meshes (8 bytes each, ADR-0013): the pool the raster
+    /// pass draws from, created once at this size.
+    pub clip_quads: u32,
 }
 
 /// The defaults [`GpuWorldConfig::new`] gives, by name.
@@ -427,6 +444,9 @@ impl GpuWorldConfig {
             light_radius: DEFAULT_LIGHT_RADIUS,
             light_sync_samples: DEFAULT_LIGHT_SYNC_SAMPLES,
             pull_max: Self::DEFAULT_PULL_MAX,
+            clip_window: 0,
+            clip_records: 0,
+            clip_quads: 0,
         }
     }
 }
@@ -452,6 +472,19 @@ pub struct GpuWorld {
     columns: ColumnMap,
     images: Images,
     feed: feed::FeedReader,
+    /// The far field set by [`GpuWorld::set_far`].
+    far: Option<FarState>,
+    /// The stream workers' clip chunk meshes taken while no far state exists (before
+    /// [`GpuWorld::set_far`], or after it dropped the far field), handed to the next one.
+    clip_meshes: far::ClipMeshes,
+    /// The clip levels' column tiles ([`GpuWorld::level_columns`]).
+    level_columns: wgpu::Texture,
+    /// The clip levels' prefiltered store and its two mips over level 3
+    /// ([`GpuWorld::level_store`]).
+    level_store: [wgpu::Texture; 2],
+    /// The sun term's stale set (ADR-0112): the column flush and the far field's placement
+    /// record their writes, the frame's sun term pass takes its due tiles.
+    sun: std::sync::Mutex<sun_term::SunTerms>,
 }
 
 impl Default for GpuWorldConfig {
@@ -488,8 +521,16 @@ impl GpuWorld {
             .iter()
             .map(|&v| v.max(1) as usize)
             .product::<usize>();
-        let layout = ShardLayout::from_limits(&device.limits(), cfg.max_shard_units)
-            .with_budget(cfg.budget_bytes, cfg.record_chunks.unwrap_or(n as u64));
+        let layout = ShardLayout::from_limits(&device.limits(), cfg.max_shard_units).with_budget(
+            cfg.budget_bytes,
+            cfg.record_chunks.unwrap_or(n as u64) + u64::from(cfg.clip_records),
+        );
+        let (cfg_clip_window, cfg_clip_edge) = (cfg.clip_window, far::clip_edge(&cfg));
+        let clip_entries = if cfg.clip_window > 0 {
+            3 * (far::clip_edge(&cfg) as usize).pow(3)
+        } else {
+            0
+        };
         let storage = wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_DST
             | wgpu::BufferUsages::COPY_SRC;
@@ -499,7 +540,7 @@ impl GpuWorld {
             device,
             &wgpu::util::BufferInitDescriptor {
                 label: Some("chunk_table"),
-                contents: &vec![0xFF; n * 4],
+                contents: &vec![0xFF; (n + clip_entries) * 4],
                 usage: storage,
             },
         );
@@ -520,6 +561,18 @@ impl GpuWorld {
             columns: ColumnMap::new(device, window_size),
             images: Images::default(),
             feed: Default::default(),
+            far: None,
+            clip_meshes: Default::default(),
+            level_columns: columns::level_texture(device, 0),
+            level_store: columns::level_store_textures(device, 0),
+            sun: std::sync::Mutex::new(sun_term::SunTerms::new(
+                [window_size[0].max(1), window_size[1].max(1)],
+                if cfg_clip_window > 0 {
+                    cfg_clip_edge
+                } else {
+                    0
+                },
+            )),
         }
     }
 
@@ -724,6 +777,34 @@ impl GpuWorld {
         self.columns.texture()
     }
 
+    /// The clip levels' column tiles (Plan 0033 Phase 6): an `r32sint` array texture, level
+    /// `k`'s tiles in layer `k - 1` addressed as the level's table is, each texel the highest
+    /// opaque level cell's top over two level cells an edge, with [`COLUMN_MIPS`] mips of
+    /// maxima. One texel a layer until [`GpuWorld::set_far`] sets the far field.
+    pub(crate) fn level_columns(&self) -> &wgpu::Texture {
+        &self.level_columns
+    }
+
+    /// The prefiltered store (ADR-0112; `sun_term.wgsl` documents the bits, 0 not computed):
+    /// the near map's (`rgba32uint`, the column map's mip 0's size and addressing), the clip
+    /// levels' (three layers, level `k`'s in layer `k - 1`, of [`GpuWorld::level_columns`]'
+    /// mip 0's size and addressing) and the two mips over level 3 (a texture of
+    /// two mips, half the levels' size).
+    pub(crate) fn sun_store(&self) -> [&wgpu::Texture; 3] {
+        [
+            self.columns.store(),
+            &self.level_store[0],
+            &self.level_store[1],
+        ]
+    }
+
+    /// The sun term's stale set, locked.
+    pub(crate) fn sun_terms(&self) -> std::sync::MutexGuard<'_, sun_term::SunTerms> {
+        self.sun
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// The lowest top the column map holds, once synced, over chunk column `(cx, cy)`'s
     /// footprint: [`COLUMN_NONE`] where a cell of it holds no opaque voxel among the resident
     /// chunks of the window.
@@ -813,30 +894,6 @@ impl GpuWorld {
                 .filter(|b| **b == Some(k as u8))
                 .count() as u32,
         })
-    }
-
-    /// Pages ever handed out from the reservation, free ones included: the pool's high-water
-    /// mark in pages.
-    pub fn pages_issued(&self) -> u32 {
-        self.pool.next_page
-    }
-
-    /// Pages handed out whose live slots fell to zero, ascending: free for any bin.
-    pub fn free_pages(&self) -> Vec<u32> {
-        self.pool.free_pages.iter().copied().collect()
-    }
-
-    /// The staging belt's chunks, active, closed, in flight and free, each
-    /// [`BELT_CHUNK_BYTES`] (or one run's size, past it): host memory held mapped for the
-    /// mirror's uploads.
-    pub fn belt_chunks(&self) -> usize {
-        self.up.belt.chunks.len()
-    }
-
-    /// Times a sync left the belt holding more than [`BELT_KEEP_CHUNKS`] chunks and replaced
-    /// it.
-    pub fn belt_trims(&self) -> u64 {
-        self.up.belt.trims
     }
 
     /// Whether `coord` is mirrored from its mips.
@@ -1086,6 +1143,12 @@ impl GpuWorld {
             profiling::scope!("mirror sync: pack bands");
             result = self.fix_band(world, enc, &mut st);
         }
+        if result.is_ok() {
+            // The far field after the near window's chunks (Plan 0033 brief 4a), in the same
+            // stages: its records and slots are the near's, its quads its own pool's.
+            self.lap(Stage::Alloc);
+            self.sync_far(world, enc, &mut st);
+        }
         if result.is_ok()
             && st.chunks == 0
             && let Some(e) = short
@@ -1115,9 +1178,13 @@ impl GpuWorld {
         }
         self.flush_records(enc, &mut st);
         self.flush_table(enc, &mut st);
-        st.column_tiles = self
-            .columns
-            .flush(&self.queue, self.window.min, self.window.size) as u64;
+        let sun = self
+            .sun
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        st.column_tiles =
+            self.columns
+                .flush(&self.queue, self.window.min, self.window.size, sun) as u64;
 
         st.pending_chunks = self.window.pending.len() as u64;
         st.light_free_ranges = self.lights.ranges.free_count() as u64;

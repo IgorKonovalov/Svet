@@ -198,7 +198,7 @@ pub(crate) fn rgb(rgba: &[u8], bgra: bool) -> Vec<u8> {
 
 /// `rgb` (`width` x `height`, rows top to bottom) as an 8-bit RGB PNG at `path`, its directory
 /// made if missing.
-fn write_png(path: &Path, rgb: &[u8], width: u32, height: u32) -> Result<(), String> {
+pub(crate) fn write_png(path: &Path, rgb: &[u8], width: u32, height: u32) -> Result<(), String> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }

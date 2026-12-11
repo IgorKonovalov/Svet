@@ -719,8 +719,9 @@ fn the_sky_anchor_share_reaches_the_run() {
 
 /// Plan 0098 Phase 4 (ADR-0082, window W2's picks): with no flag the start's lighting and look
 /// are the five picks (light history off, key far column, key far mix step, the disc penumbra,
-/// far normal 4..8) and the arms not picked are off (`landing fade`, `source fade`, `far light
-/// wide`, `light history far`); the lighting row and the banner name none of them. Each flag
+/// far normal 4..8), the arms not picked are off (`landing fade`, `source fade`, `far light
+/// wide`) and `light history far` is on (Plan 0033 brief 11e-2); the lighting row and the
+/// banner name none of them. Each flag
 /// moves its row alone and is named: `--light-history on` reads `light history on`, `--key-far
 /// baked` and `--key-far-mix blend` read `key far baked, key far mix blend`, `--penumbra
 /// approach` reads `penumbra approach`, `--far-normal 2,6` sets the band. `--calm` is gone (the
@@ -737,13 +738,8 @@ fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
     );
     assert_eq!(base.start_look().far_normal, [4.0, 8.0]);
     assert_eq!(
-        (
-            l.landing_fade,
-            l.source_fade,
-            l.far_light_wide,
-            l.light_history_far
-        ),
-        (false, false, false, false)
+        (l.landing_fade, l.source_fade, l.light_history_far),
+        (false, false, true)
     );
     let m = base.start_modes(0.0);
     assert!(!m.row(HudRow::Lighting).contains("light history"));
@@ -1193,4 +1189,39 @@ fn the_footprint_is_near_dilated_by_the_light_radius() {
         parse(&["--near", "2"]).footprint(),
         Footprint { half: 2, reach: 4 }
     );
+}
+
+/// `--light-history-far on|off` sets `Lighting::light_history_far` alone; unset it is on (every
+/// profile's) and named nowhere, `off` the lighting row and the banner name (`light history far
+/// off, `); a value other than on or off is refused.
+#[test]
+fn the_light_history_far_flag_parses() {
+    use crate::hud::HudRow;
+    let base = parse_args_from(argv(&["--source", "ruins"])).unwrap();
+    let l = base.start_lighting();
+    assert!(l.light_history_far);
+    assert!(
+        !base
+            .start_modes(0.0)
+            .row(HudRow::Lighting)
+            .contains("light history far")
+    );
+    let on = parse_args_from(argv(&["--source", "ruins", "--light-history-far", "on"])).unwrap();
+    assert_eq!(on.start_lighting(), l, "on is the default");
+    let off = parse_args_from(argv(&["--source", "ruins", "--light-history-far", "off"])).unwrap();
+    let lighting = svet_render::settings::Lighting {
+        light_history_far: false,
+        ..l
+    };
+    assert_eq!(
+        off.start_lighting(),
+        lighting,
+        "the flag moves its row alone"
+    );
+    let m = off.start_modes(0.0);
+    let row = m.row(HudRow::Lighting);
+    assert!(row.contains("light history far off, "), "{row}");
+    let banner = m.banner(0.0).unwrap().replace('\n', ", ");
+    assert!(banner.contains("light history far off, "), "{banner}");
+    assert!(parse_args_from(argv(&["--light-history-far", "maybe"])).is_err());
 }

@@ -73,8 +73,8 @@ window's top-right corner reads `fps <n>  frame <median> ms p99 <ms>` while it i
   a refused entry's reason.
 - **An inert mark**: an entry whose settings row changes nothing under the run's live
   settings ends `(inert: <reason>)`, and the notice of its change says the same
-  (`penumbra disc (inert: key far column)`, `sky rays 3 (inert: no sky ray shown)`,
-  `key far mix step (inert: light history off)`); the mark goes when the row it waits on
+  (`penumbra disc (inert: key far column)`, `sky rays 3 (inert: no sky ray shown)`); the
+  mark goes when the row it waits on
   changes. The rows and their conditions are one table, `apps/flythrough/src/inert.rs`, which
   `tests/gpu_settings_rows.rs` proves by rendering; a row inert for what the run cannot tell
   (a rebuild, the live queue, motion) carries no mark.
@@ -124,10 +124,16 @@ row showing the new value.
 | readings | `Enter` | Sample the next frames and print frame-time readings (menu closed) |
 | debug | `F9` | Cycle the view: shaded, normals, hitmask, steps, cracks, albedo |
 | debug | `X` | Cycle the cutaway: auto, on, off |
+| debug | `F3` | `profiler freeze`, under the `profiler` feature: arm the freeze, freeze at once, run again ([Run](#run), below the flags) |
 | debug | `U` | `mirror pack`: workers (the default) or inline (`--mirror-pack`); the mirror uses or drops the images that arrive from the next sync, the workers follow from their next chunk |
 
 Everything else is an entry of the menu (`Tab`) with no key: the dig radius (`moving`), the
-look presets and far normal, the `bloom` row (`bloom: 3` on the look row; `Enter` steps off, 3,
+look presets and far normal, under `--far-field on` the `far field` row (look page; `Enter` steps
+on, the `levels` view (each hit tinted by its level: levels 1, 2 and 3 red, green and blue) and
+off with no rebuild, its buffers placed at the start; the look row names the mode and the
+banner's own row reads `far field on, 3 levels to 1024 m`; under
+the field look it reads `far field off (field look)`; the levels stream around the eye and their
+windows scroll with it), the `far sun step` row (look page; `Enter` steps key and disc: the angle the key turns before the far sun term is stale, `lighting.key_step` or the sun's disc radius; the look row names it with the far field placed and at `disc` always; temporary), the `bloom` row (`bloom: 3` on the look row; `Enter` steps off, 3,
 5, and the notice says `render settings: bloom: 5`), with a sky set the `aerial` row (lighting page; `Enter` steps on and off, the entry reading `haze x300 at 0.99` with the share the sun leaves the haze, the lighting row `aerial off`) and the `mist` row (look page; `Enter` steps dawn and off, the entry reading `mist dawn 30/km 8 m at 0.99`, the lighting row `mist off`), the `voxel color` row (the voxels' colour layers on, `colour: off` or the layers joined by
 ` + `, as `colour: speckle + drift 48 m + ramp + grain`; `Enter` steps off, speckle, drift,
 ramp, speckle + drift, all three, keeping the grain and the octave), the `speckle amount` row
@@ -170,17 +176,15 @@ landing block's sky visibilities ride the store's fade with its light, so a land
 softly with no light history; `--landing-fade`, a render setting), `source fade` (on: where a
 pixel takes no light history, a face whose chunk's first block just landed mixes its sky term
 from the column's answer to the block's over 16 frames, so the switch of source is one fade;
-`--source-fade`, a render setting), `far light wide` (on: the
-a-trous filter's plane and normal edges relax by the far normal's weight, a far-trees spike arm),
-`light history far` (on, with light history off: the light passes keep their history where the
-far normal's weight is 1, a far-trees spike arm), `key jitter` (off: the key light's shadow ray runs along the
+`--source-fade`, a render setting), `light history far` (off: the light passes keep no history where the far normal's weight is 1
+either, so a still far face shows this frame's light alone; on by default, `--light-history-far`), `key jitter` (off: the key light's shadow ray runs along the
 disc's centre; it shows only where the ray's mean is shown, which under the defaults is an
 entity or a field surface, or with `light history` on), `stair rules` (off: the far normal's stair rules in the history test and the
 key and sky rays' lift), `queue freeze` (on: the live queue takes no step, so no record
 lands) and `key cover` (off, ray: the source that adds the sun back where the key light's
 column horizon reads shadow; `--key-cover`, a render setting). Two FSR 2 levers sit beside them, applied from the next frame and named in the
 upscaler's banner: `render scale` (1.5, 1, 2: FSR 2 at 1 is its antialiasing at native;
-`--scale`) and `jitter phases` (FSR 2's own count, 8, 32; `--jitter-phases`).
+`--internal-scale`) and `jitter phases` (FSR 2's own count, 8, 32; `--jitter-phases`).
 
 The HUD's entities row reads `entities <n>/64 parts <m>/512 over <k> pool <used>/<total> KB`
 (then `tick <us>`, the movers' CPU a tick as the median over the last second, once a body has
@@ -324,6 +328,8 @@ Grouped as `--help` groups them. A default in brackets is the code's.
 | `--profiler-tracy-sampling` | Under the `profiler-tracy` feature: turn on Tracy's call-stack sampling, context switches and system tracing (Tracy's `TRACY_NO_SYS_TRACE` left unset). Off by default: a capture then holds the engine's zones and named threads only, with no `[unknown]` ghost zones and none of the driver's threads ([`docs/profiling.md`](profiling.md)); refused without the feature |
 | `--eye X,Y,Z,YAW,PITCH` | Start the camera at this point in voxels (as the HUD reads it), facing YAW degrees (counter-clockwise from +x, 90 north) and PITCH degrees up, on any source, in place of its spawn, shot, castle shot or pose; a streamed world centres on it. Refused with `--path`; a source switch starts the next source at its own camera (a live session's, a rehearsal's or a still's pose) |
 | `--settled-start` | With `--headless` only (refused in a window): after the light pre-roll and before frame 0, step the stream until full residency (nothing queued or in flight, nothing pending on the mirror), then the stream and the live queue in lockstep at 40 ms a step until the queue has no job and nothing to refine on 3 steps in a row; ended by that state, never by wall time. Prints `settled: F full, L lod chunks, J jobs, C to refine, P provisional after S steps (R to residency, Q of the queue), T ms`; past 50 000 steps it prints `settled start: not settled ...` and the run exits non-zero without drawing a frame |
+| `--settle-far` | `--settled-start` (so `--headless` only) that also waits for the far field under `--far-field on`: no clip job queued or in flight on the streamer and no clip chunk pending on the mirror; then prints `settled far: levels [N, N, N] of B, mirror (...)` with each level's resident clip chunks against its ball, `settled far: unsettled, ...` when a level is short of its ball with the streamer idle |
+| `--far-field on\|off` | The far field (ADR-0028, ADR-0095): clip levels of 20, 40 and 80 cm cells streamed around the eye and rasterised past the full-detail sphere to about 1 km (`--source outdoor` and `ruins`; two levels to 512 m at Portable). The banner's far row reads `far field on, 3 levels to 1024 m`; the stats HUD's `far levels` row each level's resident clip chunks against its ball, the mirror's far bytes live and the edit overlay, yellow while a level is short. It fills behind the first frame, coarsest level first, a coarser level showing where a finer clip chunk has not arrived [on in every profile where the source has a coarse path (`outdoor` and `ruins`, not with `--castle` or a `--vox` scene); off elsewhere] |
 | `--sync-budget MIB` | The mirror's upload bytes a frame |
 | `--sync-ms MS` | The streamed mirror's sync time a frame: selection and upload stop between chunks once it is spent, the rest pending nearest first (ADR-0089); the banner's `mirror sync 6 ms a frame` row [6; 0 is none] |
 | `--workers N` | The streamer's generation workers, at least 1; the bake's listing threads take what the workers and the render and bake threads leave, at least 1, and the start-up's `threads:` line prints the sum against the logical CPUs (`svet_render::ThreadPlan`) [half the logical cores] |
@@ -395,7 +401,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--save PATH` | Write the session's log file on exit and print the world's hash (with `--level`) |
 | `--replay PATH` | Re-simulate a saved session before the first frame |
 | `--logic native\|wasm[=PATH]` | The server's logic: native [default], or a component (needs `--features wasm` and `scripts/build-guests.sh`) |
-| `--path cave\|showcase\|castle\|outdoor\|ruins` | Fly that scene's camera path (the scene's own flags and seed 1 required; `ruins` needs `--source ruins`; `outdoor` needs `--source outdoor` with the `outside` spawn, the sparse trees and the default leaf fill, and takes any `--sun` or `--time`) |
+| `--path cave\|showcase\|castle\|castle-sun\|outdoor\|ruins` | Fly that scene's camera path (the scene's own flags and seed 1 required; `castle` needs `--castle` in the cave; `castle-sun` needs `--source outdoor --castle` with the sparse trees and the default leaf fill, and takes any `--time`; `ruins` needs `--source ruins`; `outdoor` needs `--source outdoor` with the `outside` spawn, the sparse trees and the default leaf fill, and takes any `--sun` or `--time`) |
 | `--path-mode bench\|tour` | Fly the path once by wall time with the lamp off, then exit [bench]; or loop it |
 | `--report DIR` | Write `DIR/run.json` at exit (with `--path`, or with `--queue-rule-reading`: the queue's object alone, scene, path and mode `none`) |
 | `--tester` | Only movement, look, the dig, `F1`, `T` and `Esc` act |
@@ -405,17 +411,16 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 
 | Flag | Does |
 |------|------|
-| `--source cave\|level\|showcase\|outdoor\|ruins` | The world: the streamed noise cave [default], the bounded level, the showcase cavern (a bounded 72 m hall lit by four ores; light radius 19 and its `hall` shot unless told otherwise; no `--save`, `--replay`, `--vault`, `--autopilot`, `--room` or `--castle`), the streamed outdoor hills with a cave mouth under a sky (no `--level`, `--castle`, `--vault`, `--room`, a rig, `--save` or `--replay`), or the streamed ruins demo world (the `ruins` crate: a 2 km basin eroded once from the seed at start-up, about 1 to 2 s on the dev box, with rock beds of their own colours and lakes, in a plain plateau beyond; ADR-0110) under the same sky, started at its `lake` shot (refuses what the outdoor hills refuse; its rows come from the crate's own material file, which the window does not reload). The banner's line starts `source NAME` |
-| `--spawn outside\|inside\|forest\|grove\|edge` | Where `--source outdoor` starts: 30 m before the cave mouth facing it, 2 m up [default], 3 m inside the tunnel facing out, 64 m north of the mouth facing north, 2 m up, 10 degrees down, the same in the core of the giant grove nearest the forest spawn on the seed's region map (`grove`), or on the border between a grove and a glade nearest it (`edge`) |
+| `--source cave\|level\|showcase\|outdoor\|ruins` | The world: the streamed noise cave [default], the bounded level, the showcase cavern (a bounded 72 m hall lit by four ores; light radius 19 and its `hall` shot unless told otherwise; no `--save`, `--replay`, `--vault`, `--autopilot`, `--room` or `--castle`), the streamed outdoor hills with a cave mouth under a sky (no `--level`, `--vault`, `--room`, a rig, `--save` or `--replay`), or the streamed ruins demo world (the `ruins` crate: a 2 km basin eroded once from the seed at start-up, about 1 to 2 s on the dev box, with rock beds of their own colours and lakes, in a plain plateau beyond; ADR-0110) under the same sky, started at its `lake` shot (refuses what the outdoor hills refuse; its rows come from the crate's own material file, which the window does not reload). The banner's line starts `source NAME` |
+| `--spawn outside\|inside\|forest\|grove\|edge\|vista\|south\|far-south` | Where `--source outdoor` starts: 30 m before the cave mouth facing it, 2 m up [default], 3 m inside the tunnel facing out, 64 m north of the mouth facing north, 2 m up, 10 degrees down, the same in the core of the giant grove nearest the forest spawn on the seed's region map (`grove`), or on the border between a grove and a glade nearest it (`edge`); `vista`, `south` and `far-south` stand 30 m over the ground facing north, level, at the forest spawn's column, at y -2624 (the forest across levels 1 and 2) and at y -5568 (across levels 2 and 3) |
 | `--trees none\|sparse\|forest` | Trees on the outdoor hills: a scatter (ADR-0091) of about 360 or 3800 trees at least 30 voxels apart over a 3072-voxel box between the mouth and the forest spawn; the banner's source reads `outdoor, trees NAME` [sparse] |
 | `--vines on\|off` | Vines hung under the lips of the outdoor hills and their trees: the hills (and the forest) stream through the vines' decoration pass, a several-fold dearer chunk. The `streaming the outdoor hills` line names `vines on` or `vines off`; the banner names `vines on` [off] |
 | `--tree-form classic\|grown` | The outdoor trees' prefabs: a trunk and a hashed sphere of leaves, or grown by space colonisation at load (broadleaf, conifer and bare trees, the broadleaf and bare with roots laid on the ground, shrubs with the clump and the patch, and logs resting on flat ground, in three layers); the banner's source reads `outdoor, trees NAME, tree form grown` for the grown form [classic] |
 | `--woods first\|sizes\|biomes` | The grown form's layers: `first`, its three (trees, shrubs, logs); `sizes`, one layer per size class (giants of 38 to 58 m, tall trees of 13 to 24 m in five species, the grown trees, shrubs, logs), each kept off the larger ones by a cross radius; `biomes`, the sizes over the whole hills by region (307 m regions of mixed wood, conifer stand, giant grove, glade and scrub, each with its own densities, species mix and ground row). The banner's source adds `woods sizes` or `woods biomes` [first] |
-| `--leaf-fill N` | The canopy voxels kept, of 256, 1 to 256 [64] |
 | `--leaf-shadow brick\|voxel\|absorb` | How a canopy shadows the sun and the sky: as its 8^3 bricks (a light's shadow ray stops where it enters a brick holding leaves, so no fleck shows through), voxel by voxel, or as a transmittance (the key light's ray and the sky rays pass the leaves, attenuated by `exp(-0.15 x)` over the path `x` in voxels through them); the banner reads `leaf shadow brick` or `leaf shadow absorb` with a sky set and names nothing for `voxel` [voxel] |
 | `--sun EL,AZ` | Fix the sun at this elevation and azimuth in degrees (clockwise from north, 180 south), the moon opposite; the menu's `time` and `day cycle` leave it, and the banner reads `sun EL/AZ fixed` in place of the time |
 | `--time HH:MM` | The time of day the sky starts at, latitude 45 at an equinox [12:00]; the banner names it while a sky is set |
-| `--day-cycle` | Start with the day cycle running, as `End` does in the window (a reading lever for the key light's re-bake under a moving sun) |
+| `--day-cycle` | Start with the day cycle running, as the menu's `day cycle` entry sets it (a reading lever for the key light's re-bake under a moving sun) |
 | `--day-length S` | Seconds for a whole day while the cycle runs (the menu's `day cycle`) [1200] |
 | `--sun-radius DEG` | The sun's angular radius, 0.05 to 10 degrees: a wider disc softens every sun shadow (the real sun's is 0.2665) [3] |
 | `--moon-radius DEG` | The moon's angular radius, 0.05 to 10 degrees: its disc in the sky and its shadows' softness [3] |
@@ -425,6 +430,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--key-far baked\|column\|ray` | The key light's visibility where a voxel is small on screen (ADR-0079), with no ray and no screen history: `baked` reads the store's baked value per brick direction over the sun's disc where fresh, else the column map's horizon toward the sun (softened by the disc's radius), a switch between the two riding one fade; `column` reads the horizon at every far face; the band is blended or stepped by `--key-far-mix` and a near pixel's restarted mean is seeded from the estimate, so with `--light-history off` (the default) every world face shows the estimate at every distance: under `column` the sun's shadow is the column map's, with no penumbra but the horizon's ramp and no sun under cover (ADR-0082); `ray` casts the per-pixel disc ray everywhere; the banner reads `key far baked`, `key far ray` or `key far column, key far mix blend` with a sky set (nothing for the default), and the menu's lighting page switches both (`key far` cycles baked, column, ray; `key far mix`) [column] |
 | `--key-far-mix blend\|step` | Inside the far normal's band under `--key-far baked` or `column`: the ray's mean blended to the far estimate by the band's weight, or the estimate from the weight's half; with `--light-history off` both show the estimate alone and the choice only moves where the ray is cast [step] |
 | `--light-history on\|off` | The light passes read last frame's lighting through their history test (`Lighting::light_history`, ADR-0082); off, every lighting pixel is this frame's alone and the upscaler keeps its own history; the lighting row and the banner read `light history on` while it is on, and the debug page's `light history` switches it [off] |
+| `--light-history-far on\|off` | With `--light-history off`, a lighting pixel whose voxel is small enough on screen that the far normal's weight is 1 reads last frame's lighting (`Lighting::light_history_far`, every profile's) and keeps the a-trous filter's spatial variance at every age, so a still far face keeps its first frames' picture; every nearer pixel is this frame's alone; the lighting row and the banner read `light history far off` while it is off, and the debug page's `light history far` switches it [on] |
 | `--landing-fade on\|off` | A landing block's sky visibilities ride the store's fade with its direction values and key visibilities (`Lighting::landing_fade`); off, they change in the frame the block lands and only the light history softens it; the banner reads `landing fade on`, and the debug page's `landing fade` switches it [off] |
 | `--source-fade on\|off` | A landing's switch of source fades (`Lighting::source_fade`): a block records the frame its chunk's first block landed, and where a pixel takes no light history its sky term mixes from the column's answer to the block's baked term over 16 frames; off, the term switches in the frame the block lands; the banner reads `source fade on`, and the debug page's `source fade` switches it [off] |
 | `--dig-hold on\|rays\|off` | What a dig shows until its re-bake lands where a pixel takes no light history (`Lighting::dig_hold`). Every edit box is held from its frame until the live queue holds no dig and 17 frames more. `on`: at the edit each brick the box dilated by one voxel touches takes a record in the light store made on the CPU against the world, a value per cell and direction: the up visibility of the nearest store record at or above the cell (the surface the dig cut through; else the chunk summary's), no more than the cell's own old record's, times the square root of the share of 12 fixed rays from the empty voxel before up to 8 of the cell's faces of that direction that leave 16 voxels without meeting an opaque voxel (a ray that does not rise is closed), at least 0.02; the light pass reads it as any record (no ray, no pair kept) and the store fades it to the bake's record over the dig's fade (4 frames) when the job lands; a ring face whose record the dig marked stale keeps its record's baked term. `rays`: the ring as `on`, and the box's sky visibility takes its pair's history over the cast rays, seeded by the stale record or the column's answer. `off`: the ring shows the cast ray's seed and the hole the seed's estimate until the re-bake lands. The banner reads `dig hold rays` or `dig hold off`, and the debug page's `dig hold` cycles it [on] |
@@ -463,9 +469,9 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--walk` | Start in walk mode (on a bounded world) |
 | `--glide V` | Move along the heading at `V` voxels a second |
 | `--vault` | A 16-voxel room with an indestructible shell 10 m along +x from the spawn |
-| `--castle` | A generated castle in the streamed cave's hall |
+| `--castle` | A generated castle in the streamed cave's hall; under `--source outdoor` on the hills, its floor one voxel over the ground at the gate, its box over the floor (and 1 m on its sides and above) cleared to air, its plinth of castle stone down to 10 m under the floor, the gate west, north of the cave mouth (`castle: placed at [X, Y, Z]`); its path is `--path castle-sun` |
 | `--castle-out PATH` | Also write the castle's `.vox` (implies `--castle`) |
-| `--castle-shot gate\|nave\|window\|dungeon` | The castle pose to start at (implies `--castle`) |
+| `--castle-shot gate\|nave\|window\|dungeon\|crossing\|apse\|aisle\|exterior\|ward\|ramp\|wall\|loggia\|approach\|skyline` | The castle pose to start at (implies `--castle`); `gate` is the cave's spawn in the hall, and on the hills over the ramp's foot looking up its first leg; `nave` looks west along the vault at the rose, `window` at the north aisle's flyers from outside, `crossing` up the lantern at its oculus, `apse` east into the choir, `aisle` along the north aisle, `exterior` at the west front from the ward. The hills' crusader fortress only: `ward` along the outer ward to the great hall's loggia, `ramp` up the ramp's second leg at the gate's towers, `wall` along the outer wall's walk, `loggia` along the loggia's arcade, `approach` from the outer gate up the processional way at the inner gate and the church's west front, `skyline` over the outer wall's south-west corner at the church's spires; the cave refuses these with an error naming `--source outdoor`, and the hills refuse `dungeon` (the cave's) |
 | `--crisp none\|rock\|all` | The table rows marked crisp, which the field look draws as cubes [none] |
 
 ### Look
@@ -482,7 +488,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--internal-scale 1\|1.5\|2` | The output size over the internal size [1.5] |
 | `--sharpen S` | FSR 2's sharpening, 0 to 1 [0.5] |
 | `--upscaler off\|fsr2` | The upscaler; `off` renders at the output size [fsr2, or off at scale 1 but under `--profile high`] |
-| `--pan DEG_PER_S` | Turn the camera at a constant yaw rate (`.` stops and starts it) |
+| `--pan DEG_PER_S` | Turn the camera at a constant yaw rate (the menu's `pan` entry stops and starts it) |
 | `--jitter-phases N` | FSR 2's jitter phase count, 1 to 1024 |
 | `--dither on\|off` | FSR 2's static one-level dither [off] |
 | `--color-speckle off\|on\|A` | The voxels' colour, layer 1 (ADR-0090): a fixed per-voxel speckle of four shades, the albedo times `1 + A s` with `s` one of -1, -1/3, 1/3, 1 from a hash of the voxel; on the showcase's palette rows, the hills' grass, soil and rock and the cave's rock, ore and shell, none on another source; `on` at each row's pick (0.05 on the grass and the soil, 0.1 on the rest), `A` at amplitude `A` on every row, 0 to 0.3; the menu's `voxel color` row steps the layers, its `speckle amount` row steps `A` [the profile's: on] |
@@ -505,8 +511,8 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--shadow-walk full\|coarse` | The walk shadow rays take [coarse] |
 | `--store-read face\|normal` | How a cube face reads the store, ADR-0049 [normal] |
 | `--light-weights normal\|face` | The normal the light's filters compare [face] |
-| `--young-filter luma\|edges` | The a-trous weights at a pixel younger than 4 frames: all, or plane and normal only (`Delete`) [luma] |
-| `--entity-light own\|world` | An entity's emissive light: its own sample, or the baked light of the world faces around it (`Insert`) [world] |
+| `--young-filter luma\|edges` | The a-trous weights at a pixel younger than 4 frames: all, or plane and normal only (the menu's `young filter`) [luma] |
+| `--entity-light own\|world` | An entity's emissive light: its own sample, or the baked light of the world faces around it (the menu's `entity light`) [world] |
 | `--filter on\|off` | The a-trous filter runs [on] |
 | `--atrous-iterations 1\|2\|4` | The a-trous iterations a frame runs while the filter is on; the menu steps them [4] |
 | `--light-radius N` | Chunks whose emitters light the frame, 0 to 64 [4; 19 on the showcase] |
@@ -530,7 +536,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--clip NAME` | The `--model` clip to play first [the rig's first] |
 | `--watch-shaders [DIR]` | Read the renderer's WGSL modules from `DIR` four times a second [`crates/svet-render/src/shaders` of the tree the binary was built from; a tester archive has none and prints `shaders: no directory`]. A saved change rebuilds the frame's pipelines that join the module (the hit pass, the frame's passes, the composite's FSR 2 variant; not the bake, FSR 2, the sky's LUTs, the field or the exposure) and the banner reads `shaders: reloaded composite.wgsl, 3 pipelines, 712 ms` (the pipelines' creation); a compile error prints wgpu's message and draws its first three lines in red at the window's top while the old pipelines keep drawing, until a save compiles. The constants `frame/compose.rs` writes into the prelude, a pass's pipeline constants and its bind group layouts come from Rust: a change to one is a rebuild. The debug page's `shaders` row reads `off`, `watching DIR` or `error (file:line)`; `Enter` on it reloads at once. A large module freezes the window while the driver compiles it (`light.wgsl` about 26 s on the RTX the first time, under 0.1 s once cached); NVIDIA's full shader cache stops keeping new entries, so clear `~/.cache/nvidia/GLCache` |
 | `--materials PATH` | The material table file [`materials.txt` in the assets folder (`apps/flythrough/assets`, or `assets/` beside a packaged executable); the built-in copy when that is missing]. Each scene takes its rows by name; while the window is open a saved change of colour, roughness, opacity or emission shows within a second (`materials reloaded`, the emissive chunks re-baked), a row added, removed or renamed or a class changed (`flags`, emitting or not) waits for a restart (`materials: shape changed, restart`), and an error names its line. A `--model` whose `.rig` has no `material` line for a palette entry takes the entry's colour and MagicaVoxel material as a row (`vox #rrggbb ...`, the HUD's `rows +N`) |
-| `--vox PATH[@x,y,z][*k]` | Place a MagicaVoxel scene in the streamed cave at the start ([structures](../apps/flythrough/assets/structures/README.md)): its palette as material rows (glass, glow, metal), hidden layers left out, mirrored groups mirrored, `k` world voxels per `.vox` voxel per axis (1 to 4) [1]; its box's minimum corner at `x,y,z`, or 3 m ahead of the spawn, its base 1.6 m below it |
+| `--vox PATH[@x,y,z][*k]` | Place a MagicaVoxel scene in the streamed cave, or on the outdoor hills under `--source outdoor` (ahead of `--spawn`), at the start ([structures](../apps/flythrough/assets/structures/README.md)): its palette as material rows (glass, glow, metal), hidden layers left out, mirrored groups mirrored, `k` world voxels per `.vox` voxel per axis (1 to 4) [1]; its box's minimum corner at `x,y,z`, or 3 m ahead of the spawn, its base 1.6 m below it |
 | `--vox-clear on\|off` | Carve `--vox`'s box, and 1 m on its sides and above, to air first [on] |
 | `--vox-op` | Place `--vox` as logged ops instead of through the cave's source: a stamp of written air over the box (with `--vox-clear on`) and a stamp per placement, submitted on the first tick (a chunk not resident is written when it arrives), so the two paths can be compared |
 | `--structures-dir DIR` | The structures library: every `DIR/<name>/<name>.vox` is a belt item after the entities, then the castle; each file's palette rows join the world's table at the start (`structures: N entries, +R rows`) [`structures` in the assets folder: `apps/flythrough/assets`, or `assets/` beside a packaged executable] |
@@ -699,14 +705,14 @@ stage's step time).
 | Flag | Does |
 |------|------|
 | `--settings` | Print every render setting the flags give (`svet_render::RenderSettings`, ADR-0055), one line per field: its name, its apply class (`live`, `settle`, `rebuild`) and its value; then exit |
-| `--profile floor\|portable\|performance\|high\|rich` | The render profile (`svet_render::Profile`) the other flags edit, whatever their order: floor (1080p, FSR 2 at 1.5), portable (720p, FSR 2 at 1.5, fewer layers and lights, no lamp bounce, a smaller residency), performance (the window's size, FSR 2 at 2) high (1080p, FSR 2 at 1; not for the slow adapter) or rich (the floor with the look features' rich forms, ADR-0090, held to its own budget on the RTX 3080 Laptop: the voxels' colour's AO ramp over the floor's speckle and drift); its output hint sizes a headless run with no `--render` and the window it opens; the portable profile's sizes its frame in a window too (`--render`). The HUD's first mode row reads `profile: portable +1` with one field edited [floor] |
+| `--profile floor\|portable\|performance\|high\|rich` | The render profile (`svet_render::Profile`) the other flags edit, whatever their order: floor (1080p, FSR 2 at 1.5), portable (720p, FSR 2 at 1.5, fewer layers and lights, no lamp bounce, a smaller residency), performance (the window's size, FSR 2 at 2), high (1080p, FSR 2 at 1; not for the slow adapter) or rich (the floor with the look features' rich forms, ADR-0090, held to its own budget on the RTX 3080 Laptop: the voxels' colour's AO ramp over the floor's speckle and drift); its output hint sizes a headless run with no `--render` and the window it opens; the portable profile's sizes its frame in a window too (`--render`). The HUD's first mode row reads `profile: portable +1` with one field edited [floor] |
 | `--light-cap N` | Slots of the list of lights shaded, the headlamp's included, 1 to 16 [the profile's] |
 | `--bloom off\|3\|5\|N` | The bloom's level count (ADR-0096): the part of each pixel's exposed luminance above a soft knee, blurred over `N` halvings (a 13-tap downsample, a tent upsample) and added before the tone map; it runs under FSR 2 alone, in the shaded view; 3 is the floor form, 5 the rich one, `N` 1 to 5; the look row reads `bloom: 3`, and the menu's `bloom` entry steps off, 3, 5 [the profile's: 3, 0 at portable, 5 at rich] |
 | `--bloom-threshold Y` | The exposed luminance the bloom's knee is centred on, 0.1 to 16; named on the look row when not 1 [1] |
 | `--bloom-knee K` | The knee's half width, 0 to 4: nothing below `Y - K`, all above `Y + K`, a quadratic between; named on the look row when not 0.5 [0.5] |
 | `--bloom-strength S` | The share of the thresholded energy the halo adds back, 0 to 1; named on the look row when not 0.08 [0.08] |
 | `--light-samples N` | The mirror's light-sample buffer in samples, 1024 to 1048576 (a reading lever: a smaller buffer fills and evicts) [1048576] |
-| `--light-hooks NAME[,NAME]` | The light passes' reading hooks (a reading lever): `keyoff` casts no key light ray, `skyalways` casts the sky ray whatever the record [none] |
+| `--light-hooks NAME[,NAME]` | The light passes' reading hooks (a reading lever): `keyoff` casts no key light ray, `skyalways` casts the sky ray whatever the record; the lighting row names the set ones, `light hooks keyoff+skyalways` [none] |
 
 `F4` (or the menu's `profile` entry, on the upscaler page) cycles the profiles in the window:
 the next one's translucent layers, lamp bounce, light cap, internal scale and bake budget apply
@@ -735,7 +741,8 @@ from the next frame, and the profile row names the fields that wait for a restar
 Flags from earlier plans (`--steady`, `--sampler`, `--emissive-history` and others from Plan
 0057; `--light`, `--preload` and others from Plan 0059; `--jitter` and `--upscaler own` from
 Plan 0102, which removed the engine's own upscaler) are refused with a message that names
-the plan. `--help` lists them.
+the plan. The lists are in `apps/flythrough/src/cli/flags.rs`; `--help` prints only the
+flags that are read.
 
 ## Recording clips
 

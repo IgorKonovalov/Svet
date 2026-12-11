@@ -1,7 +1,8 @@
-//! The column map's horizon on the CPU: `key_horizon.wgsl`'s walk (`column_horizon_tan`) and
-//! `pair.wgsl`'s graded sky visibility over it (`horizon_sky`, ADR-0103), as pure functions of a
-//! column height lookup, with the shaders' constants (`layout_tests` checks the values match).
-//! Compiled for the tests alone, which read the form on hand-built maps.
+//! The column map's horizon on the CPU: `key_horizon.wgsl`'s walk (`column_horizon_tan`), its far
+//! steps' span walk (`span_tan`, Plan 0033 Phase 6) and `pair.wgsl`'s graded sky visibility over
+//! it (`horizon_sky`, ADR-0103), as pure functions of a column height or box lookup, with the
+//! shaders' constants (`layout_tests` checks the values match). Compiled for the tests alone,
+//! which read the form on hand-built maps.
 
 use crate::gpu_world::COLUMN_CELL;
 
@@ -15,6 +16,136 @@ pub(crate) const COLUMN_KEY_D0: f32 = 4.0;
 pub(crate) const COLUMN_KEY_D1: f32 = 512.0;
 /// The most cells the refinement walks inside one interval of the march.
 pub(crate) const COLUMN_KEY_REFINE: u32 = 8;
+/// The key light's march past [`COLUMN_KEY_D1`]: this many more distances of the series.
+pub(crate) const COLUMN_KEY_FAR_STEPS: u32 = 7;
+/// A far step's span is walked in boxes of its length over this, rounded down to a power of two.
+pub(crate) const COLUMN_SPAN_PARTS: f32 = 4.0;
+/// The most boxes a far step's span walk reads.
+pub(crate) const COLUMN_SPAN_BOXES: u32 = 32;
+/// The most boxes each level of a far step's descent reads.
+pub(crate) const COLUMN_DESCENT_BOXES: u32 = 4;
+
+/// A square of columns a top was read over: its lowest corner and edge in voxels, and its
+/// height (a top plus 1; -1e9 for none; over 1e38 where no map holds it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ColumnBox {
+    pub(super) lo: [i32; 2],
+    pub(super) size: i32,
+    pub(super) h: f32,
+}
+
+/// `ray_rect`: the parameters at which a horizontal ray from `q` along `u` enters and leaves the
+/// rectangle `[lo, hi)`.
+fn ray_rect(q: [f32; 2], u: [f32; 2], lo: [f32; 2], hi: [f32; 2]) -> [f32; 2] {
+    let t = |k: usize, enter: bool| {
+        if u[k].abs() <= 1.0e-6 {
+            return if enter { -3.0e38 } else { 3.0e38 };
+        }
+        let plane = if (u[k] > 0.0) == enter { lo[k] } else { hi[k] };
+        (plane - q[k]) / u[k]
+    };
+    [t(0, true).max(t(1, true)), t(0, false).min(t(1, false))]
+}
+
+fn box_span(q: [f32; 2], u: [f32; 2], b: ColumnBox) -> [f32; 2] {
+    let lo = b.lo.map(|v| v as f32);
+    ray_rect(q, u, lo, lo.map(|v| v + b.size as f32))
+}
+
+fn column_at(q: [f32; 2], u: [f32; 2], t: f32) -> [i32; 2] {
+    [0, 1].map(|k| (q[k] + u[k] * (t + 0.01)).floor() as i32)
+}
+
+/// `span_size`: a far step's box edge for a span of `len` voxels.
+pub(super) fn span_size(len: f32) -> i32 {
+    let s = (len / COLUMN_SPAN_PARTS).max(COLUMN_CELL as f32) as u32;
+    1 << (31 - s.leading_zeros())
+}
+
+/// `span_tan`: the tangent from `q` along `u` of the tallest box (the nearer of equal ones)
+/// `boxes(x, size)` gives over parameters `[a, b]`, at the distance the ray enters the map cell
+/// its descent ends in; with whether a point lay in no map (the levels part's end). -3e38 where
+/// none was read.
+pub(super) fn span_tan(
+    boxes: &impl Fn([i32; 2], i32) -> ColumnBox,
+    q: [f32; 3],
+    u: [f32; 2],
+    [a, b]: [f32; 2],
+    len: f32,
+) -> (f32, bool) {
+    if a >= b {
+        return (-3.0e38, false);
+    }
+    let q2 = [q[0], q[1]];
+    let mut best: Option<ColumnBox> = None;
+    let mut ended = false;
+    let mut t = a;
+    for _ in 0..COLUMN_SPAN_BOXES {
+        if t >= b {
+            break;
+        }
+        let bx = boxes(column_at(q2, u, t), span_size(len));
+        if bx.h > 1.0e38 {
+            ended = true;
+            break;
+        }
+        if best.is_none_or(|x| bx.h > x.h) {
+            best = Some(bx);
+        }
+        t = box_span(q2, u, bx)[1].max(t + 0.01);
+    }
+    let Some(mut bx) = best else {
+        return (-3.0e38, ended);
+    };
+    for _ in 0..8 {
+        let s = bx.size / 2;
+        if s < COLUMN_CELL {
+            break;
+        }
+        let r = box_span(q2, u, bx);
+        let mut sub: Option<ColumnBox> = None;
+        let mut t = r[0].max(0.0);
+        for _ in 0..COLUMN_DESCENT_BOXES {
+            if t >= r[1] {
+                break;
+            }
+            let c = boxes(column_at(q2, u, t), s);
+            if c.h < 1.0e38 && c.size < bx.size && sub.is_none_or(|x| c.h > x.h) {
+                sub = Some(c);
+            }
+            t = box_span(q2, u, c)[1].max(t + 0.01);
+        }
+        match sub {
+            Some(c) => bx = c,
+            None => break,
+        }
+    }
+    let entry = box_span(q2, u, bx)[0].max(0.5);
+    ((bx.h - q[2]) / entry, ended)
+}
+
+/// `key_near_tan`'s far steps: [`span_tan`] over each span past [`COLUMN_KEY_D1`] clipped to
+/// the footprint's parameters `foot` along the ray.
+pub(super) fn far_steps_tan(
+    boxes: &impl Fn([i32; 2], i32) -> ColumnBox,
+    q: [f32; 3],
+    u: [f32; 2],
+    foot: [f32; 2],
+) -> f32 {
+    let ratio = (COLUMN_KEY_D1 / COLUMN_KEY_D0).powf(1.0 / (COLUMN_KEY_STEPS - 1) as f32);
+    let mut tan_h = -3.0e38_f32;
+    let mut d_prev = COLUMN_KEY_D1;
+    for _ in 0..COLUMN_KEY_FAR_STEPS {
+        let d = d_prev * ratio;
+        if d_prev >= foot[1] {
+            break;
+        }
+        let span = [d_prev.max(foot[0]), d.min(foot[1])];
+        tan_h = tan_h.max(span_tan(boxes, q, u, span, d - d_prev).0);
+        d_prev = d;
+    }
+    tan_h
+}
 
 /// The ray parameter at which a horizontal ray from `q` along unit `u` enters map cell `c`.
 fn cell_entry(q: [f32; 2], u: [f32; 2], c: [i32; 2]) -> f32 {
@@ -254,5 +385,94 @@ mod tests {
         assert!((want - 0.014).abs() < 5e-4, "{want}");
         let v = horizon_sky(&crown, p, [1.0, 0.0, 0.0], N).0;
         assert!((v - want).abs() < 0.01, "trunk {v} against {want}");
+    }
+
+    /// A box lookup over a height per map cell `h`: the box of `size` (a power of two, at least
+    /// `cell`) holding `x`, its height the largest of its cells'; `None` from `h` past `reach`.
+    fn boxes(
+        h: impl Fn([i32; 2]) -> f32,
+        cell: i32,
+        reach: i32,
+    ) -> impl Fn([i32; 2], i32) -> ColumnBox {
+        move |x, size| {
+            let s = size.max(cell);
+            let lo = x.map(|v| v.div_euclid(s) * s);
+            if x[0].abs() >= reach {
+                return ColumnBox {
+                    lo,
+                    size: s,
+                    h: 3.0e38,
+                };
+            }
+            let mut top = -1.0e9_f32;
+            for cy in (lo[1]..lo[1] + s).step_by(cell as usize) {
+                for cx in (lo[0]..lo[0] + s).step_by(cell as usize) {
+                    top = top.max(h([cx, cy]));
+                }
+            }
+            ColumnBox {
+                lo,
+                size: s,
+                h: top,
+            }
+        }
+    }
+
+    /// Plan 0033 Phase 6's clause: a far step holds its span's tallest top at the distance the
+    /// ray enters that top's map cell. A wall at x 576..640, 640 high, on flat ground, seen from
+    /// points over the ground at x 0 to 59 lifted 2.5: the tangent is `637.5 / (576 - x)`, 1.107
+    /// to 1.236, where the coarse march to 512 voxels reads none of it and the step's own
+    /// distance (796) would read 0.80.
+    #[test]
+    fn a_far_step_holds_its_spans_tallest_top_at_its_cells_entry() {
+        let wall = |c: [i32; 2]| {
+            if (576..640).contains(&c[0]) {
+                640.0
+            } else {
+                0.0
+            }
+        };
+        let near = boxes(wall, COLUMN_CELL, 1 << 20);
+        for x in [0.0_f32, 30.0, 59.0] {
+            let q = [x + 1.0, 0.5, 2.5];
+            let coarse = horizon_tan(
+                &|c| wall([c[0] * COLUMN_CELL, c[1] * COLUMN_CELL]),
+                q,
+                [1.0, 0.0],
+            );
+            assert!(coarse < 0.01, "x {x}: the coarse march reads {coarse}");
+            let t = far_steps_tan(&near, q, [1.0, 0.0], [-3.0e38, 3.0e38]);
+            let want = 637.5 / (576.0 - q[0]);
+            assert!((t - want).abs() < 1e-4, "x {x}: {t} against {want}");
+        }
+    }
+
+    /// A wall 200 voxels thick at x 4000..4200, 1000 high, on a level of 8-voxel map cells: the
+    /// far steps catch it at its near face from every point of x 0..500 (the spans there are a
+    /// thousand voxels and more); past the level's reach the walk ends.
+    #[test]
+    fn a_thin_far_wall_is_held_and_the_level_ends() {
+        let wall = |c: [i32; 2]| {
+            if (4000..4200).contains(&c[0]) {
+                1000.0
+            } else {
+                0.0
+            }
+        };
+        let level = boxes(wall, 8, 6000);
+        for x in [0.0_f32, 250.0, 499.0] {
+            let q = [x, 0.5, 2.5];
+            let t = far_steps_tan(&level, q, [1.0, 0.0], [-3.0e38, 3.0e38]);
+            let want = 997.5 / (4000.0 - x);
+            assert!((t - want).abs() < 1e-4, "x {x}: {t} against {want}");
+        }
+        let (_, ended) = span_tan(
+            &level,
+            [0.0, 0.5, 2.5],
+            [1.0, 0.0],
+            [5000.0, 7000.0],
+            2000.0,
+        );
+        assert!(ended, "past the level's reach the walk ends");
     }
 }

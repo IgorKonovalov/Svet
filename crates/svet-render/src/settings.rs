@@ -146,11 +146,12 @@ pub struct BuildSettings {
     pub residency: svet_world::stream::Residency,
     /// The streamer's generation workers; `None` for the caller's own count.
     pub workers: Option<usize>,
+    /// Whether the far field is drawn ([`crate::Frame::set_far_field`]).
+    pub far_draw: bool,
 }
 
 impl Default for BuildSettings {
-    /// A mirror of [`GpuWorldConfig::new`] with no field slots, the default entity pool, and a
-    /// residency of 16 chunks full, 24 in mips, one of hysteresis.
+    /// [`GpuWorldConfig::new`]'s mirror, no field slots, the default entity pool, residency 16/24/1.
     fn default() -> Self {
         let m = GpuWorldConfig::default();
         Self {
@@ -164,6 +165,7 @@ impl Default for BuildSettings {
             sync_budget_time: m.sync_budget_time,
             field_surface: false,
             entity_pool_bytes: crate::entities::DEFAULT_ENTITY_POOL_BYTES,
+            far_draw: false,
             residency: svet_world::stream::Residency {
                 r_full: 16,
                 r_lod: 24,
@@ -324,7 +326,9 @@ impl RenderSettings {
     /// | `look.translucent_layers` | 4 | 2 | 4 | 4 | 4 |
     /// | `light_cap` | 16 | 4 | 16 | 16 | 16 |
     /// | `lighting.lamp_bounce` | on | off | on | on | on |
+    /// | `lighting.light_history_far` | on | on | on | on | on |
     /// | `build.residency` | 16, 24, 1 | 12, 18, 1 | 16, 24, 1 | 16, 24, 1 | 16, 24, 1 |
+    /// | `build.far_draw` | on | on | on | on | on |
     /// | `lod.r_full` | 16 | 12 | 16 | 16 | 16 |
     /// | `build.mirror_budget_bytes` | 3 GiB | 3 GiB x (12 / 16)^3 | 3 GiB | 3 GiB | 3 GiB |
     /// | `bake.budget` | 1.5 ms a frame | 0.75 ms a frame | 1.5 ms a frame | 1.5 ms a frame | 1.5 ms a frame |
@@ -344,6 +348,7 @@ impl RenderSettings {
                 lamp_bounce: true,
                 store_read: crate::frame::StoreRead::Normal,
                 light_weights: crate::frame::LightWeights::Face,
+                light_history_far: true,
                 ..Lighting::default()
             },
             look: LookSettings {
@@ -374,6 +379,10 @@ impl RenderSettings {
             build: BuildSettings {
                 mirror_budget_bytes: FLOOR_MIRROR_BYTES,
                 sync_budget_bytes: 2 << 20,
+                // The far field in every profile (ADR-0095); the caller sizes its levels
+                // (two at Portable in the fly-through) and draws it where its source has a
+                // coarse path.
+                far_draw: true,
                 ..BuildSettings::default()
             },
             output_hint: Some([1920, 1080]),
@@ -466,7 +475,6 @@ impl RenderSettings {
         ("lighting.dig_hold", Live),
         ("lighting.dig_estimate", Live),
         ("lighting.light_history_far", Live),
-        ("lighting.far_light_wide", Live),
         ("lighting.penumbra", Live),
         ("lighting.key_far", Live),
         ("lighting.key_far_mix", Live),
@@ -485,6 +493,7 @@ impl RenderSettings {
         ("look.cutaway", Live),
         ("look.tuning.face_mix", Live),
         ("look.far_normal", Live),
+        ("look.far_sun_step", Live),
         ("color.speckle", Live),
         ("color.drift", Live),
         ("color.drift_cell_m", Live),
@@ -532,6 +541,7 @@ impl RenderSettings {
         ("build.entity_pool_bytes", Rebuild),
         ("build.residency", Rebuild),
         ("build.workers", Rebuild),
+        ("build.far_draw", Rebuild),
         ("output_hint", Rebuild),
         ("mark_colors", Live),
         ("bloom_levels", Live),
@@ -570,6 +580,7 @@ impl RenderSettings {
         ("set_bake_thread", &["bake_thread"]),
         ("set_entity_mirror", &["build.entity_pool_bytes"]),
         ("set_field_surface", &["build.field_surface"]),
+        ("set_far_field", &["build.far_draw"]),
         ("set_sync_budget_time", &["build.sync_budget_time"]),
         ("set_mark_colors", &["mark_colors"]),
         ("set_bloom_levels", &["bloom_levels"]),
@@ -625,12 +636,26 @@ impl RenderSettings {
             "a test hook: the aerial term integrated per pixel, the volume's reference",
         ),
         (
+            "set_far_levels_view",
+            "a debug view: the far field's hits tinted by their level, the window's `levels` \
+             view of the far field's menu cycle",
+        ),
+        (
+            "set_far_seam",
+            "a reading and test hook: the far field's dissolve widths, the band and the ramp, \
+             against their constants",
+        ),
+        (
             "set_frame_index",
             "a per-frame input: the frame index the noise seeds with",
         ),
         (
             "set_focus",
             "a per-frame input: the mirror's focus, the camera's chunk",
+        ),
+        (
+            "set_far",
+            "a per-frame input: the far field's levels and the live switch distances",
         ),
         (
             "set_lights",
@@ -754,24 +779,14 @@ impl RenderSettings {
     /// field's class. `None` for no field.
     #[cfg(any(test, feature = "test-support"))]
     pub fn with_test_value(&self, name: &str) -> Option<Self> {
-        use crate::frame::{NormalMode, ViewMode};
         let mut s = self.clone();
         if let Some(field) = name.strip_prefix("lighting.") {
             return lighting_test_value(&mut s.lighting, field).then_some(s);
         }
+        if let Some(field) = name.strip_prefix("look.") {
+            return look_test_value(&mut s.look, field).then_some(s);
+        }
         match name {
-            "look.normal_mode" => other(
-                &mut s.look.normal_mode,
-                NormalMode::Face,
-                NormalMode::Trilinear8,
-            ),
-            "look.view" => other(&mut s.look.view, ViewMode::Shaded, ViewMode::Normals),
-            "look.translucent_layers" => {
-                s.look.translucent_layers = if s.look.translucent_layers == 2 { 4 } else { 2 }
-            }
-            "look.cutaway" => flip(&mut s.look.cutaway),
-            "look.tuning.face_mix" => s.look.tuning.face_mix = 0.5 - s.look.tuning.face_mix,
-            "look.far_normal" => s.look.far_normal = s.look.far_normal.map(|v| v + 1.0),
             "color.speckle" => flip(&mut s.color.speckle),
             "color.drift" => flip(&mut s.color.drift),
             "color.drift_cell_m" => s.color.drift_cell_m += 8.0,
@@ -781,13 +796,7 @@ impl RenderSettings {
             "color.grain_px" => s.color.grain_px = s.color.grain_px.map(|v| v + 4.0),
             "color.grain_cells" => s.color.grain_cells += 1,
             "lod.r_full" => s.lod.r_full += 1,
-            "lod.forced_level" => {
-                s.lod.forced_level = if s.lod.forced_level.is_some() {
-                    None
-                } else {
-                    Some(1)
-                }
-            }
+            "lod.forced_level" => s.lod.forced_level = s.lod.forced_level.xor(Some(1)),
             "lighting_resolution" => other(
                 &mut s.lighting_resolution,
                 LightingResolution::Full,
@@ -886,6 +895,7 @@ impl RenderSettings {
                     Some(2)
                 }
             }
+            "build.far_draw" => flip(&mut s.build.far_draw),
             "output_hint" => {
                 s.output_hint = if s.output_hint.is_some() {
                     None
@@ -975,6 +985,25 @@ fn flip(b: &mut bool) {
 }
 
 #[cfg(any(test, feature = "test-support"))]
+/// [`RenderSettings::with_test_value`] for the look's field `name`; false for no field.
+fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
+    use crate::frame::{FarSunStep, NormalMode, ViewMode};
+    match name {
+        "normal_mode" => other(&mut l.normal_mode, NormalMode::Face, NormalMode::Trilinear8),
+        "view" => other(&mut l.view, ViewMode::Shaded, ViewMode::Normals),
+        "translucent_layers" => {
+            l.translucent_layers = if l.translucent_layers == 2 { 4 } else { 2 }
+        }
+        "cutaway" => flip(&mut l.cutaway),
+        "tuning.face_mix" => l.tuning.face_mix = 0.5 - l.tuning.face_mix,
+        "far_normal" => l.far_normal = l.far_normal.map(|v| v + 1.0),
+        "far_sun_step" => other(&mut l.far_sun_step, FarSunStep::Key, FarSunStep::Disc),
+        _ => return false,
+    }
+    true
+}
+
+#[cfg(any(test, feature = "test-support"))]
 /// [`RenderSettings::with_test_value`] for the lighting's field `name`; false for no field.
 fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
     use crate::exposure::Exposure;
@@ -1006,7 +1035,6 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
             DigEstimate::Depth,
         ),
         "light_history_far" => flip(&mut l.light_history_far),
-        "far_light_wide" => flip(&mut l.far_light_wide),
         "penumbra" => other(&mut l.penumbra, Penumbra::Disc, Penumbra::Approach),
         "key_far" => other(&mut l.key_far, KeyFar::Baked, KeyFar::Ray),
         "key_far_mix" => other(&mut l.key_far_mix, KeyFarMix::Blend, KeyFarMix::Step),

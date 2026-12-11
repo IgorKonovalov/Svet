@@ -30,6 +30,8 @@ pub enum Needs {
     Profiler,
     /// `--watch-shaders`: the modules to reload.
     Shaders,
+    /// `--far-field on`: the far field placed, to switch on and off.
+    FarField,
 }
 
 impl Needs {
@@ -50,6 +52,7 @@ impl Needs {
                 "needs --source outdoor",
             ),
             Self::Shaders => (!m.shaders.is_empty(), "needs --watch-shaders"),
+            Self::FarField => (v.far, "needs --far-field"),
             Self::Profiler => return crate::profiler::freeze::needs(crate::profiler::BUILT),
         };
         if ok { Ok(()) } else { Err(why) }

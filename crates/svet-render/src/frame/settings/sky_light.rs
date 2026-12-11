@@ -233,9 +233,24 @@ impl NoRecordHold {
 /// normal points down.
 pub(crate) const LIGHTING2_SKY_DOWN_SKIP: u32 = 1;
 
-// `Params::lighting2` bits 1 to 4 (`1 << 1` to `1 << 4`) and 6 (`1 << 6`) are free: no setting
-// sets them and no shader reads them. They are not reused for another meaning, so a bit keeps
-// its number.
+/// `Params::lighting2` bit, a reading hook ([`super::LightHooks::far_normal_up`]): a clip level's
+/// hit (ADR-0028) takes the normal +z and the face of the z axis, whatever its cell's face.
+pub(crate) const LIGHTING2_HOOK_FAR_NORMAL_UP: u32 = 1 << 1;
+
+/// `Params::lighting2` bit, a reading hook ([`super::LightHooks::far_lit`]): the key light's
+/// visibility sample at a clip level's hit is 1 wherever the key light reaches the face.
+pub(crate) const LIGHTING2_HOOK_FAR_LIT: u32 = 1 << 2;
+
+/// `Params::lighting2` bit, a reading hook ([`super::LightHooks::far_material`]): a clip level's
+/// hit takes material 1, whatever its cell's.
+pub(crate) const LIGHTING2_HOOK_FAR_MATERIAL: u32 = 1 << 3;
+
+/// `Params::lighting2` bit, a reading hook ([`super::LightHooks::far_window_up`]): a near walk's
+/// hit where the far normal weighs in takes the normal +z.
+pub(crate) const LIGHTING2_HOOK_FAR_WINDOW_UP: u32 = 1 << 13;
+
+// `Params::lighting2` bits 4 (`1 << 4`), 6 (`1 << 6`), 11 (`1 << 11`) and 12 (`1 << 12`) are free: no setting
+// sets them and no shader reads them. They are not reused for another meaning, so a bit keeps its number.
 
 /// `Params::lighting2` bit ([`KeyCover::Ray`]): near a cube face the
 /// horizon reads under 1 at, the light pass casts one ray from the face's centre toward the key

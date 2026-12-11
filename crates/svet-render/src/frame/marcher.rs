@@ -56,18 +56,23 @@ impl Marcher {
                 Io::Storage,
                 Io::Store(R32Uint),
                 Io::ReadStorage,
+                Io::Float,
+                Io::Uint,
             ],
         );
         // The resume dispatch reads its workgroup count from the split arguments, so they are
         // not bound to it.
-        let resume_layout = io_layout(
+        // The far field's raster plane and record at 7 and 8, as the hit pass binds them.
+        let resume_layout = crate::gpu_util::io_layout_at(
             device,
             "hit resume",
             &[
-                Io::Store(Rgba32Float),
-                Io::Store(Rgba16Uint),
-                Io::Store(Rgba16Float),
-                Io::Storage,
+                (0, Io::Store(Rgba32Float)),
+                (1, Io::Store(Rgba16Uint)),
+                (2, Io::Store(Rgba16Float)),
+                (3, Io::Storage),
+                (7, Io::Float),
+                (8, Io::Uint),
             ],
         );
         [out_layout, resume_layout]

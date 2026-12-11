@@ -559,7 +559,7 @@ The backlog keeps a short form of each of these, or a pointer to the plan that t
 
 #### The castle: a Gothic church lit from above, and a crusader fortress (owner, 2026-11-29)
 
-**Taken 2026-12-01 by [Plan 0120](plans/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md) (draft)**; the body stays until its go.
+**Taken 2026-12-01 by [Plan 0120](plans/done/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md) (draft)**; the body stays until its go.
 
 The owner asked for a castle rebuild (`apps/flythrough/src/castle.rs`: integer parts, 8 palette
 slots, one blue glass, stamped in a cave hall, so no daylight reaches it). **His brief:** the
@@ -702,7 +702,7 @@ calmer", a setting, off). He rejected changing models ("we don't know what model
 the end and can't simplify models") and wants distant things not re-decided every frame ("maybe
 use rasterised objects when they are in distance"). Three ways, none measured: (1) a cached or
 rasterized stand-in at distance, folded by the owner into
-[Plan 0033](plans/0033-far-field-clipmap-to-a-kilometre.md) (its question 3: no stand-in in that
+[Plan 0033](plans/done/0033-far-field-clipmap-to-a-kilometre.md) (its question 3: no stand-in in that
 plan; Phase 9's flight at `r_full` 10 is the arm; see "A hybrid far field", Ideas); (2) partial
 coverage in the far voxel data (a canopy cell answers a share of leaf; risk: soft trees); (3) no
 jitter in the far band (far rays through the pixel centre; Plan 0098 Phase 5's unbuilt `far

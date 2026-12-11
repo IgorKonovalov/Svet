@@ -96,7 +96,8 @@ struct Params {
     candidates: u32,
     // The slot of light_samples where the frame's candidate table starts (light.wgsl).
     light_table_base: u32,
-    // Bit 0: the previous frame's hit buffer and history are valid.
+    // Bit 0: the previous frame's hit buffer and history are valid; bits 16..32 the frames since
+    // the view last changed, the jitter aside (`HISTORY_STILL_SHIFT`).
     history: u32,
     _pad5: u32,
     _pad6: u32,
@@ -132,6 +133,14 @@ struct Params {
     grain_hi: f32,
     grain_cells: f32,
     drift_octave_cell: f32,
+    // The far field's dissolve (`FarField::seam_words`): level 1's start `s`, the band before
+    // it where its cells turn in by their hash (hit.wgsl), the ramp past it where a far
+    // record's light goes from the store's to the far estimate's (temporal.wgsl), voxels; 0 in
+    // x is off.
+    far_seam: vec4<f32>,
+    // The key light's direction (`sky.key_dir`) and 1 in w while the sky has one, else 0: a far
+    // record's lit value is read under it in the hit pass (far_field.wgsl).
+    far_key: vec4<f32>,
     // The headlamp as the CPU builds it (`Params::lamp`); the shaders read `lights`.
     _lamp: array<vec4<u32>, 4>,
 };
@@ -193,6 +202,52 @@ struct Lights {
 // chunk column's COLUMN_CELLS^2 tile at its coordinate wrapped by the window size.
 @group(0) @binding(19) var column_map: texture_2d<i32>;
 
+// The far field (`frame/far_field.rs`'s `FarUniform`), which the hit pass reads for the clip
+// levels' cells (far_field.wgsl) and the key light's horizon for their column tiles
+// (key_horizon.wgsl).
+struct FarField {
+    // Clip levels drawn (0: no far field), the level windows' edge W, and the table's first
+    // level entry.
+    levels: u32,
+    window: i32,
+    table_base: u32,
+    // Each level's window minimum in its own clip chunks (xyz).
+    min1: vec4<i32>,
+    min2: vec4<i32>,
+    min3: vec4<i32>,
+    // Where levels 1, 2 and 3 start along a ray (voxels from the camera), and the far limit.
+    switch_t: vec4<f32>,
+};
+
+@group(0) @binding(20) var<uniform> far: FarField;
+
+// The clip levels' column tiles (`GpuWorld::level_columns`): level k's in layer k - 1, per map
+// cell of two level-k cells the highest opaque cell's top voxel's z (COLUMN_NONE for none), a
+// clip chunk column's COLUMN_CELLS^2 tile at its coordinate wrapped by the level windows' edge;
+// COLUMN_MIPS mips of maxima.
+@group(0) @binding(21) var level_columns: texture_2d_array<i32>;
+
+// The prefiltered store (ADR-0112, `GpuWorld::sun_store`): per map cell of the clip levels'
+// column tiles (level k's in layer k - 1) and of the near column map, as they are addressed, and
+// the two mips over level 3 (mips 0 and 1 of 24, level 3's addressing shifted by 1 and 2): the
+// parts of the key's lit value linear in the surface (sun_term.wgsl reads them, far_sun.wgsl
+// writes them).
+@group(0) @binding(22) var level_store: texture_2d_array<u32>;
+
+@group(0) @binding(23) var near_store: texture_2d<u32>;
+
+@group(0) @binding(24) var level_store_mips: texture_2d<u32>;
+
+// Level `k`'s window minimum in its own clip chunks.
+fn clip_min(k: u32) -> vec3<i32> {
+    switch k {
+        case 1u: { return far.min1.xyz; }
+        case 2u: { return far.min2.xyz; }
+        default: { return far.min3.xyz; }
+    }
+}
+
+
 // `ExposureState` in exposure.rs: the exposure this frame uses in auto (`current`) and the one
 // the last frame used (`previous`), then the adapted and metered levels, a counter and flags.
 struct ExposureState {
@@ -214,7 +269,8 @@ const BIG: f32 = 3.0e38;
 
 // Params.flags bits: the prelude's FLAG_SHADOWS, FLAG_MASKS, FLAG_SKIPS, FLAG_CUTAWAY,
 // FLAG_COLOR_SPECKLE, FLAG_COLOR_DRIFT, FLAG_COLOR_RAMP and FLAG_COLOR_GRAIN (color.wgsl) and FLAG_FIELD_SPLIT (the field look's split walk: the hit pipeline's `main` walks to the first
-// field brick and hands the ray to `field_resume`, `split_pixel`), the normal mode at
+// field brick and hands the ray to `field_resume`, `split_pixel`), FLAG_FAR_LEVELS (the far
+// field's `levels` view, composite.wgsl), the normal mode at
 // NORMAL_SHIFT and the view at VIEW_SHIFT.
 const VIEW_BITS: u32 = 7u;
 

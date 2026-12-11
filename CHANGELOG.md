@@ -1,7 +1,8 @@
 # Changelog
 
-One entry per closed plan, written at the architect's close ceremony together with the version
-bump in `Cargo.toml` (`workspace.package.version`). Format: [Keep a Changelog](https://keepachangelog.com/),
+One entry per release, written at its tag together with the version bump in `Cargo.toml`
+(`workspace.package.version`), from the plans closed since the last one: what a consumer must
+act on. Up to 0.96.0 an entry was written at each plan's close. Format: [Keep a Changelog](https://keepachangelog.com/),
 SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]

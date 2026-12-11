@@ -36,12 +36,6 @@ fn key_column(s: &RenderSettings) -> bool {
     s.lighting.key_far == KeyFar::Column && cubes(s)
 }
 
-/// With no light history a face's sky term is its record's or the column's: no sky ray shows.
-/// The key far mix changes nothing there either, as the settings-rows walk reads it.
-fn no_light_history(s: &RenderSettings) -> bool {
-    !s.lighting.light_history && cubes(s)
-}
-
 /// With no light history, or with a no-record face's value held (`NoRecordHold::Held`), no
 /// sky ray shows at a cube face: under `held` a sky ray is cast only at a stale record (a
 /// dig's), which no setting names.
@@ -69,12 +63,14 @@ fn history_and_seeded(s: &mut RenderSettings) {
     s.lighting.no_record_hold = NoRecordHold::Seeded;
 }
 
-/// The light history and the seeded sky ray with the key ray: where the settings-rows walk
-/// reads the sky history changing the image (without the key ray it changes too few pixels
-/// to count).
+/// The light history and the seeded sky ray with the key ray and the far normal off: where the
+/// settings-rows walk reads the sky history changing the image. Without the key ray it changes
+/// too few pixels to count; under the far normal a window face's shading normal is its sun term
+/// cell's (ADR-0112), one value over a map cell, and the sky history moves fewer of them.
 fn key_ray_history_and_seeded(s: &mut RenderSettings) {
     key_ray(s);
     history_and_seeded(s);
+    s.look.far_normal = [0.0, 0.0];
 }
 
 /// A row that acts through the sky ray alone, inert where none shows; `live_under` an
@@ -93,22 +89,6 @@ const fn sky_ray(
     }
 }
 
-/// A row that acts through the light history alone, inert with none; `live_under` an
-/// arrangement it acts under.
-const fn history(
-    row: &'static str,
-    entry: Option<&'static str>,
-    live_under: fn(&mut RenderSettings),
-) -> InertRow {
-    InertRow {
-        row,
-        entry,
-        reason: "light history off",
-        holds: no_light_history,
-        live_under: Some(live_under),
-    }
-}
-
 /// The table: one line per row.
 pub static INERT_WHEN: &[InertRow] = &[
     InertRow {
@@ -120,7 +100,6 @@ pub static INERT_WHEN: &[InertRow] = &[
     },
     sky_ray("lighting.sky_rays", Some("sky rays"), history_and_seeded),
     sky_ray("lighting.sky_history", None, key_ray_history_and_seeded),
-    history("lighting.key_far_mix", Some("key far mix"), light_history),
     // Under the auto exposure its preset's own weights meter; under a manual one the meter
     // feeds the exposure readout alone.
     InertRow {

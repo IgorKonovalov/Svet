@@ -646,7 +646,7 @@ fn field_walk(o: vec3<f32>, d: vec3<f32>, t_start: f32, v_start: vec3<i32>, axis
         if (COUNT_STEPS) {
             walk_steps += 1u;
         }
-        if (any(v < bmin_i) || any(v >= bmax_i)) {
+        if (any(v < bmin_i) || any(v >= bmax_i) || t > near_limit) {
             return miss;
         }
         let c = field_cell(v);
@@ -686,6 +686,7 @@ fn field_pixel(gid: vec2<u32>, resume: bool, t: f32, v: vec3<i32>, axis: i32) {
     let d = ray.d;
     walk_steps = 0u;
     loads = 0u;
+    far_begin();
     var fh: FieldHit;
     if (resume) {
         fh = field_walk(o, d, t, v, axis);
@@ -695,6 +696,10 @@ fn field_pixel(gid: vec2<u32>, resume: bool, t: f32, v: vec3<i32>, axis: i32) {
     let h = fh.h;
     if (h.found && fh.material == FIELD_MATERIAL_PENDING) {
         fh.material = field_material(o + d * h.t, d, h.base, h.f);
+    }
+    var far_rec = FarRecord(vec4<f32>(0.0, 0.0, 0.0, BIG), vec4<u32>(0u), false);
+    if (!h.found) {
+        far_rec = far_hit_record(vec2<i32>(gid), o, d);
     }
     let counts = vec3<u32>(min(walk_steps, 255u), min(counted_loads(), 255u), min(counted_pool_reads(), 255u));
     var pos = vec4<f32>(0.0, 0.0, 0.0, BIG);
@@ -712,7 +717,11 @@ fn field_pixel(gid: vec2<u32>, resume: bool, t: f32, v: vec3<i32>, axis: i32) {
         pos = vec4<f32>(o + d * h.t, h.t);
         info = vec4<u32>(octa16_encode(n), fh.material, flags);
     }
-    let e = entity_march(o, d, select(BIG, h.t, h.found));
+    if (far_rec.found) {
+        pos = far_rec.pos;
+        info = far_rec.info;
+    }
+    let e = entity_march(o, d, select(BIG, pos.w, h.found || far_rec.found));
     if (e.found) {
         pos = entity_pos(o, d, e);
         info = entity_info(e);

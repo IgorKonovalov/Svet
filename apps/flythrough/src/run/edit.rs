@@ -163,6 +163,21 @@ impl Run {
         }
     }
 
+    /// The autopilot's dig: an applied or refused op of sequence `seq` that is the autopilot's
+    /// carve goes back to it as its result. An applied one still reaches `edited` as an op no
+    /// logic line names.
+    fn pilot_carved(&mut self, seq: u32, event: &Event) {
+        if let Some(p) = self.pilot.as_mut()
+            && p.leg == Leg::Carve(seq)
+        {
+            p.carved = Some(match event {
+                Event::Applied { result, .. } => Ok(result.edit_result()),
+                Event::Refused { error, .. } => Err(*error),
+                _ => unreachable!("matched as applied or refused"),
+            });
+        }
+    }
+
     /// One server tick and the client's events: says the logic's lines (`Run::say`), keeps the coarse
     /// grid and the frame's history current with every applied op (those a logic line names
     /// and those none does, such as the ops a logic applied in a tick it then failed), and
@@ -206,17 +221,7 @@ impl Run {
             let (tick, bytes) = match event {
                 Event::Logic { tick, bytes } => (tick, bytes),
                 Event::Applied { tick, seq, .. } | Event::Refused { tick, seq, .. } => {
-                    // The autopilot's dig: its result goes back to the autopilot, and an
-                    // applied one still reaches `edited` below as an op no logic line names.
-                    if let Some(p) = self.pilot.as_mut()
-                        && p.leg == Leg::Carve(seq)
-                    {
-                        p.carved = Some(match &event {
-                            Event::Applied { result, .. } => Ok(result.edit_result()),
-                            Event::Refused { error, .. } => Err(*error),
-                            _ => unreachable!("matched as applied or refused"),
-                        });
-                    }
+                    self.pilot_carved(seq, &event);
                     ticks.push(tick);
                     ops.push(Some(event));
                     continue;

@@ -28,7 +28,9 @@ macro_rules! named_enum {
 }
 pub(crate) use named_enum;
 
+mod hooks;
 mod sky_light;
+pub use self::hooks::LightHooks;
 pub use self::sky_light::*;
 
 /// Workgroup edge in pixels; must match `@workgroup_size` in every frame shader.
@@ -81,7 +83,8 @@ pub(crate) struct Params {
     /// The slot of the light-sample buffer where the frame's candidate table starts.
     pub(crate) light_table_base: u32,
     /// Bit 0: the previous frame's hit buffer and history are valid (set by
-    /// [`Frame::encode`]).
+    /// [`Frame::encode`]); bits 16..32 the frames the view has been still
+    /// ([`HISTORY_STILL_SHIFT`]).
     pub(crate) history: u32,
     /// The lamp's `offset_right`, `offset_down` and `turn` ([`LightSettings`]): what
     /// [`Frame::encode`] compares between encodes, with the cone and intensity, to decide
@@ -117,6 +120,14 @@ pub(crate) struct Params {
     /// (`ColorLayers::grain_band`, `ColorLayers::grain_cells`, `color.wgsl`), then the
     /// colour drift's second octave's cell in voxels at the mirror's voxel size.
     pub(crate) grain: [f32; 4],
+    /// The far field's dissolve (`frame/far_field.rs`'s `FarField::seam_words`): level 1's
+    /// start, the band before it and the ramp past it, voxels; 0 in x is off. Set by
+    /// [`Frame::encode`].
+    pub(crate) far_seam: [f32; 4],
+    /// The key light's direction (xyz, the sky uniform's `key_dir`) and 1 in w while the sky
+    /// has one, else 0: the hit pass reads a far record's lit value from the store under it
+    /// (`far_field.wgsl`). Set by [`Frame::encode`].
+    pub(crate) far_key: [f32; 4],
     /// The headlamp as a list light ([`Light::headlamp`]): [`Frame::encode`] puts it in the
     /// lights uniform's slot 0 while [`LIGHTING_LAMP`] is set. The shaders read these words as
     /// padding; the lights uniform (`common.wgsl`'s `lights`) is what they shade.
@@ -125,6 +136,27 @@ pub(crate) struct Params {
 
 const _: () = assert!(size_of::<Params>().is_multiple_of(16));
 const _: () = assert!(std::mem::offset_of!(Params, lamp).is_multiple_of(16));
+
+/// `Params::history`'s bits from which `still` lies: the frames since the view last changed,
+/// the jitter aside (0 on a frame whose view differs from the frame before by [`view_still`],
+/// or whose history is not valid), at most [`STILL_MAX`]. temporal.wgsl runs a far record's
+/// key mean and the far-only direct part's blend while it is over 0 (under
+/// [`Lighting::light_history_far`]).
+pub(crate) const HISTORY_STILL_SHIFT: u32 = 16;
+
+/// The largest `still` ([`HISTORY_STILL_SHIFT`]) counts to.
+pub(crate) const STILL_MAX: u32 = 0xFFFF;
+
+/// Whether view `a` is view `b` but for the jitter: the same origin, axes and frustum
+/// (`pair.wgsl`'s `view_still`).
+pub(crate) fn view_still(a: &View, b: &View) -> bool {
+    let tans = |v: &View| [v.tan_left, v.tan_right, v.tan_up, v.tan_down];
+    a.origin == b.origin
+        && a.right == b.right
+        && a.up == b.up
+        && a.fwd == b.fwd
+        && tans(a) == tans(b)
+}
 
 /// `Params::lighting` bit: the headlamp lights the frame (slot 0 of the lights uniform).
 pub(crate) const LIGHTING_LAMP: u32 = 1;
@@ -296,91 +328,6 @@ pub(crate) const LIGHTING_KEY_COLUMN: u32 = 1 << 31;
 /// the weight's half ([`KeyFarMix::Step`]); clear, it blends by the weight.
 pub(crate) const LIGHTING_KEY_STEP: u32 = 1 << 26;
 
-/// The light passes' reading hooks ([`LightStoreMut::set_light_hooks`]): switches that take a term or a
-/// test out of the frame to attribute what the image does to it. All off by default; each is
-/// a uniform branch on a `Params::lighting` bit.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct LightHooks {
-    /// The light pass adds no key light sample.
-    pub key_off: bool,
-    /// The temporal pass's history test drops its material and normal tests.
-    pub any_history: bool,
-    /// The far normal's stair rules are off: the history test and the key and sky rays'
-    /// origins as at a near hit.
-    pub no_stair: bool,
-    /// The sky rays run at every hit, a face with a fresh baked sky visibility too, and the
-    /// sky term there is the visibility pair's.
-    pub sky_ray_always: bool,
-    /// The visibility pair's firefly clamp is off.
-    pub no_clamp: bool,
-    /// A sky ray that ends without a hit (its cap, an absent chunk, the window's face) has
-    /// reached the sky, with no column-map test, in the light pass and the bake: the rule
-    /// before ADR-0070's amendment of 2026-11-18.
-    pub sky_end_is_sky: bool,
-    /// The key light's shadow ray runs along the disc's centre: no jitter over the sun's disc.
-    pub key_no_jitter: bool,
-    /// The no-record prior's arm B: a face with no record and no fresh own summary holds the
-    /// column's answer with no sky ray, until its bake (arm A, the default, casts the ray seeded
-    /// from the column).
-    pub column_prior: bool,
-    /// A no-ray sky value's change shows at once: no fade.
-    pub no_fade: bool,
-    /// A young pixel's pair means are pooled with its neighbours' by age: the age-weighted
-    /// pool (off by default).
-    pub pool: bool,
-    /// A reset pair seeded from a stale record (a ring face casting the sky ray) counts 16
-    /// samples (the fade's frames) instead of 8.
-    pub seed_stale_f: bool,
-}
-
-impl LightHooks {
-    /// The hooks' `Params::lighting` bits.
-    pub(super) fn bits(self) -> u32 {
-        (if self.key_off {
-            LIGHTING_HOOK_KEY_OFF
-        } else {
-            0
-        }) | if self.any_history {
-            LIGHTING_HOOK_ANY_HISTORY
-        } else {
-            0
-        } | if self.no_stair {
-            LIGHTING_HOOK_NO_STAIR
-        } else {
-            0
-        } | if self.sky_ray_always {
-            LIGHTING_HOOK_SKY_RAY_ALWAYS
-        } else {
-            0
-        } | if self.no_clamp {
-            LIGHTING_HOOK_NO_CLAMP
-        } else {
-            0
-        } | if self.sky_end_is_sky {
-            LIGHTING_HOOK_SKY_END_IS_SKY
-        } else {
-            0
-        } | if self.key_no_jitter {
-            LIGHTING_HOOK_KEY_NO_JITTER
-        } else {
-            0
-        } | if self.column_prior {
-            LIGHTING_HOOK_COLUMN_PRIOR
-        } else {
-            0
-        } | if self.no_fade {
-            LIGHTING_HOOK_NO_FADE
-        } else {
-            0
-        } | if self.pool { LIGHTING_HOOK_POOL } else { 0 }
-            | if self.seed_stale_f {
-                LIGHTING_HOOK_SEED_STALE_F
-            } else {
-                0
-            }
-    }
-}
-
 /// `Params::flags` bit: trace the shadow ray.
 pub(crate) const FLAG_SHADOWS: u32 = 1;
 
@@ -422,6 +369,10 @@ pub(crate) const FLAG_COLOR_DRIFT_OCTAVE: u32 = 1 << 15;
 /// in (a band brick of a full chunk with a smooth solid voxel in it or its shell), and a second
 /// dispatch walks the field from there ([`Frame::set_field_split`]).
 pub(crate) const FLAG_FIELD_SPLIT: u32 = 1 << 19;
+
+/// `Params::flags` bit, set by the frame and not by a look: the far field's `levels` view
+/// ([`crate::debug::set_far_levels_view`]): the composite tints each hit by its level.
+pub(crate) const FLAG_FAR_LEVELS: u32 = 1 << 20;
 
 /// `field_resume`'s workgroup size in `hit.wgsl`: the split walk hands at most
 /// `SPLIT_GROUP` times the dispatch limit of rays on, and a frame of more pixels walks the
@@ -613,7 +564,27 @@ pub struct LookSettings {
     /// normal, a smoothstep between. `hi <= lo` (`[0.0, 0.0]`) is off: the face normal, with no
     /// neighbour read. The shadow ray keeps the face normal. No other normal mode reads it.
     pub far_normal: [f32; 2],
+    /// The sun step that stales the far sun term (a temporary arm of Plan 0033 brief 7b).
+    pub far_sun_step: FarSunStep,
 }
+
+/// The angle the key light turns from a far sun term cell's stamp before the cell is stale
+/// and its tile is queued for the term's refresh.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FarSunStep {
+    /// [`Lighting::key_step`], the live bake's rule for re-baking a block's key visibility.
+    #[default]
+    Key,
+    /// The sun's disc radius (the sky's sun `angular_radius`) in `key_step`'s place, for the
+    /// far sun term's staleness alone: a cell is stale once the key has turned from its stamp
+    /// by the disc's radius. The bake keeps `key_step`.
+    Disc,
+}
+
+named_enum!(FarSunStep {
+    Key => "key",
+    Disc => "disc",
+});
 
 impl Default for LookSettings {
     fn default() -> Self {
@@ -624,6 +595,7 @@ impl Default for LookSettings {
             cutaway: false,
             tuning: SurfaceTuning::default(),
             far_normal: [0.0; 2],
+            far_sun_step: FarSunStep::Key,
         }
     }
 }
@@ -940,12 +912,11 @@ pub struct Lighting {
     pub dig_hold: DigHold,
     /// The held record's estimate under [`DigHold::On`] ([`DigEstimate`]; default `Depth`).
     pub dig_estimate: DigEstimate,
-    /// A spike arm (Plan 0098 Phase 5, default off): with no light history, keep it at the far.
+    /// With no light history, the light passes keep it where the far normal's weight is 1
+    /// (`Params::history` bit 2; default off, on in every named profile): there the a-trous
+    /// filter's variance stays the spatial estimate at every age (atrous.wgsl `far_rest`), so a
+    /// far face at rest keeps the picture of its first frames.
     pub light_history_far: bool,
-    /// A spike arm (Plan 0098 Phase 5, default off): by the far normal's weight the a-trous
-    /// filter's edge stops relax and the stored sky term (which skips the filter) reads toward
-    /// its chunk summary's, so two hits a jitter step apart light alike at the far.
-    pub far_light_wide: bool,
     /// How the key light's shadow ray makes its penumbra ([`Penumbra`]; default `Disc`).
     pub penumbra: Penumbra,
     /// Where the key light's visibility comes from where a voxel is small on screen
@@ -1039,7 +1010,6 @@ impl Default for Lighting {
             dig_hold: DigHold::On,
             dig_estimate: DigEstimate::default(),
             light_history_far: false,
-            far_light_wide: false,
             penumbra: Penumbra::Disc,
             key_far: KeyFar::Column,
             key_far_mix: KeyFarMix::Step,

@@ -5,7 +5,7 @@ use crate::run::hud_feed::FieldSamples;
 use std::time::Instant;
 use svet_app::Flow;
 use svet_render::glam::Vec3;
-use svet_world::{ChunkCoord, FIXED_ONE};
+use svet_world::{CHUNK_EDGE, ChunkCoord, FIXED_ONE, lod::ClipCoord};
 
 /// Autopilot: dig reach (30 m) and radius (1 m), flight speed (10 m/s) and leg length.
 pub(crate) const PILOT_REACH: i64 = 300 * FIXED_ONE;
@@ -86,6 +86,21 @@ pub(crate) struct Autopilot {
     /// The most staging-belt chunks the mirror held over the flight.
     pub(crate) peak_belt: usize,
     pub(crate) generated_at_takeoff: u64,
+    /// The far field over the flight: per level the clip chunks' wanted-to-inserted and
+    /// wanted-to-mirrored latencies in milliseconds, all and the ring's ([`past_switch`], at
+    /// the mirroring); the least resident clip chunks per level; the peak of the mirror's far
+    /// bytes live and of its far pending count; the clip chunks generated at takeoff.
+    pub(crate) clip_ms: [[Vec<f64>; 2]; 3],
+    pub(crate) ring_ms: [[Vec<f64>; 2]; 3],
+    pub(crate) far_least: [usize; 3],
+    pub(crate) far_peak_live: u64,
+    pub(crate) far_peak_pending: u64,
+    pub(crate) clip_at_takeoff: u64,
+    /// The mirror's far pending count at each flight frame.
+    pub(crate) far_pending: Vec<f64>,
+    /// Per flight frame: the far field's clip chunks the frame's view would draw that wait
+    /// for an upload (`debug::far_unmirrored_in_view`).
+    pub(crate) far_holes: Vec<f64>,
 }
 
 impl Autopilot {
@@ -125,8 +140,33 @@ impl Autopilot {
             peak_resident: 0,
             peak_persisted: 0,
             generated_at_takeoff: 0,
+            clip_ms: Default::default(),
+            ring_ms: Default::default(),
+            far_least: [usize::MAX; 3],
+            far_peak_live: 0,
+            far_peak_pending: 0,
+            clip_at_takeoff: 0,
+            far_pending: Vec::new(),
+            far_holes: Vec::new(),
         }
     }
+}
+
+/// Whether clip chunk `at`'s farthest corner lies past its level's switch distance from the
+/// centre of the eye's chunk `eye`: `s_1 = (r_full - 2) x 64` voxels, `s_k = (r_clip - 2) x 64
+/// x 2^(k-1)`. Such a chunk is drawn at its arrival (the ring), not only held under a finer one.
+pub(crate) fn past_switch(at: ClipCoord, eye: ChunkCoord, r_full: i32, r_clip: i32) -> bool {
+    let finer = if at.level == 1 { r_full } else { r_clip };
+    let edge = i64::from(CHUNK_EDGE);
+    let switch = ((i64::from(finer) - 2).max(0) * edge) << (at.level - 1);
+    let (lo, span) = (at.min_voxel(), at.span());
+    let far2: i64 = (0..3)
+        .map(|a| {
+            let p = i64::from(eye.0[a]) * edge + edge / 2;
+            (lo[a] - p).pow(2).max((lo[a] + span - p).pow(2))
+        })
+        .sum();
+    far2 > switch * switch
 }
 
 /// The chunk offsets the unready-near count checks: every offset within `r_full - 2` chunks,
@@ -219,5 +259,19 @@ mod tests {
             failure.take().as_deref(),
             Some("autopilot: settle timed out at tick 36000, pending 7")
         );
+    }
+
+    /// At `r_full` 16 and `r_clip` 22, `s_1` is 896 voxels and `s_2` 2560: from the eye's chunk
+    /// at the origin (centre 32), the level-1 chunk 6 along x (768 to 896) reaches 864 and is
+    /// not past `s_1`, the one at 7 reaches 992 and is; at level 2 (256-voxel chunks) the chunk
+    /// at 8 (2048 to 2304) is not past `s_2` and the one at 10 (2560 to 2816) is.
+    #[test]
+    fn a_clip_chunk_is_in_the_ring_past_its_levels_switch() {
+        let eye = ChunkCoord([0, 0, 0]);
+        let at = |level, x| ClipCoord::new(level, [x, 0, 0]);
+        assert!(!past_switch(at(1, 6), eye, 16, 22));
+        assert!(past_switch(at(1, 7), eye, 16, 22));
+        assert!(!past_switch(at(2, 8), eye, 16, 22));
+        assert!(past_switch(at(2, 10), eye, 16, 22));
     }
 }

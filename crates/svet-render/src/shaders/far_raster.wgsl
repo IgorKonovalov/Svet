@@ -1,0 +1,165 @@
+// The far field's raster pass (ADR-0095), after the prelude (frame/compose.rs, ABSENT): the clip levels' exposed faces as quads, drawn into
+// a depth target, the face's plane and the hit record the hit pass adopts where its near march
+// ends without a hit (far_field.wgsl's `far_raster_hit`). One draw per clip chunk drawn, its
+// index the instance; six vertices a quad, read from the quad pool by the vertex index.
+//
+// Bindings, group 0:
+//   0  uniform  raster   the projection of view 0 under the frame's jitter, the camera, the
+//                        level starts and ends (`frame/far_field.rs`'s `RasterUniform`)
+//   1  storage  quads    two words a quad: x, y, z (6 bits each, cells in the chunk), the face
+//                        (3 bits, axis times 2 plus 1 facing +), the width less 1 (6 bits); the
+//                        material (16 bits) and the height less 1 (6 bits)
+//   2  storage  chunks   a clip chunk's minimum voxel in xyz and its level in w
+//   3  storage  count    the fragments shaded, under COUNT_FRAGMENTS
+//   4  storage  chunk_table  the mirror's chunk table, the levels' entries from far.table_base
+//   5  uniform  far      the far uniform (common.wgsl's `FarField`): the level windows
+//
+// A quad spans `width` cells along the axis after its face's axis and `height` along the one
+// after that, cyclically. Its triangles wind counter-clockwise seen from the side its face
+// looks to (a `-` face's corners in the other order), and the pipeline culls back faces: a ray
+// that leaves the near walk through a gap between the two levels' surfaces meets the next
+// front face, never a face from inside the rock. The ring rule: a fragment of level `k` nearer
+// than `switch_t[k - 1]` is discarded where the finer level's clip chunk under it is mirrored
+// (its table entry present or uniform air), and drawn in its place where it is absent; one at
+// `end_t[k - 1]` or past it (the next level's start, or the far limit) is discarded. Each level's start is
+// its start less an overlap in its cells (`frame/far_field.rs`), so its surface reaches in
+// front of the finer level's end (level 1's: the near walk's) wherever a cell of it stands in
+// front of the finer surface there; the depth test keeps the nearer of the two.
+
+struct Raster {
+    // Rows of the clip transform over `p - origin` and 1: x, y, w; the depth is `RASTER_NEAR / w`.
+    row_x: vec4<f32>,
+    row_y: vec4<f32>,
+    row_w: vec4<f32>,
+    origin: vec4<f32>,
+    // Where the raster draws levels 1, 2 and 3 from (voxels from the camera; each from its
+    // start less the overlap), and the far limit.
+    switch_t: vec4<f32>,
+    // Where it draws them to: the next level's start, the last level's the far limit.
+    end_t: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> raster: Raster;
+
+@group(0) @binding(1) var<storage, read> quads: array<vec2<u32>>;
+
+@group(0) @binding(2) var<storage, read> chunks: array<vec4<i32>>;
+
+@group(0) @binding(3) var<storage, read_write> count: array<atomic<u32>>;
+
+@group(0) @binding(4) var<storage, read> chunk_table: array<u32>;
+
+// common.wgsl's `FarField`, as `frame/far_field.rs`'s `FarUniform` writes it.
+struct FarField {
+    levels: u32,
+    window: i32,
+    table_base: u32,
+    min1: vec4<i32>,
+    min2: vec4<i32>,
+    min3: vec4<i32>,
+    switch_t: vec4<f32>,
+};
+
+@group(0) @binding(5) var<uniform> far: FarField;
+
+override COUNT_FRAGMENTS: bool = false;
+
+// The depth of the near plane, one voxel.
+const RASTER_NEAR: f32 = 1.0;
+const FOUND_BIT: u32 = 0x80000000u;
+
+struct VOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) @interpolate(flat) plane: f32,
+    @location(2) @interpolate(flat) rec: u32,
+};
+
+struct FOut {
+    @location(0) plane: vec4<f32>,
+    @location(1) rec: vec4<u32>,
+};
+
+@vertex
+fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ci: u32) -> VOut {
+    let q = quads[vi / 6u];
+    let face = (q.x >> 18u) & 7u;
+    // Counter-clockwise about +axis: seen from outside, a `+` face winds counter-clockwise;
+    // a `-` face takes the same corners in the mirrored order.
+    let corners = array<vec2<u32>, 6>(
+        vec2<u32>(0u, 0u), vec2<u32>(1u, 0u), vec2<u32>(1u, 1u),
+        vec2<u32>(0u, 0u), vec2<u32>(1u, 1u), vec2<u32>(0u, 1u),
+    );
+    let i = vi % 6u;
+    let corner = select(corners[i].yx, corners[i], (face & 1u) == 1u);
+    let ch = chunks[ci];
+    let k = u32(ch.w);
+    let axis = face / 2u;
+    let u = (axis + 1u) % 3u;
+    let v = (axis + 2u) % 3u;
+    let w = ((q.x >> 21u) & 63u) + 1u;
+    let h = ((q.y >> 16u) & 63u) + 1u;
+    // Per-axis offsets by whole-vector selects: no store through a run-time component index.
+    let lane = vec3<u32>(0u, 1u, 2u);
+    let c = vec3<u32>(q.x & 63u, (q.x >> 6u) & 63u, (q.x >> 12u) & 63u)
+        + select(vec3<u32>(0u), vec3<u32>(face & 1u), lane == vec3<u32>(axis))
+        + select(vec3<u32>(0u), vec3<u32>(corner.x * w), lane == vec3<u32>(u))
+        + select(vec3<u32>(0u), vec3<u32>(corner.y * h), lane == vec3<u32>(v));
+    let p = vec3<f32>(ch.xyz + vec3<i32>(c << vec3<u32>(k)));
+    let rel = vec4<f32>(p - raster.origin.xyz, 1.0);
+    var out: VOut;
+    out.pos = vec4<f32>(dot(raster.row_x, rel), dot(raster.row_y, rel), RASTER_NEAR, dot(raster.row_w, rel));
+    out.world = p;
+    out.plane = p[axis];
+    out.rec = FOUND_BIT | (q.y & 0xFFFFu) | (face << 16u) | (k << 19u);
+    return out;
+}
+
+// Level `k`'s window minimum in its own clip chunks.
+fn level_min(k: u32) -> vec3<i32> {
+    switch k {
+        case 1u: { return far.min1.xyz; }
+        case 2u: { return far.min2.xyz; }
+        default: { return far.min3.xyz; }
+    }
+}
+
+// Whether level `k`'s clip chunk holding voxel point `p` has its table entry written (present
+// or uniform air); false outside level `k`'s window.
+fn clip_mirrored(k: u32, p: vec3<f32>) -> bool {
+    let chunk = vec3<i32>(floor(p / f32(64u << k)));
+    let rel = chunk - level_min(k);
+    let w = far.window;
+    if (any(rel < vec3<i32>(0)) || any(rel >= vec3<i32>(w))) {
+        return false;
+    }
+    let wr = ((chunk % w) + w) % w;
+    let i = far.table_base + (k - 1u) * u32(w * w * w) + u32(wr.x + w * (wr.y + w * wr.z));
+    return chunk_table[i] != ABSENT;
+}
+
+@fragment
+fn fs(in: VOut) -> FOut {
+    let k = (in.rec >> 19u) & 3u;
+    let dist = length(in.world - raster.origin.xyz);
+    if (dist >= raster.end_t[k - 1u]) {
+        discard;
+    }
+    if (dist < raster.switch_t[k - 1u]) {
+        // Inside the start, the finer level's clip chunk under the face (half a cell into the
+        // solid side, off the chunk's boundary) covers it unless it has not arrived.
+        let face = (in.rec >> 16u) & 7u;
+        let n = select(-1.0, 1.0, (face & 1u) == 1u);
+        let inward = select(vec3<f32>(0.0), vec3<f32>(-n * f32(1u << (k - 1u))), vec3<u32>(0u, 1u, 2u) == vec3<u32>(face / 2u));
+        if (k == 1u || clip_mirrored(k - 1u, in.world + inward)) {
+            discard;
+        }
+    }
+    if (COUNT_FRAGMENTS) {
+        atomicAdd(&count[0], 1u);
+    }
+    var out: FOut;
+    out.plane = vec4<f32>(in.plane, 0.0, 0.0, 0.0);
+    out.rec = vec4<u32>(in.rec, 0u, 0u, 0u);
+    return out;
+}

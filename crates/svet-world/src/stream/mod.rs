@@ -196,6 +196,9 @@ pub struct StreamEvents {
     /// For each clip chunk in `clip_loaded`, the `update` calls between the one that first
     /// wanted it and its insertion; its level is the coordinate's.
     pub clip_latency_ticks: Vec<u32>,
+    /// The hook's results ([`ChunkPrep::prepare_clip`]) for clip chunks in `clip_loaded`, in
+    /// the same order; one the overlay rewrote before insertion has none.
+    pub clip_prepared: Vec<(ClipCoord, Prepared)>,
     /// Clip chunks removed from the world.
     pub clip_evicted: Vec<ClipCoord>,
     /// Resident clip chunks the edit overlay rewrote, ascending; a clip chunk in `clip_loaded`
@@ -215,6 +218,7 @@ impl StreamEvents {
         self.clip_loaded.append(&mut other.clip_loaded);
         self.clip_latency_ticks
             .append(&mut other.clip_latency_ticks);
+        self.clip_prepared.append(&mut other.clip_prepared);
         self.clip_evicted.append(&mut other.clip_evicted);
         self.clip_patched.append(&mut other.clip_patched);
     }
@@ -353,7 +357,7 @@ struct Absorbed {
     outside: Vec<ChunkCoord>,
     requeue: Vec<ChunkCoord>,
     /// Finished coarse calls, in arrival order; `None` an `Unsupported` answer.
-    clips: Vec<(ClipCoord, Option<ClipChunk>)>,
+    clips: Vec<(ClipCoord, Option<ClipChunk>, Option<Prepared>)>,
     /// Finished overlay builds, in arrival order.
     overlays: Vec<(ChunkCoord, u64, Arc<ChunkMips>)>,
     /// Generated chunks of the LOD-only loads inserted, for the keep.
@@ -847,7 +851,11 @@ impl Streamer {
                         ev.errors.push(StreamError::Spill { coord, kind });
                     }
                 }
-                Done::Clip { at, chunk } => clips.push((at, chunk)),
+                Done::Clip {
+                    at,
+                    chunk,
+                    prepared,
+                } => clips.push((at, chunk, prepared)),
                 Done::Overlay { coord, seq, mips } => overlays.push((coord, seq, mips)),
                 Done::Panicked(e) => std::panic::resume_unwind(e),
             }
@@ -870,7 +878,7 @@ impl Streamer {
     fn commit_clips(
         &mut self,
         world: &World,
-        clips: Vec<(ClipCoord, Option<ClipChunk>)>,
+        clips: Vec<(ClipCoord, Option<ClipChunk>, Option<Prepared>)>,
         ev: &mut StreamEvents,
     ) -> HashSet<ClipCoord> {
         let oracle = oracle(&self.plan);
@@ -887,7 +895,7 @@ impl Streamer {
                 ev.clip_evicted.push(at);
             }
         }
-        for (at, chunk) in clips {
+        for (at, chunk, prepared) in clips {
             let Some(mut chunk) = chunk else {
                 let mut q = lock(&self.shared.queue);
                 q.clip.clear();
@@ -905,7 +913,12 @@ impl Streamer {
             };
             self.generated_clip += 1;
             if let Some(ticks) = plan.arrived(at, self.plan.tick) {
-                overlay_into(&self.overlay, at, &mut chunk);
+                // A result is of the chunk as generated: one the overlay rewrote has none.
+                if !overlay_into(&self.overlay, at, &mut chunk)
+                    && let Some(p) = prepared
+                {
+                    ev.clip_prepared.push((at, p));
+                }
                 world.insert_clip(at, Arc::new(chunk));
                 inserted.insert(at);
                 ev.clip_loaded.push(at);
@@ -1142,9 +1155,13 @@ pub fn chunks_entering(r: i32, d: [i32; 3]) -> u64 {
 }
 
 /// Writes every overlay entry under clip chunk `at` over its cells, in chunk order.
-fn overlay_into(overlay: &HashMap<ChunkCoord, Overlaid>, at: ClipCoord, chunk: &mut ClipChunk) {
+fn overlay_into(
+    overlay: &HashMap<ChunkCoord, Overlaid>,
+    at: ClipCoord,
+    chunk: &mut ClipChunk,
+) -> bool {
     if overlay.is_empty() {
-        return;
+        return false;
     }
     let mut under: Vec<ChunkCoord> = overlay
         .keys()
@@ -1152,9 +1169,10 @@ fn overlay_into(overlay: &HashMap<ChunkCoord, Overlaid>, at: ClipCoord, chunk: &
         .filter(|&c| ClipCoord::of_chunk(at.level, c) == at)
         .collect();
     under.sort_unstable();
-    for c in under {
+    for &c in &under {
         chunk.patch(at, c, &overlay[&c].mips);
     }
+    !under.is_empty()
 }
 
 /// Whether the residency checks its incremental updates against a rebuild (test support).

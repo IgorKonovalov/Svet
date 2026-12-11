@@ -696,3 +696,348 @@ fn a_column_lowest_top_changes_only_with_a_named_chunk() {
     assert!(layers.len() >= 3, "full chunks over chunk z {layers:?}");
     assert!(lod > 0, "LOD-only chunks were held");
 }
+
+/// Every level-1 table entry of `gpu`'s window around its focus against `world`: a clip chunk
+/// the world holds reads as it is (uniform air `EMPTY_BIT`, uniform solid `CLIP_UNIFORM_BIT`
+/// with its material, `Cells` a record whose full bricks decode to the chunk's bricks, each
+/// record named once), one it does not hold `ABSENT`. Returns the entries by kind.
+fn assert_level_table(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    gpu: &GpuWorld,
+    world: &World,
+    min: [i32; 3],
+    w: i32,
+) -> [u32; 4] {
+    use svet_render::internals::{
+        CLIP_UNIFORM_BIT, EMPTY_BIT, ENTRY_WORD, RECORD_MASK, RECORD_WORDS,
+    };
+    let rb = Readback::new(device, queue, gpu);
+    let base = svet_render::debug::clip_table_base(gpu) as usize;
+    let mut kinds = [0u32; 4];
+    let mut records = HashSet::new();
+    for z in min[2]..min[2] + w {
+        for y in min[1]..min[1] + w {
+            for x in min[0]..min[0] + w {
+                let at = lod::ClipCoord::new(1, [x, y, z]);
+                let wr = [x, y, z].map(|c| c.rem_euclid(w));
+                let e = rb.table[base + (wr[0] + w * (wr[1] + w * wr[2])) as usize];
+                match world.clip(at).as_deref() {
+                    None => {
+                        assert_eq!(e, ABSENT, "{at:?}");
+                        kinds[0] += 1;
+                    }
+                    Some(lod::ClipChunk::Uniform(m)) if *m == AIR => {
+                        assert_eq!(e, EMPTY_BIT, "{at:?}");
+                        kinds[1] += 1;
+                    }
+                    Some(lod::ClipChunk::Uniform(m)) => {
+                        assert_eq!(e, CLIP_UNIFORM_BIT | u32::from(*m), "{at:?}");
+                        kinds[2] += 1;
+                    }
+                    Some(lod::ClipChunk::Cells(ch)) => {
+                        assert_eq!(e & CLIP_UNIFORM_BIT, 0, "{at:?}");
+                        let rec = e & RECORD_MASK;
+                        assert!(records.insert(rec), "{at:?}: record {rec} twice");
+                        let r = rec as usize * RECORD_WORDS + ENTRY_WORD;
+                        let mut full = 0;
+                        for i in 0..svet_world::layout::CHUNK_BRICKS {
+                            let b = rb.records[r + i];
+                            if b & FULL_BIT != 0 {
+                                rb.assert_full(b, ch.brick(i), world.materials(), "clip brick");
+                                full += 1;
+                            }
+                        }
+                        assert!(full > 0 || e & EMPTY_BIT != 0, "{at:?}: no full brick");
+                        kinds[3] += 1;
+                    }
+                }
+            }
+        }
+    }
+    kinds
+}
+
+/// Plan 0033 Phase 4 bar 2 (brief 4a): the plane with a box beside each focus, level 1
+/// generated over a strip 60 level-1 chunks long: with the focus at the origin and then 20 level-1 chunks (2560 voxels)
+/// in +x, every level-1 table entry of the window reads back as `World::clip` holds that clip
+/// chunk, and the window moved: the entries that left were freed (the records held after the
+/// move are the window's `Cells` chunks alone) and the ones that entered were written.
+#[test]
+fn the_level_tables_follow_the_focus() {
+    use svet_world::lod::{MipRule, PlaneBoxSource};
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let table = mixed_table();
+    let source = PlaneBoxSource::new(1)
+        .with_box([100, -30, 0], [300, 60, 77], 1)
+        .with_box([2660, -30, 0], [2860, 60, 77], 1);
+    let world = World::generate(ChunkExtent::new([-1, -1, -1], [1, 1, 1]), &source, &table);
+    world.generate_clip(
+        1,
+        ChunkExtent::new([-10, -6, -2], [50, 6, 2]),
+        MipRule::Half,
+        &source,
+        4,
+    );
+    let r = 4;
+    let w = 2 * r + 1;
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        GpuWorldConfig {
+            clip_window: r,
+            clip_records: 256,
+            clip_quads: 1 << 18,
+            ..small(MirrorWindow::Fixed(world.extent()))
+        },
+    );
+    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+    let mut readings = Vec::new();
+    for x in [0, 20 * 128] {
+        gpu.set_focus(VoxelCoord([x, 0, 20]));
+        gpu.sync_now(&world, &device, &queue).expect("fits");
+        let s = svet_render::debug::far_stats(&gpu).expect("the far field is set");
+        assert_eq!(s.pending, 0);
+        let min = [x / 128 - r, -r, -r];
+        let kinds = assert_level_table(&device, &queue, &gpu, &world, min, w);
+        assert_eq!(kinds.iter().sum::<u32>(), (w * w * w) as u32);
+        assert_eq!(
+            [s.air[0], s.solid[0], s.cells[0]],
+            [kinds[1], kinds[2], kinds[3]]
+        );
+        assert!(kinds[3] > 0 && kinds[2] > 0 && kinds[1] > 0, "{kinds:?}");
+        println!("focus x {x}: entries absent, air, solid, cells {kinds:?}; {s:?}");
+        readings.push(s);
+    }
+    assert_eq!(readings[1].moves, [1, 0, 0]);
+    assert!(readings[1].quads[0] > 0);
+}
+
+/// Plan 0033 Phase 9's stutter, its remaining cause: a window's move marks a slab of uniform
+/// solid clip chunks to be meshed again against their neighbours, which one sync did whole on
+/// the render thread. The far field's uploads and new meshes stop once the sync's time budget
+/// is spent: with a clock that spends the budget at every write, each sync uploads at most one
+/// clip chunk and meshes at most one again, and once nothing is pending the level holds the
+/// table entries and quads of a mirror with no time budget, before and after the move.
+#[test]
+fn the_far_fields_meshing_stops_at_the_syncs_time_budget() {
+    use svet_world::lod::{MipRule, PlaneBoxSource};
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let table = mixed_table();
+    let source = PlaneBoxSource::new(1)
+        .with_box([100, -30, 0], [300, 60, 77], 1)
+        .with_box([2660, -30, 0], [2860, 60, 77], 1);
+    let world = World::generate(ChunkExtent::new([-1, -1, -1], [1, 1, 1]), &source, &table);
+    world.generate_clip(
+        1,
+        ChunkExtent::new([-10, -6, -2], [50, 6, 2]),
+        MipRule::Half,
+        &source,
+        4,
+    );
+    let r = 4;
+    let w = 2 * r + 1;
+    let step = std::time::Duration::from_millis(1);
+    let cfg = |time| GpuWorldConfig {
+        clip_window: r,
+        clip_records: 256,
+        clip_quads: 1 << 18,
+        sync_budget_time: time,
+        ..small(MirrorWindow::Fixed(world.extent()))
+    };
+    let mut whole = GpuWorld::with_config(&device, &queue, cfg(None));
+    let mut split = GpuWorld::with_config(&device, &queue, cfg(Some(step)));
+    split.set_sync_clock(stepping_clock(step, SyncPoint::Uploaded));
+    for gpu in [&mut whole, &mut split] {
+        gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+    }
+    for x in [0, 20 * 128] {
+        let focus = VoxelCoord([x, 0, 20]);
+        whole.set_focus(focus);
+        whole.sync_now(&world, &device, &queue).expect("fits");
+        let want = svet_render::debug::far_stats(&whole).expect("the far field is set");
+        assert_eq!(want.pending, 0);
+        split.set_focus(focus);
+        let mut last = svet_render::debug::far_stats(&split).expect("the far field is set");
+        let (mut syncs, mut remeshed) = (0, 0);
+        loop {
+            split.sync_now(&world, &device, &queue).expect("fits");
+            syncs += 1;
+            let s = svet_render::debug::far_stats(&split).expect("the far field is set");
+            assert!(
+                s.uploaded - last.uploaded <= 1 && s.remeshed - last.remeshed <= 1,
+                "focus x {x}, sync {syncs}: {} uploaded and {} meshed again in one sync",
+                s.uploaded - last.uploaded,
+                s.remeshed - last.remeshed
+            );
+            remeshed += s.remeshed - last.remeshed;
+            last = s;
+            if last.pending == 0 {
+                break;
+            }
+            assert!(syncs < 20_000, "focus x {x}: still pending {last:?}");
+        }
+        println!("focus x {x}: {syncs} syncs, {remeshed} meshed again; {last:?}");
+        assert!(remeshed > 0, "focus x {x}: no uniform chunk meshed again");
+        let min = [x / 128 - r, -r, -r];
+        let kinds = assert_level_table(&device, &queue, &split, &world, min, w);
+        assert_eq!(kinds.iter().sum::<u32>(), (w * w * w) as u32);
+        assert_eq!(
+            (last.air, last.solid, last.cells, last.quads, last.moves),
+            (want.air, want.solid, want.cells, want.quads, want.moves)
+        );
+        assert_eq!(last.pool_quads[0], want.pool_quads[0]);
+    }
+}
+
+/// Plan 0033 Phase 9's stutter, its scroll frames: a window's move dirties a row of column
+/// tiles at once, each merged from its clip chunks' sheets and written with its sun term, which
+/// one sync did whole. The tiles' writes stop once the far field's part of the sync has spent
+/// the time budget: with a clock that spends it at every write, each sync writes at most one
+/// tile, and once nothing is pending the level's tiles read back as a mirror's with no time
+/// budget, before and after the move.
+#[test]
+fn the_far_fields_column_tiles_stop_at_the_syncs_time_budget() {
+    use svet_world::lod::{MipRule, PlaneBoxSource};
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let table = mixed_table();
+    let source = PlaneBoxSource::new(1)
+        .with_box([100, -30, 0], [300, 60, 77], 1)
+        .with_box([2660, -30, 0], [2860, 60, 77], 1);
+    let world = World::generate(ChunkExtent::new([-1, -1, -1], [1, 1, 1]), &source, &table);
+    world.generate_clip(
+        1,
+        ChunkExtent::new([-10, -6, -2], [50, 6, 2]),
+        MipRule::Half,
+        &source,
+        4,
+    );
+    let r = 4;
+    let step = std::time::Duration::from_millis(1);
+    let cfg = |time| GpuWorldConfig {
+        clip_window: r,
+        clip_records: 256,
+        clip_quads: 1 << 18,
+        sync_budget_time: time,
+        ..small(MirrorWindow::Fixed(world.extent()))
+    };
+    let mut whole = GpuWorld::with_config(&device, &queue, cfg(None));
+    let mut split = GpuWorld::with_config(&device, &queue, cfg(Some(step)));
+    split.set_sync_clock(stepping_clock(step, SyncPoint::Uploaded));
+    for gpu in [&mut whole, &mut split] {
+        gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+    }
+    for x in [0, 20 * 128] {
+        let focus = VoxelCoord([x, 0, 20]);
+        whole.set_focus(focus);
+        whole.sync_now(&world, &device, &queue).expect("fits");
+        let want = svet_render::debug::far_stats(&whole).expect("the far field is set");
+        assert_eq!(want.pending, 0);
+        split.set_focus(focus);
+        let mut last = svet_render::debug::far_stats(&split).expect("the far field is set");
+        let (mut syncs, mut written) = (0, 0);
+        loop {
+            split.sync_now(&world, &device, &queue).expect("fits");
+            syncs += 1;
+            let s = svet_render::debug::far_stats(&split).expect("the far field is set");
+            let n = s.columns_written - last.columns_written;
+            assert!(
+                n <= 1,
+                "focus x {x}, sync {syncs}: {n} column tiles written in one sync"
+            );
+            written += n;
+            last = s;
+            if last.pending == 0 {
+                break;
+            }
+            assert!(syncs < 20_000, "focus x {x}: still pending {last:?}");
+        }
+        println!("focus x {x}: {syncs} syncs, {written} column tiles written; {last:?}");
+        assert!(written > 0, "focus x {x}: no column tile written");
+        let tiles = svet_render::debug::far_column_texels(&split, 1);
+        assert!(
+            tiles.iter().any(|&t| t != COLUMN_NONE),
+            "focus x {x}: no top"
+        );
+        assert_eq!(
+            tiles,
+            svet_render::debug::far_column_texels(&whole, 1),
+            "focus x {x}: the column tiles"
+        );
+        assert_eq!(
+            (last.air, last.solid, last.cells, last.quads),
+            (want.air, want.solid, want.cells, want.quads)
+        );
+    }
+}
+
+/// Plan 0033 Phase 9's stutter: clip chunks the stream generates before the far field is set
+/// (the start-up's near residency) keep their stream workers' meshes. The streamer generates
+/// level 1 around the origin with `ChunkWork` as its hook, the mirror takes the events with no
+/// far state, then `set_far` places the level: every `Cells` clip chunk it uploads is meshed on
+/// a worker, none on the render thread.
+#[test]
+fn clip_chunks_streamed_before_the_far_field_keep_their_worker_meshes() {
+    use svet_world::lod::{ClipResidency, MipRule, PlaneBoxSource};
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let table = mixed_table();
+    let (_, mut res) = World::new(&table).into_writer();
+    let world = Arc::clone(res.world());
+    let source = PlaneBoxSource::new(1)
+        .with_box([100, -30, 0], [300, 60, 77], 2)
+        .with_box([-500, 200, -40], [-260, 420, 90], 1);
+    let r_clip = 3;
+    let mut s = Streamer::new(
+        Arc::new(source),
+        StreamConfig {
+            residency: Residency {
+                r_full: 1,
+                r_lod: 1,
+                hysteresis: 1,
+                clip: Some(ClipResidency {
+                    levels: 1,
+                    r_clip,
+                    hysteresis: 1,
+                    rule: MipRule::Half,
+                }),
+            },
+            workers: 4,
+            persist: PersistConfig::default(),
+        },
+    );
+    s.set_prep(Some(Arc::new(svet_render::bake::ChunkWork::new(&table))));
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        GpuWorldConfig {
+            clip_window: r_clip + 1,
+            clip_records: 256,
+            clip_quads: 1 << 18,
+            ..small(MirrorWindow::Follow { side: 5 })
+        },
+    );
+    let focus = VoxelCoord([0, 0, 20]);
+    s.update(&[focus]);
+    let ev = s.wait_idle(&mut res);
+    assert!(
+        !ev.clip_prepared.is_empty(),
+        "the workers meshed no clip chunk"
+    );
+    gpu.apply_events(&ev);
+    gpu.set_focus(focus);
+    gpu.sync_now(&world, &device, &queue).expect("fits");
+    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+    gpu.sync_now(&world, &device, &queue).expect("fits");
+    let st = svet_render::debug::far_stats(&gpu).expect("the far field is set");
+    assert_eq!(st.pending, 0);
+    assert!(st.cells[0] > 0, "{st:?}");
+    assert_eq!(st.worker_meshes, u64::from(st.cells[0]), "{st:?}");
+}

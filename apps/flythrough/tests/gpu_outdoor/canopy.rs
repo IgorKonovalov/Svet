@@ -45,6 +45,10 @@ mod canopy {
                     no_fade: false,
                     pool: false,
                     seed_stale_f: false,
+                    far_normal_up: false,
+                    far_lit: false,
+                    far_material: false,
+                    far_window_up: false,
                 },
             },
             Arm {
@@ -62,6 +66,10 @@ mod canopy {
                     no_fade: false,
                     pool: false,
                     seed_stale_f: false,
+                    far_normal_up: false,
+                    far_lit: false,
+                    far_material: false,
+                    far_window_up: false,
                 },
             },
             Arm {
@@ -79,6 +87,10 @@ mod canopy {
                     no_fade: false,
                     pool: false,
                     seed_stale_f: false,
+                    far_normal_up: false,
+                    far_lit: false,
+                    far_material: false,
+                    far_window_up: false,
                 },
             },
             Arm {
@@ -96,6 +108,10 @@ mod canopy {
                     no_fade: false,
                     pool: false,
                     seed_stale_f: false,
+                    far_normal_up: false,
+                    far_lit: false,
+                    far_material: false,
+                    far_window_up: false,
                 },
             },
         ];

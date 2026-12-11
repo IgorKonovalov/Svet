@@ -41,9 +41,9 @@ fly-through's exit `frames:` line (`flythrough --headless --source outdoor|cave 
 
 | Floor line | ms | RTX 3080 Laptop (dev reference) | RADV RENOIR (below the floor's class; Portable where said) |
 |---|---|---|---|
-| Streaming, upload, light extraction (CPU and copies) | 1.0 | p50 met 0.038 ms, p99 missed 22.5-32.9 ms (d20bf31); `update + poll + sync` p99 at most 16.6 ms on the tester's cave bench: met 12.0 ms (0ba10948); unmoved by Plan 0129, within the spread (fbb33f12, loaded) | not read against the line; the cave bench 13.9 ms at Portable (c3f71262) |
-| Primary rays (DDA, full detail + LOD) | 3.0 | met, inside a 6.7 ms forest frame (f8cbcb2d) | missed 10.7-21.9 ms outdoors (f8cbcb2d) |
-| Lighting (direct, the list lights' shadow rays, the baked read) | 4.0 | met 3.0-3.4 ms, the forest at 15:00 (b46cb3eb, loaded) | missed 17.4 ms forest, 5.1 under the disc penumbra (91003891); hills met 1.6-2.1 ms (2026-11-23, the readings file) |
+| Streaming, upload, light extraction (CPU and copies) | 1.0 | p50 met 0.038 ms, p99 missed 22.5-32.9 ms (d20bf31); `update + poll + sync` p99 at most 16.6 ms on the tester's cave bench: met 12.0 ms (0ba10948); unmoved by Plan 0129, within the spread (fbb33f12, loaded); with the far field in flight p50 16.4 ms against 5.1 off (Plan 0033, e32d9012), 19.2-21.4 against 7.3-11.1 at the close (91ac0ba9, loaded), `far mesh beside` the largest part | not read against the line; the cave bench 13.9 ms at Portable (c3f71262); with the far field in flight p50 16.4 ms against 8.8 off (e32d9012) |
+| Primary rays (DDA, full detail + LOD) | 3.0 | met, inside a 6.7 ms forest frame (f8cbcb2d); with the far field (Plan 0033, the far raster in the hit pass) **missed** at the horizon view, 3.22-3.34 ms, 1.16-1.37x its control (e32d9012, loaded) | missed 10.7-21.9 ms outdoors (f8cbcb2d); the far field's horizon view 16.2 ms, 1.31x its control (e32d9012) |
+| Lighting (direct, the list lights' shadow rays, the baked read) | 4.0 | met 3.0-3.4 ms, the forest at 15:00 (b46cb3eb, loaded); the far field's horizon view 0.99-1.04 ms (e32d9012, loaded) | missed 17.4 ms forest, 5.1 under the disc penumbra (91003891); hills met 1.6-2.1 ms (2026-11-23, the readings file); the far field's horizon view at Portable 4.8 ms (e32d9012) |
 | Denoise (temporal + spatial) | 2.0 | missed 3.1-3.3 ms at the full lighting tier (03b00ab); the default half tier: the readings file | not read against the line |
 | The live bake's slice: 1.0 once nothing in view waits, the profile's drain value while it does (Floor 1.5, Portable 6.0) | 1.0 | met p50 0.76-0.80 ms, p99 1.2-1.3 while in view waits (cde2e966) | met p50 0.30-0.32, p99 0.53-0.59 (cde2e966) |
 | Upscale (FSR 2), tone map, post | 3.0 | met 1.32-1.34 ms FSR 2 at 1080p (9390b033, loaded); with the bloom's floor form (3 levels) 1.96-2.70 ms, one hills run at 5 levels 3.06 (b3ac4cba, loaded) | missed 9.4-9.5 ms (9390b033, loaded) |
@@ -65,6 +65,11 @@ Open misses:
 - Streaming p99 and `alloc` p99 (RTX): the sync's per-brick path; `docs/nfr/02-frame-budget.md`,
   "The sync's stages" and "The mirror's slot image"; the backlog's `alloc` entry and "Plan 0111's
   leftovers".
+- Primary rays with the far field (RTX): the far raster's 1.2 ms of vertex work on sub-pixel
+  quads; the backlog's "The hit pass with no far field reads over its 3.0 ms line" (Plan 0033's
+  close). The streaming line with the far field on: its uniform chunks meshed on the render
+  thread; the backlog's "The far field's meshing off the render thread". The frame per profile
+  with the far field: [the readings file](nfr/02-frame-budget.md#the-frame-per-profile-with-the-far-field-plan-0033).
 - Primary rays and lighting (RENOIR, outdoors): below the floor's class; Portable is its profile,
   the forest's light pass has no lever left in the shipped settings (Plan 0096's "What this plan
   does NOT do"); the perf plan's.
@@ -100,8 +105,8 @@ per profile".
 
 | | Budget | Standing |
 |---|---|---|
-| World in VRAM at the full-detail radius (about 100 m) plus LOD to about 1 km: live bytes against the reserved budget | 3 GB | met: 0.30 GB live on the hills, 0.47 GB in the cave at full residency, `r_full` 16 (a68f2659, 356b32a1) |
-| World in RAM (resident chunks, edit persistence for paged-out chunks) | 4 GB | met: resident chunks 0.44 GB, process peak 0.97-1.01 GB (8440aa9); 1.24-1.33 GB with the castle (1474e59); the outdoor hills with the keep (ADR-0111) 454 MiB kept, peak 2.57 GB against 1.70 without (3660be52, loaded) |
+| World in VRAM at the full-detail radius (about 100 m) plus LOD to about 1 km: live bytes against the reserved budget | 3 GB | met: 0.30 GB live on the hills, 0.47 GB in the cave at full residency, `r_full` 16 (a68f2659, 356b32a1); the far field (Plan 0033, its own bar 0.5 GB) met: far live peak 258.3 MB RTX at three levels, 224.5 MB RENOIR at two; the whole mirror 424.9 and 215.4 MB against 308.1 and 134.1 off (e32d9012, loaded) |
+| World in RAM (resident chunks, edit persistence for paged-out chunks) | 4 GB | met: resident chunks 0.44 GB, process peak 0.97-1.01 GB (8440aa9); 1.24-1.33 GB with the castle (1474e59); the outdoor hills with the keep (ADR-0111) 454 MiB kept, peak 2.57 GB against 1.70 without (3660be52, loaded); the far field on, resident peak 329.9 MB against 297.6 off (RTX), 125.3 against 124.3 (RENOIR) (e32d9012, loaded) |
 | Everything else in VRAM (frame targets, history, entities, upscaler) | 1.5 GB | met: 531 MB of frame targets at 1920 x 1080 (a68f2659); the baked store 11.0-13.6 MB (b46cb3eb); the column map 10.7 MB (arithmetic) |
 
 Read by the fly-through's `frame targets`, `mirror` and `store` lines, `world_budget --chunks
@@ -178,6 +183,16 @@ No open miss.
   unread.
 - Generation throughput: a reading, 1.25e8 voxels per second per thread in the cave (8440aa9;
   `world_budget --chunks 20,20,8`).
+- **The far field's rings** (Plan 0033): a clip chunk mirrored within one level step of being
+  wanted (1.28, 2.56 and 5.12 s at the p95 by level). **Met on the RTX**, p95 0.91, 1.75 and
+  2.77 s (e32d9012, loaded). **Missed on the RENOIR at Portable** (below the floor's class):
+  level 1 p95 4.4 to 5.0 s, level 2 1.7 s at the close (91ac0ba9 code, loaded; 23.4 and 26.0 s
+  before its fix pass). The pending clip chunks in view, inside their level's drawn range: p50
+  0, bursts to 204 and 3186 in 4 to 8 % of the flight's frames. Each such chunk shows the
+  coarser level where that one is mirrored; the frames with sky instead are unread. The cost
+  left is the uniform chunks' meshing on the render thread (the backlog's "The far field's
+  meshing off the render thread"). Clip generation 6.68e7 cells/s per worker (RTX run), 5.85e7
+  (RENOIR run) (e32d9012).
 - An edited chunk that is evicted and reloaded reproduces the edit: **asserted** by
   `crates/svet-world/tests/persist.rs` and the autopilot's `return: ... hash match`.
 - The tester's outdoor bench: `update + poll + sync` p99 23.1 ms RTX, 17.5 RENOIR against §2's
@@ -229,6 +244,10 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   [the readings file](nfr/07-startup-and-build.md#time-to-the-first-frame-and-the-in-view-wait-after-it-by-the-pre-rolls-default-plan-0108-phase-4-2026-11-27).
   Since Plan 0124 Phase 7 (near 1, the reach streamed first): the grown forest's fast starts
   1.8 to 2.0 s to the first frame on the RTX, loaded (f5655dd8; [the readings file](nfr/07-startup-and-build.md#the-near-set-at-chebyshev-1-and-the-reach-streamed-first-plan-0124-the-defaults-since-its-phase-7)).
+  The far field (Plan 0033) holds no stage: the first frame with it on is at most 1.25 times
+  off. **Met**, medians on / off 0.68 RTX Floor and 1.06 RENOIR Portable (91ac0ba9 code, loaded,
+  indicative). It fills behind the first frame, coarsest level first: every level's ball
+  mirrored 46 s after it on the RTX and 95 s on the RENOIR (a59ee59c code, loaded).
 - **The grown items' build** (Plan 0122): every `--woods sizes` variant in 3.38 s on 4 threads,
   over the 3 s first-frame line on its own: **a loaded miss** under `sizes` and `biomes`; the
   default `first` builds in 72 ms ([the readings file](nfr/07-startup-and-build.md#the-grown-items-build-at-load-plan-0122)).

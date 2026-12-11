@@ -16,7 +16,7 @@ mod audio;
 mod autopilot;
 pub mod beacons;
 mod brick_halo;
-pub mod castle;
+pub use castle;
 pub mod cave;
 mod census;
 pub mod cli;

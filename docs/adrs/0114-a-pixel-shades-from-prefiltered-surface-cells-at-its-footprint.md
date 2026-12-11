@@ -1,0 +1,109 @@
+# ADR-0114: A pixel shades from prefiltered surface cells at its footprint; its sample decides only the hit
+
+> **Status:** proposed
+> **Date:** 2026-12-11
+> **Related plan(s):** [Plan 0137](../plans/0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md)
+
+## Context
+
+ADR-0112 gave the far field one rule: prefilter what you store, then read it at the pixel's
+footprint. The owner asked for the same rule across the engine (2026-12-09: "the right
+direction, both for performance and visuals ... maybe some parts of engine can be simplified
+based on that (akin to fsr)").
+
+The band between about 30 m and the far seam is where the rule is missing. There a voxel is
+between two pixels and half a pixel wide, so each jittered sample of a pixel meets another
+voxel and another face. The shading normal is recomputed at that voxel (`walk.wgsl`
+`gradient27_normal`, 26 lookups or six mask words, in the hit pass and again in the light
+passes), and the baked record is read through the face the sample happened to enter. On rock
+the neighbours agree. On a sparse crown they do not, and the backlog holds what the owner saw
+there: trees that wobble at 15 to 60 m, crowns that sparkle, shimmering streaks on distant
+sunlit walls. Plan 0136 read the band as the largest share still changing at rest once the
+lighting runs at full resolution.
+
+Past the seam the opposite fault shows. A tree's far copy is its envelope, a solid sphere
+reduced by the half rule, and from level 1 the crowns read as "smooth plastic domes" (window
+0033k). A real crown is porous at every distance: its share of leaf to gap does not change as
+you walk away from it.
+
+This is a decision because the store costs VRAM and a bake pass with its own stale state, and
+because a cheaper form exists (Alternative A) that uses no memory and fails on exactly the
+surfaces the owner named.
+
+## Decision
+
+**The rule.** A pixel is a detector over its footprint. Wherever a world cell is under two
+render pixels, what the pixel shades with (the normal, the weights of the baked record's
+directions, the key's lit value) is read from a store of linear, sun-free quantities at the
+footprint. The jittered sample decides one thing: which surface it hit. FSR 2 resolves edges;
+the stores resolve shading. Over two pixels the crisp voxel and its face normal stay: that is
+the look.
+
+**Near window: surface cells.** `svet-render`'s mirror holds, for every brick with voxels, 64
+cells of 2 x 2 x 2 voxels (the far field's level-1 cell size). A cell stores the **mean of its
+surface voxels' 27-count gradient normals with the length kept**, and their count. The length
+is the roughness: rock keeps it near 1 and shades as before, a leaf clump shortens it and
+shades flat and matt, which is what a clump does at a distance (Toksvig). A pixel reads the
+eight cells around its hit trilinearly and mixes from the face normal to the cell normal over
+the range `look.far_normal` already names. The same pass writes the cells of an LOD-only
+chunk's mip bricks. A GPU pass over the mirror writes a brick's cells when the brick or a
+neighbour within one voxel was written; it does not run while the world is still.
+
+**Far field: ADR-0112 stands.** The column store is the far field's surface and is not
+changed. The near cells meet it at the seam at the same cell size.
+
+**Porous matter keeps its coverage.** A consumer marks an item's far copies porous
+(`MipRule::Porous` in `svet-world`): a coarse cell is solid when a hash of its coordinate is
+under the count of its solid children, so the solid share is the same at every level in
+expectation. The decision is made once, in integers, when the copy is built, never per frame.
+Rock and walls keep the half rule: a closed surface does not thin with distance.
+
+**What is not stored:** a lit value, a unit normal, a yes or no visibility (ADR-0112's rule),
+and anything `svet-world`, collision or the logic reads.
+
+## Consequences
+
+### Positive
+- In the band, the shading normal and the record's direction no longer follow the jitter.
+- The per-pixel gradient leaves the hit and light passes; it stays where a store is baked.
+- A far crown has the near crown's density and a ragged outline, and the column store shades
+  its uneven tops with short normals and its own shadows, with no change in the renderer.
+- One handover rule by footprint, on a row that already exists.
+
+### Negative
+- **VRAM:** 256 B a brick with voxels. At most 70 MB on the hills and 110 MB in the cave by
+  arithmetic on the mirror's live bytes; a guess until Plan 0137's census.
+- **A second bake with stale state.** A wrong stale rule shows as a normal that does not
+  follow an edit. Until a brick's cells are written its pixels read the face normal.
+- **Two stores of normals,** cells near and columns far, meeting at the seam.
+- **Softer distant detail.** A cell's mean is smoother than a voxel's gradient; the owner
+  judges it in a window.
+- **Holes are geometry.** A porous copy merges into more quads than a solid one, on the pass
+  that already misses its line on the RADV RENOIR, and a lit leaf beside a gap is the contrast
+  Plan 0136 counted as dots. Both are read before the window.
+- **No coverage blend.** The hit buffer holds one surface a pixel, so a half-covered pixel is
+  still an edge for FSR 2.
+
+## Alternatives considered
+
+### Alternative A: the column store read inward, over the band
+No memory and one store for the whole image. A column holds a top and four walls, so the
+underside and flank of a crown, a trunk under it, an overhang and every cave wall get nothing:
+the surfaces the backlog's entries are about, and the first consumer's whole world.
+
+### Alternative B: a wider gradient at the hit
+No state. It costs more lookups in every pass that needs the normal, and it is still centred
+on the jittered voxel, so it moves with the sample.
+
+### Alternative C: leave it to FSR 2 and the light's history
+More frames of history average the noise. It is the second of settling after a turn the owner
+named on 2026-11-26, and it re-decides distant things every frame, which he rejected.
+
+### Alternative D: a coverage per cell, blended over what lies behind
+The full form (aggregate G-buffer antialiasing, or a second hit layer). Shading is deferred
+from one record a pixel; a second layer doubles the light passes' work for the pixels FSR 2
+already resolves.
+
+### Alternative E: stand-ins for distant trees (cards, impostors)
+Plan 0116's Phase 6b tries cards past the seam and stays its own trial. In the band the owner
+rejected simpler models, and a card serves trees only.

@@ -18,18 +18,18 @@ const pFlags = (args) => args.flatMap((a, i) => (args[i - 1] === "-p" ? [a] : []
 
 test("a_sim_change_builds_sim_and_its_dependents_only", () => {
   const files = new Set(["crates/svet-sim/src/body.rs"]);
-  assert.deepEqual(withDependents(metadata, ["svet-sim"]), ["flythrough", "inspector", "svet-app", "svet-dst", "svet-render", "svet-runtime", "svet-sim", "svet-tester"]);
+  assert.deepEqual(withDependents(metadata, ["svet-sim"]), ["castle", "flythrough", "inspector", "svet-app", "svet-dst", "svet-render", "svet-runtime", "svet-sim", "svet-tester"]);
 
   const tests = buildCommand({ metadata, files, profile: "quick" }).args;
-  assert.deepEqual(pFlags(tests), ["flythrough", "inspector", "svet-app", "svet-dst", "svet-render", "svet-runtime", "svet-sim", "svet-tester"]);
-  assert.equal(tests.filter((a) => a === "-p").length, 8);
+  assert.deepEqual(pFlags(tests), ["castle", "flythrough", "inspector", "svet-app", "svet-dst", "svet-render", "svet-runtime", "svet-sim", "svet-tester"]);
+  assert.equal(tests.filter((a) => a === "-p").length, 9);
   assert.ok(!tests.includes("--workspace"));
   assert.deepEqual(tests.slice(tests.indexOf("-E"), tests.indexOf("-E") + 2), ["-E", "rdeps(svet-sim)"]);
 
   const lint = buildCommand({ metadata, files, clippy: true }).args;
   assert.deepEqual(lint, [
-    "clippy", "-p", "flythrough", "-p", "inspector", "-p", "svet-app", "-p", "svet-dst", "-p", "svet-render", "-p", "svet-runtime", "-p", "svet-sim", "-p", "svet-tester",
-    "--all-targets", "--features", "flythrough/wasm,flythrough/profiler", "--", "-D", "warnings",
+    "clippy", "-p", "castle", "-p", "flythrough", "-p", "inspector", "-p", "svet-app", "-p", "svet-dst", "-p", "svet-render", "-p", "svet-runtime", "-p", "svet-sim", "-p", "svet-tester",
+    "--all-targets", "--features", "flythrough/wasm,flythrough/profiler,flythrough/far-read", "--", "-D", "warnings",
   ]);
 });
 
@@ -40,14 +40,14 @@ test("a_root_manifest_change_selects_the_workspace", () => {
   assert.equal(tests.indexOf("-p"), -1);
   assert.equal(tests.indexOf("-E"), -1);
   const lint = buildCommand({ metadata, files, clippy: true }).args;
-  assert.deepEqual(lint, ["clippy", "--workspace", "--all-targets", "--features", "flythrough/wasm,flythrough/profiler", "--", "-D", "warnings"]);
+  assert.deepEqual(lint, ["clippy", "--workspace", "--all-targets", "--features", "flythrough/wasm,flythrough/profiler,flythrough/far-read", "--", "-D", "warnings"]);
 });
 
 // CI lints the fly-through's `required-features` targets (tests/profiler.rs, tests/component.rs)
 // by turning the features on; `--clippy` reads the same list, and passes only the features of
 // packages in its set (cargo refuses a `pkg/feature` of an unselected package).
 test("clippy_turns_on_ci_features_of_the_packages_in_the_set", () => {
-  assert.deepEqual(ciClippyFeatures(), ["flythrough/wasm", "flythrough/profiler"]);
+  assert.deepEqual(ciClippyFeatures(), ["flythrough/wasm", "flythrough/profiler", "flythrough/far-read"]);
   const files = new Set(["apps/tester/src/menu.rs"]);
   const lint = buildCommand({ metadata, files, clippy: true }).args;
   assert.deepEqual(pFlags(lint), ["svet-tester"]);
@@ -70,7 +70,7 @@ test("an_asset_another_package_reads_selects_that_package", () => {
 
   const files = new Set(["apps/flythrough/assets/materials.txt"]);
   const args = buildCommand({ metadata, files, profile: "quick" }).args;
-  assert.deepEqual(pFlags(args), ["flythrough", "inspector", "ruins", "svet-assets", "svet-tester"]);
+  assert.deepEqual(pFlags(args), ["castle", "flythrough", "inspector", "ruins", "svet-assets", "svet-tester"]);
   assert.deepEqual(args.slice(args.indexOf("-E"), args.indexOf("-E") + 2), ["-E", "rdeps(flythrough) | rdeps(svet-assets)"]);
   // A sibling asset nobody outside the fly-through reads stays the fly-through's.
   const other = selectPackages(metadata, new Set(["apps/flythrough/assets/entities/walker/walker.rig"]));

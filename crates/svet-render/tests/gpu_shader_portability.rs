@@ -50,8 +50,8 @@ fn shader_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-/// The files read alone are exactly the three render sources that join no module: every other
-/// shader file is held by a composed source.
+/// The files read alone are exactly the four render sources that join no module (the far
+/// field's raster among them, ADR-0095): every other shader file is held by a composed source.
 #[test]
 fn every_shader_file_is_composed_or_read_alone() {
     let composed = svet_render::internals::shader_sources().len();

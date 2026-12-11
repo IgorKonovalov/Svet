@@ -17,33 +17,33 @@ pub const BANNER_COLS: usize = 40;
 /// Rows the banner wraps into at most: the look's words in three (the look and the view) and the modes' line in six.
 pub const BANNER_ROWS: usize = 9;
 
-/// A key that changes the lighting mode: `F3` to `F8`, `M`, `Q`, `Comma`, `Semicolon`, `Delete`
-/// and `Insert`.
+/// A press that changes the lighting mode: the lamp's `F7`, the rest entries of the menu's
+/// lighting page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModeKey {
-    /// `F3`: full or coarse shadow walk.
+    /// Full or coarse shadow walk.
     ShadowWalk,
-    /// `F4`: the a-trous iterations, 4, 2, 1 in turn.
+    /// The a-trous iterations, 4, 2, 1 in turn.
     Atrous,
-    /// `F5`: edit boxes, or edit boxes and the gradient.
+    /// Edit boxes, or edit boxes and the gradient.
     History,
-    /// `F6`: full or half lighting resolution.
+    /// Full or half lighting resolution.
     Resolution,
     /// `F7`: the headlamp.
     Lamp,
-    /// `F8`: the lamp's bounce from the probe volume.
+    /// The lamp's bounce from the probe volume.
     LampBounce,
-    /// `M`: the ore's emission pulse.
+    /// The ore's emission pulse.
     Pulse,
-    /// `Q`: the exposure: auto with the start's preset, auto symmetric, manual.
+    /// The exposure: auto with the start's preset, auto symmetric, manual.
     Exposure,
-    /// `Comma`: the store read by face or by the shading normal (ADR-0049).
+    /// The store read by face or by the shading normal (ADR-0049).
     StoreRead,
-    /// `Semicolon`: the light's filters weigh by the shading normal or the face normal.
+    /// The light's filters weigh by the shading normal or the face normal.
     LightWeights,
-    /// `Delete`: the a-trous filter's weights at a young pixel, with or without luminance.
+    /// The a-trous filter's weights at a young pixel, with or without luminance.
     YoungFilter,
-    /// `Insert`: an entity's emissive light, its own sample or the store's.
+    /// An entity's emissive light, its own sample or the store's.
     EntityLight,
     /// The menu's: the key light's far visibility from the store or the ray (ADR-0079).
     KeyFar,
@@ -159,6 +159,9 @@ pub struct Modes {
     /// The view's name after the look's words, from [`Modes::show_view`] with any view but
     /// `shaded`.
     view: Option<&'static str>,
+    /// The far field's arm and reach under `--far-field` (the menu's `far field` entry), a
+    /// banner row of its own; `None` with no far field placed.
+    pub far: Option<super::FarRow>,
     /// Voxels between the probe volume's probes: the line names it (`probes 16`) while the
     /// lamp's bounce is on.
     probe_spacing: u32,
@@ -173,11 +176,12 @@ pub struct Modes {
     pub(crate) field_surface: bool,
     /// Where the streamed mirror's new records are packed (`--mirror-pack`, `U`).
     pub(crate) mirror_pack: svet_render::Packing,
-    /// The upscaler `F10` cycles and `Z`'s sharpening, with their banner.
+    /// The upscaler `F10` cycles and the sharpening the menu's `sharpen` entry steps, with
+    /// their banner.
     pub(crate) upscaler: UpscalerBanner,
     /// The internal scale's name the upscaler runs at when it is not off.
     pub(crate) scale: &'static str,
-    /// `--pan`'s yaw, which `Period` stops and starts.
+    /// `--pan`'s yaw, which the menu's `pan` entry stops and starts.
     pub(crate) pan: Option<Pan>,
     /// The cutaway's mode, `X` (or the pad's `West`) cycles it.
     pub(crate) cutaway: crate::fly::CutawayMode,
@@ -331,6 +335,11 @@ impl HudRow {
 }
 
 impl Modes {
+    /// Whether the look is the field's (`NormalMode::Contour`): the far field is off under it.
+    pub fn field_look(&self) -> bool {
+        self.look.normal_mode == svet_render::settings::NormalMode::Contour
+    }
+
     /// The modes at the start, the banner shown from `now_ms`.
     pub fn new(
         lighting: svet_render::settings::Lighting,
@@ -370,6 +379,7 @@ impl Modes {
             readout: None,
             look_words: None,
             view: None,
+            far: None,
             probe_spacing: svet_render::RenderSettings::DEFAULT_PROBE_SPACING,
             lamp_color: crate::cli::LampColor::default(),
             look: svet_render::settings::LookSettings::default(),
@@ -474,6 +484,16 @@ impl Modes {
                     let _ = write!(out, "{lo}..{hi}");
                 } else {
                     out.push_str("off");
+                }
+                if let Some(far) = &self.far {
+                    out.push_str(", ");
+                    far.write(out, self.field_look());
+                }
+                // The far sun step while the far field is placed, and off its default always.
+                if self.far.is_some()
+                    || self.look.far_sun_step != svet_render::settings::FarSunStep::Key
+                {
+                    let _ = write!(out, ", far sun step {}", self.look.far_sun_step.name());
                 }
                 let _ = write!(out, ", view {}, ", self.look.view.name());
                 self.bloom.write_words(out);
@@ -919,17 +939,29 @@ impl Modes {
             out.push_str(self.lighting.dig_estimate.name());
             out.push_str(", ");
         }
-        if self.lighting.light_history_far {
-            out.push_str("light history far on, ");
-        }
-        if self.lighting.far_light_wide {
-            out.push_str("far light wide on, ");
+        if self.lighting.light_history_far != crate::default_lighting().light_history_far {
+            out.push_str(if self.lighting.light_history_far {
+                "light history far on, "
+            } else {
+                "light history far off, "
+            });
         }
         if h.key_no_jitter {
             out.push_str("key jitter off, ");
         }
         if h.no_stair {
             out.push_str("stair rules off, ");
+        }
+        // `--light-hooks`' words, joined by `+`: `light hooks keyoff+skyalways, `.
+        let named = [(h.key_off, "keyoff"), (h.sky_ray_always, "skyalways")];
+        let mut first = true;
+        for (_, name) in named.iter().filter(|(on, _)| *on) {
+            out.push_str(if first { "light hooks " } else { "+" });
+            out.push_str(name);
+            first = false;
+        }
+        if !first {
+            out.push_str(", ");
         }
         if self.diag.queue_frozen {
             out.push_str("queue freeze on, ");

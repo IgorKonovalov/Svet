@@ -109,6 +109,13 @@ pub const OUTSIDE_LIFT: i32 = 20;
 pub const FOREST: [i32; 2] = [0, 640];
 /// `--spawn forest`: over the ground there (2 m).
 pub const FOREST_LIFT: i32 = 20;
+/// `--spawn vista`, `south` and `far-south`: over the ground at their columns (30 m, over the
+/// canopy tops' 11.8 m).
+pub const VISTA_LIFT: i32 = 300;
+/// `--spawn south` and `far-south`'s columns, south of the forest's box: from the first the box
+/// lies across the rings of levels 1 and 2, from the second across those of levels 2 and 3.
+pub const SOUTH: [i32; 2] = [0, -2624];
+pub const FAR_SOUTH: [i32; 2] = [0, -5568];
 /// `--spawn inside`: voxels along x into the hill past the tunnel's entrance (about 3 m along
 /// the axis at its slope of about 1 in 4).
 pub const INSIDE_RUN: i32 = 29;
@@ -129,15 +136,24 @@ pub enum Spawn {
     /// On the border between a giant grove and a glade nearest [`FOREST`]
     /// ([`crate::trees::biomes::edge_column`]), facing north, pitched 10 degrees down.
     Edge,
+    /// [`VISTA_LIFT`] over [`FOREST`], facing north, level: the far field's forest view.
+    Vista,
+    /// [`VISTA_LIFT`] over [`SOUTH`], facing north, level: the forest at levels 1 and 2.
+    South,
+    /// [`VISTA_LIFT`] over [`FAR_SOUTH`], facing north, level: the forest at levels 2 and 3.
+    FarSouth,
 }
 
 impl Spawn {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::Outside,
         Self::Inside,
         Self::Forest,
         Self::Grove,
         Self::Edge,
+        Self::Vista,
+        Self::South,
+        Self::FarSouth,
     ];
 
     pub fn name(self) -> &'static str {
@@ -147,6 +163,9 @@ impl Spawn {
             Self::Forest => "forest",
             Self::Grove => "grove",
             Self::Edge => "edge",
+            Self::Vista => "vista",
+            Self::South => "south",
+            Self::FarSouth => "far-south",
         }
     }
 }
@@ -230,6 +249,15 @@ impl OutdoorSource {
                 let [fx, fy] = FOREST;
                 let eye = VoxelCoord([fx, fy, self.height(fx, fy) + FOREST_LIFT]);
                 (eye, [0, 10_000, -1_763])
+            }
+            Spawn::Vista | Spawn::South | Spawn::FarSouth => {
+                let [x, y] = match spawn {
+                    Spawn::Vista => FOREST,
+                    Spawn::South => SOUTH,
+                    _ => FAR_SOUTH,
+                };
+                let eye = VoxelCoord([x, y, self.height(x, y) + VISTA_LIFT]);
+                (eye, [0, 10_000, 0])
             }
             Spawn::Grove | Spawn::Edge => {
                 let [x, y] = self.region_spawn(spawn).unwrap_or(FOREST);
