@@ -3,8 +3,8 @@
   "budgets": {
     "flythrough flags": {
       "base": 212,
-      "cap": 220,
-      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05; plus the auto exposure strength chore (2026-12-05), summed at its merge, recommended, owner confirmed 2026-12-05; plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review, 2026-12-05), summed at the merge, recommended, owner confirmed 2026-12-05; plus Plan 0092's --watch-shaders, the flag its Phase 2 names, owner confirmed 2026-12-08"
+      "cap": 223,
+      "raised": "2026-12-09 Plan 0033's far field flags left after the close's cuts, owner; before it 220: 2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05; plus the auto exposure strength chore (2026-12-05), summed at its merge, recommended, owner confirmed 2026-12-05; plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review, 2026-12-05), summed at the merge, recommended, owner confirmed 2026-12-05; plus Plan 0092's --watch-shaders, the flag its Phase 2 names, owner confirmed 2026-12-08"
     },
     "render settings rows": {
       "base": 99,

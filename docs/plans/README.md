@@ -14,7 +14,6 @@ and `vxe-<x>` reads as `svet-<x>`.
 <!-- roster:begin cap=320 -->
 | Plan | Title | Status | Live constraint |
 |------|-------|--------|-----------------|
-| [0033](0033-far-field-clipmap-to-a-kilometre.md) | The far field: a clipmap of three coarse chunk levels to about 1 km | in-progress | M10, ADR-0028, ADR-0095 (proposed). World half on main 12-01; the raster (owner 12-06). On its lane: through Phase 10 and brief 8, main merged in; the close next. |
 | [0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md) | Liquid surfaces: analytic waves, traced reflection and refraction, absorption under the surface | approved | M10, ADR-0029 (proposed). Re-read 2026-11-17 (the reflected hit reads 0086's baked sky). After Plan 0033. |
 | [0035](0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md) | Aerial perspective over the near and far field, and volumetric clouds that shadow the ground | in-progress | M10, ADR-0030 (proposed). Brief 5 set passed by the owner 12-05: 5f, part review, merge, 5g on main. Clouds after 0127. |
 | [0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) | Weather: rain, snow, wind, wet surfaces and snow cover, lightning | approved | M10, ADR-0031 (proposed). Re-read 2026-11-17, questions answered. After Plan 0037. |
@@ -41,16 +40,15 @@ reasons an order changed are in `git log -p` on this file (the last full set is 
 The look track takes the GPU lock and the owner's windows, so it runs one plan at a time; the
 others are mostly headless and run beside it.
 
-1. **Now:** 0033 on its lane (the close next); 0133 runs after 0033 merges (owner,
-   2026-12-07). 0132 closed 2026-12-05 (ADR-0106 accepted).
+1. **Now:** 0133 runs once 0033 merges (owner, 2026-12-07). 0033 closed 2026-12-11 (ADR-0028,
+   0095 and 0112 accepted). 0132 closed 2026-12-05 (ADR-0106 accepted).
 2. **Next:** 0131 (its Phase 2 after 0133's Phase 6, so after 0033). 0129 closed 2026-12-05 (ADR-0107
    accepted). 0135 closed 2026-12-06
    (a partial win; ADR-0111 accepted).
-3. **Look track (serial, M10):** 0035's brief 5 set (5f, the part review, the merge; 5g on
-   main, 2026-12-05) → 0033's render half (the plan is rewritten once, owner 2026-12-04) → 0034 →
+3. **Look track (serial, M10):** 0034 →
    0127 → 0035's cloud phases → 0037 → 0036 → 0110 (0115 closed 2026-12-08).
-4. **World lane beside it:** 0123 (Part B after 0033's render half and 0035 brief 5a; 0114
-   closed 2026-12-08). 0116's Phases 6, 6b, 7 and 8 wait on 0033's render half. 0120 closed
+4. **World lane beside it:** 0123 (Part B, 0033's render half now closed; 0114
+   closed 2026-12-08). 0116's Phases 6, 6b, 7 and 8 can start, 0033's render half closed. 0120 closed
    2026-12-09.
 5. **Tools lane, apps only:** 0118, with 0073 beside it (0118's owner question 1) → 0090 (0092 closed 2026-12-08).
 6. **Entities:** 0082 → 0085; 0084 after 0085, or beside it when only one other lane is open.

@@ -1,11 +1,10 @@
 # ADR-0095: The far field's clip levels are rasterised as meshes into a depth prepass that bounds the compute march; the near field and every secondary ray stay marched
 
-> **Status:** proposed (pending Plan 0033's brief 0, the spike; if confirmed it supersedes
-> ADR-0028's render clauses: a clip chunk mirrored as a chunk record, the level rule in the
-> march, any ray taking the far field; if the spike picks the march it is marked rejected with
-> the spike's numbers in its Outcome)
+> **Status:** accepted 2026-12-11 (Plan 0033's close; the owner's pick in a window, 2026-12-06);
+> supersedes ADR-0028's render clauses: a clip chunk mirrored as a chunk record, the level rule
+> in the march, any ray taking the far field. Outcome below.
 > **Date:** 2026-12-01
-> **Related plan(s):** [Plan 0033](../plans/0033-far-field-clipmap-to-a-kilometre.md) ("Amended
+> **Related plan(s):** [Plan 0033](../plans/done/0033-far-field-clipmap-to-a-kilometre.md) ("Amended
 > 2026-12-01 (architect, the owner's go): the far field's direction")
 > **Claims:** the backlog's "A hybrid far field: raster the far LOD as meshes, march near" (the
 > owner's agreed direction, 2026-11-20) and the rasterised-boxes arm of "A beam prepass".
@@ -123,5 +122,22 @@ Cards for far trees alone are ADR-0091's Alternative F, a trial setting.
 
 ## Outcome
 
-_(Added at Plan 0033's close: the spike's numbers, and whether this decision stands or ADR-0028's
-render clauses do.)_
+**2026-12-11, Plan 0033's close.** The spike (brief 0) found no winner by its rules: the
+two arms agreed on 100 % of the pixels. The owner picked the raster in a window (Plan 0033
+Phase 13, 2026-12-06), and the march was deleted (Phase 14): about 400 code lines, 220 of them
+WGSL, and 374.5 MiB of VRAM on the canyon. The raster draws the far field in every profile:
+three levels to 1024 m, two to 512 m at Portable. The fly-through draws it on every source
+with a coarse path.
+
+Measured (brief 8, `e32d9012`, horizon view, loaded). The raster costs 1.2 ms on the RTX 3080
+Laptop and 6.1 ms on the RADV RENOIR whatever the sun, as vertex work on sub-pixel quads. The
+hit pass with it is 1.16 to 1.37 times its control on the RTX (3.22 to 3.34 ms, over the 3.0
+ms line where the control is under it) and 1.31 times on the RENOIR. That is over the 1.15
+this decision projected. The lever is fewer quads past level 1 (the backlog's "The hit pass
+with no far field reads over its 3.0 ms line").
+
+Two changes from the Decision as written:
+- A level's start rule follows what is mirrored: an unmirrored finer chunk shows the coarser
+  level (ADR-0028's Outcome).
+- Back faces are culled, and each level is drawn from an overlap before its start, so the
+  seam has no hole (Phase 11f-2).

@@ -75,7 +75,7 @@ names the machine.
 - **Ours today:** the fly-through's residency is `r_full` 16 and `r_lod` 24 chunks
   (`apps/flythrough/src/scene.rs`, `RESIDENCY`), and a chunk is 64 voxels, 6.4 m, so the view
   ends at about 154 m, the figure ADR-0095's context quotes ("from 154 m to 1 km").
-  [Plan 0033](../plans/0033-far-field-clipmap-to-a-kilometre.md) draws three coarse levels of
+  [Plan 0033](../plans/done/0033-far-field-clipmap-to-a-kilometre.md) draws three coarse levels of
   20, 40 and 80 cm cells to 1024 m at Floor, two to 512 m at Portable, and a fourth to about
   2 km as a Rich candidate (its "Amended 2026-11-28" section). Its world half merged on
   2026-12-01; the render half opens with brief 0, the spike between the marched clipmap
