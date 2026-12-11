@@ -337,7 +337,7 @@ Recommended option first. Not taken: each changes the plan's scope or a bar. Rea
 |---|---|---|---|
 | 1: The reading | dev | done; readings in the log (RTX, RENOIR, lavapipe); deviations in the log's Phase 1 | 0cfe0c30 (tools, wip), committed with this row |
 | 1b: The read's form | dev | read; the pick rule's branch is a stop for the architect (no form under as built's 674 dots; `fp2` 921); readings and deviations in the log's Phase 1b | committed with this row |
-| 2: Full by default, stored light around the filter | dev | not started; waits for questions 2 and 3 | |
+| 2: Full by default, stored light around the filter | dev | done; items 1 to 7 met (lavapipe exact tests, the soak set, `atrous` 0.15 of the base on the RTX, the settings table); 21 goldens re-blessed; deviations in the log's Phase 2 | 07b4d739 (wip), committed with this row |
 | 3: The bars and the rehearsal | dev | not started | |
 | 4: The owner's window | human | not started | |
 | 5: The half tier leaves | dev | not started | |

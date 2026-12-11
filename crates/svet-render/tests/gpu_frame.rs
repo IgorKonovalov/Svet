@@ -3,7 +3,12 @@
 //! carries, and the pass timers and the store's counters read back without waiting on the GPU.
 
 use svet_render::test_support::{FrameOnce, FrameSetters};
-use svet_render::{Camera, Frame, GpuWorld, LightSettings, glam::Vec3, settings::Lighting, wgpu};
+use svet_render::{
+    Camera, Frame, GpuWorld, LightSettings,
+    glam::Vec3,
+    settings::{Lighting, LightingResolution},
+    wgpu,
+};
 use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;
 
@@ -522,7 +527,7 @@ fn software() -> Option<(wgpu::Device, wgpu::Queue)> {
 }
 
 /// `frame_bytes` of a frame at 1280 x 720 with no upscaler (half-resolution lighting at
-/// 640 x 360, `Frame` alone) holds the store and no emissive history. The figure is derived
+/// 640 x 360, set, `Frame` alone) holds the store and no emissive history. The figure is derived
 /// from main's 130 267 216 B before ADR-0043, read at 1280 x 720 internal for a 1080p output
 /// under the engine's former upscaler: less the `rgba32float` accumulation pair's excess over
 /// `rgba16float` (2 x 8 B x 640 x 360 = 3 686 400 B, ADR-0036's figure), less the two
@@ -541,6 +546,7 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
         return;
     };
     let mut frame = Frame::new(&device, &queue, 1280, 720);
+    frame.set_resolution(LightingResolution::Half);
     let before = frame.frame_bytes();
     let lighting = 640u64 * 360;
     let base = 130_267_216 - 2 * 8 * lighting - 2 * 16 * lighting + 3 * 8 * lighting;
@@ -584,7 +590,8 @@ fn frame_bytes_hold_the_visibility_pair() {
     let Some((device, queue)) = software() else {
         return;
     };
-    let frame = Frame::new(&device, &queue, 1280, 720);
+    let mut frame = Frame::new(&device, &queue, 1280, 720);
+    frame.set_resolution(LightingResolution::Half);
     let lit = 640u64 * 360;
     let pair = 2 * 8 * lit;
     let samples = 4 * lit;
@@ -629,7 +636,8 @@ fn frame_bytes_hold_the_direct_pair() {
     let Some((device, queue)) = software() else {
         return;
     };
-    let frame = Frame::new(&device, &queue, 1280, 720);
+    let mut frame = Frame::new(&device, &queue, 1280, 720);
+    frame.set_resolution(LightingResolution::Half);
     let px = 1280u64 * 720;
     let lit = 640u64 * 360;
     // The inventory at the half tier: the hit buffers twice and the layers, transmittance; the

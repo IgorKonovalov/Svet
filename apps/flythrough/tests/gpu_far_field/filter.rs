@@ -26,8 +26,8 @@ struct Read {
 impl Read {
     fn of(rig: &FarRig, frame: &Frame) -> Self {
         use svet_render::debug::{
-            filtered, hit_positions, hit_records, moments, read_rgba8, read_rgba16f,
-            read_rgba16u, read_rgba32f, visibility_samples,
+            filtered, hit_positions, hit_records, moments, read_rgba8, read_rgba16f, read_rgba16u,
+            read_rgba32f, visibility_samples,
         };
         let (d, q) = (&rig.device, &rig.queue);
         Self {
@@ -77,8 +77,9 @@ fn slope_camera() -> svet_render::Camera {
     }
 }
 
-/// [`pass_frame`]'s frame over `rig` under `scene` with `hooks`, at `resolution` and with the
-/// filter `filter`, after [`FRAMES`] still frames from [`slope_camera`].
+/// [`pass_frame`]'s frame over `rig` under `scene` with `hooks`, the sun term drained as the
+/// loader's far stage drains it, at `resolution` and with the filter `filter`, after [`FRAMES`]
+/// still frames from [`slope_camera`].
 fn slope_arm(
     rig: &mut FarRig,
     world: &World,
@@ -88,6 +89,7 @@ fn slope_arm(
     filter: bool,
 ) -> Read {
     let (mut frame, _) = pass_frame(rig, world, SIZE, 0.0, hooks, scene);
+    frame.drain_sun_terms(&rig.gpu, PASS_A);
     frame.set_resolution(resolution);
     let lighting = frame.lighting();
     frame.set_lighting(Lighting { filter, ..lighting });
@@ -109,12 +111,30 @@ fn stored_light_passes_around_the_filter() {
         return;
     };
     let full = LightingResolution::Full;
-    let on = slope_arm(&mut rig, &world, Scene::Away, LightHooks::default(), full, true);
-    let off = slope_arm(&mut rig, &world, Scene::Away, LightHooks::default(), full, false);
+    let on = slope_arm(
+        &mut rig,
+        &world,
+        Scene::Away,
+        LightHooks::default(),
+        full,
+        true,
+    );
+    let off = slope_arm(
+        &mut rig,
+        &world,
+        Scene::Away,
+        LightHooks::default(),
+        full,
+        false,
+    );
     let n = (SIZE[0] * SIZE[1]) as usize;
     let (mut near, mut far, mut differ, mut traced) = (0, 0, Vec::new(), 0);
     for i in (0..n).filter(|&i| on.hit(i)) {
-        assert_eq!(on.traced(i), off.traced(i), "pixel {i}: the arms cast differently");
+        assert_eq!(
+            on.traced(i),
+            off.traced(i),
+            "pixel {i}: the arms cast differently"
+        );
         if on.traced(i) {
             traced += 1;
             continue;
@@ -128,7 +148,10 @@ fn stored_light_passes_around_the_filter() {
             differ.push((i, on.rgb(i), off.rgb(i)));
         }
     }
-    println!("untraced hits: near {near}, far {far}; traced {traced}; differing {}", differ.len());
+    println!(
+        "untraced hits: near {near}, far {far}; traced {traced}; differing {}",
+        differ.len()
+    );
     assert!(near >= 500, "{near} near pixels with no traced sample");
     assert!(far >= 500, "{far} far pixels with no traced sample");
     assert!(
@@ -155,7 +178,9 @@ const REACH: i64 = 30;
 /// Plan 0136 Phase 2, done-when 2: on the walled slope, a traced pixel beside the seam holds the
 /// same filtered light, and the same composite, whether the far records around it are lit or
 /// dark (the reading hook `far_lit` sets their key to the unshadowed cosine): a stored pixel is
-/// no tap of the filter, nor of its variance.
+/// no tap of the filter, nor of its variance. The store answers every near face's key and sky
+/// here, so both arms cast the sky rays at every hit (the reading hook `sky_ray_always`): the
+/// near pixels are traced, the far records' light stays stored.
 #[test]
 fn a_stored_pixel_is_no_tap() {
     let world = pass_world(Slope { wall: true });
@@ -163,11 +188,15 @@ fn a_stored_pixel_is_no_tap() {
         return;
     };
     let full = LightingResolution::Full;
-    let lit = LightHooks {
-        far_lit: true,
+    let traced = LightHooks {
+        sky_ray_always: true,
         ..LightHooks::default()
     };
-    let dark = slope_arm(&mut rig, &world, Scene::Walled, LightHooks::default(), full, true);
+    let lit = LightHooks {
+        far_lit: true,
+        ..traced
+    };
+    let dark = slope_arm(&mut rig, &world, Scene::Walled, traced, full, true);
     let lit = slope_arm(&mut rig, &world, Scene::Walled, lit, full, true);
     let n = (SIZE[0] * SIZE[1]) as usize;
     let w = i64::from(SIZE[0]);
@@ -210,7 +239,9 @@ fn a_stored_pixel_is_no_tap() {
 
 /// Plan 0136 Phase 2, done-when 4: on the open slope the hit buffer's far records (positions,
 /// normals, lit values and the rest of the record) are bit-identical at `lighting half` and
-/// `full`: the far read's footprint is two render pixels at any grid.
+/// `full`: the far read's footprint is two render pixels at any grid. The sun is
+/// [`Scene::Walled`]'s, 45 degrees up from +x, which the slope faces (under [`Scene::Away`]'s
+/// it holds no key term and every lit value reads 0); the sun term is drained first.
 #[test]
 fn the_far_read_does_not_follow_the_grid() {
     let world = pass_world(SLOPE);
@@ -218,9 +249,13 @@ fn the_far_read_does_not_follow_the_grid() {
         return;
     };
     let read = |rig: &mut FarRig, res| {
-        let (mut frame, _) = pass_frame(rig, &world, SIZE, 0.0, LightHooks::default(), Scene::Away);
+        let (mut frame, _) =
+            pass_frame(rig, &world, SIZE, 0.0, LightHooks::default(), Scene::Walled);
+        frame.drain_sun_terms(&rig.gpu, PASS_A);
         frame.set_resolution(res);
-        frame.render_once(&rig.gpu, &slope_camera(), &LightSettings::default());
+        for _ in 0..FRAMES {
+            frame.render_once(&rig.gpu, &slope_camera(), &LightSettings::default());
+        }
         Read::of(rig, &frame)
     };
     let half = read(&mut rig, LightingResolution::Half);
@@ -235,9 +270,17 @@ fn the_far_read_does_not_follow_the_grid() {
                 || half.pos[i].map(f32::to_bits) != full.pos[i].map(f32::to_bits)
         })
         .collect();
-    println!("far records {}, lit words {}, differing {}", far.len(), lit.len(), differ.len());
+    let normals: std::collections::BTreeSet<u16> = far.iter().map(|&i| full.info[i][0]).collect();
+    println!(
+        "far records {}, normals {}, lit words {}, differing {}",
+        far.len(),
+        normals.len(),
+        lit.len(),
+        differ.len()
+    );
     assert!(far.len() >= 1000, "{} far records", far.len());
     assert!(lit.len() >= 4, "the far records' lit words: {lit:?}");
+    assert!(normals.len() >= 4, "{} far normals", normals.len());
     assert!(
         differ.is_empty(),
         "{} far records differ between half and full (first: {:?})",
@@ -246,11 +289,14 @@ fn the_far_read_does_not_follow_the_grid() {
     );
 }
 
+/// [`box_arm`]'s readback: the composite's bytes, the moments and the hit positions.
+type BoxRead = (Vec<u8>, Vec<[f32; 4]>, Vec<[f32; 4]>);
+
 /// [`support::lights`]' closed box, under the lamp at the eye with its shadow ray on and its
 /// bounce, manual exposure 1, a frame of `SIZE` at full resolution with the filter `filter`;
 /// after `frames` still frames from [`support::lights::box_camera`], the composite and the
 /// moments.
-fn box_arm(filter: bool, frames: usize) -> Option<(Vec<u8>, Vec<[f32; 4]>, Vec<[f32; 4]>)> {
+fn box_arm(filter: bool, frames: usize) -> Option<BoxRead> {
     use support::lights::{box_camera, box_lighting, light_box};
     let mut rig = support::bake::rig_on(light_box(), SIZE, None)?;
     rig.frame.set_resolution(LightingResolution::Full);
@@ -313,6 +359,12 @@ fn the_lamps_light_is_still_filtered() {
         penumbra.len()
     );
     assert!(penumbra.len() >= 200, "{} penumbra pixels", penumbra.len());
-    assert_eq!(passing, 0, "penumbra pixels marked to pass around the filter");
-    assert!(differ >= 1, "no penumbra pixel differs with the filter on and off");
+    assert_eq!(
+        passing, 0,
+        "penumbra pixels marked to pass around the filter"
+    );
+    assert!(
+        differ >= 1,
+        "no penumbra pixel differs with the filter on and off"
+    );
 }

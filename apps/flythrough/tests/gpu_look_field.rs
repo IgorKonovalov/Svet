@@ -1005,8 +1005,8 @@ const STORE_LESS: u64 = 3_686_400 + 7_372_800;
 const DIRECT_PAIR: u64 = 3 * 8 * 640 * 360;
 
 /// The split walk's hand-off list (16 B of header and 16 B a pixel) is allocated only by a
-/// frame that splits: on lavapipe a frame at 1280 x 720 with no upscaler
-/// rendered in its default look over a mirror without band slots reads `DEFAULT_FRAME_BYTES`,
+/// frame that splits: on lavapipe a frame at 1280 x 720 with no upscaler, its lighting set to
+/// the half tier, rendered in its default look over a mirror without band slots reads `DEFAULT_FRAME_BYTES`,
 /// as before the render; the thin rig's frame in the field look with its wood crisp grows by
 /// exactly the list at its size on its first render, and not again on its second.
 #[test]
@@ -1023,7 +1023,8 @@ fn only_a_split_frame_allocates_the_split_list() {
     gpu.sync_now(&wood, &device, &queue)
         .expect("mirror fits the adapter");
     assert!(!gpu.field_surface(), "a mirror without band slots");
-    let frame = svet_render::Frame::new(&device, &queue, 1280, 720);
+    let mut frame = svet_render::Frame::new(&device, &queue, 1280, 720);
+    frame.set_resolution(svet_render::settings::LightingResolution::Half);
     let before = frame.frame_bytes();
     frame.render(
         &gpu,

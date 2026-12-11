@@ -248,7 +248,7 @@ fn the_banner_names_each_change_and_fades_after_three_seconds() {
     let start = m.banner(0.0).expect("the banner shows at the start");
     assert_eq!(
         start,
-        "lighting half, store read face\nweights normal, shadow walk coarse\nhistory edits, lamp on 3500 K\nlamp bounce off at 64 rays 1/8, filter 4\nyoung luma, entity light world\nore pulse off, exposure manual +0.00 EV"
+        "lighting full, store read face\nweights normal, shadow walk coarse\nhistory edits, lamp on 3500 K\nlamp bounce off at 64 rays 1/8, filter 4\nyoung luma, entity light world\nore pulse off, exposure manual +0.00 EV"
     );
     assert!(start.lines().all(|l| l.len() <= BANNER_COLS));
     let mut t = 1000.0;
@@ -256,7 +256,7 @@ fn the_banner_names_each_change_and_fades_after_three_seconds() {
     for (key, word) in [
         (ModeKey::ShadowWalk, "shadow walk full"),
         (ModeKey::History, "history gradient"),
-        (ModeKey::Resolution, "lighting full"),
+        (ModeKey::Resolution, "lighting half"),
         (ModeKey::Lamp, "lamp off"),
         (ModeKey::LampBounce, "lamp bounce on"),
         (ModeKey::Pulse, "ore pulse on"),
