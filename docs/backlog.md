@@ -29,26 +29,6 @@ plan, Later apps. Reviews of this file: `docs/reviews/*-backlog-review.md` (the 
 
 ## Next up
 
-### Rework the fly-through's interface completely, first after the open plans (owner, 2026-12-09)
-
-"I don't like our interface at all. First thing after these plans finish we should rework it
-completely." Said in Plan 0084's window (staged structures), after the owner could not find how to
-place a structure without a mouse wheel and the menu, the belt and the HUD rows got in the way.
-When 0033, 0084 and 0118 have merged, this is the next plan: an architect interviews the owner on
-what the window should be (menu, placement, the HUD, keys on a trackpad-only laptop), reads 0118's
-inspector and default screen as the starting point, and drafts one plan that replaces rather than
-adds.
-
-In Plan 0118's window the same day the owner judged the inspector: "it should be a singular app,
-not two separate windows", and pointed at an editor layout as the model: one window, the view in
-the middle, the scene's contents on the left, the selected thing's settings on the right, files
-and the log along the bottom (the reference stills are in
-`~/Work/svet-live-archive/owner-stills/plan-0118/`; the second names the regions: a main menu,
-a toolbar with play, pause and step, the scene view with an axis gizmo and a camera preview,
-the hierarchy, the project's files, and the inspector of the selected thing in collapsible
-component sections with numeric fields). 0118's port and verbs stay as the agents'
-way in; the plan decides what draws the panels inside the one window.
-
 ### Prefiltering beyond the far field: normals, coverage mips, distant crowns (owner, 2026-12-09)
 
 "Can we use the same idea for prefiltered store on other areas of app? like antialiasing?" After
@@ -195,6 +175,12 @@ videos' first camera path, or when the owner asks for a trailer.
 
 ## Taken by open plans and ADRs
 
+- **Rework the fly-through's interface completely; one editor window** (owner, 2026-12-09, at
+  Plan 0084's window and window 0118a; the reference stills are in
+  `~/Work/svet-live-archive/owner-stills/plan-0118/`), **the in-window menu's future beside
+  the inspector** and **a typed command line in the window**:
+  [Plan 0138](plans/0138-one-editor-window-around-the-fly-through.md) with ADR-0115 (drafts,
+  2026-12-11).
 - **Tall grass, wind and variety; Finer than 10 cm where it shows; Plan 0115's rich forms
   `Leaf` and `Hang`; the wind of "Methods worth copying"; grass per region**:
   [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)

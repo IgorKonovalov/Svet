@@ -1,0 +1,352 @@
+# 0138: One editor window around the fly-through
+
+> **Status:** draft 2026-12-11
+> **Created:** 2026-12-11
+> **Milestone:** M7 (tooling) in `docs/roadmap.md`
+> **Related ADRs:** ADR-0115 (proposed with this plan), ADR-0093 (replaced), ADR-0009,
+> ADR-0054, ADR-0058, ADR-0061, ADR-0072
+> **Runs:** beside Plan 0137 (prefiltering); first after Plan 0033. Replaces Plan 0118.
+
+## TL;DR
+
+The interface becomes one window, `svet-editor`: the fly-through's view in the middle, the
+scene's contents on the left, the selected thing's settings on the right, files, a console and
+the log along the bottom, a main menu and a toolbar on top, as in the owner's two reference
+stills. It is a new app that runs the fly-through's run in its own process and draws egui
+panels around it (ADR-0115). Plan 0118's separate inspector app goes; its line protocol stays
+as the agents' way in, and every click in a panel is one of its lines, shown in the console.
+The `flythrough` binary keeps no UI library and stays the runner for tests, agents and
+testers. The first thing the owner sees is `svet-editor --source ruins`: the ruins in the
+middle panel and a settings list on the right whose click changes the frame.
+
+## Context & problem
+
+The owner, 2026-12-09, in Plan 0084's window: "I don't like our interface at all. First thing
+after these plans finish we should rework it completely", after a structure could not be
+placed without a mouse wheel and the menu, the belt and the HUD rows got in the way. The same
+day, at Plan 0118's window 0118a: "it should be a singular app, not two separate windows",
+with an editor layout as the model (`~/Work/svet-live-archive/owner-stills/plan-0118/`; the
+second still names the regions). Window 0118a stopped there: the default screen, the pages
+and the inspector's panels that Plan 0118 built were not judged.
+
+Plan 0118 is built to its Phase 5 on branch `plan-0118` (tip `4cd72575`), not merged. Plan
+0073 (a settings file and a text-grid settings menu) is approved, not built. Both workflows
+are first class (ADR-0072): what a person does with a pointer, an agent does with text.
+
+Budgets touched: `docs/nfr.md` section 2 (the frame) and section 7 (the build).
+
+## Decision
+
+Build `apps/editor` on `egui`, `egui-winit` and `egui-wgpu` without `eframe`, in one process
+with the run, on a small general seam in `svet-app`; keep plan-0118's protocol and drive the
+panels through it in process (ADR-0115 holds the reasons and the costs). The layout phases
+are exploration and end in the owner's window.
+
+We rejected keeping two processes (the owner's verdict), our own panels on the text overlay
+(a guess of thousands of lines of UI code) and `eframe` on its `wgpu` backend (it unifies
+every backend into the engine's `wgpu` and owns the event loop).
+
+**What happens to plan-0118's branch.** It is not merged as it is. This plan's lane starts
+from `plan-0118`'s tip with main merged in (no history rewritten), and Phase 1 deletes
+`apps/inspector`. Reused: the fly-through's side whole (`apps/flythrough/src/inspect/`, its
+tests, the pages writer, the notice, the default screen of its Phase 4, the tester's refusal
+of its Phase 5) and, moved into `apps/editor`, the inspector's tree model, its settings,
+readings and log panels and its source scan. At approval Plan 0118 is marked `abandoned`
+(replaced by this plan), its row leaves the index and ADR-0093 reads `superseded by
+ADR-0115`; its Phases 6 and 7 are this plan's Phases 5 and 6.
+
+**The 0118 arms that expire here:** the `inspector` binary and its child launch; `--inspector`
+and the Debug page's `inspector` action; the workspace's `eframe` pin with `glow`, `glutin`
+and GL; the socket client (`apps/inspector/src/client.rs`) as the panels' transport. Unjudged
+and carried to the window: the bare fly-through's default screen (glance row, changed-only
+notice, badge, `F2`'s pages).
+
+**What happens to Plan 0073.** At approval it is cut to its file half, by an amendment: the
+field table, the file and its layers, `--settings`, save and reset (its Phases 1, 2 and 4)
+stay and run beside this plan. Its text-grid settings menu, the tester's menu rows and their
+window (Phases 3, 5, 6, 7) are withdrawn: the editor's inspector draws the field table's rows
+when `tree` carries them. Owner question 3.
+
+**Plan 0137** shares no source file with this plan. The merge-order files are
+`scripts/budgets.json`, `docs/flythrough.md`, `Cargo.lock` and the index READMEs; a setting
+0137 adds to the key table shows in the editor with no edit here. Plan 0084 (parked) owns
+structure placement: its entries appear through `tree` when it merges.
+
+## Architecture diagram
+
+```mermaid
+flowchart LR
+    subgraph editor["apps/editor (svet-editor)"]
+        P[egui panels] -- "a line per action" --> S
+        C[console] -- typed lines --> S
+        P --> EW[egui-wgpu pass]
+    end
+    subgraph fly["apps/flythrough (library)"]
+        S[Session::handle] --> KT[key table, scene, pages]
+        KT --> RUN[Run]
+        SRV[--inspect port] --> S
+    end
+    subgraph app["svet-app"]
+        SH[shell: events hook, cursor mode]
+    end
+    AG[agent, nc] --> SRV
+    SH --> P
+    RUN -- "offscreen target, panel size" --> EW
+    EW --> W[the one window]
+```
+
+## Implementation phases
+
+The lane branches from `plan-0118` with main merged. Phases 2 to 4 are exploration (lane rules
+2b and 14): no bars, every arm goes to the window, each arm is a row of the editor's View
+menu that shows its state there. Their CPU tests of data and API stay with them.
+
+### Phase 1: The walking skeleton: the run inside one window, one panel that flips it
+- **Owner skill:** dev
+- **What:** `apps/inspector` and the `eframe` pin leave. `apps/editor` wraps the
+  fly-through's app: the scene renders offscreen at the middle panel's size and one right
+  panel lists `tree`'s entries and flips them through `Session::handle`. `svet-app` gains the
+  raw event hook and the cursor mode. `Tab` or a click gives the view the input, `Esc` or
+  `Tab` gives it back.
+- **Files touched:** `Cargo.toml`, `Cargo.lock`, `deny.toml`, `apps/editor/` (new),
+  `apps/inspector/` (deleted; its tree, panels and tests move), `apps/flythrough/src/lib.rs`,
+  `app.rs`, `inspect/mod.rs`, `cli/` (`--inspector` out), `crates/svet-app/src/shell.rs`,
+  `input.rs`, `scripts/budgets.json`, `docs/plans/logs/0138.md`.
+- **Done when:**
+  - `a_panel_flip_is_the_menus_enter` (`apps/editor/tests/panel.rs`, CPU, under 1 s): the
+    panel model's click on `lamp` hands `flip<TAB>lamp` to a `Session` over the test sink, the
+    reply is `ok` and `get<TAB>lamp` then reads `on`. Exact.
+  - `a_consumed_event_never_reaches_the_input` (`crates/svet-app`, CPU, under 1 s): a key
+    press the hook answers "consumed" leaves `Input` with no key down; the same press not
+    consumed sets it. Exact.
+  - `the_editors_source_names_no_entry` (moved from `apps/inspector/tests/source.rs`, CPU,
+    under 2 s): no label, group or page name of the fly-through's tables occurs in
+    `apps/editor/src`. Exact.
+  - `gpu_editor`, `the_scene_rect_is_the_runs_target` (lavapipe, a guess of 40 s from
+    `gpu_inspect`'s 41 s, born `#[ignore = "soak"]`): one headless editor frame at 640 x 360
+    with a 384 x 216 scene panel; the composed frame's scene rect equals the offscreen target
+    read back in that frame, byte for byte, and a pixel of the right panel is the panel's
+    fill. Exact.
+  - Logged readings, no bar: `cargo tree -e features -i wgpu --edges normal` over the default
+    members with and without `apps/editor` diff empty (if not, stop and report: ADR-0115
+    rests on it); the crates new to `Cargo.lock`; `svet-editor`'s and `flythrough`'s release
+    sizes; `cargo deny check` exits 0; `flythrough --help` holds no `--inspector`.
+
+### Phase 2: The scene on the left, the selected thing on the right (exploration)
+- **Owner skill:** dev
+- **What:** The protocol gains `scene` (the run's things as a tree: the world's source, the
+  sky and sun, lights, entities, placed structures, the camera and its paths) and each node
+  names the groups and rows that are its settings. The hierarchy panel draws it; a selection
+  fills the inspector with collapsible sections and numeric fields. Arm: the inspector shows
+  the selection's sections, or every group with a search.
+- **Files touched:** `apps/flythrough/src/inspect/` (`scene.rs` new, `session.rs`,
+  `verbs.rs`), `apps/flythrough/tests/inspect.rs`, `apps/editor/src/ui/`.
+- **Done when:** both arms are in the View menu and show their state; the log holds the
+  `scene` answer of the cave, the ruins and the level. CPU, each under 1 s, exact:
+  `scene_names_only_groups_the_tree_has` (every group a node names is a group of `tree`);
+  `every_entry_is_under_some_node` (no entry of `tree` is unreachable from the hierarchy);
+  `a_typed_number_is_the_entrys_set` (a field's `0.7` hands `set<TAB>dig radius<TAB>0.7` and
+  `get` reads `0.7 m`; a value outside the range answers `err` naming the range).
+
+### Phase 3: The bottom and the status bar: files, console, log, readings (exploration)
+- **Owner skill:** dev
+- **What:** A project panel lists the files the run can take (`files`: scenes, prefabs,
+  models, camera paths, the settings file, by kind) and a double click acts by kind through a
+  verb. The console shows every line a panel sent and its reply and accepts typed lines with
+  completion from `tree`. The status bar carries the glance row, the last notice and the
+  `N off profile` badge; the readings pages are tabs. Arm: the glance row in the status bar,
+  or over the view.
+- **Files touched:** `apps/flythrough/src/inspect/` (`files.rs` new, `verbs.rs`),
+  `apps/flythrough/tests/inspect.rs`, `apps/editor/src/ui/`.
+- **Done when:** the arm is in the View menu and shows its state; the log holds a console
+  transcript of ten panel actions replayed by `nc` against `--inspect` with the same replies.
+  CPU, each under 1 s, exact: `the_console_shows_what_the_panel_sent` (a click's line and
+  reply are the console's last two rows); `a_typed_line_is_a_panel_click` (the typed
+  `flip<TAB>lamp` and the click leave the same `get`); `completion_is_the_trees_labels`
+  (`la` offers `lamp` and `lamp bounce` and nothing the tree lacks); `files_lists_by_kind`
+  (a fixture directory of one `.vox`, one `.rig` and one path answers three rows with those
+  kinds).
+
+### Phase 4: The top, the view's input and no wheel (exploration)
+- **Owner skill:** dev
+- **What:** The main menu (File, Edit, View, Run, Help from the key table's actions) and a
+  toolbar: the source, the profile, the view mode, play, pause and step (`pause` holds the
+  run's tick and time of day, `step` advances one tick; if the run has no single hold point
+  the toolbar ships without them and the log says why). `F11` gives the view the whole
+  window. An axis gizmo sits in the view's corner. Every wheel-bound move has a toolbar
+  button or a field. Arm: the view takes the input on a click, or on `Tab` only.
+- **Files touched:** `apps/flythrough/src/inspect/verbs.rs`, `run/` (the hold point),
+  `apps/flythrough/tests/inspect.rs`, `apps/editor/src/ui/`.
+- **Done when:** the arm is in the View menu and shows its state; the toolbar shows the
+  source, profile, view mode and run state in words. CPU, each under 1 s, exact:
+  `no_entry_needs_a_wheel` (every entry bound to the wheel also answers `step` or `act`);
+  `a_paused_run_keeps_its_tick` (after `pause`, 10 frames leave the tick count equal; `step`
+  adds 1); `the_maximised_view_is_the_window` (with `F11` the scene target's size is the
+  surface's). Logged, no bar: the editor's frame against the bare fly-through's, as in
+  Budgets.
+
+### Phase 5: The owner's window
+- **Owner skill:** human
+- **What:** One run of `svet-editor` on the ruins and one of `flythrough` on the ruins (the
+  bare default screen 0118 built). New versions only; no before.
+- **Files touched:** `docs/plans/logs/0138.md` (the owner's notes).
+- **Done when:** the owner has said, per region (menu, toolbar, hierarchy, view, inspector,
+  project, console, status bar), keep, change or drop; picked each View-menu arm; judged a
+  look with `F11`; placed or stepped something with the trackpad alone; and answered
+  whether the bare fly-through keeps its `Tab` menu and its `F2` pages.
+
+### Phase 6: The picks, the removals, the notes and the readings
+- **Owner skill:** dev
+- **What:** Apply the window's notes, remove every unpicked arm and dropped region, write
+  the bars against the picks, take the tip readings and write the documents.
+- **Files touched:** `apps/editor/`, `apps/flythrough/src/{inspect,hud,run}/`,
+  `docs/flythrough.md`, `docs/development.md`, `docs/consumer-guide.md` (the shell's seam),
+  `docs/nfr.md`, `README.md` if it names the interface.
+- **Done when:** the View menu holds no arm row; `check-budgets.mjs` exits 0;
+  `the_panels_cover_the_tree` (CPU, under 1 s, exact: every entry `tree` answers is drawn by
+  some panel model state reachable from the hierarchy or the search); the editor's frame
+  ratio of Budgets is in `docs/nfr.md` with its machine and commit; `docs/flythrough.md`
+  describes `svet-editor`, `--inspect` and the protocol's verbs from `--help`'s text.
+
+## Data shapes
+
+Protocol additions, tab-separated, one message per line (illustrative):
+
+```text
+scene                       -> node <id> <parent> <kind> <label> <groups,comma>   ... ok
+select <id>                 -> ok            (the run marks it; `get selection` reads it)
+files                       -> file <kind> <path>                                  ... ok
+open <path>                 -> ok | err <field> <why>
+pause | step                -> ok
+```
+
+The shell's seam (illustrative):
+
+```rust
+pub enum Cursor { Grabbed, Free }
+pub trait App {
+    /// A raw window event before the shell's own handling; `true` keeps it from `Input`.
+    fn window_event(&mut self, window: &Window, event: &WindowEvent) -> bool { false }
+    /// Asked every frame; the shell grabs or frees the cursor on a change.
+    fn cursor(&self) -> Cursor { Cursor::Grabbed }
+}
+```
+
+## Budgets
+
+- **Section 2, the frame.** The bare `flythrough` runs no new code per frame. The editor's
+  cost is read as a noisy ratio: main-thread frame mean and GPU frame mean of `svet-editor`
+  with the view maximised against `flythrough`, same source, pose, profile and render size,
+  interleaved three times each on the RTX 3080 Laptop under the perf lock; the margin is the
+  spread of the three control runs. ADR-0115's guess is 0.3 to 1.0 ms CPU, under 0.3 ms GPU;
+  a guess. A second reading with the panels shown at 1920 x 1080 is logged, not judged.
+- **Section 3, memory.** One offscreen target at the panel's size and egui's font atlas: a
+  guess of under 16 MB of VRAM, read once from the memory page.
+- **Section 7, the build.** Fresh and one-line-change build times of the workspace with the
+  member, one reading at the tip. A change in `svet-world` rebuilds the editor (it links the
+  run), unlike 0118's inspector.
+- **Section 10.** Binary size is not a goal; the two sizes are logged at Phase 1.
+
+## Risks & open questions
+
+- **The feature map.** If `egui-wgpu` turns on a `wgpu` feature after all, Phase 1 stops and
+  ADR-0115 is re-read before any panel is built.
+- **Pin coupling.** A `wgpu` bump ahead of egui takes the editor out of `default-members`
+  (ADR-0115). No plan in flight bumps `wgpu`.
+- **Input.** The run reads raw mouse motion; with the cursor free the hook must keep motion
+  and keys from it. Phase 1's test covers keys; the motion is checked by hand in rehearsal.
+- **Threading.** egui runs on the main thread inside the frame; `ThreadPlan` is unchanged.
+  No clock or thread enters `Session::handle`.
+- **Determinism.** Nothing under `svet-world`, `svet-sim` or `svet-entity` changes.
+- **The hierarchy may be thin.** A voxel world has few named things; if `scene` answers a
+  handful of nodes the owner may drop the panel at the window. That is an answer.
+- **GL is gone**, so the Wayland and Vulkan path is the only one the editor needs.
+
+### Owner questions
+
+1. **The toolkit and the shape (ADR-0115).** (a, recommended) egui panels in one process
+   around the run, in a new `svet-editor`; the `flythrough` binary keeps no UI library.
+   (b) Our own panels on the text overlay: no dependency, a guess of thousands of lines.
+   (c) Put egui into the `flythrough` binary itself: one binary, but its goldens and the
+   tester archive carry the toolkit.
+2. **The bare fly-through's `Tab` menu and palette (ADR-0061).** (a, recommended) They stay
+   in this plan, for testers and for a run without the editor; you answer at the window
+   whether they go, and a removal is a small plan of its own because it changes the tester
+   archive. (b) Remove them in Phase 6: the tester archive then ships `svet-editor`.
+3. **Plan 0073.** (a, recommended) Cut to its file half (field table, file, `--settings`,
+   save, reset); the text-grid settings menu is withdrawn and the editor draws the fields.
+   (b) Keep 0073 whole, a second settings menu in the bare fly-through. (c) Fold the file
+   half into this plan.
+4. **plan-0118's default screen in the bare fly-through** (glance row, notice, badge, `F2`
+   pages; built, not judged). (a, recommended) It comes with the branch and you judge it in
+   Phase 5's second run. (b) Leave it out: the bare fly-through keeps main's HUD.
+5. **Docking.** (a, recommended) Fixed regions with resizable edges, no docking crate.
+   (b) Panels that drag to another edge or tab together: one more dependency, later.
+6. **The view's input.** (a, recommended) Both arms built: a click or `Tab` enters the view,
+   `Esc` or `Tab` leaves; you pick at the window. (b) `Tab` only, as today's menu key.
+7. **Who gets the editor.** (a, recommended) You and the agents; the tester archive ships
+   `flythrough` and the launcher as today. (b) The archive ships the editor too.
+
+## What this plan does NOT do
+
+- No docking, no torn-off panels, no saved layout (owner question 5).
+- No file-writing editor: nothing here writes `.vox`, `.rig` or a scene file; the project
+  panel opens what exists. ADR-0072's layer 5 and its placement helper stay their own plan.
+- No profiler view: Tracy and the puffin dump stay (ADR-0099).
+- No camera-preview inset and no world-space gizmos (the backlog's line list, M7).
+- No game-agnostic editor crate: nothing under `crates/` but the shell's two hooks. A
+  consumer's editor is its own app on the same seam.
+- No change to the tester archive, and no Windows run.
+- Structure staging and its keys are Plan 0084's.
+
+## What this removes
+
+- `apps/inspector` (the binary, its socket client, its child launch) and the workspace's
+  `eframe` pin with `glow`, `glutin` and the GL crates: they never reach main.
+- `--inspector` and the Debug page's `inspector` action.
+- Plan 0118 (abandoned at approval) and ADR-0093 (superseded), with 0118's two-window
+  rehearsal runner.
+- Plan 0073's menu phases (owner question 3).
+- In Phase 6: every View-menu arm the owner does not pick and every region the owner drops.
+- Not removed, and the question each still answers: ADR-0061's `Tab` menu and palette in
+  the bare fly-through ("a tester or a run without the editor changes a setting"; owner
+  question 2); ADR-0009's overlay (the bare binary's HUD and the goldens).
+
+**Knob growth:** fly-through flags +1 (`--inspect`; cap 223 to 224). No render settings row,
+no `Lighting` or `AutoExposure` field. `svet-editor` takes the fly-through's flags and adds
+none; its View-menu arms are not flags and leave in Phase 6.
+
+## Amendments
+
+| date | who | phase | what changed |
+|---|---|---|---|
+
+## Implementation log
+
+> Written by `dev`: one row per phase as its commit lands, then the close block. Readings go
+> to `docs/plans/logs/0138.md`.
+
+| phase | owner | state | commit |
+|---|---|---|---|
+| 1: the walking skeleton | dev | not started | |
+| 2: the scene and the selection | dev | not started | |
+| 3: the bottom and the status bar | dev | not started | |
+| 4: the top, the input, no wheel | dev | not started | |
+| 5: the owner's window | human | not started | |
+| 6: picks, removals, notes, readings | dev | not started | |
+
+### Notes
+
+### Close triggers
+
+- **What shipped:**
+- **Public API changed:**
+- **Budget readings:**
+- **Gate at the tip:**
+- **Outstanding `human` phases:**
+
+## Followups
+
+- The backlog's "A typed command line in the window" is taken by Phase 3's console for the
+  editor; the bare fly-through's palette is owner question 2's.
+- The CLAUDE.md map gains `apps/editor` at the close (the harness repository).

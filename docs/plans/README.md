@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0136.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0139.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -31,6 +31,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | M10. Look track; 0115 closed 12-08. Both arms (Q2 a). |
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). P2 after 0133 P6. |
 | [0133](0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md) | The removals: the light history, the field look, unread GPU work, the bake slice, exposure limits | approved 12-04 | ADR-0109 (proposed). After 0033 merges (owner); P7 after the exposure chore. |
+| [0138](0138-one-editor-window-around-the-fly-through.md) | One editor window around the fly-through | draft | M7, ADR-0115 (proposed). Replaces 0118 and cuts 0073 to its file half at approval. Beside 0137. |
 <!-- roster:end -->
 
 ## Sequence
@@ -50,7 +51,7 @@ others are mostly headless and run beside it.
 4. **World lane beside it:** 0123 (Part B, 0033's render half now closed; 0114
    closed 2026-12-08). 0116's Phases 6, 6b, 7 and 8 can start, 0033's render half closed. 0120 closed
    2026-12-09.
-5. **Tools lane, apps only:** 0118, with 0073 beside it (0118's owner question 1) → 0090 (0092 closed 2026-12-08).
+5. **Tools lane, apps only:** 0138 (draft; replaces 0118, parked unmerged after window 0118a), with 0073's file half beside it → 0090.
 6. **Entities:** 0082 → 0085; 0084 after 0085, or beside it when only one other lane is open.
 
 Parked: 0103. Owed a draft: the removal plan of the engine review of 2026-12-04
