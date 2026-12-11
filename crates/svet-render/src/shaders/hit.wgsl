@@ -226,22 +226,37 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let d = ray.d;
     walk_steps = 0u;
     loads = 0u;
-    let h = march(o, d, BIG, (params.flags & FLAG_CUTAWAY) != 0u);
+    far_begin();
+    var h = march(o, d, BIG, (params.flags & FLAG_CUTAWAY) != 0u);
     // Read before the normal modes' lookups touch the walk and the counters.
     let translucent_seen = walk.saw_translucent && params.translucent_layers > 0u;
+    var far_rec = FarRecord(vec4<f32>(0.0, 0.0, 0.0, BIG), vec4<u32>(0u), false);
+    if (!h.found || far_turns(o, h)) {
+        far_rec = far_hit_record(vec2<i32>(gid.xy), o, d);
+    }
     let counts = vec3<u32>(min(walk_steps, 255u), min(counted_loads(), 255u), min(counted_pool_reads(), 255u));
+    // A near hit whose cell turned (`far_turns`) and whose pixel holds a far record is that
+    // record: the entities and the translucent walk end at it.
+    if (far_rec.found) {
+        h.found = false;
+    }
     // The entities, limited by the world's hit: the nearer of the two is the pixel's hit.
-    let e = entity_march(o, d, select(BIG, h.t, h.found));
-    let t_end = select(select(BIG, h.t, h.found), e.t, e.found);
+    let e = entity_march(o, d, select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found));
+    let t_end = select(select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found), e.t, e.found);
     let view = view_mode();
     let px = vec2<i32>(gid.xy);
     var pos = vec4<f32>(0.0, 0.0, 0.0, BIG);
     var info = vec4<u32>(0u);
     if (h.found) {
-        let n = surface_normal(params.views[view_of(gid.xy)], o, d, h);
+        let v = params.views[view_of(gid.xy)];
+        let n = window_term_normal(v, o, d, h, surface_normal(v, o, d, h));
         let flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT);
         pos = vec4<f32>(o + d * h.t, h.t);
         info = vec4<u32>(octa16_encode(n), h.material, flags);
+    }
+    if (far_rec.found) {
+        pos = far_rec.pos;
+        info = far_rec.info;
     }
     if (e.found) {
         pos = entity_pos(o, d, e);
@@ -281,6 +296,7 @@ fn split_pixel(gid: vec2<u32>) {
     let ray = pixel_ray(gid);
     let d = ray.d;
     split_walk = true;
+    far_begin();
     let h = march(ray.o, d, BIG, false);
     split_walk = false;
     if (!h.found && h.material == SPLIT_HANDOFF) {
@@ -299,12 +315,19 @@ fn split_pixel(gid: vec2<u32>) {
     }
     var pos = vec4<f32>(0.0, 0.0, 0.0, BIG);
     var info = vec4<u32>(0u);
-    if (h.found) {
+    var f = FarRecord(vec4<f32>(0.0, 0.0, 0.0, BIG), vec4<u32>(0u), false);
+    if (!h.found || far_turns(ray.o, h)) {
+        f = far_hit_record(vec2<i32>(gid), ray.o, d);
+    }
+    if (f.found) {
+        pos = f.pos;
+        info = f.info;
+    } else if (h.found) {
         let flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT);
         pos = vec4<f32>(ray.o + d * h.t, h.t);
         info = vec4<u32>(octa16_encode(face_normal(d, h)), h.material, flags);
     }
-    let e = entity_march(ray.o, d, select(BIG, h.t, h.found));
+    let e = entity_march(ray.o, d, select(BIG, pos.w, (info.w & HIT_FOUND) != 0u));
     if (e.found) {
         pos = entity_pos(ray.o, d, e);
         info = entity_info(e);
@@ -327,5 +350,41 @@ fn field_resume(@builtin(global_invocation_id) gid: vec3<u32>) {
     let px = vec2<u32>(e.x & 0xFFFFu, e.x >> 16u);
     let r = vec3<u32>(e.z & 0xFFFFu, e.z >> 16u, e.w & 0xFFFFu);
     let v = vec3<i32>(r) + params.window_min * 64;
+    far_begin();
     field_pixel(px, true, bitcast<f32>(e.y), v, i32(e.w >> 16u) - 1);
+}
+
+// A window hit's shading normal under the prefiltered store (ADR-0112), in face mode: where
+// the far normal's weight `w` is over 0 and the hit lies within one map cell under its column's
+// top with a computed cell in the near map, the store's normal there (`lit_read` from the near
+// map) by `w` in place of the gradient's; and over the handoff's band (`term_handoff`) toward
+// level 1's (`lit_read` from level 1). Elsewhere `n`, the walk's (`surface_normal`).
+fn window_term_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit, n: vec3<f32>) -> vec3<f32> {
+    if (h.axis < 0 || normal_mode() != NORMAL_FACE) {
+        return n;
+    }
+    let nf = face_normal(d, h);
+    let p = o + d * h.t;
+    var out = n;
+    let w = far_normal_weight(v, h.t);
+    if (w > 0.0 && (params.lighting2 & LIGHTING2_HOOK_FAR_WINDOW_UP) == 0u) {
+        // The own cell's computed bit and top alone: `lit_read` reads its store.
+        let x = vec2<i32>(floor((p - nf * 0.5).xy));
+        var found = false;
+        var top = -1.0e9;
+        if (in_near(x)) {
+            let c = near_texel(x);
+            found = (textureLoad(near_store, c, 0).x & 1u) != 0u;
+            top = column_height(textureLoad(column_map, c, 0).x);
+        }
+        if (found && top - p.z <= f32(COLUMN_CELL)) {
+            let s = lit_read(p, nf, d, 0u, h.t, vec3<f32>(0.0, 0.0, 1.0)).n;
+            out = select(normalize(mix(n, s, w)), s, w >= 1.0);
+        }
+    }
+    let b = term_handoff(h.t);
+    if (b > 0.0) {
+        out = normalize(mix(out, lit_read(p, nf, d, 1u, h.t, vec3<f32>(0.0, 0.0, 1.0)).n, b));
+    }
+    return out;
 }

@@ -14,7 +14,7 @@ use crate::path::{PATH_SEED, PathMode, Scene};
 use crate::setup::CrispRows;
 use crate::showcase::SHOTS;
 use crate::streaming::{SYNC_BUDGET_MIB, SYNC_MS};
-use crate::trees::{LEAF_FILL, TreeDensity};
+use crate::trees::TreeDensity;
 use crate::{LogicChoice, LookPreset, RESIDENCY};
 use svet_app::Pacing;
 use svet_render::settings::{LookSettings, ViewMode};
@@ -51,6 +51,15 @@ pub fn parse_args_from(argv: impl IntoIterator<Item = String>) -> Result<Args, S
 }
 
 impl Args {
+    /// Whether the run's world source has the far field's coarse path (ADR-0028): the outdoor
+    /// hills and the ruins, not wrapped by a stamped castle or `--vox` scene (those answer
+    /// `ClipFill::Unsupported`).
+    pub(crate) fn coarse_path(&self) -> bool {
+        matches!(self.mode, RunMode::Outdoor | RunMode::Ruins)
+            && !self.castle
+            && (self.vox.is_none() || self.vox_op)
+    }
+
     /// Every flag's default.
     pub(super) fn defaults() -> Self {
         let lighting = crate::default_lighting();
@@ -94,6 +103,10 @@ impl Args {
             mirror_pack: svet_render::Packing::Workers,
             mirror_budget: None,
             residency: RESIDENCY,
+            far_draw: false,
+            settle_far: false,
+            #[cfg(feature = "far-read")]
+            far_read: None,
             hud: false,
             census: false,
             save: None,
@@ -275,6 +288,12 @@ fn settle_shot(args: &mut Args, mode: RunMode, name: &str) -> Result<(), String>
 fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     args.mode = run_mode(given)?;
     let mode = args.mode;
+    args.far_draw = given.far_field.unwrap_or_else(|| {
+        svet_render::RenderSettings::profile(args.profile)
+            .build
+            .far_draw
+            && args.coarse_path()
+    });
     if let Some(name) = &given.shot {
         settle_shot(args, mode, name)?;
     }
@@ -384,18 +403,17 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
     let scene = if args.castle && args.mode.is_outdoor() {
         // The fortress clears its box, but the hills' trees stand on the bank around it.
         let o = &args.outdoor;
-        (o.trees == TreeDensity::Sparse && o.leaf_fill() == LEAF_FILL).then_some(Scene::CastleSun)
+        (o.trees == TreeDensity::Sparse).then_some(Scene::CastleSun)
     } else if args.castle {
         // The castle's path is laid in the cave's hall.
         Some(Scene::Castle)
     } else if args.mode.is_showcase() {
         Some(Scene::Showcase)
     } else if args.mode.is_outdoor() {
-        // The spawn, the trees and their leaf fill place voxels the path is laid around;
+        // The spawn and the trees place voxels the path is laid around;
         // `--sun` and `--time` move none and stay free.
         let o = &args.outdoor;
-        (o.spawn == Spawn::Outside && o.trees == TreeDensity::Sparse && o.leaf_fill() == LEAF_FILL)
-            .then_some(Scene::Outdoor)
+        (o.spawn == Spawn::Outside && o.trees == TreeDensity::Sparse).then_some(Scene::Outdoor)
     } else if args.mode.is_ruins() {
         Some(Scene::Ruins)
     } else if args.mode.is_level()

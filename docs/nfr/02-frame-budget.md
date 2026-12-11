@@ -1675,3 +1675,35 @@ does not move with the plan. `profile-top.mjs --against` moves no stream or sync
 than 0.05 ms at the p50. The start-up line (section 7) is unread: the first frame spread 7.3 to
 26.8 s within one binary; the quiet pair is owed (`docs/backlog.md`, Plan 0129's leftovers).
 The readings are in `docs/plans/logs/0129.md`, Phase 5.
+
+## The frame per profile with the far field (Plan 0033)
+
+Plan 0033 brief 8 (`e32d9012`). The outdoor horizon view (`--eye -300,0,549,180,0 --sun 45,270`),
+far field on with `--settle-far`, 300 frames. The GPU frame is the sum of the passes, the median
+of the last 29 timed frames; the wall frame is the main thread's `frame` scope over the dump's
+240. Headless, the wall frame includes the live queue's lockstep step, which a window runs on
+the bake thread. Each run's 1-minute load is given; above 2 the run is loaded (indicative).
+
+| adapter | profile, output from internal | GPU frame ms | hit pass ms | wall p50 / p99 ms | load |
+|---|---|---|---|---|---|
+| RTX 3080 Laptop | Portable, 1280x720 from 853x480, two levels | 6.908 | 3.532 | 17.30 / 94.92 | 9.47 |
+| RTX 3080 Laptop | Floor, 1920x1080 from 1280x720 | 7.649 | 3.344 | 17.90 / 27.81 | 3.73 |
+| RTX 3080 Laptop | High, 1920x1080 from 1920x1080 | 11.643 | 5.155 | 19.19 / 35.73 | 14.01 |
+| RTX 3080 Laptop | Rich, 1920x1080 from 1280x720 | 7.428 | 3.165 | 18.94 / 30.69 | 36.49 |
+| RADV RENOIR | Portable, 1280x720 from 853x480, two levels | 28.143 | 16.204 | 6.54 / 11.26 | 26.08 |
+| RADV RENOIR | Floor, 1920x1080 from 1280x720 | 59.724 | 29.928 | 3.48 / 11.35 | 2.62 |
+| RADV RENOIR | High, 1920x1080 from 1920x1080 | 105.313 | 51.291 | 3.33 / 10.11 | 1.78 |
+| RADV RENOIR | Rich, 1920x1080 from 1280x720 | 61.605 | 29.922 | 3.59 / 9.33 | 1.10 |
+
+Against §2: Portable's 33.3 ms on the RENOIR is met at rest (28.1 ms GPU), and Rich's 16.6 ms on
+the RTX is met at rest (7.4 ms GPU). In flight the frame is the CPU's. At 10 m/s the autopilot's
+wall p50 is 29.3 ms (RTX Floor) and 27.8 ms (RENOIR Portable), against 16.7 and 15.8 off;
+`sync` p50 is 14.7 to 15.8 ms of it. The owner accepted about 28 ms p50 in flight (Plan 0033
+Phase 9). At the close (`91ac0ba9` code, RTX Floor, loads 36 to 58) the flight's wall p50 read
+49.5 to 58.8 ms on against 30.8 to 36.0 off, 1.4 to 1.7 times. While the far field fills after
+the first frame, the RTX's wall p50 is 34.0 ms, against 17.5 ms once it is filled (`a59ee59c`
+code, loaded).
+
+The hit pass at 45 and 10 degrees, on against its control with no far field: RTX 1.373 and
+1.160 (3.344 and 3.222 ms against 2.436 and 2.777), RENOIR 1.313 and 1.315 (16.20 and 16.22 ms).
+The far raster is 1.2 ms of it on the RTX and 6.1 ms on the RENOIR, whatever the sun.

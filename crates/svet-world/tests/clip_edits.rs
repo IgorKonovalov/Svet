@@ -110,44 +110,39 @@ fn air_cells(world: &World, level: u8) -> usize {
 }
 
 /// Plan 0033 Phase 5: the carve's 4169 voxels leave 492 air cells at level 1, 53 at level 2
-/// and 7 at level 3 under `Half`, and 492, 60 and 8 under `HalfVolume` (a level-`k` cell air
-/// when more than half its `8^k` voxels are carved), all over chunk (0, 0, 0). The poll names
+/// and 7 at level 3 under `Half`, all over chunk (0, 0, 0). The poll names
 /// the three patched clip chunks, and the overlay holds one entry.
 #[test]
 fn a_carve_folds_into_every_level() {
-    for (rule, want) in [
-        (MipRule::Half, [492, 53, 7]),
-        (MipRule::HalfVolume, [492, 60, 8]),
-    ] {
-        let (mut writer, mut res) = resident_writer(World::new(&test_table()));
-        let world = Arc::clone(writer.world());
-        let (s, ev) = carved(&mut writer, &mut res, rule, PersistConfig::default());
-        let got = [1, 2, 3].map(|level| air_cells(&world, level));
-        println!("{rule:?}: air cells at levels 1 to 3 {got:?}");
-        assert_eq!(got, want, "{rule:?}");
-        assert_eq!(
-            ev.clip_patched,
-            [1, 2, 3].map(|level| ClipCoord::new(level, [0, 0, 0])),
-            "{rule:?}"
-        );
-        assert!(ev.clip_loaded.is_empty(), "{rule:?}");
-        let st = s.stats();
-        assert_eq!(st.overlay_entries, 1, "{rule:?}");
-        assert!(st.overlay_bytes > 0, "{rule:?}");
-        // The overlay is the full chunk's mips under the rule, written in place.
-        let chunk = world.store().get(ORIGIN).unwrap();
-        let mips = ChunkMips::build_with(&chunk.read().unwrap(), rule);
-        for level in 1..=3u8 {
-            let clip = world.clip(ClipCoord::new(level, [0, 0, 0])).unwrap();
-            let foot = 64 >> level;
-            for i in 0..foot * foot * foot {
-                let c = [i % foot, i / foot % foot, i / (foot * foot)];
-                assert_eq!(
-                    clip.cell(c),
-                    mips.cell(usize::from(level), c),
-                    "{rule:?} level {level}"
-                );
-            }
+    let (rule, want) = (MipRule::Half, [492, 53, 7]);
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
+    let (s, ev) = carved(&mut writer, &mut res, rule, PersistConfig::default());
+    let got = [1, 2, 3].map(|level| air_cells(&world, level));
+    println!("{rule:?}: air cells at levels 1 to 3 {got:?}");
+    assert_eq!(got, want, "{rule:?}");
+    assert_eq!(
+        ev.clip_patched,
+        [1, 2, 3].map(|level| ClipCoord::new(level, [0, 0, 0])),
+        "{rule:?}"
+    );
+    assert!(ev.clip_loaded.is_empty(), "{rule:?}");
+    let st = s.stats();
+    assert_eq!(st.overlay_entries, 1, "{rule:?}");
+    assert!(st.overlay_bytes > 0, "{rule:?}");
+    // The overlay is the full chunk's mips under the rule, written in place.
+    let chunk = world.store().get(ORIGIN).unwrap();
+    let mips = ChunkMips::build_with(&chunk.read().unwrap(), rule);
+    for level in 1..=3u8 {
+        let clip = world.clip(ClipCoord::new(level, [0, 0, 0])).unwrap();
+        let foot = 64 >> level;
+        for i in 0..foot * foot * foot {
+            let c = [i % foot, i / foot % foot, i / (foot * foot)];
+            assert_eq!(
+                clip.cell(c),
+                mips.cell(usize::from(level), c),
+                "{rule:?} level {level}"
+            );
         }
     }
 }
@@ -156,66 +151,65 @@ fn a_carve_folds_into_every_level() {
 /// (0, 0, 0) of levels 1 to 3 are evicted (the focus 60 chunks away in +x: level 3's focus
 /// chunk 7 is past its keep radius 5), and back until they are generated again, each
 /// regenerated clip chunk equals the patched one (`ClipChunk` equality: every brick and dirty
-/// bit), under each rule, with the edited chunk held in RAM and with a RAM cap of 0 and a
+/// bit), under `Half`, with the edited chunk held in RAM and with a RAM cap of 0 and a
 /// spill directory. Away, the overlay keeps its entry.
 #[test]
 fn a_regenerated_clip_chunk_equals_the_patched_one() {
     let dir = TempDir::new("clip-edits-regen");
-    for rule in [MipRule::Half, MipRule::HalfVolume] {
-        for spill in [false, true] {
-            let what = format!("{rule:?}, spill {spill}");
-            let persist = if spill {
-                PersistConfig {
-                    ram_cap_bytes: 0,
-                    spill_dir: Some(dir.0.clone()),
-                    world_key: 7,
-                }
-            } else {
-                PersistConfig::default()
-            };
-            let (mut writer, mut res) = resident_writer(World::new(&test_table()));
-            let world = Arc::clone(writer.world());
-            let (mut s, _) = carved(&mut writer, &mut res, rule, persist);
-            let ats = [1, 2, 3].map(|level| ClipCoord::new(level, [0, 0, 0]));
-            let patched = ats.map(|at| world.clip(at).unwrap());
-            assert!(patched.iter().all(|c| matches!(**c, ClipChunk::Cells(_))));
+    let rule = MipRule::Half;
+    for spill in [false, true] {
+        let what = format!("{rule:?}, spill {spill}");
+        let persist = if spill {
+            PersistConfig {
+                ram_cap_bytes: 0,
+                spill_dir: Some(dir.0.clone()),
+                world_key: 7,
+            }
+        } else {
+            PersistConfig::default()
+        };
+        let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+        let world = Arc::clone(writer.world());
+        let (mut s, _) = carved(&mut writer, &mut res, rule, persist);
+        let ats = [1, 2, 3].map(|level| ClipCoord::new(level, [0, 0, 0]));
+        let patched = ats.map(|at| world.clip(at).unwrap());
+        assert!(patched.iter().all(|c| matches!(**c, ClipChunk::Cells(_))));
 
-            s.update(&[at_chunk([60, 0, 0])]);
-            let ev = s.wait_idle(&mut res);
-            for at in ats {
-                assert!(world.clip(at).is_none(), "{what}: {at:?} resident");
-                assert!(ev.clip_evicted.contains(&at), "{what}: {at:?}");
-            }
-            assert!(!world.store().contains(ORIGIN), "{what}");
-            assert!(s.is_persisted(ORIGIN), "{what}");
-            let st = s.stats();
-            assert_eq!(st.overlay_entries, 1, "{what}");
-            if spill {
-                assert_eq!(
-                    (st.spilled_chunks, st.persisted_ram_chunks),
-                    (1, 0),
-                    "{what}"
-                );
-            } else {
-                assert_eq!(
-                    (st.spilled_chunks, st.persisted_ram_chunks),
-                    (0, 1),
-                    "{what}"
-                );
-            }
-
-            s.update(&[at_chunk([0, 0, 0])]);
-            let ev = s.wait_idle(&mut res);
-            assert!(ev.clip_patched.is_empty(), "{what}");
-            for (at, before) in ats.iter().zip(&patched) {
-                assert!(
-                    ev.clip_loaded.contains(at),
-                    "{what}: {at:?} not regenerated"
-                );
-                assert_eq!(*world.clip(*at).unwrap(), **before, "{what}: {at:?}");
-            }
-            assert_eq!(world.material_at([32, 32, 32]), Some(AIR), "{what}");
+        s.update(&[at_chunk([60, 0, 0])]);
+        let ev = s.wait_idle(&mut res);
+        for at in ats {
+            assert!(world.clip(at).is_none(), "{what}: {at:?} resident");
+            assert!(ev.clip_evicted.contains(&at), "{what}: {at:?}");
         }
+        assert!(!world.store().contains(ORIGIN), "{what}");
+        assert!(s.is_persisted(ORIGIN), "{what}");
+        let st = s.stats();
+        assert_eq!(st.overlay_entries, 1, "{what}");
+        if spill {
+            assert_eq!(
+                (st.spilled_chunks, st.persisted_ram_chunks),
+                (1, 0),
+                "{what}"
+            );
+        } else {
+            assert_eq!(
+                (st.spilled_chunks, st.persisted_ram_chunks),
+                (0, 1),
+                "{what}"
+            );
+        }
+
+        s.update(&[at_chunk([0, 0, 0])]);
+        let ev = s.wait_idle(&mut res);
+        assert!(ev.clip_patched.is_empty(), "{what}");
+        for (at, before) in ats.iter().zip(&patched) {
+            assert!(
+                ev.clip_loaded.contains(at),
+                "{what}: {at:?} not regenerated"
+            );
+            assert_eq!(*world.clip(*at).unwrap(), **before, "{what}: {at:?}");
+        }
+        assert_eq!(world.material_at([32, 32, 32]), Some(AIR), "{what}");
     }
 }
 

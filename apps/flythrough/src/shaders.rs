@@ -384,6 +384,7 @@ mod tests {
             placed: false,
             streaming: true,
             coarse: false,
+            far: false,
             inert: crate::inert::Inert::default(),
         };
         let row: Entry = group_entries(Group::Debug)

@@ -173,11 +173,11 @@ jobs:
         run: cargo doc -p svet-render --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
-      # One clippy pass over every target: the fly-through's `wasm` and `profiler` features on
-      # are the superset of its default set (the component host and its test, the collector and
-      # its test), so a single check build covers both; the default set is still compiled by the
-      # gate step.
-      - run: cargo clippy --workspace --all-targets --features flythrough/wasm,flythrough/profiler -- -D warnings
+      # One clippy pass over every target: the fly-through's `wasm`, `profiler` and `far-read`
+      # features on are the superset of its default set (the component host and its test, the
+      # collector and its test, the far field's readings), so a single check build covers both;
+      # the default set is still compiled by the gate step.
+      - run: cargo clippy --workspace --all-targets --features flythrough/wasm,flythrough/profiler,flythrough/far-read -- -D warnings
       # The logic components build for wasm32-wasip2 only, which the workspace clippy does
       # not check: every guest crate under crates/svet-script-wasm/guests/, and the
       # fly-through's logic as a component.

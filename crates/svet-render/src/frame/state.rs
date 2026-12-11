@@ -15,6 +15,10 @@ pub(super) struct History {
     /// The lighting grid's offset of the previous frame and of the last encode.
     pub(super) prev_offset: u32,
     pub(super) last_offset: u32,
+    /// The frames since the view last changed, the jitter aside, of the previous frame and of
+    /// the last encode (`Params::history` bits 16..32, [`HISTORY_STILL_SHIFT`]).
+    pub(super) prev_still: u32,
+    pub(super) last_still: u32,
     /// The edit boxes collected for the next `encode`, and whether more than `MAX_EDITS`
     /// arrived.
     pub(super) edits: Vec<[[i32; 3]; 2]>,
@@ -37,6 +41,24 @@ pub(super) struct History {
     pub(super) bounce_key: Option<Vec<Light>>,
     /// Encoded frames with a probe update left in the open light-change window.
     pub(super) light_window: u32,
+}
+
+impl History {
+    /// This encode's `still` ([`HISTORY_STILL_SHIFT`]): one more than the previous frame's
+    /// while the history is `valid` and each of `views` is the previous frame's but for the
+    /// jitter ([`view_still`]), else 0.
+    pub(super) fn step_still(&mut self, valid: bool, views: &[View]) -> u32 {
+        let same = views
+            .iter()
+            .zip(&self.prev_views)
+            .all(|(v, p)| view_still(p, v));
+        self.last_still = if valid && same {
+            (self.prev_still + 1).min(STILL_MAX)
+        } else {
+            0
+        };
+        self.last_still
+    }
 }
 
 /// What a frame's static light depends on, as the probe volume's light-change window compares

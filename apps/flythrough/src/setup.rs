@@ -520,7 +520,7 @@ fn ruins_world(args: &Args) -> (VoxelCoord, Pending) {
     );
     println!("{}", crate::hud::mirror_sync_row(args.sync_time));
     // The demo world as designed: the canyon and its ruins, planted, under the overgrowth.
-    let streamer = Streamer::new(Arc::new(ruins::vegetated(source)), cfg);
+    let streamer = Streamer::new(Arc::new(ruins::vegetated(source)), far_config(args, cfg));
     (
         spawn,
         Pending::Stream(Box::new(start_streaming(
@@ -867,11 +867,14 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
     let start = StreamStart {
         world: World::new(&table),
         table,
-        cfg: StreamConfig {
-            residency: args.residency,
-            workers,
-            persist: PersistConfig::default(),
-        },
+        cfg: far_config(
+            args,
+            StreamConfig {
+                residency: args.residency,
+                workers,
+                persist: PersistConfig::default(),
+            },
+        ),
         spawn,
         placed_at,
         workers,
@@ -883,7 +886,7 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
         trees.name(),
         args.outdoor.tree_form().name(),
         args.outdoor.woods().name(),
-        args.outdoor.leaf_fill(),
+        crate::trees::LEAF_FILL,
         if args.outdoor.vines() { "on" } else { "off" },
         args.outdoor.spawn.name(),
         spawn.0,
@@ -901,7 +904,7 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
     } else {
         let forest = match args.outdoor.tree_form() {
             crate::trees::TreeForm::Classic => {
-                crate::trees::ForestSource::new(hills, trees, args.outdoor.leaf_fill())
+                crate::trees::ForestSource::new(hills, trees, crate::trees::LEAF_FILL)
             }
             crate::trees::TreeForm::Grown => crate::trees::ForestSource::woods(
                 hills,
@@ -969,6 +972,15 @@ fn stream_over<S: svet_world::WorldSource + Send + Sync + 'static>(
     Pending::Stream(Box::new(start_streaming(
         world, streamer, workers, spawn, pack,
     )))
+}
+
+/// `cfg` with the far field's clip levels streamed around the eye under `--far-field`
+/// (`run::far::clip_residency`).
+fn far_config(args: &Args, mut cfg: StreamConfig) -> StreamConfig {
+    if args.far_draw {
+        cfg.residency.clip = Some(crate::run::far::clip_residency(args.profile));
+    }
+    cfg
 }
 
 /// A streamed world as the app takes it: the world, its streamer, the workers and the
@@ -1078,6 +1090,15 @@ impl svet_world::stream::ChunkPrep for ScopedPrep {
     ) -> svet_world::stream::Prepared {
         profiling::scope!("stream: prepare chunk");
         self.0.prepare(coord, chunk)
+    }
+
+    fn prepare_clip(
+        &self,
+        at: svet_world::lod::ClipCoord,
+        chunk: &svet_world::lod::ClipChunk,
+    ) -> Option<svet_world::stream::Prepared> {
+        profiling::scope!("stream: mesh clip chunk");
+        self.0.prepare_clip(at, chunk)
     }
 }
 

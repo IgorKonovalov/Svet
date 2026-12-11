@@ -5,16 +5,22 @@ use flythrough::hud::{HudRow, HudStats, Modes};
 use flythrough::toggles::{TOGGLES, Toggle};
 use svet_render::settings::{Lighting, LightingResolution};
 
-/// The modes a run starts with (the fly-through's penumbra, `flythrough::DEFAULT_PENUMBRA`), a
-/// pan running so `Period` has one to stop, a sky so the clock and the sky rays show, and one
-/// dropped light so `5` has one to flag.
+/// The modes a run starts with (the fly-through's penumbra, `flythrough::DEFAULT_PENUMBRA`, and
+/// its far light history), a pan running so `Period` has one to stop, a sky so the clock and
+/// the sky rays show, and one dropped light so `5` has one to flag.
 fn start() -> Modes {
     let lighting = Lighting {
         penumbra: flythrough::DEFAULT_PENUMBRA,
+        light_history_far: flythrough::default_lighting().light_history_far,
         ..Lighting::default()
     };
     let mut m = Modes::new(lighting, LightingResolution::Half, 0.0).with_pan(10.0, 0.0);
     m.sky = true;
+    m.far = Some(flythrough::hud::FarRow {
+        mode: flythrough::hud::FarMode::On,
+        levels: 3,
+        limit_m: 1024,
+    });
     m.lights
         .drop_at(true, [0.0; 3], [1.0, 0.0, 0.0], None)
         .unwrap();

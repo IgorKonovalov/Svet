@@ -158,6 +158,14 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
         }),
         // Written as words: the a-trous strides (`[stride, last, 0, 0]`) and the bake's job.
         (_, "Step") => raw("[u32; 4]", size_of::<[u32; 4]>()),
+        (_, "FarField") => raw(
+            "frame::far_field::FarUniform",
+            size_of::<crate::frame::far_field::FarUniform>(),
+        ),
+        (_, "Raster") => raw(
+            "frame::far_field::RasterUniform",
+            size_of::<crate::frame::far_field::RasterUniform>(),
+        ),
         (_, "BakeJob") => raw("bake::JOB_BYTES", crate::bake::JOB_BYTES as usize),
         _ => return None,
     })
@@ -249,7 +257,9 @@ fn frame_params() -> Mirror {
         output_size,
         key_cap,
         sky_bounce,
-        dither
+        dither,
+        far_seam,
+        far_key
     });
     let far = offset_of!(Params, far_normal);
     m.fields.extend([("far_lo", far), ("far_hi", far + 4)]);
@@ -502,11 +512,17 @@ fn rust_value(name: &str) -> Option<f64> {
         "FACE_KEY_ONLY" => f64::from(crate::bake::FACE_KEY_ONLY),
         "COLUMN_CELL" => f64::from(crate::gpu_world::COLUMN_CELL),
         "COLUMN_CELLS" => f64::from(crate::gpu_world::COLUMN_CELLS),
+        "CLIP_UNIFORM_BIT" => f64::from(crate::gpu_world::far::CLIP_UNIFORM_BIT),
         "SEED_LIFT" => f64::from(crate::horizon::SEED_LIFT),
         "COLUMN_KEY_STEPS" => f64::from(crate::horizon::COLUMN_KEY_STEPS),
         "COLUMN_KEY_D0" => f64::from(crate::horizon::COLUMN_KEY_D0),
         "COLUMN_KEY_D1" => f64::from(crate::horizon::COLUMN_KEY_D1),
         "COLUMN_KEY_REFINE" => f64::from(crate::horizon::COLUMN_KEY_REFINE),
+        "COLUMN_KEY_FAR_STEPS" => f64::from(crate::horizon::COLUMN_KEY_FAR_STEPS),
+        "COLUMN_SPAN_PARTS" => f64::from(crate::horizon::COLUMN_SPAN_PARTS),
+        "COLUMN_SPAN_BOXES" => f64::from(crate::horizon::COLUMN_SPAN_BOXES),
+        "COLUMN_DESCENT_BOXES" => f64::from(crate::horizon::COLUMN_DESCENT_BOXES),
+        "COLUMN_MIPS" => f64::from(crate::gpu_world::COLUMN_MIPS),
         "SOURCE_NONE" => f64::from(crate::frame::readings::SOURCE_NONE),
         "SOURCE_RECORD" => f64::from(crate::frame::readings::SOURCE_RECORD),
         "SOURCE_RECORD_STALE" => f64::from(crate::frame::readings::SOURCE_RECORD_STALE),

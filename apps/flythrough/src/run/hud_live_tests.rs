@@ -16,16 +16,12 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("lighting.lamp_reach", "the library's default"),
     ("lighting.probe_move_blend", "the library's default"),
     ("lighting.bake_pool_bytes", "the library's default"),
-    (
-        "lighting.light_history_far",
-        "a menu entry's, off at the start",
-    ),
-    (
-        "lighting.far_light_wide",
-        "a menu entry's, off at the start",
-    ),
     ("lighting.key_step", "the library's default"),
     ("look.cutaway", "a key's, off at the start"),
+    (
+        "look.far_sun_step",
+        "a menu entry's, key at the start (no flag: Plan 0033 brief 7b's temporary arm)",
+    ),
     ("lod.r_full", "follows build.residency's full radius"),
     ("lod.forced_level", "none in the fly-through"),
     ("fsr2.reactive_translucent", "FSR 2's default"),
@@ -147,6 +143,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     o.sky_history = Some(l.sky_history);
     o.key_history = Some(l.key_history);
     o.light_history = Some(l.light_history);
+    o.light_history_far = Some(l.light_history_far);
     o.landing_fade = Some(l.landing_fade);
     o.source_fade = Some(l.source_fade);
     o.dig_hold = Some(l.dig_hold);
@@ -208,6 +205,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     a.sync_time = s.build.sync_budget_time;
     a.residency = s.build.residency;
     a.workers = s.build.workers;
+    a.far_draw = s.build.far_draw;
     a.output_hint = s.output_hint;
 }
 

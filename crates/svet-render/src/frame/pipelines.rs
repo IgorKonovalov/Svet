@@ -99,6 +99,7 @@ const LIGHT_MODULES: &[&str] = &[
     SKY_ATMOSPHERE_WGSL,
     SKY_WGSL,
     SKY_LIGHT_WGSL,
+    SUN_TERM_WGSL,
     KEY_HORIZON_WGSL,
     SHADE_WGSL,
 ];
@@ -118,6 +119,7 @@ pub(crate) const PASSES: [PassSpec; 17] = [
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
             PAIR_WGSL,
+            SUN_TERM_WGSL,
             KEY_HORIZON_WGSL,
             TEMPORAL_WGSL,
         ],
@@ -166,6 +168,7 @@ pub(crate) const PASSES: [PassSpec; 17] = [
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
             PAIR_WGSL,
+            SUN_TERM_WGSL,
             KEY_HORIZON_WGSL,
             TEMPORAL_WGSL,
         ],
@@ -977,7 +980,8 @@ impl Frame {
     /// clean build every rebuilt pipeline is swapped in, on an error none is and the frame
     /// draws on with its old pipelines. A layout or binding stays Rust's: a module that
     /// declares a binding its pass's layout lacks is an error. The bake's, FSR 2's, the
-    /// sky's LUT passes', the field's and the exposure's pipelines are not rebuilt. The frame
+    /// sky's LUT passes', the field's, the exposure's, the far sun term's and the far field
+    /// raster's pipelines are not rebuilt. The frame
     /// stalls for the build.
     pub fn reload_shaders(&mut self, modules: &ModuleOverrides) -> Result<Reloaded, ShaderError> {
         let start = stopwatch();
@@ -1021,7 +1025,7 @@ impl Frame {
             device,
             &self.pipes.world_layout,
             &[
-                0, 1, 7, 8, 9, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+                0, 1, 7, 8, 9, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
             ],
             &[
                 Res::Buf(&self.state.params),
@@ -1042,6 +1046,11 @@ impl Frame {
                 Res::Tex(self.sky.bound()[0]),
                 Res::Tex(self.sky.bound()[1]),
                 Res::Tex(world.column_map()),
+                Res::Buf(&self.far.uniform),
+                Res::Tex(world.level_columns()),
+                Res::Tex(world.sun_store()[1]),
+                Res::Tex(world.sun_store()[0]),
+                Res::Tex(world.sun_store()[2]),
             ],
         )
     }
@@ -1050,8 +1059,9 @@ impl Frame {
 /// The world's group 0, as `common.wgsl` declares it: the frame's parameters (0), the mirror's
 /// pools, records, table and materials, the light samples and the emission scales, the blue
 /// noise (12), the exposure state (13), the list of lights (14), the entity mirror (15), and the
-/// sky's uniform (16) and LUTs (17, 18) as `sky.wgsl` declares them, and the mirror's column map
-/// (19).
+/// sky's uniform (16) and LUTs (17, 18) as `sky.wgsl` declares them, the mirror's column map
+/// (19), the far field's uniform (20), the clip levels' column tiles (21) and the prefiltered
+/// store's levels (22), near map (23) and mips over level 3 (24), as `common.wgsl` declares them.
 fn world_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let storage = |binding| wgpu::BindGroupLayoutEntry {
         binding,
@@ -1090,6 +1100,28 @@ fn world_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             sampled_texture(17, FLOAT),
             sampled_texture(18, FLOAT),
             sampled_texture(19, wgpu::TextureSampleType::Sint),
+            sampled_texture(23, wgpu::TextureSampleType::Uint),
+            sampled_texture(24, wgpu::TextureSampleType::Uint),
+            wgpu::BindGroupLayoutEntry {
+                binding: 22,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Uint,
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 21,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Sint,
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                count: None,
+            },
             wgpu::BindGroupLayoutEntry {
                 binding: 16,
                 visibility: wgpu::ShaderStages::COMPUTE,
@@ -1102,6 +1134,16 @@ fn world_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 13,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 20,
                 visibility: wgpu::ShaderStages::COMPUTE,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,

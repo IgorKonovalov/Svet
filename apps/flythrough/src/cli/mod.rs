@@ -716,6 +716,13 @@ pub struct Args {
     /// `--residency`: the streamed full and LOD radii in chunks, hysteresis as
     /// `RESIDENCY`'s.
     pub(crate) residency: Residency,
+    /// `--far-field`: whether the far field is drawn, off by default.
+    pub(crate) far_draw: bool,
+    /// `--settle-far`: `--settled-start` that also waits for every clip level's ball.
+    pub(crate) settle_far: bool,
+    /// `--far-read`: the far field's reading and its first frame.
+    #[cfg(feature = "far-read")]
+    pub(crate) far_read: Option<crate::run::far_read::FarRead>,
     /// `--hud`: start with the stats HUD shown.
     pub(crate) hud: bool,
     /// `--census`: print the brick census on exit.
@@ -989,6 +996,27 @@ impl Args {
         m.dump_black = self.outdoor.dump_black;
         m.vines = self.mode.is_outdoor() && self.outdoor.vines;
         m.light_cap = self.light_cap;
+        // `--light-hooks` seeds the hooks the frame takes each frame (the menu's key jitter and
+        // stair rules flip two of them).
+        m.diag.hooks = self.light_hooks;
+        // `--far-read motion,FROM,held`: the far normal held at +z on both sides of the switch.
+        #[cfg(feature = "far-read")]
+        if self
+            .far_read
+            .is_some_and(crate::run::far_read::FarRead::holds_normal)
+        {
+            m.diag.hooks.far_normal_up = true;
+            m.diag.hooks.far_window_up = true;
+        }
+        // `--far-read motion,FROM,lit`: a clip hit's key visibility held at 1.
+        #[cfg(feature = "far-read")]
+        if self
+            .far_read
+            .is_some_and(crate::run::far_read::FarRead::holds_key)
+        {
+            m.diag.hooks.far_lit = true;
+        }
+        m.far = self.far_draw.then(|| crate::run::far::far_row(self));
         m.profile = self.profile_row(&self.render_settings(), &[]);
         m.set_auto(self.light.adaptation, self.start_auto());
         m.show_look(&self.look.preset, self.look.preset.far_normal, now_ms);
@@ -1084,6 +1112,10 @@ impl Args {
                 .outdoor
                 .light_history
                 .unwrap_or(crate::default_lighting().light_history),
+            light_history_far: self
+                .outdoor
+                .light_history_far
+                .unwrap_or(crate::default_lighting().light_history_far),
             landing_fade: self
                 .outdoor
                 .landing_fade
@@ -1123,14 +1155,25 @@ impl Args {
 
     /// The look the fly-through starts in.
     pub(crate) fn start_look(&self) -> LookSettings {
-        LookSettings {
+        #[cfg_attr(
+            not(feature = "far-read"),
+            allow(unused_mut, reason = "the far reading's arm")
+        )]
+        let mut look = LookSettings {
             normal_mode: self.look.preset.normal_mode,
             view: self.look.view,
             translucent_layers: self.look.translucent_layers,
             cutaway: false,
             tuning: self.look.preset.tuning,
             far_normal: self.look.preset.far_normal,
+            ..LookSettings::default()
+        };
+        // `--far-read motion,FROM,foot1|foot2|disc`: the two temporary rows, menu-only else.
+        #[cfg(feature = "far-read")]
+        if let Some(r) = self.far_read {
+            r.look(&mut look);
         }
+        look
     }
 }
 

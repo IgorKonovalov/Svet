@@ -36,13 +36,15 @@ fn the_crate_doc_quotes_the_example() {
     assert_eq!(LIB.lines().filter(|l| *l == line).count(), 1);
 }
 
-/// An adapter's offer: `storage_buffers` per stage, and `binding` bytes for a storage binding
-/// and a buffer; the rest `wgpu`'s defaults.
+/// An adapter's offer: `storage_buffers` per stage, `binding` bytes for a storage binding and a
+/// buffer, and 1 << 20 sampled textures per stage (the Vulkan adapters offer about that); the
+/// rest `wgpu`'s defaults.
 fn offer(storage_buffers: u32, binding: u64) -> svet_render::wgpu::Limits {
     svet_render::wgpu::Limits {
         max_storage_buffers_per_shader_stage: storage_buffers,
         max_storage_buffer_binding_size: binding,
         max_buffer_size: binding,
+        max_sampled_textures_per_shader_stage: 1 << 20,
         ..Default::default()
     }
 }

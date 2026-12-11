@@ -107,7 +107,8 @@ pub const DEFAULT_LIGHT_WEIGHTS: svet_render::settings::LightWeights =
 pub const DEFAULT_PENUMBRA: svet_render::settings::Penumbra = svet_render::settings::Penumbra::Disc;
 
 /// The lighting the fly-through's flags start from: the library's `Lighting::default()` read
-/// with [`DEFAULT_STORE_READ`] and [`DEFAULT_LIGHT_WEIGHTS`]. The fly-through's flag defaults
+/// with [`DEFAULT_STORE_READ`], [`DEFAULT_LIGHT_WEIGHTS`] and the far light history on (every
+/// profile's, `Lighting::light_history_far`). The fly-through's flag defaults
 /// and every example that renders the fly-through's image take this one base, so the two
 /// cannot drift. The lamp, its bounce and the exposure stay the library's here; each program
 /// settles them from its own flags.
@@ -115,6 +116,7 @@ pub fn default_lighting() -> svet_render::settings::Lighting {
     svet_render::settings::Lighting {
         store_read: DEFAULT_STORE_READ,
         light_weights: DEFAULT_LIGHT_WEIGHTS,
+        light_history_far: true,
         ..svet_render::settings::Lighting::default()
     }
 }

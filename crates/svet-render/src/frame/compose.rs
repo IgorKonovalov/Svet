@@ -40,6 +40,8 @@ pub(crate) const WALK_WGSL: &str = include_str!("../shaders/walk.wgsl");
 pub(crate) const HITREC_WGSL: &str = include_str!("../shaders/hitrec.wgsl");
 pub(crate) const FIELD_WALK_WGSL: &str = include_str!("../shaders/field_walk.wgsl");
 pub(crate) const HIT_WGSL: &str = include_str!("../shaders/hit.wgsl");
+pub(crate) const FAR_FIELD_WGSL: &str = include_str!("../shaders/far_field.wgsl");
+pub(crate) const SUN_TERM_WGSL: &str = include_str!("../shaders/sun_term.wgsl");
 pub(crate) const EMISSIVE_WGSL: &str = include_str!("../shaders/emissive.wgsl");
 pub(crate) const EDITS_WGSL: &str = include_str!("../shaders/edits.wgsl");
 pub(crate) const ENTITY_WGSL: &str = include_str!("../shaders/entity.wgsl");
@@ -54,6 +56,8 @@ pub(crate) const HIT_MODULES: &[&str] = &[
     HITREC_WGSL,
     ENTITY_WGSL,
     FIELD_WALK_WGSL,
+    SUN_TERM_WGSL,
+    FAR_FIELD_WGSL,
     HIT_WGSL,
 ];
 
@@ -99,6 +103,7 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("FLAG_SKIPS", FLAG_SKIPS),
     ("FLAG_CUTAWAY", FLAG_CUTAWAY),
     ("FLAG_FIELD_SPLIT", FLAG_FIELD_SPLIT),
+    ("FLAG_FAR_LEVELS", FLAG_FAR_LEVELS),
     ("FLAG_COLOR_SPECKLE", FLAG_COLOR_SPECKLE),
     ("FLAG_COLOR_DRIFT", FLAG_COLOR_DRIFT),
     ("FLAG_COLOR_RAMP", FLAG_COLOR_RAMP),
@@ -124,6 +129,10 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_HOOK_KEY_OFF", LIGHTING_HOOK_KEY_OFF),
     ("LIGHTING2_SKY_DOWN_SKIP", LIGHTING2_SKY_DOWN_SKIP),
     ("LIGHTING2_KEY_COVER_RAY", LIGHTING2_KEY_COVER_RAY),
+    ("LIGHTING2_HOOK_FAR_NORMAL_UP", LIGHTING2_HOOK_FAR_NORMAL_UP),
+    ("LIGHTING2_HOOK_FAR_LIT", LIGHTING2_HOOK_FAR_LIT),
+    ("LIGHTING2_HOOK_FAR_MATERIAL", LIGHTING2_HOOK_FAR_MATERIAL),
+    ("LIGHTING2_HOOK_FAR_WINDOW_UP", LIGHTING2_HOOK_FAR_WINDOW_UP),
     ("LIGHTING2_NO_RECORD_SHIFT", LIGHTING2_NO_RECORD_SHIFT),
     ("LIGHTING2_NO_RECORD_HELD", LIGHTING2_NO_RECORD_HELD),
     ("HORIZON_AZIMUTHS", HORIZON_AZIMUTHS),
@@ -230,10 +239,11 @@ pub type ModuleOverrides = std::collections::BTreeMap<String, String>;
 pub(crate) static NO_OVERRIDES: ModuleOverrides = ModuleOverrides::new();
 
 /// Every WGSL module a compute pipeline's source joins, by its file name under `src/shaders/`,
-/// with its built-in text: the frame's and the hit pass's, the sky's, the bake's, FSR 2's, the
-/// field's and the exposure's. A module is matched to its name by its text, so `compose_over`
-/// can take a module's override by name. The HUD's, the present pass's, the loading screen's
-/// and the bloom's sources join no module and are not listed; FSR 2's `motion.wgsl`,
+/// with its built-in text: the frame's and the hit pass's, the sky's, the bake's, the far sun
+/// term's, FSR 2's, the field's and the exposure's. A module is matched to its name by its
+/// text, so `compose_over` can take a module's override by name. The HUD's, the present
+/// pass's, the loading screen's, the bloom's and the far field's raster sources join no module
+/// and are not listed; FSR 2's `motion.wgsl`,
 /// `reconstruct_previous_depth.wgsl` and `depth_clip.wgsl` are listed, though their passes
 /// join them pre-concatenated.
 pub const SHADER_MODULES: &[(&str, &str)] = &[
@@ -246,6 +256,8 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
         "field_walk.wgsl",
         include_str!("../shaders/field_walk.wgsl"),
     ),
+    ("sun_term.wgsl", include_str!("../shaders/sun_term.wgsl")),
+    ("far_field.wgsl", include_str!("../shaders/far_field.wgsl")),
     ("hit.wgsl", include_str!("../shaders/hit.wgsl")),
     ("light.wgsl", include_str!("../shaders/light.wgsl")),
     ("emissive.wgsl", include_str!("../shaders/emissive.wgsl")),
@@ -293,6 +305,7 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
         include_str!("../shaders/sky_aerial.wgsl"),
     ),
     ("bake.wgsl", include_str!("../shaders/bake.wgsl")),
+    ("far_sun.wgsl", include_str!("../shaders/far_sun.wgsl")),
     ("field.wgsl", include_str!("../shaders/field.wgsl")),
     ("exposure.wgsl", include_str!("../shaders/exposure.wgsl")),
     (
@@ -495,11 +508,18 @@ pub fn shader_sources() -> Vec<ShaderSource> {
     }
     out.push(s("bake", crate::bake::bake_source(), "bake_round"));
     out.push(s("field", crate::field::field_source(), "field_main"));
+    out.push(s("far sun", super::far_sun::far_sun_source(), "far_sun"));
+    out.push(s(
+        "far sun mips",
+        super::far_sun::far_sun_source(),
+        "far_sun_mips",
+    ));
     out.push(s(
         "exposure",
         crate::exposure::exposure_source(),
         "exposure",
     ));
+    out.push(s("far raster", super::far_field::raster_source(), "fs"));
     out
 }
 
@@ -582,7 +602,7 @@ mod tests {
         assert!(failed.is_empty(), "{}", failed.join("\n"));
     }
 
-    /// [`SHADER_MODULES`] lists every file under `src/shaders/` but the four sources that
+    /// [`SHADER_MODULES`] lists every file under `src/shaders/` but the five sources that
     /// join no module, each text as the file holds it, and every module a composed source
     /// joins by its text.
     #[test]
@@ -593,7 +613,13 @@ mod tests {
             .map(|(n, t)| ((*n).to_string(), (*t).to_string()))
             .collect();
         let mut expected = files.clone();
-        for alone in ["hud.wgsl", "present.wgsl", "loading.wgsl", "bloom.wgsl"] {
+        for alone in [
+            "hud.wgsl",
+            "present.wgsl",
+            "loading.wgsl",
+            "bloom.wgsl",
+            "far_raster.wgsl",
+        ] {
             assert!(expected.remove(alone).is_some(), "{alone} is a file");
         }
         assert_eq!(listed, expected);

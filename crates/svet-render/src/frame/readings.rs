@@ -34,6 +34,57 @@ pub fn hit_positions(frame: &Frame) -> &wgpu::Texture {
     &frame.targets.hit_pos[frame.cur]
 }
 
+/// The far raster pass's record target (`r32uint`, the internal size) under the raster draw:
+/// per pixel the nearest far fragment's material, face (bits 16..19: axis times 2, plus 1
+/// facing +) and level (bits 19..21), with bit 31 set where it drew.
+pub fn far_raster_record(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame.far.record_target()
+}
+
+/// The light store's pool (`bake::Store`'s words: the header, the chunk table, the parent
+/// tables, the blocks) as the frame's passes read it: a blocking read of the whole buffer.
+pub fn read_store_pool(frame: &Frame) -> Vec<u32> {
+    let pool = &frame.baked.pool;
+    let bytes = crate::readback::read_buffer(&frame.device, &frame.queue, pool, 0, pool.size());
+    bytemuck::pod_collect_to_vec(&bytes)
+}
+
+/// The sun term's pass in the last encoded frame (ADR-0112): the tiles it wrote and their
+/// walks.
+pub fn sun_term_run(frame: &Frame) -> super::SunTermRun {
+    *frame
+        .far_sun
+        .last
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The far field's clip chunks the last frame's view would draw (inside the frustum and
+/// their level's ring) that wait for an upload, uniform air in `world` aside: each a hole the
+/// coarser level covers, or sky where none does. 0 before a frame with the far field drawn.
+pub fn far_unmirrored_in_view(frame: &Frame, gpu: &GpuWorld, world: &svet_world::World) -> u32 {
+    let last = *frame
+        .far
+        .last_view
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    super::far_field::unmirrored_in_view(last, gpu, world)
+}
+
+/// The far field's `levels` view when `on`: the shaded image with each hit tinted by its level
+/// (near untinted; levels 1, 2 and 3 red, green and blue), from the hit record.
+pub fn set_far_levels_view(frame: &mut Frame, on: bool) {
+    frame.far.levels_view = on;
+}
+
+/// Sets the far field's dissolve widths, voxels: the band before level 1's start where its
+/// cells turn in by their hash, and the ramp past it where a far record's light goes from the
+/// store's to the far estimate's (0 and 0: the hard switch; the default `[128, 128]`). For the
+/// readings and the tests that compare widths.
+pub fn set_far_seam(frame: &mut Frame, band: f32, ramp: f32) {
+    frame.far.seam = [band.max(0.0), ramp.max(0.0)];
+}
+
 /// The hit buffer's record texture (rgba16uint: octahedral normal u and v as snorm16
 /// bits, material id, flags: bit 0 hit, bit 1 field-surface hit, bit 2 translucent layers
 /// in front, bits 3..5 the entry face's axis plus one, 0 for none).

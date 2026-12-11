@@ -21,6 +21,7 @@ mod color;
 mod device;
 pub mod entities;
 pub mod exposure;
+mod far_mesh;
 mod field;
 mod font8x8;
 mod frame;
@@ -57,11 +58,12 @@ pub mod debug {
     pub use crate::fsr2::Fsr2Stage;
     pub use crate::gpu_util::{compute_pipelines_created, pipeline_cache_data, set_pipeline_cache};
     pub use crate::gpu_world::readings::*;
+    pub use crate::gpu_world::sun_term::SunTermCauses;
     pub use crate::gpu_world::{BELT_CHUNK_BYTES, BinStats, slot_image_maker};
     pub use crate::probes::{ProbeRead, ProbeVolume};
     pub use crate::readback::{
         StepHistogram, f16_to_f32, read_buffer, read_float, read_r32i, read_rgba8, read_rgba16f,
-        read_rgba16u, read_rgba32f,
+        read_rgba16u, read_rgba32f, read_rgba32u_mip, read_texels4,
     };
 }
 
@@ -109,13 +111,14 @@ pub mod internals {
     };
     pub use crate::gpu_world::{
         ABSENT, BELT_KEEP_CHUNKS, BIN_COUNT, BINS, BITS_WORDS, CLASS_MASK, CLASS_SHIFT,
-        CLASS_UNIFORM, CLASS_WIDE, COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE, EMPTY_BIT, ENTRY_WORD,
-        FULL_BIT, HEADER_BAND_BIT, HEADER_BAND_PREFIX_WORD, HEADER_BAND_WORD,
-        HEADER_TRANSLUCENT_WORD, LIGHT_SAMPLE_BYTES, LOD_BIT, LOD_LEVEL_ENTRY, LightSample,
-        MATERIAL_FLOATS, MATERIAL_MASK, PAGE_BYTES, PAGE_UNITS, PALETTE_ENTRIES, PLACEHOLDER_BYTES,
-        RECORD_BYTES, RECORD_MASK, RECORD_WORDS, SLOT_BINS, ShardLayout, SyncClock, SyncPoint,
-        TRANSLUCENT_BIT, UNIT_BYTES, UNIT_MASK, UNIT_WORDS, band_bin_of, bin_of, budget_for,
-        class_code, exposed_emitters, layer_prefix, payload_units, slot_units, slots_per_page,
+        CLASS_UNIFORM, CLASS_WIDE, CLIP_UNIFORM_BIT, COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE,
+        EMPTY_BIT, ENTRY_WORD, FULL_BIT, HEADER_BAND_BIT, HEADER_BAND_PREFIX_WORD,
+        HEADER_BAND_WORD, HEADER_TRANSLUCENT_WORD, LIGHT_SAMPLE_BYTES, LOD_BIT, LOD_LEVEL_ENTRY,
+        LightSample, MATERIAL_FLOATS, MATERIAL_MASK, PAGE_BYTES, PAGE_UNITS, PALETTE_ENTRIES,
+        PLACEHOLDER_BYTES, RECORD_BYTES, RECORD_MASK, RECORD_WORDS, SLOT_BINS, ShardLayout,
+        SyncClock, SyncPoint, TRANSLUCENT_BIT, UNIT_BYTES, UNIT_MASK, UNIT_WORDS, band_bin_of,
+        bin_of, budget_for, class_code, exposed_emitters, layer_prefix, payload_units, slot_units,
+        slots_per_page,
     };
     pub use crate::loading::contract::LOADING_WGSL;
     pub use crate::probes::{MAX_AGE, ProbeUniform, SLICES, TestProbe, WINDOW_FRAMES};
@@ -162,11 +165,11 @@ pub use device::{DeviceError, DevicePreference, LimitsError, headless_device};
 pub use entities::{DisplayPose, EntityMirror, EntityUploadError, Mark, ModelHandle};
 pub use frame::{
     EntityLight, FRAME_PASSES, Frame, FrameInput, Light, LightStore, LightStoreMut, MAX_LIGHTS,
-    ModuleOverrides, PassTimer, Reloaded, SHADER_MODULES, ShaderError,
+    ModuleOverrides, PassTimer, RasterDrawn, Reloaded, SHADER_MODULES, ShaderError, SunTermRun,
 };
 pub use gpu_world::{
-    GpuWorld, GpuWorldConfig, GpuWorldError, ImageHook, ImageHookStats, MirrorBudget, MirrorWindow,
-    Packing, SyncStats,
+    FarStats, GpuWorld, GpuWorldConfig, GpuWorldError, ImageHook, ImageHookStats, MirrorBudget,
+    MirrorWindow, Packing, SyncStats,
 };
 pub use hud::HudOverlay;
 pub use light::LightSettings;

@@ -10,7 +10,8 @@
 //
 // Two entry points:
 //   `variance` writes each hit's filtered irradiance and its luminance variance: from the moments
-//   (`m2 - m1^2`) once the pixel has VARIANCE_AGE frames of history or, with no light shaded
+//   (`m2 - m1^2`) once the pixel has VARIANCE_AGE frames of history (not at a far pixel under
+//   the far light history, `far_rest`, which keeps the spatial estimate) or, with no light shaded
 //   (LIGHTING_DIRECT clear: the lamp off and the list empty), is a store's pixel whose lamp part is zero (its moments are
 //   zero), else from the moments of its 7 x 7 neighbourhood under the same edge weights as the
 //   filter. With the lamp on a young store pixel in the lamp's shadow keeps the 7 x 7 estimate,
@@ -98,13 +99,7 @@ fn eye_of(q: vec2<i32>) -> vec3<f32> {
 // `filter_normal`s (the shading normals, or with Params.lighting bit 15 a cube face's face
 // normal).
 fn edge_weight(a: HitRecord, b: HitRecord, eye: vec3<f32>) -> f32 {
-    return edge_weight_relaxed(a, b, eye, 0.0);
-}
-
-// `edge_weight` with its plane and normal stops relaxed by `r` in [0, 1]: the plane distance
-// scaled by `1 - r`, the normal term mixed toward 1 by `r`; at 0 the weight as it is.
-fn edge_weight_relaxed(a: HitRecord, b: HitRecord, eye: vec3<f32>, r: f32) -> f32 {
-    let plane = abs(dot(a.n, b.p - a.p)) * (1.0 - r);
+    let plane = abs(dot(a.n, b.p - a.p));
     // max(n.n', 0)^128 by seven squarings.
     var c = max(dot(filter_normal(a, eye), filter_normal(b, eye)), 0.0);
     c *= c;
@@ -114,20 +109,20 @@ fn edge_weight_relaxed(a: HitRecord, b: HitRecord, eye: vec3<f32>, r: f32) -> f3
     c *= c;
     c *= c;
     c *= c;
-    return exp(-plane / SIGMA_PLANE) * mix(c, 1.0, r);
+    return exp(-plane / SIGMA_PLANE) * c;
 }
 
-// The filter's edge relaxation at lighting pixel `q`'s hit `rec` under `Params::history` bit 3
-// (`Lighting::far_light_wide`, a spike arm): the far normal's weight (walk.wgsl
-// `far_normal_weight`, the same arithmetic), so the light of the two hits a jitter step finds
-// at the far is one spatial mean; 0 with the bit clear.
-fn far_wide(q: vec2<i32>, rec: HitRecord) -> f32 {
-    if ((params.history & 8u) == 0u || params.far_hi <= params.far_lo) {
-        return 0.0;
+// Whether lighting pixel `q`'s hit `rec` keeps the light history at the far alone
+// (`Params::history` bits 0 and 2, `Lighting::light_history_far`, temporal.wgsl
+// `light_history_at`): its far normal's weight (walk.wgsl `far_normal_weight`, the same
+// arithmetic) is 1.
+fn far_rest(q: vec2<i32>, rec: HitRecord) -> bool {
+    if ((params.history & 5u) != 5u || params.far_hi <= params.far_lo) {
+        return false;
     }
     let v = params.views[view_of(full_px(vec2<u32>(q)))];
     let px = f32(v.rect.z) / ((v.tan_left + v.tan_right) * max(rec.t, 1e-3));
-    return 1.0 - smoothstep(params.far_lo, params.far_hi, px);
+    return px <= params.far_lo;
 }
 
 @group(2) @binding(3) var moments_in: texture_2d<f32>;
@@ -215,8 +210,8 @@ fn pooled_pair(px: vec2<i32>, rec: HitRecord, mw: vec4<f32>) -> Pooled {
         }
     }
     var out: Pooled;
-    out.sky = select(vec3<f32>(0.0), sky_pair_term(sky_e, x, vis.a, rec.n), mw.w < 1.5);
-    out.key = key_light_at(rec.p, rec.n) * (y - pair.y) * exposure_now();
+    out.sky = select(vec3<f32>(0.0), sky_pair_term(sky_e, x, vis.a, rec.n) * light_ramp_far(rec), mw.w < 1.5);
+    out.key = key_light_at(rec.p, rec.n) * (y - pair.y) * exposure_now() * light_ramp_far(rec);
     return out;
 }
 
@@ -242,7 +237,7 @@ fn variance(@builtin(global_invocation_id) gid: vec3<u32>) {
         sky_t = pooled.sky;
         key_t = pooled.key;
     } else if (mw.w < 1.5) {
-        sky_t = sky_pair_term(sky_e, textureLoad(pair_in, px, 0).x, textureLoad(vis_in, px, 0).a, rec.n);
+        sky_t = sky_pair_term(sky_e, textureLoad(pair_in, px, 0).x, textureLoad(vis_in, px, 0).a, rec.n) * light_ramp_far(rec);
     }
     let c = max(select(acc.xyz, vec3<f32>(0.0), mw.w > 0.5) + direct.xyz + key_t, vec3<f32>(0.0)) + sky_t;
     let m = mw.xyz;
@@ -252,7 +247,11 @@ fn variance(@builtin(global_invocation_id) gid: vec3<u32>) {
     // the light's magnitude (a dim blue filters where a white of the same channel does not).
     var v = max(m.y - m.x * m.x - MOMENT_ROUNDING * m.y, 0.0);
     let dark_store = mw.w > 0.5 && (params.lighting & LIGHTING_DIRECT) == 0u && direct.w == 0.0;
-    if (rec.found && m.z < VARIANCE_AGE && !dark_store) {
+    // A far pixel at rest under the far light history keeps the spatial estimate at every
+    // age: its moments' variance falls as its history converges and would close the filter
+    // on the still input's dots.
+    let spatial = m.z < VARIANCE_AGE || far_rest(px, rec);
+    if (rec.found && spatial && !dark_store) {
         let eye = eye_of(px);
         var w_sum = 0.0;
         var mm = vec2<f32>(0.0);
@@ -338,7 +337,6 @@ fn atrous(@builtin(global_invocation_id) gid: vec3<u32>) {
     var v_sum = 0.0;
     let s = i32(step.size);
     let eye = eye_of(px);
-    let relax = far_wide(px, rec);
     for (var y = -2; y <= 2; y++) {
         for (var x = -2; x <= 2; x++) {
             let q = px + vec2<i32>(x, y) * s;
@@ -351,7 +349,7 @@ fn atrous(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             let tap = textureLoad(src_in, q, 0);
             let k = KERNEL[x + 2] * KERNEL[y + 2];
-            var w = k * edge_weight_relaxed(rec, other, eye, relax);
+            var w = k * edge_weight(rec, other, eye);
             if (!edges_only) {
                 w *= exp(-abs(luminance(tap.xyz) - l) / sigma);
             }

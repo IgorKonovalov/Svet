@@ -205,10 +205,12 @@ fn every_profile_holds_the_color_picks() {
 /// Plan 0098 Phase 4 (ADR-0082, window W2's picks): the library's lighting by default takes the
 /// five picks, no light history, the key light's far from the column map's horizon stepped in
 /// at the band's half and the disc penumbra, with the arms not picked off (the landing's two
-/// fades, the far's wide light, the far's light history); and every named profile holds the
+/// fades, the far's wide light) and the far's light history off; and every named profile holds the
 /// five, the far normal's band 4..8 among them. Plan 0105 Phase 7a (the owner's window): a dig
 /// holds a value until its re-bake lands, by the `depth` estimate, on the default and on every
-/// profile (none overrides the field, ADR-0055).
+/// profile (none overrides the field, ADR-0055). Plan 0033 brief 11e-2 (the owner's pick): every
+/// profile, each lighting at half resolution, keeps the light history at the far
+/// (`light_history_far`), which the library's default leaves off.
 #[test]
 fn every_profile_holds_the_calm_picks() {
     use crate::frame::{DigEstimate, DigHold, KeyFar, KeyFarMix, Penumbra};
@@ -220,13 +222,8 @@ fn every_profile_holds_the_calm_picks() {
     assert_eq!(picks(&l), calm);
     assert_eq!(dig(&l), held);
     assert_eq!(
-        (
-            l.landing_fade,
-            l.source_fade,
-            l.far_light_wide,
-            l.light_history_far
-        ),
-        (false, false, false, false)
+        (l.landing_fade, l.source_fade, l.light_history_far),
+        (false, false, false)
     );
     assert_eq!(DEFAULT_FAR_NORMAL, [4.0, 8.0]);
     for p in Profile::ALL {
@@ -234,7 +231,38 @@ fn every_profile_holds_the_calm_picks() {
         assert_eq!(picks(&s.lighting), calm, "{}", p.name());
         assert_eq!(dig(&s.lighting), held, "{}", p.name());
         assert_eq!(s.look.far_normal, DEFAULT_FAR_NORMAL, "{}", p.name());
+        assert_eq!(
+            s.lighting_resolution,
+            crate::settings::LightingResolution::Half,
+            "{}",
+            p.name()
+        );
+        assert!(s.lighting.light_history_far, "{}", p.name());
     }
+}
+
+/// Plan 0033's close review, Finding 2 (answer 12, Phase 8): every profile draws the far field.
+#[test]
+fn every_profile_draws_the_far_field() {
+    for p in Profile::ALL {
+        assert!(RenderSettings::profile(p).build.far_draw, "{}", p.name());
+    }
+}
+
+/// Plan 0033 brief 7b's far sun step: every profile holds it at the key's, and it is a live row
+/// that steps through its names.
+#[test]
+fn every_profile_holds_the_far_sun_step_at_the_keys() {
+    use crate::frame::FarSunStep;
+    for p in Profile::ALL {
+        let s = RenderSettings::profile(p);
+        assert_eq!(s.look.far_sun_step, FarSunStep::Key, "{}", p.name());
+    }
+    assert_eq!(
+        RenderSettings::class_of("look.far_sun_step"),
+        Some(ApplyClass::Live)
+    );
+    assert_eq!(FarSunStep::ALL.map(FarSunStep::name), ["key", "disc"]);
 }
 
 /// Each field's test value changes that field alone.
@@ -422,6 +450,9 @@ fn the_build_settings_give_the_mirror_config_they_were_read_from() {
             light_radius: 3,
             light_sync_samples: 256,
             pull_max: GpuWorldConfig::DEFAULT_PULL_MAX,
+            clip_window: 0,
+            clip_records: 0,
+            clip_quads: 0,
         }
     );
 }

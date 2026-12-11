@@ -238,7 +238,10 @@ fn wrapping_in_place_matches_the_row_by_row_wrap() {
 #[test]
 fn the_banner_names_each_change_and_fades_after_three_seconds() {
     let mut m = Modes::new(
-        svet_render::settings::Lighting::default(),
+        svet_render::settings::Lighting {
+            light_history_far: true,
+            ..svet_render::settings::Lighting::default()
+        },
         svet_render::settings::LightingResolution::default(),
         0.0,
     );
@@ -605,4 +608,21 @@ fn the_diagnosis_switches_name_their_mode_in_the_banner() {
     }
     assert_eq!(m.diag, start.diag);
     assert_eq!(m.lighting, start.lighting);
+}
+
+/// `--light-hooks` seeds the hooks the frame takes from the modes each frame, and the line
+/// names the set ones in the flag's words: `light hooks keyoff+skyalways`; none, no words.
+#[test]
+fn the_light_hooks_flag_seeds_the_modes_and_the_line_names_them() {
+    let parse = |a: &[&str]| crate::cli::parse_args_from(crate::test_support::argv(a));
+    let none = parse(&[]).expect("parses").start_modes(0.0);
+    let mut words = String::new();
+    none.write_diag(&mut words);
+    assert!(!words.contains("light hooks"), "{words}");
+    let a = parse(&["--light-hooks", "skyalways,keyoff"]).expect("parses");
+    let m = a.start_modes(0.0);
+    assert!(m.diag.hooks.key_off && m.diag.hooks.sky_ray_always);
+    let mut words = String::new();
+    m.write_diag(&mut words);
+    assert!(words.contains("light hooks keyoff+skyalways, "), "{words}");
 }

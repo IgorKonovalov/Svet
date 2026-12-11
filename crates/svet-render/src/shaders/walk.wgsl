@@ -164,9 +164,9 @@ var<private> shadow_styles: bool = false;
 
 var<private> styled_from: vec3<i32>;
 
-// Set around a key or sky ray lifted off a far hit (sky_light.wgsl's `ray_lift`): `march` steps
-// out of the voxel its origin lies in when that voxel is solid, rather than hitting it, so a
-// stair smaller than a pixel casts no shadow on its own tread.
+// Set around a lifted key ray (sky_light.wgsl's `ray_lift`) or sky ray (light.wgsl's `sky_ray`):
+// `march` steps out of the voxel its origin lies in when that voxel is solid, rather than
+// hitting it, so a one-voxel stair casts no shadow on its own tread.
 var<private> skip_origin_cell: bool = false;
 
 // Set around the key light's centre ray under the approach penumbra (sky_light.wgsl's
@@ -190,7 +190,7 @@ var<private> approach_tan: f32;
 var<private> approach_min: f32;
 
 // Set around a key or sky ray while some material's style word is set (sky_light.wgsl's
-// `sky_shadowed` and `sky_ray_blocked`, the bake's sky rays): in a brick holding a material with
+// `sky_shadowed` and light.wgsl's `sky_ray`): in a brick holding a material with
 // SHADOW_ABSORB, `march` steps through a solid voxel of such a material rather than hitting it,
 // adding its sigma times the ray's length through the voxel's cell to `absorb_tau`; the ray's
 // transmittance is `exp(-absorb_tau)`. Past ABSORB_TAU_MAX the ray counts as blocked. The coarse
@@ -823,6 +823,10 @@ fn cube_exit(o: vec3<f32>, d: vec3<f32>, inv: vec3<f32>, v: vec3<i32>) -> f32 {
 // The first solid voxel along `o + d t` for `0 <= t <= t_limit`, its material read once, at
 // the hit, unless `march_material` is clear (then 0). With `cutaway` set the walk starts
 // passing: solid cells are stepped through until the first empty cell of a resident chunk.
+// Where the near walk ends along a primary ray: level 1's start under the far field
+// (far_field.wgsl's `far_begin`), else BIG.
+var<private> near_limit: f32 = BIG;
+
 fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {
     var miss = Hit(false, vec3<i32>(0), -1, 0.0, 0u);
     let bmin_i = params.window_min * 64;
@@ -848,8 +852,8 @@ fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {
             march_end = o + d * t;
             return miss;
         }
-        if (t > t_limit) {
-            march_end = o + d * t_limit;
+        if (t > min(t_limit, near_limit)) {
+            march_end = o + d * min(t_limit, near_limit);
             return miss;
         }
         let c = lookup_walk(v, t >= coarse_span.x && t <= coarse_span.y);
@@ -1029,6 +1033,10 @@ fn surface_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit) -> vec3<f32> {
     let w = far_normal_weight(v, h.t);
     if (w <= 0.0) {
         return nf;
+    }
+    // The reading hook (LightHooks::far_window_up): the far normal's hits held at +z.
+    if ((params.lighting2 & LIGHTING2_HOOK_FAR_WINDOW_UP) != 0u) {
+        return vec3<f32>(0.0, 0.0, 1.0);
     }
     let g = gradient27_normal(h, nf);
     if (w >= 1.0) {

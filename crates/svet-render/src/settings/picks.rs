@@ -21,6 +21,7 @@ impl RenderSettings {
             ["true", "false", "true", "true", "true"],
         ),
         ("lod.r_full", ["16", "12", "16", "16", "16"]),
+        ("build.far_draw", ["true", "true", "true", "true", "true"]),
         (
             "build.residency",
             [

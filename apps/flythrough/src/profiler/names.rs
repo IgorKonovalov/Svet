@@ -90,6 +90,16 @@ pub const NAMES: &[Name] = &[
         "the renderer records the frame's passes into the encoder",
     ),
     scope(
+        "far sun term",
+        Frame,
+        "the sun term's due tiles taken from the stale set, their pass recorded and stamped",
+    ),
+    scope(
+        "far sun term: drain",
+        Frame,
+        "Run::place_far, at the pre-roll's end, runs the sun term's pass until no tile is due",
+    ),
+    scope(
         "frame submit",
         Frame,
         "the frame's command buffer handed to the GPU queue",
@@ -159,6 +169,11 @@ pub const NAMES: &[Name] = &[
         "stream: generate chunks",
         Stream,
         "a start-up generation thread builds the world's chunks",
+    ),
+    scope(
+        "stream: mesh clip chunk",
+        Stream,
+        "a stream worker meshes a generated clip chunk's faces for the far field",
     ),
     scope(
         "stream: prepare chunk",
@@ -250,6 +265,58 @@ pub const NAMES: &[Name] = &[
         "mirror sync: pack bands",
         WorldSync,
         "the field band's packed bricks rewritten around the camera",
+    ),
+    scope(
+        "mirror sync: far field",
+        WorldSync,
+        "the far field's level windows moved, clip chunks uploaded and their quads written",
+    ),
+    scope(
+        "mirror sync: far scroll",
+        WorldSync,
+        "the far field's level windows moved to the focus and the entering clip chunks queued",
+    ),
+    scope(
+        "mirror sync: far upload",
+        WorldSync,
+        "the queued clip chunks uploaded, the coarsest level first, under the sync's byte and \
+         time budgets",
+    ),
+    scope(
+        "mirror sync: far upload: order",
+        WorldSync,
+        "the queued clip chunks keyed and ordered again after the focus chunk or the switch moved",
+    ),
+    scope(
+        "mirror sync: far upload: writes",
+        WorldSync,
+        "one queued clip chunk uploaded: its entry, record, quads and column sheet",
+    ),
+    scope(
+        "mirror sync: far mesh beside",
+        WorldSync,
+        "a uniform solid clip chunk meshed against its neighbours on the render thread",
+    ),
+    scope(
+        "mirror sync: far remesh",
+        WorldSync,
+        "the uniform solid clip chunks whose neighbours came or went meshed again",
+    ),
+    scope(
+        "mirror sync: far flush",
+        WorldSync,
+        "the far field's changed level table entries and column tiles written",
+    ),
+    scope(
+        "mirror sync: far table",
+        WorldSync,
+        "the far field's changed level table entries written, in runs",
+    ),
+    scope(
+        "mirror sync: far columns",
+        WorldSync,
+        "the far field's changed column tiles merged and written with their sun terms, under the \
+         sync's time budget",
     ),
     scope(
         "mirror sync: belt copies",
@@ -664,6 +731,11 @@ pub const NAMES: &[Name] = &[
         "gpu:sky aerial",
         Gpu,
         "the aerial perspective's volume over the view",
+    ),
+    scope(
+        "gpu:far raster",
+        Gpu,
+        "the far field's clip levels rasterised for the hit pass",
     ),
     scope(
         "gpu:hit",

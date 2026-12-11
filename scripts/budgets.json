@@ -3,13 +3,13 @@
   "budgets": {
     "flythrough flags": {
       "base": 212,
-      "cap": 220,
-      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05; plus the auto exposure strength chore (2026-12-05), summed at its merge, recommended, owner confirmed 2026-12-05; plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review, 2026-12-05), summed at the merge, recommended, owner confirmed 2026-12-05; plus Plan 0092's --watch-shaders, the flag its Phase 2 names, owner confirmed 2026-12-08"
+      "cap": 223,
+      "raised": "2026-12-09 Plan 0033's far field flags left after the close's cuts, owner; before it 220: 2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05; plus the auto exposure strength chore (2026-12-05), summed at its merge, recommended, owner confirmed 2026-12-05; plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review, 2026-12-05), summed at the merge, recommended, owner confirmed 2026-12-05; plus Plan 0092's --watch-shaders, the flag its Phase 2 names, owner confirmed 2026-12-08"
     },
     "render settings rows": {
       "base": 99,
-      "cap": 102,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner; plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review, 2026-12-05), summed at the merge, recommended, owner confirmed 2026-12-05"
+      "cap": 103,
+      "raised": "2026-12-10 Plan 0033 Phase 10 lowered it 104 to 103, look.far_footprint gone (answer 17); 2026-12-08 brief 7b's first commit lowered it 105 to 104 for look.far_footprint and look.far_sun_step, the third approved row unused; 2026-12-08 Plan 0033's knob-growth line (brief 7b's three temporary Live rows look.far_footprint, look.far_column_normal, look.far_jitter; Phase 10 takes back the unpicked and lowers the cap), the owner's answer 2 (a) to the footprint study, owner; before it 102: Plan 0124's sky chain, cover cap and flight defaults and Plan 0035 brief 5 set, owner confirmed 2026-12-05"
     },
     "Lighting fields": {
       "base": 40,

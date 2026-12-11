@@ -42,6 +42,21 @@ use svet_world::{MaterialTable, VoxelCoord, World};
 pub(crate) mod dump_black;
 pub(crate) mod edit;
 pub(crate) mod fade;
+pub(crate) mod far;
+#[cfg(feature = "far-read")]
+pub(crate) mod far_band;
+#[cfg(feature = "far-read")]
+pub(crate) mod far_classes;
+#[cfg(feature = "far-read")]
+pub(crate) mod far_dots;
+#[cfg(feature = "far-read")]
+pub(crate) mod far_motion;
+#[cfg(feature = "far-read")]
+pub(crate) mod far_read;
+#[cfg(feature = "far-read")]
+pub(crate) mod far_seam;
+#[cfg(feature = "far-read")]
+pub(crate) mod far_shadow;
 pub(crate) mod flight_trace;
 pub(crate) mod frame;
 pub(crate) mod hud_feed;
@@ -107,6 +122,20 @@ pub(crate) struct Run {
     pub(crate) window_ms: [Vec<f64>; 2],
     /// Under `--fade-reading`, a sample a frame from the end of the digs on.
     pub(crate) fade: Vec<FadeSample>,
+    /// Whether the far field is placed in the mirror (`--far-field`).
+    pub(crate) far_placed: bool,
+    /// Whether the frame draws the far field as last set: the menu's entry changes
+    /// `modes.far`, and the run sets the frame's when they differ.
+    pub(crate) far_applied: bool,
+    /// The levels' starts and the far limit the frame holds as last set (`run::far`'s
+    /// `Run::live_switch`): the live radii's.
+    pub(crate) far_switch: [f32; 4],
+    /// Whether every far level's ball has been read mirrored after the first frame (its
+    /// `far field: filled` line printed).
+    pub(crate) far_filled: bool,
+    /// `--far-read`'s running sums.
+    #[cfg(feature = "far-read")]
+    pub(crate) far_reading: far_read::FarReading,
     pub(crate) stream: Option<Stream>,
     pub(crate) pilot: Option<Autopilot>,
     /// Walk mode's body, `None` in fly mode.
@@ -527,14 +556,15 @@ impl Run {
         })
     }
 
-    /// `cfg` reserving [`Run::mirror_budget`] with the run's light radius.
+    /// `cfg` reserving [`Run::mirror_budget`] with the run's light radius, and the far field's
+    /// share on top of that budget under `--far-field` ([`Run::far_config`]).
     pub(crate) fn mirror_config(&self, cfg: GpuWorldConfig) -> GpuWorldConfig {
-        GpuWorldConfig {
+        self.far_config(GpuWorldConfig {
             budget_bytes: self.mirror_budget(),
             light_radius: self.args.light.radius(),
             light_samples: self.args.light_samples.unwrap_or(cfg.light_samples),
             ..cfg
-        }
+        })
     }
 
     /// Sizes the frame to the window (`gpu.size`) unless `--render` or the profile fixes it

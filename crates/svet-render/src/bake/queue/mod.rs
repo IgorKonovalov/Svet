@@ -22,6 +22,7 @@ mod tiers;
 
 pub(crate) use self::books::{Books, SnapshotReach};
 pub(crate) use self::box_signal::{BoxSender, BoxSignal};
+pub(crate) use self::keys::key_turned;
 pub use self::message::ResidentFn;
 pub(crate) use self::message::{Arrival, FrameMessage, Inbox, StepSettings};
 pub use self::open::in_view_census;

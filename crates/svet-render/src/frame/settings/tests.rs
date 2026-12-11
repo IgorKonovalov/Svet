@@ -93,6 +93,54 @@ fn the_default_second_word_holds_the_no_record_arm_alone() {
     assert_eq!(skip.flags2(), arm | LIGHTING2_SKY_DOWN_SKIP);
 }
 
+/// The far field's reading hooks each set their own bit of the second word alone, free of
+/// every `Lighting` bit there and of the first word's hooks; the default sets none.
+#[test]
+fn the_far_hooks_set_their_own_second_word_bits() {
+    use super::{
+        KeyCover, LIGHTING2_HOOK_FAR_LIT, LIGHTING2_HOOK_FAR_MATERIAL,
+        LIGHTING2_HOOK_FAR_NORMAL_UP, LIGHTING2_HOOK_FAR_WINDOW_UP, LightHooks, Lighting,
+    };
+    let d = LightHooks::default();
+    assert_eq!(d.bits2(), 0);
+    let one = [
+        LightHooks {
+            far_normal_up: true,
+            ..d
+        },
+        LightHooks { far_lit: true, ..d },
+        LightHooks {
+            far_material: true,
+            ..d
+        },
+        LightHooks {
+            far_window_up: true,
+            ..d
+        },
+    ];
+    assert_eq!(
+        one.map(LightHooks::bits2),
+        [
+            LIGHTING2_HOOK_FAR_NORMAL_UP,
+            LIGHTING2_HOOK_FAR_LIT,
+            LIGHTING2_HOOK_FAR_MATERIAL,
+            LIGHTING2_HOOK_FAR_WINDOW_UP,
+        ]
+    );
+    for h in one {
+        assert_eq!(h.bits(), 0);
+    }
+    let all = Lighting {
+        sky_down_skip: true,
+        key_cover: KeyCover::Ray,
+        ..Lighting::default()
+    };
+    assert_eq!(
+        all.flags2() & one.map(LightHooks::bits2).iter().fold(0, |a, b| a | b),
+        0
+    );
+}
+
 /// Plan 0100 Phase 6: `key_cover` is `off` by default, which sets no bit; `ray` sets its bit
 /// alone, and neither touches the first word; the names round-trip and `next` cycles; the
 /// withdrawn `ray-record` and `record` are no names.

@@ -525,7 +525,7 @@ fn the_outdoor_source_and_its_flags_parse() {
     );
     assert!(parse_args_from(argv(&["--spawn", "roof"])).is_err());
     // The picks of Plan 0032's window: both bodies at 3 degrees, one sky ray, the half tier
-    // (the exposure preset is pinned below, the trees and the leaf fill by
+    // (the exposure preset is pinned below, the trees by
     // `the_trees_and_the_fixed_sun_parse_and_show`).
     let d = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
     assert_eq!(
@@ -1086,14 +1086,13 @@ fn the_model_flags_parse() {
 }
 
 /// Plan 0032 Phase 8 bar 4: The `trees` entry's rebuild moves the banner through `trees sparse`,
-/// `trees forest`, `trees none` and back; `--trees` (sparse without the flag), `--leaf-fill`
-/// (64 without the flag, refusing 0 and 257), `--spawn forest` and `--sun 10,180` (refusing an elevation outside
+/// `trees forest`, `trees none` and back; `--trees` (sparse without the flag), `--spawn forest` and `--sun 10,180` (refusing an elevation outside
 /// [-90, 90] and an azimuth outside [0, 360)) parse; with `--sun` the banner reads `sun
 /// 10/180 fixed` and the clock's keys leave the sun's direction unchanged.
 #[test]
 fn the_trees_and_the_fixed_sun_parse_and_show() {
     use crate::outdoor::Spawn;
-    use crate::trees::{LEAF_FILL, TreeDensity};
+    use crate::trees::TreeDensity;
     let row = |a: &Args| {
         a.start_modes(0.0)
             .banner(0.0)
@@ -1102,7 +1101,6 @@ fn the_trees_and_the_fixed_sun_parse_and_show() {
     };
     let mut a = parse_args_from(argv(&["--source", "outdoor"])).expect("parses");
     assert_eq!(a.outdoor.trees(), TreeDensity::Sparse);
-    assert_eq!((a.outdoor.leaf_fill(), LEAF_FILL), (64, 64));
     let mut seen = vec![row(&a)];
     for _ in 0..3 {
         a = crate::run::switch::retreed_args(&a, 0).expect("parses");
@@ -1112,26 +1110,13 @@ fn the_trees_and_the_fixed_sun_parse_and_show() {
         assert!(r.contains(&format!("source outdoor, trees {t},")), "{r}");
     }
     let f = parse_args_from(argv(&[
-        "--source",
-        "outdoor",
-        "--trees",
-        "forest",
-        "--leaf-fill",
-        "64",
-        "--spawn",
-        "forest",
+        "--source", "outdoor", "--trees", "forest", "--spawn", "forest",
     ]))
     .expect("parses");
     assert_eq!(
-        (f.outdoor.trees(), f.outdoor.leaf_fill(), f.outdoor.spawn()),
-        (TreeDensity::Forest, 64, Spawn::Forest)
+        (f.outdoor.trees(), f.outdoor.spawn()),
+        (TreeDensity::Forest, Spawn::Forest)
     );
-    for bad in ["0", "257"] {
-        assert!(
-            parse_args_from(argv(&["--leaf-fill", bad])).is_err(),
-            "{bad}"
-        );
-    }
     assert!(parse_args_from(argv(&["--trees", "jungle"])).is_err());
     let s = parse_args_from(argv(&["--source", "outdoor", "--sun", "10,180"])).expect("parses");
     assert_eq!(s.outdoor.clock.fixed_sun, Some([10.0, 180.0]));
@@ -1147,4 +1132,26 @@ fn the_trees_and_the_fixed_sun_parse_and_show() {
     assert_eq!(clock.sky(0.0).sun.direction, before);
     let d = crate::daylight::fixed_direction([10.0, 180.0]);
     assert!(d[0].abs() < 1e-6 && d[1] < 0.0 && (d[2] - 10f32.to_radians().sin()).abs() < 1e-6);
+}
+
+/// Plan 0033's close review, Finding 2: the far field follows the profile (on in every one) on
+/// the sources with a coarse path, the outdoor hills and the ruins, at every profile; the cave,
+/// the castle and a `--vox` scene on the hills (sources that answer `Unsupported`) stay off;
+/// `--far-field` overrides either way.
+#[test]
+fn the_far_field_follows_the_profile_where_the_source_has_a_coarse_path() {
+    let far = |a: &[&str]| parse_args_from(argv(a)).expect("parses").far_draw;
+    for p in ["floor", "portable", "performance", "high", "rich"] {
+        assert!(far(&["--source", "outdoor", "--profile", p]), "outdoor {p}");
+        assert!(far(&["--source", "ruins", "--profile", p]), "ruins {p}");
+        assert!(!far(&["--source", "cave", "--profile", p]), "cave {p}");
+    }
+    assert!(far(&["--source", "outdoor"]));
+    assert!(!far(&["--source", "cave"]));
+    assert!(!far(&[]));
+    assert!(!far(&["--castle", "--source", "outdoor"]));
+    let chapel = format!("{}/chapel/chapel.vox", crate::structures::LIBRARY);
+    assert!(!far(&["--vox", &chapel, "--source", "outdoor"]));
+    assert!(!far(&["--source", "outdoor", "--far-field", "off"]));
+    assert!(far(&["--source", "cave", "--far-field", "on"]));
 }

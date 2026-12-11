@@ -77,16 +77,6 @@ mod needs;
 pub(crate) use cycle::{next_budget, next_missing_light, next_reach};
 pub use needs::Needs;
 
-/// The menu's `look`: the next preset, its normal mode and tuning in the look. The far normal stays, so
-/// returning to face mode uses it again.
-fn next_look(m: &mut Modes, now: f64) {
-    let next = m.preset.next(m.field_surface);
-    m.look.normal_mode = next.normal_mode;
-    m.look.tuning = next.tuning;
-    m.preset = next;
-    m.show_look(&next, m.look.far_normal, now);
-}
-
 /// The queue's order in words.
 fn order_words(m: &Modes) -> String {
     m.queue.order().words()
@@ -661,7 +651,7 @@ pub static TOGGLES: &[Toggle] = &[
         number: None,
         row: HudRow::Look,
         get: |m| format!("look {}", m.preset.name),
-        flip: next_look,
+        flip: cycle::next_look,
     },
     media!(
         "mist",
@@ -682,6 +672,8 @@ pub static TOGGLES: &[Toggle] = &[
             m.show_look(&m.preset.clone(), m.look.far_normal, now);
         },
     },
+    cycle::FAR_FIELD,
+    cycle::FAR_SUN_STEP,
     // The voxels' colour layers (ADR-0090), each named on the look row while on.
     color!("voxel color", hud::color_words, |m| {
         m.color = hud::next_color(m.color)
@@ -985,13 +977,6 @@ pub static TOGGLES: &[Toggle] = &[
         |m| format!("dig hold {}", m.lighting.dig_hold.name()),
         |m| {
             m.lighting.dig_hold = m.lighting.dig_hold.next();
-        }
-    ),
-    diag!(
-        "far light wide",
-        |m| format!("far light wide {}", on(m.lighting.far_light_wide)),
-        |m| {
-            m.lighting.far_light_wide = !m.lighting.far_light_wide;
         }
     ),
     diag!(

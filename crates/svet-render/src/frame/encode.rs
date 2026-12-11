@@ -12,11 +12,12 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The twelve before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 26] = [
+pub const FRAME_PASSES: [&str; 27] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
     "sky irradiance",
+    "far raster",
     "hit",
     "sky aerial",
     "gradient",
@@ -104,6 +105,8 @@ struct Binds<'a> {
     field: bool,
     split: bool,
     split_list: &'a wgpu::Buffer,
+    /// The hit pass's record target, `hit_info`.
+    rec: &'a wgpu::Texture,
     hit_bind: wgpu::BindGroup,
     half: bool,
     downsample_bind: wgpu::BindGroup,
@@ -255,7 +258,7 @@ impl Frame {
             far_normal: self.state.look.far_normal,
             sky_bounce: self.state.lighting.sky_bounce.clamp(0.0, 1.0),
             key_cap: self.state.lighting.key_cap.max(0.0),
-            lighting2: self.state.lighting.flags2(),
+            lighting2: self.state.lighting.flags2() | self.state.hooks.bits2(),
             window_size: e.size(),
             lamp: Light::headlamp(camera, light),
             lamp_pose: [light.offset_right, light.offset_down, light.turn],
@@ -356,7 +359,19 @@ impl Frame {
         {
             slot.store(v, std::sync::atomic::Ordering::Relaxed);
         }
+        self.encode_far_sun(encoder, world, uni.p.views[0].origin);
         let binds = self.bind_groups(encoder, world);
+        let size = [self.targets.width, self.targets.height];
+        self.far.write(&self.queue, world, &uni.p.views[0], size);
+        let raster = FRAME_PASSES.iter().position(|&n| n == "far raster");
+        self.far.encode(
+            &self.device,
+            encoder,
+            world,
+            &uni.p.views[0],
+            self.state.look.view == ViewMode::Steps,
+            timer.zip(raster).map(|(t, i)| t.render_writes_at(i as u32)),
+        );
         self.record(encoder, &uni, &binds, timer);
     }
 
@@ -366,6 +381,11 @@ impl Frame {
     fn write_uniforms(&self, world: &GpuWorld, params: &Params, keep: Keep) -> Uniforms<'_> {
         let queue = &self.queue;
         let mut p = *params;
+        p.far_seam = self.far.seam_words(world);
+        p.far_key = match self.sky.sky.as_ref().and_then(crate::sky::Sky::key_light) {
+            Some((_, b)) => [b.direction[0], b.direction[1], b.direction[2], 1.0],
+            None => [0.0; 4],
+        };
         let now = self
             .state
             .lights
@@ -406,6 +426,8 @@ impl Frame {
             p.history = self.state.lighting.light_history_bits(valid);
             // Bit 1: the upscaler's history holds this view's image.
             p.history |= u32::from(valid && !h.view_changed) << 1;
+            let views = &params.views[..(params.view_count as usize).min(MAX_VIEWS)];
+            p.history |= h.step_still(valid, views) << HISTORY_STILL_SHIFT;
             h.view_changed = false;
             for (i, [min, max]) in h.edits.iter().enumerate() {
                 edits.boxes[2 * i] = [min[0], min[1], min[2], 0];
@@ -585,17 +607,20 @@ impl Frame {
             &t.split_stub
         };
         let (c, q) = (self.cur, self.cur ^ 1);
+        let rec = &t.hit_info[c];
         let hit_bind = self.binds.io(
             device,
             &self.pipes.hit.out_layout,
             &[
                 Res::Tex(&t.hit_pos[c]),
-                Res::Tex(&t.hit_info[c]),
+                Res::Tex(rec),
                 Res::Tex(&t.layer),
                 Res::Buf(split_list),
                 Res::Buf(&t.split_args),
                 Res::Tex(&t.transmit),
                 Res::Buf(&self.baked.pool),
+                Res::Tex(self.far.hit_inputs()[0]),
+                Res::Tex(self.far.hit_inputs()[1]),
             ],
         );
         let half = t.half_pos.is_some();
@@ -659,6 +684,7 @@ impl Frame {
             field,
             split,
             split_list,
+            rec,
             hit_bind,
             half,
             downsample_bind,
@@ -691,6 +717,9 @@ impl Frame {
         let bloom_binds = self.bloom_frame();
         let fsr_binds = self.fsr_frame(encoder, &p, bloom_binds.is_some(), binds.voxel_size);
         let counting = self.state.look.view == ViewMode::Steps;
+        if self.far.on && self.far.levels_view {
+            p.flags |= FLAG_FAR_LEVELS;
+        }
         let hit_pipe = if binds.split {
             p.flags |= FLAG_FIELD_SPLIT;
             HitPipe::Plain
@@ -703,14 +732,17 @@ impl Frame {
         let resume_bind = binds.split.then(|| {
             encoder.clear_buffer(&t.split_args, 0, None);
             encoder.clear_buffer(binds.split_list, 0, Some(16));
-            self.binds.io(
+            self.binds.io_at(
                 device,
                 &self.pipes.hit.resume_layout,
+                &[0, 1, 2, 3, 7, 8],
                 &[
                     Res::Tex(&t.hit_pos[c]),
-                    Res::Tex(&t.hit_info[c]),
+                    Res::Tex(binds.rec),
                     Res::Tex(&t.layer),
                     Res::Buf(binds.split_list),
+                    Res::Tex(self.far.hit_inputs()[0]),
+                    Res::Tex(self.far.hit_inputs()[1]),
                 ],
             )
         });
@@ -785,6 +817,7 @@ impl Frame {
         let passes = sky
             .into_iter()
             .chain([
+                Dispatches::default(),
                 hit,
                 aerial,
                 gradient,
@@ -936,6 +969,10 @@ impl Frame {
                 self.copy_tone_input(encoder);
             }
             if dispatches.is_empty() && timer.is_none() {
+                continue;
+            }
+            // The far raster pass wrote its own timestamps when it drew.
+            if FRAME_PASSES[i] == "far raster" && self.far.recorded() {
                 continue;
             }
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -1147,11 +1184,9 @@ impl Frame {
 impl Lighting {
     /// `Params::history`'s light bits for a frame whose history is `valid`: bit 0 the light
     /// passes read it, bit 2 at the far alone ([`Lighting::light_history_far`], temporal.wgsl
-    /// `light_history_at`), bit 3 [`Lighting::far_light_wide`] (atrous.wgsl, temporal.wgsl).
+    /// `light_history_at`).
     pub(crate) fn light_history_bits(&self, valid: bool) -> u32 {
         let far_only = !self.light_history && self.light_history_far;
-        u32::from(valid && (self.light_history || far_only))
-            | u32::from(far_only) << 2
-            | u32::from(self.far_light_wide) << 3
+        u32::from(valid && (self.light_history || far_only)) | u32::from(far_only) << 2
     }
 }

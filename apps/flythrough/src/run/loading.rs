@@ -613,6 +613,13 @@ impl Run {
             .collect::<Vec<_>>()
             .join(", ");
         println!("loading: the longest step of each stage (ms): {longest}");
+        let times = loading
+            .stage_ms
+            .iter()
+            .map(|(n, ms)| format!("{n} {ms:.1}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!("loading: each stage's step time (ms): {times}");
         if let Some(rec) = self.recorder.as_mut() {
             rec.load_stages.clone_from(&loading.stage_ms);
         }
@@ -838,6 +845,24 @@ pub(crate) fn draw_view(
 #[cfg(test)]
 mod tests {
     use super::{NEAR, grouped, near_detail};
+
+    /// Plan 0033's close review, Finding 1: a streamed start, the far field on or off, loads
+    /// through no stage between the near residency and the pre-roll; the far field is placed
+    /// where the pre-roll ends (`Run::place_far_after_pre_roll`) and fills behind the first
+    /// frame.
+    #[test]
+    fn no_stage_waits_for_the_far_field() {
+        use svet_runtime::startup::{Stage, Stages};
+        assert_eq!(
+            Stages::list(true, false, false),
+            [
+                Stage::Pipelines,
+                Stage::Residency,
+                Stage::Near,
+                Stage::Coarse
+            ],
+        );
+    }
 
     /// The near stage's row (`stage: detail`, as the loading screen draws it) names the reach
     /// chunks still owed, and drops that clause once none are.

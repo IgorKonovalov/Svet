@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0112.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0113.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -46,7 +46,7 @@ the status.
 | [0025](0025-light-candidates-from-a-power-over-distance-table-of-near-emitter-chunks.md) | Light candidates come from a power-over-distance table of the emitter chunks near the camera, and only those chunks hold light samples on the GPU | accepted (Plan 0024) |
 | [0026](0026-atmosphere-from-hillaire-luts-built-on-the-gpu-at-runtime.md) | The atmosphere is Hillaire's LUTs, built on the GPU at runtime from parameters the game sets | accepted (Plan 0032), Outcome: sky-view LUT rgba32float, `textureLoad` taps, twilight residue a reading |
 | [0027](0027-the-sun-shadow-is-one-per-pixel-ray-in-the-light-pass.md) | The sun's shadow is one per-pixel ray in the light pass, a dedicated directional sample beside the emissive one | accepted (Plan 0032), Outcome 2026-11-17: absent is sky, the sky ray at rest replaced by ADR-0070 |
-| [0028](0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md) | The far field is a clipmap of coarse chunk levels that the source generates directly, with edits folded in from full detail | proposed (Plan 0033; redrafted 2026-11-10; render clauses under brief 0's spike against ADR-0095, 2026-12-01) |
+| [0028](0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md) | The far field is a clipmap of coarse chunk levels that the source generates directly, with edits folded in from full detail | accepted 2026-12-11 (Plan 0033), render clauses under 0095, Outcome |
 | [0029](0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md) | A liquid surface is where a translucent liquid meets air, shaded with an analytic wave normal, one traced reflection ray and one bent refraction ray, absorbed by Beer-Lambert | proposed (Plan 0034; refreshed 2026-11-10) |
 | [0030](0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md) | Clouds are a ray-marched shell of seeded noise, one pixel in four of a quarter-resolution buffer per frame, rebuilt temporally and shadowing the ground through a projected map | proposed (Plan 0035; refreshed 2026-11-10) |
 | [0031](0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md) | Weather is cosmetic client state stepped by the game's ticks, and rain, snow, wetness and snow cover are rendered against a fall map traced through the mirror, never written as voxels | proposed (Plan 0036; refreshed 2026-11-10) |
@@ -113,7 +113,7 @@ the status.
 | [0092](0092-the-profilers-views-a-stat-overlay-in-the-window-and-puffin-viewer-beside-it.md) | The profiler's views are a stat overlay in the window and puffin_viewer beside it, live over puffin_http | superseded by ADR-0099 (Plan 0091), never accepted |
 | [0093](0093-the-inspector-is-a-separate-eframe-app-over-a-loopback-line-protocol-from-the-key-table.md) | The inspector is a separate eframe app over a loopback line protocol from the key table; the window keeps a glance row and a changed-only notice | proposed, draft (Plan 0118); refreshed 12-01 after ADR-0099 |
 | [0094](0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) | Chunk-scale dynamics are a seeded cellular step over active bricks, one logged op a tick in `svet-world`; large events are the logic's ops, not a scheduler of their own | proposed, draft (plan after M10) |
-| [0095](0095-the-far-fields-clip-levels-are-rasterised-as-meshes-into-a-depth-prepass-that-bounds-the-compute-march.md) | The far field's clip levels are rasterised as meshes into a depth prepass that bounds the compute march; the near field and every secondary ray stay marched | proposed (Plan 0033 brief 0) |
+| [0095](0095-the-far-fields-clip-levels-are-rasterised-as-meshes-into-a-depth-prepass-that-bounds-the-compute-march.md) | The far field's clip levels are rasterised as meshes into a depth prepass that bounds the compute march; the near field and every secondary ray stay marched | accepted 12-11 (0033), Outcome |
 | [0096](0096-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md) | Bloom is a dual-filter chain over the upscaled image, after FSR 2 and before the tone arithmetic; a level count is the form | accepted (Plan 0119) |
 | [0097](0097-decoration-is-a-seeded-pull-pass-in-a-source-wrapper-over-a-haloed-neighbourhood-with-rules-the-consumer-supplies.md) | Decoration is a seeded pull pass in a source wrapper over a halo'd neighbourhood, with rules the consumer supplies | accepted (Plan 0113) |
 | [0098](0098-collapse-is-rigid-bodies-in-fixed-point-detached-by-the-flood-fractured-by-seed-and-settled-back-into-voxels.md) | Collapse is rigid bodies in fixed point: detached, stepped, fractured by seed, settled back into voxels; chips and dust are the client's | proposed, draft (plan after M10) |
@@ -130,6 +130,7 @@ the status.
 | [0109](0109-the-light-pass-keeps-one-path-the-screen-history-the-field-look-and-the-per-second-bake-budget-leave-the-tree.md) | The light pass keeps one path: the screen history, the field look and the per-second bake budget leave the tree | proposed (Plan 0133) |
 | [0110](0110-a-bounded-simulated-basin-sampled-by-columns.md) | A bounded, simulated basin, sampled by columns | accepted 2026-12-05 (Plan 0123 Part A, Outcome) |
 | [0111](0111-an-lod-load-keeps-its-chunk-for-promotion.md) | An LOD load keeps its chunk for promotion | accepted at Plan 0135's close, 2026-12-06 (Outcome: the cap a `Streamer` setter) |
+| [0112](0112-the-key-lights-horizon-is-stored-per-column-cell-and-refreshed-on-a-sun-step-or-a-tops-write.md) | The key light's horizon is stored per column cell and refreshed on a sun step or a tops write | accepted 2026-12-11 (Plan 0033), Outcome |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

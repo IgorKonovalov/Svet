@@ -144,7 +144,8 @@ impl Run {
         let pressure = gfx.mirror.pressure();
         if let Some(r_full) = stream.rule.step(terms) {
             let r = stream.streamer.config().residency;
-            stream.streamer.set_radii(r_full, r.r_lod);
+            let (r_full, r_lod) = pressure_radii(r, r_full);
+            stream.streamer.set_radii(r_full, r_lod);
             gfx.apply(|s| (s.lod.r_full, s.lod.forced_level) = (r_full, None));
             stream.radius_changes += 1;
             println!(
@@ -275,6 +276,7 @@ impl Run {
             self.write_start_text();
         }
         let drawn = self.frame;
+        self.far_live_step();
         let flow = self.draw(gpu, surface, t0, dt);
         if drawn == 0
             && let Some(s) = self.stream.as_mut()
@@ -283,6 +285,8 @@ impl Run {
         }
         if self.frame > drawn {
             self.write_still_at(gpu, drawn);
+            #[cfg(feature = "far-read")]
+            self.far_read_step(gpu, drawn);
         }
         self.hud.run.slow.mark(Mark::End);
         flow
@@ -933,9 +937,6 @@ impl Run {
         gfx.frame.set_lights(&lights);
         crate::profiler::counter(crate::profiler::counters::LIGHTS, lights.len() as f64);
         gfx.apply(|s| s.light_cap = self.args.light_cap);
-        if self.args.light_hooks != svet_render::settings::LightHooks::default() {
-            gfx.frame.light_mut().set_light_hooks(self.args.light_hooks);
-        }
         let fed = scoped!(
             "entities: feed",
             crate::entities::feed(
@@ -1181,4 +1182,11 @@ pub(crate) fn tester_filter(input: &Input) -> Input {
         }
         menu::RouteInput::Wheel | menu::RouteInput::Trigger => false,
     })
+}
+
+/// The radii a pressure step to `r_full` sets on a streamer at `r`: under the far field the
+/// LOD-only ring stays empty (`r_lod` is `r_full`: level 1 starts there), else `r`'s `r_lod`.
+pub(crate) fn pressure_radii(r: svet_world::stream::Residency, r_full: i32) -> (i32, i32) {
+    let r_lod = if r.clip.is_some() { r_full } else { r.r_lod };
+    (r_full, r_lod)
 }
