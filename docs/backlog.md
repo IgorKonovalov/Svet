@@ -118,6 +118,11 @@ entities, a 64-voxel part edge; the parent index is a byte. Two pieces: cull a p
 box inside a leaf (then raise the cap), and a socket (an entity posed from another's part).
 Replied that lighting, the far field and long-distance stability come first; waiting on their
 numbers (parts a rig, depth, rigs on screen).
+Their numbers (2026-12-11): about 24 parts a rig now, 32 later (vehicles), shallow hierarchies,
+sockets for reusable clothing, equipment and vehicle components; rigs on screen unknown. Replied
+with the leaning, not a decision: a socketed model is its own entity (one of the 64 slots, its
+parts in the 512 instances, not in the parent's 16) whose root is posed from the parent's part
+each tick; the cap of 32 needs per-part culling first, sockets do not.
 
 ### The far field's end fades into the haze (owner, window 0033k, 2026-12-09)
 
