@@ -366,10 +366,10 @@ Recommended option first.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The reference and the split | dev | in progress: the rig landed (wip); no run reaches a world at rest yet (log, Phase 1) | wip, see the log |
+| 1: The reference and the split | dev | in progress: items 1 (outdoor cells), 3 to 6 logged; the ruins cells and item 2 wait on the far pool decision; then the architect's re-read | 06f6c57c (wip), the Phase 1 readings commit |
 | 2: Surface cells in the mirror | dev | not started | |
 | 3: The band reads the cells | dev | not started | |
-| 4: Porous far copies | dev | in progress: the rule, its tests and the arm landed (wip); readings left | wip, see the log |
+| 4: Porous far copies | dev | in progress: bars 1 to 3 pass, bar 4's quads logged (porous 2.27 times the envelope's at the vista, 45.3 M against the pool's 25.2 M); its GPU readings wait on the far pool decision | 54d9493a (wip), the Phase 4 commit |
 | 5: What the stores let go | dev | not started | |
 | 6: The runner rehearsed | dev | not started | |
 | 7: The owner's window | human | not started | |
