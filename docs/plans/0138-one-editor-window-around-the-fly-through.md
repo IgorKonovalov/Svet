@@ -151,9 +151,9 @@ menu that shows its state there. Their CPU tests of data and API stay with them.
 
 ### Phase 3: The bottom and the status bar: files, console, log, readings (exploration)
 - **Owner skill:** dev
-- **What:** A project panel lists the files the run can take (`files`: scenes, prefabs,
-  models, camera paths, the settings file, by kind) and a double click acts by kind through a
-  verb.
+- **What:** A project panel lists what the run can take (`files DIR`: the folder's `.vox`
+  and `.rig` files by kind, then each camera path by name; the paths are compiled into the
+  binary and have no file) and a double click acts by kind through a verb.
 - **Shape:** The console shows every line a panel sent and its reply and accepts typed lines with
   completion from `tree`. The status bar carries the glance row, the last notice and the
   `N off profile` badge; the readings pages are tabs. Arm: the glance row in the status bar,
@@ -166,8 +166,8 @@ menu that shows its state there. Their CPU tests of data and API stay with them.
   reply are the console's last two rows); `a_typed_line_is_a_panel_click` (the typed
   `flip<TAB>lamp` and the click leave the same `get`); `completion_is_the_trees_labels`
   (`la` offers `lamp` and `lamp bounce` and nothing the tree lacks); `files_lists_by_kind`
-  (a fixture directory of one `.vox`, one `.rig` and one path answers three rows with those
-  kinds).
+  (a fixture directory of one `.vox` and one `.rig` answers those two rows with their kinds,
+  then one row per camera path of `path.rs`'s `PATHS`, by name).
 
 ### Phase 4: The top, the view's input and no wheel (exploration)
 - **Owner skill:** dev
@@ -205,7 +205,11 @@ menu that shows its state there. Their CPU tests of data and API stay with them.
 - **Files touched:** `apps/editor/`, `apps/flythrough/src/{inspect,hud,run}/`,
   `docs/flythrough.md`, `docs/development.md`, `docs/consumer-guide.md` (the shell's seam),
   `docs/nfr.md`, `README.md` if it names the interface.
-- **Done when:** the View menu holds no arm row; `check-budgets.mjs` exits 0;
+- **Done when:** the View menu holds no arm row and the picks of window 0138a are the only
+  code: the inspector is every group with a search (the selection's sections are gone), the
+  glance row is over the view (the status bar keeps the notice and the badge), the view takes
+  the input on a click or `Tab` (no `Tab`-only mode); every region stays and the bare
+  fly-through's `Tab` menu and `F2` pages are untouched; `check-budgets.mjs` exits 0;
   `the_panels_cover_the_tree` (CPU, under 1 s, exact: every entry `tree` answers is drawn by
   some panel model state reachable from the hierarchy or the search); the editor's frame
   ratio of Budgets is in `docs/nfr.md` with its machine and commit; `docs/flythrough.md`
@@ -272,6 +276,16 @@ pub trait App {
 its file half; 0118's default screen comes with the branch; fixed regions; both input arms
 built; the tester archive unchanged.
 
+**Answered 2026-12-12 (owner, window 0138a): the editor is kept.** "Editor is great, this is
+the way to go. We will iterate on it, but overall good." Every region stays (menu, toolbar,
+hierarchy, view, inspector, project, console, status bar). The picks: the inspector shows
+every group with a search (lost: the selection's sections); the glance row sits over the view
+(lost: in the status bar); the view takes the input on a click or `Tab` (lost: `Tab` only).
+The bare fly-through keeps its `Tab` menu and its `F2` pages (question 2 stays at (a), no
+removal plan). The `F11` look, the trackpad and the console drew no comment of their own; the
+overall verdict covers them. The iteration is the backlog's "The editor: iterate after Plan
+0138".
+
 1. **The toolkit and the shape (ADR-0115).** (a, recommended) egui panels in one process
    around the run, in a new `svet-editor`; the `flythrough` binary keeps no UI library.
    (b) Our own panels on the text overlay: no dependency, a guess of thousands of lines.
@@ -328,6 +342,8 @@ none; its View-menu arms are not flags and leave in Phase 6.
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-11 | orchestrator, on the recommendation | 3 | Camera paths are compiled in and have no file, so the project panel lists the folder's `.vox` and `.rig` files, then each camera path by name; `files_lists_by_kind`'s fixture loses its path file. |
+| 2026-12-12 | owner, window 0138a | 6 | The done-when names the picks (every group with a search, the glance over the view, a click or `Tab`) and the three losing arms that leave; no region is dropped. |
 
 ## Implementation log
 
