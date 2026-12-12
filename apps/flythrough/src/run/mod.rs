@@ -71,6 +71,8 @@ pub(crate) mod reference;
 pub(crate) mod settle;
 pub(crate) mod slow_frames;
 pub(crate) mod still;
+#[cfg(feature = "far-read")]
+mod surface_census;
 pub(crate) mod switch;
 pub(crate) mod tables;
 pub(crate) mod tour;

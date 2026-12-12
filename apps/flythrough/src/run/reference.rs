@@ -23,13 +23,18 @@ use svet_render::settings::ViewMode;
 const BAND: f32 = 64.0;
 
 /// Frames a stage skips after its view changes.
-const SETTLE: u32 = 4;
+pub(super) const SETTLE: u32 = 4;
 
 /// The stages' views, in order.
 const STAGES: [ViewMode; 3] = [ViewMode::Shaded, ViewMode::Albedo, ViewMode::Normals];
 
-/// The distance classes, as the lines name them.
-const CLASSES: [&str; 3] = ["near", "band", "far"];
+/// The classes, as the lines name them: `near` split by the voxel's footprint (internal pixels
+/// a voxel spans: over [`FOOT`]'s upper bound, between its bounds, under its lower), then the band
+/// about level 1's switch and the far field past it.
+const CLASSES: [&str; 5] = ["near >8px", "near 2-8px", "near <2px", "band", "far"];
+
+/// The footprint bounds of the near classes, internal pixels a voxel.
+const FOOT: [f32; 2] = [2.0, 8.0];
 
 /// The reading's frame counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,7 +76,7 @@ impl Counts {
 }
 
 /// Where in the reading run frame `i` frames after FROM falls: the stage and the frame within it.
-fn place(c: Counts, i: u32) -> Option<(usize, u32)> {
+pub(super) fn place(c: Counts, i: u32) -> Option<(usize, u32)> {
     let stage = (i / c.stage()) as usize;
     (stage < STAGES.len()).then_some((stage, i % c.stage()))
 }
@@ -82,7 +87,7 @@ struct Image {
     /// Per pixel, the summed channels over the reference's frames.
     sum: Vec<[f64; 3]>,
     /// Per class: pixels compared, summed absolute error, summed reference.
-    err: [[f64; 3]; 3],
+    err: [[f64; 3]; 5],
 }
 
 impl Image {
@@ -162,14 +167,14 @@ fn key_kind(b: u8) -> usize {
     }
 }
 
-/// The band's sources over the compared frames.
+/// One class's sources over the compared frames.
 #[derive(Default)]
 struct Sources {
-    /// Band hit pixels: level 0 with an axis normal, level 0 with another, a clip level's.
+    /// Hit pixels: level 0 with an axis normal, level 0 with another, a clip level's.
     normal: [u64; 3],
-    /// Band lighting pixels by [`KEY_KINDS`], each at level 0 and at a clip level.
+    /// Lighting pixels by [`KEY_KINDS`], each at level 0 and at a clip level.
     kind: [[u64; 2]; 4],
-    /// Band lighting pixels by [`SLOT_SOURCES`], each at level 0 and at a clip level.
+    /// Lighting pixels by [`SLOT_SOURCES`], each at level 0 and at a clip level.
     slot: [[u64; 2]; 5],
 }
 
@@ -178,13 +183,13 @@ impl Sources {
         let n: u64 = self.normal.iter().sum();
         let pct = |v: u64, of: u64| 100.0 * v as f64 / of.max(1) as f64;
         let mut w = format!(
-            "normal (of {n} band hit px): face {:.2} %, gradient or mixed {:.2} %, clip {:.2} %;",
+            "normal (of {n} hit px): face {:.2} %, gradient or mixed {:.2} %, clip {:.2} %;",
             pct(self.normal[0], n),
             pct(self.normal[1], n),
             pct(self.normal[2], n)
         );
         let l: u64 = self.kind.iter().flatten().sum();
-        w += &format!(" key sample (of {l} band light px, level 0 + clip):");
+        w += &format!(" key sample (of {l} light px, level 0 + clip):");
         for (name, k) in KEY_KINDS.iter().zip(&self.kind) {
             w += &format!(" {name} {:.2} + {:.2} %,", pct(k[0], l), pct(k[1], l));
         }
@@ -203,7 +208,8 @@ pub(crate) struct Reference {
     image: Image,
     /// The lighting grid's terms: key, sky, emissive.
     terms: [Image; 3],
-    sources: Sources,
+    /// Per class.
+    sources: [Sources; 5],
     /// The display's summed channels over the reference's frames, and the dots per compared
     /// frame.
     display: Vec<[f32; 3]>,
@@ -212,9 +218,17 @@ pub(crate) struct Reference {
     luma: [f64; 2],
 }
 
-/// The internal pixel's class of `t`, `None` on a miss or past the far field.
-fn class_of(t: f32, s: f32) -> Option<usize> {
-    (t < 1.0e30).then(|| usize::from(t >= s - BAND) + usize::from(t >= s + BAND))
+/// The internal pixel's class ([`CLASSES`]) of a hit at `t` voxels, `px_angle` the radians an
+/// internal pixel spans and `s` level 1's switch; `None` on a miss or past the far field.
+fn class_of(t: f32, px_angle: f32, s: f32) -> Option<usize> {
+    if t >= 1.0e30 {
+        return None;
+    }
+    if t >= s - BAND {
+        return Some(3 + usize::from(t >= s + BAND));
+    }
+    let foot = 1.0 / (t.max(1.0e-3) * px_angle);
+    Some(usize::from(foot <= FOOT[1]) + usize::from(foot < FOOT[0]))
 }
 
 /// The lighting grid's buffers of one frame.
@@ -279,6 +293,8 @@ pub(super) struct Shot<'a> {
     pub(super) pos: &'a [[f32; 4]],
     /// Level 1's switch, voxels (0: no far field).
     pub(super) s: f32,
+    /// The radians an internal pixel spans vertically.
+    pub(super) px_angle: f32,
 }
 
 impl Reference {
@@ -305,13 +321,16 @@ impl Reference {
             let px = pre_upscale(f, gpu);
             let class = |i: usize| match region(shot.records[i]) {
                 4 | 5 => None,
-                _ => class_of(shot.pos[i][3], s),
+                _ => class_of(shot.pos[i][3], shot.px_angle, s),
             };
             let shaded = stage == 0;
             let light = shaded.then(|| Light::read(f, gpu));
             if refs.contains(&at) {
                 self.image.add(&px);
-                self.mean_luma(&px, class);
+                let m = self.mean_luma(&px, class);
+                if shaded {
+                    println!("far read reference series: frame {frame}, mean luma {m:.5}");
+                }
                 if let Some(l) = &light {
                     for (t, v) in self.terms.iter_mut().zip(l.terms()) {
                         t.add(&v);
@@ -321,7 +340,7 @@ impl Reference {
             } else {
                 self.image.compare(&px, c.n, class);
                 if let Some(l) = &light {
-                    let lclass = |i: usize| class_of(l.pos[i][3], s);
+                    let lclass = |i: usize| class_of(l.pos[i][3], shot.px_angle, s);
                     for (t, v) in self.terms.iter_mut().zip(l.terms()) {
                         t.compare(&v, c.n, lclass);
                     }
@@ -346,8 +365,9 @@ impl Reference {
         (Some(next.unwrap_or(ViewMode::Shaded)), next.is_none())
     }
 
-    /// Adds a reference frame's mean luma over its hit pixels to the least and largest.
-    fn mean_luma(&mut self, px: &[[f32; 4]], class: impl Fn(usize) -> Option<usize>) {
+    /// Adds a reference frame's mean luma over its hit pixels to the least and largest, and
+    /// gives it.
+    fn mean_luma(&mut self, px: &[[f32; 4]], class: impl Fn(usize) -> Option<usize>) -> f64 {
         let (mut sum, mut n) = (0.0f64, 0u64);
         for (i, p) in px.iter().enumerate() {
             if class(i).is_some() {
@@ -360,6 +380,7 @@ impl Reference {
             self.luma = [m, m];
         }
         self.luma = [self.luma[0].min(m), self.luma[1].max(m)];
+        m
     }
 
     fn add_display(&mut self, rgba: &[u8]) {
@@ -371,30 +392,30 @@ impl Reference {
         }
     }
 
-    /// Adds a compared frame's band pixels to the sources.
+    /// Adds a compared frame's pixels to their class's sources.
     fn count_sources(&mut self, l: &Light, shot: &Shot<'_>, internal: [u32; 2], s: f32) {
         for (i, r) in shot.records.iter().enumerate() {
             let lv = region(*r);
-            if lv > 3 || class_of(shot.pos[i][3], s) != Some(1) {
+            let Some(c) = class_of(shot.pos[i][3], shot.px_angle, s).filter(|_| lv <= 3) else {
                 continue;
-            }
+            };
             let k = if lv > 0 {
                 2
             } else {
                 let n = super::far_classes::octa16([r[0], r[1]]);
                 usize::from(n.iter().all(|v| v.abs() < 0.999))
             };
-            self.sources.normal[k] += 1;
+            self.sources[c].normal[k] += 1;
         }
         for (li, p) in l.pos.iter().enumerate() {
             let j = l.internal(li, internal);
             let lv = region(shot.records[j]);
-            if lv > 3 || class_of(p[3], s) != Some(1) {
+            let Some(c) = class_of(p[3], shot.px_angle, s).filter(|_| lv <= 3) else {
                 continue;
-            }
+            };
             let clip = usize::from(lv > 0);
-            self.sources.kind[key_kind(l.samples[4 * li + 2])][clip] += 1;
-            self.sources.slot[key_slot_decode(l.pair[li][1]).1][clip] += 1;
+            self.sources[c].kind[key_kind(l.samples[4 * li + 2])][clip] += 1;
+            self.sources[c].slot[key_slot_decode(l.pair[li][1]).1][clip] += 1;
         }
     }
 
@@ -433,10 +454,9 @@ impl Reference {
                 t.words()
             );
         }
-        println!(
-            "far read reference sources (band): {}",
-            self.sources.words()
-        );
+        for (name, src) in CLASSES.iter().zip(&self.sources) {
+            println!("far read reference sources ({name}): {}", src.words());
+        }
         let n = c.n as f32;
         let mean: Vec<u8> = self
             .display
@@ -508,5 +528,20 @@ mod tests {
         });
         assert_eq!(im.err[1], [1.0, 2.0, 2.0]);
         assert_eq!(im.err[0], [0.0; 3]);
+    }
+
+    /// Near hits split by the voxel's footprint at the class bounds; the band and the far field
+    /// by `t` about the switch; a miss has no class.
+    #[test]
+    fn the_classes_split_near_by_footprint() {
+        // A pixel spans 1/100 radian: a voxel spans 8 px at t 12.5 and 2 px at t 50.
+        let a = 0.01;
+        assert_eq!(class_of(10.0, a, 864.0), Some(0));
+        assert_eq!(class_of(12.5, a, 864.0), Some(1));
+        assert_eq!(class_of(49.0, a, 864.0), Some(1));
+        assert_eq!(class_of(51.0, a, 864.0), Some(2));
+        assert_eq!(class_of(800.0, a, 864.0), Some(3));
+        assert_eq!(class_of(928.0, a, 864.0), Some(4));
+        assert_eq!(class_of(f32::MAX, a, 864.0), None);
     }
 }
