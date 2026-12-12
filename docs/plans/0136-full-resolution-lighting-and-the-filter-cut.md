@@ -395,9 +395,14 @@ Recommended option first. Not taken: each changes the plan's scope or a bar. Rea
 | 1b: The read's form | dev | read; the pick rule's branch is a stop for the architect (no form under as built's 674 dots; `fp2` 921); readings and deviations in the log's Phase 1b | committed with this row |
 | 2: Full by default, stored light around the filter | dev | done; items 1 to 7 met (lavapipe exact tests, the soak set, `atrous` 0.15 of the base on the RTX, the settings table); 21 goldens re-blessed; deviations in the log's Phase 2 | 07b4d739 (wip), committed with this row |
 | 3: The bars and the rehearsal | dev | read; a miss, one stop for the architect (done-when 6): rest's far 0.53 of the base (bar 0.5) and its far against near 3.0 times, the pan's far against near 2.1 times, the walk's band margin within the base's spread; Floor's frame 0.88 to 1.00 of shipped on both adapters; the runner rehearsed with no loud line, the window not opened; readings and the merges in the log's Phase 3 | 7ba92bcb |
-| 4: The owner's window | human | held 2026-12-12; the owner's words in the log's Phase 4: no shimmer and no dots at High, full better than half; Floor keeps full lighting at ratio 2 (not kept: half at 1.5); the cave good; one fault named for this plan, black holes in the far land at full lighting at R1's pose | committed with this row |
+| 4: The owner's window | human | held 2026-12-12; the owner's words in the log's Phase 4: no shimmer and no dots at High, full better than half; Floor keeps full lighting at ratio 2 (not kept: half at 1.5); the cave good; one fault named for this plan, black holes in the far land at full lighting at R1's pose | 78e28954 |
 | 5: The half tier leaves | dev | not started | |
 
 ### Notes
+
+- Phase 4's named fault (black holes in the far land at full lighting, R1's pose, High) was read
+  headless after the window and not reproduced as a difference between the arms: unfilled, both
+  arms draw the same black; settled, neither draws any (the log's "After the window"). No code
+  changed for it. The merge of main `16f3da76` is `c66e1452`.
 
 ### Close triggers
