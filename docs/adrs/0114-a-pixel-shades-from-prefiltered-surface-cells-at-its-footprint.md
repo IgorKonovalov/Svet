@@ -39,20 +39,27 @@ footprint. The jittered sample decides one thing: which surface it hit. FSR 2 re
 the stores resolve shading. Over two pixels the crisp voxel and its face normal stay: that is
 the look.
 
-**Near window: surface cells.** `svet-render`'s mirror holds, for every brick with voxels, 64
-cells of 2 x 2 x 2 voxels (the far field's level-1 cell size). A cell stores the **mean of its
-surface voxels' 27-count gradient normals with the length kept**, and their count. The length
+**Near window: surface cells.** `svet-render`'s mirror holds a tile of 64 cells of 2 x 2 x 2
+voxels (the far field's level-1 cell size) for every full-detail brick that has a surface voxel
+and lies inside the far seam, found through an index of 4 B a brick slot. A buried brick, a
+uniform brick and the LOD-only ring, which the far field draws, hold none. A cell is 2 B: the
+**mean of its surface voxels' 27-count gradient normals with the length kept**, the direction
+in 12 bits and the length in 4 (the owner's answer of 2026-12-12 to Plan 0137's question 7:
+sparse and near only, 2 B a cell where 4 B passes 150 MB, which the census reads in the cave
+and the forest, so 2 B is the one format). The length
 is the roughness: rock keeps it near 1 and shades as before, a leaf clump shortens it and
 shades flat and matt, which is what a clump does at a distance (Toksvig). A pixel reads the
 eight cells around its hit trilinearly and mixes from the face normal to the cell normal over
-the range `look.far_normal` already names. The same pass writes the cells of an LOD-only
-chunk's mip bricks. A GPU pass over the mirror writes a brick's cells when the brick or a
-neighbour within one voxel was written; it does not run while the world is still.
+the range `look.far_normal` already names; a brick with no tile reads its face normal. A GPU
+pass over the mirror writes a brick's cells when the brick or a neighbour within one voxel was
+written, or when its chunk comes inside the seam; it does not run while the world is still.
 
 **Far field: ADR-0112 stands.** The column store is the far field's surface and is not
 changed. The near cells meet it at the seam at the same cell size.
 
-**Porous matter keeps its coverage.** A consumer marks an item's far copies porous
+**Porous matter keeps its coverage.** Which levels of a tree's far copy take the rule, and the
+far quad pool that pays for it, are the owner's pick in Plan 0137's window (its answer to
+question 8); the rule itself is this decision. A consumer marks an item's far copies porous
 (`MipRule::Porous` in `svet-world`): a coarse cell is solid when a hash of its coordinate is
 under the count of its solid children, so the solid share is the same at every level in
 expectation. The decision is made once, in integers, when the copy is built, never per frame.
@@ -71,17 +78,22 @@ and anything `svet-world`, collision or the logic reads.
 - One handover rule by footprint, on a row that already exists.
 
 ### Negative
-- **VRAM:** 256 B a brick with voxels. Plan 0137's census reads that at 346 MB on the hills and
-  717 MB in the cave on every live slot, against a first guess of 70 and 110; which bricks get
-  cells, and at what cell size, is the plan's owner question 7, and this ADR is accepted with
-  its answer.
+- **VRAM:** 128 B a near surface brick and 4 B a slot, under a ceiling of 150 MB (the owner,
+  2026-12-12). From Plan 0137's census, as arithmetic until its Phase 2 reads the store: 14 MB
+  in the ruins, 65 to 97 MB outdoors, 185 MB in the cave, with 1 to 11 MB of index. The cave
+  is over the ceiling (the plan's owner question 10). The first draft, 256 B on every live
+  slot, read 346 MB on the hills and 717 MB in the cave against a guess of 70 and 110.
+- **A coarse normal.** 12 bits of direction step by about 0.03 a component.
+- **Tiles come and go with the eye.** A chunk crossing the seam bakes or frees its tiles.
 - **A second bake with stale state.** A wrong stale rule shows as a normal that does not
   follow an edit. Until a brick's cells are written its pixels read the face normal.
 - **Two stores of normals,** cells near and columns far, meeting at the seam.
 - **Softer distant detail.** A cell's mean is smoother than a voxel's gradient; the owner
   judges it in a window.
-- **Holes are geometry.** A porous copy merges into more quads than a solid one, on the pass
-  that already misses its line on the RADV RENOIR, and a lit leaf beside a gap is the contrast
+- **Holes are geometry.** A porous copy merges into more quads than a solid one (on the forest
+  2.27 times the envelope's at every level, 1.11 times with level 1 left solid; the far pool is
+  9.5 M quads a level, 228 MB, since the owner's raise of 2026-12-12), on the pass that already
+  misses its line on the RADV RENOIR, and a lit leaf beside a gap is the contrast
   Plan 0136 counted as dots. Both are read before the window.
 - **No coverage blend.** The hit buffer holds one surface a pixel, so a half-covered pixel is
   still an edge for FSR 2.
