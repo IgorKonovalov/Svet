@@ -41,7 +41,7 @@ mod sky;
 mod state;
 mod targets;
 mod timer;
-pub use far_field::RasterDrawn;
+pub use far_field::{RasterDrawn, far_raster_pipeline};
 mod upscale;
 
 use self::baked::*;

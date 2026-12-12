@@ -143,6 +143,9 @@ pub struct RunReport {
     pub queue: Option<QueueDrain>,
     /// `completed` or `aborted`; `failed` when the session ended on an error.
     pub ended: &'static str,
+    /// How `--settled-start` ended: `settled`, `far unsettled` (`--settle-far` stopped waiting
+    /// for a far field whose uploads stalled) or `failed`; `None` (`null`) without a settle.
+    pub settle: Option<&'static str>,
 }
 
 /// The fields of [`SyncSeries`], in order: the sync's wall on the stage clock (the six stages'
@@ -601,10 +604,7 @@ impl RunReport {
             }
         }
         field(&mut o, "load_ms");
-        match self.load_ms {
-            Some(ms) => write_ms(&mut o, ms),
-            None => o.push_str("null"),
-        }
+        write_or_null(&mut o, self.load_ms, write_ms);
         field(&mut o, "load_stages");
         o.push('[');
         for (i, (name, ms)) in self.load_stages.iter().enumerate() {
@@ -619,14 +619,21 @@ impl RunReport {
         }
         o.push(']');
         field(&mut o, "queue");
-        match &self.queue {
-            Some(q) => q.write_json(&mut o),
-            None => o.push_str("null"),
-        }
+        write_or_null(&mut o, self.queue.as_ref(), |o, q| q.write_json(o));
         field(&mut o, "ended");
         write_json_string(&mut o, self.ended);
+        field(&mut o, "settle");
+        write_or_null(&mut o, self.settle, write_json_string);
         o.push_str("\n}\n");
         o
+    }
+}
+
+/// `v` written by `write`, or `null`.
+fn write_or_null<T>(o: &mut String, v: Option<T>, write: impl FnOnce(&mut String, T)) {
+    match v {
+        Some(v) => write(o, v),
+        None => o.push_str("null"),
     }
 }
 

@@ -29,56 +29,6 @@ plan, Later apps. Reviews of this file: `docs/reviews/*-backlog-review.md` (the 
 
 ## Next up
 
-### Rework the fly-through's interface completely, first after the open plans (owner, 2026-12-09)
-
-"I don't like our interface at all. First thing after these plans finish we should rework it
-completely." Said in Plan 0084's window (staged structures), after the owner could not find how to
-place a structure without a mouse wheel and the menu, the belt and the HUD rows got in the way.
-When 0033, 0084 and 0118 have merged, this is the next plan: an architect interviews the owner on
-what the window should be (menu, placement, the HUD, keys on a trackpad-only laptop), reads 0118's
-inspector and default screen as the starting point, and drafts one plan that replaces rather than
-adds.
-
-In Plan 0118's window the same day the owner judged the inspector: "it should be a singular app,
-not two separate windows", and pointed at an editor layout as the model: one window, the view in
-the middle, the scene's contents on the left, the selected thing's settings on the right, files
-and the log along the bottom (the reference stills are in
-`~/Work/svet-live-archive/owner-stills/plan-0118/`; the second names the regions: a main menu,
-a toolbar with play, pause and step, the scene view with an axis gizmo and a camera preview,
-the hierarchy, the project's files, and the inspector of the selected thing in collapsible
-component sections with numeric fields). 0118's port and verbs stay as the agents'
-way in; the plan decides what draws the panels inside the one window.
-
-### Prefiltering beyond the far field: normals, coverage mips, distant crowns (owner, 2026-12-09)
-
-"Can we use the same idea for prefiltered store on other areas of app? like antialiasing?" After
-Plan 0033 adopts the prefiltered far store (ADR-0112), three uses rank high in
-[the research](references/prefiltering-across-the-engine.md): a prefiltered normal per brick and
-facet class for the middle band (the shimmering streaks on distant sunlit walls, rounded leaf
-clumps), render-side coverage mips beside the majority mips (the dropped thin roof, the chunk-face
-mip exposure), and world-hashed partial coverage for distant crowns (the sparkling crowns). The
-antialiasing gain is indirect: FSR 2's history can be shorter once its inputs are prefiltered. An
-architect drafts after 0033 merges, measured against the backlog entries each one names.
-
-**A priority after 0033 (owner, 2026-12-09):** "I really think that this is the right direction,
-both for performance and visuals. We should make it a priority after 33 lands. Maybe some parts
-of engine can be simplified based on that (akin to FSR)." So the plan is also a simplification
-pass: for each prefiltered store it adds, it names what it lets go, the way FSR 2 replaced the
-upscalers before it. Candidates to read, each kept only if a reading says it still earns its
-cost once its input is prefiltered: the temporal accumulation and a-trous passes' share of the
-far and middle bands, `far_normal_weight` and the per-pixel `gradient27_normal`, the near sun's
-per-pixel shadow ray and running mean where the baked fraction covers it, FSR 2's history length
-and reactive masks, and the mip rules a coverage mip replaces on the render side. It runs beside
-the interface rework (they share no files), both first after 0033.
-
-A reading for it (Plan 0033 brief 7f R, RTX, ruins at rest, changed share near / band / far):
-as built 2.29 / 5.52 / 3.01 %; lighting at full resolution 1.30 / 3.61 / 1.79; with the a-trous
-filter off too 0.42 / 1.91 / 0.77. The half-resolution lighting's upsample and the filter carry
-about three quarters of the rest flicker, near and far; the plan reads what full-resolution
-lighting costs once its inputs are prefiltered.
-Plan 0033 brief 7g left the far key's full resolution here too (its R: moving cells rose under
-full resolution, and it would end the far's rule D mean); this plan takes it with the near's.
-
 ### A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
 
 "It feels that there is a lot more to cut. We need to keep engine and development lean." When
@@ -168,6 +118,11 @@ entities, a 64-voxel part edge; the parent index is a byte. Two pieces: cull a p
 box inside a leaf (then raise the cap), and a socket (an entity posed from another's part).
 Replied that lighting, the far field and long-distance stability come first; waiting on their
 numbers (parts a rig, depth, rigs on screen).
+Their numbers (2026-12-11): about 24 parts a rig now, 32 later (vehicles), shallow hierarchies,
+sockets for reusable clothing, equipment and vehicle components; rigs on screen unknown. Replied
+with the leaning, not a decision: a socketed model is its own entity (one of the 64 slots, its
+parts in the 512 instances, not in the parent's 16) whose root is posed from the parent's part
+each tick; the cap of 32 needs per-part culling first, sockets do not.
 
 ### The far field's end fades into the haze (owner, window 0033k, 2026-12-09)
 
@@ -195,6 +150,12 @@ videos' first camera path, or when the owner asks for a trailer.
 
 ## Taken by open plans and ADRs
 
+- **Rework the fly-through's interface completely; one editor window** (owner, 2026-12-09, at
+  Plan 0084's window and window 0118a; the reference stills are in
+  `~/Work/svet-live-archive/owner-stills/plan-0118/`), **the in-window menu's future beside
+  the inspector** and **a typed command line in the window**:
+  [Plan 0138](plans/0138-one-editor-window-around-the-fly-through.md) with ADR-0115 (approved
+  2026-12-11; Plan 0118 abandoned, Plan 0073 cut to its settings file).
 - **Tall grass, wind and variety; Finer than 10 cm where it shows; Plan 0115's rich forms
   `Leaf` and `Hang`; the wind of "Methods worth copying"; grass per region**:
   [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
@@ -217,10 +178,10 @@ videos' first camera path, or when the owner asks for a trailer.
 - **Weather thickens the haze**: Plan 0036's Decision, the weather haze (amended 2026-12-02).
 - **The view's end: a haze fitted to the far limit**: Plan 0035's brief 5a in Phase 5 (amended 2026-12-02).
 - **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's Phases 3 and 4 (amended 2026-12-02).
-- **The view distance shown in metres**: Plan 0073's "Amended 2026-12-02 (owner, Far Lands
-  review)", Phase 3.
+- **The view distance shown in metres**: Plan 0073's field table (its Phase 1; the menu of its
+  Phase 3 was withdrawn 2026-12-11), drawn by Plan 0138's inspector.
 - **The perf and memory pages as ranked top passes and pools used of capacity**: Plan 0118
-  Phase 4 ("Amended 2026-12-02").
+  Phase 4, built on branch `plan-0118` and carried by Plan 0138, judged in its Phase 5.
 - **Chunk-scale world dynamics**:
   [ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)
   (proposed); its plan after M10, the owner's word.
@@ -307,12 +268,12 @@ show "dots sparkling" at the top left in motion (Plan 0104's close; clips under
 every frame. Three ways, none measured: no jitter in the far band (far rays through the pixel
 centre), partial coverage in the far voxel data, a cached or rasterised stand-in (Plan 0033).
 **A plan reads first:** a blind pair at the canopy start, defaults against the upscaler off, the
-same clip with the key light off. **Pick up:** with the prefiltering plan (Plan 0033 closed
+same clip with the key light off. **Taken by Plan 0137** (approved 2026-12-11; Plan 0033 closed
 2026-12-11). Long forms in the archive.
 Window 0033k (2026-12-09): from the far field's level 1 (about 90 m) the crowns are smooth
 plastic domes against the near's leafy voxels, trunks pink (owner: "trees does not look right";
 the rest of the image "close to ideal"). Stills `owner-stills/plan-0033/0033k-trees-*.png`. The
-prefiltering entry's item 3 (leaf coverage a mip cell, hashed in world space, the cell's mean
+research's item 3 (leaf coverage a mip cell, hashed in world space, the cell's mean
 normal) is the fix; the first tree work after Plan 0033.
 
 ### A second of settling after a turn: FSR 2's history (owner, 2026-11-26)
@@ -540,7 +501,7 @@ brief 8b, whichever reads the hit pass first.
 With the far field (Plan 0033's close, 2026-12-11): the horizon view's hit pass reads 1.16 to
 1.37 times its control on the RTX, 3.22 to 3.34 ms (`e32d9012`, loaded). The far raster is 1.2
 ms of it on the RTX and 6.1 ms on the RENOIR whatever the sun: vertex work on sub-pixel quads.
-**The lever:** fewer quads past level 1, by merged coplanar faces or the prefiltering plan's
+**The lever:** fewer quads past level 1, by merged coplanar faces or a later plan's
 coarser stand-in.
 
 ### The far field's meshing off the render thread (Plan 0033 Phase 9 stutter work, 2026-12-10)
@@ -553,7 +514,7 @@ frame while the backlog lasts. Next costs, from the profiler (the plan's log, ro
 - `upload_queue` sorts the whole pending set by distance;
 - `far mesh beside` runs about 95 times a frame.
 **The fix:** an ordered queue kept across syncs, then the clip meshing on the stream workers. **When:** with the
-prefiltering plan or before the showcase videos' fast-flight shot.
+next far-field plan or before the showcase videos' fast-flight shot (Plan 0137 does not take it).
 Plan 0033's close (2026-12-11): the ordered queue landed (`a59ee59c`). `far mesh beside` is now the cost left,
 5.3 ms p50 a frame on the RENOIR at Portable and 4.4 on the RTX. Pending clip chunks in view, on the RENOIR's
 flight: p50 0, bursts to 204 and 3186 in 4 to 8 % of frames (`docs/nfr.md` §5, a miss). **Open question:** how
@@ -582,6 +543,21 @@ following the focus, the bake with the far field on and off, a clip hit's store 
 hits. The rigs' floor sits near the line (Phase 1's plane and box with no level reads 6.7 s). **What it takes:** a
 smaller scene per claim (one level, a narrower window, a lower resolution) under 10 s. **When:** the next plan
 that touches `gpu_far_field`, or a chore if a soak run fails on one of them.
+
+### The far quad pool is too small for the ruins at High (fix-far-settle's diagnosis, 2026-12-12)
+
+`--source ruins --seed 1 --shot lake` at High with the far field on fills the pool and never
+finishes: at sync 5200 onward 5406 clip chunks (levels 2 and 3) stay pending, deferred on every
+sync, with the pool's ranges at 25 199 968 of 25 200 000 quads (23 008 444 live) against
+`CLIP_QUADS` 8 400 000 a level. The `Cells` clip chunks' meshes alone take 9 972 020 quads at level
+1, 7 492 324 at level 2 and 5 527 171 at level 3: level 1 needs about 9.5 to 10 million against
+8.4 (RTX 3080 Laptop, `SVET_FAR_DIAG` rig in the chore's `live/fardiag.diff`). The settle now
+stops waiting for it: `settled far: unsettled, 5816 deferred (pool full)` with 9 922 572, 7 809 698
+and 5 274 992 quads drawn per level, the pool's ranges at 25 199 774 of 25 200 000 (the chore's
+`--settle-far` run, 2026-12-12, load 42 to 52). **What it
+takes:** the owner's VRAM call (`docs/nfr.md` section 3): a larger pool at 8 bytes a quad (about
++40 MB for 10 million a level), a pool sized per profile or scene, or fewer quads past level 1
+(the hit pass entry's lever). **Pick up:** with the next far-field plan or the ruins' next.
 
 ### A LOD chunk is a full generation, mipped: the LOD shell from the coarse path (2026-12-02)
 
@@ -730,7 +706,10 @@ queue waiting on `poll` (Plan 0135's workers read CPU-bound, so its arm W was ne
 `--headless --settled-start --source ruins --shot lake` (seed 1, 1920x1080, release, RTX 3080
 Laptop) exits without drawing: `not settled after 50000 steps (50000 to residency, 0 of the
 queue)`, about 65 s, 17 077 full chunks and the LOD count still growing between two runs
-(27 638, then 36 942). The light queue was empty; residency is what never ends. Found by the
+(27 638, then 36 942). **2026-12-12:** the settle's cap now counts progress, not steps; at High
+with `--settle-far` it reached 17 077 full and 40 700 LOD chunks after 59 673 residency steps
+(172 s at load 42 to 52, RTX) and settled, so the step cap was the wall here; the stills' run
+to run variance is not read again. The light queue was empty; residency is what never ends. Found by the
 README's ruins stills, which use `--pre-roll-stepped` and fixed frames instead. Their renders
 vary run to run at a fixed frame count (largest pairs 0.04 to 0.11 against 0.001 to 0.005 for
 the hills' stills), so `ruins-canyon` is `unjudged` in `docs/images/shots.json`. **Pick up:**
@@ -963,7 +942,8 @@ with the next re-shoot, before a release tag. Long form in the archive.
 stills): the far field ends the black band past the streamed extent, and `mist-forest`'s far slopes lose
 their stair steps. Seen in the side-by-side sheets: `sunrise` and `canopy` show a blocky patch pattern on
 the near ground, `sunrise`'s nearest crown has a stepped edge, and there is less sun glare than before. It is
-a look item for the prefiltering plan or the lighting root-fix draft, whichever comes first.
+Plan 0137's Phase 1 reads its source; the plan takes it if the source is a store read, else it
+goes to the lighting root-fix draft with the reading (owner, 2026-12-11).
 The castle's picks (Plan 0120's sheet, 2026-12-08; the owner then postponed the pictures to
 here): tile 4, the cypress approach at noon (`--source outdoor --castle-shot approach --time
 12:00 --lamp off --frames 301`, frame 300; the eye world (-416, 980, 556), yaw 0, pitch 14);
@@ -1076,7 +1056,7 @@ for the stats. The headless tests cover the mapping. At the next window session 
 
 Seen 2026-11-21 (`docs/plans/logs/0098.md`, scene A; RTX): the `steps` view drops the window to
 about 14 fps and the compositor flags it unresponsive. Unread: the view's own pass, or a cheaper
-path it disables. Pick up with the debug views (M7) or Plan 0118's inspector.
+path it disables. Pick up with the debug views (M7) or Plan 0138's editor.
 ### The forest dig at depth is checked by name on the RTX alone (2026-11-27)
 
 From Plan 0105: the forest's bars at depth (`gpu_outdoor`'s `dig_depth::reading`) could not become
@@ -1170,7 +1150,7 @@ the world. **What it takes:** a line list the app fills each frame (world-space 
 colour), drawn by one pass after the composite and depth-tested against the hit buffer's distance;
 `svet-render` owns the pass, the app owns the list. Size M. M7's debug views (material ids, coarse
 grids, flags) need it as their canvas; Plan 0091 leaves it here. **Pick up** with the first M7
-debug view, after Plan 0118.
+debug view, after Plan 0138.
 ### A typed command line in the window, on the inspector's words (2026-12-02)
 
 From [`reviews/2026-12-02-far-lands-render-distance-and-menus-look.md`](reviews/2026-12-02-far-lands-render-distance-and-menus-look.md) (menu 4): a slash-command console
@@ -1179,9 +1159,11 @@ history of answers, and unknown commands in red. Our palette finds and flips an 
 no argument. **What it takes:** the palette accepts a typed line in Plan 0118's protocol words
 (`set time 21:00`, `flip lamp`), completion from the key table, the answer as the notice row;
 one grammar for the owner, the agents and the inspector; apps only. Needs text events ("Mouse
-pointing and text events", above). **Pick up:** after Plan 0118 closes. **Owner-decided
-2026-12-02 (a):** after Plan 0118, the palette accepts typed protocol lines with completion from
-the key table; not dropped in favour of the inspector alone.
+pointing and text events", above). **Owner-decided
+2026-12-02 (a):** the palette accepts typed protocol lines with completion from the key table;
+not dropped in favour of the inspector alone. **2026-12-11:** Plan 0138 Phase 3 builds the
+console in the editor; the bare fly-through's palette waits on the owner's answer at Plan
+0138's window (whether the `Tab` menu stays). **Pick up:** after Plan 0138 closes.
 
 ## Close-review leftovers, by plan
 
@@ -1593,8 +1575,11 @@ Plan 0118 keeps ADR-0061's menu whole and adds the inspector. "If we add a separ
 engine - menu should be there." After 0118's window, a plan decides which pages stay in the game
 window and which live only in the inspector (a superseding ADR for part of ADR-0061). **Owner,
 2026-12-02 (a):** the menu stays ADR-0009's grid; the polished look (a proportional font, framed
-panels, a pointer; The Far Lands' panels) goes into the inspector and the editor app. **Pick
-up:** after Plan 0118 closes.
+panels, a pointer; The Far Lands' panels) goes into the inspector and the editor app.
+**2026-12-11:** Plan 0118 is abandoned for Plan 0138's one editor window; the bare fly-through
+keeps the menu through that plan and the owner answers at its Phase 5 window whether it goes
+(a removal is a small plan of its own with a superseding ADR for part of ADR-0061). **Pick
+up:** after Plan 0138's window.
 
 ### Designer authoring: level and logic text, a separate compiler, an editor over the text
 
@@ -1616,7 +1601,7 @@ with gizmos, snapping and a preview of what an operation clears, voxel tools (br
 selection, copy as prefab, scatter and erode), undo by the op log, play mode. The placing
 interface from a survey of best practices (Unity, Godot, Unreal, Minecraft, Teardown, Valheim,
 Satisfactory, MagicaVoxel). **Open:** the toolkit, and whether it moves ahead of ADR-0072's
-spike. Plan 0118's inspector is the first step. Long form in the archive.
+spike. **2026-12-11:** the toolkit is egui (ADR-0115) and Plan 0138's editor is the first step. Long form in the archive.
 
 ### Building by hand: a belt of materials, a ghost preview, brushes, undo (Archreon, 2026-12-01)
 
