@@ -5,7 +5,9 @@
 //! frame read counts its dots; the first [`ROWS`] dots of the run print a row each: the display
 //! pixel, its luma and the ring's highest, the internal pixel's record and its four
 //! neighbours' (level, face, `t`), the read's branch and layer, the shading normal, the
-//! lighting pixel's sky sample and its pair's means.
+//! lighting pixel's sky sample and its pair's means. A dot stands when the frame read before
+//! held a dot at the same display pixel; the run's line gives the standing share of the dots
+//! from the second frame read on.
 
 use super::far_classes::octa16;
 use super::far_read::region;
@@ -30,6 +32,10 @@ const LEVELS: u32 = 3;
 pub(super) struct Dots {
     /// Per frame read: its dots.
     per_frame: Vec<u32>,
+    /// Per frame read: its dots that stand (a dot at the same display pixel the frame before).
+    standing: Vec<u32>,
+    /// The display pixels of the last frame read's dots, ascending.
+    last: Vec<u32>,
     rows: usize,
 }
 
@@ -83,6 +89,8 @@ impl Dots {
         let lum: Vec<f32> = fr.display.chunks_exact(4).map(luma).collect();
         let step = f32::from(step);
         let mut count = 0u32;
+        let mut stand = 0u32;
+        let mut here = Vec::new();
         for y in 2..h.saturating_sub(2) {
             for x in 2..w.saturating_sub(2) {
                 let j = internal_at(x, y, fr.output, fr.internal);
@@ -103,24 +111,37 @@ impl Dots {
                     continue;
                 }
                 count += 1;
+                let at = y * w + x;
+                here.push(at);
+                if self.last.binary_search(&at).is_ok() {
+                    stand += 1;
+                }
                 if self.rows < ROWS {
                     self.rows += 1;
                     println!("{}", row(fr, [x, y], j, [l, ring_max], frame));
                 }
             }
         }
+        self.standing
+            .push(if self.per_frame.is_empty() { 0 } else { stand });
         self.per_frame.push(count);
+        self.last = here;
     }
 
-    /// The run's line: the dots per frame read, their total and the frames with any.
+    /// The run's line: the dots per frame read, their total and the frames with any, and the
+    /// standing share of the dots from the second frame read on.
     pub(super) fn line(&self, step: u8) {
         let total: u64 = self.per_frame.iter().map(|&c| u64::from(c)).sum();
         let with = self.per_frame.iter().filter(|&&c| c > 0).count();
+        let later: u64 = self.per_frame.iter().skip(1).map(|&c| u64::from(c)).sum();
+        let stood: u64 = self.standing.iter().map(|&c| u64::from(c)).sum();
         println!(
-            "far read dots (step {step}): {total} over {} frames, {with} frames with any, most {} a frame; per frame {:?}",
+            "far read dots (step {step}): {total} over {} frames, {with} frames with any, most {} a frame; standing {stood} of {later} after the first frame ({:.3}); per frame {:?}; standing per frame {:?}",
             self.per_frame.len(),
             self.per_frame.iter().max().copied().unwrap_or(0),
-            self.per_frame
+            stood as f64 / later.max(1) as f64,
+            self.per_frame,
+            self.standing
         );
     }
 }
