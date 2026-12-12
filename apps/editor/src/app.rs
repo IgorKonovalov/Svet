@@ -230,8 +230,11 @@ impl Editor {
     }
 
     /// Draws egui's output into `surface` and submits it.
-    fn paint(&mut self, gpu: &Gpu, surface: &wgpu::TextureView, full: egui::FullOutput) {
+    fn paint(&mut self, gpu: &Gpu, surface: &wgpu::TextureView, mut full: egui::FullOutput) {
         let Some(renderer) = self.renderer.as_mut() else {
+            // No renderer to take them: the deltas are dropped on purpose (epaint asserts in a
+            // debug build that a delta is applied or cleared).
+            full.textures_delta.clear();
             return;
         };
         let ppp = full.pixels_per_point;
@@ -273,6 +276,8 @@ impl Editor {
         for id in &full.textures_delta.free {
             renderer.free_texture(id);
         }
+        // Applied above; epaint asserts in a debug build that a dropped delta is empty.
+        full.textures_delta.clear();
         self.platform = Some(full.platform_output);
     }
 }
