@@ -98,7 +98,7 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
         for (i, b) in chunk.bricks().iter().enumerate() {
             match b {
                 Brick::Full(p) => {
-                    let flag = flags.fill_slot(p, None, &mut want);
+                    let flag = flags.fill_slot(p, &mut want);
                     let k = bin_of(slot_units(p, |m| table.is_translucent(m)));
                     assert_eq!(usize::from(image.bins[i]), k, "chunk {c} brick {i} bin");
                     want.resize(BINS[k] as usize * UNIT_WORDS, u32::MAX);
@@ -137,9 +137,7 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
         let need = need_of(
             &flags,
             &bricks,
-            &upload_set(CHUNK_BRICKS, true, false, |_| false),
-            &[None; CHUNK_BRICKS],
-            None::<fn(usize) -> u32>,
+            &upload_set(CHUNK_BRICKS, true, |_| false),
             |_| 0,
             |_| None,
         );

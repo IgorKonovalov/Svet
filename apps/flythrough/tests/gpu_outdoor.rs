@@ -357,8 +357,7 @@ mod reading {
             )
         };
         let worlds = [world_of(false), world_of(true)];
-        let pool =
-            flythrough::level_pool_units(&worlds[1], false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&worlds[1]) * svet_render::internals::UNIT_BYTES;
         let (device, queue, adapter) = support::reading_device(pool)?;
         let gpus: Vec<GpuWorld> = worlds
             .iter()
@@ -792,7 +791,7 @@ mod reading {
             [c[0] + 11, c[1] + 4, c[2] + 2],
         );
         let world = World::generate(extent, &source, &flythrough::outdoor_materials());
-        let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
         let Some((device, queue, adapter)) = support::reading_device(pool) else {
             return;
         };

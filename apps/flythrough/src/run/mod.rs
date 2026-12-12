@@ -32,7 +32,6 @@ use svet_app::{Flow, Gpu};
 use svet_render::{
     Camera, FRAME_PASSES, Frame, GpuWorld, GpuWorldConfig, HudOverlay, LightSettings, MirrorWindow,
     PassTimer, Presenter,
-    debug::MarchTimer,
     loading::LoadingScreen,
     settings::{Lighting, LightingResolution, LodSettings, RenderScale, UpscalerKind},
     wgpu,
@@ -224,8 +223,6 @@ pub(crate) struct GfxPlan {
     /// The streamed world's LOD rule; `None` on a level.
     lod: Option<LodSettings>,
     mirror: GpuWorldConfig,
-    /// The mirror takes the field's band slots.
-    field: bool,
     /// The level's mirror focus (the spawn); `None` on the streamed world.
     focus: Option<VoxelCoord>,
     /// The settings at start pick a light pass arm ([`Run::light_arms_at_start`]): the
@@ -276,13 +273,12 @@ pub(crate) fn build_gfx(
     built: &AtomicU64,
 ) -> Gfx {
     let timer = PassTimer::with_passes(device, queue, FRAME_PASSES.len() as u32);
-    let field_timer = MarchTimer::new(device, queue);
     let t = now();
     let mut frame = Frame::with_threads(device, queue, plan.internal, plan.output, plan.threads);
     println!("{}", start_up_line(&frame, FRAME_SET, 0, ms_since(t)));
     built.fetch_add(FRAME_UNITS, Ordering::Relaxed);
     set_plan(&mut frame, &plan);
-    let mut mirror = reserve_mirror(device, queue, plan.mirror, plan.field);
+    let mut mirror = reserve_mirror(device, queue, plan.mirror);
     if let Some(focus) = plan.focus {
         mirror.set_focus(focus);
     }
@@ -291,7 +287,6 @@ pub(crate) fn build_gfx(
         frame,
         presenter: Presenter::new(device, plan.format),
         timer,
-        field_timer,
         hud: HudOverlay::new(device, queue, plan.format, HUD_SCALE),
         hud_timer: PassTimer::new(device, queue),
         meter: None,
@@ -324,7 +319,7 @@ pub(crate) const ARMS_SET: &str = "the light pass arms'";
 /// The `start-up:` line of the build `what` that took `ms` of wall time: the frame's thread
 /// count, then each pipeline it created (the frame's build times from index `from`) with
 /// its own wall time, in build order:
-/// `start-up: pipelines on 4 threads: the frame's 13 in 812 ms (hit 310, hit field 295, ...)`.
+/// `start-up: pipelines on 4 threads: the frame's 13 in 812 ms (hit 310, temporal 1205, ...)`.
 pub(crate) fn start_up_line(frame: &Frame, what: &str, from: usize, ms: f64) -> String {
     let times = svet_render::debug::pipeline_build_times(frame);
     start_up_text(
@@ -382,20 +377,14 @@ pub(crate) fn set_upscaler(
     s.scale = scale;
 }
 
-/// A mirror under `cfg`, with the field's band slots when `field`. Prints what it reserved
-/// and how long creating its buffers took.
+/// A mirror under `cfg`. Prints what it reserved and how long creating its buffers took.
 pub(crate) fn reserve_mirror(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     cfg: GpuWorldConfig,
-    field: bool,
 ) -> GpuWorld {
     let t = now();
-    let mirror = if field {
-        GpuWorld::with_field_surface(device, queue, cfg)
-    } else {
-        GpuWorld::with_config(device, queue, cfg)
-    };
+    let mirror = GpuWorld::with_config(device, queue, cfg);
     let ms = ms_since(t);
     let l = mirror.shard_layout();
     println!(
@@ -454,7 +443,7 @@ impl Run {
         let pool = if self.stream.is_some() {
             STREAM_POOL_BYTES
         } else {
-            svet_render::MirrorBudget::for_world(&self.world, self.args.field_surface()).pool_bytes
+            svet_render::MirrorBudget::for_world(&self.world).pool_bytes
         };
         device_request_for(adapter, pool)
     }
@@ -523,7 +512,6 @@ impl Run {
                 forced_level: None,
             }),
             mirror: self.mirror_config(mirror),
-            field: self.args.field_surface(),
             focus: (!streamed).then_some(self.spawn),
             arms: self.light_arms_at_start(),
             threads: self.args.thread_plan(),
@@ -551,7 +539,7 @@ impl Run {
                     .iter()
                     .map(|&v| v as u64)
                     .product();
-                level_mirror_budget(&self.world, chunks, self.args.field_surface())
+                level_mirror_budget(&self.world, chunks)
             }
         })
     }

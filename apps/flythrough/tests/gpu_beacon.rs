@@ -76,7 +76,7 @@ mod reading {
         let source =
             CaveSource::new(1, ChunkExtent::new([0, 0, 0], LEVEL_CHUNKS)).with_ore_kinds(kinds);
         let world = World::generate(source.extent, &source, &table);
-        let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
         let (device, queue, adapter) = reading_device(pool)?;
         let cfg = GpuWorldConfig {
             budget_bytes: 256 << 20,

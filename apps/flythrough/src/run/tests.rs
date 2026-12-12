@@ -969,7 +969,7 @@ fn the_start_banner_names_the_look_and_n_cycles() {
     assert_eq!(knob.start_look().far_normal, [3.0, 10.0]);
     assert_eq!(
         look_line(&knob.start_look(), &knob.look.preset),
-        "look face (normals face, face mix 0, far normal 3..10), view shaded"
+        "look face (normals face, far normal 3..10), view shaded"
     );
     let banner = knob.start_modes(0.0).banner(0.0).unwrap();
     assert!(
@@ -983,17 +983,17 @@ fn the_start_banner_names_the_look_and_n_cycles() {
         );
     }
     let mut seen = vec![a.look.preset.name];
-    let mut p = a.look.preset.next(true);
+    let mut p = a.look.preset.next();
     while p.name != a.look.preset.name {
         seen.push(p.name);
-        p = p.next(true);
+        p = p.next();
     }
-    assert_eq!(seen, ["face", "field", "trilinear8", "gradient27"]);
+    assert_eq!(seen, ["face", "trilinear8", "gradient27"]);
 }
 
 /// The banner and the look line name the far normal in face mode only, the one mode that
 /// reads it: from the default `N` reads `far normal off` in trilinear8 and gradient27 and
-/// `far normal 4..8` back in face, and `--look field --far-normal 2,6` starts off.
+/// `far normal 4..8` back in face, and `--look trilinear8 --far-normal 2,6` starts off.
 #[test]
 fn the_far_normal_is_named_in_face_mode_only() {
     let a = parse_args_from(argv(&[])).unwrap();
@@ -1018,19 +1018,19 @@ fn the_far_normal_is_named_in_face_mode_only() {
         );
         assert_eq!(
             look_line(&look, &preset),
-            format!("look {name} (normals {name}, face mix 0, far normal {far}), view shaded")
+            format!("look {name} (normals {name}, far normal {far}), view shaded")
         );
         t += 5000.0;
     }
-    let field = parse_args_from(argv(&["--look", "field", "--far-normal", "2,6"])).unwrap();
-    assert_eq!(field.start_look().far_normal, [2.0, 6.0]);
+    let other = parse_args_from(argv(&["--look", "trilinear8", "--far-normal", "2,6"])).unwrap();
+    assert_eq!(other.start_look().far_normal, [2.0, 6.0]);
     assert_eq!(
-        look_line(&field.start_look(), &field.look.preset),
-        "look field (normals contour, face mix 0, far normal off), view shaded"
+        look_line(&other.start_look(), &other.look.preset),
+        "look trilinear8 (normals trilinear8, far normal off), view shaded"
     );
-    let banner = field.start_modes(0.0).banner(0.0).unwrap();
+    let banner = other.start_modes(0.0).banner(0.0).unwrap();
     assert!(
-        banner.starts_with("look field, far normal off\n"),
+        banner.starts_with("look trilinear8, far normal off\n"),
         "{banner}"
     );
 }

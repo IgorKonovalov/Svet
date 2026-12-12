@@ -29,7 +29,6 @@ impl Frame {
             fsr2: self.up.fsr2,
             light_cap: self.light_cap(),
             metering: self.metering,
-            field_split: self.state.field_split,
             probe_spacing: self.probe.spacing,
             probe_axis: self.probe.axis_fixed,
             missing_light: self.light().missing_light(),
@@ -111,9 +110,6 @@ impl Frame {
         }
         if any("metering") {
             self.set_metering(s.metering);
-        }
-        if any("field_split") {
-            self.set_field_split(s.field_split);
         }
         if any("probe_spacing") {
             self.set_probe_spacing(s.probe_spacing);

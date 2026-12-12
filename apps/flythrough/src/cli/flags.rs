@@ -41,7 +41,6 @@ pub(crate) struct Given {
     pub(crate) exposure: bool,
     pub(crate) adaptation: bool,
     pub(crate) path_mode: bool,
-    pub(crate) face_mix: Option<f32>,
     pub(crate) far_normal: Option<[f32; 2]>,
     /// `--far-field on|off`; without it the profile's, on a source with a coarse path.
     pub(crate) far_field: Option<bool>,
@@ -662,15 +661,6 @@ fn look_flags() -> Vec<Flag<Parsing>> {
             |p: &mut Parsing, v| {
                 p.args.look.preset =
                     LookPreset::from_name(v.text).ok_or_else(|| v.takes(&LookPreset::names()))?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--face-mix"],
-            "K",
-            "the preset's face mix, 0 to 0.5",
-            |p: &mut Parsing, v| {
-                p.given.face_mix = Some(super::parse::parse_unit(v.flag, v.text, 0.5)?);
                 Ok(())
             },
         ),

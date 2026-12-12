@@ -350,7 +350,7 @@ fn the_banner_names_each_look_preset() {
     let mut t = 5000.0;
     let mut names = Vec::new();
     for _ in 0..LookPreset::ALL.len() {
-        preset = preset.next(true);
+        preset = preset.next();
         m.show_look(&preset, [0.0; 2], t);
         let b = m.banner(t).expect("a press shows the banner");
         assert_eq!(
@@ -362,13 +362,8 @@ fn the_banner_names_each_look_preset() {
         names.push(preset.name);
         t += BANNER_MS;
     }
-    assert_eq!(names, ["field", "trilinear8", "gradient27", "face"]);
-    assert_eq!(
-        LookPreset::FACE.next(false).name,
-        "trilinear8",
-        "without the field's band slots N skips the field"
-    );
-    assert_eq!(LookPreset::GRADIENT27.next(false), LookPreset::FACE);
+    assert_eq!(names, ["trilinear8", "gradient27", "face"]);
+    assert_eq!(LookPreset::GRADIENT27.next(), LookPreset::FACE);
     let first = m.banner(t - BANNER_MS).unwrap();
     assert!(first.starts_with("look face, far normal off\n"), "{first}");
     m.show_look(&LookPreset::FACE, [2.0, 6.0], t);
@@ -398,14 +393,14 @@ fn the_banner_names_the_view() {
         0.0,
     );
     let lighting = m.banner(0.0).expect("the banner shows at the start");
-    m.show_look(&crate::LookPreset::FIELD, [0.0; 2], 0.0);
+    m.show_look(&crate::LookPreset::TRILINEAR8, [0.0; 2], 0.0);
     m.show_view(ViewMode::Cracks, 5000.0);
     assert_eq!(
         m.banner(5000.0).as_deref(),
         Some(
             format!(
                 "{}\n{lighting}",
-                wrap(&["look field", "far normal off", "view cracks"]).join("\n")
+                wrap(&["look trilinear8", "far normal off", "view cracks"]).join("\n")
             )
             .as_str()
         )
@@ -414,7 +409,7 @@ fn the_banner_names_the_view() {
     m.show_view(ViewMode::Shaded, 9000.0);
     assert_eq!(
         m.banner(9000.0).as_deref(),
-        Some(format!("look field, far normal off\n{lighting}").as_str())
+        Some(format!("look trilinear8, far normal off\n{lighting}").as_str())
     );
 }
 

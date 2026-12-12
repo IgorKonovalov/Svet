@@ -138,8 +138,6 @@ pub struct BuildSettings {
     /// Time a sync spends ([`GpuWorldConfig::sync_budget_time`];
     /// [`crate::GpuWorld::set_sync_budget_time`]).
     pub sync_budget_time: Option<std::time::Duration>,
-    /// The mirror holds the field surface's band slots ([`crate::GpuWorld::set_field_surface`]).
-    pub field_surface: bool,
     /// Bytes of the entity pool ([`crate::Frame::set_entity_mirror`]).
     pub entity_pool_bytes: u64,
     /// The streamer's radii, for the caller's `svet_world::StreamConfig`.
@@ -151,7 +149,7 @@ pub struct BuildSettings {
 }
 
 impl Default for BuildSettings {
-    /// [`GpuWorldConfig::new`]'s mirror, no field slots, the default entity pool, residency 16/24/1.
+    /// [`GpuWorldConfig::new`]'s mirror, the default entity pool, residency 16/24/1.
     fn default() -> Self {
         let m = GpuWorldConfig::default();
         Self {
@@ -163,7 +161,6 @@ impl Default for BuildSettings {
             light_sync_samples: m.light_sync_samples,
             sync_budget_bytes: m.sync_budget_bytes,
             sync_budget_time: m.sync_budget_time,
-            field_surface: false,
             entity_pool_bytes: crate::entities::DEFAULT_ENTITY_POOL_BYTES,
             far_draw: false,
             residency: svet_world::stream::Residency {
@@ -226,8 +223,6 @@ pub struct RenderSettings {
     pub light_cap: u32,
     /// How the exposure pass weights the meter under a manual exposure; `Live`.
     pub metering: Metering,
-    /// The field look's split walk; `Live`.
-    pub field_split: bool,
     /// Voxels between the probe volume's probes; `Live`.
     pub probe_spacing: u32,
     /// The probe volume's fixed side, `None` to follow the lamp's reach; `Live`.
@@ -370,7 +365,6 @@ impl RenderSettings {
             },
             light_cap: MAX_LIGHTS as u32,
             metering: Metering::default(),
-            field_split: true,
             probe_spacing: crate::probes::DEFAULT_PROBE_SPACING,
             probe_axis: None,
             missing_light: MissingLight::default(),
@@ -491,7 +485,6 @@ impl RenderSettings {
         ("look.view", Settle),
         ("look.translucent_layers", Live),
         ("look.cutaway", Live),
-        ("look.tuning.face_mix", Live),
         ("look.far_normal", Live),
         ("look.far_sun_step", Live),
         ("color.speckle", Live),
@@ -514,7 +507,6 @@ impl RenderSettings {
         ("fsr2.dither", Live),
         ("light_cap", Live),
         ("metering", Live),
-        ("field_split", Live),
         ("probe_spacing", Live),
         ("probe_axis", Live),
         ("missing_light", Live),
@@ -537,7 +529,6 @@ impl RenderSettings {
         ("build.light_sync_samples", Rebuild),
         ("build.sync_budget_bytes", Rebuild),
         ("build.sync_budget_time", Rebuild),
-        ("build.field_surface", Rebuild),
         ("build.entity_pool_bytes", Rebuild),
         ("build.residency", Rebuild),
         ("build.workers", Rebuild),
@@ -562,7 +553,6 @@ impl RenderSettings {
         ("set_upscaler_kind", &["upscaler", "fsr2."]),
         ("set_light_cap", &["light_cap"]),
         ("set_metering", &["metering"]),
-        ("set_field_split", &["field_split"]),
         ("set_probe_spacing", &["probe_spacing"]),
         ("set_probe_axis", &["probe_axis"]),
         ("set_missing_light", &["missing_light"]),
@@ -579,7 +569,6 @@ impl RenderSettings {
         ("set_bake_drain", &["bake.drain"]),
         ("set_bake_thread", &["bake_thread"]),
         ("set_entity_mirror", &["build.entity_pool_bytes"]),
-        ("set_field_surface", &["build.field_surface"]),
         ("set_far_field", &["build.far_draw"]),
         ("set_sync_budget_time", &["build.sync_budget_time"]),
         ("set_mark_colors", &["mark_colors"]),
@@ -824,7 +813,6 @@ impl RenderSettings {
                     Metering::CenterWeighted { .. } => Metering::Average,
                 }
             }
-            "field_split" => flip(&mut s.field_split),
             "probe_spacing" => s.probe_spacing = if s.probe_spacing == 8 { 16 } else { 8 },
             "probe_axis" => {
                 s.probe_axis = if s.probe_axis.is_some() {
@@ -885,7 +873,6 @@ impl RenderSettings {
                     Some(std::time::Duration::from_millis(2))
                 }
             }
-            "build.field_surface" => flip(&mut s.build.field_surface),
             "build.entity_pool_bytes" => s.build.entity_pool_bytes /= 2,
             "build.residency" => s.build.residency.r_full -= 1,
             "build.workers" => {
@@ -995,7 +982,6 @@ fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
             l.translucent_layers = if l.translucent_layers == 2 { 4 } else { 2 }
         }
         "cutaway" => flip(&mut l.cutaway),
-        "tuning.face_mix" => l.tuning.face_mix = 0.5 - l.tuning.face_mix,
         "far_normal" => l.far_normal = l.far_normal.map(|v| v + 1.0),
         "far_sun_step" => other(&mut l.far_sun_step, FarSunStep::Key, FarSunStep::Disc),
         _ => return false,

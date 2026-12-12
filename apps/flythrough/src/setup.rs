@@ -18,11 +18,9 @@ use crate::showcase::{SHOWCASE_CHUNKS, Shot, ShowcaseSource};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
-use svet_app::{Gpu, ShellConfig};
+use svet_app::ShellConfig;
 use svet_net::Logic;
-use svet_render::{
-    Camera, Frame, GpuWorld, HudOverlay, PassTimer, Presenter, debug::MarchTimer, wgpu,
-};
+use svet_render::{Camera, Frame, GpuWorld, HudOverlay, PassTimer, Presenter};
 use svet_world::{
     ChunkExtent, MaterialTable, StreamConfig, Streamer, VoxelCoord, World, persist::PersistConfig,
 };
@@ -33,8 +31,6 @@ pub(crate) struct Gfx {
     pub(crate) presenter: Presenter,
     /// Times the frame's passes, `FRAME_PASSES` in order.
     pub(crate) timer: Option<PassTimer>,
-    /// Times the field pass, with the field's band slots and `TIMESTAMP_QUERY`.
-    pub(crate) field_timer: Option<MarchTimer>,
     pub(crate) hud: HudOverlay,
     /// Times the HUD pass, with `TIMESTAMP_QUERY`.
     pub(crate) hud_timer: Option<PassTimer>,
@@ -94,30 +90,12 @@ impl Gfx {
     /// Reads that waited on the GPU so far: the three pass timers' and the store's counters'
     /// (the field pass's own timing at the initial fill and the bench is among them).
     pub(crate) fn blocking_reads(&self) -> u64 {
-        [&self.timer, &self.field_timer, &self.hud_timer]
+        [&self.timer, &self.hud_timer]
             .into_iter()
             .flatten()
             .map(PassTimer::blocking_reads)
             .sum::<u64>()
             + self.frame.light().store_blocking_reads()
-    }
-
-    /// Runs the field pass over the band slots placed since the last, alone, and waits for
-    /// it: the band slots it filled and its GPU time when timed.
-    pub(crate) fn timed_field(&mut self, gpu: &Gpu) -> (usize, Option<f64>) {
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let timer = self.field_timer.as_ref();
-        let n = self
-            .mirror
-            .update_field_timed(&mut enc, timer.map(MarchTimer::writes));
-        if let Some(t) = timer.filter(|_| n > 0) {
-            t.resolve(&mut enc);
-        }
-        gpu.queue.submit([enc.finish()]);
-        let ms = timer.filter(|_| n > 0).map(|t| t.read_ms());
-        (n, ms)
     }
 }
 

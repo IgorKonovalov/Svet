@@ -167,13 +167,11 @@ pub struct Modes {
     probe_spacing: u32,
     /// The headlamp's colour (`--lamp-kelvin`): the line names it after `lamp on`.
     pub(crate) lamp_color: crate::cli::LampColor,
-    /// The look the frame takes: `N` steps its preset's normal mode and tuning, `V` its far
+    /// The look the frame takes: `N` steps its preset's normal mode, `V` its far
     /// normal, `F9` its view.
     pub(crate) look: svet_render::settings::LookSettings,
     /// The preset `N` last chose, or `--look`'s with its part flags.
     pub(crate) preset: crate::LookPreset,
-    /// The run's mirror holds the field's band slots, so `N` steps through the field look.
-    pub(crate) field_surface: bool,
     /// Where the streamed mirror's new records are packed (`--mirror-pack`, `U`).
     pub(crate) mirror_pack: svet_render::Packing,
     /// The upscaler `F10` cycles and the sharpening the menu's `sharpen` entry steps, with
@@ -335,11 +333,6 @@ impl HudRow {
 }
 
 impl Modes {
-    /// Whether the look is the field's (`NormalMode::Contour`): the far field is off under it.
-    pub fn field_look(&self) -> bool {
-        self.look.normal_mode == svet_render::settings::NormalMode::Contour
-    }
-
     /// The modes at the start, the banner shown from `now_ms`.
     pub fn new(
         lighting: svet_render::settings::Lighting,
@@ -384,7 +377,6 @@ impl Modes {
             lamp_color: crate::cli::LampColor::default(),
             look: svet_render::settings::LookSettings::default(),
             preset: crate::LookPreset::DEFAULT,
-            field_surface: false,
             mirror_pack: svet_render::Packing::default(),
             upscaler: UpscalerBanner::new(UpscalerMode::Off, "1"),
             scale: "1.5",
@@ -487,7 +479,7 @@ impl Modes {
                 }
                 if let Some(far) = &self.far {
                     out.push_str(", ");
-                    far.write(out, self.field_look());
+                    far.write(out);
                 }
                 // The far sun step while the far field is placed, and off its default always.
                 if self.far.is_some()

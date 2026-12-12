@@ -41,13 +41,6 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
         fields: Vec::new(),
     };
     Some(match (label, name) {
-        ("field", "Params") => mirror!(crate::field::Params {
-            window_min,
-            units_per_shard,
-            window_size,
-            items,
-            groups_x
-        }),
         ("hud.wgsl", "Params") => mirror!(crate::hud::Params {
             scale,
             sample_count,
@@ -234,7 +227,6 @@ fn frame_params() -> Mirror {
         frame,
         lighting,
         window_min,
-        face_mix,
         window_size,
         size,
         light_floor,

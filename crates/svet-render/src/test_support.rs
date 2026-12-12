@@ -631,8 +631,6 @@ pub trait FrameSetters {
     fn upscaler_kind(&self) -> crate::settings::UpscalerKind;
     /// [`crate::RenderSettings::metering`].
     fn set_metering(&mut self, metering: crate::exposure::Metering);
-    /// [`crate::RenderSettings::field_split`].
-    fn set_field_split(&mut self, on: bool);
     /// [`crate::RenderSettings::probe_spacing`]; rebuilds the probe volume.
     fn set_probe_spacing(&mut self, spacing: u32);
     /// [`crate::RenderSettings::bloom_levels`].
@@ -678,9 +676,6 @@ impl FrameSetters for Frame {
     }
     fn set_metering(&mut self, metering: crate::exposure::Metering) {
         Frame::set_metering(self, metering);
-    }
-    fn set_field_split(&mut self, on: bool) {
-        Frame::set_field_split(self, on);
     }
     fn set_probe_spacing(&mut self, spacing: u32) {
         Frame::set_probe_spacing(self, spacing);

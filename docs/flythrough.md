@@ -119,8 +119,7 @@ Everything else is an entry of the menu (`Tab`) with no key: the dig radius (`mo
 look presets and far normal, under `--far-field on` the `far field` row (look page; `Enter` steps
 on, the `levels` view (each hit tinted by its level: levels 1, 2 and 3 red, green and blue) and
 off with no rebuild, its buffers placed at the start; the look row names the mode and the
-banner's own row reads `far field on, 3 levels to 1024 m`; under
-the field look it reads `far field off (field look)`; the levels stream around the eye and their
+banner's own row reads `far field on, 3 levels to 1024 m`; the levels stream around the eye and their
 windows scroll with it), the `far sun step` row (look page; `Enter` steps key and disc: the angle the key turns before the far sun term is stale, `lighting.key_step` or the sun's disc radius; the look row names it with the far field placed and at `disc` always; temporary), the `bloom` row (`bloom: 3` on the look row; `Enter` steps off, 3,
 5, and the notice says `render settings: bloom: 5`), with a sky set the `aerial` row (lighting page; `Enter` steps on and off, the entry reading `haze x300 at 0.99` with the share the sun leaves the haze, the lighting row `aerial off`) and the `mist` row (look page; `Enter` steps dawn and off, the entry reading `mist dawn 30/km 8 m at 0.99`, the lighting row `mist off`), the `voxel color` row (the voxels' colour layers on, `colour: off` or the layers joined by
 ` + `, as `colour: speckle + drift 48 m + ramp + grain`; `Enter` steps off, speckle, drift,
@@ -167,7 +166,7 @@ from the column's answer to the block's over 16 frames, so the switch of source 
 `--source-fade`, a render setting), `light history far` (off: the light passes keep no history where the far normal's weight is 1
 either, so a still far face shows this frame's light alone; on by default, `--light-history-far`), `key jitter` (off: the key light's shadow ray runs along the
 disc's centre; it shows only where the ray's mean is shown, which under the defaults is an
-entity or a field surface, or with `light history` on), `stair rules` (off: the far normal's stair rules in the history test and the
+entity, or with `light history` on), `stair rules` (off: the far normal's stair rules in the history test and the
 key and sky rays' lift), `queue freeze` (on: the live queue takes no step, so no record
 lands) and `key cover` (off, ray: the source that adds the sun back where the key light's
 column horizon reads shadow; `--key-cover`, a render setting). Two FSR 2 levers sit beside them, applied from the next frame and named in the
@@ -448,8 +447,8 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--switch-to cave\|level\|showcase\|outdoor\|ruins` | The source every in-process switch (`--switch-at`, the menu's `source` entry) goes to, instead of the next in `--source`'s order |
 | `--spawn-hash` | Print the voxel hash of the chunks within 2 of the spawn's chunk at the end, after the last frame waits for the stream's chunks in flight to arrive (a `mark:` line names the wait's ms and the chunks); the hash `--switch-at` implies does not wait |
 | `--level` | The bounded level (as `--source level`) |
-| `--thin-rig` | A bounded scene of thin features for the field look |
-| `--seam-rig` | A bounded scene of seams for the field look |
+| `--thin-rig` | The bounded thin-feature scene |
+| `--seam-rig` | The bounded seam scene |
 | `--room METERS` | A closed cube of air of that edge, 1 to 100 m |
 | `--shot NAME` | The shot the camera starts at, on a source that has shots: the showcase's `hall\|chasm\|crystals` [hall], the ruins' `lake\|canyon\|overlook\|facade\|cliff` [lake] (placed by the first lake site from the origin) |
 | `--pose vein\|patch\|beacon\|NAME` | With the level: a still camera, the settle rig's (`vein`, `patch`, `far`, `vein-flight`) or the beacon vein's (`beacon`, 10 m out from the beacon nearest the spawn with a dim and an ordinary vein in view; `beacon-far`, 30 m out on the same line facing it, `--glide 20` flies to `beacon` in 10 s) |
@@ -459,14 +458,13 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--castle` | A generated castle in the streamed cave's hall; under `--source outdoor` on the hills, its floor one voxel over the ground at the gate, its box over the floor (and 1 m on its sides and above) cleared to air, its plinth of castle stone down to 10 m under the floor, the gate west, north of the cave mouth (`castle: placed at [X, Y, Z]`); its path is `--path castle-sun` |
 | `--castle-out PATH` | Also write the castle's `.vox` (implies `--castle`) |
 | `--castle-shot gate\|nave\|window\|dungeon\|crossing\|apse\|aisle\|exterior\|ward\|ramp\|wall\|loggia\|approach\|skyline` | The castle pose to start at (implies `--castle`); `gate` is the cave's spawn in the hall, and on the hills over the ramp's foot looking up its first leg; `nave` looks west along the vault at the rose, `window` at the north aisle's flyers from outside, `crossing` up the lantern at its oculus, `apse` east into the choir, `aisle` along the north aisle, `exterior` at the west front from the ward. The hills' crusader fortress only: `ward` along the outer ward to the great hall's loggia, `ramp` up the ramp's second leg at the gate's towers, `wall` along the outer wall's walk, `loggia` along the loggia's arcade, `approach` from the outer gate up the processional way at the inner gate and the church's west front, `skyline` over the outer wall's south-west corner at the church's spires; the cave refuses these with an error naming `--source outdoor`, and the hills refuse `dungeon` (the cave's) |
-| `--crisp none\|rock\|all` | The table rows marked crisp, which the field look draws as cubes [none] |
+| `--crisp none\|rock\|all` | The table rows marked crisp [none] |
 
 ### Look
 
 | Flag | Does |
 |------|------|
-| `--look PRESET` | The starting preset: `face` (honest cubes with the far normal; named here, with it off), `field` (the smooth surface, opt-in), `trilinear8`, `gradient27` [face] |
-| `--face-mix K` | The preset's face mix, 0 to 0.5 |
+| `--look PRESET` | The starting preset: `face` (honest cubes with the far normal; named here, with it off), `trilinear8`, `gradient27` [face] |
 | `--far-normal LO,HI` | Face mode's far normal band in pixels a voxel (every profile's 4..8, ADR-0082); the menu's `far normal` steps 4..8, 8..12, 2..6, 1..2, off [4,8] |
 | `--band-census` | Print the field surface's band census |
 | `--view VIEW` | `shaded`, `normals`, `hitmask`, `steps`, `cracks` or `albedo` [shaded] |

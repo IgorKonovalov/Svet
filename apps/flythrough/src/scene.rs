@@ -153,17 +153,17 @@ pub fn stream_record_chunks(r: Residency) -> u64 {
 /// of `nfr.md` §3, 3 GiB, of which the residency's records take their share.
 pub const STREAM_MIRROR_BUDGET: u64 = svet_render::GpuWorldConfig::DEFAULT_BUDGET_BYTES;
 
-/// The pool units the bounded level `world` needs, with the field surface's band slots when
-/// `field` ([`svet_render::MirrorBudget::for_world`], dig headroom included).
-pub fn level_pool_units(world: &svet_world::World, field: bool) -> u64 {
-    svet_render::MirrorBudget::for_world(world, field).pool_units
+/// The pool units the bounded level `world` needs ([`svet_render::MirrorBudget::for_world`],
+/// dig headroom included).
+pub fn level_pool_units(world: &svet_world::World) -> u64 {
+    svet_render::MirrorBudget::for_world(world).pool_units
 }
 
 /// The mirror budget of the bounded level unless `--mirror-budget` sets one: the pool
 /// [`level_pool_units`] needs and a record for each of its `chunks`, sized from the world it
 /// loads rather than the streamed default.
-pub fn level_mirror_budget(world: &svet_world::World, chunks: u64, field: bool) -> u64 {
-    svet_render::MirrorBudget::for_world(world, field).budget_bytes(chunks)
+pub fn level_mirror_budget(world: &svet_world::World, chunks: u64) -> u64 {
+    svet_render::MirrorBudget::for_world(world).budget_bytes(chunks)
 }
 
 /// The audio listener for `camera`: its position (voxel units), its forward and its up. The
@@ -183,7 +183,7 @@ pub fn listener(camera: &Camera) -> Listener {
 pub const THIN_RIG_WOOD: MaterialId = 5;
 
 /// `table` (the cave's rows) with the thin rig's wood appended at [`THIN_RIG_WOOD`], a crisp
-/// row ([`MaterialFlags::CRISP`]): the field surface draws its voxels as cubes.
+/// row ([`MaterialFlags::CRISP`]).
 pub fn with_wood(table: &MaterialTable) -> MaterialTable {
     with_wood_flags(table, MaterialFlags::CRISP)
 }
@@ -910,67 +910,45 @@ mod tests {
 
     /// The pool units and the budget (a record per extent chunk) the fly-through's own
     /// arithmetic gave for [`budget_world`]s at Plan 0071 Phase 4's start commit (`1ed05353`),
-    /// read from a run of that code: `(world, field, pool units, budget bytes)`. The
-    /// showcase's with the field (1 409 024 units) is left out: its band takes about 7 s in a
-    /// test build, past the quick tier's 30 s under load.
-    const OLD_BUDGETS: [(&str, bool, u64, u64); 5] = [
-        ("cave", false, 479_232, 31_127_296),
-        ("cave", true, 1_200_128, 77_264_640),
-        ("castle", false, 425_984, 27_738_432),
-        ("castle", true, 1_105_920, 71_254_336),
-        ("showcase", false, 581_632, 39_708_416),
+    /// read from a run of that code: `(world, pool units, budget bytes)`.
+    const OLD_BUDGETS: [(&str, u64, u64); 3] = [
+        ("cave", 479_232, 31_127_296),
+        ("castle", 425_984, 27_738_432),
+        ("showcase", 581_632, 39_708_416),
     ];
 
-    /// The engine's budget call against [`OLD_BUDGETS`]' rows `pick` takes.
-    fn check_budgets(pick: impl Fn(&str, bool) -> bool) {
-        let mut checked = 0;
-        for name in ["cave", "castle", "showcase"] {
-            let rows: Vec<_> = OLD_BUDGETS
-                .iter()
-                .filter(|r| r.0 == name && pick(name, r.1))
-                .collect();
-            if rows.is_empty() {
-                continue;
-            }
-            let world = budget_world(name);
-            let chunks = world.extent().len() as u64;
-            for &&(_, field, units, budget) in &rows {
-                let b = svet_render::MirrorBudget::for_world(&world, field);
-                assert_eq!(b.pool_units, units, "{name}, field {field}: pool units");
-                assert_eq!(b.pool_bytes, units * 64, "{name}, field {field}: bytes");
-                assert_eq!(b.budget_bytes(chunks), budget, "{name}, field {field}");
-                checked += 1;
-            }
-        }
-        assert!(checked > 0);
+    /// The engine's budget call against [`OLD_BUDGETS`]' row for world `name`.
+    fn check_budget(name: &str) {
+        let &(_, units, budget) = OLD_BUDGETS
+            .iter()
+            .find(|r| r.0 == name)
+            .expect("a row for the world");
+        let world = budget_world(name);
+        let chunks = world.extent().len() as u64;
+        let b = svet_render::MirrorBudget::for_world(&world);
+        assert_eq!(b.pool_units, units, "{name}: pool units");
+        assert_eq!(b.pool_bytes, units * 64, "{name}: bytes");
+        assert_eq!(b.budget_bytes(chunks), budget, "{name}");
     }
 
     /// Plan 0071 Phase 4: `MirrorBudget::for_world` gives what the fly-through's
     /// `level_pool_units` and `level_mirror_budget` gave, for the three worlds as the tests
-    /// size their mirrors (no band slots), and for the cave with the field's band slots. One
-    /// world per test, so each builds one: the cave's rows here, the castle's and the
-    /// showcase's in the two tests after.
+    /// size their mirrors. One world per test, so each builds one: the cave's row here, the
+    /// castle's and the showcase's in the two tests after.
     #[test]
     fn budget_matches_the_apps_arithmetic() {
-        check_budgets(|name, _| name == "cave");
+        check_budget("cave");
     }
 
-    /// [`budget_matches_the_apps_arithmetic`]'s castle row without band slots.
+    /// [`budget_matches_the_apps_arithmetic`]'s castle row.
     #[test]
     fn budget_matches_the_apps_arithmetic_castle() {
-        check_budgets(|name, field| !field && name == "castle");
+        check_budget("castle");
     }
 
-    /// [`budget_matches_the_apps_arithmetic`]'s showcase row without band slots.
+    /// [`budget_matches_the_apps_arithmetic`]'s showcase row.
     #[test]
     fn budget_matches_the_apps_arithmetic_showcase() {
-        check_budgets(|name, field| !field && name == "showcase");
-    }
-
-    /// [`budget_matches_the_apps_arithmetic`]'s other row: the castle's with the field's band
-    /// slots (a second test, so the two run side by side).
-    #[test]
-    fn budget_matches_the_apps_arithmetic_with_the_field() {
-        check_budgets(|name, field| field && name == "castle");
+        check_budget("showcase");
     }
 }

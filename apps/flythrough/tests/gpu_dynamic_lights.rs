@@ -959,13 +959,13 @@ mod reading {
         let table = flythrough::showcase_materials();
         let source = ShowcaseSource::new(1);
         let world = svet_world::World::generate(source.extent(), &source, &table);
-        let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
         let Some((device, queue, adapter)) = support::reading_device(pool) else {
             return;
         };
         let chunks = world.extent().len() as u64;
         let cfg = GpuWorldConfig {
-            budget_bytes: flythrough::level_mirror_budget(&world, chunks, false),
+            budget_bytes: flythrough::level_mirror_budget(&world, chunks),
             light_radius: 19,
             ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };

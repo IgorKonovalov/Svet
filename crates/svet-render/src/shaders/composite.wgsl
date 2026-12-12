@@ -10,7 +10,7 @@
 //   2  texture_2d<f32>   layer_in        the hit pass's rgba16float translucent solid's
 //                                        reflected light before exposure in rgb (ADR-0047), or
 //                                        in the steps view its walk counters, in the cracks
-//                                        view the field walk's leak
+//                                        view the walk's leak (0: the voxel walk leaks none)
 //   3  texture_2d<f32>   irradiance_in   the irradiance at each hit, rgb: the filter's
 //                                        output, or with the filter off the temporal pass's
 //                                        accumulated emissive part
@@ -59,7 +59,7 @@
 // `steps` the counters over 255; `albedo` the hit's albedo through the solid's `T`, its
 // reflected share at unit light added; in the shaded and albedo views a world hit's albedo
 // takes the colour layers (`hit_albedo`);
-// `cracks` the field walk's leaks over the shaded image without its layers (`crack_color`).
+// `cracks` the walk's leaks over the shaded image without its layers (`crack_color`).
 // In the shaded and albedo views a marked entity's pixels mix toward its mark's colour by
 // its tint, and its outline replaces a pixel with the colour (`mark_at`).
 

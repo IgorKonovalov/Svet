@@ -42,28 +42,21 @@ pub fn showcase_hall_with(
     let source = ShowcaseSource::new(1);
     let world = World::generate(source.extent(), &source, table);
     let look = flythrough::LookPreset::DEFAULT;
-    // The default look's mirror: band slots only under the field look.
-    let field = look.normal_mode == svet_render::settings::NormalMode::Contour;
-    let pool = flythrough::level_pool_units(&world, field) * UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * UNIT_BYTES;
     let (device, queue) = software_device(pool)?;
     let chunks = world.extent().len() as u64;
     let cfg = GpuWorldConfig {
-        budget_bytes: flythrough::level_mirror_budget(&world, chunks, field),
+        budget_bytes: flythrough::level_mirror_budget(&world, chunks),
         light_radius: 19,
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = if field {
-        GpuWorld::with_field_surface(&device, &queue, cfg)
-    } else {
-        GpuWorld::with_config(&device, &queue, cfg)
-    };
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     let shot = SHOTS[0];
     gpu.set_focus(shot.eye);
     let mut last = None;
     for _ in 0..256 {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         gpu.sync(&world, &mut enc).expect("the mirror fits");
-        gpu.update_field(&mut enc);
         queue.submit([enc.finish()]);
         device
             .poll(wgpu::PollType::wait_indefinitely())
@@ -95,7 +88,6 @@ pub fn showcase_hall_with(
     });
     frame.set_look(svet_render::settings::LookSettings {
         normal_mode: look.normal_mode,
-        tuning: look.tuning,
         far_normal: look.far_normal,
         ..svet_render::settings::LookSettings::default()
     });

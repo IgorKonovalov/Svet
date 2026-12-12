@@ -72,14 +72,6 @@ pub(super) struct Targets {
     pub(super) indirect: wgpu::Texture,
     /// The exposure meter's tiles: two `f32` per 8 x 8 workgroup of the internal target.
     pub(super) tiles: wgpu::Buffer,
-    /// The split walk's hand-off list (a count word and three of padding, then a `vec4<u32>`
-    /// per pixel; `hit.wgsl`'s `SplitList`), built by the first encode that splits
-    /// ([`Targets::split_list`]); until then the hit pass binds `split_stub`, the header and
-    /// one ray (the binding's minimum size), which the unsplit walk never writes. The resume
-    /// dispatch's workgroup counts (`SplitArgs`).
-    pub(super) split_list: std::sync::OnceLock<wgpu::Buffer>,
-    pub(super) split_stub: wgpu::Buffer,
-    pub(super) split_args: wgpu::Buffer,
 }
 
 impl Targets {
@@ -151,34 +143,7 @@ impl Targets {
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             }),
-            split_list: std::sync::OnceLock::new(),
-            split_stub: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("split walk rays (unsplit)"),
-                size: 32,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
-            split_args: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("split walk dispatch"),
-                size: 16,
-                usage: wgpu::BufferUsages::STORAGE
-                    | wgpu::BufferUsages::INDIRECT
-                    | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
         }
-    }
-
-    /// The split walk's hand-off list at one ray per pixel, built here on the first call.
-    pub(super) fn split_list(&self, device: &wgpu::Device) -> &wgpu::Buffer {
-        self.split_list.get_or_init(|| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("split walk rays"),
-                size: 16 + 16 * u64::from(self.width) * u64::from(self.height),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        })
     }
 
     /// The meter's tiles on each edge.
@@ -213,8 +178,5 @@ impl Targets {
             + lpx * (half + 8 + 8 + 2 * 8 + 2 * 8 + 2 * 8 + 2 * 8 + 8 + 4 + 2 * 8)
             + strata * 8
             + self.tiles.size()
-            + self.split_list.get().map_or(0, wgpu::Buffer::size)
-            + self.split_stub.size()
-            + self.split_args.size()
     }
 }

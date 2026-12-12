@@ -26,7 +26,7 @@
 //! `flythrough [--seed N] [--level] [--pose vein|patch] [--source cave|level|showcase|outdoor|ruins] [--spawn outside|inside] [--time HH:MM] [--day-length S] [--sky on|off] [--shot NAME] [--vault] [--castle] [--castle-out PATH]
 //! [--castle-shot gate|nave|window|dungeon|crossing|apse|aisle|exterior|ward|ramp|wall|loggia] [--walk] [--render WxH] [--frames N] [--bench N]
 //! [--autopilot] [--census] [--sync-budget MIB] [--sync-ms MS] [--workers N] [--mirror-pack inline|workers] [--mirror-budget MIB] [--residency R_FULL,R_LOD]
-//! [--headless] [--look PRESET] [--face-mix K] [--far-normal LO,HI] [--band-census] [--view VIEW]
+//! [--headless] [--look PRESET] [--far-normal LO,HI] [--band-census] [--view VIEW]
 //! [--translucent-layers N] [--hud] [--save PATH] [--replay PATH] [--logic native|wasm[=PATH]]
 //! [--audio] [--audio-debug] [--room METRES] [--room-line] [--thin-rig] [--seam-rig] [--absorption A] [--mic]
 //! [--echo-db DB] [--tail-db DB] [--predelay-ms MS] [--tail-glide] [--direct-delay]
@@ -105,15 +105,11 @@
 //! mode, the body spawned in the spawn pocket. The fly-through starts in `face`
 //! (`LookPreset::DEFAULT`, honest cubes with the far normal at `[2, 6]`, ADR-0041), and prints
 //! that look first; `--look` picks
-//! the starting preset (`flythrough::LookPreset`: `face`, `field`, `trilinear8`, `gradient27`),
-//! a normal mode with its face mix, overridable by `--face-mix`. `--far-normal LO,HI` (`--look face` starts with it off) blends
+//! the starting preset (`flythrough::LookPreset`: `face`, `trilinear8`, `gradient27`), a
+//! normal mode. `--far-normal LO,HI` (`--look face` starts with it off) blends
 //! face mode's shading normal toward the 27-count gradient where a voxel spans fewer than `HI`
 //! pixels, all the way at `LO` (`LookSettings::far_normal`); the banner and the look line show it
-//! in face mode, `far normal off` in the others, and the menu's `look` leaves it alone. Only a run started under
-//! `--look field` builds the field's band slots and runs the field pass; any other run's `look` entry
-//! skips the field. With the field's band slots the autopilot's report adds the field pass's
-//! band slots, CPU and GPU time over the flight, and the frame line the smooth share of the
-//! last frame's hits. `--view`
+//! in face mode, `far normal off` in the others, and the menu's `look` leaves it alone. `--view`
 //! starts in a view (`shaded`, `normals`, `hitmask`, `steps`, `cracks`, `albedo`; with
 //! `--frames`, `steps` prints the last frame's mean and p99 steps per ray on exit, and `cracks`
 //! its leaks' share); `F9` cycles the views in that order, the banner naming the view
@@ -279,7 +275,7 @@
 //! floor with free one-, two- and three-voxel rods, a diagonal branch and two sheets of the
 //! rig's wood), from a camera in front of the trunk; not with `--level`, `--source showcase`,
 //! `--castle`, `--autopilot`, `--vault`, `--room`, `--save` or `--replay`. The wood's row is
-//! crisp (`MaterialFlags::CRISP`): the field surface draws it as cubes.
+//! crisp (`MaterialFlags::CRISP`).
 //!
 //! `--seam-rig` runs in the bounded seam scene (`flythrough::thin_rig::SeamRig`: a flat rock
 //! wall with an 8 x 8 inlay of the rig's wood set flush in its face, and an L of two wood
@@ -287,8 +283,7 @@
 //! `--thin-rig`, and the wood's row crisp the same way.
 //!
 //! `--crisp none|rock|all` (default none) marks rows of the table crisp when it is built: the
-//! cave's rock row, or every row that is not translucent (a testbed switch for the field
-//! surface's per-material cost). Start-up prints `world crisp rows: ...`.
+//! cave's rock row, or every row that is not translucent. Start-up prints `world crisp rows: ...`.
 
 use crate::audio::Mix;
 use crate::castle;
@@ -303,8 +298,7 @@ use svet_render::settings::UpscalerKind;
 use svet_render::{
     exposure::{AutoExposure, Exposure},
     settings::{
-        HistoryKill, Lighting, LightingResolution, LookSettings, NormalMode, RenderScale,
-        ShadowWalk, ViewMode,
+        HistoryKill, Lighting, LightingResolution, LookSettings, RenderScale, ShadowWalk, ViewMode,
     },
 };
 use svet_world::stream::Residency;
@@ -439,8 +433,7 @@ pub struct LightingArgs {
 /// The look's and the upscaler's flags.
 #[derive(Clone)]
 pub struct LookArgs {
-    /// `--look`: the starting preset with any part flag applied. `face` by default; only
-    /// `field` builds the field's band slots ([`Args::field_surface`]).
+    /// `--look`: the starting preset with any part flag applied. `face` by default.
     pub(crate) preset: LookPreset,
     pub(crate) view: ViewMode,
     /// `--translucent-layers`: translucent voxels composited in front of the opaque hit.
@@ -1036,7 +1029,6 @@ impl Args {
         m.pan = self.look.pan.map(|d| hud::Pan::new(d, now_ms));
         m.look = self.start_look();
         m.preset = self.look.preset;
-        m.field_surface = self.field_surface();
         m.mirror_pack = self.mirror_pack;
         m.cutaway = self.look.cutaway;
         let b = &self.bake;
@@ -1147,12 +1139,6 @@ impl Args {
         })
     }
 
-    /// Whether the run starts in the field look, so its mirror holds the field's band slots
-    /// and the field pass runs; no other run builds a band slot.
-    pub(crate) fn field_surface(&self) -> bool {
-        self.look.preset.normal_mode == NormalMode::Contour
-    }
-
     /// The look the fly-through starts in.
     pub(crate) fn start_look(&self) -> LookSettings {
         #[cfg_attr(
@@ -1164,7 +1150,6 @@ impl Args {
             view: self.look.view,
             translucent_layers: self.look.translucent_layers,
             cutaway: false,
-            tuning: self.look.preset.tuning,
             far_normal: self.look.preset.far_normal,
             ..LookSettings::default()
         };

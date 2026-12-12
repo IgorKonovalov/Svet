@@ -14,7 +14,6 @@ use crate::logic::{
 use crate::logic::{DROP_VERB, PILE_VERB};
 use crate::now;
 use crate::run::Run;
-use crate::run::hud_lines::field_pass_line;
 use svet_app::Gpu;
 use svet_net::Event;
 use svet_render::wgpu;
@@ -367,10 +366,6 @@ impl Run {
                 s.bytes, s.bricks, s.chunks, s.chunks_visited, s.writes, sync_ms
             ),
             Err(e) => println!("bench: sync failed, {e}"),
-        }
-        if gfx.mirror.field_surface() {
-            let what = format!("{carves} carves of radius 1 m");
-            println!("{}", field_pass_line(&what, gfx.timed_field(gpu)));
         }
     }
 

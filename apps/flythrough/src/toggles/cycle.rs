@@ -3,12 +3,11 @@
 
 use crate::hud::Modes;
 
-/// The menu's `look`: the next preset, its normal mode and tuning in the look. The far normal
-/// stays, so returning to face mode uses it again.
+/// The menu's `look`: the next preset and its normal mode in the look. The far normal stays,
+/// so returning to face mode uses it again.
 pub(super) fn next_look(m: &mut Modes, now: f64) {
-    let next = m.preset.next(m.field_surface);
+    let next = m.preset.next();
     m.look.normal_mode = next.normal_mode;
-    m.look.tuning = next.tuning;
     m.preset = next;
     m.show_look(&next, m.look.far_normal, now);
 }
@@ -74,7 +73,7 @@ pub(super) const FAR_FIELD: super::Toggle = super::Toggle {
 fn far_words(m: &Modes) -> String {
     let mut out = String::new();
     if let Some(far) = &m.far {
-        far.write(&mut out, m.field_look());
+        far.write(&mut out);
     }
     out
 }

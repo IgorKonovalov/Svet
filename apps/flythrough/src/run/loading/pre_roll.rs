@@ -236,7 +236,7 @@ impl Run {
                 if self.args.still.settled {
                     Stage::Settle(Box::default())
                 } else {
-                    Stage::Field
+                    Stage::Finish
                 }
             }
         }

@@ -16,8 +16,8 @@ use crate::run::fade::{FADE_DIGS, FADE_END, FadeSample, fade_lamp, fade_report};
 use crate::run::hud_feed::Overlay;
 use crate::run::hud_feed::{SAMPLES, Samples, crack_shares, print_moving_exposure, read_passes};
 use crate::run::hud_lines::{
-    band_census_line, belt_line, bins_line, field_line, key_ray_steps, key_steps_line,
-    probe_passes_ms, shadow_steps_line, steps_line, window_line,
+    band_census_line, belt_line, bins_line, key_ray_steps, key_steps_line, probe_passes_ms,
+    shadow_steps_line, steps_line, window_line,
 };
 use crate::run::keys::{ORE_PULSE_MEAN, ore_pulse};
 use crate::run::loading::fade_loading;
@@ -27,7 +27,7 @@ use std::time::Instant;
 use svet_app::{Flow, Gpu, Input, KeyCode, MouseButton, PadButton};
 use svet_audio::Command;
 use svet_render::debug::StepHistogram;
-use svet_render::{HudOverlay, PassTimer, debug::MarchTimer, settings::ViewMode, wgpu};
+use svet_render::{HudOverlay, PassTimer, settings::ViewMode, wgpu};
 use svet_runtime::streaming::PressureTerms;
 
 impl Run {
@@ -178,9 +178,6 @@ impl Run {
                 stream.rule.r_full()
             );
             println!("{}", bins_line(&gfx.mirror));
-            if gfx.mirror.field_surface() {
-                println!("{}", field_line(&gfx.mirror));
-            }
             if self.args.look.band_census {
                 println!("{}", band_census_line(&self.world, &gfx.mirror));
             }
@@ -585,20 +582,6 @@ impl Run {
                 || self.args.light.fade_reading
         });
         let hud_timer = gfx.hud_timer.as_ref().filter(|_| hud);
-        // Under the autopilot's flight the field pass is timed: its GPU time when it has band
-        // slots to fill, and the render thread's CPU time recording it.
-        let field_timer = gfx.field_timer.as_ref().filter(|_| flying);
-        let t_field = now();
-        let field_items = gfx
-            .mirror
-            .update_field_timed(&mut enc, field_timer.map(MarchTimer::writes));
-        let field_cpu_ms = ms_since(t_field);
-        // Read on every flying frame: a resolve finishes a frame or two after it was recorded.
-        let field_reader = field_timer;
-        let field_timer = field_timer.filter(|_| field_items > 0);
-        if let Some(t) = field_timer {
-            t.resolve(&mut enc);
-        }
         gfx.frame.encode(&mut enc, &gfx.mirror, &params, timer);
         if let Some(t) = timer {
             t.resolve(&mut enc);
@@ -650,7 +633,6 @@ impl Run {
         let pass_ms = read_passes(timer, exact, self.queue.stats.as_ref());
         budget::passes(pass_ms.as_deref());
         let gpu_ms = pass_ms.as_ref().map(|p| p.iter().sum::<f64>());
-        let field_gpu_ms = field_reader.and_then(|t| t.try_read_ms());
         let hud_ms = hud_timer.and_then(|t| t.try_read_ms());
         self.hud.run.push(cpu_ms, stream_ms, gpu_ms);
         self.queue.push_frame(self.frame, dt, cpu_ms);
@@ -693,13 +675,7 @@ impl Run {
                 }
             }
         }
-        if flying
-            && gfx.mirror.field_surface()
-            && let Some(p) = self.pilot.as_mut()
-        {
-            p.field.push(field_items, field_cpu_ms, field_gpu_ms);
-        }
-        self.push_samples(gpu, cpu_ms, gpu_ms, pass_ms.as_deref(), hud_ms);
+        self.push_samples(cpu_ms, gpu_ms, pass_ms.as_deref(), hud_ms);
         self.frame += 1;
         if self.args.light.fade_reading && self.frame >= FADE_END {
             for line in fade_report(&self.fade) {
@@ -735,8 +711,8 @@ impl Run {
             let (forward, _, _) = self.fly.camera.basis();
             self.fly.camera.position += forward * (v * step);
         }
-        // The sync's copies are recorded first, so the field pass and the march read
-        // them in the same submission.
+        // The sync's copies are recorded first, so the march reads them in the
+        // same submission.
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -1071,14 +1047,13 @@ impl Run {
     /// taken, and prints their report once they hold `SAMPLES` frames.
     fn push_samples(
         &mut self,
-        gpu: &Gpu,
         cpu_ms: f64,
         gpu_ms: Option<f64>,
         pass_ms: Option<&[f64]>,
         hud_ms: Option<f64>,
     ) {
         if let Some(s) = self.file_samples(cpu_ms, gpu_ms, pass_ms, hud_ms) {
-            self.report(gpu, s);
+            self.report(s);
         }
     }
 

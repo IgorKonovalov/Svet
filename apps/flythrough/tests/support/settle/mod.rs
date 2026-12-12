@@ -175,7 +175,6 @@ impl Setting {
 pub fn look_of(preset: LookPreset) -> LookSettings {
     LookSettings {
         normal_mode: preset.normal_mode,
-        tuning: preset.tuning,
         far_normal: preset.far_normal,
         ..LookSettings::default()
     }

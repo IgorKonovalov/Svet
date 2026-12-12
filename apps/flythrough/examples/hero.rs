@@ -568,16 +568,8 @@ fn main() -> Result<(), String> {
     let light_radius = args.light.radius.unwrap_or(light_radius);
     let stills = args.stills(level_spawn);
     carve(&args, &mut writer, &stills[0].camera)?;
-    let field = args.look.normal_mode == svet_render::settings::NormalMode::Contour;
-    let (device, queue, adapter_name) = still::open_device(args.adapter.as_deref(), field, &world)?;
-    let mut gpu = still::fill_mirror(
-        &world,
-        &device,
-        &queue,
-        field,
-        light_radius,
-        &stills[0].camera,
-    )?;
+    let (device, queue, adapter_name) = still::open_device(args.adapter.as_deref(), &world)?;
+    let mut gpu = still::fill_mirror(&world, &device, &queue, light_radius, &stills[0].camera)?;
     for still in &stills {
         render_still(
             &args,

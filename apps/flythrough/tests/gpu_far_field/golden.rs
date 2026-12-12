@@ -67,7 +67,7 @@ impl Hills {
             let hi = [at[0] + r_clip + 1, at[1] + 1, z[1] + 1];
             world.generate_clip(k, ChunkExtent::new(lo, hi), MipRule::Half, &source, 4);
         }
-        let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
         // The fly-through's far reservation: 256 MiB of records and slots past the near's, and
         // 4096 records and 8.4 million quads a level (`run::far`).
         let quads = 3 * 8_400_000;

@@ -143,7 +143,7 @@ named_enum!(DigEstimate {
 
 /// The source that adds the key light back on a cube face where the column horizon reads under
 /// 1 (Plan 0100 Phase 6, ADR-0084): the shown visibility is the larger of the horizon and the
-/// source, so a source only adds. Entities, field surfaces, `light history on` and `key far ray`
+/// source, so a source only adds. Entities, `light history on` and `key far ray`
 /// are as without it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum KeyCover {

@@ -249,7 +249,7 @@ fn one_page_short_uploads_the_nearest_and_defers_the_rest_untouched() {
     for x in 0..8 {
         world.insert_lod(ChunkCoord([x, 0, 0]), mixed[x as usize].clone());
     }
-    let mip_pages = pages_taken(&device, &queue, &world, false);
+    let mip_pages = pages_taken(&device, &queue, &world);
     let mut gpu = GpuWorld::with_config(
         &device,
         &queue,
@@ -643,7 +643,7 @@ fn a_sync_spent_while_sizing_keeps_what_it_sized() {
 /// (`select_us` to `alloc_us`, on the mirror's stage clock) sum to the clock's own span
 /// (`span_us`, its first read to its last) within a tick, the microsecond each of the seven
 /// stages is truncated to (at most the span, less than 7 us under it), so every stage the sync
-/// ran is in one of them (`pack_us` holds only the band repair, off here); `light_us` is its
+/// ran is in one of them (`pack_us` is a stage no sync laps, 0); `light_us` is its
 /// two parts' sum, and `packed_bricks` is the world's `Full` brick count (each packed once on
 /// the render thread). The wall around the call is printed, not compared.
 #[test]

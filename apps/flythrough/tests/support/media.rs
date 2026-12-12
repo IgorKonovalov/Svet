@@ -32,7 +32,7 @@ impl Outdoor {
             [c[0] + r + 1, c[1] + r + 1, c[2] + 2],
         );
         let world = World::generate(extent, &source, &flythrough::outdoor_materials());
-        let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
         let (device, queue) = super::software_device(pool)?;
         let cfg = GpuWorldConfig {
             budget_bytes: 256 << 20,

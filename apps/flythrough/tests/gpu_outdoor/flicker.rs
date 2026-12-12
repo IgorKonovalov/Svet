@@ -1445,7 +1445,7 @@ mod flicker {
             let pool = {
                 let (mut w, _) = World::generate(extent, &source, &table).into_writer();
                 place(&mut w);
-                flythrough::level_pool_units(w.world(), false) * svet_render::internals::UNIT_BYTES
+                flythrough::level_pool_units(w.world()) * svet_render::internals::UNIT_BYTES
             };
             let world = World::generate(extent, &source, &table);
             let mut rig = mirrored_with(world, eye, pool * 5 / 4)?;

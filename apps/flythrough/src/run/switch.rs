@@ -209,7 +209,6 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         mut frame,
         presenter,
         timer,
-        field_timer,
         hud,
         hud_timer,
         meter,
@@ -225,7 +224,7 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         queue,
         svet_render::settings::BuildSettings::DEFAULT_ENTITY_POOL_BYTES,
     ));
-    let mut mirror = reserve_mirror(device, queue, plan.mirror, plan.field);
+    let mut mirror = reserve_mirror(device, queue, plan.mirror);
     if let Some(focus) = plan.focus {
         mirror.set_focus(focus);
     }
@@ -234,7 +233,6 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         frame,
         presenter,
         timer,
-        field_timer,
         hud,
         hud_timer,
         meter,

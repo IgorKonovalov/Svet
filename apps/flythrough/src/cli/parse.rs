@@ -328,7 +328,6 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     if mode.is_ruins() && (saves || args.vault || args.castle) {
         return Err(RUINS_REFUSES.to_owned());
     }
-    args.look.preset.tuning.face_mix = given.face_mix.unwrap_or(args.look.preset.tuning.face_mix);
     args.look.preset.far_normal = given.far_normal.unwrap_or(args.look.preset.far_normal);
     if args.autopilot && mode.is_level() {
         return Err("--autopilot streams; it does not take --level".to_owned());
@@ -513,18 +512,6 @@ pub(crate) fn parse_residency(v: &str) -> Result<Residency, String> {
         r_lod,
         ..RESIDENCY
     })
-}
-
-/// A number in `[0, max]` for `flag`.
-pub(crate) fn parse_unit(flag: &str, v: &str, max: f32) -> Result<f32, String> {
-    let x: f32 = v
-        .trim()
-        .parse()
-        .map_err(|_| format!("{flag} takes a number, not {v}"))?;
-    if !(0.0..=max).contains(&x) {
-        return Err(format!("{flag} must be in [0, {max}], not {x}"));
-    }
-    Ok(x)
 }
 
 /// `--far-normal LO,HI`: pixels per voxel, `0 <= LO < HI`.

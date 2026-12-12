@@ -999,7 +999,7 @@ impl GpuWorld {
         }
     }
 
-    /// One `Cells` clip chunk's record and slots, as a full chunk's with no band; returns its
+    /// One `Cells` clip chunk's record and slots, as a full chunk's; returns its
     /// table entry. On a failure what it took is freed.
     fn upload_clip_record(
         &mut self,
@@ -1011,15 +1011,7 @@ impl GpuWorld {
         let base = rec as usize * RECORD_WORDS;
         self.recs.entries[base..base + RECORD_WORDS].fill(0);
         for i in 0..CHUNK_BRICKS {
-            if let Err(e) = self.upload_brick(
-                ChunkCoord([0; 3]),
-                i,
-                base + ENTRY_WORD + i,
-                ch.brick(i),
-                None,
-                enc,
-                st,
-            ) {
+            if let Err(e) = self.upload_brick(base + ENTRY_WORD + i, ch.brick(i), enc, st) {
                 self.free_record(rec);
                 return Err(e);
             }

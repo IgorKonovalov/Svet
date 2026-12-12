@@ -222,7 +222,7 @@ impl Hills {
             [0, 1, 2].map(|k| c[k] + hi[k] + 1),
         );
         let world = World::generate(extent, source, &flythrough::outdoor_materials());
-        let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
         let (device, queue) = software_device(pool)?;
         let cfg = GpuWorldConfig {
             budget_bytes: 256 << 20,

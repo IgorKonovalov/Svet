@@ -26,7 +26,6 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("lod.forced_level", "none in the fly-through"),
     ("fsr2.reactive_translucent", "FSR 2's default"),
     ("fsr2.reactive_light", "FSR 2's default"),
-    ("field_split", "on in the fly-through"),
     (
         "probe_axis",
         "none in the fly-through: the volume follows the lamp's reach",
@@ -57,10 +56,6 @@ const UNNAMED: &[(&str, &str)] = &[
     (
         "look.translucent_layers",
         "a start-up value, the profile's unless --translucent-layers",
-    ),
-    (
-        "look.tuning.face_mix",
-        "a part of --look's preset, read off the face look alone",
     ),
     (
         "metering",
@@ -177,12 +172,8 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     k.dither = s.fsr2.dither;
     k.translucent_layers = s.look.translucent_layers;
     k.preset.normal_mode = s.look.normal_mode;
-    k.preset.tuning = s.look.tuning;
     k.preset.far_normal = s.look.far_normal;
     k.view = s.look.view;
-    if s.build.field_surface {
-        k.preset.normal_mode = svet_render::settings::NormalMode::Contour;
-    }
     a.set_color_layers(s.color);
     a.look.bloom = crate::cli::settings::BloomArgs::of(s);
     a.look.aerial = s.aerial;

@@ -475,15 +475,6 @@ impl Frame {
         self.state.look = look;
     }
 
-    /// Whether the field look walks split ([`FLAG_FIELD_SPLIT`], the default): the cube
-    /// walk's pipeline carries each ray to the first brick the field can hit in, and the field
-    /// walk goes on from there. Off, the field walk carries every ray from its origin. Either
-    /// gives the same hit records; the split walks only when the world's table holds a crisp
-    /// row ([`GpuWorld::crisp_rows`]), outside the cracks and steps views.
-    pub(crate) fn set_field_split(&mut self, on: bool) {
-        self.state.field_split = on;
-    }
-
     /// Draws the far field the mirror holds ([`GpuWorld::set_far`]) when `on`, rasterised,
     /// its levels starting at `switch_t`'s first three distances along a ray (voxels) and ending
     /// at its fourth (ADR-0028, ADR-0095). The raster keeps its targets at the internal size.

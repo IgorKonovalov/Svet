@@ -8,7 +8,7 @@
 
 use svet_render::{
     RenderSettings,
-    settings::{KeyCover, KeyFar, NoRecordHold, NormalMode},
+    settings::{KeyCover, KeyFar, NoRecordHold},
 };
 
 /// One row and the condition under which it changes nothing.
@@ -26,21 +26,16 @@ pub struct InertRow {
     pub live_under: Option<fn(&mut RenderSettings)>,
 }
 
-/// A cube's face is hit: the field look (`NormalMode::Contour`) moves the hit off it.
-fn cubes(s: &RenderSettings) -> bool {
-    s.look.normal_mode != NormalMode::Contour
-}
-
 /// Under key far column a cube face's key light is the column map's: no key ray is cast.
 fn key_column(s: &RenderSettings) -> bool {
-    s.lighting.key_far == KeyFar::Column && cubes(s)
+    s.lighting.key_far == KeyFar::Column
 }
 
 /// With no light history, or with a no-record face's value held (`NoRecordHold::Held`), no
 /// sky ray shows at a cube face: under `held` a sky ray is cast only at a stale record (a
 /// dig's), which no setting names.
 fn no_sky_ray(s: &RenderSettings) -> bool {
-    (!s.lighting.light_history || s.lighting.no_record_hold == NoRecordHold::Held) && cubes(s)
+    !s.lighting.light_history || s.lighting.no_record_hold == NoRecordHold::Held
 }
 
 /// Under key far column with no cover ray (`KeyCover::Ray`): no key ray at a cube face, the

@@ -54,8 +54,7 @@ pub(crate) struct Params {
     /// [`Lighting::flags`].
     pub(crate) lighting: u32,
     pub(crate) window_min: [i32; 3],
-    /// [`SurfaceTuning::face_mix`].
-    pub(crate) face_mix: f32,
+    pub(crate) _pad_face: f32,
     pub(crate) window_size: [i32; 3],
     /// Pads `window_size` to 16 bytes (WGSL's `vec3<i32>` alignment for `size` after it).
     pub(crate) _pad_window: i32,
@@ -364,25 +363,11 @@ pub(crate) const FLAG_COLOR_GRAIN: u32 = 1 << 14;
 /// `color.wgsl`).
 pub(crate) const FLAG_COLOR_DRIFT_OCTAVE: u32 = 1 << 15;
 
-/// `Params::flags` bit, set by the frame and not by a look: the field look's split walk. The
-/// hit pipeline walks each ray as the cube walk does until it enters a brick the field can hit
-/// in (a band brick of a full chunk with a smooth solid voxel in it or its shell), and a second
-/// dispatch walks the field from there ([`Frame::set_field_split`]).
-pub(crate) const FLAG_FIELD_SPLIT: u32 = 1 << 19;
-
 /// `Params::flags` bit, set by the frame and not by a look: the far field's `levels` view
 /// ([`crate::debug::set_far_levels_view`]): the composite tints each hit by its level.
 pub(crate) const FLAG_FAR_LEVELS: u32 = 1 << 20;
 
-/// `field_resume`'s workgroup size in `hit.wgsl`: the split walk hands at most
-/// `SPLIT_GROUP` times the dispatch limit of rays on, and a frame of more pixels walks the
-/// field unsplit.
-pub(super) const SPLIT_GROUP: u32 = 128;
-
-/// Workgroups a dispatch may count on one dimension (WebGPU's default limit).
-pub(super) const MAX_WORKGROUPS: u32 = 65535;
-
-/// How the marcher finds the normal at a hit, and in `Contour` the hit itself.
+/// How the marcher finds the normal at a hit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NormalMode {
     /// The normal of the voxel face the ray entered through.
@@ -393,31 +378,19 @@ pub enum NormalMode {
     Trilinear8,
     /// Central differences of occupancy over the 3 x 3 x 3 voxels around the hit voxel.
     Gradient27,
-    /// The field surface (ADR-0041): the primary ray hits the zero set of the trilinear
-    /// interpolation of `count / 27 - 1/2` over the voxel centres, `count` a voxel's solid
-    /// voxels among the 27 around it, and shades with the field's gradient; it moves the hit
-    /// too. Needs a mirror with the field's band slots ([`GpuWorld::with_field_surface`]);
-    /// without one, and in the cutaway view, the ray walks the voxels and shades as `Face`.
-    Contour,
 }
 
 named_enum!(NormalMode {
     Face => "face",
     Trilinear8 => "trilinear8",
     Gradient27 => "gradient27",
-    Contour => "contour",
 });
 
 impl NormalMode {
-    /// The next mode in `ALL` order, wrapping, skipping `Contour` unless `contour` is set.
-    pub fn next(self, contour: bool) -> Self {
+    /// The next mode in `ALL` order, wrapping.
+    pub fn next(self) -> Self {
         let i = Self::ALL.iter().position(|&m| m == self).unwrap_or(0);
-        let n = Self::ALL[(i + 1) % Self::ALL.len()];
-        if n == Self::Contour && !contour {
-            Self::Face
-        } else {
-            n
-        }
+        Self::ALL[(i + 1) % Self::ALL.len()]
     }
 }
 
@@ -441,11 +414,9 @@ pub enum ViewMode {
     /// The composited albedo, unlit and linear: each translucent layer's `albedo × opacity`
     /// front to back over the opaque hit's albedo; black on a miss.
     Albedo,
-    /// The field walk's leaks in the contour look, over the shaded image without its
-    /// translucent layers: the hit pass writes 1 into [`crate::debug::layers`]'s r for a ray that
-    /// reached rock outside the field's band or missed its crossing (hit there as a cube), and
-    /// the composite paints it red (see [`CrackShares`]). The voxel walk has no leak. Every
-    /// pass of the shaded view runs.
+    /// The walk's leaks over the shaded image without its translucent layers: the composite
+    /// paints red a pixel whose [`crate::debug::layers`] r is 1 (see [`CrackShares`]). The voxel
+    /// walk has no leak, so the hit pass writes 0 there. Every pass of the shaded view runs.
     Cracks = 5,
 }
 
@@ -525,20 +496,8 @@ impl CrackShares {
     }
 }
 
-/// The surface look's tuning beyond its normal mode: a mix of a field-surface hit's shading
-/// normal toward its entry face's normal. The default is no mix.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct SurfaceTuning {
-    /// A field-surface hit's shading normal is `normalize(mix(field, face, face_mix))`, `face`
-    /// the normal of the face the ray entered its voxel through; the hit point and the shadow
-    /// ray's offset keep the field's. In `[0, 0.5]`; 0 is the field normal.
-    pub face_mix: f32,
-}
-
-/// The surface look: normal mode, view, translucent layers, cutaway, the surface tuning and
-/// the far normal.
-/// The default is face normals, shaded, 4 layers, cutaway off, the tuning off, the far normal
-/// off.
+/// The surface look: normal mode, view, translucent layers, cutaway and the far normal.
+/// The default is face normals, shaded, 4 layers, cutaway off, the far normal off.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LookSettings {
     /// How the marcher finds the normal at a hit.
@@ -557,8 +516,6 @@ pub struct LookSettings {
     /// hemisphere light (`albedo × (0.3 + 0.7 × (0.5 + 0.5 n.z))`, world z up) with no lamp and
     /// no shadow ray, and a miss is a flat grey-blue sky.
     pub cutaway: bool,
-    /// The mix of a field-surface hit's shading normal toward its entry face's.
-    pub tuning: SurfaceTuning,
     /// Face mode's far shading normal, `[lo, hi]` in pixels per voxel across the view's width:
     /// at or below `lo` a hit shades with the 27-count gradient, at or above `hi` with its face
     /// normal, a smoothstep between. `hi <= lo` (`[0.0, 0.0]`) is off: the face normal, with no
@@ -593,7 +550,6 @@ impl Default for LookSettings {
             view: ViewMode::default(),
             translucent_layers: 4,
             cutaway: false,
-            tuning: SurfaceTuning::default(),
             far_normal: [0.0; 2],
             far_sun_step: FarSunStep::Key,
         }
@@ -683,8 +639,8 @@ pub enum LightWeights {
     /// The hit record's shading normal. The default.
     #[default]
     Normal,
-    /// A cube-face hit's face normal, facing the eye; a hit with no face axis (a field hit)
-    /// keeps its shading normal. Where the shading normal is the face normal it is
+    /// A cube-face hit's face normal, facing the eye; a hit with no face axis keeps its
+    /// shading normal. Where the shading normal is the face normal it is
     /// [`LightWeights::Normal`] to the bit.
     Face,
 }

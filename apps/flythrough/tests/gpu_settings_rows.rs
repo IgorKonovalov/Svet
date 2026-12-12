@@ -95,16 +95,8 @@ const INERT: &[(&str, Why)] = &[
         Why::Absent("a cube face inside the far normal's near: none spans 6 pixels at 128 wide"),
     ),
     (
-        "look.tuning.face_mix",
-        Why::Absent("the field look, whose mirror holds the field's band slots (a rebuild)"),
-    ),
-    (
         "look.far_sun_step",
         Why::Absent("a sun that turns between frames, which stales the far sun term"),
-    ),
-    (
-        "field_split",
-        Why::Absent("the field look, whose mirror holds the field's band slots (a rebuild)"),
     ),
     ("lod.r_full", Why::Absent("chunks past 16 from the camera")),
     ("lod.forced_level", Why::Absent("LOD mips in the mirror")),
@@ -159,10 +151,6 @@ const INERT: &[(&str, Why)] = &[
     (
         "build.sync_budget_time",
         Why::Rebuild("the time a sync spends"),
-    ),
-    (
-        "build.field_surface",
-        Why::Rebuild("the mirror's field band slots"),
     ),
     ("build.entity_pool_bytes", Why::Rebuild("the entity pool")),
     ("build.residency", Why::Rebuild("the streamer's radii")),

@@ -213,7 +213,7 @@ fn an_entity_hides_the_wall_behind_it() {
 /// that draws an entity uses, so the first frame that draws a part creates none, and
 /// `Frame::new` builds none of them itself. The process's compute-pipeline count
 /// (`debug::compute_pipelines_created`, which every compute pipeline of `svet-render` passes):
-/// the call adds exactly the five it owns (the hit pass's three `ENTITIES`-true pipelines, the
+/// the call adds exactly the three it owns (the hit pass's `ENTITIES`-true pipeline, the
 /// entity light pass and the no-entity light pass), none of which the frame's creation built.
 /// Then a frame with no entity, and the 8-voxel cube of `an_entity_hides_the_wall_behind_it`
 /// drawn on the next two: the count is the same as after the call, and the part shows (one
@@ -228,7 +228,7 @@ fn the_first_frame_with_an_entity_builds_no_pipeline() {
     let prepared = svet_render::debug::compute_pipelines_created();
     assert_eq!(
         prepared - made,
-        5,
+        3,
         "the call builds the entity set and both light pipelines, none built by the frame"
     );
     let camera = level_camera(86.0, 26.0);

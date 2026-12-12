@@ -121,7 +121,7 @@
 // of the first of ENTITY_STORE_CELLS cells behind it against that direction that holds one (the
 // nearest world face facing the same way), else the missing-light chain's at the first voxel, then mixed by the shading normal (`store_value_by_normal`) whatever
 // bit 14 says, and it counts in no store counter.
-// Any other near hit (no face: the field look, a translucent hit, a ray from inside rock) is a
+// Any other near hit (no face: a translucent hit, a ray from inside rock) is a
 // fallback: its own emissive samples' running mean over the pixel's age, `1 / (age + 1)`, until
 // the age reaches FALLBACK_CAP, then held, so a still fallback pixel holds still; it restarts
 // where the pixel resets (no accepted history, no history, an edit box), and follows an
@@ -857,7 +857,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     var pair_taken = false;
     if (rec.found && (hist || dig_pair) && !in_edit(rec.p)) {
         let vi = view_of(full_px(gid.xy));
-        if (hist && !rec.entity && !rec.field && rec.axis >= 0 && normal_mode() == NORMAL_FACE
+        if (hist && !rec.entity && rec.axis >= 0 && normal_mode() == NORMAL_FACE
             && (params.lighting & LIGHTING_HOOK_NO_STAIR) == 0u) {
             stair_w = far_normal_weight(params.views[vi], rec.t);
         }

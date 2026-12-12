@@ -28,7 +28,7 @@ pub struct Rig {
 pub fn mirrored(world: svet_world::World, eye: svet_world::VoxelCoord) -> Option<Rig> {
     use super::SyncNow;
     use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow};
-    let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
     let (device, queue, adapter) = super::reading_device(pool)?;
     let (writer, _) = world.into_writer();
     let world = std::sync::Arc::clone(writer.world());

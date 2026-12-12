@@ -381,8 +381,8 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the tags and the control set | dev | done; the timing control's readings follow in the log; `sky_rays` left `INERT_WHEN` and `entity_light` the walk's `INERT` (the entity acts on both); a store-hash reading added to `gpu_bake_tiers` | committed with this row |
-| 2: the field look leaves the tree | dev | not started | |
+| 1: the tags and the control set | dev | done; the timing control's readings follow in the log; `sky_rays` left `INERT_WHEN` and `entity_light` the walk's `INERT` (the entity acts on both); a store-hash reading added to `gpu_bake_tiers` | 11b57408 |
+| 2: the field look leaves the tree | dev | done; goldens hash-identical, the walk passes; the hit pass is one pipeline per `ENTITIES` (13 pipelines a frame, 15 before) and `frame_bytes` 48 B less, so `gpu_frame` and `gpu_entities` read the new counts; the rg's one hit is `FAR_FIELD_WGSL` (a substring; none with `-w`); field-only tests deleted, listed in the log | committed with this row |
 | 3: the bake slice is three numbers | dev | not started | |
 | 4: the unread GPU work is gated | dev | not started | |
 | 5: the owner's look at an entity's sun shadow | human | not started | |
@@ -395,6 +395,7 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 - Readings log: `docs/plans/logs/0133.md` (the drift read at the lane's start is its first section).
 - Phase 1: `apps/flythrough/src/inert.rs` and `apps/flythrough/tests/gpu_bake_tiers.rs` (`reading::store_hash_by_profile`) are outside the phase's files.
 - Phase 6 stopped before work: `lighting.light_history_far` is on in every profile since 65947902 (Plan 0033), so the light history acts at the far under the defaults (log, drift section).
+- Phase 2: outside the phase's files, inside its crates: svet-render's `gpu_world/{alloc,far,feed,format}.rs`, `gpu_world/image/tests.rs`, `frame/{targets,settings/sky_light}.rs`, `settings/fields.rs`, `layout_tests.rs`, shaders `{common,composite,hit,mirror,walk}.wgsl`, `tests/{gpu_frame,gpu_mirror_alloc,gpu_mirror_budget,gpu_mirror_image,gpu_mirror_tiers}.rs` and `tests/support/mod.rs`; the fly-through's `src/{autopilot,edits,streaming}.rs`, `src/hud/banner_rows.rs`, `src/toggles/cycle.rs`, `tests/{gpu_entities,gpu_settle}.rs` and the test and example files that sized a mirror with the field. Left for later (the log lists them): `svet-runtime`'s field start-up stage, `SyncStats::pack_us`, the cracks view, `--crisp` and the seam rigs, `--band-census`.
 
 ### Close triggers
 

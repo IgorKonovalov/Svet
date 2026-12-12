@@ -226,8 +226,6 @@ pub(super) struct FrameState {
     pub(super) atrous_steps: [[wgpu::Buffer; 2]; ATROUS_ITERATIONS],
     pub(super) lod: LodSettings,
     pub(super) look: LookSettings,
-    /// Whether the field look takes the split walk ([`FLAG_FIELD_SPLIT`]); on by default.
-    pub(super) field_split: bool,
     pub(super) lighting: Lighting,
     /// The reading hooks ([`LightStoreMut::set_light_hooks`]).
     pub(super) hooks: LightHooks,
@@ -308,7 +306,6 @@ impl FrameState {
             atrous_steps,
             lod: LodSettings::default(),
             look: LookSettings::default(),
-            field_split: true,
             lighting: Lighting::default(),
             hooks: LightHooks::default(),
             emission_scale: wgpu::util::DeviceExt::create_buffer_init(

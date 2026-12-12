@@ -658,58 +658,6 @@ pub fn center_pixel(rgba: &[u8]) -> [u8; 3] {
     [rgba[i], rgba[i + 1], rgba[i + 2]]
 }
 
-// ---- The field surface and the sharpness scenes (tests/gpu_look.rs, tests/sharpness.rs) ----
-
-use svet_render::settings::LightingResolution;
-use svet_render::{internals::PAGE_UNITS, internals::UNIT_BYTES};
-
-/// Pool bytes a mirror with the field's band slots needs for `world`'s bricks, with a page of
-/// headroom for each bin's partly filled page.
-pub fn field_pool_bytes(world: &World) -> u64 {
-    (flythrough::level_pool_units(world, true) + 10 * u64::from(PAGE_UNITS)) * UNIT_BYTES
-}
-
-/// `world` mirrored with the field surface's band slots over a fixed window, shards capped at
-/// `max_shard_units`, every band slot filled; lighting at full resolution.
-pub fn field_mirror_rig_on(
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    world: &World,
-    max_shard_units: Option<u32>,
-) -> LookRig {
-    let cfg = GpuWorldConfig {
-        max_shard_units,
-        ..GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
-    };
-    let mut gpu = GpuWorld::with_field_surface(&device, &queue, cfg);
-    gpu.sync_now(world, &device, &queue)
-        .expect("mirror fits the adapter");
-    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    let filled = gpu.update_field(&mut enc);
-    queue.submit([enc.finish()]);
-    assert_eq!(
-        filled as u64,
-        gpu.band_bricks(),
-        "every band slot is filled"
-    );
-    let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    // The walk and the look at full resolution: lighting at half would blur them.
-    frame.set_resolution(LightingResolution::Full);
-    LookRig {
-        device,
-        queue,
-        gpu,
-        frame,
-    }
-}
-
-/// [`field_mirror_rig_on`] on the software adapter; `None` with a printed skip when there is
-/// none.
-pub fn field_mirror_rig(world: &World) -> Option<LookRig> {
-    let (device, queue) = software_device(field_pool_bytes(world).max(64 << 20))?;
-    Some(field_mirror_rig_on(device, queue, world, None))
-}
-
 /// Bytes at which `a` and `b` differ.
 pub fn differing_bytes(a: &[u8], b: &[u8]) -> usize {
     assert_eq!(a.len(), b.len());

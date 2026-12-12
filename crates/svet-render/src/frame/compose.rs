@@ -4,7 +4,7 @@
 //! A pass's source is [`prelude`] then the modules it uses, joined by newlines: `common.wgsl`
 //! (the views, `Params`, group 0, the pixel helpers), `mirror.wgsl` (the mirror's decode),
 //! `walk.wgsl` (the voxel walk), `hitrec.wgsl` (the hit record and the store's taps),
-//! `entity.wgsl` (the entity walk), `field_walk.wgsl` and `hit.wgsl` (the hit pass alone), `emissive.wgsl` (the emissive
+//! `entity.wgsl` (the entity walk), `hit.wgsl` (the hit pass alone), `emissive.wgsl` (the emissive
 //! estimator, after `light.wgsl`), `sky_light.wgsl` and `shade.wgsl` (the light pass's sky
 //! terms and its entry, after the sky's modules) and `edits.wgsl` (the edit boxes). A module's identifiers are
 //! global to every pass that joins it, so a clash is a naga error, which
@@ -12,7 +12,6 @@
 
 use std::fmt::Write as _;
 
-use super::settings::SPLIT_GROUP;
 use super::sky::AERIAL_XY;
 use super::*;
 use crate::bake::{
@@ -22,11 +21,9 @@ use crate::bake::{
 use crate::color::COLOR_WORDS;
 use crate::entities::ENTITY_STACK;
 use crate::exposure::{STATE_HELD, TAIL_BINS};
-use crate::field::{BAND_CUBES_BIT, CRISP_COUNT_BIT, SMOOTH_COUNT_BIT};
 use crate::gpu_world::{
-    ABSENT, CLASS_SHIFT, CLASS_UNIFORM, CLASS_WIDE, EMPTY_BIT, ENTRY_WORD, FULL_BIT,
-    HEADER_BAND_BIT, HEADER_BAND_PREFIX_WORD, HEADER_BAND_WORD, HEADER_TRANSLUCENT_WORD, LOD_BIT,
-    MATERIAL_MASK, RECORD_MASK, RECORD_WORDS, TRANSLUCENT_BIT, UNIT_MASK, UNIT_WORDS,
+    ABSENT, CLASS_SHIFT, CLASS_WIDE, EMPTY_BIT, ENTRY_WORD, FULL_BIT, HEADER_TRANSLUCENT_WORD,
+    LOD_BIT, MATERIAL_MASK, RECORD_MASK, RECORD_WORDS, TRANSLUCENT_BIT, UNIT_MASK, UNIT_WORDS,
 };
 use crate::probes::{MOVED_BIT, TOUCHED_BIT};
 use crate::sky::{
@@ -38,7 +35,6 @@ pub(crate) const COMMON_WGSL: &str = include_str!("../shaders/common.wgsl");
 pub(crate) const MIRROR_WGSL: &str = include_str!("../shaders/mirror.wgsl");
 pub(crate) const WALK_WGSL: &str = include_str!("../shaders/walk.wgsl");
 pub(crate) const HITREC_WGSL: &str = include_str!("../shaders/hitrec.wgsl");
-pub(crate) const FIELD_WALK_WGSL: &str = include_str!("../shaders/field_walk.wgsl");
 pub(crate) const HIT_WGSL: &str = include_str!("../shaders/hit.wgsl");
 pub(crate) const FAR_FIELD_WGSL: &str = include_str!("../shaders/far_field.wgsl");
 pub(crate) const SUN_TERM_WGSL: &str = include_str!("../shaders/sun_term.wgsl");
@@ -55,7 +51,6 @@ pub(crate) const HIT_MODULES: &[&str] = &[
     WALK_WGSL,
     HITREC_WGSL,
     ENTITY_WGSL,
-    FIELD_WALK_WGSL,
     SUN_TERM_WGSL,
     FAR_FIELD_WGSL,
     HIT_WGSL,
@@ -77,22 +72,13 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("UNIT_MASK", UNIT_MASK),
     ("CLASS_SHIFT", CLASS_SHIFT),
     ("CLASS_WIDE", CLASS_WIDE),
-    ("CLASS_UNIFORM", CLASS_UNIFORM),
     ("UNIT_WORDS", UNIT_WORDS as u32),
     ("RECORD_WORDS", RECORD_WORDS as u32),
     ("ENTRY_WORD", ENTRY_WORD as u32),
     ("HEADER_WORD", UNIT_WORDS as u32),
     ("HEADER_TRANSLUCENT_WORD", HEADER_TRANSLUCENT_WORD as u32),
     ("PAYLOAD_WORD", 2 * UNIT_WORDS as u32),
-    ("HEADER_BAND_WORD", HEADER_BAND_WORD as u32),
-    ("HEADER_BAND_BIT", HEADER_BAND_BIT),
-    ("HEADER_BAND_PREFIX_WORD", HEADER_BAND_PREFIX_WORD as u32),
     ("MATERIAL_TRANSLUCENT", MaterialFlags::TRANSLUCENT.0),
-    ("MATERIAL_CRISP", MaterialFlags::CRISP.0),
-    // The field's band bits (`field`).
-    ("BAND_CUBES_BIT", BAND_CUBES_BIT),
-    ("CRISP_COUNT_BIT", CRISP_COUNT_BIT as u32),
-    ("SMOOTH_COUNT_BIT", SMOOTH_COUNT_BIT as u32),
     // `Params.flags` and `Params.lighting` (`frame/settings.rs`).
     ("MAX_VIEWS", MAX_VIEWS as u32),
     ("MAX_EDITS", MAX_EDITS as u32),
@@ -102,7 +88,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("VIEW_SHIFT", VIEW_SHIFT),
     ("FLAG_SKIPS", FLAG_SKIPS),
     ("FLAG_CUTAWAY", FLAG_CUTAWAY),
-    ("FLAG_FIELD_SPLIT", FLAG_FIELD_SPLIT),
     ("FLAG_FAR_LEVELS", FLAG_FAR_LEVELS),
     ("FLAG_COLOR_SPECKLE", FLAG_COLOR_SPECKLE),
     ("FLAG_COLOR_DRIFT", FLAG_COLOR_DRIFT),
@@ -110,7 +95,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("FLAG_COLOR_GRAIN", FLAG_COLOR_GRAIN),
     ("FLAG_COLOR_DRIFT_OCTAVE", FLAG_COLOR_DRIFT_OCTAVE),
     ("COLOR_WORDS", COLOR_WORDS as u32),
-    ("SPLIT_GROUP", SPLIT_GROUP),
     ("LIGHTING_LAMP", LIGHTING_LAMP),
     ("LIGHTING_DIRECT", LIGHTING_DIRECT),
     ("LIGHTING_COARSE_SHADOW", LIGHTING_COARSE_SHADOW),
@@ -240,7 +224,7 @@ pub(crate) static NO_OVERRIDES: ModuleOverrides = ModuleOverrides::new();
 
 /// Every WGSL module a compute pipeline's source joins, by its file name under `src/shaders/`,
 /// with its built-in text: the frame's and the hit pass's, the sky's, the bake's, the far sun
-/// term's, FSR 2's, the field's and the exposure's. A module is matched to its name by its
+/// term's, FSR 2's and the exposure's. A module is matched to its name by its
 /// text, so `compose_over` can take a module's override by name. The HUD's, the present
 /// pass's, the loading screen's, the bloom's and the far field's raster sources join no module
 /// and are not listed; FSR 2's `motion.wgsl`,
@@ -252,10 +236,6 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     ("walk.wgsl", include_str!("../shaders/walk.wgsl")),
     ("hitrec.wgsl", include_str!("../shaders/hitrec.wgsl")),
     ("entity.wgsl", include_str!("../shaders/entity.wgsl")),
-    (
-        "field_walk.wgsl",
-        include_str!("../shaders/field_walk.wgsl"),
-    ),
     ("sun_term.wgsl", include_str!("../shaders/sun_term.wgsl")),
     ("far_field.wgsl", include_str!("../shaders/far_field.wgsl")),
     ("hit.wgsl", include_str!("../shaders/hit.wgsl")),
@@ -306,7 +286,6 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     ),
     ("bake.wgsl", include_str!("../shaders/bake.wgsl")),
     ("far_sun.wgsl", include_str!("../shaders/far_sun.wgsl")),
-    ("field.wgsl", include_str!("../shaders/field.wgsl")),
     ("exposure.wgsl", include_str!("../shaders/exposure.wgsl")),
     (
         "fsr2/common.wgsl",
@@ -471,9 +450,9 @@ pub struct ShaderSource {
     pub entry: &'static str,
 }
 
-/// Every compute source the renderer compiles: the hit pass's two entry points, each of
+/// Every compute source the renderer compiles: the hit pass, each of
 /// `PASSES`, the composite's FSR 2 variant, FSR 2's passes (the accumulate pass in both its
-/// variants), the bloom's four entry points, the bake, the field pass and the exposure pass,
+/// variants), the bloom's four entry points, the bake and the exposure pass,
 /// each composed as its pipeline composes it. The HUD's and the present pass's render sources
 /// join no module and are not listed.
 pub fn shader_sources() -> Vec<ShaderSource> {
@@ -482,10 +461,7 @@ pub fn shader_sources() -> Vec<ShaderSource> {
         source,
         entry,
     };
-    let mut out = vec![
-        s("hit", compose(HIT_MODULES), "main"),
-        s("hit field resume", compose(HIT_MODULES), "field_resume"),
-    ];
+    let mut out = vec![s("hit", compose(HIT_MODULES), "main")];
     out.extend(PASSES.iter().map(|p| s(p.label, p.source(), p.entry)));
     out.push(s("composite hdr", composite_hdr_compose(), "composite"));
     out.extend(
@@ -507,7 +483,6 @@ pub fn shader_sources() -> Vec<ShaderSource> {
         out.push(s(entry, BLOOM_WGSL.to_string(), entry));
     }
     out.push(s("bake", crate::bake::bake_source(), "bake_round"));
-    out.push(s("field", crate::field::field_source(), "field_main"));
     out.push(s("far sun", super::far_sun::far_sun_source(), "far_sun"));
     out.push(s(
         "far sun mips",
@@ -755,7 +730,6 @@ mod tests {
         assert!(p.contains("const HEADER_TRANSLUCENT_WORD: u32 = 8u;"));
         assert!(p.contains("const MAX_EDITS: u32 = 64u;"));
         assert!(p.contains("const PAYLOAD_WORD: u32 = 32u;"));
-        assert!(p.contains("const FLAG_FIELD_SPLIT: u32 = 524288u;"));
         assert!(p.contains("const MATERIAL_TRANSLUCENT: u32 = 2u;"));
     }
 
