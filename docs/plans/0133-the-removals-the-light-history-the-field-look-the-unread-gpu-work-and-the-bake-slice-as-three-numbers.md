@@ -18,7 +18,8 @@ per-second bake budget with its enum, and the GPU work no default pixel reads (t
 rays, the re-key under a moving sun, the sky ray whose sample is dropped), and the auto
 exposure's limits that partial compensation switched off (Phase 7). The image under the
 defaults does not change: every default golden stays bit-identical, and that is the plan's main
-bar. The first thing seen is Phase 1's control set and the two archive tags; the first removal
+bar. Since Plan 0033 the far rest reads the light history under the defaults, so Phase 6 waits
+on owner question 5. The first thing seen is Phase 1's control set and the two archive tags; the first removal
 is the field look in Phase 2.
 
 ## Context & problem
@@ -31,11 +32,17 @@ fly-through carries a table (`apps/flythrough/src/inert.rs`) and a test
 The owner's standing complaint is the wait for light; part of the bake's budget goes to key
 words nothing reads.
 
-Three facts the phases rest on, read in the tree on 2026-12-04:
+Three facts the phases rest on, read in the tree on 2026-12-04 and again at `1280be35` on
+2026-12-12:
 
-- **The history is already off.** `Lighting::light_history` is false in every profile, and
-  `DigHold::On` (the default) keeps no pair in a dig box. Removing the path changes no default
-  pixel. The owner's look (Phase 5) is at today's default image, not at a new one.
+- **The history is off everywhere but the far rest.** `Lighting::light_history` is false in
+  every profile, and `DigHold::On` (the default) keeps no pair in a dig box. Since `65947902`
+  (Plan 0033 brief 11e) `Lighting::light_history_far` is on in every profile: where the far
+  normal's weight is 1 the temporal pass reprojects the light history (`light_history_at`,
+  `history_agrees`, the moments, the pair's means) and `atrous.wgsl`'s `far_rest` keeps the
+  spatial variance. Removing the whole path changes 11 401 default pixels of the settings
+  walk; removing it off the far rest changes none. The owner's look (Phase 5) is at today's
+  default image, not at a new one.
 - **Entity hits still take the ray path.** They cast the key ray every frame and show the raw
   sample; FSR 2 alone averages it. With the field look gone they are the only such hits.
 - **A dig's held record is told apart by the absence of `KEY_BAKED`** and a bit of the first
@@ -82,6 +89,10 @@ alone).
   phases do but `frame/encode.rs`; it can run any time after Phase 1 once the chore is in the
   lane. A Phase 1 that ran before the chore re-hashes the goldens the chore re-blessed and
   lists them in the log.
+- **Phase 7 does not wait for Phase 5's window or for question 5**: the exposure's limits
+  share nothing with the history but `frame/encode.rs`. Phase 8 does wait: its counts, its
+  `rg` over `docs/`, its readings and the tip's gate are of the tree after Phase 6, or after
+  question 5 drops Phase 6's removal.
 - **It takes no slot ahead of Plan 0033.** 0033's brief 0 waits on 0132, not on this plan.
   Pace: seven dev phases at the lanes' measured 20 to 55 minutes each, plus one window.
 
@@ -168,8 +179,8 @@ with the names the phase gives.
   `key far baked` is the setting (owner question 2 may remove both instead). A record baked
   without key rays holds zero key words. Switching `key far baked` on marks every full block
   for a key-only job through the re-key's own path. The light pass casts a sky ray only where
-  its sample is shown: with the light history on or under `dig hold rays` (both leave in
-  Phase 6, and the cast with them).
+  its sample is shown: where a pixel reads the light history (under the defaults the far rest
+  and an entity hit) or under `dig hold rays`.
 - **Files touched:** `crates/svet-render/src/bake/{job_loop.rs,record.rs,held.rs}`,
   `src/bake/queue/keys.rs`, `src/frame/baked.rs`, `src/shaders/{bake.wgsl,shade.wgsl}`,
   `crates/svet-render/tests/gpu_sun*`, `apps/flythrough/tests/{gpu_bake_tiers.rs,gpu_queue_reach.rs}`.
@@ -178,9 +189,10 @@ with the names the phase gives.
     tier job of 256 samples a direction plans 256 and no key ray, where the control plans
     256 + 64; under `key far baked` it plans 320 as today.
   - `a_moving_sun_opens_no_key_job_under_column` (CPU, under 1 s): a sun turned 30 degrees in
-    1-degree steps opens 0 key-only jobs under `key far column` and 10 under `key far baked`
-    (one at each 3 degrees; `dev` confirms the count against `key_step`'s comparison and
-    states it).
+    1-degree steps, from elevation 10 to 40, opens 0 key-only jobs under `key far column` and
+    8 under `key far baked` (asserted equal): `key_turned` re-keys when the angle to the
+    packed stamp is strictly over the 3-degree step, so the re-keys fall at 14, 17, 20, 24,
+    27, 30, 34 and 38 degrees.
   - **The held mark.** `an_unkeyed_record_is_not_held` (CPU, under 1 s): every record a
     non-dig job writes with key rays gated has `KEY_BAKED` clear and
     `record[KEY_WORD] & DIG_HELD == 0`, and the record's held read (`bake/record.rs`) returns
@@ -197,13 +209,29 @@ with the names the phase gives.
 ### Phase 5: the owner's look at an entity's sun shadow
 - **Owner skill:** human
 - **What:** One window on Linux, the outdoor scene with a walking entity in sunlight and one
-  at a shadow's edge, under the defaults (the light history off), the camera free. The
+  at a shadow's edge, under the defaults (no light history near), the camera free. The
   question is only whether the entity's sun shadow, one raw key sample a frame under FSR 2,
   shows grain. `light history on` is on its key for comparison, for the last time.
 - **Done when:** the owner's words are in the log, and owner question 1's branch is named.
 
 ### Phase 6: the light history and its arms leave the tree
 - **Owner skill:** dev
+- **Waits on owner question 5** and on Phase 5's window. What is live under the defaults at
+  `1280be35` (the walk with its sunlit entity, the log's Phase 1): `lighting.light_history_far`
+  11 401 pixels (the far rest, above), `lighting.sky_rays` 862 (an entity hit casts and shows
+  its own sky ray) and `lighting.entity_light` 44. By the Decision's rule `sky_rays` stays, its
+  question owner question 1's; it is not "expected to go" below. The text below is the phase
+  as approved, for the whole history. **Under question 5 (a)** it is narrowed, and nothing
+  else in it changes:
+  - `Lighting::light_history` goes and `light_history_far` is the history's one switch, kept
+    as a row with its question in its doc line ("does the far rest need the history under
+    Plan 0136's filter"). The walk applies the rule with that row on and off: a function,
+    target or row the far rest reaches stays.
+  - The `rg` bar is `rg -nw "light_history" crates apps` finds nothing, and each other name
+    of the approved pattern that still matches is listed in the log with its caller at the
+    far rest. `INERT_WHEN` holds no row whose reason is `light_history` off.
+  - The golden bar is unchanged. The VRAM line reads what the rule frees, which may be
+    nothing (a guess: the far rest keeps the previous-frame targets).
 - **What:** `Lighting::light_history` and the reprojection it gates
   (`temporal.wgsl`'s history block, `history_agrees`, `count_rejection`, the pair's means,
   `pair_step`, `no_ray_fade`, `key_mean`, `source_faded`, `in_dig_hold`, `light_history_at`),
@@ -319,6 +347,9 @@ counts. Lines are net (removed less added).
 | GPU work | key rays (+25 % rays at the far tier, about 6 % mid, under 2 % near), the re-key every 3 degrees, one sky ray per unrecorded hit | arithmetic on the tiers; the time is unread until Phase 4 |
 | VRAM | the history's previous-frame targets, if the rule frees them | a guess until Phase 6 sums them |
 
+Under owner question 5 (a) the light pass's share of these estimates falls, by a guess to
+under half: the far rest runs the same history block. Phase 8's counts say by how much.
+
 Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's rig; under
 150 lines.
 
@@ -422,6 +453,18 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 4. **A golden that moves by draw order alone.** (a) Re-blessed on your eye from one sheet of
    before and after, per golden. (b) The dead draws are kept so that no golden moves.
    **Recommended: (a).**
+5. **The far rest reads the light history since Plan 0033 (brief 11e, your pick by eye in
+   window 0033b, on in every profile). What does Phase 6 remove?** (a) The history
+   everywhere but the far rest: `light_history_far` stays as its one switch, no default pixel
+   moves, and less code leaves than you approved (the far rest runs the same block). This is
+   Plan 0033 answer 12's standing recommendation. (b) Phase 6 waits for Plan 0136 to close
+   and is re-read once: 0136's Phase 3 reads that the far's light still flickers at rest and
+   its filter cut removes `far_rest`, so what the far needs may change; Plan 0131's Phase 2
+   waits with it. (c) Phase 6's history removal is dropped, this plan closes on Phases 7 and
+   8 with no Phase 5 window, and the removal is a new plan after 0136. (d) The far rest
+   loses the history too: 11 401 default pixels of the walk change, the far goldens are
+   re-blessed, and 0033's rest bars (brief 11j) are re-read against a far with no history.
+   **Recommended: (a).**
 
 ## Amendments
 
@@ -429,3 +472,5 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 |---|---|---|
 | 2026-12-04 | owner | Approved as drafted. Q1 **(c)**: if Phase 5 shows grain on an entity's sun shadow with the history off, the history stays for entity hits alone (Phase 6 then removes it for world hits only, and its entity path stays with a named question); with no grain it leaves whole. Q2 (a): `key far baked` stays, gated. Q3 (a): after 0124, before 0131's Phase 2. Q4 (a): a golden moved by draw order alone is re-blessed on the owner's eye from a before/after sheet. |
 | 2026-12-04 | owner | Phase 7 added (the readings phase is now 8): the auto exposure's off limits leave the tree (the sky anchor and its fields, highlight protection, the per-scene ceilings) after the exposure chore merges, per ADR-0033's amendment; `AutoExposure` 18 to 11 fields, seven flags, the chore's re-blessed goldens unchanged. |
+| 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | Phase 4: the moving sun's bar under `key far baked` is 8 key-only jobs, not 10, the count `key_turned`'s strict comparison gives (the plan left it to `dev` to confirm); the test asserts it equal. |
+| 2026-12-12 | architect | Phase 6's premise corrected to the tree: the far rest reads the light history under the defaults (Plan 0033 brief 11e), and `sky_rays` and `entity_light` are live on an entity hit, so `sky_rays` stays by the rule. Phase 6 waits on owner question 5 (new), with (a)'s narrowed shape written in the phase. Phase 7 runs before Phase 5's window; Phase 8 does not. Phase 4's sky-ray wording follows. |
