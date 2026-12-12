@@ -91,12 +91,10 @@ fn a_moving_sun_opens_no_key_job_under_column() {
     };
     let (column, column_waiting) = turned(KeyFar::Column);
     assert_eq!((column, column_waiting), (0, 0), "column: no key-only job");
+    // The control: the same turn re-keys under `key far baked` at 14, 17, 20, 24, 27, 30, 34
+    // and 38 degrees, the first angle strictly over the 3-degree step from each stamp.
     let (baked, _) = turned(KeyFar::Baked);
-    println!("reading: key-only jobs under key far baked: {baked}");
-    // The control: the same turn re-keys under `key far baked`. Plan 0133 Phase 4's count of
-    // 10 is an open question (its log, Phase 4): the rig reads 8, the re-keys at 14, 17, 20,
-    // 24, 27, 30, 34 and 38 degrees.
-    assert!(baked > 0, "baked: the turn re-keys");
+    assert_eq!(baked, 8, "baked: the turn re-keys 8 times");
 }
 
 /// Every record a non-dig job writes with the key rays gated (`key far column`, the sky on) has
