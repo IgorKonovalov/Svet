@@ -339,8 +339,8 @@ none; its View-menu arms are not flags and leave in Phase 6.
 | 1: the walking skeleton | dev | done but `the_scene_rect_is_the_runs_target` (soak, not run in the lane); readings in [logs/0138.md](logs/0138.md) | a94e6391 |
 | 2: the scene and the selection | dev | done (exploration: arms in the View menu) | 4dd30be0 |
 | 3: the bottom and the status bar | dev | done (exploration: the glance arm in the View menu); `files_lists_by_kind` on the recommended reading of "one path", owner question in Notes | 49c1425f |
-| 4: the top, the input, no wheel | dev | done (exploration: the view-input arm in the View menu); the frame reading logged, inside the noise at the lanes' load | committed with this row |
-| 5: the owner's window | human | not started | |
+| 4: the top, the input, no wheel | dev | done (exploration: the view-input arm in the View menu); the frame reading logged, inside the noise at the lanes' load | e006a397 |
+| 5: the owner's window | human | done (window 0138a, 2026-12-12): keep all regions; every group with a search, the glance over the view, a click or `Tab`; the bare fly-through keeps `Tab` and `F2` | committed with this row |
 | 6: picks, removals, notes, readings | dev | not started | |
 
 ### Notes
