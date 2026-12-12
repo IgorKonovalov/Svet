@@ -34,8 +34,8 @@ pub(crate) enum FarRead {
     Meshes(u32),
     /// The fill's timeline per level and a half-filled frame's pixels by class
     /// ([`super::far_fill`]), the run paced as a window from FROM on; `fill,FROM,jump` also
-    /// jumps 2 km away and back.
-    Fill(u32, bool),
+    /// jumps 2 km away and back, `fill,FROM,fly` flies to the owner's pose.
+    Fill(u32, super::far_fill::Arm),
 }
 
 /// How the motion reading moves the camera.
@@ -126,10 +126,12 @@ impl FarRead {
             return Some(Self::Seam(from.trim().parse().ok()?, Some(w)));
         }
         if kind == "fill" {
+            use super::far_fill::Arm;
             let (from, jump) = match from.split_once(',') {
-                Some((f, "jump")) => (f, true),
+                Some((f, "jump")) => (f, Arm::Jump),
+                Some((f, "fly")) => (f, Arm::Fly),
                 Some(_) => return None,
-                None => (from, false),
+                None => (from, Arm::Stay),
             };
             return Some(Self::Fill(from.trim().parse().ok()?, jump));
         }
@@ -183,12 +185,12 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|steps|seam|shadow|band|meshes|fill|motion,FROM[,jump|,BAND,RAMP|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
+        "still|steps|seam|shadow|band|meshes|fill|motion,FROM[,jump|fly|,BAND,RAMP|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
             p.args.far_read = Some(FarRead::parse(v.text).ok_or_else(|| {
                 v.takes(
-                    "still|steps|seam|shadow|band|meshes|fill|motion,FROM[,jump|,BAND,RAMP|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
+                    "still|steps|seam|shadow|band|meshes|fill|motion,FROM[,jump|fly|,BAND,RAMP|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
                 )
             })?);
             Ok(())
