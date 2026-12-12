@@ -448,7 +448,6 @@ fn the_gradient_mode_holds_still_under_a_still_list() {
     };
     rig.frame.set_lighting(Lighting {
         history: svet_render::settings::HistoryKill::Gradient,
-        light_history: true,
         ..rig.frame.lighting()
     });
     let camera = box_camera();

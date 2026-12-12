@@ -448,10 +448,7 @@ impl RenderSettings {
         ("lighting.sky_rays", Live),
         ("lighting.sky_history", Live),
         ("lighting.key_history", Live),
-        ("lighting.light_history", Live),
         ("lighting.landing_fade", Live),
-        ("lighting.source_fade", Live),
-        ("lighting.dig_hold", Live),
         ("lighting.dig_estimate", Live),
         ("lighting.light_history_far", Live),
         ("lighting.penumbra", Live),
@@ -960,7 +957,7 @@ fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
 fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
     use crate::exposure::Exposure;
     use crate::frame::{
-        DigEstimate, DigHold, EntityLight, HistoryKill, KeyFar, KeyFarMix, LightWeights, Penumbra,
+        DigEstimate, EntityLight, HistoryKill, KeyFar, KeyFarMix, LightWeights, Penumbra,
         ShadowWalk, SkyNormal, StoreRead, ToneMap, YoungFilter,
     };
     match name {
@@ -977,10 +974,7 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
         "key_history" => l.key_history = if l.key_history == 256 { 64 } else { 256 },
         "candidates" => l.candidates = if l.candidates == 4 { 8 } else { 4 },
         "shadow_walk" => other(&mut l.shadow_walk, ShadowWalk::Full, ShadowWalk::Coarse),
-        "light_history" => flip(&mut l.light_history),
         "landing_fade" => flip(&mut l.landing_fade),
-        "source_fade" => flip(&mut l.source_fade),
-        "dig_hold" => other(&mut l.dig_hold, DigHold::On, DigHold::Rays),
         "dig_estimate" => other(
             &mut l.dig_estimate,
             DigEstimate::Surface,

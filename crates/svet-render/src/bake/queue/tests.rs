@@ -301,7 +301,7 @@ fn a_landing_moves_every_read_word_over_the_fade() {
     assert_eq!(from[cell + VIS_WORD], new[cell + VIS_WORD]);
 }
 
-/// Plan 0098 Phase 6b: under `Lighting::source_fade` a chunk's first block, landing over the
+/// Plan 0098 Phase 6b: with a landing word given (`BakeQueue::landed_word`) a chunk's first block, landing over the
 /// missing-light chain or bare, writes the landing frame plus one at [`LANDED_AT`]; a
 /// refinement and a key re-bake landing on the chunk keep that first value; with the switch off,
 /// and for a block placed with no frame (the pre-roll), the word is 0. The word rides the

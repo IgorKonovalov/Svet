@@ -73,10 +73,8 @@ fn sky(sun: [f32; 3], moon: [f32; 3], e: [[f32; 3]; 2]) -> Sky {
 }
 
 /// The rigs' frame: full-resolution lighting, the lamp and the filter off, the exposure 1, no
-/// sky ray, and the light history on with the key light's far baked and blended: the
-/// mechanisms these tests read (the running means, the key ray's penumbra, a record's fade)
-/// ride the light history, which is off by default (ADR-0082). A test
-/// of another configuration sets it over this one.
+/// sky ray, and the key light's far baked and blended. A test of another configuration sets
+/// it over this one.
 fn frame(device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2], walk: ShadowWalk) -> Frame {
     let mut frame = Frame::new(device, queue, size[0], size[1]);
     frame.set_resolution(LightingResolution::Full);
@@ -86,7 +84,6 @@ fn frame(device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2], walk: Shado
         shadow_walk: walk,
         exposure: Exposure::Manual(1.0),
         sky_rays: 0,
-        light_history: true,
         key_far: svet_render::settings::KeyFar::Baked,
         key_far_mix: svet_render::settings::KeyFarMix::Blend,
         ..Lighting::default()

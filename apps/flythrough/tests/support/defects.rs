@@ -781,14 +781,13 @@ pub fn hole_frame(
 }
 
 /// A dig run from above: its frames from N - 2, N - 1's index, and per dig the index of the
-/// first frame after it and its changed voxels' bounds; the display size, whether the arm
-/// holds the dig (`Lighting::dig_hold` not off) and the camera's position.
+/// first frame after it and its changed voxels' bounds; the display size and the camera's
+/// position.
 pub struct HoleRun {
     pub frames: Vec<HoleFrame>,
     pub n1: usize,
     pub digs: Vec<(usize, [i64; 3], [i64; 3])>,
     pub out: [u32; 2],
-    pub hold: bool,
     pub eye: [f32; 3],
 }
 
@@ -1069,8 +1068,7 @@ impl KindRow {
     }
 }
 
-/// Whether hit `h` lies in bounds `lo ..= hi` dilated by one voxel (temporal.wgsl's `in_edit`
-/// and `in_dig_hold`).
+/// Whether hit `h` lies in bounds `lo ..= hi` dilated by one voxel (temporal.wgsl's `in_edit`).
 fn in_box(h: &[f32; 4], lo: [i64; 3], hi: [i64; 3]) -> bool {
     (0..3).all(|k| f64::from(h[k]) >= (lo[k] - 1) as f64 && f64::from(h[k]) <= (hi[k] + 2) as f64)
 }
@@ -1347,16 +1345,15 @@ fn kind_rows(
         r.key_src[ks] += 1;
         let hit = &f.hits[g];
         let kill = run.digs.iter().any(|d| d.0 == fi && in_box(hit, d.1, d.2));
-        let held = run.hold
-            && run
-                .digs
-                .iter()
-                .zip(held_until)
-                .any(|(d, &u)| fi >= d.0 && fi <= u && in_box(hit, d.1, d.2));
+        let held = run
+            .digs
+            .iter()
+            .zip(held_until)
+            .any(|(d, &u)| fi >= d.0 && fi <= u && in_box(hit, d.1, d.2));
         r.kill += u64::from(kill);
         r.held += u64::from(held);
         r.ring_hold +=
-            u64::from(run.hold && f.cast[g] && f.source[g] == SOURCE_RECORD_STALE && !held);
+            u64::from(f.cast[g] && f.source[g] == SOURCE_RECORD_STALE && !held);
         if kind == 2 {
             stage[0] += u64::from({
                 let xs: Vec<f32> = f.pair.iter().map(|p| p[0]).collect();

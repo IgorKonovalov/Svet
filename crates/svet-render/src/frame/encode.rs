@@ -427,8 +427,9 @@ impl Frame {
                 edits.boxes[2 * i + 1] = [max[0], max[1], max[2], 0];
             }
             edits.count = h.edits.len() as u32;
-            // The held dig boxes after the kill boxes, and `Params::history` bits 5 and 7.
-            p.history |= self.hold_digs(&mut h, &mut edits) << 5;
+            // The held dig boxes after the kill boxes, and `Params::history` bit 5.
+            self.hold_digs(&mut h, &mut edits);
+            p.history |= 1 << 5;
             boxes = std::mem::take(&mut h.edits);
             h.overflow = false;
             h.last_views = params.views;
@@ -490,9 +491,6 @@ impl Frame {
         } else {
             p.history = 0;
         }
-        // Bit 4: a landing's switch of source fades (temporal.wgsl `source_faded`), whatever
-        // the history.
-        p.history |= u32::from(self.state.lighting.source_fade) << 4;
         if now.count > 0 || self.sky.lights_direct(self.state.lighting.sky_rays) {
             p.lighting |= LIGHTING_DIRECT;
         }
@@ -536,17 +534,11 @@ impl Frame {
         }
     }
 
-    /// The held dig boxes (`Lighting::dig_hold`): every edit box from its frame until the live
-    /// queue holds no dig (with none, its frame) and DIG_HOLD_FADE frames more, written into
-    /// `edits` after its kill boxes in the room left. Returns the hold's bits: 1 under
-    /// `DigHold::Rays` (the ring's hold); under `On` 5 (the ring's hold, and no box's pair: the
-    /// store holds the box's value); under `Off` none, and the boxes are dropped.
-    fn hold_digs(&self, h: &mut History, edits: &mut EditsUniform) -> u32 {
-        if self.state.lighting.dig_hold == DigHold::Off {
-            h.dig_held.clear();
-            h.dig_left = 0;
-            return 0;
-        }
+    /// The held dig boxes: every edit box from its frame until the live queue holds no dig
+    /// (with none, its frame) and DIG_HOLD_FADE frames more, written into `edits` after its
+    /// kill boxes in the room left. The store holds each box's value as a record
+    /// (`bake::held`); the boxes tell the shaders which faces are a dig's (`in_held_box`).
+    fn hold_digs(&self, h: &mut History, edits: &mut EditsUniform) {
         let digs = self
             .baked
             .queue
@@ -567,10 +559,6 @@ impl Frame {
             edits.boxes[2 * (at + i) + 1] = [max[0], max[1], max[2], 0];
         }
         edits.held = h.dig_held.len().min(MAX_EDITS - at) as u32;
-        match self.state.lighting.dig_hold {
-            DigHold::On => 5,
-            _ => 1,
-        }
     }
 
     /// The encode's bind groups of the hit, light and temporal passes, of the filter and of
@@ -1089,10 +1077,9 @@ impl Frame {
 
 impl Lighting {
     /// `Params::history`'s light bits for a frame whose history is `valid`: bit 0 the light
-    /// passes read it, bit 2 at the far alone ([`Lighting::light_history_far`], temporal.wgsl
-    /// `light_history_at`).
+    /// passes read it where the far normal's weight is 1 (temporal.wgsl `light_history_at`),
+    /// bit 2 the setting itself ([`Lighting::light_history_far`]).
     pub(crate) fn light_history_bits(&self, valid: bool) -> u32 {
-        let far_only = !self.light_history && self.light_history_far;
-        u32::from(valid && (self.light_history || far_only)) | u32::from(far_only) << 2
+        u32::from(valid && self.light_history_far) | u32::from(self.light_history_far) << 2
     }
 }

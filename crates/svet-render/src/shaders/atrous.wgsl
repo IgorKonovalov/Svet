@@ -117,7 +117,7 @@ fn edge_weight(a: HitRecord, b: HitRecord, eye: vec3<f32>) -> f32 {
 // `light_history_at`): its far normal's weight (walk.wgsl `far_normal_weight`, the same
 // arithmetic) is 1.
 fn far_rest(q: vec2<i32>, rec: HitRecord) -> bool {
-    if ((params.history & 5u) != 5u || params.far_hi <= params.far_lo) {
+    if ((params.history & 1u) == 0u || params.far_hi <= params.far_lo) {
         return false;
     }
     let v = params.views[view_of(full_px(vec2<u32>(q)))];

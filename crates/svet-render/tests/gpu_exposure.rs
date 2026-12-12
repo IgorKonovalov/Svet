@@ -345,15 +345,7 @@ fn history_survives_an_exposure_step() {
     let world = ceiling_box();
     let gpu = mirror(&device, &queue, &world);
     let light = LightSettings::at_eye();
-    // The ages are the light history's, on here (off by default, ADR-0082).
-    let with_history = |mut f: Frame| {
-        f.set_lighting(Lighting {
-            light_history: true,
-            ..f.lighting()
-        });
-        f
-    };
-    let mut stepped = with_history(ceiling_frame(&device, &queue, 1.0));
+    let mut stepped = ceiling_frame(&device, &queue, 1.0);
     let mut prev_ages = Vec::new();
     for i in 0..66 {
         if i == 64 {
@@ -379,7 +371,7 @@ fn history_survives_an_exposure_step() {
         }
     }
     let got = center(&device, &queue, &stepped);
-    let mut at_four = with_history(ceiling_frame(&device, &queue, 4.0));
+    let mut at_four = ceiling_frame(&device, &queue, 4.0);
     for _ in 0..66 {
         at_four.render_once(&gpu, &floor_camera(), &light);
     }

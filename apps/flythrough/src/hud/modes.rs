@@ -855,27 +855,12 @@ impl Modes {
     }
 
     /// The rows off their default and the diagnosis switches that are on, in words, as the
-    /// line names them before the lighting's (`light history on, key jitter off, stair rules
+    /// line names them before the lighting's (`landing fade on, key jitter off, stair rules
     /// off, queue freeze on, `); empty with all off.
     pub fn write_diag(&self, out: &mut String) {
         let h = &self.diag.hooks;
-        if self.lighting.light_history != crate::default_lighting().light_history {
-            out.push_str(if self.lighting.light_history {
-                "light history on, "
-            } else {
-                "light history off, "
-            });
-        }
         if self.lighting.landing_fade {
             out.push_str("landing fade on, ");
-        }
-        if self.lighting.source_fade {
-            out.push_str("source fade on, ");
-        }
-        if self.lighting.dig_hold != crate::default_lighting().dig_hold {
-            out.push_str("dig hold ");
-            out.push_str(self.lighting.dig_hold.name());
-            out.push_str(", ");
         }
         if self.lighting.dig_estimate != crate::default_lighting().dig_estimate {
             out.push_str("dig estimate ");

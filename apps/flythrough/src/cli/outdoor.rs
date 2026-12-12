@@ -50,22 +50,13 @@ pub struct OutdoorArgs {
     /// `--key-far-mix blend|step`: how the store's key visibility joins the ray inside the far
     /// normal's band.
     pub(crate) key_far_mix: svet_render::settings::KeyFarMix,
-    /// `--light-history on|off`: the light passes' screen history
-    /// (`Lighting::light_history`); unset, the renderer's default.
-    pub(crate) light_history: Option<bool>,
     /// `--light-history-far on|off`: the light passes' screen history at the far normal's
     /// weight 1 alone (`Lighting::light_history_far`); unset, the renderer's default.
     pub(crate) light_history_far: Option<bool>,
     /// `--landing-fade on|off`: a landing block's sky visibilities ride the store's fade
     /// (`Lighting::landing_fade`); unset, the renderer's default.
     pub(crate) landing_fade: Option<bool>,
-    /// `--source-fade on|off`: a landing's switch of source fades by the block's landing frame
-    /// (`Lighting::source_fade`); unset, the renderer's default.
-    pub(crate) source_fade: Option<bool>,
-    /// `--dig-hold on|rays|off`: what a dig shows until its re-bake lands
-    /// (`Lighting::dig_hold`); unset, the renderer's default.
-    pub(crate) dig_hold: Option<svet_render::settings::DigHold>,
-    /// `--dig-estimate surface|depth`: the held record's estimate under `--dig-hold on`
+    /// `--dig-estimate surface|depth`: the estimate of the record a dig holds
     /// (`Lighting::dig_estimate`); unset, the renderer's default.
     pub(crate) dig_estimate: Option<svet_render::settings::DigEstimate>,
     /// `--sky-normal face|smoothed`: the normal the baked sky term reads its visibilities by.
@@ -383,7 +374,6 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
     flags.extend(sky_light_flags());
     flags.extend(key_face_flags());
     flags.extend(ray_lever_flags());
-    flags.push(dig_hold_flag());
     flags.push(dig_estimate_flag());
     flags.extend(queue_flags());
     flags.extend(exposure_flags());
@@ -481,33 +471,13 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
     ]
 }
 
-/// `--dig-hold`: what a dig shows until its re-bake lands (`Lighting::dig_hold`).
-fn dig_hold_flag() -> Flag<Parsing> {
-    Flag::value(
-        &["--dig-hold"],
-        "on|rays|off",
-        "what a dig shows until its re-bake lands, with no light history: on, the store \
-             holds each touched brick a record made against the world at the edit (the \
-             surface's sky visibility the dig cut through times a near openness), read as any \
-             record, and fades to the bake's at the landing, while the ring keeps its records' \
-             term; rays, the ring keeps its records' term and the dug faces show their sky \
-             rays' running mean; off, the ring and the hole show the ray's seed until the \
-             re-bake [on]",
-        |p: &mut Parsing, v| {
-            p.args.outdoor.dig_hold =
-                Some(v.named(svet_render::settings::DigHold::from_name, "on, rays or off")?);
-            Ok(())
-        },
-    )
-}
-
-/// `--dig-estimate`: the held record's estimate under `--dig-hold on`
+/// `--dig-estimate`: the estimate of the record a dig holds
 /// (`Lighting::dig_estimate`).
 fn dig_estimate_flag() -> Flag<Parsing> {
     Flag::value(
         &["--dig-estimate"],
         "surface|depth",
-        "the record a dig holds under --dig-hold on until its re-bake lands, on the faces \
+        "the record a dig holds until its re-bake lands, on the faces \
              the dig made: surface, the removed surface's sky visibility times the root of a \
              near openness, at least 0.02 of the open sky; depth, no floor, a ray counting \
              open only where it climbs to the surface's height, the share slid toward its \
@@ -603,23 +573,12 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
-            &["--light-history"],
-            "on|off",
-            "the light passes read last frame's lighting through their history test; off, \
-                 every lighting pixel is this frame's alone (the upscaler keeps its own \
-                 history) [off]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.light_history = Some(v.on_off()?);
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--light-history-far"],
             "on|off",
-            "with --light-history off, a lighting pixel whose voxel is small enough on screen \
-                 that the far normal's weight is 1 reads last frame's lighting; every nearer \
-                 pixel is this frame's alone; there a still face keeps the filter's young \
-                 picture [on]",
+            "the light history's one switch: a lighting pixel whose voxel is small enough on \
+                 screen that the far normal's weight is 1 reads last frame's lighting; every \
+                 nearer pixel is this frame's alone; there a still face keeps the filter's \
+                 young picture [on]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.light_history_far = Some(v.on_off()?);
                 Ok(())
@@ -629,20 +588,9 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
             &["--landing-fade"],
             "on|off",
             "a landing block's sky visibilities ride the store's fade with its light; off, \
-                 they change in the frame it lands and only the light history softens it [off]",
+                 they change in the frame it lands [off]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.landing_fade = Some(v.on_off()?);
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--source-fade"],
-            "on|off",
-            "a landing's switch of source fades: where a pixel takes no light history, its sky \
-                 term mixes from the column's answer to the landed block's over the block's \
-                 fade, timed by the frame its chunk's first block landed [off]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.source_fade = Some(v.on_off()?);
                 Ok(())
             },
         ),
@@ -696,8 +644,8 @@ fn key_face_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--no-record-hold"],
             "held|seeded",
-            "that value shown with no sky ray until the record lands (the landing faded under \
-                 --source-fade on), or the sky ray cast and seeded from it [held]",
+            "that value shown with no sky ray until the record lands, or the sky ray \
+                 cast and seeded from it [held]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.no_record_hold = v.named(
                     svet_render::settings::NoRecordHold::from_name,

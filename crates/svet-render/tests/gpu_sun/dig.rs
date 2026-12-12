@@ -106,15 +106,12 @@ fn to_dig(h: [f32; 4], d: f32) -> f32 {
 /// waits on the device after its step, so which step reads a bake read-back is the same on
 /// every run. The queue's whole-dig count after the dig's step is printed.
 fn dig_run() -> Option<(Vec<DigShot>, std::sync::Arc<World>)> {
-    dig_run_with(None, |_, _, _, _| {})
+    dig_run_with(|_, _, _, _| {})
 }
 
 /// [`dig_run`], with `each` called after every frame's step and the device's wait (its index,
-/// the device, the queue and the frame). `hold`, when given, replaces [`dig_frame`]'s dig
-/// hold (the default, `DigHold::On`) before the queue starts; `None` leaves the frame as
-/// [`dig_frame`] builds it.
+/// the device, the queue and the frame).
 fn dig_run_with(
-    hold: Option<svet_render::settings::DigHold>,
     mut each: impl FnMut(usize, &wgpu::Device, &wgpu::Queue, &Frame),
 ) -> Option<(Vec<DigShot>, std::sync::Arc<World>)> {
     let (device, queue) = device()?;
@@ -122,12 +119,6 @@ fn dig_run_with(
     let world = std::sync::Arc::clone(writer.world());
     let mut gpu = mirror(&device, &queue, &world, None);
     let mut f = dig_frame(&device, &queue);
-    if let Some(dig_hold) = hold {
-        f.set_lighting(Lighting {
-            dig_hold,
-            ..f.lighting()
-        });
-    }
     f.light_mut().start_bake_queue(
         &gpu,
         svet_render::bake::queue_settings(),
@@ -378,7 +369,7 @@ fn a_dig_leaves_no_dots() {
     // The display's luma per frame from 16 frames before the dig (frame `DIG_AT - 16 + k`).
     let mut lumas: Vec<Vec<f32>> = Vec::new();
     let eye = dig_camera().position.to_array();
-    let Some((shots, world)) = dig_run_with(None, |i, device, queue, f| {
+    let Some((shots, world)) = dig_run_with(|i, device, queue, f| {
         baked_count.push(f.light().bake_queue().expect("the queue runs").stats().digs_baked);
         if i + 16 >= DIG_AT {
             lumas.push(dig_shot(device, queue, f).luma);
@@ -570,11 +561,6 @@ fn face_record(f: &Frame, h: [f32; 4], eye: [f32; 3]) -> Option<f32> {
     svet_render::internals::record_visibility(block.get(at..at + w)?, face)
 }
 
-/// A reset pair's seed age where the seed is a record's value (temporal.wgsl's `SEED_AGE`),
-/// and where it is the column's answer (`SEED_COLUMN`).
-const SEED_AGE: f32 = 8.0;
-const SEED_COLUMN: f32 = 2.0;
-
 /// The `+z` record of the voxel under floor hit `h` (a face at integral z) in `f`'s store:
 /// its sky visibility for `+z` and whether it is `SKY_STALE`; `None` where no record holds the
 /// direction under a sky.
@@ -597,169 +583,6 @@ fn up_record(f: &Frame, h: [f32; 4]) -> Option<(f32, bool)> {
     let rec = &block[at..at + w];
     svet_render::internals::record_visibility(rec, 5)
         .map(|vis| (vis, svet_render::internals::record_sky_stale(rec)))
-}
-
-/// The column map's cell edge in voxels (temporal.wgsl's `COLUMN_CELL`) and the seed's lift
-/// along the face normal (`SEED_LIFT`, `COLUMN_CELL + 0.5`).
-const COLUMN_CELL: i32 = 2;
-const SEED_LIFT: f32 = COLUMN_CELL as f32 + 0.5;
-
-/// Whether point `p` lies above the top of solid of its column-map cell in `world`
-/// (walk.wgsl's `above_column`; the scan covers the rig's one chunk layer).
-fn above_column(world: &World, p: [f32; 3]) -> bool {
-    let x = [p[0].floor() as i32, p[1].floor() as i32];
-    let cell = x.map(|k| k.div_euclid(COLUMN_CELL) * COLUMN_CELL);
-    let mut top = i32::MIN;
-    for dx in 0..COLUMN_CELL {
-        for dy in 0..COLUMN_CELL {
-            for z in (0..64).rev() {
-                if world
-                    .material_at([cell[0] + dx, cell[1] + dy, z])
-                    .is_some_and(|m| m != AIR)
-                {
-                    top = top.max(z);
-                    break;
-                }
-            }
-        }
-    }
-    top == i32::MIN || p[2] >= (top + 1) as f32
-}
-
-/// The `+z` seed temporal.wgsl's order takes at floor hit `h`: the record's visibility
-/// ([`up_record`]), else the column test at the hit lifted `SEED_LIFT` voxels up (1 above
-/// the column's top of solid, else 0). The chain is not in the order.
-fn up_seed(f: &Frame, world: &World, h: [f32; 4]) -> f32 {
-    if let Some((v, _)) = up_record(f, h) {
-        return v;
-    }
-    if above_column(world, [h[0], h[1], h[2] + SEED_LIFT]) {
-        1.0
-    } else {
-        0.0
-    }
-}
-
-/// Plan 0086 Phase 21 bar 4a, restated by Plan 0094 Phase 7a (the seed's weight by its
-/// source, Phase 5): a reset pixel starts from its record, else from the column. On
-/// [`dig_run`]'s rig (the floor baked before the dig, the reset), at the first frame after the
-/// dig, every lighting pixel inside the dig's box dilated by one voxel that cast the sky ray
-/// (its history reset by the edit) reads the pair's age `SEED_AGE` or `SEED_COLUMN`; on a `+z`
-/// face it is `(record, SEED_AGE)` where the face's record holds a value ([`up_record`]) and
-/// `(column, SEED_COLUMN)` where it holds none, the mean within `1 / (age + 1)` of the seed
-/// [`up_seed`] takes, and both kinds are in the box. On the open floor under
-/// `Sky::uniform(1.0)` with the record withheld (no store block, bar 1's rig) the centre
-/// pixel's first frame reads `(column, SEED_COLUMN)`: the column's 1. The mean of the pair over
-/// the box's cast pixels at frames 1, 8, 16 and 60 after the dig is printed, with the count of
-/// `+z` pixels whose face holds a record (stale) at frame 1. Plan 0094 Phase 5 bar 1's second
-/// clause: at frame 1 the centre chunk's summary record is `SKY_STALE` (the dig job queued and
-/// not landed) and every `+z` pixel inside the box whose face holds no record cast the sky ray
-/// (arm A's answer, so no source word `own summary`).
-/// The dig run takes `DigHold::Off`, the hold whose seed this defends: under the default `On`
-/// each brick the box touches takes a held record at the edit, and a face with a record casts
-/// no sky ray and keeps no pair (ADR-0082), so no pixel the test counts holds a record.
-/// Soak: 14.2 s on lavapipe in Plan 0086 Phase 24i's quiet gate.
-#[test]
-#[ignore = "soak"]
-fn a_reset_pixel_starts_from_its_record() {
-    let Some((device, queue)) = device() else {
-        return;
-    };
-    {
-        let world = floor_world([3, 3, 1], |_| false);
-        let gpu = mirror(&device, &queue, &world, None);
-        let mut f = dig_frame(&device, &queue);
-        let w = DIG_SIZE[0] as usize;
-        let c = (DIG_SIZE[1] as usize / 2) * w + w / 2;
-        f.render_once(&gpu, &camera([96.0, 96.0]), &LightSettings::default());
-        let pair = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::visibility_pair(&f))[c];
-        println!("the open floor's first frame, the record withheld: pair {:.4} at age {}", pair[0], pair[3]);
-        assert_eq!((pair[0], pair[3]), (1.0, SEED_COLUMN));
-    }
-    let (mut plus_z, mut with_record, mut stale_n) = (0usize, 0usize, 0usize);
-    let (mut worst_record, mut worst_column) = (0.0f32, 0.0f32);
-    let mut means = Vec::new();
-    // Frame 1: the centre's summary's stale bit, and the dug +z pixels with no record that
-    // did not cast the sky ray (a summary answered them).
-    let (mut summary_stale, mut unanswered) = (None, 0usize);
-    // The rig's world after its dig, for the column test.
-    let (mut dug_writer, _residency) = floor_world([3, 3, 1], |_| false).into_writer();
-    let dug = std::sync::Arc::clone(dug_writer.world());
-    dug_writer.apply(&EditOp::box_(
-        Fixed3(DIG_LO.map(|v| i64::from(v) * FIXED_ONE)),
-        Fixed3(DIG_HI.map(|v| i64::from(v) * FIXED_ONE)),
-        Mode::Carve,
-    ))
-    .expect("the dig is resident");
-    let r = dig_run_with(Some(svet_render::settings::DigHold::Off), |i, device, queue, f| {
-        let k = i as i64 - DIG_AT as i64 + 1;
-        if ![1, 8, 16, 60].contains(&k) {
-            return;
-        }
-        let pair = svet_render::debug::read_rgba16f(device, queue, svet_render::debug::visibility_pair(f));
-        let vis = svet_render::debug::read_rgba8(device, queue, svet_render::debug::visibility_samples(f));
-        let hits = svet_render::debug::read_rgba32f(device, queue, svet_render::debug::light_hit_positions(f));
-        let (mut sum, mut n) = (0.0f64, 0usize);
-        if k == 1 {
-            let block = f.light().store().block_words(ChunkCoord([1, 1, 0])).expect("the centre's block");
-            let at = svet_render::internals::SUMMARY_AT as usize;
-            let rec = &block[at..at + svet_render::internals::BRICK_WORDS];
-            summary_stale = Some(svet_render::internals::record_sky_stale(rec));
-            for (j, h) in hits.iter().enumerate() {
-                let floor = h[3] < 1e30 && (h[2] - h[2].round()).abs() < 1e-3;
-                if floor && to_dig(*h, 0.0) == 0.0 && up_record(f, *h).is_none() && vis[4 * j + 3] <= 127 {
-                    unanswered += 1;
-                }
-            }
-        }
-        for (j, h) in hits.iter().enumerate() {
-            if h[3] >= 1e30 || to_dig(*h, 1.0) > 0.0 || vis[4 * j + 3] <= 127 {
-                continue;
-            }
-            sum += f64::from(pair[j][0]);
-            n += 1;
-            if k != 1 {
-                continue;
-            }
-            assert!(
-                pair[j][3] == SEED_AGE || pair[j][3] == SEED_COLUMN,
-                "pixel {j}: age {}",
-                pair[j][3]
-            );
-            if (h[2] - h[2].round()).abs() < 1e-3 {
-                plus_z += 1;
-                let d = (pair[j][0] - up_seed(f, &dug, *h)).abs();
-                if let Some((_, st)) = up_record(f, *h) {
-                    with_record += 1;
-                    stale_n += usize::from(st);
-                    assert_eq!(pair[j][3], SEED_AGE, "pixel {j} holds a record");
-                    worst_record = worst_record.max(d);
-                } else {
-                    assert_eq!(pair[j][3], SEED_COLUMN, "pixel {j} holds no record");
-                    worst_column = worst_column.max(d);
-                }
-            }
-        }
-        means.push((k, sum / n.max(1) as f64, n));
-    });
-    if r.is_none() {
-        return;
-    }
-    println!(
-        "frame 1: {plus_z} cast +z pixels in the box, {with_record} with a record, {stale_n} stale"
-    );
-    println!(
-        "the box's cast pixels' mean pair at frames after the dig (frame, mean, pixels): {means:?}; largest |pair - seed| over the +z pixels at frame 1: with a record {worst_record:.4}, without {worst_column:.4}"
-    );
-    println!(
-        "frame 1: the centre's summary SKY_STALE {summary_stale:?}; dug +z pixels with no record and no ray {unanswered}"
-    );
-    assert_eq!(summary_stale, Some(true), "the dig job's chunk summary at frame 1");
-    assert_eq!(unanswered, 0, "a stale summary answered a no-record face");
-    assert!(with_record > 0, "no +z pixel with a record inside the box at frame 1");
-    assert!(plus_z > with_record, "no +z pixel without a record inside the box at frame 1");
-    assert!(worst_record <= 1.0 / (SEED_AGE + 1.0), "{worst_record}");
-    assert!(worst_column <= 1.0 / (SEED_COLUMN + 1.0), "{worst_column}");
 }
 
 /// row (2 x 1 x 2 chunks), the column of chunk (0, 0, 0) baked under `Sky::uniform(1.0)`, so the

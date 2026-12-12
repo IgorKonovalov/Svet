@@ -359,15 +359,6 @@ fn read_frame(
     }
 }
 
-/// Turns the light history on (`Lighting::light_history`, off by default,
-/// ADR-0082): the tests of its ages and reprojection read it.
-fn with_light_history(rig: &mut LookRig) {
-    rig.frame.set_lighting(svet_render::settings::Lighting {
-        light_history: true,
-        ..rig.frame.lighting()
-    });
-}
-
 /// Whether `p` lies in the voxels `min ..= max` dilated by one voxel, faces included.
 fn in_dilated(p: [f32; 4], (min, max): (VoxelCoord, VoxelCoord)) -> bool {
     (0..3).all(|k| p[k] >= (min.0[k] - 1) as f32 && p[k] <= (max.0[k] + 2) as f32)
@@ -384,7 +375,6 @@ fn history_dies_in_the_edit_box_and_ages_elsewhere() {
     let Some(mut rig) = LookRig::new(&world, None) else {
         return;
     };
-    with_light_history(&mut rig);
     let camera = cavity_camera();
     let light = svet_render::LightSettings::default();
     for _ in 0..16 {
@@ -427,10 +417,10 @@ fn history_dies_in_the_edit_box_and_ages_elsewhere() {
 
 /// The hole's shown sky visibility of a slab under a uniform sky, the live queue baked to its
 /// end, then a radius-6 carve from above and one queue step (the provisional block written, the
-/// dig in flight) and no more, under `dig_hold`: per frame from N + 1 to N + 8, the pair's x at
+/// dig in flight) and no more: per frame from N + 1 to N + 8, the pair's x at
 /// every lighting pixel whose hit lies in the carve's bounds dilated by one voxel, and N - 1's
 /// largest x over the slab (the removed surface's).
-fn dig_held_frames(hold: svet_render::settings::DigHold) -> Option<(Vec<Vec<Option<f32>>>, f32)> {
+fn dig_held_frames() -> Option<(Vec<Vec<Option<f32>>>, f32)> {
     use support::queue::{Setup, fill, rig};
     let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
@@ -448,10 +438,6 @@ fn dig_held_frames(hold: svet_render::settings::DigHold) -> Option<(Vec<Vec<Opti
         vfov: 70f32.to_radians(),
     };
     q.frame.set_sky(Some(svet_render::sky::Sky::uniform(1.0)));
-    q.frame.set_lighting(svet_render::settings::Lighting {
-        dig_hold: hold,
-        ..q.frame.lighting()
-    });
     q.settle();
     let read = |q: &mut support::queue::Q| {
         q.render();
@@ -504,15 +490,15 @@ fn dig_held_frames(hold: svet_render::settings::DigHold) -> Option<(Vec<Vec<Opti
     Some((frames, removed))
 }
 
-/// Plan 0098 Phase 14: under `DigHold::On` a fresh hole's sky visibility is held: at every
+/// Plan 0098 Phase 14: a fresh hole's sky visibility is held: at every
 /// hole pixel (a hit in the carve's bounds dilated by one voxel) on frames N + 1 to N + 8, the
 /// dig in flight and never landing ([`dig_held_frames`]), the pair's x is the same on every
 /// frame, strictly between 0 and 1, and at most the removed surface's (N - 1's largest over the
-/// slab); under `DigHold::Rays` it differs between frames at some hole pixel.
+/// slab).
 #[test]
 #[ignore = "soak"]
 fn a_fresh_hole_holds_one_value_between_black_and_white() {
-    let Some((on, removed)) = dig_held_frames(svet_render::settings::DigHold::On) else {
+    let Some((on, removed)) = dig_held_frames() else {
         return;
     };
     let mut n = 0;
@@ -538,12 +524,6 @@ fn a_fresh_hole_holds_one_value_between_black_and_white() {
     }
     println!("held: {n} hole pixels, the removed surface's visibility {removed}");
     assert!(n > 0, "no hole pixel");
-    let (rays, _) = dig_held_frames(svet_render::settings::DigHold::Rays).expect("the adapter");
-    let moved = (0..rays[0].len())
-        .filter(|&i| rays[0][i].is_some() && rays.iter().any(|f| f[i] != rays[0][i]))
-        .count();
-    println!("rays: {moved} hole pixels move");
-    assert!(moved > 0, "under rays no hole pixel moves");
 }
 
 /// A camera that moves one voxel sideways between two frames keeps age 1 or more in at least
@@ -556,7 +536,6 @@ fn reprojection_holds_across_a_sideways_step_and_a_material_change_resets() {
     let Some(mut rig) = LookRig::new(&world, None) else {
         return;
     };
-    with_light_history(&mut rig);
     let light = svet_render::LightSettings::default();
     let mut camera = cavity_camera();
     rig.frame.render_once(&rig.gpu, &camera, &light);
@@ -738,7 +717,6 @@ fn lamp_cave(
     // 0098 Phase 4).
     rig.frame.set_lighting(svet_render::settings::Lighting {
         history,
-        light_history: true,
         ..svet_render::settings::Lighting::default()
     });
     let camera = svet_render::Camera {

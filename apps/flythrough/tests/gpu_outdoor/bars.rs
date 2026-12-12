@@ -234,7 +234,6 @@ fn a_still_camera_keeps_its_history() {
     let sky = reading::fixed_sun_sky(10.0);
     let base = flythrough::default_lighting();
     let mut r = frame_sized(&mut rig, Some(sky), true, base.exposure, [160, 90], [240, 135]);
-    r.with_light_history();
     let a = hold_capped(
         &rig,
         &cam,

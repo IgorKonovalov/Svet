@@ -69,9 +69,7 @@ const INERT: &[(&str, Why)] = &[
         Why::Rebuild("the store's pool, allocated by the first bake"),
     ),
     ("lighting.landing_fade", Why::Queue),
-    ("lighting.source_fade", Why::Queue),
     ("lighting.column_wait", Why::Queue),
-    ("lighting.dig_hold", Why::Queue),
     ("lighting.dig_estimate", Why::Queue),
     (
         "lighting.key_far",
@@ -88,12 +86,16 @@ const INERT: &[(&str, Why)] = &[
         Why::Absent("frames past its test value's 64: in 8 the key mean counts under 64 samples"),
     ),
     (
+        "lighting.sky_history",
+        Why::Absent("a sky ray drawn where the far keeps the light history: a seeded no-record face"),
+    ),
+    (
         "lighting.sky_down_skip",
-        Why::Open("no pixel under key far ray, key far baked or the light history, or both"),
+        Why::Absent("a sky ray drawn from a face that looks down: none at the far rest here"),
     ),
     (
         "lighting.candidates",
-        Why::Open("no pixel here, under the defaults or with the light history on"),
+        Why::Absent("a hit that draws its own emissive sample: an entity under entity light own"),
     ),
     ("lighting.key_step", Why::Queue),
     (
@@ -208,12 +210,24 @@ type Arrange = fn(&mut RenderSettings);
 /// of settings that holds what the defaults' frame lacks; each changes at least
 /// `MIN_PIXELS` pixels there. Not `INERT_WHEN`: the condition is the frame's size and the
 /// camera's place, not a setting the window could mark.
-const LIVE_UNDER: &[(&str, Arrange)] = &[(
-    // The far normal off: the cover ray is read at every cube face, the sheltered floor's
-    // among them, which the ray toward the sun leaves under the roof's edge.
-    "lighting.key_cover",
-    |s| s.look.far_normal = [0.0, 0.0],
-)];
+const LIVE_UNDER: &[(&str, Arrange)] = &[
+    (
+        // The far normal off: the cover ray is read at every cube face, the sheltered floor's
+        // among them, which the ray toward the sun leaves under the roof's edge.
+        "lighting.key_cover",
+        |s| s.look.far_normal = [0.0, 0.0],
+    ),
+    ("lighting.sky_history", seeded),
+    ("lighting.sky_down_skip", seeded),
+    ("lighting.candidates", |s| {
+        s.lighting.entity_light = svet_render::EntityLight::Own
+    }),
+];
+
+/// The seeded no-record hold: a face with no record casts its sky ray.
+fn seeded(s: &mut RenderSettings) {
+    s.lighting.no_record_hold = svet_render::settings::NoRecordHold::Seeded;
+}
 
 /// The walk's world and its view.
 struct Fixture {

@@ -460,14 +460,13 @@ fn the_cave_in_a_window_pre_rolls_full_and_the_outdoor_hills_near() {
 }
 
 /// Plan 0098 Phase 4 (ADR-0082, window W2's picks): with no flag the start's lighting and look
-/// are the five picks (light history off, key far column, key far mix step, the disc penumbra,
-/// far normal 4..8), the arms not picked are off (`landing fade`, `source fade`, `far light
-/// wide`) and `light history far` is on (Plan 0033 brief 11e-2); the lighting row and the
-/// banner name none of them. Each flag
-/// moves its row alone and is named: `--light-history on` reads `light history on`, `--key-far
-/// baked` and `--key-far-mix blend` read `key far baked, key far mix blend`, `--penumbra
-/// approach` reads `penumbra approach`, `--far-normal 2,6` sets the band. `--calm` is gone (the
-/// defaults are its combination).
+/// are the picks (key far column, key far mix step, the disc penumbra, far normal 4..8), the
+/// arms not picked are off (`landing fade`, `far light wide`) and `light history far` is on
+/// (Plan 0033 brief 11e-2); the lighting row and the banner name none of them. Each flag
+/// moves its row alone and is named: `--key-far baked` and `--key-far-mix blend` read `key far
+/// baked, key far mix blend`, `--penumbra approach` reads `penumbra approach`, `--far-normal
+/// 2,6` sets the band. `--calm` and `--light-history` are refused (the light history's one
+/// switch is `--light-history-far`).
 #[test]
 fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
     use crate::hud::HudRow;
@@ -475,13 +474,13 @@ fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
     let base = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
     let l = base.start_lighting();
     assert_eq!(
-        (l.light_history, l.key_far, l.key_far_mix, l.penumbra),
-        (false, KeyFar::Column, KeyFarMix::Step, Penumbra::Disc)
+        (l.key_far, l.key_far_mix, l.penumbra),
+        (KeyFar::Column, KeyFarMix::Step, Penumbra::Disc)
     );
     assert_eq!(base.start_look().far_normal, [4.0, 8.0]);
     assert_eq!(
-        (l.landing_fade, l.source_fade, l.light_history_far),
-        (false, false, true)
+        (l.landing_fade, l.light_history_far),
+        (false, true)
     );
     let m = base.start_modes(0.0);
     assert!(!m.row(HudRow::Lighting).contains("light history"));
@@ -495,21 +494,6 @@ fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
     ] {
         assert!(!banner.contains(word), "{word}: {banner}");
     }
-
-    let r = parse_args_from(argv(&["--source", "outdoor", "--light-history", "on"])).unwrap();
-    assert_eq!(
-        r.start_lighting(),
-        svet_render::settings::Lighting {
-            light_history: true,
-            ..l
-        },
-        "--light-history on moves its row alone"
-    );
-    let m = r.start_modes(0.0);
-    let row = m.row(HudRow::Lighting);
-    assert!(row.contains("light history on, "), "{row}");
-    let banner = m.banner(0.0).unwrap().replace('\n', ", ");
-    assert!(banner.contains("light history on, "), "{banner}");
 
     let r = parse_args_from(argv(&[
         "--source",
@@ -526,8 +510,8 @@ fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
     .unwrap();
     let k = r.start_lighting();
     assert_eq!(
-        (k.light_history, k.key_far, k.key_far_mix, k.penumbra),
-        (false, KeyFar::Baked, KeyFarMix::Blend, Penumbra::Approach)
+        (k.key_far, k.key_far_mix, k.penumbra),
+        (KeyFar::Baked, KeyFarMix::Blend, Penumbra::Approach)
     );
     assert_eq!(r.start_look().far_normal, [2.0, 6.0]);
     let banner = r.start_modes(0.0).banner(0.0).unwrap().replace('\n', ", ");
@@ -538,67 +522,12 @@ fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
     assert!(banner.contains("penumbra approach, "), "{banner}");
 
     assert!(parse_args_from(argv(&["--source", "outdoor", "--calm"])).is_err());
-    assert!(parse_args_from(argv(&["--light-history", "maybe"])).is_err());
+    assert!(parse_args_from(argv(&["--source", "outdoor", "--light-history", "on"])).is_err());
     let r = parse_args_from(argv(&["--source", "outdoor", "--landing-fade", "on"])).unwrap();
     assert!(r.start_lighting().landing_fade);
     let banner = r.start_modes(0.0).banner(0.0).unwrap().replace('\n', ", ");
     assert!(banner.contains("landing fade on, "), "{banner}");
     assert!(parse_args_from(argv(&["--landing-fade", "maybe"])).is_err());
-}
-
-/// Plan 0098 Phase 6b: `--source-fade on` sets `Lighting::source_fade` and the lighting row reads
-/// `source fade on`; the defaults leave it off and the row does not name it.
-#[test]
-fn source_fade_parses_and_the_defaults_leave_it_off() {
-    let base = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert!(!base.start_lighting().source_fade);
-    let banner = base.start_modes(0.0).banner(0.0).unwrap();
-    assert!(!banner.contains("source fade"), "{banner}");
-    let r = parse_args_from(argv(&[
-        "--source",
-        "outdoor",
-        "--landing-fade",
-        "on",
-        "--source-fade",
-        "on",
-    ]))
-    .unwrap();
-    assert!(r.start_lighting().source_fade);
-    let banner = r.start_modes(0.0).banner(0.0).unwrap().replace('\n', ", ");
-    assert!(banner.contains("source fade on, "), "{banner}");
-    assert!(banner.contains("landing fade on, "), "{banner}");
-    let mut row = String::new();
-    r.start_modes(0.0).write_diag(&mut row);
-    assert!(row.contains("source fade on, "), "{row}");
-    assert!(parse_args_from(argv(&["--source-fade", "maybe"])).is_err());
-}
-
-/// Plan 0098 Phases 8, 14 and 17: `Lighting::dig_hold` is `on` by default and the row does
-/// not name it; `--dig-hold rays` and `--dig-hold off` set it and the lighting row and the
-/// banner name it; `--dig-hold land` and `--dig-hold near` are refused.
-#[test]
-fn dig_hold_is_on_rays_and_off_names_itself() {
-    use svet_render::settings::DigHold;
-    let base = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert_eq!(base.start_lighting().dig_hold, DigHold::On);
-    let banner = base.start_modes(0.0).banner(0.0).unwrap();
-    assert!(!banner.contains("dig hold"), "{banner}");
-    for gone in ["land", "near"] {
-        assert!(
-            parse_args_from(argv(&["--source", "outdoor", "--dig-hold", gone])).is_err(),
-            "{gone} is refused"
-        );
-    }
-    for (v, d) in [("rays", DigHold::Rays), ("off", DigHold::Off)] {
-        let r = parse_args_from(argv(&["--source", "outdoor", "--dig-hold", v])).unwrap();
-        assert_eq!(r.start_lighting().dig_hold, d);
-        let banner = r.start_modes(0.0).banner(0.0).unwrap().replace('\n', ", ");
-        assert!(banner.contains(&format!("dig hold {v}, ")), "{banner}");
-        let mut row = String::new();
-        r.start_modes(0.0).write_diag(&mut row);
-        assert!(row.contains(&format!("dig hold {v}, ")), "{row}");
-    }
-    assert!(parse_args_from(argv(&["--dig-hold", "maybe"])).is_err());
 }
 
 /// Plan 0105 Phase 7a (the owner's window): `Lighting::dig_estimate` is `depth` by default

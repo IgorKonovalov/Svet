@@ -210,17 +210,17 @@ fn every_profile_holds_the_color_picks() {
 /// (`light_history_far`), which the library's default leaves off.
 #[test]
 fn every_profile_holds_the_calm_picks() {
-    use crate::frame::{DigEstimate, DigHold, KeyFar, KeyFarMix, Penumbra};
-    let picks = |l: &Lighting| (l.light_history, l.key_far, l.key_far_mix, l.penumbra);
-    let calm = (false, KeyFar::Column, KeyFarMix::Step, Penumbra::Disc);
-    let dig = |l: &Lighting| (l.dig_hold, l.dig_estimate);
-    let held = (DigHold::On, DigEstimate::Depth);
+    use crate::frame::{DigEstimate, KeyFar, KeyFarMix, Penumbra};
+    let picks = |l: &Lighting| (l.key_far, l.key_far_mix, l.penumbra);
+    let calm = (KeyFar::Column, KeyFarMix::Step, Penumbra::Disc);
+    let dig = |l: &Lighting| l.dig_estimate;
+    let held = DigEstimate::Depth;
     let l = Lighting::default();
     assert_eq!(picks(&l), calm);
     assert_eq!(dig(&l), held);
     assert_eq!(
-        (l.landing_fade, l.source_fade, l.light_history_far),
-        (false, false, false)
+        (l.landing_fade, l.light_history_far),
+        (false, false)
     );
     assert_eq!(DEFAULT_FAR_NORMAL, [4.0, 8.0]);
     for p in Profile::ALL {

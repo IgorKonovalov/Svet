@@ -1067,10 +1067,6 @@ impl Args {
                 .outdoor
                 .key_history
                 .unwrap_or(svet_render::settings::Lighting::DEFAULT_KEY_HISTORY),
-            light_history: self
-                .outdoor
-                .light_history
-                .unwrap_or(crate::default_lighting().light_history),
             light_history_far: self
                 .outdoor
                 .light_history_far
@@ -1079,14 +1075,6 @@ impl Args {
                 .outdoor
                 .landing_fade
                 .unwrap_or(crate::default_lighting().landing_fade),
-            source_fade: self
-                .outdoor
-                .source_fade
-                .unwrap_or(crate::default_lighting().source_fade),
-            dig_hold: self
-                .outdoor
-                .dig_hold
-                .unwrap_or(crate::default_lighting().dig_hold),
             dig_estimate: self
                 .outdoor
                 .dig_estimate

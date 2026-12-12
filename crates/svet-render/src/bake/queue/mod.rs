@@ -440,13 +440,13 @@ pub struct BakeQueue {
     /// [`crate::settings::Lighting::landing_fade`], set by the frame each step: a landing block's sky
     /// visibilities fade with its direction values (`fade_mix`).
     pub landing_fade: bool,
-    /// `crate::settings::DigHold::On`, set by the frame each step: a dig's touched bricks take held
+    /// Set by the frame each step, always on: a dig's touched bricks take held
     /// records at the edit (`bake::held`), whose visibilities fade to the job's at its landing.
     pub dig_store_hold: bool,
     /// [`crate::settings::Lighting::dig_estimate`], set by the frame each step: the held records'
     /// estimate (`bake::held`).
     pub dig_estimate: crate::settings::DigEstimate,
-    /// [`crate::settings::Lighting::source_fade`] and the frame, set by the frame each step: `None` off
+    /// Set by the frame each step, which gives `None` (no pass reads the word): `None` off
     /// (every block's [`LANDED_AT`] word 0); else the word a chunk's first block writes there,
     /// the frame plus one, or 0 for a block placed before the first frame (the pre-roll). A
     /// later landing of the chunk keeps its block's word.

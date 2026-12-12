@@ -1082,9 +1082,8 @@ mod dig_line {
             let drain = if waiting { 600 } else { 1 };
             let (line, _rig) = line_run("above", waiting, seq, arm, drain, None, wait, false, None)?;
             let land = ring1_landings(&line);
-            let hold = !arm.split(',').any(|t| t == "hold=off");
             let LineRun { frames, digs, out, eye, head, .. } = line;
-            let run = HoleRun { frames, n1: 1, digs, out, hold, eye };
+            let run = HoleRun { frames, n1: 1, digs, out, eye };
             // The groups at ring 1's landing (the owner's pick, 2026-11-24): a dig made at or
             // before the ring-1 landing of the one ahead joins its group, so a dig's `after` is
             // the frame before the next group's dig (B: the frame before the next dig), not the
@@ -1516,7 +1515,7 @@ mod dig_line {
             };
             let land = super::ring1_landings(&line);
             let LineRun { frames, digs, out, eye, head, .. } = line;
-            let run = HoleRun { frames, n1: 1, digs, out, hold: true, eye };
+            let run = HoleRun { frames, n1: 1, digs, out, eye };
             let groups = defects::hole_groups_at(&run, &land);
             let f4 = defects::hole_figures_in(&run, 4, &groups).0;
             let mut text = format!("{head}\n");

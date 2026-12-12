@@ -942,31 +942,10 @@ pub static TOGGLES: &[Toggle] = &[
         }
     ),
     diag!(
-        "light history",
-        |m| format!("light history {}", on(m.lighting.light_history)),
-        |m| {
-            m.lighting.light_history = !m.lighting.light_history;
-        }
-    ),
-    diag!(
         "landing fade",
         |m| format!("landing fade {}", on(m.lighting.landing_fade)),
         |m| {
             m.lighting.landing_fade = !m.lighting.landing_fade;
-        }
-    ),
-    diag!(
-        "source fade",
-        |m| format!("source fade {}", on(m.lighting.source_fade)),
-        |m| {
-            m.lighting.source_fade = !m.lighting.source_fade;
-        }
-    ),
-    diag!(
-        "dig hold",
-        |m| format!("dig hold {}", m.lighting.dig_hold.name()),
-        |m| {
-            m.lighting.dig_hold = m.lighting.dig_hold.next();
         }
     ),
     diag!(

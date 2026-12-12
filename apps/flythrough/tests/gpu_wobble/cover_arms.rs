@@ -305,17 +305,11 @@ mod reading {
         // Steady at a still camera, and present after a turn: the patch's edge class.
         let mut turned = cam;
         turned.yaw += std::f32::consts::FRAC_PI_2;
-        let hist = svet_render::settings::Lighting {
-            light_history: true,
-            key_cover: svet_render::settings::KeyCover::Off,
-            ..s.frame.lighting()
-        };
         out.push_str("the patch's edge class (display px within 3 of the arm's light over off): moved over 4 levels a pair at a still camera (mean of 32 pairs), and the first frame back after a 90 degree turn against the settled frame\n");
         for (a, arm_name) in ARMS.iter().enumerate().skip(1) {
             let class = edge_class(&shots[a].0, base_l);
             for (label, lighting) in [
                 (arm_name.name(), None),
-                ("light history on", Some(hist)),
                 (
                     "off",
                     Some(svet_render::settings::Lighting {

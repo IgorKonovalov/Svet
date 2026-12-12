@@ -599,7 +599,6 @@ fn a_tunnel_wall_takes_no_medium() {
         let mut f = Frame::new(&device, &queue, 160, 90);
         f.set_lighting(Lighting {
             exposure: Exposure::Manual(BOX_EX),
-            light_history: true,
             sky_rays: 4,
             ..Lighting::default()
         });

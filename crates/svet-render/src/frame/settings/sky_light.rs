@@ -86,40 +86,10 @@ named_enum!(SkyNormal {
     Smoothed => "smoothed",
 });
 
-/// What a dig shows until its re-bake lands with no light history (Plan 0098 Phases 8, 14 and
-/// 17, ADR-0082): every edit box is held from its frame until the live queue holds no dig and a
-/// fade's frames more.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum DigHold {
-    /// The store holds the value: at the edit each touched brick takes a held record made on the
-    /// CPU against the world (the removed surface's sky visibility times a near openness, at
-    /// least a floor; `bake::held`), which the light pass reads as any record (no ray cast, no
-    /// pair kept) and the store fades to the job's record at its landing (`DIG_FADE`). A stale
-    /// ring face holds its record's term, as under `Rays`. The default.
-    #[default]
-    On,
-    /// A stale ring face holds its record's term; a face in a held box shows its sky rays'
-    /// running mean, seeded by its stale record or the column's answer.
-    Rays,
-    /// Neither: the cast rays' seed until the landing.
-    Off,
-}
-
-named_enum!(DigHold {
-    On => "on",
-    Rays => "rays",
-    Off => "off",
-});
-
-impl DigHold {
-    /// The value after this one in [`DigHold::ALL`], the first after the last.
-    pub fn next(self) -> Self {
-        let i = Self::ALL.iter().position(|&d| d == self).unwrap_or(0);
-        Self::ALL[(i + 1) % Self::ALL.len()]
-    }
-}
-
-/// The estimate a dig's held record takes under [`DigHold::On`] (`bake::held`, ADR-0082): a
+/// The estimate a dig's held record takes (`bake::held`, ADR-0082): at the edit each touched
+/// brick takes a record made on the CPU against the world, which the light pass reads as any
+/// record and the store fades to the job's at its landing; a stale ring face holds its record's
+/// term. A
 /// face the dig made holds its base (the removed surface's record, the nearest at or above the
 /// cell, else the chunk summary's, capped by the cell's own) times a share of the openness
 /// rays from it; a face the dig did not make reads after the edit what it read before.
@@ -145,8 +115,7 @@ named_enum!(DigEstimate {
 
 /// The source that adds the key light back on a cube face where the column horizon reads under
 /// 1 (Plan 0100 Phase 6, ADR-0084): the shown visibility is the larger of the horizon and the
-/// source, so a source only adds. Entities, `light history on` and `key far ray`
-/// are as without it.
+/// source, so a source only adds. Entities and `key far ray` are as without it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum KeyCover {
     /// The horizon alone (ADR-0082's picture). The default.
@@ -208,9 +177,7 @@ pub(crate) const HORIZON_AZIMUTHS: u32 = 8;
 /// What a no-record face does with its [`NoRecordSky`] value.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NoRecordHold {
-    /// The value shown with no sky ray, until the face's record lands; under
-    /// [`super::Lighting::source_fade`] the landing mixes from the value over a fade. The
-    /// default.
+    /// The value shown with no sky ray, until the face's record lands. The default.
     #[default]
     Held,
     /// The sky ray cast, its reset pair seeded from the value at the column's seed weight (with

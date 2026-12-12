@@ -367,9 +367,8 @@ fn the_defaults_near_key_shadow_is_the_column_horizon() {
     let gpu = mirror(&device, &queue, &slab, None);
     let mut near = far_frame(&device, &queue, svet_render::settings::KeyFar::Column, 40.0);
     let d = Lighting::default();
-    assert!(!d.light_history && !d.light_history_far);
+    assert!(!d.light_history_far);
     near.set_lighting(Lighting {
-        light_history: d.light_history,
         key_far: d.key_far,
         key_far_mix: d.key_far_mix,
         penumbra: d.penumbra,
@@ -445,7 +444,6 @@ fn the_approach_penumbra_under_the_column_scores_the_cover_ray_alone() {
     });
     let gpu = mirror(&device, &queue, &roof, None);
     let d = Lighting::default();
-    assert!(!d.light_history);
     assert_eq!(d.key_far, svet_render::settings::KeyFar::Column);
     assert_eq!(d.key_cover, svet_render::settings::KeyCover::Off);
     type Shot = (Vec<(usize, Vec<f32>)>, Vec<(usize, f32)>);
@@ -459,7 +457,6 @@ fn the_approach_penumbra_under_the_column_scores_the_cover_ray_alone() {
     let mut run = |penumbra, key_cover| -> Vec<Shot> {
         f.reset_history();
         f.set_lighting(Lighting {
-            light_history: d.light_history,
             key_far: d.key_far,
             key_far_mix: d.key_far_mix,
             penumbra,

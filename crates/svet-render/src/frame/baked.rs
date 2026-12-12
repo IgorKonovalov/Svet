@@ -289,17 +289,10 @@ impl Frame {
                 column_wait: lighting.column_wait,
                 key_step: lighting.key_step,
                 landing_fade: lighting.landing_fade,
-                dig_store_hold: lighting.dig_hold == crate::settings::DigHold::On,
+                dig_store_hold: true,
                 dig_estimate: lighting.dig_estimate,
-                // The frame's number for a first block's landing word (a pre-roll's step, which
-                // draws a fixed sample count, writes 0).
-                landed_word: lighting.source_fade.then(|| {
-                    if view.samples.is_some() {
-                        0
-                    } else {
-                        self.state.frame.wrapping_add(1)
-                    }
-                }),
+                // No pass reads a first block's landing word (`bake::LANDED_AT`): it stays 0.
+                landed_word: None,
                 far_normal: self.state.look.far_normal,
             };
             let (sky, key) = (self.bake_sky(), self.bake_key());

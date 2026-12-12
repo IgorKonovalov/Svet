@@ -81,9 +81,11 @@ pub(crate) struct Params {
     pub(crate) candidates: u32,
     /// The slot of the light-sample buffer where the frame's candidate table starts.
     pub(crate) light_table_base: u32,
-    /// Bit 0: the previous frame's hit buffer and history are valid (set by
-    /// [`Frame::encode`]); bits 16..32 the frames the view has been still
-    /// ([`HISTORY_STILL_SHIFT`]).
+    /// Set by [`Frame::encode`]. Bit 0: the previous frame's hit buffer and history are valid
+    /// and the far keeps the light history; bit 1: they are valid and the upscaler's history
+    /// holds this view; bit 2: [`Lighting::light_history_far`]; bit 5: a frame with a history
+    /// (a stale ring face holds its record's term); bits 16..32 the frames the view has been
+    /// still ([`HISTORY_STILL_SHIFT`]).
     pub(crate) history: u32,
     /// The lamp's `offset_right`, `offset_down` and `turn` ([`LightSettings`]): what
     /// [`Frame::encode`] compares between encodes, with the cone and intensity, to decide
@@ -853,25 +855,18 @@ pub struct Lighting {
     /// mean through a canopy holds four times the sky rays' frames while a 10-degree jump
     /// still resets it at once (the sky-change bit).
     pub key_history: u32,
-    /// The light passes read last frame's lighting (ADR-0082; default off): off, `Params::history`
-    /// bit 0 is clear and every lighting pixel resets (age 0) while the upscaler keeps its own.
-    pub light_history: bool,
     /// A landing block's sky visibilities ride the store's fade with its other words (default
-    /// off): off, they change in the frame it lands, softened only by the no-ray fade's history.
+    /// off): off, they change in the frame it lands.
     pub landing_fade: bool,
-    /// A landing's switch of source fades (Plan 0098 Phase 6b, default off): a block records the
-    /// frame its chunk's first block landed, and where a pixel takes no light history its sky
-    /// term mixes from the column's answer to the block's baked term over that block's fade.
-    pub source_fade: bool,
-    /// What a dig shows until its re-bake lands with no light history ([`DigHold`]; default
-    /// `On`, a held value).
-    pub dig_hold: DigHold,
-    /// The held record's estimate under [`DigHold::On`] ([`DigEstimate`]; default `Depth`).
+    /// The estimate of the record a dig holds until its re-bake lands ([`DigEstimate`];
+    /// default `Depth`).
     pub dig_estimate: DigEstimate,
-    /// With no light history, the light passes keep it where the far normal's weight is 1
-    /// (`Params::history` bit 2; default off, on in every named profile): there the a-trous
+    /// The light passes read last frame's lighting where the far normal's weight is 1
+    /// (`Params::history` bits 0 and 2; default off, on in every named profile), the light
+    /// history's one switch: every nearer pixel is this frame's alone. There the a-trous
     /// filter's variance stays the spatial estimate at every age (atrous.wgsl `far_rest`), so a
-    /// far face at rest keeps the picture of its first frames.
+    /// far face at rest keeps the picture of its first frames. The question it answers: does
+    /// the far rest need the history under Plan 0136's filter?
     pub light_history_far: bool,
     /// How the key light's shadow ray makes its penumbra ([`Penumbra`]; default `Disc`).
     pub penumbra: Penumbra,
@@ -960,10 +955,7 @@ impl Default for Lighting {
             sky_rays: DEFAULT_SKY_RAYS,
             sky_history: DEFAULT_SKY_HISTORY,
             key_history: DEFAULT_KEY_HISTORY,
-            light_history: false,
             landing_fade: false,
-            source_fade: false,
-            dig_hold: DigHold::On,
             dig_estimate: DigEstimate::default(),
             light_history_far: false,
             penumbra: Penumbra::Disc,

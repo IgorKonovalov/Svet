@@ -29,7 +29,6 @@ fn far_run(
         lamp: false,
         exposure: Exposure::Manual(1.0),
         sky_rays: 0,
-        light_history: true,
         key_far,
         ..Lighting::default()
     });

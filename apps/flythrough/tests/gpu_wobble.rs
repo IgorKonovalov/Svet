@@ -124,17 +124,12 @@ struct Arm {
     leaves_absorb: bool,
     /// The turn's frames (`turnf=N`, 40 by default): 240 is a slow pan.
     turn_frames: usize,
-    /// The light passes' screen history (`Lighting::light_history`; `nohist` or `calm` clear it).
-    light_history: bool,
     /// The upscaler's scale, output over internal width (`scale=X`, 1.5 by default); `off1`
     /// renders at the output.
     scale: f32,
     /// `Lighting::landing_fade` (`lfade`): a landing block's sky visibilities ride the store's
     /// fade.
     landing_fade: bool,
-    /// `Lighting::source_fade` (`sfade`): a landing's switch of source fades by the block's
-    /// landing frame.
-    source_fade: bool,
     /// The fly's frames (`fly=N`, 180 by default; 20 is the short fly of Plan 0097's finding).
     fly: usize,
     /// The normals view (`normals`): the shading normal as colour, for the term split.
@@ -164,13 +159,12 @@ impl Arm {
     /// (`key_far_mix step`), `column` (`key_far column`), `pre=MS` (the queue's budget through
     /// the drain, the default's after it), `approach` / `disc` (the penumbra; the fly-through's
     /// default unless named), `absorb` (the leaves absorb, `--leaf-shadow absorb`), `turnf=N`
-    /// (the turn's frames), `nohist` (`light_history` off), `calm` (window W1's five
-    /// picks named, the fly-through's defaults (ADR-0082): `nohist`, `column`,
+    /// (the turn's frames), `calm` (window W1's
+    /// picks named, the fly-through's defaults (ADR-0082): `column`,
     /// `step`, `disc` and the far normal 4..8), `native` (as `off1`), `scale=X` (the upscaler's scale), `farn=LO/HI` (the far
-    /// normal's band), `lfade` (`Lighting::landing_fade` on), `sfade` (`Lighting::source_fade`
-    /// on), `fly=N` (the fly's frames) and
+    /// normal's band), `lfade` (`Lighting::landing_fade` on), `fly=N` (the fly's frames) and
     /// `normals` (the normals view); Plan 0098 Phase 5's arm `hfar` (`light_history_far`);
-    /// Plan 0098 Phase 9's `hist` (`light_history` on, after `calm`) and `baked` (`key_far baked`); Plan 0100 Phase 3's `coarse=N`, `ff=N|none` and
+    /// Plan 0098 Phase 9's `baked` (`key_far baked`); Plan 0100 Phase 3's `coarse=N`, `ff=N|none` and
     /// `skyface`; Phase 6's `keycover=off|ray`; Phase 8b's `out=WxH`.
     fn parse() -> Self {
         Self::from_spec(&std::env::var("SVET_WOBBLE").unwrap_or_else(|_| "default".into()))
@@ -215,10 +209,8 @@ impl Arm {
             penumbra: flythrough::DEFAULT_PENUMBRA,
             leaves_absorb: false,
             turn_frames: 40,
-            light_history: flythrough::default_lighting().light_history,
             scale: 1.5,
             landing_fade: flythrough::default_lighting().landing_fade,
-            source_fade: flythrough::default_lighting().source_fade,
             fly: 180,
             normals: false,
             light_history_far: false,
@@ -273,8 +265,6 @@ impl Arm {
                 "disc" => a.penumbra = svet_render::settings::Penumbra::Disc,
                 "absorb" => a.leaves_absorb = true,
                 "turnf" => a.turn_frames = v.parse().unwrap(),
-                "nohist" => a.light_history = false,
-                "hist" => a.light_history = true,
                 "baked" => a.key_far = svet_render::settings::KeyFar::Baked,
                 "scale" => a.scale = v.parse().unwrap(),
                 "farn" => {
@@ -283,14 +273,12 @@ impl Arm {
                 }
                 "native" => a.upscaler = "off",
                 "calm" => {
-                    a.light_history = false;
                     a.key_far = svet_render::settings::KeyFar::Column;
                     a.key_far_mix = svet_render::settings::KeyFarMix::Step;
                     a.penumbra = svet_render::settings::Penumbra::Disc;
                     a.far_normal = [4.0, 8.0];
                 }
                 "lfade" => a.landing_fade = true,
-                "sfade" => a.source_fade = true,
                 "normals" => a.normals = true,
                 "hfar" => a.light_history_far = true,
                 "fly" => a.fly = v.parse().unwrap(),
@@ -387,9 +375,7 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
         key_far: arm.key_far,
         key_far_mix: arm.key_far_mix,
         penumbra: arm.penumbra,
-        light_history: arm.light_history,
         landing_fade: arm.landing_fade,
-        source_fade: arm.source_fade,
         light_history_far: arm.light_history_far,
         key_cover: arm.key_cover,
         sky_normal: if arm.sky_face {

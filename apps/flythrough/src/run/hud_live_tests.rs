@@ -133,11 +133,8 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     o.sky_rays = Some(l.sky_rays);
     o.sky_history = Some(l.sky_history);
     o.key_history = Some(l.key_history);
-    o.light_history = Some(l.light_history);
     o.light_history_far = Some(l.light_history_far);
     o.landing_fade = Some(l.landing_fade);
-    o.source_fade = Some(l.source_fade);
-    o.dig_hold = Some(l.dig_hold);
     o.dig_estimate = Some(l.dig_estimate);
     o.penumbra = Some(l.penumbra);
     o.key_far = l.key_far;

@@ -185,7 +185,7 @@ pub fn record_visibility(r: &[u32], face: usize) -> Option<f32> {
 pub(crate) const DIG_HELD: u32 = 0x3F;
 
 /// Direction `face`'s sky visibility of record `r` as a dig's face inside a held dig box reads
-/// it (the boxes `Lighting::dig_hold` keeps, dilated by one voxel): [`record_visibility`], else
+/// it (the boxes the frame keeps for a dig, dilated by one voxel): [`record_visibility`], else
 /// the dig's held value where `DIG_HELD` marks the direction (with `KEY_BAKED` clear), also in
 /// a record a later dig's ring marks `SKY_STALE`; `None` for neither.
 pub fn record_dig_visibility(r: &[u32], face: usize) -> Option<f32> {
@@ -256,8 +256,8 @@ pub(crate) fn record_words(cell: u32) -> usize {
 /// just past the directory, so the chunk table's word reaches it with no second read.
 pub const SUMMARY_AT: u64 = DIRECTORY_WORDS;
 
-/// A block's word holding the frame its chunk's first block landed plus one under
-/// [`crate::settings::Lighting::source_fade`] (Plan 0098 Phase 6b), 0 for none: written with the block's
+/// A block's word holding the frame its chunk's first block landed plus one where the queue is
+/// given one (`BakeQueue::landed_word`; the frame gives none), 0 for none: written with the block's
 /// words at a first landing, kept by every later landing of the chunk, never written per frame.
 /// Just past the summary, which `Store::summarize` rewrites and this word is not part of.
 pub const LANDED_AT: u64 = SUMMARY_AT + BRICK_WORDS as u64;
