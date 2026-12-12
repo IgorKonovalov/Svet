@@ -414,8 +414,8 @@ unbounded path stays as what the bound is tested against.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The fill timed and the columns counted | dev | in progress: the rig, run 1 (RTX, Floor) and run 2 (the owner's flight: the facing, the columns counted); the jump run at the facing, High, RENOIR, the scopes and the settle run left, held behind the owner's use of the GPU ([log](logs/0139.md), resume notes) | 7bf8a72d (wip), 6a9242bf (the rig), the readings with this row |
-| 2: No face beside an absent clip chunk | dev | not started | |
+| 1: The fill timed and the columns counted | dev | in progress: the rig, runs 1 to 3 (RTX at Floor: the facing, the columns counted, the jump run with the near tiers' split, the scopes and the stills); High, RENOIR and the settle run left, held behind the owner's use of the GPU ([log](logs/0139.md), resume notes) | 7bf8a72d (wip), 6a9242bf (the rig), the readings with this row |
+| 2: No face beside an absent clip chunk | dev | in progress: written ahead of Phase 1's close, quick tier green, its GPU tests and timed pair not run ([log](logs/0139.md), resume notes) | wip |
 | 3: One order: coarsest first, in view first | dev | not started | |
 | 4: The start holds for the coarsest level; free entries | dev | not started | |
 | 5: The haze where no level is mirrored | dev | not started | |
