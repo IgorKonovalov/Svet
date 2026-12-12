@@ -384,3 +384,43 @@ fn the_panels_cover_the_tree() {
         assert!(found, "the search for {label:?} draws it");
     }
 }
+
+/// Plan 0138 Phase 6: the inspector holds its width with a plain run's tree in it, every group
+/// open in turn and the search over all of them: in `gpu_editor`'s layout (640 x 360, a
+/// 24-point bar, a 120-point status bar, a 256-point inspector) the scene's rect stays
+/// `[0, 24, 384, 216]`, so no row pushes the panel past the window's edge.
+#[test]
+fn a_full_inspector_keeps_its_width() {
+    use svet_editor::chrome::{Chrome, Layout};
+    let layout = Layout {
+        top: 24.0,
+        tools: 0.0,
+        bottom: 120.0,
+        dock: 0.0,
+        left: 0.0,
+        right: 256.0,
+        resizable: false,
+    };
+    let mut chrome = Chrome {
+        layout,
+        ..Chrome::default()
+    };
+    let screen = [640, 360];
+    assert_eq!(scene_rect(&mut chrome, screen), [0, 24, 384, 216]);
+    chrome.model.refresh(&mut Seen::new());
+    let groups: Vec<String> = panels(&chrome.model.tree.entries, "")
+        .iter()
+        .map(|p| p.group.to_owned())
+        .collect();
+    assert!(groups.len() > 1);
+    for g in groups {
+        chrome.model.group = Some(g.clone());
+        assert_eq!(scene_rect(&mut chrome, screen), [0, 24, 384, 216], "{g}");
+    }
+    chrome.model.search = "a".to_owned();
+    assert_eq!(
+        scene_rect(&mut chrome, screen),
+        [0, 24, 384, 216],
+        "searching"
+    );
+}

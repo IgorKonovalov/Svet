@@ -205,7 +205,13 @@ impl Model {
     /// empty) and [`Self::shown`]; gives the lines its clicks send.
     pub fn draw(&mut self, ui: &mut egui::Ui) -> Vec<String> {
         let mut send = Vec::new();
-        ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("search"));
+        // The panel's width, not egui's default field width, which is wider than a narrow
+        // inspector and would push it past the window's edge.
+        ui.add(
+            egui::TextEdit::singleline(&mut self.search)
+                .hint_text("search")
+                .desired_width(f32::INFINITY),
+        );
         if let Some(e) = &self.last_err {
             ui.colored_label(egui::Color32::YELLOW, e);
         }

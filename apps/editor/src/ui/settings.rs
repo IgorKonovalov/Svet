@@ -146,7 +146,8 @@ pub fn draw(
 ) {
     for item in &panel.items {
         let e = item.entry;
-        ui.horizontal(|ui| {
+        // Wrapped, so a long row stays inside the panel's width rather than widening it.
+        ui.horizontal_wrapped(|ui| {
             ui.add_enabled_ui(item.enabled, |ui| draw_item(ui, item, edit, send))
                 .response
                 .on_disabled_hover_text(e.needs.as_deref().unwrap_or_default());
