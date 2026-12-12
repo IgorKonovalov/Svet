@@ -111,6 +111,13 @@ const FAR_BUDGET: u64 = 256 << 20;
 /// the pool to its binding).
 const CLIP_QUADS: u32 = 9_500_000;
 
+/// Quads a level the pool reserves while `--far-canopy porous` is on in the `far-read` build:
+/// porous copies at every level take 45.29 million in the pool's bins at the forest's vista,
+/// so three levels of 16 million (384 MB) hold them with 6 % to spare (Plan 0137 Phase 4,
+/// answer 2's 8 (a)). No other arm or build reserves it.
+#[cfg(feature = "far-read")]
+const POROUS_CLIP_QUADS: u32 = 16_000_000;
+
 /// `Cells` clip chunks the mirror's records hold a level: brief 0's placement held 3241 to
 /// 3921 a level.
 const CLIP_RECORDS: u32 = 4096;
@@ -130,9 +137,19 @@ impl Run {
             budget_bytes: cfg.budget_bytes + FAR_BUDGET,
             clip_window: c.r_clip + c.hysteresis,
             clip_records: CLIP_RECORDS * levels,
-            clip_quads: CLIP_QUADS * levels,
+            clip_quads: self.clip_quads() * levels,
             ..cfg
         }
+    }
+
+    /// Quads the pool reserves a level: [`CLIP_QUADS`], or [`POROUS_CLIP_QUADS`] under
+    /// `--far-canopy porous` in the `far-read` build.
+    fn clip_quads(&self) -> u32 {
+        #[cfg(feature = "far-read")]
+        if self.args.outdoor.far_canopy() == crate::trees::FarCanopy::Porous {
+            return POROUS_CLIP_QUADS;
+        }
+        CLIP_QUADS
     }
 
     /// The streamer's live `r_full` and the far field's `r_clip`: the switch's radii.
@@ -306,6 +323,32 @@ mod tests {
         assert_eq!(on.clip_window, R_CLIP + 1);
         assert_eq!(on.clip_records, 3 * CLIP_RECORDS);
         assert_eq!(on.clip_quads, 3 * CLIP_QUADS);
+    }
+
+    /// The pool holds 16 million quads a level under `--far-canopy porous` in the `far-read`
+    /// build, and the shipped 9.5 million under every other arm and in a build without the
+    /// feature.
+    #[test]
+    fn the_porous_arm_alone_takes_the_wider_pool() {
+        use crate::trees::FarCanopy;
+        let mut run = bare_run(carved_rock());
+        run.args.far_draw = true;
+        let base = svet_render::GpuWorldConfig::default();
+        assert_eq!(run.mirror_config(base).clip_quads, 3 * 9_500_000);
+        for arm in FarCanopy::ALL {
+            run.args.outdoor.far_canopy = arm;
+            let want = if cfg!(feature = "far-read") && arm == FarCanopy::Porous {
+                16_000_000
+            } else {
+                9_500_000
+            };
+            assert_eq!(
+                run.mirror_config(base).clip_quads,
+                3 * want,
+                "{}",
+                arm.name()
+            );
+        }
     }
 
     /// The menu's `far sun step` entry (Look page) steps its value with no restart, and the
