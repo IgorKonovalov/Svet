@@ -62,7 +62,7 @@ under haze (keeps the minute).
 flowchart LR
     subgraph world[svet-world]
         V[view hint] --> K[ClipKey: level, in view, ring, distance]
-        K --> W[workers: full tier, clip in view, LOD ring, clip out of view]
+        K --> W[workers: near full, coarsest clip in view, full, finer clip in view, LOD ring, clip out of view]
         W --> E[StreamEvents]
     end
     subgraph render[svet-render]
@@ -118,33 +118,44 @@ keep their numbers, so no reference moves.
   under a one-cell cap of a second material, half its clip chunks held by `debug::hold_clip`,
   seen from the side): 0 pixels of stone, exact; with nothing held the image equals the one
   before this phase, exact (about 4 s each on lavapipe, a guess). In `svet-render`'s unit
-  tests: a uniform solid chunk between two uniform solid neighbours has no draw, and gains one
-  when a neighbour becomes `Cells`, with no mesh call (the count of `mesh_chunk` calls is 0,
-  exact). `FarStats::remeshed` is gone. Timed, interleaved with main at Phase 1's pose: the
+  tests: a uniform solid chunk between two uniform solid neighbours has no draw, and gains its
+  six quads when a neighbour becomes `Cells` or a uniform chunk of a translucent material
+  (table entry `CLIP_UNIFORM_BIT | EMPTY_BIT | material`), and no uniform chunk is ever
+  meshed: `FarStats::meshed` (the render thread's mesh calls) is 0 while only uniform chunks
+  upload and rises by exactly 1, the `Cells` neighbour's own mesh, when it arrives; by 0 for
+  the translucent one (exact). `FarStats::remeshed` is gone. The plateau test prints, no bar,
+  the stone pixels with the half at y >= 0 held: a hit behind an absent chunk is Phase 5's.
+  Timed, interleaved with main at Phase 1's pose: the
   scope `mirror sync: far field` p50 while filling at most 0.8 of the control's (noisy; a
   proposal, amended if Phase 1's split gives `far mesh beside` under a fifth of it), and
   `far raster` no more than the control's plus its spread.
 
 ### Phase 3: One order: coarsest first, in view first
 - **Owner skill:** dev
-- **What:** `Streamer::set_view` takes an optional view cone; `ClipKey` orders by level
-  (coarsest first), in view, ring, distance; a worker takes the clip jobs in view of every
-  level, coarsest first, before the LOD-only tier, and the clip jobs out of view after it. `order_key` takes the same terms and keys each level against its own clip
-  chunk.
+- **What:** `Streamer::set_view` takes an optional view cone. `ClipKey`: level (coarsest first),
+  in view, fallback (finer levels only), distance. A worker takes full jobs inside the priority
+  footprint (ADR-0104), the coarsest level's clip jobs in view, the other full jobs, the finer
+  levels' in view, the LOD-only tier, then the clip jobs out of view. `order_key` takes the
+  same terms.
 - **Files touched:** `crates/svet-world/src/stream/clip.rs`, `stream/workers.rs`,
-  `stream/mod.rs`, `crates/svet-render/src/gpu_world/far.rs`, `apps/flythrough/src/run/far.rs`,
-  `crates/svet-dst/` (the streamed scenario sets a view).
-- **Done when:** CPU, under lockstep (`svet-world`, under 2 s each): with a view set, no
-  LOD-only job is taken while a clip job in view is queued, no clip job out of view while a
-  LOD-only job is queued, no finer-level clip job in view while a coarser one in view is
-  queued, and among the clip jobs out of view none while a coarser one is queued (property,
-  every pop of the first fill checked); with and without a view the world after the fill is byte-equal (the existing
+  `stream/residency.rs`, `stream/mod.rs`, `crates/svet-render/src/gpu_world/far.rs`,
+  `apps/flythrough/src/run/far.rs`, `crates/svet-dst/` (the streamed scenario sets a view).
+- **Done when:** CPU, under lockstep (`svet-world`, under 2 s each), a view and a footprint
+  set, every pop of the first fill checked (property): no clip job while a full job inside the
+  footprint is queued; no full job outside it while a coarsest-level clip job in view is
+  queued; no finer-level clip job while any full job is queued, and none in view while a
+  coarser one in view is queued; no LOD-only job while a clip job in view is queued; no clip
+  job out of view while a LOD-only job is queued, and none while a coarser one out of view is
+  queued. At the coarsest level, of two clip jobs in view the nearer is taken first whatever
+  their fallback flags (property). With no footprint set, no clip job is taken while a full
+  job is queued. With and without a view the world after the fill is byte-equal (the existing
   content hash); the incremental queue's oracle still agrees with a rebuild. A turn of the view
   re-keys only past a fixed angle step, and the scope `far upload: order` reads at most the
   control's p99 (noisy, interleaved). Timed at Phase 1's pose, interleaved with main, three
-  pairs: seconds to the coarsest level in view mirrored, and to every level in view mirrored,
-  each at most 0.33 of the control's (noisy; proposals until Phase 1's readings). The time
-  to the last LOD-only chunk in view is logged against the control's, no bar.
+  pairs, a cold start and a jump: seconds to the coarsest level in view mirrored, and to every
+  level in view mirrored, each at most 0.33 of the control's; seconds to the full tier whole
+  at most 1.3 of the control's (noisy; proposals). The time to the last LOD-only chunk in view
+  is logged against the control's, no bar.
 
 ### Phase 4: The start holds for the coarsest level; free entries
 - **Owner skill:** dev
@@ -157,7 +168,8 @@ keep their numbers, so no reference moves.
 - **Done when:** `a_start_shows_the_coarsest_level_in_view` (`gpu_far_field`, about 6 s on
   lavapipe, a guess): at the first world frame of a streamed start, 0 clip chunks of the
   coarsest level in the view cone are absent from the mirror, exact, and the frame holds 0
-  pixels of sky under the rig's known skyline, exact. `no_stage_waits_for_the_far_field` is
+  pixels of sky under the rig's known skyline, exact, the full tier outside the start's near
+  chunks not yet landed: there the coarsest level is the ground. `no_stage_waits_for_the_far_field` is
   rewritten to the new stage's order. A sync that writes 10 000 uniform air entries uploads
   the same count of `Cells` chunks as one that writes none (exact, the sync clock stubbed).
   Timed, interleaved with main: the time to the first world frame at most 1.5 of the control's
@@ -165,10 +177,10 @@ keep their numbers, so no reference moves.
 
 ### Phase 5: The haze where no level is mirrored
 - **Owner skill:** dev
-- **What:** On a miss under the horizon the hit pass walks the ray across the coarsest level's
-  table in clip chunk steps to the far limit and marks the pixel when it crosses an absent
-  entry. The composite shades a marked pixel as the aerial volume's value at the far limit
-  over the sky at the horizon of its azimuth.
+- **What:** The hit pass walks a ray that ends in a far hit, or a miss under the horizon,
+  across the coarsest level's table and marks the pixel where it crosses an absent entry first.
+  A marked hit is dropped. The composite shades a marked pixel under the horizon as the
+  aerial volume at the far limit over its horizon sky.
 - **Files touched:** `crates/svet-render/src/shaders/far_field.wgsl`, `hit.wgsl`, `hitrec.wgsl`,
   `composite.wgsl`, `crates/svet-render/src/frame/far_field.rs`,
   `apps/flythrough/tests/gpu_far_field/clip.rs`.
@@ -180,11 +192,18 @@ keep their numbers, so no reference moves.
   volume and sky view; with nothing held, 0 pixels are marked and the image is byte-equal to
   Phase 4's, exact; a miss above the horizon is never marked; a ray that leaves the level's
   ball through its far limit with every entry on its way mirrored is not marked (the world's
-  edge from altitude keeps today's image, exact). The walk is bounded: at most twice the
-  window's edge in steps, asserted in the shader's CPU twin. Timed, interleaved with Phase 4's
-  tip at Phase 1's pose, settled and from a pose 300 m up over the far limit: the scope `hit`
-  at most the control's plus its spread (noisy). No setting: the term is on whenever the far
-  field is.
+  edge from altitude keeps today's image, exact). `a_hit_behind_an_unmirrored_chunk_reads_as_haze`
+  (about 5 s, a guess; Phase 2's plateau under the hold of its printed reading, the half at
+  y >= 0, so the chunks left stand beside each other behind absent ones): the marked pixels are
+  exactly those whose ray the test's own walk takes across a held chunk before its far hit or
+  the limit (the two sets equal); 0 pixels are stone, exact (Phase 2's printed reading is over
+  0 there); a marked hit above the horizon has the image of the miss at its pixel, exact; a
+  near hit is never marked. The walk is bounded: at most twice the window's edge in steps,
+  asserted in the shader's CPU twin, and no ray walks while no chunk of the coarsest level's
+  ball is unmirrored. Timed, interleaved with Phase 4's tip at Phase 1's pose, settled and
+  from a pose 300 m up over the far limit: the scope `hit` at most the control's plus its
+  spread (noisy); while filling after a jump, the marked pixels and `hit`'s milliseconds are
+  logged, no bar. No setting: the term is on whenever the far field is.
 
 ### Phase 6: The tip's readings, the lines and the docs
 - **Owner skill:** dev
@@ -204,8 +223,9 @@ keep their numbers, so no reference moves.
 - **Files touched:** none; the stills go to `~/Work/svet-live-archive/owner-stills/plan-0139/`.
 - **Done when:** the owner says the far slopes are whole from the first frame, that no column,
   cut face or dark hole showed at the start, in flight or after the jump, that the haze after
-  the jump reads as distance and gives way without a pop that bothers, and that the fill no
-  longer reads as a wait.
+  the jump reads as distance and gives way without a pop that bothers, that the coarsest
+  level standing as the ground past the nearest chunks, until the full tier lands, reads as
+  a stand-in and not a defect, and that the fill no longer reads as a wait.
 
 ### Phase 8: The ruins' source answers by bound
 - **Owner skill:** dev
@@ -222,7 +242,10 @@ keep their numbers, so no reference moves.
   unbounded stack's, exact; a chunk the bound answers calls the inner source 0 times (a
   counting inner, exact); each column's highest and lowest chunk are answered by the bound.
   The rig's cost sample (`fill_cost`) counts "by bound" by the path that answered, not by a
-  time line, and the log holds each ball's share by bound. Timed, the sample's CPU seconds
+  time line, and the log holds each ball's share by bound, and each level's CPU seconds for
+  its clip chunks in view at Phase 1's pose with and without the bound (no bar: the jump's
+  line and the first frame's ratio rest on the coarsest level's figure, which the dev reports
+  with the phase). Timed, the sample's CPU seconds
   for the three balls, interleaved with main, three pairs: at most 0.5 of the control's
   (noisy; a proposal: run 1's uniform answers are 70 to 88 % of a level's cost). If the bound
   answers under half of a ball's uniform chunks, the dev logs the share and stops: the cost
@@ -288,6 +311,7 @@ impl Streamer { pub fn set_view(&mut self, view: Option<StreamView>); }
 
 // ClipKey, smaller first:
 // (coarsest level first, outside the view, fallback, d2, at)
+// fallback is false for every chunk of the coarsest level: there it is the ground
 ```
 
 A side quad needs no new bit: it is one whose face looks out of its chunk at cell 0 or 63 on
@@ -302,12 +326,14 @@ RENOIR at Portable, both on the Ryzen 9 5900HS; `--profiler-dump`, the far row's
 | line | RTX | RENOIR |
 |---|---|---|
 | Coarsest level in view mirrored | at the first world frame | at the first world frame |
-| The same after a jump of 2 km | 1 s | 2 s |
-| Every level in view mirrored, after the first frame or a jump | 10 s | 20 s |
+| The same after a jump of 2 km | 3 s | 6 s |
+| Every level in view mirrored, after the first frame or a jump | 25 s | 50 s |
+| The full tier whole, after the first frame or a jump, against main in the same batch | 1.3, noisy | 1.3, noisy |
 | Every level's ball mirrored, the forest (today 46 s and 95 s) | 30 s | 60 s |
 | The same in the ruins, from the first clip job, against main in the same batch (main: about 100 s) | 0.33, noisy | 0.33, noisy |
 | A face beside an absent clip chunk, pixels at any frame of the fill | 0, exact | 0, exact |
 | A dark under-sky pixel where a ray crosses an unmirrored coarsest chunk | 0, exact | 0, exact |
+| A far hit shown behind an unmirrored coarsest chunk (Phase 5's rig) | 0, exact | 0, exact |
 | A far hit with no computed sun cell that reads fully lit under a caster (Phase 10's rig) | 0, exact | 0, exact |
 | Clip chunks pending after two jumps of 2 km at Floor, the quad pool at its size | 0 | 0 |
 | The coarse path's CPU seconds for the three balls against main (Phase 8) | 0.5, noisy | 0.5, noisy |
@@ -316,16 +342,33 @@ RENOIR at Portable, both on the Ryzen 9 5900HS; `--profiler-dump`, the far row's
 Held, each read as a ratio to main in the same batch: `docs/nfr.md` section 2's streaming line
 (`update + poll + sync` p50 with the far field in flight, expected to fall with `far mesh
 beside` gone), the primary rays' line (the far raster's vertex work, not to rise past the
-control's spread; Phase 5's walk runs only on misses under the horizon and is read in the scope
-`hit`), the frame's wall p50 while filling. Memory: no new store; the quad pool and
+control's spread; Phase 5's walk runs on far hits and on misses under the horizon, only while
+a chunk of the coarsest level's ball is unmirrored, and is read in the scope `hit`), the frame's wall p50 while filling. Memory: no new store; the quad pool and
 the records keep their reservations (`docs/nfr.md` section 3 unmoved, read once).
 
-Run 1 (RTX at Floor, the machine loaded and its CPU capped, so indicative) put two lines out
-of reach as first written; the owner's answers 5 and 6 settle them: the clip chunks in view
-go ahead of the LOD-only ring, so "every level in view" keeps its 10 s and 20 s, and the
-ruins' whole ball is a ratio. The 10 s and 20 s still rest on how long the full tier takes
-before the first clip job, which run 1 did not print: Phase 1's remaining runs split the near
-jobs by tier.
+Run 1 put two lines out of reach as first written; the owner's answers 5 and 6 settled them.
+Run 3 (RTX at Floor, loaded and capped at its start, so indicative) then split the near jobs:
+the full tier alone ends 13.5 s after the first frame and 14.5 to 18.2 s after a jump, and
+the clip chunks in view cost 96.6 CPU seconds by the sample, 50.2 of them the coarsest
+level's. So, **for the owner's digest, moved on the recommendation (orchestrator,
+2026-12-12)**:
+
+- **The order (Phase 3).** The coarsest level's clip jobs in view go ahead of the full jobs
+  outside the priority footprint. The finer levels' stay behind the whole full tier: a
+  level 1 chunk mirrored over a full chunk not landed draws nothing there.
+- **"The same after a jump of 2 km": 1 s to 3 s (RTX), 2 s to 6 s (RENOIR).** Looser. The
+  footprint's full jobs are about 1 s; the coarsest level in view is 6.3 s on eight workers
+  before Phase 8 and a guess of 1 to 3.5 s after it. The haze covers the wait (Phase 5).
+- **"Every level in view mirrored": 10 s to 25 s (RTX), 20 s to 50 s (RENOIR).** Looser. The
+  finer levels cannot go ahead of the full tier, whose 13.5 to 18.2 s this plan does not
+  touch; the coarsest level stands in meanwhile. Main reads 146 to 175 s.
+- **New: the full tier whole, at most 1.3 of main's.** It lands later by the coarsest level
+  in view.
+- **Not moved, at risk:** the first world frame's 1.5 rests on Phase 8's share of the
+  coarsest level in view; Phase 4's pair reads it.
+
+A view order for the full tier's queue would bring the 25 s back toward 10 s; it is outside
+this plan (see below) and the owner's to ask for.
 
 ## Risks & open questions
 
@@ -335,7 +378,7 @@ jobs by tier.
 - **Determinism.** The view changes only arrival order. Phase 3's byte-equal test defends it;
   `svet-dst`'s streamed scenario runs with a seeded view.
 - **Haze in place of a wall.** After a jump the coarsest level in view is absent for a time the
-  plan bounds at a second; Phase 5 fills it with the haze. The swap from haze to the level is a
+  plan bounds at three seconds on the RTX; Phase 5 fills it with the haze. The swap from haze to the level is a
   change of image the owner judges in the window. If the hit record has no free bit for the
   mark, the dev stops and the architect amends.
 - **The LOD-only tier waits longer** behind every level's clip jobs in view (a guess: 5 to
@@ -406,6 +449,9 @@ unbounded path stays as what the bound is tested against.
 | 2026-12-12 | architect, taken on the recommendation, orchestrator | 9 | Run 1: after two jumps the pool's ranges sit at capacity with a fifth of them not live; freed ranges merge, the size stays. |
 | 2026-12-12 | architect, taken on the recommendation, orchestrator | 10 | A far hit with no computed sun cell read fully lit; it reads its own horizon walk. |
 | 2026-12-12 | architect, the owner's answers | 3, Budgets | Answers 5 and 6: the clip chunks in view of every level go ahead of the LOD-only ring; the ruins' whole ball is a ratio of 0.33 against main. |
+| 2026-12-12 | architect, taken on the recommendation, orchestrator; **looser bars, for the digest** | 3, 4, 7, 8, Budgets | Run 3: the coarsest level in view goes ahead of the full tier outside the footprint, nearest first; the jump's line 1 s to 3 s (RENOIR 2 s to 6 s), every level in view 10 s to 25 s (20 s to 50 s); new line, the full tier whole at most 1.3 of main's. |
+| 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | 2 | The translucent uniform entry (`CLIP_UNIFORM_BIT` with `EMPTY_BIT`) and `FarStats::meshed` accepted; the done-when restated on them. |
+| 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | 5, Budgets | Phase 2's limit: a far hit behind an unmirrored chunk of the coarsest level is dropped and reads as the haze; Phase 5 owns it, with its test. |
 
 ## Implementation log
 
@@ -433,6 +479,11 @@ unbounded path stays as what the bound is tested against.
   settle's uploads-a-step line is in `run/settle.rs` under `far-read`. `examples/settle.rs` is
   untouched. The rig has an arm the plan does not name, `fill,FROM,fly` (the
   owner's flight to the pose, 6a9242bf).
+- Phase 2 deviations, accepted by the architect (2026-12-12): a uniform chunk of a
+  translucent material writes `CLIP_UNIFORM_BIT | EMPTY_BIT | material`, no new bit, since
+  the vertex stage does not bind the material table; the mesh-call count is
+  `FarStats::meshed`. Its limit (a hit behind an absent chunk, from inside the rock) is
+  Phase 5's, by amendment.
 
 ### Close triggers
 
