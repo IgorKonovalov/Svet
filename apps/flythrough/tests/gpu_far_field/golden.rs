@@ -69,8 +69,8 @@ impl Hills {
         }
         let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
         // The fly-through's far reservation: 256 MiB of records and slots past the near's, and
-        // 4096 records and 8.4 million quads a level (`run::far`).
-        let quads = 3 * 8_400_000;
+        // 4096 records and 9.5 million quads a level (`run::far`).
+        let quads = 3 * 9_500_000;
         let (device, queue) = software_device(pool.max(u64::from(quads) * 8))?;
         let cfg = GpuWorldConfig {
             budget_bytes: pool + (256 << 20),

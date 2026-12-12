@@ -739,6 +739,11 @@ a cheap query.
   sources and parameters
   ([Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-shared-fixtures-or-soak-marked-and-no-gpu-test-passes-by-skipping.md),
   closed 2026-12-04, v0.95.0).
+- The interface is one editor window: `svet-editor`, egui panels around the fly-through's run
+  in one process, the line protocol as the agents' way in
+  ([Plan 0138](plans/0138-one-editor-window-around-the-fly-through.md), approved 2026-12-11,
+  ADR-0115). It replaces Plan 0118's separate inspector (abandoned after the owner's window
+  0118a) and cuts Plan 0073 to its settings file.
 
 ### M8: Volumetrics, debris and collapse (collapse shipped; volumetrics and debris open)
 
