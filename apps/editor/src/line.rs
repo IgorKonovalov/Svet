@@ -28,6 +28,18 @@ pub struct EntryRow {
     pub needs: Option<String>,
 }
 
+/// One `node` row of `scene`: a thing of the run and the groups of `tree` that are its
+/// settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NodeRow {
+    pub id: String,
+    /// The parent's id; `None` for the root.
+    pub parent: Option<String>,
+    pub kind: String,
+    pub label: String,
+    pub groups: Vec<String>,
+}
+
 /// The figures of a `glance` line, ms; `None` for a figure the run did not have that frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GlanceRow {
@@ -73,6 +85,7 @@ pub enum Line {
         why: String,
     },
     Entry(EntryRow),
+    Node(NodeRow),
     /// `value LABEL WORDS`.
     Value {
         label: String,
@@ -128,6 +141,17 @@ pub fn parse(line: &str) -> Line {
                 needs: Some(dash(f[7])).filter(|n| !n.is_empty()),
             })
         }
+        "node" if f.len() == 6 => Line::Node(NodeRow {
+            id: f[1].to_owned(),
+            parent: Some(dash(f[2])).filter(|p| !p.is_empty()),
+            kind: f[3].to_owned(),
+            label: dash(f[4]),
+            groups: f[5]
+                .split(',')
+                .filter(|g| !g.is_empty() && *g != "-")
+                .map(str::to_owned)
+                .collect(),
+        }),
         "value" if f.len() == 3 => Line::Value {
             label: f[1].to_owned(),
             words: f[2].to_owned(),

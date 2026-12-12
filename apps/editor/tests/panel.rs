@@ -142,51 +142,100 @@ fn the_readings_keep_each_pages_last_answer() {
     assert!(r.page("three").is_empty());
 }
 
-/// Plan 0138 Phase 1: the panel model's click on `lamp` hands `flip<TAB>lamp` to a `Session`
-/// over the test sink (the session's `Host`, as the run is in the window); the reply is `ok`
-/// with the lamp's new words, the tree takes them, and `get<TAB>lamp` then reads `on`. A
-/// plain run starts with the lamp off.
-#[test]
-fn a_panel_flip_is_the_menus_enter() {
-    use flythrough::hud::menu::start_state;
-    use flythrough::inspect::Sink;
-    use svet_editor::link::{Link, Over};
-    use svet_editor::ui::Model;
+/// The link that records each line it hands on, to a session over a sink at a plain run's
+/// start state (the session's `Host`, as the run is in the window).
+struct Seen {
+    inner: svet_editor::link::Over<flythrough::inspect::Sink>,
+    lines: Vec<String>,
+}
 
-    /// The link that records each line it hands on.
-    struct Seen<L> {
-        inner: L,
-        lines: Vec<String>,
-    }
-    impl<L: Link> Link for Seen<L> {
-        fn send(&mut self, line: &str) -> Vec<String> {
-            self.lines.push(line.to_owned());
-            self.inner.send(line)
+impl Seen {
+    fn new() -> Self {
+        let args = flythrough::cli::parse_args_from(Vec::<String>::new()).expect("parses");
+        let (m, v) = flythrough::hud::menu::start_state(&args);
+        Self {
+            inner: svet_editor::link::Over::new(flythrough::inspect::Sink::new(m, v)),
+            lines: Vec::new(),
         }
     }
+}
 
-    let args = flythrough::cli::parse_args_from(Vec::<String>::new()).expect("parses");
-    let (m, v) = start_state(&args);
-    let mut link = Seen {
-        inner: Over::new(Sink::new(m, v)),
-        lines: Vec::new(),
-    };
-    let mut model = Model::default();
+impl svet_editor::link::Link for Seen {
+    fn send(&mut self, line: &str) -> Vec<String> {
+        self.lines.push(line.to_owned());
+        self.inner.send(line)
+    }
+}
+
+/// An entry's words in `model`'s tree.
+fn words(model: &svet_editor::ui::Model, label: &str) -> String {
+    model
+        .tree
+        .entries
+        .iter()
+        .find(|e| e.label == label)
+        .map(|e| e.words.clone())
+        .expect("the tree has the entry")
+}
+
+/// Plan 0138 Phase 1: the panel model's click on `lamp` hands `flip<TAB>lamp` to the session;
+/// the reply is `ok` with the lamp's new words, the tree takes them, and `get<TAB>lamp` then
+/// reads `on`. A plain run starts with the lamp off.
+#[test]
+fn a_panel_flip_is_the_menus_enter() {
+    use svet_editor::link::Link;
+    let mut link = Seen::new();
+    let mut model = svet_editor::ui::Model::default();
     model.refresh(&mut link);
-    let lamp = |m: &Model| {
-        m.tree
-            .entries
-            .iter()
-            .find(|e| e.label == "lamp")
-            .map(|e| e.words.clone())
-            .expect("the tree has lamp")
-    };
-    assert_eq!(lamp(&model), "lamp off");
+    assert_eq!(words(&model, "lamp"), "lamp off");
     let reply = model.click("lamp", &mut link).expect("a lamp entry");
-    assert_eq!(link.lines, ["tree", "flip\tlamp"]);
+    assert_eq!(link.lines, ["tree", "scene", "flip\tlamp"]);
     assert_eq!(reply, ["ok\tlamp\tlamp on"]);
-    assert_eq!(lamp(&model), "lamp on");
+    assert_eq!(words(&model, "lamp"), "lamp on");
     assert_eq!(link.send("get\tlamp"), ["value\tlamp\tlamp on"]);
     assert!(model.click("no such entry", &mut link).is_none());
-    assert_eq!(link.lines.len(), 3, "a miss sends nothing");
+    assert_eq!(link.lines.len(), 4, "a miss sends nothing");
+}
+
+/// Plan 0138 Phase 2: a number field typed to `0.7` hands `set<TAB>dig radius<TAB>0.7`; the
+/// reply is `ok` with the new words and `get` reads `0.7 m`. A value outside the range answers
+/// `err` naming the range, which the panel shows, and the entry keeps its value.
+#[test]
+fn a_typed_number_is_the_entrys_set() {
+    use svet_editor::link::Link;
+    let mut link = Seen::new();
+    let mut model = svet_editor::ui::Model::default();
+    model.refresh(&mut link);
+    let reply = model
+        .type_number("dig radius", "0.7", &mut link)
+        .expect("a dig radius entry");
+    assert_eq!(
+        link.lines.last().map(String::as_str),
+        Some("set\tdig radius\t0.7")
+    );
+    assert_eq!(reply, ["ok\tdig radius\tdig radius 0.7 m"]);
+    assert_eq!(words(&model, "dig radius"), "dig radius 0.7 m");
+    assert_eq!(
+        link.send("get\tdig radius"),
+        ["value\tdig radius\tdig radius 0.7 m"]
+    );
+    let range = model
+        .tree
+        .entries
+        .iter()
+        .find(|e| e.label == "dig radius")
+        .map(|e| e.range.clone())
+        .expect("a range");
+    let out = model
+        .type_number("dig radius", "90", &mut link)
+        .expect("a dig radius entry");
+    assert_eq!(out, [format!("err\t3\tout of range: {range}")]);
+    assert_eq!(
+        model.last_err.as_deref(),
+        Some(format!("set\tdig radius\t90: field 3: out of range: {range}").as_str())
+    );
+    assert_eq!(
+        link.send("get\tdig radius"),
+        ["value\tdig radius\tdig radius 0.7 m"]
+    );
 }

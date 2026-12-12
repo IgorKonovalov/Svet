@@ -120,13 +120,25 @@ pub fn click(item: &Item<'_>) -> String {
     }
 }
 
+/// The line a number field typed to `text` sends: `set LABEL TEXT`.
+pub fn typed(e: &EntryRow, text: &str) -> String {
+    line("set", e, &[text.trim()])
+}
+
 /// Draws `panel`'s items into `ui` and pushes the line each click sends into `send`: `flip`
-/// for a switch or a cycle, `step +1` or `-1` per change of a number, `act` for an action.
-pub fn draw(ui: &mut egui::Ui, panel: &Panel<'_>, send: &mut Vec<String>) {
+/// for a switch or a cycle, `step +1` or `-1` for a number's `-` and `+`, `set` for a number
+/// typed into its field and `Enter`, `act` for an action. `edit` holds the field being typed
+/// in, its label and text.
+pub fn draw(
+    ui: &mut egui::Ui,
+    panel: &Panel<'_>,
+    edit: &mut Option<(String, String)>,
+    send: &mut Vec<String>,
+) {
     for item in &panel.items {
         let e = item.entry;
         ui.horizontal(|ui| {
-            ui.add_enabled_ui(item.enabled, |ui| draw_item(ui, item, send))
+            ui.add_enabled_ui(item.enabled, |ui| draw_item(ui, item, edit, send))
                 .response
                 .on_disabled_hover_text(e.needs.as_deref().unwrap_or_default());
             if !e.keys.is_empty() {
@@ -136,7 +148,12 @@ pub fn draw(ui: &mut egui::Ui, panel: &Panel<'_>, send: &mut Vec<String>) {
     }
 }
 
-fn draw_item(ui: &mut egui::Ui, item: &Item<'_>, send: &mut Vec<String>) {
+fn draw_item(
+    ui: &mut egui::Ui,
+    item: &Item<'_>,
+    edit: &mut Option<(String, String)>,
+    send: &mut Vec<String>,
+) {
     let e = item.entry;
     match item.widget {
         Widget::Check { on } => {
@@ -155,21 +172,36 @@ fn draw_item(ui: &mut egui::Ui, item: &Item<'_>, send: &mut Vec<String>) {
                 send.push(click(item));
             }
         }
-        Widget::Number { value, range } => {
+        Widget::Number { value, .. } => {
+            ui.label(&e.label);
             if ui.small_button("-").clicked() {
                 send.push(line("step", e, &["-1"]));
             }
-            if let (Some(v), Some((lo, hi))) = (value, range) {
-                let mut x = v;
-                let r = ui.add(egui::Slider::new(&mut x, lo..=hi).show_value(false));
-                if r.changed() && x != v {
-                    send.push(line("step", e, &[if x > v { "+1" } else { "-1" }]));
+            let mut text = match edit.as_ref() {
+                Some((l, t)) if *l == e.label => t.clone(),
+                _ => value.map_or_else(String::new, |v| v.to_string()),
+            };
+            let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(56.0));
+            if r.has_focus() {
+                *edit = Some((e.label.clone(), text.clone()));
+            }
+            if r.lost_focus() {
+                if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    send.push(typed(e, &text));
                 }
+                *edit = None;
             }
             if ui.small_button("+").clicked() {
                 send.push(click(item));
             }
-            ui.label(&e.words);
+            if let Some(unit) = e
+                .words
+                .rsplit(' ')
+                .next()
+                .filter(|u| u.parse::<f64>().is_err())
+            {
+                ui.label(unit);
+            }
             if !e.range.is_empty() {
                 ui.weak(&e.range);
             }

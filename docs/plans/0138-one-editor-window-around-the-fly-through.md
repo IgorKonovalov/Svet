@@ -336,8 +336,8 @@ none; its View-menu arms are not flags and leave in Phase 6.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the walking skeleton | dev | done but `the_scene_rect_is_the_runs_target` (soak, not run in the lane); readings in [logs/0138.md](logs/0138.md) | committed with this row |
-| 2: the scene and the selection | dev | not started | |
+| 1: the walking skeleton | dev | done but `the_scene_rect_is_the_runs_target` (soak, not run in the lane); readings in [logs/0138.md](logs/0138.md) | a94e6391 |
+| 2: the scene and the selection | dev | done (exploration: arms in the View menu) | committed with this row |
 | 3: the bottom and the status bar | dev | not started | |
 | 4: the top, the input, no wheel | dev | not started | |
 | 5: the owner's window | human | not started | |
@@ -353,6 +353,13 @@ none; its View-menu arms are not flags and leave in Phase 6.
 - Phase 1: the plan names "the Debug page's `inspector` action"; the branch had none to remove.
 - Phase 1: `the_scene_rect_is_the_runs_target` is born `#[ignore = "soak"]` as the plan says,
   and the lane cannot run an ignored test; it waits for the orchestrator's run.
+
+- Phase 2: `scene` ends with `end`, as `tree` and `rows` do, where the Data shapes sketch
+  shows `ok`. No `select` verb: the selection is the editor's own state.
+- Phase 2: `set` reads a number's value without its unit (`0.7` of `0.7 m`), so a typed field
+  sends the bare number.
+- Phase 2: the editor's done-when tests are in `apps/editor/tests/panel.rs`, beside Phase 1's.
+  The number field replaces 0118's slider in both arms.
 
 ### Close triggers
 

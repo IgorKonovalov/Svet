@@ -137,16 +137,19 @@ pub(super) fn act(label: Option<&str>, host: &mut dyn Host) -> String {
     }
 }
 
-/// Whether `e` reads `want` now: its words, its words without its label, or its mode.
+/// Whether `e` reads `want` now: its words, its words without its label, its mode, or for a
+/// number its value without the unit.
 fn reads(e: &Entry, want: &str, host: &dyn Host) -> bool {
     let (m, v) = (host.modes(), host.view());
+    let number = e.number_words(m, &v);
     e.words(m, &v) == want
-        || e.number_words(m, &v) == want
+        || number == want
         || e.value(m, &v).as_deref() == Some(want)
+        || (e.is_number() && number.split_whitespace().next() == Some(want))
 }
 
 /// `set LABEL WORDS`: a switch or a cycle flipped, or a number stepped, until it reads
-/// `WORDS`; else back where it was and `err 3` with the cycle's states or the range.
+/// `WORDS` (a number's words without its unit, `0.7` of `0.7 m`, read too); else back where it was and `err 3` with the cycle's states or the range.
 pub(super) fn set(label: Option<&str>, want: Option<&str>, host: &mut dyn Host) -> String {
     let e = match ready(label, host) {
         Ok(e) => e,

@@ -14,13 +14,13 @@ pub const VERSION: u32 = 1;
 
 /// The verbs a session answers, in the order an unknown verb's error names them.
 pub const VERBS: &[&str] = &[
-    "hello", "tree", "get", "flip", "step", "set", "act", "watch", "unwatch", "rows",
+    "hello", "tree", "scene", "get", "flip", "step", "set", "act", "watch", "unwatch", "rows",
 ];
 
 /// The first words of the lines a session sends: the protocol's own vocabulary, which a
 /// client names (a page may share one: `notice`).
 pub const REPLIES: &[&str] = &[
-    "ok", "err", "entry", "value", "glance", "notice", "row", "end",
+    "ok", "err", "entry", "node", "value", "glance", "notice", "row", "end",
 ];
 
 /// The streams a client may watch.
@@ -103,6 +103,15 @@ impl Session {
             "tree" => {
                 let (m, v) = (host.modes(), host.view());
                 out.extend(entries().map(|e| entry_row(&e, m, &v)));
+                out.push("end".to_owned());
+            }
+            "scene" => {
+                let (m, v) = (host.modes(), host.view());
+                out.extend(
+                    super::scene::nodes(m, &v)
+                        .iter()
+                        .map(super::scene::node_row),
+                );
                 out.push("end".to_owned());
             }
             "get" => match entry_at(arg(1)) {

@@ -62,7 +62,7 @@ fn read(gpu: &Gpu, texture: &wgpu::Texture, size: [u32; 2]) -> Vec<u8> {
 }
 
 /// One headless editor frame at 640 x 360 whose fixed panels leave a 384 x 216 scene panel
-/// (a 256-point inspector, a 24-point bar and a 120-point status bar): the composed frame's
+/// (no hierarchy, a 256-point inspector, a 24-point bar and a 120-point status bar): the composed frame's
 /// scene rect equals the run's offscreen target read back in that frame, byte for byte, and a
 /// pixel of the inspector's margin is the panels' fill. About 40 s on lavapipe (a guess from
 /// `gpu_inspect`'s 41 s for the same level), over the soak line.
@@ -93,6 +93,7 @@ fn the_scene_rect_is_the_runs_target() {
     let layout = Layout {
         top: 24.0,
         bottom: 120.0,
+        left: 0.0,
         right: 256.0,
         resizable: false,
     };

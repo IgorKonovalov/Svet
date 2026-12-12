@@ -1,8 +1,10 @@
-//! The panels' model and their drawing. [`Model`] keeps the tree the run's `tree` answer gave
-//! and sends a click's line over a [`Link`], taking each reply back into the tree; its
-//! [`Model::draw`] is the inspector panel: a search box, the tree's groups and the open
-//! group's entries (or, while the search holds a word, every group's matches). Everything it
-//! names comes from the lines.
+//! The panels' model and their drawing. [`Model`] keeps the tree and the scene the run's
+//! `tree` and `scene` answers gave and sends a click's line over a [`Link`], taking each reply
+//! back into the tree. [`Model::draw_scene`] is the hierarchy: the scene's nodes, a click
+//! selects one. [`Model::draw`] is the inspector, by its arm ([`Arm`]): the selected node's
+//! groups as collapsible sections, or a search box, the tree's groups and the open group's
+//! entries (while the search holds a word, every group's matches). Everything it names comes
+//! from the lines.
 
 pub mod log;
 pub mod readings;
@@ -17,6 +19,29 @@ use crate::tree::Tree;
 /// shows in the panel.
 pub const TREE_EVERY_FRAMES: u64 = 30;
 
+/// What the inspector shows: an arm of the View menu (Plan 0138 Phase 2), the owner picks one
+/// at the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Arm {
+    /// The selected node's groups, each a collapsible section.
+    #[default]
+    Selection,
+    /// Every group, one open at a time, with a search across them.
+    Groups,
+}
+
+impl Arm {
+    pub const ALL: [Self; 2] = [Self::Selection, Self::Groups];
+
+    /// The arm's row in the View menu.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Selection => "inspector: the selection's sections",
+            Self::Groups => "inspector: every group, with a search",
+        }
+    }
+}
+
 /// The panels' state.
 #[derive(Debug, Default)]
 pub struct Model {
@@ -27,6 +52,11 @@ pub struct Model {
     pub group: Option<String>,
     /// The last `err` reply and the line that drew it, shown over the entries.
     pub last_err: Option<String>,
+    /// The hierarchy's selected node, by id.
+    pub selected: Option<String>,
+    pub arm: Arm,
+    /// The number field being typed in: its entry's label and its text.
+    pub edit: Option<(String, String)>,
 }
 
 impl Model {
@@ -43,9 +73,63 @@ impl Model {
         replies
     }
 
-    /// Asks `link` for the whole tree again.
+    /// Asks `link` for the whole tree and the scene again.
     pub fn refresh(&mut self, link: &mut dyn Link) {
         self.send("tree", link);
+        self.send("scene", link);
+    }
+
+    /// A number field of the entry labelled `label` typed to `text` and `Enter`:
+    /// [`settings::typed`]'s line sent over `link`; `None` when the tree has no such entry.
+    pub fn type_number(
+        &mut self,
+        label: &str,
+        text: &str,
+        link: &mut dyn Link,
+    ) -> Option<Vec<String>> {
+        let line = settings::typed(self.tree.entries.iter().find(|e| e.label == label)?, text);
+        Some(self.send(&line, link))
+    }
+
+    /// The groups the selected node names; none without a selection.
+    pub fn selected_groups(&self) -> Vec<&str> {
+        self.selected
+            .as_deref()
+            .and_then(|id| self.tree.nodes.iter().find(|n| n.id == id))
+            .map_or_else(Vec::new, |n| n.groups.iter().map(String::as_str).collect())
+    }
+
+    /// Draws the hierarchy into `ui`: each node indented under its parent; a click selects it.
+    pub fn draw_scene(&mut self, ui: &mut egui::Ui) {
+        let nodes = &self.tree.nodes;
+        let depth = |n: &crate::line::NodeRow| {
+            let mut n = n;
+            let mut d = 0;
+            while let Some(p) = n
+                .parent
+                .as_deref()
+                .and_then(|p| nodes.iter().find(|x| x.id == p))
+            {
+                d += 1;
+                n = p;
+            }
+            d
+        };
+        let mut picked = None;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for n in nodes {
+                ui.horizontal(|ui| {
+                    ui.add_space(14.0 * depth(n) as f32);
+                    let on = self.selected.as_deref() == Some(n.id.as_str());
+                    if ui.selectable_label(on, &n.label).clicked() {
+                        picked = Some(n.id.clone());
+                    }
+                });
+            }
+        });
+        if picked.is_some() {
+            self.selected = picked;
+        }
     }
 
     /// A plain click on the entry labelled `label` ([`settings::click`]'s line, sent over
@@ -62,8 +146,50 @@ impl Model {
         Some(self.send(&line, link))
     }
 
-    /// Draws the inspector panel into `ui`; gives the lines its clicks send.
+    /// Draws the inspector panel into `ui` by its arm; gives the lines its clicks send.
     pub fn draw(&mut self, ui: &mut egui::Ui) -> Vec<String> {
+        match self.arm {
+            Arm::Selection => self.draw_selection(ui),
+            Arm::Groups => self.draw_groups(ui),
+        }
+    }
+
+    /// The selected node's groups, each a collapsible section of its entries.
+    fn draw_selection(&mut self, ui: &mut egui::Ui) -> Vec<String> {
+        let mut send = Vec::new();
+        let groups: Vec<String> = self
+            .selected_groups()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let Some(node) = self
+            .selected
+            .as_deref()
+            .and_then(|id| self.tree.nodes.iter().find(|n| n.id == id))
+        else {
+            ui.weak("select a thing in the scene");
+            return send;
+        };
+        ui.heading(&node.label);
+        if let Some(e) = &self.last_err {
+            ui.colored_label(egui::Color32::YELLOW, e);
+        }
+        let panels = settings::panels(&self.tree.entries, "");
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for g in &groups {
+                let Some(p) = panels.iter().find(|p| p.group == g) else {
+                    continue;
+                };
+                egui::CollapsingHeader::new(g)
+                    .default_open(true)
+                    .show(ui, |ui| settings::draw(ui, p, &mut self.edit, &mut send));
+            }
+        });
+        send
+    }
+
+    /// Every group, the open one's entries, and the search across them.
+    fn draw_groups(&mut self, ui: &mut egui::Ui) -> Vec<String> {
         let mut send = Vec::new();
         ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("search"));
         if let Some(e) = &self.last_err {
@@ -95,7 +221,7 @@ impl Model {
                 } else if open.as_deref() != Some(p.group) {
                     continue;
                 }
-                settings::draw(ui, p, &mut send);
+                settings::draw(ui, p, &mut self.edit, &mut send);
             }
         });
         send

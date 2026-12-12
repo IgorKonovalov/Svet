@@ -10,7 +10,7 @@
 //! `Tab` gives it back.
 
 use crate::link::Link;
-use crate::ui::{Model, TREE_EVERY_FRAMES};
+use crate::ui::{Arm, Model, TREE_EVERY_FRAMES};
 use flythrough::app::Flythrough;
 use flythrough::inspect::Session;
 use svet_app::winit::event::{ElementState, MouseButton, WindowEvent};
@@ -26,6 +26,9 @@ pub struct Layout {
     pub top: f32,
     /// The status bar under everything.
     pub bottom: f32,
+    /// The hierarchy on the left, between the two bars: its start width when `resizable`; 0
+    /// leaves it out.
+    pub left: f32,
     /// The inspector on the right, between the two bars: its start width when `resizable`.
     pub right: f32,
     /// Whether the inspector's edge drags.
@@ -37,6 +40,7 @@ impl Default for Layout {
         Self {
             top: 24.0,
             bottom: 24.0,
+            left: 220.0,
             right: 360.0,
             resizable: true,
         }
@@ -47,7 +51,7 @@ impl Layout {
     /// The scene panel's size in pixels in a window of `size` at one pixel per point, before
     /// the first layout reads it.
     fn scene_guess(&self, size: [u32; 2]) -> [u32; 2] {
-        let w = (size[0] as f32 - self.right).max(1.0);
+        let w = (size[0] as f32 - self.left - self.right).max(1.0);
         let h = (size[1] as f32 - self.top - self.bottom).max(1.0);
         [w as u32, h as u32]
     }
@@ -294,8 +298,15 @@ impl Editor {
             .exact_size(l.top)
             .resizable(false)
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
+                egui::MenuBar::new().ui(ui, |ui| {
                     ui.strong("svet-editor");
+                    ui.menu_button("View", |ui| {
+                        for arm in Arm::ALL {
+                            ui.radio_value(&mut self.model.arm, arm, arm.words());
+                        }
+                    });
+                    ui.separator();
+                    ui.weak(self.model.arm.words());
                     ui.separator();
                     ui.label(hint);
                 });
@@ -304,6 +315,15 @@ impl Editor {
             .exact_size(l.bottom)
             .resizable(false)
             .show(ui, |ui| ui.monospace(&self.status));
+        if l.left > 0.0 {
+            let left = egui::Panel::left("scene");
+            let left = if l.resizable {
+                left.default_size(l.left).resizable(true)
+            } else {
+                left.exact_size(l.left).resizable(false)
+            };
+            left.show(ui, |ui| self.model.draw_scene(ui));
+        }
         let right = egui::Panel::right("inspector");
         let right = if l.resizable {
             right.default_size(l.right).resizable(true)

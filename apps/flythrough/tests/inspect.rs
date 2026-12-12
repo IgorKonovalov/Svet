@@ -595,3 +595,73 @@ fn the_pages_hold_every_stats_row_once() {
         }
     }
 }
+
+/// The `scene` and `tree` answers of a sink at the start state of a run with `flags`.
+fn scene_and_tree(flags: &[&str]) -> (Vec<String>, Vec<String>) {
+    let args =
+        flythrough::cli::parse_args_from(flags.iter().map(|f| (*f).to_owned())).expect("parses");
+    let (m, v) = start_state(&args);
+    let mut host = Sink::new(m, v);
+    let mut s = Session::default();
+    (
+        ask(&mut s, &mut host, "scene"),
+        ask(&mut s, &mut host, "tree"),
+    )
+}
+
+/// The runs the scene tests read: the cave, the ruins and the level.
+const SCENE_RUNS: [&[&str]; 3] = [&[], &["--source", "ruins"], &["--level"]];
+
+/// The groups a `scene` answer's nodes name, and each node's fields checked: six fields, an id
+/// once, a parent that came before it (or `-` for the first).
+fn node_groups(scene: &[String]) -> Vec<String> {
+    assert_eq!(scene.last().map(String::as_str), Some("end"));
+    let mut ids: Vec<&str> = Vec::new();
+    let mut groups = Vec::new();
+    for row in &scene[..scene.len() - 1] {
+        let f: Vec<&str> = row.split('\t').collect();
+        assert_eq!(f.len(), 6, "{row}");
+        assert_eq!(f[0], "node", "{row}");
+        assert!(!ids.contains(&f[1]), "{row}: an id once");
+        if ids.is_empty() {
+            assert_eq!(f[2], "-", "{row}: the root first");
+        } else {
+            assert!(ids.contains(&f[2]), "{row}: its parent before it");
+        }
+        ids.push(f[1]);
+        if f[5] != "-" {
+            groups.extend(f[5].split(',').map(str::to_owned));
+        }
+    }
+    groups
+}
+
+/// Plan 0138 Phase 2: every group a `scene` node names is a group of `tree`, on the cave, the
+/// ruins and the level. Prints each run's answer (`--no-capture`) for the readings log.
+#[test]
+fn scene_names_only_groups_the_tree_has() {
+    for flags in SCENE_RUNS {
+        let (scene, tree) = scene_and_tree(flags);
+        println!("scene of {flags:?}:\n{}", scene.join("\n"));
+        let tree_groups: Vec<&str> = tree.iter().filter_map(|r| r.split('\t').nth(1)).collect();
+        for g in node_groups(&scene) {
+            assert!(tree_groups.contains(&g.as_str()), "{flags:?}: {g}");
+        }
+    }
+}
+
+/// Plan 0138 Phase 2: no entry of `tree` is unreachable from the hierarchy: its group is named
+/// by some node of `scene`, on the cave, the ruins and the level.
+#[test]
+fn every_entry_is_under_some_node() {
+    for flags in SCENE_RUNS {
+        let (scene, tree) = scene_and_tree(flags);
+        let named = node_groups(&scene);
+        let rows = &tree[..tree.len() - 1];
+        assert!(!rows.is_empty());
+        for row in rows {
+            let group = row.split('\t').nth(1).expect("a group");
+            assert!(named.iter().any(|g| g == group), "{flags:?}: {row}");
+        }
+    }
+}

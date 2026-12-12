@@ -1,6 +1,6 @@
 //! The line protocol (ADR-0093, kept by ADR-0115): `--inspect [ADDR]` opens a loopback port
-//! whose clients speak tab-separated lines whose words are the key table's (`tree`, `get`,
-//! `flip`, `step`, `set`, `act`, `watch`, `rows`); the editor's panels speak the same lines in
+//! whose clients speak tab-separated lines whose words are the key table's (`tree`, `scene`,
+//! `get`, `flip`, `step`, `set`, `act`, `watch`, `rows`); the editor's panels speak the same lines in
 //! process ([`crate::app::Flythrough::inspect_line`]). A client line is the menu's own move on
 //! an entry, taken in the frame that drains it ([`Run::inspect_step`], at the frame's input
 //! step), so a `flip` is the menu's `Enter`.
@@ -9,6 +9,7 @@
 //! entry as the menu would; [`server`] holds the socket's threads; [`tree`] writes the rows
 //! over `hud::menu::entries`.
 
+pub mod scene;
 pub mod server;
 pub mod session;
 pub mod tree;
