@@ -122,8 +122,12 @@ panel's size in the middle. It takes the fly-through's flags. It names no entry 
 the inspector panel on the right draws what the run's `tree` gives it (a switch as a checkbox,
 a cycle as a button showing its words, a number as `-`, a slider within its range and `+`, an
 action as a button, an unavailable entry greyed with its reason on hover), with a search box
-on the menu palette's rule. Each click is a protocol line answered over the run in process;
-the status bar shows the last line and its reply. `Tab` or a click in the view gives the view
+on the menu palette's rule. The scene panel on the left lists the run's things (`scene`); a
+selected one opens its groups in the inspector. Each click is a protocol line answered over
+the run in process. The dock under the view has the files the run takes (a double click opens
+one), the console (every line a panel sent and its reply; a typed line, `Tab` completing the
+label from the tree), the notices and the readings pages; the status bar has the glance row,
+the last notice, the `N off profile` badge and the last line sent. `Tab` or a click in the view gives the view
 the input (mouse look, the run's keys); `Esc` or `Tab` gives it back to the panels.
 
 `--inspect [ADDR]` opens the same protocol on a loopback port, on `flythrough` and on
@@ -142,6 +146,9 @@ reply's first field is its verb, and an error names the 1-based field it is at
 |------|--------|
 | `hello\t1` | `ok\tsvet-inspect\t1\tflythrough\tVERSION\tPAGES` (the pages `rows` answers, comma-separated), or `err\t2` naming the version the run speaks |
 | `tree` | `entry\tGROUP\tLABEL\tKIND\tWORDS\tKEYS\tRANGE\tNEEDS` per menu entry (`KIND` is `flip`, `number` or `action`; `-` for an empty field), then `end` |
+| `scene` | `node\tID\tPARENT\tKIND\tLABEL\tGROUPS` per thing of the run (the groups of `tree` it opens, comma-separated; `-` for none), then `end` |
+| `files[\tDIR]` | `file\tKIND\tPATH` per file under `DIR` (the assets folder without one) the run takes, `KIND` `scene` (`--vox`), `model` (`--model`) or `materials` (`--materials`), then `file\tpath\tNAME` per camera path (`--path`), then `end` |
+| `open\tPATH` | the run restarted with the file or camera path under its kind's flag: `ok\topen\tKIND\tPATH`; `err\t2` for a file the run takes no flag for |
 | `get\tLABEL` | `value\tLABEL\tWORDS` |
 | `flip\tLABEL` | the menu's `Enter` on a switch or a cycle: `ok\tLABEL\tWORDS` with the new words |
 | `step\tLABEL\t+1` / `-1` | an arrow on a number: `ok\tLABEL\tWORDS\tRANGE`, then `held` when the step met the range's end |

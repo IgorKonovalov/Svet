@@ -6,12 +6,13 @@
 //! entries (while the search holds a word, every group's matches). Everything it names comes
 //! from the lines.
 
+pub mod bottom;
 pub mod log;
 pub mod readings;
 pub mod search;
 pub mod settings;
 
-use crate::line::{Line, parse};
+use crate::line::{Line, hello_pages, parse};
 use crate::link::Link;
 use crate::tree::Tree;
 
@@ -57,26 +58,91 @@ pub struct Model {
     pub arm: Arm,
     /// The number field being typed in: its entry's label and its text.
     pub edit: Option<(String, String)>,
+    /// Every line a panel or the console sent and each reply, in order; a sent line is `> `
+    /// and the line.
+    pub console: Vec<String>,
+    /// The pages `hello` named, each asked with `rows` at every refresh.
+    pub pages: Vec<String>,
+    pub readings: readings::Readings,
+    pub log: log::Log,
+    /// The bottom panels' state: the open tab, the console's input, the glance's place.
+    pub bottom: bottom::Bottom,
 }
 
 impl Model {
-    /// Sends `line` over `link` and takes each reply into the tree; gives the replies.
+    /// Sends `line` over `link` as a panel's or the console's action: the line and each reply
+    /// join the console, and the replies are taken ([`Self::ask`]); gives the replies.
     pub fn send(&mut self, line: &str, link: &mut dyn Link) -> Vec<String> {
+        let replies = self.ask(line, link);
+        self.console.push(format!("> {line}"));
+        self.console.extend(replies.iter().cloned());
+        replies
+    }
+
+    /// Sends `line` over `link` without the console (the panels' own refresh): each reply into
+    /// the tree, the scene, the files and the readings, an `err` kept for the panel; gives the
+    /// replies.
+    pub fn ask(&mut self, line: &str, link: &mut dyn Link) -> Vec<String> {
         let replies = link.send(line);
         for r in &replies {
             let l = parse(r);
-            if let Line::Err { field, why } = &l {
-                self.last_err = Some(format!("{line}: field {field}: {why}"));
+            match &l {
+                Line::Err { field, why } => {
+                    self.last_err = Some(format!("{line}: field {field}: {why}"));
+                }
+                Line::Ok(f) if line.starts_with("hello") => self.pages = hello_pages(f),
+                _ => {}
             }
             self.tree.take(&l);
+            self.readings.take(&l);
         }
         replies
     }
 
-    /// Asks `link` for the whole tree and the scene again.
+    /// Asks `link` for the tree, the scene and each page again; the first time also `hello`
+    /// (for the pages) and `files`.
     pub fn refresh(&mut self, link: &mut dyn Link) {
-        self.send("tree", link);
-        self.send("scene", link);
+        if self.pages.is_empty() {
+            let hello = format!("hello\t{}", flythrough::inspect::session::VERSION);
+            self.ask(&hello, link);
+            self.ask("files", link);
+        }
+        self.ask("tree", link);
+        self.ask("scene", link);
+        for p in self.pages.clone() {
+            self.ask(&format!("rows\t{p}"), link);
+        }
+    }
+
+    /// The labels of the tree that complete `input`'s last field (after its last tab), in the
+    /// tree's order.
+    pub fn complete(&self, input: &str) -> Vec<String> {
+        let last = input.rsplit('\t').next().unwrap_or_default();
+        let mut out: Vec<String> = Vec::new();
+        for e in &self.tree.entries {
+            if e.label.starts_with(last) && !out.contains(&e.label) {
+                out.push(e.label.clone());
+            }
+        }
+        out
+    }
+
+    /// `input` with its last field replaced by `label`: a completion taken.
+    pub fn completed(input: &str, label: &str) -> String {
+        match input.rfind('\t') {
+            Some(i) => format!("{}\t{label}", &input[..i]),
+            None => label.to_owned(),
+        }
+    }
+
+    /// The badge's count: the fields edited off the profile, read as the `+N` that ends a row of
+    /// the first page; `None` without one.
+    pub fn off_profile(&self) -> Option<u32> {
+        let first = self.pages.first()?;
+        self.readings
+            .page(first)
+            .iter()
+            .find_map(|r| r.text.rsplit(' ').next()?.strip_prefix('+')?.parse().ok())
     }
 
     /// A number field of the entry labelled `label` typed to `text` and `Enter`:

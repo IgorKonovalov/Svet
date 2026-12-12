@@ -15,12 +15,13 @@ pub const VERSION: u32 = 1;
 /// The verbs a session answers, in the order an unknown verb's error names them.
 pub const VERBS: &[&str] = &[
     "hello", "tree", "scene", "get", "flip", "step", "set", "act", "watch", "unwatch", "rows",
+    "files", "open",
 ];
 
 /// The first words of the lines a session sends: the protocol's own vocabulary, which a
 /// client names (a page may share one: `notice`).
 pub const REPLIES: &[&str] = &[
-    "ok", "err", "entry", "node", "value", "glance", "notice", "row", "end",
+    "ok", "err", "entry", "node", "file", "value", "glance", "notice", "row", "end",
 ];
 
 /// The streams a client may watch.
@@ -44,6 +45,9 @@ pub trait Host {
     /// Writes `page`'s rows as the window draws them into `text`, one per line, and their
     /// colours into `colors`, both cleared first.
     fn page(&mut self, page: Page, text: &mut String, colors: &mut Vec<HudColor>);
+    /// Restarts the run with `kind`'s flag set to `value` (`open`): `Err` with the reason when
+    /// the run's flags refuse it.
+    fn open(&mut self, kind: super::files::Kind, value: &str) -> Result<(), String>;
 }
 
 /// The frame's figures a `glance` line carries, in ms: the frame's wall time, the render
@@ -128,6 +132,14 @@ impl Session {
             "act" => out.push(act(arg(1), host)),
             "watch" | "unwatch" => out.push(self.watch(fields[0] == "watch", arg(1))),
             "rows" => self.rows(arg(1), host, out),
+            "files" => super::files::files(arg(1), out),
+            "open" => out.push(match super::files::target(arg(1)) {
+                Ok((kind, value)) => match host.open(kind, &value) {
+                    Ok(()) => format!("ok\topen\t{}\t{}", kind.name(), field(&value)),
+                    Err(why) => err(2, why),
+                },
+                Err(line) => line,
+            }),
             "" => out.push(err(1, format!("empty line; verbs: {}", VERBS.join(", ")))),
             verb => out.push(err(
                 1,
@@ -260,6 +272,8 @@ pub struct Sink {
     pub now_ms: f64,
     /// The stats the pages are written from: [`HudStats::fixed`] to start.
     pub stats: HudStats,
+    /// Each `open` taken, its kind's name and value, in place of the run's restart.
+    pub opens: Vec<(&'static str, String)>,
 }
 
 impl Sink {
@@ -271,6 +285,7 @@ impl Sink {
             notice: None,
             now_ms: 0.0,
             stats: HudStats::fixed(),
+            opens: Vec::new(),
         }
     }
 }
@@ -309,5 +324,10 @@ impl Host for Sink {
 
     fn page(&mut self, page: Page, text: &mut String, colors: &mut Vec<HudColor>) {
         pages::write(page, &self.stats, None, text, colors);
+    }
+
+    fn open(&mut self, kind: super::files::Kind, value: &str) -> Result<(), String> {
+        self.opens.push((kind.name(), value.to_owned()));
+        Ok(())
     }
 }

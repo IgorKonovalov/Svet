@@ -246,6 +246,7 @@ impl Flythrough {
             quit_asked: None,
             loading: None,
             switch: false,
+            opened: None,
             retree: false,
             flight: None,
         });
@@ -264,6 +265,17 @@ impl Flythrough {
             Some(run) => session.handle(line, run, out),
             None => out.push("err\t1\tno run yet".to_owned()),
         }
+    }
+
+    /// The notice row the run's window shows now, if any.
+    pub fn notice(&self) -> Option<&str> {
+        crate::inspect::Host::notice(self.run.as_ref()?)
+    }
+
+    /// The run's last frame's figures, as a `glance` line carries them (`dt` that frame's wall
+    /// time in seconds); `None` before the run or on its first frame.
+    pub fn glance(&self, dt: f32) -> Option<crate::inspect::Glance> {
+        self.run.as_ref()?.glance(dt)
     }
 
     /// The streamed run, its world's build joined first when it is still on its thread.

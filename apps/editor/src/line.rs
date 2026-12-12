@@ -86,6 +86,11 @@ pub enum Line {
     },
     Entry(EntryRow),
     Node(NodeRow),
+    /// `file KIND PATH`: a file the run takes, or a camera path by name.
+    File {
+        kind: String,
+        path: String,
+    },
     /// `value LABEL WORDS`.
     Value {
         label: String,
@@ -152,6 +157,10 @@ pub fn parse(line: &str) -> Line {
                 .map(str::to_owned)
                 .collect(),
         }),
+        "file" if f.len() == 3 => Line::File {
+            kind: f[1].to_owned(),
+            path: f[2].to_owned(),
+        },
         "value" if f.len() == 3 => Line::Value {
             label: f[1].to_owned(),
             words: f[2].to_owned(),

@@ -170,6 +170,7 @@ pub(crate) fn bare_run(writer: WorldWriter) -> Run {
         quit_asked: None,
         loading: None,
         switch: false,
+        opened: None,
         retree: false,
         flight: None,
     }

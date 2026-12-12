@@ -337,8 +337,8 @@ none; its View-menu arms are not flags and leave in Phase 6.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the walking skeleton | dev | done but `the_scene_rect_is_the_runs_target` (soak, not run in the lane); readings in [logs/0138.md](logs/0138.md) | a94e6391 |
-| 2: the scene and the selection | dev | done (exploration: arms in the View menu) | committed with this row |
-| 3: the bottom and the status bar | dev | not started | |
+| 2: the scene and the selection | dev | done (exploration: arms in the View menu) | 4dd30be0 |
+| 3: the bottom and the status bar | dev | done (exploration: the glance arm in the View menu); `files_lists_by_kind` on the recommended reading of "one path", owner question in Notes | committed with this row |
 | 4: the top, the input, no wheel | dev | not started | |
 | 5: the owner's window | human | not started | |
 | 6: picks, removals, notes, readings | dev | not started | |
@@ -360,6 +360,23 @@ none; its View-menu arms are not flags and leave in Phase 6.
   sends the bare number.
 - Phase 2: the editor's done-when tests are in `apps/editor/tests/panel.rs`, beside Phase 1's.
   The number field replaces 0118's slider in both arms.
+
+- Phase 3, owner question: the done-when's fixture is "one `.vox`, one `.rig` and one path",
+  but camera paths are compiled in (`path.rs` `PATHS`) and have no file. Built on (a), the
+  recommended: `files DIR` lists the directory's files by kind, then every camera path by name
+  (`file path NAME`), and the test's fixture is a `.vox` and a `.rig` (plus a file the run
+  takes no flag for, left out), answering those two rows then the six path rows. (b) a path
+  file format (a plan of its own). (c) `files` lists no paths; the toolbar or the Run menu
+  picks them (Phase 4).
+- Phase 3: `open` restarts the run through the source switch (`run/switch.rs`, `run/mod.rs`,
+  outside the list): the parsed arguments with the kind's flag replaced. `open` of a `.rig`
+  (`--model`) through a switch is untested.
+- Phase 3: `files` lists `materials.txt` as `materials` beside scenes and models; the plan's
+  "prefabs" and "the settings file" have no flag a run takes them by, so they are not listed.
+- Phase 3: the ten-action transcript was replayed by a Python socket client
+  (`live/p3_replay.py`, one line and its reply at a time) for `nc`, which this box lacks.
+- Phase 3: the console's single-line field gives `Tab` to egui's focus; the console takes it
+  (a field break after the verb, a label completed or narrowed to the labels' shared start).
 
 ### Close triggers
 

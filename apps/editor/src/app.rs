@@ -10,6 +10,7 @@
 //! `Tab` gives it back.
 
 use crate::link::Link;
+use crate::ui::bottom::GlanceAt;
 use crate::ui::{Arm, Model, TREE_EVERY_FRAMES};
 use flythrough::app::Flythrough;
 use flythrough::inspect::Session;
@@ -26,6 +27,9 @@ pub struct Layout {
     pub top: f32,
     /// The status bar under everything.
     pub bottom: f32,
+    /// The dock (project, console, log, readings) under the scene, over the status bar: its
+    /// start height when `resizable`; 0 leaves it out.
+    pub dock: f32,
     /// The hierarchy on the left, between the two bars: its start width when `resizable`; 0
     /// leaves it out.
     pub left: f32,
@@ -40,6 +44,7 @@ impl Default for Layout {
         Self {
             top: 24.0,
             bottom: 24.0,
+            dock: 200.0,
             left: 220.0,
             right: 360.0,
             resizable: true,
@@ -52,7 +57,7 @@ impl Layout {
     /// the first layout reads it.
     fn scene_guess(&self, size: [u32; 2]) -> [u32; 2] {
         let w = (size[0] as f32 - self.left - self.right).max(1.0);
-        let h = (size[1] as f32 - self.top - self.bottom).max(1.0);
+        let h = (size[1] as f32 - self.top - self.bottom - self.dock).max(1.0);
         [w as u32, h as u32]
     }
 }
@@ -95,7 +100,27 @@ pub struct Editor {
     release: bool,
     /// The last line a panel sent and its first reply, on the status bar.
     status: String,
+    /// The run's last frame's glance row, as the status bar or the view shows it.
+    glance: Option<String>,
     frames: u64,
+}
+
+/// The glance row's words: the frame, the main thread, the bake thread and the GPU in
+/// milliseconds, and the frames per second.
+fn glance_words(g: &flythrough::inspect::Glance) -> String {
+    let opt = |v: Option<f32>| v.map_or_else(|| "-".to_owned(), |v| format!("{v:.1}"));
+    let fps = if g.frame_ms > 0.0 {
+        1000.0 / g.frame_ms
+    } else {
+        0.0
+    };
+    format!(
+        "{:.1} ms  main {:.1}  bake {}  gpu {}  {fps:.0} fps",
+        g.frame_ms,
+        g.main_ms,
+        opt(g.bake_ms),
+        opt(g.gpu_ms)
+    )
 }
 
 /// The panels' link to the run: a line answered over it between frames.
@@ -182,6 +207,7 @@ impl Editor {
             view: false,
             release: false,
             status: String::new(),
+            glance: None,
             frames: 0,
         }
     }
@@ -304,9 +330,15 @@ impl Editor {
                         for arm in Arm::ALL {
                             ui.radio_value(&mut self.model.arm, arm, arm.words());
                         }
+                        ui.separator();
+                        for at in GlanceAt::ALL {
+                            ui.radio_value(&mut self.model.bottom.glance_at, at, at.words());
+                        }
                     });
                     ui.separator();
                     ui.weak(self.model.arm.words());
+                    ui.separator();
+                    ui.weak(self.model.bottom.glance_at.words());
                     ui.separator();
                     ui.label(hint);
                 });
@@ -314,7 +346,20 @@ impl Editor {
         egui::Panel::bottom("status")
             .exact_size(l.bottom)
             .resizable(false)
-            .show(ui, |ui| ui.monospace(&self.status));
+            .show(ui, |ui| {
+                self.model
+                    .draw_status(ui, self.glance.as_deref(), &self.status)
+            });
+        let mut send = Vec::new();
+        if l.dock > 0.0 {
+            let dock = egui::Panel::bottom("dock");
+            let dock = if l.resizable {
+                dock.default_size(l.dock).resizable(true)
+            } else {
+                dock.exact_size(l.dock).resizable(false)
+            };
+            dock.show(ui, |ui| send = self.model.draw_dock(ui));
+        }
         if l.left > 0.0 {
             let left = egui::Panel::left("scene");
             let left = if l.resizable {
@@ -330,8 +375,7 @@ impl Editor {
         } else {
             right.exact_size(l.right).resizable(false)
         };
-        let mut send = Vec::new();
-        right.show(ui, |ui| send = self.model.draw(ui));
+        right.show(ui, |ui| send.extend(self.model.draw(ui)));
         let mut px = [0; 4];
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
@@ -345,6 +389,12 @@ impl Editor {
                     );
                     let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                     ui.painter().image(id, r, uv, egui::Color32::WHITE);
+                }
+                if let (Some(g), GlanceAt::View) = (&self.glance, self.model.bottom.glance_at) {
+                    let at = ui.max_rect().left_top() + egui::vec2(6.0, 4.0);
+                    let font = egui::FontId::monospace(13.0);
+                    ui.painter()
+                        .text(at, egui::Align2::LEFT_TOP, g, font, egui::Color32::WHITE);
                 }
             });
         self.scene_px = px;
@@ -504,6 +554,18 @@ impl App for Editor {
         let ctx = self.ctx.clone();
         let scene = self.scene.as_ref().map(|s| s.id);
         let mut send = Vec::new();
+        self.glance = self.fly.glance(dt).as_ref().map(glance_words);
+        if let Some(n) = self.fly.notice()
+            && self
+                .model
+                .log
+                .lines
+                .last()
+                .is_none_or(|(_, last)| last != n)
+        {
+            let at = ctx.input(|i| i.time);
+            self.model.log.push(at, n);
+        }
         let full = ctx.run_ui(raw, |ui| send = self.panels(ui, scene, gpu.size));
         self.send(&send);
         let [_, _, w, h] = self.scene_px;

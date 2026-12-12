@@ -9,6 +9,7 @@
 //! entry as the menu would; [`server`] holds the socket's threads; [`tree`] writes the rows
 //! over `hud::menu::entries`.
 
+pub mod files;
 pub mod scene;
 pub mod server;
 pub mod session;
@@ -106,8 +107,18 @@ impl Run {
         };
         profiling::scope!("inspector serve");
         server.serve(self);
-        // The first frame's delta spans startup, not a frame: no figures to send.
-        let glance = (self.frame > 0).then(|| Glance {
+        let glance = self.glance(dt);
+        let notice = self.notice.as_ref().map(|(t, at)| (t.as_str(), *at));
+        server.frame(glance.as_ref(), notice);
+        self.inspect = Some(server);
+    }
+}
+
+impl Run {
+    /// The last frame's figures for a `glance` line, `dt` its wall time in seconds; `None` on
+    /// the first frame, whose delta spans the start-up.
+    pub(crate) fn glance(&self, dt: f32) -> Option<Glance> {
+        (self.frame > 0).then(|| Glance {
             frame_ms: dt * 1e3,
             main_ms: self.hud.cpu_ms,
             bake_ms: self
@@ -115,10 +126,7 @@ impl Run {
                 .bake_thread()
                 .then_some(self.queue.line_step_p50 as f32),
             gpu_ms: self.hud.march_ms,
-        });
-        let notice = self.notice.as_ref().map(|(t, at)| (t.as_str(), *at));
-        server.frame(glance.as_ref(), notice);
-        self.inspect = Some(server);
+        })
     }
 }
 
@@ -164,6 +172,16 @@ impl Host for Run {
         let h = &self.hud;
         let profiler = (h.frozen.is_some() || h.profiler_page).then_some(&h.page);
         crate::hud::pages::write(page, &h.stats, profiler, text, colors);
+    }
+
+    /// The run restarted on `kind`'s flag set to `value`, through the source switch: the
+    /// run's own flags with that one replaced, parsed as at the start.
+    fn open(&mut self, kind: files::Kind, value: &str) -> Result<(), String> {
+        let argv = files::argv_with(&self.args.argv, kind, value);
+        let args = crate::cli::parse_args_from(argv)?;
+        self.opened = Some(args);
+        self.switch = true;
+        Ok(())
     }
 }
 

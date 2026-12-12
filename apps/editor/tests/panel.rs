@@ -188,13 +188,14 @@ fn a_panel_flip_is_the_menus_enter() {
     let mut model = svet_editor::ui::Model::default();
     model.refresh(&mut link);
     assert_eq!(words(&model, "lamp"), "lamp off");
+    let asked = link.lines.len();
     let reply = model.click("lamp", &mut link).expect("a lamp entry");
-    assert_eq!(link.lines, ["tree", "scene", "flip\tlamp"]);
+    assert_eq!(&link.lines[asked..], ["flip\tlamp"]);
     assert_eq!(reply, ["ok\tlamp\tlamp on"]);
     assert_eq!(words(&model, "lamp"), "lamp on");
     assert_eq!(link.send("get\tlamp"), ["value\tlamp\tlamp on"]);
     assert!(model.click("no such entry", &mut link).is_none());
-    assert_eq!(link.lines.len(), 4, "a miss sends nothing");
+    assert_eq!(link.lines.len(), asked + 2, "a miss sends nothing");
 }
 
 /// Plan 0138 Phase 2: a number field typed to `0.7` hands `set<TAB>dig radius<TAB>0.7`; the
@@ -237,5 +238,59 @@ fn a_typed_number_is_the_entrys_set() {
     assert_eq!(
         link.send("get\tdig radius"),
         ["value\tdig radius\tdig radius 0.7 m"]
+    );
+}
+
+/// Plan 0138 Phase 3: a click's line and its reply are the console's last two rows, and the
+/// panels' own refresh (`tree`, `scene`, the pages) leaves the console alone.
+#[test]
+fn the_console_shows_what_the_panel_sent() {
+    let mut link = Seen::new();
+    let mut model = svet_editor::ui::Model::default();
+    model.refresh(&mut link);
+    assert!(model.console.is_empty(), "{:?}", model.console);
+    assert!(!model.pages.is_empty(), "hello named the pages");
+    model.click("lamp", &mut link).expect("a lamp entry");
+    model.refresh(&mut link);
+    assert_eq!(model.console, ["> flip\tlamp", "ok\tlamp\tlamp on"]);
+}
+
+/// Plan 0138 Phase 3: `flip<TAB>lamp` typed in the console and the panel's click on `lamp` hand
+/// the session the same line, and two runs from one start read the same `get` after them.
+#[test]
+fn a_typed_line_is_a_panel_click() {
+    use svet_editor::link::Link;
+    let (mut typed, mut clicked) = (Seen::new(), Seen::new());
+    let (mut a, mut b) = (
+        svet_editor::ui::Model::default(),
+        svet_editor::ui::Model::default(),
+    );
+    a.refresh(&mut typed);
+    b.refresh(&mut clicked);
+    let line = format!("{}lamp", a.tab("flip"));
+    assert_eq!(line, "flip\tlamp", "a tab after the verb breaks the field");
+    let ra = a.send(&line, &mut typed);
+    let rb = b.click("lamp", &mut clicked).expect("a lamp entry");
+    assert_eq!(ra, rb);
+    assert_eq!(typed.lines.last(), clicked.lines.last());
+    assert_eq!(typed.send("get\tlamp"), clicked.send("get\tlamp"));
+    assert_eq!(typed.send("get\tlamp"), ["value\tlamp\tlamp on"]);
+}
+
+/// Plan 0138 Phase 3: the console completes a line's last field from the tree's labels: `la`
+/// offers `lamp` and `lamp bounce` and nothing the tree lacks; the verb is not completed.
+#[test]
+fn completion_is_the_trees_labels() {
+    let mut model = svet_editor::ui::Model::default();
+    model.tree.entries = fixture();
+    assert_eq!(model.complete("flip\tla"), ["lamp", "lamp bounce"]);
+    assert_eq!(model.complete("flip\tlook"), ["look"]);
+    assert!(model.complete("flip\tzz").is_empty());
+    assert_eq!(model.tab("flip\tlo"), "flip\tlook");
+    assert_eq!(model.tab("flip\tla"), "flip\tlamp");
+    assert_eq!(model.tab("flip\tlook"), "flip\tlook\t");
+    assert_eq!(
+        svet_editor::ui::Model::completed("flip\tla", "lamp bounce"),
+        "flip\tlamp bounce"
     );
 }

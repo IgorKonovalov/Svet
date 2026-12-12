@@ -93,6 +93,7 @@ fn the_scene_rect_is_the_runs_target() {
     let layout = Layout {
         top: 24.0,
         bottom: 120.0,
+        dock: 0.0,
         left: 0.0,
         right: 256.0,
         resizable: false,

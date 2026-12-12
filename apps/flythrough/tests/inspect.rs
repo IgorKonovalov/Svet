@@ -665,3 +665,70 @@ fn every_entry_is_under_some_node() {
         }
     }
 }
+
+/// A fixture directory for `files`: one `.vox` scene, one `.rig` model, and a file the run
+/// takes no flag for; made fresh under the test's temporary root.
+fn files_fixture() -> std::path::PathBuf {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("inspect-files");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("models")).expect("fixture dir");
+    for (name, bytes) in [
+        ("hall.vox", &b"VOX "[..]),
+        ("models/crawler.rig", b"rig"),
+        ("notes.txt", b"none"),
+    ] {
+        std::fs::write(dir.join(name), bytes).expect("fixture file");
+    }
+    dir
+}
+
+/// Plan 0138 Phase 3: `files DIR` answers one `file` row per file the run takes, its kind
+/// first, then each camera path by name (paths are compiled in, not files), then `end`; a
+/// file with no flag is left out, and a directory that is none answers `err 2`.
+#[test]
+fn files_lists_by_kind() {
+    let dir = files_fixture();
+    let (mut s, mut host) = (Session::default(), sink());
+    let out = ask(&mut s, &mut host, &format!("files\t{}", dir.display()));
+    let mut want = vec![
+        format!("file\tmodel\t{}", dir.join("models/crawler.rig").display()),
+        format!("file\tscene\t{}", dir.join("hall.vox").display()),
+    ];
+    want.extend(
+        flythrough::path::PATHS
+            .iter()
+            .map(|p| format!("file\tpath\t{}", p.name)),
+    );
+    want.push("end".to_owned());
+    assert_eq!(out, want);
+    let none = ask(
+        &mut s,
+        &mut host,
+        &format!("files\t{}", dir.join("nope").display()),
+    );
+    assert_eq!(none.len(), 1);
+    assert!(none[0].starts_with("err\t2\t"), "{none:?}");
+}
+
+/// Plan 0138 Phase 3: `open` takes a camera path by name or a file by its kind and hands the
+/// host the kind and the value; a file the run takes no flag for answers `err 2` and opens
+/// nothing.
+#[test]
+fn open_hands_the_host_the_kind() {
+    let dir = files_fixture();
+    let (mut s, mut host) = (Session::default(), sink());
+    let vox = dir.join("hall.vox").display().to_string();
+    assert_eq!(
+        ask(&mut s, &mut host, &format!("open\t{vox}")),
+        [format!("ok\topen\tscene\t{vox}")]
+    );
+    let path = flythrough::path::PATHS[0].name;
+    assert_eq!(
+        ask(&mut s, &mut host, &format!("open\t{path}")),
+        [format!("ok\topen\tpath\t{path}")]
+    );
+    let txt = dir.join("notes.txt").display().to_string();
+    let out = ask(&mut s, &mut host, &format!("open\t{txt}"));
+    assert!(out[0].starts_with("err\t2\t"), "{out:?}");
+    assert_eq!(host.opens, [("scene", vox), ("path", path.to_owned())]);
+}

@@ -183,6 +183,9 @@ pub(crate) struct Run {
     /// The menu's `source` entry or `--switch-at` asked for the next world source: the app rebuilds the run
     /// after this frame (`run::switch`).
     pub(crate) switch: bool,
+    /// The arguments an `open` asked the next run for (`crate::inspect::files`); taken by the
+    /// switch in place of the next source's.
+    pub(crate) opened: Option<Args>,
     /// The menu's `trees` entry asked for the outdoor hills' next `--trees`: the app rebuilds the run after
     /// this frame through the switch's path (`run::switch`).
     pub(crate) retree: bool,

@@ -1,6 +1,6 @@
 //! The tree the window draws: the `entry` rows of the last `tree` answer, kept in order, with
-//! a flip's or a `get`'s new words written into its entry, and the `node` rows of the last
-//! `scene` answer.
+//! a flip's or a `get`'s new words written into its entry, the `node` rows of the last
+//! `scene` answer and the `file` rows of the last `files` answer.
 
 use crate::line::{EntryRow, Line, NodeRow};
 
@@ -10,24 +10,31 @@ use crate::line::{EntryRow, Line, NodeRow};
 pub struct Tree {
     pub entries: Vec<EntryRow>,
     pub nodes: Vec<NodeRow>,
+    /// The last `files` answer: each file's kind and path.
+    pub files: Vec<(String, String)>,
     reading: Vec<EntryRow>,
     reading_nodes: Vec<NodeRow>,
+    reading_files: Vec<(String, String)>,
 }
 
 impl Tree {
-    /// Takes one line: an `entry` or a `node` row joins the answer being read, `end` makes it
-    /// the tree or the scene, and an `ok LABEL WORDS ...` (a flip's, a step's or a set's) or a
-    /// `value LABEL WORDS` sets that entry's words.
+    /// Takes one line: an `entry`, a `node` or a `file` row joins the answer being read,
+    /// `end` makes it the tree, the scene or the files, and an `ok LABEL WORDS ...` (a flip's,
+    /// a step's or a set's) or a `value LABEL WORDS` sets that entry's words.
     pub fn take(&mut self, line: &Line) {
         match line {
             Line::Entry(e) => self.reading.push(e.clone()),
             Line::Node(n) => self.reading_nodes.push(n.clone()),
+            Line::File { kind, path } => self.reading_files.push((kind.clone(), path.clone())),
             Line::End => {
                 if !self.reading.is_empty() {
                     self.entries = std::mem::take(&mut self.reading);
                 }
                 if !self.reading_nodes.is_empty() {
                     self.nodes = std::mem::take(&mut self.reading_nodes);
+                }
+                if !self.reading_files.is_empty() {
+                    self.files = std::mem::take(&mut self.reading_files);
                 }
             }
             Line::Value { label, words } => self.set_words(label, words),
