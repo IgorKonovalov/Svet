@@ -323,6 +323,20 @@ near far normal's band, the speckle. **What it takes:** the pose headless at hal
 lighting, a term split of the slope (the strip tool). **Pick up:** when the owner names it in a
 window again, or with Plan 0033's Phase 9.
 
+### Rings of dark dots on grass slopes (window 0133, 2026-12-12)
+
+Seen in both of the owner's stills of window 0133
+(`~/Work/svet-live-archive/owner-stills/plan-0133/owner-11-no-spider-shadow.png` and
+`owner-12-tree-shadow-on-spider.png`): arcs and rings of dark dots and short streaks on the lit
+grass slopes, following the terrain's contour steps and the edges of the trees' shadows. On main:
+the base's headless still at the lane's pose is byte-identical to Plan 0133's
+(`docs/plans/logs/0133.md`, "The spiders' sun shadow"), at `--time 15:00`, so not only under a
+low sun. Likely the same fault as "Dotted rows and moire on near slopes under a low sun" above
+(near field, level 0), not attributed: the column horizon read at a contour step's riser, the
+far normal's band, a cover source. **What it takes:** that entry's reading (the pose headless,
+a term split of the slope with the strip tool), at this pose too. **Pick up:** with that entry;
+the two close together.
+
 ### A mip by majority can drop a roof one or two voxels thick
 
 Raised 2026-11-22, untested: at LOD 1 the mip's majority rule may remove a 1 to 2 voxel roof (the
@@ -854,6 +868,21 @@ M. **Pick up before** the first consumer ships a save or a recorded log that mus
 engine upgrade.
 
 ## Entities
+
+### The spiders' movement is sporadic, not smooth (owner, window 0133, 2026-12-12)
+
+The owner, in Plan 0133's Phase 5 window (`--source outdoor --time 15:00 --entities 4
+--entities-walk on`, the RTX): "the spiders' movement is very sporadic, not smooth at all".
+Plan 0133 touched no entity code (its log, "The spiders' sun shadow": the diff over the
+fly-through's entities, `svet-entity`, the renderer's entities and `entity.wgsl` is empty), so
+it is on main. Unread, none attributed: the mover's tick against the frame (a fixed step drawn
+without `DisplayPose::between`, or the blend fed the wrong pair of ticks), the surface mover's
+dwell and turn on a slope's voxel steps, the clip's step against the body's speed, a frame
+time that jumps (the window ran at about 50 fps). Not compared in motion against an earlier
+build. **What it takes:** a headless reading of one spider's drawn position per frame on the
+hills (step sizes, repeats, reversals) beside its tick positions, then the cut it names.
+**Pick up:** before Plan 0140's window if cheap (a moving shadow's edge is judged there), else
+when the owner names it again.
 
 ### The spider's mover tick costs twice the guess
 

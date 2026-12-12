@@ -160,11 +160,18 @@ debug = "line-tables-only"
 inherits = "dev"
 debug = true
 
-[profile.dev.package."*"]
-# Dependencies optimized even in dev builds, so a debug fly-through is usable. Their debug info
-# is line tables only: backtraces keep file and line, a debugger loses their variables.
-opt-level = 2
+# A profile inherits its parent's package overrides, so without this the dependencies here would
+# lose their line tables with dev's below.
+[profile.debugging.package."*"]
 debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# Dependencies optimized even in dev builds, so a debug fly-through is usable. They carry no
+# debug info, which keeps every test binary smaller and quicker to link: a dependency's frame in
+# a backtrace loses its file and line, while panic locations and our own crates' frames keep
+# theirs. "*" matches dependencies only, never a workspace member.
+opt-level = 2
+debug = false
 
 # The world crate and the testbed generate caves in tests; unoptimized, the level-size cave
 # takes 52 s to generate in a test build instead of 1.7 s.
