@@ -394,8 +394,8 @@ Recommended option first. Not taken: each changes the plan's scope or a bar. Rea
 | 1: The reading | dev | done; readings in the log (RTX, RENOIR, lavapipe); deviations in the log's Phase 1 | 0cfe0c30 (tools, wip), committed with this row |
 | 1b: The read's form | dev | read; the pick rule's branch is a stop for the architect (no form under as built's 674 dots; `fp2` 921); readings and deviations in the log's Phase 1b | committed with this row |
 | 2: Full by default, stored light around the filter | dev | done; items 1 to 7 met (lavapipe exact tests, the soak set, `atrous` 0.15 of the base on the RTX, the settings table); 21 goldens re-blessed; deviations in the log's Phase 2 | 07b4d739 (wip), committed with this row |
-| 3: The bars and the rehearsal | dev | read; a miss, one stop for the architect (done-when 6): rest's far 0.53 of the base (bar 0.5) and its far against near 3.0 times, the pan's far against near 2.1 times, the walk's band margin within the base's spread; Floor's frame 0.88 to 1.00 of shipped on both adapters; the runner rehearsed with no loud line, the window not opened; readings and the merges in the log's Phase 3 | committed with this row |
-| 4: The owner's window | human | not started | |
+| 3: The bars and the rehearsal | dev | read; a miss, one stop for the architect (done-when 6): rest's far 0.53 of the base (bar 0.5) and its far against near 3.0 times, the pan's far against near 2.1 times, the walk's band margin within the base's spread; Floor's frame 0.88 to 1.00 of shipped on both adapters; the runner rehearsed with no loud line, the window not opened; readings and the merges in the log's Phase 3 | 7ba92bcb |
+| 4: The owner's window | human | held 2026-12-12; the owner's words in the log's Phase 4: no shimmer and no dots at High, full better than half; Floor keeps full lighting at ratio 2 (not kept: half at 1.5); the cave good; one fault named for this plan, black holes in the far land at full lighting at R1's pose | committed with this row |
 | 5: The half tier leaves | dev | not started | |
 
 ### Notes
