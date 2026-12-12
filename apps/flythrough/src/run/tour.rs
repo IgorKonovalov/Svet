@@ -95,6 +95,7 @@ impl Run {
             } else {
                 p.map_or("completed", |p| p.ended_word())
             },
+            settle: self.settle_end,
         };
         if let Some(rec) = &self.recorder {
             rec.fill(&mut r);

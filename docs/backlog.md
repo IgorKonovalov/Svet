@@ -544,6 +544,21 @@ hits. The rigs' floor sits near the line (Phase 1's plane and box with no level 
 smaller scene per claim (one level, a narrower window, a lower resolution) under 10 s. **When:** the next plan
 that touches `gpu_far_field`, or a chore if a soak run fails on one of them.
 
+### The far quad pool is too small for the ruins at High (fix-far-settle's diagnosis, 2026-12-12)
+
+`--source ruins --seed 1 --shot lake` at High with the far field on fills the pool and never
+finishes: at sync 5200 onward 5406 clip chunks (levels 2 and 3) stay pending, deferred on every
+sync, with the pool's ranges at 25 199 968 of 25 200 000 quads (23 008 444 live) against
+`CLIP_QUADS` 8 400 000 a level. The `Cells` clip chunks' meshes alone take 9 972 020 quads at level
+1, 7 492 324 at level 2 and 5 527 171 at level 3: level 1 needs about 9.5 to 10 million against
+8.4 (RTX 3080 Laptop, `SVET_FAR_DIAG` rig in the chore's `live/fardiag.diff`). The settle now
+stops waiting for it: `settled far: unsettled, 5816 deferred (pool full)` with 9 922 572, 7 809 698
+and 5 274 992 quads drawn per level, the pool's ranges at 25 199 774 of 25 200 000 (the chore's
+`--settle-far` run, 2026-12-12, load 42 to 52). **What it
+takes:** the owner's VRAM call (`docs/nfr.md` section 3): a larger pool at 8 bytes a quad (about
++40 MB for 10 million a level), a pool sized per profile or scene, or fewer quads past level 1
+(the hit pass entry's lever). **Pick up:** with the next far-field plan or the ruins' next.
+
 ### A LOD chunk is a full generation, mipped: the LOD shell from the coarse path (2026-12-02)
 
 From [the loading review](reviews/2026-12-02-loading-and-black-trunks.md), Finding 3. Each LOD
@@ -691,7 +706,10 @@ queue waiting on `poll` (Plan 0135's workers read CPU-bound, so its arm W was ne
 `--headless --settled-start --source ruins --shot lake` (seed 1, 1920x1080, release, RTX 3080
 Laptop) exits without drawing: `not settled after 50000 steps (50000 to residency, 0 of the
 queue)`, about 65 s, 17 077 full chunks and the LOD count still growing between two runs
-(27 638, then 36 942). The light queue was empty; residency is what never ends. Found by the
+(27 638, then 36 942). **2026-12-12:** the settle's cap now counts progress, not steps; at High
+with `--settle-far` it reached 17 077 full and 40 700 LOD chunks after 59 673 residency steps
+(172 s at load 42 to 52, RTX) and settled, so the step cap was the wall here; the stills' run
+to run variance is not read again. The light queue was empty; residency is what never ends. Found by the
 README's ruins stills, which use `--pre-roll-stepped` and fixed frames instead. Their renders
 vary run to run at a fixed frame count (largest pairs 0.04 to 0.11 against 0.001 to 0.005 for
 the hills' stills), so `ruins-canyon` is `unjudged` in `docs/images/shots.json`. **Pick up:**
@@ -894,14 +912,6 @@ the tests move to the library's walker. A chore. **Pick up** with the next teste
 ships the library.
 
 ## Tooling, tests and process
-
-### The settled start counts steps, not progress (Plan 0136's lane, 2026-12-11)
-
-At a 1-minute load of 27 to 100, `--settled-start` runs failed with "not settled after 50000
-steps" while full residency took 66 to 70 s; on a quiet machine the same binary settled in 19
-steps. The cap counts fast-spinning steps, so a loaded machine fails a bar batch that would
-settle. **The fix:** a cap on progress (pending work not falling for N steps) or on wall time,
-not on a step count. A tool chore. **Pick up:** before the next night of parallel lanes with bar batches.
 
 ### The README's images: what is left after the re-shoot of 2026-12-03
 

@@ -605,6 +605,7 @@ fn report() -> RunReport {
         load_stages: Vec::new(),
         queue: None,
         ended: "completed",
+        settle: None,
     }
 }
 

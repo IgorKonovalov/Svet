@@ -127,9 +127,9 @@ pub(super) fn still_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::switch(
             &["--settled-start"],
-            "with --headless: before frame 0 wait, ended by state and never by wall time, for \
-                 full residency and then a light queue with no job and nothing to refine; prints \
-                 `settled: ...` with the counts and steps, and exits non-zero past its step cap",
+            "with --headless: before frame 0 wait, ended by state, for full residency and then \
+                 a light queue with no job and nothing to refine; prints `settled: ...` with the \
+                 counts and steps, and exits non-zero when nothing has moved for 30 s",
             |p: &mut Parsing| p.args.still.settled = true,
         ),
         Flag::value(

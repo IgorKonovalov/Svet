@@ -78,6 +78,10 @@ pub(crate) struct Run {
     pub(crate) start: Instant,
     /// Set by every error path that ends the session; see [`Failure`].
     pub(crate) failure: Failure,
+    /// How `--settled-start` ended: `settled`, `far unsettled` (`--settle-far` stopped
+    /// waiting for a stalled far field) or `failed`; `None` without a settle. The run
+    /// report's `settle`.
+    pub(crate) settle_end: Option<&'static str>,
     /// The server's world, which the shared client, the mirror and the queries read.
     pub(crate) world: Arc<World>,
     /// The rows the ore's pulse scales each frame: the world's ore kinds (`cave::OreKinds::three`

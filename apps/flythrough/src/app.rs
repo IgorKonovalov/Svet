@@ -165,6 +165,7 @@ impl Flythrough {
         self.run = Some(Run {
             start: self.start,
             failure: self.failure.clone(),
+            settle_end: None,
             pulse_ids: crate::run::pulse_ids(&world),
             world,
             net: Some(net),
