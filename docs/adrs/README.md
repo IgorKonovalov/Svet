@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0117.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0118.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -134,6 +134,7 @@ the status.
 | [0114](0114-a-pixel-shades-from-prefiltered-surface-cells-at-its-footprint.md) | A pixel shades from prefiltered surface cells at its footprint; its sample decides only the hit | proposed (Plan 0137) |
 | [0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md) | The editor is one window: egui panels around the fly-through's run in one process, and the line protocol stays the agents' way in | proposed (Plan 0138) |
 | [0116](0116-the-far-field-fills-coarsest-level-first-and-in-view-first-and-draws-no-face-beside-an-absent-clip-chunk.md) | The far field fills coarsest level first and in view first, and draws no face beside an absent clip chunk | proposed (Plan 0139) |
+| [0117](0117-an-entity-shadows-a-world-face-by-an-entity-only-walk-toward-the-sun.md) | An entity shadows a world face by an entity-only walk toward the sun | proposed (Plan 0140) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

@@ -1,0 +1,262 @@
+# 0140: Entities cast sun shadows under the default key
+
+> **Status:** proposed (2026-12-12)
+> **Created:** 2026-12-12
+> **Milestone:** M6 (dynamic entities lit consistently) in [`docs/roadmap.md`](../roadmap.md)
+> **Related ADRs:** ADR-0117 (proposed with this plan); ADR-0050, 0079, 0082, 0084
+> **Runs:** after Plan 0133 closes (its Phase 6 leaves `shade.wgsl`'s key path); re-read once
+> if Plan 0136 merges first.
+> **Source:** the owner, window 0133, 2026-12-12; stills `owner-11-no-spider-shadow.png` and
+> `owner-12-tree-shadow-on-spider.png` under `~/Work/svet-live-archive/owner-stills/plan-0133/`.
+> **Readings** go in `docs/plans/logs/0140.md`.
+
+## TL;DR
+
+An entity casts no sun shadow on the ground under the defaults: the spiders stand in full sun
+with nothing under them. This plan draws that shadow under the default key setting. At a sunlit
+world face the light pass walks the entities alone toward the sun (no world march, no random
+number, no history) and the result multiplies the face's key light in the same frame. The
+first thing seen is Phase 1's reading: how many pixels would walk, and what the walk can cost.
+Then two forms of the edge go to one window, a hard silhouette and the sun disc's penumbra;
+the owner picks, the other leaves, and `KeyFar::Ray`, kept by Plan 0133 for this question
+alone, leaves with it.
+
+## Context & problem
+
+- **The fault** (`docs/plans/logs/0133.md`, "The spiders' sun shadow"). An entity shadows a
+  world face only through a ray the light pass casts with `ENTITY_SHADOWS`: the list lights'
+  shadow rays and the key ray. Under `key far column` (the default, ADR-0082) and `key far
+  baked`, `shade.wgsl`'s `key_from_store` casts no key ray at a world cube face on a frame with
+  a valid history; the key visibility is the column horizon or the baked record, and neither
+  sees an entity. On main and before Plan 0133 alike.
+- **What works today.** An entity receives the world's shadow (`owner-12`). An entity casts a
+  list light's shadow (`gpu_entities`, `an_entity_casts_a_hard_shadow_on_the_floor`). Under
+  `--key-far ray` every spider casts its sun shadow, as one raw disc sample a frame with the
+  world's shadows drawn by the same ray (the stills under
+  `~/Work/svet-live-archive/owner-stills/plan-0133/` and the lane's `live/shadow/`).
+- **The owner's rules.** A stable image first; nature first; decided on screen; the frame's
+  budget held.
+- **Nature's figure.** The sun's disc is about half a degree wide, so a penumbra widens by
+  about 1 cm per metre between the caster and the ground. A spider's shadow is sharp to within
+  a voxel; what a soft edge buys here is a steady edge, not a wide one.
+- Serves the consumer's "dynamic entities lit consistently" (`project-context.md`, the
+  roadmap's M6 row). Touches `docs/nfr.md` section 2: the lighting line and the entities'
+  headroom.
+
+## Decision
+
+ADR-0117: at a world cube face where the light pass leaves the key to the far estimate, it
+walks the entities alone toward the sun's centre (`entity_march`, the tree as the bounds test)
+and the result multiplies the shown key visibility, with no screen history. We rejected a
+shadow map of the entities because it is a second representation with texel crawl and a bias;
+entities stamped into the column horizon because a height per column cannot hold the gap under
+a body and the world's sources must not see entities; and `KeyFar::Ray` near an entity because
+the world's shadow would switch to a raw sample in a patch that travels with the entity.
+
+## Architecture diagram
+
+```mermaid
+flowchart LR
+    subgraph svet-render
+        H[hit pass: world cube face] --> L[light pass]
+        E[entity tree and pool] --> W[entity-only walk toward the sun]
+        L --> W
+        W -->|factor 0..1| T[temporal pass: far estimate of the key]
+        C[column horizon or baked record] --> T
+        T --> O[shown key light]
+    end
+```
+
+## Implementation phases
+
+### Phase 1: The reading and the reference test
+- **Owner skill:** dev
+- **What:** A reading of what the walk would touch and cost at window 0133's pose, the code
+  facts the mechanism rests on, and one test of the shadow's shape under today's
+  `KeyFar::Ray`. No mechanism yet.
+- **Files touched:** `apps/flythrough/tests/gpu_entities.rs` (and `gpu_entities/reading.rs`),
+  `docs/plans/logs/0140.md`.
+- **Done when:**
+  - `gpu_entities` `an_entity_casts_a_sun_shadow_on_the_floor` (lavapipe, about 3 s, a guess
+    from its neighbours): a block over a flat floor under a key light, `KeyFar::Ray` with the
+    no-jitter hook. Every floor pixel is dark or lit as the block's silhouette projected along
+    the key direction says (the CPU reference beside `floor_shadowed`), but for a one-pixel
+    band at the edge. Exact.
+  - The log holds, at `--source outdoor --time 15:00 --entities 4` at the lane rig's eye and
+    at `--entities 64`, RTX 3080 Laptop, Floor profile, 1080p: the count of world cube-face
+    pixels the key light reaches; of those, the pixels whose sun ray enters the tree's root
+    box, a leaf's box, and an entity voxel (a `reading` test or a feature-gated count, not a
+    default flag).
+  - **Noisy, no threshold:** the light pass's GPU scope under the defaults and under
+    `--key-far ray`, interleaved, at 0, 4 and 64 entities, as ratios with the control's own
+    run-to-run ratio beside. It is the upper bound (a full world ray), not the mechanism's
+    cost.
+  - The code facts, each with file and line: where the far estimate's key is composed and
+    which existing channel can carry the factor from the light pass (no new target is
+    assumed); whether `entity_fresh` already marks the pixels under a moving entity; whether
+    the entity walk can score a closest pass as `walk.wgsl`'s approach does; what an entity
+    hit's own key ray is today; the lighting tier (half or full) the edge is computed at.
+  - A fact that contradicts ADR-0117 (no channel without a new target; no closest-pass score
+    without a second walk) stops the lane for the architect.
+
+### Phase 2: The two edges behind one setting
+- **Owner skill:** dev
+- **What:** Exploration. `Lighting::entity_sun_shadow` with `off`, `hard` (the centre ray's
+  silhouette) and `soft` (the disc's penumbra by the walk's closest pass), under every
+  `KeyFar` value; the factor multiplies the shown key at a world cube face. The mode shows in
+  the window.
+- **Files touched:** `crates/svet-render/src/shaders/{shade.wgsl,sky_light.wgsl,entity.wgsl,temporal.wgsl}`,
+  `src/frame/settings/sky_light.rs`, `src/frame/{settings.rs,encode.rs}`, `src/settings/`,
+  `apps/flythrough/src/{toggles.rs,hud/modes.rs,inert.rs}`, `src/cli/`,
+  `docs/flythrough.md`, `docs/plans/logs/0140.md`.
+- **Done when:** both arms are built behind the row, its flag and a key; the HUD's mode row
+  names the arm; the log holds the reading table: per arm against `off`, interleaved, the
+  light pass's GPU scope at 4 and 64 entities on the RTX and on RADV RENOIR (Portable), and
+  Phase 1's pixel counts again as walked. Stills of the three arms at Phase 1's pose and at a
+  low sun go to the lane's `live/`. With no entity drawn the frame dispatches the pipelines it
+  dispatches today (the pipeline count read in `gpu_entities`). No bar on the image.
+
+### Phase 3: The owner's window
+- **Owner skill:** human
+- **What:** One run on Linux: `--source outdoor --entities 4 --entities-walk on`, the camera
+  free, the time of day on its keys (15:00 and a low sun), the arm on its key. The owner
+  judges the moving shadow's edge (crawl, flicker, the legs), how it sits beside a tree's
+  shadow, and picks `hard` or `soft`. `off` is on the key because the fault is the before.
+- **Files touched:** `docs/plans/logs/0140.md`.
+- **Done when:** the owner's words and the pick are in the log, stills in
+  `~/Work/svet-live-archive/owner-stills/plan-0140/`.
+
+### Phase 4: The pick is the default; the rest leaves
+- **Owner skill:** dev
+- **What:** The picked edge becomes the default in every profile, the unpicked arm leaves, and
+  `KeyFar::Ray` leaves with its flag value, HUD word and arm tests (owner question 3). The
+  bars and the golden are written here, against the pick.
+- **Files touched:** Phase 2's files, `crates/svet-render/tests/gpu_sun*`,
+  `apps/flythrough/tests/{gpu_entities.rs,gpu_settings_rows.rs}`,
+  `apps/flythrough/tests/golden/walker_sun_shadow.png`, `docs/entities.md`,
+  `docs/flythrough.md`, `docs/consumer-guide.md`, `docs/nfr.md` with
+  `docs/nfr/02-frame-budget.md`, `CHANGELOG.md` (the removed public name).
+- **Done when** (`gpu_entities` on lavapipe, each test about 3 s, a guess; a test over the
+  soak line is born `#[ignore = "soak"]`):
+  - `an_entity_casts_a_sun_shadow_on_the_floor` passes under the default `Lighting`, with
+    Phase 1's reference unchanged (`hard`: the one-pixel band; `soft`: the band is the
+    penumbra's width at the block's height plus one pixel, and the factor does not rise toward
+    the shadow's middle along any row).
+  - `a_still_entitys_sun_shadow_is_the_same_every_frame`: two frames of a still scene have
+    byte-equal direct light at every world pixel. Exact.
+  - `a_moving_entity_leaves_no_stale_sun_shadow`: the frame after a move, no floor pixel
+    outside the new silhouette's band is darker than the same frame drawn with no entity.
+    Exact.
+  - With no entity drawn every default golden is bit-identical to main's.
+  - `walker_sun_shadow.png`: the walker on the floor under the key light at the defaults,
+    blessed on lavapipe, compared by `assert_golden_sized` as `walker_shadow.png` is.
+  - The settings walk passes with the row live under the defaults; `rg -nw "KeyFar::Ray"
+    crates apps` finds nothing, and `--key-far ray` is refused with the two values named.
+  - **Budget, one batch at the tip:** the light pass's GPU scope on the forest at 15:00 with
+    64 spiders, RTX 3080 Laptop, Floor, 1080p, against the 4.0 ms line, and its ratio to the
+    same run with the row `off`; both to `nfr` with machine and commit. Over the line goes to
+    the architect, not to a tuned figure.
+  - `docs/entities.md` says an entity casts the sun's shadow and how; the gate tier at the
+    tip, clippy, fmt, deny and the doc gates exit 0.
+
+## Data shapes
+
+```rust
+// illustrative; Phase 4 keeps `Off` and the picked arm
+pub enum EntitySunShadow { Off, Hard, Soft }
+```
+
+No new buffer or target: the factor rides a channel Phase 1 names. A new target is an
+amendment with its bytes.
+
+## Budgets
+
+- **Section 2, the lighting line (4.0 ms) and the headroom line (entities, 2.6 ms):** the walk
+  runs at each sunlit world cube face while an entity is drawn. A guess, unmeasured: under
+  0.2 ms on the RTX at 64 spiders, since most pixels end at the root box's slab test. Phase 1
+  reads the pixel counts and the upper bound, Phase 2 the arms' ratios, Phase 4 the absolute
+  figure at the tip. RADV RENOIR is read at Portable in Phase 2 as a ratio only.
+- **Section 3 (VRAM):** none expected; zero bytes is Phase 1's code fact to confirm.
+- A frame with no entity: unchanged, by the pipeline count.
+
+## Risks & open questions
+
+- **A spread crowd.** 64 entities across the view make the root box span most sun rays; the
+  tree's inner boxes then do the culling. If Phase 2's ratio at 64 is large, the lever is the
+  ray's length cap and a tighter tree, not a different mechanism.
+- **Thin parts at the half lighting tier.** A leg a voxel wide may alias when the edge is
+  computed at half resolution. Plan 0136 moves lighting to full resolution; the window is
+  read on the tier that is the default at that date, and the log names it.
+- **Two softnesses at one edge.** A tree's shadow comes from the horizon, the entity's from
+  the walk. The window compares them side by side.
+- **The spiders move in jerks** (backlog, 2026-12-12). It makes a moving edge harder to
+  judge; the window notes it and does not wait for a fix.
+- **FSR 2's history** under a moving shadow: `entity_fresh` exists for this; Phase 1 confirms
+  it marks these pixels.
+- Determinism: render only, nothing in `svet-world` or `svet-entity`. Threading: none. GPU
+  features: none new; the walk is the one the list lights' shadow rays already run.
+
+## What this plan does NOT do
+
+- An entity's shade of the sky's light (a dark patch under a body in shade or under cloud):
+  the sky term never sees an entity. A later entities plan.
+- A shadow on a far-field face or past the key ray's length cap.
+- Change the world's key sources (the horizon, the record) or an entity hit's own key ray.
+- Smooth the spiders' movement, or the rings of dark dots on grass slopes: backlog entries of
+  2026-12-12.
+- Entity shadows from more lights than the list lights and the sun.
+
+## What this removes
+
+`KeyFar::Ray` (Plan 0133 kept it for this plan's question): the arm, the `--key-far ray`
+value, its HUD word, the world face's key ray in `shade.wgsl` where no other arm reaches it,
+and the tests that exist to bar or read that arm; a row the settings walk finds live only
+under it goes by Plan 0133's rule. The unpicked edge arm. Phase 1's pixel counts stay only as
+a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
+
+**Knob growth:** one `Lighting` field (`entity_sun_shadow`), one settings row
+(`lighting.entity_sun_shadow`), one fly-through flag (`--entity-sun-shadow`), net, with
+`off` and the picked arm after Phase 4 (owner question 4). One enum arm of `KeyFar` leaves.
+
+## Amendments
+
+| date | who | phase | what changed |
+|---|---|---|---|
+
+## Implementation log
+
+> Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
+> lists and resume notes go to `docs/plans/logs/0140.md`.
+
+| phase | owner | state | commit |
+|---|---|---|---|
+| 1: The reading and the reference test | dev | not started | |
+| 2: The two edges behind one setting | dev | not started | |
+| 3: The owner's window | human | not started | |
+| 4: The pick is the default; the rest leaves | dev | not started | |
+
+### Notes
+
+### Close triggers
+
+## Followups
+
+## Owner questions
+
+1. **How does an entity shadow the ground under the default key?** (a) The light pass walks
+   the entities alone toward the sun at each sunlit world face and multiplies the key light by
+   the result: no world ray, no random number, no history, nothing new in VRAM (ADR-0117).
+   (b) A shadow map of the entities drawn from the sun each frame: a cheap filtered lookup, a
+   new pass and target, edges that can crawl as an entity moves. (c) Entities stamped into the
+   column horizon each frame: one source for trees and entities, but it cannot hold the gap
+   under a body on legs. **Recommended: (a).**
+2. **Which edges go to the window?** (a) Both: the hard silhouette and the sun disc's
+   penumbra; you pick by eye and the other leaves. (b) The penumbra alone; the hard arm is
+   never built. **Recommended: (a)**: nature's penumbra under a spider is about a centimetre,
+   so the two may look alike, and the hard arm is the cheaper one.
+3. **`KeyFar::Ray` once this lands.** (a) It leaves in Phase 4: its one question is answered.
+   (b) It stays until the next plan in its area closes. **Recommended: (a).**
+4. **The switch after the pick.** (a) One row stays, `lighting.entity_sun_shadow` `off` or
+   on, on in every profile: a slow adapter or a consumer can switch it off. This is the
+   knob-growth line: one `Lighting` field, one row, one flag. (b) No row: always on, the
+   field, row and flag leave in Phase 4 and the knob growth is none. **Recommended: (a).**
