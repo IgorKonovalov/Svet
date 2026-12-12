@@ -71,8 +71,10 @@ and anything `svet-world`, collision or the logic reads.
 - One handover rule by footprint, on a row that already exists.
 
 ### Negative
-- **VRAM:** 256 B a brick with voxels. At most 70 MB on the hills and 110 MB in the cave by
-  arithmetic on the mirror's live bytes; a guess until Plan 0137's census.
+- **VRAM:** 256 B a brick with voxels. Plan 0137's census reads that at 346 MB on the hills and
+  717 MB in the cave on every live slot, against a first guess of 70 and 110; which bricks get
+  cells, and at what cell size, is the plan's owner question 7, and this ADR is accepted with
+  its answer.
 - **A second bake with stale state.** A wrong stale rule shows as a normal that does not
   follow an edit. Until a brick's cells are written its pixels read the face normal.
 - **Two stores of normals,** cells near and columns far, meeting at the seam.

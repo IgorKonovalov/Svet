@@ -113,13 +113,27 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
      and the cave at the default residency, and the cells' bytes at 256 B a brick.
   6. **Cost of what would leave** (`--profiler-dump`, interleaved twice): the `hit` scope with
      `look.far_normal` at its default and off.
-  Then one stop: the architect re-reads Phases 2 to 5 against the tables and amends before Phase 2 starts.
+  7. **Owed after the re-read (amendment 1), before Phase 2:**
+     (a) the census counting only Full bricks that hold a surface voxel, split inside and outside level
+     1's switch with its hysteresis, the LOD-only ring's mip slots apart: the four scenes and the vista
+     at rest;
+     (b) the error table at the vista and the slope, High and Floor, with `near` split by footprint (a
+     voxel over 8 px, 2 to 8, under 2) and each class's normal source: the seam class the rig calls
+     `band` is 83 to 90 % far-field pixels, so the cells' ground is inside `near`;
+     (c) at `sunrise`, the share of near pixels whose key is `store_own_visibility`'s and the patches'
+     cell size from a still (item 4 gave the code path only);
+     (d) `canopy`: its cells are void, the lit image drifts while the rig reads rest. The series over 600
+     frames of the shaded mean, the exposure and the light queue's terms; the rig's gate takes the term
+     that moves, and a production fault goes to the backlog with the reading.
+  The re-read is amendment 1, on items 1 and 3 to 6. The ruins cells and item 2 wait on the far pool.
 
 ### Phase 2: Surface cells in the mirror
 - **Owner skill:** dev
 - **What:** The walking skeleton: `gpu_world::SurfaceCells`, 64 cells of 2 x 2 x 2 voxels a brick unit, and
   `surface_bake.wgsl`, which writes a stale brick's cells from the mirror with `walk.wgsl`'s gradient.
   Nothing reads the cells yet. The stale set is CPU code.
+- **Waits on:** owner question 7 (the cells' size) and item 7a; rewritten on the answer. The container is
+  settled: a texture the hit pass reads with `textureLoad` (see Data shapes).
 - **Files touched:** `crates/svet-render/src/gpu_world/surface.rs` (new), `gpu_world/mod.rs`, `feed.rs`,
   `frame/` (the pass and its drain), `shaders/surface_bake.wgsl` (new), `tests/gpu_surface.rs` (new).
 - **Done when:**
@@ -154,16 +168,17 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
      bit-identical under both arms.
   3. A brick whose cells are not yet written reads the face normal (lavapipe, the same binary, under 10 s).
   4. The HUD line names the arm and changes with its key (`toggles.rs`, CPU).
-  5. The log holds Phase 1's error table and dots for both arms, the `hit`, `light` and `temporal` scopes as
-     ratios to the before arm in one interleaved batch, and the count of drawn pixels a frame whose cells
-     were unwritten on a 30 m/s flight over the forest.
+  5. The log holds Phase 1's error table (by item 7b's footprint classes) and dots for both arms, the
+     `hit`, `light` and `temporal` scopes as ratios to the before arm in one interleaved batch, and the
+     count of drawn pixels a frame whose cells were unwritten on a 30 m/s flight over the forest.
 
 ### Phase 4: Porous far copies
 - **Owner skill:** dev
 - **What:** `MipRule::Porous` in `svet-world`: a cell is solid when `hash3` of its coordinate and level,
-  modulo 8, is under its count of solid children; its material is `majority`. Integer and seeded. The
+  modulo 8, is under its count of solid children; its material is `majority`. The
   classic and grown trees' far copies take it behind `--far-canopy porous` in the fly-through; the HUD shows
-  the arm. Phase 1's trunk fact is fixed here if its source is the far copy.
+  the arm. A third arm, `porous-far`, keeps the envelope's copy at level 1 and takes the rule at levels 2
+  and 3: it fits today's far pool.
 - **Files touched:** `crates/svet-world/src/mips.rs`, `prefab/levels.rs`, `tests/clip.rs`,
   `tests/mip_vectors.rs` (new); `apps/flythrough/src/trees.rs`, `trees/grown.rs`, `cli/` and `hud/modes.rs`
   (`far-read`), `examples/world_budget/far.rs`.
@@ -175,16 +190,23 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
      44 at level 3 (the expectations 1536, 192 and 24, five standard deviations each side). The three counts
      it prints are then pinned as a cross-platform vector in `mip_vectors.rs`, on both CI arms.
   3. `MipRule::Half`'s tests pass with no assert changed; `check-determinism.mjs` exits 0.
-  4. The log holds, envelope against porous on the forest: quads a far chunk and the `far raster` scope as
-     ratios (RTX and RADV RENOIR, interleaved twice), Phase 1's error table and dots at the 0033k tree pose,
-     and stills of one tree at each level.
+  4. The log holds, on the forest: quads a far chunk for the three arms (CPU, `world_budget`). Then, for
+     each arm today's pool holds (`porous-far`: about 22 M in the bins, a guess from the levels' live
+     counts, read first): the `far raster` scope as a ratio to the envelope's (RTX and RADV RENOIR,
+     interleaved twice), Phase 1's error table and dots at the 0033k tree pose, stills of one tree at
+     each level, and a trunk's colour at level 1 in the albedo view (Phase 1 found `BARK` in the far
+     copy and no pink in the code). `porous` at every level takes 45.3 M quads in the bins against 25.2
+     M: its GPU readings follow owner question 8.
 
 ### Phase 5: What the stores let go, each read with it off
 - **Owner skill:** dev
-- **What:** One hook a candidate, then one batch with Phases 3 and 4 on: (a) a store-lit key (far, and near
-  where the column store answers) passes around the temporal mean (Plan 0033's rule D); (b)
-  `fsr2.reactive_light` at 0; (c) `fsr2.jitter_phases` at 8 and 32; (d) if Phase 1 attributes the blocky
-  patches to it, `store_own_visibility` read bilinearly.
+- **What:** One hook a candidate, then one batch with Phase 4's arms and, if built, Phase 3 on: (a) a
+  store-lit key (far, and near where the column store answers) passes around the temporal mean (Plan
+  0033's rule D); (b) `fsr2.reactive_light` at 0; (c) `fsr2.jitter_phases` at 8 and 32; (d) if Phase 1's
+  item 7c attributes the blocky patches to it, `store_own_visibility` read bilinearly.
+- **Read in Phase 1:** at the seam the key is the store's for 63 to 96 % of pixels and never a ray or a
+  record, so (a) covers the seam's key whatever question 7's answer. The `canopy` pose joins the batch
+  only once item 7d's gate holds.
 - **Files touched:** `crates/svet-render/src/shaders/temporal.wgsl`, `sun_term.wgsl`, `key_horizon.wgsl`,
   `frame/settings/hooks.rs`; `apps/flythrough/src/run/reference.rs`, `hud/modes.rs`; the log.
 - **Done when:** the log holds, for each candidate off beside the control, three control runs giving the
@@ -239,7 +261,10 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
 
 ## Data shapes
 
-Proposals; Phase 1's facts (the free bindings) decide the container.
+Proposals. Phase 1's item 4 decides the container: the hit pass has ten sampled textures free and no
+storage buffer or storage texture, so the cells are a texture it reads with `textureLoad`, bound as a
+storage texture only in the bake's own layout. One 8192 x 8192 `r32uint` holds 1 048 576 tiles (256
+MiB); a store over that is an array. The size and the sparse index are owner question 7's.
 
 ```rust
 // illustrative: svet-render, one r32uint texel a cell, an 8 x 8 tile a brick unit
@@ -256,13 +281,18 @@ voxels; a cell with none stores count 0 and is no tap.
 
 ## Budgets
 
-- **VRAM** (`nfr.md` section 3, 3 GB, met at 0.30 to 0.47 GB): the cells add 256 B a brick with voxels. At
-  most 70 MB on the hills and 110 MB in the cave, by arithmetic on the mirror's live bytes as if all were
-  bricks: a guess. Phase 1's census replaces it, Phase 2 reads it, the tip reports it.
+- **VRAM** (`nfr.md` section 3, 3 GB, met at 0.30 to 0.47 GB): 256 B on every live slot reads 346 MB on
+  the hills, 414 in the forest, 717 in the cave, 90 in the ruins and 405 to 584 outdoors at rest
+  (Phase 1's census, RTX, High's residency), against the approved guess of 70 to 110. The store's size is
+  owner question 7; item 7a reads the sparse count, Phase 2 the bytes, the tip reports them.
 - **Primary rays** (3.0 ms, missed outdoors on the RTX at 3.22 to 3.34 ms): eight texel loads replace the
-  gradient's 26 lookups or six mask words in the band. A guess: no slower. Phases 1 and 3 read it as ratios.
-- **The far raster** (inside primary rays; 1.2 ms RTX, 6.1 ms RENOIR): porous copies merge into more quads.
-  A guess: up to twice the quads in a forest chunk. Phase 4 reads it; Phase 8's line is 1.10.
+  gradient's 26 lookups or six mask words. With the far normal off the `hit` scope reads 0.78 and 0.85 of
+  its default (vista, High, RTX, CPU capped and loaded: indicative). Phase 3 reads the cells as a ratio.
+- **The far raster** (inside primary rays; 1.2 ms RTX, 6.1 ms RENOIR): porous copies take 2.27 times the
+  envelope's quads in the pool's bins on the forest (3.51 at level 1, 1.37 and 1.02 at levels 2 and 3;
+  CPU). Its time is unread; Phase 8's line is 1.10 (owner question 8).
+- **The far quad pool** (25.2 M quads, 201.6 MB): the envelope takes 19.95 M on the forest, `porous-far`
+  about 22 M (a guess), `porous` 45.3 M. No pool size changes in this plan without the owner's answer.
 - **Denoise and upscale** (2.0 and 3.0 ms): Phase 5's candidates only remove work; read as ratios.
 - **The surface bake:** one dispatch a stale brick, none at rest. A guess: inside the streaming line while
   flying; Phase 3's flight count and the tip's batch read it.
@@ -272,16 +302,17 @@ voxels; a cell with none stores count 0 and is no tap.
 
 ## Risks & open questions
 
-- **Phase 1 may re-rank the plan.** If the band's error is in the key or the sky term and not the normal,
-  the cells are the wrong first store; the stop after Phase 1 exists for that.
+- **Phase 1's ranking is half read.** At the seam the far field already gives the normal (83 to 90 % of
+  pixels) and the store the key; the cells act nearer, inside the rig's `near` class, whose normals row is
+  the table's largest on the forest (12.7 % at High). Item 7b splits that class before Phase 2.
 - **A pop where cells land late.** A fresh brick shades by its face normal until its cells are written.
   Phase 3 counts those pixels in flight; the pre-roll drains the queue as Plan 0033's does.
 - **Softer distant rock.** The owner may prefer the voxel arm on walls and the cells on crowns. Then the
   handover is a judgment the window makes on `look.far_normal`'s two numbers, not a second mechanism.
 - **Porous holes as dots, and a thin trunk broken into dashes.** Read in Phase 4, judged in Phase 7; the
   envelope stays if the owner picks it.
-- **Bindings.** If the hit pass has no free texture slot under the baseline's limits, the cells share a
-  texture with another per-unit table; Phase 1 says before any code.
+- **Bindings.** Read: ten sampled textures free in the hit pass, no storage buffer. A sparse store's
+  index a slot is a second texture or a spare word of the unit, read at Phase 2's start.
 - **The seam of two stores** (cells near, columns far): `term_handoff` already mixes across it; Phase 3's
   error table has the band's last metres as their own row.
 - **Shared shaders.** Plan 0136 edits `sun_term.wgsl`, `temporal.wgsl` and `atrous.wgsl`; Plan 0133's Phase 6
@@ -336,7 +367,7 @@ Net at the close, by the picks: up to minus two render settings rows (`look.norm
    candidate inside the control's spread leaves without a window arm. 6 (a): the blocky patches are this
    plan's if Phase 1 reads their source as a store read. No cap is raised (knob growth: none).
 
-## Owner questions (answered: answer 1)
+## Owner questions (1 to 6 answered: answer 1; 7 to 9 open, from the re-read of 2026-12-12)
 
 Recommended option first.
 
@@ -355,10 +386,48 @@ Recommended option first.
 6. **The blocky patches on the near ground.** (a) This plan takes them if Phase 1 reads their source as a
    store read; otherwise they go to the lighting root-fix with the reading. (b) They wait for the root-fix.
 
+7. **The cells' size.** Phase 1's census reads the drafted store (256 B on every live brick slot) at 346
+   MB on the hills, 414 in the forest, 717 in the cave and 405 to 584 outdoors at rest; you approved a
+   guess of 70 to 110 MB. The bake's time is unread under every option.
+   (a) Sparse and near only: a tile only for a full-detail brick that holds a surface voxel inside the
+   far seam, found through 4 B a slot (5 to 11 MB). Buried bricks and the LOD-only ring, which the far
+   field draws, get none. Its size is unread: a guess of 40 to 140 MB outdoors and up to 250 MB in the
+   cave; Phase 1's item 7a reads it before any render code. Ceiling 150 MB: a scene over it takes 2 B a
+   cell (half the bytes; the normal in 12 bits, its length in 4) with no new question.
+   (b) 40 cm cells, eight a brick, on every slot: 43 to 90 MB (51 to 73 at rest), no index. Twice the
+   far field's level-1 cell, so softer normals from the handover out.
+   (c) As drafted, on every slot: 346 to 717 MB. Inside section 3's 3 GB, and more than the whole
+   mirror holds today (0.30 to 0.47 GB).
+   (d) No cells: Phases 2 and 3 leave and the band keeps the per-pixel gradient (15 to 22 % of the
+   `hit` scope, indicative). The plan keeps the reference, the far copies and Phase 5.
+8. **Porous at level 1, and the far pool.** On the forest the envelope takes 19.95 M quads in the pool's
+   bins, porous at every level 45.3 M (level 1 alone 29.6 M against 8.4 M, 3.51 times; levels 2 and 3
+   1.37 and 1.02 times). The pool holds 25.2 M (201.6 MB, 8 B a quad). Apart from this, the ruins already
+   need about 27 M with the envelope (your open question: 9.5 M a level, 228 MB); the ruins under either
+   porous arm are unread.
+   (a) Both arms go to the window and no shipped pool changes yet. `porous-far` (envelope at level 1,
+   porous at 2 and 3) needs about 22 M (a guess) and fits today's pool. `porous` at every level runs
+   only in the `far-read` build with a pool of 16 M a level (384 MB while that arm is on, RTX), so you
+   see level 1 porous and its `far raster` ratio before any pool is bought. The shipped pool is your
+   pick after the window.
+   (b) Levels 2 and 3 only (`porous-far`), level 1 porous never read: 0 MB, today's pool. The domes stay
+   from 86 to 250 m, where window 0033k named them.
+   (c) Raise the shipped pool now to 16 M a level for porous at every level: 384 MB, plus 182 MB over
+   today (plus 156 MB over 9.5 M a level); far live about 440 MB against the far field's 0.5 GB bar (a
+   guess). Level 1 draws 3.5 times the quads, so Phase 8's `far raster` line of 1.10 is expected to
+   miss on both adapters and would need your looser figure; its time is unread.
+   (d) The envelope stays and `MipRule::Porous` leaves the fly-through in Phase 8: 19.95 M, 0 MB.
+9. **What Phase 8's bar 2 calls the band.** The rig's `band` class is the 12.8 m about the far seam, and
+   83 to 90 % of its pixels already take their normal from the far field, so the cells can move it by a
+   sixth at most. (a) Bar 2's 0.75 reads the cells' own ground (near-window pixels whose voxel is under
+   two pixels, item 7b's class); the seam class joins near and far at 1.0 plus the spread. (b) Bar 2
+   stays on the seam class: this plan's mechanism cannot meet it there. Moot under 7 (d).
+
 ## Amendments
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | 1 to 5 | The re-read after Phase 1 (log, "The re-read"): Phase 1 owes item 7 (the sparse census, the footprint classes, the patches on screen, the `canopy` drift); Phase 2 waits on question 7 with its container settled; Phase 4 gains the `porous-far` arm and reads what today's pool holds; Phase 5 takes item 7c and runs with or without the cells; the budgets carry the readings. No bar, pool or VRAM figure moved: those are questions 7 to 9. |
 
 ## Implementation log
 
