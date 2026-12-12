@@ -174,8 +174,9 @@ fn sun_sky(el: f32) -> svet_render::sky::Sky {
 }
 
 /// Plan 0095 Phase 1 bar 3 (ADR-0046's identity rule for the key words, ADR-0079): the small box
-/// under a sun at elevation 40: every record carries the key words (`KEY_BAKED`), and a second
-/// bake and one in batches of 7 faces read byte-equal blocks.
+/// under a sun at elevation 40, under `key far baked` (the key words' one reader, which alone
+/// bakes them: Plan 0133 Phase 4): every record carries the key words (`KEY_BAKED`), and a
+/// second bake and one in batches of 7 faces read byte-equal blocks.
 #[test]
 fn the_key_words_bake_identically() {
     let (writer, _) = small_box();
@@ -183,6 +184,10 @@ fn the_key_words_bake_identically() {
         return;
     };
     let counts = test_counts(256);
+    rig.frame.set_lighting(Lighting {
+        key_far: svet_render::settings::KeyFar::Baked,
+        ..rig.frame.lighting()
+    });
     rig.frame.set_sky(Some(sun_sky(40.0)));
     rig.bake(&counts);
     let lit = rig.blocks();
