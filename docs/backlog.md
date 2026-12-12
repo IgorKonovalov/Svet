@@ -284,6 +284,10 @@ plastic domes against the near's leafy voxels, trunks pink (owner: "trees does n
 the rest of the image "close to ideal"). Stills `owner-stills/plan-0033/0033k-trees-*.png`. The
 research's item 3 (leaf coverage a mip cell, hashed in world space, the cell's mean
 normal) is the fix; the first tree work after Plan 0033.
+Plan 0137 item 7d (2026-12-12): at the `canopy` shot standing still, the image before FSR 2
+cycles with its 8 jitter phases, mean luma 0.029 to 0.089 over the hits, the error in the
+leaves 2 to 8 px a voxel (75 % of their mean), the albedo, exposure and light queue flat
+(the log, item 7d).
 
 ### A second of settling after a turn: FSR 2's history (owner, 2026-11-26)
 
