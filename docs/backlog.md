@@ -192,6 +192,16 @@ videos' first camera path, or when the owner asks for a trailer.
 
 ## Look and light
 
+### The far's shimmer under the jitter has no mechanism's owner (architect, Plan 0136 Phase 3, 2026-12-12)
+
+With the lighting at full resolution the far (past level 1's start) changes 1.96 % of its pixels a
+frame at rest in the ruins against the near's 0.61, and its out-of-range share is 3.0 times the
+near's at rest and 2.1 on a pan (Plan 0136's log, "Phase 3" and "Phase 3 re-read"). The key is a
+mean at rest; the albedo and the shading normal at the jittered hit have none ahead of FSR 2, and
+in motion the key is the store's value at the jittered hit. Plans 0136 and 0137 both leave
+ADR-0112's read as it is. **What it takes:** Plan 0137's Phase 1 table for the far, by term.
+**Pick up:** when that table names the term, or the owner names the far in Plan 0136's window.
+
 ### A fallback's mean can take a store pixel's light (architect, 2026-12-07)
 
 Plan 0033 brief 11h's code reading: the temporal pass sums the reprojected taps' accumulated

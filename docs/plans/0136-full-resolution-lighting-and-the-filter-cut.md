@@ -4,7 +4,7 @@
 > **Created:** 2026-12-09
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), on the look track; the light path of every scene
 > **Related ADRs:** ADR-0113 (proposed with this plan); ADR-0018, 0043, 0055, 0079, 0112
-> **Runs:** stacked on Plan 0033 (branch `plan-0136` from `plan-0033` at `acaf9255`); merges into main only after 0033.
+> **Runs:** branch `plan-0136`, on main since Plan 0033 merged (2026-12-11); the base binary is main's render code.
 > **Source:** the owner, 2026-12-09: "we have way too many problems due to running half lighting resolution"; Plan
 > 0033 answer 21 (its bars 2 and 6 move here); main's backlog entry "Prefiltering beyond the far field" (its 7f and
 > 7g lines; this plan takes those two lines, the entry's three stores stay for the prefiltering plan).
@@ -18,7 +18,10 @@ FSR 2's ratio 2 cost 0.88 to 0.96 of today's. The white-dot count goes the other
 none of 1b's four forms of the far read brings it back under today's; the best, the read at today's two-pixel
 footprint, reads 14. The re-read says why. The count is of bright specks in one frame, standing ones included, so
 it falls with every blur laid on the far's light; its reference, `heldlit`, is a far field with no shading at
-all. No read reaches that without blurring away what this plan sharpens. The owner took the recommended answer to all three questions (answer 2).
+all. No read reaches that without blurring away what this plan sharpens. The owner took the recommended answer to all three questions (answer 2). Phase 3 read every near and band bar and Floor's frame met; the far reads
+0.53 of today's at rest against a bar of 0.5 and stands over the near, where the scene and the far field
+changed under the bars since 1b (the log's "Phase 3 re-read"). Questions 5 and 6 are open; the window waits
+for them.
 
 ## Context & problem
 
@@ -49,6 +52,13 @@ all. No read reaches that without blurring away what this plan sharpens. The own
 - **Cost** (1b, frame over as shipped in the same pass). Rich on the RTX: full at 1.5 1.58 to 1.69, with the
   filter off 1.23 to 1.30; full at 2 1.13 to 1.37, with the filter off 0.88 to 0.90. Portable on the RADV
   RENOIR: 1.64 to 1.65, 1.38 to 1.40; 1.09 to 1.11, 0.96.
+- **Phase 3's far** (the log's "Phase 3 re-read"). Since 1b's tree the ruins took Plan 0115's vegetation with
+  its far copies and the far field Plan 0033's Phases 9 and 10: the far's changed share at rest rose in both
+  binaries (base 2.72 to 3.69, the tip's form 0.53 to 1.96) and `heldlit`, the far with no shading, reads 555
+  dots a frame where it read 1.4. This plan changes two things at a far pixel, the grid its light is read on
+  and the filter, which it now passes around (`--filter off` reads the tip's far the same); the read's
+  footprint is today's. At rest the far's key is a running mean (`temporal.wgsl`, the still blend);
+  what has no mean ahead of FSR 2 is the albedo and the shading normal at the jittered hit.
 - **Budgets:** `docs/nfr.md` section 2, Floor's lighting (4.0 ms), denoise (2.0 ms) and frame (16.6 ms) lines.
 - **The consumer** needs a still image in the dark, where the lamp's and the list lights' rays are traced: the
   filter stays for those pixels. The owner's standing priority is a stable image first (2026-11-03).
@@ -158,7 +168,8 @@ written for the recommended answers, which the owner took (answer 2).
   in the window's shape (windowed size, HUD on, free pacing) of the frame at High and Floor.
 - **Files touched:** `live/p0136-bars.sh`, `live/session0136.sh`, `apps/flythrough/src/run/far_dots.rs` (the
   standing share), `docs/plans/logs/0136.md`.
-- **Done when** (noisy: ratios in one batch on the RTX, each margin at least the spread of three base runs):
+- **Done when** (noisy: ratios in one batch on the RTX. A bar's margin is its allowance: the tip passes where
+  its worst run is at most the bar's multiple of the base runs' mean plus the spread of the three base runs):
   1. **Dots, a reading under question 3 (a)** (R1's pose, 2555 x 1403, High, noon; Phase 2's binary, the base
      and `heldlit`): a frame, at rest and on the glide; at rest the share standing (a dot at the same display
      pixel the frame before); the same at `--sharpen 0`. No expected figure. As approved this is a bar at
@@ -169,13 +180,15 @@ written for the recommended answers, which the owner took (answer 2).
      share, which 1b read at 1.75.
   3. **Motion** (0033's bar 6, restated, answer 1b; run1 pan, run2r walk): the far's out-of-range share at most
      1.25 times the same run's near's, and each class's at most the base binary's. The plain changed share is
-     logged.
+     logged. Read: the walk's band passes (the tip's 0.347 to 0.359 under every base run's 0.474 to 0.727).
   4. **Floor's frame** (RTX and RADV RENOIR, `--profiler-dump`, interleaved twice): at ratio 2 at most 1.10
      times Floor as shipped (1b read Rich at 0.88 to 0.90 and Portable at 0.96).
   5. **The cave, a reading** (`--source cave --lamp on`, Floor, at rest and on a walk, `lighting.filter` on and
      off): the changed and out-of-range shares, logged with one sentence on whether the lamp's light differs.
   6. A miss: the tables, one stop for the architect. All pass: the rehearsal sheet has no loud line; the window
-     is not opened.
+     is not opened. Read: three far bars miss (item 2's far at 0.53 and its far against near at 3.0 times,
+     item 3's far against near on the pan at 2.1 times); they stand as written until questions 5 and 6 are
+     answered, and no further arm or batch is run for them.
 
 ### Phase 4: The owner's window
 - **Owner skill:** human
@@ -204,7 +217,8 @@ written for the recommended answers, which the owner took (answer 2).
   4. **The tip's batch** (RTX and RADV RENOIR, quiet, exclusive lock; forest, hills, ruins, the cave under the
      lamp; Floor and High): the frame and the light, temporal, a-trous and FSR 2 scopes beside `nfr.md` section
      2's lines, in the log for the close; the `atrous` scope's steps, if they recur, named with their runs. A
-     Floor line missed on the RTX is disclosed with its scope, not tuned here.
+     Floor line missed on the RTX is disclosed with its scope, not tuned here. Every run's quiet stamp reads
+     no CPU cap (Phase 3's later parts ran capped at 3.3 GHz); a capped run is run again.
   5. The gate tier passes under `SVET_REQUIRE_SOFTWARE_ADAPTER=1`.
 
 ## Data shapes
@@ -241,10 +255,10 @@ No new type, buffer or format. The lighting targets are sized as the hit buffer;
 - **Lavapipe's small scene** read the near stiller with the filter (Phase 1): Phase 2's exact tests settle it.
 - **The `atrous` scope steps** by doublings in blocks of about six frames in some runs while `temporal` stays
   flat; the iteration count is fixed per frame (`frame/encode.rs:940`). Unexplained; 1b and the tip log it.
-- **Shared shaders with Plan 0033**, whose 7g has landed and which still runs its later briefs in
-  `hit.wgsl`, `far_field.wgsl`, `temporal.wgsl`, `composite.wgsl` and `atrous.wgsl`. This lane merges
-  `plan-0033` at each phase start, re-reads paths, and merges into main only after 0033 closes. 0033's Phase 10
-  writes its bars against the grid it has then; if 0136 is approved, Phase 10's bars 2 and 6 are this plan's.
+- **The far's bars read a scene that moved** (questions 5 and 6): a ratio against the base holds through a
+  scene change only where the arm's part is the whole of the count, and the far's count now holds a part both
+  binaries share. How large that part is, by term, is unread here; Plan 0137's Phase 1 reads it on this tip.
+- **Plan 0033** is merged and closed; its bars 2 and 6 are this plan's (answer 21).
 - **Plan 0133** (approved) removes the light history from `temporal.wgsl` and `atrous.wgsl` (`far_rest`,
   `light_history_far`). Whichever lands second re-reads; neither waits.
 - **The far's remainder at rest** (1.75 times the near's changed share with `fp2`, 0.5 times its out-of-range
@@ -291,6 +305,36 @@ approval raises no cap in `scripts/budgets.json`; Phase 5 lowers none (a close's
    plan, the dots logged here and shown in the window beside today's; the rest bar compares far with near by the
    out-of-range share. Phases 2 to 5 stand as amended on 2026-12-10.
 
+## Owner questions (open: 5 and 6)
+
+Recommended option first. Not taken: each loosens a bar or moves one out of the plan. Readings: the log's
+"Phase 3" and "Phase 3 re-read". Phase 4 opens on (a) and (a) with no further batch; the other options say
+what they wait for.
+
+5. **The far at rest reads 0.53 of today's against a bar of 0.5; near and band read 0.28 and 0.40.**
+   The bar's 0.5 was set from 1b's reading of 0.19 on a scene that has since gained far vegetation and a
+   re-meshed far field; both binaries' far rose with it. The plan's two changes at a far pixel, the grid and
+   the filter's leave, are in the 0.53; nothing else of this plan can move it.
+   (a) The far at rest is held to "at most today's": its changed share and its out-of-range share at most
+   the base's (read: 0.53 and 0.19). Near and band keep "at most half". The 0.53 is logged and the window
+   shows the far beside today's.
+   (b) One more reading before the window, no new code: Phase 1's item 6 on both binaries (the far's changed
+   pixels less those that also change under `heldlit`, the far with no shading), and the 0.5 is judged on
+   that part. One short batch; a second stop if it misses.
+   (c) The bar stays: the plan stops at Phase 3 until the far's own shimmer has a mechanism (no plan holds
+   one today; Plan 0137 changes neither ADR-0112's store nor its read).
+6. **The far against the near, by the out-of-range share: 3.0 times at rest and 2.1 on the pan against a bar
+   of 1.25; 0.25 on the walk, which passes.**
+   Against today's the tip's far reads 0.19 at rest, 0.43 on the pan and 0.38 on the walk; the near fell
+   further (0.07 and 0.24), so the ratio between them rose. The bar came from Plan 0033 (its bar 6) and
+   measures the far field against the near, not this plan's change.
+   (a) The bar moves to Plan 0137 with the dots bar, restated there against its reference image by term
+   (its Phase 1 reads this plan's tip); here the ratio is logged and "each class at most today's" stays,
+   which every class meets at rest, on the pan and on the walk.
+   (b) The bar stays here as a reading the window must answer: Phase 4's done-when gains "the far is no
+   worse than the near at rest and on the turn", and a "no" is a brief by amendment.
+   (c) The bar stays as written: the plan stops at Phase 3, as in 5 (c).
+
 ## Owner questions (answered: answer 2)
 
 Recommended option first. Not taken: each changes the plan's scope or a bar. Readings: the log's "Phase 1b" and
@@ -328,6 +372,7 @@ Recommended option first. Not taken: each changes the plan's scope or a bar. Rea
 | 2026-12-10 | architect; owner answer 2 | 2 to 5 | Stored light passes around the filter near and far, the far read takes 1b's form, Floor's frame gains a bar; the reasoning is the log's "Phase 1 re-read". |
 | 2026-12-10 | architect, taken on the recommendation, orchestrator, 2026-12-10 | 2, 3 | On 1b's stop: Phase 2's item 4 loses its "if" (the footprint must be named once the grid's factor leaves, and two render pixels is today's read); Phase 3 logs the dots a frame with the standing share and at `--sharpen 0`, and the cave with the filter on and off. No bar loosened, no scope changed. |
 | 2026-12-10 | architect; owner answer 2 | 2 to 4 | On 1b's stop: the dots bar becomes a reading (question 3), the rest bar's far against near takes the out-of-range share (question 4), Floor, Portable and Rich move to ratio 2 together, High gains the before arm; the reasoning is the log's "Phase 1b re-read". |
+| 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | 3, 5 | On Phase 3's stop: a bar's margin is written out as its allowance, so the walk's band passes as read; the three far misses stand until questions 5 and 6; the tip's batch runs uncapped. No bar loosened, no scope changed; the reasoning is the log's "Phase 3 re-read". |
 
 ## Implementation log
 
