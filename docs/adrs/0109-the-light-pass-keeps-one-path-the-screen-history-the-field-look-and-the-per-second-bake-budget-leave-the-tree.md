@@ -39,7 +39,10 @@ pick gives up something that could reasonably be kept, which is why this is an A
 **The light pass has one path, the surface is cubes, and the bake's slice is three numbers.**
 The light pass's screen history and every setting, shader function, target and test that acts
 only through it are deleted; the test of "only through it" is mechanical (Plan 0133's
-Decision). The field look is deleted; the shading normals on the cube hit stay. The bake's
+Decision). **One exception (the owner, 2026-12-12, Plan 0133's question 5): the far field at
+rest keeps the history**, which every profile reads there since Plan 0033, behind
+`Lighting::light_history_far` as its one switch; what the far rest reaches stays, and no
+default pixel moves. The field look is deleted; the shading normals on the cube hit stay. The bake's
 slice is milliseconds while in-view work waits, milliseconds once it has landed, and extra
 milliseconds while a dig waits; the per-frame and per-second budget, and the drain's optional
 form, are deleted, and the ring-1 stretch is a constant. The bake draws key rays and re-keys

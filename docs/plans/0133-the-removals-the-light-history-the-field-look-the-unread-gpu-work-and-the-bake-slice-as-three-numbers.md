@@ -216,30 +216,24 @@ with the names the phase gives.
 
 ### Phase 6: the light history and its arms leave the tree
 - **Owner skill:** dev
-- **Waits on owner question 5** and on Phase 5's window. What is live under the defaults at
-  `1280be35` (the walk with its sunlit entity, the log's Phase 1): `lighting.light_history_far`
-  11 401 pixels (the far rest, above), `lighting.sky_rays` 862 (an entity hit casts and shows
-  its own sky ray) and `lighting.entity_light` 44. By the Decision's rule `sky_rays` stays, its
-  question owner question 1's; it is not "expected to go" below. The text below is the phase
-  as approved, for the whole history. **Under question 5 (a)** it is narrowed, and nothing
-  else in it changes:
-  - `Lighting::light_history` goes and `light_history_far` is the history's one switch, kept
-    as a row with its question in its doc line ("does the far rest need the history under
-    Plan 0136's filter"). The walk applies the rule with that row on and off: a function,
-    target or row the far rest reaches stays.
-  - The `rg` bar is `rg -nw "light_history" crates apps` finds nothing, and each other name
-    of the approved pattern that still matches is listed in the log with its caller at the
-    far rest. `INERT_WHEN` holds no row whose reason is `light_history` off.
-  - The golden bar is unchanged. The VRAM line reads what the rule frees, which may be
-    nothing (a guess: the far rest keeps the previous-frame targets).
-- **What:** `Lighting::light_history` and the reprojection it gates
+- **Owner question 5 is answered (a): the history leaves everywhere but the far rest, and no
+  default pixel moves.** The phase waits on Phase 5's window alone. What is live under the
+  defaults at `1280be35` (the walk with its sunlit entity, the log's Phase 1):
+  `lighting.light_history_far` 11 401 pixels (the far rest), `lighting.sky_rays` 862 (an
+  entity hit casts and shows its own sky ray) and `lighting.entity_light` 44.
+  - `Lighting::light_history` goes. `light_history_far` is the history's one switch, kept as
+    a row with its question in its doc line ("does the far rest need the history under Plan
+    0136's filter"). The walk applies the Decision's rule with that row on and off: a
+    function, target or row the far rest reaches stays.
+  - `sky_rays` stays by the same rule, its question owner question 1's.
+- **What:** `Lighting::light_history` and, wherever the far rest does not reach it, the
+  reprojection it gates
   (`temporal.wgsl`'s history block, `history_agrees`, `count_rejection`, the pair's means,
   `pair_step`, `no_ray_fade`, `key_mean`, `source_faded`, `in_dig_hold`, `light_history_at`),
   the sky ray, `KeyFar::Ray` on a world face, `DigHold::Rays` and `Off`,
   `DigEstimate::Surface`, and every row, flag, HUD mode, target and test the Decision's rule
   removes. Expected to go by that rule (the walk decides, the log lists what it found):
-  `light_history`, `light_history_far`, `far_light_wide`, `sky_history`, `key_history`,
-  `sky_rays`, `key_far_mix`, `landing_fade`, `source_fade`, `sky_bounce`, `sky_down_skip`,
+  `light_history`, `far_light_wide`, `sky_history`, `key_history`, `key_far_mix`, `landing_fade`, `source_fade`, `sky_bounce`, `sky_down_skip`,
   `column_wait`, `dig_hold`, `dig_estimate`, `candidates` if still `Why::Open`, and the
   history's hooks. Undecided until the walk: `history` (`HistoryKill`), the gradient pass,
   the moments and the previous-frame targets; `penumbra`, `key_cap` and `key_cover`, which may
@@ -261,16 +255,19 @@ with the names the phase gives.
     arm that left, is deleted; the log lists every deleted test by name with which of the two
     it was. A test of the default image that merely set `light_history: true` in a shared
     helper is re-run without it and kept.
-  - `INERT_WHEN` holds no row whose reason is the light history or the field look; the
+  - `INERT_WHEN` holds no row whose reason is `light_history` off or the field look; the
     settings walk passes; no row is `Why::Open`.
   - Each row that stays under `lighting.*` and is not at the same value in every test names,
     in its doc line, the question it answers.
-  - `rg -n "light_history|key_mean|pair_step|no_ray_fade|history_agrees|source_faded|in_dig_hold|sky_rays" crates apps`
-    finds nothing.
+  - `rg -nw "light_history" crates apps` finds nothing. Each name of
+    `key_mean|pair_step|no_ray_fade|history_agrees|source_faded|in_dig_hold` that still
+    matches is listed in the log with its caller at the far rest; one with no such caller is
+    a fault.
   - `node scripts/check-file-size.mjs` passes with `temporal.wgsl` at its new length, stated
     in the log.
   - **VRAM (exact):** the frame targets freed, by name, format and bytes at 1080p output at
-    scale 1.5, summed in the log from the targets' own sizes.
+    scale 1.5, summed in the log from the targets' own sizes. The sum may be zero (a guess:
+    the far rest keeps the previous-frame targets); the log then names each target's reader.
 
 ### Phase 7: the exposure's limits leave the tree
 - **Owner skill:** dev
@@ -326,6 +323,9 @@ with the names the phase gives.
     Written to `nfr` with machine and commit as readings, not as a new line.
   - `rg` over `docs/` (less `adrs/`, `plans/done/`, `plans/logs/`, `reviews/`) finds no
     removed flag or row named as current.
+  - `docs/flythrough.md` names `light_history_far` as the history's one switch with its
+    question, and the "What this removed" table has a row for what the far rest kept (owner
+    question 5 (a)): the functions, targets and rows by name, from Phase 6's list.
   - The gate tier at the tip, clippy, fmt, deny, the doc gates, each exit 0.
 
 ## What this removes
@@ -468,7 +468,7 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
    8 with no Phase 5 window, and the removal is a new plan after 0136. (d) The far rest
    loses the history too: 11 401 default pixels of the walk change, the far goldens are
    re-blessed, and 0033's rest bars (brief 11j) are re-read against a far with no history.
-   **Recommended: (a).**
+   **Recommended: (a).** **Answered (a), owner, 2026-12-12.**
 
 ## Amendments
 
@@ -478,3 +478,4 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 | 2026-12-04 | owner | Phase 7 added (the readings phase is now 8): the auto exposure's off limits leave the tree (the sky anchor and its fields, highlight protection, the per-scene ceilings) after the exposure chore merges, per ADR-0033's amendment; `AutoExposure` 18 to 11 fields, seven flags, the chore's re-blessed goldens unchanged. |
 | 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | Phase 4: the moving sun's bar under `key far baked` is 8 key-only jobs, not 10, the count `key_turned`'s strict comparison gives (the plan left it to `dev` to confirm); the test asserts it equal. |
 | 2026-12-12 | architect | Phase 6's premise corrected to the tree: the far rest reads the light history under the defaults (Plan 0033 brief 11e), and `sky_rays` and `entity_light` are live on an entity hit, so `sky_rays` stays by the rule. Phase 6 waits on owner question 5 (new), with (a)'s narrowed shape written in the phase. Phase 7 runs before Phase 5's window; Phase 8 does not. Phase 4's sky-ray wording follows. |
+| 2026-12-12 | owner | Q5 **(a)**: the history leaves everywhere but the far rest; `light_history_far` stays as its one switch and no default pixel moves. Phase 6 is the narrowed shape and waits on Phase 5's window alone; Phase 8 lists what the far rest kept. ADR-0109's Decision carries the exception. |
