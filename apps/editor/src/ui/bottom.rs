@@ -1,9 +1,8 @@
 //! The dock under the scene and the status bar (Plan 0138 Phase 3). The dock's tabs: Project
 //! (the files `files` named, by kind; a double click sends `open PATH`), Console (every line a
 //! panel sent and its replies, and a line to type with completion from the tree), Log (the
-//! notices) and Readings (the pages `rows` answers). The status bar carries the glance row, the
-//! last notice and the `N off profile` badge; its arm ([`GlanceAt`]) puts the glance row over
-//! the view instead.
+//! notices) and Readings (the pages `rows` answers). The status bar carries the last notice and
+//! the `N off profile` badge; the glance row is over the view (`chrome.rs`).
 
 use super::{Model, log, readings};
 
@@ -30,33 +29,12 @@ impl Tab {
     }
 }
 
-/// Where the glance row draws: an arm of the View menu, the owner picks one at the window.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum GlanceAt {
-    #[default]
-    StatusBar,
-    View,
-}
-
-impl GlanceAt {
-    pub const ALL: [Self; 2] = [Self::StatusBar, Self::View];
-
-    /// The arm's row in the View menu.
-    pub fn words(self) -> &'static str {
-        match self {
-            Self::StatusBar => "glance: in the status bar",
-            Self::View => "glance: over the view",
-        }
-    }
-}
-
 /// The dock's state.
 #[derive(Debug, Default)]
 pub struct Bottom {
     pub tab: Tab,
     /// The console's line being typed.
     pub input: String,
-    pub glance_at: GlanceAt,
 }
 
 impl Model {
@@ -171,14 +149,9 @@ impl Model {
         Self::completed(input, &shared)
     }
 
-    /// The status bar: the glance row (when its arm puts it there), the last notice and the
-    /// badge, then `status`, the last line sent.
-    pub fn draw_status(&self, ui: &mut egui::Ui, glance: Option<&str>, status: &str) {
+    /// The status bar: the last notice and the badge, then `status`, the last line sent.
+    pub fn draw_status(&self, ui: &mut egui::Ui, status: &str) {
         ui.horizontal(|ui| {
-            if let (Some(g), GlanceAt::StatusBar) = (glance, self.bottom.glance_at) {
-                ui.monospace(g);
-                ui.separator();
-            }
             if let Some((_, n)) = self.log.lines.last() {
                 ui.label(n.as_str());
                 ui.separator();

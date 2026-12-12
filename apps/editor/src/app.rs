@@ -9,7 +9,7 @@
 //! scene panel gives the view the input (the cursor grabbed, the keys the run's); `Esc` or
 //! `Tab` gives it back.
 
-use crate::chrome::{Chrome, ViewInput, glance_words};
+use crate::chrome::{Chrome, glance_words};
 pub use crate::chrome::{Layout, snap};
 use crate::link::Link;
 use crate::ui::{Model, TREE_EVERY_FRAMES};
@@ -360,7 +360,7 @@ impl App for Editor {
         });
         // A field being typed in (the console's) keeps its `Tab`.
         let tab = key == Some(KeyCode::Tab) && !self.ctx.egui_wants_keyboard_input();
-        let click = click && in_scene && self.chrome.input == ViewInput::ClickOrTab;
+        let click = click && in_scene;
         if tab || click {
             self.chrome.view = true;
             return true;

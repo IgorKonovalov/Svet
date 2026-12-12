@@ -7,8 +7,8 @@
 //! `flythrough::inspect::roles` and the tree, so this source names no entry.
 
 use crate::line::{EntryRow, Kind};
-use crate::ui::bottom::{GlanceAt, Tab};
-use crate::ui::{Arm, Model, settings};
+use crate::ui::bottom::Tab;
+use crate::ui::{Model, settings};
 use flythrough::inspect::roles::{MENUS, TOOLBAR, WHEEL};
 
 /// The fixed panels' sizes in points, each with its margins; the scene panel takes the rest.
@@ -56,27 +56,6 @@ impl Layout {
     }
 }
 
-/// How the view takes the input from the panels: an arm of the View menu.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ViewInput {
-    /// A click in the view or `Tab`.
-    #[default]
-    ClickOrTab,
-    /// `Tab` only: a click in the view is the panels'.
-    TabOnly,
-}
-
-impl ViewInput {
-    pub const ALL: [Self; 2] = [Self::ClickOrTab, Self::TabOnly];
-
-    pub fn words(self) -> &'static str {
-        match self {
-            Self::ClickOrTab => "view input: a click or Tab",
-            Self::TabOnly => "view input: Tab only",
-        }
-    }
-}
-
 /// The panels' state between frames.
 #[derive(Debug, Default)]
 pub struct Chrome {
@@ -84,7 +63,6 @@ pub struct Chrome {
     pub layout: Layout,
     /// Whether the view has the input rather than the panels.
     pub view: bool,
-    pub input: ViewInput,
     /// `F11`: the scene takes the whole window.
     pub full: bool,
     /// The last line a panel sent and its first reply.
@@ -179,8 +157,7 @@ impl Chrome {
                     let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                     ui.painter().image(id, r, uv, egui::Color32::WHITE);
                 }
-                let over = self.model.bottom.glance_at == GlanceAt::View || self.full;
-                if let (Some(g), true) = (&self.glance, over) {
+                if let Some(g) = &self.glance {
                     let at = ui.max_rect().left_top() + egui::vec2(6.0, 4.0);
                     let font = egui::FontId::monospace(13.0);
                     ui.painter()
@@ -214,10 +191,7 @@ impl Chrome {
         egui::Panel::bottom("status")
             .exact_size(l.bottom)
             .resizable(false)
-            .show(ui, |ui| {
-                self.model
-                    .draw_status(ui, self.glance.as_deref(), &self.status)
-            });
+            .show(ui, |ui| self.model.draw_status(ui, &self.status));
         if l.dock > 0.0 {
             sized(egui::Panel::bottom("dock"), l.dock, l.resizable)
                 .show(ui, |ui| send.extend(self.model.draw_dock(ui)));
@@ -279,39 +253,15 @@ impl Chrome {
             ));
         });
         ui.separator();
-        // The View menu's arms as picked, so a still names them.
-        for words in [
-            self.model.arm.words(),
-            self.model.bottom.glance_at.words(),
-            self.input.words(),
-        ] {
-            ui.weak(words);
-            ui.separator();
-        }
         ui.weak(if self.view {
             "the view has the input: Esc or Tab gives it back"
         } else {
-            match self.input {
-                ViewInput::ClickOrTab => "Tab or a click in the view gives it the input",
-                ViewInput::TabOnly => "Tab gives the view the input",
-            }
+            "Tab or a click in the view gives it the input"
         });
     }
 
-    /// The View menu's arms and the maximised view.
+    /// The View menu's own row: the maximised view.
     fn view_items(&mut self, ui: &mut egui::Ui) {
-        for arm in Arm::ALL {
-            ui.radio_value(&mut self.model.arm, arm, arm.words());
-        }
-        ui.separator();
-        for at in GlanceAt::ALL {
-            ui.radio_value(&mut self.model.bottom.glance_at, at, at.words());
-        }
-        ui.separator();
-        for i in ViewInput::ALL {
-            ui.radio_value(&mut self.input, i, i.words());
-        }
-        ui.separator();
         ui.checkbox(&mut self.full, "the view maximised (F11)");
         ui.separator();
     }

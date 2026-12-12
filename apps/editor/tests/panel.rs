@@ -324,3 +324,63 @@ fn the_maximized_view_is_the_window() {
     chrome.toggle_full();
     assert_eq!(scene_rect(&mut chrome, screen), framed);
 }
+
+/// Plan 0138 Phase 6: every entry a plain run's `tree` answers is drawn by an inspector state
+/// reachable from the hierarchy (a node selected, then one of its groups opened from the
+/// group row) and by the search (its label typed). Selecting a node opens its first group.
+#[test]
+fn the_panels_cover_the_tree() {
+    let mut link = Seen::new();
+    let mut model = svet_editor::ui::Model::default();
+    model.refresh(&mut link);
+    assert!(!model.tree.entries.is_empty() && !model.tree.nodes.is_empty());
+    let all: Vec<String> = model.tree.entries.iter().map(|e| e.label.clone()).collect();
+
+    let mut from_hierarchy = std::collections::BTreeSet::new();
+    let nodes: Vec<(String, Vec<String>)> = model
+        .tree
+        .nodes
+        .iter()
+        .map(|n| (n.id.clone(), n.groups.clone()))
+        .collect();
+    for (id, groups) in &nodes {
+        model.search = "stale".to_owned();
+        model.select(id);
+        if let Some(first) = groups.first() {
+            assert_eq!(
+                model.group.as_deref(),
+                Some(first.as_str()),
+                "{id} opens its first"
+            );
+            assert!(model.search.is_empty(), "selecting {id} empties the search");
+            let shown = model.shown();
+            assert_eq!(shown.len(), 1);
+            assert_eq!(shown[0].group, first, "{id} shows its first group");
+        }
+        for g in groups {
+            model.group = Some(g.clone());
+            for p in model.shown() {
+                assert_eq!(p.group, g, "the open group is the one shown");
+                from_hierarchy.extend(p.items.iter().map(|i| i.entry.label.clone()));
+            }
+        }
+    }
+    let missed: Vec<&String> = all
+        .iter()
+        .filter(|l| !from_hierarchy.contains(*l))
+        .collect();
+    assert!(
+        missed.is_empty(),
+        "not reachable from the hierarchy: {missed:?}"
+    );
+
+    for label in &all {
+        model.search = label.clone();
+        let found = model
+            .shown()
+            .iter()
+            .flat_map(|p| &p.items)
+            .any(|i| &i.entry.label == label);
+        assert!(found, "the search for {label:?} draws it");
+    }
+}
