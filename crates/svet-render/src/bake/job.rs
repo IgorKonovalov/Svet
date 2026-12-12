@@ -161,6 +161,18 @@ pub(crate) struct BakeRun<'a> {
     pub key: Option<([f32; 3], f32)>,
 }
 
+/// The key light a bake draws its key rays toward ([`BakeRun::key`]): the sky's `key` under
+/// [`crate::settings::KeyFar::Baked`] alone, the one setting whose light pass reads the baked
+/// key words; none under the others, so a record's key words stay 0
+/// ([`crate::bake::KEY_BAKED`] clear) and the queue opens no key-only re-bake. Switched to `Baked`, every block's sun stamp reads none and
+/// the re-key's scan marks it ([`crate::bake::queue`]'s `key_turned`).
+pub(crate) fn bake_key_of(
+    key_far: crate::settings::KeyFar,
+    key: Option<([f32; 3], f32)>,
+) -> Option<([f32; 3], f32)> {
+    key.filter(|_| key_far == crate::settings::KeyFar::Baked)
+}
+
 /// [`BakeRun::sky`]'s bits, `BakeJob.sky` in `bake.wgsl`.
 pub(crate) const BAKE_SKY_ON: u32 = 1;
 pub(crate) const BAKE_SKY_COARSE: u32 = 2;

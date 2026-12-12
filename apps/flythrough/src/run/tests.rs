@@ -630,9 +630,7 @@ fn the_banner_names_the_full_first_radius() {
         );
         let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
         assert!(
-            row.ends_with(&format!(
-                "; full first {want}; reach full; slice 1.5,1,3"
-            )),
+            row.ends_with(&format!("; full first {want}; reach full; slice 1.5,1,3")),
             "{want}: {row}"
         );
     }

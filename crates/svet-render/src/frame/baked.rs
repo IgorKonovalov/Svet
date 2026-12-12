@@ -403,10 +403,14 @@ impl Frame {
     }
 
     /// The key light the bake's key rays aim at (ADR-0079): the sky's key light above the
-    /// horizon, its direction and angular radius; `None` with no sky or none up.
+    /// horizon, its direction and angular radius, under `key far baked` alone
+    /// ([`crate::bake::bake_key_of`]); `None` with no sky, none up, or another `key_far`.
     pub(super) fn bake_key(&self) -> Option<([f32; 3], f32)> {
         let (_, body) = self.sky.sky.as_ref()?.key_light()?;
-        Some((body.direction, body.angular_radius))
+        crate::bake::bake_key_of(
+            self.state.lighting.key_far,
+            Some((body.direction, body.angular_radius)),
+        )
     }
 
     /// The frame parameters a bake dispatches with: no view but the LOD walk's camera chunk,

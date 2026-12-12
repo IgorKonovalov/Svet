@@ -220,6 +220,8 @@ struct RigView {
     lod_radius: Option<i32>,
     full_radius: Option<i32>,
     sky: u32,
+    /// The key light each message carries ([`FrameMessage::key`]).
+    key: Option<([f32; 3], f32)>,
 }
 
 impl Default for RigView {
@@ -230,6 +232,7 @@ impl Default for RigView {
             lod_radius: None,
             full_radius: None,
             sky: 0,
+            key: None,
         }
     }
 }
@@ -345,7 +348,7 @@ impl Rig {
             view,
             notes: n,
             sky: self.view.sky,
-            key: None,
+            key: self.view.key,
             settings: self.settings,
             arrivals: self.inbox.take(frame),
             landed: Vec::new(),
@@ -996,6 +999,7 @@ fn the_audit_counts_a_block_that_differs_from_the_zero_record() {
     assert_eq!(audited(&rig).1, 0);
 }
 
+mod keys;
 mod lister;
 mod routing;
 mod rule;

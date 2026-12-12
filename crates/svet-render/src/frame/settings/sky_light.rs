@@ -30,7 +30,9 @@ pub enum KeyFar {
     /// over one half under [`KeyFarMix::Step`]) the estimate with no key ray and no screen
     /// history, a switch of its source (the record's landing, a re-bake) riding one fade;
     /// between the band's ends the ray's running mean and the estimate by [`KeyFarMix`]; and a
-    /// reset key mean seeded from the estimate. Anywhere else the ray.
+    /// reset key mean seeded from the estimate. Anywhere else the ray. The one setting the
+    /// bake draws key rays and re-keys under a moving sun for (`bake::bake_key_of`); switched
+    /// on, every block waits for a key-only re-bake.
     Baked,
     /// As [`KeyFar::Baked`] with the column map's horizon at every far face, record or not.
     /// The default (ADR-0082).
