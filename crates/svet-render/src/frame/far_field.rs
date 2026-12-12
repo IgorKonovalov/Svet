@@ -154,29 +154,7 @@ impl FarField {
             })
         };
         let uniform_usage = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
-        let entry = |binding, ty, visibility| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility,
-            ty: wgpu::BindingType::Buffer {
-                ty,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        };
-        let vs = wgpu::ShaderStages::VERTEX;
-        let fs = wgpu::ShaderStages::FRAGMENT;
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("far raster"),
-            entries: &[
-                entry(0, wgpu::BufferBindingType::Uniform, vs | fs),
-                entry(1, wgpu::BufferBindingType::Storage { read_only: true }, vs),
-                entry(2, wgpu::BufferBindingType::Storage { read_only: true }, vs),
-                entry(3, wgpu::BufferBindingType::Storage { read_only: false }, fs),
-                entry(4, wgpu::BufferBindingType::Storage { read_only: true }, fs),
-                entry(5, wgpu::BufferBindingType::Uniform, fs),
-            ],
-        });
+        let layout = raster_layout(device);
         let pipelines = [false, true].map(|count| raster_pipeline(device, &layout, count));
         Self {
             on: false,
@@ -421,6 +399,39 @@ impl FarField {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = drawn;
     }
+}
+
+/// The raster pass's bind group layout, as `far_raster.wgsl` declares group 0.
+fn raster_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let entry = |binding, ty, visibility| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Buffer {
+            ty,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    };
+    let vs = wgpu::ShaderStages::VERTEX;
+    let fs = wgpu::ShaderStages::FRAGMENT;
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("far raster"),
+        entries: &[
+            entry(0, wgpu::BufferBindingType::Uniform, vs | fs),
+            entry(1, wgpu::BufferBindingType::Storage { read_only: true }, vs),
+            entry(2, wgpu::BufferBindingType::Storage { read_only: true }, vs),
+            entry(3, wgpu::BufferBindingType::Storage { read_only: false }, fs),
+            entry(4, wgpu::BufferBindingType::Storage { read_only: true }, fs),
+            entry(5, wgpu::BufferBindingType::Uniform, fs),
+        ],
+    })
+}
+
+/// The raster pass's render pipeline as the renderer builds it (its layout, targets, depth
+/// and the fragment count off), for a pipeline-creation reading outside the frame.
+pub fn far_raster_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
+    raster_pipeline(device, &raster_layout(device), false)
 }
 
 /// The raster pass's pipeline, counting its fragments with `count`.
