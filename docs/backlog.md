@@ -1193,11 +1193,12 @@ went to Plans 0128 and 0130.
 ### Plan 0138's leftovers (close review, 2026-12-12)
 
 - **The editor's frame against the bare fly-through's is not read at a usable load**
-  (`docs/nfr.md` section 2): two of three interleaved pairs, loaded, GPU 1.15 and 1.15. The
-  GPU p50 there sums the run's own pass timers, so egui's pass is in no reading, and ADR-0115's
-  guess of under 0.3 ms of GPU is unmeasured. **What it takes:** a GPU timer (or a profiler
-  scope and a Tracy capture) on the egui pass, then the third pair and a quiet re-read, the
-  view maximised, as Plan 0138's readings log (Phase 6) ran the first two. Pick up when the GPU lock is free, or at the editor's next round.
+  (`docs/nfr.md` section 2): three interleaved pairs, loaded, the third under the 3.30 GHz CPU
+  cap; GPU 1.15, 1.15 and 1.00. egui's CPU scopes read +0.45 ms with the panels shown. The GPU
+  p50 sums the run's own pass timers, so egui's GPU pass is in no reading, and ADR-0115's guess
+  of under 0.3 ms of GPU is unmeasured. **What it takes:** a GPU timer (or a profiler scope and
+  a Tracy capture) on the egui pass, then a quiet, uncapped re-read, as Plan 0138's readings log
+  (Phase 6) ran the pairs. Pick up at the editor's next round.
 - **`gpu_bloom_golden::bloom_floor_hall_golden` (soak) fails on main**: 1.0556 % of pixels past
   2/255 on lavapipe (llvmpipe, Mesa 26.2.5) at main 16125cb8 and on the lane alike (Plan 0138's
   readings log, Phase 6); Plan 0138's diff touches nothing it renders. Read it at the next soak
