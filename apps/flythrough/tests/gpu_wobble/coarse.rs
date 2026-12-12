@@ -369,7 +369,7 @@ mod reading {
         f.light_mut()
             .set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
         f.light_mut()
-            .set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
+            .set_bake_slice(svet_render::settings::QueueSettings::DEFAULT_SLICE);
         let mut s = Stepper::new(rig, f);
         let mut out = format!(
             "coarse {} on {}: coarse {} full-first {:?}, eye {:?}\n",

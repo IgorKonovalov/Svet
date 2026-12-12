@@ -407,7 +407,7 @@ mod ceiling {
         });
         f.set_sky(Some(clock(720.0, Some([40.0, 200.0]))));
         f.set_dt(1.0 / 60.0);
-        f.light_mut().start_bake_queue(&rig.gpu, svet_render::bake::queue_settings(), svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS);
+        f.light_mut().start_bake_queue(&rig.gpu, svet_render::bake::queue_settings(), svet_render::bake::Slice::DEFAULT);
         f.light_mut().set_bake_coarse(8, 2);
         let light = LightSettings::default();
         let ahead = {

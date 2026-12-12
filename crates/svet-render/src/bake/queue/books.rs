@@ -461,7 +461,7 @@ mod tests {
         let mut store = Store::new(1 << 30);
         store.start_queue(window(0), crate::bake::BRICK_CELL);
         store.take_direct();
-        let mut q = BakeQueue::new(BakeSettings::default(), 1.0);
+        let mut q = BakeQueue::new(BakeSettings::default(), Slice::flat(1.0));
         q.bands = Some(Bands {
             focal_px: 1_000.0,
             lo: q.far_normal[0],

@@ -98,9 +98,7 @@ pub(crate) use self::writes::*;
 // The bake's public surface: the store, the live queue, its budget and order, the pre-roll,
 // the dig trace and the audits. The rest of the module is the crate's.
 pub use self::around::{AroundSource, sky_over_floor};
-pub use self::budget::{
-    Budget, Drain, ParseSettingError, RING1_STRETCH_RANGE, THREAD_DEPTH, THREAD_SLOTS,
-};
+pub use self::budget::{ParseSettingError, Slice, THREAD_DEPTH, THREAD_SLOTS};
 pub use self::faces::ChunkWork;
 pub use self::job::DigReport;
 pub use self::link::DEFAULT_APPLY_CAP;

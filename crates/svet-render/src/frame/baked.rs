@@ -741,14 +741,14 @@ impl<'a> LightStoreMut<'a> {
     }
 
     /// Starts the live queue (ADR-0046's scheduler): the store emptied for `gpu`'s window, every
-    /// block with brick records of `settings`' cell, filled by [`LightStoreMut::bake_queue_step`] a slice
-    /// of `slice_ms` a frame (the knobs' budget from then on), with the frame's other queue
-    /// knobs; the first allocates the pool ([`Lighting::bake_pool_bytes`]).
+    /// block with brick records of `settings`' cell, filled by [`LightStoreMut::bake_queue_step`] at
+    /// `slice` (the knobs' slice from then on), with the frame's other queue knobs; the first
+    /// allocates the pool ([`Lighting::bake_pool_bytes`]).
     pub fn start_bake_queue(
         &mut self,
         gpu: &GpuWorld,
         settings: crate::bake::BakeSettings,
-        slice_ms: f64,
+        slice: crate::bake::Slice,
     ) {
         let queue = &self.frame.queue.clone();
         // The old queue's books and what its thread made are dropped with it.
@@ -772,14 +772,12 @@ impl<'a> LightStoreMut<'a> {
         // A new queue reads no arrival made for the old one; its messages count from 1.
         self.frame.baked.inbox = crate::bake::Inbox::default();
         self.frame.baked.messages = 0;
-        let mut q = crate::bake::BakeQueue::new(settings, slice_ms);
+        let mut q = crate::bake::BakeQueue::new(settings, slice);
         let k = &mut self.frame.baked.knobs;
-        k.budget = q.budget;
+        k.slice = slice;
         (q.coarse_samples, q.near, q.full_first) = (k.coarse_samples, k.near, k.full_first);
-        (q.edit_ms, q.reach_ring) = (k.edit_ms, k.dig_reach);
-        q.ring1_stretch = k.ring1_stretch;
+        q.reach_ring = k.dig_reach;
         q.tiers = k.tiers;
-        q.drain = k.drain;
         q.set_reach_mode(k.reach);
         self.frame.baked.queue = Some(q);
     }
@@ -816,10 +814,10 @@ impl<'a> LightStoreMut<'a> {
         }
     }
 
-    /// The live queue's bake budget (ADR-0052).
-    pub(crate) fn set_bake_budget(&mut self, budget: crate::bake::Budget) {
-        self.frame.baked.knobs.budget = budget;
-        self.set_bake_queue(move |q| q.budget = budget);
+    /// The live queue's slice a frame ([`crate::bake::Slice`], ADR-0080 rule 3).
+    pub(crate) fn set_bake_slice(&mut self, slice: crate::bake::Slice) {
+        self.frame.baked.knobs.slice = slice;
+        self.set_bake_queue(move |q| q.slice = slice);
     }
 
     /// The live queue's coarse pass: `samples` a brick direction (0 none) for a chunk's first
@@ -857,31 +855,11 @@ impl<'a> LightStoreMut<'a> {
         self.set_bake_queue(move |q| q.tiers = tiers);
     }
 
-    /// The live queue's slice's two values (ADR-0080 rule 3): the drain value while a chunk in
-    /// view waits for its tier's record, the line's once none does; `None` is the budget alone.
-    pub(crate) fn set_bake_drain(&mut self, drain: Option<crate::bake::Drain>) {
-        self.frame.baked.knobs.drain = drain;
-        self.set_bake_queue(move |q| q.drain = drain);
-    }
-
-    /// The live queue's digs: the slice's growth while a dig's bricks wait, and whether a dig
-    /// that touched lit bricks re-bakes the chunks within the light radius (ring 3).
-    pub(crate) fn set_bake_digs(&mut self, edit_ms: f64, reach_ring: bool) {
-        (
-            self.frame.baked.knobs.edit_ms,
-            self.frame.baked.knobs.dig_reach,
-        ) = (edit_ms, reach_ring);
-        self.set_bake_queue(move |q| (q.edit_ms, q.reach_ring) = (edit_ms, reach_ring));
-    }
-
-    /// The live queue's ring-1 stretch ([`crate::bake::BakeQueue::ring1_stretch`]), clamped to
-    /// [`crate::bake::RING1_STRETCH_RANGE`]: a dig's ring 1 goes whole in a submit while its samples
-    /// are within this many times the priced cap. It reaches the bake half in the next message.
-    pub(crate) fn set_bake_ring1_stretch(&mut self, stretch: f64) {
-        let r = crate::bake::RING1_STRETCH_RANGE;
-        let stretch = stretch.clamp(*r.start(), *r.end());
-        self.frame.baked.knobs.ring1_stretch = stretch;
-        self.set_bake_queue(move |q| q.ring1_stretch = stretch);
+    /// The live queue's digs: whether a dig that touched lit bricks re-bakes the chunks within
+    /// the light radius (ring 3).
+    pub(crate) fn set_bake_dig_reach(&mut self, reach_ring: bool) {
+        self.frame.baked.knobs.dig_reach = reach_ring;
+        self.set_bake_queue(move |q| q.reach_ring = reach_ring);
     }
 
     /// Hands the live queue the stream workers' prepared masks ([`crate::bake::FacePrep`]),

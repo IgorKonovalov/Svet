@@ -379,18 +379,15 @@ impl Run {
         };
         let dt = begun.interval_ms;
         let stream = self.stream.as_ref();
-        let view = svet_render::bake::QueueView {
-            interval_s: dt.unwrap_or(0.0) * 1e-3,
-            ..svet_runtime::light::queue_view(
-                &self.fly.camera,
-                gfx.frame.output_size(),
-                stream.map(|s| svet_runtime::light::StreamedView {
-                    streamer: &s.streamer,
-                    r_full: s.rule.r_full(),
-                    light_radius: self.args.light.radius(),
-                }),
-            )
-        };
+        let view = svet_runtime::light::queue_view(
+            &self.fly.camera,
+            gfx.frame.output_size(),
+            stream.map(|s| svet_runtime::light::StreamedView {
+                streamer: &s.streamer,
+                r_full: s.rule.r_full(),
+                light_radius: self.args.light.radius(),
+            }),
+        );
         let light = gfx.frame.light();
         let dug = light.bake_queue().is_some_and(|q| !q.digs_settled());
         let new_box = light.bake_queue().is_some_and(|q| q.boxes_waiting());
@@ -513,14 +510,14 @@ impl Run {
     }
 
     /// `--pre-roll-drain`'s start, at the first queue step ([`svet_runtime::light::QueueStep`]):
-    /// the budget to `PRE_ROLL_DRAIN_MS` a frame and the camera held from this frame.
+    /// the slice to `PRE_ROLL_DRAIN_MS` a frame while in-view work waits and the camera held from this frame.
     fn drain_began(&mut self) {
         if let Some(gfx) = self.gfx.as_mut() {
-            gfx.apply(|s| {
-                s.bake.budget = svet_render::bake::Budget::PerFrame {
-                    ms: PRE_ROLL_DRAIN_MS,
-                }
-            });
+            let slice = svet_render::bake::Slice {
+                waiting_ms: PRE_ROLL_DRAIN_MS,
+                ..self.args.bake.slice
+            };
+            gfx.apply(|s| s.bake.slice = slice);
         }
         println!(
             "pre-roll drain: the camera held, the queue at {PRE_ROLL_DRAIN_MS} ms a frame for {} s at most",
@@ -529,7 +526,7 @@ impl Run {
     }
 
     /// `--pre-roll-drain`'s end, after the frame's queue step ([`svet_runtime::light::QueueStep::end`]):
-    /// returns the budget to `--bake-budget`'s (the menu's) and prints the line and the far
+    /// returns the slice to `--bake-slice`'s and prints the line and the far
     /// share ([`Run::print_drain_share`]).
     fn drain_check(&mut self, gpu: &Gpu) {
         let t = ms_since(self.start);
@@ -545,11 +542,11 @@ impl Run {
             return;
         };
         if let Some(gfx) = self.gfx.as_mut() {
-            let budget = self.args.bake.budget;
-            gfx.apply(|s| s.bake.budget = budget);
+            let slice = self.args.bake.slice;
+            gfx.apply(|s| s.bake.slice = slice);
         }
         println!(
-            "pre-roll drain: {} after {:.1} s (frame {}), {} jobs, {} coarse, depth {}, {} baked; the budget back to {}",
+            "pre-roll drain: {} after {:.1} s (frame {}), {} jobs, {} coarse, depth {}, {} baked; the slice back to {}",
             if end.landed { "landed" } else { "timed out" },
             end.secs,
             self.frame,
@@ -557,7 +554,7 @@ impl Run {
             st.coarse,
             st.depth,
             st.baked,
-            self.args.bake.budget,
+            self.args.bake.slice,
         );
         self.print_drain_share(gpu);
     }

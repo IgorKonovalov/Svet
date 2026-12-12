@@ -137,9 +137,9 @@
 //! mirror gains takes its coarse pass first, unless it lies within `--full-first off|N` of the
 //! camera's (default `--near`'s radius; `off` gives every blank chunk the coarse pass first; key
 //! the menu's `full-first` toggles `off` and `2`); its row in the banner, its depth on the HUD's store
-//! row and a `bake queue:` line a second on stdout; `--bake-slice MS` sets the slice (default
-//! 1.5), `--bake-budget frame:MS|second:MS,CAP` the budget as a slice a frame or milliseconds a
-//! second capped at a share of the frame (ADR-0052; the menu's `bake budget` cycles it);
+//! row and a `bake queue:` line a second on stdout; `--bake-slice WAITING,LANDED,DIG` sets the
+//! slice a frame while in-view work waits, after it lands, and its extra while a dig's bricks
+//! wait (the profile's by default; 1.5,1,3);
 //! `--missing-light black|neighbor|parent|chain` what a cube face with no baked value reads
 //! (ADR-0053: its chunk's summary, its face neighbours', its parent cells'; default `chain`; key
 //! the menu's `missing light` cycles it; the banner's queue row and the HUD's store row name it, and the `bake queue:`
@@ -148,7 +148,7 @@
 //! or bakes from the chunks resident full, flagged partial and re-queued as a refinement when a
 //! chunk within its reach arrives (`partial`; the menu's `reach` toggles it; the banner's queue row, the
 //! HUD's queue row and the `bake queue step:` line name it); a dig re-bakes its rings in the queue, ahead of
-//! every other job, the slice growing by `--edit-ms MS` (default 3) while they wait, and
+//! every other job, the slice growing by `--bake-slice`'s `DIG` while they wait, and
 //! `--dig-reach off` turns off ring 3 (the chunks within the light radius of a dig that touched
 //! lit bricks); `--bake-thread on|off` runs the live queue's sliced steps on the bake thread or in
 //! lockstep (default `on` in a window, `off` under `--headless`; the banner's queue row and the
@@ -473,13 +473,10 @@ pub struct BakeArgs {
     /// `--bake-tiers NEAR,MID,FAR`: the live queue's sample tiers a brick direction by band
     /// (`svet_render::LightStoreMut::set_bake_tiers`); the profile's by default.
     pub(crate) tiers: [u32; 3],
-    /// `--bake-drain off|DRAIN,LINE`: the slice's drain and line values
-    /// (`svet_render::LightStoreMut::set_bake_drain`); the profile's by default.
-    pub(crate) drain: Option<svet_render::bake::Drain>,
-    /// `--bake-budget frame:MS|second:MS,CAP` (or `--bake-slice MS`, `frame:MS`): the live
-    /// queue's bake budget (default `frame:` `svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS`); key
-    /// The menu's `bake budget` cycles it through `BUDGET_CYCLE`.
-    pub(crate) budget: svet_render::bake::Budget,
+    /// `--bake-slice WAITING,LANDED,DIG`: the live queue's slice in ms a frame while in-view
+    /// work waits, after it lands, and its extra while a dig's bricks wait
+    /// (`svet_render::LightStoreMut::set_bake_slice`); the profile's by default.
+    pub(crate) slice: svet_render::bake::Slice,
     /// `--coarse N`: the live queue's coarse pass, `N` samples a brick direction (0 none;
     /// default `svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES`).
     pub(crate) coarse: u32,
@@ -524,16 +521,9 @@ pub struct BakeArgs {
     /// placed block is compared with the rule's zero record by case
     /// (`svet_render::bake::RuleAudit`), on the `bake queue:` line and in `run.json`'s `queue`.
     pub(crate) queue_rule_audit: bool,
-    /// `--edit-ms MS`: the live queue's slice grows by `MS` a frame while a dig's bricks wait
-    /// (default `svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS`).
-    pub(crate) edit_ms: f64,
     /// `--dig-reach on|off`: whether a dig that touched lit bricks re-bakes the chunks within the
     /// light radius (ring 3; on by default).
     pub(crate) dig_reach: bool,
-    /// `--bake-ring1-stretch X`: a dig's ring 1 goes whole in a submit while its samples are
-    /// within `X` times the priced cap, 1.0 to 2.0 (`svet_render::LightStoreMut::set_bake_ring1_stretch`;
-    /// default `svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH`, 1.5; 1.0 is the cap alone).
-    pub(crate) ring1_stretch: f64,
     /// `--bake-thread on|off`: whether the live queue's sliced steps run on the bake thread
     /// (`svet_render::LightStoreMut::set_bake_thread`, ADR-0083); `None` unset, which is on in a window
     /// and off, lockstep, under `--headless` ([`Args::bake_thread`]). A profile does not set
@@ -1038,7 +1028,6 @@ impl Args {
             angle: b.queue_angle,
             refine: b.queue_refine,
             withdraw: b.queue_withdraw,
-            budget: b.budget,
             full_first: self.full_first(),
             missing_light: b.missing_light,
             reach: b.reach,

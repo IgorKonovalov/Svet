@@ -435,7 +435,7 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
     f.light_mut().start_bake_queue(
         &rig.gpu,
         svet_render::bake::queue_settings(),
-        svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
+        svet_render::bake::Slice::DEFAULT,
     );
     support::baked::fly_through_knobs(&mut f);
     f
@@ -1415,7 +1415,10 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
         if let Some(ms) = arm.pre_ms {
             s.frame
                 .light_mut()
-                .set_bake_budget(svet_render::bake::Budget::PerFrame { ms });
+                .set_bake_slice(svet_render::bake::Slice {
+                    waiting_ms: ms.max(svet_render::bake::Slice::DEFAULT.waiting_ms),
+                    ..svet_render::bake::Slice::DEFAULT
+                });
         }
         let t = std::time::Instant::now();
         let mut n = 0;
@@ -1427,7 +1430,7 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
         let drained = s.frame.light().bake_queue().is_some_and(|q| q.empty());
         s.frame
             .light_mut()
-            .set_bake_budget(svet_render::bake::Budget::default());
+            .set_bake_slice(svet_render::bake::Slice::DEFAULT);
         println!(
             "  queue drained {drained} after {n} frames ({:.1} s)",
             t.elapsed().as_secs_f64()

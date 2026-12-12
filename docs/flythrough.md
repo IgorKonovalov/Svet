@@ -134,7 +134,7 @@ off`; `Enter` turns it on and off); `F4` sets the layers as the profile does (th
 `rich` only, the grain off in every profile); the look row names the layers while one is on, as
 `colour: speckle 0.05-0.1 + drift 0.5@48 m + octave 6 m + ramp + grain 4@8-16px`,
 the sharpening and pan, the lighting modes but the lamp, the lights' carry, colour and bounce
-flag, the light queue's order, weights, withdrawal, budget, full-first, missing light and
+flag, the light queue's order, weights, withdrawal, full-first, missing light and
 reach, the wander (`wander` under `entities`: every placed body wanders, the built-in walkers
 walk their circle) and the eye lights, the audio's sounds and mix, the bench, the stamp,
 the crumble, the coarse print, the castle shot and the shadow ray, the `structures` group
@@ -537,16 +537,14 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 
 | Flag | Does |
 |------|------|
-| `--bake-slice MS` | The queue's slice a frame, 0.1 to 100 ms [1.5] |
-| `--bake-budget frame:MS\|second:MS,CAP` | The queue's budget, ADR-0052 |
+| `--bake-slice WAITING,LANDED,DIG` | The live queue's slice a frame in ms while a chunk in view waits for its tier's record, once none does (each 0.1 to 100), and its extra while a dig's bricks wait (0 to 100). The `bake queue:` line names the slice `drain` or `line`; the banner's and the HUD's queue rows read `slice 1.5,1,3` [the profile's: 1.5,1,3 at floor, 6,1,3 at portable] |
 | `--coarse N` | The coarse pass's samples a brick direction, 0 to 4096 [256] |
 | `--near R` | Chunks baked in full before the first frame, 0 to 8 [1]. A streamed world loads these chunks dilated by the light radius (the near chunks' light footprint: 1 191 chunks at near 1, 2 033 at near 2, at radius 4) before the rest of its full ball, at start and in flight, ADR-0104; stdout's `streamer: reach first` line names it, the loading screen's near row reads `lighting the near chunks: 22 / 27, streaming 840 of 1 191 reach chunks` while footprint chunks are owed, and `pre-roll reach: ... whole at step S` prints with the chunks resident full then |
-| `--pre-roll-drain SECONDS` | From the first drawn frame hold the camera (keys and the menu still act) and bake at 40 ms a frame until the queue has no job and no coarse chunk left for 1.5 s or `SECONDS` pass, 1 to 600; then the budget returns. The banner reads `pre-roll: draining J jobs, C coarse chunks to refine, ... HOLD STILL`, then `pre-roll: landed` or `timed out`; stdout closes with the far lighting pixels' (over 15 m) share whose store record is fresh |
+| `--pre-roll-drain SECONDS` | From the first drawn frame hold the camera (keys and the menu still act) and bake at 40 ms a frame while in-view work waits until the queue has no job and no coarse chunk left for 1.5 s or `SECONDS` pass, 1 to 600; then the slice returns. The banner reads `pre-roll: draining J jobs, C coarse chunks to refine, ... HOLD STILL`, then `pre-roll: landed` or `timed out`; stdout closes with the far lighting pixels' (over 15 m) share whose store record is fresh |
 | `--pre-roll full\|near\|off` | Where the start-up's light pre-roll ends: `full`, the near chunks in full and then the coarse pass for up to 5 s of work; `near`, at the near chunks (the coarse box at 0 ms: the coarse pass runs in the live queue behind the first frame, on the bake thread where it is on); `off`, at once, with no near chunk held (a reading's arm). The live queue after the first frame is the same in all three (`--near` and `--coarse` set it). The banner's and the HUD's queue rows read `pre-roll full`, `near` or `off` beside `bake thread on\|off`; the first opening after the pre-roll prints `first frame light:`, the chunks still waiting (blank/coarse) in the near shell, in view and out. `near` and `off` refuse `--pre-roll-drain`; with `--pre-roll-stepped` they keep their 0 ms box. The rows name the mode in effect, given or by default [`near` in a window over `outdoor`; `full` in a window over every other source (the streamed `cave`, the bounded `level`, `showcase`, a room or a rig), under `--headless`, and with `--pre-roll-drain`; the tester's runs, in a window, take the window's] |
 | `--full-first off\|N` | The queue's full-first radius after the pre-roll [`--near`'s] |
 | `--missing-light black\|neighbor\|parent\|chain` | What a face with no baked value reads, ADR-0053 [chain] |
 | `--reach full\|partial` | Whether a near-band chunk waits for its whole light reach (a mid- or far-band chunk whose reach crosses the full radius bakes from the chunks resident either way, ADR-0080) [full] |
-| `--bake-drain off\|DRAIN,LINE` | The live queue's slice a frame in ms while a chunk in view waits for its tier's record (at least `--bake-budget`'s) and once none does, each 0.1 to 100; `off` is the budget alone. The `bake queue:` line names the slice `drain` or `line` [the profile's: 1.5,1 at floor, 6,1 at portable] |
 | `--bake-tiers NEAR,MID,FAR` | The live queue's samples a brick direction by a chunk's band on screen (the far-normal band at the output's focal length), each 16 to 65536; the HUD's `light:` row names the tiers in force as `bricks 8/NEAR,MID,FAR` (a profile switched in the menu brings its own) [the profile's: 4096,1024,256 at floor, 1024,256,256 at portable] |
 | `--queue-order score\|distance` | The live queue's order |
 | `--queue-weights A,R\|A,tier` | The score's angle and refine weights |
@@ -558,8 +556,6 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--queue-census` | Read the queue's view census at every opening, its listing once |
 | `--queue-rule-reading` | Count the jobs opened for chunks the zero rule would answer, and hash the zeroed chunks' blocks and the store's once the queue is empty and at the end (a reading) |
 | `--queue-rule-audit` | The zero rule writes no record; compare each job it would answer with its record (a reading; implies --queue-rule-reading) |
-| `--edit-ms MS` | The slice's growth while a dig waits, 0 to 100 ms [3] |
-| `--bake-ring1-stretch X` | A dig's ring 1 goes whole in a submit within X times the priced cap, 1.0 to 2.0; the HUD and the banner name it when not the default (`stretch 1.0`) [1.5] |
 | `--dig-reach on\|off` | A dig re-bakes the chunks within the light radius [on] |
 | `--read-missing` | Read the store's no-value count while a dig waits |
 
@@ -575,7 +571,7 @@ split by regime.
 The `bake queue:` line's `N ns a sample (price F ms a dispatch + P ns)` is the mean cost a
 sample of the submits read back and the price the next submit's sample cap is sized by: a
 dispatch's fixed part `F` and the cost `P` of each sample beyond it, so a slice that grows (a
-dig's `--edit-ms`) or shrinks (the drain's end) draws what it buys. With no spread of submit
+dig's extra, `--bake-slice`'s `DIG`) or shrinks (the waiting value's end) draws what it buys. With no spread of submit
 sizes read yet the price is the mean (`F` 0).
 
 With the bake thread on, the `bake queue slice:` line ends with `projected at the draw p50 X
@@ -700,7 +696,7 @@ stage's step time).
 | `--light-hooks NAME[,NAME]` | The light passes' reading hooks (a reading lever): `keyoff` casts no key light ray, `skyalways` casts the sky ray whatever the record; the lighting row names the set ones, `light hooks keyoff+skyalways` [none] |
 
 `F4` (or the menu's `profile` entry, on the upscaler page) cycles the profiles in the window:
-the next one's translucent layers, lamp bounce, light cap, internal scale and bake budget apply
+the next one's translucent layers, lamp bounce, light cap, internal scale and bake slice apply
 from the next frame, and the profile row names the fields that wait for a restart with
 `--profile` (`restart for: lod.r_full, build.mirror_budget_bytes, build.residency`).
 

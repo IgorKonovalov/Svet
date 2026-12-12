@@ -349,7 +349,7 @@ impl Run {
 
     /// The mirror sync after a bench, timed, with the bench line; with the field's band slots,
     /// the field pass over the carves timed alone.
-    pub(crate) fn bench_sync(&mut self, gpu: &Gpu, carves: usize, refused: usize, edit_ms: f64) {
+    pub(crate) fn bench_sync(&mut self, gpu: &Gpu, carves: usize, refused: usize, edits_ms: f64) {
         let Some(gfx) = self.gfx.as_mut() else { return };
         let t = now();
         let mut enc = gpu
@@ -361,7 +361,7 @@ impl Run {
         match synced {
             Ok(s) => println!(
                 "bench: {carves} carves of radius 1 m within 10 m ({refused} refused): \
-                 edits {edit_ms:.2} ms CPU; sync uploaded {} B ({} bricks, \
+                 edits {edits_ms:.2} ms CPU; sync uploaded {} B ({} bricks, \
                  {} chunks, {} visited, {} writes) in {:.2} ms",
                 s.bytes, s.bricks, s.chunks, s.chunks_visited, s.writes, sync_ms
             ),

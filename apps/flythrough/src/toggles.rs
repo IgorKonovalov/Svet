@@ -74,7 +74,7 @@ fn on(b: bool) -> &'static str {
 mod macros;
 mod cycle;
 mod needs;
-pub(crate) use cycle::{next_budget, next_missing_light, next_reach};
+pub(crate) use cycle::{next_missing_light, next_reach};
 pub use needs::Needs;
 
 /// The queue's order in words.
@@ -810,16 +810,6 @@ pub static TOGGLES: &[Toggle] = &[
         row: HudRow::Queue,
         get: |m| format!("withdraw {}", on(m.queue.withdraw)),
         flip: |m, _| m.queue.withdraw = !m.queue.withdraw,
-    },
-    Toggle {
-        press: Press::Menu,
-        name: "bake budget",
-        group: Group::Queue,
-        needs: None,
-        number: None,
-        row: HudRow::Queue,
-        get: |m| format!("budget {}", m.queue.budget),
-        flip: |m, _| m.queue.budget = next_budget(m.queue.budget),
     },
     Toggle {
         press: Press::Menu,

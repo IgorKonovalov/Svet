@@ -12,7 +12,7 @@ fn all_leaves(s: &RenderSettings) -> Vec<String> {
 
 /// The field names `FIELDS` lists are the leaves of `RenderSettings`'s `Debug` output,
 /// each once: every leaf is a field or lies under exactly one (a struct-like enum
-/// variant's fields, such as the bake budget's `ms`, or the residency's radii), and every
+/// variant's fields, such as the auto exposure's, or the residency's radii), and every
 /// field holds a leaf. Read on the default settings and on settings whose enums take their
 /// other variants.
 #[test]
@@ -22,12 +22,10 @@ fn the_fields_are_the_leaves_of_the_debug_output_each_once() {
     sorted.sort_unstable();
     sorted.dedup();
     assert_eq!(sorted.len(), names.len(), "a field is listed twice");
-    let mut other = RenderSettings::default();
-    other.bake.budget = Budget::PerSecond {
-        ms_per_s: 2.0,
-        cap: 1.0,
+    let mut other = RenderSettings {
+        metering: Metering::Average,
+        ..Default::default()
     };
-    other.metering = Metering::Average;
     other.lighting.exposure = crate::exposure::Exposure::Auto(Default::default());
     other.output_hint = Some([1280, 720]);
     other.build.sync_budget_time = Some(std::time::Duration::from_millis(3));
@@ -66,9 +64,8 @@ fn the_default_is_the_floor_and_the_profiles_differ_in_their_rows() {
             "look.translucent_layers",
             "lod.r_full",
             "light_cap",
-            "bake.budget",
+            "bake.slice",
             "bake.tiers",
-            "bake.drain",
             "build.mirror_budget_bytes",
             "build.residency",
             "output_hint",
@@ -354,7 +351,7 @@ fn every_setter_is_a_setting_or_an_input() {
     }
 }
 
-/// A changed leaf is named by its field, an enum's variant change too; equal settings
+/// A changed leaf is named by its field; equal settings
 /// change nothing.
 #[test]
 fn a_changed_value_names_its_field() {
@@ -362,14 +359,11 @@ fn a_changed_value_names_its_field() {
     assert!(a.changed_fields(&a.clone()).is_empty());
     let mut b = a.clone();
     b.look.translucent_layers = 2;
-    b.bake.budget = Budget::PerSecond {
-        ms_per_s: 2.0,
-        cap: 1.0,
-    };
+    b.bake.slice.waiting_ms = 2.0;
     b.build.residency.r_full = 12;
     assert_eq!(
         a.changed_fields(&b),
-        ["look.translucent_layers", "bake.budget", "build.residency"]
+        ["look.translucent_layers", "bake.slice", "build.residency"]
     );
     let row = |s: &RenderSettings, n: &str| {
         s.table()
@@ -380,8 +374,8 @@ fn a_changed_value_names_its_field() {
     };
     assert_eq!(row(&b, "look.translucent_layers"), "2");
     assert_eq!(
-        row(&b, "bake.budget"),
-        "PerSecond { ms_per_s: 2.0, cap: 1.0 }"
+        row(&b, "bake.slice"),
+        "Slice { waiting_ms: 2.0, landed_ms: 1.0, dig_extra_ms: 3.0 }"
     );
     assert_eq!(row(&a, "output_hint"), "Some([1920, 1080])");
 }

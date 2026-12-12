@@ -569,9 +569,11 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     gpu.sync(&world, &mut enc).expect("the mirror fits");
     queue.submit([enc.finish()]);
-    frame
-        .light_mut()
-        .start_bake_queue(&gpu, svet_render::bake::queue_settings(), 1.0);
+    frame.light_mut().start_bake_queue(
+        &gpu,
+        svet_render::bake::queue_settings(),
+        svet_render::bake::Slice::DEFAULT,
+    );
     let after = frame.frame_bytes();
     println!("frame_bytes with the store: {after} B");
     assert_eq!(after, base + pool);

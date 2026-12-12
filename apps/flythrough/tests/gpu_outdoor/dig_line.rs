@@ -45,7 +45,7 @@ mod dig_line {
             pub traces: Vec<svet_render::bake::DigTrace>,
             pub digs: Vec<(usize, [i64; 3], [i64; 3])>,
             /// Each dig's edit wall, ms ([`dig_along_timed`]).
-            pub edit_ms: Vec<f64>,
+            pub edit_cpu_ms: Vec<f64>,
             /// Per frame: the wait for an edit's step in ms and the submits the frame issued
             /// ([`svet_render::LightStore::bake_frame_issue`]).
             pub issue: Vec<(f64, u64)>,
@@ -87,21 +87,20 @@ mod dig_line {
         /// spawn at `--sun 10,180`, the fly-through's frame sizes) or `portable` (window 98d's
         /// run 3: [`RENOIR_EYE`] at 15:00, the Portable profile's sizes and queue), both looking
         /// down at [`fl::ABOVE_PITCH`] along the spawn's heading, with the fly-through's queue
-        /// flags (`--coarse` 256, `--near` 2, its tiers, drain, edit growth and ring 3).
+        /// flags (`--coarse` 256, `--near` 2, its tiers, slice and ring 3).
         /// `waiting`: the first dig at the first step whose chunks in view waiting are over 0
         /// and at most 101; else the queue is stepped at most `drain` frames until none waits
         /// and settled 240. Sequence `A`: three digs down one ray, the third one frame after
         /// the second; `B`: five at [`B_AIMS`] [`B_GAP`] frames apart, then a sixth into the
         /// first; `C`: `B`'s first, then its fourth alone [`C_GAP`] frames later. After the last,
         /// frames until no dig is left plus 16 and [`fl::DIG_TAIL`]. `wait`: the stepper's
-        /// device-wait mode ([`Stepper::wait`]), the fly-through's pace; `stretch`: the queue's
-        /// ring-1 stretch ([`svet_render::LightStoreMut::set_bake_ring1_stretch`]); `thread`: the queue's
+        /// device-wait mode ([`Stepper::wait`]), the fly-through's pace; `thread`: the queue's
         /// sliced steps on the bake thread ([`svet_render::LightStoreMut::set_bake_thread`], its books
         /// carrying the dig trace), else lockstep. `tap`: a reading's look at the run's points
         /// ([`Tap`]); with one, every frame reads its stages ([`hole_frame`]'s switch).
         #[allow(
             clippy::too_many_arguments,
-            reason = "the run's scene, state, sequence, arm, drain, stills, pace, stretch, mode and tap are independent"
+            reason = "the run's scene, state, sequence, arm, drain, stills, pace, mode and tap are independent"
         )]
         #[allow(clippy::too_many_lines, reason = "a reading's run, one pass over its frames")]
         pub(in super::super) fn line_run(
@@ -112,7 +111,6 @@ mod dig_line {
             drain: u32,
             png: Option<&std::path::Path>,
             wait: bool,
-            stretch: f64,
             thread: bool,
             mut tap: Option<TapFn<'_>>,
         ) -> Option<(LineRun, Rig)> {
@@ -140,17 +138,14 @@ mod dig_line {
             let cam = fl::pitched(&cam, fl::ABOVE_PITCH);
             let mut f = fl::flicker_frame_at(&rig, sky, None, false, flythrough::LeafShadow::Voxel, sizes);
             // The fly-through's queue flags (`BakeArgs`' defaults), and Portable's profile.
-            f.light_mut().set_bake_budget(svet_render::bake::Budget::default());
+            f.light_mut().set_bake_slice(svet_render::settings::QueueSettings::DEFAULT_SLICE);
             f.light_mut().set_bake_coarse(svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES, svet_render::settings::QueueSettings::DEFAULT_NEAR);
             f.light_mut().set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
-            f.light_mut().set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
-            f.light_mut().set_bake_digs(svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS, true);
-            f.light_mut().set_bake_ring1_stretch(stretch);
+            f.light_mut().set_bake_dig_reach(true);
             if portable {
                 let p = svet_render::RenderSettings::profile(svet_render::Profile::Portable);
-                f.light_mut().set_bake_budget(p.bake.budget);
+                f.light_mut().set_bake_slice(p.bake.slice);
                 f.light_mut().set_bake_tiers(p.bake.tiers);
-                f.light_mut().set_bake_drain(p.bake.drain);
                 f.set_lighting(svet_render::settings::Lighting {
                     lamp_bounce: p.lighting.lamp_bounce,
                     ..f.lighting()
@@ -211,7 +206,7 @@ mod dig_line {
             let fwd = cam.basis().0.to_array();
             let t = support::defects::march(&rig.world, eye, fwd, 400.0).expect("the view hits ground");
             let center = [0, 1, 2].map(|k| eye[k] + fwd[k] * t);
-            let (mut frames, mut traces, mut digs, mut edit_ms) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            let (mut frames, mut traces, mut digs, mut edit_cpu_ms) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
             let (mut issue, mut pool, mut apply) = (Vec::new(), Vec::new(), Vec::new());
             let (mut times, mut parts) = (Vec::new(), Vec::new());
             #[allow(clippy::disallowed_methods, reason = "a reading times the frames' wall")]
@@ -248,7 +243,7 @@ mod dig_line {
                     continue;
                 };
                 digs.push((frames.len(), dug.0, dug.1));
-                edit_ms.push(ms);
+                edit_cpu_ms.push(ms);
                 if let Some(t) = tap.as_mut() {
                     t(Tap::Edit { dig: d, lo: dug.0, hi: dug.1 }, &mut rig, &mut s);
                 }
@@ -272,7 +267,7 @@ mod dig_line {
                     }
                 }
             }
-            Some((LineRun { frames, traces, digs, edit_ms, issue, apply, times, parts, pool, thread, out, eye, head }, rig))
+            Some((LineRun { frames, traces, digs, edit_cpu_ms, issue, apply, times, parts, pool, thread, out, eye, head }, rig))
         }
 
         /// Each dig's aim and the frames to the next ([`line_run`]'s sequences).
@@ -579,7 +574,7 @@ mod dig_line {
                     lap("digs"),
                     st.bytes_total(),
                     st.bytes,
-                    run.edit_ms.get(di).copied().unwrap_or(f64::NAN)
+                    run.edit_cpu_ms.get(di).copied().unwrap_or(f64::NAN)
                 );
             }
             let rest = &run.frames[..run.digs.first().map_or(run.frames.len(), |d| d.0)];
@@ -597,13 +592,11 @@ mod dig_line {
         }
 
         /// Plan 0098 Phase 16 step 1's timeline: `SVET_LINE` is
-        /// `SCENE/STATE/SEQ/ARM/DRAIN/PACE/STRETCH/MODE` (`above` or `portable`, `drained` or
+        /// `SCENE/STATE/SEQ/ARM/DRAIN/PACE/MODE` (`above` or `portable`, `drained` or
         /// `waiting`, `A`, `B` or `C`, `support::defects`' dig arm tokens, the most frames the
-        /// queue drains, `wait` for the stepper's device-wait mode or `free`, the ring-1 stretch,
-        /// [`svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH`] by default, named `-sX` in the file's name
-        /// otherwise, and `thread` for the bake thread or `lock`, lockstep, by default, named
+        /// queue drains, `wait` for the stepper's device-wait mode or `free`, and `thread` for the bake thread or `lock`, lockstep, by default, named
         /// `-thread`); the text under
-        /// `live/p16/<adapter>-<scene>-<state>-<seq>-<arm>[-wait][-sX][-thread].txt`, the frames'
+        /// `live/p16/<adapter>-<scene>-<state>-<seq>-<arm>[-wait][-thread].txt`, the frames'
         /// PNGs beside it with `SVET_LINE_PNG` set.
         #[test]
         #[ignore = "reading"]
@@ -618,7 +611,6 @@ mod dig_line {
                 "free" => false,
                 p => panic!("SVET_LINE's pace {p}: wait or free"),
             };
-            let stretch: f64 = part("1.5").parse().expect("SVET_LINE's stretch");
             let thread = match part("lock").as_str() {
                 "thread" => true,
                 "lock" => false,
@@ -626,10 +618,9 @@ mod dig_line {
             };
             let adapter = std::env::var("SVET_TEST_ADAPTER").unwrap_or_else(|_| "lavapipe".into());
             let name = format!(
-                "{adapter}-{scene}-{state}-{seq}-{}{}{}",
+                "{adapter}-{scene}-{state}-{seq}-{}{}",
                 arm.replace([',', '='], "-"),
                 if wait { "-wait" } else { "" },
-                if stretch == svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH { String::new() } else { format!("-s{stretch}") }
             ) + if thread { "-thread" } else { "" };
             let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../live/p16");
             let png = std::env::var("SVET_LINE_PNG").is_ok().then(|| dir.join(&name));
@@ -637,7 +628,7 @@ mod dig_line {
                 std::fs::create_dir_all(p).expect("the stills' directory");
             }
             std::fs::create_dir_all(&dir).expect("the reading's directory");
-            let Some((run, _rig)) = line_run(&scene, state == "waiting", &seq, &arm, drain, png.as_deref(), wait, stretch, thread, None) else {
+            let Some((run, _rig)) = line_run(&scene, state == "waiting", &seq, &arm, drain, png.as_deref(), wait, thread, None) else {
                 return;
             };
             let text = line_text(&run);
@@ -857,11 +848,10 @@ mod dig_line {
             let sky = clock.sky(flythrough::outdoor::BASE_Z as f32);
             let cam = fl::pitched(&cam, fl::ABOVE_PITCH);
             let mut f = fl::flicker_frame_at(&rig, sky, None, false, flythrough::LeafShadow::Voxel, [fl::INTERNAL, fl::OUT]);
-            f.light_mut().set_bake_budget(svet_render::bake::Budget::default());
+            f.light_mut().set_bake_slice(svet_render::settings::QueueSettings::DEFAULT_SLICE);
             f.light_mut().set_bake_coarse(svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES, svet_render::settings::QueueSettings::DEFAULT_NEAR);
             f.light_mut().set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
-            f.light_mut().set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
-            f.light_mut().set_bake_digs(svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS, true);
+            f.light_mut().set_bake_dig_reach(true);
             if !full_first {
                 f.light_mut().set_bake_full_first(Some(-1));
             }
@@ -1090,7 +1080,7 @@ mod dig_line {
         /// mode ([`line_run`]'s).
         pub(crate) fn claims(seq: &str, waiting: bool, arm: &str, wait: bool) -> Option<Claims> {
             let drain = if waiting { 600 } else { 1 };
-            let (line, _rig) = line_run("above", waiting, seq, arm, drain, None, wait, svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH, false, None)?;
+            let (line, _rig) = line_run("above", waiting, seq, arm, drain, None, wait, false, None)?;
             let land = ring1_landings(&line);
             let hold = !arm.split(',').any(|t| t == "hold=off");
             let LineRun { frames, digs, out, eye, head, .. } = line;
@@ -1521,7 +1511,7 @@ mod dig_line {
                     }
                 }
             };
-            let Some((line, _rig)) = line_run("above", true, "B", "default", 600, None, true, svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH, false, Some(&mut tap)) else {
+            let Some((line, _rig)) = line_run("above", true, "B", "default", 600, None, true, false, Some(&mut tap)) else {
                 return;
             };
             let land = super::ring1_landings(&line);

@@ -11,7 +11,7 @@
 
 pub use self::fields::*;
 
-use crate::bake::{Budget, ReachMode};
+use crate::bake::ReachMode;
 use crate::exposure::Metering;
 use crate::frame::MAX_LIGHTS;
 use crate::gpu_world::GpuWorldConfig;
@@ -72,8 +72,9 @@ impl UpscalerChoice {
 /// queue runs and hands them to the queue [`crate::LightStoreMut::start_bake_queue`] starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct QueueSettings {
-    /// The bake budget (ADR-0052).
-    pub budget: Budget,
+    /// The slice a frame ([`crate::bake::Slice`], ADR-0080 rule 3): while a chunk in view
+    /// waits, once none does, and the extra while a dig waits.
+    pub slice: crate::bake::Slice,
     /// Samples a brick direction of the coarse pass, 0 for none.
     pub coarse_samples: u32,
     /// The chunks (Chebyshev) around the camera's past which a chunk's first block takes the
@@ -83,35 +84,23 @@ pub struct QueueSettings {
     pub full_first: Option<i32>,
     /// The reach mode.
     pub reach: ReachMode,
-    /// The slice's growth a frame while a dig's bricks wait, in ms.
-    pub edit_ms: f64,
     /// Whether a dig that touched lit bricks re-bakes the chunks within the light radius.
     pub dig_reach: bool,
-    /// The ring-1 stretch, 1.0 to 2.0: how far over
-    /// its priced cap a submit goes to send a dig's ring 1 whole; 1.0 is the cap alone. 1.5 in
-    /// every profile (`crate::bake::DEFAULT_RING1_STRETCH`).
-    pub ring1_stretch: f64,
     /// The sample tiers a brick direction by band, near, mid and far (ADR-0080).
     pub tiers: [u32; 3],
-    /// The slice's drain and line values (ADR-0080 rule 3);
-    /// `None` is the budget alone.
-    pub drain: Option<crate::bake::Drain>,
 }
 
 impl Default for QueueSettings {
     /// The live queue's own defaults ([`crate::bake::BakeQueue::new`]).
     fn default() -> Self {
         Self {
-            budget: Budget::default(),
+            slice: crate::bake::DEFAULT_SLICE,
             coarse_samples: crate::bake::DEFAULT_COARSE_SAMPLES,
             near: crate::bake::DEFAULT_NEAR,
             full_first: Some(crate::bake::DEFAULT_NEAR),
             reach: ReachMode::default(),
-            edit_ms: crate::bake::DEFAULT_BAKE_EDIT_MS,
             dig_reach: true,
-            ring1_stretch: crate::bake::DEFAULT_RING1_STRETCH,
             tiers: crate::bake::DEFAULT_TIERS,
-            drain: Some(crate::bake::DEFAULT_DRAIN),
         }
     }
 }
@@ -326,9 +315,8 @@ impl RenderSettings {
     /// | `build.far_draw` | on | on | on | on | on |
     /// | `lod.r_full` | 16 | 12 | 16 | 16 | 16 |
     /// | `build.mirror_budget_bytes` | 3 GiB | 3 GiB x (12 / 16)^3 | 3 GiB | 3 GiB | 3 GiB |
-    /// | `bake.budget` | 1.5 ms a frame | 0.75 ms a frame | 1.5 ms a frame | 1.5 ms a frame | 1.5 ms a frame |
+    /// | `bake.slice` | 1.5, 1.0, 3.0 ms | 6.0, 1.0, 3.0 ms | 1.5, 1.0, 3.0 ms | 1.5, 1.0, 3.0 ms | 1.5, 1.0, 3.0 ms |
     /// | `bake.tiers` | 4096, 1024, 256 | 1024, 256, 256 | 4096, 1024, 256 | 4096, 1024, 256 | 4096, 1024, 256 |
-    /// | `bake.drain` | 1.5, 1.0 ms | 6.0, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms |
     /// | `color.ao_ramp` | off | off | off | off | on |
     /// | `bloom_levels` | 3 | 0 | 3 | 3 | 5 |
     ///
@@ -405,14 +393,11 @@ impl RenderSettings {
                 s.build.residency = residency;
                 s.lod.r_full = residency.r_full;
                 s.build.mirror_budget_bytes = FLOOR_MIRROR_BYTES / 64 * 27;
-                s.bake.budget = crate::bake::Budget::PerFrame {
-                    ms: crate::bake::DEFAULT_BAKE_SLICE_MS / 2.0,
-                };
                 s.bake.tiers = [1024, 256, 256];
-                s.bake.drain = Some(crate::bake::Drain {
-                    drain_ms: 6.0,
-                    line_ms: 1.0,
-                });
+                s.bake.slice = crate::bake::Slice {
+                    waiting_ms: 6.0,
+                    ..crate::bake::DEFAULT_SLICE
+                };
                 s
             }
             Profile::Performance => Self {
@@ -510,16 +495,13 @@ impl RenderSettings {
         ("probe_spacing", Live),
         ("probe_axis", Live),
         ("missing_light", Live),
-        ("bake.budget", Live),
+        ("bake.slice", Live),
         ("bake.coarse_samples", Live),
         ("bake.near", Live),
         ("bake.full_first", Live),
         ("bake.reach", Live),
-        ("bake.edit_ms", Live),
         ("bake.dig_reach", Live),
-        ("bake.ring1_stretch", Live),
         ("bake.tiers", Live),
-        ("bake.drain", Live),
         ("bake_thread", Live),
         ("build.mirror_budget_bytes", Rebuild),
         ("build.record_chunks", Rebuild),
@@ -556,17 +538,15 @@ impl RenderSettings {
         ("set_probe_spacing", &["probe_spacing"]),
         ("set_probe_axis", &["probe_axis"]),
         ("set_missing_light", &["missing_light"]),
-        ("set_bake_budget", &["bake.budget"]),
+        ("set_bake_slice", &["bake.slice"]),
         (
             "set_bake_coarse",
             &["bake.coarse_samples", "bake.near", "bake.full_first"],
         ),
         ("set_bake_full_first", &["bake.full_first"]),
         ("set_bake_reach", &["bake.reach"]),
-        ("set_bake_digs", &["bake.edit_ms", "bake.dig_reach"]),
-        ("set_bake_ring1_stretch", &["bake.ring1_stretch"]),
+        ("set_bake_dig_reach", &["bake.dig_reach"]),
         ("set_bake_tiers", &["bake.tiers"]),
-        ("set_bake_drain", &["bake.drain"]),
         ("set_bake_thread", &["bake_thread"]),
         ("set_entity_mirror", &["build.entity_pool_bytes"]),
         ("set_far_field", &["build.far_draw"]),
@@ -826,12 +806,7 @@ impl RenderSettings {
                 MissingLight::Chain,
                 MissingLight::Black,
             ),
-            "bake.budget" => {
-                s.bake.budget = match s.bake.budget {
-                    Budget::PerFrame { ms } => Budget::PerFrame { ms: ms + 1.0 },
-                    Budget::PerSecond { .. } => Budget::default(),
-                }
-            }
+            "bake.slice" => s.bake.slice.waiting_ms += 1.0,
             "bake.coarse_samples" => s.bake.coarse_samples = s.bake.coarse_samples / 2 + 1,
             "bake.near" => s.bake.near += 1,
             "bake.full_first" => {
@@ -842,17 +817,8 @@ impl RenderSettings {
                 }
             }
             "bake.reach" => other(&mut s.bake.reach, ReachMode::Full, ReachMode::Partial),
-            "bake.edit_ms" => s.bake.edit_ms += 1.0,
             "bake.dig_reach" => flip(&mut s.bake.dig_reach),
-            "bake.ring1_stretch" => s.bake.ring1_stretch += 0.5,
             "bake.tiers" => s.bake.tiers[1] /= 2,
-            "bake.drain" => {
-                s.bake.drain = if s.bake.drain.is_some() {
-                    None
-                } else {
-                    Some(crate::bake::DEFAULT_DRAIN)
-                }
-            }
             "build.mirror_budget_bytes" => s.build.mirror_budget_bytes /= 2,
             "build.record_chunks" => {
                 s.build.record_chunks = if s.build.record_chunks.is_some() {

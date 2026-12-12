@@ -17,7 +17,7 @@ pub const PRE_ROLL_SAMPLES: u64 = 2_000_000;
 /// coarse first; a bounded level's 3168 take about 4 s on the RTX 3080 Laptop.
 pub const COARSE_PRE_ROLL_MS: f64 = 5000.0;
 
-/// The queue's budget a frame while the drain runs, in milliseconds.
+/// The queue's slice a frame while in-view work waits and the drain runs, in milliseconds.
 pub const PRE_ROLL_DRAIN_MS: f64 = 40.0;
 
 /// Milliseconds the queue must stay idle ([`drain_idle`]) before the drain calls the view
@@ -46,8 +46,8 @@ pub struct StreamedView<'a> {
 
 /// The view a frame steps the queue under: `camera` drawn at `size` output pixels and, on a
 /// streamed world, the chunks resident full, the samples' ranges held to the full radius plus
-/// the light radius and a chunk, and the streamer's full and LOD radii. The interval and the
-/// samples are the caller's (`QueueView::interval_s`, `QueueView::samples`).
+/// the light radius and a chunk, and the streamer's full and LOD radii. The samples are the
+/// caller's (`QueueView::samples`).
 pub fn queue_view(camera: &Camera, size: [u32; 2], stream: Option<StreamedView<'_>>) -> QueueView {
     let base = QueueView::from_camera(camera, size);
     let Some(s) = stream else {
@@ -94,7 +94,7 @@ pub enum Drain {
 pub struct StepBegin {
     /// Milliseconds since the last step began, `None` on the first.
     pub interval_ms: Option<f64>,
-    /// Whether the drain began with this step: the game sets the queue's budget to
+    /// Whether the drain began with this step: the game sets the queue's slice to
     /// [`PRE_ROLL_DRAIN_MS`] a frame and holds the camera.
     pub drain_began: bool,
 }
@@ -102,7 +102,7 @@ pub struct StepBegin {
 /// What [`QueueStep::end`] decided after this frame's step.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StepOutcome {
-    /// The drain's end when it ended with this step: the game returns the queue's budget and
+    /// The drain's end when it ended with this step: the game returns the queue's slice and
     /// frees the camera.
     pub drain_ended: Option<DrainEnd>,
 }

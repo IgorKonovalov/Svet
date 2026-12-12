@@ -382,8 +382,8 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the tags and the control set | dev | done; the timing control's readings follow in the log; `sky_rays` left `INERT_WHEN` and `entity_light` the walk's `INERT` (the entity acts on both); a store-hash reading added to `gpu_bake_tiers` | 11b57408 |
-| 2: the field look leaves the tree | dev | done; goldens hash-identical, the walk passes; the hit pass is one pipeline per `ENTITIES` (13 pipelines a frame, 15 before) and `frame_bytes` 48 B less, so `gpu_frame` and `gpu_entities` read the new counts; the rg's one hit is `FAR_FIELD_WGSL` (a substring; none with `-w`); field-only tests deleted, listed in the log | committed with this row |
-| 3: the bake slice is three numbers | dev | not started | |
+| 2: the field look leaves the tree | dev | done; goldens hash-identical, the walk passes; the hit pass is one pipeline per `ENTITIES` (13 pipelines a frame, 15 before) and `frame_bytes` 48 B less, so `gpu_frame` and `gpu_entities` read the new counts; the rg's one hit is `FAR_FIELD_WGSL` (a substring; none with `-w`); field-only tests deleted, listed in the log | deedcc87 |
+| 3: the bake slice is three numbers | dev | done; today's composition is the done-when's (waiting or landed, plus the dig extra); store hashes and steps equal Phase 1's under every profile; every caller's `waiting_ms` in the log; the rg finds nothing; `QueueView::interval_s` went with the per-second arm | committed with this row |
 | 4: the unread GPU work is gated | dev | not started | |
 | 5: the owner's look at an entity's sun shadow | human | not started | |
 | 6: the light history and its arms leave the tree | dev | not started | |
@@ -396,6 +396,8 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 - Phase 1: `apps/flythrough/src/inert.rs` and `apps/flythrough/tests/gpu_bake_tiers.rs` (`reading::store_hash_by_profile`) are outside the phase's files.
 - Phase 6 stopped before work: `lighting.light_history_far` is on in every profile since 65947902 (Plan 0033), so the light history acts at the far under the defaults (log, drift section).
 - Phase 2: outside the phase's files, inside its crates: svet-render's `gpu_world/{alloc,far,feed,format}.rs`, `gpu_world/image/tests.rs`, `frame/{targets,settings/sky_light}.rs`, `settings/fields.rs`, `layout_tests.rs`, shaders `{common,composite,hit,mirror,walk}.wgsl`, `tests/{gpu_frame,gpu_mirror_alloc,gpu_mirror_budget,gpu_mirror_image,gpu_mirror_tiers}.rs` and `tests/support/mod.rs`; the fly-through's `src/{autopilot,edits,streaming}.rs`, `src/hud/banner_rows.rs`, `src/toggles/cycle.rs`, `tests/{gpu_entities,gpu_settle}.rs` and the test and example files that sized a mirror with the field. Left for later (the log lists them): `svet-runtime`'s field start-up stage, `SyncStats::pack_us`, the cracks view, `--crisp` and the seam rigs, `--band-census`.
+
+- Phase 3: svet-runtime's edits are a mapping (Plan 0129 moved the glue there): `examples/streamed.rs` starts its queue with `Slice::DEFAULT` and no longer passes the step interval; `light.rs`'s docs say slice for budget. `StepBegin::interval_ms` stays (the fly-through's dig watch reads it). The per-second arm's one input, `QueueView::interval_s`, is removed from svet-render's public API. Outside the phase's files: svet-render's `frame/{apply,baked}.rs`, `test_support.rs`, `settings/{fields,picks,tests}.rs`, `bake/queue/{stats,tests,census_tests,books,blocked_tests,split_tests}.rs` and `split_tests/*`, `bake/pre_roll.rs` and its integration tests; the fly-through's `src/toggles{,/cycle}.rs`, `run/{keys,settle,profile,hud_feed,hud_live_tests,tests,edit,dump_black}.rs`, `run/loading/pre_roll.rs` and its tests. `bake/queue/digs.rs` needed no change.
 
 ### Close triggers
 

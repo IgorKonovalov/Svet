@@ -1,4 +1,4 @@
-//! The queue modes' and the bake budget's cycles the menu's toggles step through, the look
+//! The queue modes' cycles the menu's toggles step through, the look
 //! preset's and the far field's, its footprint switch's and its sun step's.
 
 use crate::hud::Modes;
@@ -26,28 +26,6 @@ pub(crate) fn next_reach(m: svet_render::bake::ReachMode) -> svet_render::bake::
     use svet_render::bake::ReachMode;
     let i = ReachMode::ALL.iter().position(|&x| x == m).unwrap_or(0);
     ReachMode::ALL[(i + 1) % ReachMode::ALL.len()]
-}
-
-/// The budgets the menu's `bake budget` steps through: the default slice, 150 ms a second and 300 ms a
-/// second, each capped at a quarter of the frame.
-pub(crate) const BUDGET_CYCLE: [svet_render::bake::Budget; 3] = [
-    svet_render::bake::Budget::PerFrame {
-        ms: svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
-    },
-    svet_render::bake::Budget::PerSecond {
-        ms_per_s: 150.0,
-        cap: 0.25,
-    },
-    svet_render::bake::Budget::PerSecond {
-        ms_per_s: 300.0,
-        cap: 0.25,
-    },
-];
-
-/// The budget after `b` in [`BUDGET_CYCLE`]; one not in it goes to the first.
-pub(crate) fn next_budget(b: svet_render::bake::Budget) -> svet_render::bake::Budget {
-    let i = BUDGET_CYCLE.iter().position(|&x| x == b);
-    BUDGET_CYCLE[i.map_or(0, |i| (i + 1) % BUDGET_CYCLE.len())]
 }
 
 /// The menu's `far field` entry: steps the placed far field on, the `levels` view and off

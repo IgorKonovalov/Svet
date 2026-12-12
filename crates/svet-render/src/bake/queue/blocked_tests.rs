@@ -150,7 +150,7 @@ impl Rig {
         let mut store = Store::new(64 << 20);
         store.start_queue(mirror.window(), settings.cell);
         let _ = store.take_direct();
-        let queue = BakeQueue::new(settings, 4.0);
+        let queue = BakeQueue::new(settings, Slice::flat(4.0));
         let step_settings = StepSettings {
             column_wait: queue.column_wait,
             key_step: queue.key_step,
@@ -204,7 +204,6 @@ impl Rig {
             forward: [1.0, 0.0, 0.0],
             resident: None,
             samples: None,
-            interval_s: 1.0 / 60.0,
             hold: None,
             half_angle: 1.0,
             frustum: None,

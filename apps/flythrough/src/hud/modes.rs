@@ -241,7 +241,6 @@ pub struct QueueModes {
     pub angle: f32,
     pub refine: f32,
     pub withdraw: bool,
-    pub budget: svet_render::bake::Budget,
     pub full_first: Option<i32>,
     pub missing_light: svet_render::settings::MissingLight,
     pub reach: svet_render::bake::ReachMode,
@@ -255,7 +254,6 @@ impl Default for QueueModes {
             angle: svet_render::bake::QUEUE_ANGLE_WEIGHT,
             refine: svet_render::bake::QUEUE_REFINE_WEIGHT,
             withdraw: true,
-            budget: svet_render::bake::Budget::default(),
             full_first: Some(svet_render::settings::QueueSettings::DEFAULT_NEAR),
             missing_light: svet_render::settings::MissingLight::Chain,
             reach: svet_render::bake::ReachMode::Full,
@@ -292,7 +290,7 @@ pub enum HudRow {
     Lighting,
     /// `upscaler fsr2 at 1.5, sharpen 0.50, pan off`.
     Upscaler,
-    /// `queue order score, ...; withdraw on; budget ...; full first 2; missing light chain;
+    /// `queue order score, ...; withdraw on; full first 2; missing light chain;
     /// reach full`.
     Queue,
     /// `cutaway auto, shadow ray on, dig radius 0.5 m`.
@@ -526,12 +524,7 @@ impl Modes {
                     }
                     svet_render::bake::QueueOrder::Distance => out.push_str("queue order distance"),
                 }
-                let _ = write!(
-                    out,
-                    "; withdraw {}; budget {}; full first ",
-                    on(q.withdraw),
-                    q.budget
-                );
+                let _ = write!(out, "; withdraw {}; full first ", on(q.withdraw));
                 match q.full_first {
                     Some(r) => {
                         let _ = write!(out, "{r}");

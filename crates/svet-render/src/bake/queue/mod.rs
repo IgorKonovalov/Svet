@@ -149,11 +149,8 @@ pub struct QueueView {
     /// Which chunks are resident full (a streamed world), owned; `None` for a bounded world,
     /// whose mirror holds every chunk it has and whose absent chunks are empty.
     pub resident: Option<ResidentFn>,
-    /// Samples this step draws at most; `None` sizes it by [`BakeQueue::budget`].
+    /// Samples this step draws at most; `None` sizes it by [`BakeQueue::slice`].
     pub samples: Option<u64>,
-    /// The last frame's interval in seconds, which a per-second budget sizes the slice by
-    /// ([`Budget::slice_ms`]); 0 when unknown (the first step), which gives its floor.
-    pub interval_s: f64,
     /// Chunks from the focus the light-sample ranges are held out to; `None` the window's far
     /// corner plus the light radius.
     pub hold: Option<i32>,
@@ -192,7 +189,6 @@ impl QueueView {
             forward: camera.basis().0.to_array(),
             resident: None,
             samples: None,
-            interval_s: 0.0,
             hold: None,
             half_angle: view_half_angle(camera.vfov, aspect),
             frustum: Some(view_half_angles(camera.vfov, aspect)),
@@ -226,7 +222,7 @@ impl QueueView {
 /// bricks within `DIG_REACH` voxels of it ([`dig_ring`]) re-bake at the brick level ahead of
 /// every other job, the chunks holding a brick the box dilated by one voxel touches first (ring
 /// 1), the rest by distance (ring 2); each chunk is listed again and keeps every other brick's
-/// record. While a dig's bricks wait the slice grows by [`BakeQueue::edit_ms`]. A chunk with no
+/// record. While a dig's bricks wait the slice grows by its dig extra ([`Slice::dig_extra_ms`]). A chunk with no
 /// block is left to its first pass. When a touched brick held light before the edit, every chunk
 /// with a block within the light radius of the box re-bakes whole (ring 3), after the first
 /// passes and with the refinements, fading. A chunk re-dug while its dig job runs throws the
@@ -234,12 +230,10 @@ impl QueueView {
 pub struct BakeQueue {
     /// The bake's settings.
     pub settings: BakeSettings,
-    /// The bake budget: the slice a frame, or milliseconds a second sized by the view's
-    /// interval ([`QueueView::interval_s`]).
-    pub budget: Budget,
-    /// The slice's two values (ADR-0080 rule 3): the drain value while a chunk of
-    /// `BakeQueue::view_waiting` waits, the line's once none does; `None` is the budget alone.
-    pub drain: Option<Drain>,
+    /// The slice a frame ([`Slice`], ADR-0080 rule 3): its waiting value while a chunk of
+    /// `BakeQueue::view_waiting` waits, its landed value once none does, and its dig extra
+    /// while a dig's bricks wait.
+    pub slice: Slice,
     /// The chunks in the view cone or the near shell with no block or one below its band's
     /// count, candidates or in a job, as [`BakeQueue::refresh_waiting`] last read them; each
     /// removed as its record lands at its band's count, or as it leaves the mirror or turns
@@ -261,14 +255,8 @@ pub struct BakeQueue {
     /// and a chunk refines as class 1. A change of
     /// [`crate::settings::QueueSettings::near`] sets it to `Some(near)`.
     pub full_first: Option<i32>,
-    /// Milliseconds a frame the slice grows by while a dig's bricks wait.
-    pub edit_ms: f64,
     /// Whether a dig that touched lit bricks re-bakes the chunks within the light radius (ring 3).
     pub reach_ring: bool,
-    /// The ring-1 stretch, 1.0 to 2.0: a submit whose ring-1 dig jobs have more samples left
-    /// than its priced cap and at most this many times it plans them whole, at that count
-    /// (Plan 0099 Phase 2e). 1.0 is the priced cap alone; `DEFAULT_RING1_STRETCH` by default.
-    pub ring1_stretch: f64,
     /// Whether the bake thread's books carry the queue's [`DigTrace`] after each step, for a
     /// reading's dig timeline ([`QueueRead::dig_trace`]); off by default. Lockstep reads the
     /// queue itself.
@@ -655,12 +643,11 @@ pub(super) fn held_by_streamer(
 }
 
 impl BakeQueue {
-    /// A queue whose budget is `slice_ms` a frame ([`Budget::PerFrame`]).
-    pub fn new(settings: BakeSettings, slice_ms: f64) -> Self {
+    /// A queue whose slice is `slice`.
+    pub fn new(settings: BakeSettings, slice: Slice) -> Self {
         Self {
             settings,
-            budget: Budget::PerFrame { ms: slice_ms },
-            drain: None,
+            slice,
             view_waiting: Default::default(),
             waiting_view: None,
             waiting_at: None,
@@ -668,9 +655,7 @@ impl BakeQueue {
             coarse_samples: DEFAULT_COARSE_SAMPLES,
             near: DEFAULT_NEAR,
             full_first: Some(DEFAULT_NEAR),
-            edit_ms: DEFAULT_BAKE_EDIT_MS,
             reach_ring: true,
-            ring1_stretch: DEFAULT_RING1_STRETCH,
             trace_digs: false,
             order: QueueOrder::default(),
             withdraw: true,

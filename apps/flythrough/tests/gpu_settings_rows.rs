@@ -108,16 +108,13 @@ const INERT: &[(&str, Why)] = &[
         "fsr2.jitter_phases",
         Why::Absent("frames past the first 16 phases, which both sequences share"),
     ),
-    ("bake.budget", Why::Queue),
+    ("bake.slice", Why::Queue),
     ("bake.coarse_samples", Why::Queue),
     ("bake.near", Why::Queue),
     ("bake.full_first", Why::Queue),
     ("bake.reach", Why::Queue),
-    ("bake.edit_ms", Why::Queue),
     ("bake.dig_reach", Why::Queue),
-    ("bake.ring1_stretch", Why::Queue),
     ("bake.tiers", Why::Queue),
-    ("bake.drain", Why::Queue),
     // The thread moves when a list lands, not what it holds: the image at rest is the same.
     ("bake_thread", Why::Queue),
     (

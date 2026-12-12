@@ -132,7 +132,7 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
     f.light_mut().start_bake_queue(
         &rig.gpu,
         svet_render::bake::queue_settings(),
-        svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
+        svet_render::bake::Slice::DEFAULT,
     );
     f.light_mut().set_bake_coarse(8, 2);
     f

@@ -157,7 +157,7 @@ mod dig_depth {
         impl Session {
             /// The forest of seed 1 at 15:00 about `about` (the spawn's chunks when `None`), the
             /// fly-through's frame at the floor profile's sizes and queue (its tiers, coarse,
-            /// drain, edit growth, ring-1 stretch, the lamp's bounce on), the bake thread with
+            /// slice, the lamp's bounce on), the bake thread with
             /// `thread`; the queue drained (at most 30 000 frames) and 240 frames settled at
             /// `cam`.
             fn new(about: Option<[i32; 3]>, cam: &Camera, thread: bool, radius: i64, estimate: svet_render::settings::DigEstimate) -> Option<Self> {
@@ -174,12 +174,10 @@ mod dig_depth {
                 let out = p.output_hint.expect("the floor's output");
                 let internal = [out[0] * 2 / 3, out[1] * 2 / 3];
                 let mut f = fl::flicker_frame_at(&rig, sky, None, false, flythrough::LeafShadow::Voxel, [internal, out]);
-                f.light_mut().set_bake_budget(p.bake.budget);
+                f.light_mut().set_bake_slice(p.bake.slice);
                 f.light_mut().set_bake_coarse(svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES, svet_render::settings::QueueSettings::DEFAULT_NEAR);
                 f.light_mut().set_bake_tiers(p.bake.tiers);
-                f.light_mut().set_bake_drain(p.bake.drain);
-                f.light_mut().set_bake_digs(svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS, true);
-                f.light_mut().set_bake_ring1_stretch(svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH);
+                f.light_mut().set_bake_dig_reach(true);
                 f.set_lighting(svet_render::settings::Lighting {
                     lamp_bounce: p.lighting.lamp_bounce,
                     dig_estimate: estimate,

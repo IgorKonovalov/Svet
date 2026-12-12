@@ -268,7 +268,6 @@ pub fn queue_step(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> QueueStats {
         forward: cam.basis().0.to_array(),
         resident: None,
         samples: None,
-        interval_s: 1.0 / 60.0,
         hold: None,
         half_angle: {
             let [w, h] = f.output_size();

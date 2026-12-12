@@ -332,7 +332,7 @@ mod reading {
         f.light_mut()
             .set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
         f.light_mut()
-            .set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
+            .set_bake_slice(svet_render::settings::QueueSettings::DEFAULT_SLICE);
         let mut s = Stepper::new(rig, f);
         let eye = cam.position.to_array();
         let mut out = format!(

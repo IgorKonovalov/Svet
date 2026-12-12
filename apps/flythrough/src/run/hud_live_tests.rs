@@ -62,10 +62,6 @@ const UNNAMED: &[(&str, &str)] = &[
         "--metering: the meter's weights, a start-up value",
     ),
     (
-        "bake.drain",
-        "a start-up value, the profile's unless --bake-drain",
-    ),
-    (
         "build.mirror_budget_bytes",
         "a rebuild value; the HUD reads the mirror's own bytes",
     ),
@@ -179,16 +175,13 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     a.look.aerial = s.aerial;
     a.light_cap = s.light_cap;
     let b = &mut a.bake;
-    b.budget = s.bake.budget;
+    b.slice = s.bake.slice;
     b.coarse = s.bake.coarse_samples;
     b.near = s.bake.near;
     b.full_first = Some(s.bake.full_first);
     b.reach = s.bake.reach;
-    b.edit_ms = s.bake.edit_ms;
     b.dig_reach = s.bake.dig_reach;
-    b.ring1_stretch = s.bake.ring1_stretch;
     b.tiers = s.bake.tiers;
-    b.drain = s.bake.drain;
     b.thread = Some(s.bake_thread);
     b.missing_light = s.missing_light;
     a.mirror_budget = Some(s.build.mirror_budget_bytes);
@@ -395,52 +388,6 @@ fn the_flag_and_the_row_name_the_mode() {
         );
     }
     assert!(crate::cli::parse_args_from(argv(&["--bake-thread", "maybe"])).is_err());
-}
-
-/// `--bake-ring1-stretch 1.0` parses to the setting, and the HUD's queue row and the banner's
-/// queue row name it as `stretch 1.0`; unset or at the default 1.5 neither holds the word; a
-/// value outside 1.0 to 2.0 is refused (Plan 0099 Phase 2e, done-when 2, restated at Phase 3b's
-/// default, done-when 7).
-#[test]
-fn the_stretch_is_named_on_the_row_when_not_one() {
-    let parse = |extra: &[&str]| {
-        let mut v = vec!["--level", "--sky", "on"];
-        v.extend_from_slice(extra);
-        crate::cli::parse_args_from(argv(&v)).expect("parses")
-    };
-    assert_eq!(
-        svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH,
-        1.5
-    );
-    for (extra, stretch) in [
-        (&["--bake-ring1-stretch", "1.0"][..], 1.0),
-        (&[][..], 1.5),
-        (&["--bake-ring1-stretch", "1.5"][..], 1.5),
-    ] {
-        let args = parse(extra);
-        assert_eq!(args.bake.ring1_stretch, stretch, "{extra:?}");
-        assert_eq!(
-            args.render_settings().bake.ring1_stretch,
-            stretch,
-            "{extra:?}"
-        );
-        let mut banner = String::new();
-        crate::run::hud_feed::write_queue_banner_row(&mut banner, &args, "");
-        let hud = hud_text(&mut run_of(args));
-        if stretch == 1.5 {
-            assert!(!banner.contains("stretch"), "{extra:?}: {banner}");
-            assert!(!hud.contains("stretch"), "{extra:?}: {hud}");
-        } else {
-            assert!(banner.contains(", stretch 1.0,"), "{extra:?}: {banner}");
-            assert!(hud.contains("; stretch 1.0"), "{extra:?}: {hud}");
-        }
-    }
-    for bad in ["0.5", "2.5", "x"] {
-        assert!(
-            crate::cli::parse_args_from(argv(&["--bake-ring1-stretch", bad])).is_err(),
-            "{bad}"
-        );
-    }
 }
 
 /// Under `--tester` the banner the window draws (`write_banner`, with the stats HUD out of

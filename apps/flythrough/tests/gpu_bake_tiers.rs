@@ -245,10 +245,7 @@ fn dig_samples(near: u32) -> Option<(u64, Vec<u8>)> {
     q.frame
         .light_mut()
         .set_bake_tiers([near, TIERS[1], TIERS[2]]);
-    q.frame.light_mut().set_bake_digs(
-        svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS,
-        false,
-    );
+    q.frame.light_mut().set_bake_dig_reach(false);
     q.settle();
     assert_eq!(tiers_of(&q.target([8, 0, 0])?), vec![2], "baked far first");
     let before = q.q().stats().total_samples;

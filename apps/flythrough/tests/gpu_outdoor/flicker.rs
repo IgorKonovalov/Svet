@@ -715,7 +715,6 @@ mod flicker {
                     forward: cam.basis().0.to_array(),
                     resident: Some(svet_render::bake::ResidentFn::of_chunks(st.full_chunks())),
                     samples: None,
-                    interval_s: 1.0 / 60.0,
                     hold: Some(residency.r_full + rig.gpu.light_radius() + 1),
                     half_angle: {
                         let [w, h] = f.output_size();
@@ -977,9 +976,8 @@ mod flicker {
             if portable {
                 // The Portable profile's queue and lamp (`RenderSettings::profile`).
                 let p = svet_render::RenderSettings::profile(svet_render::Profile::Portable);
-                f.light_mut().set_bake_budget(p.bake.budget);
+                f.light_mut().set_bake_slice(p.bake.slice);
                 f.light_mut().set_bake_tiers(p.bake.tiers);
-                f.light_mut().set_bake_drain(p.bake.drain);
                 f.set_lighting(svet_render::settings::Lighting {
                     lamp_bounce: p.lighting.lamp_bounce,
                     ..f.lighting()
@@ -1717,7 +1715,7 @@ mod flicker {
             f.light_mut().start_bake_queue(
                 &rig.gpu,
                 svet_render::bake::queue_settings(),
-                svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
+                svet_render::bake::Slice::DEFAULT,
             );
             f.light_mut().set_bake_coarse(8, 2);
             f

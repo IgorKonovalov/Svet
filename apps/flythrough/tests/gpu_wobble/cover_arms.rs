@@ -140,7 +140,7 @@ mod reading {
         f.light_mut()
             .set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
         f.light_mut()
-            .set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
+            .set_bake_slice(svet_render::settings::QueueSettings::DEFAULT_SLICE);
         let set_cover = |f: &mut Frame, key_cover| {
             f.set_lighting(svet_render::settings::Lighting {
                 key_cover,

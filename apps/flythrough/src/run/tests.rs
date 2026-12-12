@@ -491,7 +491,7 @@ fn the_banner_names_the_queue_order_and_its_weights() {
         assert_eq!(
             row,
             format!(
-                "in view: 0 waiting (0 coarse), drain 0.0 s, withdrawn 0, step 0.00 ms (render 0.00, movable 0.00); pre-roll full; bake thread on; {want}; withdraw on; full first 1; reach full; budget frame:1.5"
+                "in view: 0 waiting (0 coarse), drain 0.0 s, withdrawn 0, step 0.00 ms (render 0.00, movable 0.00); pre-roll full; bake thread on; {want}; withdraw on; full first 1; reach full; slice 1.5,1,3"
             )
         );
     };
@@ -582,7 +582,7 @@ fn the_banner_names_the_withdrawal() {
         let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
         assert!(
             row.ends_with(&format!(
-                "; {want}; full first 1; reach full; budget frame:1.5"
+                "; {want}; full first 1; reach full; slice 1.5,1,3"
             )),
             "{want}: {row}"
         );
@@ -613,11 +613,11 @@ fn the_banner_names_the_full_first_radius() {
     let mut run = bare_run(carved_rock());
     run.refresh_hud_stats(None);
     let banner = run.banner().expect("the queue's row is on the banner");
-    assert!(banner.contains(", full first 1, budget "), "{banner}");
+    assert!(banner.contains(", full first 1, slice "), "{banner}");
     assert!(banner.contains("(Tab: the light queue page)"), "{banner}");
     let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
     assert!(
-        row.ends_with("; full first 1; reach full; budget frame:1.5"),
+        row.ends_with("; full first 1; reach full; slice 1.5,1,3"),
         "{row}"
     );
     for want in ["off", "1", "off"] {
@@ -625,13 +625,13 @@ fn the_banner_names_the_full_first_radius() {
         run.refresh_hud_stats(None);
         let banner = run.banner().expect("the queue's row is on the banner");
         assert!(
-            banner.contains(&format!(", full first {want}, budget ")),
+            banner.contains(&format!(", full first {want}, slice ")),
             "{want}: {banner}"
         );
         let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
         assert!(
             row.ends_with(&format!(
-                "; full first {want}; reach full; budget frame:1.5"
+                "; full first {want}; reach full; slice 1.5,1,3"
             )),
             "{want}: {row}"
         );
@@ -655,7 +655,7 @@ fn the_banner_names_the_missing_light() {
     let mut run = bare_run(carved_rock());
     let banner = run.banner().expect("the queue's row is on the banner");
     assert!(
-        banner.contains(", missing light chain, reach full, digs "),
+        banner.contains(", missing light chain, reach full, ring 3 "),
         "{banner}"
     );
     assert!(banner.contains("(Tab: the light queue page)"), "{banner}");
@@ -663,7 +663,7 @@ fn the_banner_names_the_missing_light() {
         enter(&mut run, "missing light");
         let banner = run.banner().expect("the queue's row is on the banner");
         assert!(
-            banner.contains(&format!(", missing light {want}, reach full, digs ")),
+            banner.contains(&format!(", missing light {want}, reach full, ring 3 ")),
             "{want}: {banner}"
         );
     }
@@ -686,21 +686,21 @@ fn the_banner_names_the_reach() {
     let mut run = bare_run(carved_rock());
     run.refresh_hud_stats(None);
     let banner = run.banner().expect("the queue's row is on the banner");
-    assert!(banner.contains(", reach full, digs "), "{banner}");
+    assert!(banner.contains(", reach full, ring 3 "), "{banner}");
     assert!(banner.contains("(Tab: the light queue page)"), "{banner}");
     let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
-    assert!(row.contains("; reach full; budget "), "{row}");
+    assert!(row.contains("; reach full; slice "), "{row}");
     for (want, note) in [("partial", "partial (0 partial)"), ("full", "full")] {
         enter(&mut run, "reach");
         run.refresh_hud_stats(None);
         let banner = run.banner().expect("the queue's row is on the banner");
         assert!(
-            banner.contains(&format!(", reach {want}, digs ")),
+            banner.contains(&format!(", reach {want}, ring 3 ")),
             "{want}: {banner}"
         );
         let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
         assert!(
-            row.contains(&format!("; reach {note}; budget ")),
+            row.contains(&format!("; reach {note}; slice ")),
             "{want}: {row}"
         );
     }
@@ -714,65 +714,41 @@ fn the_banner_names_the_reach() {
     }
 }
 
-/// `--bake-budget` parses `frame:MS` and `second:MS,CAP` and refuses the rest, `--bake-slice
-/// MS` reads `frame:MS`; a plain start reads `frame:1.5`; `Backspace` steps the budget through
-/// `frame:1.5`, `second:150,0.25` and `second:300,0.25`, each press changing the banner and
-/// the HUD's queue row in the same frame, the row adding the last slice under a per-second
-/// budget.
+/// `--bake-slice WAITING,LANDED,DIG` parses its three numbers and refuses the rest; a plain
+/// start reads the profile's `1.5,1,3`, which the banner and the HUD's queue row name
+/// (Plan 0133 Phase 3).
 #[test]
-fn the_banner_names_the_budget() {
-    use svet_render::bake::Budget;
+fn the_banner_names_the_slice() {
+    use svet_render::bake::Slice;
     let mut run = bare_run(carved_rock());
     run.refresh_hud_stats(None);
     let banner = run.banner().expect("the queue's row is on the banner");
     assert!(
-        banner.contains(", budget frame:1.5, missing light chain, reach full, digs +"),
+        banner.contains(", slice 1.5,1,3, missing light chain, reach full, ring 3 "),
         "{banner}"
     );
     let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
-    assert!(row.ends_with("; budget frame:1.5"), "{row}");
-    run.queue.stats = Some(svet_render::bake::QueueStats {
-        slice_ms: 2.3125,
-        ..Default::default()
-    });
-    for (want, slice) in [
-        ("second:150,0.25", " (slice 2.31 ms)"),
-        ("second:300,0.25", " (slice 2.31 ms)"),
-        ("frame:1.5", ""),
-        ("second:150,0.25", " (slice 2.31 ms)"),
-    ] {
-        enter(&mut run, "bake budget");
-        run.refresh_hud_stats(None);
-        let banner = run.banner().expect("the queue's row is on the banner");
-        assert!(
-            banner.contains(&format!(
-                ", budget {want}, missing light chain, reach full, digs +"
-            )),
-            "{want}: {banner}"
-        );
-        assert!(banner.contains("(Tab: the light queue page)"), "{banner}");
-        let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
-        assert!(
-            row.ends_with(&format!("; budget {want}{slice}")),
-            "{want}: {row}"
-        );
-    }
-    let b = |args: &[&str]| parse_args_from(argv(args)).map(|a| a.bake.budget);
-    assert_eq!(b(&[]), Ok(Budget::PerFrame { ms: 1.5 }));
-    assert_eq!(b(&["--bake-slice", "3"]), Ok(Budget::PerFrame { ms: 3.0 }));
+    assert!(row.ends_with("; slice 1.5,1,3"), "{row}");
+    let b = |args: &[&str]| parse_args_from(argv(args)).map(|a| a.bake.slice);
+    assert_eq!(b(&[]), Ok(Slice::DEFAULT));
     assert_eq!(
-        b(&["--bake-budget", "second:150,0.25"]),
-        Ok(Budget::PerSecond {
-            ms_per_s: 150.0,
-            cap: 0.25
+        b(&["--bake-slice", "6,1,3"]),
+        Ok(Slice {
+            waiting_ms: 6.0,
+            landed_ms: 1.0,
+            dig_extra_ms: 3.0
         })
     );
     assert_eq!(
-        b(&["--bake-budget", "frame:0.75"]),
-        Ok(Budget::PerFrame { ms: 0.75 })
+        b(&["--bake-slice", "2,0.5,0"]),
+        Ok(Slice {
+            waiting_ms: 2.0,
+            landed_ms: 0.5,
+            dig_extra_ms: 0.0
+        })
     );
-    for bad in ["second:150", "second:150,2", "frame:x", "150"] {
-        assert!(b(&["--bake-budget", bad]).is_err(), "{bad}");
+    for bad in ["3", "1,1", "1,1,1,1", "0,1,3", "1,1,-1", "1,x,3", "200,1,3"] {
+        assert!(b(&["--bake-slice", bad]).is_err(), "{bad}");
     }
 }
 

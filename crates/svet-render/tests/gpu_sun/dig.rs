@@ -43,7 +43,6 @@ fn dig_queue_step(f: &mut Frame,
         forward: cam.basis().0.to_array(),
         resident: None,
         samples: None,
-        interval_s: 1.0 / 60.0,
         hold: None,
         half_angle: 1.0,
         frustum: None,
@@ -132,7 +131,7 @@ fn dig_run_with(
     f.light_mut().start_bake_queue(
         &gpu,
         svet_render::bake::queue_settings(),
-        svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
+        svet_render::bake::Slice::DEFAULT,
     );
     f.light_mut().set_bake_coarse(8, 2);
     let cam = dig_camera();
@@ -799,7 +798,7 @@ fn a_stamp_into_air_is_a_dig() {
     f.light_mut().start_bake_queue(
         &gpu,
         svet_render::bake::queue_settings(),
-        svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
+        svet_render::bake::Slice::DEFAULT,
     );
     let cam = camera([64.0, 32.0]);
     let mut stamp = |lo: [i32; 3], hi: [i32; 3]| {

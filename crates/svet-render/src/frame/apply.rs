@@ -140,14 +140,12 @@ impl Frame {
         }
         if any("bake.") {
             let b = s.bake;
-            self.light_mut().set_bake_budget(b.budget);
+            self.light_mut().set_bake_slice(b.slice);
             self.light_mut().set_bake_coarse(b.coarse_samples, b.near);
             self.light_mut().set_bake_full_first(b.full_first);
             self.light_mut().set_bake_reach(b.reach);
-            self.light_mut().set_bake_digs(b.edit_ms, b.dig_reach);
-            self.light_mut().set_bake_ring1_stretch(b.ring1_stretch);
+            self.light_mut().set_bake_dig_reach(b.dig_reach);
             self.light_mut().set_bake_tiers(b.tiers);
-            self.light_mut().set_bake_drain(b.drain);
         }
         if any("bake_thread") {
             self.light_mut().set_bake_thread(s.bake_thread);
