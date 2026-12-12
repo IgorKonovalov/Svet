@@ -1,9 +1,9 @@
 # 0140: Entities cast sun shadows under the default key
 
-> **Status:** proposed (2026-12-12)
+> **Status:** approved (2026-12-12)
 > **Created:** 2026-12-12
 > **Milestone:** M6 (dynamic entities lit consistently) in [`docs/roadmap.md`](../roadmap.md)
-> **Related ADRs:** ADR-0117 (proposed with this plan); ADR-0050, 0079, 0082, 0084
+> **Related ADRs:** ADR-0117 (proposed); ADR-0050, 0079, 0082, 0084
 > **Runs:** after Plan 0133 closes (its Phase 6 leaves `shade.wgsl`'s key path); re-read once
 > if Plan 0136 merges first.
 > **Source:** the owner, window 0133, 2026-12-12; stills `owner-11-no-spider-shadow.png` and
@@ -118,10 +118,9 @@ flowchart LR
 
 ### Phase 3: The owner's window
 - **Owner skill:** human
-- **What:** One run on Linux: `--source outdoor --entities 4 --entities-walk on`, the camera
-  free, the time of day on its keys (15:00 and a low sun), the arm on its key. The owner
-  judges the moving shadow's edge (crawl, flicker, the legs), how it sits beside a tree's
-  shadow, and picks `hard` or `soft`. `off` is on the key because the fault is the before.
+- **What:** One run on Linux: `--source outdoor --entities 4 --entities-walk on`,
+  the time of day on its keys (15:00 and a low sun), the arm on its key. The owner
+  judges the moving shadow's edge and how it sits beside a tree's shadow, and picks `hard` or `soft`. `off` is on the key because the fault is the before.
 - **Files touched:** `docs/plans/logs/0140.md`.
 - **Done when:** the owner's words and the pick are in the log, stills in
   `~/Work/svet-live-archive/owner-stills/plan-0140/`.
@@ -129,7 +128,7 @@ flowchart LR
 ### Phase 4: The pick is the default; the rest leaves
 - **Owner skill:** dev
 - **What:** The picked edge becomes the default in every profile, the unpicked arm leaves, and
-  `KeyFar::Ray` leaves with its flag value, HUD word and arm tests (owner question 3). The
+  `KeyFar::Ray` leaves with its flag value, HUD word and arm tests (owner answer 3 (a)). The
   bars and the golden are written here, against the pick.
 - **Files touched:** Phase 2's files, `crates/svet-render/tests/gpu_sun*`,
   `apps/flythrough/tests/{gpu_entities.rs,gpu_settings_rows.rs}`,
@@ -216,12 +215,13 @@ a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
 
 **Knob growth:** one `Lighting` field (`entity_sun_shadow`), one settings row
 (`lighting.entity_sun_shadow`), one fly-through flag (`--entity-sun-shadow`), net, with
-`off` and the picked arm after Phase 4 (owner question 4). One enum arm of `KeyFar` leaves.
+`off` and the picked arm after Phase 4 (owner answer 4 (a): on in every profile). One enum arm of `KeyFar` leaves.
 
 ## Amendments
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-12 | owner | all | Approved as drafted. Q1 (a): the entity-only walk toward the sun (ADR-0117). Q2 (a): both edges go to the window and the owner picks. Q3 (a): `KeyFar::Ray` leaves in Phase 4. Q4 (a): one row stays, `off` or on, on in every profile; the knob-growth line (one `Lighting` field, one row, one flag) raises the caps in `scripts/budgets.json`. |
 
 ## Implementation log
 
@@ -242,6 +242,9 @@ a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
 ## Followups
 
 ## Owner questions
+
+Answered by the owner at approval, 2026-12-12: **1 (a), 2 (a), 3 (a), 4 (a)**, each the
+recommended answer. The knob-growth line is approved with them.
 
 1. **How does an entity shadow the ground under the default key?** (a) The light pass walks
    the entities alone toward the sun at each sunlit world face and multiplies the key light by
