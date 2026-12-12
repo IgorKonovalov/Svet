@@ -435,10 +435,10 @@ Recommended option first.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The reference and the split | dev | in progress: items 1 (outdoor cells), 3 to 6 logged; the ruins cells and item 2 wait on the far pool decision; then the architect's re-read | 06f6c57c (wip), the Phase 1 readings commit |
+| 1: The reference and the split | dev | in progress: items 1 (outdoor cells), 3 to 7 logged (amendment 1's 7a to 7d); the ruins cells and item 2's R1 dots wait on the far pool decision | 06f6c57c (wip), 3793416a, e3cd699f, 75b40d5a, 1dbfe4f4, e7e5714e |
 | 2: Surface cells in the mirror | dev | not started | |
 | 3: The band reads the cells | dev | not started | |
-| 4: Porous far copies | dev | in progress: bars 1 to 3 pass, bar 4's quads logged (porous 2.27 times the envelope's at the vista, 45.3 M against the pool's 25.2 M); its GPU readings wait on the far pool decision | 54d9493a (wip), the Phase 4 commit |
+| 4: Porous far copies | dev | in progress: bars 1 to 3 pass; bar 4 on `porous-far` (22.1 M in the pool's bins at the vista): error table, dots 0, `far raster` RTX 1.00, RENOIR 1.00 and 1.04, stills, trunk albedo logged; porous at every level (45.3 M) waits on owner question 8 | 54d9493a (wip), 6401f769, 42c43116, the bar 4 readings commit |
 | 5: What the stores let go | dev | not started | |
 | 6: The runner rehearsed | dev | not started | |
 | 7: The owner's window | human | not started | |
