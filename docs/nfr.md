@@ -105,7 +105,7 @@ per profile".
 
 | | Budget | Standing |
 |---|---|---|
-| World in VRAM at the full-detail radius (about 100 m) plus LOD to about 1 km: live bytes against the reserved budget | 3 GB | met: 0.30 GB live on the hills, 0.47 GB in the cave at full residency, `r_full` 16 (a68f2659, 356b32a1); the far field (Plan 0033, its own bar 0.5 GB) met: far live peak 258.3 MB RTX at three levels, 224.5 MB RENOIR at two; the whole mirror 424.9 and 215.4 MB against 308.1 and 134.1 off (e32d9012, loaded) |
+| World in VRAM at the full-detail radius (about 100 m) plus LOD to about 1 km: live bytes against the reserved budget | 3 GB | met: 0.30 GB live on the hills, 0.47 GB in the cave at full residency, `r_full` 16 (a68f2659, 356b32a1); the far field (Plan 0033, its own bar 0.5 GB) met: far live peak 258.3 MB RTX at three levels, 224.5 MB RENOIR at two; the whole mirror 424.9 and 215.4 MB against 308.1 and 134.1 off (e32d9012, loaded); the far quad pool reserves 9.5 million quads a level, 228 MB at three levels at 8 B a quad (arithmetic), raised from 8.4 million (201.6 MB) so the ruins at High fit, the owner's 2026-12-12 |
 | World in RAM (resident chunks, edit persistence for paged-out chunks) | 4 GB | met: resident chunks 0.44 GB, process peak 0.97-1.01 GB (8440aa9); 1.24-1.33 GB with the castle (1474e59); the outdoor hills with the keep (ADR-0111) 454 MiB kept, peak 2.57 GB against 1.70 without (3660be52, loaded); the far field on, resident peak 329.9 MB against 297.6 off (RTX), 125.3 against 124.3 (RENOIR) (e32d9012, loaded) |
 | Everything else in VRAM (frame targets, history, entities, upscaler) | 1.5 GB | met: 531 MB of frame targets at 1920 x 1080 (a68f2659); the baked store 11.0-13.6 MB (b46cb3eb); the column map 10.7 MB (arithmetic) |
 

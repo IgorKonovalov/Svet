@@ -323,6 +323,20 @@ near far normal's band, the speckle. **What it takes:** the pose headless at hal
 lighting, a term split of the slope (the strip tool). **Pick up:** when the owner names it in a
 window again, or with Plan 0033's Phase 9.
 
+### Rings of dark dots on grass slopes (window 0133, 2026-12-12)
+
+Seen in both of the owner's stills of window 0133
+(`~/Work/svet-live-archive/owner-stills/plan-0133/owner-11-no-spider-shadow.png` and
+`owner-12-tree-shadow-on-spider.png`): arcs and rings of dark dots and short streaks on the lit
+grass slopes, following the terrain's contour steps and the edges of the trees' shadows. On main:
+the base's headless still at the lane's pose is byte-identical to Plan 0133's
+(`docs/plans/logs/0133.md`, "The spiders' sun shadow"), at `--time 15:00`, so not only under a
+low sun. Likely the same fault as "Dotted rows and moire on near slopes under a low sun" above
+(near field, level 0), not attributed: the column horizon read at a contour step's riser, the
+far normal's band, a cover source. **What it takes:** that entry's reading (the pose headless,
+a term split of the slope with the strip tool), at this pose too. **Pick up:** with that entry;
+the two close together.
+
 ### A mip by majority can drop a roof one or two voxels thick
 
 Raised 2026-11-22, untested: at LOD 1 the mip's majority rule may remove a 1 to 2 voxel roof (the
@@ -543,21 +557,6 @@ following the focus, the bake with the far field on and off, a clip hit's store 
 hits. The rigs' floor sits near the line (Phase 1's plane and box with no level reads 6.7 s). **What it takes:** a
 smaller scene per claim (one level, a narrower window, a lower resolution) under 10 s. **When:** the next plan
 that touches `gpu_far_field`, or a chore if a soak run fails on one of them.
-
-### The far quad pool is too small for the ruins at High (fix-far-settle's diagnosis, 2026-12-12)
-
-`--source ruins --seed 1 --shot lake` at High with the far field on fills the pool and never
-finishes: at sync 5200 onward 5406 clip chunks (levels 2 and 3) stay pending, deferred on every
-sync, with the pool's ranges at 25 199 968 of 25 200 000 quads (23 008 444 live) against
-`CLIP_QUADS` 8 400 000 a level. The `Cells` clip chunks' meshes alone take 9 972 020 quads at level
-1, 7 492 324 at level 2 and 5 527 171 at level 3: level 1 needs about 9.5 to 10 million against
-8.4 (RTX 3080 Laptop, `SVET_FAR_DIAG` rig in the chore's `live/fardiag.diff`). The settle now
-stops waiting for it: `settled far: unsettled, 5816 deferred (pool full)` with 9 922 572, 7 809 698
-and 5 274 992 quads drawn per level, the pool's ranges at 25 199 774 of 25 200 000 (the chore's
-`--settle-far` run, 2026-12-12, load 42 to 52). **What it
-takes:** the owner's VRAM call (`docs/nfr.md` section 3): a larger pool at 8 bytes a quad (about
-+40 MB for 10 million a level), a pool sized per profile or scene, or fewer quads past level 1
-(the hit pass entry's lever). **Pick up:** with the next far-field plan or the ruins' next.
 
 ### A LOD chunk is a full generation, mipped: the LOD shell from the coarse path (2026-12-02)
 
@@ -869,6 +868,21 @@ M. **Pick up before** the first consumer ships a save or a recorded log that mus
 engine upgrade.
 
 ## Entities
+
+### The spiders' movement is sporadic, not smooth (owner, window 0133, 2026-12-12)
+
+The owner, in Plan 0133's Phase 5 window (`--source outdoor --time 15:00 --entities 4
+--entities-walk on`, the RTX): "the spiders' movement is very sporadic, not smooth at all".
+Plan 0133 touched no entity code (its log, "The spiders' sun shadow": the diff over the
+fly-through's entities, `svet-entity`, the renderer's entities and `entity.wgsl` is empty), so
+it is on main. Unread, none attributed: the mover's tick against the frame (a fixed step drawn
+without `DisplayPose::between`, or the blend fed the wrong pair of ticks), the surface mover's
+dwell and turn on a slope's voxel steps, the clip's step against the body's speed, a frame
+time that jumps (the window ran at about 50 fps). Not compared in motion against an earlier
+build. **What it takes:** a headless reading of one spider's drawn position per frame on the
+hills (step sizes, repeats, reversals) beside its tick positions, then the cut it names.
+**Pick up:** before Plan 0140's window if cheap (a moving shadow's edge is judged there), else
+when the owner names it again.
 
 ### The spider's mover tick costs twice the guess
 

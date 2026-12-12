@@ -105,10 +105,11 @@ const FAR_BUDGET: u64 = 256 << 20;
 
 /// Quads the mirror's pool reserves a level, the three levels sharing one pool: the census of
 /// the vista's ball of radius 22 under the forest takes 19.95 million in the pool's bins (18.10
-/// million live, 9.27 million of the ranges at level 1; the log's brief 4a fix), and three
-/// levels hold 26 % over that: 201.6 MB, past a 128 MiB storage binding (an adapter that binds
-/// no more holds the pool to its binding).
-const CLIP_QUADS: u32 = 8_400_000;
+/// million live, 9.27 million of the ranges at level 1; the log's brief 4a fix). The ruins at
+/// High take about 27 million in the bins (9.97 million live at level 1), so three levels hold
+/// 28.5 million: 228 MB, past a 128 MiB storage binding (an adapter that binds no more holds
+/// the pool to its binding).
+const CLIP_QUADS: u32 = 9_500_000;
 
 /// `Cells` clip chunks the mirror's records hold a level: brief 0's placement held 3241 to
 /// 3921 a level.
