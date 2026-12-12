@@ -1075,10 +1075,6 @@ impl Args {
                 .outdoor
                 .landing_fade
                 .unwrap_or(crate::default_lighting().landing_fade),
-            dig_estimate: self
-                .outdoor
-                .dig_estimate
-                .unwrap_or(crate::default_lighting().dig_estimate),
             penumbra: self.outdoor.penumbra.unwrap_or(crate::DEFAULT_PENUMBRA),
             key_far: self.outdoor.key_far,
             key_far_mix: self.outdoor.key_far_mix,

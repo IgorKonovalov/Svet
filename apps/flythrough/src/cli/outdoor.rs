@@ -56,9 +56,6 @@ pub struct OutdoorArgs {
     /// `--landing-fade on|off`: a landing block's sky visibilities ride the store's fade
     /// (`Lighting::landing_fade`); unset, the renderer's default.
     pub(crate) landing_fade: Option<bool>,
-    /// `--dig-estimate surface|depth`: the estimate of the record a dig holds
-    /// (`Lighting::dig_estimate`); unset, the renderer's default.
-    pub(crate) dig_estimate: Option<svet_render::settings::DigEstimate>,
     /// `--sky-normal face|smoothed`: the normal the baked sky term reads its visibilities by.
     pub(crate) sky_normal: svet_render::settings::SkyNormal,
     /// `--sky-bounce B`: the baked sky term's bounce floor, 0 to 1.
@@ -374,7 +371,6 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
     flags.extend(sky_light_flags());
     flags.extend(key_face_flags());
     flags.extend(ray_lever_flags());
-    flags.push(dig_estimate_flag());
     flags.extend(queue_flags());
     flags.extend(exposure_flags());
     vec![Section {
@@ -469,28 +465,6 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
             },
         ),
     ]
-}
-
-/// `--dig-estimate`: the estimate of the record a dig holds
-/// (`Lighting::dig_estimate`).
-fn dig_estimate_flag() -> Flag<Parsing> {
-    Flag::value(
-        &["--dig-estimate"],
-        "surface|depth",
-        "the record a dig holds until its re-bake lands, on the faces \
-             the dig made: surface, the removed surface's sky visibility times the root of a \
-             near openness, at least 0.02 of the open sky; depth, no floor, a ray counting \
-             open only where it climbs to the surface's height, the share slid toward its \
-             root, so a dug face no ray of which climbs out holds 0 and rises to its light \
-             at the landing; surface flashes at depth [depth]",
-        |p: &mut Parsing, v| {
-            p.args.outdoor.dig_estimate = Some(v.named(
-                svet_render::settings::DigEstimate::from_name,
-                "surface or depth",
-            )?);
-            Ok(())
-        },
-    )
 }
 
 /// The section's flags of the sky's light at a hit: the sky rays, their history, the penumbra,

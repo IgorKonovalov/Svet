@@ -7,29 +7,24 @@
 //! dig did not make (outside every edit box dilated by one voxel) keeps the cell's old record's
 //! value, and a dig's face takes the removed surface's up visibility (the nearest record at or
 //! above the cell within [`HELD_CELLS`], stale or not, else the chunk summary's), capped by the
-//! cell's own old record's for `f` where it held one, times the square root of a near openness
-//! along `f` (the share of [`HELD_RINGS`] x [`HELD_AZ`] fixed cosine-weighted rays that leave
-//! [`HELD_REACH`] voxels without meeting an opaque voxel, from the empty voxel before each of up
-//! to [`HELD_FACES`] of the cell's dig faces of direction `f`, their mean; a ray that does not rise
-//! is closed, as the bake's are), at least [`HELD_FLOOR`] under [`DigEstimate::Surface`].
-//! Under [`DigEstimate::Depth`] no value is raised to a floor, 0 included, and a ray that
-//! clears the near reach counts open only where it goes on, with no opaque voxel, until it
-//! stands at the height the base was read at (the top of the record's cell above, or the
-//! chunk's top for the summary; a base from the cell's own record keeps the near rays alone);
-//! the value is the base times [`depth_form`] of that share, and each of the cell's six values
-//! under one byte of the record is written as 0 ([`written`]); a face the dig did not make reads
-//! after the edit what it read before ([`held_cells`]).
+//! cell's own old record's for `f` where it held one, times [`depth_form`] of an openness
+//! along `f`: the share of [`HELD_RINGS`] x [`HELD_AZ`] fixed cosine-weighted rays that leave
+//! [`HELD_REACH`] voxels without meeting an opaque voxel and go on, with no opaque voxel, until
+//! they stand at the height the base was read at (the top of the record's cell above, or the
+//! chunk's top for the summary; a base from the cell's own record keeps the near rays alone),
+//! from the empty voxel before each of up to [`HELD_FACES`] of the cell's dig faces of direction
+//! `f`, their mean; a ray that does not rise is closed, as the bake's are. No value is raised
+//! to a floor, 0 included, and each of the cell's six values under one byte of the record is
+//! written as 0 ([`written`]); a face the dig did not make reads after the edit what it read
+//! before ([`held_cells`]).
 
 use std::collections::HashMap;
 
 use super::faces::{class_masks, mask_bit};
 use super::*;
-use crate::settings::DigEstimate;
 
 /// Cells above a cell walked for the removed surface's record.
 pub(crate) const HELD_CELLS: i32 = 4;
-/// The held value's floor: never black.
-pub(crate) const HELD_FLOOR: f32 = 0.02;
 /// The openness rays' rings about a direction, at equal cosine-weighted shares.
 const HELD_RINGS: u32 = 3;
 /// The openness rays a ring.
@@ -42,8 +37,7 @@ const HELD_FACES: usize = 8;
 /// Bricks of margin about the touched bricks the opacity grid holds: a ray's reach and one.
 const GRID_MARGIN: i32 = (HELD_REACH + 8) / 8;
 
-/// The held value's share of its base under [`DigEstimate::Depth`] from the share `s` of the
-/// rays that reach the base's height: `s^e`, with `e` 1 up to one of a face's
+/// The held value's share of its base from the share `s` of the rays that reach the base's height: `s^e`, with `e` 1 up to one of a face's
 /// [`HELD_RINGS`] x [`HELD_AZ`] rays, 1/2 from two of them, and linear in `s` between, so the
 /// form is continuous and rises with `s` (Plan 0105 Phase 4c).
 fn depth_form(s: f32) -> f32 {
@@ -58,16 +52,11 @@ fn depth_form(s: f32) -> f32 {
     s.powf(e)
 }
 
-/// The value the record takes for a held value `v`: under [`DigEstimate::Depth`] a value under
-/// one byte of the record (1/255) is 0, so a hole the bake will land at 0 never shows a byte of
-/// sky that rounding up gave it; from one byte up, and under [`DigEstimate::Surface`], `v`
-/// (rounded to the byte as every record is).
-fn written(v: f32, estimate: DigEstimate) -> f32 {
-    if estimate == DigEstimate::Depth && v < 1.0 / 255.0 {
-        0.0
-    } else {
-        v
-    }
+/// The value the record takes for a held value `v`: a value under one byte of the record
+/// (1/255) is 0, so a hole the bake will land at 0 never shows a byte of sky that rounding up
+/// gave it; from one byte up, `v` (rounded to the byte as every record is).
+fn written(v: f32) -> f32 {
+    if v < 1.0 / 255.0 { 0.0 } else { v }
 }
 
 /// A brick's opaque mask (bit `x + 8 y` of word `z`) by global brick.
@@ -101,9 +90,8 @@ impl<'a> Opaque<'a> {
     }
 
     /// The grid about chunk `c`'s bricks `slots` in `world` under `classes`
-    /// ([`face_classes`]), [`GRID_MARGIN`] bricks wide; a chunk not resident reads empty.
-    /// Under [`DigEstimate::Depth`] it grows to hold a far ray's march ([`far_extent`]):
-    /// up to the highest height a base can be read at (chunk `c`'s top, or [`HELD_CELLS`]
+    /// ([`face_classes`]), [`GRID_MARGIN`] bricks wide, grown to hold a far ray's march
+    /// ([`far_extent`]); a chunk not resident reads empty. It reaches up to the highest height a base can be read at (chunk `c`'s top, or [`HELD_CELLS`]
     /// cells of `cell` voxels over the highest touched brick), and sideways by the outer
     /// ring's run over that rise.
     pub(crate) fn about(
@@ -112,7 +100,6 @@ impl<'a> Opaque<'a> {
         c: [i32; 3],
         slots: &[u16],
         cell: u32,
-        estimate: DigEstimate,
     ) -> Self {
         let mut lo = [i32::MAX; 3];
         let mut hi = [i32::MIN; 3];
@@ -123,7 +110,7 @@ impl<'a> Opaque<'a> {
                 hi[k] = hi[k].max(c[k] * 8 + b[k] + GRID_MARGIN);
             }
         }
-        if estimate == DigEstimate::Depth && !slots.is_empty() {
+        if !slots.is_empty() {
             (lo, hi) = far_extent(lo, hi, c, cell);
         }
         let store = world.store();
@@ -181,7 +168,7 @@ fn outer_run() -> f32 {
 }
 
 /// The box of bricks `lo..=hi` about chunk `c`'s touched bricks grown to hold a far ray's
-/// march under [`DigEstimate::Depth`]: up to the highest base height (the chunk's top, or
+/// march: up to the highest base height (the chunk's top, or
 /// [`HELD_CELLS`] cells of `cell` voxels over the box's top) and one brick, and sideways by
 /// [`outer_run`] times the rise from the box's bottom to that height.
 fn far_extent(lo: [i32; 3], hi: [i32; 3], c: [i32; 3], cell: u32) -> ([i32; 3], [i32; 3]) {
@@ -350,17 +337,13 @@ pub struct HeldPart {
     pub own: Option<f32>,
     /// The openness: the mean over the picked faces.
     pub open: f32,
-    /// The share of the rays that also reach the base's height (under
-    /// [`DigEstimate::Depth`]; the near share where the base is the cell's own record, and
-    /// under [`DigEstimate::Surface`]).
+    /// The share of the rays that also reach the base's height (the near share where the base
+    /// is the cell's own record).
     pub reach: f32,
     /// The faces the dig made.
     pub new_faces: u16,
     /// The faces the dig kept.
     pub old_faces: u16,
-    /// Of `new_faces`, those outside every box dilated by one voxel: counted with the dig's
-    /// because the cell's record lacks the direction (a reading's count).
-    pub outside: u16,
     /// The record's words a brick.
     pub record: u32,
     /// Where the cell's direction value comes from.
@@ -392,22 +375,20 @@ fn radiance_source(own: Option<&[u32]>, f: usize) -> (RadianceFrom, Option<f32>)
 }
 
 /// A cell's place and base for [`HeldAt::estimate`]: chunk `c`, the brick's global brick `gb`,
-/// the cell's global cell `g` (cells of `cell` voxels), the estimate, its floor and the base (the
-/// removed surface's up visibility and where it came from; `None` for none).
+/// the cell's global cell `g` (cells of `cell` voxels) and the base (the removed surface's up
+/// visibility and where it came from; `None` for none).
 struct HeldAt {
     c: [i32; 3],
     gb: [i32; 3],
     g: [i32; 3],
     cell: u32,
-    estimate: DigEstimate,
-    floor: f32,
     up: Option<(f32, HeldBase)>,
 }
 
 impl HeldAt {
     /// The dig's faces' (`new`, voxels in the brick) estimate of direction `f` with its parts
     /// (value, openness, reach, base, its source), where the cell has a base: the base (capped
-    /// by `own_f`, the cell's old record's value) times the openness's form.
+    /// by `own_f`, the cell's old record's value) times [`depth_form`] of the reach.
     fn estimate(
         &self,
         solid: &mut Opaque<'_>,
@@ -420,14 +401,14 @@ impl HeldAt {
         let picks = new.len().min(HELD_FACES);
         let capped = own_f.is_some_and(|o| o < up);
         let base = own_f.map_or(up, |o| o.min(up));
-        // Under `Depth` a far ray rises to the height the base was read at: the top of the
-        // record's cell above, the chunk's top for the summary; a base from the cell's own
-        // record keeps the near rays alone.
-        let top = match (self.estimate, from) {
-            (DigEstimate::Surface, _) | (_, HeldBase::Above(0)) => None,
+        // A far ray rises to the height the base was read at: the top of the record's cell
+        // above, the chunk's top for the summary; a base from the cell's own record keeps the
+        // near rays alone.
+        let top = match from {
+            HeldBase::Above(0) => None,
             _ if capped => None,
-            (_, HeldBase::Above(k)) => Some((self.g[2] + k + 1) * self.cell as i32),
-            (_, HeldBase::Summary) => Some((self.c[2] + 1) * 64),
+            HeldBase::Above(k) => Some((self.g[2] + k + 1) * self.cell as i32),
+            HeldBase::Summary => Some((self.c[2] + 1) * 64),
         };
         let [open, reach] = (0..picks)
             .map(|i| {
@@ -437,11 +418,7 @@ impl HeldAt {
             })
             .fold([0.0; 2], |s, x| [s[0] + x[0], s[1] + x[1]])
             .map(|s| s / picks as f32);
-        let value = match self.estimate {
-            DigEstimate::Surface => (base * open.sqrt()).max(self.floor),
-            DigEstimate::Depth => base * depth_form(reach),
-        };
-        Some((value, open, reach, up, from))
+        Some((base * depth_form(reach), open, reach, up, from))
     }
 }
 
@@ -459,34 +436,28 @@ pub(crate) fn held_visibilities(
     faces: &ChunkFaces,
     touched: &[u16],
     cell: u32,
-    estimate: DigEstimate,
     trace: Option<&mut Vec<HeldPart>>,
 ) -> Vec<(u16, Vec<Option<[f32; 6]>>)> {
-    held_cells(
-        solid, words, boxes, c, faces, touched, cell, estimate, trace,
-    )
-    .into_iter()
-    .map(|(slot, cells)| (slot, cells.into_iter().map(|h| h.0).collect()))
-    .collect()
+    held_cells(solid, words, boxes, c, faces, touched, cell, trace)
+        .into_iter()
+        .map(|(slot, cells)| (slot, cells.into_iter().map(|h| h.0).collect()))
+        .collect()
 }
 
-/// A cell of [`held_cells`]: its held visibilities (`None`: no held record) and, under
-/// [`DigEstimate::Depth`], the held value of the dig's faces of each direction that takes no
-/// held value because a kept face shares it (NaN where none): the base times [`depth_form`],
-/// 0 with no base, as an all-dig direction's ([`apply_held_cells`] keeps it beside the record).
+/// A cell of [`held_cells`]: its held visibilities (`None`: no held record) and the held value
+/// of the dig's faces of each direction that takes no held value because a kept face shares it
+/// (NaN where none): the base times [`depth_form`], 0 with no base, as an all-dig direction's
+/// ([`apply_held_cells`] keeps it beside the record).
 pub(crate) type HeldCell = (Option<[f32; 6]>, [f32; 6]);
 
 /// The held visibilities of chunk `c`'s bricks `touched` that `faces` lists, a `[f32; 6]` a
 /// cell in cell order, from the store's blocks as the edit found them (`words`), the edit
 /// boxes and the opacity about them: a direction's value is the mean over the cell's faces of
 /// that direction, a face outside every box dilated by one voxel at the cell's old record's,
-/// a face inside one at the held estimate; for a cell with no removed surface's record above it
-/// and no chunk summary under a sky, `None` under [`DigEstimate::Surface`]. `estimate` sets the
-/// floor: [`HELD_FLOOR`] under [`DigEstimate::Surface`] for a dig's face and for a cell with no
-/// face, none under [`DigEstimate::Depth`], where each of the six values under one byte is 0
-/// ([`written`]).
+/// a face inside one at the held estimate. No value is raised to a floor, and each of the six
+/// values under one byte is 0 ([`written`]).
 ///
-/// Under [`DigEstimate::Depth`] a held record moves only the dig's faces: a face outside every
+/// A held record moves only the dig's faces: a face outside every
 /// dilated box is kept whether or not the cell's record holds its direction; a cell with no
 /// base holds 0 at the dig's faces and its kept faces' values beside them; a direction with a
 /// kept face its old record holds no sky value for takes no held value (NaN, left out of the
@@ -494,8 +465,8 @@ pub(crate) type HeldCell = (Option<[f32; 6]>, [f32; 6]);
 /// direction's stored value, is `None` (it keeps its provisional record). Each dig direction's
 /// parts of a cell with a base are pushed to `trace` where given (a reading).
 ///
-/// With each cell, under [`DigEstimate::Depth`], the held value of the dig's faces of each
-/// direction that takes no held value ([`HeldCell`]); a cell whose old record held such a
+/// With each cell, the held value of the dig's faces of each direction that takes no held
+/// value ([`HeldCell`]); a cell whose old record held such a
 /// direction's stored value keeps none (its key words are not free).
 #[allow(
     clippy::too_many_arguments,
@@ -509,13 +480,8 @@ pub(crate) fn held_cells(
     faces: &ChunkFaces,
     touched: &[u16],
     cell: u32,
-    estimate: DigEstimate,
     mut trace: Option<&mut Vec<HeldPart>>,
 ) -> Vec<(u16, Vec<HeldCell>)> {
-    let floor = match estimate {
-        DigEstimate::Surface => HELD_FLOOR,
-        DigEstimate::Depth => 0.0,
-    };
     let record = record_words(cell);
     let per = 8 / cell as i32;
     let summary_up = words.get(&c).and_then(|b| {
@@ -541,12 +507,8 @@ pub(crate) fn held_cells(
                 })
                 .or(summary_up.map(|v| (v, HeldBase::Summary)));
             // No record within the walk and no summary (a chunk that held no block, under the
-            // walk's reach): no record under `Surface`; under `Depth` the dig's faces hold 0,
-            // which errs dark, and the kept faces are read as any cell's.
-            if up.is_none() && estimate == DigEstimate::Surface {
-                cells.push((None, [f32::NAN; 6]));
-                continue;
-            }
+            // walk's reach) is no base: the dig's faces hold 0, which errs dark, and the kept
+            // faces are read as any cell's.
             let own = cell_record(words, g, cell, record);
             // The cell's faces by direction, voxel coordinates in the brick.
             let mut by_dir: [Vec<[i32; 3]>; 6] = Default::default();
@@ -563,24 +525,16 @@ pub(crate) fn held_cells(
                     (0..3).all(|k| (lo[k] - 1..=hi[k] + 1).contains(&(gb[k] * 8 + lv[k])))
                 })
             };
-            // NaN: no held value (a direction with no face, filled below, or under `Depth` one
-            // with a kept face its old record holds no value for).
+            // NaN: no held value (a direction with no face, filled below, or one with a kept
+            // face its old record holds no value for).
             let mut vis = [f32::NAN; 6];
-            // Under `Depth`, the directions read from the cell's faces; and whether the cell
-            // takes no held record at all.
+            // The directions read from the cell's faces; and whether the cell takes no held
+            // record at all.
             let mut faced = 0u32;
             let mut unheld = false;
-            // Under `Depth`, the dig's faces' value of a direction that takes no held value.
+            // The dig's faces' value of a direction that takes no held value.
             let mut dig = [f32::NAN; 6];
-            let at = HeldAt {
-                c,
-                gb,
-                g,
-                cell,
-                estimate,
-                floor,
-                up,
-            };
+            let at = HeldAt { c, gb, g, cell, up };
             for f in 0..6 {
                 let list = &by_dir[f];
                 if list.is_empty() {
@@ -588,36 +542,27 @@ pub(crate) fn held_cells(
                 }
                 let own_f = own.and_then(|r| any_visibility(r, f));
                 // A face outside every box dilated by one voxel held its record's value and
-                // only gained sky by the dig; the rest are the dig's faces. Under `Surface` a
-                // face whose cell's record lacks the direction counts with the dig's.
-                let (old, new): (Vec<[i32; 3]>, Vec<[i32; 3]>) = list.iter().partition(|lv| {
-                    (estimate == DigEstimate::Depth || own_f.is_some()) && !dug(lv)
-                });
-                if estimate == DigEstimate::Depth {
-                    faced |= 1 << f;
-                    if !old.is_empty() && own_f.is_none() {
-                        // A kept face its old record holds no sky value for: the direction
-                        // takes no held value, so the light pass reads those faces as before.
-                        // Its mask bit goes with it, and the direction's stored value: where
-                        // the old record held that value, the cell takes no held record.
-                        unheld |= own.is_some_and(|r| (r[6] >> (16 + f)) & 1 != 0);
-                        // Its dig faces' value is kept beside the record, read by them alone.
-                        if !new.is_empty() {
-                            let v = at.estimate(solid, &new, f, None).map_or(0.0, |e| e.0);
-                            dig[f] = written(v, estimate);
-                        }
-                        continue;
+                // only gained sky by the dig; the rest are the dig's faces.
+                let (old, new): (Vec<[i32; 3]>, Vec<[i32; 3]>) =
+                    list.iter().partition(|lv| !dug(lv));
+                faced |= 1 << f;
+                if !old.is_empty() && own_f.is_none() {
+                    // A kept face its old record holds no sky value for: the direction takes
+                    // no held value, so the light pass reads those faces as before. Its mask
+                    // bit goes with it, and the direction's stored value: where the old record
+                    // held that value, the cell takes no held record.
+                    unheld |= own.is_some_and(|r| (r[6] >> (16 + f)) & 1 != 0);
+                    // Its dig faces' value is kept beside the record, read by them alone.
+                    if !new.is_empty() {
+                        let v = at.estimate(solid, &new, f, None).map_or(0.0, |e| e.0);
+                        dig[f] = written(v);
                     }
+                    continue;
                 }
                 let mut sum = old.len() as f32 * own_f.unwrap_or(0.0);
-                let outside = if trace.is_some() {
-                    new.iter().filter(|lv| !dug(lv)).count()
-                } else {
-                    0
-                };
                 let mut parts = None;
-                // Under `Depth` a cell with no base holds 0 at the dig's faces (`sum` gains
-                // nothing), after the split: its kept faces keep their records' values.
+                // A cell with no base holds 0 at the dig's faces (`sum` gains nothing), after
+                // the split: its kept faces keep their records' values.
                 if let (false, Some((value, open, reach, up, from))) =
                     (new.is_empty(), at.estimate(solid, &new, f, own_f))
                 {
@@ -634,7 +579,7 @@ pub(crate) fn held_cells(
                         slot: *slot,
                         sub: sub as u16,
                         face: f as u8,
-                        value: written(vis[f], estimate),
+                        value: written(vis[f]),
                         estimate: part,
                         up,
                         from,
@@ -643,7 +588,6 @@ pub(crate) fn held_cells(
                         reach,
                         new_faces: n_new as u16,
                         old_faces: n_old as u16,
-                        outside: outside as u16,
                         record: record as u32,
                         radiance_from,
                         old_radiance,
@@ -651,22 +595,19 @@ pub(crate) fn held_cells(
                 }
             }
             // A direction with no face of the cell takes the mean of those with one (the light
-            // pass's smoothed normal reads beside directions); a cell with none, the base
-            // under `Surface`. Under `Depth` a cell with no held direction, or one whose old
-            // record held a dropped direction's stored value, takes no held record.
+            // pass's smoothed normal reads beside directions). A cell with no held direction,
+            // or one whose old record held a dropped direction's stored value, takes no held
+            // record.
             let held: Vec<f32> = vis.iter().copied().filter(|v| !v.is_nan()).collect();
-            if estimate == DigEstimate::Depth && (held.is_empty() || unheld) {
+            if held.is_empty() || unheld {
                 cells.push((None, if unheld { [f32::NAN; 6] } else { dig }));
                 continue;
             }
-            let fill = match (held.is_empty(), up) {
-                (true, Some((up, _))) => up.max(floor),
-                _ => held.iter().sum::<f32>() / held.len() as f32,
-            };
+            let fill = held.iter().sum::<f32>() / held.len() as f32;
             let vis: [f32; 6] =
                 std::array::from_fn(|f| match (vis[f].is_nan(), faced & 1 << f != 0) {
-                    (false, _) => written(vis[f], estimate),
-                    (true, false) => written(fill, estimate),
+                    (false, _) => written(vis[f]),
+                    (true, false) => written(fill),
                     (true, true) => f32::NAN,
                 });
             cells.push((Some(vis), dig));
@@ -736,9 +677,8 @@ fn write_held(r: &mut [u32], v: &[f32; 6]) {
     r[6] = (r[6] & 0xFFFF) | mask << 16;
 }
 
-/// Keeps the dig-only values `dig` (NaN: none) in cell record `r` (ADR-0082, under
-/// [`DigEstimate::Depth`]): direction `f`'s sky byte holds its value and bit `f` of the first key
-/// word ([`DIG_HELD`]) marks it, where the record reads no sky value for `f`
+/// Keeps the dig-only values `dig` (NaN: none) in cell record `r` (ADR-0082):
+/// direction `f`'s sky byte holds its value and bit `f` of the first key word ([`DIG_HELD`]) marks it, where the record reads no sky value for `f`
 /// ([`record_visibility`]: its mask lacks the direction, or it holds no [`VIS_BAKED`]) and its
 /// key words are free ([`KEY_BAKED`] clear: no key reader takes the word). Nothing else of the
 /// record changes, so its kept faces, the other cells' taps, the stored value and the summary

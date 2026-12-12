@@ -30,9 +30,6 @@ enum Why {
     /// A `Rebuild` row: the frame leaves it to the caller, who recreates the mirror, the
     /// streamer or the entity pool; the walk rebuilds nothing.
     Rebuild(&'static str),
-    /// Inert in every arrangement the walk tried, what it needs not found: a finding
-    /// (`docs/backlog.md`, the harness chore's entry).
-    Open(&'static str),
     /// It acts on what the walk's world and still camera do not hold (motion, a dig, an
     /// entity, more frames).
     Absent(&'static str),
@@ -42,7 +39,7 @@ impl Why {
     /// The reason in words.
     fn words(self) -> &'static str {
         match self {
-            Why::Rebuild(w) | Why::Open(w) | Why::Absent(w) => w,
+            Why::Rebuild(w) | Why::Absent(w) => w,
             Why::Queue => "the live queue",
         }
     }
@@ -70,7 +67,6 @@ const INERT: &[(&str, Why)] = &[
     ),
     ("lighting.landing_fade", Why::Queue),
     ("lighting.column_wait", Why::Queue),
-    ("lighting.dig_estimate", Why::Queue),
     (
         "lighting.key_far",
         Why::Absent(
@@ -87,7 +83,9 @@ const INERT: &[(&str, Why)] = &[
     ),
     (
         "lighting.sky_history",
-        Why::Absent("a sky ray drawn where the far keeps the light history: a seeded no-record face"),
+        Why::Absent(
+            "a sky ray drawn where the far keeps the light history: a seeded no-record face",
+        ),
     ),
     (
         "lighting.sky_down_skip",
@@ -579,5 +577,108 @@ fn every_settings_row_changes_the_image_or_is_listed_inert() {
         .chain(INERT_WHEN.iter().map(|r| r.row))
     {
         assert!(RenderSettings::class_of(n).is_some(), "{n} is no row");
+    }
+}
+
+/// Readings, run by hand: not the walk's bars.
+mod reading {
+    use super::*;
+
+    /// A named arrangement of settings over the defaults.
+    type Named = (&'static str, Arrange);
+
+    /// The arrangements each row is read under: the defaults, each key far arm, the far rest's
+    /// history off, the seeded no-record hold, an entity's own light, the far normal off, and
+    /// key far ray with each of the last four.
+    const ARRANGEMENTS: &[Named] = &[
+        ("defaults", |_| {}),
+        ("key far ray", ray),
+        ("key far baked", |s| {
+            s.lighting.key_far = svet_render::settings::KeyFar::Baked
+        }),
+        ("far history off", far_off),
+        ("seeded", seeded),
+        ("entity light own", own),
+        ("far normal off", near),
+        ("ray, far history off", |s| {
+            ray(s);
+            far_off(s)
+        }),
+        ("ray, seeded", |s| {
+            ray(s);
+            seeded(s)
+        }),
+        ("ray, far normal off", |s| {
+            ray(s);
+            near(s)
+        }),
+        ("ray, entity light own", |s| {
+            ray(s);
+            own(s)
+        }),
+    ];
+
+    fn ray(s: &mut RenderSettings) {
+        s.lighting.key_far = svet_render::settings::KeyFar::Ray;
+    }
+    fn far_off(s: &mut RenderSettings) {
+        s.lighting.light_history_far = false;
+    }
+    fn own(s: &mut RenderSettings) {
+        s.lighting.entity_light = svet_render::EntityLight::Own;
+    }
+    fn near(s: &mut RenderSettings) {
+        s.look.far_normal = [0.0, 0.0];
+    }
+
+    /// The flips read: a row at its test value (`None`), or at a value the walk's small world
+    /// and 8 frames can show.
+    const FLIPS: &[(&str, Option<Arrange>)] = &[
+        ("lighting.candidates", None),
+        ("lighting.history", None),
+        ("lighting.entity_light", None),
+        ("lighting.sky_rays", None),
+        ("lighting.sky_history", None),
+        ("lighting.sky_history", Some(|s| s.lighting.sky_history = 1)),
+        ("lighting.key_history", None),
+        ("lighting.key_history", Some(|s| s.lighting.key_history = 1)),
+        ("lighting.landing_fade", None),
+        ("lighting.penumbra", None),
+        ("lighting.key_far_mix", None),
+        ("lighting.sky_bounce", None),
+        ("lighting.key_cap", None),
+        ("lighting.key_cap", Some(|s| s.lighting.key_cap = 16.0)),
+        ("lighting.sky_down_skip", None),
+        ("lighting.column_wait", None),
+        ("lighting.key_cover", None),
+    ];
+
+    /// Pixels each flip changes under each arrangement (Plan 0133 Phase 6's rule: a row with
+    /// no arrangement under which it changes a pixel leaves).
+    #[test]
+    #[ignore = "a reading: prints, asserts nothing"]
+    fn the_history_rows_under_each_arrangement() {
+        let Some(mut fx) = fixture() else { return };
+        let base = defaults();
+        let mut f = new_frame(&mut fx, &base);
+        for &(arrangement, arrange) in ARRANGEMENTS {
+            let mut on = base.clone();
+            arrange(&mut on);
+            let reference = render(&fx, &mut f, &on);
+            for &(row, custom) in FLIPS {
+                let mut s = on.with_test_value(row).expect("a test value");
+                if let Some(set) = custom {
+                    s = on.clone();
+                    set(&mut s);
+                }
+                let d = differing(&reference, &render(&fx, &mut f, &s));
+                let how = if custom.is_some() {
+                    "custom"
+                } else {
+                    "test value"
+                };
+                println!("reading: {arrangement:24} {row:28} {how:10} {d:6}");
+            }
+        }
     }
 }

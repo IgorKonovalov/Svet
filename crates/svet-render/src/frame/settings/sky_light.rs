@@ -86,33 +86,6 @@ named_enum!(SkyNormal {
     Smoothed => "smoothed",
 });
 
-/// The estimate a dig's held record takes (`bake::held`, ADR-0082): at the edit each touched
-/// brick takes a record made on the CPU against the world, which the light pass reads as any
-/// record and the store fades to the job's at its landing; a stale ring face holds its record's
-/// term. A
-/// face the dig made holds its base (the removed surface's record, the nearest at or above the
-/// cell, else the chunk summary's, capped by the cell's own) times a share of the openness
-/// rays from it; a face the dig did not make reads after the edit what it read before.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum DigEstimate {
-    /// The share is the square root of the near openness (the rays that leave 16 voxels), the
-    /// value at least a floor above black (`HELD_FLOOR`), a cell with no face its base at least
-    /// the floor. A setting: a dug face at depth starts brighter than its landed light (the
-    /// flash the owner's window of Plan 0105 Phase 6 saw).
-    Surface,
-    /// No floor on any path, 0 included: a ray that clears the near reach counts open only
-    /// where it goes on to the height the base was read at, and the share of those rays slides
-    /// toward its root (the share itself up to one ray of a face's 12, its root from two); a
-    /// value under one byte of the record is written 0. The default.
-    #[default]
-    Depth,
-}
-
-named_enum!(DigEstimate {
-    Surface => "surface",
-    Depth => "depth",
-});
-
 /// The source that adds the key light back on a cube face where the column horizon reads under
 /// 1 (Plan 0100 Phase 6, ADR-0084): the shown visibility is the larger of the horizon and the
 /// source, so a source only adds. Entities and `key far ray` are as without it.

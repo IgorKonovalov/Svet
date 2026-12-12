@@ -380,7 +380,7 @@ fn in_held_box(v: vec3<i32>) -> bool {
     return false;
 }
 
-// Face `face` of voxel `v`'s held dig value (ADR-0082, `DigEstimate::Depth`) in x, with a 1 in
+// Face `face` of voxel `v`'s held dig value (ADR-0082) in x, with a 1 in
 // y: where the voxel lies in a held dig box, its own cell's record holds no KEY_BAKED and the
 // first key word's bit `face` (`bake::DIG_HELD`; SKY_STALE or not), the direction's sky byte,
 // which no other read takes (the record's mask lacks the direction or it holds no VIS_BAKED,

@@ -1352,8 +1352,7 @@ fn kind_rows(
             .any(|(d, &u)| fi >= d.0 && fi <= u && in_box(hit, d.1, d.2));
         r.kill += u64::from(kill);
         r.held += u64::from(held);
-        r.ring_hold +=
-            u64::from(f.cast[g] && f.source[g] == SOURCE_RECORD_STALE && !held);
+        r.ring_hold += u64::from(f.cast[g] && f.source[g] == SOURCE_RECORD_STALE && !held);
         if kind == 2 {
             stage[0] += u64::from({
                 let xs: Vec<f32> = f.pair.iter().map(|p| p[0]).collect();

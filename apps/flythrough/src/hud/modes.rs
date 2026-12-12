@@ -862,11 +862,6 @@ impl Modes {
         if self.lighting.landing_fade {
             out.push_str("landing fade on, ");
         }
-        if self.lighting.dig_estimate != crate::default_lighting().dig_estimate {
-            out.push_str("dig estimate ");
-            out.push_str(self.lighting.dig_estimate.name());
-            out.push_str(", ");
-        }
         if self.lighting.light_history_far != crate::default_lighting().light_history_far {
             out.push_str(if self.lighting.light_history_far {
                 "light history far on, "

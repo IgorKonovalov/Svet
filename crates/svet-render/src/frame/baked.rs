@@ -290,7 +290,6 @@ impl Frame {
                 key_step: lighting.key_step,
                 landing_fade: lighting.landing_fade,
                 dig_store_hold: true,
-                dig_estimate: lighting.dig_estimate,
                 // No pass reads a first block's landing word (`bake::LANDED_AT`): it stays 0.
                 landed_word: None,
                 far_normal: self.state.look.far_normal,

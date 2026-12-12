@@ -858,9 +858,6 @@ pub struct Lighting {
     /// A landing block's sky visibilities ride the store's fade with its other words (default
     /// off): off, they change in the frame it lands.
     pub landing_fade: bool,
-    /// The estimate of the record a dig holds until its re-bake lands ([`DigEstimate`];
-    /// default `Depth`).
-    pub dig_estimate: DigEstimate,
     /// The light passes read last frame's lighting where the far normal's weight is 1
     /// (`Params::history` bits 0 and 2; default off, on in every named profile), the light
     /// history's one switch: every nearer pixel is this frame's alone. There the a-trous
@@ -956,7 +953,6 @@ impl Default for Lighting {
             sky_history: DEFAULT_SKY_HISTORY,
             key_history: DEFAULT_KEY_HISTORY,
             landing_fade: false,
-            dig_estimate: DigEstimate::default(),
             light_history_far: false,
             penumbra: Penumbra::Disc,
             key_far: KeyFar::Column,

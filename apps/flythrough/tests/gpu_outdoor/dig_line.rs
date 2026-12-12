@@ -8,7 +8,7 @@ mod dig_line {
         use super::super::support;
         use std::collections::{BTreeMap, BTreeSet};
         use std::fmt::Write as _;
-        use support::defects::{HoleFrame, Stepper, dig_along, dig_along_timed, hole_frame, queue_step};
+        use support::defects::{HoleFrame, Stepper, dig_along_timed, hole_frame, queue_step};
         use support::terms::Rig;
         use svet_render::Camera;
 
@@ -656,209 +656,6 @@ mod dig_line {
             }
             out
         }
-
-        /// A record's means over its faces: the direction values' luminance, the sky and key
-        /// visibilities, and its second sky word's flag bits (16 and up).
-        fn record_means(r: &[u32]) -> [f64; 4] {
-            use svet_render::internals::{record_key_visibility, record_visibility, rgb9e5_unpack};
-            let (mut n, mut l, mut v, mut k) = (0.0, 0.0, 0.0, 0.0);
-            for f in 0..6 {
-                if (r[6] >> (16 + f)) & 1 == 0 {
-                    continue;
-                }
-                n += 1.0;
-                let c = rgb9e5_unpack(r[f]);
-                l += 0.2126 * f64::from(c[0]) + 0.7152 * f64::from(c[1]) + 0.0722 * f64::from(c[2]);
-                v += f64::from(record_visibility(r, f).unwrap_or(-1.0));
-                k += f64::from(record_key_visibility(r, f).unwrap_or(-1.0));
-            }
-            let n = f64::max(n, 1.0);
-            [l / n, v / n, k / n, f64::from(r[8] >> 16)]
-        }
-
-        /// The blocks of the chunks with one within `pad` voxels of the box.
-        fn ring_blocks(f: &svet_render::Frame, lo: [i64; 3], hi: [i64; 3], pad: i64) -> BTreeMap<[i32; 3], Vec<u32>> {
-            let mut out = BTreeMap::new();
-            let a = lo.map(|v| (v - pad).div_euclid(64) as i32);
-            let b = hi.map(|v| (v + pad).div_euclid(64) as i32);
-            for z in a[2]..=b[2] {
-                for y in a[1]..=b[1] {
-                    for x in a[0]..=b[0] {
-                        if let Some(w) = f.light().store().block_words(svet_world::ChunkCoord([x, y, z])) {
-                            out.insert([x, y, z], w.to_vec());
-                        }
-                    }
-                }
-            }
-            out
-        }
-
-        /// Plan 0098 Phase 16 step 1 (b): the land arm's ring chunks, word by word. Three rigs
-        /// of [`line_run`]'s scene `above` (the queue stepped 3000 frames, settled): the first
-        /// dig of sequence A under `hold=land` and under the default, each until it lands plus
-        /// 16 and [`fl::DIG_TAIL`], the ring's blocks before and after; and a third with no dig
-        /// whose chunks take the coarse pass first (`--coarse 256`, full-first none), each
-        /// ring chunk's block read the step it is first coarse. Printed per ring chunk: the
-        /// means of the records the dig changed under each; for the chunk whose land block is
-        /// darkest against the default's, which records and which words differ.
-        #[test]
-        #[ignore = "reading"]
-        fn land_words() {
-            let mut arms = Vec::new();
-            for arm in ["hold=land", "default"] {
-                let Some((run, rig, before, after)) = land_run(arm) else {
-                    return;
-                };
-                arms.push((arm, run, before, after));
-                drop(rig);
-            }
-            let (lo, hi) = (arms[0].1 .0, arms[0].1 .1);
-            let coarse = coarse_blocks(lo, hi).unwrap_or_default();
-            let mut out = String::new();
-            let mut worst: Option<(f64, [i32; 3])> = None;
-            for (c, before) in &arms[1].2 {
-                let b = records(before);
-                let mut row = format!("{c:?}:");
-                let mut lum = [0.0f64; 3];
-                for (k, blocks) in [&arms[0].3, &arms[1].3, &coarse].into_iter().enumerate() {
-                    let Some(w) = blocks.get(c) else {
-                        row += " -";
-                        continue;
-                    };
-                    let r = records(w);
-                    let changed: Vec<[f64; 4]> = r
-                        .iter()
-                        .filter(|(s, v)| k == 2 || b.get(s) != Some(v))
-                        .map(|(_, v)| record_means(v))
-                        .collect();
-                    let n = changed.len().max(1) as f64;
-                    let m = changed.iter().fold([0.0; 4], |a, x| [a[0] + x[0], a[1] + x[1], a[2] + x[2], a[3] + x[3]]);
-                    lum[k] = m[0] / n;
-                    row += &format!(
-                        " {}: {} records, lum {:.4} sky {:.3} key {:.3} flags {:.1}",
-                        ["land", "default", "coarse first"][k],
-                        changed.len(),
-                        m[0] / n,
-                        m[1] / n,
-                        m[2] / n,
-                        m[3] / n
-                    );
-                }
-                let ratio = lum[0] / lum[1].max(1e-9);
-                if worst.is_none_or(|w| ratio < w.0) && arms[0].3.contains_key(c) {
-                    worst = Some((ratio, *c));
-                }
-                let _ = writeln!(out, "{row}; land / default {ratio:.3}");
-            }
-            if let Some((ratio, c)) = worst {
-                let _ = writeln!(out, "\nthe darkest: {c:?} (land / default {ratio:.3}); per brick slot the differing words (index: land default coarse-first)");
-                let l = records(&arms[0].3[&c]);
-                let d = records(arms[1].3.get(&c).expect("the default's block"));
-                let cf = coarse.get(&c).map(|w| records(w)).unwrap_or_default();
-                let bf = records(&arms[1].2[&c]);
-                let (mut kept, mut new_rec, mut diff) = (0, 0, [0usize; 11]);
-                for (slot, lw) in &l {
-                    let Some(dw) = d.get(slot) else {
-                        new_rec += 1;
-                        continue;
-                    };
-                    if bf.get(slot) == Some(lw) && lw == dw {
-                        kept += 1;
-                        continue;
-                    }
-                    let mut line = format!("  slot {slot}:");
-                    for i in 0..11 {
-                        if lw[i] != dw[i] {
-                            diff[i] += 1;
-                            let cw = cf.get(slot).map_or(0, |v| v[i]);
-                            line += &format!(" {i}: {:08x} {:08x} {cw:08x}", lw[i], dw[i]);
-                        }
-                    }
-                    let (ml, md) = (record_means(lw), record_means(dw));
-                    let _ = writeln!(out, "{line} | lum {:.4} {:.4} sky {:.3} {:.3}", ml[0], md[0], ml[1], md[1]);
-                }
-                let head: Vec<usize> = (svet_render::internals::SUMMARY_AT as usize..=svet_render::internals::LANDED_AT as usize)
-                    .filter(|&i| arms[0].3[&c].get(i) != arms[1].3[&c].get(i))
-                    .collect();
-                let _ = writeln!(out, "records kept alike {kept}, only in land {new_rec}, differing per word {diff:?}; head words differing {head:?}");
-            }
-            println!("{out}");
-            let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../live/p16");
-            std::fs::write(dir.join("land-words.txt"), out).expect("the table");
-        }
-
-        /// One arm of [`land_words`]: the dig's box, the rig, and the ring's blocks before the
-        /// dig and after its landing.
-        #[allow(clippy::type_complexity, reason = "a reading's tuple")]
-        fn land_run(arm: &str) -> Option<(([i64; 3], [i64; 3]), Rig, BTreeMap<[i32; 3], Vec<u32>>, BTreeMap<[i32; 3], Vec<u32>>)> {
-            let (mut rig, mut s, cam) = above_rig(arm, true)?;
-            for _ in 0..3000 {
-                queue_step(&mut rig, &mut s.frame, &cam);
-                s.run(&rig, &cam);
-            }
-            fl::settle(&mut rig, &mut s, &cam, 240);
-            let eye = cam.position.to_array();
-            let fwd = cam.basis().0.to_array();
-            let t = support::defects::march(&rig.world, eye, fwd, 400.0).expect("the view hits ground");
-            let c = [0, 1, 2].map(|k| (eye[k] + fwd[k] * t) as i64);
-            let before = ring_blocks(&s.frame, [c[0] - 6, c[1] - 6, c[2] - 6], [c[0] + 6, c[1] + 6, c[2] + 6], 40);
-            let dug = dig_along(&mut rig, &mut s.frame, &cam)?;
-            let mut tail = None;
-            for k in 0..1200usize {
-                let q = queue_step(&mut rig, &mut s.frame, &cam);
-                s.run(&rig, &cam);
-                if q.digs == 0 && k > 0 && tail.is_none() {
-                    tail = Some(k + 16 + fl::DIG_TAIL);
-                    println!("land words {arm}: landed at D+{k}");
-                }
-                if tail == Some(k) {
-                    break;
-                }
-            }
-            let after = ring_blocks(&s.frame, dug.0, dug.1, 32);
-            Some((dug, rig, before, after))
-        }
-
-        /// The coarse-first rig of [`land_words`]: each chunk within 32 voxels of the box,
-        /// its block the step it is first coarse (3000 steps at most).
-        fn coarse_blocks(lo: [i64; 3], hi: [i64; 3]) -> Option<BTreeMap<[i32; 3], Vec<u32>>> {
-            let (mut rig, mut s, cam) = above_rig("default", false)?;
-            let mut out = BTreeMap::new();
-            for k in 0..3000 {
-                queue_step(&mut rig, &mut s.frame, &cam);
-                s.run(&rig, &cam);
-                for (c, w) in ring_blocks(&s.frame, lo, hi, 32) {
-                    if s.frame.light().store().is_coarse(svet_world::ChunkCoord(c)) && !out.contains_key(&c) {
-                        println!("coarse first: {c:?} at step {k}");
-                        out.insert(c, w);
-                    }
-                }
-            }
-            Some(out)
-        }
-
-        /// [`line_run`]'s scene `above` frame and camera under `arm`; `full_first` false gives
-        /// every chunk with no block the coarse pass first.
-        fn above_rig(arm: &str, full_first: bool) -> Option<(Rig, Stepper, Camera)> {
-            let (rig, cam) = support::terms::forest_rig()?;
-            let clock = flythrough::daylight::Clock {
-                fixed_sun: Some([10.0, 180.0]),
-                ..Default::default()
-            };
-            let sky = clock.sky(flythrough::outdoor::BASE_Z as f32);
-            let cam = fl::pitched(&cam, fl::ABOVE_PITCH);
-            let mut f = fl::flicker_frame_at(&rig, sky, None, false, flythrough::LeafShadow::Voxel, [fl::INTERNAL, fl::OUT]);
-            f.light_mut().set_bake_slice(svet_render::settings::QueueSettings::DEFAULT_SLICE);
-            f.light_mut().set_bake_coarse(svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES, svet_render::settings::QueueSettings::DEFAULT_NEAR);
-            f.light_mut().set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
-            f.light_mut().set_bake_dig_reach(true);
-            if !full_first {
-                f.light_mut().set_bake_full_first(Some(-1));
-            }
-            fl::dig_arm(&mut f, arm);
-            let s = Stepper::new(&rig, f);
-            Some((rig, s, cam))
-        }
     }
 
     /// Plan 0098 Phase 17's image test of a fresh hole ([`reading::line_run`]'s scene `above`,
@@ -1434,19 +1231,14 @@ mod dig_line {
                 let old = kept.iter().map(|p| f64::from(p.own.unwrap_or(f32::NAN))).sum::<f64>() / kn;
                 let new = kept.iter().map(|p| f64::from(p.value)).sum::<f64>() / kn;
                 let under = kept.iter().filter(|p| p.own.is_some_and(|o| byte(o) - byte(p.value) > 4)).count();
-                let outs: Vec<&&HeldPart> = parts.iter().filter(|p| p.outside > 0).collect();
-                let on = outs.len().max(1) as f64;
                 let _ = writeln!(
                     out,
-                    "  {c:?}: parts {}; with kept faces {} old {:.4} written {:.4} written over 4 bytes under {}; with faces outside counted as the dig's {} ({} faces) written {:.4}",
+                    "  {c:?}: parts {}; with kept faces {} old {:.4} written {:.4} written over 4 bytes under {}",
                     parts.len(),
                     kept.len(),
                     old,
                     new,
-                    under,
-                    outs.len(),
-                    outs.iter().map(|p| u64::from(p.outside)).sum::<u64>(),
-                    outs.iter().map(|p| f64::from(p.value)).sum::<f64>() / on
+                    under
                 );
             }
         }

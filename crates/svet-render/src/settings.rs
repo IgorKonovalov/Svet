@@ -449,7 +449,6 @@ impl RenderSettings {
         ("lighting.sky_history", Live),
         ("lighting.key_history", Live),
         ("lighting.landing_fade", Live),
-        ("lighting.dig_estimate", Live),
         ("lighting.light_history_far", Live),
         ("lighting.penumbra", Live),
         ("lighting.key_far", Live),
@@ -957,8 +956,8 @@ fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
 fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
     use crate::exposure::Exposure;
     use crate::frame::{
-        DigEstimate, EntityLight, HistoryKill, KeyFar, KeyFarMix, LightWeights, Penumbra,
-        ShadowWalk, SkyNormal, StoreRead, ToneMap, YoungFilter,
+        EntityLight, HistoryKill, KeyFar, KeyFarMix, LightWeights, Penumbra, ShadowWalk, SkyNormal,
+        StoreRead, ToneMap, YoungFilter,
     };
     match name {
         "exposure" => {
@@ -975,14 +974,9 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
         "candidates" => l.candidates = if l.candidates == 4 { 8 } else { 4 },
         "shadow_walk" => other(&mut l.shadow_walk, ShadowWalk::Full, ShadowWalk::Coarse),
         "landing_fade" => flip(&mut l.landing_fade),
-        "dig_estimate" => other(
-            &mut l.dig_estimate,
-            DigEstimate::Surface,
-            DigEstimate::Depth,
-        ),
         "light_history_far" => flip(&mut l.light_history_far),
         "penumbra" => other(&mut l.penumbra, Penumbra::Disc, Penumbra::Approach),
-        "key_far" => other(&mut l.key_far, KeyFar::Baked, KeyFar::Ray),
+        "key_far" => other(&mut l.key_far, KeyFar::Ray, KeyFar::Baked),
         "key_far_mix" => other(&mut l.key_far_mix, KeyFarMix::Blend, KeyFarMix::Step),
         "sky_normal" => other(&mut l.sky_normal, SkyNormal::Face, SkyNormal::Smoothed),
         "sky_bounce" => l.sky_bounce = if l.sky_bounce == 0.0 { 0.3 } else { 0.0 },

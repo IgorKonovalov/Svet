@@ -478,10 +478,7 @@ fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
         (KeyFar::Column, KeyFarMix::Step, Penumbra::Disc)
     );
     assert_eq!(base.start_look().far_normal, [4.0, 8.0]);
-    assert_eq!(
-        (l.landing_fade, l.light_history_far),
-        (false, true)
-    );
+    assert_eq!((l.landing_fade, l.light_history_far), (false, true));
     let m = base.start_modes(0.0);
     assert!(!m.row(HudRow::Lighting).contains("light history"));
     let banner = m.banner(0.0).unwrap().replace('\n', ", ");
@@ -528,32 +525,6 @@ fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
     let banner = r.start_modes(0.0).banner(0.0).unwrap().replace('\n', ", ");
     assert!(banner.contains("landing fade on, "), "{banner}");
     assert!(parse_args_from(argv(&["--landing-fade", "maybe"])).is_err());
-}
-
-/// Plan 0105 Phase 7a (the owner's window): `Lighting::dig_estimate` is `depth` by default
-/// and the banner does not name it; `--dig-estimate surface` sets it and the banner and the
-/// lighting row name it; `--dig-estimate depth` sets the default; `--dig-estimate maybe` is
-/// refused.
-#[test]
-fn dig_estimate_is_surface_or_depth_and_names_itself() {
-    use svet_render::settings::DigEstimate;
-    let base = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert_eq!(base.start_lighting().dig_estimate, DigEstimate::Depth);
-    let banner = base.start_modes(0.0).banner(0.0).unwrap();
-    assert!(!banner.contains("dig estimate"), "{banner}");
-    let mut row = String::new();
-    base.start_modes(0.0).write_diag(&mut row);
-    assert!(!row.contains("dig estimate"), "{row}");
-    let r = parse_args_from(argv(&["--source", "outdoor", "--dig-estimate", "depth"])).unwrap();
-    assert_eq!(r.start_lighting().dig_estimate, DigEstimate::Depth);
-    let r = parse_args_from(argv(&["--source", "outdoor", "--dig-estimate", "surface"])).unwrap();
-    assert_eq!(r.start_lighting().dig_estimate, DigEstimate::Surface);
-    let banner = r.start_modes(0.0).banner(0.0).unwrap().replace('\n', ", ");
-    assert!(banner.contains("dig estimate surface, "), "{banner}");
-    let mut row = String::new();
-    r.start_modes(0.0).write_diag(&mut row);
-    assert!(row.contains("dig estimate surface, "), "{row}");
-    assert!(parse_args_from(argv(&["--dig-estimate", "maybe"])).is_err());
 }
 
 /// No `--key-at` or `--key-horizon` flag stands (unknown arguments), and

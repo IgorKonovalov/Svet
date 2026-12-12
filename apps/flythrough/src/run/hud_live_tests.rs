@@ -135,7 +135,6 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     o.key_history = Some(l.key_history);
     o.light_history_far = Some(l.light_history_far);
     o.landing_fade = Some(l.landing_fade);
-    o.dig_estimate = Some(l.dig_estimate);
     o.penumbra = Some(l.penumbra);
     o.key_far = l.key_far;
     o.key_far_mix = l.key_far_mix;

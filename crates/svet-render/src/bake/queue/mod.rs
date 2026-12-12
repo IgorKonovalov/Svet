@@ -443,9 +443,6 @@ pub struct BakeQueue {
     /// Set by the frame each step, always on: a dig's touched bricks take held
     /// records at the edit (`bake::held`), whose visibilities fade to the job's at its landing.
     pub dig_store_hold: bool,
-    /// [`crate::settings::Lighting::dig_estimate`], set by the frame each step: the held records'
-    /// estimate (`bake::held`).
-    pub dig_estimate: crate::settings::DigEstimate,
     /// Set by the frame each step, which gives `None` (no pass reads the word): `None` off
     /// (every block's [`LANDED_AT`] word 0); else the word a chunk's first block writes there,
     /// the frame plus one, or 0 for a block placed before the first frame (the pre-roll). A
@@ -729,7 +726,6 @@ impl BakeQueue {
             key_step: crate::frame::DEFAULT_KEY_STEP,
             landing_fade: false,
             dig_store_hold: true,
-            dig_estimate: crate::settings::DigEstimate::default(),
             trace_held: false,
             held_trace: Vec::new(),
             landed_word: None,

@@ -180,7 +180,7 @@ pub fn record_visibility(r: &[u32], face: usize) -> Option<f32> {
 
 /// The first key word's bits that mark, in a record whose [`KEY_BAKED`] is clear (no key reader
 /// takes the word), the directions whose sky byte holds a dig's held value for the dig's faces
-/// alone (bit `face`; ADR-0082 under `DigEstimate::Depth`): a direction whose kept faces read no
+/// alone (bit `face`; ADR-0082): a direction whose kept faces read no
 /// sky value from the record. temporal.wgsl's `store_dig_held` reads the same bits.
 pub(crate) const DIG_HELD: u32 = 0x3F;
 
