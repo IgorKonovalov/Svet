@@ -60,7 +60,7 @@ fn set_sun_dir(rig: &mut FarRig, dir: [f32; 3]) -> u32 {
     });
     turn_sun(rig, dir);
     rig.frame.reset_history();
-    // The sun term run to empty, as the loader's far stage runs it (ADR-0112).
+    // The sun term run to empty, as `Run::place_far` runs it at the pre-roll's end (ADR-0112).
     let run = rig.frame.drain_sun_terms(&rig.gpu, EYE);
     println!("sun {dir:?}: sun term drained {run:?}");
     run.tiles

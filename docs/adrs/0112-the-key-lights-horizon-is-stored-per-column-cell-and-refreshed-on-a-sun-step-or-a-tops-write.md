@@ -1,8 +1,8 @@
 # ADR-0112: The key light's horizon is stored per column cell and refreshed on a sun step or a tops write
 
-> **Status:** proposed
+> **Status:** accepted 2026-12-11 (Plan 0033's close), as revised 2026-12-09; Outcome below
 > **Date:** 2026-12-08 (the stored format and its read revised in place 2026-12-09: the prefiltered store)
-> **Related plan(s):** [Plan 0033](../plans/0033-far-field-clipmap-to-a-kilometre.md) (Phase 7, briefs 7b to 7e)
+> **Related plan(s):** [Plan 0033](../plans/done/0033-far-field-clipmap-to-a-kilometre.md) (Phase 7, briefs 7b to 7e)
 
 ## Context
 
@@ -160,3 +160,18 @@ Fill a missed pixel from a neighbour's plane, ramp the skin and wall branches ov
 drop a default tap, clamp a sky sample, take the wall's normal from two layers. Each is a
 patch at one place where a value is chosen per pixel, and the three briefs before it moved the
 read without converging. The store removes the choice.
+
+## Outcome
+
+**2026-12-11, Plan 0033's close.** The prefiltered store stands as revised on 2026-12-09:
+- a 16 B `rgba32uint` texel per map cell over the near map and the three levels;
+- two mips over level 3;
+- one read per far pixel at its footprint;
+- refreshed only on a sun step or a tops write.
+
+The near window reads the same store (Plan 0033's answer 15). `look.far_sun_step` stays as the
+engine's row for a consumer's real-size sun (owner, 2026-12-09). The store is 162.5 MB by
+arithmetic (Plan 0033's Budgets table) inside the far field's VRAM reading (ADR-0028's
+Outcome). One change in the drain: the fly-through runs the queue to empty when the far field
+is placed, at the pre-roll's end, over what is mirrored then. Chunks that arrive later are
+marked and computed by the per-frame pass, never-computed tiles first.

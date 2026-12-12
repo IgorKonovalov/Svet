@@ -97,7 +97,7 @@ pub const NAMES: &[Name] = &[
     scope(
         "far sun term: drain",
         Frame,
-        "the loader's far stage runs the sun term's pass until no tile is due",
+        "Run::place_far, at the pre-roll's end, runs the sun term's pass until no tile is due",
     ),
     scope(
         "frame submit",

@@ -472,9 +472,10 @@ impl SunTerms {
         self.causes
     }
 
-    /// Runs the queue to empty (the loader's far stage): hands `compute` each frame's worth of
-    /// tiles with [`SunTerms::keeps_geometry`]'s flags and stamps them with `key`'s direction.
-    /// Returns the tiles computed; 0 with the key at or below the horizon.
+    /// Runs the queue to empty (the fly-through's `Run::place_far` at the pre-roll's end): hands
+    /// `compute` each frame's worth of tiles with [`SunTerms::keeps_geometry`]'s flags and stamps
+    /// them with `key`'s direction. Returns the tiles computed; 0 with the key at or below the
+    /// horizon.
     pub(crate) fn drain(
         &mut self,
         key: Option<&SunKey>,

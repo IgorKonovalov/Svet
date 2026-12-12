@@ -702,7 +702,7 @@ calmer", a setting, off). He rejected changing models ("we don't know what model
 the end and can't simplify models") and wants distant things not re-decided every frame ("maybe
 use rasterised objects when they are in distance"). Three ways, none measured: (1) a cached or
 rasterized stand-in at distance, folded by the owner into
-[Plan 0033](plans/0033-far-field-clipmap-to-a-kilometre.md) (its question 3: no stand-in in that
+[Plan 0033](plans/done/0033-far-field-clipmap-to-a-kilometre.md) (its question 3: no stand-in in that
 plan; Phase 9's flight at `r_full` 10 is the arm; see "A hybrid far field", Ideas); (2) partial
 coverage in the far voxel data (a canopy cell answers a share of leaf; risk: soft trees); (3) no
 jitter in the far band (far rays through the pixel centre; Plan 0098 Phase 5's unbuilt `far

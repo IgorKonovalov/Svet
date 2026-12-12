@@ -5,7 +5,7 @@
 > **Date:** 2026-11-28
 > **Related plan(s):** [Plan 0112](../plans/done/0112-the-rich-profile-and-the-voxels-colour-in-layers.md)
 > (builds the profile and its budget lines); the amendments of 2026-11-28 to Plans
-> [0033](../plans/0033-far-field-clipmap-to-a-kilometre.md),
+> [0033](../plans/done/0033-far-field-clipmap-to-a-kilometre.md),
 > [0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md),
 > [0035](../plans/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
 > [0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md),

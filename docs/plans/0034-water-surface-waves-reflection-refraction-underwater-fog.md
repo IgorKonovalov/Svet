@@ -14,7 +14,7 @@
 > **Source:** the owner's answers of 2026-10-22 (outdoors as a general engine capability; liquids render first, flow
 > later; decide by measurement, a smooth natural look; readings on both adapters; every testbed toggle shows its mode in
 > the window) and those under "Owner answers".
-> **Starts after:** [Plan 0033](0033-far-field-clipmap-to-a-kilometre.md)'s render half closes and merges; the base
+> **Starts after:** [Plan 0033](done/0033-far-field-clipmap-to-a-kilometre.md)'s render half closes and merges; the base
 > commit is main after that merge. The M10 order is linear (owner, 2026-11-10): Plans 0032, 0033, 0034, 0035, 0036,
 > 0037.
 > **Relies on:** [Plan 0032](done/0032-sun-and-sky-hillaire-atmosphere-time-of-day-and-an-outdoor-testbed.md)'s
