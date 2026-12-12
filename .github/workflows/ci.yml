@@ -160,8 +160,9 @@ jobs:
         env:
           SVET_REQUIRE_SOFTWARE_ADAPTER: ${{ runner.os == 'Linux' && '1' || '' }}
       # The fly-through's `profiler` feature (ADR-0077) turns the `profiling` scopes into puffin
-      # calls; its exporter's test (`tests/profiler.rs`, CPU only) needs the feature.
-      - run: cargo nextest run -p flythrough --features profiler --profile ci -E 'binary(profiler)'
+      # calls; its exporter's test (`tests/profiler.rs`, CPU only) and the inspector session's
+      # dump test (`inspect::tests`) need the feature.
+      - run: cargo nextest run -p flythrough --features profiler --profile ci -E 'binary(profiler) | test(/^inspect::tests::/)'
       - run: cargo test --workspace --doc
       # `svet-world` alone, without the `test-support` that the workspace run unifies on: its
       # `compile_fail` doctest (a chunk-store insert outside the feature, E0624) holds only so.

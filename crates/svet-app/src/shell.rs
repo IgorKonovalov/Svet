@@ -38,6 +38,18 @@ pub enum Flow {
     Exit,
 }
 
+/// How the shell holds the pointer, asked of the app before every frame ([`App::cursor`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cursor {
+    /// As [`ShellConfig::lock_cursor`] says: hidden and locked for mouse look when it is set,
+    /// free otherwise.
+    #[default]
+    Grabbed,
+    /// Shown and free, for a pointer over the app's own interface; the shell keeps raw mouse
+    /// motion out of [`Input`] while it is.
+    Free,
+}
+
 /// The user side of the shell.
 pub trait App {
     /// Features and limits to request from `adapter`. The default asks for none beyond the
@@ -76,6 +88,22 @@ pub trait App {
     /// before ([`ShellTimes`]), which lie inside that frame's `dt`. The default does nothing.
     fn shell_times(&mut self, times: ShellTimes) {
         let _ = times;
+    }
+
+    /// A window event before the shell's own handling of it, with the window it came to;
+    /// `true` keeps a key, button or wheel event out of [`Input`] (the app's interface took it).
+    /// The shell still handles the window's own events (close, resize, redraw, focus) after it.
+    /// The default consumes nothing. Not called without a window.
+    fn window_event(&mut self, window: &Window, event: &WindowEvent) -> bool {
+        let _ = (window, event);
+        false
+    }
+
+    /// How the shell holds the pointer from the next frame; asked before every frame, and the
+    /// shell grabs or frees the cursor on a change. The default, [`Cursor::Grabbed`], keeps
+    /// [`ShellConfig::lock_cursor`]'s choice.
+    fn cursor(&self) -> Cursor {
+        Cursor::Grabbed
     }
 
     /// Draws one frame into `surface` and submits the work; the shell presents afterwards.
@@ -280,6 +308,7 @@ pub fn run<A: App>(config: ShellConfig, app: A) -> Result<(), ShellError> {
         input: Input::default(),
         last_frame: None,
         times: ShellTimes::default(),
+        cursor: Cursor::Grabbed,
         error: None,
     };
     let ran = event_loop.run_app(&mut shell);
@@ -573,7 +602,52 @@ struct Shell<A> {
     /// The spans the next [`App::shell_times`] hands over: the acquires since the last frame
     /// and the last present.
     times: ShellTimes,
+    /// The pointer's hold the shell last applied ([`App::cursor`]).
+    cursor: Cursor,
     error: Option<ShellError>,
+}
+
+/// A window event that feeds [`Input`]: what [`deliver`] reads off a `WindowEvent`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Raw {
+    Key(crate::KeyCode, ElementState),
+    Button(crate::MouseButton),
+    Scroll(f32),
+}
+
+impl Raw {
+    /// The input `event` carries, if any.
+    fn of(event: &WindowEvent) -> Option<Self> {
+        match event {
+            WindowEvent::KeyboardInput { event, .. } => match event.physical_key {
+                PhysicalKey::Code(code) => Some(Self::Key(code, event.state)),
+                PhysicalKey::Unidentified(_) => None,
+            },
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button,
+                ..
+            } => Some(Self::Button(*button)),
+            WindowEvent::MouseWheel { delta, .. } => Some(Self::Scroll(match delta {
+                MouseScrollDelta::LineDelta(_, y) => *y,
+                MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
+            })),
+            _ => None,
+        }
+    }
+}
+
+/// Feeds `raw` into `input` unless the app's [`App::window_event`] `consumed` it.
+pub(crate) fn deliver(input: &mut Input, raw: Raw, consumed: bool) {
+    if consumed {
+        return;
+    }
+    match raw {
+        Raw::Key(code, ElementState::Pressed) => input.key_down(code),
+        Raw::Key(code, ElementState::Released) => input.key_up(code),
+        Raw::Button(button) => input.button_down(button),
+        Raw::Scroll(lines) => input.add_scroll(lines),
+    }
 }
 
 #[allow(
@@ -582,6 +656,20 @@ struct Shell<A> {
 )]
 fn now() -> Instant {
     Instant::now()
+}
+
+/// Locks and hides the cursor for mouse look (`Grabbed`), or frees and shows it (`Free`).
+fn grab(window: &Window, cursor: Cursor) {
+    let grabbed = match cursor {
+        Cursor::Grabbed => window
+            .set_cursor_grab(CursorGrabMode::Locked)
+            .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined)),
+        Cursor::Free => window.set_cursor_grab(CursorGrabMode::None),
+    };
+    if let Err(e) = grabbed {
+        log::warn!("cursor grab refused: {e}");
+    }
+    window.set_cursor_visible(cursor == Cursor::Free);
 }
 
 /// Milliseconds from `t` to now.
@@ -713,13 +801,7 @@ impl<A: App> Shell<A> {
         );
 
         if self.config.lock_cursor {
-            let grabbed = window
-                .set_cursor_grab(CursorGrabMode::Locked)
-                .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined));
-            if let Err(e) = grabbed {
-                log::warn!("cursor grab refused: {e}");
-            }
-            window.set_cursor_visible(false);
+            grab(&window, Cursor::Grabbed);
         }
 
         let info = adapter.get_info();
@@ -784,6 +866,13 @@ impl<A: App> Shell<A> {
         let view = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
+        let cursor = self.app.cursor();
+        if cursor != self.cursor {
+            self.cursor = cursor;
+            if self.config.lock_cursor {
+                grab(&state.window, cursor);
+            }
+        }
         self.app.poll(&mut self.input);
         self.app.shell_times(std::mem::take(&mut self.times));
         let flow = self.app.frame(&state.gpu, &self.input, dt, &view);
@@ -826,6 +915,14 @@ impl<A: App> ApplicationHandler for Shell<A> {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        let consumed = match self.state.as_ref() {
+            Some(state) => self.app.window_event(&state.window, &event),
+            None => false,
+        };
+        if let Some(raw) = Raw::of(&event) {
+            deliver(&mut self.input, raw, consumed);
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => {
                 log::info!("teardown: close requested");
@@ -843,23 +940,6 @@ impl<A: App> ApplicationHandler for Shell<A> {
                     self.app.resized(&state.gpu);
                 }
             }
-            WindowEvent::KeyboardInput { event, .. } => {
-                if let PhysicalKey::Code(code) = event.physical_key {
-                    match event.state {
-                        ElementState::Pressed => self.input.key_down(code),
-                        ElementState::Released => self.input.key_up(code),
-                    }
-                }
-            }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button,
-                ..
-            } => self.input.button_down(button),
-            WindowEvent::MouseWheel { delta, .. } => self.input.add_scroll(match delta {
-                MouseScrollDelta::LineDelta(_, y) => y,
-                MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
-            }),
             WindowEvent::Focused(false) => self.input.release_all(),
             WindowEvent::RedrawRequested => self.redraw(event_loop),
             _ => {}
@@ -867,7 +947,9 @@ impl<A: App> ApplicationHandler for Shell<A> {
     }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
-        if let DeviceEvent::MouseMotion { delta } = event {
+        if let DeviceEvent::MouseMotion { delta } = event
+            && self.cursor == Cursor::Grabbed
+        {
             self.input.add_mouse_delta(delta.0, delta.1);
         }
     }
@@ -893,6 +975,35 @@ impl<A: App> ApplicationHandler for Shell<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Plan 0138 Phase 1: a key press the app's hook answers "consumed" leaves `Input` with
+    /// no key down; the same press not consumed sets it. A consumed release leaves a held key
+    /// held, which is why an app that takes the keys releases them itself.
+    #[test]
+    fn a_consumed_event_never_reaches_the_input() {
+        let press = Raw::Key(crate::KeyCode::KeyW, ElementState::Pressed);
+        let mut input = Input::default();
+        deliver(&mut input, press, true);
+        assert!(!input.held(crate::KeyCode::KeyW));
+        assert!(!input.pressed(crate::KeyCode::KeyW));
+        deliver(&mut input, press, false);
+        assert!(input.held(crate::KeyCode::KeyW));
+        assert!(input.pressed(crate::KeyCode::KeyW));
+        let release = Raw::Key(crate::KeyCode::KeyW, ElementState::Released);
+        deliver(&mut input, release, true);
+        assert!(input.held(crate::KeyCode::KeyW));
+        deliver(&mut input, release, false);
+        assert!(!input.held(crate::KeyCode::KeyW));
+        let mut input = Input::default();
+        deliver(&mut input, Raw::Button(crate::MouseButton::Left), true);
+        deliver(&mut input, Raw::Scroll(2.0), true);
+        assert!(!input.clicked(crate::MouseButton::Left));
+        assert_eq!(input.scroll(), 0.0);
+        deliver(&mut input, Raw::Button(crate::MouseButton::Left), false);
+        deliver(&mut input, Raw::Scroll(2.0), false);
+        assert!(input.clicked(crate::MouseButton::Left));
+        assert_eq!(input.scroll(), 2.0);
+    }
 
     #[test]
     fn the_default_config_presents_unthrottled_without_vsync() {

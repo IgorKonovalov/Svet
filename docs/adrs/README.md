@@ -132,7 +132,7 @@ the status.
 | [0111](0111-an-lod-load-keeps-its-chunk-for-promotion.md) | An LOD load keeps its chunk for promotion | accepted at Plan 0135's close, 2026-12-06 (Outcome: the cap a `Streamer` setter) |
 | [0112](0112-the-key-lights-horizon-is-stored-per-column-cell-and-refreshed-on-a-sun-step-or-a-tops-write.md) | The key light's horizon is stored per column cell and refreshed on a sun step or a tops write | accepted 2026-12-11 (Plan 0033), Outcome |
 | [0114](0114-a-pixel-shades-from-prefiltered-surface-cells-at-its-footprint.md) | A pixel shades from prefiltered surface cells at its footprint; its sample decides only the hit | proposed (Plan 0137) |
-| [0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md) | The editor is one window: egui panels around the fly-through's run in one process, and the line protocol stays the agents' way in | proposed (Plan 0138) |
+| [0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md) | The editor is one window: egui panels around the fly-through's run in one process, and the line protocol stays the agents' way in | accepted (Plan 0138; Outcome 2026-12-12) |
 | [0116](0116-the-far-field-fills-coarsest-level-first-and-in-view-first-and-draws-no-face-beside-an-absent-clip-chunk.md) | The far field fills coarsest level first and in view first, and draws no face beside an absent clip chunk | proposed (Plan 0139) |
 | [0117](0117-an-entity-shadows-a-world-face-by-an-entity-only-walk-toward-the-sun.md) | An entity shadows a world face by an entity-only walk toward the sun | proposed (Plan 0140) |
 <!-- roster:end -->

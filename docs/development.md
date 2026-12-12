@@ -114,6 +114,64 @@ setup, what its tracks are, and how to find a slow frame.
   DIR` ranks, and `run.json` gains `scopes_top`; the menu's `profiler page` shows the frame
   graph in the window. The flags are in [the fly-through's guide](flythrough.md).
 
+### Editor
+
+`apps/editor` (`svet-editor`) is one window around the fly-through's run (ADR-0115): egui
+panels drawn with `egui-wgpu` on the engine's device, the run rendered offscreen at the scene
+panel's size in the middle. It takes the fly-through's flags. It names no entry of its own:
+the inspector panel on the right draws what the run's `tree` gives it (a switch as a checkbox,
+a cycle as a button showing its words, a number as `-`, a slider within its range and `+`, an
+action as a button, an unavailable entry greyed with its reason on hover): every group, one
+open at a time, with a search box over all of them on the menu palette's rule. The scene panel
+on the left lists the run's things (`scene`); a selected one opens its first group in the
+inspector. Each click is a protocol line answered over
+the run in process. The dock under the view has the files the run takes (a double click opens
+one), the console (every line a panel sent and its reply; a typed line, `Tab` completing the
+label from the tree), the notices and the readings pages; the glance row and an axis gizmo
+sit over the view; the status bar has the last notice, the `N off profile` badge and the last
+line sent. The main menu holds File
+(the files to open), the fly-through's actions by group, View (the maximised view) and Help
+(the keys); the toolbar the source, the profile, the view mode, the run's hold (play, pause, one
+tick) and the wheel's moves as buttons. `F11` gives the view the whole window. `Tab` or a click in the view gives the view
+the input (mouse look, the run's keys); `Esc` or `Tab` gives it back to the panels.
+
+`--inspect [ADDR]` opens the same protocol on a loopback port, on `flythrough` and on
+`svet-editor`, so an agent drives the run the owner is looking at:
+
+```sh
+cargo run -p svet-editor -- --source ruins            # the editor
+cargo run -p flythrough -- --inspect                  # a run with the port, 127.0.0.1:8586
+```
+
+The protocol, version 1: one line a message, tab-separated fields (`\t` below), UTF-8; a
+reply's first field is its verb, and an error names the 1-based field it is at
+(`err\t2\tno entry "lampp"; nearest: lamp, lamp bounce`).
+
+| Line | Answer |
+|------|--------|
+| `hello\t1` | `ok\tsvet-inspect\t1\tflythrough\tVERSION\tPAGES` (the pages `rows` answers, comma-separated), or `err\t2` naming the version the run speaks |
+| `tree` | `entry\tGROUP\tLABEL\tKIND\tWORDS\tKEYS\tRANGE\tNEEDS` per menu entry (`KIND` is `flip`, `number` or `action`; `-` for an empty field), then `end` |
+| `scene` | `node\tID\tPARENT\tKIND\tLABEL\tGROUPS` per thing of the run (the groups of `tree` it opens, comma-separated; `-` for none), then `end` |
+| `files[\tDIR]` | `file\tKIND\tPATH` per file under `DIR` (the assets folder without one) the run takes, `KIND` `scene` (`--vox`), `model` (`--model`) or `materials` (`--materials`), then `file\tpath\tNAME` per camera path (`--path`), then `end` |
+| `open\tPATH` | the run restarted with the file or camera path under its kind's flag: `ok\topen\tKIND\tPATH`; `err\t2` for a file the run takes no flag for |
+| `pause` / `play` / `step` | the run's tick and time of day held, let go, or let through one tick and held: `ok\tpaused\tTICK` or `ok\tplaying\tTICK` (a bare `step`; `step\tLABEL` is a number's) |
+| `get\tLABEL` | `value\tLABEL\tWORDS` |
+| `flip\tLABEL` | the menu's `Enter` on a switch or a cycle: `ok\tLABEL\tWORDS` with the new words |
+| `step\tLABEL\t+1` / `-1` | an arrow on a number: `ok\tLABEL\tWORDS\tRANGE`, then `held` when the step met the range's end |
+| `set\tLABEL\tWORDS` | the entry flipped or stepped until it reads `WORDS` (its words, its value without the label, or its mode); else back where it was and `err\t3` naming the cycle's states or the range |
+| `act\tLABEL` | the menu's `Enter` on an action: `ok\tLABEL` (and its words, for an action with a mode) |
+| `watch\tglance` / `unwatch\tglance` | `ok\twatch\tglance`, then each frame `glance\tFRAME\tMAIN\tBAKE\tGPU\tFPS` in ms (`-` for a figure the frame did not have) |
+| `watch\tnotices` / `unwatch\tnotices` | `ok\twatch\tnotices`, then `notice\tTEXT` each time the window's notice row changes |
+| `rows\tPAGE` | the page's rows as the window draws them, `row\tPAGE\tN\tCOLOUR\tTEXT` from `N` 1 (`white`, `yellow`, `red`, `gray`), then `end`: `place`, `perf`, `light` and `memory` (the stats rows split, bytes in MB; `perf` is the profiler's two rows while its page shows), and `notice` (the notice row) |
+
+An agent drives the same port with `nc`:
+
+```sh
+cargo run -p flythrough -- --headless --frames 600 --inspect 127.0.0.1:8586 &
+printf 'flip\tlamp\n' | nc -q 1 127.0.0.1 8586       # ok\tlamp\tlamp on
+printf 'watch\tglance\n' | nc -q 1 127.0.0.1 8586    # ok, then a glance line a frame
+```
+
 ## Checks
 
 CI runs the gate on every push on Linux and Windows ([`ci.yml`](../.github/workflows/ci.yml) is

@@ -49,9 +49,9 @@ fn a_plain_start_s_banner_names_the_pace() {
 }
 
 /// A shown HUD's whole CPU half (`Run::fill_hud`: the values refreshed with a lighting row
-/// from a GPU sample and the frame's passes, the rows and strip formatted, and the banner's
-/// rows under them, at the start where the banner shows its pace, its modes, the upscaler
-/// and a pan) allocates on the first frame and 0 bytes on frames 2 to 100.
+/// from a GPU sample and the frame's passes, every page's rows and the strip formatted, and
+/// the window's rows under them at the start: the glance row, the badge and the start's
+/// notice) allocates on the first frame of each page and 0 bytes on frames 5 to 100.
 #[test]
 fn a_shown_hud_s_refresh_and_banner_allocate_nothing_after_the_first_frame() {
     let mut run = bare_run(carved_rock());
@@ -81,20 +81,20 @@ fn a_shown_hud_s_refresh_and_banner_allocate_nothing_after_the_first_frame() {
     for frame in 0..100u32 {
         let before = counting::bytes();
         run.hud.frames.record(0.016 + frame as f32 * 1e-5);
+        // Every page in turn, the `perf` page on the last frame.
+        run.hud.window.page = crate::hud::pages::Page::ALL[(frame as usize + 2) % 4];
         run.fill_hud(Some(g));
         per_frame.push(counting::bytes() - before);
     }
     let text = &run.hud.text;
-    assert!(text.contains(FRAME_PASSES[0]), "the lighting row: {text}");
-    assert!(text.contains("pace free"), "the banner: {text}");
-    assert!(
-        text.contains("upscaler fsr2"),
-        "the upscaler's banner: {text}"
-    );
-    assert!(text.contains("pan 1.5 deg/s"), "the pan's banner: {text}");
+    // FSR 2's nine passes (0.1 ms times their index) sum over any other pass.
+    assert!(text.contains("1  fsr2  "), "the ranked passes: {text}");
+    assert!(text.contains("frame "), "the glance row: {text}");
+    assert!(text.contains("profile floor"), "the start's notice: {text}");
     println!("bytes per frame: {per_frame:?}");
     assert!(per_frame[0] > 0, "the first frame grows the buffers");
-    assert_eq!(per_frame[1..], [0; 99]);
+    // The first visit to each page may grow them to its rows.
+    assert_eq!(per_frame[4..], [0; 96]);
 }
 
 /// A mirror sync that fails ends the session with its failure recorded, and the headless

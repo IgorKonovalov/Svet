@@ -236,6 +236,7 @@ pub(crate) fn banner_color(line: &str) -> HudColor {
 }
 
 /// Each of `banner`'s rows' colours into `colors`, cleared first ([`banner_color`]).
+#[cfg(test)]
 pub(crate) fn banner_colors(banner: &str, colors: &mut Vec<HudColor>) {
     colors.clear();
     colors.extend(banner.lines().map(banner_color));

@@ -698,12 +698,15 @@ fn a_budget_scope_counts_its_overruns_and_marks_the_trace() {
 }
 
 /// The reused buffers of a HUD refresh: the rows' text and colours, the ticker's bars, sized
-/// for the ring as the fly-through's HUD makes it, and the profiler page's model.
+/// for the ring as the fly-through's HUD makes it, and the profiler page's model; and an
+/// inspector session's page buffers, which `rows perf` is written into.
 struct OverlayBuffers {
     out: String,
     colors: Vec<svet_render::hud::HudColor>,
     strip: Vec<f32>,
     model: Page,
+    rows: String,
+    row_colors: Vec<svet_render::hud::HudColor>,
 }
 
 impl Default for OverlayBuffers {
@@ -713,6 +716,8 @@ impl Default for OverlayBuffers {
             colors: Vec::new(),
             strip: Vec::with_capacity(flythrough::hud::RING),
             model: Page::default(),
+            rows: String::new(),
+            row_colors: Vec::new(),
         }
     }
 }
@@ -765,6 +770,16 @@ fn refresh(
             page.model.write(&mut page.out, &mut page.colors);
         }
     }
+    // An inspector's `rows perf` between this refresh and the next (Plan 0118 Phase 3): the
+    // page writer into the session's reused buffers, the profiler page's rows while it shows.
+    let profiler = (shows != Shows::Stats).then_some(&page.model);
+    flythrough::hud::pages::write(
+        flythrough::hud::pages::Page::Perf,
+        s,
+        profiler,
+        &mut page.rows,
+        &mut page.row_colors,
+    );
     let f = (shows == Shows::Frozen).then_some(frozen);
     flythrough::hud::write_ticker(frames, f, shows != Shows::Stats, &mut page.strip)
 }
@@ -775,7 +790,9 @@ fn refresh(
 /// stats page the row reads `allocs/frame 0 (0 B)` and the strip holds the 240 frames; on
 /// the profiler page live (reading the fed ring's last 60 frames every refresh) its strip
 /// holds the last 2 s (120 frames of 1/60 s); frozen on the ring, the 2 s snapshot (frames
-/// 116 to 239, 124 bars) with its pick the ticker's.
+/// 116 to 239, 124 bars) with its pick the ticker's. Each refresh is followed by an
+/// inspector's `rows perf` written into its own reused buffers: the profiler page's rows
+/// while that page shows (Plan 0118 Phase 3), the stats' perf rows otherwise.
 #[test]
 fn the_hud_refresh_allocates_nothing_over_240_frames() {
     let ring = fed_ring();
@@ -809,6 +826,11 @@ fn the_hud_refresh_allocates_nothing_over_240_frames() {
             Shows::Frozen => "\nprofiler: frozen on frame 239, bar 124/124",
         };
         assert!(out.contains(want), "{shows:?}: {out}");
+        if shows == Shows::Stats {
+            assert!(page.rows.starts_with("fps "), "{}", page.rows);
+        } else {
+            assert_eq!(page.rows, page.out, "{shows:?}: perf is the profiler page");
+        }
     }
 }
 
