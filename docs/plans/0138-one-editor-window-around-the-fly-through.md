@@ -356,8 +356,8 @@ none; its View-menu arms are not flags and leave in Phase 6.
 | 2: the scene and the selection | dev | done (exploration: arms in the View menu) | 4dd30be0 |
 | 3: the bottom and the status bar | dev | done (exploration: the glance arm in the View menu); `files_lists_by_kind` on the recommended reading of "one path", owner question in Notes | 49c1425f |
 | 4: the top, the input, no wheel | dev | done (exploration: the view-input arm in the View menu); the frame reading logged, inside the noise at the lanes' load | e006a397 |
-| 5: the owner's window | human | done (window 0138a, 2026-12-12): keep all regions; every group with a search, the glance over the view, a click or `Tab`; the bare fly-through keeps `Tab` and `F2` | committed with this row |
-| 6: picks, removals, notes, readings | dev | not started | |
+| 5: the owner's window | human | done (window 0138a, 2026-12-12): keep all regions; every group with a search, the glance over the view, a click or `Tab`; the bare fly-through keeps `Tab` and `F2` | e938c5f4 |
+| 6: picks, removals, notes, readings | dev | done but the frame ratio's third pair (owed: the owner's game held the RTX); readings in [logs/0138.md](logs/0138.md) | committed with this row |
 
 ### Notes
 
@@ -431,11 +431,18 @@ none; its View-menu arms are not flags and leave in Phase 6.
 
 ### Close triggers
 
-- **What shipped:**
-- **Public API changed:**
-- **Budget readings:**
-- **Gate at the tip:**
-- **Outstanding `human` phases:**
+- **What shipped:** `apps/editor` (`svet-editor`) with the picks of window 0138a; the
+  protocol's `scene`, `files`, `open`, `pause`, `play` and bare `step`; `apps/inspector` and
+  the `eframe` pin removed.
+- **Public API changed:** `svet_app::App::window_event`, `svet_app::App::cursor`,
+  `svet_app::Cursor` (pinned in `check-surface.mjs`).
+- **Budget readings:** the editor's frame ratio, two loaded pairs in `docs/nfr.md` section 2
+  (9e9a4d23), the third owed; build sizes and the feature map at Phase 1 in the readings log.
+- **Gate at the tip:** db7ca38e: workspace clippy exit 0; workspace quick tier 1681 run, 1660
+  passed, 21 failed (svet-script-wasm, guests pruned), 27 of 27 after `build-guests.sh`;
+  doctests exit 0; fmt exit 0; deny ok; ci-cheap 20 of 20; `gpu_editor`'s soak test passed on
+  lavapipe (25.1 s, shared hold). The gate tier is the close review's.
+- **Outstanding `human` phases:** none.
 
 ## Followups
 
