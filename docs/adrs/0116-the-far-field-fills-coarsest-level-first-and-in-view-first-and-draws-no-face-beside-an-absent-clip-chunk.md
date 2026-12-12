@@ -37,7 +37,7 @@ them):
 The far field fills in one order on both sides: the coarsest level first, and inside a level
 what the view holds first, then the ring, then by distance. The streamer takes the view as an
 optional hint that changes only when a chunk arrives, never what it holds; a worker takes the
-coarsest level's jobs before the LOD-only tier's. A start holds the first frame for the
+clip jobs in view of every level before the LOD-only tier's, and the ones out of view after it. A start holds the first frame for the
 coarsest level in view, and for nothing finer. The raster pass draws no face that lies on its
 chunk's side beside an absent clip chunk, and none beside a uniform solid one; a uniform solid
 clip chunk is a fixed mesh of its six sides, drawn while a neighbour is neither absent nor

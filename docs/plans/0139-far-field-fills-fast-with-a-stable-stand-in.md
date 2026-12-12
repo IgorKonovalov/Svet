@@ -62,7 +62,7 @@ under haze (keeps the minute).
 flowchart LR
     subgraph world[svet-world]
         V[view hint] --> K[ClipKey: level, in view, ring, distance]
-        K --> W[workers: full tier, coarsest level, LOD ring, finer levels]
+        K --> W[workers: full tier, clip in view, LOD ring, clip out of view]
         W --> E[StreamEvents]
     end
     subgraph render[svet-render]
@@ -128,23 +128,23 @@ keep their numbers, so no reference moves.
 ### Phase 3: One order: coarsest first, in view first
 - **Owner skill:** dev
 - **What:** `Streamer::set_view` takes an optional view cone; `ClipKey` orders by level
-  (coarsest first), in view, ring, distance; a worker takes the coarsest level's jobs before
-  the LOD-only tier. `order_key` takes the same terms and keys each level against its own clip
+  (coarsest first), in view, ring, distance; a worker takes the clip jobs in view of every
+  level, coarsest first, before the LOD-only tier, and the clip jobs out of view after it. `order_key` takes the same terms and keys each level against its own clip
   chunk.
 - **Files touched:** `crates/svet-world/src/stream/clip.rs`, `stream/workers.rs`,
   `stream/mod.rs`, `crates/svet-render/src/gpu_world/far.rs`, `apps/flythrough/src/run/far.rs`,
   `crates/svet-dst/` (the streamed scenario sets a view).
 - **Done when:** CPU, under lockstep (`svet-world`, under 2 s each): with a view set, no
-  finer-level clip job is taken while a coarsest-level job is queued, and inside a level no job
-  outside the cone while one inside it is queued (property, every pop of the first fill
-  checked); with and without a view the world after the fill is byte-equal (the existing
+  LOD-only job is taken while a clip job in view is queued, no clip job out of view while a
+  LOD-only job is queued, no finer-level clip job in view while a coarser one in view is
+  queued, and among the clip jobs out of view none while a coarser one is queued (property,
+  every pop of the first fill checked); with and without a view the world after the fill is byte-equal (the existing
   content hash); the incremental queue's oracle still agrees with a rebuild. A turn of the view
   re-keys only past a fixed angle step, and the scope `far upload: order` reads at most the
   control's p99 (noisy, interleaved). Timed at Phase 1's pose, interleaved with main, three
   pairs: seconds to the coarsest level in view mirrored, and to every level in view mirrored,
-  each at most 0.33 of the control's (noisy; proposals until Phase 1's readings). Until owner
-  question 1 is answered the second ratio is logged, not a stop: under answer 3 the finer
-  levels start after the LOD-only ring, 60 s into run 1.
+  each at most 0.33 of the control's (noisy; proposals until Phase 1's readings). The time
+  to the last LOD-only chunk in view is logged against the control's, no bar.
 
 ### Phase 4: The start holds for the coarsest level; free entries
 - **Owner skill:** dev
@@ -304,7 +304,8 @@ RENOIR at Portable, both on the Ryzen 9 5900HS; `--profiler-dump`, the far row's
 | Coarsest level in view mirrored | at the first world frame | at the first world frame |
 | The same after a jump of 2 km | 1 s | 2 s |
 | Every level in view mirrored, after the first frame or a jump | 10 s | 20 s |
-| Every level's ball mirrored (today 46 s and 95 s on the forest, over 60 s in the ruins) | 30 s | 60 s |
+| Every level's ball mirrored, the forest (today 46 s and 95 s) | 30 s | 60 s |
+| The same in the ruins, from the first clip job, against main in the same batch (main: about 100 s) | 0.33, noisy | 0.33, noisy |
 | A face beside an absent clip chunk, pixels at any frame of the fill | 0, exact | 0, exact |
 | A dark under-sky pixel where a ray crosses an unmirrored coarsest chunk | 0, exact | 0, exact |
 | A far hit with no computed sun cell that reads fully lit under a caster (Phase 10's rig) | 0, exact | 0, exact |
@@ -319,11 +320,12 @@ control's spread; Phase 5's walk runs only on misses under the horizon and is re
 `hit`), the frame's wall p50 while filling. Memory: no new store; the quad pool and
 the records keep their reservations (`docs/nfr.md` section 3 unmoved, read once).
 
-Run 1 (RTX at Floor, the machine loaded and its CPU capped, so indicative) puts two lines out
-of reach as written, and both wait for the owner (questions 1 and 2): "every level in view"
-after a cold start, because the finer levels start after 56 707 near jobs, 60 s; and "every
-level's ball" in the ruins, because those near jobs alone pass 30 s. The 10 s and 20 s
-figures also need the near jobs split by tier (full, LOD-only), which run 1 did not print.
+Run 1 (RTX at Floor, the machine loaded and its CPU capped, so indicative) put two lines out
+of reach as first written; the owner's answers 5 and 6 settle them: the clip chunks in view
+go ahead of the LOD-only ring, so "every level in view" keeps its 10 s and 20 s, and the
+ruins' whole ball is a ratio. The 10 s and 20 s still rest on how long the full tier takes
+before the first clip job, which run 1 did not print: Phase 1's remaining runs split the near
+jobs by tier.
 
 ## Risks & open questions
 
@@ -336,8 +338,9 @@ figures also need the near jobs split by tier (full, LOD-only), which run 1 did 
   plan bounds at a second; Phase 5 fills it with the haze. The swap from haze to the level is a
   change of image the owner judges in the window. If the hit record has no free bit for the
   mark, the dev stops and the architect amends.
-- **The LOD-only tier waits longer** behind the coarsest level's jobs: `docs/nfr.md`'s "in view
-  landed" line is read in Phase 6's batch against main.
+- **The LOD-only tier waits longer** behind every level's clip jobs in view (a guess: 5 to
+  10 s on the RTX's CPU before Phase 8, less after): `docs/nfr.md`'s "in view landed" line is
+  read in Phase 6's batch against main.
 - **The coarse path's cost is the source's, not the order's.** Run 1: about 545 CPU seconds
   for the three balls, no chunk answered by bound. Phase 8 removes the sky's and the deep
   rock's share; the chunks inside the band keep their 2 to 10 ms. If that share still holds
@@ -356,32 +359,19 @@ figures also need the near jobs split by tier (full, LOD-only), which run 1 did 
 1. **The start: (a).** The first frame waits for the coarsest level in view (Phase 4).
 2. **After a jump: (b), not the recommendation.** Under the horizon, where no level is
    mirrored, the haze's colour at the far limit, a look term in the hit pass (Phase 5).
-3. **The workers: (a).** Only the coarsest level goes ahead of the LOD ring; the finer levels
-   stay after it, in view first. No alternation is built.
+3. **The workers: (a), replaced by answer 5.** Only the coarsest level went ahead of the LOD
+   ring.
 4. **The bars' figures: (a), not asked, taken on the recommendation.** They are proposals;
    Phase 1's readings replace any out of reach, by an amendment on the recommendation.
 
-### Owner questions (2026-12-12, from Phase 1's run 1)
+### Owner answers (2026-12-12, after Phase 1's run 1)
 
-1. **The workers' order, again.** Run 1: no clip job starts until 56 707 near jobs are done,
-   60 s. Under answer 3 the finer levels still wait that long, so "every level in view in
-   10 s" cannot hold after a cold start or a jump.
-   - **(a) recommended:** the clip chunks in view of every level, coarsest first, go ahead of
-     the LOD-only ring; the clip chunks out of view stay after it. The bar stands. The LOD-only
-     ring starts later by the in-view clip work (a guess: 5 to 10 s on the RTX's CPU before
-     Phase 8, less after).
-   - (b) answer 3 stands. The line becomes "every level in view at most 10 s (RTX) and 20 s
-     (RENOIR) after the last near job", about 70 s after a cold start in the ruins today.
-   - (c) a fixed share of the workers (one in four) takes clip jobs first while both queues
-     hold work. Both fills slow a little; no line is certain.
-2. **The whole ball's line in the ruins.** The near jobs alone take 60 s there (indicative),
-   so 30 s and 60 s from a start are out of reach whatever this plan does to the far field.
-   - **(a) recommended:** in the ruins the line is a ratio: from the first clip job to every
-     level's ball mirrored, at most 0.33 of main's in the same batch (main: about 100 s). The
-     30 s and 60 s stay for the forest, where today's 46 s and 95 s were read.
-   - (b) keep 30 s and 60 s in the ruins and add the near tier's fill to this plan (a view
-     order and a bound for the near queue): a larger plan, and the NOT-do list changes.
-   - (c) drop the whole ball's line; only what is in view is a bar.
+5. **The workers' order: (a), in place of answer 3.** The clip chunks in view of every level,
+   coarsest first, go ahead of the LOD-only ring; the clip chunks out of view stay after it.
+   "Every level in view" keeps its 10 s and 20 s (Phase 3).
+6. **The whole ball's line in the ruins: (a).** A ratio: from the first clip job to every
+   level's ball mirrored, at most 0.33 of main's in the same batch. The 30 s and 60 s stay
+   for the forest.
 
 ## What this plan does NOT do
 
@@ -415,7 +405,7 @@ unbounded path stays as what the bound is tested against.
 | 2026-12-12 | architect, taken on the recommendation, orchestrator | 8 | Run 1: no clip chunk is answered by bound; the ruins' source answers sky and deep rock before its layers run. |
 | 2026-12-12 | architect, taken on the recommendation, orchestrator | 9 | Run 1: after two jumps the pool's ranges sit at capacity with a fifth of them not live; freed ranges merge, the size stays. |
 | 2026-12-12 | architect, taken on the recommendation, orchestrator | 10 | A far hit with no computed sun cell read fully lit; it reads its own horizon walk. |
-| 2026-12-12 | architect, taken on the recommendation, orchestrator | 3, Budgets | The second ratio is logged until owner question 1; two lines wait for questions 1 and 2. |
+| 2026-12-12 | architect, the owner's answers | 3, Budgets | Answers 5 and 6: the clip chunks in view of every level go ahead of the LOD-only ring; the ruins' whole ball is a ratio of 0.33 against main. |
 
 ## Implementation log
 
