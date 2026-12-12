@@ -9,8 +9,8 @@
 //!
 //! Flags: `--far LEVELS,R` (clip levels 1 to `LEVELS`, radius `R` clip chunks; default 3,22),
 //! `--trees none|sparse|forest` (default none), `--leaf-fill N` (default the trees' `LEAF_FILL`),
-//! `--far-canopy envelope|voxels` (default envelope: the classic trees' far copies from their
-//! envelope or their voxels, `trees::FarCanopy`), `--spawn outside|inside|forest` (default
+//! `--far-canopy envelope|voxels|porous` (default envelope: the classic trees' far copies from
+//! their envelope, their voxels, or their voxels under the porous rule, `trees::FarCanopy`), `--spawn outside|inside|forest` (default
 //! forest with trees, outside without), `--eye X,Y[,LIFT]` (the eye at column `(X, Y)`, `LIFT`
 //! voxels over the surface there, default 300; overrides `--spawn`), `--threads N` (default
 //! half the logical cores, the streamer's default workers), `--flight SECONDS` (streams the

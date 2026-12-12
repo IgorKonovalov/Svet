@@ -370,15 +370,29 @@ pub enum FarCanopy {
     /// The canopy's voxels as the leaf fill keeps them: copies built from the near prefab,
     /// under which a sparse canopy thins with each level.
     Voxels,
+    /// The canopy's voxels reduced under [`MipRule::Porous`] in place of [`FAR_RULE`]: the
+    /// crown keeps its share of leaf to gap at every level (ADR-0114). The grown form's items
+    /// take the same rule.
+    Porous,
 }
 
 impl FarCanopy {
-    pub const ALL: [Self; 2] = [Self::Envelope, Self::Voxels];
+    pub const ALL: [Self; 3] = [Self::Envelope, Self::Voxels, Self::Porous];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Envelope => "envelope",
             Self::Voxels => "voxels",
+            Self::Porous => "porous",
+        }
+    }
+
+    /// The rule a grown item's far copies are built under: [`MipRule::Porous`] under
+    /// [`FarCanopy::Porous`], else [`FAR_RULE`].
+    pub fn grown_rule(self) -> MipRule {
+        match self {
+            Self::Porous => MipRule::Porous,
+            Self::Envelope | Self::Voxels => FAR_RULE,
         }
     }
 }
@@ -521,6 +535,7 @@ fn classic_items(seed: u64, leaf_fill: u32, canopy: FarCanopy) -> Vec<Item> {
             let item = Item::new(Arc::new(p), anchor, 1);
             match canopy {
                 FarCanopy::Voxels => item.with_far(FAR_RULE),
+                FarCanopy::Porous => item.with_far(MipRule::Porous),
                 FarCanopy::Envelope => {
                     let env = envelope(shape, item.prefab.size(), leaf);
                     item.with_far_copies(FarCopy::build(&env, anchor, FAR_RULE))
@@ -613,7 +628,35 @@ impl ForestSource {
         threads: usize,
         extra: Vec<Item>,
     ) -> Self {
-        let built = grown::build_classes(base.seed, threads, woods.has_classes());
+        Self::woods_under(base, density, woods, threads, extra, FAR_RULE)
+    }
+
+    /// [`ForestSource::woods`] with every grown tree, shrub and log's far copies built under
+    /// `rule` (`extra`'s stay under [`FAR_RULE`]): under another rule the built items' copies
+    /// are built again.
+    pub fn woods_under(
+        base: OutdoorSource,
+        density: TreeDensity,
+        woods: Woods,
+        threads: usize,
+        extra: Vec<Item>,
+        rule: MipRule,
+    ) -> Self {
+        let mut built = grown::build_classes(base.seed, threads, woods.has_classes());
+        if rule != FAR_RULE {
+            for v in [
+                &mut built.trees,
+                &mut built.shrubs,
+                &mut built.logs,
+                &mut built.tall,
+                &mut built.giants,
+            ] {
+                *v = std::mem::take(v)
+                    .into_iter()
+                    .map(|i| i.with_far(rule))
+                    .collect();
+            }
+        }
         Self::woods_built(base, density, woods, built, extra)
     }
 
@@ -704,12 +747,13 @@ impl ForestSource {
         }
     }
 
-    /// This source with the classic trees' far copies from `c` (the variants rebuilt); the grown
-    /// form keeps its own.
+    /// This source with the classic trees' far copies from `c` (the variants rebuilt when `c`
+    /// is not theirs already); the grown form keeps its own (its rule is
+    /// [`ForestSource::woods_under`]'s).
     pub fn with_far_canopy(self, c: FarCanopy) -> Self {
         match self.classic {
-            Some((density, fill, _)) => Self::classic(self.base, density, fill, c),
-            None => self,
+            Some((density, fill, was)) if was != c => Self::classic(self.base, density, fill, c),
+            _ => self,
         }
     }
 

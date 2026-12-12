@@ -6,7 +6,7 @@ use super::flags::Parsing;
 use super::table::{Flag, Section};
 use crate::daylight::{Clock, parse_sun, parse_time};
 use crate::outdoor::Spawn;
-use crate::trees::{TreeDensity, TreeForm, Woods};
+use crate::trees::{FarCanopy, TreeDensity, TreeForm, Woods};
 
 /// The outdoor testbed's flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -35,6 +35,9 @@ pub struct OutdoorArgs {
     pub(crate) tree_form: TreeForm,
     /// `--woods first|sizes|biomes`: the grown form's layers.
     pub(crate) woods: Woods,
+    /// `--far-canopy envelope|voxels|porous` (feature `far-read`): what the trees' far copies
+    /// are reduced from (ADR-0114's arm).
+    pub(crate) far_canopy: FarCanopy,
     /// `--leaf-shadow brick|voxel|absorb`: how the canopy shadows.
     pub(crate) leaf_shadow: crate::LeafShadow,
     /// `--mist`: the mist, none for `off`; unset, the source's ([`super::Args::media`]).
@@ -135,6 +138,10 @@ impl OutdoorArgs {
 
     pub fn tree_form(&self) -> TreeForm {
         self.tree_form
+    }
+
+    pub fn far_canopy(&self) -> FarCanopy {
+        self.far_canopy
     }
 
     pub fn woods(&self) -> Woods {
@@ -434,6 +441,8 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
         ),
     ];
     flags.extend(tree_flags());
+    #[cfg(feature = "far-read")]
+    flags.push(far_canopy_flag());
     flags.extend(media_flags());
     flags.extend(sky_light_flags());
     flags.extend(key_face_flags());
@@ -485,6 +494,24 @@ fn vines_flag() -> Flag<Parsing> {
              streaming line names vines on or off, the banner vines on [off]",
         |p: &mut Parsing, v| {
             p.args.outdoor.vines = v.on_off()?;
+            Ok(())
+        },
+    )
+}
+
+/// `--far-canopy`: the trees' far copies' arm (feature `far-read`, Plan 0137 Phase 4).
+#[cfg(feature = "far-read")]
+fn far_canopy_flag() -> Flag<Parsing> {
+    Flag::value(
+        &["--far-canopy"],
+        "envelope|voxels|porous",
+        "what the trees' far copies are reduced from: the classic canopy's solid envelope, its \
+             voxels under the half rule, or its voxels under the porous rule (the grown form's \
+             too), which keeps the crown's share of leaf at every level; the banner names it \
+             off envelope [envelope]",
+        |p: &mut Parsing, v| {
+            let names = FarCanopy::ALL.map(|c| (c.name(), c));
+            p.args.outdoor.far_canopy = v.word(&names, "envelope, voxels or porous")?;
             Ok(())
         },
     )
