@@ -31,7 +31,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | M10. Look track; 0115 closed 12-08. Both arms (Q2 a). |
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). P2 after 0133 P6. |
 | [0133](0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md) | The removals: the light history, the field look, unread GPU work, the bake slice, exposure limits | approved 12-04 | ADR-0109 (proposed). After 0033 merges (owner); P7 after the exposure chore. |
-| [0137](0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md) | Prefiltered surface cells in the near band, porous far copies for crowns, and what each store lets go | approved 12-11 | M10, ADR-0114 (proposed). Qs 7-9 answered 12-12; Q10 open, holds no phase. Render phases after 0136 merges and 0133 P6. |
+| [0137](0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md) | Prefiltered surface cells in the near band, porous far copies for crowns, and what each store lets go | approved 12-11 | M10, ADR-0114 (proposed). Qs 7-10 answered 12-12; takes 0136's far/near bar. Render phases after 0136 merges and 0133 P6. |
 <!-- roster:end -->
 
 ## Sequence

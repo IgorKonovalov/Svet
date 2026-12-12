@@ -38,6 +38,9 @@ band and by light term. The owner judges the picks in one window.
   `MipRule::Half`. `FarCanopy::Voxels` thins a sparse crown with each level. Neither keeps its density.
 - **The dots bar.** Plan 0136's answer 2 moved "far dots at most `heldlit`'s count" here. `heldlit` is a far
   field with no shading, so no shaded image meets it; what a supersampled image holds is unread.
+- **The far against the near.** Plan 0136's answer 3 moved Plan 0033's bar 6 here (the far's out-of-range
+  share at most 1.25 times the near's). 0136's tip reads 3.0 times at rest and 2.1 on the pan, where the
+  near fell further than the far; which term holds the far's part is unread. Phase 8's bar 8.
 - **Blocky patches on the near ground** in the re-shot `sunrise` and `canopy` stills (backlog, 2026-12-11):
   unread. `sun_term.wgsl` `store_own_visibility` takes one map cell with no blend, which would draw 20 cm
   blocks; a guess until Phase 1 reads it.
@@ -98,7 +101,8 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
   `apps/flythrough/examples/world_budget/`, `docs/plans/logs/0137.md`.
 - **Done when:** the log holds, each with machine, load and commit, no expected figure:
   1. **The error table** on main and on `plan-0136`'s tip: RTX at High and Floor; the ruins at Plan 0136's
-     run1 and R1 poses, the forest at window 0033k's tree pose and Plan 0104's canopy start, the low-sun
+     run1 and R1 poses, the forest at the vista (`--spawn vista --trees forest`, the rig's cell for window
+     0033k's far crowns) and Plan 0104's canopy start, the low-sun
      slope of the backlog's "Dotted rows" entry, the `sunrise` and `canopy` entries of
      `docs/images/shots.json`.
   2. **Dots:** `far_dots`' count a frame on the reference image beside the single frame's, at R1's pose.
@@ -160,8 +164,9 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
      mean length over its cells with a surface voxel is under 12 of 15, and over the slab's it is 15.
   5. With the world still, the pass dispatches nothing (a count of dispatches over 8 frames is 0).
   6. The log holds, at item 7a's five scenes beside its census: tiles live, the store's bytes with its
-     index, the tiles the CPU rule allots over the census's count, and bricks left without a tile. A scene
-     over 150 MB is named for owner question 10; nothing else is built for it.
+     index, the tiles the CPU rule allots over the census's count, and bricks left without a tile. The
+     cave takes what it reads (answer 3, 10 (a); about 200 MB by the census). A scene with a far field
+     over 150 MB is one stop for the architect.
 
 ### Phase 3: The band reads the cells
 - **Owner skill:** dev
@@ -194,6 +199,10 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
   and takes the rule at levels 2 and 3, on the shipped pool. `porous` takes it at every level, on a pool
   of 16 M quads a level that the `far-read` build reserves only while that arm is on (384 MB). No shipped
   pool changes in this plan.
+- **The shipped pool** is 9.5 M quads a level on main (merge `16f3da76`); `dev` merges main before any GPU
+  reading. There the ruins at High settle on the envelope with 94 k quads to spare (the pool's ranges at
+  28.41 M of 28.5 M), so the ruins under `porous-far` likely do not fit. That is item 5's reading to take
+  (quads in the bins, the pool's top, far pending at rest), not a new question.
 - **Files touched:** `crates/svet-world/src/mips.rs`, `prefab/levels.rs`, `tests/clip.rs`,
   `tests/mip_vectors.rs` (new); `apps/flythrough/src/trees.rs`, `trees/grown.rs`, `run/far.rs` (the arm's
   pool, `far-read`), `cli/` and `hud/modes.rs` (`far-read`), `examples/world_budget/far.rs`.
@@ -212,7 +221,9 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
      the pool's bins (CPU, `world_budget`; read: 19.95 M, 22.14 M and 45.29 M at the vista); the far
      field whole at rest (far pending 0, no deferred sync) with the pool's top; the `far raster` scope as
      a ratio to the envelope's (RTX and RADV RENOIR, interleaved twice); Phase 1's error table and dots
-     at the 0033k tree pose; stills of one tree at each level; a trunk's colour at level 1 in the albedo
+     at the vista, the three arms in one batch on one binary after main's merge (the envelope's and
+     `porous-far`'s tables in the log are an earlier binary's on the 8.4 M pool: both are retaken);
+     stills of one tree at each level; a trunk's colour at level 1 in the albedo
      view (Phase 1 found `BARK` in the far copy and no pink in the code). Then the ruins under both
      porous arms: quads in the bins and whether each pool holds them.
 
@@ -285,6 +296,11 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
      the frame and the `hit`, `light`, `temporal`, `far raster` and FSR 2 scopes beside `nfr.md` section 2's
      lines, and the mirror's live bytes with the cells and the far pool's beside section 3's.
   7. The gate tier passes under `SVET_REQUIRE_SOFTWARE_ADAPTER=1`.
+  8. **Noisy, a ratio inside one run** (Plan 0033's bar 6, from Plan 0136's answer 3; RTX, High, the ruins
+     at 0136's run1, at rest and on its pan, three runs): the far's out-of-range share is at most 1.25
+     times the same run's near's. Beside it, at rest on Phase 1's rig, the far's and the near's error
+     against the reference by term view (albedo, normal, key, sky). A miss is one stop for the architect
+     with that table: it names the term the far's part sits in, and albedo is no store of this plan.
 
 ## Data shapes
 
@@ -311,7 +327,8 @@ voxels; a cell with none stores 0 and is no tap. An index entry is set when its 
 - **VRAM** (`nfr.md` section 3, 3 GB, met at 0.30 to 0.47 GB): the ceiling is 150 MB (answer 2). From
   item 7a's census (RTX, High's residency; arithmetic, not a reading of the store) at 2 B a cell, tiles
   through the seam: ruins 14 MB, vista 65, hills 72, forest 97, cave 185; the index adds 1 to 11 MB.
-  The cave is over the ceiling at 2 B: owner question 10. Phase 2 reads the bytes, the tip reports them.
+  The cave takes what it reads, about 200 MB with its index, inside section 3's 3 GB; the ceiling stands
+  for scenes with a far field (answer 3, 10 (a)). Phase 2 reads the bytes, the tip reports them.
 - **Primary rays** (3.0 ms, missed outdoors on the RTX at 3.22 to 3.34 ms): eight texel loads replace the
   gradient's 26 lookups or six mask words. With the far normal off the `hit` scope reads 0.78 and 0.85 of
   its default (vista, High, RTX, CPU capped and loaded: indicative). Phase 3 reads the cells as a ratio.
@@ -335,8 +352,11 @@ voxels; a cell with none stores 0 and is no tap. An index entry is set when its 
 - **Where the cells act.** At the seam the far field already gives the normal (83 to 90 % of pixels) and
   the store the key. The cells act nearer: item 7b reads the normals row under two pixels at 13.1 % on
   the forest's vista and 0.46 % on the bare slope (High), so bar 2 is won or lost on crowns.
-- **The cave over the ceiling.** 185 MB of tiles at 2 B, from the census: owner question 10. It does not
-  hold Phase 2.
+- **The cave over the ceiling.** 185 MB of tiles at 2 B plus 11 MB of index, from the census: it takes
+  what it reads (answer 3). A cave much over 200 MB in Phase 2's reading is disclosed, not capped here.
+- **The far against the near may be out of reach** (bar 8). The cells act on the near and the porous
+  copies raise the far's error at the vista, so the ratio can rise as in Plan 0136. If the far's part
+  sits in a term no store here holds, the bar's miss is an owner question with the term's table.
 - **A 12-bit normal.** The code's step is about 0.03 a component, coarser than the hit buffer's; a band
   on a smooth slope would show in Phase 3's error table and in the window.
 - **Tile churn.** A step of the eye moves a ring of chunks across the seam; their tiles are baked and
@@ -347,8 +367,9 @@ voxels; a cell with none stores 0 and is no tap. An index entry is set when its 
   handover is a judgment the window makes on `look.far_normal`'s two numbers, not a second mechanism.
 - **Porous holes as dots, and a thin trunk broken into dashes.** Read in Phase 4, judged in Phase 7; the
   envelope stays if the owner picks it.
-- **The chore's pool.** Until the 9.5 M raise is on this branch the shipped pool is 25.2 M, where
-  `porous-far` takes 88 % of it. `dev` merges main before Phase 4's GPU readings.
+- **The chore's pool.** The 9.5 M raise is on main (merge `16f3da76`); until it is on this branch the
+  shipped pool is 25.2 M, where `porous-far` takes 88 % of it on the forest. The ruins leave 94 k quads
+  of 28.5 M on the envelope: Phase 4 reads whether `porous-far` holds there.
 - **The seam of two stores** (cells near, columns far): `term_handoff` already mixes across it; Phase 3's
   error table has the band's last metres as their own row.
 - **Shared shaders.** Plan 0136 edits `sun_term.wgsl`, `temporal.wgsl` and `atrous.wgsl`; Plan 0133's Phase 6
@@ -382,7 +403,7 @@ leaves without a window arm (answer 1, question 5); one that moves a table is th
 | the column store (ADR-0112) and the cells | the temporal mean of a store-lit key (rule D), which is the far key at full resolution | `a_far_rest_is_still_under_the_jitter_small` under the hook, Phase 5's motion table |
 | prefiltered inputs to FSR 2 | `fsr2.reactive_light` and its mask's light term; a shorter jitter sequence | Phase 5's settle and trail readings |
 | porous far copies | `FarCanopy`, `envelope()`, the supplied copies' path in `trees.rs`, `world_budget --far-canopy` | Phase 4's readings, the owner's pick |
-| the reference | `heldlit` as a bar's reference (it stays a reading hook) | Phase 1's item 2 |
+| the reference | `heldlit` as a bar's reference (it stays a reading hook); Plan 0136's far-against-near ratio as a reading with no term (bar 8 reads it by term) | Phase 1's item 2, Phase 8's bar 8 |
 
 - Also: every hook and `far-read` arm this plan adds, in Phase 8. Phase 1's rig stays behind `far-read`.
 - **Stays, with its question:** `far_normal_weight` and `look.far_normal` (where the crisp voxel gives way:
@@ -410,7 +431,13 @@ Net at the close, by the picks: up to minus two render settings rows (`look.norm
    pixels; the seam class is held to 1.0 plus the spread. Apart from this plan he raised the shipped far
    pool from 8.4 M to 9.5 M quads a level so the ruins fit at High (a chore on main). No cap is raised.
 
-## Owner questions (1 to 6: answer 1; 7 to 9: answer 2; 10 open, it holds no phase)
+3. **2026-12-12 (owner, relayed by the orchestrator; the recommended option).** 10 (a): the cave takes what
+   it reads, about 200 MB of cells, inside section 3's 3 GB; the 150 MB ceiling stands for scenes with a
+   far field; nothing more is built. From Plan 0136's question 6 (a), the same day: Plan 0033's bar 6
+   (the far at most 1.25 times the near by the out-of-range share, at rest and on the pan) is this
+   plan's, read by term against the reference image: Phase 8's bar 8.
+
+## Owner questions (1 to 6: answer 1; 7 to 9: answer 2; 10: answer 3)
 
 Recommended option first.
 
@@ -464,6 +491,7 @@ Recommended option first.
 |---|---|---|---|
 | 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | 1 to 5 | The re-read after Phase 1 (log, "The re-read"): Phase 1 owes item 7 (the sparse census, the footprint classes, the patches on screen, the `canopy` drift); Phase 2 waits on question 7 with its container settled; Phase 4 gains the `porous-far` arm and reads what today's pool holds; Phase 5 takes item 7c and runs with or without the cells; the budgets carry the readings. No bar, pool or VRAM figure moved: those are questions 7 to 9. |
 | 2026-12-12 | architect, on the owner's answer 2 | 2, 3, 4, 6, 7, 8 | Questions 7 to 9, each (a) (log, "The answers"): Phase 2 is the sparse near store at 2 B a cell, the one format, because the census reads 4 B over the 150 MB ceiling in the cave and the forest; Phase 4 takes both porous arms to the window, `porous` on a `far-read` pool of 16 M a level; Phase 8's bar 2 reads the near class under two pixels and the far pool is the owner's Phase 7 pick. The pool figures read the owner's raise to 9.5 M a level. Question 10 (the cave at 2 B is over the ceiling) is new. |
+| 2026-12-12 | architect, on the owner's answer 3 | 1, 2, 4, 8 | Question 10 (a): the cave takes what it reads, about 200 MB, and the 150 MB ceiling stands for scenes with a far field. Phase 8 gains bar 8, Plan 0033's far-against-near bar from Plan 0136's answer 3, read by term on Phase 1's rig. Phase 4 names main's 9.5 M pool (`16f3da76`) and the ruins' 94 k of headroom as a reading to take. The forest's error table and dots are at the vista, where Phase 1's are, not "the 0033k tree pose": the three arms are retaken there in one batch (log, "Answer 3"). |
 
 ## Implementation log
 

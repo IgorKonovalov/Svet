@@ -80,8 +80,10 @@ and anything `svet-world`, collision or the logic reads.
 ### Negative
 - **VRAM:** 128 B a near surface brick and 4 B a slot, under a ceiling of 150 MB (the owner,
   2026-12-12). From Plan 0137's census, as arithmetic until its Phase 2 reads the store: 14 MB
-  in the ruins, 65 to 97 MB outdoors, 185 MB in the cave, with 1 to 11 MB of index. The cave
-  is over the ceiling (the plan's owner question 10). The first draft, 256 B on every live
+  in the ruins, 65 to 97 MB outdoors, 185 MB in the cave, with 1 to 11 MB of index. The
+  ceiling is for scenes with a far field. The cave has none, so its whole full window is
+  inside the seam: it takes what it reads, about 200 MB, inside `nfr.md` section 3's 3 GB
+  (the owner, 2026-12-12, the plan's question 10). The first draft, 256 B on every live
   slot, read 346 MB on the hills and 717 MB in the cave against a guess of 70 and 110.
 - **A coarse normal.** 12 bits of direction step by about 0.03 a component.
 - **Tiles come and go with the eye.** A chunk crossing the seam bakes or frees its tiles.
