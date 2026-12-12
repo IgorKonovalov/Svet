@@ -409,6 +409,26 @@ none; its View-menu arms are not flags and leave in Phase 6.
 - Phase 4: `Tab` enters the view only while no egui field wants the keys (the console's
   completion keeps it).
 
+- Phase 6: selecting a hierarchy node opens the first group it names in the every-group
+  inspector and empties the search (the coordinator's simplest reading of the plan's
+  silence; `Model::select`).
+- Phase 6: svet-app's `Cursor` joins `check-surface.mjs`'s pins (be0468dd, a file outside the
+  list); the gate came with main.
+- Phase 6: two fixes found by `gpu_editor`'s first runs: the egui texture deltas cleared
+  once applied (04f0608b, a debug-build panic) and the inspector's rows wrapped so the panel
+  keeps its width (9e9a4d23, with `a_full_inspector_keeps_its_width`, a test outside the
+  done-when).
+- Phase 6: `the_scene_rect_is_the_runs_target` was written before the picks; with the glance
+  row over the view (the pick) and the gizmo, it compares the scene byte for byte outside
+  the top 24 rows and the bottom-left 72 x 72 square and asserts the overlays changed some
+  pixel (db7ca38e). For the close review: a narrower comparison than "byte for byte" over
+  the whole rect, re-derived against the pick.
+- Phase 6: `--help`'s `--inspect` row names every verb (`apps/flythrough/src/inspect/mod.rs`)
+  so `docs/flythrough.md` can quote it.
+- Phase 6: the frame reading uses `run.json`'s p50s (it has no mean), as Phase 4 did; the
+  maximised arm is a reading-only build with the view maximised from the first frame
+  (`live/p6-full-arm.patch`), since the editor has no maximised start flag.
+
 ### Close triggers
 
 - **What shipped:**
