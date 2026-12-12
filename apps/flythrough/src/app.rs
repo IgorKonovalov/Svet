@@ -251,6 +251,21 @@ impl Flythrough {
         });
     }
 
+    /// Answers one protocol line (`crate::inspect`) over the run into `out`, as a client of
+    /// `--inspect`'s port is answered, but in process and at once, between frames: the
+    /// editor's panels and console. Before the run exists the answer is `err 1 no run yet`.
+    pub fn inspect_line(
+        &mut self,
+        session: &mut crate::inspect::Session,
+        line: &str,
+        out: &mut Vec<String>,
+    ) {
+        match self.run.as_mut() {
+            Some(run) => session.handle(line, run, out),
+            None => out.push("err\t1\tno run yet".to_owned()),
+        }
+    }
+
     /// The streamed run, its world's build joined first when it is still on its thread.
     pub(crate) fn start_streamed_run(&mut self, pending: Pending) {
         let boxed = match pending {
@@ -388,28 +403,101 @@ pub fn start_clock() -> Instant {
     start
 }
 
+/// A binary's `main` over the fly-through's flags, `name` in its messages: the log, the flags,
+/// the print-and-exit flags (`--help`, `--keys`, `--library`, `--settings`, `--check-args`),
+/// the profiler's session, then `run` of the app; exits 2 on a flag error and 1 on a failed
+/// session. The fly-through's and the editor's (ADR-0115).
+pub fn main_as(name: &str, run: impl FnOnce(Flythrough) -> Result<(), String>) {
+    // The fly-through's own lines and the shell's teardown trace show by default; RUST_LOG
+    // overrides.
+    env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or("error,svet_app=info,flythrough=info"),
+    )
+    .init();
+    let start = start_clock();
+    let args = match crate::cli::parse_args() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{name}: {e}");
+            std::process::exit(2);
+        }
+    };
+    if args.help {
+        print!("{}", crate::cli::help());
+        return;
+    }
+    if args.keys {
+        print!("{}", crate::hud::menu::keys_text(&args));
+        return;
+    }
+    if args.library {
+        print!("{}", crate::entities::library::library_text(&args));
+        return;
+    }
+    if args.settings {
+        print!("{}", crate::cli::settings_lines(&args.render_settings()));
+        return;
+    }
+    if args.check_args {
+        println!("{name}: arguments ok");
+        return;
+    }
+    // Under `profiler-tracy`, Tracy's client runs before any scope (its macros expect one) and
+    // before any thread is spawned; reading the flags runs neither.
+    crate::profiler::tracy::start(args.profiler_tracy_sampling);
+    if let Some(path) = &args.model
+        && let Err(e) = crate::viewer::Viewer::open(path, args.clip.clone())
+    {
+        eprintln!("{name}: {e}");
+        std::process::exit(2);
+    }
+    let profiler = crate::profiler::Session::start(args.profiler_dump(), args.profiler_export());
+    let app = crate::setup::flythrough(start, args);
+    let result = run(app);
+    profiler.finish();
+    log::info!("teardown: done, exiting the process");
+    if let Err(e) = result {
+        eprintln!("{name}: {e}");
+        std::process::exit(1);
+    }
+}
+
 /// Runs `app` in a window, or on an offscreen target with no window under `--headless`, at
 /// `--render`'s size, else the profile's hint (1280 x 720 without one), and gives the
 /// session's outcome.
 pub fn run(app: Flythrough) -> Result<(), String> {
+    run_as(app, "flythrough", |app| app)
+}
+
+/// [`run`] of the app `wrap` builds around `app` (the editor's window around the fly-through,
+/// ADR-0115), the window titled `title`: the same size, adapter, pacing and outcome.
+pub fn run_as<A: App>(
+    app: Flythrough,
+    title: &str,
+    wrap: impl FnOnce(Flythrough) -> A,
+) -> Result<(), String> {
     let size = app.args.surface_size();
     let failure = app.failure.clone();
-    if app.args.headless {
+    let headless = app.args.headless;
+    let adapter = app.args.adapter.clone();
+    let config = svet_app::ShellConfig {
+        start: Some(app.start),
+        title: title.to_owned(),
+        ..shell_config(&app.args, size, app.args.pace)
+    };
+    let app = wrap(app);
+    if headless {
         // On the high-performance adapter, or with `--adapter` the first whose name contains
         // its substring, and an offscreen target in place of the surface.
         let config = svet_app::HeadlessConfig {
             size,
-            adapter: app.args.adapter.clone(),
+            adapter,
             ..svet_app::HeadlessConfig::default()
         };
         svet_app::run_headless(app, config)
             .map_err(|e| e.to_string())
             .and_then(|()| session_outcome(&failure))
     } else {
-        let config = svet_app::ShellConfig {
-            start: Some(app.start),
-            ..shell_config(&app.args, size, app.args.pace)
-        };
         svet_app::run(config, app)
             .map_err(|e| e.to_string())
             .and_then(|()| session_outcome(&failure))

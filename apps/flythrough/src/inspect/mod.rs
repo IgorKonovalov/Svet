@@ -1,8 +1,9 @@
-//! The inspector's protocol (ADR-0093): `--inspect [ADDR]` opens a loopback port whose clients
-//! speak tab-separated lines whose words are the key table's (`tree`, `get`, `flip`, `step`,
-//! `set`, `act`, `watch`, `rows`), and `--inspector` also starts the `inspector` app beside the fly-through. A client
-//! line is the menu's own move on an entry, taken in the frame that drains it
-//! ([`Run::inspect_step`], at the frame's input step), so a `flip` is the menu's `Enter`.
+//! The line protocol (ADR-0093, kept by ADR-0115): `--inspect [ADDR]` opens a loopback port
+//! whose clients speak tab-separated lines whose words are the key table's (`tree`, `get`,
+//! `flip`, `step`, `set`, `act`, `watch`, `rows`); the editor's panels speak the same lines in
+//! process ([`crate::app::Flythrough::inspect_line`]). A client line is the menu's own move on
+//! an entry, taken in the frame that drains it ([`Run::inspect_step`], at the frame's input
+//! step), so a `flip` is the menu's `Enter`.
 //!
 //! [`session`] answers one line at a time over a [`Host`] with no thread; `verbs` moves an
 //! entry as the menu would; [`server`] holds the socket's threads; [`tree`] writes the rows
@@ -28,19 +29,17 @@ use crate::run::Run;
 use std::net::SocketAddr;
 use svet_render::hud::HudColor;
 
-/// Why a `--tester` run refuses `--inspect` and `--inspector`: the tester's build opens no
-/// port (ADR-0093), and its archive ships no inspector.
-pub const TESTER_REFUSAL: &str =
-    "--tester opens no port; it does not take --inspect or --inspector";
+/// Why a `--tester` run refuses `--inspect`: the tester's build opens no port (ADR-0054,
+/// ADR-0115).
+pub const TESTER_REFUSAL: &str = "--tester opens no port; it does not take --inspect";
 
 /// The port `--inspect` opens with no address.
 pub const DEFAULT_PORT: u16 = 8586;
 
-/// `--inspect` and `--inspector`: the address to open, and whether to start the app.
+/// `--inspect`: the address to open.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InspectArgs {
     pub addr: Option<SocketAddr>,
-    pub launch: bool,
 }
 
 /// The default address, `127.0.0.1:8586`.
@@ -65,36 +64,25 @@ pub fn parse_addr(text: &str) -> Result<SocketAddr, String> {
 pub(crate) fn sections() -> Vec<Section<Parsing>> {
     vec![Section {
         title: "Inspector",
-        flags: vec![
-            Flag::optional(
-                &["--inspect"],
-                "ADDR",
-                "open a loopback port for the inspector and agents: tab-separated lines (tree, \
+        flags: vec![Flag::optional(
+            &["--inspect"],
+            "ADDR",
+            "open a loopback port for agents: tab-separated lines (tree, \
                  get, flip, step, set, act, watch glance|notices, rows notice); port 0 takes a \
                  free one and prints it [127.0.0.1:8586]",
-                |p: &mut Parsing, v| {
-                    p.args.inspect.addr = Some(match v {
-                        Some(v) => parse_addr(v.text).map_err(|e| format!("{}: {e}", v.flag))?,
-                        None => default_addr(),
-                    });
-                    Ok(())
-                },
-            ),
-            Flag::switch(
-                &["--inspector"],
-                "--inspect at its address, and start the inspector app beside the fly-through",
-                |p: &mut Parsing| {
-                    p.args.inspect.launch = true;
-                    p.args.inspect.addr.get_or_insert_with(default_addr);
-                },
-            ),
-        ],
+            |p: &mut Parsing, v| {
+                p.args.inspect.addr = Some(match v {
+                    Some(v) => parse_addr(v.text).map_err(|e| format!("{}: {e}", v.flag))?,
+                    None => default_addr(),
+                });
+                Ok(())
+            },
+        )],
     }]
 }
 
 /// The run's server for `--inspect`: `None` without the flag, or with the reason printed
-/// when the port does not open. Prints `inspector: listening on ADDR`, and under
-/// `--inspector` starts the app.
+/// when the port does not open. Prints `inspector: listening on ADDR`.
 pub(crate) fn open(args: &InspectArgs) -> Option<Server> {
     let addr = args.addr?;
     let server = match Server::bind(addr) {
@@ -105,31 +93,7 @@ pub(crate) fn open(args: &InspectArgs) -> Option<Server> {
         }
     };
     println!("inspector: listening on {}", server.addr());
-    if args.launch {
-        launch(server.addr());
-    }
     Some(server)
-}
-
-/// Starts the `inspector` binary beside the fly-through's with `--url ADDR`, or prints why not.
-fn launch(addr: SocketAddr) {
-    let exe = std::env::current_exe().ok().and_then(|e| {
-        let name = format!("inspector{}", std::env::consts::EXE_SUFFIX);
-        Some(e.parent()?.join(name))
-    });
-    let Some(exe) = exe.filter(|e| e.is_file()) else {
-        println!(
-            "inspector: no inspector binary beside the fly-through (cargo build -p inspector)"
-        );
-        return;
-    };
-    match std::process::Command::new(&exe)
-        .args(["--url", &addr.to_string()])
-        .spawn()
-    {
-        Ok(child) => println!("inspector: started {} (pid {})", exe.display(), child.id()),
-        Err(e) => println!("inspector: {} did not start ({e})", exe.display()),
-    }
 }
 
 impl Run {
@@ -206,21 +170,19 @@ impl Host for Run {
 mod tester_tests {
     use crate::test_support::argv;
 
-    /// Plan 0118 Phase 5: `--tester --inspect` and `--tester --inspector` are refused at parse
-    /// with the reason (the binary exits 2 on a parse error); without `--tester` both parse.
+    /// Plan 0118 Phase 5: `--tester --inspect` is refused at parse with the reason (the
+    /// binary exits 2 on a parse error); without `--tester` it parses. Plan 0138 Phase 1:
+    /// `--inspector` is no flag.
     #[test]
     fn a_tester_run_opens_no_port() {
-        let base = ["--path", "cave", "--tester"];
-        for flag in ["--inspect", "--inspector"] {
-            let mut v = base.to_vec();
-            v.push(flag);
-            let e = crate::cli::parse_args_from(argv(&v))
-                .err()
-                .expect("refused");
-            assert_eq!(e, super::TESTER_REFUSAL, "{flag}");
-            assert!(e.contains("--tester opens no port"));
-            let plain = crate::cli::parse_args_from(argv(&["--path", "cave", flag]));
-            assert!(plain.is_ok(), "{flag}: {:?}", plain.err());
-        }
+        let e = crate::cli::parse_args_from(argv(&["--path", "cave", "--tester", "--inspect"]))
+            .err()
+            .expect("refused");
+        assert_eq!(e, super::TESTER_REFUSAL);
+        assert!(e.contains("--tester opens no port"));
+        let plain = crate::cli::parse_args_from(argv(&["--path", "cave", "--inspect"]));
+        assert!(plain.is_ok(), "{:?}", plain.err());
+        let gone = crate::cli::parse_args_from(argv(&["--path", "cave", "--inspector"]));
+        assert!(gone.is_err(), "--inspector parses");
     }
 }

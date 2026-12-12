@@ -61,6 +61,7 @@ pub(crate) mod flight_trace;
 pub(crate) mod frame;
 pub(crate) mod hud_feed;
 pub(crate) mod hud_lines;
+pub(crate) mod hud_notes;
 pub(crate) mod keys;
 pub(crate) mod loading;
 pub(crate) mod pilot;

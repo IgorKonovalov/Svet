@@ -114,23 +114,24 @@ setup, what its tracks are, and how to find a slow frame.
   DIR` ranks, and `run.json` gains `scopes_top`; the menu's `profiler page` shows the frame
   graph in the window. The flags are in [the fly-through's guide](flythrough.md).
 
-### Inspector
+### Editor
 
-`apps/inspector` is a second window beside the fly-through (ADR-0093): an eframe app on its
-glow backend, so it shares no `wgpu` with the engine, talking to a run started with
-`--inspect [ADDR]` (`--inspector` starts both). It names no entry of its own: it draws what the
-run's `tree` gives it, a panel per menu group in a side bar (a switch as a checkbox, a cycle as
-a button showing its words, a number as `-`, a slider within its range and `+`, an action as a
-button, an unavailable entry greyed with its reason on hover) and a search box with the menu
-palette's rule (every word a case-insensitive substring of the label, the words or the group). A
-`Readings` tab draws every page `hello` names as `rows` gives it (monospace, in the overlay's
-colours), a `Log` tab every notice with the time it came, and the title bar the first page's
-rows (the eye's chunk and place, the profile). The tree and the pages are asked once a second
-and at each notice.
+`apps/editor` (`svet-editor`) is one window around the fly-through's run (ADR-0115): egui
+panels drawn with `egui-wgpu` on the engine's device, the run rendered offscreen at the scene
+panel's size in the middle. It takes the fly-through's flags. It names no entry of its own:
+the inspector panel on the right draws what the run's `tree` gives it (a switch as a checkbox,
+a cycle as a button showing its words, a number as `-`, a slider within its range and `+`, an
+action as a button, an unavailable entry greyed with its reason on hover), with a search box
+on the menu palette's rule. Each click is a protocol line answered over the run in process;
+the status bar shows the last line and its reply. `Tab` or a click in the view gives the view
+the input (mouse look, the run's keys); `Esc` or `Tab` gives it back to the panels.
+
+`--inspect [ADDR]` opens the same protocol on a loopback port, on `flythrough` and on
+`svet-editor`, so an agent drives the run the owner is looking at:
 
 ```sh
-cargo run -p flythrough -- --inspector          # the run and the window, 127.0.0.1:8586
-cargo run -p inspector -- --url 127.0.0.1:8586  # the window, against a run already up
+cargo run -p svet-editor -- --source ruins            # the editor
+cargo run -p flythrough -- --inspect                  # a run with the port, 127.0.0.1:8586
 ```
 
 The protocol, version 1: one line a message, tab-separated fields (`\t` below), UTF-8; a

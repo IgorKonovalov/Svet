@@ -1,9 +1,9 @@
 //! The settings panels: the tree's entries by group, in the tree's order, each drawn by its
 //! kind. [`panels`] is the model the tests read; [`draw`] puts it on screen and gives the
-//! lines the clicks send.
+//! lines the clicks send, [`click`] the line of an item's plain click.
 
 use super::search::matches;
-use crate::client::{EntryRow, Kind};
+use crate::line::{EntryRow, Kind};
 
 /// How an entry draws.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,9 +103,26 @@ pub fn panels<'a>(entries: &'a [EntryRow], query: &str) -> Vec<Panel<'a>> {
     out
 }
 
+/// The line `verb LABEL EXTRA...` on `e`, tab-separated.
+fn line(verb: &str, e: &EntryRow, extra: &[&str]) -> String {
+    let mut l = vec![verb, e.label.as_str()];
+    l.extend_from_slice(extra);
+    l.join("\t")
+}
+
+/// The line a plain click on `item` sends: `flip` for a switch or a cycle, `act` for an
+/// action, `step +1` for a number (its `+`).
+pub fn click(item: &Item<'_>) -> String {
+    match item.widget {
+        Widget::Check { .. } | Widget::Cycle => line("flip", item.entry, &[]),
+        Widget::Action => line("act", item.entry, &[]),
+        Widget::Number { .. } => line("step", item.entry, &["+1"]),
+    }
+}
+
 /// Draws `panel`'s items into `ui` and pushes the line each click sends into `send`: `flip`
 /// for a switch or a cycle, `step +1` or `-1` per change of a number, `act` for an action.
-pub fn draw(ui: &mut egui::Ui, panel: &Panel<'_>, send: &mut Vec<Vec<String>>) {
+pub fn draw(ui: &mut egui::Ui, panel: &Panel<'_>, send: &mut Vec<String>) {
     for item in &panel.items {
         let e = item.entry;
         ui.horizontal(|ui| {
@@ -119,43 +136,38 @@ pub fn draw(ui: &mut egui::Ui, panel: &Panel<'_>, send: &mut Vec<Vec<String>>) {
     }
 }
 
-fn draw_item(ui: &mut egui::Ui, item: &Item<'_>, send: &mut Vec<Vec<String>>) {
+fn draw_item(ui: &mut egui::Ui, item: &Item<'_>, send: &mut Vec<String>) {
     let e = item.entry;
-    let line = |verb: &str, extra: &[&str]| {
-        let mut l = vec![verb.to_owned(), e.label.clone()];
-        l.extend(extra.iter().map(|s| (*s).to_owned()));
-        l
-    };
     match item.widget {
         Widget::Check { on } => {
             let mut v = on;
             if ui.checkbox(&mut v, &e.words).changed() {
-                send.push(line("flip", &[]));
+                send.push(click(item));
             }
         }
         Widget::Cycle => {
             if ui.button(&e.words).clicked() {
-                send.push(line("flip", &[]));
+                send.push(click(item));
             }
         }
         Widget::Action => {
             if ui.button(&e.words).clicked() {
-                send.push(line("act", &[]));
+                send.push(click(item));
             }
         }
         Widget::Number { value, range } => {
             if ui.small_button("-").clicked() {
-                send.push(line("step", &["-1"]));
+                send.push(line("step", e, &["-1"]));
             }
             if let (Some(v), Some((lo, hi))) = (value, range) {
                 let mut x = v;
                 let r = ui.add(egui::Slider::new(&mut x, lo..=hi).show_value(false));
                 if r.changed() && x != v {
-                    send.push(line("step", &[if x > v { "+1" } else { "-1" }]));
+                    send.push(line("step", e, &[if x > v { "+1" } else { "-1" }]));
                 }
             }
             if ui.small_button("+").clicked() {
-                send.push(line("step", &["+1"]));
+                send.push(click(item));
             }
             ui.label(&e.words);
             if !e.range.is_empty() {

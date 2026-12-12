@@ -1,6 +1,6 @@
 # 0138: One editor window around the fly-through
 
-> **Status:** approved 2026-12-11
+> **Status:** in-progress (approved 2026-12-11)
 > **Created:** 2026-12-11
 > **Milestone:** M7 (tooling) in `docs/roadmap.md`
 > **Related ADRs:** ADR-0115 (proposed with this plan), ADR-0093 (replaced), ADR-0009,
@@ -336,7 +336,7 @@ none; its View-menu arms are not flags and leave in Phase 6.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the walking skeleton | dev | not started | |
+| 1: the walking skeleton | dev | done but `the_scene_rect_is_the_runs_target` (soak, not run in the lane); readings in [logs/0138.md](logs/0138.md) | committed with this row |
 | 2: the scene and the selection | dev | not started | |
 | 3: the bottom and the status bar | dev | not started | |
 | 4: the top, the input, no wheel | dev | not started | |
@@ -344,6 +344,15 @@ none; its View-menu arms are not flags and leave in Phase 6.
 | 6: picks, removals, notes, readings | dev | not started | |
 
 ### Notes
+
+- Step 0 (247cfe94): main merged in; the merge left `run/hud_feed.rs` and `hud/stats.rs` over
+  the 1200-line cap. Phase 1 moves the banner and queue note writers to `run/hud_notes.rs` and
+  the exposure and sky rows to `hud/stats/rows.rs` (files outside Phase 1's list).
+- Phase 1: the fly-through's `main` body moved to `app::main_as`, shared by `svet-editor`'s
+  `main` (`main.rs` outside the list), and `tests/menu.rs`'s scan of it follows it there.
+- Phase 1: the plan names "the Debug page's `inspector` action"; the branch had none to remove.
+- Phase 1: `the_scene_rect_is_the_runs_target` is born `#[ignore = "soak"]` as the plan says,
+  and the lane cannot run an ignored test; it waits for the orchestrator's run.
 
 ### Close triggers
 

@@ -1,13 +1,5 @@
-//! The line protocol's client (ADR-0093): a connection whose reader thread parses each line
-//! the fly-through sends into a [`Line`], and the sends of the verbs. It names no entry, group
-//! or page: those arrive in the lines.
-
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpStream;
-use std::sync::mpsc::{Receiver, channel};
-
-/// The protocol version this client speaks; `hello` sends it.
-pub const VERSION: u32 = 1;
+//! The line protocol's replies (ADR-0093, kept by ADR-0115) parsed into a [`Line`]. It names no
+//! entry, group or page: those arrive in the lines.
 
 /// An entry's kind as `tree` names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,8 +85,6 @@ pub enum Line {
     Row(RowLine),
     /// The end of a multi-line answer.
     End,
-    /// The connection closed.
-    Closed,
     /// A line this client does not read, kept whole.
     Other(String),
 }
@@ -164,67 +154,5 @@ pub fn parse(line: &str) -> Line {
         },
         "end" => Line::End,
         _ => other(),
-    }
-}
-
-/// A connection to a fly-through's `--inspect` port.
-pub struct Client {
-    stream: TcpStream,
-    lines: Receiver<Line>,
-}
-
-impl Client {
-    /// Connects to `addr` and starts the reader; `wake` runs after each line arrives (the
-    /// window's repaint).
-    pub fn connect(addr: &str, wake: impl Fn() + Send + 'static) -> std::io::Result<Self> {
-        let stream = TcpStream::connect(addr)?;
-        let _ = stream.set_nodelay(true);
-        let read = stream.try_clone()?;
-        let (tx, lines) = channel();
-        std::thread::Builder::new()
-            .name("inspector read".to_owned())
-            .spawn(move || {
-                for l in BufReader::new(read).lines() {
-                    let Ok(l) = l else { break };
-                    if tx.send(parse(&l)).is_err() {
-                        return;
-                    }
-                    wake();
-                }
-                let _ = tx.send(Line::Closed);
-                wake();
-            })?;
-        Ok(Self { stream, lines })
-    }
-
-    /// Sends one line of tab-separated `fields`.
-    pub fn send(&mut self, fields: &[&str]) -> std::io::Result<()> {
-        let mut line = fields.join("\t");
-        line.push('\n');
-        self.stream.write_all(line.as_bytes())
-    }
-
-    /// The lines that arrived since the last call, in order.
-    pub fn poll(&mut self) -> impl Iterator<Item = Line> + '_ {
-        self.lines.try_iter()
-    }
-
-    /// Every line until the next `end` (or the connection's close), waiting for each: a
-    /// multi-line answer read whole, for the tests and an agent's script.
-    pub fn until_end(&mut self) -> Vec<Line> {
-        let mut out = Vec::new();
-        while let Ok(l) = self.lines.recv() {
-            let last = matches!(l, Line::End | Line::Closed);
-            out.push(l);
-            if last {
-                break;
-            }
-        }
-        out
-    }
-
-    /// The next line, waiting for it; `Closed` once the connection is gone.
-    pub fn recv(&mut self) -> Line {
-        self.lines.recv().unwrap_or(Line::Closed)
     }
 }

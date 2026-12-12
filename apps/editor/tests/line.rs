@@ -1,0 +1,71 @@
+//! The protocol's replies parsed (Plan 0118 Phase 1, moved with the editor in Plan 0138
+//! Phase 1): a `tree` answer into the tree's entries, a `glance` line, and a flip's `ok`
+//! writing its entry's new words. CPU only.
+
+use svet_editor::line::{EntryRow, GlanceRow, Kind, Line, parse};
+use svet_editor::tree::Tree;
+
+/// A `tree` answer: a flip entry, a number with its range, an unavailable action.
+const TREE: &[&str] = &[
+    "entry\tg one\ta\tflip\ta on\tF7\t-\t-",
+    "entry\tg one\tb\tnumber\tb 0.5 m\t-\t0.1 m..4 m\t-",
+    "entry\tg two\tc\taction\tc\tpad East\t-\tneeds --x",
+    "end",
+];
+
+#[test]
+fn the_lines_parse_into_the_tree_and_a_glance() {
+    let mut tree = Tree::default();
+    for l in TREE {
+        tree.take(&parse(l));
+    }
+    assert_eq!(
+        tree.entries,
+        [
+            EntryRow {
+                group: "g one".into(),
+                label: "a".into(),
+                kind: Kind::Flip,
+                words: "a on".into(),
+                keys: "F7".into(),
+                range: String::new(),
+                needs: None,
+            },
+            EntryRow {
+                group: "g one".into(),
+                label: "b".into(),
+                kind: Kind::Number,
+                words: "b 0.5 m".into(),
+                keys: String::new(),
+                range: "0.1 m..4 m".into(),
+                needs: None,
+            },
+            EntryRow {
+                group: "g two".into(),
+                label: "c".into(),
+                kind: Kind::Action,
+                words: "c".into(),
+                keys: "pad East".into(),
+                range: String::new(),
+                needs: Some("needs --x".into()),
+            },
+        ]
+    );
+    assert_eq!(
+        parse("ok\twatch\tglance"),
+        Line::Ok(vec!["watch".into(), "glance".into()])
+    );
+    assert_eq!(
+        parse("glance\t16.8\t9.1\t-\t7.2\t59.5"),
+        Line::Glance(GlanceRow {
+            frame_ms: 16.8,
+            main_ms: 9.1,
+            bake_ms: None,
+            gpu_ms: Some(7.2),
+            fps: Some(59.5),
+        })
+    );
+    // A flip's answer writes the entry's new words.
+    tree.take(&parse("ok\ta\ta off"));
+    assert_eq!(tree.entries[0].words, "a off");
+}

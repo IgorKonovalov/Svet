@@ -2,8 +2,8 @@
 //! tree's order, each entry drawn by its kind, a number bounded by its range, an unavailable
 //! entry disabled with its reason, and the search across groups. CPU only, no window.
 
-use inspector::client::{EntryRow, Kind, Line};
-use inspector::ui::settings::{Widget, panels};
+use svet_editor::line::{EntryRow, Kind, Line};
+use svet_editor::ui::settings::{Widget, panels};
 
 fn row(group: &str, label: &str, kind: Kind, words: &str, range: &str, needs: &str) -> EntryRow {
     EntryRow {
@@ -104,8 +104,8 @@ fn the_tree_becomes_panels_by_group() {
 /// the inspector reads them from the lines.
 #[test]
 fn the_readings_keep_each_pages_last_answer() {
-    use inspector::client::{hello_pages, parse};
-    use inspector::ui::readings::Readings;
+    use svet_editor::line::{hello_pages, parse};
+    use svet_editor::ui::readings::Readings;
     let hello = parse("ok\tsvet-inspect\t1\tflythrough\t0.0.0\tone,two");
     let Line::Ok(f) = &hello else {
         panic!("{hello:?}")
@@ -140,4 +140,53 @@ fn the_readings_keep_each_pages_last_answer() {
         "an answer for one page leaves the other's"
     );
     assert!(r.page("three").is_empty());
+}
+
+/// Plan 0138 Phase 1: the panel model's click on `lamp` hands `flip<TAB>lamp` to a `Session`
+/// over the test sink (the session's `Host`, as the run is in the window); the reply is `ok`
+/// with the lamp's new words, the tree takes them, and `get<TAB>lamp` then reads `on`. A
+/// plain run starts with the lamp off.
+#[test]
+fn a_panel_flip_is_the_menus_enter() {
+    use flythrough::hud::menu::start_state;
+    use flythrough::inspect::Sink;
+    use svet_editor::link::{Link, Over};
+    use svet_editor::ui::Model;
+
+    /// The link that records each line it hands on.
+    struct Seen<L> {
+        inner: L,
+        lines: Vec<String>,
+    }
+    impl<L: Link> Link for Seen<L> {
+        fn send(&mut self, line: &str) -> Vec<String> {
+            self.lines.push(line.to_owned());
+            self.inner.send(line)
+        }
+    }
+
+    let args = flythrough::cli::parse_args_from(Vec::<String>::new()).expect("parses");
+    let (m, v) = start_state(&args);
+    let mut link = Seen {
+        inner: Over::new(Sink::new(m, v)),
+        lines: Vec::new(),
+    };
+    let mut model = Model::default();
+    model.refresh(&mut link);
+    let lamp = |m: &Model| {
+        m.tree
+            .entries
+            .iter()
+            .find(|e| e.label == "lamp")
+            .map(|e| e.words.clone())
+            .expect("the tree has lamp")
+    };
+    assert_eq!(lamp(&model), "lamp off");
+    let reply = model.click("lamp", &mut link).expect("a lamp entry");
+    assert_eq!(link.lines, ["tree", "flip\tlamp"]);
+    assert_eq!(reply, ["ok\tlamp\tlamp on"]);
+    assert_eq!(lamp(&model), "lamp on");
+    assert_eq!(link.send("get\tlamp"), ["value\tlamp\tlamp on"]);
+    assert!(model.click("no such entry", &mut link).is_none());
+    assert_eq!(link.lines.len(), 3, "a miss sends nothing");
 }

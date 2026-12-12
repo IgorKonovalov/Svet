@@ -1,7 +1,7 @@
-//! The inspector names nothing of the fly-through's (ADR-0093): no string literal in its
-//! source equals an entry's label, a group's name or a page's name, read from the
+//! The editor names nothing of the fly-through's (ADR-0093, ADR-0115 part 4): no string
+//! literal in its source equals an entry's label, a group's name or a page's name, read from the
 //! fly-through's own tables, so a renamed entry cannot leave a stale copy here. The protocol's
-//! own reply words (`session::REPLIES`) are the client's to name, a page's name among them.
+//! own reply words (`session::REPLIES`) are the editor's to name, a page's name among them.
 
 use flythrough::hud::menu::{Group, entries};
 use flythrough::inspect::session::{PAGES, REPLIES};
@@ -49,7 +49,7 @@ fn sources(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
 }
 
 #[test]
-fn no_literal_names_an_entry_a_group_or_a_page() {
+fn the_editors_source_names_no_entry() {
     let mut names: Vec<String> = entries().map(|e| e.label.to_owned()).collect();
     names.extend(Group::ALL.iter().map(|g| g.name().to_owned()));
     names.extend(PAGES.iter().map(|p| (*p).to_owned()));

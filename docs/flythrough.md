@@ -723,8 +723,7 @@ from the next frame, and the profile row names the fields that wait for a restar
 
 | Flag | Does |
 |------|------|
-| `--inspect [ADDR]` | Open a loopback port for the inspector app and for agents (ADR-0093) and print `inspector: listening on ADDR` [`127.0.0.1:8586`; port `0` takes a free one]. The protocol is tab-separated lines whose words are the menu's (`tree`, `get`, `flip`, `step`, `set`, `act`, `watch glance`, `watch notices`, `rows notice`); a line is the menu's own move on an entry, taken in the frame that reads it. A non-loopback address is refused. [`docs/development.md`](development.md) has the verbs and `nc` lines |
-| `--inspector` | `--inspect` at its address, and start the `inspector` binary from the fly-through's own directory with `--url ADDR` (or print why not) |
+| `--inspect [ADDR]` | Open a loopback port for agents (ADR-0093; the editor's panels speak the same lines in process, ADR-0115) and print `inspector: listening on ADDR` [`127.0.0.1:8586`; port `0` takes a free one]. The protocol is tab-separated lines whose words are the menu's (`tree`, `get`, `flip`, `step`, `set`, `act`, `watch glance`, `watch notices`, `rows notice`); a line is the menu's own move on an entry, taken in the frame that reads it. A non-loopback address is refused. [`docs/development.md`](development.md) has the verbs and `nc` lines |
 
 ### Diagnostics
 

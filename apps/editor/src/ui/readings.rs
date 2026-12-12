@@ -2,7 +2,7 @@
 //! coloured as the fly-through's overlay colours them. The page names come from the window's
 //! asks; the rows from the lines.
 
-use crate::client::{Line, RowLine};
+use crate::line::{Line, RowLine};
 
 /// The pages' last answers, in the order first asked.
 #[derive(Debug, Default)]

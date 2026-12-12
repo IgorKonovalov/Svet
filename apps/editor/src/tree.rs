@@ -1,7 +1,7 @@
 //! The tree the window draws: the `entry` rows of the last `tree` answer, kept in order, with
 //! a flip's or a `get`'s new words written into its entry.
 
-use crate::client::{EntryRow, Line};
+use crate::line::{EntryRow, Line};
 
 /// The entries of the last full `tree` answer, and the one being read.
 #[derive(Debug, Default)]

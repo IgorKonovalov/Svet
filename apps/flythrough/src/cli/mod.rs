@@ -687,7 +687,7 @@ pub struct Args {
     pub materials: Option<std::path::PathBuf>,
     /// `--watch-shaders [DIR]`: the WGSL directory polled for changes (`crate::shaders`).
     pub watch_shaders: Option<std::path::PathBuf>,
-    /// `--inspect [ADDR]` and `--inspector` (`crate::inspect`).
+    /// `--inspect [ADDR]` (`crate::inspect`).
     pub(crate) inspect: crate::inspect::InspectArgs,
     /// `--vox PATH[@x,y,z][*k]`: a `.vox` scene placed in the streamed cave at the start
     /// (`crate::structures`).
