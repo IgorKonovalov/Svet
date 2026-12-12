@@ -112,11 +112,11 @@ pub(super) fn line(world: &World, eye: [f32; 3], s: f32) -> String {
                 continue;
             }
             let b = brick_of_slot(slot);
-            let centre = [0, 1, 2].map(|k| {
+            let mid = [0, 1, 2].map(|k| {
                 (c.0[k] * CHUNK_EDGE + b[k] * BRICK_EDGE) as f32 + BRICK_EDGE as f32 * 0.5
             });
             let t = (0..3)
-                .map(|k| (centre[k] - eye[k]).powi(2))
+                .map(|k| (mid[k] - eye[k]).powi(2))
                 .sum::<f32>()
                 .sqrt();
             let k = usize::from(s > 0.0 && t >= s - BAND) + usize::from(s > 0.0 && t >= s + BAND);
