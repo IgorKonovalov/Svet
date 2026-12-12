@@ -66,6 +66,8 @@ pub(crate) mod loading;
 pub(crate) mod pilot;
 pub(crate) mod profile;
 pub(crate) mod queue;
+#[cfg(feature = "far-read")]
+pub(crate) mod reference;
 pub(crate) mod settle;
 pub(crate) mod slow_frames;
 pub(crate) mod still;

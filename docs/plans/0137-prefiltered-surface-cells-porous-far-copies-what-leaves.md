@@ -1,6 +1,6 @@
 # 0137: Prefiltered surface cells, porous far copies, what leaves
 
-> **Status:** approved (2026-12-11)
+> **Status:** in-progress
 > **Created:** 2026-12-11
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), on the look track; the shading of every scene
 > **Related ADRs:** ADR-0114 (proposed with this plan); ADR-0042, 0079, 0082, 0086, 0091, 0095, 0112, 0113
@@ -366,16 +366,19 @@ Recommended option first.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The reference and the split | dev | not started | |
+| 1: The reference and the split | dev | in progress: the rig landed (wip); no run reaches a world at rest yet (log, Phase 1) | wip, see the log |
 | 2: Surface cells in the mirror | dev | not started | |
 | 3: The band reads the cells | dev | not started | |
-| 4: Porous far copies | dev | not started | |
+| 4: Porous far copies | dev | in progress: the rule, its tests and the arm landed (wip); readings left | wip, see the log |
 | 5: What the stores let go | dev | not started | |
 | 6: The runner rehearsed | dev | not started | |
 | 7: The owner's window | human | not started | |
 | 8: The removals, the bars, the tip | dev | not started | |
 
 ### Notes
+
+- Phase 4: `apps/flythrough/src/setup.rs` and `crates/svet-world/src/grow/tests.rs` are outside the
+  phase's files.
 
 ### Close triggers
 
