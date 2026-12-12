@@ -1,6 +1,6 @@
 //! What the spatial filter takes at full resolution (Plan 0136 Phase 2, ADR-0113): a pixel with
 //! no traced sample this frame passes around the filter and is no tap, near and far; the
-//! lamp's traced light is still filtered; and the far read's footprint no longer follows the
+//! lamp's traced light is still filtered; and the far read's footprint does not follow the
 //! lighting grid.
 
 use super::*;

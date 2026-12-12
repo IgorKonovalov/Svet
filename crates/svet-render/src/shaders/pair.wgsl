@@ -245,6 +245,30 @@ fn source_fraction(source: u32, on_entity: bool) -> f32 {
     return f32(source) / SOURCE_SCALE;
 }
 
+// Whether hit `rec` passes around the a-trous filter (the moments' w plus KIND_PASSES): no ray
+// was cast at it this frame, as the light pass casts them (shade.wgsl, light.wgsl). A ray is
+// the key light's shadow ray (the visibility sample `vis`'s b at 1), the sky rays (its a) at a
+// hit inside level 1's start, a list light's shadow ray (on, with shadows, its term over 0:
+// `light_lit`) or a near hit's own emissive sample (one that reads no store, `stored` false).
+// A far record's sky rays feed the pair's long mean, which the composite reads as it reads the
+// store's light.
+fn passes_filter(rec: HitRecord, vis: vec4<f32>, stored: bool) -> bool {
+    if (!rec.found) {
+        return false;
+    }
+    let far_rec = rec.level > 0u && !reads_store(rec);
+    if (vis.z > 2.0 * KEY_FROM_STORE || (!far_rec && (vis.a > 0.5 || !stored))) {
+        return false;
+    }
+    for (var i = 0u; i < lights.count; i++) {
+        let li = lights.l[i];
+        if ((li.flags & LIGHT_SHADOWS) != 0u && light_term(li, rec.p, rec.n) > 0.0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // The no-record sky arm (`Lighting::no_record_sky`, ADR-0103): `params.lighting2` bits 7 to 9.
 // Any other arm is `parents`.
 const NO_RECORD_BINARY: u32 = 0u;

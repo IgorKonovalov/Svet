@@ -648,31 +648,7 @@ const HISTORY_COS: f32 = 0.8;
 const HISTORY_DIST: f32 = 0.5;
 const HISTORY_DIST_PER_T: f32 = 0.03;
 
-// The visibility pair's functions and the history's agreement tests are pair.wgsl's.
-
-// Whether hit `rec` passes around the a-trous filter (the moments' w plus KIND_PASSES): no ray
-// was cast at it this frame, as the light pass casts them (shade.wgsl, light.wgsl). A ray is
-// the key light's shadow ray (the visibility sample `vis`'s b at 1), the sky rays (its a) at a
-// hit inside level 1's start, a list light's shadow ray (on, with shadows, its term over 0:
-// `light_lit`) or a near hit's own emissive sample (one that reads no store, `stored` false).
-// A far record's sky rays feed the pair's long mean, which the composite reads as it reads the
-// store's light.
-fn passes_filter(rec: HitRecord, vis: vec4<f32>, stored: bool) -> bool {
-    if (!rec.found) {
-        return false;
-    }
-    let far_rec = rec.level > 0u && !reads_store(rec);
-    if (vis.z > 2.0 * KEY_FROM_STORE || (!far_rec && (vis.a > 0.5 || !stored))) {
-        return false;
-    }
-    for (var i = 0u; i < lights.count; i++) {
-        let li = lights.l[i];
-        if ((li.flags & LIGHT_SHADOWS) != 0u && light_term(li, rec.p, rec.n) > 0.0) {
-            return false;
-        }
-    }
-    return true;
-}
+// The visibility pair's functions, the history's agreement tests and `passes_filter` are pair.wgsl's.
 
 @compute @workgroup_size(8, 8, 1)
 fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
