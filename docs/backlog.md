@@ -544,21 +544,6 @@ hits. The rigs' floor sits near the line (Phase 1's plane and box with no level 
 smaller scene per claim (one level, a narrower window, a lower resolution) under 10 s. **When:** the next plan
 that touches `gpu_far_field`, or a chore if a soak run fails on one of them.
 
-### The far quad pool is too small for the ruins at High (fix-far-settle's diagnosis, 2026-12-12)
-
-`--source ruins --seed 1 --shot lake` at High with the far field on fills the pool and never
-finishes: at sync 5200 onward 5406 clip chunks (levels 2 and 3) stay pending, deferred on every
-sync, with the pool's ranges at 25 199 968 of 25 200 000 quads (23 008 444 live) against
-`CLIP_QUADS` 8 400 000 a level. The `Cells` clip chunks' meshes alone take 9 972 020 quads at level
-1, 7 492 324 at level 2 and 5 527 171 at level 3: level 1 needs about 9.5 to 10 million against
-8.4 (RTX 3080 Laptop, `SVET_FAR_DIAG` rig in the chore's `live/fardiag.diff`). The settle now
-stops waiting for it: `settled far: unsettled, 5816 deferred (pool full)` with 9 922 572, 7 809 698
-and 5 274 992 quads drawn per level, the pool's ranges at 25 199 774 of 25 200 000 (the chore's
-`--settle-far` run, 2026-12-12, load 42 to 52). **What it
-takes:** the owner's VRAM call (`docs/nfr.md` section 3): a larger pool at 8 bytes a quad (about
-+40 MB for 10 million a level), a pool sized per profile or scene, or fewer quads past level 1
-(the hit pass entry's lever). **Pick up:** with the next far-field plan or the ruins' next.
-
 ### A LOD chunk is a full generation, mipped: the LOD shell from the coarse path (2026-12-02)
 
 From [the loading review](reviews/2026-12-02-loading-and-black-trunks.md), Finding 3. Each LOD
