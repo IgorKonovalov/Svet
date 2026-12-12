@@ -118,6 +118,11 @@ entities, a 64-voxel part edge; the parent index is a byte. Two pieces: cull a p
 box inside a leaf (then raise the cap), and a socket (an entity posed from another's part).
 Replied that lighting, the far field and long-distance stability come first; waiting on their
 numbers (parts a rig, depth, rigs on screen).
+Their numbers (2026-12-11): about 24 parts a rig now, 32 later (vehicles), shallow hierarchies,
+sockets for reusable clothing, equipment and vehicle components; rigs on screen unknown. Replied
+with the leaning, not a decision: a socketed model is its own entity (one of the 64 slots, its
+parts in the 512 instances, not in the parent's 16) whose root is posed from the parent's part
+each tick; the cap of 32 needs per-part culling first, sockets do not.
 
 ### The far field's end fades into the haze (owner, window 0033k, 2026-12-09)
 
@@ -686,7 +691,10 @@ queue waiting on `poll` (Plan 0135's workers read CPU-bound, so its arm W was ne
 `--headless --settled-start --source ruins --shot lake` (seed 1, 1920x1080, release, RTX 3080
 Laptop) exits without drawing: `not settled after 50000 steps (50000 to residency, 0 of the
 queue)`, about 65 s, 17 077 full chunks and the LOD count still growing between two runs
-(27 638, then 36 942). The light queue was empty; residency is what never ends. Found by the
+(27 638, then 36 942). **2026-12-12:** the settle's cap now counts progress, not steps; at High
+with `--settle-far` it reached 17 077 full and 40 700 LOD chunks after 59 673 residency steps
+(172 s at load 42 to 52, RTX) and settled, so the step cap was the wall here; the stills' run
+to run variance is not read again. The light queue was empty; residency is what never ends. Found by the
 README's ruins stills, which use `--pre-roll-stepped` and fixed frames instead. Their renders
 vary run to run at a fixed frame count (largest pairs 0.04 to 0.11 against 0.001 to 0.005 for
 the hills' stills), so `ruins-canyon` is `unjudged` in `docs/images/shots.json`. **Pick up:**
