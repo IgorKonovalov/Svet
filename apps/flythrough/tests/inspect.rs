@@ -732,3 +732,59 @@ fn open_hands_the_host_the_kind() {
     assert!(out[0].starts_with("err\t2\t"), "{out:?}");
     assert_eq!(host.opens, [("scene", vox), ("path", path.to_owned())]);
 }
+
+/// Plan 0138 Phase 4: every move the wheel makes in a window (the key table's wheel rows) has
+/// an action a button takes, and each such entry answers `act`; every number entry answers
+/// `step` (or what the run needs for it), so a field or a button reaches it. The toolbar's and the menus' labels are the
+/// tree's.
+#[test]
+fn no_entry_needs_a_wheel() {
+    use flythrough::hud::menu::FIXED_ROWS;
+    use flythrough::inspect::roles::{MENUS, TOOLBAR, WHEEL};
+    let wheel_rows = FIXED_ROWS
+        .iter()
+        .filter(|(k, _)| k.contains("wheel"))
+        .count();
+    assert!(wheel_rows > 0 && !WHEEL.is_empty());
+    let (mut s, mut host) = (Session::default(), sink());
+    for label in WHEEL {
+        let e = entries()
+            .find(|e| e.label == *label)
+            .expect("a wheel entry");
+        assert!(matches!(e.kind, EntryKind::Action(_)), "{label}");
+        let out = ask(&mut s, &mut host, &format!("act\t{label}"));
+        assert!(out[0].starts_with(&format!("ok\t{label}")), "{out:?}");
+    }
+    for e in entries().filter(|e| e.is_number()) {
+        // A number this run lacks answers what it needs, as the menu greys it.
+        let out = ask(&mut s, &mut host, &format!("step\t{}\t+1", e.label));
+        let needs = out[0].starts_with("err\t2\t") && out[0].contains("needs");
+        assert!(
+            out[0].starts_with(&format!("ok\t{}", e.label)) || needs,
+            "{out:?}"
+        );
+    }
+    for label in TOOLBAR {
+        assert!(entries().any(|e| e.label == *label), "{label}");
+    }
+    for (_, groups) in MENUS {
+        for g in *groups {
+            assert!(
+                entries().any(|e| e.group == *g && matches!(e.kind, EntryKind::Action(_))),
+                "{g:?} has an action"
+            );
+        }
+    }
+}
+
+/// Plan 0138 Phase 4: `pause`, a bare `step` and `play` answer the hold and the tick; `step`
+/// with a label stays the number's step.
+#[test]
+fn pause_and_step_answer_the_hold() {
+    let (mut s, mut host) = (Session::default(), sink());
+    assert_eq!(ask(&mut s, &mut host, "pause"), ["ok\tpaused\t0"]);
+    assert_eq!(ask(&mut s, &mut host, "step"), ["ok\tpaused\t1"]);
+    assert_eq!(ask(&mut s, &mut host, "play"), ["ok\tplaying\t1"]);
+    let out = ask(&mut s, &mut host, "step\tdig radius\t+1");
+    assert!(out[0].starts_with("ok\tdig radius\t"), "{out:?}");
+}

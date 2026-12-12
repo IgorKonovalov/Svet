@@ -120,6 +120,15 @@ pub fn click(item: &Item<'_>) -> String {
     }
 }
 
+/// The line a one-click button on `e` sends, by its kind: `flip`, `act`, or `step +1`.
+pub fn press(e: &EntryRow) -> String {
+    match e.kind {
+        crate::line::Kind::Flip => line("flip", e, &[]),
+        crate::line::Kind::Action => line("act", e, &[]),
+        crate::line::Kind::Number => line("step", e, &["+1"]),
+    }
+}
+
 /// The line a number field typed to `text` sends: `set LABEL TEXT`.
 pub fn typed(e: &EntryRow, text: &str) -> String {
     line("set", e, &[text.trim()])

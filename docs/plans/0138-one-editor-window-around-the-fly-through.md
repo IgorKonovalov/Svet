@@ -338,8 +338,8 @@ none; its View-menu arms are not flags and leave in Phase 6.
 |---|---|---|---|
 | 1: the walking skeleton | dev | done but `the_scene_rect_is_the_runs_target` (soak, not run in the lane); readings in [logs/0138.md](logs/0138.md) | a94e6391 |
 | 2: the scene and the selection | dev | done (exploration: arms in the View menu) | 4dd30be0 |
-| 3: the bottom and the status bar | dev | done (exploration: the glance arm in the View menu); `files_lists_by_kind` on the recommended reading of "one path", owner question in Notes | committed with this row |
-| 4: the top, the input, no wheel | dev | not started | |
+| 3: the bottom and the status bar | dev | done (exploration: the glance arm in the View menu); `files_lists_by_kind` on the recommended reading of "one path", owner question in Notes | 49c1425f |
+| 4: the top, the input, no wheel | dev | done (exploration: the view-input arm in the View menu); the frame reading logged, inside the noise at the lanes' load | committed with this row |
 | 5: the owner's window | human | not started | |
 | 6: picks, removals, notes, readings | dev | not started | |
 
@@ -377,6 +377,21 @@ none; its View-menu arms are not flags and leave in Phase 6.
   (`live/p3_replay.py`, one line and its reply at a time) for `nc`, which this box lacks.
 - Phase 3: the console's single-line field gives `Tab` to egui's focus; the console takes it
   (a field break after the verb, a label completed or narrowed to the labels' shared start).
+- Phase 4: the hold is one point, `run/hold.rs`: held, the server's tick takes only the steps
+  asked (the accumulator untouched) and the clock moves by those ticks' periods; the frame
+  still draws, flies and bakes. Verbs `pause`, `play` and a bare `step` (`step LABEL` stays a
+  number's), answering `ok paused|playing TICK`.
+- Phase 4: what the toolbar and the main menu hold is `flythrough::inspect::roles` (the
+  toolbar's labels, the wheel's actions, the menus' groups), so the editor's source still names
+  no entry; a test checks each label against the tree. The panels moved from `app.rs` to
+  `chrome.rs` (no GPU state) so the `F11` test lays them out without a device.
+- Phase 4: the wheel's one move in a window is the belt's slot (`FIXED_ROWS`); `belt next` and
+  `belt before` are its buttons. The `F11` test reads the scene's rect,
+  which `fit_scene` sizes the run's target to; the target itself is in the soak `gpu_editor`.
+  The test is `the_maximized_view_is_the_window`: `check-spelling.mjs` holds identifiers to
+  American spelling.
+- Phase 4: `Tab` enters the view only while no egui field wants the keys (the console's
+  completion keeps it).
 
 ### Close triggers
 

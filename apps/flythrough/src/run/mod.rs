@@ -59,6 +59,7 @@ pub(crate) mod far_seam;
 pub(crate) mod far_shadow;
 pub(crate) mod flight_trace;
 pub(crate) mod frame;
+pub(crate) mod hold;
 pub(crate) mod hud_feed;
 pub(crate) mod hud_lines;
 pub(crate) mod hud_notes;
@@ -116,6 +117,8 @@ pub(crate) struct Run {
     /// The server's tick at `TICK_HZ`, fed each frame's time (a headless frame feeds one
     /// period, so a headless run ticks once a frame).
     pub(crate) tick_step: svet_runtime::tick::FixedStep,
+    /// `pause`, `play` and `step` (the inspect protocol) on the tick and the clock.
+    pub(crate) held: hold::Held,
     pub(crate) frame: u32,
     pub(crate) gfx: Option<Gfx>,
     pub(crate) samples: Option<Samples>,

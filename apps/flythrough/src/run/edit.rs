@@ -155,7 +155,7 @@ impl Run {
         } else {
             (f64::from(dt.max(0.0)) * 1e6) as u64
         };
-        for _ in 0..self.tick_step.advance(frame_us) {
+        for _ in 0..self.held.ticks(&mut self.tick_step, frame_us) {
             let (benches, refused, ms) = self.tick_server();
             if benches > 0 {
                 self.bench_sync(gpu, benches * BENCH_CARVES, refused, ms);

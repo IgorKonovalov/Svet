@@ -10,6 +10,7 @@
 //! over `hud::menu::entries`.
 
 pub mod files;
+pub mod roles;
 pub mod scene;
 pub mod server;
 pub mod session;
@@ -182,6 +183,14 @@ impl Host for Run {
         self.opened = Some(args);
         self.switch = true;
         Ok(())
+    }
+
+    /// The hold on the server's tick and the clock (`run::hold`); the tick a held run stops
+    /// at counts the steps still to come.
+    fn hold(&mut self, hold: session::Hold) -> (bool, u64) {
+        let (paused, steps) = self.held.take(hold);
+        let tick = self.net.as_ref().map_or(0, |n| n.server.current_tick());
+        (paused, tick + u64::from(steps))
     }
 }
 

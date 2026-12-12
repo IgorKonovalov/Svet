@@ -971,8 +971,9 @@ impl Run {
         gfx.apply(|s| s.lighting = self.modes.lighting);
         gfx.frame.light_mut().set_light_hooks(self.modes.diag.hooks);
         gfx.frame.set_dt(step);
-        // The testbed's clock moves by the loop's step; the engine holds none.
-        self.modes.clock.advance(step);
+        // The testbed's clock moves by the loop's step (none while held); the engine holds none.
+        let period = self.tick_step.period_us();
+        self.modes.clock.advance(self.held.clock_s(step, period));
         super::tables::set_sky_and_styles(
             &self.modes,
             self.args.mode.is_outdoor(),

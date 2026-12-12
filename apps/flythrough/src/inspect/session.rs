@@ -15,7 +15,7 @@ pub const VERSION: u32 = 1;
 /// The verbs a session answers, in the order an unknown verb's error names them.
 pub const VERBS: &[&str] = &[
     "hello", "tree", "scene", "get", "flip", "step", "set", "act", "watch", "unwatch", "rows",
-    "files", "open",
+    "files", "open", "pause", "play",
 ];
 
 /// The first words of the lines a session sends: the protocol's own vocabulary, which a
@@ -48,6 +48,25 @@ pub trait Host {
     /// Restarts the run with `kind`'s flag set to `value` (`open`): `Err` with the reason when
     /// the run's flags refuse it.
     fn open(&mut self, kind: super::files::Kind, value: &str) -> Result<(), String>;
+    /// Holds the run's tick and time of day, lets them go, or lets one tick through (and
+    /// holds); gives whether the run is held and the tick it is at or will stop at.
+    fn hold(&mut self, hold: Hold) -> (bool, u64);
+}
+
+/// What `pause`, `play` and a bare `step` ask of the run's tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    Pause,
+    Play,
+    /// One tick, then held.
+    Step,
+}
+
+/// `ok paused TICK` or `ok playing TICK`: the run's hold and its tick.
+fn held(host: &mut dyn Host, hold: Hold) -> String {
+    let (paused, tick) = host.hold(hold);
+    let state = if paused { "paused" } else { "playing" };
+    format!("ok\t{state}\t{tick}")
 }
 
 /// The frame's figures a `glance` line carries, in ms: the frame's wall time, the render
@@ -127,7 +146,10 @@ impl Session {
                 Err(e) => out.push(e),
             },
             "flip" => out.push(flip(arg(1), host)),
+            "step" if fields.len() == 1 => out.push(held(host, Hold::Step)),
             "step" => out.push(step(arg(1), arg(2), host)),
+            "pause" => out.push(held(host, Hold::Pause)),
+            "play" => out.push(held(host, Hold::Play)),
             "set" => out.push(set(arg(1), arg(2), host)),
             "act" => out.push(act(arg(1), host)),
             "watch" | "unwatch" => out.push(self.watch(fields[0] == "watch", arg(1))),
@@ -274,6 +296,9 @@ pub struct Sink {
     pub stats: HudStats,
     /// Each `open` taken, its kind's name and value, in place of the run's restart.
     pub opens: Vec<(&'static str, String)>,
+    /// `pause`'s hold and the tick a `step` moves, in place of the run's.
+    pub paused: bool,
+    pub tick: u64,
 }
 
 impl Sink {
@@ -286,6 +311,8 @@ impl Sink {
             now_ms: 0.0,
             stats: HudStats::fixed(),
             opens: Vec::new(),
+            paused: false,
+            tick: 0,
         }
     }
 }
@@ -329,5 +356,11 @@ impl Host for Sink {
     fn open(&mut self, kind: super::files::Kind, value: &str) -> Result<(), String> {
         self.opens.push((kind.name(), value.to_owned()));
         Ok(())
+    }
+
+    fn hold(&mut self, hold: Hold) -> (bool, u64) {
+        self.paused = hold != Hold::Play;
+        self.tick += u64::from(hold == Hold::Step);
+        (self.paused, self.tick)
     }
 }

@@ -135,6 +135,7 @@ pub(crate) fn bare_run(writer: WorldWriter) -> Run {
         triggers: [false; 2],
         bench_runs: 0,
         tick_step: crate::run::edit::tick_step(),
+        held: Default::default(),
         frame: 0,
         gfx: None,
         samples: None,

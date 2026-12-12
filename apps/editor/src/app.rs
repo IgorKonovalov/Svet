@@ -9,9 +9,10 @@
 //! scene panel gives the view the input (the cursor grabbed, the keys the run's); `Esc` or
 //! `Tab` gives it back.
 
+use crate::chrome::{Chrome, ViewInput, glance_words};
+pub use crate::chrome::{Layout, snap};
 use crate::link::Link;
-use crate::ui::bottom::GlanceAt;
-use crate::ui::{Arm, Model, TREE_EVERY_FRAMES};
+use crate::ui::{Model, TREE_EVERY_FRAMES};
 use flythrough::app::Flythrough;
 use flythrough::inspect::Session;
 use svet_app::winit::event::{ElementState, MouseButton, WindowEvent};
@@ -19,48 +20,6 @@ use svet_app::winit::keyboard::{KeyCode, PhysicalKey};
 use svet_app::winit::window::Window;
 use svet_app::{App, Cursor, Flow, Gpu, Input, ShellTimes};
 use svet_render::wgpu;
-
-/// The fixed panels' sizes in points, each with its margins; the scene panel takes the rest.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Layout {
-    /// The bar over everything.
-    pub top: f32,
-    /// The status bar under everything.
-    pub bottom: f32,
-    /// The dock (project, console, log, readings) under the scene, over the status bar: its
-    /// start height when `resizable`; 0 leaves it out.
-    pub dock: f32,
-    /// The hierarchy on the left, between the two bars: its start width when `resizable`; 0
-    /// leaves it out.
-    pub left: f32,
-    /// The inspector on the right, between the two bars: its start width when `resizable`.
-    pub right: f32,
-    /// Whether the inspector's edge drags.
-    pub resizable: bool,
-}
-
-impl Default for Layout {
-    fn default() -> Self {
-        Self {
-            top: 24.0,
-            bottom: 24.0,
-            dock: 200.0,
-            left: 220.0,
-            right: 360.0,
-            resizable: true,
-        }
-    }
-}
-
-impl Layout {
-    /// The scene panel's size in pixels in a window of `size` at one pixel per point, before
-    /// the first layout reads it.
-    fn scene_guess(&self, size: [u32; 2]) -> [u32; 2] {
-        let w = (size[0] as f32 - self.left - self.right).max(1.0);
-        let h = (size[1] as f32 - self.top - self.bottom - self.dock).max(1.0);
-        [w as u32, h as u32]
-    }
-}
 
 /// The run's offscreen target, at the scene panel's size, and its texture in egui.
 struct Scene {
@@ -79,7 +38,8 @@ const SCENE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
 pub struct Editor {
     fly: Flythrough,
     session: Session,
-    model: Model,
+    /// The panels' state: the model, the layout, the view's input, the maximised view.
+    chrome: Chrome,
     ctx: egui::Context,
     /// egui's window state, made at the first window event; `None` headless.
     winit: Option<egui_winit::State>,
@@ -93,34 +53,9 @@ pub struct Editor {
     run_size: [u32; 2],
     /// The scene panel's rect in pixels, `[x, y, w, h]`, from the last layout.
     scene_px: [u32; 4],
-    layout: Layout,
-    /// Whether the view has the input rather than the panels.
-    view: bool,
     /// Set when the view gave the input back: the next poll releases the keys the run holds.
     release: bool,
-    /// The last line a panel sent and its first reply, on the status bar.
-    status: String,
-    /// The run's last frame's glance row, as the status bar or the view shows it.
-    glance: Option<String>,
     frames: u64,
-}
-
-/// The glance row's words: the frame, the main thread, the bake thread and the GPU in
-/// milliseconds, and the frames per second.
-fn glance_words(g: &flythrough::inspect::Glance) -> String {
-    let opt = |v: Option<f32>| v.map_or_else(|| "-".to_owned(), |v| format!("{v:.1}"));
-    let fps = if g.frame_ms > 0.0 {
-        1000.0 / g.frame_ms
-    } else {
-        0.0
-    };
-    format!(
-        "{:.1} ms  main {:.1}  bake {}  gpu {}  {fps:.0} fps",
-        g.frame_ms,
-        g.main_ms,
-        opt(g.bake_ms),
-        opt(g.gpu_ms)
-    )
 }
 
 /// The panels' link to the run: a line answered over it between frames.
@@ -147,17 +82,6 @@ fn scene_gpu(gpu: &Gpu, size: [u32; 2]) -> Gpu {
         surface_color_space: gpu.surface_color_space,
         size,
     }
-}
-
-/// `rect` (points) in whole pixels at `ppp` pixels per point, inside `screen`: `[x, y, w, h]`,
-/// at least 1 x 1.
-pub fn snap(rect: egui::Rect, ppp: f32, screen: [u32; 2]) -> [u32; 4] {
-    let px = |v: f32, max: u32| ((v * ppp).round().max(0.0) as u32).min(max);
-    let x0 = px(rect.min.x, screen[0].saturating_sub(1));
-    let y0 = px(rect.min.y, screen[1].saturating_sub(1));
-    let x1 = px(rect.max.x, screen[0]).max(x0 + 1);
-    let y1 = px(rect.max.y, screen[1]).max(y0 + 1);
-    [x0, y0, x1 - x0, y1 - y0]
 }
 
 /// Whether `event` feeds the run's input (a key, a button, the wheel).
@@ -194,7 +118,10 @@ impl Editor {
         Self {
             fly,
             session: Session::default(),
-            model: Model::default(),
+            chrome: Chrome {
+                layout,
+                ..Chrome::default()
+            },
             ctx: egui::Context::default(),
             winit: None,
             raw: None,
@@ -203,11 +130,7 @@ impl Editor {
             scene: None,
             run_size: [0, 0],
             scene_px: [0, 0, 0, 0],
-            layout,
-            view: false,
             release: false,
-            status: String::new(),
-            glance: None,
             frames: 0,
         }
     }
@@ -229,12 +152,12 @@ impl Editor {
 
     /// Whether the view has the input.
     pub fn view_has_input(&self) -> bool {
-        self.view
+        self.chrome.view
     }
 
     /// The panels' model.
     pub fn model(&self) -> &Model {
-        &self.model
+        &self.chrome.model
     }
 
     /// Makes the scene target `size` (the first, or a new size), registered with egui under
@@ -292,8 +215,8 @@ impl Editor {
             session: &mut self.session,
         };
         for line in lines {
-            let replies = self.model.send(line, &mut link);
-            self.status = format!(
+            let replies = self.chrome.model.send(line, &mut link);
+            self.chrome.status = format!(
                 "{}  ->  {}",
                 line.replace('\t', " "),
                 replies
@@ -302,103 +225,8 @@ impl Editor {
             );
         }
         if !lines.is_empty() || self.frames.is_multiple_of(TREE_EVERY_FRAMES) {
-            self.model.refresh(&mut link);
+            self.chrome.model.refresh(&mut link);
         }
-    }
-
-    /// The panels for one frame, into `ui`; the scene panel shows `scene` at the pixels it
-    /// snaps to (`screen` the surface's size). Gives the lines the clicks send.
-    fn panels(
-        &mut self,
-        ui: &mut egui::Ui,
-        scene: Option<egui::TextureId>,
-        screen: [u32; 2],
-    ) -> Vec<String> {
-        let l = self.layout;
-        let hint = if self.view {
-            "the view has the input: Esc or Tab gives it back"
-        } else {
-            "Tab or a click in the view gives it the input"
-        };
-        egui::Panel::top("bar")
-            .exact_size(l.top)
-            .resizable(false)
-            .show(ui, |ui| {
-                egui::MenuBar::new().ui(ui, |ui| {
-                    ui.strong("svet-editor");
-                    ui.menu_button("View", |ui| {
-                        for arm in Arm::ALL {
-                            ui.radio_value(&mut self.model.arm, arm, arm.words());
-                        }
-                        ui.separator();
-                        for at in GlanceAt::ALL {
-                            ui.radio_value(&mut self.model.bottom.glance_at, at, at.words());
-                        }
-                    });
-                    ui.separator();
-                    ui.weak(self.model.arm.words());
-                    ui.separator();
-                    ui.weak(self.model.bottom.glance_at.words());
-                    ui.separator();
-                    ui.label(hint);
-                });
-            });
-        egui::Panel::bottom("status")
-            .exact_size(l.bottom)
-            .resizable(false)
-            .show(ui, |ui| {
-                self.model
-                    .draw_status(ui, self.glance.as_deref(), &self.status)
-            });
-        let mut send = Vec::new();
-        if l.dock > 0.0 {
-            let dock = egui::Panel::bottom("dock");
-            let dock = if l.resizable {
-                dock.default_size(l.dock).resizable(true)
-            } else {
-                dock.exact_size(l.dock).resizable(false)
-            };
-            dock.show(ui, |ui| send = self.model.draw_dock(ui));
-        }
-        if l.left > 0.0 {
-            let left = egui::Panel::left("scene");
-            let left = if l.resizable {
-                left.default_size(l.left).resizable(true)
-            } else {
-                left.exact_size(l.left).resizable(false)
-            };
-            left.show(ui, |ui| self.model.draw_scene(ui));
-        }
-        let right = egui::Panel::right("inspector");
-        let right = if l.resizable {
-            right.default_size(l.right).resizable(true)
-        } else {
-            right.exact_size(l.right).resizable(false)
-        };
-        right.show(ui, |ui| send.extend(self.model.draw(ui)));
-        let mut px = [0; 4];
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show(ui, |ui| {
-                let ppp = ui.ctx().pixels_per_point();
-                px = snap(ui.max_rect(), ppp, screen);
-                if let Some(id) = scene {
-                    let r = egui::Rect::from_min_size(
-                        egui::pos2(px[0] as f32 / ppp, px[1] as f32 / ppp),
-                        egui::vec2(px[2] as f32 / ppp, px[3] as f32 / ppp),
-                    );
-                    let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-                    ui.painter().image(id, r, uv, egui::Color32::WHITE);
-                }
-                if let (Some(g), GlanceAt::View) = (&self.glance, self.model.bottom.glance_at) {
-                    let at = ui.max_rect().left_top() + egui::vec2(6.0, 4.0);
-                    let font = egui::FontId::monospace(13.0);
-                    ui.painter()
-                        .text(at, egui::Align2::LEFT_TOP, g, font, egui::Color32::WHITE);
-                }
-            });
-        self.scene_px = px;
-        send
     }
 
     /// Draws egui's output into `surface` and submits it.
@@ -466,7 +294,7 @@ impl App for Editor {
             gpu.surface_format,
             egui_wgpu::RendererOptions::PREDICTABLE,
         ));
-        let size = self.layout.scene_guess(gpu.size);
+        let size = self.chrome.layout.scene_guess(gpu.size);
         self.run_size = size;
         self.fly.init(&scene_gpu(gpu, size));
         self.fit_scene(gpu, size);
@@ -502,9 +330,13 @@ impl App for Editor {
             return false;
         }
         let key = pressed(event);
-        if self.view {
+        if key == Some(KeyCode::F11) {
+            self.chrome.toggle_full();
+            return true;
+        }
+        if self.chrome.view {
             if matches!(key, Some(KeyCode::Escape | KeyCode::Tab)) {
-                self.view = false;
+                self.chrome.view = false;
                 self.release = true;
                 return true;
             }
@@ -526,8 +358,11 @@ impl App for Editor {
         let in_scene = self.ctx.input(|i| i.pointer.latest_pos()).is_some_and(|p| {
             egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h)).contains(p)
         });
-        if key == Some(KeyCode::Tab) || (click && in_scene) {
-            self.view = true;
+        // A field being typed in (the console's) keeps its `Tab`.
+        let tab = key == Some(KeyCode::Tab) && !self.ctx.egui_wants_keyboard_input();
+        let click = click && in_scene && self.chrome.input == ViewInput::ClickOrTab;
+        if tab || click {
+            self.chrome.view = true;
             return true;
         }
         let _ = winit.on_window_event(window, event);
@@ -535,7 +370,7 @@ impl App for Editor {
     }
 
     fn cursor(&self) -> Cursor {
-        if self.view {
+        if self.chrome.view {
             Cursor::Grabbed
         } else {
             Cursor::Free
@@ -554,19 +389,19 @@ impl App for Editor {
         let ctx = self.ctx.clone();
         let scene = self.scene.as_ref().map(|s| s.id);
         let mut send = Vec::new();
-        self.glance = self.fly.glance(dt).as_ref().map(glance_words);
+        let c = &mut self.chrome;
+        c.glance = self.fly.glance(dt).as_ref().map(glance_words);
+        c.held = self.fly.held();
+        c.basis = self.fly.camera_basis();
         if let Some(n) = self.fly.notice()
-            && self
-                .model
-                .log
-                .lines
-                .last()
-                .is_none_or(|(_, last)| last != n)
+            && c.model.log.lines.last().is_none_or(|(_, last)| last != n)
         {
             let at = ctx.input(|i| i.time);
-            self.model.log.push(at, n);
+            c.model.log.push(at, n);
         }
-        let full = ctx.run_ui(raw, |ui| send = self.panels(ui, scene, gpu.size));
+        let full = ctx.run_ui(raw, |ui| {
+            (send, self.scene_px) = self.chrome.panels(ui, scene, gpu.size);
+        });
         self.send(&send);
         let [_, _, w, h] = self.scene_px;
         self.fit_scene(gpu, [w, h]);

@@ -208,6 +208,7 @@ impl Flythrough {
             triggers: [false; 2],
             bench_runs: 0,
             tick_step: crate::run::edit::tick_step(),
+            held: Default::default(),
             frame: 0,
             gfx: None,
             samples: None,
@@ -270,6 +271,19 @@ impl Flythrough {
     /// The notice row the run's window shows now, if any.
     pub fn notice(&self) -> Option<&str> {
         crate::inspect::Host::notice(self.run.as_ref()?)
+    }
+
+    /// Whether the run's tick is held (`pause`) and the server's tick; `None` before the run.
+    pub fn held(&self) -> Option<(bool, u64)> {
+        let run = self.run.as_ref()?;
+        let tick = run.net.as_ref().map_or(0, |n| n.server.current_tick());
+        Some((run.held.paused(), tick))
+    }
+
+    /// The camera's forward, right and up axes in the world; `None` before the run.
+    pub fn camera_basis(&self) -> Option<[[f32; 3]; 3]> {
+        let (f, r, u) = self.run.as_ref()?.fly.camera.basis();
+        Some([f.to_array(), r.to_array(), u.to_array()])
     }
 
     /// The run's last frame's figures, as a `glance` line carries them (`dt` that frame's wall

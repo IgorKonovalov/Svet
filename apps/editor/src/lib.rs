@@ -10,6 +10,7 @@
 )]
 
 pub mod app;
+pub mod chrome;
 pub mod line;
 pub mod link;
 pub mod tree;

@@ -127,7 +127,10 @@ selected one opens its groups in the inspector. Each click is a protocol line an
 the run in process. The dock under the view has the files the run takes (a double click opens
 one), the console (every line a panel sent and its reply; a typed line, `Tab` completing the
 label from the tree), the notices and the readings pages; the status bar has the glance row,
-the last notice, the `N off profile` badge and the last line sent. `Tab` or a click in the view gives the view
+the last notice, the `N off profile` badge and the last line sent. The main menu holds File
+(the files to open), the fly-through's actions by group, the View menu's choices and Help (the
+keys); the toolbar the source, the profile, the view mode, the run's hold (play, pause, one
+tick) and the wheel's moves as buttons. `F11` gives the view the whole window. `Tab` or a click in the view gives the view
 the input (mouse look, the run's keys); `Esc` or `Tab` gives it back to the panels.
 
 `--inspect [ADDR]` opens the same protocol on a loopback port, on `flythrough` and on
@@ -149,6 +152,7 @@ reply's first field is its verb, and an error names the 1-based field it is at
 | `scene` | `node\tID\tPARENT\tKIND\tLABEL\tGROUPS` per thing of the run (the groups of `tree` it opens, comma-separated; `-` for none), then `end` |
 | `files[\tDIR]` | `file\tKIND\tPATH` per file under `DIR` (the assets folder without one) the run takes, `KIND` `scene` (`--vox`), `model` (`--model`) or `materials` (`--materials`), then `file\tpath\tNAME` per camera path (`--path`), then `end` |
 | `open\tPATH` | the run restarted with the file or camera path under its kind's flag: `ok\topen\tKIND\tPATH`; `err\t2` for a file the run takes no flag for |
+| `pause` / `play` / `step` | the run's tick and time of day held, let go, or let through one tick and held: `ok\tpaused\tTICK` or `ok\tplaying\tTICK` (a bare `step`; `step\tLABEL` is a number's) |
 | `get\tLABEL` | `value\tLABEL\tWORDS` |
 | `flip\tLABEL` | the menu's `Enter` on a switch or a cycle: `ok\tLABEL\tWORDS` with the new words |
 | `step\tLABEL\t+1` / `-1` | an arrow on a number: `ok\tLABEL\tWORDS\tRANGE`, then `held` when the step met the range's end |

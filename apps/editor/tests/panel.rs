@@ -294,3 +294,33 @@ fn completion_is_the_trees_labels() {
         "flip\tlamp bounce"
     );
 }
+
+/// The scene's rect the panels leave in a `screen` window at one pixel per point.
+fn scene_rect(chrome: &mut svet_editor::chrome::Chrome, screen: [u32; 2]) -> [u32; 4] {
+    let ctx = egui::Context::default();
+    let raw = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(screen[0] as f32, screen[1] as f32),
+        )),
+        ..Default::default()
+    };
+    let mut px = [0; 4];
+    let mut full = ctx.run_ui(raw, |ui| px = chrome.panels(ui, None, screen).1);
+    full.textures_delta.clear();
+    px
+}
+
+/// Plan 0138 Phase 4: with `F11` the scene's rect, which the editor sizes the run's target to,
+/// is the whole window; `F11` again gives the panels their room back.
+#[test]
+fn the_maximized_view_is_the_window() {
+    let mut chrome = svet_editor::chrome::Chrome::default();
+    let screen = [1280, 720];
+    let framed = scene_rect(&mut chrome, screen);
+    assert!(framed[2] < 1280 && framed[3] < 720, "{framed:?}");
+    chrome.toggle_full();
+    assert_eq!(scene_rect(&mut chrome, screen), [0, 0, 1280, 720]);
+    chrome.toggle_full();
+    assert_eq!(scene_rect(&mut chrome, screen), framed);
+}
