@@ -1,6 +1,6 @@
 # 0118: The inspector app beside the fly-through over a loopback line protocol, and the window trimmed to a glance row
 
-> **Status:** abandoned 2026-12-11. Replaced by [Plan 0138](../0138-one-editor-window-around-the-fly-through.md)
+> **Status:** abandoned 2026-12-11. Replaced by [Plan 0138](0138-one-editor-window-around-the-fly-through.md)
 > after the owner's verdict at window 0118a (2026-12-09): one editor window, not a second app.
 > Built to Phase 5 on branch `plan-0118`, never merged; Plan 0138's lane starts from that tip.
 > Approved 2026-12-01.

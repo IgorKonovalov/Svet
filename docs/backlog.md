@@ -150,12 +150,6 @@ videos' first camera path, or when the owner asks for a trailer.
 
 ## Taken by open plans and ADRs
 
-- **Rework the fly-through's interface completely; one editor window** (owner, 2026-12-09, at
-  Plan 0084's window and window 0118a; the reference stills are in
-  `~/Work/svet-live-archive/owner-stills/plan-0118/`), **the in-window menu's future beside
-  the inspector** and **a typed command line in the window**:
-  [Plan 0138](plans/0138-one-editor-window-around-the-fly-through.md) with ADR-0115 (approved
-  2026-12-11; Plan 0118 abandoned, Plan 0073 cut to its settings file).
 - **Tall grass, wind and variety; Finer than 10 cm where it shows; Plan 0115's rich forms
   `Leaf` and `Hang`; the wind of "Methods worth copying"; grass per region**:
   [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
@@ -179,9 +173,7 @@ videos' first camera path, or when the owner asks for a trailer.
 - **The view's end: a haze fitted to the far limit**: Plan 0035's brief 5a in Phase 5 (amended 2026-12-02).
 - **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's Phases 3 and 4 (amended 2026-12-02).
 - **The view distance shown in metres**: Plan 0073's field table (its Phase 1; the menu of its
-  Phase 3 was withdrawn 2026-12-11), drawn by Plan 0138's inspector.
-- **The perf and memory pages as ranked top passes and pools used of capacity**: Plan 0118
-  Phase 4, built on branch `plan-0118` and carried by Plan 0138, judged in its Phase 5.
+  Phase 3 was withdrawn 2026-12-11), drawn by the editor's inspector.
 - **Chunk-scale world dynamics**:
   [ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)
   (proposed); its plan after M10, the owner's word.
@@ -952,6 +944,9 @@ black wall); `canopy` 0.022, `mist-forest` 0.013, `sunrise` 0.0043 and `hud` 0.0
 attributed (the canopy still's trees sit shifted, not a light change). **Pick up:** the rest
 with the next re-shoot, before a release tag. Long form in the archive.
 
+**Stale after Plan 0138** (close review, 2026-12-12; `--check` not run, the GPU lock held
+for the owner): `hud`, whose `--hud` run now draws Plan 0118's glance row and `F2` pages.
+
 **Re-shot after Plan 0033 merged** (orchestrator, 2026-12-11, main 2f3c9eec; the owner took all 16 moved
 stills): the far field ends the black band past the streamed extent, and `mist-forest`'s far slopes lose
 their stair steps. Seen in the side-by-side sheets: `sunrise` and `canopy` show a blocky patch pattern on
@@ -1178,7 +1173,7 @@ pointing and text events", above). **Owner-decided
 not dropped in favour of the inspector alone. **2026-12-11:** Plan 0138 Phase 3 builds the
 console in the editor; the bare fly-through's palette waits on the owner's answer at Plan
 0138's window (whether the `Tab` menu stays). **2026-12-12:** it stays, with the `F2` pages
-(window 0138a). **Pick up:** after Plan 0138 closes.
+(window 0138a). **Pick up:** now; Plan 0138 closed 2026-12-12.
 ### The editor: iterate after Plan 0138 (owner, 2026-12-12)
 
 At window 0138a: "Editor is great, this is the way to go. We will iterate on it, but overall
@@ -1186,14 +1181,29 @@ good." Every region was kept and the arms picked (every group with a search, the
 the view, a click or `Tab` into the view); the `F11` look, the trackpad and the console drew
 no comment of their own, so nothing names what the next round changes yet. **What it takes:**
 a short interview on what he reaches for first in the editor, then a plan per round, each
-ending in a window. **Pick up:** after
-[Plan 0138](plans/0138-one-editor-window-around-the-fly-through.md) closes.
+ending in a window. **Pick up:** now;
+[Plan 0138](plans/done/0138-one-editor-window-around-the-fly-through.md) closed 2026-12-12.
 
 ## Close-review leftovers, by plan
 
 Small items a close review found, none blocking, each a reading or a fix when its area is next
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
+
+### Plan 0138's leftovers (close review, 2026-12-12)
+
+- **The editor's frame against the bare fly-through's is not read at a usable load**
+  (`docs/nfr.md` section 2): two of three interleaved pairs, loaded, GPU 1.15 and 1.15. The
+  GPU p50 there sums the run's own pass timers, so egui's pass is in no reading, and ADR-0115's
+  guess of under 0.3 ms of GPU is unmeasured. **What it takes:** a GPU timer (or a profiler
+  scope and a Tracy capture) on the egui pass, then the third pair and a quiet re-read, the
+  view maximised, as Plan 0138's readings log (Phase 6) ran the first two. Pick up when the GPU lock is free, or at the editor's next round.
+- **`gpu_bloom_golden::bloom_floor_hall_golden` (soak) fails on main**: 1.0556 % of pixels past
+  2/255 on lavapipe (llvmpipe, Mesa 26.2.5) at main 16125cb8 and on the lane alike (Plan 0138's
+  readings log, Phase 6); Plan 0138's diff touches nothing it renders. Read it at the next soak
+  pass: a re-bless if the hall's light moved by a plan, a fix if not.
+- **Nit:** `apps/editor/tests/gpu_editor.rs`' doc comment still guesses about 40 s; it read
+  25.1 s on lavapipe under a shared hold.
 
 ### Plan 0120's leftovers (close review, 2026-12-09)
 
