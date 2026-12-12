@@ -1140,7 +1140,17 @@ pointing and text events", above). **Owner-decided
 2026-12-02 (a):** the palette accepts typed protocol lines with completion from the key table;
 not dropped in favour of the inspector alone. **2026-12-11:** Plan 0138 Phase 3 builds the
 console in the editor; the bare fly-through's palette waits on the owner's answer at Plan
-0138's window (whether the `Tab` menu stays). **Pick up:** after Plan 0138 closes.
+0138's window (whether the `Tab` menu stays). **2026-12-12:** it stays, with the `F2` pages
+(window 0138a). **Pick up:** after Plan 0138 closes.
+### The editor: iterate after Plan 0138 (owner, 2026-12-12)
+
+At window 0138a: "Editor is great, this is the way to go. We will iterate on it, but overall
+good." Every region was kept and the arms picked (every group with a search, the glance over
+the view, a click or `Tab` into the view); the `F11` look, the trackpad and the console drew
+no comment of their own, so nothing names what the next round changes yet. **What it takes:**
+a short interview on what he reaches for first in the editor, then a plan per round, each
+ending in a window. **Pick up:** after
+[Plan 0138](plans/0138-one-editor-window-around-the-fly-through.md) closes.
 
 ## Close-review leftovers, by plan
 
