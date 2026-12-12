@@ -1,7 +1,7 @@
 //! The line protocol (ADR-0093, kept by ADR-0115): `--inspect [ADDR]` opens a loopback port
-//! whose clients speak tab-separated lines whose words are the key table's (`tree`, `scene`,
-//! `get`, `flip`, `step`, `set`, `act`, `watch`, `rows`); the editor's panels speak the same lines in
-//! process ([`crate::app::Flythrough::inspect_line`]). A client line is the menu's own move on
+//! whose clients speak tab-separated lines whose words are the key table's (`hello`, `tree`,
+//! `scene`, `files`, `open`, `get`, `flip`, `step`, `set`, `act`, `pause`, `play`, `watch`,
+//! `rows`); the editor's panels speak the same lines in process ([`crate::app::Flythrough::inspect_line`]). A client line is the menu's own move on
 //! an entry, taken in the frame that drains it ([`Run::inspect_step`], at the frame's input
 //! step), so a `flip` is the menu's `Enter`.
 //!
@@ -70,9 +70,10 @@ pub(crate) fn sections() -> Vec<Section<Parsing>> {
         flags: vec![Flag::optional(
             &["--inspect"],
             "ADDR",
-            "open a loopback port for agents: tab-separated lines (tree, \
-                 get, flip, step, set, act, watch glance|notices, rows notice); port 0 takes a \
-                 free one and prints it [127.0.0.1:8586]",
+            "open a loopback port for agents: tab-separated lines (hello, \
+                 tree, scene, files, open, get, flip, step, set, act, pause, play, watch \
+                 glance|notices, rows PAGE); port 0 takes a free one and prints it \
+                 [127.0.0.1:8586]",
             |p: &mut Parsing, v| {
                 p.args.inspect.addr = Some(match v {
                     Some(v) => parse_addr(v.text).map_err(|e| format!("{}: {e}", v.flag))?,

@@ -121,15 +121,17 @@ panels drawn with `egui-wgpu` on the engine's device, the run rendered offscreen
 panel's size in the middle. It takes the fly-through's flags. It names no entry of its own:
 the inspector panel on the right draws what the run's `tree` gives it (a switch as a checkbox,
 a cycle as a button showing its words, a number as `-`, a slider within its range and `+`, an
-action as a button, an unavailable entry greyed with its reason on hover), with a search box
-on the menu palette's rule. The scene panel on the left lists the run's things (`scene`); a
-selected one opens its groups in the inspector. Each click is a protocol line answered over
+action as a button, an unavailable entry greyed with its reason on hover): every group, one
+open at a time, with a search box over all of them on the menu palette's rule. The scene panel
+on the left lists the run's things (`scene`); a selected one opens its first group in the
+inspector. Each click is a protocol line answered over
 the run in process. The dock under the view has the files the run takes (a double click opens
 one), the console (every line a panel sent and its reply; a typed line, `Tab` completing the
-label from the tree), the notices and the readings pages; the status bar has the glance row,
-the last notice, the `N off profile` badge and the last line sent. The main menu holds File
-(the files to open), the fly-through's actions by group, the View menu's choices and Help (the
-keys); the toolbar the source, the profile, the view mode, the run's hold (play, pause, one
+label from the tree), the notices and the readings pages; the glance row and an axis gizmo
+sit over the view; the status bar has the last notice, the `N off profile` badge and the last
+line sent. The main menu holds File
+(the files to open), the fly-through's actions by group, View (the maximised view) and Help
+(the keys); the toolbar the source, the profile, the view mode, the run's hold (play, pause, one
 tick) and the wheel's moves as buttons. `F11` gives the view the whole window. `Tab` or a click in the view gives the view
 the input (mouse look, the run's keys); `Esc` or `Tab` gives it back to the panels.
 

@@ -724,7 +724,7 @@ from the next frame, and the profile row names the fields that wait for a restar
 
 | Flag | Does |
 |------|------|
-| `--inspect [ADDR]` | Open a loopback port for agents (ADR-0093; the editor's panels speak the same lines in process, ADR-0115) and print `inspector: listening on ADDR` [`127.0.0.1:8586`; port `0` takes a free one]. The protocol is tab-separated lines whose words are the menu's (`tree`, `get`, `flip`, `step`, `set`, `act`, `watch glance`, `watch notices`, `rows notice`); a line is the menu's own move on an entry, taken in the frame that reads it. A non-loopback address is refused. [`docs/development.md`](development.md) has the verbs and `nc` lines |
+| `--inspect [ADDR]` | Open a loopback port for agents: tab-separated lines (hello, tree, scene, files, open, get, flip, step, set, act, pause, play, watch glance\|notices, rows PAGE); port `0` takes a free one and prints it [`127.0.0.1:8586`]. The run prints `inspector: listening on ADDR`; a non-loopback address is refused, and so is the flag with `--tester`. The verbs are under [The editor and its protocol](#the-editor-and-its-protocol) |
 
 ### Diagnostics
 
@@ -743,6 +743,56 @@ Flags from earlier plans (`--steady`, `--sampler`, `--emissive-history` and othe
 Plan 0102, which removed the engine's own upscaler) are refused with a message that names
 the plan. The lists are in `apps/flythrough/src/cli/flags.rs`; `--help` prints only the
 flags that are read.
+
+## The editor and its protocol
+
+`svet-editor` (`apps/editor`, ADR-0115) is one window around the fly-through's run: the menu
+and the toolbar on top, the scene's things on the left, the run's view in the middle with the
+glance row and an axis gizmo over it, the inspector on the right, the dock (Project, Console,
+Log, Readings) under the view and the status bar at the bottom (the last notice, the
+`N off profile` badge, the last line sent). It takes every flag of this page and adds none:
+
+```sh
+cargo run --release -p svet-editor -- --source ruins
+cargo run --release -p svet-editor -- --source ruins --inspect   # and an agent's port
+```
+
+- **The inspector** lists every group of the run's `tree`, one open at a time, with a search
+  box over all of them (the menu palette's rule: every word in the label, the words or the
+  group). Selecting a thing in the scene panel opens its first group. A switch is a checkbox,
+  a cycle a button showing its words, a number `-`, a field and `+`, an action a button; an
+  entry the run cannot take now is greyed, its reason on hover.
+- **The view's input.** A click in the view or `Tab` gives the view the mouse and the run's
+  keys; `Esc` or `Tab` gives them back to the panels. `F11` gives the view the whole window.
+- **The toolbar** holds the source, the profile and the view mode as buttons with their words,
+  the run's state (`playing, tick N` or `paused at tick N`), play or pause, one tick, and the
+  wheel's moves as buttons. The main menu holds File (the files to open), the fly-through's
+  actions by group, View and Help (the keys).
+- **Every panel click is a protocol line**, answered by the run in the same frame and shown
+  with its reply in the Console tab, where a typed line does the same (`Tab` completes a
+  label from the tree).
+
+The bare `flythrough` keeps its `Tab` menu, its palette and its `F2` pages. `--inspect` opens
+the same protocol on a loopback port on either binary, so an agent drives the run a person is
+looking at. One message a line, tab-separated fields (`\t`), UTF-8; a reply's first field is
+its verb, and an error names the 1-based field it is at. [development.md](development.md#editor)
+has each verb's answer and the `nc` lines.
+
+| Verb | Does |
+|------|------|
+| `hello\t1` | the protocol and run versions and the pages `rows` answers |
+| `tree` | every menu entry: group, label, kind (`flip`, `number`, `action`), words, keys, range, why unavailable |
+| `scene` | the run's things as a tree, each naming the groups of `tree` it opens |
+| `files[\tDIR]` | the files the run takes by kind (`scene`, `model`, `materials`), then each camera path by name |
+| `open\tPATH` | the run restarted with the file or camera path under its kind's flag |
+| `get\tLABEL` | an entry's words |
+| `flip\tLABEL` | the menu's `Enter` on a switch or a cycle |
+| `step\tLABEL\t+1` / `-1` | an arrow on a number |
+| `set\tLABEL\tWORDS` | the entry moved until it reads `WORDS`, else an error naming the states or the range |
+| `act\tLABEL` | the menu's `Enter` on an action |
+| `pause` / `play` / `step` | the run's tick and time of day held, let go, or let through one tick |
+| `watch\tglance` / `watch\tnotices` | a `glance` line each frame / a `notice` line per notice (`unwatch` stops) |
+| `rows\tPAGE` | a stats page's rows as the window draws them, and `notice` |
 
 ## Recording clips
 
