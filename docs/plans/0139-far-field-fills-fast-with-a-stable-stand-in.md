@@ -80,6 +80,9 @@ flowchart LR
 
 ## Implementation phases
 
+**Order of work:** 1, 2, 8, 3, 9, 4, 5, 10, 6, 7. Phases 8 to 10 answer Phase 1's run 1 and
+keep their numbers, so no reference moves.
+
 ### Phase 1: The fill timed and the columns counted
 - **Owner skill:** dev
 - **What:** A reading rig under the feature `far-read` (or `examples/settle.rs`): the fill's
@@ -139,7 +142,9 @@ flowchart LR
   re-keys only past a fixed angle step, and the scope `far upload: order` reads at most the
   control's p99 (noisy, interleaved). Timed at Phase 1's pose, interleaved with main, three
   pairs: seconds to the coarsest level in view mirrored, and to every level in view mirrored,
-  each at most 0.33 of the control's (noisy; proposals until Phase 1's readings).
+  each at most 0.33 of the control's (noisy; proposals until Phase 1's readings). Until owner
+  question 1 is answered the second ratio is logged, not a stop: under answer 3 the finer
+  levels start after the LOD-only ring, 60 s into run 1.
 
 ### Phase 4: The start holds for the coarsest level; free entries
 - **Owner skill:** dev
@@ -202,6 +207,74 @@ flowchart LR
   the jump reads as distance and gives way without a pop that bothers, and that the fill no
   longer reads as a wait.
 
+### Phase 8: The ruins' source answers by bound
+- **Owner skill:** dev
+- **What:** The ruins' streamed source answers `Uniform` for a clip chunk whose box, grown by
+  the decoration's read and the tallest plant, lies wholly over or under the canyon's band:
+  before its layers run, no column read, no plant listed. Today a chunk of sky pays for both
+  (`DecoratedSource::coarse_chunk` asks `coarse_halo`, which has no bound).
+- **Files touched:** `apps/ruins/src/vegetation.rs`, `apps/ruins/src/lib.rs`,
+  `apps/ruins/tests/far_field.rs`, `apps/flythrough/src/run/far_fill.rs`,
+  `docs/plans/logs/0139.md`.
+- **Done when:** CPU, in `apps/ruins` (`a_bounded_clip_chunk_is_the_stacks`, about 4 s, a
+  guess): for every clip chunk of two columns of each level's ball at Phase 1's pose, one
+  through the canyon's floor and one over a structure, the answer and the cells equal the
+  unbounded stack's, exact; a chunk the bound answers calls the inner source 0 times (a
+  counting inner, exact); each column's highest and lowest chunk are answered by the bound.
+  The rig's cost sample (`fill_cost`) counts "by bound" by the path that answered, not by a
+  time line, and the log holds each ball's share by bound. Timed, the sample's CPU seconds
+  for the three balls, interleaved with main, three pairs: at most 0.5 of the control's
+  (noisy; a proposal: run 1's uniform answers are 70 to 88 % of a level's cost). If the bound
+  answers under half of a ball's uniform chunks, the dev logs the share and stops: the cost
+  is inside the band, and the architect amends.
+
+### Phase 9: The quad pool merges its free ranges
+- **Owner skill:** dev
+- **What:** `QuadRanges` merges a released range with its free neighbours, and a request
+  with no free range of its bin takes the smallest free range that holds it, the rest staying
+  free. The pool's size, the bins' rounding and the bindings stay. No quad moves on the GPU.
+- **Files touched:** `crates/svet-render/src/gpu_world/far.rs`,
+  `apps/flythrough/src/run/far_fill.rs`, `docs/plans/logs/0139.md`.
+- **Done when:** first the reading, on main, `fill,0,jump` at Floor: at each episode's end
+  the refusals by cause (records, quads) and the free quads by bin. If the records refuse, or
+  the free quads are under what the pending chunks need, the dev stops and the architect
+  amends: the pool's size is the owner's. Then, in `svet-render`'s unit tests (under 1 s
+  each): `a_released_pool_is_one_free_range` (a seeded spread of meshes filled to the first
+  refusal, every range released in a seeded order: one free range of the pool's capacity,
+  exact); `a_released_pool_serves_another_size` (filled with ranges of the smallest bin,
+  all released, then meshes of 40 000 quads: exactly `capacity / range_quads(40 000)`
+  served, rounded down, where main serves 0); no range handed out overlaps a live one, at
+  every alloc of both runs (property); `the_quad_pool_fills_to_its_capacity_within_a_quarter`
+  holds as written. At Floor, `fill,0,jump`: both jumps fill (0 clip chunks pending a level)
+  and the jump back has 0 syncs stopped by the pool (a property; order-dependent, so noisy).
+
+### Phase 10: A far hit with no sun cell reads its horizon
+- **Owner skill:** dev
+- **What:** Where no layer holds a computed cell, `lit_read` and `store_own_visibility` take
+  the key's visibility from the horizon walk the cell's own pass would take, at the hit
+  (`key_levels_tan`; a near cell both parts), times the face's cosine for `lit_read`. Never 1
+  by default.
+- **Files touched:** `crates/svet-render/src/shaders/sun_term.wgsl`, `key_horizon.wgsl`,
+  `far_field.wgsl`, `crates/svet-render/src/gpu_world/readings.rs` (`debug::hold_sun_term`),
+  `apps/flythrough/tests/gpu_far_field/sun.rs`, `apps/flythrough/src/run/far_fill.rs`,
+  `docs/plans/logs/0139.md`.
+- **Done when:** first the reading, on main at Phase 1's pose, a cold start and a jump: the
+  far hit pixels with no computed cell at each line of the fill's timeline. If the count is
+  over 0 once the fill and the sun term's queue are done, the dev stops: those cells are
+  never computed, not late, and the architect amends. Then, in `gpu_far_field`,
+  `a_far_hit_with_no_sun_cell_reads_its_horizon` (the wall rig of
+  `a_far_wall_shadows_the_ground_at_the_camera`, the sun term's pass held by
+  `debug::hold_sun_term` so no tile is computed; about 6 s on lavapipe, a guess): every far
+  ground pixel the test's own horizon (the wall's top over the pixel's distance against the
+  sun's elevation) puts under the wall by more than the disc's ramp has the record's lit
+  field 0, exact (main reads the cosine there, so the test fails on main); every one in the
+  open by more than the ramp has the field's value for the face's cosine, exact, the rig's
+  elevation chosen off a rounding edge; with the pass released and settled the image is
+  byte-equal to the one before this phase, exact. Timed, interleaved with the tip before it,
+  settled at Phase 1's pose: the scope `hit` at most the control's plus its spread (noisy);
+  while filling, the pixels that take the walk and `hit`'s milliseconds are logged, no bar.
+  If the hit pass cannot bind what the walk reads, the dev stops and the architect amends.
+
 ## Data shapes
 
 ```rust
@@ -234,6 +307,9 @@ RENOIR at Portable, both on the Ryzen 9 5900HS; `--profiler-dump`, the far row's
 | Every level's ball mirrored (today 46 s and 95 s on the forest, over 60 s in the ruins) | 30 s | 60 s |
 | A face beside an absent clip chunk, pixels at any frame of the fill | 0, exact | 0, exact |
 | A dark under-sky pixel where a ray crosses an unmirrored coarsest chunk | 0, exact | 0, exact |
+| A far hit with no computed sun cell that reads fully lit under a caster (Phase 10's rig) | 0, exact | 0, exact |
+| Clip chunks pending after two jumps of 2 km at Floor, the quad pool at its size | 0 | 0 |
+| The coarse path's CPU seconds for the three balls against main (Phase 8) | 0.5, noisy | 0.5, noisy |
 | The first world frame against the far field off (today at most 1.25) | 1.5, noisy | 1.5, noisy |
 
 Held, each read as a ratio to main in the same batch: `docs/nfr.md` section 2's streaming line
@@ -242,6 +318,12 @@ beside` gone), the primary rays' line (the far raster's vertex work, not to rise
 control's spread; Phase 5's walk runs only on misses under the horizon and is read in the scope
 `hit`), the frame's wall p50 while filling. Memory: no new store; the quad pool and
 the records keep their reservations (`docs/nfr.md` section 3 unmoved, read once).
+
+Run 1 (RTX at Floor, the machine loaded and its CPU capped, so indicative) puts two lines out
+of reach as written, and both wait for the owner (questions 1 and 2): "every level in view"
+after a cold start, because the finer levels start after 56 707 near jobs, 60 s; and "every
+level's ball" in the ruins, because those near jobs alone pass 30 s. The 10 s and 20 s
+figures also need the near jobs split by tier (full, LOD-only), which run 1 did not print.
 
 ## Risks & open questions
 
@@ -256,6 +338,16 @@ the records keep their reservations (`docs/nfr.md` section 3 unmoved, read once)
   mark, the dev stops and the architect amends.
 - **The LOD-only tier waits longer** behind the coarsest level's jobs: `docs/nfr.md`'s "in view
   landed" line is read in Phase 6's batch against main.
+- **The coarse path's cost is the source's, not the order's.** Run 1: about 545 CPU seconds
+  for the three balls, no chunk answered by bound. Phase 8 removes the sky's and the deep
+  rock's share; the chunks inside the band keep their 2 to 10 ms. If that share still holds
+  the bars, the next step is one column read shared down a clip column, by amendment. More
+  worker threads are not taken: the eight share the machine with the render and bake threads.
+- **The pool after jumps.** Read as free ranges stranded in bins the new pose does not ask
+  for (15.2 M live of 28.5 M taken, 6 011 chunks pending); a reading of the code, which
+  Phase 9's first step confirms or refutes before anything is built.
+- **The walk in the hit pass** costs a march a pixel while cells are missing. Phase 10 logs
+  how many pixels and for how long; Phase 3's order shortens it.
 - **Threading.** No new thread or lock; the view is copied under the queue's lock at `update`.
 - **GPU.** The vertex stage reads a storage buffer the pass already binds; no new feature.
 
@@ -269,11 +361,34 @@ the records keep their reservations (`docs/nfr.md` section 3 unmoved, read once)
 4. **The bars' figures: (a), not asked, taken on the recommendation.** They are proposals;
    Phase 1's readings replace any out of reach, by an amendment on the recommendation.
 
+### Owner questions (2026-12-12, from Phase 1's run 1)
+
+1. **The workers' order, again.** Run 1: no clip job starts until 56 707 near jobs are done,
+   60 s. Under answer 3 the finer levels still wait that long, so "every level in view in
+   10 s" cannot hold after a cold start or a jump.
+   - **(a) recommended:** the clip chunks in view of every level, coarsest first, go ahead of
+     the LOD-only ring; the clip chunks out of view stay after it. The bar stands. The LOD-only
+     ring starts later by the in-view clip work (a guess: 5 to 10 s on the RTX's CPU before
+     Phase 8, less after).
+   - (b) answer 3 stands. The line becomes "every level in view at most 10 s (RTX) and 20 s
+     (RENOIR) after the last near job", about 70 s after a cold start in the ruins today.
+   - (c) a fixed share of the workers (one in four) takes clip jobs first while both queues
+     hold work. Both fills slow a little; no line is certain.
+2. **The whole ball's line in the ruins.** The near jobs alone take 60 s there (indicative),
+   so 30 s and 60 s from a start are out of reach whatever this plan does to the far field.
+   - **(a) recommended:** in the ruins the line is a ratio: from the first clip job to every
+     level's ball mirrored, at most 0.33 of main's in the same batch (main: about 100 s). The
+     30 s and 60 s stay for the forest, where today's 46 s and 95 s were read.
+   - (b) keep 30 s and 60 s in the ruins and add the near tier's fill to this plan (a view
+     order and a bound for the near queue): a larger plan, and the NOT-do list changes.
+   - (c) drop the whole ball's line; only what is in view is a bar.
+
 ## What this plan does NOT do
 
 - No fourth level and no haze over the settled far limit (the backlog's "The far field's end
   fades into the haze"; Plan 0035): Phase 5's term shows only where a chunk is not mirrored.
-- No change to what a clip chunk holds, the ring rule, the levels' radii or the pool's size.
+- No change to what a clip chunk holds, the ring rule, the levels' radii or the pool's size;
+  no compaction of the pool, no more worker threads.
 - No view order for the near tier's queue or the bake queue.
 - No vegetation in the far field (Plan 0116 Phase 6, Plan 0137).
 
@@ -284,6 +399,9 @@ the records keep their reservations (`docs/nfr.md` section 3 unmoved, read once)
 `far remesh`; the per-crossing re-key of the whole upload queue; the test
 `no_stage_waits_for_the_far_field` as written; `docs/nfr.md`'s "holds no stage" line; the two
 backlog entries named in the Context. Phase 1's rig stays only behind the feature `far-read`.
+Phase 9: `QuadRanges`' free list a bin. Phase 10: the fully lit answer of `lit_read` and
+`store_own_visibility` where no cell is computed. Phase 8 removes nothing: the stack's
+unbounded path stays as what the bound is tested against.
 
 **Knob growth:** none. No flag, no settings row, no `Lighting` or `AutoExposure` field; no cap in
 `scripts/budgets.json` moves. Phase 5's haze has no switch. One public call
@@ -294,6 +412,10 @@ backlog entries named in the Context. Phase 1's rig stays only behind the featur
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-12 | architect, the owner's answers | 5 to 7 | Answer 2 (b): Phase 5, the haze where no level is mirrored, added; the readings and the window move to 6 and 7. |
+| 2026-12-12 | architect, taken on the recommendation, orchestrator | 8 | Run 1: no clip chunk is answered by bound; the ruins' source answers sky and deep rock before its layers run. |
+| 2026-12-12 | architect, taken on the recommendation, orchestrator | 9 | Run 1: after two jumps the pool's ranges sit at capacity with a fifth of them not live; freed ranges merge, the size stays. |
+| 2026-12-12 | architect, taken on the recommendation, orchestrator | 10 | A far hit with no computed sun cell read fully lit; it reads its own horizon walk. |
+| 2026-12-12 | architect, taken on the recommendation, orchestrator | 3, Budgets | The second ratio is logged until owner question 1; two lines wait for questions 1 and 2. |
 
 ## Implementation log
 
@@ -309,6 +431,9 @@ backlog entries named in the Context. Phase 1's rig stays only behind the featur
 | 5: The haze where no level is mirrored | dev | not started | |
 | 6: The tip's readings, the lines and the docs | dev | not started | |
 | 7: The owner's window | human | not started | |
+| 8: The ruins' source answers by bound | dev | not started | |
+| 9: The quad pool merges its free ranges | dev | not started | |
+| 10: A far hit with no sun cell reads its horizon | dev | not started | |
 
 ### Notes
 
