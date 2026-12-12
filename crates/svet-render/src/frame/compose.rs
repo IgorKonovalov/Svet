@@ -461,21 +461,22 @@ pub(crate) fn locate_message(composed: &Composed, label: &str, message: &str) ->
 const ARMS_BEGIN: &str = "// arms:begin";
 const ARMS_END: &str = "// arms:end";
 
-/// One compute pipeline's source as the renderer composes it.
+/// One pipeline's source as the renderer composes it.
 pub struct ShaderSource {
     /// The pipeline's label.
     pub label: &'static str,
     /// The composed WGSL.
     pub source: String,
-    /// The entry point.
+    /// The entry point: the compute entry, or the fragment entry of the far raster pass.
     pub entry: &'static str,
 }
 
 /// Every compute source the renderer compiles: the hit pass's two entry points, each of
 /// `PASSES`, the composite's FSR 2 variant, FSR 2's passes (the accumulate pass in both its
 /// variants), the bloom's four entry points, the bake, the field pass and the exposure pass,
-/// each composed as its pipeline composes it. The HUD's and the present pass's render sources
-/// join no module and are not listed.
+/// each composed as its pipeline composes it; last, the far raster pass's render source
+/// (`far_raster_pipeline` builds it). The HUD's and the present pass's render sources join no
+/// module and are not listed.
 pub fn shader_sources() -> Vec<ShaderSource> {
     let s = |label, source, entry| ShaderSource {
         label,
