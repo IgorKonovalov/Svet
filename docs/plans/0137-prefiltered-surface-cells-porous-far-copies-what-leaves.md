@@ -201,8 +201,7 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
   pool changes in this plan.
 - **The shipped pool** is 9.5 M quads a level on main (merge `16f3da76`); `dev` merges main before any GPU
   reading. There the ruins at High settle on the envelope with 94 k quads to spare (the pool's ranges at
-  28.41 M of 28.5 M), so the ruins under `porous-far` likely do not fit. That is item 5's reading to take
-  (quads in the bins, the pool's top, far pending at rest), not a new question.
+  28.41 M of 28.5 M). The ruins take no arm (item 5), so that headroom is not at stake in this phase.
 - **Files touched:** `crates/svet-world/src/mips.rs`, `prefab/levels.rs`, `tests/clip.rs`,
   `tests/mip_vectors.rs` (new); `apps/flythrough/src/trees.rs`, `trees/grown.rs`, `run/far.rs` (the arm's
   pool, `far-read`), `cli/` and `hud/modes.rs` (`far-read`), `examples/world_budget/far.rs`.
@@ -224,8 +223,10 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
      at the vista, the three arms in one batch on one binary after main's merge (the envelope's and
      `porous-far`'s tables in the log are an earlier binary's on the 8.4 M pool: both are retaken);
      stills of one tree at each level; a trunk's colour at level 1 in the albedo
-     view (Phase 1 found `BARK` in the far copy and no pink in the code). Then the ruins under both
-     porous arms: quads in the bins and whether each pool holds them.
+     view (Phase 1 found `BARK` in the far copy and no pink in the code). No ruins run under a
+     porous arm: the ruins hold no tree, their far copies are clumps and flower patches under
+     `apps/ruins`' own `FAR_RULE`, and `--far-canopy` reaches the forest only (the log, "The ruins and
+     the near shaded rows").
 
 ### Phase 5: What the stores let go, each read with it off
 - **Owner skill:** dev
@@ -249,7 +250,7 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
 - **Owner skill:** dev
 - **What:** `live/session0137.sh`, one run a scene with the arms on keys, rehearsed with
   `scripts/rehearse-window.mjs`; the frame at High and Floor in the window's shape (windowed, HUD on, free
-  pacing) with every pick on, once on each far arm.
+  pacing) with every pick on: the forest once on each far arm, the ruins once (they take no far arm).
 - **Files touched:** `live/session0137.sh`, `docs/plans/logs/0137.md`.
 - **Done when:** the rehearsal sheet has no loud line and the log holds, on the RTX and for each far arm,
   the frame, the `far raster` scope and the far pool's reserved and live bytes: what the owner's pool pick
@@ -267,6 +268,8 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
   far crowns read as trees at each level, whether the near ground's patches are gone, and has picked each
   arm and, with the far arm, the shipped far pool (answer 2, 8 (a)). His words go in the log; a fault he
   names is a brief by amendment.
+- **The ruins** take no far arm: the far arms are judged on the forest, and in the ruins the keys are
+  the band's only.
 
 ### Phase 8: The removals, the bars and the tip's readings
 - **Owner skill:** dev
@@ -369,7 +372,7 @@ voxels; a cell with none stores 0 and is no tap. An index entry is set when its 
   envelope stays if the owner picks it.
 - **The chore's pool.** The 9.5 M raise is on main (merge `16f3da76`); until it is on this branch the
   shipped pool is 25.2 M, where `porous-far` takes 88 % of it on the forest. The ruins leave 94 k quads
-  of 28.5 M on the envelope: Phase 4 reads whether `porous-far` holds there.
+  of 28.5 M on the envelope, and take no porous arm (Phase 4, item 5).
 - **The seam of two stores** (cells near, columns far): `term_handoff` already mixes across it; Phase 3's
   error table has the band's last metres as their own row.
 - **Shared shaders.** Plan 0136 edits `sun_term.wgsl`, `temporal.wgsl` and `atrous.wgsl`; Plan 0133's Phase 6
@@ -492,6 +495,7 @@ Recommended option first.
 | 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | 1 to 5 | The re-read after Phase 1 (log, "The re-read"): Phase 1 owes item 7 (the sparse census, the footprint classes, the patches on screen, the `canopy` drift); Phase 2 waits on question 7 with its container settled; Phase 4 gains the `porous-far` arm and reads what today's pool holds; Phase 5 takes item 7c and runs with or without the cells; the budgets carry the readings. No bar, pool or VRAM figure moved: those are questions 7 to 9. |
 | 2026-12-12 | architect, on the owner's answer 2 | 2, 3, 4, 6, 7, 8 | Questions 7 to 9, each (a) (log, "The answers"): Phase 2 is the sparse near store at 2 B a cell, the one format, because the census reads 4 B over the 150 MB ceiling in the cave and the forest; Phase 4 takes both porous arms to the window, `porous` on a `far-read` pool of 16 M a level; Phase 8's bar 2 reads the near class under two pixels and the far pool is the owner's Phase 7 pick. The pool figures read the owner's raise to 9.5 M a level. Question 10 (the cave at 2 B is over the ceiling) is new. |
 | 2026-12-12 | architect, on the owner's answer 3 | 1, 2, 4, 8 | Question 10 (a): the cave takes what it reads, about 200 MB, and the 150 MB ceiling stands for scenes with a far field. Phase 8 gains bar 8, Plan 0033's far-against-near bar from Plan 0136's answer 3, read by term on Phase 1's rig. Phase 4 names main's 9.5 M pool (`16f3da76`) and the ruins' 94 k of headroom as a reading to take. The forest's error table and dots are at the vista, where Phase 1's are, not "the 0033k tree pose": the three arms are retaken there in one batch (log, "Answer 3"). |
+| 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | 4, 6, 7 | The ruins take no `--far-canopy` arm and stay out of it: no tree stands there, so Phase 4 takes no ruins run under a porous arm, Phase 6 reads the ruins once and Phase 7 judges the far arms on the forest (log, "The ruins and the near shaded rows"). No bar, pool or scope moved. The same section reads the near shaded rows' rise as a stale `svet-render` in the `main-rig` binaries (Notes). |
 
 ## Implementation log
 
@@ -512,6 +516,16 @@ Recommended option first.
 
 - Phase 4: `apps/flythrough/src/setup.rs` and `crates/svet-world/src/grow/tests.rs` are outside the
   phase's files.
+- **The binaries `main-rig`, `main-rig2` and `main-rig3` ran Plan 0136's `svet-render`** (architect,
+  2026-12-12; the log, "The ruins and the near shaded rows"): every GPU reading the log labels `main`
+  before `p4m` is 0136's renderer under main's fly-through. The near shaded rows' rise at `p4m` is
+  that label, not main's merge. No bar is re-based: no bar of this plan is an absolute from those
+  tables. Phase 1 item 1's `main` column exists only at the vista at High (`p4m`) and is not retaken:
+  flagged for the owner as a reading dropped.
+- **One target directory a checkout.** A binary a reading names is built into its own
+  `CARGO_TARGET_DIR`, and its log line carries `--keys`' `lighting` word beside the commit.
+- If Phase 7's pick is a porous arm, whether the ruins' clumps take `MipRule::Porous` is a question
+  for Phase 8's brief; nothing here builds it.
 
 ### Close triggers
 
