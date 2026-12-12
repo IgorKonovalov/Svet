@@ -170,7 +170,7 @@ impl Run {
         if let Some(gfx) = self.gfx.as_ref() {
             m.push(gfx.mirror.pending_chunks() as u64);
             if let Some(f) = svet_render::debug::far_stats(&gfx.mirror) {
-                m.extend([f.pending, f.uploaded, f.remeshed, f.columns_written]);
+                m.extend([f.pending, f.uploaded, f.meshed, f.columns_written]);
             }
         }
         if let Some(q) = self.queue.stats {
@@ -343,11 +343,11 @@ impl Run {
             .and_then(|g| svet_render::debug::far_stats(&g.mirror))
         {
             println!(
-                "far read settle: {} steps, uploads {} ({:.2} a step), remeshes {}, columns {}, syncs stopped [time, bytes] {:?}, deferred {}",
+                "far read settle: {} steps, uploads {} ({:.2} a step), meshed on the render thread {}, columns {}, syncs stopped [time, bytes] {:?}, deferred {}",
                 s.steps(),
                 f.uploaded,
                 f.uploaded as f64 / s.steps().max(1) as f64,
-                f.remeshed,
+                f.meshed,
                 f.columns_written,
                 f.stopped,
                 f.deferred_syncs

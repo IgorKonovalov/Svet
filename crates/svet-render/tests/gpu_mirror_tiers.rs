@@ -815,12 +815,12 @@ fn the_level_tables_follow_the_focus() {
     assert!(readings[1].quads[0] > 0);
 }
 
-/// Plan 0033 Phase 9's stutter, its remaining cause: a window's move marks a slab of uniform
-/// solid clip chunks to be meshed again against their neighbours, which one sync did whole on
-/// the render thread. The far field's uploads and new meshes stop once the sync's time budget
-/// is spent: with a clock that spends the budget at every write, each sync uploads at most one
-/// clip chunk and meshes at most one again, and once nothing is pending the level holds the
-/// table entries and quads of a mirror with no time budget, before and after the move.
+/// The far field's uploads stop once the sync's time budget is spent: with a clock that
+/// spends the budget at every write, each sync uploads at most one clip chunk, and once
+/// nothing is pending the level holds the table entries, the draws and the quads of a mirror
+/// with no time budget, before and after a window's move. The uniform solid chunks' draws
+/// come and go with their neighbours' entries, whatever the order of arrival, and none is
+/// meshed (Plan 0139 Phase 2).
 #[test]
 fn the_far_fields_meshing_stops_at_the_syncs_time_budget() {
     use svet_world::lod::{MipRule, PlaneBoxSource};
@@ -863,26 +863,27 @@ fn the_far_fields_meshing_stops_at_the_syncs_time_budget() {
         assert_eq!(want.pending, 0);
         split.set_focus(focus);
         let mut last = svet_render::debug::far_stats(&split).expect("the far field is set");
-        let (mut syncs, mut remeshed) = (0, 0);
+        let mut syncs = 0;
         loop {
             split.sync_now(&world, &device, &queue).expect("fits");
             syncs += 1;
             let s = svet_render::debug::far_stats(&split).expect("the far field is set");
             assert!(
-                s.uploaded - last.uploaded <= 1 && s.remeshed - last.remeshed <= 1,
-                "focus x {x}, sync {syncs}: {} uploaded and {} meshed again in one sync",
-                s.uploaded - last.uploaded,
-                s.remeshed - last.remeshed
+                s.uploaded - last.uploaded <= 1,
+                "focus x {x}, sync {syncs}: {} uploaded in one sync",
+                s.uploaded - last.uploaded
             );
-            remeshed += s.remeshed - last.remeshed;
             last = s;
             if last.pending == 0 {
                 break;
             }
             assert!(syncs < 20_000, "focus x {x}: still pending {last:?}");
         }
-        println!("focus x {x}: {syncs} syncs, {remeshed} meshed again; {last:?}");
-        assert!(remeshed > 0, "focus x {x}: no uniform chunk meshed again");
+        println!("focus x {x}: {syncs} syncs; {last:?}");
+        assert!(
+            want.solid[0] > 0 && want.quads[0] > 0,
+            "focus x {x}: {want:?}"
+        );
         let min = [x / 128 - r, -r, -r];
         let kinds = assert_level_table(&device, &queue, &split, &world, min, w);
         assert_eq!(kinds.iter().sum::<u32>(), (w * w * w) as u32);
@@ -892,6 +893,81 @@ fn the_far_fields_meshing_stops_at_the_syncs_time_budget() {
         );
         assert_eq!(last.pool_quads[0], want.pool_quads[0]);
     }
+}
+
+/// Plan 0139 Phase 2: a uniform solid clip chunk is never meshed. Three of them in a row
+/// under the plane, the clip chunk over the middle one (`Cells`: a box stands in it) held out
+/// of the mirror: no draw and no quad, with no mesh call. Released, the middle chunk gains its
+/// draw, six quads, and its two neighbours none; the one mesh call of the step is the `Cells`
+/// chunk's own (the world was generated in place, so no worker's mesh came with it). Held
+/// again, the draw is gone and the pool holds no quad.
+#[test]
+fn a_uniform_solid_chunk_draws_six_fixed_quads_beside_cells() {
+    use svet_world::lod::{ClipCoord, MipRule, PlaneBoxSource};
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let table = mixed_table();
+    let source = PlaneBoxSource::new(1).with_box([10, 10, 0], [20, 20, 10], 1);
+    let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &source, &table);
+    world.generate_clip(
+        1,
+        ChunkExtent::new([-1, 0, -1], [2, 1, 0]),
+        MipRule::Half,
+        &source,
+        2,
+    );
+    let over = ClipCoord::new(1, [0, 0, 0]);
+    world.generate_clip(
+        1,
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        MipRule::Half,
+        &source,
+        1,
+    );
+    assert!(matches!(
+        world.clip(over).as_deref(),
+        Some(lod::ClipChunk::Cells(_))
+    ));
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        GpuWorldConfig {
+            clip_window: 4,
+            clip_records: 16,
+            clip_quads: 1 << 12,
+            ..small(MirrorWindow::Fixed(world.extent()))
+        },
+    );
+    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+    gpu.set_focus(VoxelCoord([0, 0, 20]));
+    let step = |gpu: &mut GpuWorld, hold: bool| {
+        svet_render::debug::hold_clip(gpu, over, hold);
+        gpu.sync_now(&world, &device, &queue).expect("fits");
+        gpu.sync_now(&world, &device, &queue).expect("fits");
+        svet_render::debug::far_stats(gpu).expect("the far field is set")
+    };
+    let held = step(&mut gpu, true);
+    assert_eq!((held.solid[0], held.cells[0], held.air[0]), (3, 0, 0));
+    assert_eq!((held.uploaded, held.meshed), (3, 0));
+    assert_eq!((held.quads[0], held.pool_quads[0]), (0, 0), "no draw");
+    let cells = svet_render::debug::far_clip_quads(&world, over).expect("resident") as u64;
+    assert!(cells > 0);
+    let shown = step(&mut gpu, false);
+    assert_eq!((shown.solid[0], shown.cells[0]), (3, 1));
+    assert_eq!(shown.quads[0], cells + 6, "the middle chunk's six quads");
+    assert_eq!(shown.pool_quads[0], cells + 6);
+    assert_eq!(
+        shown.meshed, 1,
+        "the `Cells` chunk's own mesh, none for a uniform one"
+    );
+    let again = step(&mut gpu, true);
+    assert_eq!(
+        (again.quads[0], again.pool_quads[0]),
+        (0, 0),
+        "the draw goes"
+    );
+    assert_eq!(again.meshed, 1);
 }
 
 /// Plan 0033 Phase 9's stutter, its scroll frames: a window's move dirties a row of column

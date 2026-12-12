@@ -293,16 +293,6 @@ pub const NAMES: &[Name] = &[
         "one queued clip chunk uploaded: its entry, record, quads and column sheet",
     ),
     scope(
-        "mirror sync: far mesh beside",
-        WorldSync,
-        "a uniform solid clip chunk meshed against its neighbours on the render thread",
-    ),
-    scope(
-        "mirror sync: far remesh",
-        WorldSync,
-        "the uniform solid clip chunks whose neighbours came or went meshed again",
-    ),
-    scope(
         "mirror sync: far flush",
         WorldSync,
         "the far field's changed level table entries and column tiles written",
