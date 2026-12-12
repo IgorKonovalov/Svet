@@ -14,6 +14,11 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The frames drawn before the read: the run's first draws its loading screen; the third is
 /// the world's.
 const FRAMES: u32 = 3;
+/// The scene rows the glance row covers: drawn 4 points down in a 13-point monospace font.
+const OVERLAY_TOP: u32 = 24;
+/// The side of the bottom-left square the axis gizmo stays in: 26-point axes and their
+/// letters about a center 36 points in from the corner.
+const GIZMO: u32 = 72;
 
 /// The bytes of `texture` (`Rgba8Unorm`, `size`), rows tight.
 fn read(gpu: &Gpu, texture: &wgpu::Texture, size: [u32; 2]) -> Vec<u8> {
@@ -63,8 +68,9 @@ fn read(gpu: &Gpu, texture: &wgpu::Texture, size: [u32; 2]) -> Vec<u8> {
 
 /// One headless editor frame at 640 x 360 whose fixed panels leave a 384 x 216 scene panel
 /// (no hierarchy, a 256-point inspector, a 24-point bar and a 120-point status bar): the composed frame's
-/// scene rect equals the run's offscreen target read back in that frame, byte for byte, and a
-/// pixel of the inspector's margin is the panels' fill. About 40 s on lavapipe (a guess from
+/// scene rect equals the run's offscreen target read back in that frame, byte for byte, outside
+/// the glance row and the axis gizmo drawn over it (Plan 0138 Phase 6's pick), which change
+/// some pixel; and a pixel of the inspector's margin is the panels' fill. About 40 s on lavapipe (a guess from
 /// `gpu_inspect`'s 41 s for the same level), over the soak line.
 #[test]
 #[ignore = "soak"]
@@ -141,14 +147,31 @@ fn the_scene_rect_is_the_runs_target() {
     assert_eq!([scene.width(), scene.height()], [w, h]);
     let target = read(&gpu, scene, [w, h]);
     let composed = read(&gpu, &surface, SIZE);
-    let mut differ = 0;
+    // The overlays the picks draw over the view: the glance row along its top
+    // (`OVERLAY_TOP` rows) and the axis gizmo in its bottom-left corner (`GIZMO` square).
+    let overlay = |cx: u32, cy: u32| cy < OVERLAY_TOP || (cx < GIZMO && cy >= h - GIZMO);
+    let (mut differ, mut under) = (Vec::new(), 0);
     for row in 0..h {
         let a = &target[(row * w * 4) as usize..((row + 1) * w * 4) as usize];
         let start = (((y + row) * SIZE[0] + x) * 4) as usize;
         let b = &composed[start..start + (w * 4) as usize];
-        differ += a.chunks(4).zip(b.chunks(4)).filter(|(p, q)| p != q).count();
+        for (col, (p, q)) in a.chunks(4).zip(b.chunks(4)).enumerate() {
+            if p != q {
+                if overlay(col as u32, row) {
+                    under += 1;
+                } else {
+                    differ.push((col, row));
+                }
+            }
+        }
     }
-    assert_eq!(differ, 0, "scene pixels that differ from the run's target");
+    assert_eq!(
+        differ.len(),
+        0,
+        "scene pixels outside the overlays that differ from the run's target, first {:?}",
+        differ.iter().take(8).collect::<Vec<_>>()
+    );
+    assert!(under > 0, "the glance row and the gizmo draw over the view");
     // The target holds a picture, not one colour.
     assert!(target.chunks(4).any(|p| p != &target[..4]));
     // The inspector's left margin, halfway down the scene's height.
