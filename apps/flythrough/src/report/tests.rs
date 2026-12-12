@@ -46,6 +46,7 @@ fn report() -> RunReport {
         load_stages: Vec::new(),
         queue: None,
         ended: "completed",
+        settle: None,
     }
 }
 
@@ -198,6 +199,16 @@ fn missing_series_and_memory_are_null() {
     assert_eq!(v.get("allocs_per_frame_max"), Some(&Value::Null));
     assert_eq!(v.get("adapter"), Some(&Value::Null));
     assert_eq!(v.get("surface"), Some(&Value::Null));
+    assert_eq!(v.get("settle"), Some(&Value::Null));
+    let far = RunReport {
+        settle: Some("far unsettled"),
+        ..report()
+    };
+    let v = parse(&far.to_json()).expect("parses");
+    assert_eq!(
+        v.get("settle").and_then(Value::as_str),
+        Some("far unsettled")
+    );
     let headless = RunReport {
         surface: Some(SurfaceLine {
             format: "Rgba8Unorm".to_owned(),

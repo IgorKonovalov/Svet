@@ -40,7 +40,9 @@ pub(crate) fn far_flags() -> Vec<Flag<Parsing>> {
             &["--settle-far"],
             "with --headless: --settled-start that also waits for every far level's ball \
                  streamed and mirrored; a level short of its ball with the streamer idle \
-                 prints `settled far: unsettled ...`",
+                 prints `settled far: unsettled ...`, and a far field whose uploads are \
+                 deferred on 64 syncs in a row with nothing uploaded (its pool full) is no \
+                 longer waited for and prints `settled far: unsettled, N deferred (pool full)`",
             |p: &mut Parsing| {
                 p.args.settle_far = true;
                 p.args.still.settled = true;
