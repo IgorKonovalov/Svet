@@ -18,8 +18,10 @@ per-second bake budget with its enum, and the GPU work no default pixel reads (t
 rays, the re-key under a moving sun, the sky ray whose sample is dropped), and the auto
 exposure's limits that partial compensation switched off (Phase 7). The image under the
 defaults does not change: every default golden stays bit-identical, and that is the plan's main
-bar. Since Plan 0033 the far rest reads the light history under the defaults, so Phase 6 waits
-on owner question 5. The first thing seen is Phase 1's control set and the two archive tags; the first removal
+bar. Since Plan 0033 the far rest reads the light history under the defaults, so the history
+stays there alone, behind `light_history_far` (owner question 5 (a)). `KeyFar::Ray` stays too
+(owner question 6 (a)): it is the one setting under which an entity casts a sun shadow on the
+ground, until Plan 0140 draws that shadow under the defaults. The first thing seen is Phase 1's control set and the two archive tags; the first removal
 is the field look in Phase 2.
 
 ## Context & problem
@@ -89,10 +91,12 @@ alone).
   phases do but `frame/encode.rs`; it can run any time after Phase 1 once the chore is in the
   lane. A Phase 1 that ran before the chore re-hashes the goldens the chore re-blessed and
   lists them in the log.
-- **Phase 7 does not wait for Phase 5's window or for question 5**: the exposure's limits
-  share nothing with the history but `frame/encode.rs`. Phase 8 does wait: its counts, its
-  `rg` over `docs/`, its readings and the tip's gate are of the tree after Phase 6, or after
-  question 5 drops Phase 6's removal.
+- **Phase 7 does not wait for Phase 5's window**: the exposure's limits share nothing with
+  the history but `frame/encode.rs`. Phase 8 does wait: its counts, its `rg` over `docs/`,
+  its readings and the tip's gate are of the tree after Phase 6.
+- **Before Plan 0140** (an entity's sun shadow on the ground under the defaults). 0140 works
+  in `shade.wgsl`'s key path after Phase 6 has left it, and decides `KeyFar::Ray` at its own
+  close.
 - **It takes no slot ahead of Plan 0033.** 0033's brief 0 waits on 0132, not on this plan.
   Pace: seven dev phases at the lanes' measured 20 to 55 minutes each, plus one window.
 
@@ -226,11 +230,19 @@ with the names the phase gives.
     0136's filter"). The walk applies the Decision's rule with that row on and off: a
     function, target or row the far rest reaches stays.
   - `sky_rays` stays by the same rule, its question owner question 1's.
+  - **`KeyFar::Ray` stays (owner question 6 (a), 2026-12-12).** Under `key far column` and
+    `key far baked` a world face casts no key ray on a frame with a valid history, so no
+    entity shadows the ground; `key far ray` is the one setting that draws that shadow (the
+    log's shadow section). The arm, its `--key-far ray` value and its HUD mode stay, the
+    arm's doc line naming its question: "does an entity cast a sun shadow on the ground
+    under the defaults (Plan 0140)". The walk's arrangements include `key_far = ray`: a row
+    that changes a pixel only under it stays with the same question in its doc line, and the
+    log lists each such row.
 - **What:** `Lighting::light_history` and, wherever the far rest does not reach it, the
   reprojection it gates
   (`temporal.wgsl`'s history block, `history_agrees`, `count_rejection`, the pair's means,
   `pair_step`, `no_ray_fade`, `key_mean`, `source_faded`, `in_dig_hold`, `light_history_at`),
-  the sky ray, `KeyFar::Ray` on a world face, `DigHold::Rays` and `Off`,
+  the sky ray, `DigHold::Rays` and `Off`,
   `DigEstimate::Surface`, and every row, flag, HUD mode, target and test the Decision's rule
   removes. Expected to go by that rule (the walk decides, the log lists what it found):
   `light_history`, `far_light_wide`, `sky_history`, `key_history`, `key_far_mix`, `landing_fade`, `source_fade`, `sky_bounce`, `sky_down_skip`,
@@ -326,6 +338,10 @@ with the names the phase gives.
   - `docs/flythrough.md` names `light_history_far` as the history's one switch with its
     question, and the "What this removed" table has a row for what the far rest kept (owner
     question 5 (a)): the functions, targets and rows by name, from Phase 6's list.
+  - `docs/flythrough.md` names `--key-far ray` as the one setting under which an entity
+    casts a sun shadow on the ground, with Plan 0140 as the plan that takes its question;
+    the "What this removed" table has a row for what `KeyFar::Ray` kept (owner question 6
+    (a)), from Phase 6's list.
   - The gate tier at the tip, clippy, fmt, deny, the doc gates, each exit 0.
 
 ## What this removes
@@ -338,7 +354,7 @@ counts. Lines are net (removed less added).
 | WGSL | 1 750 to 1 950 lines | `field.wgsl` 485 and `field_walk.wgsl` 731 whole; about 600 of the light pass's four files (the review's estimate); the sky ray's cast; `gradient.wgsl` 64 if the rule takes it |
 | Rust under `src/` | 1 500 to 2 500 lines | `field.rs` 333; the band slots in `gpu_world/` (a guess of 300 to 500); the history's fields, bits, targets and encode; `Budget` and `Drain` (about 150); the flags, toggles and HUD modes; most of `inert.rs` |
 | Tests | 4 500 to 6 500 lines, 60 to 110 tests | `gpu_look_field.rs` 1 728 whole (9 tests); `gpu_sun/history.rs` 306 and `gpu_wobble/cover_arms.rs` 364 likely whole; the history arms' tests among the 129 (43 ignored) in files that set `light_history` |
-| Settings rows | 18 to 24 of 99 | 13 to 18 under `lighting.*`, 3 under `bake.*` (4 become 1), `build.field_surface`, `look.tuning.face_mix`; enum arms beside (`Contour`, `KeyFar::Ray`, `DigHold`, `DigEstimate`) |
+| Settings rows | 18 to 24 of 99 | 13 to 18 under `lighting.*`, 3 under `bake.*` (4 become 1), `build.field_surface`, `look.tuning.face_mix`; enum arms beside (`Contour`, `DigHold`, `DigEstimate`) |
 | Fly-through flags | 16 to 20 | the history's and its arms' (`--light-history`, `--sky-rays`, `--sky-history`, `--key-history`, `--key-far-mix`, `--landing-fade`, `--source-fade`, `--sky-bounce`, `--sky-down-skip`, `--column-wait`, `--dig-hold`, `--dig-estimate`), `--face-mix`, four of the five bake slice flags |
 | Goldens | 1 | `look_contour.png` |
 | The exposure's limits (Phase 7; sizes read on `chore-exposure-strength`, the spans are guesses) | Rust under `src/` 500 to 800 lines; WGSL 100 to 160; tests 600 to 1 000 lines, 10 to 20 tests | `exposure/around.rs` 101 and `exposure/highlight.rs` 141 whole; the ceiling's target, release, floor term and step in `exposure.rs` and `exposure.wgsl` (368 lines today); the flags and per-scene constants in `cli/outdoor.rs`; the highlight and ceiling tests of `gpu_exposure.rs` and `exposure/tests.rs` |
@@ -361,6 +377,9 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 - `NormalMode::Trilinear8`: none named. It is not this plan's to remove (it is no part of the
   field look); it goes to the settings split after this plan (the review's Q9).
 - The entity's key ray rows (`penumbra`, `key_cap`), if the walk keeps them: owner question 1.
+- `KeyFar::Ray`, with any row the walk finds live only under it (owner question 6 (a)): does
+  an entity cast a sun shadow on the ground under the defaults? Plan 0140 takes the question
+  and decides the arm at its close.
 
 ## Budgets
 
@@ -401,7 +420,14 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
   strengths about the pivot and a metered-to-target curve are ADR-0033's deferred
   alternatives. The pit-mouth look (backlog, 2026-11-27) is re-read by the owner after Phase 7,
   not fixed here.
-- A steadier sun shadow for entities: a follow-up if Phase 5 sees grain.
+- A steadier sun shadow for entities: a follow-up if Phase 5 sees grain (it saw none).
+- An entity's sun shadow on the ground under the defaults: Plan 0140. Window 0133 found it
+  missing; the base's still is byte-identical, so no phase of this plan caused it (the log's
+  shadow section).
+- Phase 5's other two observations, neither this plan's: the rings of dark dots on the grass
+  slopes (in the base's still too) and the spiders' sporadic movement (this plan touches no
+  entity code). Both are `docs/backlog.md` entries of 2026-12-12, written with Plan 0140's
+  draft.
 - Renaming `temporal.wgsl` or the pass once little in it is temporal.
 - Removing the block head's `LANDED_AT` word (Plan 0131's) or the store's fade.
 
@@ -469,6 +495,12 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
    loses the history too: 11 401 default pixels of the walk change, the far goldens are
    re-blessed, and 0033's rest bars (brief 11j) are re-read against a far with no history.
    **Recommended: (a).** **Answered (a), owner, 2026-12-12.**
+6. **`KeyFar::Ray` is the only setting under which an entity casts a sun shadow on the
+   ground (window 0133: the spiders cast none under the defaults, on main and before this
+   plan alike). Does Phase 6 still remove it?** (a) It stays, with that question in its doc
+   line, and Plan 0140 makes entities cast sun shadows under the default key setting and
+   decides the arm at its close. (b) It leaves as approved, and until 0140 lands no setting
+   draws that shadow. **Recommended: (a).** **Answered (a), owner, 2026-12-12.**
 
 ## Amendments
 
@@ -479,3 +511,4 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 | 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | Phase 4: the moving sun's bar under `key far baked` is 8 key-only jobs, not 10, the count `key_turned`'s strict comparison gives (the plan left it to `dev` to confirm); the test asserts it equal. |
 | 2026-12-12 | architect | Phase 6's premise corrected to the tree: the far rest reads the light history under the defaults (Plan 0033 brief 11e), and `sky_rays` and `entity_light` are live on an entity hit, so `sky_rays` stays by the rule. Phase 6 waits on owner question 5 (new), with (a)'s narrowed shape written in the phase. Phase 7 runs before Phase 5's window; Phase 8 does not. Phase 4's sky-ray wording follows. |
 | 2026-12-12 | owner | Q5 **(a)**: the history leaves everywhere but the far rest; `light_history_far` stays as its one switch and no default pixel moves. Phase 6 is the narrowed shape and waits on Phase 5's window alone; Phase 8 lists what the far rest kept. ADR-0109's Decision carries the exception. |
+| 2026-12-12 | owner | Q6 **(a)**, after window 0133: Phase 6 keeps `KeyFar::Ray`, the one setting under which an entity casts a sun shadow on the ground, with its question in its doc line; Plan 0140 takes the question. Phase 8 lists what the arm kept. The TL;DR and the Order section no longer wait on question 5 (answered (a)). Phase 5's other observations (dark dots on the grass, the spiders' movement) are named as not this plan's. |
