@@ -845,6 +845,8 @@ pub struct Lighting {
     /// no fresh baked sky visibility (ADR-0070), 0 (none: bake only) to [`MAX_SKY_RAYS`]
     /// (default `DEFAULT_SKY_RAYS`): the share that reaches the sky above the horizon feeds
     /// the visibility pair, whose mean is coloured by the sky's irradiance about the normal.
+    /// Under the defaults an entity hit alone casts and shows it. The question it answers
+    /// (Plan 0133, owner question 1): which form of an entity's sky light is steady?
     pub sky_rays: u32,
     /// The visibility pair's running mean's cap in frames (ADR-0070), 1 to
     /// [`MAX_SKY_HISTORY`] (default `DEFAULT_SKY_HISTORY`): the sky rays' visibility at a
@@ -856,7 +858,8 @@ pub struct Lighting {
     /// still resets it at once (the sky-change bit).
     pub key_history: u32,
     /// A landing block's sky visibilities ride the store's fade with its other words (default
-    /// off): off, they change in the frame it lands.
+    /// off): off, they change in the frame it lands. The question it answers: does a landing
+    /// block's sky light need the fade, or is the change in one frame not seen?
     pub landing_fade: bool,
     /// The light passes read last frame's lighting where the far normal's weight is 1
     /// (`Params::history` bits 0 and 2; default off, on in every named profile), the light
@@ -893,7 +896,8 @@ pub struct Lighting {
     /// a chunk bakes only once every column over its reach's footprint is final (holds every
     /// chunk the streamer will hold, [`crate::bake::QueueView::lod_radius`]); off, once no chunk of
     /// those columns is pending upload, a block baked under a column not yet final marked
-    /// provisional and baked again once when the columns turn final.
+    /// provisional and baked again once when the columns turn final. The question it answers:
+    /// is a provisional block's light, shown until its columns turn final, wrong enough to see?
     pub column_wait: bool,
     /// Degrees the key light turns past a block's baked direction, beyond its disc's angular
     /// radius, before the live queue re-bakes the block's key visibilities alone (ADR-0079;

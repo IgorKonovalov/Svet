@@ -7,8 +7,10 @@ type FarRun = (Vec<[u32; 4]>, Vec<f32>, Vec<[f32; 4]>);
 
 /// A far frame of `world` at `cam`: 320 x 180 under FSR 2 at 1.5 (480 x 270), half lighting,
 /// the store counters on, the key light alone (lamp off, no sky ray, filter on), manual
-/// exposure 1, the light history on (off by default, ADR-0082; the history test is its), the
-/// key light's far source `key_far`, `sky`, the stair rules hooked off with `no_stair`; 16
+/// exposure 1, the far rest's light history on (`Lighting::light_history_far`, on in every
+/// profile and off in the library's default; the staircase is at the far normal's full weight,
+/// where that history runs), the key light's far source `key_far`, `sky`, the stair rules
+/// hooked off with `no_stair`; 16
 /// frames, then per
 /// frame of 64 more the history counters and, at the last, the direct accumulation's
 /// luminance and the lighting grid's hit positions.
@@ -29,6 +31,7 @@ fn far_run(
         lamp: false,
         exposure: Exposure::Manual(1.0),
         sky_rays: 0,
+        light_history_far: true,
         key_far,
         ..Lighting::default()
     });

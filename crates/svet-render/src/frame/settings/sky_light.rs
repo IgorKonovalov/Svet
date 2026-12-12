@@ -38,7 +38,9 @@ pub enum KeyFar {
     /// The default (ADR-0082).
     #[default]
     Column,
-    /// The per-pixel disc ray and its running mean at every distance (ADR-0027).
+    /// The per-pixel disc ray and its running mean at every distance (ADR-0027): the one
+    /// setting under which an entity casts a sun shadow on the ground. The question it
+    /// answers: does an entity cast a sun shadow on the ground under the defaults (Plan 0140)?
     Ray,
 }
 

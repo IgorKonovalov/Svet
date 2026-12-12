@@ -335,6 +335,44 @@ fn a_kept_face_with_no_sky_value_takes_no_held_value_under_depth() {
     assert_eq!(got[0].1[0], None, "no held record");
 }
 
+/// A kept brick the box touches (the wall's, [`faces`]) after [`apply_held`]: its dig face's
+/// direction (+x) reads the held estimate to half a byte, the ground's up face beside the hole,
+/// which the dig did not make, reads its old record's 0.9 (to the byte), the record's key
+/// words are gone (`KEY_BAKED` clear: the old surface's key light is not the hole's) and the
+/// record is not sky-stale (the light pass reads it as a record).
+#[test]
+fn a_held_record_keeps_no_key_words_and_is_not_stale() {
+    let words = surface(&[[2, 2, 3], [0, 2, 3]]);
+    let (faces, [floor, wall]) = faces();
+    let held = held_visibilities(
+        &mut dug(),
+        &words,
+        &BOX,
+        [0, 0, 0],
+        &faces,
+        &[floor, wall],
+        8,
+        None,
+    );
+    let [side, ground] = [1, 5].map(|f| held_of(&held, wall)[f]);
+    assert!(
+        (ground - (0.9f32 * 255.0).round() / 255.0).abs() < 1e-6,
+        "the ground's up {ground}"
+    );
+    let mut block = words[&[0, 0, 0]].clone();
+    let run = (block[usize::from(wall)] >> 11) as usize;
+    assert_ne!(block[run - BRICK_WORDS + KEY_WORD + 1] & KEY_BAKED, 0);
+    apply_held(&mut block, &held, BRICK_WORDS);
+    let r = &block[run - BRICK_WORDS..run];
+    let got = record_visibility(r, 1).expect("a visibility");
+    assert!(
+        (got - side).abs() <= 0.5 / 255.0 + 1e-6,
+        "kept brick +x {got} against {side}"
+    );
+    assert_eq!(r[KEY_WORD + 1] & KEY_BAKED, 0);
+    assert!(!record_sky_stale(r));
+}
+
 #[test]
 fn the_held_record_is_replaced_by_the_jobs_at_the_landing() {
     let words = surface(&[[2, 2, 3], [0, 2, 3]]);
