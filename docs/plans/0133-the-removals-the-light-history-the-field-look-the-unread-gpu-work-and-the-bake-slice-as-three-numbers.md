@@ -418,7 +418,7 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 | 4: the unread GPU work is gated | dev | done (the noisy readings in the log: no ratio over the control's spread; the forest under the day cycle lands at 1456 and 1641 frames where the base never did in 3000); the moving sun's 8 key-only jobs under `key far baked` asserted equal after the amendment of 2026-12-12 (follow-up commit); the key rays and the re-key run under `key far baked` alone (`bake_key_of`); the light pass casts a sky ray only where the temporal pass reads it (`sky_sample_read`); goldens hash-identical; the 15 store hashes moved in the key words alone (log) | 3306c664 |
 | 5: the owner's look at an entity's sun shadow | human | waiting (the lane stopped here) | |
 | 6: the light history and its arms leave the tree | dev | not started | |
-| 7: the exposure's limits leave the tree | dev | done; the premise held (log); `AutoExposure` 18 to 11 fields, flags 218 to 211; `ExposureState` 32 to 28 B (its `ceiling` word), `ExposureUniform` 144 to 112 B; the floor read-back went with the books' snapshot of the words under the eye; tests deleted and narrowed listed in the log; goldens hash-identical | committed with this row |
+| 7: the exposure's limits leave the tree | dev | done; the premise held (log); `AutoExposure` 18 to 11 fields, flags 218 to 211; `ExposureState` 32 to 28 B (its `ceiling` word), `ExposureUniform` 144 to 112 B; the floor read-back went with the books' snapshot of the words under the eye; tests deleted and narrowed listed in the log; goldens hash-identical | caa3d503 |
 | 8: the readings, the docs and the tip | dev | not started | |
 
 ### Notes
