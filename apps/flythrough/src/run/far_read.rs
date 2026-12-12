@@ -497,6 +497,7 @@ impl Run {
             Some(f) => f,
             None if self.world_idle() => {
                 println!("far read reference: the world idle at frame {frame}");
+                self.idle_line(frame);
                 self.far_reading.reference_from = Some(frame);
                 frame
             }
@@ -538,18 +539,22 @@ impl Run {
         let st = stream
             .stats
             .map(|st| [st.in_flight, st.queued, st.queued_clip, st.clip_in_flight]);
+        let far = svet_render::debug::far_stats(&gfx.mirror);
         println!(
-            "far read reference: waiting at frame {frame}: streamer [in flight, queued, clip queued, clip in flight] {st:?}, mirror pending {}, far pending {:?}, light queue idle {:?}",
+            "far read reference: at frame {frame}: streamer [in flight, queued, clip queued, clip in flight] {st:?}, mirror pending {}, far [pending, deferred syncs] {:?}, far quads {:?} of {:?}, light queue [jobs, in view waiting, fading, coarse] {:?}; {}",
             gfx.mirror.pending_chunks(),
-            svet_render::debug::far_stats(&gfx.mirror).map(|f| f.pending),
+            far.as_ref().map(|f| [f.pending, f.deferred_syncs]),
+            far.as_ref().map(|f| f.quads),
+            far.as_ref().map(|f| f.pool_quads),
             self.queue
                 .stats
-                .map(|st| crate::run::queue::drain_idle(&st))
+                .map(|st| [st.jobs, st.drain_waiting, st.fading, st.coarse]),
+            super::hud_lines::bins_line(&gfx.mirror)
         );
     }
 
     /// Whether the streamer holds no job, near or clip, the mirror no chunk or clip chunk to
-    /// upload, and the light queue (when there is one) reads idle.
+    /// upload, and the light queue (when there is one) has baked the view ([`view_baked`]).
     fn world_idle(&self) -> bool {
         let (Some(stream), Some(gfx)) = (self.stream.as_ref(), self.gfx.as_ref()) else {
             return true;
@@ -560,10 +565,7 @@ impl Run {
         }) && gfx.mirror.pending_chunks() == 0
             && far
             && (gfx.frame.light().bake_queue().is_none()
-                || self
-                    .queue
-                    .stats
-                    .is_some_and(|st| crate::run::queue::drain_idle(&st)))
+                || self.queue.stats.is_some_and(view_baked))
     }
 }
 
@@ -780,6 +782,13 @@ fn rest_dump(
         Ok(()) => println!("far read rest: wrote {} ({w} x {h})", dir.display()),
         Err(e) => eprintln!("far read rest: cannot write {}: {e}", dir.display()),
     }
+}
+
+/// Whether the light queue has nothing left to bake for a standing camera: no job, no chunk in
+/// view waiting for its tier's record and no block fading. `drain_idle` also asks for no
+/// coarse block, which a live queue at its frame budget does not refine outside the view.
+fn view_baked(st: svet_render::bake::QueueStats) -> bool {
+    st.jobs == 0 && st.drain_waiting == 0 && st.fading == 0
 }
 
 #[cfg(test)]
