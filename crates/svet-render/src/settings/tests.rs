@@ -231,12 +231,6 @@ fn every_profile_holds_the_calm_picks() {
         assert_eq!(picks(&s.lighting), calm, "{}", p.name());
         assert_eq!(dig(&s.lighting), held, "{}", p.name());
         assert_eq!(s.look.far_normal, DEFAULT_FAR_NORMAL, "{}", p.name());
-        assert_eq!(
-            s.lighting_resolution,
-            crate::settings::LightingResolution::Full,
-            "{}",
-            p.name()
-        );
         assert!(s.lighting.light_history_far, "{}", p.name());
     }
 }

@@ -56,19 +56,18 @@ pub(super) const P_TEMPORAL: usize = 0;
 pub(super) const P_TEMPORAL_COUNTING: usize = 1;
 pub(super) const P_LIGHT: usize = 2;
 pub(super) const P_GRADIENT: usize = 3;
-pub(super) const P_DOWNSAMPLE: usize = 4;
-pub(super) const P_VARIANCE: usize = 5;
-pub(super) const P_ATROUS: usize = 6;
-pub(super) const P_COMPOSITE: usize = 7;
-pub(super) const P_GATHER: usize = 8;
-pub(super) const P_PROBE_TRACE: usize = 9;
-pub(super) const P_PROBE_BLEND: usize = 10;
-pub(super) const P_LIGHT_BARE: usize = 11;
-pub(super) const P_LIGHT_STEPS: usize = 12;
-pub(super) const P_LIGHT_ARMS: usize = 13;
-pub(super) const P_LIGHT_BARE_ARMS: usize = 14;
-pub(super) const P_SKY_AERIAL: usize = 15;
-pub(super) const P_SKY_AERIAL_BRUTE: usize = 16;
+pub(super) const P_VARIANCE: usize = 4;
+pub(super) const P_ATROUS: usize = 5;
+pub(super) const P_COMPOSITE: usize = 6;
+pub(super) const P_GATHER: usize = 7;
+pub(super) const P_PROBE_TRACE: usize = 8;
+pub(super) const P_PROBE_BLEND: usize = 9;
+pub(super) const P_LIGHT_BARE: usize = 10;
+pub(super) const P_LIGHT_STEPS: usize = 11;
+pub(super) const P_LIGHT_ARMS: usize = 12;
+pub(super) const P_LIGHT_BARE_ARMS: usize = 13;
+pub(super) const P_SKY_AERIAL: usize = 14;
+pub(super) const P_SKY_AERIAL_BRUTE: usize = 15;
 
 /// The aerial-perspective passes' modules (`sky_aerial.wgsl`).
 const SKY_AERIAL: &[&str] = &[COMMON_WGSL, SKY_ATMOSPHERE_WGSL, SKY_WGSL, SKY_AERIAL_WGSL];
@@ -106,7 +105,7 @@ const LIGHT_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// ([`composite_hdr_source`]), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 17] = [
+pub(crate) const PASSES: [PassSpec; 16] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -215,34 +214,6 @@ pub(crate) const PASSES: [PassSpec; 17] = [
         entry: "gradient",
         constants: &[("ENTITY_SHADOWS", 1.0)],
         groups: &[W, E, E, Group::Own(&[Io::Float, Io::Uint, Io::Float, F16])],
-        arms: false,
-        lazy: false,
-    },
-    PassSpec {
-        label: "downsample",
-        modules: &[
-            COMMON_WGSL,
-            MIRROR_WGSL,
-            WALK_WGSL,
-            HITREC_WGSL,
-            SKY_ATMOSPHERE_WGSL,
-            SKY_WGSL,
-            crate::color::COLOR_WGSL,
-            COMPOSITE_WGSL,
-        ],
-        entry: "downsample",
-        constants: &[],
-        groups: &[
-            W,
-            E,
-            E,
-            Group::Own(&[
-                Io::Float,
-                Io::Uint,
-                Io::Store(wgpu::TextureFormat::Rgba32Float),
-                Io::Store(wgpu::TextureFormat::Rgba16Uint),
-            ]),
-        ],
         arms: false,
         lazy: false,
     },

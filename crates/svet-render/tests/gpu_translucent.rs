@@ -68,7 +68,6 @@ fn pixel(
     gpu.sync(world, &mut enc).expect("sync");
     queue.submit([enc.finish()]);
     let mut frame = Frame::new(device, queue, 1, 1);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     // The identity tone map: the expected values below are `pow(clamp(c), 1 / 2.2)`.
     frame.set_lighting(Lighting {
         tone_map: ToneMap::Identity,

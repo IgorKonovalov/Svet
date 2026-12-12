@@ -6,7 +6,7 @@ use svet_render::{Profile, RenderSettings, settings::UpscalerChoice};
 
 impl Run {
     /// The render settings the run holds now: the flags' with the keys' changes (the
-    /// lighting, the look, the lighting resolution, the upscaler and the bake budget).
+    /// lighting, the look, the upscaler and the bake budget).
     pub(crate) fn live_settings(&self) -> RenderSettings {
         let mut s = self.args.render_settings();
         let (kind, scale) = self.args.upscaler_settings(self.modes.upscaler.mode);
@@ -15,7 +15,6 @@ impl Run {
         s.color = self.modes.color;
         self.modes.bloom.write_into(&mut s);
         s.aerial = self.modes.aerial;
-        s.lighting_resolution = self.modes.resolution;
         s.upscaler = UpscalerChoice::of(&kind);
         s.scale = scale;
         s.bake.budget = self.modes.queue.budget;

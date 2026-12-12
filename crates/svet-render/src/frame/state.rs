@@ -12,9 +12,6 @@ pub(super) struct History {
     /// The views of the last `encode` with history, and whether one ran since `advance`.
     pub(super) last_views: [View; MAX_VIEWS],
     pub(super) encoded: bool,
-    /// The lighting grid's offset of the previous frame and of the last encode.
-    pub(super) prev_offset: u32,
-    pub(super) last_offset: u32,
     /// The frames since the view last changed, the jitter aside, of the previous frame and of
     /// the last encode (`Params::history` bits 16..32, [`HISTORY_STILL_SHIFT`]).
     pub(super) prev_still: u32,

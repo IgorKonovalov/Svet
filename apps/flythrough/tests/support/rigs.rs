@@ -61,8 +61,8 @@ pub fn level_rig(
 }
 
 /// A frame for an `output` image that renders at `internal` pixels under FSR 2 (at `output`
-/// until FSR 2 is set), at the Plan 0024 defaults (lamp on, filter on, half-resolution
-/// lighting, coarse shadow walk, reuse).
+/// until FSR 2 is set), at the Plan 0024 defaults (lamp on, filter on, coarse shadow walk,
+/// reuse).
 pub fn frame_of(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -1147,7 +1147,7 @@ pub fn corner_camera() -> svet_render::Camera {
 }
 
 /// `world` mirrored with the field surface's band slots, every band slot filled, over a fixed
-/// window, with a `size` frame lighting at full resolution.
+/// window, with a `size` frame.
 pub fn field_rig_on(
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -1165,8 +1165,7 @@ pub fn field_rig_on(
             .expect("mirror fits the adapter");
     }
     drain_field(&device, &queue, &mut gpu);
-    let mut frame = Frame::new(&device, &queue, size[0], size[1]);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
+    let frame = Frame::new(&device, &queue, size[0], size[1]);
     LookRig {
         device,
         queue,

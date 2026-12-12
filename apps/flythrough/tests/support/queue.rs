@@ -5,7 +5,6 @@ use super::SyncNow;
 use super::cave_table;
 use flythrough::cave::{ORE, ROCK};
 use std::collections::BTreeMap;
-use svet_render::settings::LightingResolution;
 use svet_render::test_support::{FrameSetters, LightSetters};
 use svet_render::{BakeSettings, bake::QueueStats};
 use svet_render::{
@@ -131,7 +130,6 @@ pub fn camera_at(eye: [f32; 3]) -> Camera {
 
 pub fn new_frame(device: &wgpu::Device, queue: &wgpu::Queue, pool_bytes: u64) -> Frame {
     let mut frame = Frame::new(device, queue, 32, 18);
-    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: false,
         lamp_bounce: false,

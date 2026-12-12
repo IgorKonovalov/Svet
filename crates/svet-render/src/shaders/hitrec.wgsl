@@ -284,7 +284,7 @@ fn store_face(axis: i32, nf: vec3<f32>) -> u32 {
     return 2u * u32(axis) + select(0u, 1u, nf[axis] > 0.0);
 }
 
-// The normal the light's filters (composite.wgsl's `lit_at`, atrous.wgsl's `edge_weight`)
+// The normal the light's filters (atrous.wgsl's `edge_weight`)
 // compare for hit `rec` seen from `origin`: its shading normal; with Params.lighting bit 15, a
 // cube-face hit's face normal instead, its axis signed toward the side of the face's plane
 // `origin` lies on (the eye's side: `shadow_normal_of`'s sign of the ray `p - origin`). A hit
@@ -299,17 +299,15 @@ fn filter_normal(rec: HitRecord, origin: vec3<f32>) -> vec3<f32> {
 
 // Whether an emitter's light lands at internal pixel `px` (hit `rec`): the hit's material
 // emits, or the temporal pass's emissive part in `emissive` (the store's value at a cube face,
-// a fallback's sample elsewhere) is non-zero at any of the lighting texels around it. The
+// a fallback's sample elsewhere) is non-zero at it or at its three neighbours toward + x and + y. The
 // upscalers mark an emission scale change at these pixels alone; the rest keeps its history.
 fn emission_lands(emissive: texture_2d<f32>, px: vec2<i32>, rec: HitRecord) -> bool {
     if (any(materials[rec.material * 4u + 1u].xyz != vec3<f32>(0.0))) {
         return true;
     }
-    let o = vec2<f32>(unpack_offset(params.light_offset));
-    let base = vec2<i32>(floor((vec2<f32>(px) - o) / f32(params.light_scale)));
     for (var i = 0; i < 4; i++) {
-        let q = base + vec2<i32>(i & 1, i >> 1);
-        if (on_light_grid(q) && any(textureLoad(emissive, q, 0).xyz > vec3<f32>(0.0))) {
+        let q = px + vec2<i32>(i & 1, i >> 1);
+        if (in_frame(q) && any(textureLoad(emissive, q, 0).xyz > vec3<f32>(0.0))) {
             return true;
         }
     }
@@ -318,13 +316,11 @@ fn emission_lands(emissive: texture_2d<f32>, px: vec2<i32>, rec: HitRecord) -> b
 
 // Whether a fresh pixel (light.wgsl: a shadow ray crossed a moving entity's box, or the hit is
 // a moved part's) lies at internal pixel `px`: the temporal pass's accumulation `accum` carries
-// 1 in a at any of the lighting texels around it. The upscalers mark such a pixel changed.
+// 1 in a at it or at its three neighbours toward + x and + y. The upscalers mark such a pixel changed.
 fn fresh_lands(accum: texture_2d<f32>, px: vec2<i32>) -> bool {
-    let o = vec2<f32>(unpack_offset(params.light_offset));
-    let base = vec2<i32>(floor((vec2<f32>(px) - o) / f32(params.light_scale)));
     for (var i = 0; i < 4; i++) {
-        let q = base + vec2<i32>(i & 1, i >> 1);
-        if (on_light_grid(q) && textureLoad(accum, q, 0).w > 0.5) {
+        let q = px + vec2<i32>(i & 1, i >> 1);
+        if (in_frame(q) && textureLoad(accum, q, 0).w > 0.5) {
             return true;
         }
     }

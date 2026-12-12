@@ -50,7 +50,7 @@ fn level_texel(k: u32, x: vec2<i32>) -> vec2<i32> {
 }
 
 // The far read's footprint in voxels at a hit `dist` voxels along its ray (view 0's angle): two
-// render pixels at any lighting grid (ADR-0113), the half grid's lighting pixel.
+// render pixels (ADR-0113).
 fn light_px_voxels(dist: f32) -> f32 {
     let v = params.views[0];
     let px = (v.tan_left + v.tan_right) / f32(max(v.rect.z, 1u));

@@ -24,7 +24,7 @@ mod threads;
 
 use svet_render::GpuWorldConfig;
 use svet_render::exposure::{AutoExposure, Exposure, Metering};
-use svet_render::settings::{HistoryKill, LightingResolution, NormalMode, RenderScale, ShadowWalk};
+use svet_render::settings::{HistoryKill, NormalMode, RenderScale, ShadowWalk};
 use svet_render::settings::{SHADOW_ABSORB, SHADOW_AS_BRICK, SHADOW_SIGMA_SHIFT};
 
 /// `--pace` takes `free` (no frame callback), the default, and `compositor`; another word
@@ -524,18 +524,14 @@ fn the_outdoor_source_and_its_flags_parse() {
         Some("--time takes HH:MM from 00:00 to 23:59, not 25:00")
     );
     assert!(parse_args_from(argv(&["--spawn", "roof"])).is_err());
-    // The picks of Plan 0032's window: both bodies at 3 degrees, one sky ray; the lighting at
-    // full resolution (ADR-0113) (the exposure preset is pinned below, the trees by
-    // `the_trees_and_the_fixed_sun_parse_and_show`).
+    // The picks of Plan 0032's window: both bodies at 3 degrees, one sky ray (the exposure
+    // preset is pinned below, the trees by `the_trees_and_the_fixed_sun_parse_and_show`).
     let d = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
     assert_eq!(
         (d.outdoor.clock.sun_radius, d.outdoor.clock.moon_radius),
         (3f32.to_radians(), 3f32.to_radians())
     );
-    assert_eq!(
-        (d.start_lighting().sky_rays, d.light.resolution),
-        (1, LightingResolution::Full)
-    );
+    assert_eq!(d.start_lighting().sky_rays, 1);
     let sky = d.outdoor.clock.sky(0.0);
     assert_eq!(
         (sky.sun.angular_radius, sky.moon.angular_radius),
@@ -669,15 +665,12 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
         "coarse",
         "--history",
         "gradient",
-        "--lighting",
-        "full",
         "--light-radius",
         "6",
     ])
     .unwrap();
     assert_eq!(a.light.shadow_walk, ShadowWalk::Coarse);
     assert_eq!(a.light.history, HistoryKill::Gradient);
-    assert_eq!(a.light.resolution, LightingResolution::Full);
     assert_eq!(a.light.radius(), 6);
     let d = parse(&[]).unwrap();
     assert!(d.light.emissive_ore && !d.light.lamp() && d.light.filter && d.light.lamp_bounce);
@@ -700,23 +693,13 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
     );
     assert!(parse(&["--probe-slices", "12"]).is_err());
     assert_eq!(
-        (
-            d.light.shadow_walk,
-            d.light.history,
-            d.light.resolution,
-            d.light.radius()
-        ),
-        (
-            ShadowWalk::Coarse,
-            HistoryKill::Edits,
-            LightingResolution::Full,
-            4
-        )
+        (d.light.shadow_walk, d.light.history, d.light.radius()),
+        (ShadowWalk::Coarse, HistoryKill::Edits, 4)
     );
     // The line the fly-through prints at the start with no lighting flags, and under the table.
     assert_eq!(
         d.start_modes(0.0).line(),
-        "source cave, ore three, 5 % beacons, beacon lights 0, lighting full, store read normal, weights face, shadow walk coarse, history edits, lamp off, lamp bounce on at 64 rays 1/8, probes 16, filter 4, young luma, entity light world, ore pulse off, exposure auto eye +0.00 EV"
+        "source cave, ore three, 5 % beacons, beacon lights 0, store read normal, weights face, shadow walk coarse, history edits, lamp off, lamp bounce on at 64 rays 1/8, probes 16, filter 4, young luma, entity light world, ore pulse off, exposure auto eye +0.00 EV"
     );
     // `--young-filter` reaches the frame's lighting; luma by default.
     assert_eq!(
@@ -755,7 +738,6 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
         ("--filter", "--filter takes on or off, not x"),
         ("--shadow-walk", "--shadow-walk takes full or coarse, not x"),
         ("--history", "--history takes edits or gradient, not x"),
-        ("--lighting", "--lighting takes full or half, not x"),
         (
             "--young-filter",
             "--young-filter takes luma or edges, not x",
@@ -888,6 +870,22 @@ fn the_own_upscalers_flags_are_refused_with_the_removal() {
             parse_args_from(argv(a)).err().as_deref(),
             Some(want.as_str()),
             "{a:?}"
+        );
+    }
+}
+
+/// `--lighting` is refused with the removal's line, whatever its value.
+#[test]
+fn the_lighting_flag_is_refused_with_the_removal() {
+    let want = "--lighting is gone since Plan 0136: the lighting runs at the render resolution \
+                (ADR-0113); --internal-scale lowers both";
+    for value in ["half", "full"] {
+        assert_eq!(
+            parse_args_from(argv(&["--lighting", value]))
+                .err()
+                .as_deref(),
+            Some(want),
+            "{value}"
         );
     }
 }

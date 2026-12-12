@@ -505,7 +505,6 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--light-radius N` | Chunks whose emitters light the frame, 0 to 64 [4; 19 on the showcase] |
 | `--light-floor F` | A list light reaches `sqrt(intensity / F)` voxels, `F` 0 or more; 0 is no reach (ADR-0044) [0.1] |
 | `--history edits\|gradient` | What kills the temporal history [edits] |
-| `--lighting full\|half` | The lighting passes' resolution [full] |
 | `--probe-spacing N` | Voxels between probes, 4 to 64 [16] |
 | `--probe-rays N` | Rays each updated probe traces, 1 to 64 [64] |
 | `--probe-slices N` | The probes refreshed a frame, one in N: 8, 16 or 32 [8] |

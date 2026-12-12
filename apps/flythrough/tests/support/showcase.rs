@@ -9,7 +9,7 @@ use svet_world::*;
 
 /// The showcase's `hall` shot at the golden's size after `frames` frames at the
 /// fly-through's defaults (indirect light on at the default probe spacing, FSR 2 at its default
-/// scale 1.5 with sharpening 0.5, the lighting at its default resolution,
+/// scale 1.5 with sharpening 0.5,
 /// `LookPreset::DEFAULT` with its store read and filter weights), the lamp off, the shot's exposure and the showcase's light radius,
 /// the light store baked over [`SHOWCASE_BAKE`], under `table`. With `profile`, the frame
 /// renders at its internal scale and then applies its `Live` and `Settle` fields, its lamp

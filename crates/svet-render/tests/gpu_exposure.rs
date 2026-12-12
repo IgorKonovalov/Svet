@@ -8,7 +8,7 @@ use svet_render::{
     Camera, Frame, GpuWorld, LightSettings,
     exposure::{AutoExposure, Exposure, Metering},
     glam::Vec3,
-    settings::{Lighting, LightingResolution},
+    settings::Lighting,
     wgpu,
 };
 use svet_world::*;
@@ -68,7 +68,6 @@ fn camera() -> Camera {
 /// A frame at `SIZE`, full-resolution lighting, the lamp off, indirect light off.
 fn frame(device: &wgpu::Device, queue: &wgpu::Queue) -> Frame {
     let mut frame = Frame::new(device, queue, SIZE[0], SIZE[1]);
-    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: false,
         ..Lighting::default()
@@ -304,7 +303,6 @@ fn the_highlight_caps_the_eye_at_the_bright_tail() {
     let tone = Lighting::default().tone_map;
     let p = svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_HIGHLIGHT;
     let mut frame = Frame::new(&device, &queue, SIZE[0], SIZE[1]);
-    frame.set_resolution(LightingResolution::Full);
     let square = highlight_wall(&device, &queue, true);
     let (on, hi) = highlighted(&device, &queue, &mut frame, &square, p);
     let (off, _) = highlighted(&device, &queue, &mut frame, &square, 0.0);
@@ -369,7 +367,6 @@ fn the_pull_bound_holds_the_eye_within_k_of_its_own() {
     };
     let p = svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_HIGHLIGHT;
     let mut frame = Frame::new(&device, &queue, SIZE[0], SIZE[1]);
-    frame.set_resolution(LightingResolution::Full);
     let square = highlight_wall_at(&device, &queue, true, 0);
     let (free, free_hi) = highlighted_pull(&device, &queue, &mut frame, &square, p, None);
     let (bound, bound_hi) = highlighted_pull(&device, &queue, &mut frame, &square, p, Some(1.0));
@@ -488,7 +485,6 @@ fn floor_camera() -> Camera {
 /// off, at manual exposure `e`.
 fn ceiling_frame(device: &wgpu::Device, queue: &wgpu::Queue, e: f32) -> Frame {
     let mut frame = Frame::new(device, queue, 32, 32);
-    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: false,
         filter: false,
@@ -588,7 +584,6 @@ fn no_target_overflows_at_the_glare() {
         vfov: 1.0,
     };
     let mut frame = Frame::new(&device, &queue, 64, 36);
-    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         exposure: Exposure::Manual(64.0),
         ..Lighting::default()
@@ -646,7 +641,6 @@ impl BoxRig {
         let world = walled(|_| 1, &unit_emitter());
         let gpu = mirror(&device, &queue, &world);
         let mut frame = Frame::new(&device, &queue, 32, 18);
-        frame.set_resolution(LightingResolution::Full);
         frame.set_lighting(Lighting {
             lamp: false,
             candidates: 0,
@@ -1012,7 +1006,6 @@ fn auto_exposure_finds_the_key_under_a_uniform_sky() {
     );
     let gpu = mirror(&device, &queue, &world);
     let mut frame = Frame::new(&device, &queue, 32, 18);
-    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: false,
         candidates: 0,
@@ -1162,7 +1155,6 @@ fn the_ceiling_moves_at_the_rate() {
     // One frame for both arms: the second starts from a reset (the adapted level and the
     // ceiling jump to the meter's and the target's).
     let mut frame = Frame::new(&device, &queue, 64, 36);
-    frame.set_resolution(LightingResolution::Full);
     frame.set_dt(1.0 / 60.0);
     frame.set_sky(Some(svet_render::sky::Sky::uniform(0.5)));
     for rate in [

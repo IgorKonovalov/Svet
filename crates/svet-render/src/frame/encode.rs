@@ -108,8 +108,6 @@ struct Binds<'a> {
     /// The hit pass's record target, `hit_info`.
     rec: &'a wgpu::Texture,
     hit_bind: wgpu::BindGroup,
-    half: bool,
-    downsample_bind: wgpu::BindGroup,
     light_bind: wgpu::BindGroup,
     temporal_bind: wgpu::BindGroup,
     filtering: bool,
@@ -308,14 +306,6 @@ impl Frame {
             light_table_base: world.light_table_base(),
             candidates: self.state.lighting.candidates,
             frame: self.state.frame,
-            light_size: self.targets.light_size(),
-            light_scale: self.targets.scale,
-            light_offset: if self.targets.scale > 1 {
-                let [x, y] = HALF_OFFSET;
-                x | y << 8
-            } else {
-                0
-            },
             ..Params::default()
         }
     }
@@ -420,8 +410,6 @@ impl Frame {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             p.prev_views = h.prev_views;
-            p.prev_light_offset = h.prev_offset;
-            h.last_offset = params.light_offset;
             let valid = h.valid && !h.overflow;
             p.history = self.state.lighting.light_history_bits(valid);
             // Bit 1: the upscaler's history holds this view's image.
@@ -623,25 +611,14 @@ impl Frame {
                 Res::Tex(self.far.hit_inputs()[1]),
             ],
         );
-        let half = t.half_pos.is_some();
-        let downsample_bind = self.binds.io(
-            device,
-            self.pipes.layout(P_DOWNSAMPLE),
-            &[
-                Res::Tex(&t.hit_pos[c]),
-                Res::Tex(&t.hit_info[c]),
-                Res::Tex(t.lit_pos(c)),
-                Res::Tex(t.lit_info(c)),
-            ],
-        );
         // The store's counters: missing, brick reads, coarse reads.
         encoder.clear_buffer(&self.baked.counters, 0, None);
         let light_bind = self.binds.io(
             device,
             self.pipes.layout(P_LIGHT),
             &[
-                Res::Tex(t.lit_pos(c)),
-                Res::Tex(t.lit_info(c)),
+                Res::Tex(&t.hit_pos[c]),
+                Res::Tex(&t.hit_info[c]),
                 Res::Tex(&t.irradiance),
                 Res::Tex(&t.direct),
                 Res::Buf(&self.baked.pool),
@@ -652,10 +629,10 @@ impl Frame {
             device,
             self.pipes.layout(P_TEMPORAL),
             &[
-                Res::Tex(t.lit_pos(c)),
-                Res::Tex(t.lit_info(c)),
-                Res::Tex(t.lit_pos(q)),
-                Res::Tex(t.lit_info(q)),
+                Res::Tex(&t.hit_pos[c]),
+                Res::Tex(&t.hit_info[c]),
+                Res::Tex(&t.hit_pos[q]),
+                Res::Tex(&t.hit_info[q]),
                 Res::Tex(&t.irradiance),
                 Res::Tex(&t.accum[q]),
                 Res::Tex(&t.moments[q]),
@@ -686,8 +663,6 @@ impl Frame {
             split_list,
             rec,
             hit_bind,
-            half,
-            downsample_bind,
             light_bind,
             temporal_bind,
             filtering,
@@ -713,7 +688,6 @@ impl Frame {
         let mut p = uni.p;
         let world = &binds.world_bind;
         let full = [t.width.div_ceil(WORKGROUP), t.height.div_ceil(WORKGROUP)];
-        let lw = t.light_size().map(|n| n.div_ceil(WORKGROUP));
         let bloom_binds = self.bloom_frame();
         let fsr_binds = self.fsr_frame(encoder, &p, bloom_binds.is_some(), binds.voxel_size);
         let counting = self.state.look.view == ViewMode::Steps;
@@ -759,15 +733,6 @@ impl Frame {
                 )
             });
         }
-        if binds.half {
-            hit.push(frame_pass(
-                world,
-                self.pipes.pipeline(device, P_DOWNSAMPLE),
-                &binds.downsample_bind,
-                3,
-                lw,
-            ));
-        }
         let [gradient, atrous] = self.filter_dispatches(binds, &p);
         p.lighting &= !LIGHTING_INDIRECT;
         let mut gather = Dispatches::default();
@@ -777,7 +742,7 @@ impl Frame {
             gather.push(Dispatch {
                 pipeline: self.pipes.pipeline(device, P_GATHER),
                 groups: [Some(world), None, Some(g), Some(b)],
-                workgroups: lw,
+                workgroups: full,
                 indirect: None,
             });
             if updates > 0 {
@@ -826,14 +791,14 @@ impl Frame {
                     self.light_pipeline(),
                     &binds.light_bind,
                     2,
-                    lw,
+                    full,
                 )),
                 Dispatches::one(frame_pass(
                     world,
                     self.temporal_pipeline(),
                     &binds.temporal_bind,
                     2,
-                    lw,
+                    full,
                 )),
                 atrous,
                 probes,
@@ -907,7 +872,7 @@ impl Frame {
         let device = &self.device;
         let t = &self.targets;
         let world = &binds.world_bind;
-        let lw = t.light_size().map(|n| n.div_ceil(WORKGROUP));
+        let full = [t.width, t.height].map(|n| n.div_ceil(WORKGROUP));
         let strata = [t.strata.width(), t.strata.height()].map(|n| n.div_ceil(WORKGROUP));
         // The gradient pass runs in a shaded view for the gradient mode's lambda.
         let gradient_on = self.state.look.view.shades() && p.lighting & LIGHTING_GRADIENT != 0;
@@ -928,7 +893,7 @@ impl Frame {
                 self.pipes.pipeline(device, P_VARIANCE),
                 &binds.variance_bind,
                 2,
-                lw,
+                full,
             ));
             for b in &binds.atrous_binds {
                 atrous.push(frame_pass(
@@ -936,7 +901,7 @@ impl Frame {
                     self.pipes.pipeline(device, P_ATROUS),
                     b,
                     2,
-                    lw,
+                    full,
                 ));
             }
         }
@@ -1094,8 +1059,8 @@ impl Frame {
                 device,
                 self.pipes.layout(P_GATHER),
                 &[
-                    Res::Tex(t.lit_pos(c)),
-                    Res::Tex(t.lit_info(c)),
+                    Res::Tex(&t.hit_pos[c]),
+                    Res::Tex(&t.hit_info[c]),
                     Res::Tex(&t.indirect),
                 ],
             )

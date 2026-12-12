@@ -93,20 +93,13 @@ pub(crate) struct Params {
     pub(crate) lamp_pose: [f32; 3],
     /// The previous frame's views, for reprojection (set by [`Frame::encode`]).
     pub(crate) prev_views: [View; MAX_VIEWS],
-    /// The lighting grid's size, full-resolution pixels per lighting pixel on an edge, and
-    /// this and last frame's sampled pixel of each 2 x 2 (x in bits 0..8, y in 8..16; the
-    /// last set by [`Frame::encode`]).
-    pub(crate) light_size: [u32; 2],
-    pub(crate) light_scale: u32,
-    pub(crate) light_offset: u32,
-    pub(crate) prev_light_offset: u32,
     /// [`LIGHTING2_SKY_DOWN_SKIP`]: the light pass's second word of switches.
     pub(crate) lighting2: u32,
-    /// The size of the frame's image: the output size with the upscaler, else `size`.
-    pub(crate) output_size: [u32; 2],
     /// [`Lighting::key_cap`]: the key ray's length in voxels, past which the face counts lit;
     /// 0 for no cap.
     pub(crate) key_cap: f32,
+    /// The size of the frame's image: the output size with the upscaler, else `size`.
+    pub(crate) output_size: [u32; 2],
     /// [`LookSettings::far_normal`].
     pub(crate) far_normal: [f32; 2],
     /// [`Lighting::sky_bounce`] clamped to 0 ..= 1.
@@ -116,6 +109,7 @@ pub(crate) struct Params {
     /// The chunk of `views[0]`'s origin, which the LOD walk measures its levels from;
     /// [`Frame::encode`] sets it from the views.
     pub(crate) cam_chunk: [i32; 3],
+    pub(crate) _pad_cam: i32,
     /// The colour grain's fade band in output pixels a voxel and its cells a voxel
     /// (`ColorLayers::grain_band`, `ColorLayers::grain_cells`, `color.wgsl`), then the
     /// colour drift's second octave's cell in voxels at the mirror's voxel size.
@@ -217,8 +211,7 @@ pub(crate) const LIGHTING_AUTO_EXPOSURE: u32 = 1 << 13;
 /// ([`StoreRead::Normal`], ADR-0049).
 pub(crate) const LIGHTING_STORE_BY_NORMAL: u32 = 1 << 14;
 
-/// `Params::lighting` bit: the half-resolution upsample and the a-trous edge weights compare
-/// the taps' face normals ([`LightWeights::Face`], ADR-0049).
+/// `Params::lighting` bit: the a-trous edge weights compare the taps' face normals ([`LightWeights::Face`], ADR-0049).
 pub(crate) const LIGHTING_FACE_WEIGHTS: u32 = 1 << 15;
 
 /// `Params::lighting` bit: the a-trous filter drops its luminance weight at a pixel younger
@@ -675,9 +668,8 @@ named_enum!(StoreRead {
     Normal => "normal",
 });
 
-/// The normal the half-resolution light's filters compare between two hits: the composite's
-/// 2 x 2 upsample (`max(n.n', 0)^32`) and the a-trous edge weight (`max(n.n', 0)^128`).
-/// The plane term keeps the shading normal under both.
+/// The normal the light's filter compares between two hits: the a-trous edge weight
+/// (`max(n.n', 0)^128`). The plane term keeps the shading normal under both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LightWeights {
     /// The hit record's shading normal. The default.
@@ -746,36 +738,6 @@ named_enum!(HistoryKill {
     Edits => "edits",
     Gradient => "gradient",
 });
-
-/// The resolution the light, gradient, temporal and a-trous passes run at.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LightingResolution {
-    /// The internal resolution (the default, ADR-0113).
-    #[default]
-    Full,
-    /// Half of it on each edge, on a hit buffer sampled from the full one (one pixel of each
-    /// 2 x 2, the lower-left one every frame); the composite upsamples by depth and normal.
-    Half,
-}
-
-named_enum!(LightingResolution {
-    Full => "full",
-    Half => "half",
-});
-
-impl LightingResolution {
-    /// Full-resolution pixels per lighting pixel on an edge.
-    pub fn scale(self) -> u32 {
-        match self {
-            Self::Full => 1,
-            Self::Half => 2,
-        }
-    }
-}
-
-/// The sampled pixel of each 2 x 2 at half resolution (x, y): the lower-left, the same every
-/// frame, so a still camera's upsampled image holds still.
-pub(super) const HALF_OFFSET: [u32; 2] = [0, 1];
 
 /// The ratio of the output size to the internal size the frame renders at, on each edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -875,7 +837,7 @@ pub struct Lighting {
     /// no reach: the window is 1 and no light is culled. The headlamp's slot ignores it: the
     /// lamp has no reach.
     pub light_floor: f32,
-    /// The normal the half-resolution light's filters compare ([`LightWeights`]; default
+    /// The normal the light's filter compares ([`LightWeights`]; default
     /// `Normal`).
     pub light_weights: LightWeights,
     /// The a-trous weights at a young pixel ([`YoungFilter`]; default `Luma`).

@@ -1,10 +1,9 @@
 //! What the spatial filter takes at full resolution (Plan 0136 Phase 2, ADR-0113): a pixel with
-//! no traced sample this frame passes around the filter and is no tap, near and far; the
-//! lamp's traced light is still filtered; and the far read's footprint does not follow the
-//! lighting grid.
+//! no traced sample this frame passes around the filter and is no tap, near and far; and the
+//! lamp's traced light is still filtered; and the composite's light is its own texel's (Phase 5).
 
 use super::*;
-use svet_render::settings::{LightHooks, Lighting, LightingResolution};
+use svet_render::settings::{LightHooks, Lighting};
 
 /// The size the rigs here render at: the smaller arm of the far tests.
 const SIZE: [u32; 2] = [160, 90];
@@ -78,19 +77,17 @@ fn slope_camera() -> svet_render::Camera {
 }
 
 /// [`pass_frame`]'s frame over `rig` under `scene` with `hooks`, the sun term drained as the
-/// loader's far stage drains it, at `resolution` and with the filter `filter`, after [`FRAMES`]
-/// still frames from [`slope_camera`].
+/// loader's far stage drains it, with the filter `filter`, after [`FRAMES`] still frames from
+/// [`slope_camera`].
 fn slope_arm(
     rig: &mut FarRig,
     world: &World,
     scene: Scene,
     hooks: LightHooks,
-    resolution: LightingResolution,
     filter: bool,
 ) -> Read {
     let (mut frame, _) = pass_frame(rig, world, SIZE, 0.0, hooks, scene);
     frame.drain_sun_terms(&rig.gpu, PASS_A);
-    frame.set_resolution(resolution);
     let lighting = frame.lighting();
     frame.set_lighting(Lighting { filter, ..lighting });
     let camera = slope_camera();
@@ -110,23 +107,8 @@ fn stored_light_passes_around_the_filter() {
     let Some(mut rig) = far_rig(&world, true, 1) else {
         return;
     };
-    let full = LightingResolution::Full;
-    let on = slope_arm(
-        &mut rig,
-        &world,
-        Scene::Away,
-        LightHooks::default(),
-        full,
-        true,
-    );
-    let off = slope_arm(
-        &mut rig,
-        &world,
-        Scene::Away,
-        LightHooks::default(),
-        full,
-        false,
-    );
+    let on = slope_arm(&mut rig, &world, Scene::Away, LightHooks::default(), true);
+    let off = slope_arm(&mut rig, &world, Scene::Away, LightHooks::default(), false);
     let n = (SIZE[0] * SIZE[1]) as usize;
     let (mut near, mut far, mut differ, mut traced) = (0, 0, Vec::new(), 0);
     for i in (0..n).filter(|&i| on.hit(i)) {
@@ -187,7 +169,6 @@ fn a_stored_pixel_is_no_tap() {
     let Some(mut rig) = far_rig(&world, true, 1) else {
         return;
     };
-    let full = LightingResolution::Full;
     let traced = LightHooks {
         sky_ray_always: true,
         ..LightHooks::default()
@@ -196,8 +177,8 @@ fn a_stored_pixel_is_no_tap() {
         far_lit: true,
         ..traced
     };
-    let dark = slope_arm(&mut rig, &world, Scene::Walled, traced, full, true);
-    let lit = slope_arm(&mut rig, &world, Scene::Walled, lit, full, true);
+    let dark = slope_arm(&mut rig, &world, Scene::Walled, traced, true);
+    let lit = slope_arm(&mut rig, &world, Scene::Walled, lit, true);
     let n = (SIZE[0] * SIZE[1]) as usize;
     let w = i64::from(SIZE[0]);
     // The far pixels the hook changes: stored light that differs between the arms.
@@ -237,57 +218,135 @@ fn a_stored_pixel_is_no_tap() {
     );
 }
 
-/// Plan 0136 Phase 2, done-when 4: on the open slope the hit buffer's far records (positions,
-/// normals, lit values and the rest of the record) are bit-identical at `lighting half` and
-/// `full`: the far read's footprint is two render pixels at any grid. The sun is
-/// [`Scene::Walled`]'s, 45 degrees up from +x, which the slope faces (under [`Scene::Away`]'s
-/// it holds no key term and every lit value reads 0); the sun term is drained first.
+/// One pixel's inputs to the composite's light, as bits: its hit, its filter target's texel,
+/// and what a pixel around the filter adds from its own texels (the accumulations, the moments,
+/// the visibility pair and samples).
+type Own = ([u32; 4], [u16; 4], [[u32; 4]; 5], [u8; 4]);
+
+/// [`slope_arm`]'s frame under FSR 2 (the jitter on, the filter on) on the walled slope with
+/// `hooks`, after [`FRAMES`] still frames: per internal pixel, whether it is a hit, its
+/// [`Own`] inputs and the composite's linear colour (FSR 2's input) as bits; and the internal
+/// width.
+fn jittered_arm(
+    rig: &mut FarRig,
+    world: &World,
+    hooks: LightHooks,
+) -> (Vec<(bool, Own, [u32; 4])>, usize) {
+    use svet_render::debug::{
+        accumulated, direct_accumulated, filtered, hit_positions, hit_records, moments, read_rgba8,
+        read_rgba16f, read_rgba16u, read_rgba32f, visibility_pair, visibility_samples,
+    };
+    use svet_render::settings::{Fsr2Settings, UpscalerKind};
+    let (mut frame, _) = pass_frame(rig, world, SIZE, 0.0, hooks, Scene::Walled);
+    frame.drain_sun_terms(&rig.gpu, PASS_A);
+    frame.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+    let camera = slope_camera();
+    for _ in 0..FRAMES {
+        frame.render_once(&rig.gpu, &camera, &LightSettings::default());
+    }
+    let (d, q) = (&rig.device, &rig.queue);
+    let bits = |v: Vec<[f32; 4]>| -> Vec<[u32; 4]> {
+        v.into_iter().map(|t| t.map(f32::to_bits)).collect()
+    };
+    let pos = read_rgba32f(d, q, hit_positions(&frame));
+    let info = read_rgba16u(d, q, hit_records(&frame));
+    let own = [
+        bits(read_rgba16f(d, q, filtered(&frame))),
+        bits(read_rgba16f(d, q, accumulated(&frame))),
+        bits(read_rgba16f(d, q, direct_accumulated(&frame))),
+        bits(read_rgba16f(d, q, moments(&frame))),
+        bits(read_rgba16f(d, q, visibility_pair(&frame))),
+    ];
+    let vis = read_rgba8(d, q, visibility_samples(&frame));
+    let color = bits(read_rgba32f(d, q, frame.fsr2().expect("FSR 2").color_in()));
+    let width = filtered(&frame).width() as usize;
+    assert_eq!(
+        color.len(),
+        pos.len(),
+        "the composite at the lighting's size"
+    );
+    let px = (0..pos.len())
+        .map(|i| {
+            let hit = pos[i][3] < 1.0e30 && info[i][3] & 1 != 0;
+            let v = [vis[4 * i], vis[4 * i + 1], vis[4 * i + 2], vis[4 * i + 3]];
+            let o = (
+                pos[i].map(f32::to_bits),
+                info[i],
+                own.each_ref().map(|t| t[i]),
+                v,
+            );
+            (hit, o, color[i])
+        })
+        .collect();
+    (px, width)
+}
+
+/// Plan 0136 Phase 5, done-when 2: at rest under FSR 2's jitter the composite's light at a hit
+/// pixel is its own texel's and no neighbour's. The two arms of [`a_stored_pixel_is_no_tap`]
+/// (the far records dark, and lit by the reading hook `far_lit`) differ in the light of the far
+/// pixels along the seam; every hit pixel whose own inputs ([`Own`]) are bit-identical in both
+/// arms has a bit-identical composite (FSR 2's linear input), and some of those pixels touch a
+/// pixel whose filter target differs between the arms.
 #[test]
-fn the_far_read_does_not_follow_the_grid() {
-    let world = pass_world(SLOPE);
+fn the_composite_takes_its_own_texels_light() {
+    let world = pass_world(Slope { wall: true });
     let Some(mut rig) = far_rig(&world, true, 1) else {
         return;
     };
-    let read = |rig: &mut FarRig, res| {
-        let (mut frame, _) =
-            pass_frame(rig, &world, SIZE, 0.0, LightHooks::default(), Scene::Walled);
-        frame.drain_sun_terms(&rig.gpu, PASS_A);
-        frame.set_resolution(res);
-        for _ in 0..FRAMES {
-            frame.render_once(&rig.gpu, &slope_camera(), &LightSettings::default());
-        }
-        Read::of(rig, &frame)
+    let traced = LightHooks {
+        sky_ray_always: true,
+        ..LightHooks::default()
     };
-    let half = read(&mut rig, LightingResolution::Half);
-    let full = read(&mut rig, LightingResolution::Full);
-    let n = (SIZE[0] * SIZE[1]) as usize;
-    let far: Vec<usize> = (0..n).filter(|&i| full.far(i)).collect();
-    let lit: std::collections::BTreeSet<u16> = far.iter().map(|&i| full.info[i][3] >> 9).collect();
-    let differ: Vec<&usize> = far
+    let lit = LightHooks {
+        far_lit: true,
+        ..traced
+    };
+    let (dark, w) = jittered_arm(&mut rig, &world, traced);
+    let (lit, _) = jittered_arm(&mut rig, &world, lit);
+    let n = dark.len();
+    let same = |i: usize| dark[i].0 && lit[i].0 && dark[i].1 == lit[i].1;
+    let moved = |i: usize| dark[i].1.2[0] != lit[i].1.2[0];
+    let (mut own, mut beside, mut differ) = (0, 0, Vec::new());
+    for i in (0..n).filter(|&i| same(i)) {
+        own += 1;
+        let (x, y) = (i % w, i / w);
+        let touches = [
+            (-1i64, 0i64),
+            (1, 0),
+            (0, -1),
+            (0, 1),
+            (-1, -1),
+            (1, -1),
+            (-1, 1),
+            (1, 1),
+        ]
         .iter()
-        .filter(|&&i| {
-            half.info[i] != full.info[i]
-                || half.pos[i].map(f32::to_bits) != full.pos[i].map(f32::to_bits)
-        })
-        .collect();
-    let normals: std::collections::BTreeSet<u16> = far.iter().map(|&i| full.info[i][0]).collect();
+        .any(|&(dx, dy)| {
+            let (u, v) = (x as i64 + dx, y as i64 + dy);
+            u >= 0 && v >= 0 && (u as usize) < w && (v as usize) < n / w && {
+                moved(v as usize * w + u as usize)
+            }
+        });
+        beside += usize::from(touches);
+        if dark[i].2 != lit[i].2 {
+            differ.push(i);
+        }
+    }
     println!(
-        "far records {}, normals {}, lit words {}, differing {}",
-        far.len(),
-        normals.len(),
-        lit.len(),
+        "{n} pixels at width {w}: {own} hits with their own inputs equal, {beside} beside a moved filter texel, {} composites differ",
         differ.len()
     );
-    assert!(far.len() >= 1000, "{} far records", far.len());
-    assert!(lit.len() >= 4, "the far records' lit words: {lit:?}");
-    assert!(normals.len() >= 4, "{} far normals", normals.len());
+    assert!(beside >= BESIDE, "{beside} pixels beside a moved texel");
     assert!(
         differ.is_empty(),
-        "{} far records differ between half and full (first: {:?})",
+        "{} pixels' composite follows a neighbour (first: {:?})",
         differ.len(),
-        differ.first().map(|&&i| (i, half.info[i], full.info[i]))
+        differ.first()
     );
 }
+
+/// The least pixels [`the_composite_takes_its_own_texels_light`] reads beside a moved texel.
+const BESIDE: usize = 1;
 
 /// [`box_arm`]'s readback: the composite's bytes, the moments and the hit positions.
 type BoxRead = (Vec<u8>, Vec<[f32; 4]>, Vec<[f32; 4]>);
@@ -299,7 +358,6 @@ type BoxRead = (Vec<u8>, Vec<[f32; 4]>, Vec<[f32; 4]>);
 fn box_arm(filter: bool, frames: usize) -> Option<BoxRead> {
     use support::lights::{box_camera, box_lighting, light_box};
     let mut rig = support::bake::rig_on(light_box(), SIZE, None)?;
-    rig.frame.set_resolution(LightingResolution::Full);
     rig.frame.set_lighting(Lighting {
         lamp: true,
         lamp_bounce: true,

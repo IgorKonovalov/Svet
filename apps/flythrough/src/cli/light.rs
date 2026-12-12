@@ -5,7 +5,7 @@ use super::flags::Parsing;
 use super::table::Flag;
 use super::{Args, LightingArgs};
 use crate::hud;
-use svet_render::settings::{Lighting, LightingResolution};
+use svet_render::settings::Lighting;
 
 /// The headlamp's colour temperature without `--lamp-kelvin`: 3500 K, a warm white (the
 /// owner's pick of 2026-12-03 in a window over 2000 to 3500 K).
@@ -163,7 +163,6 @@ impl LightingArgs {
             light_floor: base.light_floor,
             radius: None,
             history: base.history,
-            resolution: LightingResolution::default(),
             probe_spacing,
             probe_rays: base.probe_rays,
             probe_slices: base.probe_slices,

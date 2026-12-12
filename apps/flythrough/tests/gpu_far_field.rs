@@ -111,7 +111,6 @@ fn rig_with(
     {}
     println!("far field: {:?}", svet_render::debug::far_stats(&gpu));
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     frame.set_far_field(on, switch);
     // The hard switch at level 1's start: the rigs' claims are the levels' by distance; the
     // dissolve's band and ramp are set by the tests that read them.
@@ -793,7 +792,7 @@ fn high_pass(rgba: &[u8], w: usize, mask: &[bool]) -> f64 {
 /// The far rest's reading of [`stair_world`] at `size`: the far pixels' count, the high-pass
 /// energy of frames 3 and 40 with the far light history on, and the hash of frame 40 with it
 /// off. The slope seen from 40 voxels up looking +x, its treads 48 to 450 voxels away, under a
-/// sun 35 degrees up, a still camera and no upscaler, at High's lighting (half resolution, the
+/// sun 35 degrees up, a still camera and no upscaler, at High's lighting (the
 /// lamp off, exposure 4 manual) and the far normal's band `[4, 8]`; a far pixel is a hit whose
 /// voxel spans at most 4 pixels (the band's weight 1).
 fn far_rest_reading(size: [u32; 2]) -> Option<(usize, f64, f64, u64)> {
@@ -834,7 +833,6 @@ fn far_rest_reading(size: [u32; 2]) -> Option<(usize, f64, f64, u64)> {
     let high = svet_render::RenderSettings::profile(svet_render::Profile::High);
     let run = |history_far: bool| {
         let mut frame = Frame::new(&device, &queue, size[0], size[1]);
-        frame.set_resolution(high.lighting_resolution);
         frame.set_look(LookSettings {
             far_normal: LookSettings::DEFAULT_FAR_NORMAL,
             ..LookSettings::default()
@@ -1145,7 +1143,6 @@ fn pass_frame(
     let mut frame = Frame::new(&rig.device, &rig.queue, size[0], size[1]);
     frame.set_far_field(true, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]);
     svet_render::debug::set_far_seam(&mut frame, 0.0, ramp);
-    frame.set_resolution(high.lighting_resolution);
     frame.set_look(LookSettings {
         far_normal: LookSettings::DEFAULT_FAR_NORMAL,
         ..LookSettings::default()
@@ -1755,10 +1752,10 @@ fn the_clip_normal_follows_a_slope() {
 }
 
 /// Plan 0136 Phase 1's lavapipe reading (item 4), run by hand:
-/// `--run-ignored only -E 'test(=reading::four_arms_at_rest)'`.
+/// `--run-ignored only -E 'test(=reading::two_arms_at_rest)'`.
 mod reading {
     use super::*;
-    use svet_render::settings::{Fsr2Settings, LightingResolution, UpscalerKind};
+    use svet_render::settings::{Fsr2Settings, UpscalerKind};
 
     /// Half the band about `s` that splits near, band and far at this scene's scale, voxels.
     const BAND: f32 = 16.0;
@@ -1778,11 +1775,11 @@ mod reading {
     }
 
     /// The rest of [`far_rest_jitter`]'s rig (the walled slope from [`PASS_A`] pitched 0.2 down,
-    /// FSR 2 at the output size, 8 phases) at `size` with the lighting grid at `res` and the
+    /// FSR 2 at the output size, 8 phases) at `size` with the
     /// filter `filter`: per class (near, band, far by `t` about [`SWITCH_1`]) the display pixels
     /// and the share of frame pairs from [`FROM`] whose luma moves over [`STEP`]; and the dots,
     /// far pixels past `s + 64` whose luma stands [`DOT`] over all 16 of their 5 x 5 ring.
-    fn arm(size: [u32; 2], res: LightingResolution, filter: bool) -> Option<([[u64; 2]; 3], u64)> {
+    fn arm(size: [u32; 2], filter: bool) -> Option<([[u64; 2]; 3], u64)> {
         let world = pass_world(Slope { wall: true });
         let mut rig = far_rig(&world, true, 1)?;
         let (mut frame, _) = pass_frame(
@@ -1794,7 +1791,6 @@ mod reading {
             Scene::Walled,
         );
         frame.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
-        frame.set_resolution(res);
         frame.set_lighting(svet_render::settings::Lighting {
             filter,
             ..frame.settings().lighting
@@ -1851,19 +1847,14 @@ mod reading {
         Some((sums, dots))
     }
 
-    /// The four arms at rest: the lighting grid half and full, the filter on and off; the
-    /// changed share per class and the dots, printed (no assertion: a reading).
+    /// The two arms at rest: the filter on and off; the changed share per class and the dots,
+    /// printed (no assertion: a reading).
     #[test]
     #[ignore = "soak"]
-    fn four_arms_at_rest() {
+    fn two_arms_at_rest() {
         let size = [160, 90];
-        for (name, res, filter) in [
-            ("as built", LightingResolution::Half, true),
-            ("full", LightingResolution::Full, true),
-            ("filter off", LightingResolution::Half, false),
-            ("both", LightingResolution::Full, false),
-        ] {
-            let Some((sums, dots)) = arm(size, res, filter) else {
+        for (name, filter) in [("filter on", true), ("filter off", false)] {
+            let Some((sums, dots)) = arm(size, filter) else {
                 return;
             };
             let share = |c: [u64; 2]| 100.0 * c[1] as f64 / c[0].max(1) as f64;

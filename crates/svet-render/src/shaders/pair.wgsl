@@ -507,7 +507,7 @@ fn light_history_at(gid: vec2<u32>, rec: HitRecord) -> bool {
         return false;
     }
     return (params.history & 4u) == 0u
-        || far_normal_weight(params.views[view_of(full_px(gid))], rec.t) >= 1.0;
+        || far_normal_weight(params.views[view_of(gid)], rec.t) >= 1.0;
 }
 
 // The store's light at a far record over the ramp past level 1's start (`light_ramp_far`'s

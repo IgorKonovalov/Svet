@@ -16,9 +16,8 @@
 //                                        with the filter off the temporal pass's accumulated
 //                                        emissive part
 //   4  storage texture   target_tex      rgba8unorm output
-//   5  texture_2d<f32>   light_pos_in    the lighting grid's hit positions (the hit buffer at
-//                                        full resolution)
-//   6  texture_2d<u32>   light_info_in   the lighting grid's hit records
+//   5  texture_2d<f32>   light_pos_in    the hit positions the light was shaded at (the hit buffer)
+//   6  texture_2d<u32>   light_info_in   their hit records
 //   7  texture_2d<f32>   indirect_in     the probe gather's indirect irradiance on the
 //                                        lighting grid, rgb; read with Params.lighting bit 12
 //   8  storage, rw       meter_tiles     the exposure meter (exposure.rs): per workgroup, at
@@ -130,75 +129,6 @@ fn irradiance_at(q: vec2<i32>) -> vec3<f32> {
         e += textureLoad(indirect_in, q, 0).xyz * exposure_now();
     }
     return e;
-}
-
-// The irradiance at full-resolution pixel `px` (hit `rec`): the lighting grid's own texel at
-// full resolution; at half resolution the four lighting pixels around it, bilinear weights
-// times `max(n.n', 0)^32 exp(-plane distance)` against the full-resolution hit, or the
-// nearest hit tap when every weight vanishes. The normals are `filter_normal`'s (the shading
-// normal, or with Params.lighting bit 15 a cube face's face normal); the plane distance is
-// along the shading normal.
-fn lit_at(px: vec2<i32>, rec: HitRecord) -> vec3<f32> {
-    if (params.light_scale == 1u) {
-        return irradiance_at(px);
-    }
-    let o = vec2<f32>(unpack_offset(params.light_offset));
-    let c = (vec2<f32>(px) - o) / f32(params.light_scale);
-    let base = vec2<i32>(floor(c));
-    let f = c - floor(c);
-    var sum = vec3<f32>(0.0);
-    var w_sum = 0.0;
-    var nearest = vec3<f32>(0.0);
-    var nearest_w = -1.0;
-    let origin = params.views[view_of(vec2<u32>(px))].origin;
-    let n = filter_normal(rec, origin);
-    for (var i = 0; i < 4; i++) {
-        let d = vec2<i32>(i & 1, i >> 1);
-        let tap = base + d;
-        if (!on_light_grid(tap)) {
-            continue;
-        }
-        let other = unpack_hit(textureLoad(light_pos_in, tap, 0), textureLoad(light_info_in, tap, 0));
-        if (!other.found) {
-            continue;
-        }
-        let bil = select(1.0 - f.x, f.x, d.x == 1) * select(1.0 - f.y, f.y, d.y == 1);
-        var cosn = max(dot(n, filter_normal(other, origin)), 0.0);
-        cosn *= cosn;
-        cosn *= cosn;
-        cosn *= cosn;
-        cosn *= cosn;
-        cosn *= cosn;
-        let w = bil * cosn * exp(-abs(dot(rec.n, other.p - rec.p)));
-        let e = irradiance_at(tap);
-        sum += w * e;
-        w_sum += w;
-        if (bil > nearest_w) {
-            nearest_w = bil;
-            nearest = e;
-        }
-    }
-    if (w_sum > 1e-6) {
-        return sum / w_sum;
-    }
-    return nearest;
-}
-
-// Bindings, group 3 of `downsample`, which fills the lighting grid's hit buffer at half
-// resolution from the full one: lighting pixel `lp` takes full pixel `full_px(lp)`.
-@group(3) @binding(0) var down_pos_in: texture_2d<f32>;
-@group(3) @binding(1) var down_info_in: texture_2d<u32>;
-@group(3) @binding(2) var down_pos_out: texture_storage_2d<rgba32float, write>;
-@group(3) @binding(3) var down_info_out: texture_storage_2d<rgba16uint, write>;
-
-@compute @workgroup_size(8, 8, 1)
-fn downsample(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= params.light_size.x || gid.y >= params.light_size.y) {
-        return;
-    }
-    let src = vec2<i32>(min(full_px(gid.xy), params.size - vec2<u32>(1u)));
-    textureStore(down_pos_out, vec2<i32>(gid.xy), textureLoad(down_pos_in, src, 0));
-    textureStore(down_info_out, vec2<i32>(gid.xy), textureLoad(down_info_in, src, 0));
 }
 
 // The ACES filmic curve fitted by Narkowicz (2015), per channel, clamped to [0, 1].
@@ -411,13 +341,9 @@ fn open_weight(px: vec2<i32>, rec: HitRecord) -> f32 {
     if (!rec.found) {
         return 1.0;
     }
-    let o = vec2<f32>(unpack_offset(params.light_offset));
-    let q = vec2<i32>(floor((vec2<f32>(px) - o) / f32(params.light_scale) + 0.5));
     var x = select(0.0, 1.0, above_column(rec.p + rec.n * (f32(COLUMN_CELL) + 0.5)));
-    if (on_light_grid(q)) {
-        let pair = textureLoad(pair_in, q, 0);
-        x = select(x, pair.x, pair.a > 0.0);
-    }
+    let pair = textureLoad(pair_in, px, 0);
+    x = select(x, pair.x, pair.a > 0.0);
     let open_hit = smoothstep(OPEN_X0, 4.0 * OPEN_X0, x);
     if (open_hit >= 1.0) {
         return 1.0;
@@ -501,7 +427,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             return vec4<f32>(0.0);
         }
         let albedo = hit_albedo(rec, px);
-        c = albedo * lit_at(px, rec) * (1.0 / PI);
+        c = albedo * irradiance_at(px) * (1.0 / PI);
         if ((params.flags & FLAG_CUTAWAY) == 0u) {
             let e = emission_of(rec.material);
             c += e * ex;

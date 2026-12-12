@@ -5,7 +5,7 @@
 //! [--time HH:MM] [--shot hall|chasm|crystals|all] [--seed N] [--size WxH] [--at X,Y,Z] [--yaw DEG]
 //! [--pitch DEG] [--exposure auto|E] [--carve R] [--out PATH] [--out-dir DIR] [--frames N]
 //! [--lamp-bounce on|off] [--probe-spacing N] [--internal-scale 1|1.5|2]
-//! [--sharpen S] [--light-radius N] [--adapter SUBSTRING] [--lighting full|half]
+//! [--sharpen S] [--light-radius N] [--adapter SUBSTRING]
 //! [--shadow-walk full|coarse] [--history edits|gradient]
 //! [--lamp on|off] [--filter on|off] [--look PRESET]`.
 //!
@@ -43,8 +43,8 @@ use std::path::PathBuf;
 
 use flythrough::cli::table::{Flag, Section, Table};
 use flythrough::cli::{
-    GONE_SINCE_0057, GONE_SINCE_0102, LightingArgs, gone_since_0057, gone_since_0102,
-    lighting_flags,
+    GONE_SINCE_0057, GONE_SINCE_0102, GONE_SINCE_0136, LightingArgs, gone_since_0057,
+    gone_since_0102, gone_since_0136, lighting_flags,
 };
 use flythrough::showcase::{SHOTS, Shot};
 use svet_render::{
@@ -230,6 +230,7 @@ fn table() -> Table<Parsing> {
     let mut light = lighting_flags(|p: &mut Parsing| &mut p.args.light);
     light.push(Flag::refused(GONE_SINCE_0057, gone_since_0057));
     light.push(Flag::refused(GONE_SINCE_0102, gone_since_0102));
+    light.push(Flag::refused(GONE_SINCE_0136, gone_since_0136));
     Table {
         usage: "hero [FLAGS]: renders the README's still (see the example's doc comment)",
         sections: vec![
@@ -536,7 +537,6 @@ fn render_still(
             ..args.lighting()
         },
         look: args.look,
-        resolution: args.light.resolution,
         sky: args.sky(),
     }
     .frame(device, queue, gpu, world)?;

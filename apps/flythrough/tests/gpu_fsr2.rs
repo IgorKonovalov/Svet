@@ -128,10 +128,8 @@ fn off_after_fsr2_renders_the_goldens_byte_for_byte() {
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue)
         .expect("mirror fits the adapter");
-    let mut plain = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    plain.set_resolution(svet_render::settings::LightingResolution::Full);
+    let plain = Frame::new(&device, &queue, WIDTH, HEIGHT);
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     frame.set_upscaler_kind(fsr2_kind());
     assert!(frame.fsr2().is_some() && frame.upscaling());
     frame.render(&gpu, &scene_camera(), &LightSettings::at_eye());
@@ -162,7 +160,6 @@ fn fsr2_dispatches_rcas_or_the_tone_pass_not_both() {
         return;
     };
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     let first: Vec<&str> = svet_render::internals::FSR2_PASSES[..7].to_vec();
     let mut bytes = Vec::new();
     for (sharpness, last) in [(0.5, "fsr2 rcas"), (0.0, "fsr2 tone")] {
@@ -216,7 +213,6 @@ fn assert_the_tone_pass_is_lossless(
     toned.set_upscaler_kind(fsr2_kind());
     toned.fsr2_mut().expect("FSR mode").set_bypass(true);
     for f in [&mut plain, &mut toned] {
-        f.set_resolution(svet_render::settings::LightingResolution::Full);
         f.set_lod(lod);
         f.render(&gpu, camera, light);
     }

@@ -17,7 +17,7 @@ use svet_render::{
     Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
     exposure::Exposure,
     glam::Vec3,
-    settings::{Lighting, LightingResolution, ShadowWalk},
+    settings::{Lighting, ShadowWalk},
     wgpu,
 };
 use svet_world::*;
@@ -79,7 +79,6 @@ fn sky(sun: [f32; 3], moon: [f32; 3], e: [[f32; 3]; 2]) -> Sky {
 /// of another configuration sets it over this one.
 fn frame(device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2], walk: ShadowWalk) -> Frame {
     let mut frame = Frame::new(device, queue, size[0], size[1]);
-    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: false,
         filter: false,

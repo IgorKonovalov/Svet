@@ -11,7 +11,7 @@ use flythrough::showcase::ShowcaseSource;
 use svet_render::sky::Sky;
 use svet_render::{
     Camera, Frame, GpuWorld, GpuWorldConfig,
-    settings::{Lighting, LightingResolution, RenderScale},
+    settings::{Lighting, RenderScale},
     wgpu,
 };
 use svet_world::*;
@@ -218,7 +218,6 @@ pub struct FrameSetup {
     pub probe_spacing: u32,
     pub lighting: Lighting,
     pub look: flythrough::LookPreset,
-    pub resolution: LightingResolution,
     /// The sky over the world; `None`, the sky-less frame.
     pub sky: Option<Sky>,
 }
@@ -259,7 +258,6 @@ impl FrameSetup {
             far_normal: self.look.far_normal,
             ..svet_render::settings::LookSettings::default()
         });
-        frame.set_resolution(self.resolution);
         frame.set_sky(self.sky);
         let r = frame
             .light_mut()

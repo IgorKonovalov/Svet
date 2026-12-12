@@ -106,11 +106,10 @@ pub fn layers(frame: &Frame) -> &wgpu::Texture {
     &frame.targets.layer
 }
 
-/// The lighting grid's hit positions the next or last encode writes: [`hit_positions`]
-/// at the full tier, the half tier's downsampled hits otherwise; the pixels of
+/// The hit positions the lighting passes read, the next or last encode's: the pixels of
 /// [`irradiance`], [`accumulated`] and [`filtered`].
 pub fn light_hit_positions(frame: &Frame) -> &wgpu::Texture {
-    frame.targets.lit_pos(frame.cur)
+    &frame.targets.hit_pos[frame.cur]
 }
 
 /// The temporal pass's moments (rgba16float: luminance, its square, the age in frames).
@@ -206,7 +205,7 @@ pub fn gradient_strata(frame: &Frame) -> &wgpu::Texture {
 }
 
 /// The restarts of the temporal history so far: each [`Frame::reset_history`] (a size, an
-/// upscaler, a jitter or a lighting resolution change makes one) and each drop of the
+/// upscaler or a jitter change makes one) and each drop of the
 /// upscaler's history alone ([`Frame::reset_upscaler_history`], a change of view). An
 /// edit's history kill is not one.
 pub fn history_restarts(frame: &Frame) -> u64 {

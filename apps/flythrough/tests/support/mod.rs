@@ -569,9 +569,7 @@ impl LookRig {
         let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         gpu.sync_now(world, &device, &queue)
             .expect("mirror fits the adapter");
-        let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-        // The walk and the look at full resolution: lighting at half would blur them.
-        frame.set_resolution(svet_render::settings::LightingResolution::Full);
+        let frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
         Self {
             device,
             queue,
@@ -660,7 +658,6 @@ pub fn center_pixel(rgba: &[u8]) -> [u8; 3] {
 
 // ---- The field surface and the sharpness scenes (tests/gpu_look.rs, tests/sharpness.rs) ----
 
-use svet_render::settings::LightingResolution;
 use svet_render::{internals::PAGE_UNITS, internals::UNIT_BYTES};
 
 /// Pool bytes a mirror with the field's band slots needs for `world`'s bricks, with a page of
@@ -670,7 +667,7 @@ pub fn field_pool_bytes(world: &World) -> u64 {
 }
 
 /// `world` mirrored with the field surface's band slots over a fixed window, shards capped at
-/// `max_shard_units`, every band slot filled; lighting at full resolution.
+/// `max_shard_units`, every band slot filled.
 pub fn field_mirror_rig_on(
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -692,9 +689,7 @@ pub fn field_mirror_rig_on(
         gpu.band_bricks(),
         "every band slot is filled"
     );
-    let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    // The walk and the look at full resolution: lighting at half would blur them.
-    frame.set_resolution(LightingResolution::Full);
+    let frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
     LookRig {
         device,
         queue,

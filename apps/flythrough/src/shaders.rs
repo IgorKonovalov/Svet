@@ -370,11 +370,7 @@ mod tests {
     #[test]
     fn the_debug_row_reads_the_three_states_and_the_band_is_red() {
         use crate::hud::menu::{Entry, RunView, group_entries};
-        let mut m = crate::hud::Modes::new(
-            svet_render::settings::Lighting::default(),
-            svet_render::settings::LightingResolution::Half,
-            0.0,
-        );
+        let mut m = crate::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
         let v = RunView {
             walking: false,
             audio: None,

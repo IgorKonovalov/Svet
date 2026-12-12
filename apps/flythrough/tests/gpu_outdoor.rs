@@ -400,7 +400,7 @@ mod reading {
     #[ignore = "reading"]
     fn reads_the_drift_lag() {
         use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
-        use svet_render::{Frame, GpuWorld, settings::LightingResolution};
+        use svet_render::{Frame, GpuWorld};
         let Some((device, queue, adapter, gpus, camera)) = tree_rig() else {
             return;
         };
@@ -419,7 +419,6 @@ mod reading {
         // Each run's direct part's luminance and hits every 16 frames, and the sun's elevation.
         let run = |gpu: &GpuWorld, drift: bool| {
             let mut f = Frame::new(&device, &queue, 320, 180);
-            f.set_resolution(LightingResolution::Full);
             f.set_lighting(Lighting {
                 lamp: false,
                 filter: true,
@@ -521,15 +520,11 @@ mod reading {
         size: [u32; 2],
     ) -> Option<Vec<[f64; 2]>> {
         use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
-        use svet_render::{
-            Frame, GpuWorld,
-            settings::{LightingResolution, ShadowWalk},
-        };
+        use svet_render::{Frame, GpuWorld, settings::ShadowWalk};
         let (device, queue, adapter, gpus, camera) = tree_rig()?;
         // Per lighting pixel: the 16-frame mean luminance of the direct part and the hit.
         // One frame for every run: its pipelines are built once.
         let mut frame = Frame::new(&device, &queue, size[0], size[1]);
-        frame.set_resolution(LightingResolution::Full);
         let mut read = |gpu: &GpuWorld, sun: [f32; 3], walk: ShadowWalk| {
             frame.set_lighting(Lighting {
                 lamp: false,
