@@ -414,7 +414,7 @@ unbounded path stays as what the bound is tested against.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The fill timed and the columns counted | dev | in progress: the rig and run 1 (RTX, Floor); High, RENOIR, the scopes and the settle run left ([log](logs/0139.md), resume notes) | wip, committed with this row |
+| 1: The fill timed and the columns counted | dev | in progress: the rig, run 1 (RTX, Floor) and run 2 (the owner's flight: the facing, the columns counted); the jump run at the facing, High, RENOIR, the scopes and the settle run left, held behind the owner's use of the GPU ([log](logs/0139.md), resume notes) | 7bf8a72d (wip), 6a9242bf (the rig), the readings with this row |
 | 2: No face beside an absent clip chunk | dev | not started | |
 | 3: One order: coarsest first, in view first | dev | not started | |
 | 4: The start holds for the coarsest level; free entries | dev | not started | |
@@ -431,7 +431,8 @@ unbounded path stays as what the bound is tested against.
   arm of `--far-read`), wired in `run/far_read.rs` and `run/mod.rs`; the stop counters are
   `FarStats::stopped` in `crates/svet-render/src/gpu_world/far.rs`, not in `readings.rs`; the
   settle's uploads-a-step line is in `run/settle.rs` under `far-read`. `examples/settle.rs` is
-  untouched.
+  untouched. The rig has an arm the plan does not name, `fill,FROM,fly` (the
+  owner's flight to the pose, 6a9242bf).
 
 ### Close triggers
 
