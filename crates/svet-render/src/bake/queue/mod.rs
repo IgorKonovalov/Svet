@@ -20,7 +20,7 @@ mod stats;
 mod step;
 mod tiers;
 
-pub(crate) use self::books::{Books, SnapshotReach};
+pub(crate) use self::books::Books;
 pub(crate) use self::box_signal::{BoxSender, BoxSignal};
 pub(crate) use self::keys::key_turned;
 pub use self::message::ResidentFn;

@@ -500,14 +500,9 @@ mod tests {
     /// The fly-through's own values over a profile's: the records sized to the residency,
     /// the key light's penumbra ([`crate::DEFAULT_PENUMBRA`]), the bake thread on (a window's
     /// default; every profile's is off), the streamed mirror's sync at 6 ms a frame (ADR-0089;
-    /// every profile's is none), the cave's start exposure (its ceiling and highlight
-    /// protection's bound) and no output hint without `--profile`.
+    /// every profile's is none) and no output hint without `--profile`.
     fn fly_through(p: Profile, hint: bool) -> RenderSettings {
         let mut s = RenderSettings::profile(p);
-        if let svet_render::exposure::Exposure::Auto(a) = &mut s.lighting.exposure {
-            a.max = crate::cli::outdoor::CAVE_EXPOSURE_MAX_EV.exp2();
-            a.highlight_max_pull_ev = Some(crate::cli::outdoor::CAVE_HIGHLIGHT_PULL_EV);
-        }
         s.lighting.penumbra = crate::DEFAULT_PENUMBRA;
         s.lighting.lamp = false;
         s.bake_thread = true;

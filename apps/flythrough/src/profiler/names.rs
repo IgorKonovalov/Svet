@@ -696,11 +696,6 @@ pub const NAMES: &[Name] = &[
         "the faceless, sealed and blocked chunks copied",
     ),
     scope(
-        "bake thread: books around",
-        Bake,
-        "the words of the blocks under the step's eye copied",
-    ),
-    scope(
         "bake: GPU submit",
         Bake,
         "one bake dispatch handed to the GPU queue",

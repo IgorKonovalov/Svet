@@ -208,19 +208,17 @@ mod canopy {
         }
 
         /// The settled exposure of the defaults under `sky` (or the headlamp alone): 64 frames
-        /// under the outdoor auto exposure (instant, the default sky anchor).
+        /// under the outdoor auto exposure (instant).
         fn settled_exposure(rig: &mut Rig, cam: &Camera, sky: Option<svet_render::sky::Sky>) -> f32 {
             let auto = Exposure::Auto(svet_render::exposure::AutoExposure {
                 min: flythrough::cli::OUTDOOR_MIN,
-                max: flythrough::cli::OUTDOOR_MAX,
-                sky_anchor_ev: Some(svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_EV),
                 ..svet_render::exposure::AutoExposure::instant()
             });
             let mut r = frame(rig, sky, sky.is_some(), auto);
             for _ in 0..64 {
                 r.step(rig, cam, &LightSettings::default());
             }
-            let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&r.f), 0, 32);
+            let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&r.f), 0, 28);
             svet_render::exposure::ExposureState::from_bytes(&st).current
         }
 

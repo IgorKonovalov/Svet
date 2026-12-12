@@ -29,17 +29,6 @@ use flythrough::cave_materials;
 use svet_render::{Camera, GpuWorldError, SyncStats, wgpu};
 use svet_world::*;
 
-/// The exposure's buffers in `Frame::frame_bytes`: the state twice (32 B each), the
-/// highlight state (`ExposureHighlight`, 16 B), the pass's 144-byte uniform and the read-back
-/// ring (3 x 256 B): 992 B.
-pub const EXPOSURE_BUFFERS: u64 = 2 * 32 + 16 + 144 + 3 * 256;
-
-/// The exposure's growth over the figures main's frame held before the sky count and the
-/// highlight: the meter tile from 8 to 16 B over 160 x 90 tiles at 1280 x 720 internal, the
-/// pass's uniform from 96 to 144 B (the rate, the sky share, the highlight's words, the strength), and the
-/// highlight state's 16 B buffer.
-pub const EXPOSURE_GROWTH: u64 = (16 - 8) * 160 * 90 + (144 - 96) + 16;
-
 /// A scoped thread's result, its panic re-raised on the caller's thread with its own message.
 /// A test runs independent renders (each its own mirror and frame on the one device) on their
 /// own threads: on lavapipe most of a render's time is single-threaded pipeline compilation,

@@ -17,7 +17,7 @@ pub struct OutdoorArgs {
     pub(crate) clock: Clock,
     /// `--sky on|off`: a sky is set; unset, on for `--source outdoor` alone.
     pub(crate) sky: Option<bool>,
-    /// The auto exposure takes [`OUTDOOR_MIN`] and [`OUTDOOR_MAX`]: `--source outdoor` with
+    /// The auto exposure takes [`OUTDOOR_MIN`]: `--source outdoor` with
     /// neither `--exposure` nor `--adaptation`.
     pub(crate) auto: bool,
     /// `--sky-rays N`: the sky rays a lighting pixel casts; unset, the renderer's default.
@@ -82,37 +82,9 @@ pub struct OutdoorArgs {
     /// `--dump-black`: once a second while the store's black count is over 0, the lighting
     /// pixels with no record value printed by the chunk they hit (`Run::dump_black`).
     pub(crate) dump_black: bool,
-    /// `--sky-anchor N|none`: the auto exposure's ceiling anchored `N` EV over the sunlit
-    /// ground's exposure while a sky is set (`AutoExposure::sky_anchor_ev`), `Some(None)` for
-    /// none; unset, the preset's (none).
-    pub(crate) sky_anchor: Option<Option<f32>>,
-    /// `--sky-anchor-share X|off`: the share of the view that is sky at and over which the
-    /// anchor holds in full (`AutoExposure::sky_anchor_share`), 0 for off; unset, the
-    /// preset's (`svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_SHARE`).
-    pub(crate) sky_anchor_share: Option<f32>,
-    /// `--sky-anchor-floor X|off`: the share of the hemisphere over the camera's floor that
-    /// is open sky at and over which the anchor holds in full (`AutoExposure::
-    /// sky_anchor_floor`, ADR-0081), 0 for off; unset, the preset's
-    /// (`svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_FLOOR`).
-    pub(crate) sky_anchor_floor: Option<f32>,
-    /// `--sky-anchor-lift L|off`: the most the released anchor opens over the anchored
-    /// ceiling, in EV (`AutoExposure::sky_anchor_lift`, ADR-0081), `None` for off; unset, the
-    /// preset's (`svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_LIFT`).
-    pub(crate) sky_anchor_lift: Option<Option<f32>>,
-    /// `--exposure-max EV`: the auto exposure's constant ceiling in EV; unset, the start's
-    /// ([`OUTDOOR_MAX`] outdoors, [`CAVE_EXPOSURE_MAX_EV`] in the cave, the preset's
-    /// elsewhere).
-    pub(crate) exposure_max_ev: Option<f32>,
     /// `--exposure-rate EV/s`: the auto exposure's rate cap (`AutoExposure::rate_ev_s`, 0 for
     /// none); unset, the preset's (`svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S` for the eye).
     pub(crate) exposure_rate: Option<f32>,
-    /// `--exposure-highlight P|off`: highlight protection's percentile
-    /// (`AutoExposure::highlight_percentile`, 0 for off); unset, the preset's (off).
-    pub(crate) exposure_highlight: Option<f32>,
-    /// `--exposure-highlight-pull EV|off`: the most highlight protection pulls the eye under
-    /// its own exposure (`AutoExposure::highlight_max_pull_ev`), `None` for off; unset,
-    /// [`CAVE_HIGHLIGHT_PULL_EV`] for the cave, else the preset's (no bound).
-    pub(crate) exposure_highlight_pull: Option<Option<f32>>,
     /// `--exposure-strength K`: how far the auto exposure compensates, in `(0, 1]`
     /// (`AutoExposure::strength`); unset, the preset's
     /// (`svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_STRENGTH`).
@@ -159,38 +131,11 @@ impl OutdoorArgs {
     pub fn leaf_shadow(&self) -> crate::LeafShadow {
         self.leaf_shadow
     }
-
-    /// `--exposure-max`'s ceiling and `--exposure-highlight-pull`'s bound on `a`; unset in a
-    /// run of the cave (`cave`), [`CAVE_EXPOSURE_MAX_EV`] and [`CAVE_HIGHLIGHT_PULL_EV`].
-    pub(crate) fn set_ceiling_and_pull(
-        &self,
-        a: &mut svet_render::exposure::AutoExposure,
-        cave: bool,
-    ) {
-        let cave_max = cave.then_some(CAVE_EXPOSURE_MAX_EV);
-        if let Some(ev) = self.exposure_max_ev.or(cave_max) {
-            a.max = ev.exp2();
-        }
-        if let Some(k) = self.exposure_highlight_pull {
-            a.highlight_max_pull_ev = k;
-        } else if cave {
-            a.highlight_max_pull_ev = Some(CAVE_HIGHLIGHT_PULL_EV);
-        }
-    }
 }
-
-/// The cave's start ceiling in EV, the eye's constant +4 EV (the owner's window of 2026-12-04:
-/// strength 0.5 with the other limits off).
-pub const CAVE_EXPOSURE_MAX_EV: f32 = 4.0;
-/// The cave's start bound on highlight protection's pull, in EV.
-pub const CAVE_HIGHLIGHT_PULL_EV: f32 = 1.5;
 
 /// The outdoor start exposure's floor: a sunlit ground reads about 200 to 300 frame radiance
 /// units and needs about 6e-4 to 9e-4, far under `AutoExposure::eye()`'s floor of 2^-6.
 pub const OUTDOOR_MIN: f32 = 1e-4;
-/// The outdoor start exposure's ceiling, 2^4: the eye's constant +4 EV (the owner's window of
-/// 2026-12-04).
-pub const OUTDOOR_MAX: f32 = 16.0;
 
 /// The `--source` values in the flag's order, which the in-process switch cycles through.
 pub const SOURCES: [RunMode; 5] = [
@@ -440,7 +385,7 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
     flags.extend(ray_lever_flags());
     flags.push(dig_hold_flag());
     flags.push(dig_estimate_flag());
-    flags.extend(ceiling_flags());
+    flags.extend(queue_flags());
     flags.extend(exposure_flags());
     vec![Section {
         title: "Outdoors and the sky",
@@ -807,71 +752,9 @@ fn ray_lever_flags() -> Vec<Flag<Parsing>> {
     ]
 }
 
-/// The section's flags of the auto exposure's ceiling: anchored to the sky, or a constant.
-fn ceiling_flags() -> Vec<Flag<Parsing>> {
+/// The section's flags of the live queue's column wait and the black-pixel dump.
+fn queue_flags() -> Vec<Flag<Parsing>> {
     vec![
-        Flag::value(
-            &["--sky-anchor"],
-            "N|none",
-            "while a sky is set, the auto exposure opens at most N EV (-4 to 12) over the \
-                 exposure that puts sunlit ground at mid-grey, so a noon tunnel stays dark; the \
-                 anchor lowers the constant ceiling and never lifts it (a dark sky, as at night, \
-                 leaves it); none keeps the constant ceiling [none]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.sky_anchor = Some(match v.text {
-                    "none" => None,
-                    _ => Some(v.parse_if(|n: &f32| (-4.0..=12.0).contains(n), "-4 to 12 or none")?),
-                });
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--sky-anchor-share"],
-            "X|off",
-            "the share of the metered view that is sky (0 to 1) at and over which the sky \
-                 anchor holds in full; under it the ceiling releases toward the constant one, \
-                 all the way with no sky in view, as a fade at the exposure's rate (a tunnel \
-                 exposes for its walls); off holds the anchor whatever is in view [0.00390625: 1/256]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.sky_anchor_share = Some(match v.text {
-                    "off" => 0.0,
-                    _ => v.parse_if(|n: &f32| *n > 0.0 && *n <= 1.0, "over 0 to 1, or off")?,
-                });
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--sky-anchor-floor"],
-            "X|off",
-            "the share of the sky over the camera's floor (the baked sky visibility of the \
-                 floor under the eye, 0 to 1) at and over which the sky anchor holds in full, \
-                 whatever is in view; the anchor holds by the larger of this and the view's \
-                 share, so it releases only where both are low (a tunnel, a cave); off \
-                 anchors by the view alone [0.0625]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.sky_anchor_floor = Some(match v.text {
-                    "off" => 0.0,
-                    _ => v.parse_if(|n: &f32| *n > 0.0 && *n <= 1.0, "over 0 to 1, or off")?,
-                });
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--sky-anchor-lift"],
-            "L|off",
-            "by day, where the sky anchor releases (no sky in view, little over the floor), \
-                 the auto exposure opens at most L EV (0 to 12) over the anchored ceiling, so \
-                 a tunnel or cave stays dark against the daylight it is cut from; 0 holds the \
-                 anchor everywhere; a dark sky, as at night, is untouched; off releases to the \
-                 constant ceiling [4]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.sky_anchor_lift = Some(match v.text {
-                    "off" => None,
-                    _ => Some(v.parse_if(|n: &f32| (0.0..=12.0).contains(n), "0 to 12 or off")?),
-                });
-                Ok(())
-            },
-        ),
         Flag::value(
             &["--column-wait"],
             "on|off",
@@ -895,21 +778,10 @@ fn ceiling_flags() -> Vec<Flag<Parsing>> {
                 p.args.outdoor.dump_black = true;
             },
         ),
-        Flag::value(
-            &["--exposure-max"],
-            "EV",
-            "the auto exposure's constant ceiling in EV, -16 to 8 [+4]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.exposure_max_ev =
-                    Some(v.parse_if(|n: &f32| (-16.0..=8.0).contains(n), "-16 to 8")?);
-                Ok(())
-            },
-        ),
     ]
 }
 
-/// The section's flags of the auto exposure's step and caps: its rate, highlight protection
-/// and its pull, and how far it compensates.
+/// The section's flags of the auto exposure's step: its rate cap, and how far it compensates.
 fn exposure_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::value(
@@ -924,43 +796,13 @@ fn exposure_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
-            &["--exposure-highlight"],
-            "P|off",
-            "highlight protection: the auto exposure is also capped so the brightest 100 - P \
-                 percent of the view (the hits' brightest channel, per 8 x 8 tile; never the \
-                 sky) stays at or under the tone curve's 0.95, 50 to 100; the HUD's exposure \
-                 row reads the cap as `hi`; off lets the bright tail clip [off]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.exposure_highlight = Some(match v.text {
-                    "off" => 0.0,
-                    _ => v.parse_if(|n: &f32| (50.0..=100.0).contains(n), "50 to 100, or off")?,
-                });
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--exposure-highlight-pull"],
-            "EV|off",
-            "the most highlight protection pulls the auto exposure under the one it holds with \
-                 the protection off, 0 to 16 EV, so a view full of bright tiles darkens by at \
-                 most that; off bounds nothing [1.5 for the cave, else off]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.exposure_highlight_pull = Some(match v.text {
-                    "off" => None,
-                    _ => Some(v.parse_if(|n: &f32| (0.0..=16.0).contains(n), "0 to 16, or off")?),
-                });
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--exposure-strength"],
             "K",
             "how far the auto exposure compensates, over 0 to 1: the eye steps toward the \
                  meter pulled toward a pivot, pivot + K (meter - pivot) in EV (the pivot: the \
-                 sunlit ground's exposure under a sky, anchored or not, else exposure 1), so at 0.5 a \
-                 scene 3 EV off the pivot moves the eye 1.5 EV and dark places read darker, \
-                 bright ones brighter; the clamps, the ceiling and the rate act after it; the \
-                 HUD's exposure row reads it as `strength` [0.5]",
+                 sunlit ground's exposure under a sky, else exposure 1), so at 0.5 a scene 3 EV \
+                 off the pivot moves the eye 1.5 EV and dark places read darker, bright ones \
+                 brighter; the clamps and the rate act after it; the HUD's exposure row reads it as `strength` [0.5]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.exposure_strength =
                     Some(v.parse_if(|n: &f32| *n > 0.0 && *n <= 1.0, "over 0 to 1")?);

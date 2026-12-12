@@ -284,7 +284,7 @@ fn read(level: &VeinLevel, frame: &Frame, camera: Camera, want: Want) -> Pixels 
         queue,
         svet_render::debug::exposure_state(frame),
         0,
-        32,
+        28,
     );
     let exposure = ExposureState::from_bytes(&st).previous;
     let acc = svet_render::debug::accumulated(frame);

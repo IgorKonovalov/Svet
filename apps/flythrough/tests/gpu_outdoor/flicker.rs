@@ -886,7 +886,7 @@ mod flicker {
             );
             settle(&mut rig, &mut s, &cam, 240);
             if pin {
-                let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&s.frame), 0, 32);
+                let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&s.frame), 0, 28);
                 let e = svet_render::exposure::ExposureState::from_bytes(&st).current;
                 s.frame.set_lighting(svet_render::settings::Lighting {
                     exposure: svet_render::exposure::Exposure::Manual(e),
@@ -1614,7 +1614,7 @@ mod flicker {
         }
 
         /// The fly-through's frame at its defaults on `rig` (the look, voxel leaves, the lamp
-        /// off, the outdoor auto exposure with the sky anchor, FSR 2 at 1.5, the live queue at
+        /// off, the outdoor auto exposure, FSR 2 at 1.5, the live queue at
         /// the fly-through's settings), `sky` set, the queue stepped until it drains (at most
         /// 30 000 frames).
         fn strip_frame(rig: &mut Rig, sky: svet_render::sky::Sky, cam: &Camera) -> Stepper {
@@ -1693,7 +1693,6 @@ mod flicker {
                 lamp: false,
                 exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
                     min: flythrough::cli::OUTDOOR_MIN,
-                    max: flythrough::cli::OUTDOOR_MAX,
                     ..svet_render::exposure::AutoExposure::default()
                 }),
                 ..flythrough::default_lighting()
@@ -1740,7 +1739,7 @@ mod flicker {
             use svet_render::debug::{read_buffer, read_rgba16f};
             let (d, q) = (&rig.device, &rig.queue);
             let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-            let st = read_buffer(d, q, svet_render::debug::exposure_state(&s.frame), 0, 32);
+            let st = read_buffer(d, q, svet_render::debug::exposure_state(&s.frame), 0, 28);
             CastleParts {
                 exposure: svet_render::exposure::ExposureState::from_bytes(&st).previous,
                 stored: read_rgba16f(d, q, svet_render::debug::accumulated(&s.frame)).iter().map(lum).collect(),

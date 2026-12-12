@@ -324,10 +324,7 @@ pub(crate) use flight::FlightArgs;
 pub(crate) use light::beacon_share_draw;
 pub use light::{DEFAULT_LAMP_KELVIN, LampColor};
 pub(crate) use loading::LoadingArgs;
-pub use outdoor::{
-    CAVE_EXPOSURE_MAX_EV, CAVE_HIGHLIGHT_PULL_EV, OUTDOOR_MAX, OUTDOOR_MIN, OutdoorArgs, SOURCES,
-    next_source,
-};
+pub use outdoor::{OUTDOOR_MIN, OutdoorArgs, SOURCES, next_source};
 pub use parse::*;
 pub use run_mode::RunMode;
 pub use settings::settings_lines;
@@ -860,10 +857,8 @@ impl Args {
     }
 
     /// The auto exposure of `--adaptation`, `--adapt` and `--metering`, with the outdoor
-    /// source's floor and ceiling unless `--exposure` or `--adaptation` is given, then
-    /// `--exposure-max`'s ceiling and `--exposure-highlight-pull`'s bound (the cave's unset),
-    /// `--sky-anchor`'s, `--sky-anchor-share`'s and `--sky-anchor-floor`'s,
-    /// `--sky-anchor-lift`'s, `--exposure-rate`'s and `--exposure-highlight`'s.
+    /// source's floor unless `--exposure` or `--adaptation` is given, then `--exposure-rate`'s
+    /// and `--exposure-strength`'s.
     pub(crate) fn start_auto(&self) -> AutoExposure {
         let mut a = self.light.adaptation.preset();
         if let Some([light, cone, rod, floor]) = self.light.adapt {
@@ -875,27 +870,10 @@ impl Args {
         a.metering = self.light.metering;
         a.compensation_ev = self.light.exposure_comp.unwrap_or(0.0);
         if self.outdoor.auto {
-            (a.min, a.max) = (outdoor::OUTDOOR_MIN, outdoor::OUTDOOR_MAX);
-        }
-        self.outdoor
-            .set_ceiling_and_pull(&mut a, self.mode == RunMode::Cave);
-        if let Some(n) = self.outdoor.sky_anchor {
-            a.sky_anchor_ev = n;
-        }
-        if let Some(f) = self.outdoor.sky_anchor_share {
-            a.sky_anchor_share = f;
-        }
-        if let Some(f) = self.outdoor.sky_anchor_floor {
-            a.sky_anchor_floor = f;
-        }
-        if let Some(l) = self.outdoor.sky_anchor_lift {
-            a.sky_anchor_lift = l;
+            a.min = outdoor::OUTDOOR_MIN;
         }
         if let Some(r) = self.outdoor.exposure_rate {
             a.rate_ev_s = r;
-        }
-        if let Some(p) = self.outdoor.exposure_highlight {
-            a.highlight_percentile = p;
         }
         if let Some(k) = self.outdoor.exposure_strength {
             a.strength = k;

@@ -409,7 +409,6 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
         },
         exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
             min: flythrough::cli::OUTDOOR_MIN,
-            max: flythrough::cli::OUTDOOR_MAX,
             ..svet_render::exposure::AutoExposure::default()
         }),
         ..flythrough::default_lighting()
@@ -1167,10 +1166,8 @@ mod reading {
     /// spawn and the shared settle on until the census is whole, a fly of `SVET_EYE_FLY` frames (20 unset) at the arm's speed, the stop held 30.
     /// Per frame from the fly's last to stop +29: the exposure the frame used (`previous`,
     /// log2) and its step from the frame before, the next frame's (`current`), the adapted and
-    /// metered levels, the exposure's target (`key / 2^metered`), the ceiling in force and
-    /// its target (`AutoExposure::ceiling_target` over the pass's ground, the metered sky
-    /// share and the smoothed floor share), the highlight's tail level, its smoothed level and
-    /// cap, which bound sets `current`, and the display's near pixels over 4 levels against
+    /// metered levels, the exposure's target (`key / 2^metered`), the metered sky share,
+    /// which bound sets `current`, and the display's near pixels over 4 levels against
     /// the frame before. `SVET_TEST_ADAPTER` picks the adapter.
     #[test]
     #[ignore = "reading"]
@@ -1222,30 +1219,8 @@ mod reading {
                     &rig.queue,
                     svet_render::debug::exposure_state(f),
                     0,
-                    32,
+                    28,
                 ));
-            let hi = svet_render::exposure::ExposureHighlight::from_bytes(
-                &svet_render::debug::read_buffer(
-                    &rig.device,
-                    &rig.queue,
-                    svet_render::debug::exposure_highlight(f),
-                    0,
-                    16,
-                ),
-            );
-            let b = svet_render::debug::read_buffer(
-                &rig.device,
-                &rig.queue,
-                svet_render::debug::sky_irradiance(f),
-                0,
-                96,
-            );
-            let up: Vec<f32> = b[80..96]
-                .chunks_exact(4)
-                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-                .collect();
-            let ground = svet_render::exposure::ground_irradiance([up[0], up[1], up[2]], up[3]);
-            let floor = f.sky_floor();
             let gw = svet_render::debug::light_hit_positions(f).width() as usize;
             let cls = classes(&shot.hits, &shot.source, gw, cam.position.to_array());
             let y = lumas(&shot.display);
@@ -1261,32 +1236,18 @@ mod reading {
                 f64::from(a.key * a.compensation_ev.exp2()).log2() - f64::from(st.adapted_log2);
             let goal =
                 f64::from(a.key * a.compensation_ev.exp2()).log2() - f64::from(st.metered_log2);
-            let c_target = a.ceiling_target(Some(ground), st.sky, floor);
-            let cap = hi.cap();
             let cur = f64::from(st.current).log2();
             let bound = if (cur - f64::from(a.min).log2()).abs() < 1e-4 {
                 "min"
-            } else if cap
-                .is_some_and(|c| (cur - f64::from(c).log2()).abs() < 1e-4 && c <= st.ceiling)
-            {
-                "cap"
-            } else if (cur - f64::from(st.ceiling).log2()).abs() < 1e-4 {
-                "ceiling"
+            } else if (cur - f64::from(a.max).log2()).abs() < 1e-4 {
+                "max"
             } else {
                 "adapted"
             };
             if i + 1 >= fly_n && i < fly_n + 16 || i + 1 == cams.len() {
                 println!(
-                    "eye {label}: used {used:+.4} step {d:+.4} EV, next {cur:+.4}, adapted {:+.4} (key/2^a {target:+.4}), metered {:+.4} (goal {goal:+.4}), ceiling {:+.4} target {:+.4}, sky {:.5}, floor {}, hi now {:+.4} smooth {:+.4} cap {}, bound {bound}, ground {ground:.2}, near over 4 {near:.2} %",
-                    st.adapted_log2,
-                    st.metered_log2,
-                    f64::from(st.ceiling).log2(),
-                    f64::from(c_target).log2(),
-                    st.sky,
-                    floor.map_or("none".into(), |v| format!("{v:.4}")),
-                    hi.now_log2,
-                    hi.log2,
-                    cap.map_or("-".into(), |c| format!("{:+.4}", f64::from(c).log2())),
+                    "eye {label}: used {used:+.4} step {d:+.4} EV, next {cur:+.4}, adapted {:+.4} (key/2^a {target:+.4}), metered {:+.4} (goal {goal:+.4}), sky {:.5}, bound {bound}, near over 4 {near:.2} %",
+                    st.adapted_log2, st.metered_log2, st.sky,
                 );
             }
             last = Some((y, used));

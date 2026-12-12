@@ -591,7 +591,7 @@ impl Modes {
     }
 
     /// The auto symmetric preset `Q` passes through: its key, floor and time constants over
-    /// the start's auto (metering, ceiling, anchor, highlight, rate and strength kept).
+    /// the start's auto (metering, limits, rate and strength kept).
     fn symmetric(&self) -> svet_render::exposure::AutoExposure {
         let s = Adaptation::Symmetric.preset();
         let (key, min, cone_floor) = (s.key, s.min, s.cone_floor);
@@ -810,43 +810,6 @@ impl Modes {
             if self.vines {
                 out.push_str("vines on, ");
             }
-            if let svet_render::exposure::Exposure::Auto(a) = l.exposure {
-                if let Some(n) = a.sky_anchor_ev {
-                    let _ = write!(out, "sky anchor {n}, ");
-                }
-                if a.sky_anchor_ev.is_some()
-                    && a.sky_anchor_share
-                        != svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_SHARE
-                {
-                    if a.sky_anchor_share > 0.0 {
-                        let _ = write!(out, "sky anchor share {}, ", a.sky_anchor_share);
-                    } else {
-                        out.push_str("sky anchor share off, ");
-                    }
-                }
-                if a.sky_anchor_ev.is_some()
-                    && a.sky_anchor_floor
-                        != svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_FLOOR
-                {
-                    if a.sky_anchor_floor > 0.0 {
-                        let _ = write!(out, "sky anchor floor {}, ", a.sky_anchor_floor);
-                    } else {
-                        out.push_str("sky anchor floor off, ");
-                    }
-                }
-                if a.sky_anchor_ev.is_some() {
-                    match a.sky_anchor_lift {
-                        None => out.push_str("sky anchor lift off, "),
-                        Some(l)
-                            if l
-                                != svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_LIFT =>
-                        {
-                            let _ = write!(out, "sky anchor lift {l}, ");
-                        }
-                        Some(_) => {}
-                    }
-                }
-            }
         }
         if let svet_render::exposure::Exposure::Auto(a) = l.exposure {
             if a.rate_ev_s != svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S {
@@ -855,11 +818,6 @@ impl Modes {
             if a.strength != svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_STRENGTH {
                 let _ = write!(out, "exposure strength {}, ", a.strength);
             }
-        }
-        if let svet_render::exposure::Exposure::Auto(a) = l.exposure
-            && a.highlight_percentile > 0.0
-        {
-            let _ = write!(out, "exposure highlight {}, ", a.highlight_percentile);
         }
         self.write_diag(out);
         let _ = write!(

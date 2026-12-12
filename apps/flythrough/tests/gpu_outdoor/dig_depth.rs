@@ -232,7 +232,7 @@ mod dig_depth {
             /// The exposure state buffer after the last frame.
             fn state(&self) -> svet_render::exposure::ExposureState {
                 use svet_render::debug::read_buffer;
-                let b = read_buffer(&self.rig.device, &self.rig.queue, svet_render::debug::exposure_state(&self.s.frame), 0, 32);
+                let b = read_buffer(&self.rig.device, &self.rig.queue, svet_render::debug::exposure_state(&self.s.frame), 0, 28);
                 svet_render::exposure::ExposureState::from_bytes(&b)
             }
 

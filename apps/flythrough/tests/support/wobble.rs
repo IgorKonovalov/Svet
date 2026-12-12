@@ -117,7 +117,6 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
         penumbra,
         exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
             min: flythrough::cli::OUTDOOR_MIN,
-            max: flythrough::cli::OUTDOOR_MAX,
             ..svet_render::exposure::AutoExposure::default()
         }),
         ..base

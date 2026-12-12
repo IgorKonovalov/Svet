@@ -394,7 +394,7 @@ pub fn dig_frame(
         qu,
         svet_render::debug::exposure_state(f),
         0,
-        32,
+        28,
     ))
     .previous;
     let lum = |p: &[f32; 4]| f64::from(0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]);
@@ -690,7 +690,7 @@ pub fn hole_frame(
         qu,
         svet_render::debug::exposure_state(f),
         0,
-        32,
+        28,
     ))
     .previous;
     let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];

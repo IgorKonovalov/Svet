@@ -610,11 +610,10 @@ impl Drop for Run {
             println!("frames: bake thread cycle: while in view waits {line}");
         }
         if let Some(g) = self.gfx.as_ref()
-            && let [n, past, lost, run] = g.frame.light().bake_snapshot_reach()
-            && n > 0
+            && !g.frame.light().bake_snapshot_ms().is_empty()
         {
             println!(
-                "frames: bake thread snapshot: {n} frames, eye past its reach {past} (longest run {run}), sky over the floor lost {lost}; {}",
+                "frames: bake thread snapshot: {}",
                 queue::snapshot_ms_text(g.frame.light().bake_snapshot_ms())
             );
         }

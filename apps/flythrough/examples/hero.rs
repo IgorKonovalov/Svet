@@ -434,7 +434,6 @@ impl Args {
             (Source::Outdoor, _) => {
                 let auto = AutoExposure {
                     min: flythrough::cli::OUTDOOR_MIN,
-                    max: flythrough::cli::OUTDOOR_MAX,
                     ..AutoExposure::eye()
                 };
                 let exposure = match self.exposure {
@@ -699,10 +698,7 @@ mod tests {
         assert_eq!(o.time, Some(17.0 * 60.0 + 45.0));
         assert!(o.sky().is_some() && d.sky().is_none());
         match o.stills(VoxelCoord([0; 3]))[0].exposure {
-            Exposure::Auto(a) => assert_eq!(
-                (a.min, a.max),
-                (flythrough::cli::OUTDOOR_MIN, flythrough::cli::OUTDOOR_MAX)
-            ),
+            Exposure::Auto(a) => assert_eq!((a.min, a.max), (flythrough::cli::OUTDOOR_MIN, 16.0)),
             e => panic!("outdoor exposure {e:?}"),
         }
         let fixed = parse(&["--source", "outdoor", "--exposure", "0.001"]).unwrap();

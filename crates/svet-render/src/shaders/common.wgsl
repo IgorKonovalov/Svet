@@ -253,8 +253,6 @@ struct ExposureState {
     metered_log2: f32,
     frame: u32,
     flags: u32,
-    // The exposure pass's ceiling in force (`ExposureState::ceiling`); no frame pass reads it.
-    ceiling: f32,
     // The exposure pass's metered share of sky (`ExposureState::sky`); no frame pass reads it.
     sky: f32,
 };

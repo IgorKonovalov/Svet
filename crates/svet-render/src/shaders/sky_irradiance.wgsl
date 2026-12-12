@@ -7,7 +7,7 @@
 // after the sky-view pass every frame a sky is set; one workgroup a direction. Compiled after
 // the prelude and `sky_atmosphere.wgsl`. `+z`'s w is the key light's irradiance on a
 // horizontal face at the sky's base altitude in luminance (Rec. 709), `E T(base, l.z) l.z`, 0
-// with no key light: the exposure pass's anchored ceiling reads it; every other w is 0.
+// with no key light: the exposure pass's pivot reads it; every other w is 0.
 //
 // Bindings, group 0:
 //   0  uniform          sky          the sky uniform

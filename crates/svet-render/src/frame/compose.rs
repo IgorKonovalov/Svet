@@ -20,7 +20,7 @@ use crate::bake::{
 };
 use crate::color::COLOR_WORDS;
 use crate::entities::ENTITY_STACK;
-use crate::exposure::{STATE_HELD, TAIL_BINS};
+use crate::exposure::STATE_HELD;
 use crate::gpu_world::{
     ABSENT, CLASS_SHIFT, CLASS_WIDE, EMPTY_BIT, ENTRY_WORD, FULL_BIT, HEADER_TRANSLUCENT_WORD,
     LOD_BIT, MATERIAL_MASK, RECORD_MASK, RECORD_WORDS, TRANSLUCENT_BIT, UNIT_MASK, UNIT_WORDS,
@@ -177,7 +177,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("EX_METER", EX_METER),
     ("EX_RESET", EX_RESET),
     ("STATE_HELD", STATE_HELD),
-    ("TAIL_BINS", TAIL_BINS),
     // The sky (`sky.rs`, `frame/sky.rs`): the uniform's flags and the LUTs' sizes.
     ("SKY_ON", SKY_ON),
     ("SKY_UNIFORM", SKY_UNIFORM),

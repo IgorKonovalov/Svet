@@ -231,13 +231,7 @@ pub fn pipeline_build_times(frame: &Frame) -> Vec<(&'static str, f64)> {
     frame.pipes.build_times()
 }
 
-/// The exposure's highlight state the exposure pass writes (16 bytes, `COPY_SRC`:
-/// [`crate::exposure::ExposureHighlight::from_bytes`] reads a copy), for tests and tools.
-pub fn exposure_highlight(frame: &Frame) -> &wgpu::Buffer {
-    frame.exposure.highlight()
-}
-
-/// The exposure state buffer the exposure pass writes (32 bytes, `COPY_SRC`:
+/// The exposure state buffer the exposure pass writes (28 bytes, `COPY_SRC`:
 /// [`crate::exposure::ExposureState::from_bytes`] reads a copy), for tests and tools.
 pub fn exposure_state(frame: &Frame) -> &wgpu::Buffer {
     frame.exposure.state()
@@ -287,7 +281,7 @@ pub fn set_aerial_brute_force(frame: &mut Frame, on: bool) {
 /// `E_sky` (ADR-0070): six `vec4<f32>`, the sky's cosine-weighted irradiance about each
 /// axis in face order (2 k toward -k, 2 k + 1 toward +k) in xyz, written by the last encode
 /// with a sky set; zero before the first. `+z`'s w is the key light's irradiance on a
-/// horizontal face at the base altitude, in luminance (the exposure's anchored ceiling).
+/// horizontal face at the base altitude, in luminance (the exposure's pivot).
 pub fn sky_irradiance(frame: &Frame) -> &wgpu::Buffer {
     &frame.sky.irradiance
 }

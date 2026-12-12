@@ -394,7 +394,7 @@ mod reading {
             &rig.queue,
             svet_render::debug::exposure_state(&s.frame),
             0,
-            32,
+            28,
         );
         let e = svet_render::exposure::ExposureState::from_bytes(&st).current;
         s.frame.set_lighting(svet_render::settings::Lighting {

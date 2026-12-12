@@ -126,7 +126,7 @@ pub(super) struct SkyState {
     pub(super) uniform: wgpu::Buffer,
     /// `E_sky` ([`SKY_E_BYTES`]), written by the irradiance pass after the sky view's each
     /// frame a sky is set; the temporal pass reads it (`sky_e`), the exposure pass its `+z`
-    /// (the anchored ceiling, with the key light's horizontal irradiance in its w). Zero
+    /// (the pivot, with the key light's horizontal irradiance in its w). Zero
     /// before the first sky.
     pub(super) irradiance: wgpu::Buffer,
     pub(super) luts: Option<SkyLuts>,

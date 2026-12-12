@@ -100,7 +100,7 @@ fn lamp_off_states(
             &level.queue,
             svet_render::debug::exposure_state(&frame),
             0,
-            32,
+            28,
         )));
     }
     states
@@ -207,9 +207,6 @@ fn the_caves_curve_after_the_lamp_goes_off() {
 }
 
 /// From a pose facing a vein (VEIN_POSE), whose lamp-off meter settles above `max`'s clamp.
-/// Highlight protection (Plan 0097 Phase 3a, `the_highlight_caps_the_eye_at_the_bright_tail`
-/// in `svet-render`) is off here: the vein's glow is the view's bright tail, and the cap holds
-/// the eye under it, outside the stepped model this test reads.
 #[test]
 #[ignore = "soak"]
 fn the_curve_facing_a_vein_follows_the_stepped_model() {
@@ -217,14 +214,7 @@ fn the_curve_facing_a_vein_follows_the_stepped_model() {
         return;
     };
     let (p, yaw, pitch) = VEIN_POSE;
-    let states = lamp_off_states(
-        &level,
-        &camera(p, yaw, pitch),
-        Exposure::Auto(AutoExposure {
-            highlight_percentile: 0.0,
-            ..curve_eye()
-        }),
-    );
+    let states = lamp_off_states(&level, &camera(p, yaw, pitch), Exposure::Auto(curve_eye()));
     check_curve("vein", &states);
 }
 
@@ -251,7 +241,7 @@ mod reading {
     /// The lamp-off meter along the vein's approach: from `VEIN_POSE`'s position stepped back
     /// 3.5 voxels along its heading (the pose before 2026-12-03) to it, the view ray's first
     /// voxel (a CPU raycast) and the metered level after 300 frames with the lamp off (the
-    /// eye's auto exposure, highlight protection off, as the vein test runs), against `max`'s
+    /// eye's auto exposure, as the vein test runs), against `max`'s
     /// meter.
     #[test]
     #[ignore = "reading"]
@@ -281,10 +271,7 @@ mod reading {
             frame.set_lighting(Lighting {
                 lamp: false,
                 lamp_bounce: true,
-                exposure: Exposure::Auto(AutoExposure {
-                    highlight_percentile: 0.0,
-                    ..eye
-                }),
+                exposure: Exposure::Auto(eye),
                 ..Lighting::default()
             });
             frame.set_dt(1.0 / 60.0);
@@ -297,7 +284,7 @@ mod reading {
                 &level.queue,
                 svet_render::debug::exposure_state(&frame),
                 0,
-                32,
+                28,
             ));
             println!(
                 "{back} voxels back: {at:.2?}, view hit {:?}, lamp-off meter {:.3} EV",

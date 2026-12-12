@@ -535,7 +535,7 @@ fn fsr_follows_the_eyes_moving_exposure() {
             queue,
             svet_render::debug::exposure_state(f),
             0,
-            32,
+            28,
         ))
     };
     for _ in 0..SETTLE {

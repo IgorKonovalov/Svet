@@ -486,24 +486,13 @@ mod defects {
             let cam = cams[0].1;
             let noon = flythrough::daylight::Clock::default().sky(flythrough::outdoor::BASE_Z as f32);
             let e = 2f32.powf(-10.75);
-            // `anchor`: the outdoor auto exposure under that sky anchor (Plan 0086 Phase 22 bar
-            // 2) in place of the pinned exposure.
-            for (arm, sky, rays, fsr2, anchor) in [
-                ("sky, rays 1, native", Some(noon), 1, false, None),
-                ("sky, rays 1, FSR 2", Some(noon), 1, true, None),
-                ("sky, rays 0, FSR 2", Some(noon), 0, true, None),
-                ("no sky, FSR 2", None, 1, true, None),
-                ("sky, rays 1, FSR 2, auto anchor 4", Some(noon), 1, true, Some(4.0)),
-                ("sky, rays 1, FSR 2, auto anchor 0", Some(noon), 1, true, Some(0.0)),
+            for (arm, sky, rays, fsr2) in [
+                ("sky, rays 1, native", Some(noon), 1, false),
+                ("sky, rays 1, FSR 2", Some(noon), 1, true),
+                ("sky, rays 0, FSR 2", Some(noon), 0, true),
+                ("no sky, FSR 2", None, 1, true),
             ] {
-                let exposure = anchor.map_or(svet_render::exposure::Exposure::Manual(e), |a| {
-                    svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
-                        min: flythrough::cli::OUTDOOR_MIN,
-                        max: flythrough::cli::OUTDOOR_MAX,
-                        sky_anchor_ev: Some(a),
-                        ..svet_render::exposure::AutoExposure::default()
-                    })
-                });
+                let exposure = svet_render::exposure::Exposure::Manual(e);
                 let f = defect_frame_fsr(
                     &mut rig,
                     sky,
@@ -518,7 +507,7 @@ mod defects {
                 );
                 let (dw, dh) = (f.target().width() as usize, f.target().height() as usize);
                 let mut s = Stepper::new(&rig, f);
-                for _ in 0..if anchor.is_some() { 300 } else { 64 } {
+                for _ in 0..64 {
                     s.run(&rig, &cam);
                 }
                 let mut shots = Vec::new();
@@ -693,7 +682,6 @@ mod defects {
                 };
                 let auto = svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
                     min: flythrough::cli::OUTDOOR_MIN,
-                    max: flythrough::cli::OUTDOOR_MAX,
                     ..svet_render::exposure::AutoExposure::instant()
                 });
                 let mut f = defect_frame(
@@ -731,7 +719,7 @@ mod defects {
                     }
                 }
                 let st =
-                    svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32);
+                    svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 28);
                 let ex = svet_render::exposure::ExposureState::from_bytes(&st).current;
                 let l = f.lighting();
                 f.set_lighting(svet_render::settings::Lighting {
@@ -840,83 +828,5 @@ mod defects {
             }
         }
 
-        /// Plan 0086 Phase 16 reading 4 (defect 6, the clipped treads): [`treads_clip`] over
-        /// 128 frames under `sky_anchor_ev` none and 4, printed. `SVET_TEST_ADAPTER` picks the
-        /// adapter.
-        #[test]
-        #[ignore = "reading"]
-        fn the_forest_treads_clip() {
-            for anchor in [None, Some(4.0)] {
-                treads_clip(anchor, 128);
-            }
-        }
-
-        /// The forest of seed 1 (`forest_rig`) at 15:00 baked whole, voxel leaves, 320 x 180
-        /// native, the outdoor auto exposure (instant) under `anchor` for `frames` frames: at the
-        /// last frame the share of hit pixels at 255 in the display's largest channel (percent)
-        /// and the sunlit treads' (display pixels on a horizontal face whose direct part is over
-        /// 4 times the stored one) mean level, printed with the exposure and the ceiling. `None`
-        /// without an adapter.
-        pub(in super::super) fn treads_clip(anchor: Option<f32>, frames: u32) -> Option<(f64, f64)> {
-            use svet_render::debug::{read_rgba8, read_rgba16f, read_rgba32f};
-            let (mut rig, cam) = support::terms::forest_rig()?;
-            let sky = flythrough::daylight::Clock {
-                minutes: 15.0 * 60.0,
-                ..Default::default()
-            }
-            .sky(flythrough::outdoor::BASE_Z as f32);
-            let f = defect_frame(
-                &mut rig,
-                Some(sky),
-                |l| svet_render::settings::Lighting {
-                    exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
-                        min: flythrough::cli::OUTDOOR_MIN,
-                        max: flythrough::cli::OUTDOOR_MAX,
-                        sky_anchor_ev: anchor,
-                        ..svet_render::exposure::AutoExposure::instant()
-                    }),
-                    ..l
-                },
-                Default::default(),
-                true,
-            );
-            let mut s = support::defects::Stepper::new(&rig, f);
-            for _ in 0..frames {
-                s.run(&rig, &cam);
-            }
-            let (d, q) = (&rig.device, &rig.queue);
-            let f = &s.frame;
-            let disp = support::defects::level(&read_rgba8(d, q, f.target()));
-            let hits = read_rgba32f(d, q, svet_render::debug::light_hit_positions(f));
-            let acc = read_rgba16f(d, q, svet_render::debug::accumulated(f));
-            let dir = read_rgba16f(d, q, svet_render::debug::direct_accumulated(f));
-            let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-            let (gl, gw) = (hits.len(), 160.min(hits.len()));
-            let (mut hit, mut clip, mut tread, mut tread_sum) = (0usize, 0usize, 0usize, 0.0f64);
-            for (i, &v) in disp.iter().enumerate() {
-                let g = support::defects::grid_of(i, 320, 180, gw, gl);
-                if hits[g][3] >= 1.0e30 {
-                    continue;
-                }
-                hit += 1;
-                clip += usize::from(v == 255);
-                let h = hits[g];
-                if (h[2] - h[2].round()).abs() < 1e-3 && lum(&dir[g]) > 4.0 * lum(&acc[g]) {
-                    tread += 1;
-                    tread_sum += f64::from(v);
-                }
-            }
-            let st = svet_render::debug::read_buffer(d, q, svet_render::debug::exposure_state(f), 0, 32);
-            let state = svet_render::exposure::ExposureState::from_bytes(&st);
-            let share = 100.0 * clip as f64 / hit.max(1) as f64;
-            let mean = tread_sum / tread.max(1) as f64;
-            println!(
-                "reading: the forest at 15:00, anchor {anchor:?}, {frames} frames on {}: {share:.3} % of {hit} hit px at 255; sunlit treads {tread} px, mean level {mean:.1}; exposure {:.2} EV, ceiling {:.2} EV",
-                rig.adapter,
-                state.current.log2(),
-                state.ceiling.log2(),
-            );
-            Some((share, mean))
-        }
     }
 }
