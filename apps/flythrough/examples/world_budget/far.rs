@@ -9,8 +9,9 @@
 //!
 //! Flags: `--far LEVELS,R` (clip levels 1 to `LEVELS`, radius `R` clip chunks; default 3,22),
 //! `--trees none|sparse|forest` (default none), `--leaf-fill N` (default the trees' `LEAF_FILL`),
-//! `--far-canopy envelope|voxels|porous` (default envelope: the classic trees' far copies from
-//! their envelope, their voxels, or their voxels under the porous rule, `trees::FarCanopy`), `--spawn outside|inside|forest` (default
+//! `--far-canopy envelope|voxels|porous|porous-far` (default envelope: the classic trees' far
+//! copies from their envelope, their voxels, their voxels under the porous rule, or the
+//! envelope at level 1 and the porous rule past it, `trees::FarCanopy`), `--spawn outside|inside|forest` (default
 //! forest with trees, outside without), `--eye X,Y[,LIFT]` (the eye at column `(X, Y)`, `LIFT`
 //! voxels over the surface there, default 300; overrides `--spawn`), `--threads N` (default
 //! half the logical cores, the streamer's default workers), `--flight SECONDS` (streams the
@@ -478,6 +479,19 @@ pub fn run(seed: u64, a: &FarArgs) {
     );
     if let Some(forest) = source.forest() {
         tree_census(&world, forest, a, eye);
+        // The classic trees nearest the eye's column: a pose for one tree's stills.
+        let mut near: Vec<&Placement> = forest.placements().iter().filter(|t| t.classic).collect();
+        near.sort_by_key(|t| {
+            (0..2)
+                .map(|k| i64::from(t.axis[k] - eye[k]).pow(2))
+                .sum::<i64>()
+        });
+        for t in near.iter().take(3) {
+            println!(
+                "{:LABEL$}axis {:?}, base {}, variant {}",
+                "nearest tree:", t.axis, t.base, t.variant
+            );
+        }
     }
     near_rate(&source, focus_full, a.threads);
     // The process's peak resident set, where the kernel reports one.

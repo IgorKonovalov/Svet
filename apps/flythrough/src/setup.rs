@@ -913,7 +913,7 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
                 args.outdoor.woods(),
                 workers,
                 Vec::new(),
-                args.outdoor.far_canopy().grown_rule(),
+                args.outdoor.far_canopy(),
             ),
         };
         if vines {

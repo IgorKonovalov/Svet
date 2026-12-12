@@ -374,26 +374,38 @@ pub enum FarCanopy {
     /// crown keeps its share of leaf to gap at every level (ADR-0114). The grown form's items
     /// take the same rule.
     Porous,
+    /// Level 1 as [`FarCanopy::Envelope`] builds it (the grown form's under [`FAR_RULE`]),
+    /// levels 2 and 3 as [`FarCanopy::Porous`]: the porous copies where they cost the far
+    /// field's quad pool least.
+    PorousFar,
 }
 
 impl FarCanopy {
-    pub const ALL: [Self; 3] = [Self::Envelope, Self::Voxels, Self::Porous];
+    pub const ALL: [Self; 4] = [Self::Envelope, Self::Voxels, Self::Porous, Self::PorousFar];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Envelope => "envelope",
             Self::Voxels => "voxels",
             Self::Porous => "porous",
+            Self::PorousFar => "porous-far",
         }
     }
 
-    /// The rule a grown item's far copies are built under: [`MipRule::Porous`] under
-    /// [`FarCanopy::Porous`], else [`FAR_RULE`].
-    pub fn grown_rule(self) -> MipRule {
-        match self {
-            Self::Porous => MipRule::Porous,
-            Self::Envelope | Self::Voxels => FAR_RULE,
+    /// `item` (its copies built under [`FAR_RULE`]) with its far copies under this arm: levels 2
+    /// and 3 (all three under [`FarCanopy::Porous`]) rebuilt under [`MipRule::Porous`]; the
+    /// envelope and voxel arms leave it as built.
+    pub fn grown(self, item: Item) -> Item {
+        let keep = match self {
+            Self::Envelope | Self::Voxels => return item,
+            Self::Porous => 0,
+            Self::PorousFar => 1,
+        };
+        let mut copies = FarCopy::build(&item.prefab, item.anchor, MipRule::Porous);
+        for (k, c) in copies.iter_mut().enumerate().take(keep) {
+            *c = item.far_copy(k as u8 + 1, svet_world::Rot::IDENTITY);
         }
+        item.with_far_copies(copies)
     }
 }
 
@@ -536,9 +548,14 @@ fn classic_items(seed: u64, leaf_fill: u32, canopy: FarCanopy) -> Vec<Item> {
             match canopy {
                 FarCanopy::Voxels => item.with_far(FAR_RULE),
                 FarCanopy::Porous => item.with_far(MipRule::Porous),
-                FarCanopy::Envelope => {
+                FarCanopy::Envelope | FarCanopy::PorousFar => {
                     let env = envelope(shape, item.prefab.size(), leaf);
-                    item.with_far_copies(FarCopy::build(&env, anchor, FAR_RULE))
+                    let mut copies = FarCopy::build(&env, anchor, FAR_RULE);
+                    if canopy == FarCanopy::PorousFar {
+                        let porous = FarCopy::build(&item.prefab, anchor, MipRule::Porous);
+                        copies[1..].clone_from_slice(&porous[1..]);
+                    }
+                    item.with_far_copies(copies)
                 }
             }
         })
@@ -628,22 +645,21 @@ impl ForestSource {
         threads: usize,
         extra: Vec<Item>,
     ) -> Self {
-        Self::woods_under(base, density, woods, threads, extra, FAR_RULE)
+        Self::woods_under(base, density, woods, threads, extra, FarCanopy::Envelope)
     }
 
-    /// [`ForestSource::woods`] with every grown tree, shrub and log's far copies built under
-    /// `rule` (`extra`'s stay under [`FAR_RULE`]): under another rule the built items' copies
-    /// are built again.
+    /// [`ForestSource::woods`] with every grown tree, shrub and log's far copies under
+    /// `canopy` ([`FarCanopy::grown`]; `extra`'s stay under [`FAR_RULE`]).
     pub fn woods_under(
         base: OutdoorSource,
         density: TreeDensity,
         woods: Woods,
         threads: usize,
         extra: Vec<Item>,
-        rule: MipRule,
+        canopy: FarCanopy,
     ) -> Self {
         let mut built = grown::build_classes(base.seed, threads, woods.has_classes());
-        if rule != FAR_RULE {
+        if !matches!(canopy, FarCanopy::Envelope | FarCanopy::Voxels) {
             for v in [
                 &mut built.trees,
                 &mut built.shrubs,
@@ -653,7 +669,7 @@ impl ForestSource {
             ] {
                 *v = std::mem::take(v)
                     .into_iter()
-                    .map(|i| i.with_far(rule))
+                    .map(|i| canopy.grown(i))
                     .collect();
             }
         }
@@ -914,5 +930,22 @@ mod tests {
                 assert_eq!(r.get([18, 18, z]), Some(BARK), "turn {k}, z {z}");
             }
         }
+    }
+
+    /// The porous-far arm's copies: level 1 the envelope arm's, levels 2 and 3 the porous arm's.
+    #[test]
+    fn porous_far_takes_the_envelope_near_and_the_porous_rule_past() {
+        let cells = |c: Option<FarCopy>| c.map(|c| (c.origin, c.cells.size(), c.cells.id()));
+        let at = |canopy, level| {
+            cells(classic_items(7, LEAF_FILL, canopy)[0].far_copy(level, svet_world::Rot::IDENTITY))
+        };
+        assert_eq!(at(FarCanopy::PorousFar, 1), at(FarCanopy::Envelope, 1));
+        for level in [2, 3] {
+            assert_eq!(
+                at(FarCanopy::PorousFar, level),
+                at(FarCanopy::Porous, level)
+            );
+        }
+        assert_ne!(at(FarCanopy::PorousFar, 2), at(FarCanopy::Envelope, 2));
     }
 }

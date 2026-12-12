@@ -35,7 +35,7 @@ pub struct OutdoorArgs {
     pub(crate) tree_form: TreeForm,
     /// `--woods first|sizes|biomes`: the grown form's layers.
     pub(crate) woods: Woods,
-    /// `--far-canopy envelope|voxels|porous` (feature `far-read`): what the trees' far copies
+    /// `--far-canopy envelope|voxels|porous|porous-far` (feature `far-read`): what the trees' far copies
     /// are reduced from (ADR-0114's arm).
     pub(crate) far_canopy: FarCanopy,
     /// `--leaf-shadow brick|voxel|absorb`: how the canopy shadows.
@@ -504,14 +504,14 @@ fn vines_flag() -> Flag<Parsing> {
 fn far_canopy_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-canopy"],
-        "envelope|voxels|porous",
+        "envelope|voxels|porous|porous-far",
         "what the trees' far copies are reduced from: the classic canopy's solid envelope, its \
              voxels under the half rule, or its voxels under the porous rule (the grown form's \
-             too), which keeps the crown's share of leaf at every level; the banner names it \
-             off envelope [envelope]",
+             too), which keeps the crown's share of leaf at every level, or the envelope at level 1 \
+             and the porous rule at levels 2 and 3; the banner names it off envelope [envelope]",
         |p: &mut Parsing, v| {
             let names = FarCanopy::ALL.map(|c| (c.name(), c));
-            p.args.outdoor.far_canopy = v.word(&names, "envelope, voxels or porous")?;
+            p.args.outdoor.far_canopy = v.word(&names, "envelope, voxels, porous or porous-far")?;
             Ok(())
         },
     )
