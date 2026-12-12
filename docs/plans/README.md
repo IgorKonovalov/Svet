@@ -32,7 +32,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0133](0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md) | The removals: the light history, the field look, unread GPU work, the bake slice, exposure limits | approved 12-04 | ADR-0109 (proposed). After 0033 merges (owner); P7 after the exposure chore. |
 | [0137](0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md) | Prefiltered surface cells in the near band, porous far copies for crowns, and what each store lets go | approved 12-11 | M10, ADR-0114 (proposed). P1 and P4 beside 0136 and 0133; the render phases after 0136 merges and 0133 P6. |
 | [0138](0138-one-editor-window-around-the-fly-through.md) | One editor window around the fly-through | approved 12-11 | M7, ADR-0115 (proposed). Its lane starts from branch `plan-0118` with main merged. Beside 0137. |
-| [0139](0139-far-field-fills-fast-with-a-stable-stand-in.md) | Far field fills fast with a stable stand-in | proposed 12-12 | M10, ADR-0116 (proposed). Owner's finding, window 0136. Beside the look track; its window after 0136's. |
+| [0139](0139-far-field-fills-fast-with-a-stable-stand-in.md) | Far field fills fast with a stable stand-in | approved 12-12 | M10, ADR-0116 (proposed). Owner's finding, window 0136. Beside the look track; its window after 0136's. |
 <!-- roster:end -->
 
 ## Sequence
@@ -50,7 +50,7 @@ others are mostly headless and run beside it.
 3. **Look track (serial, M10):** 0137 (approved 12-11; the owner's first pick after 0033; its window after
    0136's) → 0034 →
    0127 → 0035's cloud phases → 0037 → 0036 → 0110 (0115 closed 2026-12-08).
-4. **World lane beside it:** 0139 (proposed 12-12, the far field's fill) → 0123 (Part B, 0033's render half now closed; 0114
+4. **World lane beside it:** 0139 (approved 12-12, the far field's fill) → 0123 (Part B, 0033's render half now closed; 0114
    closed 2026-12-08). 0116's Phases 6, 6b, 7 and 8 can start, 0033's render half closed. 0120 closed
    2026-12-09.
 5. **Tools lane, apps only:** 0138 (replaces 0118, abandoned 2026-12-11), with 0073's file half beside it → 0090.

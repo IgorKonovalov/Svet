@@ -41,7 +41,9 @@ coarsest level's jobs before the LOD-only tier's. A start holds the first frame 
 coarsest level in view, and for nothing finer. The raster pass draws no face that lies on its
 chunk's side beside an absent clip chunk, and none beside a uniform solid one; a uniform solid
 clip chunk is a fixed mesh of its six sides, drawn while a neighbour is neither absent nor
-uniform solid, so no neighbour's arrival meshes anything.
+uniform solid, so no neighbour's arrival meshes anything. A miss under the horizon whose ray
+crosses an unmirrored chunk of the coarsest level before the far limit is shaded as the haze at
+that limit.
 
 So the stand-in is the coarsest level itself: one representation, one look, present from the
 first frame, replaced in place by the ring rule ADR-0095 already has.
@@ -60,8 +62,9 @@ first frame, replaced in place by the ring rule ADR-0095 already has.
 - `svet-world`'s streamer gains a view input. The world's content stays a pure function of the
   source and the edits, but the arrival order now depends on a camera, which a headless
   consumer must set or leave unset.
-- Where the coarsest level has not arrived after a teleport the pixel is sky until it does:
-  a hole in place of a wrong wall. The plan bounds how long.
+- Where the coarsest level has not arrived after a teleport, a pixel under the horizon takes
+  the haze's colour at the far limit (the owner's answer, 2026-12-12): distance in place of a
+  wrong wall, and one more walk in the hit pass on those misses. The plan bounds how long.
 - The vertex stage reads the level table for each side quad: a table read a vertex on the far
   raster, whose vertex work is already over its line on the RTX.
 
