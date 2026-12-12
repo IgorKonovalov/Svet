@@ -303,6 +303,9 @@ pub struct FarStats {
     pub columns_written: u64,
     /// Syncs whose clip uploads stopped at a full record list or quad pool.
     pub deferred_syncs: u64,
+    /// Syncs whose clip uploads stopped with chunks still queued because the far field's
+    /// part had spent the sync's time budget, and because the sync's byte budget was spent.
+    pub stopped: [u64; 2],
     /// Window moves, levels 1 to 3.
     pub moves: [u64; 3],
     /// Quads drawn per level.
@@ -746,7 +749,11 @@ impl GpuWorld {
                 .collect();
         }
         let budget = self.cfg.sync_budget_bytes;
-        while st.bytes < budget {
+        loop {
+            if st.bytes >= budget {
+                far.stats.stopped[1] += 1;
+                break;
+            }
             let Some(&(_, at)) = far.order.iter().find(|(_, at)| !far.held_back.contains(at))
             else {
                 break;
@@ -763,6 +770,7 @@ impl GpuWorld {
                 }
             }
             if self.far_time_spent(from) {
+                far.stats.stopped[0] += u64::from(!far.pending.is_empty());
                 break;
             }
         }

@@ -1,6 +1,6 @@
 # 0139: Far field fills fast with a stable stand-in
 
-> **Status:** approved (2026-12-12)
+> **Status:** in-progress (2026-12-12)
 > **Created:** 2026-12-12
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0116 (proposed with this plan); ADR-0028, 0095, 0112
@@ -302,7 +302,7 @@ backlog entries named in the Context. Phase 1's rig stays only behind the featur
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The fill timed and the columns counted | dev | not started | |
+| 1: The fill timed and the columns counted | dev | in progress: the rig and run 1 (RTX, Floor); High, RENOIR, the scopes and the settle run left ([log](logs/0139.md), resume notes) | wip, committed with this row |
 | 2: No face beside an absent clip chunk | dev | not started | |
 | 3: One order: coarsest first, in view first | dev | not started | |
 | 4: The start holds for the coarsest level; free entries | dev | not started | |
@@ -311,6 +311,12 @@ backlog entries named in the Context. Phase 1's rig stays only behind the featur
 | 7: The owner's window | human | not started | |
 
 ### Notes
+
+- Phase 1 deviations: the rig is a new file `apps/flythrough/src/run/far_fill.rs` (the `fill`
+  arm of `--far-read`), wired in `run/far_read.rs` and `run/mod.rs`; the stop counters are
+  `FarStats::stopped` in `crates/svet-render/src/gpu_world/far.rs`, not in `readings.rs`; the
+  settle's uploads-a-step line is in `run/settle.rs` under `far-read`. `examples/settle.rs` is
+  untouched.
 
 ### Close triggers
 

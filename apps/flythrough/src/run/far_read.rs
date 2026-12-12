@@ -32,6 +32,10 @@ pub(crate) enum FarRead {
     /// At FROM, the far field's counts and, per level, its `Cells` clip chunks' quads meshed
     /// alone (as the stream workers mesh them) against meshed beside their neighbours.
     Meshes(u32),
+    /// The fill's timeline per level and a half-filled frame's pixels by class
+    /// ([`super::far_fill`]), the run paced as a window from FROM on; `fill,FROM,jump` also
+    /// jumps 2 km away and back.
+    Fill(u32, bool),
 }
 
 /// How the motion reading moves the camera.
@@ -121,6 +125,14 @@ impl FarRead {
             let w = [band.trim().parse().ok()?, ramp.trim().parse().ok()?];
             return Some(Self::Seam(from.trim().parse().ok()?, Some(w)));
         }
+        if kind == "fill" {
+            let (from, jump) = match from.split_once(',') {
+                Some((f, "jump")) => (f, true),
+                Some(_) => return None,
+                None => (from, false),
+            };
+            return Some(Self::Fill(from.trim().parse().ok()?, jump));
+        }
         let from = from.trim().parse().ok()?;
         match kind {
             "still" => Some(Self::Still(from)),
@@ -142,7 +154,8 @@ impl FarRead {
             | Self::Shadow(f)
             | Self::Motion(f, _)
             | Self::Band(f)
-            | Self::Meshes(f) => f,
+            | Self::Meshes(f)
+            | Self::Fill(f, _) => f,
         }
     }
 
@@ -170,12 +183,12 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|steps|seam|shadow|band|meshes|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
+        "still|steps|seam|shadow|band|meshes|fill|motion,FROM[,jump|,BAND,RAMP|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
             p.args.far_read = Some(FarRead::parse(v.text).ok_or_else(|| {
                 v.takes(
-                    "still|steps|seam|shadow|band|meshes|motion,FROM[,BAND,RAMP|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
+                    "still|steps|seam|shadow|band|meshes|fill|motion,FROM[,jump|,BAND,RAMP|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
                 )
             })?);
             Ok(())
@@ -210,6 +223,8 @@ pub(crate) struct FarReading {
     sun: [u64; 3],
     /// The sun term's stale causes at the last frame, for the per-frame line.
     sun_causes: svet_render::debug::SunTermCauses,
+    /// The fill reading's state.
+    pub(super) fill: super::far_fill::Fill,
     done: bool,
 }
 
@@ -309,9 +324,10 @@ impl Run {
     /// After drawn frame `frame`: the `--far-read` reading's step, and its line after the
     /// run's last frame.
     pub(crate) fn far_read_step(&mut self, gpu: &Gpu, frame: u32) {
-        if let Some(FarRead::Meshes(from)) = self.args.far_read {
-            self.meshes_step(from, frame);
-            return;
+        match self.args.far_read {
+            Some(FarRead::Meshes(from)) => return self.meshes_step(from, frame),
+            Some(FarRead::Fill(from, jump)) => return self.fill_step(gpu, from, frame, jump),
+            _ => {}
         }
         let (Some(read), Some(gfx)) = (self.args.far_read, self.gfx.as_mut()) else {
             return;
@@ -462,7 +478,7 @@ impl Run {
                 r.done = true;
             }
             // The seam and meshes readings returned above.
-            FarRead::Seam(..) | FarRead::Meshes(_) => {}
+            FarRead::Seam(..) | FarRead::Meshes(_) | FarRead::Fill(..) => {}
         }
     }
 }

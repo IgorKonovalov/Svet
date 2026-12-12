@@ -335,6 +335,24 @@ impl Run {
         {
             println!("{line}");
         }
+        // The far field's uploads a step (Plan 0139 Phase 1's reading).
+        #[cfg(feature = "far-read")]
+        if let Some(f) = self
+            .gfx
+            .as_ref()
+            .and_then(|g| svet_render::debug::far_stats(&g.mirror))
+        {
+            println!(
+                "far read settle: {} steps, uploads {} ({:.2} a step), remeshes {}, columns {}, syncs stopped [time, bytes] {:?}, deferred {}",
+                s.steps(),
+                f.uploaded,
+                f.uploaded as f64 / s.steps().max(1) as f64,
+                f.remeshed,
+                f.columns_written,
+                f.stopped,
+                f.deferred_syncs
+            );
+        }
         self.settle_end = Some(if far_stalled {
             "far unsettled"
         } else {
