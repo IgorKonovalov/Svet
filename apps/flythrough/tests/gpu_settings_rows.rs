@@ -68,12 +68,6 @@ const INERT: &[(&str, Why)] = &[
     ("lighting.landing_fade", Why::Queue),
     ("lighting.column_wait", Why::Queue),
     (
-        "lighting.key_far",
-        Why::Absent(
-            "a store baked under key far baked: the walk bakes once under the defaults, which draw no key ray",
-        ),
-    ),
-    (
         "lighting.key_cap",
         Why::Absent("a key ray past its test value's 1536 voxels: the world is 128 long"),
     ),

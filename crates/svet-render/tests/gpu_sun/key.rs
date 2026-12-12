@@ -120,7 +120,8 @@ fn a_wall_facing_away_from_the_sun_bakes_dark() {
 // casts no key ray and the temporal pass reads the horizon.
 
 /// The far rig's frame: [`frame`] at 128 x 128 under `key_far`, the far normal's weight 1 at
-/// every pixel, a sun at elevation `el` in the west of radius 3 degrees.
+/// every pixel with the far rest's light history on (`Lighting::light_history_far`, on in every
+/// profile: a record's fade rides it), a sun at elevation `el` in the west of radius 3 degrees.
 fn far_frame(device: &wgpu::Device, queue: &wgpu::Queue, key_far: svet_render::settings::KeyFar, el: f32) -> Frame {
     let mut f = frame(device, queue, [128, 128], ShadowWalk::Full);
     f.set_look(svet_render::settings::LookSettings {
@@ -129,6 +130,7 @@ fn far_frame(device: &wgpu::Device, queue: &wgpu::Queue, key_far: svet_render::s
     });
     f.set_lighting(Lighting {
         key_far,
+        light_history_far: true,
         ..f.lighting()
     });
     let mut s = sky(dir(el, 270.0), dir(-40.0, 0.0), [[1.0; 3], [0.0; 3]]);
