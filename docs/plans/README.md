@@ -33,7 +33,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0137](0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md) | Prefiltered surface cells in the near band, porous far copies for crowns, and what each store lets go | in-progress 12-12 | M10, ADR-0114 (proposed). Split 12-13 by the two-day rule: closes with P1, P2, P4 and a tip phase, after 0136 merges. |
 | [0139](0139-far-field-fills-fast-with-a-stable-stand-in.md) | Far field fills fast with a stable stand-in | approved 12-12 | M10, ADR-0116 (proposed). Owner's finding, window 0136. Beside the look track; its window after 0136's. |
 | [0140](0140-entities-cast-sun-shadows-under-the-default-key.md) | Entities cast sun shadows under the default key | approved 12-12 | M6, ADR-0117 (proposed). Owner's finding, window 0133. 0133 closed 12-13; removes `KeyFar::Ray`. |
-| [0142](0142-band-reads-surface-cells-the-window-removals.md) | Band reads surface cells, the window, removals | draft 12-13 | M10, ADR-0114 (proposed). Plan 0137's Phases 3, 6, 7 and 8, moved by the two-day rule; the owner's approval pending. After 0137 closes. |
+| [0142](0142-band-reads-surface-cells-the-window-removals.md) | Band reads surface cells, the window, removals | approved 12-13 | M10, ADR-0114 (proposed). Plan 0137's Phases 3, 5, 6, 7 and 8; past two days on the owner's answer 1. After 0137 closes. |
 <!-- roster:end -->
 
 ## Sequence
@@ -48,8 +48,8 @@ others are mostly headless and run beside it.
 2. **Next:** the settings split (below). 0129 closed 2026-12-05 (ADR-0107
    accepted). 0135 closed 2026-12-06
    (a partial win; ADR-0111 accepted).
-3. **Look track (serial, M10):** 0137 (split 12-13, closes after 0136 merges) → 0142 (a draft; the band's
-   read and the window 0137 owed) → 0034 →
+3. **Look track (serial, M10):** 0137 (split 12-13, closes after 0136 merges) → 0142 (approved 12-13; the band's
+   read, what the stores let go and the window 0137 owed) → 0034 →
    0127 → 0035's cloud phases → 0037 → 0036 → 0110 (0115 closed 2026-12-08).
 4. **World lane beside it:** 0139 (approved 12-12, the far field's fill) → 0123 (Part B, 0033's render half now closed; 0114
    closed 2026-12-08). 0116's Phases 6, 6b, 7 and 8 can start, 0033's render half closed. 0120 closed

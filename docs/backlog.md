@@ -169,6 +169,9 @@ videos' first camera path, or when the owner asks for a trailer.
   with a dark rectangle on it, probably the column map's coarse horizon shadow; still in
   `~/Work/svet-live-archive/chore-soak-fails/stills/`. Owner, 2026-12-07: judged with 0134's
   pending wall verdict, in the next window on outdoor light.
+- **What the stores let go, each read with it off** (Plan 0137's old Phase 5, 2026-12-13):
+  [Plan 0142](plans/0142-band-reads-surface-cells-the-window-removals.md)'s Phase 2 (approved,
+  2026-12-13).
 - **Weather thickens the haze**: Plan 0036's Decision, the weather haze (amended 2026-12-02).
 - **The view's end: a haze fitted to the far limit**: Plan 0035's brief 5a in Phase 5 (amended 2026-12-02).
 - **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's Phases 3 and 4 (amended 2026-12-02).
@@ -193,19 +196,6 @@ mean at rest; the albedo and the shading normal at the jittered hit have none ah
 in motion the key is the store's value at the jittered hit. Plans 0136 and 0137 both leave
 ADR-0112's read as it is. **What it takes:** Plan 0137's Phase 1 table for the far, by term.
 **Pick up:** when that table names the term, or the owner names the far in Plan 0136's window.
-
-### What the stores let go, each read with it off (Plan 0137's Phase 5, architect, 2026-12-13)
-
-Moved here when Plan 0137 was split at its day two. With the column store (ADR-0112) and the
-surface cells holding prefiltered values, three mechanisms may be redundant: the temporal mean of
-a store-lit key (Plan 0033's rule D; at the seam the key is the store's for 63 to 96 % of pixels),
-`fsr2.reactive_light` and its mask's light term, and `fsr2.jitter_phases` at 32 against 8.
-**What it takes:** one hook a candidate and one batch on Plan 0137's reference rig, three control
-runs for the spread: the error table at rest, the out-of-range share on run1's pan and run2r's
-walk, dots, the settle after clip `S`'s turn, the changed scope's ratio. A candidate inside the
-spread leaves without a window arm (Plan 0137's answer 1, 5 (a)); the phase's text is in that
-plan's history at `4e54494e`. **Pick up:** a plan of its own once Plan 0142's window has picked
-the band's and the far's arms.
 
 ### A fallback's mean can take a store pixel's light (architect, 2026-12-07)
 
@@ -285,7 +275,7 @@ every frame. Three ways, none measured: no jitter in the far band (far rays thro
 centre), partial coverage in the far voxel data, a cached or rasterised stand-in (Plan 0033).
 **A plan reads first:** a blind pair at the canopy start, defaults against the upscaler off, the
 same clip with the key light off. **Taken by Plan 0137** (the stores, built) **and Plan 0142** (the
-band's read and the owner's window; a draft, 2026-12-13). Long forms in the archive.
+band's read and the owner's window; approved, 2026-12-13). Long forms in the archive.
 Window 0033k (2026-12-09): from the far field's level 1 (about 90 m) the crowns are smooth
 plastic domes against the near's leafy voxels, trunks pink (owner: "trees does not look right";
 the rest of the image "close to ideal"). Stills `owner-stills/plan-0033/0033k-trees-*.png`. The
