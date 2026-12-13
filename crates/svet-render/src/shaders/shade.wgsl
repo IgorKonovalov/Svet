@@ -37,7 +37,10 @@
 //                                        in b and the near cover source's value in g where
 //                                        that also answers (`key_cover_near`); the key
 //                                        light is not in
-//                                        `direct_out`
+//                                        `direct_out`; where the far estimate answers
+//                                        the key light, b KEY_FROM_STORE, or KEY_COVER with
+//                                        the near cover's answer in g, or KEY_ENTITY with the
+//                                        entities' share in g (ADR-0117)
 //
 @group(2) @binding(0) var hit_pos_in: texture_2d<f32>;
 
@@ -303,8 +306,16 @@ fn shade_px(gid: vec3<u32>) {
                 if (key_falls) {
                     vis = vec4<f32>(0.0, 0.0, KEY_FROM_STORE, 0.0);
                     let c = key_cover_near(rec, ns, view_here);
+                    // The entities' share (ADR-0117): the near cover's answer times it, else
+                    // the share alone under its own tag where an entity takes any.
+                    var share = 1.0;
+                    if (c != 0.0) {
+                        share = entity_sun_factor(sky_origin(rec.p, ns), key_ray_len());
+                    }
                     if (c >= 0.0) {
-                        vis = vec4<f32>(0.0, c, KEY_COVER, 0.0);
+                        vis = vec4<f32>(0.0, c * share, KEY_COVER, 0.0);
+                    } else if (share < 1.0) {
+                        vis = vec4<f32>(0.0, share, KEY_ENTITY, 0.0);
                     }
                 }
             } else {

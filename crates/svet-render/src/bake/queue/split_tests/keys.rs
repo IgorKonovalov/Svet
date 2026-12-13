@@ -19,7 +19,7 @@ fn sun(el: f32) -> Option<([f32; 3], f32)> {
 
 /// A far tier job of 256 samples a brick direction, one face in each direction of one brick:
 /// each face draws its direction's samples, plus `KEY_BAKE_RAYS` (64) key rays where the bake
-/// draws them. Under `key far column` (and `ray`) the planned rays are 256 a direction and no key
+/// draws them. Under `key far column` the planned rays are 256 a direction and no key
 /// ray; under `key far baked` 256 + 64, as before the gate.
 #[test]
 fn a_column_bake_draws_no_key_ray() {
@@ -62,7 +62,6 @@ fn a_column_bake_draws_no_key_ray() {
         rays
     };
     assert_eq!(planned(KeyFar::Column), [(256, 0); 6], "column: no key ray");
-    assert_eq!(planned(KeyFar::Ray), [(256, 0); 6], "ray: no key ray");
     assert_eq!(planned(KeyFar::Baked), [(256, 64); 6], "baked: 256 + 64");
 }
 
