@@ -461,13 +461,13 @@ unbounded path stays as what the bound is tested against.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: The fill timed and the columns counted | dev | done: the rig; runs 1 to 5 (RTX at Floor and High, RENOIR at Portable, a cold start and two jumps each) and the headless settle. The wait is the workers' order and the coarse path's cost, the columns are the sides ([log](logs/0139.md), "What Phase 1 says") | 7bf8a72d (wip), 6a9242bf (the rig), the readings with this row |
-| 2: No face beside an absent clip chunk | dev | done: the vertex stage collapses a side beside an absent or uniform solid chunk, a uniform solid chunk draws six fixed quads, the remesh is gone. The plateau test reads 3250 stone pixels on the tree before and 0 after; `mirror sync: far field` 0.16 and 0.13 of the control's; `far raster` inside the control's spread. For the architect: the half at y >= 0 prints 0 stone pixels, not over 0; the near two fifths at x < 640 prints 2878; the plateau test reads 16.9 and 18.9 s on lavapipe, capped ([log](logs/0139.md), Phase 2) | 5f809f19 (wip), 6fd33874 (wip), the GPU binaries' run with this row |
+| 2: No face beside an absent clip chunk | dev | done: the vertex stage collapses a side beside an absent or uniform solid chunk, a uniform solid chunk draws six fixed quads, the remesh is gone. The plateau test reads 3250 stone pixels on the tree before and 0 after; `mirror sync: far field` 0.16 and 0.13 of the control's; `far raster` inside the control's spread. For the architect: the half at y >= 0 prints 0 stone pixels, not over 0; the near two fifths at x < 640 prints 2878; the plateau test reads 16.9 and 18.9 s on lavapipe, capped ([log](logs/0139.md), Phase 2) | 5f809f19 (wip), 6fd33874 (wip), 5912cf71 (the GPU binaries' run) |
 | 3: One order: coarsest first, in view first | dev | not started | |
 | 4: The start holds for the coarsest level; free entries | dev | not started | |
 | 5: The haze where no level is mirrored | dev | not started | |
 | 6: The tip's readings, the lines and the docs | dev | not started | |
 | 7: The owner's window | human | not started | |
-| 8: The ruins' source answers by bound | dev | not started | |
+| 8: The ruins' source answers by bound | dev | done: `ruins::Bounded` answers a clip chunk of sky or deep rock before the stack runs; 262 chunks of six columns equal the stack's, the stack never asked for a bounded one. The three balls' sample 0.248 of the control's in each of three pairs (166 against 669 CPU s, RTX at Floor, capped at 3301 MHz); by bound 77.7, 90.0 and 95.3 % of a ball's uniform chunks; the coarsest level in view 14.6 CPU s against 57.5. For the architect: the test does not bite on the air margin or the reads' growth ([log](logs/0139.md), Phase 8) | bebd11d0 (wip), the readings with this row |
 | 9: The quad pool merges its free ranges | dev | not started | |
 | 10: A far hit with no sun cell reads its horizon | dev | not started | |
 
@@ -492,6 +492,17 @@ unbounded path stays as what the bound is tested against.
   `frame/far_field.rs`, `far_field.wgsl` (a comment), `apps/flythrough/src/profiler/names.rs`,
   `run/far_fill.rs`, `run/settle.rs`. The plateau test prints a second hold, the two columns
   of clip chunks nearest the eye.
+- Phase 2's GPU binaries ran on bebd11d0, Phase 8's code committed over Phase 2's tree while
+  the run waited for the perf lock, not on 6fd33874 alone.
+- Phase 8 deviations (bebd11d0): `ruins::Vegetated` is now `Bounded<Stack>`, a struct over
+  the stack, with `Bounded::new`, `stack()` and `bound()` public and `Stack` the old alias;
+  `apps/ruins/tests/vegetation.rs` reads the planted source through `stack()` (two lines,
+  outside the phase's files). The rig's sample adds a line a level for the chunks in view
+  and times each chunk with and without the bound. The timed control is Phase 2's binary
+  (5f809f19), whose source is main's. Every timed run was capped at 3301 MHz.
+- Phase 8, a done-when the test meets only in part: weakened in the working tree, the bound's
+  air margin and its growth by the reads do not fail `a_bounded_clip_chunk_is_the_stacks` at
+  its two columns; the stone test's terms do.
 
 ### Close triggers
 
