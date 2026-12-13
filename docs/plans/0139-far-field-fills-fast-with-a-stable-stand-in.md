@@ -163,8 +163,8 @@ keep their numbers, so no reference moves.
   without a sync budget. Uniform air entries and undrawn uniform solid ones are written in
   runs outside the time budget. The HUD's far row adds the clip chunks in view still waiting.
 - **Files touched:** `crates/svet-runtime/src/startup.rs`, `apps/flythrough/src/run/loading.rs`,
-  `run/loading/pre_roll.rs`, `run/hud_feed.rs`, `hud/stats.rs`,
-  `crates/svet-render/src/gpu_world/far.rs`, `docs/flythrough.md`.
+  `run/loading/pre_roll.rs`, `run/hud_feed.rs`, `hud/stats.rs`, `run/far_fill.rs` (the rig's
+  line), `crates/svet-render/src/gpu_world/far.rs`, `docs/flythrough.md`.
 - **Done when:** `a_start_shows_the_coarsest_level_in_view` (`gpu_far_field`, about 6 s on
   lavapipe, a guess): at the first world frame of a streamed start, 0 clip chunks of the
   coarsest level in the view cone are absent from the mirror, exact, and the frame holds 0
@@ -173,7 +173,10 @@ keep their numbers, so no reference moves.
   rewritten to the new stage's order. A sync that writes 10 000 uniform air entries uploads
   the same count of `Cells` chunks as one that writes none (exact, the sync clock stubbed).
   Timed, interleaved with main: the time to the first world frame at most 1.5 of the control's
-  on the forest and the ruins (noisy; a proposal).
+  on the forest and the ruins (noisy; a proposal). Logged with the ruins pair, no bar, each
+  against main's: the column tiles written a fill (`FarStats::columns_written`), `far columns`
+  p50 and p90 a sync, and the sun term's far writes and same-writes
+  (`SunTermCauses::writes`, `writes_same`). Phase 2 read 1.7 to 1.9 times main's tiles.
 
 ### Phase 5: The haze where no level is mirrored
 - **Owner skill:** dev
@@ -184,8 +187,8 @@ keep their numbers, so no reference moves.
 - **Files touched:** `crates/svet-render/src/shaders/far_field.wgsl`, `hit.wgsl`, `hitrec.wgsl`,
   `composite.wgsl`, `crates/svet-render/src/frame/far_field.rs`,
   `apps/flythrough/tests/gpu_far_field/clip.rs`.
-- **Done when:** in `gpu_far_field`, `an_unmirrored_level_reads_as_haze` (about 5 s on lavapipe,
-  a guess), a plateau seen from above its rim, the far field on: with every clip chunk of the
+- **Done when:** in `gpu_far_field`, `an_unmirrored_level_reads_as_haze` (about 8 s on lavapipe
+  quiet, a guess: Phase 2's test on this rig read 18.9 s capped and loaded), a plateau seen from above its rim, the far field on: with every clip chunk of the
   coarsest level held by `debug::hold_clip`, the marked pixels are exactly the misses under the
   horizon (the two counts equal), and each is within 2/255 a channel of `inscatter(limit) +
   transmittance(limit) x sky(horizon, azimuth)`, which the test computes from the read-back
@@ -193,12 +196,20 @@ keep their numbers, so no reference moves.
   Phase 4's, exact; a miss above the horizon is never marked; a ray that leaves the level's
   ball through its far limit with every entry on its way mirrored is not marked (the world's
   edge from altitude keeps today's image, exact). `a_hit_behind_an_unmirrored_chunk_reads_as_haze`
-  (about 5 s, a guess; Phase 2's plateau under the hold of its printed reading, the half at
-  y >= 0, so the chunks left stand beside each other behind absent ones): the marked pixels are
-  exactly those whose ray the test's own walk takes across a held chunk before its far hit or
-  the limit (the two sets equal); 0 pixels are stone, exact (Phase 2's printed reading is over
-  0 there); a marked hit above the horizon has the image of the miss at its pixel, exact; a
-  near hit is never marked. The walk is bounded: at most twice the window's edge in steps,
+  (about 8 s quiet, a guess; Phase 2's plateau and eye, its two columns of clip chunks nearest
+  the eye held, clip x 3 and 4, voxels x < 640: every ray into the plateau crosses held chunks
+  before the ones left, which stand beside each other): the test's own walk finds over 0 rays
+  that cross a held chunk and then meet the side a chunk left draws toward a `Cells` chunk
+  left in front of it (asserted first, so the case is on screen); the marked pixels are
+  exactly those whose ray that walk takes across a held chunk before its far hit or the limit
+  (the two sets equal); 0 pixels are stone, exact; a marked hit above the horizon has the
+  image of the miss at its pixel, exact; a near hit is never marked. **It bites:** the dev
+  runs the test on the tree before this phase first and logs its stone count, which is
+  Phase 2's printed reading for this hold and must be over 0 (the half at y >= 0 reads 0: no
+  ray from this eye crosses it into the half left). If it is 0, the dev takes another hold of
+  the plateau's clip chunks, or the eye moved in y, whose count before the phase is over 0,
+  notes the deviation and goes on: every assertion stands. Phase 2's test loses its two
+  printed holds here (two of its five frames). The walk is bounded: at most twice the window's edge in steps,
   asserted in the shader's CPU twin, and no ray walks while no chunk of the coarsest level's
   ball is unmirrored. Timed, interleaved with Phase 4's tip at Phase 1's pose, settled and
   from a pose 300 m up over the far limit: the scope `hit` at most the control's plus its
@@ -214,7 +225,12 @@ keep their numbers, so no reference moves.
   `docs/backlog.md`, `docs/plans/logs/0139.md`.
 - **Done when:** the log holds the batch (machine, commit, load) with each bar met or named as
   missed; the gate tier is green under `SVET_REQUIRE_SOFTWARE_ADAPTER=1`; `check-budgets.mjs`
-  exits 0 with no cap raised.
+  exits 0 with no cap raised. `test-times.mjs` on that gate's log, read quiet: a test of this
+  plan over the soak line takes its mark, and Phase 2's plateau test, the gate's only pixel
+  test of the side collapse, takes `#[ignore = "sole: the far raster's side collapse"]`, not
+  the soak mark. The batch gives `far columns`' share of `mirror sync: far field` while
+  filling and Phase 4's tile counts; if `far columns` is that scope's largest child, the dev
+  adds a backlog entry (one tile write a column a sync's arrivals), no fix here.
 
 ### Phase 7: The owner's window
 - **Owner skill:** human
@@ -361,7 +377,8 @@ level's. So, **for the owner's digest, moved on the recommendation (orchestrator
   before Phase 8 and a guess of 1 to 3.5 s after it. The haze covers the wait (Phase 5).
 - **"Every level in view mirrored": 10 s to 25 s (RTX), 20 s to 50 s (RENOIR).** Looser. The
   finer levels cannot go ahead of the full tier, whose 13.5 to 18.2 s this plan does not
-  touch; the coarsest level stands in meanwhile. Main reads 146 to 175 s.
+  touch; the coarsest level stands in meanwhile. Main reads 145 to 149 s after the first frame and
+  not in 300 s after a jump (the log, Phase 1's closing table).
 - **New: the full tier whole, at most 1.3 of main's.** It lands later by the coarsest level
   in view.
 - **Not moved, at risk:** the first world frame's 1.5 rests on Phase 8's share of the
@@ -369,6 +386,12 @@ level's. So, **for the owner's digest, moved on the recommendation (orchestrator
 
 A view order for the full tier's queue would bring the 25 s back toward 10 s; it is outside
 this plan (see below) and the owner's to ask for.
+
+No line for the column tiles (Phase 2 read 1.7 to 1.9 times main's writes a fill): their CPU
+cost sits inside `mirror sync: far field`, 0.13 to 0.16 of main's with them, and the
+streaming line above holds it; Phases 4 and 6 log the count and the sun term's writes. No
+line for `far raster`'s absolute cost (14.11 ms of the RENOIR's 29.15 ms march at Portable,
+run 5): this plan holds it as a ratio to main; the cost is the backlog's.
 
 ## Risks & open questions
 
@@ -452,6 +475,8 @@ unbounded path stays as what the bound is tested against.
 | 2026-12-12 | architect, taken on the recommendation, orchestrator; **looser bars, for the digest** | 3, 4, 7, 8, Budgets | Run 3: the coarsest level in view goes ahead of the full tier outside the footprint, nearest first; the jump's line 1 s to 3 s (RENOIR 2 s to 6 s), every level in view 10 s to 25 s (20 s to 50 s); new line, the full tier whole at most 1.3 of main's. |
 | 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | 2 | The translucent uniform entry (`CLIP_UNIFORM_BIT` with `EMPTY_BIT`) and `FarStats::meshed` accepted; the done-when restated on them. |
 | 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | 5, Budgets | Phase 2's limit: a far hit behind an unmirrored chunk of the coarsest level is dropped and reads as the haze; Phase 5 owns it, with its test. |
+| 2026-12-13 | architect, taken on the recommendation, orchestrator, 2026-12-13 | 5 | The hit test's rig holds the two clip columns nearest the eye (the half at y >= 0 reads 0 stone pixels), asserts its case is on screen and is run on the tree before the phase; Phase 2's two printed holds leave. No bar moved. |
+| 2026-12-13 | architect, taken on the recommendation, orchestrator, 2026-12-13 | 4, 6, Budgets | Readings, no bar: the column tiles written and the sun term's writes (Phase 4), `far columns`' share and the plan's tests against the soak line, quiet (Phase 6). No soak mark on Phase 2's test from a capped, loaded reading. |
 
 ## Implementation log
 
@@ -503,6 +528,11 @@ unbounded path stays as what the bound is tested against.
 - Phase 8, a done-when the test meets only in part: weakened in the working tree, the bound's
   air margin and its growth by the reads do not fail `a_bounded_clip_chunk_is_the_stacks` at
   its two columns; the stone test's terms do.
+- Phase 2, the architect's rulings (2026-12-13, on the recommendation): the plateau test
+  takes no soak mark on a reading at a capped clock and load 9 (18.9 s; the line is read
+  quiet). Phase 5 cuts its two printed holds and Phase 6's gate log decides, with the `sole`
+  mark if it is over. Phase 5's rig holds the near two columns, not the half at y >= 0. The
+  column tiles' rise has no bar: Phases 4 and 6 log it.
 
 ### Close triggers
 
