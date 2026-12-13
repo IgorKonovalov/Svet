@@ -26,8 +26,8 @@ band and by light term.
 **Split by the two-day rule (2026-12-13).** This plan closes with what landed: the reference rig (Phase 1),
 the cells' store and bake, off by default (Phase 2), and `MipRule::Porous` with the two far arms behind
 `far-read` (Phase 4). Nothing reads the cells yet and no default image moves. The band's read, the owner's
-window, the removals and the bars are Plan 0142; what the stores let go (the old Phase 5) is a backlog
-entry until 0142's picks are known.
+window, the removals and the bars are Plan 0142; what the stores let go (the old Phase 5) is Plan
+0142's Phase 2 (the owner, 2026-12-13).
 
 ## Context & problem
 
@@ -218,10 +218,9 @@ The band reads the cells: Plan 0142's Phase 1.
 
 ### Phases 5 to 7: moved
 
-- **5, what the stores let go:** `docs/backlog.md`, "What the stores let go, each read with it off";
-  a plan after Plan 0142's picks.
-- **6, the runner rehearsed, and 7, the owner's window:** Plan 0142's Phases 2 and 3.
-- **The old Phase 8's removals, bars and tip readings:** Plan 0142's Phase 4.
+- **5, what the stores let go:** Plan 0142's Phase 2 (amendment 7).
+- **6, the runner rehearsed, and 7, the owner's window:** Plan 0142's Phases 3 and 4.
+- **The old Phase 8's removals, bars and tip readings:** Plan 0142's Phase 5.
 
 ### Phase 8: The tip as it closes
 - **Owner skill:** dev
@@ -327,7 +326,7 @@ The risks of the read, the window and the removals moved with their phases to Pl
 Nothing at this close, and the reason: every removal waits on a read path that is not built (the
 gradient in the hit, sky and temporal passes) or on the owner's pick in a window that has not run (the
 envelope, `FarCanopy`, the normal modes). The table of what each store lets go is Plan 0142's, which
-removes it in its Phase 4. The close reads `scripts/loc.mjs`: the net lines are growth, carried by 0142.
+removes it in its Phase 5. The close reads `scripts/loc.mjs`: the net lines are growth, carried by 0142.
 
 - **Carried to Plan 0142's close, not expiring here:** `--far-canopy` and its `porous` and `porous-far`
   arms, the `far-read` pool of 16 M quads a level, the surface store off by default, Phase 1's rig.
@@ -415,6 +414,7 @@ Recommended option first.
 | 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | 4, 6, 7 | The ruins take no `--far-canopy` arm and stay out of it: no tree stands there, so Phase 4 takes no ruins run under a porous arm, Phase 6 reads the ruins once and Phase 7 judges the far arms on the forest (log, "The ruins and the near shaded rows"). No bar, pool or scope moved. The same section reads the near shaded rows' rise as a stale `svet-render` in the `main-rig` binaries (Notes). |
 | 2026-12-13 | architect, taken on the recommendation, orchestrator, 2026-12-13 | 6, 7 | `porous-far`'s level 1 crowns are the envelope's domes lit by level 2's porous store, on main's renderer and on Plan 0136's alike: ADR-0112's read mixes layers that this arm builds from two surfaces (log, "The porous-far crowns at level 1"). No code fault and no fix in this plan; the arm goes to the window named as what it shows. No bar, pool or scope moved. |
 | 2026-12-13 | architect, taken on the recommendation, orchestrator, 2026-12-13 | 3, 5 to 8 | The split at day two and Phase 2's four questions (log, "The split and Phase 2's questions"). Phases 3, 6 and 7 and the old Phase 8 move to Plan 0142; Phase 5 goes to the backlog; Phase 8 is the tip as it closes. The chunk-at-a-time seam stays, the CPU state is a reading with no line, a store with a far field reserves four layers and one without six, and the 10 s line is the quiet gate run's. No bar, ceiling or pool moved. |
+| 2026-12-13 | architect, on the owner's answer to Plan 0142's question 1 | 5 to 8 | The old Phase 5 leaves the backlog and is Plan 0142's Phase 2; 0142's runner, window and removals are its Phases 3, 4 and 5 wherever this plan's log table, its notes and `logs/0137.md` say 2, 3 and 4. |
 
 ## Implementation log
 
