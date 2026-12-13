@@ -77,60 +77,8 @@ fn entity_bit(w: u32, i: u32) -> bool {
 // Voxel steps a part's walk takes at most: across a 64-voxel volume on all three axes.
 const ENTITY_MAX_STEPS: u32 = 200u;
 
-// Set around the sun's entity-only walk under the soft edge (sky_light.wgsl's
-// `entity_sun_factor`, ADR-0117): `entity_march` grows every box of the tree by
-// ENTITY_APPROACH_PAD world voxels, `entity_part` crosses the part's box grown by
-// ENTITY_APPROACH_REACH model voxels one voxel at a time, and at each empty voxel
-// `entity_approach_probe` keeps in `entity_approach_min` the ray's closest pass by a solid
-// voxel. Clear for every other walk, which is then the walk without it.
-var<private> entity_approach_on: bool = false;
-
-// The tangent of the key light's angular radius, set with `entity_approach_on`.
-var<private> entity_approach_tan: f32;
-
-// The smallest score a walk's probes met; the caller sets it to 1 before the walk.
-var<private> entity_approach_min: f32;
-
-// How far a probe reaches across the ray, in the part's model voxels: the penumbra is at most
-// this wide whatever the distance to the face.
-const ENTITY_APPROACH_REACH: i32 = 1;
-
-// World voxels the tree's boxes grow by under `entity_approach_on`: the reach of a part at up
-// to two world voxels a model voxel.
-const ENTITY_APPROACH_PAD: f32 = 2.0;
-
-// The probes of the empty model voxel `v` of a part of `size` (occupancy bits from word `occ`,
-// `scale` world voxels a model voxel), the ray's point `q` in it at parameter `t` (world
-// voxels from the face), `pd` the ray's direction in the part's space: the eight voxels around
-// `v` across `pd`'s dominant axis; for each solid one the score is the gap from `q` to the
-// voxel over the penumbra's half width there, `t entity_approach_tan`, at most the reach. A
-// function of the ray alone: no random number.
-fn entity_approach_probe(occ: u32, size: vec3<i32>, scale: f32, v: vec3<i32>, q: vec3<f32>, t: f32, pd: vec3<f32>) {
-    let a = abs(pd);
-    let k = select(select(2, 1, a.y >= a.z), 0, a.x >= a.y && a.x >= a.z);
-    let eb = select(vec3<i32>(0), vec3<i32>(1), vec3<i32>(0, 1, 2) == vec3<i32>((k + 1) % 3));
-    let ec = select(vec3<i32>(0), vec3<i32>(1), vec3<i32>(0, 1, 2) == vec3<i32>((k + 2) % 3));
-    let width = max(min(t * entity_approach_tan, scale * f32(ENTITY_APPROACH_REACH)), 1.0e-4);
-    for (var j = 0; j < 9; j++) {
-        if (j == 4) {
-            continue;
-        }
-        let p = v + eb * (j % 3 - 1) + ec * (j / 3 - 1);
-        if (any(p < vec3<i32>(0)) || any(p >= size)) {
-            continue;
-        }
-        if (!entity_bit(occ, u32(p.x + size.x * (p.y + size.y * p.z)))) {
-            continue;
-        }
-        let lo = vec3<f32>(p);
-        let gap = max(lo - q, vec3<f32>(0.0)) + max(q - (lo + 1.0), vec3<f32>(0.0));
-        entity_approach_min = min(entity_approach_min, length(gap) * scale / width);
-    }
-}
-
 // The first solid voxel of instance `k` along `o + d t` for `t < limit`: the ray carried into
-// the part's model voxels, a cell walk that steps over empty 4-voxel blocks. Under
-// `entity_approach_on` the walk crosses the box grown by the probes' reach, voxel by voxel.
+// the part's model voxels, a cell walk that steps over empty 4-voxel blocks.
 fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
     var miss = EntityHit(false, limit, k, vec3<f32>(0.0), 0u);
     let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
@@ -139,8 +87,7 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
     let po = entity_xform(base, o, 1.0);
     let pd = entity_xform(base, d, 0.0);
     let inv = select(vec3<f32>(BIG), 1.0 / pd, pd != vec3<f32>(0.0));
-    let pad = select(0, ENTITY_APPROACH_REACH, entity_approach_on);
-    let span = entity_span(po, inv, vec3<f32>(f32(-pad)), vec3<f32>(size + pad));
+    let span = entity_span(po, inv, vec3<f32>(0.0), vec3<f32>(size));
     let t_start = max(span.t0, 0.0);
     if (span.t0 > span.t1 || span.t1 <= 0.0 || t_start >= limit) {
         return miss;
@@ -152,20 +99,15 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
     let pal = vol + entity_data[vol + 6u];
     let blocks = (size + vec3<i32>(3)) >> vec3<u32>(2u);
     let p0 = po + pd * t_start;
-    var v = clamp(vec3<i32>(floor(p0)), vec3<i32>(-pad), size - 1 + pad);
+    var v = clamp(vec3<i32>(floor(p0)), vec3<i32>(0), size - 1);
     var t = t_start;
     for (var step = 0u; step < ENTITY_MAX_STEPS; step++) {
-        if (any(v < vec3<i32>(-pad)) || any(v >= size + pad) || t >= limit) {
+        if (any(v < vec3<i32>(0)) || any(v >= size) || t >= limit) {
             return miss;
         }
-        // A voxel of the grown box's rim is empty.
-        var full = false;
-        var i = 0u;
-        if (all(v >= vec3<i32>(0)) && all(v < size)) {
-            let b = v >> vec3<u32>(2u);
-            full = entity_bit(blk, u32(b.x + blocks.x * (b.y + blocks.y * b.z)));
-            i = u32(v.x + size.x * (v.y + size.y * v.z));
-        }
+        let b = v >> vec3<u32>(2u);
+        let full = entity_bit(blk, u32(b.x + blocks.x * (b.y + blocks.y * b.z)));
+        let i = u32(v.x + size.x * (v.y + size.y * v.z));
         if (full && entity_bit(occ, i)) {
             let pi = (entity_data[idx + (i >> 2u)] >> (8u * (i & 3u))) & 0xFFu;
             var n = -d;
@@ -176,17 +118,13 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
             return EntityHit(true, t, entity_data[base + 25u], n, entity_data[pal + pi]);
         }
         // Leave the cell: the 4-voxel block when it is empty, else the voxel.
-        let s = select(1, 4, !full && !entity_approach_on);
+        let s = select(1, 4, !full);
         let cmin = (v / s) * s;
         let edge = cmin + select(vec3<i32>(0), vec3<i32>(s), pd > vec3<f32>(0.0));
         let tk = select(vec3<f32>(BIG), (vec3<f32>(edge) - po) * inv, pd != vec3<f32>(0.0));
         var a = 0;
         if (tk.y < tk[a]) { a = 1; }
         if (tk.z < tk[a]) { a = 2; }
-        if (entity_approach_on) {
-            let tm = 0.5 * (t + max(tk[a], t));
-            entity_approach_probe(occ, size, entity_f(base + 27u), v, po + pd * tm, tm, pd);
-        }
         t = max(tk[a], t);
         let p = po + pd * t;
         // The other axes stay inside the cell's span; the exit axis steps over the edge.
@@ -205,8 +143,13 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
 // pixel's shadow rays: a fresh pixel's direct light may have changed under a moving shadow.
 var<private> entity_fresh: bool = false;
 
+// Set around a walk that reads only whether the ray meets an entity voxel (sky_light.wgsl's
+// `entity_sun_factor`, ADR-0117): `entity_march` returns at the first voxel it meets, not the
+// nearest. Clear for every other walk.
+var<private> entity_first_hit: bool = false;
+
 // The nearest entity voxel along `o + d t` for `0 <= t < t_limit` (`d` need not be unit; `t`
-// is in its units): the tree's boxes from the root, a fixed stack of ENTITY_STACK (deep enough
+// is in its units; under `entity_first_hit` the first one the walk meets): the tree's boxes from the root, a fixed stack of ENTITY_STACK (deep enough
 // for MAX_ENTITIES leaves, a const assert in entities/mod.rs), then each leaf's parts.
 // With ENTITIES false or no entity drawn it returns at once.
 fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
@@ -229,8 +172,7 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
         let w = stack[top] * ENTITY_NODE_WORDS;
         let lo = vec3<f32>(entity_f(w), entity_f(w + 1u), entity_f(w + 2u));
         let hi = vec3<f32>(entity_f(w + 3u), entity_f(w + 4u), entity_f(w + 5u));
-        let grow = select(0.0, ENTITY_APPROACH_PAD, entity_approach_on);
-        let s = entity_span(o, inv, lo - grow, hi + grow);
+        let s = entity_span(o, inv, lo, hi);
         if (s.t0 > s.t1 || s.t1 < 0.0 || s.t0 >= best.t) {
             continue;
         }
@@ -246,6 +188,9 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
                 let h = entity_part(k, o, d, best.t);
                 if (h.found && h.t < best.t) {
                     best = h;
+                    if (entity_first_hit) {
+                        return best;
+                    }
                 }
             }
         } else if (top <= i32(ENTITY_STACK) - 2) {

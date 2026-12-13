@@ -76,13 +76,15 @@ fn the_key_mean_holds_256_frames_by_default() {
 }
 
 /// The default's second word of switches holds the default no-record arm (`parents`, index 1,
-/// at bits 7 to 9) and its hold (`held`, bit 10) alone.
+/// at bits 7 to 9), its hold (`held`, bit 10) and the entities' sun walk (bit 14) alone.
 #[test]
-fn the_default_second_word_holds_the_no_record_arm_alone() {
-    use super::{LIGHTING2_NO_RECORD_HELD, LIGHTING2_NO_RECORD_SHIFT, Lighting};
+fn the_default_second_word_holds_the_no_record_arm_and_the_sun_walk() {
+    use super::{
+        LIGHTING2_ENTITY_SUN, LIGHTING2_NO_RECORD_HELD, LIGHTING2_NO_RECORD_SHIFT, Lighting,
+    };
     let d = Lighting::default();
     let arm = (1 << LIGHTING2_NO_RECORD_SHIFT) | LIGHTING2_NO_RECORD_HELD;
-    assert_eq!(d.flags2(), arm);
+    assert_eq!(d.flags2(), arm | LIGHTING2_ENTITY_SUN);
 }
 
 /// The far field's reading hooks each set their own bit of the second word alone, free of
@@ -132,32 +134,32 @@ fn the_far_hooks_set_their_own_second_word_bits() {
     );
 }
 
-/// Plan 0140 Phase 2: `Lighting::entity_sun_shadow` is `off` by default and sets no bit;
-/// `hard` sets `Params::lighting2`'s bit 14 alone and `soft` bits 14 and 15, and none touches
-/// the first word; the names round-trip and `next` cycles off, hard, soft.
+/// Plan 0140 Phase 4: `Lighting::entity_sun_shadow` is `hard` by default, which sets
+/// `Params::lighting2`'s bit 14 alone; `off` clears it; neither touches the first word; the
+/// names round-trip and `next` cycles off, hard.
 #[test]
 fn the_entity_sun_shadow_arms_set_their_bits() {
     use super::{EntitySunShadow, Lighting};
     let d = Lighting::default();
-    assert_eq!(d.entity_sun_shadow, EntitySunShadow::Off);
+    assert_eq!(d.entity_sun_shadow, EntitySunShadow::Hard);
     let bits = EntitySunShadow::ALL.map(|entity_sun_shadow| {
         let l = Lighting {
             entity_sun_shadow,
             ..d
         };
         assert_eq!(l.flags(), d.flags());
-        l.flags2() ^ d.flags2()
+        l.flags2() & (1 << 14 | 1 << 15)
     });
-    assert_eq!(bits, [0, 1 << 14, 1 << 14 | 1 << 15]);
+    assert_eq!(bits, [0, 1 << 14]);
     assert_eq!(
         EntitySunShadow::ALL.map(EntitySunShadow::name),
-        ["off", "hard", "soft"]
+        ["off", "hard"]
     );
     for k in EntitySunShadow::ALL {
         assert_eq!(EntitySunShadow::from_name(k.name()), Some(k));
     }
     assert_eq!(EntitySunShadow::Off.next(), EntitySunShadow::Hard);
-    assert_eq!(EntitySunShadow::Soft.next(), EntitySunShadow::Off);
+    assert_eq!(EntitySunShadow::Hard.next(), EntitySunShadow::Off);
 }
 
 /// Plan 0100 Phase 6: `key_cover` is `off` by default, which sets no bit; `ray` sets its bit

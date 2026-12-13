@@ -235,7 +235,7 @@ fn the_root_and_a_group_draw_their_rows() {
         ("aerial: haze x300  needs --sky on", ""),
         ("young filter: young luma", ""),
         ("entity light world", ""),
-        ("entity sun shadow off", "O"),
+        ("entity sun shadow hard", "O"),
     ];
     let mut want = vec!["menu  >  lighting".to_owned()];
     want.extend(rows.iter().map(|(w, k)| entry_row(w, k)));

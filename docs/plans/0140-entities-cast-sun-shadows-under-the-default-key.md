@@ -262,8 +262,8 @@ a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
 |---|---|---|---|
 | 1: The reading and the reference test | dev | done | f8eae8d3 |
 | 2: The two edges behind one setting | dev | done | 351a72dc |
-| 3: The owner's window | human | not started | |
-| 4: The pick is the default; the rest leaves | dev | not started | |
+| 3: The owner's window | human | done 2026-12-13, window 0140a: the pick is `hard` ("no meaningful difference between soft and hard, use what is cheaper"; "overall good"); the low sun not judged | the readings log |
+| 4: The pick is the default; the rest leaves | dev | in progress: step 1 (the default, `soft` out, the first-hit exit, the three tests, the golden) committed with this row; the budget batch, `KeyFar::Ray` and the docs to come | |
 
 ### Notes
 

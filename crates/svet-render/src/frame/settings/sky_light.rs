@@ -123,20 +123,17 @@ impl KeyCover {
 /// Under [`KeyFar::Ray`] the key ray itself meets the entities and the row changes nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EntitySunShadow {
-    /// No walk: an entity casts no key shadow on a world face. The default.
-    #[default]
+    /// No walk: an entity casts no key shadow on a world face. The switch for a slow adapter.
     Off,
-    /// The centre ray's silhouette: 0 where the ray meets an entity voxel, else 1.
+    /// The centre ray's silhouette: 0 where the ray meets an entity voxel, else 1. The
+    /// default in every profile.
+    #[default]
     Hard,
-    /// The disc's penumbra: a ray that misses reads its closest pass by an entity voxel over
-    /// the disc's half width at that distance, at most one of the part's voxels wide.
-    Soft,
 }
 
 named_enum!(EntitySunShadow {
     Off => "off",
     Hard => "hard",
-    Soft => "soft",
 });
 
 impl EntitySunShadow {
@@ -236,12 +233,9 @@ pub(crate) const LIGHTING2_NO_RECORD_SHIFT: u32 = 7;
 /// no sky ray.
 pub(crate) const LIGHTING2_NO_RECORD_HELD: u32 = 1 << 10;
 
-/// `Params::lighting2` bit ([`EntitySunShadow::Hard`] and [`EntitySunShadow::Soft`]): the light
-/// pass walks the entities toward the key light at a cube face the far estimate answers.
+/// `Params::lighting2` bit ([`EntitySunShadow::Hard`]): the light pass walks the entities
+/// toward the key light at a cube face the far estimate answers.
 pub(crate) const LIGHTING2_ENTITY_SUN: u32 = 1 << 14;
-
-/// `Params::lighting2` bit ([`EntitySunShadow::Soft`]): that walk scores its closest pass.
-pub(crate) const LIGHTING2_ENTITY_SUN_SOFT: u32 = 1 << 15;
 
 impl super::Lighting {
     /// The bits of `Params::lighting2`.
@@ -258,7 +252,6 @@ impl super::Lighting {
             | match self.entity_sun_shadow {
                 EntitySunShadow::Off => 0,
                 EntitySunShadow::Hard => LIGHTING2_ENTITY_SUN,
-                EntitySunShadow::Soft => LIGHTING2_ENTITY_SUN | LIGHTING2_ENTITY_SUN_SOFT,
             }
     }
 }

@@ -990,8 +990,8 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
         ),
         "entity_sun_shadow" => other(
             &mut l.entity_sun_shadow,
-            crate::frame::EntitySunShadow::Hard,
             crate::frame::EntitySunShadow::Off,
+            crate::frame::EntitySunShadow::Hard,
         ),
         "no_record_sky" => l.no_record_sky = l.no_record_sky.next(),
         "no_record_hold" => l.no_record_hold = l.no_record_hold.next(),
