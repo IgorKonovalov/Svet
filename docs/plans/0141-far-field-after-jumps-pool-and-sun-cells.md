@@ -4,15 +4,16 @@
 > **Created:** 2026-12-13
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0116, ADR-0095, ADR-0112; none new
-> **Runs:** after Plan 0139 closes, from main. Approval pending the owner.
-> **Source:** Plan 0139's Phases 9 and 10, moved whole on 2026-12-13 by the owner's rule that
-> a lane lives at most two days ([its log](logs/0139.md), the split).
+> **Runs:** after Plan 0139 closes, from main.
+> **Source:** Plan 0139's Phases 9, 10 and 5, moved whole on 2026-12-13 by the owner's rule
+> that a lane lives at most two days ([its log](logs/0139.md), the split and the cut).
 > **Readings** go in `docs/plans/logs/0141.md`.
 
 ## TL;DR
 
-Two defects of the far field that Plan 0139's first run found beside the owner's finding,
-and that its two days had no room for. After a second jump of 2 km the quad pool refuses
+Three things Plan 0139's two days had no room for: the haze the owner chose where no level
+is mirrored after a jump (a pixel under the horizon there reads the dark under-sky, and
+now the haze's colour at the far limit), and two defects its first run found. After a second jump of 2 km the quad pool refuses
 meshes although a fifth of its ranges are free, so level 1 stays short for good; the pool
 now merges its free ranges. And a far slope whose sun cell is not yet computed reads fully
 lit, a bright flash while the field fills; it now reads its own horizon. The first thing
@@ -30,12 +31,19 @@ jumps away and back with every level whole behind the camera.
   `store_own_visibility` answer fully lit ([Plan 0139's log](logs/0139.md), "The sun term
   where no cell is computed"). While the far field fills, a far hit under a caster is
   bright until its tile is computed.
+- **The haze.** After a jump the coarsest level in view is absent for up to three seconds
+  on the RTX (Plan 0139's Budgets). There a miss under the horizon reads the dark
+  under-sky, and a far hit behind an unmirrored chunk shows the rock's inside (its Phase 2
+  read 2878 stone pixels with the near two clip columns held). The owner's answer 2 there,
+  ADR-0116.
 - **The owner's rules:** stable image first; no waiting.
 
 ## Decision
 
 Free ranges of the quad pool merge with their neighbours and serve any size; a far hit with
-no computed sun cell takes its visibility from the horizon walk its cell's pass would take.
+no computed sun cell takes its visibility from the horizon walk its cell's pass would take;
+and ADR-0116's haze: a pixel under the horizon whose ray crosses an unmirrored chunk of the
+coarsest level takes the aerial volume's colour at the far limit.
 We rejected a larger pool (the size is the owner's, and the stranded fifth would strand
 again), compaction on the GPU (quads move, a frame's cost for a range's gain) and holding a
 far hit dark until its cell is computed (a dark flash for a bright one).
@@ -56,8 +64,11 @@ flowchart LR
 
 ## Implementation phases
 
-**Order of work:** 1, 2, 3, 4. If Plan 0139's Phase 5 (the haze) missed its cut, it lands
-here first, by an architect's amendment that moves its text.
+**Order of work:** 5, 1, 2, 3, 4. Phase 5 is Plan 0139's Phase 5 (the haze), which missed
+its cut there; it keeps its number and its text. **The cut:** three mechanism phases are
+over the pace Plan 0139 read (a mechanism phase with a timed pair is five to eight hours,
+most of it the GPU's turn). Phase 2 starts only if Phase 1's commit lands within 20 hours
+of the lane's first commit; later, it moves to a next plan by an architect's amendment.
 
 ### Phase 1: The quad pool merges its free ranges
 - **Owner skill:** dev
@@ -125,8 +136,47 @@ here first, by an architect's amendment that moves its text.
   the jump back, a full turn. The new version only.
 - **Files touched:** none; the stills go to `~/Work/svet-live-archive/owner-stills/plan-0141/`.
 - **Done when:** the owner says that after each jump the far land is whole all the way
-  round, with no part left coarse for good, and that no far slope flashes bright before it
-  takes its shadow.
+  round, with no part left coarse for good, that no far slope flashes bright before it
+  takes its shadow, and that the haze after a jump reads as distance and gives way without
+  a pop that bothers.
+
+### Phase 5: The haze where no level is mirrored
+- **Owner skill:** dev
+- **What:** The hit pass walks a ray that ends in a far hit, or a miss under the horizon,
+  across the coarsest level's table and marks the pixel where it crosses an absent entry first.
+  A marked hit is dropped. The composite shades a marked pixel under the horizon as the
+  aerial volume at the far limit over its horizon sky.
+- **Files touched:** `crates/svet-render/src/shaders/far_field.wgsl`, `hit.wgsl`, `hitrec.wgsl`,
+  `composite.wgsl`, `crates/svet-render/src/frame/far_field.rs`,
+  `apps/flythrough/tests/gpu_far_field/clip.rs`.
+- **Done when:** in `gpu_far_field`, `an_unmirrored_level_reads_as_haze` (about 8 s on lavapipe
+  quiet, a guess: Plan 0139 Phase 2's test on this rig read 18.9 s capped and loaded), a plateau seen from above its rim, the far field on: with every clip chunk of the
+  coarsest level held by `debug::hold_clip`, the marked pixels are exactly the misses under the
+  horizon (the two counts equal), and each is within 2/255 a channel of `inscatter(limit) +
+  transmittance(limit) x sky(horizon, azimuth)`, which the test computes from the read-back
+  volume and sky view; with nothing held, 0 pixels are marked and the image is byte-equal to
+  Plan 0139's tip's, exact; a miss above the horizon is never marked; a ray that leaves the level's
+  ball through its far limit with every entry on its way mirrored is not marked (the world's
+  edge from altitude keeps today's image, exact). `a_hit_behind_an_unmirrored_chunk_reads_as_haze`
+  (about 8 s quiet, a guess; Plan 0139 Phase 2's plateau and eye, its two columns of clip chunks nearest
+  the eye held, clip x 3 and 4, voxels x < 640: every ray into the plateau crosses held chunks
+  before the ones left, which stand beside each other): the test's own walk finds over 0 rays
+  that cross a held chunk and then meet the side a chunk left draws toward a `Cells` chunk
+  left in front of it (asserted first, so the case is on screen); the marked pixels are
+  exactly those whose ray that walk takes across a held chunk before its far hit or the limit
+  (the two sets equal); 0 pixels are stone, exact; a marked hit above the horizon has the
+  image of the miss at its pixel, exact; a near hit is never marked. **It bites:** the dev
+  runs the test on the tree before this phase first and logs its stone count, which is
+  that Phase 2's printed reading for this hold and must be over 0 (the half at y >= 0 reads 0: no
+  ray from this eye crosses it into the half left). If it is 0, the dev takes another hold of
+  the plateau's clip chunks, or the eye moved in y, whose count before the phase is over 0,
+  notes the deviation and goes on: every assertion stands. That Phase 2's test (`a_held_back_neighbor_shows_no_side`) loses its two
+  printed holds here (two of its five frames). The walk is bounded: at most twice the window's edge in steps,
+  asserted in the shader's CPU twin, and no ray walks while no chunk of the coarsest level's
+  ball is unmirrored. Timed, interleaved with Plan 0139's tip at its Phase 1's pose, settled and
+  from a pose 300 m up over the far limit: the scope `hit` at most the control's plus its
+  spread (noisy); while filling after a jump, the marked pixels and `hit`'s milliseconds are
+  logged, no bar. No setting: the term is on whenever the far field is.
 
 ## Data shapes
 
@@ -152,7 +202,9 @@ at Portable, both on the Ryzen 9 5900HS; `--profiler-dump`, the far row's counts
 | Clip chunks pending after two jumps of 2 km at Floor, the quad pool at its size | 0 | 0 |
 | A far hit with no computed sun cell that reads fully lit under a caster (Phase 2's rig) | 0, exact | 0, exact |
 | Every level's ball mirrored after a jump of 2 km, against Plan 0139's tip in the same batch (there: not in 300 s) | filled, a property | filled, a property |
-| The scope `hit`, settled, against the tip before Phase 2 | the control's plus its spread, noisy | the same |
+| The scope `hit`, settled, against the tip before Phase 2, and before Phase 5 | the control's plus its spread, noisy | the same |
+| A dark under-sky pixel where a ray crosses an unmirrored coarsest chunk (Phase 5's rig) | 0, exact | 0, exact |
+| A far hit shown behind an unmirrored coarsest chunk (Phase 5's rig) | 0, exact | 0, exact |
 
 Held: `docs/nfr.md` section 3 (the pool and the records keep their reservations, read
 once); the frame's wall p50 while filling, as a ratio to the tip before.
@@ -169,28 +221,35 @@ once); the frame's wall p50 while filling, as a ratio to the tip before.
 - **GPU.** Phase 2 may need a binding the hit pass does not hold; no new feature.
   `debug::hold_sun_term` is a test hook: if it passes a pinned count of public functions,
   the dev stops and reports.
+- **Haze in place of a wall.** The swap from the haze to the level is a change of image
+  the owner judges in the window. If the hit record has no free bit for the mark, the dev
+  stops and the architect amends. Phase 5's walk runs on far hits and on misses under the
+  horizon, only while a chunk of the coarsest level's ball is unmirrored.
 - **Determinism, threading.** None touched: render side only, no new thread or lock.
 
 ## What this plan does NOT do
 
 - No change to the pool's size, the bins' rounding, the levels or the fill's order (Plan
   0139); no compaction.
-- No haze, no start-up stage (Plan 0139), unless its Phase 5 moves here.
+- No start-up stage (Plan 0139) and no haze over the settled far limit (Plan 0035): Phase
+  5's term shows only where a chunk is not mirrored.
 - No fix of the upload queue's re-key (`docs/backlog.md`, if Plan 0139 leaves the entry).
 
 ## What this removes
 
 `QuadRanges`' free list a bin; the fully lit answer of `lit_read` and
-`store_own_visibility` where no cell is computed. The rig under `far-read` goes at Phase 3
+`store_own_visibility` where no cell is computed; the dark under-sky where no level is
+mirrored, and the two printed holds of `a_held_back_neighbor_shows_no_side`. The rig under `far-read` goes at Phase 3
 unless a later plan is named for it.
 
 **Knob growth:** none. No flag, no settings row, no `Lighting` or `AutoExposure` field; no
-cap in `scripts/budgets.json` moves.
+cap in `scripts/budgets.json` moves. Phase 5's haze has no switch.
 
 ## Amendments
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-13 | architect, Plan 0139's cut for its Phase 5 | 5, 4, Budgets | The haze where no level is mirrored lands here first, its text moved whole with its two Budgets lines; the window judges it; Phase 2 takes a cut for the lane's two days. |
 
 ## Implementation log
 
@@ -199,6 +258,7 @@ cap in `scripts/budgets.json` moves.
 
 | phase | owner | state | commit |
 |---|---|---|---|
+| 5: The haze where no level is mirrored | dev | not started | |
 | 1: The quad pool merges its free ranges | dev | not started | |
 | 2: A far hit with no sun cell reads its horizon | dev | not started | |
 | 3: The tip's readings and the docs | dev | not started | |

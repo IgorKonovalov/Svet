@@ -30,9 +30,9 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | M10. Look track; 0115 closed 12-08. Both arms (Q2 a). |
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). 0133 closed 12-13: P2 is free, after one re-read against the smaller `temporal.wgsl`. |
 | [0137](0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md) | Prefiltered surface cells in the near band, porous far copies for crowns, and what each store lets go | approved 12-11 | M10, ADR-0114 (proposed). P1 and P4 beside 0136; the render phases after 0136 merges (0133 closed 12-13). |
-| [0139](0139-far-field-fills-fast-with-a-stable-stand-in.md) | Far field fills fast with a stable stand-in | in-progress | M10, ADR-0116 (proposed). Phases 4 to 7 left; closes by 12-14 15:00 (the lane's two days). Owner questions 7 and 8 in its log. |
+| [0139](0139-far-field-fills-fast-with-a-stable-stand-in.md) | Far field fills fast with a stable stand-in | in-progress | M10, ADR-0116 (proposed). Phases 4, 6, 7 left; closes by 12-14 15:00 (the lane's two days). Owner question 10 in its log. |
 | [0140](0140-entities-cast-sun-shadows-under-the-default-key.md) | Entities cast sun shadows under the default key | approved 12-12 | M6, ADR-0117 (proposed). Owner's finding, window 0133. 0133 closed 12-13; removes `KeyFar::Ray`. |
-| [0141](0141-far-field-after-jumps-pool-and-sun-cells.md) | Far field after jumps: pool and sun cells | approved 12-13 | M10. Plan 0139's Phases 9 and 10, moved by the two-day rule. After 0139 closes. |
+| [0141](0141-far-field-after-jumps-pool-and-sun-cells.md) | Far field after jumps: pool and sun cells | approved 12-13 | M10. Plan 0139's Phases 5, 9 and 10, moved by the two-day rule. After 0139 closes. |
 <!-- roster:end -->
 
 ## Sequence
