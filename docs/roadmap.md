@@ -61,7 +61,7 @@ plan that implements them (see [`adrs/README.md`](adrs/README.md)).
 | Entities | voxel models (MagicaVoxel-style volumes) on rigs of rigid parts, traced in the same pipeline as the world | skinned triangle meshes with a hybrid rasterize + RT path; deciding later |
 | Repo | public GitHub, MIT OR Apache-2.0 | private; local only |
 | Harness | Ritmolux-style: ADRs, phased plans, architect/dev skills, deny hooks, CI gates | CLAUDE.md + ADRs only |
-| Surface look (added 2026-10-16; decided 2026-11-01) | honest cubes (`face`) are the default and meet M2's goal, and the field surface is an opt-in look (`--look field`; ADR-0041, Plan 0054's close). The requirement as first set, kept as history: smooth and natural rock, not visible cubes, with the Sibenik cathedral figure of Laine & Karras 2010 (ESVO, Figure 1) as the quality reference: not photorealism, but that level of believable surface and soft light; the mechanism (per-voxel normal smoothing, per-voxel contour planes in the GPU mirror, procedural per-material surface detail, or another) is chosen by measurement after M1, balancing image, frame cost and simplicity | photorealism; the smooth surface as the default, on frame cost (owner, Plan 0054 answers 13 and 14). As first set: a blocky aesthetic; committing to ESVO-style contours before anything is on screen |
+| Surface look (added 2026-10-16; decided 2026-11-01) | honest cubes (`face`) are the default and meet M2's goal, and the field surface, an opt-in look until 2026-12-13, left the tree with Plan 0133 (ADR-0109; the tag `archive/field-look` keeps it; ADR-0041, Plan 0054's close). The requirement as first set, kept as history: smooth and natural rock, not visible cubes, with the Sibenik cathedral figure of Laine & Karras 2010 (ESVO, Figure 1) as the quality reference: not photorealism, but that level of believable surface and soft light; the mechanism (per-voxel normal smoothing, per-voxel contour planes in the GPU mirror, procedural per-material surface detail, or another) is chosen by measurement after M1, balancing image, frame cost and simplicity | photorealism; the smooth surface as the default, on frame cost (owner, Plan 0054 answers 13 and 14). As first set: a blocky aesthetic; committing to ESVO-style contours before anything is on screen |
 | VR readiness (added 2026-10-16) | PC VR is a possible later target, so the renderer keeps three doors open from M2 on: a view is an asymmetric frustum (origin, basis, four tangent half-angles) and the frame renders N views, not one camera with a symmetric field of view; lighting is view-independent or shareable across views where the cost is equal; presentation is decoupled from the window surface. Actual VR support (OpenXR, 90 Hz, two eyes) is an unscheduled milestone with its own hardware floor, never a promise on the baseline GPU. See "Unscheduled: PC VR" below | building OpenXR support now; standalone headsets (mobile GPU, Android); treating VR as a mode of the baseline budget |
 | Physics (added 2026-10-16) | **voxel dynamics, not a rigid-body engine.** Collapse is emergent and authoritative: `svet-world` answers which region lost its connection to the anchor after an edit, and deterministic ops decide what the world looks like afterwards. Fall damage is a controller event. Debris and falling pieces may be animated client-side by a rigid-body library as a cosmetic layer that never writes to the world. Revises M8 and the consumer's "scripted collapse only" wording | a general physics engine (`rapier`) in the authoritative world; scripted-only collapse; no collapse at all |
 | Floor, profiles and scene scale (added 2026-10-17) | the GTX 1660-class floor of `nfr.md` §1 stays the 60 fps gate at 1080p with an upscaler; a named **portable profile** (Switch-2-class: about 1.7 to 3 TFLOPS, 68 to 102 GB/s, 9 GB shared) is a target of the quality settings (internal resolution, full-detail radius, translucent layers, lighting tier), at 720p and 30 to 60 fps; 120 fps is welcome where a fast machine reaches it through a performance profile, not a gate. Lighting has two tiers: direct light by one shadow ray per light at half resolution with blur and temporal reprojection on the floor, ReSTIR direct lighting where the budget allows, and, under ADR-0046 (accepted 2026-11-09, Plan 0059), emissive direct light from a per-chunk brick-level store baked at load and at edit, with no screen history; under ADR-0043, emissive indirect off and the probes a lamp-bounce channel (amended at Plans 0057's and 0059's closes; the rest of this row is the floor's plan). Glass, water and lava are translucent voxels in the brick map; mist, smoke and fire are a separate coarse volume. Open-sky and kilometre-scale scenes are in scope, so the far-field clipmap is a scheduled plan, not a maybe. The brick representation that serves all of this is ADR-0012 | Switch 1 (about 0.4 TFLOPS, 25.6 GB/s shared, no public graphics API for `wgpu`); raising the floor to the dev laptop; 120 fps as a budget; media as voxels in the brick map |
@@ -268,8 +268,9 @@ with an Outcome, ADR-0040 rejected): the majority fit and the normal field faile
 eye, the field surface was built to its 5 ms bar and then judged not worth about 3x the cubes'
 GPU frame in the window, and honest cubes (`face`) are the default, with the planes, snap and
 the attribute pass removed. Hit plus light at the level's spawn reads 1.397 ms on the RTX 3080
-Laptop and 10.796 ms on the Radeon RENOIR, both under the planes' figures. The field stays an
-opt-in look, `--look field`, with `MaterialFlags::CRISP`; its crisp seam is a known open defect.
+Laptop and 10.796 ms on the Radeon RENOIR, both under the planes' figures. The field stayed an
+opt-in look, `--look field`, with `MaterialFlags::CRISP`, until Plan 0133 removed it
+(2026-12-13, ADR-0109; the tag `archive/field-look`).
 
 Plan 0050, a watertight contour surface, closed 2026-10-31 (v0.38.0, ADR-0038 and ADR-0039
 accepted with Outcomes): a cracks view classifies how each primary ray reached its hit, the
@@ -942,8 +943,9 @@ against the baked store: no probe or store term takes sun or sky light.
 - **The dig's flash at depth** ([Plan 0105](plans/done/0105-the-digs-flash-at-depth-a-held-estimate-that-follows-the-holes-own-light.md),
   closed 2026-11-27, v0.80.0; ADR-0082's Outcome added to): the record a dig holds until its
   re-bake lands had a floor above black, which under an eye in the hole read +78 to +100
-  display levels over a landed 0. The held estimate is a render setting,
-  `Lighting::dig_estimate`; the default `depth` holds no floor, counts a ray open only where
+  display levels over a landed 0. The held estimate was a render setting,
+  `Lighting::dig_estimate`, until Plan 0133 removed its `surface` arm and the row
+  (2026-12-13); `depth`, the one estimate now, holds no floor, counts a ray open only where
   it reaches its base's height, holds a dig into a chunk with no light block on a record, and
   moves the dig's faces alone. The owner at his window: `surface` flashes, `depth` does not,
   the dark start "is not visible at all". **Disclosed:** a 1 m dig starts 4.5 levels under its
@@ -1057,6 +1059,14 @@ against the baked store: no probe or store term takes sun or sky light.
   light; the key light over the levels is a stored, prefiltered sun term. The misses it leaves
   (the hit pass on the RTX, the RENOIR's ring latency, the streaming line with the far meshing
   on the render thread) are in `docs/nfr.md` and the backlog.
+- **The removals** ([Plan 0133](plans/done/0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md),
+  closed 2026-12-13; ADR-0109 accepted with an Outcome, ADR-0052 superseded): the field look,
+  the light history off the far rest, the per-second bake budget and the auto exposure's
+  limits left the tree, and under the defaults the bake draws no key ray and re-keys nothing.
+  No default pixel moved. The far rest keeps the history behind `light_history_far`, and
+  `KeyFar::Ray` stays until Plan 0140 draws an entity's sun shadow under the defaults. The
+  rows that stayed each name their question; the settings split (the backlog) is next over
+  them.
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. After Plan 0033. Flat faces with analytic normals stay, which answers the owner's

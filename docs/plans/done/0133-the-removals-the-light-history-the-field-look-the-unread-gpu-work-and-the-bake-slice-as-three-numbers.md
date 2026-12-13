@@ -1,13 +1,13 @@
 # 0133: The removals: the light history, the field look, the unread GPU work, the bake slice as three numbers
 
-> **Status:** in progress (2026-12-11, lane plan-0133); the dev phases are done (2026-12-13), the close review is next.
+> **Status:** done (2026-12-13): the removals landed with no default pixel moved; the far rest keeps the light history and `KeyFar::Ray` waits for Plan 0140
 > **Created:** 2026-12-04, from
-> [the engine overcomplication review](../reviews/2026-12-04-overcomplication-engine.md),
+> [the engine overcomplication review](../../reviews/2026-12-04-overcomplication-engine.md),
 > findings 1, 2, 3 and 7, and the owner's picks of the same day: Q2 (a), Q1 (b), Q4 (a), Q7 (b).
 > **Milestone:** cross-cutting (the light path and its queue; `docs/nfr.md` sections 2 and 3).
-> **Related ADRs:** [ADR-0109](../adrs/0109-the-light-pass-keeps-one-path-the-screen-history-the-field-look-and-the-per-second-bake-budget-leave-the-tree.md)
-> (proposed), which supersedes clauses of ADR-0082, ADR-0041, ADR-0052, ADR-0080 and ADR-0084;
-> [ADR-0033](../adrs/0033-eye-adaptation-as-an-asymmetric-two-stage-exposure-on-the-gpu.md)'s
+> **Related ADRs:** [ADR-0109](../../adrs/0109-the-light-pass-keeps-one-path-the-screen-history-the-field-look-and-the-per-second-bake-budget-leave-the-tree.md)
+> (accepted at this close, with an Outcome), which supersedes ADR-0052 and clauses of ADR-0082, ADR-0041, ADR-0080 and ADR-0084;
+> [ADR-0033](../../adrs/0033-eye-adaptation-as-an-asymmetric-two-stage-exposure-on-the-gpu.md)'s
 > amendment of 2026-12-04 (Phase 7).
 
 ## TL;DR
@@ -463,7 +463,51 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 
 ### Close triggers
 
+Written at the close review (2026-12-13): `dev` left the block empty.
+
+- **What shipped:** removals. The field look, the light history off the far rest, the budget
+  enum and drain (one `bake.slice`), the key bake and re-key under `key far column` and `ray`,
+  the sky ray no pixel shows, the auto exposure's limits.
+- **Public API changed:** removed names only, listed in `CHANGELOG.md`'s Unreleased entry;
+  added `bake::Slice`, `bake.slice`, `DEFAULT_SLICE`.
+- **Budget readings:** `docs/nfr/02-frame-budget.md`, "The light pass and the landing after
+  the removals": ratios under one CPU cap state on the RTX 3080 Laptop, loaded (indicative),
+  tip `801b6b05` against `archive/light-history`. VRAM freed 0 B from the history, 48 B from
+  the split walk. Net lines by `scripts/loc.mjs`, the tip against main `2a9c6c4c`: Rust code
+  149 050 to 145 755, Rust test 124 715 to 119 753, WGSL 9 609 to 8 330. Knobs by
+  `check-budgets.mjs`: flags 224 to 207, settings rows 103 to 92, `Lighting` fields 41 to 36,
+  `AutoExposure` fields 18 to 11; the caps are lowered to the counts plus Plan 0140's approved
+  line.
+- **Gate at the tip:** the close review's run on `34090493` (main `2a9c6c4c` merged), lavapipe,
+  `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, shared perf lock, 4 jobs and a 6G cap (three lanes open),
+  guests and binaries built before the lock: the gate tier 2042 run, 2042 passed, 322 skipped,
+  1190.8 s; the sole pass over the changed crates 6 run, 6 passed, 78.3 s; clippy, fmt, deny
+  and the doctests exit 0; the doc gates and `check-budgets.mjs`
+  exit 0. `docs/nfr/07-startup-and-build.md` has the reading.
+- **Outstanding `human` phases:** none.
+
+### Close notes (the close review, 2026-12-13, a fresh session)
+
+Clean: no blocker, no major. Every named test asserts its done-when; the done-whens' `rg`
+lines find substrings only (`FAR_FIELD_WGSL`, `gpu_beacon`'s `floor_terms`). Settled on the
+recommendation (taken on the recommendation, orchestrator, 2026-12-13):
+
+- **The hills' pair a (2.691) is not a regression.** It is inside the control's own spread
+  (3.912), the base's three readings (353, 1254, 1381) bracket the tip's (950, 1013, 1470),
+  and the queue's depth reaches 0 sooner at the tip in both pairs (0.783, 0.760). The batch
+  ran under the 3.30 GHz cap, so it is a ratio and no absolute.
+- **`lighting.history` stays.** The still walk reads 0, but the phase's text is "a row the far
+  rest reaches stays", and under a turning lamp it changes 706 and 941 pixels there. It is an
+  arm with its question named, listed for the next close in the light path.
+
+The minors, the arms that expire next and the field look's leftover readers are in
+`docs/backlog.md`, "Plan 0133's leftovers".
+
 ## Followups
+
+- `docs/backlog.md`, "Plan 0133's leftovers (close review, 2026-12-13)".
+- Plan 0131 is re-read once against the smaller `temporal.wgsl` before its Phase 2.
+- The settings split (the review's question 9) is ripe.
 
 ## Owner questions
 
