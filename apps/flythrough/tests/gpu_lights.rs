@@ -580,8 +580,8 @@ fn lamp_cave(
     for _ in 0..4 {
         rig.gpu.sync_now(&world, &rig.device, &rig.queue).unwrap();
     }
-    // The history kill's modes act on the light history, on here (off by default since Plan
-    // 0098 Phase 4).
+    // The library's default keeps no light history (`Lighting::light_history_far` off), so
+    // under both modes each frame shows its own light.
     rig.frame.set_lighting(svet_render::settings::Lighting {
         history,
         ..svet_render::settings::Lighting::default()
@@ -620,6 +620,9 @@ fn accumulated_lum(rig: &LookRig) -> Vec<f64> {
 /// where plain accumulation at alpha 0.2 needs about 11 (0.8^11 = 0.086). In the gradient
 /// mode 99 % are under 10 % by frame 2 and all by frame 9 (reservoir reuse's bar, the default
 /// before ADR-0043, when lambda was read on the whole light).
+/// The library's default keeps no light history, so each mode reads every such pixel under
+/// 10 % at frame 1; the modes part where the far rest keeps the history
+/// (`gpu_settings_rows`' reading `the_history_kill_under_a_lamp_turn`).
 /// The whole light's frames are printed for the log.
 #[test]
 #[ignore = "soak"]

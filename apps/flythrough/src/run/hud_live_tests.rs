@@ -142,7 +142,6 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     o.sky_bounce = l.sky_bounce;
     o.column_wait = l.column_wait;
     o.key_cap = l.key_cap;
-    o.sky_down_skip = l.sky_down_skip;
     o.key_cover = l.key_cover;
     o.no_record_sky = l.no_record_sky;
     o.no_record_hold = l.no_record_hold;

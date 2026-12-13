@@ -173,10 +173,6 @@ impl NoRecordHold {
     }
 }
 
-/// `Params::lighting2` bit ([`super::Lighting::sky_down_skip`]): no sky ray from a face whose
-/// normal points down.
-pub(crate) const LIGHTING2_SKY_DOWN_SKIP: u32 = 1;
-
 /// `Params::lighting2` bit, a reading hook ([`super::LightHooks::far_normal_up`]): a clip level's
 /// hit (ADR-0028) takes the normal +z and the face of the z axis, whatever its cell's face.
 pub(crate) const LIGHTING2_HOOK_FAR_NORMAL_UP: u32 = 1 << 1;
@@ -193,7 +189,7 @@ pub(crate) const LIGHTING2_HOOK_FAR_MATERIAL: u32 = 1 << 3;
 /// hit where the far normal weighs in takes the normal +z.
 pub(crate) const LIGHTING2_HOOK_FAR_WINDOW_UP: u32 = 1 << 13;
 
-// `Params::lighting2` bits 4 (`1 << 4`), 6 (`1 << 6`), 11 (`1 << 11`) and 12 (`1 << 12`) are free: no setting
+// `Params::lighting2` bits 0 (`1`), 4 (`1 << 4`), 6 (`1 << 6`), 11 (`1 << 11`) and 12 (`1 << 12`) are free: no setting
 // sets them and no shader reads them. They are not reused for another meaning, so a bit keeps its number.
 
 /// `Params::lighting2` bit ([`KeyCover::Ray`]): near a cube face the
@@ -212,14 +208,10 @@ pub(crate) const LIGHTING2_NO_RECORD_HELD: u32 = 1 << 10;
 impl super::Lighting {
     /// The bits of `Params::lighting2`.
     pub fn flags2(&self) -> u32 {
-        (if self.sky_down_skip {
-            LIGHTING2_SKY_DOWN_SKIP
-        } else {
-            0
-        }) | match self.key_cover {
+        (match self.key_cover {
             KeyCover::Off => 0,
             KeyCover::Ray => LIGHTING2_KEY_COVER_RAY,
-        } | (self.no_record_sky as u32) << LIGHTING2_NO_RECORD_SHIFT
+        }) | (self.no_record_sky as u32) << LIGHTING2_NO_RECORD_SHIFT
             | if self.no_record_hold == NoRecordHold::Held {
                 LIGHTING2_NO_RECORD_HELD
             } else {

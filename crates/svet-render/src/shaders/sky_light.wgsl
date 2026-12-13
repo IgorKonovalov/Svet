@@ -166,9 +166,7 @@ fn sky_ray_frame(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
 // times the sky's irradiance above the horizon about the normal. 0 with no ray.
 fn sky_visibility_sample(rec: HitRecord, ns: vec3<f32>, px: vec2<u32>) -> f32 {
     let count = sky.sky_rays;
-    // A face looking down reaches no sky through the ground under the column rule: no ray
-    // under LIGHTING2_SKY_DOWN_SKIP.
-    if (count == 0u || ((params.lighting2 & LIGHTING2_SKY_DOWN_SKIP) != 0u && rec.n.z < -0.5)) {
+    if (count == 0u) {
         return 0.0;
     }
     let fr = sky_ray_frame(rec, ns);

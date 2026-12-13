@@ -456,7 +456,6 @@ impl RenderSettings {
         ("lighting.sky_normal", Live),
         ("lighting.sky_bounce", Live),
         ("lighting.key_cap", Live),
-        ("lighting.sky_down_skip", Live),
         ("lighting.column_wait", Live),
         ("lighting.key_step", Live),
         ("lighting.key_cover", Live),
@@ -982,7 +981,6 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
         "sky_bounce" => l.sky_bounce = if l.sky_bounce == 0.0 { 0.3 } else { 0.0 },
         "column_wait" => flip(&mut l.column_wait),
         "key_cap" => l.key_cap = if l.key_cap == 0.0 { 1536.0 } else { 0.0 },
-        "sky_down_skip" => flip(&mut l.sky_down_skip),
         "key_step" => l.key_step = if l.key_step == 3.0 { 6.0 } else { 3.0 },
         "key_cover" => other(
             &mut l.key_cover,

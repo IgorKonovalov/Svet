@@ -101,7 +101,7 @@ pub(crate) struct Params {
     pub(crate) light_scale: u32,
     pub(crate) light_offset: u32,
     pub(crate) prev_light_offset: u32,
-    /// [`LIGHTING2_SKY_DOWN_SKIP`]: the light pass's second word of switches.
+    /// The light pass's second word of switches ([`Lighting::flags2`]).
     pub(crate) lighting2: u32,
     /// The size of the frame's image: the output size with the upscaler, else `size`.
     pub(crate) output_size: [u32; 2],
@@ -780,6 +780,9 @@ pub struct Lighting {
     /// The headlamp lights the frame; off leaves emissive light alone.
     pub lamp: bool,
     /// Emissive candidates the light pass resamples per pixel; 0 turns emissive light off.
+    /// The bake draws them for each sample; in a frame only a hit that draws its own emissive
+    /// sample does (an entity under [`EntityLight::Own`], a hit that reads no store). The
+    /// question it answers: how many candidates does a steady emissive value take?
     pub candidates: u32,
     /// The walk a shadow ray takes.
     pub shadow_walk: ShadowWalk,
@@ -791,7 +794,9 @@ pub struct Lighting {
     /// turn, clamped to 1 ..= `ATROUS_ITERATIONS` (default 4); the composite reads the
     /// target the last one wrote.
     pub atrous_iterations: u32,
-    /// What kills the temporal pass's history.
+    /// What kills the temporal pass's history ([`HistoryKill`]; default `Edits`). Read where
+    /// the history is kept, the far rest. The question it answers: does a light that changes
+    /// at the far rest need the gradient's cut, or is the blend's lag not seen there?
     pub history: HistoryKill,
     /// The lamp's bounce from the probe volume (ADR-0043's lamp channel over ADR-0023's
     /// volume): with the lamp on, the probes within [`Lighting::lamp_reach`] of it trace the
@@ -850,12 +855,16 @@ pub struct Lighting {
     pub sky_rays: u32,
     /// The visibility pair's running mean's cap in frames (ADR-0070), 1 to
     /// [`MAX_SKY_HISTORY`] (default `DEFAULT_SKY_HISTORY`): the sky rays' visibility at a
-    /// pixel with no fresh baked value is their mean over up to this many frames.
+    /// pixel with no fresh baked value is their mean over up to this many frames. Read where
+    /// the pair is kept: the far rest and a seeded no-record face. The question it answers:
+    /// how long a mean does the far rest's sky ray need to hold still?
     pub sky_history: u32,
     /// The key light's visibility mean's cap in frames (the visibility pair's `g`), 1 to
     /// [`MAX_SKY_HISTORY`] (default `DEFAULT_KEY_HISTORY`): its own cap, so the key light's
     /// mean through a canopy holds four times the sky rays' frames while a 10-degree jump
-    /// still resets it at once (the sky-change bit).
+    /// still resets it at once (the sky-change bit). Read under [`KeyFar::Ray`] alone, whose
+    /// question it shares: does an entity cast a sun shadow on the ground under the defaults
+    /// (Plan 0140)?
     pub key_history: u32,
     /// A landing block's sky visibilities ride the store's fade with its other words (default
     /// off): off, they change in the frame it lands. The question it answers: does a landing
@@ -868,13 +877,16 @@ pub struct Lighting {
     /// far face at rest keeps the picture of its first frames. The question it answers: does
     /// the far rest need the history under Plan 0136's filter?
     pub light_history_far: bool,
-    /// How the key light's shadow ray makes its penumbra ([`Penumbra`]; default `Disc`).
+    /// How the key light's shadow ray makes its penumbra ([`Penumbra`]; default `Disc`). At a
+    /// world face it is read under [`KeyFar::Ray`] alone, whose question it shares: does an
+    /// entity cast a sun shadow on the ground under the defaults (Plan 0140)?
     pub penumbra: Penumbra,
     /// Where the key light's visibility comes from where a voxel is small on screen
     /// ([`KeyFar`]; default `Column`).
     pub key_far: KeyFar,
     /// How the store's key visibility joins the ray's mean inside the far normal's band
-    /// ([`KeyFarMix`]; default `Step`).
+    /// ([`KeyFarMix`]; default `Step`). The question it answers: is the step between the near
+    /// source and the far one seen inside the band, where a blend would hide it?
     pub key_far_mix: KeyFarMix,
     /// The normal a cube face's baked sky term reads its visibilities by ([`SkyNormal`];
     /// default `Smoothed`).
@@ -882,16 +894,15 @@ pub struct Lighting {
     /// The baked sky term's bounce floor `b`, 0 to 1 (default 0): the visibility is `(1 - b)
     /// v(n) + b m`, `m` the face's cell's six direction visibilities' mean weighted `(1 +
     /// n.d) / 2` over those it holds (a crude bounce from the brick's neighbourhood, one more
-    /// record read, no ray). Read where the store holds a baked visibility.
+    /// record read, no ray). Read where the store holds a baked visibility. The question it
+    /// answers: does a face the sky does not reach need a bounce floor, or is it dark by right?
     pub sky_bounce: f32,
     /// The key light's shadow ray's length in voxels, past which a face counts lit (0, the
     /// default: no cap; Plan 0096 Phase 6's lever (a), 1536 its first guess): a slow adapter's
-    /// light pass skips the ray's far march.
+    /// light pass skips the ray's far march. At a world face it is read under [`KeyFar::Ray`]
+    /// alone, whose question it shares: does an entity cast a sun shadow on the ground under
+    /// the defaults (Plan 0140)?
     pub key_cap: f32,
-    /// No sky ray from a face whose normal points down (`n.z < -0.5`): its sky visibility reads
-    /// 0, as the ground under it reaches no sky under the column rule (default off; Plan 0096
-    /// Phase 6's lever (b)).
-    pub sky_down_skip: bool,
     /// The live queue's column wait (ADR-0070's amendment of the second window; default off): on,
     /// a chunk bakes only once every column over its reach's footprint is final (holds every
     /// chunk the streamer will hold, [`crate::bake::QueueView::lod_radius`]); off, once no chunk of
@@ -904,11 +915,14 @@ pub struct Lighting {
     /// default `DEFAULT_KEY_STEP`).
     pub key_step: f32,
     /// The source that adds the key light back where the horizon reads shadow ([`KeyCover`];
-    /// default `Off`).
+    /// default `Off`). Read at a cube face inside the far normal's near. The question it
+    /// answers: does the column horizon shadow a near face the sun reaches (ADR-0084)?
     pub key_cover: KeyCover,
     /// The sky visibility a face with no record shows ([`NoRecordSky`]; default `Parents`).
     pub no_record_sky: NoRecordSky,
-    /// Whether that value is held or seeds the sky ray ([`NoRecordHold`]; default `Held`).
+    /// Whether that value is held or seeds the sky ray ([`NoRecordHold`]; default `Held`). The
+    /// question it answers: does a face with no record read truer from a held value or from
+    /// its own sky ray's mean?
     pub no_record_hold: NoRecordHold,
 }
 
@@ -964,7 +978,6 @@ impl Default for Lighting {
             sky_normal: SkyNormal::Smoothed,
             sky_bounce: 0.0,
             key_cap: 0.0,
-            sky_down_skip: false,
             column_wait: false,
             key_step: DEFAULT_KEY_STEP,
             key_cover: KeyCover::Off,

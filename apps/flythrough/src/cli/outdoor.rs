@@ -65,8 +65,6 @@ pub struct OutdoorArgs {
     /// `--key-cap V|off`: the key ray's length in voxels past which a face counts lit
     /// (`Lighting::key_cap`), 0 for none.
     pub(crate) key_cap: f32,
-    /// `--sky-down-skip on|off`: no sky ray from a face looking down (`Lighting::sky_down_skip`).
-    pub(crate) sky_down_skip: bool,
     /// `--dump-black`: once a second while the store's black count is over 0, the lighting
     /// pixels with no record value printed by the chunk they hit (`Run::dump_black`).
     pub(crate) dump_black: bool,
@@ -631,9 +629,8 @@ fn key_face_flags() -> Vec<Flag<Parsing>> {
     ]
 }
 
-/// The section's flags after the sky's light at a hit: the slow adapter's two levers on the
-/// rays (the key ray's cap, no sky ray from a face looking down) and the baked term's bounce
-/// floor.
+/// The section's flags after the sky's light at a hit: the slow adapter's lever on the key
+/// ray (its cap) and the baked term's bounce floor.
 fn ray_lever_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::value(
@@ -647,16 +644,6 @@ fn ray_lever_flags() -> Vec<Flag<Parsing>> {
                 } else {
                     v.parse_if(|c: &f32| *c >= 1.0, "a length of at least 1 voxel, or off")?
                 };
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--sky-down-skip"],
-            "on|off",
-            "no sky ray from a face whose normal points down: its sky visibility reads 0 (a \
-                 slow adapter's lever) [off]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.sky_down_skip = v.on_off()?;
                 Ok(())
             },
         ),

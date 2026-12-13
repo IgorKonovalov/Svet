@@ -76,21 +76,13 @@ fn the_key_mean_holds_256_frames_by_default() {
 }
 
 /// The default's second word of switches holds the default no-record arm (`parents`, index 1,
-/// at bits 7 to 9) and its hold (`held`, bit 10) alone, and `sky_down_skip` sets its own bit
-/// alone over it.
+/// at bits 7 to 9) and its hold (`held`, bit 10) alone.
 #[test]
 fn the_default_second_word_holds_the_no_record_arm_alone() {
-    use super::{
-        LIGHTING2_NO_RECORD_HELD, LIGHTING2_NO_RECORD_SHIFT, LIGHTING2_SKY_DOWN_SKIP, Lighting,
-    };
+    use super::{LIGHTING2_NO_RECORD_HELD, LIGHTING2_NO_RECORD_SHIFT, Lighting};
     let d = Lighting::default();
     let arm = (1 << LIGHTING2_NO_RECORD_SHIFT) | LIGHTING2_NO_RECORD_HELD;
     assert_eq!(d.flags2(), arm);
-    let skip = Lighting {
-        sky_down_skip: true,
-        ..d
-    };
-    assert_eq!(skip.flags2(), arm | LIGHTING2_SKY_DOWN_SKIP);
 }
 
 /// The far field's reading hooks each set their own bit of the second word alone, free of
@@ -131,7 +123,6 @@ fn the_far_hooks_set_their_own_second_word_bits() {
         assert_eq!(h.bits(), 0);
     }
     let all = Lighting {
-        sky_down_skip: true,
         key_cover: KeyCover::Ray,
         ..Lighting::default()
     };

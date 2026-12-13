@@ -14,8 +14,8 @@ mod flicker {
     /// at N the lighting pixels outside the dilated box that cast the sky ray are no more than
     /// at N - 1 and those of age 0 no more than the most of the 8 still frames before, the
     /// history bits as at N - 1 with the upscaler's (bit 1) set and the light history's (bit 0)
-    /// clear, the light history being off by default (ADR-0082, Plan 0098 Phase 4), neither
-    /// change bit raised and the restarts unchanged. The share
+    /// clear (it is set only where the far rest keeps the history,
+    /// `Lighting::light_history_far`), neither change bit raised and the restarts unchanged. The share
     /// inside the dilated box is printed (Phase 21's bars hold there).
     #[test]
     #[ignore = "soak"]

@@ -50,7 +50,9 @@ impl Why {
 const INERT: &[(&str, Why)] = &[
     (
         "lighting.history",
-        Why::Absent("a change of light under a light history, which the gradient kills"),
+        Why::Absent(
+            "a change of light where the far rest keeps the history, which the gradient kills",
+        ),
     ),
     (
         "lighting.probe_slices",
@@ -69,11 +71,15 @@ const INERT: &[(&str, Why)] = &[
     ("lighting.column_wait", Why::Queue),
     (
         "lighting.key_cap",
-        Why::Absent("a key ray past its test value's 1536 voxels: the world is 128 long"),
+        Why::Absent(
+            "a key ray at a world face (key far ray) past its test value's 1536 voxels: the world is 128 long",
+        ),
     ),
     (
         "lighting.key_history",
-        Why::Absent("frames past its test value's 64: in 8 the key mean counts under 64 samples"),
+        Why::Absent(
+            "a key ray's mean at a world face (key far ray) past its test value's 64 frames: the walk renders 8",
+        ),
     ),
     (
         "lighting.sky_history",
@@ -82,12 +88,10 @@ const INERT: &[(&str, Why)] = &[
         ),
     ),
     (
-        "lighting.sky_down_skip",
-        Why::Absent("a sky ray drawn from a face that looks down: none at the far rest here"),
-    ),
-    (
         "lighting.candidates",
-        Why::Absent("a hit that draws its own emissive sample: an entity under entity light own"),
+        Why::Absent(
+            "a hit that draws its own emissive sample: an entity under entity light own, the far normal off",
+        ),
     ),
     ("lighting.key_step", Why::Queue),
     (
@@ -210,9 +214,11 @@ const LIVE_UNDER: &[(&str, Arrange)] = &[
         |s| s.look.far_normal = [0.0, 0.0],
     ),
     ("lighting.sky_history", seeded),
-    ("lighting.sky_down_skip", seeded),
+    // An entity's own emissive sample with the far normal off: under the far normal the
+    // entity's own light alone leaves the flip under `MIN_PIXELS` (17 pixels).
     ("lighting.candidates", |s| {
-        s.lighting.entity_light = svet_render::EntityLight::Own
+        s.lighting.entity_light = svet_render::EntityLight::Own;
+        s.look.far_normal = [0.0, 0.0]
     }),
 ];
 
@@ -447,9 +453,10 @@ fn differing(a: &[u8], b: &[u8]) -> usize {
 /// defaults. A table row with settings it acts under (`live_under`) changes at least
 /// `MIN_PIXELS` pixels there, where its condition does not hold, so the window's mark and
 /// the walk cannot disagree. The defaults' image repeats to the byte from a reset, before and
-/// after the walk, and each `live_under` image after its row's (key far ray, the light
-/// history, the seeded no-record hold), so a difference is the row's and not the order of the walk's. Each `LIVE_UNDER`
-/// row, listed in `INERT` as `Why::Absent`, is walked the same way: from the defaults with its
+/// after the walk, and each `live_under` image after its row's (key far ray), so a difference
+/// is the row's and not the order of the walk's. Each `LIVE_UNDER` row (the far normal off,
+/// the seeded no-record hold, an entity's own light), listed in `INERT` as `Why::Absent`, is
+/// walked the same way: from the defaults with its
 /// arrangement set, its flip changes at least `MIN_PIXELS` pixels and the reference repeats to
 /// the byte after, so a row absent from this frame is still shown to act.
 ///
@@ -610,6 +617,22 @@ mod reading {
             ray(s);
             own(s)
         }),
+        ("own, filter off", |s| {
+            own(s);
+            s.lighting.filter = false
+        }),
+        ("own, far normal off", |s| {
+            own(s);
+            near(s)
+        }),
+        ("own, far history off", |s| {
+            own(s);
+            far_off(s)
+        }),
+        ("own, seeded", |s| {
+            own(s);
+            seeded(s)
+        }),
     ];
 
     fn ray(s: &mut RenderSettings) {
@@ -629,6 +652,7 @@ mod reading {
     /// and 8 frames can show.
     const FLIPS: &[(&str, Option<Arrange>)] = &[
         ("lighting.candidates", None),
+        ("lighting.candidates", Some(|s| s.lighting.candidates = 0)),
         ("lighting.history", None),
         ("lighting.entity_light", None),
         ("lighting.sky_rays", None),
@@ -642,7 +666,6 @@ mod reading {
         ("lighting.sky_bounce", None),
         ("lighting.key_cap", None),
         ("lighting.key_cap", Some(|s| s.lighting.key_cap = 16.0)),
-        ("lighting.sky_down_skip", None),
         ("lighting.column_wait", None),
         ("lighting.key_cover", None),
     ];
@@ -672,6 +695,59 @@ mod reading {
                     "test value"
                 };
                 println!("reading: {arrangement:24} {row:28} {how:10} {d:6}");
+            }
+        }
+    }
+
+    /// `render` with the lamp's cone turned 30 degrees over the last `turned` frames.
+    fn render_turned(fx: &Fixture, f: &mut Frame, s: &RenderSettings, turned: usize) -> Vec<u8> {
+        let mut other = s.clone();
+        other.probe_spacing = if s.probe_spacing == 8 { 16 } else { 8 };
+        other.lighting.lamp_bounce = false;
+        f.apply_settings(&other);
+        f.render_once(&fx.gpu, &fx.camera, &LightSettings::default());
+        f.apply_settings(s);
+        f.restart_as_new();
+        let turn = LightSettings {
+            turn: 30f32.to_radians(),
+            ..LightSettings::default()
+        };
+        let still = LightSettings::default();
+        for i in 0..FRAMES {
+            let l = if i + turned >= FRAMES { &turn } else { &still };
+            f.render_once(&fx.gpu, &fx.camera, l);
+        }
+        svet_render::debug::read_rgba8(&fx.device, &fx.queue, f.target())
+    }
+
+    /// Pixels `lighting.history`'s flip changes when the lamp turns in the walk's last frames
+    /// (a change of light, which the still walk lacks), under the defaults and with the far
+    /// rest's history off; the turn's own pixels beside.
+    #[test]
+    #[ignore = "a reading: prints, asserts nothing"]
+    fn the_history_kill_under_a_lamp_turn() {
+        let Some(mut fx) = fixture() else { return };
+        let base = defaults();
+        let mut f = new_frame(&mut fx, &base);
+        for (arrangement, arrange) in [
+            ("defaults", (|_| {}) as Arrange),
+            ("far history off", far_off),
+        ] {
+            let mut on = base.clone();
+            arrange(&mut on);
+            let flipped = on
+                .with_test_value("lighting.history")
+                .expect("a test value");
+            let still = render(&fx, &mut f, &on);
+            for turned in [1, 2, 4] {
+                let a = render_turned(&fx, &mut f, &on, turned);
+                let b = render_turned(&fx, &mut f, &flipped, turned);
+                println!(
+                    "reading: {arrangement:24} turned {turned} frames: the turn changes {:6}, the history kill {:6}, repeat {:6}",
+                    differing(&still, &a),
+                    differing(&a, &b),
+                    differing(&a, &render_turned(&fx, &mut f, &on, turned)),
+                );
             }
         }
     }

@@ -123,12 +123,6 @@ fn pair_run(
     Some(out)
 }
 
-/// The centre lighting pixel's index of a SIZE frame.
-fn center() -> usize {
-    let [w, h] = SIZE.map(|v| v as usize);
-    (h / 2) * w + w / 2
-}
-
 /// Plan 0086 Phase 3 bar 1: a staircase of 64 one-voxel steps up along +x
 /// (rock under `z = FLOOR + clamp(x - 160, 0, 64)` over a 384 x 192 floor) seen from about
 /// 175 voxels on its -x side (0.7 pixels a voxel at 320 wide, the far normal's full weight),
@@ -223,47 +217,4 @@ fn a_far_staircase_keeps_its_history() {
         "unlifted: the stair reads {:.4} of the open floor, not under the slope's {slope:.4} by 0.05",
         ratio[1]
     );
-}
-
-/// Plan 0086 Phase 5 bar 2, promoted by Plan 0094 Phase 8 (its Phase 5 bar 8): a floor point
-/// under a roof 20 voxels up with a 6 x 6 hole straight above it (the form factor
-/// `36 / (400 pi) = 0.029`), the ray forced on: over frames 9 to 128 the pair's mean never
-/// exceeds 0.25 with the clamp on; the clamp off and the dark bias (the mean against 0.029)
-/// printed (0086's tip 0.1511 and 0.4993). Over the soak line on lavapipe (10.8 s).
-#[test]
-#[ignore = "soak"]
-fn a_rare_hit_is_clamped() {
-    let (cx, cy) = (512, 512);
-    let roof = move |p: [i32; 3]| {
-        p[2] == FLOOR + 20 && !((cx - 3..cx + 3).contains(&p[0]) && (cy - 3..cy + 3).contains(&p[1]))
-    };
-    let world = floor_world([16, 16, 1], roof);
-    let cam = looking(
-        [512.0, 480.0, FLOOR as f32 + 10.0],
-        [512.0, 512.0, FLOOR as f32],
-    );
-    let mut largest = [0f32; 2];
-    for (k, no_clamp) in [false, true].into_iter().enumerate() {
-        let hooks = svet_render::settings::LightHooks {
-            sky_ray_always: true,
-            no_clamp,
-            ..Default::default()
-        };
-        let Some(run) = pair_run(&world, &cam, 128, hooks, &mut |_, _| None) else {
-            return;
-        };
-        let c = center();
-        let tail: Vec<f32> = run[8..].iter().map(|(p, _)| p[c][0]).collect();
-        let hits = run.iter().filter(|(_, v)| v[c][0] > 127).count();
-        largest[k] = tail.iter().copied().fold(0f32, f32::max);
-        let mean = tail.iter().sum::<f32>() / tail.len() as f32;
-        println!(
-            "6 x 6 hole, clamp {}: {hits} hits in 128 frames; pair over frames 9..128: largest \
-             {:.4}, mean {mean:.4} ({:.3} of 0.029)",
-            if no_clamp { "off" } else { "on" },
-            largest[k],
-            mean / 0.029
-        );
-    }
-    assert!(largest[0] <= 0.25, "{}", largest[0]);
 }

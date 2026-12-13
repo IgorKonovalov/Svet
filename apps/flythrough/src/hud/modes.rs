@@ -792,9 +792,6 @@ impl Modes {
             if l.key_cap > 0.0 {
                 let _ = write!(out, "key cap {} voxels, ", l.key_cap);
             }
-            if l.sky_down_skip {
-                out.push_str("no sky ray looking down, ");
-            }
             if l.key_history != svet_render::settings::Lighting::DEFAULT_KEY_HISTORY {
                 let _ = write!(out, "key history {}, ", l.key_history);
             }

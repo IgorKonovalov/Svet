@@ -1082,7 +1082,6 @@ impl Args {
             column_wait: self.outdoor.column_wait,
             sky_bounce: self.outdoor.sky_bounce,
             key_cap: self.outdoor.key_cap,
-            sky_down_skip: self.outdoor.sky_down_skip,
             key_cover: self.outdoor.key_cover,
             no_record_sky: self.outdoor.no_record_sky,
             no_record_hold: self.outdoor.no_record_hold,
