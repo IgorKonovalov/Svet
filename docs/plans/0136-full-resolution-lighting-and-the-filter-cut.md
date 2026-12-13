@@ -224,6 +224,10 @@ written for the recommended answers, which the owner took (answer 2).
      Floor line missed on the RTX is disclosed with its scope, not tuned here. Every run's quiet stamp reads
      no CPU cap (Phase 3's later parts ran capped at 3.3 GHz); a capped run is run again.
   5. The gate tier passes under `SVET_REQUIRE_SOFTWARE_ADAPTER=1`.
+  6. **Exact, lavapipe, `gpu_settings_rows`, about 30 s:** the settings rows walk passes with `INERT` as it is
+     and its 20-pixel floor unchanged. `look.far_normal`'s test value (`settings.rs` `look_test_value`) is the
+     band off, `[0, 0]`, from a band on and the default band from off; the walk's `OUT` comment names ratio 2's
+     96 x 54. Under 20 pixels there is a stop, not an `INERT` line (the log's "Phase 5 re-read").
 
 ## Data shapes
 
@@ -384,6 +388,7 @@ Recommended option first. Not taken: each changes the plan's scope or a bar. Rea
 | 2026-12-10 | architect; owner answer 2 | 2 to 4 | On 1b's stop: the dots bar becomes a reading (question 3), the rest bar's far against near takes the out-of-range share (question 4), Floor, Portable and Rich move to ratio 2 together, High gains the before arm; the reasoning is the log's "Phase 1b re-read". |
 | 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | 3, 5 | On Phase 3's stop: a bar's margin is written out as its allowance, so the walk's band passes as read; the three far misses stand until questions 5 and 6; the tip's batch runs uncapped. No bar loosened, no scope changed; the reasoning is the log's "Phase 3 re-read". |
 | 2026-12-12 | architect; owner answer 3 | 3, 4 | Questions 5 (a) and 6 (a): the far at rest is held to at most today's by the changed and the out-of-range share; the far-against-near bar leaves for Plan 0137 and the ratio is logged; Phase 3 passes on its readings and Phase 4 opens on them. |
+| 2026-12-13 | architect, taken on the recommendation, orchestrator, 2026-12-13 | 5 | On Phase 5's stop: the walk's `look.far_normal` reads 0 because Phase 2's ratio 2 renders the walk at 96 x 54, where every hit is under the band's `lo` at the default and at the test value alike. The row is live; its test value becomes the band off (done-when 6). No bar loosened, no scope changed, `INERT` untouched; the reasoning is the log's "Phase 5 re-read". |
 
 ## Implementation log
 
