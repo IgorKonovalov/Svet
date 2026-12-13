@@ -447,6 +447,10 @@ run 5): this plan holds it as a ratio to main; the cost is the backlog's.
     8 s: looser. (c) The view order for the full tier here: a mechanism phase in
     `svet-world`, past the lane's two days.
 
+Answered by the owner, 2026-12-13: 11 (a) and 12 (a). Both bars stay; the close names both
+lines missed after a jump on the RTX; the backlog takes "The far land after a jump: an order
+narrowed to the frame" and "The full tier's queue in view order".
+
 ## What this plan does NOT do
 
 - No haze: none over the settled far limit (the backlog's "The far field's end fades into

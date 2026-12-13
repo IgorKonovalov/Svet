@@ -131,6 +131,23 @@ sky under the horizon past it. The owner: fade to haze, in a later plan. Candida
 perspective's density raised toward the far limit, or a fourth level reaching further.
 Still: `owner-stills/plan-0033/0033k-high-view.png` in the live archive.
 
+### The far land after a jump: an order narrowed to the frame (owner, Plan 0139 answer 11, 2026-12-13)
+
+After a 2 km jump the coarsest level fills the frame loop's whole cone, with its 10 degree turn
+margin (about 14 600 chunks where the frame holds 7 900), in 2.9 s on a quiet RTX against
+Plan 0139's 3 s bar, and 3.3 to 4.9 s loaded. The workers serve the classes strictly in order
+(`Queue::take`, svet-world `stream/workers.rs`); the mirror is not on the path. Candidates: the
+frame's own cone first after a jump, the margin after it (a public order in `svet-world`); or a
+cheaper coarse path. Readings: `docs/plans/logs/0139.md`, Phase 6.
+
+### The full tier's queue in view order (owner, Plan 0139 answer 12, 2026-12-13)
+
+After a jump every level in view lands in 26 s quiet and 35 to 41 s loaded against Plan 0139's
+25 s; two thirds of it is the full tier's 15 900 chunks, served without regard to the view
+(main's own cost, 19 to 29 s after the same jump). A view order for the full tier's queue, as
+Plan 0139 gave the coarse levels', is a plan after Plan 0141. Readings: `docs/plans/logs/0139.md`,
+Phase 6.
+
 ### The distant land as a cubemap from a grid-snapped origin (owner, 2026-12-13)
 
 From "Texel Splatting" (D. Ebert, arXiv 2603.14587, MIT code at github.com/dylanebert/texel-splatting):
