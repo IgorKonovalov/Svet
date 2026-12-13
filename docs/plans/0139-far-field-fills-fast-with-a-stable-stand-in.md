@@ -460,7 +460,7 @@ unbounded path stays as what the bound is tested against.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The fill timed and the columns counted | dev | in progress: the rig, runs 1 to 3 (RTX at Floor: the facing, the columns counted, the jump run with the near tiers' split, the scopes and the stills); High, RENOIR and the settle run left, held behind the owner's use of the GPU ([log](logs/0139.md), resume notes) | 7bf8a72d (wip), 6a9242bf (the rig), the readings with this row |
+| 1: The fill timed and the columns counted | dev | done: the rig; runs 1 to 5 (RTX at Floor and High, RENOIR at Portable, a cold start and two jumps each) and the headless settle. The wait is the workers' order and the coarse path's cost, the columns are the sides ([log](logs/0139.md), "What Phase 1 says") | 7bf8a72d (wip), 6a9242bf (the rig), the readings with this row |
 | 2: No face beside an absent clip chunk | dev | in progress: written ahead of Phase 1's close, quick tier green, its GPU tests and timed pair not run ([log](logs/0139.md), resume notes) | wip |
 | 3: One order: coarsest first, in view first | dev | not started | |
 | 4: The start holds for the coarsest level; free entries | dev | not started | |
