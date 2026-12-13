@@ -81,10 +81,13 @@ fn surface_bake(
 ) {
     let job = surface_jobs[group.x];
     let tile = u32(job.w);
-    var cells = vec4<u32>(0u);
-    for (var cx = 0; cx < 4; cx++) {
-        cells[cx] = surface_cell(job.xyz + 2 * vec3<i32>(cx, i32(at.x), i32(at.y)));
-    }
+    let row = job.xyz + 2 * vec3<i32>(0, i32(at.x), i32(at.y));
+    let cells = vec4<u32>(
+        surface_cell(row),
+        surface_cell(row + vec3<i32>(2, 0, 0)),
+        surface_cell(row + vec3<i32>(4, 0, 0)),
+        surface_cell(row + vec3<i32>(6, 0, 0)),
+    );
     let r = tile % SURFACE_LAYER_TILES;
     let texel = vec2<u32>(r % SURFACE_TILES_ROW, r / SURFACE_TILES_ROW) * 4u + at.xy;
     textureStore(surface_out, texel, tile / SURFACE_LAYER_TILES, cells);

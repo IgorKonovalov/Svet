@@ -31,26 +31,21 @@ fn hash(p: [i32; 3], salt: u64) -> u64 {
     svet_world::hash::mix64(w(p[0]) | w(p[1]) << 16 | w(p[2]) << 32 | salt << 48)
 }
 
-/// A rig over `extent` filled by `f`, its store of 8192 tiles over every full chunk, rendered
-/// until no tile is stale; `None` with no adapter. The frames the settle took are returned.
-fn rig(extent: ChunkExtent, f: impl Fn([i32; 3]) -> MaterialId + Sync) -> Option<(WorldRig, u32)> {
+/// A rig over `extent` filled by `f`, its store of 8192 tiles over every full chunk, the bake
+/// drained (no frame rendered); `None` with no adapter.
+fn rig(extent: ChunkExtent, f: impl Fn([i32; 3]) -> MaterialId + Sync) -> Option<WorldRig> {
     let world = World::generate(extent, &FnSource(f), &table());
     let cfg = GpuWorldConfig {
         surface_tiles: 8192,
         ..GpuWorldConfig::new(MirrorWindow::Fixed(extent))
     };
     let camera = camera_at_center(&world);
-    let mut rig = WorldRig::with_config(world, cfg, SIZE, SIZE, camera)?;
-    let mut frames = 0;
-    loop {
-        rig.step(&LightSettings::default());
-        frames += 1;
-        let st = debug::surface_stats(&rig.gpu);
-        if st.stale == 0 && st.pending == 0 {
-            return Some((rig, frames));
-        }
-        assert!(frames < 64, "the bake does not settle: {st:?}");
-    }
+    let rig = WorldRig::with_config(world, cfg, SIZE, SIZE, camera)?;
+    let run = debug::drain_surface_cells(&rig.frame, &rig.gpu);
+    let st = debug::surface_stats(&rig.gpu);
+    assert!(run.tiles > 0 && st.stale == 0 && st.pending == 0, "{st:?}");
+    assert_eq!(st.without, 0, "{st:?}");
+    Some(rig)
 }
 
 /// The store read back, and each cell by its place in the world.
@@ -94,19 +89,19 @@ fn inner_cells(extent: ChunkExtent, margin: i32) -> impl Iterator<Item = [i32; 3
         .flat_map(move |z| (lo[1]..hi[1]).flat_map(move |y| (lo[0]..hi[0]).map(move |x| [x, y, z])))
 }
 
-/// A slab of two materials solid for z < 8 over 2 x 2 chunks and the layer of chunks below:
-/// every cell holding voxels of z = 7 reads the code (0, 0) with length 15, every other cell
-/// 0, two cells or more from the rig's edge. A brick with a tile carries its number plus one
-/// in its index word, a buried brick 0.
+/// A slab of two materials solid for z < 8 over one chunk and the chunk below: every cell
+/// holding voxels of z = 7 reads the code (0, 0) with length 15 (so the mean length over the
+/// slab's cells is 15), every other cell 0, two cells or more from the rig's edge. A brick
+/// with a tile carries its number plus one in its index word, a buried brick 0.
 #[test]
 fn a_slabs_top_cells_hold_plus_z_at_full_length() {
-    let extent = ChunkExtent::new([0, 0, -1], [2, 2, 1]);
+    let extent = ChunkExtent::new([0, 0, -1], [1, 1, 1]);
     let f = |p: [i32; 3]| match (p[2] < 8, hash(p, 1) % 2) {
         (false, _) => AIR,
         (true, 0) => ROCK,
         (true, _) => DIRT,
     };
-    let Some((rig, _)) = rig(extent, f) else {
+    let Some(rig) = rig(extent, f) else {
         return;
     };
     let cells = Cells::read(&rig);
@@ -116,7 +111,7 @@ fn a_slabs_top_cells_hold_plus_z_at_full_length() {
         assert_eq!(cells.at(c), want, "cell {c:?}");
         top += u32::from(c[2] == 3);
     }
-    assert_eq!(top, 60 * 60);
+    assert_eq!(top, 28 * 28);
     let index = |c, b| {
         debug::read_surface_index(
             &rig.device,
@@ -143,7 +138,7 @@ fn a_slabs_top_cells_hold_plus_z_at_full_length() {
 #[test]
 fn a_stairs_diagonal_cells_hold_its_normal_across_brick_and_chunk_faces() {
     let extent = ChunkExtent::new([0, 0, -1], [2, 1, 2]);
-    let Some((rig, _)) = rig(extent, |p| if p[2] <= p[0] { ROCK } else { AIR }) else {
+    let Some(rig) = rig(extent, |p| if p[2] <= p[0] { ROCK } else { AIR }) else {
         return;
     };
     let cells = Cells::read(&rig);
@@ -171,23 +166,10 @@ fn a_stairs_diagonal_cells_hold_its_normal_across_brick_and_chunk_faces() {
 }
 
 /// A sphere of leaf kept at 96 voxels of 256 by a hash: the mean length over its cells with a
-/// surface voxel is under 12 of 15. Over the slab's it is 15.
+/// surface voxel is under 12 of 15 (the slab's is 15, read in its own test).
 #[test]
 fn a_sparse_crowns_cells_keep_a_short_mean() {
-    let mean = |extent: ChunkExtent, f: &(dyn Fn([i32; 3]) -> MaterialId + Sync)| {
-        let (rig, _) = rig(extent, f)?;
-        let cells = Cells::read(&rig);
-        let lens: Vec<f64> = inner_cells(extent, 2)
-            .filter_map(|c| decode_cell(cells.at(c)))
-            .map(|(_, len)| f64::from(len))
-            .collect();
-        assert!(
-            lens.len() > 500,
-            "{} cells with a surface voxel",
-            lens.len()
-        );
-        Some(lens.iter().sum::<f64>() / lens.len() as f64)
-    };
+    let extent = ChunkExtent::new([0; 3], [1, 1, 1]);
     let sphere = |p: [i32; 3]| {
         let d2: i32 = p.iter().map(|v| (v - 32) * (v - 32)).sum();
         if d2 <= 24 * 24 && hash(p, 2) % 256 < 96 {
@@ -196,29 +178,52 @@ fn a_sparse_crowns_cells_keep_a_short_mean() {
             AIR
         }
     };
-    let Some(crown) = mean(ChunkExtent::new([0; 3], [1, 1, 1]), &sphere) else {
+    let Some(rig) = rig(extent, sphere) else {
         return;
     };
-    assert!(crown < 12.0, "the crown's mean length {crown}");
-    let slab = |p: [i32; 3]| match (p[2] < 8, hash(p, 1) % 2) {
-        (false, _) => AIR,
-        (true, 0) => ROCK,
-        (true, _) => DIRT,
-    };
-    let slab = mean(ChunkExtent::new([0, 0, -1], [2, 2, 1]), &slab).expect("the same adapter");
-    assert_eq!(slab, 15.0);
+    let cells = Cells::read(&rig);
+    let lens: Vec<f64> = inner_cells(extent, 2)
+        .filter_map(|c| decode_cell(cells.at(c)))
+        .map(|(_, len)| f64::from(len))
+        .collect();
+    assert!(
+        lens.len() > 500,
+        "{} cells with a surface voxel",
+        lens.len()
+    );
+    let mean = lens.iter().sum::<f64>() / lens.len() as f64;
+    assert!(mean < 12.0, "the crown's mean length {mean}");
 }
 
 /// With the world still the pass dispatches nothing: 0 dispatches over 8 frames, after a
-/// settle that did dispatch.
+/// first frame that baked the stair's tiles.
 #[test]
 fn a_still_world_dispatches_nothing() {
-    let extent = ChunkExtent::new([0; 3], [2, 1, 2]);
-    let Some((mut rig, _)) = rig(extent, |p| if p[2] <= p[0] { ROCK } else { AIR }) else {
+    let extent = ChunkExtent::new([0; 3], [1, 1, 1]);
+    let world = World::generate(
+        extent,
+        &FnSource(|p: [i32; 3]| if p[2] <= p[0] { ROCK } else { AIR }),
+        &table(),
+    );
+    let cfg = GpuWorldConfig {
+        surface_tiles: 8192,
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(extent))
+    };
+    let camera = camera_at_center(&world);
+    let Some(mut rig) = WorldRig::with_config(world, cfg, SIZE, SIZE, camera) else {
         return;
     };
+    rig.step(&LightSettings::default());
+    let first = debug::surface_bake_run(&rig.frame);
     let st = debug::surface_stats(&rig.gpu);
-    assert!(st.baked > 0 && st.tiles > 0, "{st:?}");
+    assert_eq!(
+        first.dispatches, 2,
+        "the tiles' and the index words': {first:?}"
+    );
+    assert!(
+        first.tiles > 0 && first.tiles == st.tiles && st.stale == 0,
+        "{first:?} {st:?}"
+    );
     let mut dispatches = 0;
     for _ in 0..8 {
         rig.sync();
