@@ -474,7 +474,7 @@ unbounded path stays as what the bound is tested against.
 | 1: The fill timed and the columns counted | dev | done: the rig; runs 1 to 5 (RTX at Floor and High, RENOIR at Portable, a cold start and two jumps each) and the headless settle. The wait is the workers' order and the coarse path's cost, the columns are the sides ([log](logs/0139.md), "What Phase 1 says") | 7bf8a72d (wip), 6a9242bf (the rig), the readings with this row |
 | 2: No face beside an absent clip chunk | dev | done: the vertex stage collapses a side beside an absent or uniform solid chunk, a uniform solid chunk draws six fixed quads, the remesh is gone. The plateau test reads 3250 stone pixels on the tree before and 0 after; `mirror sync: far field` 0.16 and 0.13 of the control's; `far raster` inside the control's spread. For the architect: the half at y >= 0 prints 0 stone pixels, not over 0; the near two fifths at x < 640 prints 2878; the plateau test reads 16.9 and 18.9 s on lavapipe, capped ([log](logs/0139.md), Phase 2) | 5f809f19 (wip), 6fd33874 (wip), 5912cf71 (the GPU binaries' run) |
 | 3: One order: coarsest first, in view first | dev | done, with two done-whens not met as written: the workers take the six classes in order (`Queue::take`), `Streamer::set_view` takes the cone, the mirror keys its uploads on the streamer's keyed view (`StreamEvents::view`). RTX at Floor, uncapped, six pairs against main under the rig: the coarsest level in view mirrored 1.9 to 4.1 s after a first frame or a jump (main 117 to 176 s cold, not in 300 s after a jump), every level in view 18.9 to 36.9 s (0.14 to 0.24 of main's cold), the ball 60 to 102 s against 119 to 180 s. **The full tier whole reads 0.84 to 1.75 of main's cold and 1.08 to 2.17 after a jump: over 1.3 in two of six cold pairs and in one pair's jumps (that pair at load 10 against 4).** **`far upload: order` against the control's p99 is not read: the dump holds a run's last 240 frames.** For the architect: the view reaches the mirror as a `StreamEvents` field, not a second call; with no view every clip job is in view ([log](logs/0139.md), Phase 3) | eb41d4ef (wip), the readings with this row |
-| 4: The start holds for the coarsest level; free entries | dev | not started | |
+| 4: The start holds for the coarsest level; free entries | dev | done: the stage `streaming the far ground` waits for the coarsest level's clip chunks in the loading's cone (no turn margin: 11 079 at the pose), generated and mirrored with no sync budget; uniform chunks that draw nothing are written free of the queue and the budget; the HUD's far row names the clip chunks in view still waiting. The start test reads 0 absent and 0 sky pixels under the skyline. First frame, medians of three pairs against `flythrough-p1` (RTX at Floor, capped at 3301 MHz): ruins 1.99 (bar 2.5), forest 1.10 (bar 1.5). `far upload: order` in flight: the longest call 0.022 to 0.034 ms against the control's 0.033 in the one window of three that holds it; pending at the leave 39 to 464 against 43 540 to 49 269. A fill writes 1.88 times the control's column tiles ([log](logs/0139.md), "Phase 4") | ffa9b21a and f3668086 (wip, the code), 260d0f26 (wip, the first readings), the readings and two moved assertions with this row |
 | 5 | dev | moved to Plan 0141 (its Phase 5), not started here | |
 | 6: The tip's readings, the lines and the docs | dev | not started | |
 | 7: The owner's window | human | not started | |
@@ -563,3 +563,31 @@ unbounded path stays as what the bound is tested against.
 - **Outstanding `human` phases:**
 
 ## Followups
+
+- Phase 4 deviations (ffa9b21a, f3668086). New files: `apps/flythrough/tests/gpu_far_field/start.rs`
+  (the amendment lists it) and `crates/svet-render/src/gpu_world/far/free.rs` (the free
+  pass; `far.rs` would pass the file-size cap with it). Outside the list, for the new
+  stage, field and scope: `apps/flythrough/src/cli/tests/outdoor.rs`, `hud/stats/tests.rs`,
+  `profiler/names.rs`, `tests/gpu_far_field.rs`, `run/frame.rs` (the margin's argument),
+  `crates/svet-world/tests/clip_stream.rs`. The loading test is
+  `the_far_ground_is_the_last_stage_of_a_far_start`. `Stages::new` and `Stages::list` take
+  a fourth flag (the far ground); `FarStats::free` is a new public field, and
+  `FarStats::uploaded` counts the queue's uploads alone. Written free besides air and
+  undrawn solid: a uniform chunk of a translucent material, and an arrival outside the
+  window or with no chunk in the world. The stage reads the mirror through
+  `svet_render::debug::clip_mirrored`: a consumer has no other read of one clip chunk.
+- Phase 4, "no caller outside it" did not hold: `svet-world`'s own integration tests read
+  `Streamer::view` and `StreamView::turned`. They read `StreamEvents::view` now, and
+  `turned`'s claims are a unit test in `stream/clip.rs`.
+- Phase 4, the cone's property test measures "meets the frame" as the distance to the
+  frame's pyramid, not the rig's four plane tests: a sphere beside a corner edge passes the
+  planes without touching the frame, and the cone rightly leaves it out (the log).
+- Phase 4's figures against guesses: the start test runs 7.95 s (6 s guessed); `Stage::Far`'s
+  weight 0.05 is a guess (the stage was 2.3 of 5.1 s on the ruins, 0.9 of 7.6 s on the
+  forest). The second timed batch ran capped at 3301 MHz, and its change side carries Plan
+  0136 and Plan 0140 from the merge of main while the control (`flythrough-p1`) does not.
+  The flight's hold ran 21 minutes. The control's dumps hold `far upload: order` in one
+  window of three, so that bar is met on a thin reading.
+- Phase 4 changed two of Phase 2's assertions in `gpu_mirror_tiers.rs`: the upload count of
+  undrawn uniform solid chunks is asserted on `FarStats::free` (3 free, 0 uploaded; the
+  released translucent one 1 uploaded), since `uploaded` no longer counts a free entry.

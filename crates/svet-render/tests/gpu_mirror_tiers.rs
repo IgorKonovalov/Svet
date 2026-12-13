@@ -895,7 +895,7 @@ fn a_uniform_solid_chunk_draws_six_fixed_quads_beside_cells() {
     };
     let held = step(&mut gpu, true);
     assert_eq!((held.solid[0], held.cells[0], held.air[0]), (3, 0, 0));
-    assert_eq!((held.uploaded, held.meshed), (3, 0));
+    assert_eq!((held.free, held.uploaded, held.meshed), (3, 0, 0));
     assert_eq!((held.quads[0], held.pool_quads[0]), (0, 0), "no draw");
     let cells = svet_render::debug::far_clip_quads(&world, over).expect("resident") as u64;
     assert!(cells > 0);
@@ -973,12 +973,16 @@ fn a_uniform_solid_chunk_draws_six_fixed_quads_beside_translucent() {
     };
     let held = step(&mut gpu, true);
     assert_eq!((held.solid[0], held.cells[0], held.air[0]), (3, 0, 0));
-    assert_eq!((held.uploaded, held.meshed), (3, 0));
+    assert_eq!((held.free, held.uploaded, held.meshed), (3, 0, 0));
     assert_eq!((held.quads[0], held.pool_quads[0]), (0, 0), "no draw");
     let shown = step(&mut gpu, false);
     // The stats count the glass chunk with the uniform ones: it has the uniform bit.
     assert_eq!((shown.solid[0], shown.cells[0], shown.air[0]), (4, 0, 0));
-    assert_eq!(shown.uploaded, 4);
+    assert_eq!(
+        (shown.free, shown.uploaded),
+        (3, 1),
+        "the released one through the queue"
+    );
     assert_eq!(
         (shown.quads[0], shown.pool_quads[0]),
         (6, 6),
