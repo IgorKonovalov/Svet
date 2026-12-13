@@ -1,6 +1,6 @@
 # 0118: The inspector app beside the fly-through over a loopback line protocol, and the window trimmed to a glance row
 
-> **Status:** abandoned 2026-12-11. Replaced by [Plan 0138](../0138-one-editor-window-around-the-fly-through.md)
+> **Status:** abandoned 2026-12-11. Replaced by [Plan 0138](0138-one-editor-window-around-the-fly-through.md)
 > after the owner's verdict at window 0118a (2026-12-09): one editor window, not a second app.
 > Built to Phase 5 on branch `plan-0118`, never merged; Plan 0138's lane starts from that tip.
 > Approved 2026-12-01.
@@ -702,11 +702,11 @@ stays a capacity figure), and the Data shapes' `rows	memory` line reads as below
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the walking skeleton | dev | not started | |
-| 2: the menu's pages as panels | dev | not started | |
-| 3: the readings pages, the log, the place | dev | not started | |
-| 4: the window's default | dev | not started | |
-| 5: the tester's stance | dev | not started | |
+| 1: the walking skeleton | dev | done; readings in [logs/0118.md](../logs/0118.md) | c7dddb9a |
+| 2: the menu's pages as panels | dev | done | 03dc8253 |
+| 3: the readings pages, the log, the place | dev | done | 7d5c1c2b |
+| 4: the window's default | dev | done (exploration) | b37f02db |
+| 5: the tester's stance | dev | done | committed with this row |
 | 6: the owner's window | human | not started | |
 | 7: notes, goldens, readings | dev | not started | |
 
@@ -715,6 +715,104 @@ stays a capacity figure), and the Data shapes' `rows	memory` line reads as below
 _(Deviations from the plan, with the commit, stated without justification. Done-whens not
 satisfiable as stated, and what was done instead. Followups noticed and not acted on. One line
 each. Empty is fine.)_
+
+- Phase 1: the session's notice is the entry's words (`lamp on`), not the line `toggles::press`
+  returns (the toggle's whole HUD row); `a_flip_is_the_menus_enter` asserts the words and that
+  the press line holds them. Commit: Phase 1's.
+- Phase 1: the session talks to the run through a `Host` trait (`Run`, and a `Sink` over modes
+  for the tests), the server has a reader thread per client beside the listener and the writer,
+  the frame's one call is `Run::inspect_step` right after the input step, and the server rides
+  `Flythrough` across a source switch (`run/switch.rs`, `app.rs`, `setup.rs`, `test_support.rs`,
+  `cli/parse.rs` touched). Commit: Phase 1's.
+- Phase 1: the flag rows sit in `inspect::sections()`, chained from `cli/settings.rs`'s
+  `late_sections`, not `cli/mod.rs`; `menu::start_state` is split out of `keys_text` so the
+  tests start where `--keys` does. `--inspector` (start the app) lands here too. Commit:
+  Phase 1's.
+- Phase 1: `apps/inspector` has a `lib.rs` (the client, the tree, the UI) for its tests, and a
+  dev-dependency on `flythrough` for the source scan. `deny.toml`'s font licences are a
+  `[[licenses.exceptions]]` row for `epaint_default_fonts` alone. Commit: Phase 1's.
+- Phase 1: `gpu_inspect` runs `--frames 48 --pre-roll off --near 0 --coarse 0` and flips after
+  the first frame (the first frame holds the start-up for seconds and the notice's 3 s lapse
+  across it); about 41 s on lavapipe, born `#[ignore = "soak"]`. Commit: Phase 1's.
+- Phase 1: `rows` answers the `notice` page alone (Phase 3 adds the others); `tree` carries the
+  number's range from the start. Commit: Phase 1's.
+- Phase 2: the verbs `step`, `set` and `act` live in a new `inspect/verbs.rs` beside
+  `session.rs`; the inspector's source scan leaves out the reply words (`session::REPLIES`),
+  `notice` being a page and a reply. Commit: Phase 2's.
+- Phase 2: `act_takes_a_dump_under_the_feature` is a unit test in `inspect/tests.rs` (it needs
+  a run, crate-private) and `.github/workflows/ci.yml`'s `profiler` test line takes
+  `test(/^inspect::tests::/)` beside `binary(profiler)`; an action that sets its own notice
+  keeps it over the label. Commit: Phase 2's.
+- Phase 3: `hello`'s answer gains a sixth field, the pages `rows` answers
+  (`place,perf,light,memory,notice`), so the inspector asks pages it does not name. Commit:
+  Phase 3's.
+- Phase 3: `HudStats` gains `profile` (the render profile's name), a `place` row after the
+  eye's row, so the place row carries the profile; with a profile set it is in the whole dump
+  too (`hud:` on stdout gains `profile NAME`). The last edit and the pad rows sit on `place`,
+  the GPU passes' row on `perf`, the store and size rows on `light`. Commit: Phase 3's.
+- Phase 3: `rows PAGE` refreshes the HUD's values first while the stats overlay is hidden
+  (`Run::refresh_hud_stats`, the window size left out of the size row then). The allocation
+  done-when writes `rows perf` through the page writer into the session's kind of reused
+  buffers inside the counted frames; the reply lines' own strings are outside it. Commit:
+  Phase 3's.
+- Phase 3: the sparkline (`ui/glance.rs`, `the_sparkline_holds_240_frames`) is not built, per
+  the 2026-12-01 amendment; `the_readings_keep_each_pages_last_answer` tests the readings
+  model instead. Commit: Phase 3's.
+- Phase 4: the run's side of the default screen is a new `run/window.rs` (the glance row's
+  feed, the notice, the badge's count, `F2`'s cycle); `hud/notice.rs` holds the text, the
+  glance accumulator and the readings entries. `run/profile.rs` (`live_settings_with`),
+  `cli/settings.rs` (`profile_base`, `off_profile`), `run/mod.rs`, `run/tests.rs`,
+  `run/menu_tests.rs`, `viewer.rs`, `shaders.rs`, `hud/menu/{mod.rs,entries.rs}`,
+  `inspect/{mod.rs,session.rs,verbs.rs}` and `tests/gpu_inspect.rs` touched. Commit: Phase 4's.
+- Phase 4: the lamp writes `lighting.lamp`, a profile field, so its notice follows the profile
+  rule: `lamp: on (profile: off)` on the level (whose profile starts it off), not `lamp off`.
+  `the_default_overlay_is_one_row` and `gpu_inspect` assert that form. `Host::show` takes the
+  entry's label so a flip from the inspector reads as a key press does. Commit: Phase 4's.
+- Phase 4: the glance row's figures are means re-taken every 15 frames (a quarter second), the
+  same writer as the profiler page's first row at one decimal (the page keeps two); it is not
+  drawn while the profiler page shows its own. The badge is at the glance row's right end, not
+  on a row of its own; on a page the page's rows come first and the glance row under them.
+  Commit: Phase 4's.
+- Phase 4: the default screen keeps, beside the glance row and the notice: the shader error
+  band, the model viewer's standing error (now in every overlay, the modes block being on no
+  page), a path run's mode row, `--pose`'s row, the quit question and the pre-roll drain's
+  `HOLD STILL`. The start's notice reads `profile floor, source cave  Tab menu, F1 keys`.
+  Dropped from the window (kept in `--mode-text`'s banner): the pace row, the queue row, the
+  mirror pack row, the mode banner, the upscaler's and the pan's banners. Commit: Phase 4's.
+- Phase 4: the readings entries are four actions, `place page` to `memory page` (on/off from a
+  new `RunView::stats`), each showing its page or turning the overlay off. The stats strip
+  draws on the `perf` page only. The memory page's light store has no capacity row (the store
+  reports none). Commit: Phase 4's.
+- Phase 4: the pass timer runs on every frame outside `--tester` (owner question 7 (a)); the
+  one-in-four fallback is not built (Phase 7 reads the cost). Commit: Phase 4's.
+- Phase 4: the stills of the default screen and each page on the RTX were not taken: a
+  `--still-at` composes the overlay only under the stats overlay, and the lane takes no
+  window; they join Phase 6's window.
+- Phase 5: the refusal is a `TESTER_REFUSAL` const in `inspect/mod.rs`, checked first in
+  `cli/parse.rs`'s `check_path`; its test is `inspect::tester_tests`. The `fly_args` assertion
+  (no `--inspect` in any run's flags) went into `apps/tester/tests/run.rs`'s
+  `the_flythrough_accepts_every_choice`; `apps/tester/src/run.rs` is unchanged.
+  `the_archive_lists_no_inspector` is a new test in `scripts/package-tester.test.mjs` over the
+  script's text; `scripts/package-tester.sh` and `dist/README-TESTER.txt` are unchanged. The
+  inspector's `--help` already named the flag and the pins (Phase 1). Commit: Phase 5's.
+- Found at Phase 4, on Phase 1's files: `node scripts/ci-cheap.mjs` fails Budgets (`flythrough
+  flags` 222 over its cap of 220: `--inspect`, `--inspector`; the plan carries no knob-growth
+  line), Test clocks (8 wall-clock waits in `tests/inspect.rs` and `tests/gpu_inspect.rs`) and
+  Script tests (`scripts/test-changed.test.mjs` expects no `inspector` dependent). Not acted on.
+- Fix after Phase 5: the test clocks moved onto channel waits (`Server::serve_next`, a blocking
+  `recv` then the drain; `gpu_inspect` reads the run's stdout with `recv`), and
+  `scripts/test-changed.test.mjs` expects `inspector` among the dependents of `flythrough` and
+  `svet-assets`. Budgets (`flythrough flags` 222 of 220) is left for the owner; Script tests
+  still fails on it through `check-budgets.test.mjs`. Commit: the `fix(flythrough)` after
+  Phase 5's.
+- Taken on the recommendation (orchestrator, 2026-12-09): the lamp's notice follows the
+  profile rule (`lamp: on (profile: off)`), as Phase 4 built it, not the TL;DR's `lamp off`.
+- Drift: Plan 0073 is approved, not built: no field table joins `tree` (Phase 2's "when it has
+  merged" clause stays open).
+- Phase 1, by hand on the RTX (the inspector's window shows live glance numbers, a click on
+  `lamp` shows in the fly-through's window): not taken; no window can open in this lane. It
+  joins Phase 6's window.
+- Rehearsal 0118a's three Phase 4 faults: `323ba379`, `e50c9e97`, `60b92d1b` (readings log).
 
 ### Close triggers
 

@@ -58,8 +58,10 @@ pub(crate) mod far_seam;
 pub(crate) mod far_shadow;
 pub(crate) mod flight_trace;
 pub(crate) mod frame;
+pub(crate) mod hold;
 pub(crate) mod hud_feed;
 pub(crate) mod hud_lines;
+pub(crate) mod hud_notes;
 pub(crate) mod keys;
 pub(crate) mod loading;
 pub(crate) mod pilot;
@@ -71,6 +73,7 @@ pub(crate) mod still;
 pub(crate) mod switch;
 pub(crate) mod tables;
 pub(crate) mod tour;
+pub(crate) mod window;
 
 /// The running fly-through, once the world exists.
 pub(crate) struct Run {
@@ -117,6 +120,8 @@ pub(crate) struct Run {
     /// The server's tick at `TICK_HZ`, fed each frame's time (a headless frame feeds one
     /// period, so a headless run ticks once a frame).
     pub(crate) tick_step: svet_runtime::tick::FixedStep,
+    /// `pause`, `play` and `step` (the inspect protocol) on the tick and the clock.
+    pub(crate) held: hold::Held,
     pub(crate) frame: u32,
     pub(crate) gfx: Option<Gfx>,
     pub(crate) samples: Option<Samples>,
@@ -166,6 +171,8 @@ pub(crate) struct Run {
     pub(crate) materials: Option<crate::materials::Watch>,
     /// `--watch-shaders`: the WGSL modules polled for a change (`crate::shaders`).
     pub(crate) shaders: Option<crate::shaders::ShaderWatch>,
+    /// `--inspect`: the inspector's server (`crate::inspect`), carried across a source switch.
+    pub(crate) inspect: Option<crate::inspect::Server>,
     /// `--vox-op`'s ops, until they are submitted.
     pub(crate) vox_ops: Option<crate::structures::VoxOps>,
     /// A structure placed from the belt, until the tick that applies its ops says the notice.
@@ -182,6 +189,9 @@ pub(crate) struct Run {
     /// The menu's `source` entry or `--switch-at` asked for the next world source: the app rebuilds the run
     /// after this frame (`run::switch`).
     pub(crate) switch: bool,
+    /// The arguments an `open` asked the next run for (`crate::inspect::files`); taken by the
+    /// switch in place of the next source's.
+    pub(crate) opened: Option<Args>,
     /// The menu's `trees` entry asked for the outdoor hills' next `--trees`: the app rebuilds the run after
     /// this frame through the switch's path (`run::switch`).
     pub(crate) retree: bool,

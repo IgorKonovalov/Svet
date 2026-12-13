@@ -579,7 +579,7 @@ mod tests {
         assert_eq!(banner.lines().next(), Some(error_row.as_str()), "{banner}");
         assert_eq!(banner.matches("rig line 9").count(), 1, "{banner}");
 
-        // The HUD shown: the viewer's mode row in red, no copy in the banner.
+        // The HUD shown: the window's error row in red, once; no copy in the full banner.
         run.hud.visible = true;
         assert!(!run.banner().unwrap().contains("rig line 9"));
         run.fill_hud(None);
@@ -603,13 +603,15 @@ mod tests {
         assert!(banner.lines().any(|l| l == "reloaded"), "{banner}");
         assert!(!banner.contains("error"), "{banner}");
         run.fill_hud(None);
+        // The mode rows are the menu's and the dump's, on no page.
         assert!(
             run.hud
-                .text
+                .stats
+                .modes
                 .lines()
                 .any(|l| l == "model walker clip idle 0/60"),
             "{}",
-            run.hud.text
+            run.hud.stats.modes
         );
         assert!(!run.hud.colors.contains(&HudColor::Red));
         run.hud.visible = false;

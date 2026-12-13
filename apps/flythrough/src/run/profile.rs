@@ -8,14 +8,19 @@ impl Run {
     /// The render settings the run holds now: the flags' with the keys' changes (the
     /// lighting, the look, the lighting resolution, the upscaler and the bake slice).
     pub(crate) fn live_settings(&self) -> RenderSettings {
+        self.live_settings_with(&self.modes)
+    }
+
+    /// [`Run::live_settings`] with the modes `m` in place of the run's.
+    pub(crate) fn live_settings_with(&self, m: &crate::hud::Modes) -> RenderSettings {
         let mut s = self.args.render_settings();
-        let (kind, scale) = self.args.upscaler_settings(self.modes.upscaler.mode);
-        s.lighting = self.modes.lighting;
-        s.look = self.modes.look;
-        s.color = self.modes.color;
-        self.modes.bloom.write_into(&mut s);
-        s.aerial = self.modes.aerial;
-        s.lighting_resolution = self.modes.resolution;
+        let (kind, scale) = self.args.upscaler_settings(m.upscaler.mode);
+        s.lighting = m.lighting;
+        s.look = m.look;
+        s.color = m.color;
+        m.bloom.write_into(&mut s);
+        s.aerial = m.aerial;
+        s.lighting_resolution = m.resolution;
         s.upscaler = UpscalerChoice::of(&kind);
         s.scale = scale;
         s.bake.slice = self.args.bake.slice;
@@ -73,6 +78,8 @@ impl Run {
         let live = self.live_settings();
         let pending = crate::cli::Args::restart_fields(&to, &live);
         self.modes.profile = self.args.profile_row(&live, &pending);
+        self.hud.window.pending = pending;
+        self.hud.window.off_profile = None;
         self.say(self.modes.profile.clone());
     }
 

@@ -1,8 +1,8 @@
 # ADR-0115: The editor is one window: egui panels around the fly-through's run in one process, and the line protocol stays the agents' way in
 
-> **Status:** proposed
+> **Status:** accepted (2026-12-12, Plan 0138's close)
 > **Date:** 2026-12-11
-> **Related plan(s):** [Plan 0138](../plans/0138-one-editor-window-around-the-fly-through.md)
+> **Related plan(s):** [Plan 0138](../plans/done/0138-one-editor-window-around-the-fly-through.md)
 > (builds it). Replaces ADR-0093 (proposed, never accepted), whose protocol it keeps. Rests on
 > ADR-0009, ADR-0054, ADR-0061 and ADR-0072 and reverses none of them: see "What this does not
 > reverse".
@@ -142,4 +142,19 @@ already read and its pins already match.
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above.)_
+2026-12-12, at Plan 0138's close. The decision held: `egui-wgpu` and `egui-winit` add no
+`wgpu`, `wgpu-core`, `wgpu-hal`, `winit` or `naga` feature to the default members (Phase 1's
+`cargo tree`), and the owner kept every region at window 0138a. Three guesses above read
+otherwise:
+
+- **Crates:** 55 new to the lockfile against the guess of 30 to 35; 32 of them compile for
+  `svet-editor` beyond the fly-through's tree, the clipboard and image crates being optional
+  entries that do not compile.
+- **Binary size:** `svet-editor` 28.2 MB against the guess of 24 to 27 MB (`flythrough`
+  22.4 MB), both release with `profiler`.
+- **Frame cost:** not read at a usable load. Two interleaved pairs on the RTX 3080 Laptop,
+  loaded, put the view-maximised editor's main-thread p50 at 1.14 and 1.00 of the bare
+  fly-through's and its GPU p50 at 1.15 and 1.15, inside the control runs' spread (`docs/nfr.md`
+  section 2). That GPU figure is the sum of the run's own pass timers: egui's pass has no
+  timer or profiler scope, so the guess of under 0.3 ms of GPU is still unmeasured. A quiet
+  re-read with that scope is in `docs/backlog.md`.

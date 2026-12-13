@@ -760,3 +760,134 @@ fn the_allocs_row_reads_the_last_frames_count() {
     assert_eq!(out.lines().nth(2), Some("allocs/frame 3 (192 B)"));
     assert_eq!(colors[2], HudColor::White);
 }
+
+/// The `perf` page's pass rows of `s`: those the rank writes (`1  light  1.85 ms`, `+3
+/// others  0.41 ms`), as (name, ms).
+fn ranked(s: &HudStats) -> Vec<(String, f32)> {
+    let (mut out, mut colors) = (String::new(), Vec::new());
+    s.write_page(pages::Page::Perf, &mut out, &mut colors);
+    out.lines()
+        .filter(|l| l.starts_with(|c: char| c.is_ascii_digit() || c == '+'))
+        .map(|l| {
+            let ms = l.trim_end_matches(" ms").rsplit("  ").next().unwrap();
+            let name = l.rsplit_once("  ").unwrap().0;
+            (name.to_owned(), ms.parse().unwrap())
+        })
+        .collect()
+}
+
+/// `s` with the passes `passes` (and their sum as the `gpu` figure), ranked on one frame.
+fn with_passes(passes: &[(&'static str, f32)]) -> HudStats {
+    let mut s = HudStats::fixed();
+    s.lighting = Some(LightingRow {
+        passes: passes.to_vec(),
+        ..Default::default()
+    });
+    s.march_ms = Some(passes.iter().map(|&(_, v)| v).sum());
+    s.rank.push(passes, 16.7);
+    s
+}
+
+/// Plan 0118 Phase 4 (amended 2026-12-02): eight passes give five rows in falling time order
+/// and `+3 others` with the three smallest summed, the six adding to the `gpu` figure; four
+/// passes give four rows and no `others`; FSR 2's two passes rank as one `fsr2` row with
+/// their sum. The whole dump keeps every pass in its fixed order.
+#[test]
+fn the_perf_page_ranks_the_five_costliest_passes() {
+    let eight = [
+        ("march", 0.5),
+        ("light", 1.85),
+        ("temporal", 0.25),
+        ("probes", 0.75),
+        ("gather", 0.125),
+        ("atrous", 1.25),
+        ("composite", 0.0625),
+        ("present", 1.0),
+    ];
+    let s = with_passes(&eight);
+    let rows = ranked(&s);
+    let names: Vec<&str> = rows.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "1  light",
+            "2  atrous",
+            "3  present",
+            "4  probes",
+            "5  march",
+            "+3 others"
+        ]
+    );
+    assert_eq!(rows[5].1, 0.44, "0.25 + 0.125 + 0.0625, to two places");
+    let sum: f32 = rows.iter().map(|&(_, v)| v).sum();
+    assert!((sum - s.march_ms.unwrap()).abs() < 0.01, "{sum}");
+    let mut dump = String::new();
+    s.write_rows(&mut dump, &mut Vec::new());
+    assert!(
+        dump.contains(
+            "gpu march 0.50 light 1.85 temporal 0.25 probes 0.75 gather 0.12 atrous 1.25 composite 0.06 present 1.00 ms"
+        ),
+        "{dump}"
+    );
+    let four = with_passes(&eight[..4]);
+    let names: Vec<String> = ranked(&four).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(names, ["1  light", "2  probes", "3  march", "4  temporal"]);
+    let fsr = with_passes(&[("march", 1.0), ("fsr2 a", 0.75), ("fsr2 b", 0.5)]);
+    assert_eq!(
+        ranked(&fsr),
+        [("1  fsr2".to_owned(), 1.25), ("2  march".to_owned(), 1.0)]
+    );
+}
+
+/// Plan 0118 Phase 4: two passes whose times cross every frame keep their order between two
+/// re-ranks [`pages::RANK_EVERY_MS`] of fed frame time apart, and take the order of their
+/// means at the re-rank.
+#[test]
+fn the_rank_holds_for_half_a_second() {
+    let mut r = pages::Rank::default();
+    r.push(&[("a", 1.0), ("b", 2.0)], 10.0);
+    assert_eq!(r.order(), ["b", "a"], "the first frame ranks");
+    // Frames of 10 ms: the next re-rank comes when 500 ms are fed, the 50th frame on.
+    for i in 1..50 {
+        let (a, b) = if i % 2 == 0 { (1.0, 2.0) } else { (4.0, 0.5) };
+        r.push(&[("a", a), ("b", b)], 10.0);
+        assert_eq!(r.order(), ["b", "a"], "held at frame {i}");
+    }
+    // The 50th: a's mean over the window (2.5) is over b's (1.25).
+    r.push(&[("a", 1.0), ("b", 2.0)], 10.0);
+    assert_eq!(r.order(), ["a", "b"]);
+}
+
+/// Plan 0118 Phase 4 (amended 2026-12-02): a mirror of 503316480 B live in a 3221225472 B
+/// reservation and a pool of 1000 live, 3000 free slots read as used of capacity; a pressure
+/// of 0.922 reads `mirror pressure 92 % of 3072 MB` in yellow; the RSS row holds no `/` and
+/// no `%`.
+#[test]
+fn the_memory_page_shows_pools_used_of_capacity() {
+    let mut s = HudStats::fixed();
+    s.mirror_bytes = 503_316_480;
+    s.pool_live = 1000;
+    s.pool_free = 3000;
+    s.pressure = Some(Pressure {
+        pressure: 0.922,
+        terms: [0.922, 0.5],
+        budget_bytes: 3_221_225_472,
+        r_full: Some([15, 16]),
+    });
+    let (mut out, mut colors) = (String::new(), Vec::new());
+    s.write_page(pages::Page::Memory, &mut out, &mut colors);
+    let rows: Vec<&str> = out.lines().collect();
+    let at = |prefix: &str| {
+        rows.iter()
+            .position(|r| r.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no {prefix} row in {out}"))
+    };
+    assert_eq!(rows[at("mirror 4")], "mirror 480 / 3072 MB (16 %)");
+    assert_eq!(colors[at("mirror 4")], HudColor::White);
+    assert_eq!(rows[at("gpu pool")], "gpu pool 1000 / 4000 slots (25 %)");
+    let p = at("mirror pressure");
+    assert_eq!(rows[p], "mirror pressure 92 % of 3072 MB, r_full 15 of 16");
+    assert_eq!(colors[p], HudColor::Yellow);
+    let rss = rows[at("rss")];
+    assert!(!rss.contains('/') && !rss.contains('%'), "{rss}");
+}

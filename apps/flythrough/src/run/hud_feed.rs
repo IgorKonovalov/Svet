@@ -1,18 +1,18 @@
 //! What the run feeds the stats HUD and the banner: the samples, the rows and the lines.
 
+pub(crate) use super::hud_notes::*;
 use crate::app::ms_since;
 use crate::audio::room_line;
-use crate::cli::Args;
 use crate::edits::voxel_of;
 use crate::hud::{self, Cadence, FrameStats, HudStats, WorldSample};
 use crate::now;
 use crate::report::{Series, SyncSeries};
 use crate::run::Run;
-use crate::run::hud_lines::{banner_color, look_line};
+use crate::run::hud_lines::look_line;
 use crate::setup::GfxSample;
 use crate::{LookPreset, percentile};
 use std::fmt::Write as _;
-use svet_app::{Gpu, Pacing};
+use svet_app::Gpu;
 use svet_render::{
     FRAME_PASSES, SyncStats,
     hud::{HudBox, HudColor},
@@ -241,6 +241,8 @@ pub(crate) struct Hud {
     pub(crate) page_age: u32,
     /// The corner meter, never stepped in a headless run.
     pub(crate) meter: hud::fps_meter::CornerMeter,
+    /// The default screen's state: the page `F2` shows, the glance row, the badge's count.
+    pub(crate) window: hud::notice::Window,
 }
 
 /// The shown frames between two reads of the live ring by the profiler page: a quarter of a
@@ -333,19 +335,23 @@ impl Hud {
             page: hud::profiler_page::Page::default(),
             page_age: PAGE_EVERY,
             meter: Default::default(),
+            window: Default::default(),
         }
     }
 
-    /// Formats `stats`, or the profiler's page while it shows (or while frozen), into the
-    /// reused row and colour buffers, timing it, and the ticker's bars into the reused strip.
-    /// Live, the page reads the ring's last frames every [`PAGE_EVERY`] shown frames; frozen,
-    /// the picked frame every time.
+    /// Formats the page `window.page` of `stats` into the reused row and colour buffers,
+    /// timing it: on `perf` the profiler's page while it shows (or while frozen), and the
+    /// ticker's bars into the reused strip, which the other pages leave empty. Live, the page
+    /// reads the ring's last frames every [`PAGE_EVERY`] shown frames; frozen, the picked
+    /// frame every time.
     pub(crate) fn format_rows(&mut self) {
         let t = now();
-        if let Some(f) = &self.frozen {
+        let perf = self.window.page == hud::pages::Page::Perf;
+        let profiler = perf && (self.frozen.is_some() || self.profiler_page);
+        if let Some(f) = self.frozen.as_ref().filter(|_| perf) {
             f.read_page(&mut self.page);
             self.page_age = PAGE_EVERY;
-        } else if self.profiler_page {
+        } else if profiler {
             if self.page_age >= PAGE_EVERY {
                 let shown = if self.armed {
                     hud::profiler_page::Shown::Armed
@@ -357,20 +363,21 @@ impl Hud {
             }
             self.page_age += 1;
         }
-        if self.frozen.is_some() || self.profiler_page {
-            self.text.clear();
-            self.colors.clear();
-            self.page.write(&mut self.text, &mut self.colors);
-        } else {
-            self.stats.write_rows(&mut self.text, &mut self.colors);
-        }
+        let page = profiler.then_some(&self.page);
+        let (text, colors) = (&mut self.text, &mut self.colors);
+        hud::pages::write(self.window.page, &self.stats, page, text, colors);
         self.format_us = ((now() - t).as_secs_f64() * 1e6) as u32;
-        self.pick = hud::write_ticker(
-            &self.frames,
-            self.frozen.as_ref(),
-            self.profiler_page,
-            &mut self.strip,
-        );
+        if perf {
+            self.pick = hud::write_ticker(
+                &self.frames,
+                self.frozen.as_ref(),
+                self.profiler_page,
+                &mut self.strip,
+            );
+        } else {
+            self.strip.clear();
+            self.pick = None;
+        }
     }
 }
 
@@ -391,94 +398,6 @@ pub(crate) fn crack_shares(
         svet_render::debug::hit_records(frame),
     );
     svet_render::debug::CrackShares::from_layers(&layers, &records)
-}
-
-/// Appends the banner's pacing row, `pace free`, to `out` as a banner row (`hud::start_row`)
-/// for [`hud::BANNER_MS`] after the start (`now_ms` on the frame loop's clock); `false`, and
-/// nothing written, after that.
-pub(crate) fn write_pace_banner(pace: Pacing, now_ms: f64, out: &mut String) -> bool {
-    let shows = now_ms < hud::BANNER_MS;
-    if shows {
-        hud::start_row(out);
-        out.push_str("pace ");
-        out.push_str(pace.word());
-    }
-    shows
-}
-
-/// The full-first radius in words, written without allocating: `off` or the radius, `2`.
-pub(crate) struct FullFirstWords(pub(crate) Option<i32>);
-
-impl std::fmt::Display for FullFirstWords {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.0 {
-            Some(r) => write!(f, "{r}"),
-            None => f.write_str("off"),
-        }
-    }
-}
-
-/// Appends the HUD queue row's reach part to `out`: `; reach full`, or `; reach partial (N
-/// partial)` with the chunks whose block was baked from a partial reach.
-pub(crate) fn write_reach_note(
-    out: &mut String,
-    reach: svet_render::bake::ReachMode,
-    partial: u64,
-) {
-    let _ = write!(out, "; reach {}", reach.name());
-    if reach == svet_render::bake::ReachMode::Partial {
-        let _ = write!(out, " ({partial} partial)");
-    }
-}
-
-/// Appends the live queue's banner row to `out`: the mode, its settings and slice, then
-/// `words` (its order and withdrawal) and its keys. The bricks' samples are the run's tiers
-/// (`Args::bake`'s: the profile's, `--bake-tiers`, or the profile the menu switched to), near,
-/// mid and far, as `bricks 8/4096,1024,256`.
-pub(crate) fn write_queue_banner_row(out: &mut String, args: &Args, words: &str) {
-    let [near, mid, far] = args.bake.tiers;
-    let _ = write!(
-        out,
-        "light: live queue, bricks {}/{near},{mid},{far}, ",
-        svet_render::debug::BRICK_CELL,
-    );
-    if args.bake.coarse > 0 {
-        let _ = write!(
-            out,
-            "coarse {}/{} first, near {} at {near}",
-            svet_render::debug::BRICK_CELL,
-            args.bake.coarse,
-            args.bake.near,
-        );
-    } else {
-        let _ = write!(out, "no coarse pass, near {}", args.bake.near);
-    }
-    let _ = write!(
-        out,
-        ", full first {}, slice {}, missing light {}, reach {}, ring 3 {}, pre-roll {}, bake thread {}; {words} (Tab: the light queue page)",
-        FullFirstWords(args.full_first()),
-        args.bake.slice,
-        args.bake.missing_light.name(),
-        args.bake.reach.name(),
-        if args.bake.dig_reach { "on" } else { "off" },
-        args.pre_roll().name(),
-        if args.bake_thread() { "on" } else { "off" },
-    );
-}
-
-/// Appends the HUD store row's queue part to `out`: `, queue depth N, coarse C, jobs J, slice
-/// X ms` and `, pool full P` when the pool refused any; nothing without the queue's stats.
-pub(crate) fn write_queue_note(out: &mut String, stats: Option<svet_render::bake::QueueStats>) {
-    if let Some(st) = stats {
-        let _ = write!(
-            out,
-            ", queue depth {}, coarse {}, jobs {}, slice {:.2} ms",
-            st.depth, st.coarse, st.jobs, st.ms
-        );
-        if st.pool_full > 0 {
-            let _ = write!(out, ", pool full {}", st.pool_full);
-        }
-    }
 }
 
 /// The mirror's far field bytes live: its quads (8 B each), level tables and column tiles.
@@ -583,6 +502,16 @@ impl Run {
             }
             _ => self.hud.stats.lighting = None,
         }
+        let dt_ms = self
+            .hud
+            .frames
+            .samples()
+            .last()
+            .map_or(0.0, |s| f64::from(s) * 1e3);
+        let s = &mut self.hud.stats;
+        if let Some(l) = &s.lighting {
+            s.rank.push(&l.passes, dt_ms);
+        }
         let pos = self.fly.camera.position;
         let mode = if self.walk.is_some() {
             hud::Mode::Walk
@@ -618,6 +547,7 @@ impl Run {
         s.cutaway = self.modes.look.cutaway.then_some(self.modes.cutaway.name());
         s.chunk = voxel_of(pos).chunk().0;
         s.mode = mode;
+        s.profile.clone_from(&self.modes.profile);
         s.format_us = h.format_us;
         self.modes
             .fill_exposure_row(s.exposure.get_or_insert_with(Default::default));
@@ -688,12 +618,13 @@ impl Run {
         self.write_banner();
         let h = &mut self.hud;
         h.format_rows();
-        // The mode banner goes under the rows, hiding none of them.
+        // The banner goes under the page's rows, hiding none of them.
+        let from = h.colors.len();
         for line in h.banner.lines() {
             h.text.push_str(line);
             h.text.push('\n');
-            h.colors.push(banner_color(line));
         }
+        self.banner_colors_from(from);
     }
 
     /// The model viewer's first build and its reload once a second, at `now_ms` by the frame
@@ -788,7 +719,7 @@ impl Run {
             args.queue_words()
         });
         out.clear();
-        self.compose_banner(&mut out, w);
+        self.compose_overlay(&mut out, w);
         self.hud.queue_words = words;
         self.hud.banner = out;
     }
@@ -803,7 +734,7 @@ impl Run {
 
     /// Appends the banner's rows to `out`, the live queue's order and withdrawal in `words`.
     /// With the stats HUD hidden the model viewer's standing error is its first row, drawn in
-    /// red ([`banner_colors`]); with the HUD shown the viewer's own row carries it.
+    /// red (`hud_lines::banner_color`); with the HUD shown the viewer's own row carries it.
     pub(crate) fn compose_banner(&self, out: &mut String, words: &str) {
         let now = ms_since(self.start);
         if let Some(w) = &self.shaders {
@@ -887,23 +818,35 @@ impl Run {
         }
     }
 
-    /// Formats this frame's rows and strip into the overlay, timing the formatting; the belt
-    /// under them in placement mode ([`Run::belt_rows`]).
+    /// Formats this frame's rows and strip into the overlay, timing the formatting, over the
+    /// page's backdrop; the belt under them in placement mode ([`Run::belt_rows`]).
     pub(crate) fn update_hud(&mut self, gpu: &Gpu) {
         let window = (!self.args.headless).then_some(gpu.size);
-        self.fill_hud(self.gfx.as_ref().map(|g| GfxSample::of(g, window)));
-        let belt = self.belt_rows(gpu.size, false);
+        let boxes = self.layout_stats(
+            self.gfx.as_ref().map(|g| GfxSample::of(g, window)),
+            gpu.size,
+        );
         let h = &mut self.hud;
         let Some(gfx) = self.gfx.as_mut() else { return };
-        match belt {
-            Some(b) => {
-                let paint = h.paint.with(std::slice::from_ref(&b));
-                gfx.hud.set_lines_painted(&h.text, &h.colors, paint)
-            }
-            None => gfx.hud.set_lines(&h.text, &h.colors),
-        }
+        gfx.hud
+            .set_lines_painted(&h.text, &h.colors, h.paint.with(&boxes));
         gfx.hud.set_samples(&h.strip, hud::CEILING_MS);
         gfx.hud.set_pick(h.pick);
+    }
+
+    /// The stats overlay's rows for a `size` window ([`Run::fill_hud`]) and its backdrops:
+    /// the page's ([`page_backdrop`]), then the belt's in placement mode, else the page's
+    /// again. Without the belt the HUD's paint holds no span or tile.
+    pub(crate) fn layout_stats(&mut self, g: Option<GfxSample>, size: [u32; 2]) -> [HudBox; 2] {
+        self.fill_hud(g);
+        let page = page_backdrop(&self.hud.text);
+        match self.belt_rows(size, false) {
+            Some(belt) => [page, belt],
+            None => {
+                self.hud.paint.clear();
+                [page; 2]
+            }
+        }
     }
 
     /// Prints the frame line over `samples`.
@@ -1030,6 +973,20 @@ pub(crate) fn read_passes(
     read.map(|(ms, _)| ms)
 }
 
+/// The backdrop under a stats page's `text` (its rows and the banner's under them): from the
+/// top-left cell, as many rows as the text and one cell wider than its widest row.
+pub(crate) fn page_backdrop(text: &str) -> HudBox {
+    let (rows, widest) = text
+        .lines()
+        .fold((0u32, 0u32), |(n, w), l| (n + 1, w.max(l.len() as u32)));
+    HudBox {
+        col: 0,
+        row: 0,
+        cols: if rows == 0 { 0 } else { widest + 1 },
+        rows,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1063,7 +1020,8 @@ mod tests {
         }
         assert!(per_frame[0] > 0, "the first frame grows the buffers");
         assert_eq!(per_frame[1..], [0; 99]);
-        assert_eq!(hud.text.lines().count(), 13);
+        // The `perf` page of the fixed stats: fps and frame, cpu, gpu march, format.
+        assert_eq!(hud.text.lines().count(), 4, "{}", hud.text);
         assert_eq!(hud.strip.len(), 100);
     }
 

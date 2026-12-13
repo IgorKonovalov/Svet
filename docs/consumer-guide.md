@@ -267,6 +267,11 @@ What the game asks:
 - **A window.** `svet-app`'s shell owns the `winit` loop and the surface; the README's
   [window example](../README.md#use-it-as-a-library) (`minimal_window`) is the same path with a
   `Presenter`.
+- **An interface around the view.** Two `App` hooks are the seam a game's editor or menu
+  draws on: `App::window_event` sees each window event first and returns `true` to keep a key,
+  button or wheel event out of `Input` (the interface took it), and `App::cursor` answers
+  `Cursor::Grabbed` or `Cursor::Free` before every frame, the shell grabbing or freeing the
+  pointer on a change. `svet-editor` (`apps/editor`) draws its egui panels this way.
 - **Emission at runtime.** A visual change is a render-side scale,
   `Frame::set_emission_scale(material, scale)`, which leaves the world untouched; an
   authoritative change is a `Mode::Replace` op from one material to a brighter one.

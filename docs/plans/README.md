@@ -31,7 +31,6 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). P2 after 0133 P6. |
 | [0133](0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md) | The removals: the light history, the field look, unread GPU work, the bake slice, exposure limits | approved 12-04 | ADR-0109 (proposed). Q5 (a): the far rest keeps its history. P6 after P5. |
 | [0137](0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md) | Prefiltered surface cells in the near band, porous far copies for crowns, and what each store lets go | approved 12-11 | M10, ADR-0114 (proposed). P1 and P4 beside 0136 and 0133; the render phases after 0136 merges and 0133 P6. |
-| [0138](0138-one-editor-window-around-the-fly-through.md) | One editor window around the fly-through | approved 12-11 | M7, ADR-0115 (proposed). Its lane starts from branch `plan-0118` with main merged. Beside 0137. |
 | [0139](0139-far-field-fills-fast-with-a-stable-stand-in.md) | Far field fills fast with a stable stand-in | approved 12-12 | M10, ADR-0116 (proposed). Owner's finding, window 0136. Beside the look track; its window after 0136's. |
 | [0140](0140-entities-cast-sun-shadows-under-the-default-key.md) | Entities cast sun shadows under the default key | approved 12-12 | M6, ADR-0117 (proposed). Owner's finding, window 0133. After 0133 closes; removes `KeyFar::Ray`. |
 <!-- roster:end -->
@@ -54,7 +53,7 @@ others are mostly headless and run beside it.
 4. **World lane beside it:** 0139 (approved 12-12, the far field's fill) → 0123 (Part B, 0033's render half now closed; 0114
    closed 2026-12-08). 0116's Phases 6, 6b, 7 and 8 can start, 0033's render half closed. 0120 closed
    2026-12-09.
-5. **Tools lane, apps only:** 0138 (replaces 0118, abandoned 2026-12-11), with 0073's file half beside it → 0090.
+5. **Tools lane, apps only:** 0073's file half (0138 closed 2026-12-12) → 0090.
 6. **Entities:** 0140 (approved 12-12; after 0133 closes, one window) beside 0082 → 0085; 0084 after 0085, or beside it when only one other lane is open.
 
 Parked: 0103. Owed a draft: the removal plan of the engine review of 2026-12-04

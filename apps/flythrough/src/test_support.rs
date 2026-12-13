@@ -136,6 +136,7 @@ pub(crate) fn bare_run(writer: WorldWriter) -> Run {
         triggers: [false; 2],
         bench_runs: 0,
         tick_step: crate::run::edit::tick_step(),
+        held: Default::default(),
         frame: 0,
         gfx: None,
         samples: None,
@@ -163,6 +164,7 @@ pub(crate) fn bare_run(writer: WorldWriter) -> Run {
         help: false,
         materials: None,
         shaders: None,
+        inspect: None,
         vox_ops: None,
         structure_placed: None,
         menu: Default::default(),
@@ -170,6 +172,7 @@ pub(crate) fn bare_run(writer: WorldWriter) -> Run {
         quit_asked: None,
         loading: None,
         switch: false,
+        opened: None,
         retree: false,
         flight: None,
     }

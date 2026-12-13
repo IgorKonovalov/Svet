@@ -1033,6 +1033,7 @@ pub fn flythrough(start: Instant, mut args: Args) -> Flythrough {
         println!("{}", args.audio.mix.line());
     }
     let pad = if args.wants_pad() { Pad::open() } else { None };
+    let inspect = crate::inspect::open(&args.inspect);
     if !args.headless && !args.autopilot {
         println!(
             "{}",
@@ -1049,6 +1050,7 @@ pub fn flythrough(start: Instant, mut args: Args) -> Flythrough {
         run: None,
         audio,
         room_probe,
+        inspect,
         pad,
         failure,
         splash: None,

@@ -14,9 +14,21 @@ cargo run --release -p flythrough -- --source showcase  # the showcase cavern
 cargo run --release -p flythrough -- --help             # every flag
 ```
 
-Every toggle prints its mode to stdout and shows it in the window: the lighting, look,
-upscaler and queue toggles raise a banner for 3 s, the menu's row shows it, and the stats
-overlay (`F2`) carries the same rows.
+Every toggle prints its mode to stdout and shows it in the window. With no change the window
+holds the crosshair and one glance row, `frame 16.8  main 9.1  bake -  gpu 7.2 ms` (the means
+over a quarter second, coloured by the worst figure against its budget line; `bake -` while
+the bake thread is off). A change shows one notice row for 3 s naming only what changed: a
+toggle that writes a render settings field reads `shadow walk: full (profile: coarse)` while
+off the profile's value and `shadow walk: coarse` back on it, any other its words (`dig radius
+0.6 m`). The glance row's right end carries a badge, `2 off profile`, while settings are off
+the profile (the profile row's `+2`), with `, diag` while a debug hook is on. The first 3 s
+show `profile floor, source cave  Tab menu, F1 keys`. `F2` cycles the stats pages, `off`,
+`place`, `perf`, `light`, `memory`, `off`, each under 15 rows over the glance row and a dim
+backdrop; the Readings page's `place page` to `memory page` entries pick one by name. The
+`perf` page ranks the five costliest GPU passes (re-ranked twice a second, `+N others` summing
+the rest) and the `memory` page reads each pool as used of its capacity
+(`mirror 480 / 3072 MB (16 %)`). The menu, `flythrough --inspect`'s `tree`, `--mode-text`,
+stdout and `run.json` keep every mode and every row.
 
 A window always shows the frame meter in its bottom-left corner, over the stats overlay, the
 banner and the menu alike: `62 fps  max 21.4 ms  avg 58 fps`, the frames per second over the
@@ -82,7 +94,7 @@ window's top-right corner reads `fps <n>  frame <median> ms p99 <ms>` while it i
 | `1`..`9` | While the belt is shown (placement mode, and the chooser over it): the belt's slots, `4` included; `1`, `4` and `6` then drop, remove and fire nothing. Out of the mode they keep their shortcuts below and no digit enters the mode |
 | `Tab` | The menu; type on any page to search |
 | `F1` | The Keys page (with `--tester`: the help panel) |
-| `F2` | Toggle the stats overlay |
+| `F2` | Cycle the stats pages: off, place, perf, light, memory, off |
 | `Esc` | Clear the search, go back a page, close the menu; with the menu closed, leave placement mode, else ask before quitting: the banner reads `Esc again to quit` for 2 s, a second `Esc` inside that quits, any other key, a click or a pad button cancels (on a path run, end it so its report says how; under `--tester` and while loading the first `Esc` quits) |
 
 While the menu is open the arrows, `Enter`, `Backspace`, `Esc`, the letters, digits and
@@ -340,7 +352,8 @@ N`) and `profiler dump` (no key). The first `F3` arms the freeze and shows the s
 with the profiler page: the next frame over the 16.7 ms line pauses the collector and holds
 its last 2 s of frames, the pick on that frame. A second `F3` while armed freezes at once, the
 pick on the newest frame; one while frozen runs the collector again. While frozen the
-banner's row reads `profiler: frozen at frame N`, the ticker shows the held frames, and `Left`
+profiler page's row reads `profiler: frozen on frame N, bar B/M, Left/Right pick` (stdout and
+`--mode-text` say `profiler: frozen at frame N`), the ticker shows the held frames, and `Left`
 and `Right` move the pick (its bar yellow, the column above it grey; the clips' keys while not
 frozen). `profiler dump` writes the ring as it stands (the frozen frames while frozen) at once
 to `profile-<secs>` under `--profiler-dump`'s directory, or under the working directory
@@ -377,7 +390,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--autopilot` | Dig, fly 300 m out and back through the streamed cave, print the streaming readings |
 | `--headless` | Render the same frames offscreen, with no window |
 | `--adapter NAME` | Use the first adapter whose name contains it, ignoring case; `fallback` or `lavapipe` name the software adapter, as `SVET_TEST_ADAPTER` does. A name no adapter matches is refused: the run prints the adapters and exits 1 |
-| `--hud` | Start with the stats overlay shown |
+| `--hud` | Start with the stats overlay on its `perf` page |
 | `--census` | Print the brick census on exit |
 | `--save PATH` | Write the session's log file on exit and print the world's hash (with `--level`) |
 | `--replay PATH` | Re-simulate a saved session before the first frame |
@@ -684,6 +697,12 @@ the next one's translucent layers, lamp bounce, light cap, internal scale and ba
 from the next frame, and the profile row names the fields that wait for a restart with
 `--profile` (`restart for: lod.r_full, build.mirror_budget_bytes, build.residency`).
 
+### Inspector
+
+| Flag | Does |
+|------|------|
+| `--inspect [ADDR]` | Open a loopback port for agents: tab-separated lines (hello, tree, scene, files, open, get, flip, step, set, act, pause, play, watch glance\|notices, rows PAGE); port `0` takes a free one and prints it [`127.0.0.1:8586`]. The run prints `inspector: listening on ADDR`; a non-loopback address is refused, and so is the flag with `--tester`. The verbs are under [The editor and its protocol](#the-editor-and-its-protocol) |
+
 ### Diagnostics
 
 | Flag | Does |
@@ -701,6 +720,56 @@ Flags from earlier plans (`--steady`, `--sampler`, `--emissive-history` and othe
 Plan 0102, which removed the engine's own upscaler) are refused with a message that names
 the plan. The lists are in `apps/flythrough/src/cli/flags.rs`; `--help` prints only the
 flags that are read.
+
+## The editor and its protocol
+
+`svet-editor` (`apps/editor`, ADR-0115) is one window around the fly-through's run: the menu
+and the toolbar on top, the scene's things on the left, the run's view in the middle with the
+glance row and an axis gizmo over it, the inspector on the right, the dock (Project, Console,
+Log, Readings) under the view and the status bar at the bottom (the last notice, the
+`N off profile` badge, the last line sent). It takes every flag of this page and adds none:
+
+```sh
+cargo run --release -p svet-editor -- --source ruins
+cargo run --release -p svet-editor -- --source ruins --inspect   # and an agent's port
+```
+
+- **The inspector** lists every group of the run's `tree`, one open at a time, with a search
+  box over all of them (the menu palette's rule: every word in the label, the words or the
+  group). Selecting a thing in the scene panel opens its first group. A switch is a checkbox,
+  a cycle a button showing its words, a number `-`, a field and `+`, an action a button; an
+  entry the run cannot take now is greyed, its reason on hover.
+- **The view's input.** A click in the view or `Tab` gives the view the mouse and the run's
+  keys; `Esc` or `Tab` gives them back to the panels. `F11` gives the view the whole window.
+- **The toolbar** holds the source, the profile and the view mode as buttons with their words,
+  the run's state (`playing, tick N` or `paused at tick N`), play or pause, one tick, and the
+  wheel's moves as buttons. The main menu holds File (the files to open), the fly-through's
+  actions by group, View and Help (the keys).
+- **Every panel click is a protocol line**, answered by the run in the same frame and shown
+  with its reply in the Console tab, where a typed line does the same (`Tab` completes a
+  label from the tree).
+
+The bare `flythrough` keeps its `Tab` menu, its palette and its `F2` pages. `--inspect` opens
+the same protocol on a loopback port on either binary, so an agent drives the run a person is
+looking at. One message a line, tab-separated fields (`\t`), UTF-8; a reply's first field is
+its verb, and an error names the 1-based field it is at. [development.md](development.md#editor)
+has each verb's answer and the `nc` lines.
+
+| Verb | Does |
+|------|------|
+| `hello\t1` | the protocol and run versions and the pages `rows` answers |
+| `tree` | every menu entry: group, label, kind (`flip`, `number`, `action`), words, keys, range, why unavailable |
+| `scene` | the run's things as a tree, each naming the groups of `tree` it opens |
+| `files[\tDIR]` | the files the run takes by kind (`scene`, `model`, `materials`), then each camera path by name |
+| `open\tPATH` | the run restarted with the file or camera path under its kind's flag |
+| `get\tLABEL` | an entry's words |
+| `flip\tLABEL` | the menu's `Enter` on a switch or a cycle |
+| `step\tLABEL\t+1` / `-1` | an arrow on a number |
+| `set\tLABEL\tWORDS` | the entry moved until it reads `WORDS`, else an error naming the states or the range |
+| `act\tLABEL` | the menu's `Enter` on an action |
+| `pause` / `play` / `step` | the run's tick and time of day held, let go, or let through one tick |
+| `watch\tglance` / `watch\tnotices` | a `glance` line each frame / a `notice` line per notice (`unwatch` stops) |
+| `rows\tPAGE` | a stats page's rows as the window draws them, and `notice` |
 
 ## Recording clips
 
