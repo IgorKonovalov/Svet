@@ -71,12 +71,12 @@ impl WorldSource for Gated {
     }
 }
 
-/// The view the start's order looks toward: the frame's corners from `camera` plus 10
-/// degrees, as the fly-through's (`run::far::stream_view`).
+/// The view the start's order looks toward: the frame's corners from `camera` with no turn
+/// margin, as the fly-through's loading (`run::far::stream_view`).
 fn start_view(camera: &svet_render::Camera) -> StreamView {
     let ty = (camera.vfov / 2.0).tan();
     let tx = ty * WIDTH as f32 / HEIGHT as f32;
-    let half = tx.hypot(ty).atan() + 10f32.to_radians();
+    let half = tx.hypot(ty).atan();
     let q = |v: f32| (v * 16384.0).round() as i32;
     StreamView::new(camera.basis().0.to_array().map(q), q(half.cos()))
 }

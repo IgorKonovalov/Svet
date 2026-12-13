@@ -171,7 +171,7 @@ impl Run {
         let frame = &mut gfx.frame;
         let mirror = &mut gfx.mirror;
         if let Some(stream) = self.stream.as_mut() {
-            let view = crate::run::far::stream_view(&camera, frame.output_size());
+            let view = crate::run::far::stream_view(&camera, frame.output_size(), 0.0);
             stream.streamer.set_view(Some(view));
             stream.streamer.update(&[voxel_of(camera.position)]);
             // Each tick's time, as the frame loop records it: `track` reads a chunk's wanted
@@ -311,7 +311,7 @@ impl Run {
             .as_ref()
             .and_then(|s| s.streamer.config().residency.clip)
             .map_or(crate::run::far::R_CLIP, |c| c.r_clip);
-        let view = crate::run::far::stream_view(&camera, gfx.frame.output_size());
+        let view = crate::run::far::stream_view(&camera, gfx.frame.output_size(), 0.0);
         let waiting = startup::far_ground(level, r_clip, voxel_of(camera.position), &view);
         l.progress.set(0, Some(waiting.len() as u64));
         Stage::Far(Box::new(FarGround {
@@ -344,7 +344,7 @@ impl Run {
         let (frame, mirror) = (&mut gfx.frame, &mut gfx.mirror);
         let mut busy = false;
         if let Some(stream) = self.stream.as_mut() {
-            let view = crate::run::far::stream_view(&camera, frame.output_size());
+            let view = crate::run::far::stream_view(&camera, frame.output_size(), 0.0);
             stream.streamer.set_view(Some(view));
             stream.streamer.update(&[voxel_of(camera.position)]);
             stream.tick_ms.push(ms_since(self.start));
@@ -386,12 +386,13 @@ impl Run {
             );
         }
         println!(
-            "far ground: {} of {} clip chunks of level {} in view generated and mirrored in {:.0} ms over {} syncs; {:.0} ms since the start",
+            "far ground: {} of {} clip chunks of level {} in view generated and mirrored in {:.0} ms over {} syncs, {} pending in the mirror; {:.0} ms since the start",
             f.of - left,
             f.of,
             f.level,
             ms_since(f.began),
             f.syncs,
+            svet_render::debug::far_stats(mirror).map_or(0, |s| s.pending),
             ms_since(self.start)
         );
         self.restore_sync_budget(mirror);

@@ -547,7 +547,7 @@ impl Run {
         let Some(stream) = self.stream.as_mut() else {
             return self.enter_pre_roll(gfx, l);
         };
-        let view = super::far::stream_view(&self.fly.camera, gfx.frame.output_size());
+        let view = super::far::stream_view(&self.fly.camera, gfx.frame.output_size(), 0.0);
         stream.streamer.set_view(Some(view));
         let mirror = &mut gfx.mirror;
         stream.streamer.update(&[self.spawn]);

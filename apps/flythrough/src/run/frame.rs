@@ -38,7 +38,8 @@ impl Run {
             return Ok(());
         };
         let cam = voxel_of(self.fly.camera.position);
-        let view = super::far::stream_view(&self.fly.camera, gfx.frame.output_size());
+        let size = gfx.frame.output_size();
+        let view = super::far::stream_view(&self.fly.camera, size, super::far::VIEW_MARGIN_DEG);
         stream.streamer.set_view(Some(view));
         let t = now();
         scoped!("stream: request chunks", stream.streamer.update(&[cam]));

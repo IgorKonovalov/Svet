@@ -421,7 +421,8 @@ impl Run {
         let live = far.as_ref().map_or(0, far_live_bytes);
         let waiting = self.gfx.as_ref().filter(|_| self.far_placed).map(|g| {
             let camera = &self.fly.camera;
-            let view = super::far::stream_view(camera, g.frame.output_size());
+            let view =
+                super::far::stream_view(camera, g.frame.output_size(), super::far::VIEW_MARGIN_DEG);
             let focus = crate::edits::voxel_of(camera.position);
             (1..=super::far::far_levels(self.args.profile).min(clip.levels))
                 .flat_map(|k| svet_runtime::startup::far_ground(k, clip.r_clip, focus, &view))
