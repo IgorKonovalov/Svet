@@ -87,24 +87,27 @@ fn hold(rig: &mut FarRig, world: &World, on: bool, pick: impl Fn([i32; 3]) -> bo
     n
 }
 
-/// The frame of [`plateau_world`] with nothing held, before Plan 0139 Phase 2 (the sides
-/// drawn beside every neighbour, the uniform chunks meshed against theirs): [`frame_hash`] on
-/// lavapipe.
-const WHOLE_HASH: u64 = 0;
+/// The frame of [`plateau_world`] with nothing held, as a far field draws it that shows every
+/// side beside every neighbour and meshes the uniform chunks against theirs: [`frame_hash`]
+/// on lavapipe. The collapse of a side beside an absent or uniform solid chunk changes no
+/// pixel of a whole plateau (Plan 0139 Phase 2).
+const WHOLE_HASH: u64 = 0xc624_0bd2_3be4_58f3;
 
 /// Plan 0139 Phase 2: the plateau seen from the side. With nothing held, no pixel is stone
-/// (the cap covers it) and the frame is the one from before the phase, exact. With every
+/// (the cap covers it) and the frame is [`WHOLE_HASH`]'s, exact. With every
 /// other clip chunk of the plateau held out of the mirror (a checkerboard, half of them), so
 /// that every clip chunk left stands beside held ones on all its sides, 0 pixels are stone,
-/// exact: no side is drawn beside an absent clip chunk. Before the phase the held chunks'
-/// neighbours showed their cut sides: thousands of stone pixels. Released, the frame is the
-/// first one again.
+/// exact: no side is drawn beside an absent clip chunk (a far field that draws them shows
+/// the cut sides of the held chunks' neighbours as stone). Released, the frame is the first
+/// one again.
 ///
-/// Printed, no bar: the stone pixels with the half of the plateau at y >= 0 held, where the
-/// chunks left stand beside each other. A ray that enters one through its collapsed side
-/// meets the side its mirrored neighbour draws toward it.
+/// Printed, no bar: the stone pixels with the half of the plateau at y >= 0 held, and with
+/// its two columns of clip chunks nearest the eye held, where the chunks left stand beside
+/// each other. A ray that enters one through its collapsed side meets the side its mirrored
+/// neighbour draws toward it; the eye is half a voxel off the plane y = 0, so only the second
+/// hold puts absent chunks in front of the ones left.
 #[test]
-fn a_held_back_neighbour_shows_no_side() {
+fn a_held_back_neighbor_shows_no_side() {
     let world = plateau_world();
     let place = Place {
         focus: VoxelCoord(EYE.map(|v| v as i32)),
@@ -130,7 +133,7 @@ fn a_held_back_neighbour_shows_no_side() {
     );
     assert!(wall > 2000, "{wall} pixels of the plateau's wall");
     assert_eq!(pixels_of(&whole, STONE), 0, "the cap covers the stone");
-    assert_eq!(frame_hash(&whole), WHOLE_HASH, "the frame before the phase");
+    assert_eq!(frame_hash(&whole), WHOLE_HASH, "the whole plateau's frame");
 
     let checker = |c: [i32; 3]| (c[0] + c[1] + c[2]).rem_euclid(2) == 1;
     let n = hold(&mut rig, &world, true, checker);
@@ -160,6 +163,13 @@ fn a_held_back_neighbour_shows_no_side() {
     hold(&mut rig, &world, true, half);
     println!(
         "the half at y >= 0 held: {} stone pixels (a reading)",
+        pixels_of(&frame_of(&rig), STONE)
+    );
+    hold(&mut rig, &world, false, half);
+    let near = |c: [i32; 3]| c[0] < 5;
+    hold(&mut rig, &world, true, near);
+    println!(
+        "the near two fifths at x < 640 held: {} stone pixels (a reading)",
         pixels_of(&frame_of(&rig), STONE)
     );
 }

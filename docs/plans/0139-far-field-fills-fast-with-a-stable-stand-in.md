@@ -461,7 +461,7 @@ unbounded path stays as what the bound is tested against.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: The fill timed and the columns counted | dev | done: the rig; runs 1 to 5 (RTX at Floor and High, RENOIR at Portable, a cold start and two jumps each) and the headless settle. The wait is the workers' order and the coarse path's cost, the columns are the sides ([log](logs/0139.md), "What Phase 1 says") | 7bf8a72d (wip), 6a9242bf (the rig), the readings with this row |
-| 2: No face beside an absent clip chunk | dev | in progress: written ahead of Phase 1's close, quick tier green, its GPU tests and timed pair not run ([log](logs/0139.md), resume notes) | wip |
+| 2: No face beside an absent clip chunk | dev | in progress, one run left (the GPU binaries on the merged tree; resume notes): the vertex stage collapses a side beside an absent or uniform solid chunk, a uniform solid chunk draws six fixed quads, the remesh is gone. The plateau test reads 3250 stone pixels on the tree before and 0 after; `mirror sync: far field` 0.16 and 0.13 of the control's; `far raster` inside the control's spread. For the architect: the half at y >= 0 prints 0 stone pixels, not over 0 ([log](logs/0139.md), Phase 2) | 5f809f19 (wip), this row's commit (wip) |
 | 3: One order: coarsest first, in view first | dev | not started | |
 | 4: The start holds for the coarsest level; free entries | dev | not started | |
 | 5: The haze where no level is mirrored | dev | not started | |
@@ -484,6 +484,14 @@ unbounded path stays as what the bound is tested against.
   the vertex stage does not bind the material table; the mesh-call count is
   `FarStats::meshed`. Its limit (a hit behind an absent chunk, from inside the rock) is
   Phase 5's, by amendment.
+- Phase 2 deviations at its commit: the test is `a_held_back_neighbor_shows_no_side` (the
+  spelling gate takes `neighbor` in an identifier); `far.rs`'s unit tests moved to
+  `gpu_world/far/tests.rs` (the file-size gate: 1223 lines over 1200); the `FarStats`
+  claims are in `crates/svet-render/tests/gpu_mirror_tiers.rs`, not unit tests (they need a
+  mirror); also touched, for the removed stats and scopes and the vertex stage's bindings:
+  `frame/far_field.rs`, `far_field.wgsl` (a comment), `apps/flythrough/src/profiler/names.rs`,
+  `run/far_fill.rs`, `run/settle.rs`. The plateau test prints a second hold, the two columns
+  of clip chunks nearest the eye.
 
 ### Close triggers
 

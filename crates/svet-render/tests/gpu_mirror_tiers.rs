@@ -970,6 +970,85 @@ fn a_uniform_solid_chunk_draws_six_fixed_quads_beside_cells() {
     assert_eq!(again.meshed, 1);
 }
 
+/// Plan 0139 Phase 2: a uniform clip chunk of a translucent material shows its neighbour's
+/// side as `Cells` and air do, and costs no mesh call. Three uniform solid chunks in a row
+/// under the plane, the clip chunk over the middle one uniform glass and held out of the
+/// mirror: no draw. Released, the middle chunk gains its six quads, the glass chunk draws
+/// none, and `meshed` stays 0: the glass chunk's table entry (the uniform bit with the empty
+/// bit) is what the solid one's draw reads. Held again, the draw is gone.
+#[test]
+fn a_uniform_solid_chunk_draws_six_fixed_quads_beside_translucent() {
+    use svet_world::lod::{ClipCoord, MipRule, PlaneBoxSource};
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut table = mixed_table();
+    let mut glass = Material::named("glass");
+    glass.flags = MaterialFlags::TRANSLUCENT;
+    let glass = table.push(glass);
+    let source = PlaneBoxSource::new(1);
+    let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &source, &table);
+    world.generate_clip(
+        1,
+        ChunkExtent::new([-1, 0, -1], [2, 1, 0]),
+        MipRule::Half,
+        &source,
+        2,
+    );
+    let over = ClipCoord::new(1, [0, 0, 0]);
+    world.generate_clip(
+        1,
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        MipRule::Half,
+        &UniformSource(glass),
+        1,
+    );
+    assert!(matches!(
+        world.clip(over).as_deref(),
+        Some(lod::ClipChunk::Uniform(m)) if *m == glass
+    ));
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        GpuWorldConfig {
+            clip_window: 4,
+            clip_records: 16,
+            clip_quads: 1 << 12,
+            ..small(MirrorWindow::Fixed(world.extent()))
+        },
+    );
+    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+    gpu.set_focus(VoxelCoord([0, 0, 20]));
+    let step = |gpu: &mut GpuWorld, hold: bool| {
+        svet_render::debug::hold_clip(gpu, over, hold);
+        gpu.sync_now(&world, &device, &queue).expect("fits");
+        gpu.sync_now(&world, &device, &queue).expect("fits");
+        svet_render::debug::far_stats(gpu).expect("the far field is set")
+    };
+    let held = step(&mut gpu, true);
+    assert_eq!((held.solid[0], held.cells[0], held.air[0]), (3, 0, 0));
+    assert_eq!((held.uploaded, held.meshed), (3, 0));
+    assert_eq!((held.quads[0], held.pool_quads[0]), (0, 0), "no draw");
+    let shown = step(&mut gpu, false);
+    // The stats count the glass chunk with the uniform ones: it has the uniform bit.
+    assert_eq!((shown.solid[0], shown.cells[0], shown.air[0]), (4, 0, 0));
+    assert_eq!(shown.uploaded, 4);
+    assert_eq!(
+        (shown.quads[0], shown.pool_quads[0]),
+        (6, 6),
+        "the middle chunk's six quads, none for the glass or the row's ends"
+    );
+    assert_eq!(shown.meshed, 0, "no uniform chunk is meshed");
+    assert_eq!(svet_render::debug::far_clip_quads(&world, over), Some(0));
+    let again = step(&mut gpu, true);
+    assert_eq!(
+        (again.quads[0], again.pool_quads[0]),
+        (0, 0),
+        "the draw goes"
+    );
+    assert_eq!(again.meshed, 0);
+}
+
 /// Plan 0033 Phase 9's stutter, its scroll frames: a window's move dirties a row of column
 /// tiles at once, each merged from its clip chunks' sheets and written with its sun term, which
 /// one sync did whole. The tiles' writes stop once the far field's part of the sync has spent
