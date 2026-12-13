@@ -1064,7 +1064,9 @@ against the baked store: no probe or store term takes sun or sky light.
   the light history off the far rest, the per-second bake budget and the auto exposure's
   limits left the tree, and under the defaults the bake draws no key ray and re-keys nothing.
   No default pixel moved. The far rest keeps the history behind `light_history_far`, and
-  `KeyFar::Ray` stays until Plan 0140 draws an entity's sun shadow under the defaults. The
+  `KeyFar::Ray` left with Plan 0140 (closed 2026-12-13, ADR-0117 accepted): an entity casts
+  the sun's shadow on a world face under the defaults, by an entity-only walk in the light
+  pass. The
   rows that stayed each name their question; the settings split (the backlog) is next over
   them.
 - **The lighting at the render resolution** ([Plan 0136](plans/done/0136-full-resolution-lighting-and-the-filter-cut.md),

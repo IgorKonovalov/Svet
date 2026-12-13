@@ -1132,7 +1132,10 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             // No ray: the far estimate with no screen history, one fade at a source's switch.
             let fade = fade_mix && accepted && !fresh && (key_srcs & (1u << far_src)) != 0u;
             let f = key_far_fade(k_far, far_src, select(hp.y, slot_y, fade), !reset || fade);
-            k = f.x;
+            // The entities' share of the key light (ADR-0117): this frame's, from the light
+            // pass, on the shown value alone; the slot keeps the world's.
+            let tagged = vis.z > 0.5 * KEY_FROM_STORE && vis.z < 0.875 * KEY_FROM_STORE;
+            k = f.x * select(1.0, vis.y, tagged);
             pair.y = f.y;
         } else if (rec.level > 0u) {
             // A far record: the store's lit value the hit pass read (`rec.lit`), no history;

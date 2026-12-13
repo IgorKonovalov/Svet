@@ -47,7 +47,7 @@ pub struct OutdoorArgs {
     /// `--penumbra disc|approach`: how the key light's shadow ray makes its penumbra; unset,
     /// [`crate::DEFAULT_PENUMBRA`].
     pub(crate) penumbra: Option<svet_render::settings::Penumbra>,
-    /// `--key-far baked|ray`: where the key light's visibility comes from where a voxel is
+    /// `--key-far baked|column`: where the key light's visibility comes from where a voxel is
     /// small on screen (ADR-0079).
     pub(crate) key_far: svet_render::settings::KeyFar,
     /// `--key-far-mix blend|step`: how the store's key visibility joins the ray inside the far
@@ -81,6 +81,9 @@ pub struct OutdoorArgs {
     /// `--key-cover off|ray`: the source that adds the key light back where
     /// the horizon reads shadow (`Lighting::key_cover`).
     pub(crate) key_cover: svet_render::settings::KeyCover,
+    /// `--entity-sun-shadow off|hard`: an entity's key shadow on a world face
+    /// (`Lighting::entity_sun_shadow`).
+    pub(crate) entity_sun_shadow: svet_render::settings::EntitySunShadow,
     /// `--no-record-sky binary|chain|parents|horizon|floor`: the sky visibility a face with no
     /// record shows (`Lighting::no_record_sky`).
     pub(crate) no_record_sky: svet_render::settings::NoRecordSky,
@@ -546,16 +549,13 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--key-far"],
-            "baked|column|ray",
+            "baked|column",
             "the key light's visibility where a voxel is small on screen, with no ray and no \
                  history: the store's baked value where fresh, else the column map's horizon \
-                 toward the sun; or the horizon alone; or the per-pixel disc ray everywhere \
-                 [column]",
+                 toward the sun; or the horizon alone [column]",
             |p: &mut Parsing, v| {
-                p.args.outdoor.key_far = v.named(
-                    svet_render::settings::KeyFar::from_name,
-                    "baked, column or ray",
-                )?;
+                p.args.outdoor.key_far =
+                    v.named(svet_render::settings::KeyFar::from_name, "baked or column")?;
                 Ok(())
             },
         ),
@@ -614,6 +614,19 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
 /// under cover.
 fn key_face_flags() -> Vec<Flag<Parsing>> {
     vec![
+        Flag::value(
+            &["--entity-sun-shadow"],
+            "off|hard",
+            "an entity's shadow from the sun or moon on a world face: the light pass walks \
+                 the entities alone toward the disc's centre and shows the silhouette [hard]",
+            |p: &mut Parsing, v| {
+                p.args.outdoor.entity_sun_shadow = v.named(
+                    svet_render::settings::EntitySunShadow::from_name,
+                    "off or hard",
+                )?;
+                Ok(())
+            },
+        ),
         Flag::value(
             &["--key-cover"],
             "off|ray",

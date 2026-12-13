@@ -43,9 +43,10 @@ fn key_far_is_column_step_unless_named() {
             .line()
             .contains("key far column, key far mix blend, ")
     );
-    let r = parse_args_from(argv(&["--source", "outdoor", "--key-far", "ray"])).unwrap();
-    assert_eq!(r.start_lighting().key_far, KeyFar::Ray);
-    assert!(r.start_modes(0.0).line().contains("key far ray, "));
+    assert_eq!(
+        parse_args_from(argv(&["--source", "outdoor", "--key-far", "ray"])).err(),
+        Some("--key-far takes baked or column, not ray".to_owned())
+    );
     let r = parse_args_from(argv(&["--source", "outdoor", "--key-far", "baked"])).unwrap();
     assert_eq!(r.start_lighting().key_far, KeyFar::Baked);
     assert!(r.start_modes(0.0).line().contains("key far baked, "));
@@ -544,6 +545,38 @@ fn the_removed_key_settings_fail_to_parse() {
         err(&["--key-cover", "record"]).as_deref(),
         Some("--key-cover takes off or ray, not record")
     );
+}
+
+/// Plan 0140 Phase 4: `--entity-sun-shadow` is `hard` unless named, which the lighting row and
+/// the banner leave out; `off` reaches the lighting, the row and the banner; the withdrawn
+/// `soft` and another word are refused with the two values named.
+#[test]
+fn entity_sun_shadow_is_hard_unless_named() {
+    use crate::hud::HudRow;
+    use svet_render::settings::EntitySunShadow;
+    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
+    assert_eq!(r.start_lighting().entity_sun_shadow, EntitySunShadow::Hard);
+    let m = r.start_modes(0.0);
+    assert!(!m.row(HudRow::Lighting).contains("entity sun shadow"));
+    assert!(!m.banner(0.0).unwrap().contains("entity sun shadow"));
+    let r = parse_args_from(argv(&["--source", "outdoor", "--entity-sun-shadow", "off"])).unwrap();
+    assert_eq!(r.start_lighting().entity_sun_shadow, EntitySunShadow::Off);
+    let m = r.start_modes(0.0);
+    let row = m.row(HudRow::Lighting);
+    assert!(row.contains("entity sun shadow off, "), "{row}");
+    let banner = m.banner(0.0).unwrap().replace('\n', ", ");
+    assert!(banner.contains("entity sun shadow off"), "{banner}");
+    let named = parse_args_from(argv(&["--entity-sun-shadow", "hard"])).unwrap();
+    assert_eq!(
+        named.start_lighting().entity_sun_shadow,
+        EntitySunShadow::Hard
+    );
+    for word in ["soft", "blob"] {
+        assert_eq!(
+            parse_args_from(argv(&["--entity-sun-shadow", word])).err(),
+            Some(format!("--entity-sun-shadow takes off or hard, not {word}"))
+        );
+    }
 }
 
 /// Plan 0100 Phase 6: `--key-cover` is `off` unless named, which the lighting row and the banner

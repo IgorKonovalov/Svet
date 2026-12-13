@@ -653,8 +653,7 @@ impl Modes {
             ModeKey::KeyFar => {
                 l.key_far = match l.key_far {
                     svet_render::settings::KeyFar::Baked => svet_render::settings::KeyFar::Column,
-                    svet_render::settings::KeyFar::Column => svet_render::settings::KeyFar::Ray,
-                    svet_render::settings::KeyFar::Ray => svet_render::settings::KeyFar::Baked,
+                    svet_render::settings::KeyFar::Column => svet_render::settings::KeyFar::Baked,
                 }
             }
             ModeKey::KeyFarMix => {
@@ -762,6 +761,9 @@ impl Modes {
             out.push_str(self.leaf_shadow.words());
             self.write_key_far(out);
             self.write_no_record(out);
+            if l.entity_sun_shadow != svet_render::settings::EntitySunShadow::default() {
+                let _ = write!(out, "entity sun shadow {}, ", l.entity_sun_shadow.name());
+            }
             if l.key_cover != svet_render::settings::KeyCover::default() {
                 let _ = write!(out, "key cover {}, ", l.key_cover.name());
             }

@@ -38,16 +38,11 @@ pub enum KeyFar {
     /// The default (ADR-0082).
     #[default]
     Column,
-    /// The per-pixel disc ray and its running mean at every distance (ADR-0027): the one
-    /// setting under which an entity casts a sun shadow on the ground. The question it
-    /// answers: does an entity cast a sun shadow on the ground under the defaults (Plan 0140)?
-    Ray,
 }
 
 named_enum!(KeyFar {
     Baked => "baked",
     Column => "column",
-    Ray => "ray",
 });
 
 /// How [`KeyFar::Baked`] joins the ray's mean and the store's value inside the far normal's
@@ -90,7 +85,7 @@ named_enum!(SkyNormal {
 
 /// The source that adds the key light back on a cube face where the column horizon reads under
 /// 1 (Plan 0100 Phase 6, ADR-0084): the shown visibility is the larger of the horizon and the
-/// source, so a source only adds. Entities and `key far ray` are as without it.
+/// source, so a source only adds. Entities are as without it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum KeyCover {
     /// The horizon alone (ADR-0082's picture). The default.
@@ -110,6 +105,33 @@ named_enum!(KeyCover {
 
 impl KeyCover {
     /// The value after this one in [`KeyCover::ALL`], the first after the last.
+    pub fn next(self) -> Self {
+        let i = Self::ALL.iter().position(|&k| k == self).unwrap_or(0);
+        Self::ALL[(i + 1) % Self::ALL.len()]
+    }
+}
+
+/// An entity's shadow from the key light on a world cube face whose key visibility the far
+/// estimate answers (ADR-0117, Plan 0140): the light pass walks the entities alone from the
+/// face toward the key light's disc centre, with no world march, no random number and no
+/// history, and the result multiplies the face's shown key visibility in the same frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EntitySunShadow {
+    /// No walk: an entity casts no key shadow on a world face. The switch for a slow adapter.
+    Off,
+    /// The centre ray's silhouette: 0 where the ray meets an entity voxel, else 1. The
+    /// default in every profile.
+    #[default]
+    Hard,
+}
+
+named_enum!(EntitySunShadow {
+    Off => "off",
+    Hard => "hard",
+});
+
+impl EntitySunShadow {
+    /// The value after this one in [`EntitySunShadow::ALL`], the first after the last.
     pub fn next(self) -> Self {
         let i = Self::ALL.iter().position(|&k| k == self).unwrap_or(0);
         Self::ALL[(i + 1) % Self::ALL.len()]
@@ -205,6 +227,10 @@ pub(crate) const LIGHTING2_NO_RECORD_SHIFT: u32 = 7;
 /// no sky ray.
 pub(crate) const LIGHTING2_NO_RECORD_HELD: u32 = 1 << 10;
 
+/// `Params::lighting2` bit ([`EntitySunShadow::Hard`]): the light pass walks the entities
+/// toward the key light at a cube face the far estimate answers.
+pub(crate) const LIGHTING2_ENTITY_SUN: u32 = 1 << 14;
+
 impl super::Lighting {
     /// The bits of `Params::lighting2`.
     pub fn flags2(&self) -> u32 {
@@ -216,6 +242,10 @@ impl super::Lighting {
                 LIGHTING2_NO_RECORD_HELD
             } else {
                 0
+            }
+            | match self.entity_sun_shadow {
+                EntitySunShadow::Off => 0,
+                EntitySunShadow::Hard => LIGHTING2_ENTITY_SUN,
             }
     }
 }

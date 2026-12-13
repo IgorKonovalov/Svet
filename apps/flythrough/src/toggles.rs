@@ -978,6 +978,19 @@ pub static TOGGLES: &[Toggle] = &[
             m.diag.queue_frozen = !m.diag.queue_frozen;
         }
     ),
+    Toggle {
+        press: Press::Key(KeyCode::KeyO, None),
+        name: "entity sun shadow",
+        group: Group::Lighting,
+        needs: None,
+        number: None,
+        row: HudRow::Lighting,
+        get: |m| format!("entity sun shadow {}", m.lighting.entity_sun_shadow.name()),
+        flip: |m, now| {
+            m.lighting.entity_sun_shadow = m.lighting.entity_sun_shadow.next();
+            m.banner_at = now;
+        },
+    },
     diag!(
         "key cover",
         |m| format!("key cover {}", m.lighting.key_cover.name()),

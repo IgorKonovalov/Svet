@@ -31,7 +31,6 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). 0133 closed 12-13: P2 is free, after one re-read against the smaller `temporal.wgsl`. |
 | [0137](0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md) | Prefiltered surface cells in the near band, porous far copies for crowns, and what each store lets go | in-progress 12-12 | M10, ADR-0114 (proposed). Split 12-13 by the two-day rule: closes with P1, P2, P4 and a tip phase; 0136 closed 12-13. |
 | [0139](0139-far-field-fills-fast-with-a-stable-stand-in.md) | Far field fills fast with a stable stand-in | approved 12-12 | M10, ADR-0116 (proposed). Owner's finding, window 0136 (closed 12-13). Beside the look track. |
-| [0140](0140-entities-cast-sun-shadows-under-the-default-key.md) | Entities cast sun shadows under the default key | approved 12-12 | M6, ADR-0117 (proposed). Owner's finding, window 0133. 0133 closed 12-13; removes `KeyFar::Ray`. |
 | [0142](0142-band-reads-surface-cells-the-window-removals.md) | Band reads surface cells, the window, removals | approved 12-13 | M10, ADR-0114 (proposed). Plan 0137's Phases 3, 5, 6, 7 and 8; past two days on the owner's answer 1. After 0137 closes. |
 <!-- roster:end -->
 
@@ -54,7 +53,7 @@ others are mostly headless and run beside it.
    closed 2026-12-08). 0116's Phases 6, 6b, 7 and 8 can start, 0033's render half closed. 0120 closed
    2026-12-09.
 5. **Tools lane, apps only:** 0073's file half (0138 closed 2026-12-12) → 0090.
-6. **Entities:** 0140 (approved 12-12; 0133 closed 12-13, one window) beside 0082 → 0085; 0084 after 0085, or beside it when only one other lane is open.
+6. **Entities:** 0082 → 0085 (0140 closed 2026-12-13, ADR-0117 accepted); 0084 after 0085, or beside it when only one other lane is open.
 
 Parked: 0103. Owed a draft: the settings split of the engine review of 2026-12-04
 ([`../reviews/2026-12-04-overcomplication-engine.md`](../reviews/2026-12-04-overcomplication-engine.md),

@@ -547,6 +547,11 @@ const KEY_FROM_STORE: f32 = 0.25;
 // sky_light.wgsl): its value, the far estimate's near answer, is the sample's g. Between
 // KEY_FROM_STORE and its double, so the temporal pass takes it for no cast ray.
 const KEY_COVER: f32 = 0.375;
+// The same where the light pass's entity-only walk toward the key light (ADR-0117,
+// sky_light.wgsl's `entity_sun_factor`) found the entities take a share: the share left, under
+// 1, is the sample's g and multiplies the far estimate the temporal pass shows. Over half of
+// KEY_FROM_STORE (the key light falls) and under it by more than a step of the 8-bit target.
+const KEY_ENTITY: f32 = 0.1875;
 // What the temporal pass adds to the moments' w at a pixel that cast no ray this frame
 // (temporal.wgsl `passes_filter`): its light is stored or a long mean, so it passes around the
 // a-trous filter whole and is no tap of it (ADR-0113). The filter takes a w over KIND_PASSES -
