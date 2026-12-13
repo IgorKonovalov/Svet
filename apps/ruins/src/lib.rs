@@ -26,7 +26,7 @@ pub use canyon::{Canyon, Column, Columns, Lake, ROW_NAMES, Rows};
 pub use overgrowth::{Moss, Overgrown, Stain, overgrown, overgrown_over};
 pub use ruins::{Kind, MAX_HEIGHT, Structure};
 pub use sites::{MAX_WADE, Site, Sites};
-pub use vegetation::{Vegetated, vegetated};
+pub use vegetation::{Bounded, Stack, Vegetated, vegetated};
 
 use svet_assets::MaterialFile;
 use svet_world::{

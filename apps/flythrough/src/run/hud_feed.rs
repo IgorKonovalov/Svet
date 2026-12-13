@@ -407,7 +407,9 @@ pub(crate) fn far_live_bytes(f: &svet_render::FarStats) -> u64 {
 
 impl Run {
     /// The far field's HUD row while it streams: the streamer's clip chunks per level against
-    /// a level's ball, the mirror's far bytes live and the overlay.
+    /// a level's ball, the clip chunks in view the mirror does not hold yet (each level drawn:
+    /// its ball under the fill order's view, `svet_runtime::startup::far_ground`) once the
+    /// far field is placed, the mirror's far bytes live and the overlay.
     fn far_sample(&self) -> Option<hud::FarSample> {
         let stream = self.stream.as_ref()?;
         let clip = stream.streamer.config().residency.clip?;
@@ -417,10 +419,21 @@ impl Run {
             .as_ref()
             .and_then(|g| svet_render::debug::far_stats(&g.mirror));
         let live = far.as_ref().map_or(0, far_live_bytes);
+        let waiting = self.gfx.as_ref().filter(|_| self.far_placed).map(|g| {
+            let camera = &self.fly.camera;
+            let view =
+                super::far::stream_view(camera, g.frame.output_size(), super::far::VIEW_MARGIN_DEG);
+            let focus = crate::edits::voxel_of(camera.position);
+            (1..=super::far::far_levels(self.args.profile).min(clip.levels))
+                .flat_map(|k| svet_runtime::startup::far_ground(k, clip.r_clip, focus, &view))
+                .filter(|&at| !svet_render::debug::clip_mirrored(&g.mirror, at))
+                .count() as u32
+        });
         Some(hud::FarSample {
             levels: clip.levels,
             resident: st.resident_clip.map(|n| n as u32),
             ball: svet_world::stream::chunks_in_ball(clip.r_clip) as u32,
+            waiting,
             live_bytes: live,
             overlay: (st.overlay_entries as u32, st.overlay_bytes),
         })

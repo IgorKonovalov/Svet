@@ -888,3 +888,51 @@ fn the_memory_page_shows_pools_used_of_capacity() {
     let rss = rows[at("rss")];
     assert!(!rss.contains('/') && !rss.contains('%'), "{rss}");
 }
+
+/// The far row (Plan 0139 Phase 4): each level's resident clip chunks against the ball, then
+/// the clip chunks in view the mirror still waits for, then the far bytes live and the
+/// overlay; yellow while a level is short of its ball. With no far field in the mirror the
+/// row has no waiting clause.
+#[test]
+fn the_far_row_names_the_clip_chunks_in_view_still_waiting() {
+    let mut s = HudStats::fixed();
+    let mut far = FarSample {
+        levels: 3,
+        resident: [44_228, 43_491, 24_127],
+        ball: 44_473,
+        waiting: Some(310),
+        live_bytes: 94 << 20,
+        overlay: (0, 0),
+    };
+    let row = |s: &HudStats| {
+        let (mut out, mut colors) = (String::new(), Vec::new());
+        s.write_page(pages::Page::Memory, &mut out, &mut colors);
+        let i = out
+            .lines()
+            .position(|r| r.starts_with("far levels"))
+            .unwrap_or_else(|| panic!("no far row in {out}"));
+        (
+            out.lines().nth(i).expect("found above").to_owned(),
+            colors[i],
+        )
+    };
+    s.world.far = Some(far);
+    assert_eq!(
+        row(&s),
+        (
+            "far levels 44228 43491 24127 of 44473, 310 in view waiting, 94 MiB live, overlay 0 (0 B)"
+                .to_owned(),
+            HudColor::Yellow
+        )
+    );
+    far.resident = [44_473; 3];
+    far.waiting = None;
+    s.world.far = Some(far);
+    assert_eq!(
+        row(&s),
+        (
+            "far levels 44473 44473 44473 of 44473, 94 MiB live, overlay 0 (0 B)".to_owned(),
+            HudColor::White
+        )
+    );
+}

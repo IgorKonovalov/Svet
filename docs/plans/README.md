@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0141.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0142.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -30,7 +30,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | M10. Look track; 0115 closed 12-08. Both arms (Q2 a). |
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). 0133 closed 12-13: P2 is free, after one re-read against the smaller `temporal.wgsl`. |
 | [0137](0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md) | Prefiltered surface cells in the near band, porous far copies for crowns, and what each store lets go | approved 12-11 | M10, ADR-0114 (proposed). 0136 closed 12-13; the render phases after its merge. |
-| [0139](0139-far-field-fills-fast-with-a-stable-stand-in.md) | Far field fills fast with a stable stand-in | approved 12-12 | M10, ADR-0116 (proposed). Owner's finding, window 0136 (closed 12-13). Beside the look track. |
+| [0141](0141-far-field-after-jumps-pool-and-sun-cells.md) | Far field after jumps: pool and sun cells | approved 12-13 | M10. Plan 0139's Phases 5, 9 and 10, moved by the two-day rule. 0139 closed 12-13: free to start. |
 <!-- roster:end -->
 
 ## Sequence
@@ -48,7 +48,7 @@ others are mostly headless and run beside it.
 3. **Look track (serial, M10):** 0137 (approved 12-11; the owner's first pick after 0033; 0136 closed
    2026-12-13, ADR-0113 accepted) → 0034 →
    0127 → 0035's cloud phases → 0037 → 0036 → 0110 (0115 closed 2026-12-08).
-4. **World lane beside it:** 0139 (approved 12-12, the far field's fill) → 0123 (Part B, 0033's render half now closed; 0114
+4. **World lane beside it:** 0141 (approved 12-13; 0139 closed 2026-12-13, ADR-0116 accepted) → 0123 (Part B, 0033's render half now closed; 0114
    closed 2026-12-08). 0116's Phases 6, 6b, 7 and 8 can start, 0033's render half closed. 0120 closed
    2026-12-09.
 5. **Tools lane, apps only:** 0073's file half (0138 closed 2026-12-12) → 0090.

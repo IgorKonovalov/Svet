@@ -584,3 +584,29 @@ and 12 811.2 ms on one (Plan 0122 Phase 4, 73677f10, Ryzen 9 5900HS, loaded); th
 loaded miss** under `sizes` and `biomes`; `--woods first`, the default, builds Plan 0116's set
 in 72 ms on 4 threads. The plan's levers (fewer giant variants, a consumer cache of grown
 items) are not taken. Every figure: [Plan 0122's readings log](../plans/logs/0122.md).
+
+## The far field's start and fill (Plan 0139)
+
+2026-12-13, f3668086 code (the tip 7d110e36), Ryzen 9 5900HS, headless, the exclusive perf lock; the
+ruins at -3449.9 2930.7 842.0 yaw 327 pitch -15 and the forest (`--source outdoor --seed 1 --trees
+none`). "Main" is 6a9242bf with its far field on, before Plans 0136 and 0140. Loaded by other lanes'
+builds (RTX 1.4 to 15.1, RENOIR 1.0 to 7.4) and capped at 3301 MHz in part of the RTX's first two holds.
+The runs, their loads and the tables a pair: `docs/plans/logs/0139.md`, Phase 6.
+
+| line | RTX 3080 Laptop, Floor | RADV RENOIR, Portable |
+|---|---|---|
+| First frame, ruins: off, main, on, ms (medians of three) | 2562, 3481, 6816 | 2298, 2710, 5163 |
+| on / off and on / main (bar 2.5 of main's) | 2.66, 1.96 | 2.25, 1.91 |
+| First frame, forest: off, main, on, ms | 6919, 7104, 7615 | 6525, 7588, 7323 |
+| on / off and on / main (bar 1.5 of main's) | 1.10, 1.07 | 1.12, 0.97 |
+| The stage's wait, ruins and forest, ms | 2287 to 2928 for 11 079 chunks; 822 to 1046 for 10 800 | 1868 to 2029 for 10 687; 395 to 422 for 10 476 |
+| Coarsest level in view mirrored | at the first frame | at the first frame |
+| The same after a jump of 2 km, s (line 3 and 6) | 4.87, 3.28, 2.90 | 3.34, 2.95, 3.42 |
+| Every level in view after the first frame, s (line 25 and 50) | 28.80, 18.80, 18.74 | 9.32, 9.67, 9.38 |
+| The same after a jump, s | 35.44, 41.04, 26.24 | 12.89, 12.96, 13.62 |
+| The full tier whole against main, cold (bar 1.3) | 1.25, 0.71, 0.88; medians 0.82 | 0.74, 0.88, 0.85; medians 0.88 |
+| The same after a jump | 1.44, 1.27, 0.69; medians 1.24 | 1.02, 1.27, 1.24; medians 1.24 |
+| Every level's ball mirrored after the first frame, forest, s (line 30 and 60) | 11.2 | 4.6 |
+| The ruins' ball from the process's start against main (bar 0.6) | 0.52, 0.50, 0.56 | 0.57, 0.59, 0.53 |
+| The coarse path's CPU seconds against main (bar 0.5) | 0.25, 0.23, 0.25 | 0.35, 0.33, 0.34 |
+

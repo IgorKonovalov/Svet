@@ -491,3 +491,143 @@ fn the_coarse_halo_is_the_coarse_path() {
     );
     assert!(uniform >= 2, "the column reaches both bounds");
 }
+
+/// `S` with every call counted.
+struct Counting<S>(S, std::sync::atomic::AtomicUsize);
+
+impl<S> Counting<S> {
+    fn count(&self) {
+        self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+impl<S: WorldSource> WorldSource for Counting<S> {
+    fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+        self.count();
+        self.0.chunk(coord, out);
+    }
+
+    fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+        self.count();
+        self.0.coarse_chunk(at, rule, out)
+    }
+
+    fn column(&self, xy: [i32; 2], z: std::ops::Range<i32>, out: &mut [MaterialId]) {
+        self.count();
+        self.0.column(xy, z, out);
+    }
+
+    fn halo(&self, out: &mut Halo) {
+        self.count();
+        self.0.halo(out);
+    }
+
+    fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
+        self.count();
+        self.0.coarse_halo(at, rule, out)
+    }
+}
+
+/// The far field's bound (`ruins::Bounded`) against the stack with no bound, seed 1, over two
+/// columns of clip chunks of each level's ball (radius 22, the residency's default) around
+/// the eye of Plan 0139's readings: the focus's own column, through the canyon's floor, and
+/// the column over the structure nearest the eye, as far up and down as the ball reaches
+/// there. Every chunk's answer and cells are the stack's; the stack is asked exactly once for
+/// each chunk the bound leaves and never for one it answers; each column's highest chunk is
+/// answered air and its lowest stone, by the bound.
+#[test]
+fn a_bounded_clip_chunk_is_the_stacks() {
+    const EYE: [i32; 3] = [-3450, 2930, 842];
+    const R_CLIP: i32 = 22;
+    let source = RuinsSource::standalone(1);
+    let plain = ruins::vegetated(source);
+    let counted = ruins::Bounded::new(
+        source,
+        Counting(
+            plain.stack().clone(),
+            std::sync::atomic::AtomicUsize::new(0),
+        ),
+    );
+    // The structure nearest the eye, by its rectangle's centre.
+    let eye_region = region_of(EYE[0], EYE[1]);
+    let mut near: Option<(i64, [i32; 2])> = None;
+    for ry in -1..=1 {
+        for rx in -1..=1 {
+            let site = source.canyon.site([eye_region[0] + rx, eye_region[1] + ry]);
+            for s in &site.structures {
+                let (lo, hi) = s.flat_rect();
+                let c = [0, 1].map(|k| (lo[k] + hi[k]) / 2);
+                let d = (0..2).map(|k| i64::from(c[k] - EYE[k]).pow(2)).sum::<i64>();
+                if near.is_none_or(|(n, _)| d < n) {
+                    near = Some((d, c));
+                }
+            }
+        }
+    }
+    let ruin = near
+        .expect("a structure stands in the regions around the eye")
+        .1;
+    let mut columns = Vec::new();
+    for level in 1..=3u8 {
+        let span = 64 << level;
+        let focus = EYE.map(|v| v.div_euclid(span));
+        for (name, xy) in [("floor", [EYE[0], EYE[1]]), ("ruin", ruin)] {
+            let c = xy.map(|v| v.div_euclid(span));
+            let d2 = (0..2).map(|k| (c[k] - focus[k]).pow(2)).sum::<i32>();
+            assert!(
+                d2 <= R_CLIP * R_CLIP,
+                "level {level}: the {name} column is in the ball"
+            );
+            let reach = (0..=R_CLIP)
+                .rev()
+                .find(|dz| d2 + dz * dz <= R_CLIP * R_CLIP)
+                .expect("dz 0 is in the ball");
+            let ats: Vec<ClipCoord> = (focus[2] - reach..=focus[2] + reach)
+                .map(|z| ClipCoord::new(level, [c[0], c[1], z]))
+                .collect();
+            columns.push((level, name, ats));
+        }
+    }
+    let ats: Vec<ClipCoord> = columns.iter().flat_map(|c| c.2.iter().copied()).collect();
+    let results = par_map(&ats, |&at| {
+        let (a, b) = (coarse(&counted, at), coarse(plain.stack(), at));
+        let uniform = matches!(b, ClipChunk::Uniform(_));
+        (a == b, counted.bound(at), uniform)
+    });
+    let mut asked = 0;
+    let mut i = 0;
+    for (level, name, column) in &columns {
+        let got = &results[i..i + column.len()];
+        i += column.len();
+        for (at, (same, ..)) in column.iter().zip(got) {
+            assert!(same, "{at:?}: the bounded answer is not the stack's");
+        }
+        let by_bound = got.iter().filter(|(_, b, _)| b.is_some()).count();
+        let uniform = got.iter().filter(|(.., u)| *u).count();
+        asked += column.len() - by_bound;
+        println!(
+            "level {level}, the {name} column: {by_bound} of {} chunks by the bound, \
+             {uniform} uniform by the stack",
+            column.len()
+        );
+        assert_eq!(
+            got[0].1,
+            Some(source.rows.stone),
+            "level {level} {name}: the lowest"
+        );
+        assert_eq!(
+            got[got.len() - 1].1,
+            Some(AIR),
+            "level {level} {name}: the highest"
+        );
+        assert!(
+            by_bound < column.len(),
+            "level {level} {name}: the column meets the band"
+        );
+    }
+    assert_eq!(
+        counted.stack().1.load(std::sync::atomic::Ordering::Relaxed),
+        asked,
+        "the stack is asked once for a chunk the bound leaves, never for one it answers"
+    );
+}

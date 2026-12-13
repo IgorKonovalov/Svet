@@ -49,6 +49,8 @@ pub(crate) mod far_classes;
 #[cfg(feature = "far-read")]
 pub(crate) mod far_dots;
 #[cfg(feature = "far-read")]
+pub(crate) mod far_fill;
+#[cfg(feature = "far-read")]
 pub(crate) mod far_motion;
 #[cfg(feature = "far-read")]
 pub(crate) mod far_read;

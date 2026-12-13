@@ -5,8 +5,9 @@
 //! The chunk table holds, past the near window's entries, one window of `W^3` entries a level,
 //! `W = 2 clip_window + 1` clip chunks on an edge around the focus's clip chunk of that level,
 //! indexed by the coordinate modulo `W` per axis (`far_field.wgsl`). An entry is `ABSENT`,
-//! `EMPTY_BIT` alone for uniform air, `CLIP_UNIFORM_BIT` with the material for a uniform solid
-//! clip chunk (no record), or the record of a `Cells` clip chunk, written as a full chunk's from
+//! `EMPTY_BIT` alone for uniform air, `CLIP_UNIFORM_BIT` with the material for a uniform
+//! clip chunk of one material (no record; with `EMPTY_BIT` when the material is translucent,
+//! air to the far field's faces), or the record of a `Cells` clip chunk, written as a full chunk's from
 //! the clip chunk's bricks, with `EMPTY_BIT` when no brick holds a solid cell. Clip records come
 //! from the records the mirror reserves, [`GpuWorldConfig::clip_records`] of them past the near
 //! window's, and their slots from the shared bins.
@@ -28,22 +29,25 @@
 //! by the neighbour where it is solid) on the stream worker that generated it
 //! ([`ClipMeshPrep`], `StreamEvents::clip_prepared`), or here when no mesh came with it (a
 //! world generated in place, an overlay patch). The mirror holds the workers' meshes from its
-//! start, so the clip chunks streamed before [`GpuWorld::set_far`] keep theirs. A uniform solid clip chunk is meshed here
-//! against its neighbours as resident, and again when one of them comes or goes. The uploads
-//! and the new meshes, and the column tiles' writes, stop once the far field's part of the sync
-//! has spent the sync's time budget, at least one of each a sync.
+//! start, so the clip chunks streamed before [`GpuWorld::set_far`] keep theirs. A uniform solid
+//! clip chunk is never meshed: its draw is six fixed quads ([`uniform_quads`]), held while a
+//! neighbour's table entry is `Cells` or uniform air and dropped while none is. The raster's
+//! vertex stage collapses a side quad beside an absent or uniform solid neighbour
+//! (`far_raster.wgsl`), so no neighbour's arrival changes a mesh. The uploads and the column
+//! tiles' writes stop once the far field's part of the sync has spent the sync's time budget,
+//! at least one of each a sync. A uniform clip chunk that draws nothing as it arrives (air, a
+//! translucent material, or solid with no neighbour to show a side to) never enters the
+//! queue: its entry is written by the sync that finds it, outside both budgets (ADR-0116).
 
 use super::columns::{self, SHEET_CELLS};
 use super::*;
 use crate::far_mesh::mesh_chunk;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use svet_world::lod::{ClipChunk, ClipCoord};
+use svet_world::stream::StreamView;
 
 /// The table entry bit of a uniform solid clip chunk; its material is under [`MATERIAL_MASK`].
 pub const CLIP_UNIFORM_BIT: u32 = 1 << 31;
-
-/// Syncs in a row a spent share may leave the waiting new meshes for; the next meshes one.
-const REMESH_WAIT: u32 = 8;
 
 /// The smallest quad bin's range, quads.
 const QUAD_BIN_MIN: u32 = 8;
@@ -202,17 +206,20 @@ struct Held {
     draws: bool,
 }
 
-/// A queued clip chunk's place in the upload order: the coarsest level first, then in each
-/// level the ring before the fallback, then nearest the focus first.
-type OrderKey = (std::cmp::Reverse<u8>, bool, u64);
+/// A queued clip chunk's place in the upload order, the streamer's order of its clip jobs
+/// (ADR-0116): in view first, then the coarser level first, then in a finer level the ring
+/// before the fallback, then nearest the focus first.
+type OrderKey = (bool, std::cmp::Reverse<u8>, bool, u64);
 
-/// What the upload order was keyed against: the focus chunk and the switch's bits.
-type OrderAt = ([i32; 3], [u32; 4]);
+/// What the upload order was keyed against: the focus chunk, the switch's bits, the view and
+/// the levels drawn.
+type OrderAt = ([i32; 3], [u32; 4], Option<StreamView>, u8);
 
-/// Clip chunk `at`'s [`OrderKey`] against the focus chunk and the level starts: fallback when
-/// its farthest corner lies inside its level's start, by its centre's squared distance from
-/// the focus chunk's centre.
-fn order_key(at: ClipCoord, (focus, switch): OrderAt) -> OrderKey {
+/// Clip chunk `at`'s [`OrderKey`]: outside the view by the streamer's own test (in view
+/// with no view set); fallback when it is finer than the coarsest level and its farthest
+/// corner lies inside its level's start (the coarsest level is the ground wherever it is, so
+/// it has no fallback term); by its centre's squared distance from the focus chunk's centre.
+fn order_key(at: ClipCoord, (focus, switch, view, levels): OrderAt) -> OrderKey {
     let f = focus.map(|c| f64::from(c) * 64.0 + 32.0);
     let span = at.span() as f64;
     let lo = at.min_voxel();
@@ -221,7 +228,9 @@ fn order_key(at: ClipCoord, (focus, switch): OrderAt) -> OrderKey {
         .sum();
     let far_corner = d2.sqrt() + span * 0.5 * 3f64.sqrt();
     let start = f64::from(f32::from_bits(switch[usize::from(at.level) - 1]));
-    (std::cmp::Reverse(at.level), far_corner < start, d2 as u64)
+    let outside = view.is_some_and(|v| !v.holds_clip(svet_world::ChunkCoord(focus), at));
+    let fallback = at.level < levels && far_corner < start;
+    (outside, std::cmp::Reverse(at.level), fallback, d2 as u64)
 }
 
 /// One level's clip chunk columns: each its clip chunks' sheets by chunk height.
@@ -237,18 +246,22 @@ pub(crate) struct FarState {
     pub(crate) mesh: Option<MeshPool>,
     /// Where levels 1 to 3 start along a ray and the far limit, voxels: the queue's order.
     switch: [f32; 4],
+    /// The view the queue's order is keyed for: the streamer's own, as its last events gave
+    /// it ([`StreamEvents::view`]), so both sides fill in one order (ADR-0116).
+    view: Option<StreamView>,
     held: HashMap<ClipCoord, Held>,
     pending: HashSet<ClipCoord>,
     /// The pending clip chunks in upload order, kept across syncs: keyed once against
-    /// `order_at`, rebuilt when the focus chunk or the switch moves (or a window's move drops
-    /// a slab of them), so a sync takes the next ones without sorting the whole set.
+    /// `order_at`, rebuilt when the focus chunk, the switch or the keyed view moves (or a
+    /// window's move drops a slab of them), so a sync takes the next ones without sorting
+    /// the whole set.
     order: BTreeSet<(OrderKey, ClipCoord)>,
     order_at: Option<OrderAt>,
+    /// The clip chunks queued since the last sync, in `pending` and not yet in `order`: the
+    /// next sync writes the entries that cost no upload and keys the rest.
+    arrived: Vec<ClipCoord>,
     /// Clip chunks a test holds out of the mirror (`debug::hold_clip`): pending, never uploaded.
     held_back: HashSet<ClipCoord>,
-    remesh: HashSet<ClipCoord>,
-    /// Syncs in a row whose spent share left the waiting new meshes for later.
-    remesh_waited: u32,
     prepared: ClipMeshes,
     /// Per level, per clip chunk column: the sheets of its clip chunks by chunk height.
     sheets: [ColumnSheets; 3],
@@ -260,12 +273,10 @@ pub(crate) struct FarState {
 }
 
 impl FarState {
-    /// Queues clip chunk `at` for an upload.
+    /// Queues clip chunk `at` for an upload; the next sync places it (`far/free.rs`).
     fn pend(&mut self, at: ClipCoord) {
-        if self.pending.insert(at)
-            && let Some(o) = self.order_at
-        {
-            self.order.insert((order_key(at, o), at));
+        if self.pending.insert(at) {
+            self.arrived.push(at);
         }
     }
 
@@ -290,19 +301,25 @@ pub struct FarStats {
     pub solid: [u32; 3],
     /// Per level: uniform air clip chunks held.
     pub air: [u32; 3],
-    /// Clip chunks waiting for an upload or, uniform solid ones, for a new mesh, and column
-    /// tiles waiting for a write.
+    /// Clip chunks waiting for an upload and column tiles waiting for a write.
     pub pending: u64,
-    /// Clip chunks uploaded since the mirror started, and of them meshed on a stream worker.
+    /// Clip chunks uploaded from the queue since the mirror started.
     pub uploaded: u64,
+    /// Uniform clip chunks whose entries were written outside the sync's budgets since the
+    /// start: they drew nothing as they arrived.
+    pub free: u64,
     /// Of the uploaded clip chunks, those whose mesh came from a stream worker.
     pub worker_meshes: u64,
-    /// Uniform solid clip chunks meshed again since the start (a neighbour came or went).
-    pub remeshed: u64,
+    /// Clip chunks meshed on the render thread since the start: `Cells` ones uploaded with
+    /// no worker's mesh. A uniform chunk is never meshed.
+    pub meshed: u64,
     /// Column tiles written since the start.
     pub columns_written: u64,
     /// Syncs whose clip uploads stopped at a full record list or quad pool.
     pub deferred_syncs: u64,
+    /// Syncs whose clip uploads stopped with chunks still queued because the far field's
+    /// part had spent the sync's time budget, and because the sync's byte budget was spent.
+    pub stopped: [u64; 2],
     /// Window moves, levels 1 to 3.
     pub moves: [u64; 3],
     /// Quads drawn per level.
@@ -446,7 +463,7 @@ impl GpuWorld {
         let f = self.far.as_ref()?;
         let mut s = f.stats.clone();
         s.levels = f.levels;
-        s.pending = (f.pending.len() + f.remesh.len() + f.dirty_columns.len()) as u64;
+        s.pending = (f.pending.len() + f.dirty_columns.len()) as u64;
         s.cells = [0; 3];
         s.solid = [0; 3];
         s.air = [0; 3];
@@ -497,7 +514,19 @@ impl GpuWorld {
             let l = usize::from(at.level) - 1;
             out[l][0] += 1;
             out[l][1] += mesh_alone(world, &chunk).len() as u64;
-            out[l][2] += mesh_beside(world, *at, &chunk).len() as u64;
+            let table = world.materials();
+            let mut beside = Vec::new();
+            mesh_chunk(
+                &chunk,
+                |axis, dir| {
+                    let mut c = at.chunk.0;
+                    c[axis] += if dir == 0 { -1 } else { 1 };
+                    world.clip(ClipCoord::new(at.level, c))
+                },
+                |id| id != AIR && !table.is_translucent(id),
+                &mut beside,
+            );
+            out[l][2] += beside.len() as u64;
         }
         out
     }
@@ -541,13 +570,13 @@ impl GpuWorld {
                 (3 * cube) as u32,
             )),
             switch,
+            view: None,
             held: HashMap::new(),
             pending: HashSet::new(),
             order: BTreeSet::new(),
             order_at: None,
+            arrived: Vec::new(),
             held_back: HashSet::new(),
-            remesh: HashSet::new(),
-            remesh_waited: 0,
             prepared: std::mem::take(&mut self.clip_meshes),
             sheets: Default::default(),
             dirty_columns: HashSet::new(),
@@ -581,6 +610,7 @@ impl GpuWorld {
             self.hold_clip_meshes(events);
             return;
         };
+        far.view = events.view;
         for (at, p) in &events.clip_prepared {
             if let Ok(m) = p.0.clone().downcast::<ClipMesh>() {
                 far.prepared.insert(*at, m);
@@ -644,13 +674,12 @@ impl GpuWorld {
         {
             far.dirty_columns.insert((at.level, col));
         }
-        note_neighbors(far, at);
+        self.draw_uniform_beside(far, at);
     }
 
     /// The far field's part of a sync, after the near window's: the windows moved to the
-    /// focus, the queue uploaded ring first, then fallback, under the byte budget, the uniform
-    /// chunks whose neighbours changed meshed again, and the table entries and column tiles
-    /// written.
+    /// focus, the queue uploaded in its order ([`OrderKey`]) under the byte budget, and the
+    /// table entries and column tiles written.
     pub(super) fn sync_far(
         &mut self,
         world: &World,
@@ -663,8 +692,11 @@ impl GpuWorld {
         profiling::scope!("mirror sync: far field");
         let from = (self.clock.read)(SyncPoint::Start);
         self.scroll(&mut far, world);
+        // The free entries' time is no part of the far field's budget.
+        let before = (self.clock.read)(SyncPoint::Start);
+        self.place_arrived(&mut far, world);
+        let from = from + (self.clock.read)(SyncPoint::Start).saturating_sub(before);
         self.upload_queue(&mut far, world, enc, st, from);
-        self.remesh_uniform(&mut far, world, from);
         self.flush_far(&mut far, from);
         self.far = Some(far);
     }
@@ -720,8 +752,7 @@ impl GpuWorld {
         }
     }
 
-    /// Uploads the queued clip chunks, the coarsest level first and in each level the ring
-    /// first, then fallback, each nearest the focus first, until the sync's byte budget is
+    /// Uploads the queued clip chunks in [`OrderKey`]'s order until the sync's byte budget is
     /// spent or the records or the quad pool are full.
     fn upload_queue(
         &mut self,
@@ -735,7 +766,12 @@ impl GpuWorld {
             return;
         }
         profiling::scope!("mirror sync: far upload");
-        let at_now: OrderAt = (self.window.focus.0, far.switch.map(f32::to_bits));
+        let at_now: OrderAt = (
+            self.window.focus.0,
+            far.switch.map(f32::to_bits),
+            far.view,
+            far.levels,
+        );
         if far.order_at != Some(at_now) {
             profiling::scope!("mirror sync: far upload: order");
             far.order_at = Some(at_now);
@@ -746,7 +782,11 @@ impl GpuWorld {
                 .collect();
         }
         let budget = self.cfg.sync_budget_bytes;
-        while st.bytes < budget {
+        loop {
+            if st.bytes >= budget {
+                far.stats.stopped[1] += 1;
+                break;
+            }
             let Some(&(_, at)) = far.order.iter().find(|(_, at)| !far.held_back.contains(at))
             else {
                 break;
@@ -763,6 +803,7 @@ impl GpuWorld {
                 }
             }
             if self.far_time_spent(from) {
+                far.stats.stopped[0] += u64::from(!far.pending.is_empty());
                 break;
             }
         }
@@ -792,8 +833,7 @@ impl GpuWorld {
             self.mats.read(world.materials());
         }
         let entry = match &*chunk {
-            ClipChunk::Uniform(m) if *m == AIR => EMPTY_BIT,
-            ClipChunk::Uniform(m) => CLIP_UNIFORM_BIT | u32::from(*m),
+            ClipChunk::Uniform(m) => free::uniform_entry(world, *m),
             ClipChunk::Cells(ch) => match self.upload_clip_record(ch, enc, st) {
                 Ok(e) => e,
                 Err(_) => return Err(()),
@@ -805,12 +845,15 @@ impl GpuWorld {
                     far.stats.worker_meshes += 1;
                     m.quads.clone()
                 }
-                None => mesh_alone(world, &chunk),
+                None => {
+                    far.stats.meshed += 1;
+                    mesh_alone(world, &chunk)
+                }
             },
-            ClipChunk::Uniform(_) => {
-                profiling::scope!("mirror sync: far mesh beside");
-                mesh_beside(world, at, &chunk)
+            ClipChunk::Uniform(m) if !shows_a_side(entry) && uniform_drawn(far, at, w) => {
+                uniform_quads(*m).to_vec()
             }
+            ClipChunk::Uniform(_) => Vec::new(),
         };
         let slot = slot_of(at, w);
         let draws = !quads.is_empty();
@@ -818,21 +861,35 @@ impl GpuWorld {
             self.free_clip_record(entry);
             return Err(());
         }
+        self.hold_clip_entry(far, at, &chunk, entry, draws);
+        far.stats.uploaded += 1;
+        st.bytes += quads.len() as u64 * QUAD_BYTES + CHUNK_ENTRY_BYTES + 4;
+        Ok(())
+    }
+
+    /// Holds clip chunk `at` with table entry `entry`: the entry, its column's sheet, and
+    /// the draws of the uniform solid chunks beside it.
+    fn hold_clip_entry(
+        &mut self,
+        far: &mut FarState,
+        at: ClipCoord,
+        chunk: &ClipChunk,
+        entry: u32,
+        draws: bool,
+    ) {
+        let slot = slot_of(at, clip_edge(&self.cfg));
         far.held.insert(at, Held { entry, draws });
         far.table[slot as usize] = entry;
         far.table_dirty.push(slot);
         let col = [at.chunk.0[0], at.chunk.0[1]];
-        if let Some(s) = columns::clip_sheet(at.level, at.chunk.0[2], &chunk, &self.mats) {
-            far.sheets[l]
+        if let Some(s) = columns::clip_sheet(at.level, at.chunk.0[2], chunk, &self.mats) {
+            far.sheets[usize::from(at.level) - 1]
                 .entry(col)
                 .or_default()
                 .insert(at.chunk.0[2], s);
             far.dirty_columns.insert((at.level, col));
         }
-        note_neighbors(far, at);
-        far.stats.uploaded += 1;
-        st.bytes += quads.len() as u64 * QUAD_BYTES + CHUNK_ENTRY_BYTES + 4;
-        Ok(())
+        self.draw_uniform_beside(far, at);
     }
 
     /// Writes `quads` into a range of the pool and clip chunk `at`'s draw at `slot`; false
@@ -877,65 +934,45 @@ impl GpuWorld {
         true
     }
 
-    /// Meshes again the uniform solid clip chunks whose neighbours came or went, in coordinate
-    /// order, until the far field's part of the sync has spent the time budget
-    /// ([`GpuWorld::far_time_spent`]); a sync whose share is spent before it meshes none, but
-    /// one after [`REMESH_WAIT`] such syncs in a row, the rest left for the next. A
-    /// window's move marks a slab of them at once, each meshed against six neighbours, too
-    /// many for one frame.
-    fn remesh_uniform(&mut self, far: &mut FarState, world: &World, from: std::time::Duration) {
-        if far.remesh.is_empty() {
-            return;
-        }
-        if far.remesh_waited < REMESH_WAIT && self.far_time_spent(from) {
-            far.remesh_waited += 1;
-            return;
-        }
-        far.remesh_waited = 0;
-        profiling::scope!("mirror sync: far remesh");
-        let w = clip_edge(&self.cfg);
-        let mut list: Vec<ClipCoord> = far.remesh.drain().collect();
-        list.sort_unstable();
-        let mut list = list.into_iter();
-        while let Some(at) = list.next() {
-            if self.remesh_one(far, world, at, w) && self.far_time_spent(from) {
-                far.remesh.extend(list);
-                return;
-            }
-        }
-    }
-
     /// Whether the far field's part of the sync, begun at `from` on the sync clock, has spent
     /// the sync's time budget: its own, after the near window's, so a near window that spent
-    /// its budget leaves the far field one upload and one new mesh, not none.
+    /// its budget leaves the far field one upload, not none.
     fn far_time_spent(&mut self, from: std::time::Duration) -> bool {
         self.cfg.sync_budget_time.is_some_and(|budget| {
             (self.clock.read)(SyncPoint::Uploaded).saturating_sub(from) >= budget
         })
     }
 
-    /// Meshes uniform solid clip chunk `at` again and writes its draw; false when it is no
-    /// longer held as one, with nothing meshed.
-    fn remesh_one(&mut self, far: &mut FarState, world: &World, at: ClipCoord, w: i32) -> bool {
-        let Some(h) = far.held.get(&at).copied() else {
-            return false;
-        };
-        if h.entry & CLIP_UNIFORM_BIT == 0 {
-            return false;
+    /// Gives or takes the draw of each uniform solid clip chunk beside `at`, whose table
+    /// entry just changed: six fixed quads while one of its neighbours is `Cells` or uniform
+    /// air ([`uniform_drawn`]), none otherwise. No mesh call; a full pool leaves it undrawn
+    /// until a neighbour changes again.
+    fn draw_uniform_beside(&self, far: &mut FarState, at: ClipCoord) {
+        let w = clip_edge(&self.cfg);
+        for n in beside(at) {
+            let Some(h) = far.held.get(&n).copied() else {
+                continue;
+            };
+            if shows_a_side(h.entry) {
+                continue;
+            }
+            let want = uniform_drawn(far, n, w);
+            if want == h.draws {
+                continue;
+            }
+            let slot = slot_of(n, w);
+            let draws = if want {
+                let m = (h.entry & MATERIAL_MASK) as MaterialId;
+                self.write_draw(far, n, slot, &uniform_quads(m))
+            } else {
+                let pool = far.mesh.as_mut().expect("set_far makes the pool");
+                if let Some(d) = pool.draws.remove(&slot) {
+                    pool.release(&d);
+                }
+                false
+            };
+            far.held.insert(n, Held { draws, ..h });
         }
-        let Some(chunk) = world.clip(at) else {
-            return false;
-        };
-        let quads = mesh_beside(world, at, &chunk);
-        let slot = slot_of(at, w);
-        let pool = far.mesh.as_mut().expect("set_far makes the pool");
-        if let Some(d) = pool.draws.remove(&slot) {
-            pool.release(&d);
-        }
-        let draws = !quads.is_empty() && self.write_draw(far, at, slot, &quads);
-        far.held.insert(at, Held { draws, ..h });
-        far.stats.remeshed += 1;
-        true
     }
 
     /// Writes the changed level table entries, in runs, and the changed column tiles with their
@@ -1036,31 +1073,62 @@ fn mesh_alone(world: &World, chunk: &ClipChunk) -> Vec<[u32; 2]> {
     quads
 }
 
-/// A uniform clip chunk's quads against its neighbours as the world holds them (absent is
-/// air).
-fn mesh_beside(world: &World, at: ClipCoord, chunk: &ClipChunk) -> Vec<[u32; 2]> {
-    let table = world.materials();
-    let mut quads = Vec::new();
-    mesh_chunk(
-        chunk,
-        |axis, dir| {
-            let mut c = at.chunk.0;
-            c[axis] += if dir == 0 { -1 } else { 1 };
-            world.clip(ClipCoord::new(at.level, c))
-        },
-        |id| id != AIR && !table.is_translucent(id),
-        &mut quads,
-    );
-    quads
+/// A uniform solid clip chunk's draw: one quad a side over the whole side, of material `m`
+/// (`far_raster.wgsl`'s layout). Each is a side quad, so the vertex stage draws it only toward
+/// a neighbour that is `Cells` or uniform air.
+fn uniform_quads(m: MaterialId) -> [[u32; 2]; 6] {
+    std::array::from_fn(|face| {
+        let along = if face % 2 == 1 { 63 } else { 0 };
+        [
+            along << (6 * (face as u32 / 2)) | (face as u32) << 18 | 63 << 21,
+            u32::from(m) | 63 << 16,
+        ]
+    })
+}
+
+/// The six clip chunks beside `at` on its level.
+fn beside(at: ClipCoord) -> [ClipCoord; 6] {
+    std::array::from_fn(|i| {
+        let mut c = at.chunk.0;
+        c[i / 2] += if i % 2 == 0 { -1 } else { 1 };
+        ClipCoord::new(at.level, c)
+    })
+}
+
+/// Whether table entry `e` is a clip chunk its neighbour shows a side to: `Cells`, uniform
+/// air or uniform translucent; not absent and not uniform solid (`far_raster.wgsl`'s vertex
+/// stage reads the same).
+fn shows_a_side(e: u32) -> bool {
+    e != ABSENT && (e & CLIP_UNIFORM_BIT == 0 || e & EMPTY_BIT != 0)
+}
+
+/// Whether uniform solid clip chunk `at` draws: some neighbour inside its level's window of
+/// edge `w` has a table entry that [`shows_a_side`].
+fn uniform_drawn(far: &FarState, at: ClipCoord, w: i32) -> bool {
+    let min = far.min[usize::from(at.level) - 1];
+    beside(at)
+        .iter()
+        .any(|n| in_window(n.chunk.0, min, w) && shows_a_side(far.table[slot_of(*n, w) as usize]))
 }
 
 /// The quads the far field draws for clip chunk `at` as `world` holds it: a `Cells` one meshed
-/// alone, a uniform one against its neighbours; none when `world` holds no `at`.
+/// alone, a uniform solid one its six fixed quads when a neighbour `world` holds is `Cells` or
+/// uniform air; none when `world` holds no `at`.
 pub(crate) fn clip_quads(world: &World, at: ClipCoord) -> Option<usize> {
     let chunk = world.clip(at)?;
+    let table = world.materials();
+    let air = |m: MaterialId| m == AIR || table.is_translucent(m);
     Some(match &*chunk {
         ClipChunk::Cells(_) => mesh_alone(world, &chunk).len(),
-        ClipChunk::Uniform(_) => mesh_beside(world, at, &chunk).len(),
+        ClipChunk::Uniform(m) if air(*m) => 0,
+        ClipChunk::Uniform(_) => {
+            let shown = beside(at).iter().any(|n| {
+                world
+                    .clip(*n)
+                    .is_some_and(|c| !matches!(&*c, ClipChunk::Uniform(m) if !air(*m)))
+            });
+            if shown { 6 } else { 0 }
+        }
     })
 }
 
@@ -1077,92 +1145,6 @@ fn slot_of(at: ClipCoord, w: i32) -> u32 {
     (u32::from(at.level) - 1) * cube + (wr[0] + w * (wr[1] + w * wr[2])) as u32
 }
 
-/// Queues the held uniform neighbours of `at` for a new mesh.
-fn note_neighbors(far: &mut FarState, at: ClipCoord) {
-    for axis in 0..3 {
-        for d in [-1, 1] {
-            let mut c = at.chunk.0;
-            c[axis] += d;
-            let n = ClipCoord::new(at.level, c);
-            if far
-                .held
-                .get(&n)
-                .is_some_and(|h| h.entry & CLIP_UNIFORM_BIT != 0)
-            {
-                far.remesh.insert(n);
-            }
-        }
-    }
-}
-
+mod free;
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Every quad count up to the largest bin takes the smallest bin whose range holds it, and
-    /// that range is at most a quarter over it (8 quads at the smallest bins); past the largest
-    /// bin there is none.
-    #[test]
-    fn a_quad_range_is_the_smallest_bin_that_holds_it() {
-        assert_eq!(
-            (0..9).map(bin_quads).collect::<Vec<_>>(),
-            [8, 10, 12, 14, 16, 20, 24, 28, 32]
-        );
-        let last = bin_quads(QUAD_BINS - 1);
-        assert_eq!(last, 7_340_032);
-        let mut ns: Vec<u32> = (1..=1 << 16).collect();
-        ns.extend((0..QUAD_BINS).flat_map(|b| {
-            let q = bin_quads(b);
-            [q - 1, q, q + 1]
-        }));
-        for n in ns.into_iter().filter(|&n| n <= last) {
-            let b = QuadRanges::bin(n).unwrap_or_else(|| panic!("{n} has a bin"));
-            let size = bin_quads(b);
-            assert!(size >= n, "{n}: bin {b} holds {size}");
-            assert!(
-                b == 0 || bin_quads(b - 1) < n,
-                "{n}: bin {b} is not the smallest"
-            );
-            assert!(4 * u64::from(size) <= 5 * u64::from(n) + 32, "{n}: {size}");
-        }
-        assert_eq!(QuadRanges::bin(last + 1), None);
-        assert_eq!(QuadRanges::bin(u32::MAX), None);
-    }
-
-    /// A pool filled with a seeded spread of meshes (8 to 40 000 quads, log-uniform) refuses
-    /// only a range past its capacity, and by then holds live at least four fifths of what its
-    /// ranges took. Released ranges serve the same counts again without moving the cursor, and
-    /// the live count goes back to zero.
-    #[test]
-    fn the_quad_pool_fills_to_its_capacity_within_a_quarter() {
-        const CAPACITY: u32 = 4_000_000;
-        let mut r = QuadRanges::new(CAPACITY);
-        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
-        let mut held = Vec::new();
-        let refused = loop {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            let t = (seed >> 11) as f64 / (1u64 << 53) as f64;
-            let n = (8.0 * 5000f64.powf(t)) as u32;
-            match r.alloc(n) {
-                Some(first) => held.push((first, n)),
-                None => break n,
-            }
-        };
-        let size = bin_quads(QuadRanges::bin(refused).expect("a bin"));
-        assert!(r.top + size > CAPACITY, "refused {refused} with room");
-        let live: u64 = held.iter().map(|&(_, n)| u64::from(n)).sum();
-        assert_eq!(r.live, live);
-        assert!(5 * live >= 4 * u64::from(r.top), "live {live} of {}", r.top);
-        let top = r.top;
-        for &(first, n) in &held {
-            r.release(first, n);
-        }
-        assert_eq!(r.live, 0);
-        for &(_, n) in held.iter().rev() {
-            assert!(r.alloc(n).is_some(), "{n}");
-        }
-        assert_eq!(r.top, top);
-    }
-}
+mod tests;

@@ -131,6 +131,39 @@ sky under the horizon past it. The owner: fade to haze, in a later plan. Candida
 perspective's density raised toward the far limit, or a fourth level reaching further.
 Still: `owner-stills/plan-0033/0033k-high-view.png` in the live archive.
 
+### The far land after a jump: an order narrowed to the frame (owner, Plan 0139 answer 11, 2026-12-13)
+
+After a 2 km jump the coarsest level fills the frame loop's whole cone, with its 10 degree turn
+margin (about 14 600 chunks where the frame holds 7 900), in 2.9 s on a quiet RTX against
+Plan 0139's 3 s bar, and 3.3 to 4.9 s loaded. The workers serve the classes strictly in order
+(`Queue::take`, svet-world `stream/workers.rs`); the mirror is not on the path. Candidates: the
+frame's own cone first after a jump, the margin after it (a public order in `svet-world`); or a
+cheaper coarse path. Readings: `docs/plans/logs/0139.md`, Phase 6.
+
+### The full tier's queue in view order (owner, Plan 0139 answer 12, 2026-12-13)
+
+After a jump every level in view lands in 26 s quiet and 35 to 41 s loaded against Plan 0139's
+25 s; two thirds of it is the full tier's 15 900 chunks, served without regard to the view
+(main's own cost, 19 to 29 s after the same jump). A view order for the full tier's queue, as
+Plan 0139 gave the coarse levels', is a plan after Plan 0141. Readings: `docs/plans/logs/0139.md`,
+Phase 6.
+
+### Mid-distance far cells read as cubes on the plateau after the fill (owner, window 0139a, 2026-12-13)
+
+After the 2 km jump and the fast flight, the plateau's middle distance shows single far cells
+as cubes: "a bit of cubes is seen far away ... acceptable if not an easy fix". Still:
+`owner-stills/plan-0139/0139a-far-cubes.png` in the live archive, taken about 140 s after the
+jump, in or after the flight. Read from the code, not measured: level `k` takes over at
+`(r - 2) x 64 x 2^(k-1)` voxels (`svet-world` `stream/clip.rs`, `r_full` 16 at Floor, `r_clip`
+22), so 20 cm cells from about 90 m, 40 cm from 256 m and 80 cm from 512 m. At the window's
+1.1 mrad a pixel (70 degrees over 1098 rows) a 20 cm cell past 90 m is under 2 pixels and
+cannot read as a cube; the cubes are 40 cm or 80 cm cells. Where level 1 has not landed behind
+the flight, level 3's 80 cm cells stand in from the full tier's edge (ADR-0116), the likelier
+reading; once every level is whole, level 2's 40 cm cells past 256 m. **What it takes:** first
+a still at the same pose with every level whole and the far levels coloured, to tell the two
+apart; then, for the stand-in, Plan 0141's order work, for level 2, a smoother far surface
+(the far normal's filter, or a finer level 2), each the owner's to pick by eye.
+
 ### The distant land as a cubemap from a grid-snapped origin (owner, 2026-12-13)
 
 From "Texel Splatting" (D. Ebert, arXiv 2603.14587, MIT code at github.com/dylanebert/texel-splatting):
@@ -564,29 +597,36 @@ ms of it on the RTX and 6.1 ms on the RENOIR whatever the sun: vertex work on su
 **The lever:** fewer quads past level 1, by merged coplanar faces or a later plan's
 coarser stand-in.
 
-### The far field's meshing off the render thread (Plan 0033 Phase 9 stutter work, 2026-12-10)
+### The far raster is half the RENOIR's march in the ruins at Portable (Plan 0139 Phase 1, 2026-12-13)
 
-The far field's syncs are now time-budgeted (Plan 0033, 163d9c28 to 044c53e3): the worst frame at 30 m/s over
-the forest fell from about 340 ms to under 70 ms on the RTX 3080 Laptop at 2560 x 1440. However, the median
-while flying rose from about 21 ms to about 28 ms at High and Floor, because the budgeted work runs on every
-frame while the backlog lasts. Next costs, from the profiler (the plan's log, rounds c to e):
-- `remesh_uniform` drains, sorts and refills the whole waiting set on each sync;
-- `upload_queue` sorts the whole pending set by distance;
-- `far mesh beside` runs about 95 times a frame.
-**The fix:** an ordered queue kept across syncs, then the clip meshing on the stream workers. **When:** with the
-next far-field plan or before the showcase videos' fast-flight shot (Plan 0137 does not take it).
-Plan 0033's close (2026-12-11): the ordered queue landed (`a59ee59c`). `far mesh beside` is now the cost left,
-5.3 ms p50 a frame on the RENOIR at Portable and 4.4 on the RTX. Pending clip chunks in view, on the RENOIR's
-flight: p50 0, bursts to 204 and 3186 in 4 to 8 % of frames (`docs/nfr.md` §5, a miss). **Open question:** how
-many of those frames show sky rather than the coarser level. The counter does not split the two; a count of
-pending chunks with no mirrored coarser cover answers it. Readings in `docs/plans/logs/0033.md`, "Close fix pass".
+Main's far field, ruins at Portable (internal 853 x 480, two clip levels), the pose of Plan
+0139's run 5: the GPU's march reads 29.15 ms a frame filled, `far raster` 14.11 ms of it and
+`hit` 5.48 (`6a9242bf`; `docs/plans/logs/0139.md`, run 5), against the 6.1 ms the entry above
+gives for the forest. The frame holds 29 to 32 ms against a 16.7 ms pace. Plan 0139 holds the
+raster as a ratio to main and cuts none of it. **What it takes:** the entry above's lever
+(fewer quads past level 1) read on this pose first: quads drawn a level, and the raster's time
+against the count. **Pick up:** at Plan 0137's close, which reads `far raster` with the porous
+copies, or with the plan that takes "A range past 1 km".
 
-### The far upload queue's rebuild at each focus-chunk crossing (Plan 0033's close, 2026-12-11)
+### The far field's column tiles are its sync's largest cost while filling (Plan 0139 Phase 6, 2026-12-13)
 
-`mirror sync: far upload: order` re-keys the whole pending set (tens of thousands of clip chunks) each time the
-focus crosses a 64-voxel chunk: p99 10.5 ms on both adapters, 0.12 to 0.16 calls a frame while the far field
-fills (`docs/plans/logs/0033.md`, "Finding 3"). **The fix:** key the order against each level's own clip chunk,
-or re-key only the chunks whose ring or distance band changed. **When:** with the far meshing entry above.
+With the uniform chunks written free and no mesh on the render thread, `mirror sync: far columns` is the
+largest self cost under `mirror sync: far field` while the far field fills in flight: 0.40 to 0.44 of it
+(82 to 180 ms of 205 to 407 ms over 240 frames, RTX at Floor, the ruins), its p90 a sync 0.15 to 4.4 ms. A
+fill writes 1.88 times the column tiles main's wrote (56 913 against 30 279), and 0.85 of the levels' sun-term
+writes find the texel unchanged (`docs/plans/logs/0139.md`, Phases 4 and 6). **The fix:** one tile write a
+column for a sync's arrivals, and no write where the column's content did not move. **When:** with Plan 0141's
+sun-cell phase, which touches the same writes, or the next far-field plan.
+
+### The start's wait for the far ground on a slow source (Plan 0139, owner answer 10, 2026-12-13)
+
+A streamed start waits for the coarsest level's clip chunks in view (the stage `streaming the far ground`). On
+the ruins that is 2.3 to 2.9 s for 11 079 chunks on the RTX at Floor: the coarse path's generation, then the
+uploads (2.6 s over 78 syncs even with every chunk generated, each sync stopped by its bytes). The ruins'
+first frame reads about 2.0 times main's and 2.7 times the far field off; the owner's line is 2.5 of main's
+there, 1.5 elsewhere. **What brings 1.5 back:** one column read shared down a clip column in the ruins'
+coarse path, and the stage's uploads in fewer, larger syncs. **When:** a far-field plan after 0141, on the
+owner's word.
 
 ### Each far level's fill time after the first frame (Plan 0033's close, 2026-12-11)
 
@@ -1009,6 +1049,11 @@ word): every entry rendered at the defaults. Floor went to FSR 2 at 2 with the l
 render resolution, and every default golden moved with it. The re-shoot goes with the next
 release.
 
+**Maybe stale after Plan 0139** (close review, 2026-12-13; `--check` not run, Plan 0137's
+batch held the GPU): the `outdoor` and `ruins` entries draw the far field, which now fills
+in view first and draws no side beside an absent clip chunk; a still taken before its
+levels are whole may move. Read them with the same re-shoot.
+
 **Re-shot after Plan 0033 merged** (orchestrator, 2026-12-11, main 2f3c9eec; the owner took all 16 moved
 stills): the far field ends the black band past the streamed extent, and `mist-forest`'s far slopes lose
 their stair steps. Seen in the side-by-side sheets: `sunrise` and `canopy` show a blocky patch pattern on
@@ -1312,7 +1357,7 @@ From [Plan 0136](plans/done/0136-full-resolution-lighting-and-the-filter-cut.md)
   R1's pose (both arms draw the same black before the far field holds a level), and a far
   wall lit as a hard bright rectangle through the canyon's shadow (where no layer of the sun
   term holds a computed cell the read returns lit). Both are the unfilled far's:
-  [Plan 0139](plans/0139-far-field-fills-fast-with-a-stable-stand-in.md) reads them; the
+  [Plan 0139](plans/done/0139-far-field-fills-fast-with-a-stable-stand-in.md) read them; the
   stills are under `~/Work/svet-live-archive/owner-stills/plan-0136/`.
 - **The plan's four `filter` tests read 24 to 38 s in the close's gate** (`gpu_far_field`
   `filter::the_composite_takes_its_own_texels_light` 37.7 s, `a_stored_pixel_is_no_tap` 31.3,

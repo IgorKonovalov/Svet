@@ -13,8 +13,8 @@
 // laid out as a full chunk's voxels: 8^3 bricks of 8^3 cells under one record. Its table entry
 // is `chunk_table[table_base + (k - 1) W^3 + wrap(chunk)]`, W the level window's edge and wrap
 // the coordinate modulo W per axis: ABSENT, EMPTY_BIT alone (uniform air, no record),
-// CLIP_UNIFORM_BIT with the material (uniform solid, no record), or a record index (with
-// EMPTY_BIT when no brick holds a solid cell).
+// CLIP_UNIFORM_BIT with the material (uniform, no record; with EMPTY_BIT when the material is
+// translucent), or a record index (with EMPTY_BIT when no brick holds a solid cell).
 
 @group(1) @binding(7) var far_plane: texture_2d<f32>;
 
