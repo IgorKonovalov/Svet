@@ -297,6 +297,27 @@ a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
   sites be read when `KeyFar::Ray` is touched: Phase 2 did not touch the arm; it is Phase 4's.
 - **A fact the plan's premises miss.** The fly-through's sun has a 3 degree angular radius
   (`--sun-radius`), not the real quarter degree the plan's "1 cm per metre" comes from.
+- **Phase 4, files outside the list** (same crates): `apps/flythrough/src/run/still.rs`,
+  `src/hud/modes/sky_words.rs`, `src/cli/tests/outdoor.rs`, `tests/menu.rs`,
+  `tests/gpu_outdoor.rs` with `gpu_outdoor/far_return.rs`, `tests/gpu_wobble.rs` with
+  `tests/support/wobble.rs`, `tests/gpu_entities/sun.rs` (new: the sun shadow tests, moved out
+  of `gpu_entities.rs` for the file-size gate), `crates/svet-render/src/frame/compose.rs`,
+  `src/frame/settings/tests.rs`, `src/bake/queue/split_tests/keys.rs`. `docs/consumer-guide.md`
+  is untouched (it names neither arm).
+- **Phase 4, deviations.** The reference test reads the fourth frame after a history reset
+  and keeps `LightHooks::key_no_jitter` for the first frame's ray. The moved test's move is 8
+  voxels in one frame, the still cube 16 voxels up the sun and 4 aside. `shade.wgsl`'s key ray
+  at a world cube face stays (an invalid-history frame, a sky-change frame and `key far baked`
+  with the approach penumbra still reach it), and `LIGHTING_KEY_BAKED` stays as a bit that is
+  now always set. The `key_history`, `penumbra` and `key_cap` rows stay. The property batch's
+  `off` arm was Phase 2's binary, not the tip's; the budget batch reads the tip's own `off`.
+- **Phase 4, what no bar reads after the arm left.** The disc penumbra's width from a cast
+  ray, `key_cap` on a cast ray, and a tree shadow's travel by the ray; the tests removed with
+  the arm are listed in the readings log, a row a test.
+- **Phase 4, noticed and not acted on.** On a frame whose history is invalid (the first
+  frame, a resize, `reset_history`) a near cube face casts the key ray, runs no entities' walk
+  and shows the far estimate: an entity's sun shadow is absent there for that one frame. Read
+  from the code, not from a run.
 
 ### Close triggers
 
