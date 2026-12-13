@@ -12,7 +12,7 @@ impl RenderSettings {
         &'static str,
         [&'static str; super::Profile::ALL.len()],
     )] = &[
-        ("scale", ["OneHalf", "OneHalf", "Two", "One", "OneHalf"]),
+        ("scale", ["Two", "Two", "Two", "One", "Two"]),
         ("upscaler", ["Fsr2", "Fsr2", "Fsr2", "Fsr2", "Fsr2"]),
         ("look.translucent_layers", ["4", "2", "4", "4", "4"]),
         ("light_cap", ["16", "4", "16", "16", "16"]),

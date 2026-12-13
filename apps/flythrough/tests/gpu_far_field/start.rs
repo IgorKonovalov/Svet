@@ -157,8 +157,7 @@ fn a_start_shows_the_coarsest_level_in_view() {
             })
         },
     );
-    let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
+    let frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
     let mut rig = FarRig {
         device,
         queue,

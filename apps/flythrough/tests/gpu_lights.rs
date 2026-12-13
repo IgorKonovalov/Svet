@@ -734,7 +734,6 @@ fn an_emission_step_settles_within_eleven_frames() {
         vfov: 0.5,
     };
     let mut frame = svet_render::Frame::new(&device, &queue, 1, 1);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         filter: false,

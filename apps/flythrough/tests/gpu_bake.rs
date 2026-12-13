@@ -21,7 +21,6 @@ use support::bake::{
 use support::cave_table;
 use support::rigs::tone_bytes;
 use svet_render::BakeSettings;
-use svet_render::settings::LightingResolution;
 use svet_render::{Camera, Frame, exposure::Exposure, settings::Lighting, wgpu};
 use svet_world::{
     ChunkCoord, ChunkExtent, EditOp, FIXED_ONE, Fixed3, MaterialTable, Mode, World, WorldWriter,
@@ -1107,10 +1106,10 @@ fn a_piece_reads_what_the_whole_world_reads() {
 /// fly-through's far normal (`LookPreset::DEFAULT`, `[2, 6]`) gives a voxel the far normal's
 /// full weight where it covers at most 2 pixels, `t >= 96 / (2 tan 35 deg) / 2 = 34.3` voxels;
 /// every rock riser or tread pixel the far camera hits past `t = 36` (all of them: its hits start
-/// about 125 voxels away) reads, with the fly-through's store read and weights at full light
-/// resolution, ADR-0049's mix within 1 % (the CPU's `by_normal` over the bake's records), and
+/// about 125 voxels away) reads, with the fly-through's store read and weights,
+/// ADR-0049's mix within 1 % (the CPU's `by_normal` over the bake's records), and
 /// with the library's (`Face`, `Normal`) its own face's value within 1 %, risers and treads
-/// both occurring. The frame at the fly-through's defaults (half light resolution) matches
+/// both occurring. The frame at the fly-through's defaults matches
 /// `far_staircase_store_normal.png` at the harness's floor (at most 0.1 % of pixels over
 /// 2/255; lavapipe).
 #[test]
@@ -1133,12 +1132,11 @@ fn a_small_far_staircase_reads_the_mix_and_matches_its_golden() {
     let cells = rig.cells();
     let eye = camera.position.to_array();
     let far_normal = flythrough::LookPreset::DEFAULT.far_normal;
-    let arm = |read, weights, resolution| StairArm {
+    let arm = |read, weights| StairArm {
         read,
         weights,
         far_normal,
         mode: NormalMode::Face,
-        resolution,
     };
     let on = stair_frame(
         &mut rig,
@@ -1146,17 +1144,12 @@ fn a_small_far_staircase_reads_the_mix_and_matches_its_golden() {
         &arm(
             flythrough::DEFAULT_STORE_READ,
             flythrough::DEFAULT_LIGHT_WEIGHTS,
-            LightingResolution::Full,
         ),
     );
     let off = stair_frame(
         &mut rig,
         &camera,
-        &arm(
-            StoreRead::Face,
-            LightWeights::Normal,
-            LightingResolution::Full,
-        ),
+        &arm(StoreRead::Face, LightWeights::Normal),
     );
     let (mut checked, mut bad_on, mut bad_off, mut risers, mut treads) = (0, 0, 0, 0, 0);
     for i in 0..on.pos.len() {
@@ -1195,7 +1188,6 @@ fn a_small_far_staircase_reads_the_mix_and_matches_its_golden() {
         &arm(
             flythrough::DEFAULT_STORE_READ,
             flythrough::DEFAULT_LIGHT_WEIGHTS,
-            LightingResolution::default(),
         ),
     );
     let path = support::golden_path("far_staircase_store_normal.png");
@@ -1246,7 +1238,7 @@ fn frame_diff(a: &StairFrame, b: &StairFrame) -> (usize, usize) {
 /// 2 pixels or more, `t <= 192 / (2 tan 35 deg) / 2 = 68.6` voxels, so the hit's normal is its
 /// face's there and the read takes the face's own value: every hit pixel of the near camera at
 /// `t <= 64` holds the same accumulated (stored) value bit for bit with the store read `Normal`
-/// and `Face` (full light resolution, weights `Normal`), over at least 10 000 such pixels. With
+/// and `Face` (weights `Normal`), over at least 10 000 such pixels. With
 /// the far normal off the far camera's display and accumulation are bit-identical, read
 /// `Normal` against `Face`. Under `gradient27` and `trilinear8` (the normal leaves the face at
 /// every distance) with the read on, every stored part of the far camera's frame is finite.
@@ -1264,7 +1256,6 @@ fn the_store_read_by_normal_leaves_near_faces_alone() {
         weights: LightWeights::Normal,
         far_normal,
         mode,
-        resolution: LightingResolution::Full,
     };
     let face = stair_frame(
         &mut rig,
@@ -1320,11 +1311,10 @@ fn the_store_read_by_normal_leaves_near_faces_alone() {
 }
 
 /// The face weights leave a frame with the far normal off to the bit (Plan 0061 Phase 2
-/// done-when 2b): there every hit's normal is its face's, so the 2 x 2 upsample's and the
-/// a-trous pass's weights read the same dot either way. At 96 x 54 under `--look face`, for the
-/// far and the near camera, the display is bit-identical with weights `Face` against `Normal`
-/// (store read `Face`) at half and at full light resolution, and with the fly-through's store
-/// read and weights against the library's (`Face`, `Normal`) at half.
+/// done-when 2b): there every hit's normal is its face's, so the a-trous pass's weights read
+/// the same dot either way. At 96 x 54 under `--look face`, for the far and the near camera,
+/// the display is bit-identical with weights `Face` against `Normal` (store read `Face`), and
+/// with the fly-through's store read and weights against the library's (`Face`, `Normal`).
 #[test]
 fn the_face_weights_leave_near_faces_alone() {
     use svet_render::settings::{LightWeights, NormalMode, StoreRead};
@@ -1332,41 +1322,25 @@ fn the_face_weights_leave_near_faces_alone() {
     let Some(mut rig) = baked_staircase(SIZE) else {
         return;
     };
-    let arm = |read, weights, resolution| StairArm {
+    let arm = |read, weights| StairArm {
         read,
         weights,
         far_normal: [0.0, 0.0],
         mode: NormalMode::Face,
-        resolution,
     };
-    let half = LightingResolution::Half;
     let pairs = [
         (
-            "weights Face against Normal, half",
-            arm(StoreRead::Face, LightWeights::Face, half),
-            arm(StoreRead::Face, LightWeights::Normal, half),
+            "weights Face against Normal",
+            arm(StoreRead::Face, LightWeights::Face),
+            arm(StoreRead::Face, LightWeights::Normal),
         ),
         (
-            "weights Face against Normal, full",
-            arm(
-                StoreRead::Face,
-                LightWeights::Face,
-                LightingResolution::Full,
-            ),
-            arm(
-                StoreRead::Face,
-                LightWeights::Normal,
-                LightingResolution::Full,
-            ),
-        ),
-        (
-            "the fly-through's read and weights against the library's, half",
+            "the fly-through's read and weights against the library's",
             arm(
                 flythrough::DEFAULT_STORE_READ,
                 flythrough::DEFAULT_LIGHT_WEIGHTS,
-                half,
             ),
-            arm(StoreRead::Face, LightWeights::Normal, half),
+            arm(StoreRead::Face, LightWeights::Normal),
         ),
     ];
     for (c, camera) in stair_cameras(SIZE).iter().enumerate() {

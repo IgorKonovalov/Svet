@@ -622,8 +622,6 @@ pub trait FrameSetters {
     fn set_color(&mut self, layers: crate::settings::ColorLayers);
     /// [`crate::RenderSettings::lod`].
     fn set_lod(&mut self, lod: crate::settings::LodSettings);
-    /// [`crate::RenderSettings::lighting_resolution`]; a change replaces the targets.
-    fn set_resolution(&mut self, resolution: crate::settings::LightingResolution);
     /// [`crate::RenderSettings::upscaler`] and [`crate::RenderSettings::fsr2`] as one kind.
     fn set_upscaler_kind(&mut self, kind: crate::settings::UpscalerKind);
     /// The upscaler the frame runs.
@@ -662,9 +660,6 @@ impl FrameSetters for Frame {
     }
     fn set_lod(&mut self, lod: crate::settings::LodSettings) {
         Frame::set_lod(self, lod);
-    }
-    fn set_resolution(&mut self, resolution: crate::settings::LightingResolution) {
-        Frame::set_resolution(self, resolution);
     }
     fn set_upscaler_kind(&mut self, kind: crate::settings::UpscalerKind) {
         Frame::set_upscaler_kind(self, kind);

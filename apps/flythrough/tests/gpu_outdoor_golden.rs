@@ -3,7 +3,7 @@
 //! (Plan 0095) the forest at 15:00 under ADR-0079's key light, (Plan 0035) the hills at dawn
 //! under the media's defaults, (Plan 0115) the vegetation's floor form from inside the
 //! tunnel, each at the testbed's picks
-//! (both bodies at `daylight::BODY_RADIUS_DEG`, one sky ray, the half lighting tier, the
+//! (both bodies at `daylight::BODY_RADIUS_DEG`, one sky ray, the
 //! outdoor auto exposure, `--trees sparse` at `LEAF_FILL` unless a test names another).
 //! Lavapipe, 320 x 180, blessed with `SVET_BLESS=1`.
 
@@ -19,7 +19,7 @@ use svet_render::{
     Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
     exposure::{AutoExposure, Exposure},
     glam::Vec3,
-    settings::{Lighting, LightingResolution},
+    settings::Lighting,
     wgpu,
 };
 use svet_world::*;
@@ -254,11 +254,10 @@ impl Hills {
         flythrough::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]])
     }
 
-    /// A frame at the picks: the default lighting at the half tier, the outdoor auto
+    /// A frame at the picks: the default lighting, the outdoor auto
     /// exposure with instant adaptation, `lighting` applied over it, the sky of `clock`.
     fn frame(&mut self, clock: Clock, lighting: impl Fn(Lighting) -> Lighting) -> Frame {
         let mut frame = Frame::new(&self.device, &self.queue, WIDTH, HEIGHT);
-        frame.set_resolution(LightingResolution::Half);
         frame.set_lighting(lighting(Lighting {
             exposure: Exposure::Auto(AutoExposure {
                 min: flythrough::cli::OUTDOOR_MIN,

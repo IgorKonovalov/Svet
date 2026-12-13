@@ -23,7 +23,6 @@ impl Frame {
             look: self.state.look,
             color: self.state.color,
             lod: self.state.lod,
-            lighting_resolution: self.resolution,
             scale,
             upscaler: UpscalerChoice::of(&self.up.kind),
             fsr2: self.up.fsr2,
@@ -85,9 +84,6 @@ impl Frame {
         }
         if any("lod.") {
             self.set_lod(s.lod);
-        }
-        if any("lighting_resolution") {
-            self.set_resolution(s.lighting_resolution);
         }
         if any("fsr2.") {
             self.up.fsr2 = s.fsr2;

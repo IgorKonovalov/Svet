@@ -11,7 +11,7 @@ use flythrough::inert::INERT_WHEN;
 use svet_render::{Camera, Frame, GpuWorld, Light, LightSettings, RenderSettings, wgpu};
 use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialFlags, World, WorldWriter};
 
-/// The output size: FSR 2 at the defaults' 1.5 renders 128 x 72 into it.
+/// The output size: FSR 2 at the defaults' ratio 2 renders 96 x 54 into it.
 const OUT: [u32; 2] = [192, 108];
 /// Frames each render steps from its reset.
 const FRAMES: usize = 8;
@@ -96,7 +96,7 @@ const INERT: &[(&str, Why)] = &[
     ("lighting.key_step", Why::Queue),
     (
         "lighting.key_cover",
-        Why::Absent("a cube face inside the far normal's near: none spans 6 pixels at 128 wide"),
+        Why::Absent("a cube face inside the far normal's near: none spans 6 pixels at 96 wide"),
     ),
     (
         "look.far_sun_step",

@@ -111,6 +111,9 @@ From `docs/reviews/2026-12-03-backlog-review.md`'s questions; the plan is approv
   class that collision and the walkable map skip, recorded in an ADR of its own (in
   `svet-world`) written at that point, before Phase 3. Phase 1 builds arm A's columns at 2 to
   6 voxels as drafted, so the window sees the tall form.
+- **2026-12-13: entities bend the grass** (the owner, from Dylearn's stylized grass demo, MIT,
+  github.com/DylearnDev/Dylearn-3D-Pixel-Art-Grass-Demo). Phase 4 gains it; the architect
+  sizes it when Phases 3 to 7 are rewritten.
 
 ## Implementation phases
 
@@ -184,9 +187,15 @@ From `docs/reviews/2026-12-03-backlog-review.md`'s questions; the plan is approv
   above its root (zero at the root, so it never leaves its column's footprint by more than its
   height times the bend); the hit pass reads the bent position. At strength 0 nothing moves
   (rule 1). Readings: the share of pixels changing a frame at strengths 0, 3 and 8, near and at
-  30 m (the far wobble Plan 0081 saw), and the hit pass's added cost.
+  30 m (the far wobble Plan 0081 saw), and the hit pass's added cost. **Entities bend the
+  grass** (owner, 2026-12-13): each drawn entity writes a push (away from its footprint,
+  falling with distance) into a small field that follows the camera; the field fades back over
+  a second or so, and a blade's shear adds the field's push to the wind's. No world edit, no
+  gameplay: any entity pushes. Readings add the field's cost and a walker's trail in a meadow.
 - **Done when:** a CPU test that the wind function at strength 0 is zero everywhere and is the
-  same for the same (position, time) on both CI arms; the readings table in the log.
+  same for the same (position, time) on both CI arms; a test that a blade beside a placed
+  entity leans away from it and returns upright once the entity leaves and the fade ends; the
+  readings table in the log.
 
 ### Phase 5: variety, flowers and the rich forms (exploration, provisional)
 - **Owner skill:** dev

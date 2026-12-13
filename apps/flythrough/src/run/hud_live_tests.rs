@@ -126,7 +126,6 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     g.history = l.history;
     g.probe_rays = l.probe_rays;
     g.probe_slices = l.probe_slices;
-    g.resolution = s.lighting_resolution;
     g.probe_spacing = s.probe_spacing;
     g.metering = s.metering;
     g.radius = Some(s.build.light_radius);

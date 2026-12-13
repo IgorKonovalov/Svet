@@ -36,8 +36,8 @@ use std::sync::Arc;
 
 use flythrough::cli::table::{Flag, Section, Table, Val};
 use flythrough::cli::{
-    GONE_SINCE_0057, GONE_SINCE_0102, LightingArgs, gone_since_0057, gone_since_0102,
-    lighting_flags,
+    GONE_SINCE_0057, GONE_SINCE_0102, GONE_SINCE_0136, LightingArgs, gone_since_0057,
+    gone_since_0102, gone_since_0136, lighting_flags,
 };
 use flythrough::showcase::{SHOTS, Shot};
 use flythrough::viewer::{Viewer, placed};
@@ -134,6 +134,7 @@ fn table() -> Table<Args> {
     let mut light = lighting_flags(|a: &mut Args| &mut a.light);
     light.push(Flag::refused(GONE_SINCE_0057, gone_since_0057));
     light.push(Flag::refused(GONE_SINCE_0102, gone_since_0102));
+    light.push(Flag::refused(GONE_SINCE_0136, gone_since_0136));
     Table {
         usage: "clip [FLAGS]: records a rig's clip as PNG frames (see the example's doc comment)",
         sections: vec![
@@ -601,7 +602,6 @@ fn main() -> Result<(), String> {
             ..args.light.apply(flythrough::default_lighting())
         },
         look: args.look,
-        resolution: args.light.resolution,
         sky: None,
     }
     .frame(&device, &queue, &mut gpu, &world)?;

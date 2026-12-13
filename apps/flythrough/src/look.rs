@@ -81,7 +81,7 @@ impl LookPreset {
 pub const DEFAULT_STORE_READ: svet_render::settings::StoreRead =
     svet_render::settings::StoreRead::Normal;
 
-/// The normal the fly-through's half-resolution light filters compare without
+/// The normal the fly-through's light filter compares without
 /// `--light-weights`: the hit's face normal (ADR-0049's weight rule), so a far riser's and
 /// tread's taps stay apart under the far normal. The library's default is `Normal`.
 pub const DEFAULT_LIGHT_WEIGHTS: svet_render::settings::LightWeights =

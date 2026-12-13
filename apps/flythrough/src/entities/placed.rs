@@ -827,11 +827,7 @@ mod tests {
     #[test]
     fn the_banner_names_the_walkers_after_the_key() {
         let table = with_walker(&MaterialTable::new());
-        let mut m = crate::hud::Modes::new(
-            svet_render::settings::Lighting::default(),
-            svet_render::settings::LightingResolution::Half,
-            0.0,
-        );
+        let mut m = crate::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
         let mut rows = String::new();
         m.write_rows(&mut rows);
         assert!(!rows.contains("entities"), "no walker, no row");
@@ -862,11 +858,7 @@ mod tests {
     #[test]
     fn the_walk_key_names_its_mode_and_walks_the_circle() {
         let table = with_walker(&MaterialTable::new());
-        let mut m = crate::hud::Modes::new(
-            svet_render::settings::Lighting::default(),
-            svet_render::settings::LightingResolution::Half,
-            0.0,
-        );
+        let mut m = crate::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
         assert!(m.walkers.place(&table, [50.0, 40.0, 2.0], [50.0, 0.0, 8.0]));
         let words = m.walkers.toggle_walk();
         assert_eq!(words, "wander on");
@@ -1005,11 +997,7 @@ mod tests {
     #[test]
     fn the_eye_light_key_names_its_mode() {
         let table = with_walker(&MaterialTable::new());
-        let mut m = crate::hud::Modes::new(
-            svet_render::settings::Lighting::default(),
-            svet_render::settings::LightingResolution::Half,
-            0.0,
-        );
+        let mut m = crate::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
         // Facing -y: the eye at -y of the feet.
         assert!(m.walkers.place(&table, [10.0, 20.0, 2.0], [10.0, 0.0, 8.0]));
         let lights = m.walkers.eye_lights();

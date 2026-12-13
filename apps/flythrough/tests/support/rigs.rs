@@ -59,8 +59,8 @@ pub fn level_rig(
 }
 
 /// A frame for an `output` image that renders at `internal` pixels under FSR 2 (at `output`
-/// until FSR 2 is set), at the Plan 0024 defaults (lamp on, filter on, half-resolution
-/// lighting, coarse shadow walk, reuse).
+/// until FSR 2 is set), at the Plan 0024 defaults (lamp on, filter on, coarse shadow walk,
+/// reuse).
 pub fn frame_of(
     device: &wgpu::Device,
     queue: &wgpu::Queue,

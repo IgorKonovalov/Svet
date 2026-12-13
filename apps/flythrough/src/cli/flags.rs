@@ -13,7 +13,7 @@ use crate::setup::CrispRows;
 
 use crate::{LogicChoice, LookPreset};
 use svet_app::Pacing;
-use svet_render::settings::{HistoryKill, LightingResolution, RenderScale, ShadowWalk, ViewMode};
+use svet_render::settings::{HistoryKill, RenderScale, ShadowWalk, ViewMode};
 
 /// What the rows write: the arguments, and the flags as given that [`super::parse::settle`]
 /// resolves against each other once every flag is read.
@@ -96,6 +96,14 @@ pub fn gone_since_0102(flag: &str) -> String {
 
 /// The flags Plan 0102 removed, refused by the fly-through and its examples alike.
 pub const GONE_SINCE_0102: &[&str] = &["--jitter"];
+
+/// The refusal of `--lighting`, the flag Plan 0136 removed, in the fly-through and its examples.
+pub fn gone_since_0136(flag: &str) -> String {
+    format!(
+        "{flag} is gone since Plan 0136: the lighting runs at the render resolution (ADR-0113); --internal-scale lowers both"
+    )
+}
+pub const GONE_SINCE_0136: &[&str] = &["--lighting"];
 
 /// The lighting rows the fly-through and its examples share, writing the [`LightingArgs`]
 /// that `part` reaches in `T`.
@@ -196,15 +204,6 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
             "what kills the temporal history",
             move |t, v| {
                 part(t).history = v.named(HistoryKill::from_name, "edits or gradient")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--lighting"],
-            "full|half",
-            "the lighting passes' resolution",
-            move |t, v| {
-                part(t).resolution = v.named(LightingResolution::from_name, "full or half")?;
                 Ok(())
             },
         ),
@@ -991,6 +990,7 @@ fn removed_flags() -> Vec<Flag<Parsing>> {
         Flag::refused(GONE_SINCE_0057, gone_since_0057),
         Flag::refused(GONE_SINCE_0059, gone_since_0059),
         Flag::refused(GONE_SINCE_0102, gone_since_0102),
+        Flag::refused(GONE_SINCE_0136, gone_since_0136),
     ]
 }
 

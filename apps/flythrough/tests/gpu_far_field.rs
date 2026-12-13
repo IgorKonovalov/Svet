@@ -5,10 +5,13 @@
 //! at rest keeps the picture of its first frames, and a far record past level 1's start keeps no
 //! light from a pass that brought it inside as a store face; over the ramp past it the store's
 //! light is the accumulated part, and no sun leaks into cast shadow where the seam passes. A far
-//! rest under the upscaler's jitter is still along a cast shadow's edge.
+//! rest under the upscaler's jitter is still along a cast shadow's edge. At full resolution a
+//! pixel with no traced sample passes around the spatial filter and is no tap of it.
 
 #[path = "gpu_far_field/clip.rs"]
 mod clip;
+#[path = "gpu_far_field/filter.rs"]
+mod filter;
 #[path = "gpu_far_field/golden.rs"]
 mod golden;
 #[path = "gpu_far_field/start.rs"]
@@ -112,7 +115,6 @@ fn rig_with(
     {}
     println!("far field: {:?}", svet_render::debug::far_stats(&gpu));
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     frame.set_far_field(on, switch);
     // The hard switch at level 1's start: the rigs' claims are the levels' by distance; the
     // dissolve's band and ramp are set by the tests that read them.
@@ -794,7 +796,7 @@ fn high_pass(rgba: &[u8], w: usize, mask: &[bool]) -> f64 {
 /// The far rest's reading of [`stair_world`] at `size`: the far pixels' count, the high-pass
 /// energy of frames 3 and 40 with the far light history on, and the hash of frame 40 with it
 /// off. The slope seen from 40 voxels up looking +x, its treads 48 to 450 voxels away, under a
-/// sun 35 degrees up, a still camera and no upscaler, at High's lighting (half resolution, the
+/// sun 35 degrees up, a still camera and no upscaler, at High's lighting (the
 /// lamp off, exposure 4 manual) and the far normal's band `[4, 8]`; a far pixel is a hit whose
 /// voxel spans at most 4 pixels (the band's weight 1).
 fn far_rest_reading(size: [u32; 2]) -> Option<(usize, f64, f64, u64)> {
@@ -835,7 +837,6 @@ fn far_rest_reading(size: [u32; 2]) -> Option<(usize, f64, f64, u64)> {
     let high = svet_render::RenderSettings::profile(svet_render::Profile::High);
     let run = |history_far: bool| {
         let mut frame = Frame::new(&device, &queue, size[0], size[1]);
-        frame.set_resolution(high.lighting_resolution);
         frame.set_look(LookSettings {
             far_normal: LookSettings::DEFAULT_FAR_NORMAL,
             ..LookSettings::default()
@@ -887,10 +888,10 @@ fn far_rest_reading(size: [u32; 2]) -> Option<(usize, f64, f64, u64)> {
 }
 
 /// Frame 40 of [`far_rest_reading`] at 160 x 90 and at 320 x 180 with the far light history
-/// off, on lavapipe: the images before the far rest's spatial variance (atrous.wgsl
-/// `far_rest`), which reads no pixel with the history off. Their far faces take the key light
-/// and the shading normal of the prefiltered store's read (ADR-0112, `lit_read`).
-const STAIR_OFF_HASH: [u64; 2] = [0x6eb0_8dac_9acc_5dd0, 0x9cb7_7b4a_01ab_112d];
+/// off, on lavapipe. Their far faces take the key light and the shading normal of the
+/// prefiltered store's read (ADR-0112, `lit_read`) at its two-pixel footprint, and pass around
+/// the spatial filter (ADR-0113).
+const STAIR_OFF_HASH: [u64; 2] = [0x9606_8767_1782_343f, 0x80c1_71be_9359_3091];
 
 /// Asserts [`far_rest_reading`] at `size`: more than `min_far` far pixels, frame 40's high-pass
 /// energy at most 1.2 times frame 3's, and the history-off frame's hash `off_hash`.
@@ -1145,7 +1146,6 @@ fn pass_frame(
     let mut frame = Frame::new(&rig.device, &rig.queue, size[0], size[1]);
     frame.set_far_field(true, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]);
     svet_render::debug::set_far_seam(&mut frame, 0.0, ramp);
-    frame.set_resolution(high.lighting_resolution);
     frame.set_look(LookSettings {
         far_normal: LookSettings::DEFAULT_FAR_NORMAL,
         ..LookSettings::default()
@@ -1752,4 +1752,125 @@ fn the_clip_normal_follows_a_slope() {
     let mean = sum / n as f64;
     println!("mean angle to the slope's normal: {mean:.2} degrees");
     assert!(mean < 20.0, "{mean:.2} degrees");
+}
+
+/// Plan 0136 Phase 1's lavapipe reading (item 4), run by hand:
+/// `--run-ignored only -E 'test(=reading::two_arms_at_rest)'`.
+mod reading {
+    use super::*;
+    use svet_render::settings::{Fsr2Settings, UpscalerKind};
+
+    /// Half the band about `s` that splits near, band and far at this scene's scale, voxels.
+    const BAND: f32 = 16.0;
+    /// The luma change that counts, of 255 (`far_motion.rs`'s `STEP`).
+    const STEP: f64 = 4.0;
+    /// A dot's luma over every pixel of its 5 x 5 ring, of 255 (`far_dots.rs`'s `DOT_STEP`).
+    const DOT: f64 = 48.0;
+    /// The rest's frames, and the first pair counted.
+    const FRAMES: usize = 32;
+    const FROM: usize = 8;
+
+    /// The display's 8-bit luma (Rec. 709 weights).
+    fn luma8(rgba: &[u8]) -> Vec<f64> {
+        rgba.chunks_exact(4)
+            .map(|p| 0.2126 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.0722 * f64::from(p[2]))
+            .collect()
+    }
+
+    /// The rest of [`far_rest_jitter`]'s rig (the walled slope from [`PASS_A`] pitched 0.2 down,
+    /// FSR 2 at the output size, 8 phases) at `size` with the
+    /// filter `filter`: per class (near, band, far by `t` about [`SWITCH_1`]) the display pixels
+    /// and the share of frame pairs from [`FROM`] whose luma moves over [`STEP`]; and the dots,
+    /// far pixels past `s + 64` whose luma stands [`DOT`] over all 16 of their 5 x 5 ring.
+    fn arm(size: [u32; 2], filter: bool) -> Option<([[u64; 2]; 3], u64)> {
+        let world = pass_world(Slope { wall: true });
+        let mut rig = far_rig(&world, true, 1)?;
+        let (mut frame, _) = pass_frame(
+            &mut rig,
+            &world,
+            size,
+            0.0,
+            Default::default(),
+            Scene::Walled,
+        );
+        frame.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+        frame.set_lighting(svet_render::settings::Lighting {
+            filter,
+            ..frame.settings().lighting
+        });
+        let camera = svet_render::Camera {
+            pitch: -0.2,
+            ..camera_looking_x(PASS_A)
+        };
+        let (out, int) = (frame.output_size(), frame.internal_size());
+        let (w, h) = (out[0] as usize, out[1] as usize);
+        let t_at = |pos: &[[f32; 4]], i: usize| {
+            let (x, y) = ((i % w) as u32, (i / w) as u32);
+            let ix = ((x as f32 + 0.5) * int[0] as f32 / out[0] as f32) as u32;
+            let iy = ((y as f32 + 0.5) * int[1] as f32 / out[1] as f32) as u32;
+            pos[(iy * int[0] + ix) as usize][3]
+        };
+        let (mut sums, mut dots, mut prev) = ([[0u64; 2]; 3], 0u64, None::<Vec<f64>>);
+        for k in 0..FRAMES {
+            frame.render_once(&rig.gpu, &camera, &LightSettings::default());
+            let lum = luma8(&frame.read_rgba8());
+            if k < FROM {
+                prev = Some(lum);
+                continue;
+            }
+            let pos = svet_render::debug::read_rgba32f(
+                &rig.device,
+                &rig.queue,
+                svet_render::debug::hit_positions(&frame),
+            );
+            for i in 0..w * h {
+                let t = t_at(&pos, i);
+                if t > 1.0e30 {
+                    continue;
+                }
+                let class = usize::from(t >= SWITCH_1 - BAND) + usize::from(t >= SWITCH_1 + BAND);
+                let c = &mut sums[class];
+                c[0] += 1;
+                c[1] += u64::from((lum[i] - prev.as_ref().map_or(lum[i], |p| p[i])).abs() > STEP);
+                let (x, y) = (i % w, i / w);
+                if t >= SWITCH_1 + 64.0 && (2..w - 2).contains(&x) && (2..h - 2).contains(&y) {
+                    let ring = (-2i64..=2)
+                        .flat_map(|dy| (-2i64..=2).map(move |dx| (dx, dy)))
+                        .filter(|(dx, dy)| dx.abs() == 2 || dy.abs() == 2);
+                    let j =
+                        |dx: i64, dy: i64| (y as i64 + dy) as usize * w + (x as i64 + dx) as usize;
+                    dots += u64::from(
+                        ring.into_iter()
+                            .all(|(dx, dy)| lum[i] - lum[j(dx, dy)] >= DOT),
+                    );
+                }
+            }
+            prev = Some(lum);
+        }
+        Some((sums, dots))
+    }
+
+    /// The two arms at rest: the filter on and off; the changed share per class and the dots,
+    /// printed (no assertion: a reading).
+    #[test]
+    #[ignore = "soak"]
+    fn two_arms_at_rest() {
+        let size = [160, 90];
+        for (name, filter) in [("filter on", true), ("filter off", false)] {
+            let Some((sums, dots)) = arm(size, filter) else {
+                return;
+            };
+            let share = |c: [u64; 2]| 100.0 * c[1] as f64 / c[0].max(1) as f64;
+            println!(
+                "reading {size:?} {name}: near {} px {:.3} %, band {} px {:.3} %, far {} px {:.3} % over {STEP}/255 over {} pairs; dots {dots}",
+                sums[0][0] / (FRAMES - FROM) as u64,
+                share(sums[0]),
+                sums[1][0] / (FRAMES - FROM) as u64,
+                share(sums[1]),
+                sums[2][0] / (FRAMES - FROM) as u64,
+                share(sums[2]),
+                FRAMES - FROM
+            );
+        }
+    }
 }

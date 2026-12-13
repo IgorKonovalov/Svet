@@ -6,7 +6,7 @@
 //! same cell, another branch (the record's shading normal turns by over [`NORMAL_COS`]'s angle
 //! or its key slot moves by over [`SLOT_STEP`]: a value the read picks or, filtered, blends);
 //! (3) the same cell while the sun term's pass wrote tiles this frame or the one before (other bytes); (4)
-//! none of these: the upsample's tap or the upscaler. With `maskw` the run writes its own changed
+//! none of these: the upscaler. With `maskw` the run writes its own changed
 //! pixels per pair to [`MASK`]; with `maskr` it reads them and leaves out each pixel that changed
 //! under that run (the `heldlit` arm's) in the same pair.
 
@@ -31,9 +31,6 @@ const NAMES: [&str; 4] = [
 
 /// The map's colour per class.
 const COLORS: [[u8; 3]; 4] = [[230, 60, 60], [60, 200, 60], [70, 110, 255], [230, 230, 60]];
-
-/// The lighting grid's offset of its full-resolution sample (`frame::settings::HALF_OFFSET`).
-const HALF_OFFSET: [u32; 2] = [0, 1];
 
 /// What one frame gives the classes: its lighting pixels' key slots and the sun term's tiles.
 pub(super) struct LightShot {
@@ -88,10 +85,7 @@ fn light_key(
     pos: &[[f32; 4]],
     internal: [u32; 2],
 ) -> Option<([i32; 3], [u16; 2], f32)> {
-    let scale = internal[0].div_ceil(shot.size[0]);
-    let fx = (lp[0] * scale + HALF_OFFSET[0]).min(internal[0] - 1);
-    let fy = (lp[1] * scale + HALF_OFFSET[1]).min(internal[1] - 1);
-    let j = (fy * internal[0] + fx) as usize;
+    let j = (lp[1].min(internal[1] - 1) * internal[0] + lp[0].min(internal[0] - 1)) as usize;
     let r = records[j];
     let level = region(r);
     if !(1..4).contains(&level) {
