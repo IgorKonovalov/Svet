@@ -517,7 +517,7 @@ Recommended option first.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The reference and the split | dev | in progress: items 1 (outdoor cells), 3 to 7 logged (amendment 1's 7a to 7d); the ruins cells (bar 8's baseline, on `plan-0136`'s tip) and item 2's R1 dots not taken | 06f6c57c (wip), 3793416a, e3cd699f, 75b40d5a, 1dbfe4f4, e7e5714e |
+| 1: The reference and the split | dev | done: items 1 to 7 logged (amendment 1's 7a to 7d); the ruins cells (bar 8's baseline) and item 2's R1 dots read on the merge of `plan-0136` (`2defda8f`), with no main column for the ruins | 06f6c57c (wip), 3793416a, e3cd699f, 75b40d5a, 1dbfe4f4, e7e5714e, committed with this row |
 | 2: Surface cells in the mirror | dev | done-whens 1 to 6 logged (the log, "Phase 2"); for the architect: the chunk-at-a-time seam releases nothing outdoors, the CPU state, what a shipped store reserves | b8e97a61, 2c4008ba, 844c0dbd, 6e48a76e (wip), committed with this row |
 | 3: The band reads the cells | dev | not started | |
 | 4: Porous far copies | dev | done-whens 1 to 5 logged (5 on `p4m`, three arms; the ruins take no arm, amendment 4); the ruins envelope cell took no reference in 4000 frames | 54d9493a (wip), 6401f769, 42c43116, the bar 4 readings commit, 9a2cbedb, 1ecabf0d, 5cb29674, 17210fd7, committed with this row |
