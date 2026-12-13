@@ -335,7 +335,7 @@ RENOIR at Portable, both on the Ryzen 9 5900HS; `--profiler-dump`, the far row's
 | Every level in view mirrored, after the first frame or a jump | 25 s | 50 s |
 | The full tier whole, after the first frame or a jump, against main in the same batch | 1.3, noisy | 1.3, noisy |
 | Every level's ball mirrored, the forest (today 46 s and 95 s) | 30 s | 60 s |
-| The same in the ruins, from the first clip job, against main in the same batch (main: about 100 s) | 0.33, noisy | 0.33, noisy |
+| The same in the ruins, from the process's start, against main in the same batch (answer 8) | 0.6, noisy | 0.6, noisy |
 | A face beside an absent clip chunk, pixels at any frame of the fill | 0, exact | 0, exact |
 | A dark under-sky pixel where a ray crosses an unmirrored coarsest chunk | 0, exact | 0, exact |
 | A far hit shown behind an unmirrored coarsest chunk (Phase 5's rig) | 0, exact | 0, exact |
@@ -408,9 +408,8 @@ run 5): this plan holds it as a ratio to main; the cost is the backlog's.
   at each focus crossing, as on main, and now at each 8 degree step of the view: about
   1.7 ms at 9 000 pending (Phase 3's closing spin), unread at a fill's 100 000. Phase 4's
   free entries take the uniform chunks out of the set, and its pair reads the scope.
-- **Two bars wait for the owner** (questions 7 and 8, the log's amendment of 2026-12-13):
-  how the full tier's 1.3 is judged, and the ruins' whole ball at 0.33. The lane does not
-  wait: Phase 6 logs both forms of each.
+- **Two bars the owner set on 2026-12-13** (answers 7 and 8): the full tier's 1.3 on the
+  medians of three pairs, the ruins' whole ball from the process's start at 0.6.
 - **Threading.** No new thread or lock; the view is copied under the queue's lock at `update`.
 - **GPU.** The vertex stage reads a storage buffer the pass already binds; no new feature.
 
@@ -432,6 +431,14 @@ run 5): this plan holds it as a ratio to main; the cost is the backlog's.
 6. **The whole ball's line in the ruins: (a).** A ratio: from the first clip job to every
    level's ball mirrored, at most 0.33 of main's in the same batch. The 30 s and 60 s stay
    for the forest.
+
+### Owner answers (2026-12-13, after Phase 3)
+
+7. **The full tier's 1.3: (a).** Judged on the ratio of the medians of three pairs taken back
+   to back in one hold; Phase 3's 1.23 meets it, and Phase 6 reads it the same way.
+8. **The ruins' whole ball: (a), replacing answer 6.** Counted from the process's start, at
+   most 0.6 of main's in the same batch (noisy). The 30 s and 60 s stay for the forest.
+9. **Plan 0141 approved** as this batch's remainder; it starts when this plan closes.
 
 ## What this plan does NOT do
 
@@ -465,6 +472,7 @@ unbounded path stays as what the bound is tested against.
 | 2026-12-12 | architect, taken on the recommendation, orchestrator | 8 | Run 1: no clip chunk is answered by bound; the ruins' source answers sky and deep rock before its layers run. |
 | 2026-12-12 | architect, taken on the recommendation, orchestrator | 9 | Run 1: after two jumps the pool's ranges sit at capacity with a fifth of them not live; freed ranges merge, the size stays. |
 | 2026-12-12 | architect, taken on the recommendation, orchestrator | 10 | A far hit with no computed sun cell read fully lit; it reads its own horizon walk. |
+| 2026-12-13 | orchestrator, the owner's answers 7 to 9 | 3, 6, Budgets | The full tier's 1.3 is judged on the medians of three pairs (Phase 3 met at 1.23); the ruins' whole ball counts from the process's start at most 0.6 of main's; Plan 0141 approved. |
 | 2026-12-12 | architect, the owner's answers | 3, Budgets | Answers 5 and 6: the clip chunks in view of every level go ahead of the LOD-only ring; the ruins' whole ball is a ratio of 0.33 against main. |
 | 2026-12-12 | architect, taken on the recommendation, orchestrator; **looser bars, for the digest** | 3, 4, 7, 8, Budgets | Run 3: the coarsest level in view goes ahead of the full tier outside the footprint, nearest first; the jump's line 1 s to 3 s (RENOIR 2 s to 6 s), every level in view 10 s to 25 s (20 s to 50 s); new line, the full tier whole at most 1.3 of main's. |
 | 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | 2 | The translucent uniform entry (`CLIP_UNIFORM_BIT` with `EMPTY_BIT`) and `FarStats::meshed` accepted; the done-when restated on them. |
