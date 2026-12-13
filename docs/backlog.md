@@ -886,8 +886,10 @@ dwell and turn on a slope's voxel steps, the clip's step against the body's spee
 time that jumps (the window ran at about 50 fps). Not compared in motion against an earlier
 build. **What it takes:** a headless reading of one spider's drawn position per frame on the
 hills (step sizes, repeats, reversals) beside its tick positions, then the cut it names.
-**Pick up:** before Plan 0140's window if cheap (a moving shadow's edge is judged there), else
-when the owner names it again.
+Named again in Plan 0140's window (2026-12-13), with the owner's direction: "we need to ease and
+smooth the surface that it crawls": the cut is in the surface mover's path over voxel steps (an
+eased, smoothed support surface), not only in the drawn pose's blend.
+**Pick up:** after the batch of Plans 0136, 0137, 0139 and 0140 (the owner's pause), as its own plan.
 
 ### The spider's mover tick costs twice the guess
 
