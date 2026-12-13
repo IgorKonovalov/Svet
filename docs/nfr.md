@@ -69,8 +69,10 @@ Open misses:
   leftovers".
 - Primary rays with the far field (RTX): the far raster's 1.2 ms of vertex work on sub-pixel
   quads; the backlog's "The hit pass with no far field reads over its 3.0 ms line" (Plan 0033's
-  close). The streaming line with the far field on: its uniform chunks meshed on the render
-  thread; the backlog's "The far field's meshing off the render thread". The frame per profile
+  close). The streaming line with the far field on: since Plan 0139 no chunk is meshed on
+  the render thread and `update + poll + sync` p50 in flight while filling is 1.25 to 1.35 ms
+  against main's 2.28 to 6.83 (RTX at Floor, f3668086); the cost left is the column tiles, the
+  backlog's "The far field's column tiles are its sync's largest cost while filling". The frame per profile
   with the far field: [the readings file](nfr/02-frame-budget.md#the-frame-per-profile-with-the-far-field-plan-0033).
 - Primary rays and lighting (RENOIR, outdoors): below the floor's class; Portable is its profile,
   the forest's light pass has no lever left in the shipped settings (Plan 0096's "What this plan
@@ -194,9 +196,9 @@ No open miss.
   level 1 p95 4.4 to 5.0 s, level 2 1.7 s at the close (91ac0ba9 code, loaded; 23.4 and 26.0 s
   before its fix pass). The pending clip chunks in view, inside their level's drawn range: p50
   0, bursts to 204 and 3186 in 4 to 8 % of the flight's frames. Each such chunk shows the
-  coarser level where that one is mirrored; the frames with sky instead are unread. The cost
-  left is the uniform chunks' meshing on the render thread (the backlog's "The far field's
-  meshing off the render thread"). Clip generation 6.68e7 cells/s per worker (RTX run), 5.85e7
+  coarser level where that one is mirrored; the frames with sky instead are unread. The uniform
+  chunks' meshing on the render thread is gone since Plan 0139 (free table entries, six fixed
+  quads). Clip generation 6.68e7 cells/s per worker (RTX run), 5.85e7
   (RENOIR run) (e32d9012).
 - An edited chunk that is evicted and reloaded reproduces the edit: **asserted** by
   `crates/svet-world/tests/persist.rs` and the autopilot's `return: ... hash match`.
@@ -249,10 +251,18 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   [the readings file](nfr/07-startup-and-build.md#time-to-the-first-frame-and-the-in-view-wait-after-it-by-the-pre-rolls-default-plan-0108-phase-4-2026-11-27).
   Since Plan 0124 Phase 7 (near 1, the reach streamed first): the grown forest's fast starts
   1.8 to 2.0 s to the first frame on the RTX, loaded (f5655dd8; [the readings file](nfr/07-startup-and-build.md#the-near-set-at-chebyshev-1-and-the-reach-streamed-first-plan-0124-the-defaults-since-its-phase-7)).
-  The far field (Plan 0033) holds no stage: the first frame with it on is at most 1.25 times
-  off. **Met**, medians on / off 0.68 RTX Floor and 1.06 RENOIR Portable (91ac0ba9 code, loaded,
-  indicative). It fills behind the first frame, coarsest level first: every level's ball
-  mirrored 46 s after it on the RTX and 95 s on the RENOIR (a59ee59c code, loaded).
+  The far field's start (Plan 0139, ADR-0116): a stage, `streaming the far ground`, waits for the
+  coarsest level's clip chunks in view, so the first frame has ground wherever the full tier has
+  not landed. The first frame with it on at most 1.5 times off, the ruins 2.5 of main's (the
+  owner's answer 10). Medians of three, on / off: forest 1.10 RTX Floor and 1.12 RENOIR Portable,
+  **met**; ruins 2.66 and 2.25 (1.96 and 1.91 of main's with its far field on): **met as answered,
+  over on the RTX against off** (f3668086 code, loaded, the cap on in part). It fills behind the
+  first frame in view first: every level in view 18.8 s after it on the RTX and 9.4 s on the
+  RENOIR (line 25 s and 50 s, **met**), every level's ball 11.2 s and 4.6 s on the forest (line
+  30 s and 60 s, **met**), the ruins' ball at 0.50 and 0.57 of main's from the process's start
+  (line 0.6, **met**). After a jump of 2 km on the RTX the coarsest level in view reads 3.28 s
+  (line 3 s) and every level in view 35.4 s (line 25 s): **missed**
+  ([the readings file](nfr/07-startup-and-build.md#the-far-fields-start-and-fill-plan-0139)).
 - **The grown items' build** (Plan 0122): every `--woods sizes` variant in 3.38 s on 4 threads,
   over the 3 s first-frame line on its own: **a loaded miss** under `sizes` and `biomes`; the
   default `first` builds in 72 ms ([the readings file](nfr/07-startup-and-build.md#the-grown-items-build-at-load-plan-0122)).
