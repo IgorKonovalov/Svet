@@ -976,7 +976,7 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
         "landing_fade" => flip(&mut l.landing_fade),
         "light_history_far" => flip(&mut l.light_history_far),
         "penumbra" => other(&mut l.penumbra, Penumbra::Disc, Penumbra::Approach),
-        "key_far" => other(&mut l.key_far, KeyFar::Ray, KeyFar::Baked),
+        "key_far" => other(&mut l.key_far, KeyFar::Baked, KeyFar::Column),
         "key_far_mix" => other(&mut l.key_far_mix, KeyFarMix::Blend, KeyFarMix::Step),
         "sky_normal" => other(&mut l.sky_normal, SkyNormal::Face, SkyNormal::Smoothed),
         "sky_bounce" => l.sky_bounce = if l.sky_bounce == 0.0 { 0.3 } else { 0.0 },

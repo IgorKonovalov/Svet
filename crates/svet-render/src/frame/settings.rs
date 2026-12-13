@@ -862,9 +862,9 @@ pub struct Lighting {
     /// The key light's visibility mean's cap in frames (the visibility pair's `g`), 1 to
     /// [`MAX_SKY_HISTORY`] (default `DEFAULT_KEY_HISTORY`): its own cap, so the key light's
     /// mean through a canopy holds four times the sky rays' frames while a 10-degree jump
-    /// still resets it at once (the sky-change bit). Read under [`KeyFar::Ray`] alone, whose
-    /// question it shares: does an entity cast a sun shadow on the ground under the defaults
-    /// (Plan 0140)?
+    /// still resets it at once (the sky-change bit). Read where a key ray's mean is kept: at an
+    /// entity hit, and at a cube face of the frame after a history reset. The question it
+    /// answers: how long a mean does an entity's own key shadow need to hold still?
     pub key_history: u32,
     /// A landing block's sky visibilities ride the store's fade with its other words (default
     /// off): off, they change in the frame it lands. The question it answers: does a landing
@@ -877,9 +877,10 @@ pub struct Lighting {
     /// far face at rest keeps the picture of its first frames. The question it answers: does
     /// the far rest need the history under Plan 0136's filter?
     pub light_history_far: bool,
-    /// How the key light's shadow ray makes its penumbra ([`Penumbra`]; default `Disc`). At a
-    /// world face it is read under [`KeyFar::Ray`] alone, whose question it shares: does an
-    /// entity cast a sun shadow on the ground under the defaults (Plan 0140)?
+    /// How the key light's shadow ray makes its penumbra ([`Penumbra`]; default `Disc`). Read
+    /// where a key ray is cast: at an entity hit, at a cube face under [`KeyFar::Baked`]
+    /// (`Approach` casts one there every frame) and under [`KeyCover::Ray`]. The question it
+    /// answers: does an entity's own key shadow need the disc's mean, or does one scored ray do?
     pub penumbra: Penumbra,
     /// Where the key light's visibility comes from where a voxel is small on screen
     /// ([`KeyFar`]; default `Column`).
@@ -899,9 +900,10 @@ pub struct Lighting {
     pub sky_bounce: f32,
     /// The key light's shadow ray's length in voxels, past which a face counts lit (0, the
     /// default: no cap; Plan 0096 Phase 6's lever (a), 1536 its first guess): a slow adapter's
-    /// light pass skips the ray's far march. At a world face it is read under [`KeyFar::Ray`]
-    /// alone, whose question it shares: does an entity cast a sun shadow on the ground under
-    /// the defaults (Plan 0140)?
+    /// light pass skips the ray's far march. Read by a key ray where one is cast (an entity
+    /// hit, the approach penumbra) and by the entities' sun walk ([`EntitySunShadow`]), whose
+    /// shadow ends that far from its caster. The question it answers: does a slow adapter
+    /// need the entities' sun walk cut short?
     pub key_cap: f32,
     /// The live queue's column wait (ADR-0070's amendment of the second window; default off): on,
     /// a chunk bakes only once every column over its reach's footprint is final (holds every
@@ -1076,11 +1078,10 @@ impl Lighting {
                 0
             }
             | match self.key_far {
-                KeyFar::Ray => 0,
                 KeyFar::Baked => LIGHTING_KEY_BAKED,
                 KeyFar::Column => LIGHTING_KEY_BAKED | LIGHTING_KEY_COLUMN,
             }
-            | if self.key_far != KeyFar::Ray && self.key_far_mix == KeyFarMix::Step {
+            | if self.key_far_mix == KeyFarMix::Step {
                 LIGHTING_KEY_STEP
             } else {
                 0

@@ -22,12 +22,11 @@ fn the_sky_term_defaults_to_the_smoothed_normal() {
     );
 }
 
-/// Plan 0095 Phases 2 and 4: `key_far ray` sets no key bit whatever the mix, so its lighting
-/// bits are the frame's before the channel (Phase 2's, to the bit); `baked` sets the far
-/// estimate's bit, `column` the horizon's beside it, and `step` its own beside either; every
-/// value round-trips through its name.
+/// Both `KeyFar` arms set `LIGHTING_KEY_BAKED`, `Column` its own bit beside it, and
+/// `KeyFarMix::Step` the step bit under either; no other bit moves. The default is `Column`
+/// with `Step`; the names round-trip.
 #[test]
-fn the_key_far_ray_sets_no_key_bit() {
+fn the_key_far_arms_set_their_bits() {
     use super::{
         KeyFar, KeyFarMix, LIGHTING_KEY_BAKED, LIGHTING_KEY_COLUMN, LIGHTING_KEY_STEP, Lighting,
     };
@@ -40,27 +39,25 @@ fn the_key_far_ray_sets_no_key_bit() {
         }
         .flags()
     };
-    let ray = at(KeyFar::Ray, KeyFarMix::Blend);
-    assert_eq!(ray & keys, 0);
-    assert_eq!(at(KeyFar::Ray, KeyFarMix::Step), ray);
+    let rest = at(KeyFar::Baked, KeyFarMix::Blend) & !keys;
     assert_eq!(
         at(KeyFar::Baked, KeyFarMix::Blend),
-        ray | LIGHTING_KEY_BAKED
+        rest | LIGHTING_KEY_BAKED
     );
     assert_eq!(
         at(KeyFar::Baked, KeyFarMix::Step),
-        ray | LIGHTING_KEY_BAKED | LIGHTING_KEY_STEP
+        rest | LIGHTING_KEY_BAKED | LIGHTING_KEY_STEP
     );
     assert_eq!(
         at(KeyFar::Column, KeyFarMix::Blend),
-        ray | LIGHTING_KEY_BAKED | LIGHTING_KEY_COLUMN
+        rest | LIGHTING_KEY_BAKED | LIGHTING_KEY_COLUMN
     );
-    assert_eq!(at(KeyFar::Column, KeyFarMix::Step), ray | keys);
+    assert_eq!(at(KeyFar::Column, KeyFarMix::Step), rest | keys);
     assert_eq!(
         (Lighting::default().key_far, Lighting::default().key_far_mix),
         (KeyFar::Column, KeyFarMix::Step)
     );
-    assert_eq!(KeyFar::ALL.map(KeyFar::name), ["baked", "column", "ray"]);
+    assert_eq!(KeyFar::ALL.map(KeyFar::name), ["baked", "column"]);
     for k in KeyFar::ALL {
         assert_eq!(KeyFar::from_name(k.name()), Some(k));
     }

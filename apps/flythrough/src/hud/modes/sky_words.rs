@@ -5,7 +5,7 @@ use super::*;
 
 impl Modes {
     /// The key light's far source in words, as the banner names it where it is not the
-    /// default (`key far baked, key far mix blend`): `key far ray, `, `key far column, `, or
+    /// default (`key far baked, key far mix blend`): `key far column, ` or
     /// `key far baked, key far mix step, `; empty for the default.
     pub fn write_key_far(&self, out: &mut String) {
         let l = &self.lighting;

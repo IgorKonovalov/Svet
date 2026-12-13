@@ -826,10 +826,10 @@ fn a_held_arrow_repeats() {
     assert!(menu.editing());
 }
 
-/// Plan 0095 Phase 4: the `key far` row cycles baked, column, ray and back, its words naming
-/// each, and the banner names the two that are not the default (column, Plan 0098 Phase 4).
+/// The `key far` row cycles baked, column and back, its words naming each, and the banner
+/// names the one that is not the default (column).
 #[test]
-fn the_key_far_row_cycles_its_three_sources() {
+fn the_key_far_row_cycles_its_two_sources() {
     let t = toggle("key far");
     let mut m = modes(false);
     m.sky = true;
@@ -848,7 +848,7 @@ fn the_key_far_row_cycles_its_three_sources() {
         );
     }
     use svet_render::settings::KeyFar;
-    assert_eq!(seen, [KeyFar::Ray, KeyFar::Baked, KeyFar::Column]);
+    assert_eq!(seen, [KeyFar::Baked, KeyFar::Column, KeyFar::Baked]);
 }
 
 /// Plan 0100 Phase 9: over each profile's lighting the `key cover` row reads the profile's

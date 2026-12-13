@@ -43,9 +43,10 @@ fn key_far_is_column_step_unless_named() {
             .line()
             .contains("key far column, key far mix blend, ")
     );
-    let r = parse_args_from(argv(&["--source", "outdoor", "--key-far", "ray"])).unwrap();
-    assert_eq!(r.start_lighting().key_far, KeyFar::Ray);
-    assert!(r.start_modes(0.0).line().contains("key far ray, "));
+    assert_eq!(
+        parse_args_from(argv(&["--source", "outdoor", "--key-far", "ray"])).err(),
+        Some("--key-far takes baked or column, not ray".to_owned())
+    );
     let r = parse_args_from(argv(&["--source", "outdoor", "--key-far", "baked"])).unwrap();
     assert_eq!(r.start_lighting().key_far, KeyFar::Baked);
     assert!(r.start_modes(0.0).line().contains("key far baked, "));

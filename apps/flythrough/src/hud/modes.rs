@@ -670,8 +670,7 @@ impl Modes {
             ModeKey::KeyFar => {
                 l.key_far = match l.key_far {
                     svet_render::settings::KeyFar::Baked => svet_render::settings::KeyFar::Column,
-                    svet_render::settings::KeyFar::Column => svet_render::settings::KeyFar::Ray,
-                    svet_render::settings::KeyFar::Ray => svet_render::settings::KeyFar::Baked,
+                    svet_render::settings::KeyFar::Column => svet_render::settings::KeyFar::Baked,
                 }
             }
             ModeKey::KeyFarMix => {

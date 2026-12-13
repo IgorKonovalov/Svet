@@ -37,8 +37,9 @@ fn key_column_no_cover_ray(s: &RenderSettings) -> bool {
     key_column(s) && s.lighting.key_cover != KeyCover::Ray
 }
 
-fn key_ray(s: &mut RenderSettings) {
-    s.lighting.key_far = KeyFar::Ray;
+/// Under key far baked the approach penumbra casts its ray at a near cube face every frame.
+fn key_baked(s: &mut RenderSettings) {
+    s.lighting.key_far = KeyFar::Baked;
 }
 
 /// The table: one line per row.
@@ -48,7 +49,7 @@ pub static INERT_WHEN: &[InertRow] = &[
         entry: Some("penumbra"),
         reason: "key far column",
         holds: key_column_no_cover_ray,
-        live_under: Some(key_ray),
+        live_under: Some(key_baked),
     },
     // Under the auto exposure its preset's own weights meter; under a manual one the meter
     // feeds the exposure readout alone.

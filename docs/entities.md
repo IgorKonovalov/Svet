@@ -103,7 +103,15 @@ only, and every query reads the integer tick's pose.
 The renderer keeps the parts' volumes in an entity pool beside the world's bricks and a small
 tree over the entities' boxes, rebuilt each frame. A primary ray marches the world, then walks
 the tree with the world's hit as its limit, and keeps the nearer hit; the list lights' shadow
-rays do the same, so an entity casts the list lights' shadows. Probe and bake rays
+rays do the same, so an entity casts the list lights' shadows. It casts the sun's (or the
+moon's) shadow on the world too: a world face's sunlight comes from the column map or the
+baked record with no ray, so at each sunlit world face the light pass walks the entities
+alone toward the disc's centre, stops at the first entity voxel it meets, and a face whose
+walk meets one shows no sunlight that frame (ADR-0117). The shadow is the hard silhouette
+whatever the sun's radius, it moves with the entity in the same frame with no history, and
+`lighting.entity_sun_shadow` (`--entity-sun-shadow off` in the fly-through) switches the
+walk off for a slow adapter. An entity's own faces take the sun through their own shadow
+ray, which meets the world and the other entities. Probe and bake rays
 never see an entity, so it does not light or occlude the baked light. An entity hit is shaded
 by the list lights like a world hit and shows its material's emission. Its share of the world's
 emissive light comes from its own sample of the emitters (`own`) or from the baked light of the

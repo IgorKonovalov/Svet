@@ -7,6 +7,18 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+- **Added (`svet-render`, ADR-0117, Plan 0140):** an entity casts the key light's shadow on
+  a world face under the defaults. `Lighting::entity_sun_shadow` (`settings::EntitySunShadow`,
+  `Off` or `Hard`; `Hard` by default and in every profile), the row
+  `lighting.entity_sun_shadow`, the fly-through's `--entity-sun-shadow off|hard` and its `O`
+  key. At a cube face the far estimate answers, the light pass walks the entities alone
+  toward the disc's centre and the result multiplies the shown key light in the same frame:
+  no new target, binding or pipeline, and a frame with no entity is unchanged.
+- **Breaking (`svet-render`, Plan 0140):** `KeyFar::Ray` is gone: `KeyFar` is `Baked` or
+  `Column`, and the fly-through's `--key-far ray` is refused. No setting casts the per-pixel
+  key ray at every world face; `Lighting::key_history`, `penumbra` and `key_cap` act where a
+  key ray is still cast (an entity hit, the approach penumbra) and `key_cap` bounds the
+  entities' sun walk.
 - **Breaking (`svet-render`, ADR-0109, Plan 0133):** the light pass keeps one path. Removed,
   with nothing in their place:
   - the field look: `NormalMode::Contour`, the `field` module (`FIELD_WGSL`, the band slot
