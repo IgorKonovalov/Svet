@@ -142,6 +142,18 @@ fills. Not the pixel-art look, not near the camera, no moving entities (the pape
 a second far path beside ADR-0112's column store. Pick up only if Plans 0137 and 0139's windows leave
 visible far shimmer or a slow fill.
 
+### An endless crystal cave: many coloured lights as a demo and a stress reading (owner, 2026-12-13)
+
+From MKL's "Crystal Cave Flythrough" (a voxel engine's stress test: a cave lit by many glowing
+crystals in many hues). Our pieces exist apart: `--source cave` streams without end but grows
+only the orange ore veins (`--ore-kinds`); the showcase's crystal clusters take seven glowing rows
+(crystal, amethyst, ember, jade, citrine, rose, sapphire) but sit in a bounded 72 m hall. Every
+emissive voxel is a light through the baked store and the near-emitter table, so no light cap
+stands in the way. **What it takes:** scatter the showcase's clusters in all seven hues through
+the streamed cave at a density the eye reads as "many lights", plus a camera path down it; read
+the bake queue's drain and the frame under that emitter count against `docs/nfr.md`. A scene,
+not a knob. **Ripe:** after the batch's pause; a candidate video subject.
+
 ### Prefabs shared across placements, not copied
 
 `svet_world::StampedSource` keeps a rotated copy for every placement (a forest of 3 850 trees
