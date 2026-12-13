@@ -506,7 +506,7 @@ Recommended option first.
 | 1: The reference and the split | dev | in progress: items 1 (outdoor cells), 3 to 7 logged (amendment 1's 7a to 7d); the ruins cells (bar 8's baseline, on `plan-0136`'s tip) and item 2's R1 dots not taken | 06f6c57c (wip), 3793416a, e3cd699f, 75b40d5a, 1dbfe4f4, e7e5714e |
 | 2: Surface cells in the mirror | dev | not started | |
 | 3: The band reads the cells | dev | not started | |
-| 4: Porous far copies | dev | in progress: bars 1 to 4 pass (main merged at 073a8c61, the shipped pool 9.5 M a level; bar 4, the `porous` arm's 16 M-a-level pool in `far-read`, committed with this row); bar 5's three-arm batch at the vista and the ruins to take | 54d9493a (wip), 6401f769, 42c43116, the bar 4 readings commit, committed with this row |
+| 4: Porous far copies | dev | done-whens 1 to 5 logged (5 on `p4m`, three arms; the ruins take no arm, amendment 4); the ruins envelope cell took no reference in 4000 frames | 54d9493a (wip), 6401f769, 42c43116, the bar 4 readings commit, 9a2cbedb, 1ecabf0d, 5cb29674, 17210fd7, committed with this row |
 | 5: What the stores let go | dev | not started | |
 | 6: The runner rehearsed | dev | not started | |
 | 7: The owner's window | human | not started | |
