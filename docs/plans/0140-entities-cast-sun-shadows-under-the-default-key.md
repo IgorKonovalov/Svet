@@ -127,36 +127,64 @@ flowchart LR
 
 ### Phase 4: The pick is the default; the rest leaves
 - **Owner skill:** dev
-- **What:** The picked edge becomes the default in every profile, the unpicked arm leaves, and
-  `KeyFar::Ray` leaves with its flag value, HUD word and arm tests (owner answer 3 (a)). The
-  bars and the golden are written here, against the pick.
+- **What:** The picked edge becomes the default in every profile and the sun's walk leaves at
+  its first hit. The unpicked arm leaves, and `KeyFar::Ray` with its flag value, HUD word and
+  arm tests (owner answer 3 (a)). The bars and the golden are written here, against the pick.
+- **Order, to close by the morning of 2026-12-15** (the lane's two days): (1) the default,
+  the unpicked arm out, the first-hit exit, the three tests and the golden; (2) the budget
+  batch, asked of the orchestrator as soon as (1) is green; (3) `KeyFar::Ray` out, with
+  `gpu_sun`'s read; (4) the docs and the tip. A step not landed by the evening of 2026-12-14
+  is reported to the orchestrator that evening, not carried past the date.
 - **Files touched:** Phase 2's files, `crates/svet-render/tests/gpu_sun*`,
   `apps/flythrough/tests/{gpu_entities.rs,gpu_settings_rows.rs}`,
   `apps/flythrough/tests/golden/walker_sun_shadow.png`, `docs/entities.md`,
   `docs/flythrough.md`, `docs/consumer-guide.md`, `docs/nfr.md` with
   `docs/nfr/02-frame-budget.md`, `CHANGELOG.md` (the removed public name).
-- **Done when** (`gpu_entities` on lavapipe, each test about 3 s, a guess; a test over the
-  soak line is born `#[ignore = "soak"]`):
+- **Done when** (`gpu_entities` on lavapipe; Phase 2 read the reference test at 7 to 27 s
+  there, so each new test is a guess of 10 to 30 s; a test over the soak line is born
+  `#[ignore = "soak"]`):
+  - **The first-hit exit.** `entity_sun_factor`'s walk returns at the first entity voxel it
+    meets instead of the nearest (a hit is factor 0 under either edge). `entity_march`'s other
+    callers keep the nearest hit and their `entity_fresh`. Exact: the reference test's three
+    pinned counts and every golden that draws an entity are unchanged by it.
   - `an_entity_casts_a_sun_shadow_on_the_floor` passes under the default `Lighting`, with
-    Phase 1's reference unchanged (`hard`: the one-pixel band; `soft`: the band is the
-    penumbra's width at the block's height plus one pixel, and the factor does not rise toward
-    the shadow's middle along any row).
+    Phase 1's reference unchanged. `hard`: the one-pixel band. `soft`, as built: the factor is
+    0 inside the silhouette; the band lies outside it, as wide as `min(t tan(radius), one
+    model voxel)` projected on the floor plus one pixel, `radius` the test's key light's; the
+    factor does not fall with distance from the silhouette along any row.
   - `a_still_entitys_sun_shadow_is_the_same_every_frame`: two frames of a still scene have
     byte-equal direct light at every world pixel. Exact.
   - `a_moving_entity_leaves_no_stale_sun_shadow`: the frame after a move, no floor pixel
     outside the new silhouette's band is darker than the same frame drawn with no entity.
-    Exact.
+    Exact. It runs with a second, still entity between the moved one and the sun, so the
+    first-hit exit is on the path.
   - With no entity drawn every default golden is bit-identical to main's.
   - `walker_sun_shadow.png`: the walker on the floor under the key light at the defaults,
     blessed on lavapipe, compared by `assert_golden_sized` as `walker_shadow.png` is.
   - The settings walk passes with the row live under the defaults; `rg -nw "KeyFar::Ray"
     crates apps` finds nothing, and `--key-far ray` is refused with the two values named.
-  - **Budget, one batch at the tip:** the light pass's GPU scope on the forest at 15:00 with
-    64 spiders, RTX 3080 Laptop, Floor, 1080p, against the 4.0 ms line, and its ratio to the
-    same run with the row `off`; both to `nfr` with machine and commit. Over the line goes to
-    the architect, not to a tuned figure.
-  - `docs/entities.md` says an entity casts the sun's shadow and how; the gate tier at the
-    tip, clippy, fmt, deny and the doc gates exit 0.
+  - **`gpu_sun`'s `frame` call sites are read** (Plan 0133's close): the log holds one row a
+    test that reaches the helper: what its assertion reads once no world face casts a key ray
+    (the key ray's mean, the far estimate, neither), and what became of it: kept as it is,
+    moved to a source that still casts the ray (an entity hit, the invalid-history frame), or
+    removed with the arm. A test that compares nothing under the remaining arms leaves;
+    `reading::reads_a_thin_far_walls_leak` is one to read.
+  - **The walk's cost, noisy, a property:** Phase 2's batch again on both adapters (its pose
+    and flags, `--entities 64`, the drawn count from the run's `entities` row logged beside):
+    `off`, Phase 2's binary at the pick, the tip at the pick, interleaved three times in one
+    exclusive lock hold. The tip's light pass p50 over `off`'s is not above Phase 2's binary's
+    over `off`'s by more than the three `off` runs' spread (largest over smallest). A miss is
+    logged and reported, with no further variant (lane rule 14).
+  - **Budget, one batch at the tip, scheduled by the orchestrator:** the light pass's GPU
+    scope at Phase 2's pose (`--source outdoor --time 15:00`, its eye), the spider ring at
+    the frame's part cap (`--entities 64`, the drawn count logged), RTX 3080 Laptop, Floor,
+    1080p, against the 4.0 ms line, with `off` read in the same batch; the figure, the ratio
+    to `off` and RADV RENOIR's ratio at Portable go to `nfr` with machine and commit. The pick
+    over the line with `off` under it goes to the architect, not to a tuned figure; `off`
+    itself over the line is logged as the pose's, not the walk's.
+  - `docs/entities.md` says an entity casts the sun's shadow and how, and under `soft` that
+    the penumbra is at most one model voxel wide whatever the sun's radius; the gate tier at
+    the tip, clippy, fmt, deny and the doc gates exit 0.
 
 ## Data shapes
 
@@ -171,10 +199,11 @@ amendment with its bytes.
 ## Budgets
 
 - **Section 2, the lighting line (4.0 ms) and the headroom line (entities, 2.6 ms):** the walk
-  runs at each sunlit world cube face while an entity is drawn. A guess, unmeasured: under
-  0.2 ms on the RTX at 64 spiders, since most pixels end at the root box's slab test. Phase 1
-  reads the pixel counts and the upper bound, Phase 2 the arms' ratios, Phase 4 the absolute
-  figure at the tip. RADV RENOIR is read at Portable in Phase 2 as a ratio only.
+  runs at each sunlit world cube face while an entity is drawn. The draft's guess (under
+  0.2 ms on the RTX, most rays ending at the root box) did not hold: Phase 2 read `hard` 0.33
+  to 0.60 ms and `soft` 0.60 to 1.16 ms over `off` with the part cap full, half the sunlit
+  rays entering the root box (the readings log). Phase 4 reads the absolute figure at the
+  tip against the line, at the part cap, and RADV RENOIR at Portable as a ratio only.
 - **Section 3 (VRAM):** none expected; zero bytes is Phase 1's code fact to confirm.
 - A frame with no entity: unchanged, by the pipeline count.
 
@@ -222,6 +251,7 @@ a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-12 | owner | all | Approved as drafted. Q1 (a): the entity-only walk toward the sun (ADR-0117). Q2 (a): both edges go to the window and the owner picks. Q3 (a): `KeyFar::Ray` leaves in Phase 4. Q4 (a): one row stays, `off` or on, on in every profile; the knob-growth line (one `Lighting` field, one row, one flag) raises the caps in `scripts/budgets.json`. |
+| 2026-12-13 | architect | 4 | Taken on the recommendation, orchestrator, 2026-12-13: the budget is read at the part cap (`--entities 64` cannot draw 64 spiders) at Phase 2's pose; the sun's walk gets a first-hit exit before the bar is read, with an interleaved property bar; the `soft` bar is the edge as built; `gpu_sun`'s `frame` call sites are read with `KeyFar::Ray`'s removal; the phase is ordered to close by 2026-12-15. The horizon skip, the length cap and the wider penumbra go to the backlog. No bar loosens, the 4.0 ms line stands. |
 
 ## Implementation log
 
