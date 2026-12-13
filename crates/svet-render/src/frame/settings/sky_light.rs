@@ -116,6 +116,37 @@ impl KeyCover {
     }
 }
 
+/// An entity's shadow from the key light on a world cube face whose key visibility the far
+/// estimate answers (ADR-0117, Plan 0140): the light pass walks the entities alone from the
+/// face toward the key light's disc centre, with no world march, no random number and no
+/// history, and the result multiplies the face's shown key visibility in the same frame.
+/// Under [`KeyFar::Ray`] the key ray itself meets the entities and the row changes nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EntitySunShadow {
+    /// No walk: an entity casts no key shadow on a world face. The default.
+    #[default]
+    Off,
+    /// The centre ray's silhouette: 0 where the ray meets an entity voxel, else 1.
+    Hard,
+    /// The disc's penumbra: a ray that misses reads its closest pass by an entity voxel over
+    /// the disc's half width at that distance, at most one of the part's voxels wide.
+    Soft,
+}
+
+named_enum!(EntitySunShadow {
+    Off => "off",
+    Hard => "hard",
+    Soft => "soft",
+});
+
+impl EntitySunShadow {
+    /// The value after this one in [`EntitySunShadow::ALL`], the first after the last.
+    pub fn next(self) -> Self {
+        let i = Self::ALL.iter().position(|&k| k == self).unwrap_or(0);
+        Self::ALL[(i + 1) % Self::ALL.len()]
+    }
+}
+
 /// The sky visibility a cube face shows while its own cell holds no sky record and its chunk's
 /// own summary holds none (ADR-0103; Plan 0124 Phase 3's arms). A face whose chunk's summary is
 /// stale (a dig's job queued) keeps the ray, under every arm.
@@ -205,6 +236,13 @@ pub(crate) const LIGHTING2_NO_RECORD_SHIFT: u32 = 7;
 /// no sky ray.
 pub(crate) const LIGHTING2_NO_RECORD_HELD: u32 = 1 << 10;
 
+/// `Params::lighting2` bit ([`EntitySunShadow::Hard`] and [`EntitySunShadow::Soft`]): the light
+/// pass walks the entities toward the key light at a cube face the far estimate answers.
+pub(crate) const LIGHTING2_ENTITY_SUN: u32 = 1 << 14;
+
+/// `Params::lighting2` bit ([`EntitySunShadow::Soft`]): that walk scores its closest pass.
+pub(crate) const LIGHTING2_ENTITY_SUN_SOFT: u32 = 1 << 15;
+
 impl super::Lighting {
     /// The bits of `Params::lighting2`.
     pub fn flags2(&self) -> u32 {
@@ -216,6 +254,11 @@ impl super::Lighting {
                 LIGHTING2_NO_RECORD_HELD
             } else {
                 0
+            }
+            | match self.entity_sun_shadow {
+                EntitySunShadow::Off => 0,
+                EntitySunShadow::Hard => LIGHTING2_ENTITY_SUN,
+                EntitySunShadow::Soft => LIGHTING2_ENTITY_SUN | LIGHTING2_ENTITY_SUN_SOFT,
             }
     }
 }

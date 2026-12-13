@@ -132,6 +132,34 @@ fn the_far_hooks_set_their_own_second_word_bits() {
     );
 }
 
+/// Plan 0140 Phase 2: `Lighting::entity_sun_shadow` is `off` by default and sets no bit;
+/// `hard` sets `Params::lighting2`'s bit 14 alone and `soft` bits 14 and 15, and none touches
+/// the first word; the names round-trip and `next` cycles off, hard, soft.
+#[test]
+fn the_entity_sun_shadow_arms_set_their_bits() {
+    use super::{EntitySunShadow, Lighting};
+    let d = Lighting::default();
+    assert_eq!(d.entity_sun_shadow, EntitySunShadow::Off);
+    let bits = EntitySunShadow::ALL.map(|entity_sun_shadow| {
+        let l = Lighting {
+            entity_sun_shadow,
+            ..d
+        };
+        assert_eq!(l.flags(), d.flags());
+        l.flags2() ^ d.flags2()
+    });
+    assert_eq!(bits, [0, 1 << 14, 1 << 14 | 1 << 15]);
+    assert_eq!(
+        EntitySunShadow::ALL.map(EntitySunShadow::name),
+        ["off", "hard", "soft"]
+    );
+    for k in EntitySunShadow::ALL {
+        assert_eq!(EntitySunShadow::from_name(k.name()), Some(k));
+    }
+    assert_eq!(EntitySunShadow::Off.next(), EntitySunShadow::Hard);
+    assert_eq!(EntitySunShadow::Soft.next(), EntitySunShadow::Off);
+}
+
 /// Plan 0100 Phase 6: `key_cover` is `off` by default, which sets no bit; `ray` sets its bit
 /// alone, and neither touches the first word; the names round-trip and `next` cycles; the
 /// withdrawn `ray-record` and `record` are no names.

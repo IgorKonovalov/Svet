@@ -94,6 +94,25 @@ fn key_visibility(p: vec3<f32>, n: vec3<f32>, ns: vec3<f32>, px: vec2<u32>, appr
     return exp(-absorb_tau);
 }
 
+// The entities' share of the key light at a world cube face whose key visibility the far
+// estimate answers (ADR-0117, `Lighting::entity_sun_shadow`): one walk of the entities alone
+// (`entity_march`, no world march) from `o` toward the key light's disc centre for `len`
+// voxels, with no random number. Under the hard edge 0 where the ray meets an entity voxel,
+// else 1; under the soft edge a ray that misses reads its closest pass by an entity voxel
+// (`entity_approach_min`). 1 with the row off, or in a pipeline that walks no entity.
+fn entity_sun_factor(o: vec3<f32>, len: f32) -> f32 {
+    if (!ENTITY_SHADOWS || (params.lighting2 & LIGHTING2_ENTITY_SUN) == 0u) {
+        return 1.0;
+    }
+    let soft = (params.lighting2 & LIGHTING2_ENTITY_SUN_SOFT) != 0u;
+    entity_approach_on = soft;
+    entity_approach_tan = max(tan(sky.key_radius), 1.0e-4);
+    entity_approach_min = 1.0;
+    let hit = entity_march(o, sky.key_dir, len).found;
+    entity_approach_on = false;
+    return select(select(1.0, clamp(entity_approach_min, 0.0, 1.0), soft), 0.0, hit);
+}
+
 // How far off the face's centre the near cover ray starts, in voxels: inside the air voxel in
 // front, so a caster a voxel from the face shades it (SHADOW_OFFSET's half voxel steps past it).
 const KEY_COVER_OFFSET: f32 = 0.01;

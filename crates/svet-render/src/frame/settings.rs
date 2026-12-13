@@ -918,6 +918,10 @@ pub struct Lighting {
     /// default `Off`). Read at a cube face inside the far normal's near. The question it
     /// answers: does the column horizon shadow a near face the sun reaches (ADR-0084)?
     pub key_cover: KeyCover,
+    /// An entity's key shadow on a world cube face ([`EntitySunShadow`]; default `Off`): the
+    /// light pass's entity-only walk toward the key light (ADR-0117). The question it answers:
+    /// which edge does the shadow show, the hard silhouette or the disc's penumbra (Plan 0140)?
+    pub entity_sun_shadow: EntitySunShadow,
     /// The sky visibility a face with no record shows ([`NoRecordSky`]; default `Parents`).
     pub no_record_sky: NoRecordSky,
     /// Whether that value is held or seeds the sky ray ([`NoRecordHold`]; default `Held`). The
@@ -981,6 +985,7 @@ impl Default for Lighting {
             column_wait: false,
             key_step: DEFAULT_KEY_STEP,
             key_cover: KeyCover::Off,
+            entity_sun_shadow: EntitySunShadow::Off,
             no_record_sky: NoRecordSky::default(),
             no_record_hold: NoRecordHold::default(),
         }

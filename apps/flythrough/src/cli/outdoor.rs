@@ -78,6 +78,9 @@ pub struct OutdoorArgs {
     /// `--key-cover off|ray`: the source that adds the key light back where
     /// the horizon reads shadow (`Lighting::key_cover`).
     pub(crate) key_cover: svet_render::settings::KeyCover,
+    /// `--entity-sun-shadow off|hard|soft`: an entity's key shadow on a world face
+    /// (`Lighting::entity_sun_shadow`).
+    pub(crate) entity_sun_shadow: svet_render::settings::EntitySunShadow,
     /// `--no-record-sky binary|chain|parents|horizon|floor`: the sky visibility a face with no
     /// record shows (`Lighting::no_record_sky`).
     pub(crate) no_record_sky: svet_render::settings::NoRecordSky,
@@ -587,6 +590,20 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
 /// under cover.
 fn key_face_flags() -> Vec<Flag<Parsing>> {
     vec![
+        Flag::value(
+            &["--entity-sun-shadow"],
+            "off|hard|soft",
+            "an entity's shadow from the sun or moon on a world face: the light pass walks \
+                 the entities alone toward the disc's centre; hard, the silhouette; soft, the \
+                 disc's penumbra by the walk's closest pass [off]",
+            |p: &mut Parsing, v| {
+                p.args.outdoor.entity_sun_shadow = v.named(
+                    svet_render::settings::EntitySunShadow::from_name,
+                    "off, hard or soft",
+                )?;
+                Ok(())
+            },
+        ),
         Flag::value(
             &["--key-cover"],
             "off|ray",

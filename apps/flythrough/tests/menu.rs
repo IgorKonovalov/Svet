@@ -235,6 +235,7 @@ fn the_root_and_a_group_draw_their_rows() {
         ("aerial: haze x300  needs --sky on", ""),
         ("young filter: young luma", ""),
         ("entity light world", ""),
+        ("entity sun shadow off", "O"),
     ];
     let mut want = vec!["menu  >  lighting".to_owned()];
     want.extend(rows.iter().map(|(w, k)| entry_row(w, k)));
@@ -242,7 +243,7 @@ fn the_root_and_a_group_draw_their_rows() {
     want.push(String::new());
     want.push("Enter acts  Esc back  Tab closes  type to search".to_owned());
     assert_eq!(text, want.join("\n"));
-    let mut want_colors = vec![HudColor::White; 18];
+    let mut want_colors = vec![HudColor::White; 19];
     want_colors[1] = HudColor::Yellow;
     want_colors[13] = HudColor::Gray;
     assert_eq!(colors, want_colors);
@@ -519,13 +520,14 @@ fn f1_opens_the_keys_page() {
 /// a fixed row, and enter no mode), the mirror's packing (Plan 0107 Phase 3) and the
 /// profiler freeze's `F3` (Plan 0091 Phase 13): each entry that keeps a bind and its binds as
 /// the menu shows them.
-const SHORTCUTS: [(&str, &str); 22] = [
+const SHORTCUTS: [(&str, &str); 23] = [
     ("profile", "F4"),
     ("profiler freeze", "F3"),
     ("walk", "G / pad North"),
     ("resume the tour", "T"),
     ("upscaler", "F10"),
     ("lamp", "F7"),
+    ("entity sun shadow", "O"),
     ("drop a light", "1"),
     ("remove the newest", "4"),
     ("fire a light", "6"),

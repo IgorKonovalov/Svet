@@ -230,8 +230,8 @@ a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The reading and the reference test | dev | done | committed with this row |
-| 2: The two edges behind one setting | dev | not started | |
+| 1: The reading and the reference test | dev | done | f8eae8d3 |
+| 2: The two edges behind one setting | dev | done | committed with this row |
 | 3: The owner's window | human | not started | |
 | 4: The pick is the default; the rest leaves | dev | not started | |
 
@@ -244,6 +244,27 @@ a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
   fly-through's scene, not from the fly-through. The timing batch's "64 entities" draws 36
   spiders (the 512-part cap). The reference test's passing run was taken on a tree that held
   Phase 2's changes (the readings log says why).
+- **Phase 2, files outside the list** (same crates): `shaders/common.wgsl` (the `KEY_ENTITY`
+  tag beside `KEY_COVER`), `src/frame/compose.rs` (the two shader constants),
+  `src/frame/settings/tests.rs`, `apps/flythrough/src/cli/tests/outdoor.rs`,
+  `src/run/hud_live_tests.rs` and `tests/menu.rs` (the tables that list every row, entry and
+  key). `inert.rs` and `encode.rs`, which the list names, are untouched: no inert row (the
+  settings walk draws an entity and finds the row live under the defaults), no new pipeline,
+  target or binding.
+- **Phase 2, deviations.** The key is `O`, a new row of the shortcut table. The lighting row
+  and the banner name the arm only when it is not the default, as `key cover` does. Under
+  `KeyCover::Ray` the factor multiplies the near cover's answer in the light pass instead of
+  riding its own tag. Under `KeyFar::Ray` the row changes nothing (the key ray meets the
+  entities). The soft edge's penumbra is at most one of the part's voxels wide and lies
+  outside the silhouette. "The pixel counts again as walked" is Phase 1's count over 4 (the
+  half tier), not a second count.
+- **Phase 2, readings against the plan's guess.** The walk's cost at 36 drawn spiders on the
+  RTX is over the guess of 0.2 ms under both arms; the tables are in the readings log.
+- **For Phase 4, noticed and not acted on.** `--entities 64` draws 36 spiders, so the budget
+  line's "64 spiders" cannot be drawn as written. The default light pass with entities drawn
+  reads 2.6 to 2.9 ms at 36 spiders at this pose before the walk. The levers not built are
+  listed in the readings log. Plan 0133's close review asked that `gpu_sun`'s 39 `frame` call
+  sites be read when `KeyFar::Ray` is touched: Phase 2 did not touch the arm; it is Phase 4's.
 - **A fact the plan's premises miss.** The fly-through's sun has a 3 degree angular radius
   (`--sun-radius`), not the real quarter degree the plan's "1 cm per metre" comes from.
 

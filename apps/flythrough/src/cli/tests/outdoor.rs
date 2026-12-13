@@ -546,6 +546,45 @@ fn the_removed_key_settings_fail_to_parse() {
     );
 }
 
+/// Plan 0140 Phase 2: `--entity-sun-shadow` is `off` unless named; `hard` and `soft` reach the
+/// lighting, the lighting row and the banner; `off`, the default, is named in neither; another
+/// word is refused.
+#[test]
+fn entity_sun_shadow_is_off_unless_named() {
+    use crate::hud::HudRow;
+    use svet_render::settings::EntitySunShadow;
+    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
+    assert_eq!(r.start_lighting().entity_sun_shadow, EntitySunShadow::Off);
+    let m = r.start_modes(0.0);
+    assert!(!m.row(HudRow::Lighting).contains("entity sun shadow"));
+    assert!(!m.banner(0.0).unwrap().contains("entity sun shadow"));
+    for k in [EntitySunShadow::Hard, EntitySunShadow::Soft] {
+        let r = parse_args_from(argv(&[
+            "--source",
+            "outdoor",
+            "--entity-sun-shadow",
+            k.name(),
+        ]))
+        .unwrap();
+        assert_eq!(r.start_lighting().entity_sun_shadow, k);
+        let m = r.start_modes(0.0);
+        let want = format!("entity sun shadow {}, ", k.name());
+        let row = m.row(HudRow::Lighting);
+        assert!(row.contains(&want), "{row}");
+        let banner = m.banner(0.0).unwrap().replace('\n', ", ");
+        assert!(banner.contains(want.trim_end_matches(", ")), "{banner}");
+    }
+    assert!(
+        parse_args_from(argv(&[
+            "--source",
+            "outdoor",
+            "--entity-sun-shadow",
+            "blob"
+        ]))
+        .is_err()
+    );
+}
+
 /// Plan 0100 Phase 6: `--key-cover` is `off` unless named, which the lighting row and the banner
 /// leave out; `ray` reaches the lighting, the row and the banner; the withdrawn `ray-record`
 /// and `record` are refused; the debug page's `key cover` cycles the two and its row reads the

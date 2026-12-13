@@ -777,6 +777,9 @@ impl Modes {
             out.push_str(self.leaf_shadow.words());
             self.write_key_far(out);
             self.write_no_record(out);
+            if l.entity_sun_shadow != svet_render::settings::EntitySunShadow::default() {
+                let _ = write!(out, "entity sun shadow {}, ", l.entity_sun_shadow.name());
+            }
             if l.key_cover != svet_render::settings::KeyCover::default() {
                 let _ = write!(out, "key cover {}, ", l.key_cover.name());
             }
