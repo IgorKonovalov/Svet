@@ -503,5 +503,13 @@ Recommended option first.
   over 207) and `node scripts/ci-cheap.mjs` 18 of 20 for it. Not run: the gate tier, the sole pass
   and the doctests (the close review's). `gpu_surface` alone on lavapipe: the log, "Phase 8".
 - **Outstanding `human` phases:** none here; the window is Plan 0142's Phase 3.
+- **Close fix pass (2026-12-13):** the close review's gate failed `gpu_frame`'s two pinned counts
+  (14 compute pipelines against 12): `Frame::new` built the surface bake's two with no store. They
+  are now built at the first frame that finds `surface_store()` (a `OnceLock`, as the marcher's
+  lazy pipelines), so a default frame builds 12 again; the header-word comments name word 10 as
+  the surface index. After merge `9455c469` (main `20d870e0`, Plan 0139): CI's clippy line and fmt
+  clean; quick 975 of 976 (`porous_far_takes_the_envelope_near_and_the_porous_rule_past` timed out
+  at 30 s under load, 18.2 s alone); gpu tier over the change's binaries on lavapipe, shared lock,
+  265 of 265 in 1252 s, `gpu_frame` and `gpu_surface` among them (logs `live/fix-*.log`).
 
 ## Followups

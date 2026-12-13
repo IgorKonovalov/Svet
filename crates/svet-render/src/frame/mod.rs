@@ -194,7 +194,7 @@ impl Frame {
             mark_colors: crate::entities::MARK_COLORS,
             far: far_field::FarField::new(device),
             far_sun: far_sun::FarSun::new(device),
-            surface_bake: surface_bake::SurfaceBake::new(device),
+            surface_bake: surface_bake::SurfaceBake::default(),
         }
     }
 

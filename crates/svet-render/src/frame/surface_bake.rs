@@ -41,8 +41,17 @@ pub struct SurfaceBakeRun {
     pub index_words: u32,
 }
 
-/// The pass's pipelines, layouts and buffers.
+/// The pass: its pipelines, built at the first frame that finds a store, and its last run.
+#[derive(Default)]
 pub(crate) struct SurfaceBake {
+    /// Built lazily: a world with no store (the default) costs no pipeline.
+    pipes: std::sync::OnceLock<Pipes>,
+    /// The last frame's run (`crate::debug::surface_bake_run`).
+    pub(super) last: std::sync::Mutex<SurfaceBakeRun>,
+}
+
+/// The pass's pipelines, layouts and buffers.
+struct Pipes {
     bake: wgpu::ComputePipeline,
     index: wgpu::ComputePipeline,
     /// The bake's world group and its own, then the index pass's two.
@@ -51,8 +60,6 @@ pub(crate) struct SurfaceBake {
     jobs: wgpu::Buffer,
     /// The index jobs, grown to the largest batch; a dispatch covers the frame's jobs alone.
     index_jobs: std::sync::Mutex<wgpu::Buffer>,
-    /// The last frame's run (`crate::debug::surface_bake_run`).
-    pub(super) last: std::sync::Mutex<SurfaceBakeRun>,
 }
 
 fn index_buffer(device: &wgpu::Device, jobs: usize) -> wgpu::Buffer {
@@ -65,7 +72,14 @@ fn index_buffer(device: &wgpu::Device, jobs: usize) -> wgpu::Buffer {
 }
 
 impl SurfaceBake {
-    pub(crate) fn new(device: &wgpu::Device) -> Self {
+    /// The pipelines, built on the first call.
+    fn pipes(&self, device: &wgpu::Device) -> &Pipes {
+        self.pipes.get_or_init(|| Pipes::new(device))
+    }
+}
+
+impl Pipes {
+    fn new(device: &wgpu::Device) -> Self {
         let c = wgpu::ShaderStages::COMPUTE;
         let buffer = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -158,7 +172,6 @@ impl SurfaceBake {
                 wgpu::BufferUsages::STORAGE,
             ),
             index_jobs: std::sync::Mutex::new(index_buffer(device, 0)),
-            last: std::sync::Mutex::default(),
         }
     }
 }
@@ -173,7 +186,7 @@ impl Frame {
         store: &wgpu::Texture,
         batch: &SurfaceBatch,
     ) -> SurfaceBakeRun {
-        let sb = &self.surface_bake;
+        let sb = self.surface_bake.pipes(&self.device);
         let e = world.window();
         let params = Params {
             window_min: e.min.0,
