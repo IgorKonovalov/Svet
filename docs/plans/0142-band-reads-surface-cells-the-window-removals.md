@@ -4,7 +4,7 @@
 > **Created:** 2026-12-13
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), on the look track; the shading of every scene
 > **Related ADRs:** ADR-0114 (proposed; accepted at this plan's close); ADR-0042, 0079, 0082, 0086, 0091, 0095, 0112, 0113
-> **Runs:** after [Plan 0137](0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md) closes, which
+> **Runs:** after [Plan 0137](done/0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md) closes, which
 > follows Plan 0136's merge. On the look track, ahead of Plan 0034.
 > **Source:** Plan 0137's Phases 3, 5, 6, 7 and 8, moved by the two-day rule (owner, 2026-12-13). Plan
 > 0137's answers 1 to 3 stand here.

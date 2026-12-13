@@ -1,13 +1,13 @@
 # 0137: Prefiltered surface cells, porous far copies, what leaves
 
-> **Status:** in-progress
+> **Status:** done 2026-12-14: the reference rig, the surface cells (off) and the porous far arms landed with no default path through them; the read, the window and the removals are Plan 0142
 > **Created:** 2026-12-11
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), on the look track; the shading of every scene
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md), on the look track; the shading of every scene
 > **Related ADRs:** ADR-0114 (proposed with this plan); ADR-0042, 0079, 0082, 0086, 0091, 0095, 0112, 0113
 > **Runs:** stacked on Plan 0136; closes after 0136 merges. Split at day two (2026-12-13): the read, the
-> window and the removals are [Plan 0142](0142-band-reads-surface-cells-the-window-removals.md).
+> window and the removals are [Plan 0142](../0142-band-reads-surface-cells-the-window-removals.md).
 > **Source:** the owner, 2026-12-09 (the backlog's "Prefiltering beyond the far field", removed at approval);
-> [the research](../references/prefiltering-across-the-engine.md); Plan 0033's close; Plan 0136's answer 2.
+> [the research](../../references/prefiltering-across-the-engine.md); Plan 0033's close; Plan 0136's answer 2.
 > **Readings** go in `docs/plans/logs/0137.md`.
 
 ## TL;DR
@@ -332,7 +332,10 @@ removes it in its Phase 5. The close reads `scripts/loc.mjs`: the net lines are 
   arms, the `far-read` pool of 16 M quads a level, the surface store off by default, Phase 1's rig.
 - **Stays:** `heldlit` as a reading hook; no bar reads it.
 
-**Knob growth:** none. The arms are one flag behind the `far-read` feature. The approval raised no cap.
+**Knob growth:** none at approval. The arms are one flag behind the `far-read` feature. The approval raised
+no cap; the counter reads `--far-canopy` whatever its `cfg`, and Plans 0136's and 0140's closes lowered the
+cap to main's count, so the owner raised the flythrough flags' cap to 208 on 2026-12-13 (`863cb08f`) until
+Plan 0142's close lowers it again.
 
 ## Owner answers
 
@@ -511,5 +514,37 @@ Recommended option first.
   clean; quick 975 of 976 (`porous_far_takes_the_envelope_near_and_the_porous_rule_past` timed out
   at 30 s under load, 18.2 s alone); gpu tier over the change's binaries on lavapipe, shared lock,
   265 of 265 in 1252 s, `gpu_frame` and `gpu_surface` among them (logs `live/fix-*.log`).
+- **Close review (2026-12-14, a fresh session) at `773cc7f7`:** the fix builds nothing of the store
+  in a default run (`SurfaceBake::default()`, the pipelines in a `OnceLock` reached only from
+  `dispatch_surface`, which runs only with `surface_store()`; the pipelines hold no size of the store,
+  so a store sized later binds as one sized first); the merge's `far_read.rs` keeps main's fill step
+  first through `own_step`. On lavapipe, shared lock, 12 jobs and a 16G cap, after
+  `scripts/build-guests.sh`: the gate tier 2086 run, 2086 passed, 313 skipped (1790 s, load 2.45 at
+  the start); the sole pass (`test-changed.mjs --profile gate --sole --since main`) 6 of 6; doctests
+  21 passed, 0 failed; `ci-cheap.mjs` 20 of 20. Net lines by `scripts/loc.mjs` against main
+  `20d870e0`: Rust code +1 903, Rust test +671, comments +418, WGSL +83.
 
 ## Followups
+
+From the close reviews (2026-12-13 and 12-14, fresh sessions; the first failed the gate on `gpu_frame`'s pinned
+pipeline count, fixed in `773cc7f7` and re-reviewed). Every item is Plan 0142's or a chore beside it.
+
+- **The flag cap.** `scripts/budgets.json` holds the flythrough flags at 208, the owner's dated raise
+  of 2026-12-13 (`863cb08f`) for `--far-canopy`, in place of this plan's "knob growth: none" and
+  Phase 8's "no cap raised". `check-budgets.mjs` exits 0 at the close. Plan 0142's close lowers the
+  cap to 207 again when the arm goes, or carries the owner's answer on what it keeps.
+- **Carried to Plan 0142, not expiring here:** `--far-canopy` (`envelope`, `voxels`, `porous`,
+  `porous-far`), the `far-read` pool of 16 M quads a level, the surface store off by default with
+  `GpuWorldConfig::surface_tiles` and `surface_radius`, `--far-read census` and `reference`. Each
+  leaves at 0142's close unless its window picks it.
+- **`porous_far_takes_the_envelope_near_and_the_porous_rule_past` crosses the quick tier's 30 s
+  kill under load** (minor): 9.7 to 18 s alone, killed at 30 s in four quick runs under the lanes'
+  load, 47.2 s in the close's gate run (the gate's slowest test; the gate profile does not kill). A CPU test takes no soak or sole mark (`.config/nextest.toml`); the fix is a shorter test with
+  the same claim: each of its six `at` calls builds every tree variant and its far copies through
+  `classic_items`, where one variant a canopy arm is all it compares. Before 0142's Phase 1, or the
+  first lane whose quick tier it kills.
+- **`MipRule::Porous` on a chunk** (nit): `ChunkMips` under the rule hashes chunk-local
+  coordinates (origin 0), so every chunk would repeat one pattern of holes. No caller passes it
+  today; a terrain or ruins use (0137's note on the ruins' clumps) passes the chunk's origin.
+- **Phase 1 item 1's `main` column** exists only at the vista at High and is not retaken (Notes):
+  a reading dropped, for the owner.

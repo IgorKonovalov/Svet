@@ -2,7 +2,7 @@
 
 > **Status:** proposed
 > **Date:** 2026-12-11
-> **Related plan(s):** [Plan 0137](../plans/0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md),
+> **Related plan(s):** [Plan 0137](../plans/done/0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md),
 > [Plan 0142](../plans/0142-band-reads-surface-cells-the-window-removals.md)
 
 ## Context
