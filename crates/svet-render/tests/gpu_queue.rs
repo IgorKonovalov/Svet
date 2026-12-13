@@ -5,11 +5,7 @@
 
 use svet_render::test_support::{FrameSetters, LightSetters};
 use svet_render::test_support::{WorldRig, camera_looking_x, software_device};
-use svet_render::{
-    BakeSettings, Frame, GpuWorldConfig,
-    exposure::Exposure,
-    settings::{Lighting, LightingResolution},
-};
+use svet_render::{BakeSettings, Frame, GpuWorldConfig, exposure::Exposure, settings::Lighting};
 use svet_render::{MirrorWindow, bake::QueueStats, wgpu};
 use svet_world::{
     AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, Material, MaterialFlags, MaterialId,
@@ -145,7 +141,6 @@ fn rig(world: std::sync::Arc<World>, setup: &Setup) -> Option<Q> {
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut frame = Frame::new(&device, &queue, 32, 18);
-    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: false,
         lamp_bounce: false,

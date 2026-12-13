@@ -15,11 +15,7 @@ fn the_banner_and_hud_name_the_color_and_the_removal() {
         lamp: false,
         ..svet_render::settings::Lighting::default()
     };
-    let mut m = Modes::new(
-        lamp_off,
-        svet_render::settings::LightingResolution::Half,
-        0.0,
-    );
+    let mut m = Modes::new(lamp_off, 0.0);
     for _ in 0..3 {
         m.lights
             .drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None)
@@ -59,11 +55,7 @@ fn the_banner_and_hud_name_the_bounce_flag() {
         lamp: false,
         ..svet_render::settings::Lighting::default()
     };
-    let mut m = Modes::new(
-        lamp_off,
-        svet_render::settings::LightingResolution::Half,
-        0.0,
-    );
+    let mut m = Modes::new(lamp_off, 0.0);
     for _ in 0..2 {
         m.lights
             .drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None)
@@ -91,11 +83,7 @@ fn the_banner_and_hud_name_the_bounce_flag() {
 #[test]
 fn f4_steps_the_filters_iterations() {
     use crate::toggles::TOGGLES;
-    let mut m = Modes::new(
-        svet_render::settings::Lighting::default(),
-        svet_render::settings::LightingResolution::Half,
-        0.0,
-    );
+    let mut m = Modes::new(svet_render::settings::Lighting::default(), 0.0);
     let f4 = TOGGLES
         .iter()
         .find(|t| t.name == "filter iterations")
@@ -121,8 +109,7 @@ fn the_banner_and_hud_name_the_lights() {
         lamp: false,
         ..svet_render::settings::Lighting::default()
     };
-    let half = svet_render::settings::LightingResolution::Half;
-    let mut m = Modes::new(lamp_off, half, 0.0);
+    let mut m = Modes::new(lamp_off, 0.0);
     for _ in 0..3 {
         m.lights
             .drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None)
@@ -144,7 +131,7 @@ fn the_banner_and_hud_name_the_lights() {
     m.show_lights(m.lights.count_words(false, m.light_cap), 30.0);
     assert!(m.banner(30.0).unwrap().lines().any(|l| l == "lights 3/16"));
     // Two lights, one in flight.
-    let mut f = Modes::new(lamp_off, half, 0.0);
+    let mut f = Modes::new(lamp_off, 0.0);
     f.lights
         .drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None)
         .unwrap();
@@ -177,7 +164,7 @@ fn the_banner_and_hud_name_the_lights() {
     );
     assert!(FULL_LINE.contains("0058"));
     // Over the cap: sixteen lights with the lamp switched on.
-    let mut over = Modes::new(lamp_off, half, 0.0).with_lights(full);
+    let mut over = Modes::new(lamp_off, 0.0).with_lights(full);
     over.lighting.lamp = true;
     assert_eq!(over.row(HudRow::Lights), "lights 16/16 over 1 colour white");
     // `--lights 3` parses.
@@ -213,7 +200,7 @@ fn wrapping_in_place_matches_the_row_by_row_wrap() {
     let long = "y".repeat(BANNER_COLS + 5);
     let cases: [Vec<&str>; 5] = [
         vec![
-            "lighting half",
+            "store read face",
             "shadow walk coarse",
             "history edits",
             "lamp on",
@@ -242,13 +229,12 @@ fn the_banner_names_each_change_and_fades_after_three_seconds() {
             light_history_far: true,
             ..svet_render::settings::Lighting::default()
         },
-        svet_render::settings::LightingResolution::default(),
         0.0,
     );
     let start = m.banner(0.0).expect("the banner shows at the start");
     assert_eq!(
         start,
-        "lighting half, store read face\nweights normal, shadow walk coarse\nhistory edits, lamp on 3500 K\nlamp bounce off at 64 rays 1/8, filter 4\nyoung luma, entity light world\nore pulse off, exposure manual +0.00 EV"
+        "store read face, weights normal\nshadow walk coarse, history edits\nlamp on 3500 K\nlamp bounce off at 64 rays 1/8, filter 4\nyoung luma, entity light world\nore pulse off, exposure manual +0.00 EV"
     );
     assert!(start.lines().all(|l| l.len() <= BANNER_COLS));
     let mut t = 1000.0;
@@ -256,7 +242,6 @@ fn the_banner_names_each_change_and_fades_after_three_seconds() {
     for (key, word) in [
         (ModeKey::ShadowWalk, "shadow walk full"),
         (ModeKey::History, "history gradient"),
-        (ModeKey::Resolution, "lighting full"),
         (ModeKey::Lamp, "lamp off"),
         (ModeKey::LampBounce, "lamp bounce on"),
         (ModeKey::Pulse, "ore pulse on"),
@@ -292,7 +277,6 @@ fn the_banner_names_each_change_and_fades_after_three_seconds() {
             ),
             ..svet_render::settings::Lighting::default()
         },
-        svet_render::settings::LightingResolution::default(),
         0.0,
     );
     q.set_readout(Some(svet_render::exposure::ExposureReadout {
@@ -337,11 +321,7 @@ fn the_banner_names_each_change_and_fades_after_three_seconds() {
 #[test]
 fn the_banner_names_each_look_preset() {
     use crate::LookPreset;
-    let mut m = Modes::new(
-        svet_render::settings::Lighting::default(),
-        svet_render::settings::LightingResolution::default(),
-        0.0,
-    );
+    let mut m = Modes::new(svet_render::settings::Lighting::default(), 0.0);
     let lighting = m.banner(0.0).expect("the banner shows at the start");
     let mut preset = LookPreset::FACE;
     let mut t = 5000.0;
@@ -384,11 +364,7 @@ fn the_banner_names_each_look_preset() {
 #[test]
 fn the_banner_names_the_view() {
     use svet_render::settings::ViewMode;
-    let mut m = Modes::new(
-        svet_render::settings::Lighting::default(),
-        svet_render::settings::LightingResolution::default(),
-        0.0,
-    );
+    let mut m = Modes::new(svet_render::settings::Lighting::default(), 0.0);
     let lighting = m.banner(0.0).expect("the banner shows at the start");
     m.show_look(&crate::LookPreset::TRILINEAR8, [0.0; 2], 0.0);
     m.show_view(ViewMode::Cracks, 5000.0);
@@ -422,7 +398,6 @@ fn the_diagnosis_switches_name_their_mode_in_the_banner() {
             penumbra: crate::DEFAULT_PENUMBRA,
             ..svet_render::settings::Lighting::default()
         },
-        svet_render::settings::LightingResolution::default(),
         0.0,
     );
     m.sky = true;

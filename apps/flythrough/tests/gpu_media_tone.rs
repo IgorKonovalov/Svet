@@ -6,8 +6,8 @@
 mod support;
 
 use support::media::Outdoor;
+use svet_render::LightSettings;
 use svet_render::test_support::{FrameOnce, FrameSetters};
-use svet_render::{LightSettings, settings::LightingResolution};
 
 #[test]
 fn the_tone_pass_reproduces_the_composites_bytes_under_the_media() {
@@ -15,7 +15,6 @@ fn the_tone_pass_reproduces_the_composites_bytes_under_the_media() {
         return;
     };
     let mut f = rig.frame(true, 2e-4);
-    f.set_resolution(LightingResolution::Full);
     f.render(&rig.gpu, &rig.camera, &LightSettings::default());
     let want = svet_render::debug::read_rgba8(&rig.device, &rig.queue, f.target());
     f.set_upscaler_kind(support::rigs::fsr2_kind());

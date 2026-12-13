@@ -22,8 +22,9 @@
 //                                        history reused, 0 after a reset; then 1 where the
 //                                        emissive part is the store's (the a-trous passes it
 //                                        through), 2 where the pair's sky term rides with it,
-//                                        else 0; with COUNT_STORE plus the sky term's source
-//                                        word over 16 (`sky_source`)
+//                                        else 0; plus KIND_PASSES where no ray was cast
+//                                        (`passes_filter`); with COUNT_STORE plus the sky
+//                                        term's source word over 32 (`sky_source`)
 //   9  uniform           edits           the frame's edit boxes (edits.wgsl's `Edits`)
 //  10  texture_2d<f32>   strata_in       the gradient pass's strata (gradient.wgsl), read in
 //                                        the gradient mode (Params.lighting bit 3): the
@@ -647,11 +648,11 @@ const HISTORY_COS: f32 = 0.8;
 const HISTORY_DIST: f32 = 0.5;
 const HISTORY_DIST_PER_T: f32 = 0.03;
 
-// The visibility pair's functions and the history's agreement tests are pair.wgsl's.
+// The visibility pair's functions, the history's agreement tests and `passes_filter` are pair.wgsl's.
 
 @compute @workgroup_size(8, 8, 1)
 fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= params.light_size.x || gid.y >= params.light_size.y) {
+    if (gid.x >= params.size.x || gid.y >= params.size.y) {
         return;
     }
     let px = vec2<i32>(gid.xy);
@@ -695,7 +696,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     var source = SOURCE_NONE;
     let on_entity = entity_reads_store(rec);
     if (reads_store(rec) || on_entity) {
-        let ray = pixel_ray(full_px(gid.xy));
+        let ray = pixel_ray(gid.xy);
         var nf = vec3<f32>(0.0);
         var axis = rec.axis;
         if (on_entity) {
@@ -803,13 +804,14 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             // A face's pixel is never fresh here (no light, no shadow ray); a moved part's is.
             let fresh_w = select(0.0, 1.0, fresh);
+            let pass_mark = select(0.0, KIND_PASSES, passes_filter(rec, vis, true));
             var lit = sample.xyz + sky_term * exposure_now();
             if (dig_held && (params.lighting & LIGHTING_FILTER_OFF) != 0u) {
                 lit = max(lit - sky_pair_term(sky_e, seed.x, vis.a, rec.n), vec3<f32>(0.0));
             }
             textureStore(accum_out, px, min(vec4<f32>(lit, fresh_w), vec4<f32>(HDR_MAX)));
             textureStore(direct_out, px, vec4<f32>(0.0));
-            textureStore(moments_out, px, vec4<f32>(0.0, 0.0, held, select(1.0, 2.0, dig_held) + source_fraction(source, on_entity)));
+            textureStore(moments_out, px, vec4<f32>(0.0, 0.0, held, select(1.0, 2.0, dig_held) + pass_mark + source_fraction(source, on_entity)));
             textureStore(pair_out, px, seed);
             return;
         }
@@ -823,7 +825,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     let wr = light_ramp_far(rec);
     var ramp = RampStore();
     if (wr < 1.0) {
-        ramp = ramp_store_light(rec, shadow_normal_of(rec, pixel_ray(full_px(gid.xy)).d), wr);
+        ramp = ramp_store_light(rec, shadow_normal_of(rec, pixel_ray(gid.xy).d), wr);
     }
     var ramp_store = ramp.light * exposure_now();
     // The filtered part's luminance: the direct part's, and a fallback's emissive part.
@@ -848,7 +850,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     var slot_y = 0.0;
     let hist = light_history_at(gid.xy, rec);
     if (rec.found && hist && !in_edit(rec.p)) {
-        let vi = view_of(full_px(gid.xy));
+        let vi = view_of(gid.xy);
         if (!rec.entity && rec.axis >= 0 && normal_mode() == NORMAL_FACE
             && (params.lighting & LIGHTING_HOOK_NO_STAIR) == 0u) {
             stair_w = far_normal_weight(params.views[vi], rec.t);
@@ -858,7 +860,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // material and normal tests (`history_agrees`).
         let still = !rec.entity && view_still(params.prev_views[vi], params.views[vi]);
         let full = reproject_centered(params.prev_views[vi], params.views[vi].jitter, pp);
-        let q = select(prev_light_grid(full), full, full.x < 0.0) - 0.5;
+        let q = full - 0.5;
         let base = vec2<i32>(floor(q));
         let f = q - floor(q);
         var w_sum = 0.0;
@@ -873,7 +875,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         for (var i = 0; i < 4; i++) {
             let o = vec2<i32>(i & 1, i >> 1);
             let tap = base + o;
-            if (!on_light_grid(tap)) {
+            if (!in_frame(tap)) {
                 continue;
             }
             let prev = unpack_hit(textureLoad(prev_pos_in, tap, 0), textureLoad(prev_info_in, tap, 0));
@@ -909,7 +911,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // fall on the world or another thing every other frame.
         let near = vec2<i32>(floor(q + 0.5));
         var hidden = false;
-        if (on_light_grid(near) && !rec.entity) {
+        if (in_frame(near) && !rec.entity) {
             let n = unpack_hit(textureLoad(prev_pos_in, near, 0), textureLoad(prev_info_in, near, 0));
             hidden = n.found && !same_thing(n, rec);
         }
@@ -919,7 +921,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             var best = tol;
             for (var i = 0; i < 9; i++) {
                 let tap = near + vec2<i32>(i % 3 - 1, i / 3 - 1);
-                if (!on_light_grid(tap)) {
+                if (!in_frame(tap)) {
                     continue;
                 }
                 let prev = unpack_hit(textureLoad(prev_pos_in, tap, 0), textureLoad(prev_info_in, tap, 0));
@@ -942,7 +944,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             atomicAdd(&counters[5], 1u);
             if (w_sum <= 1e-3) {
                 var prev = HitRecord();
-                if (on_light_grid(near)) {
+                if (in_frame(near)) {
                     prev = unpack_hit(textureLoad(prev_pos_in, near, 0), textureLoad(prev_info_in, near, 0));
                 }
                 count_rejection(prev, rec, still && all(near == px));
@@ -1086,7 +1088,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // where fresh (not under LIGHTING_KEY_COLUMN), else the column map's horizon; read
         // where no ray was cast, inside the far normal's band, and to seed a reset mean.
         let far_on = (params.lighting & LIGHTING_KEY_BAKED) != 0u && stored && !on_entity;
-        let w = far_normal_weight(params.views[view_of(full_px(gid.xy))], rec.t);
+        let w = far_normal_weight(params.views[view_of(gid.xy)], rec.t);
         var k_far = -1.0;
         var far_src = KEY_SRC_RECORD;
         if (far_on && (!key_cast || w > 0.0 || reset)) {
@@ -1142,7 +1144,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         let handoff = select(0.0, term_handoff(rec.t), rec.level == 0u && !on_entity);
         if (handoff > 0.0 && sky.key_dir.z > 0.0) {
             // The handoff: toward level 1's lit value, so at its start both sides hold one.
-            let ray = pixel_ray(full_px(gid.xy));
+            let ray = pixel_ray(gid.xy);
             let far_lit = lit_read(rec.p, shadow_normal_of(rec, ray.d), ray.d, 1u, rec.t, sky.key_dir).lit;
             lit = mix(k * max(dot(rec.n, sky.key_dir), 0.0), far_lit, handoff);
         }
@@ -1172,5 +1174,6 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // The moments of a luminance at most MOMENT_LUM_MAX: the rescaled history can carry them
     // past it, and the second moment's bound, 65 025, is still a finite half.
     let m_max = vec2<f32>(MOMENT_LUM_MAX, MOMENT_LUM_MAX * MOMENT_LUM_MAX);
-    textureStore(moments_out, px, vec4<f32>(min(moments, m_max), age, kind + source_fraction(source, on_entity)));
+    let pass_mark = select(0.0, KIND_PASSES, passes_filter(rec, vis, stored));
+    textureStore(moments_out, px, vec4<f32>(min(moments, m_max), age, kind + pass_mark + source_fraction(source, on_entity)));
 }

@@ -8,7 +8,7 @@ use svet_render::{
     Camera, Frame, GpuWorld, LightSettings,
     exposure::{AutoExposure, Exposure, Metering},
     glam::Vec3,
-    settings::{Lighting, LightingResolution},
+    settings::Lighting,
     wgpu,
 };
 use svet_world::*;
@@ -68,7 +68,6 @@ fn camera() -> Camera {
 /// A frame at `SIZE`, full-resolution lighting, the lamp off, indirect light off.
 fn frame(device: &wgpu::Device, queue: &wgpu::Queue) -> Frame {
     let mut frame = Frame::new(device, queue, SIZE[0], SIZE[1]);
-    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: false,
         ..Lighting::default()
@@ -314,7 +313,6 @@ fn no_target_overflows_at_the_glare() {
         vfov: 1.0,
     };
     let mut frame = Frame::new(&device, &queue, 64, 36);
-    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         exposure: Exposure::Manual(64.0),
         ..Lighting::default()
@@ -372,7 +370,6 @@ impl BoxRig {
         let world = walled(|_| 1, &unit_emitter());
         let gpu = mirror(&device, &queue, &world);
         let mut frame = Frame::new(&device, &queue, 32, 18);
-        frame.set_resolution(LightingResolution::Full);
         frame.set_lighting(Lighting {
             lamp: false,
             candidates: 0,
@@ -735,7 +732,6 @@ fn auto_exposure_finds_the_key_under_a_uniform_sky() {
     );
     let gpu = mirror(&device, &queue, &world);
     let mut frame = Frame::new(&device, &queue, 32, 18);
-    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: false,
         candidates: 0,

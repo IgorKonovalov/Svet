@@ -5,7 +5,7 @@
 /// grid's hit positions.
 type FarRun = (Vec<[u32; 4]>, Vec<f32>, Vec<[f32; 4]>);
 
-/// A far frame of `world` at `cam`: 320 x 180 under FSR 2 at 1.5 (480 x 270), half lighting,
+/// A far frame of `world` at `cam`: 320 x 180 under FSR 2 at 1.5 (480 x 270),
 /// the store counters on, the key light alone (lamp off, no sky ray, filter on), manual
 /// exposure 1, the far rest's light history on (`Lighting::light_history_far`, on in every
 /// profile and off in the library's default; the staircase is at the far normal's full weight,
@@ -40,7 +40,6 @@ fn far_run(
         ..Default::default()
     });
     frame.light_mut().set_count_store(true);
-    frame.set_resolution(LightingResolution::Full);
     // The far normal the bar was written at (the fly-through's default before ADR-0082's 4..8).
     frame.set_look(svet_render::settings::LookSettings {
         far_normal: [2.0, 6.0],

@@ -17,10 +17,7 @@ use crate::test_support::{applied, argv, bare_run, carved_rock, counting};
 use crate::toggles::TOGGLES;
 use svet_app::{Axis, Flow, Input, KeyCode, MouseButton, PadButton};
 use svet_render::glam::Vec3;
-use svet_render::{
-    FRAME_PASSES,
-    settings::{LightingResolution, ViewMode},
-};
+use svet_render::{FRAME_PASSES, settings::ViewMode};
 use svet_world::{ChunkCoord, EditOp, EditResult, FIXED_ONE, Fixed3, Mode, OpResult, VoxelCoord};
 
 /// A plain start's banner names the pacing, `pace free`, until the banner's time is up;
@@ -298,7 +295,7 @@ fn the_aliasing_toggles_show_in_the_banner() {
             &run.modes,
             run.modes.pan.as_ref()
         ),
-        "upscaler fsr2, scale 1.5, sharpen 0.5; far normal 4..8; store read normal, weights face, lighting half; pan 1.1 deg/s"
+        "upscaler fsr2, scale 1.5, sharpen 0.5; far normal 4..8; store read normal, weights face; pan 1.1 deg/s"
     );
     let knobs = parse_args_from(argv(&["--jitter-phases", "8", "--dither", "on"]))
         .expect("the candidate knobs parse");
@@ -332,8 +329,8 @@ fn the_aliasing_toggles_show_in_the_banner() {
 
 /// The fly-through starts in the owner's picks of Plan 0061 Phase 4 and Plan 0098 (ADR-0082):
 /// far normal `[4, 8]`,
-/// the store read by the shading normal, the light's filters weighed by face, the light at
-/// half resolution; the start banner's mode rows and the aliasing row name all four.
+/// the store read by the shading normal, the light's filters weighed by face; the start
+/// banner's mode rows and the aliasing row name all three.
 #[test]
 fn the_default_look_is_the_windows_pick() {
     use svet_render::settings::{LightWeights, StoreRead};
@@ -341,12 +338,8 @@ fn the_default_look_is_the_windows_pick() {
     let d = parse_args_from(argv(&[])).expect("parses");
     let l = d.start_lighting();
     assert_eq!(
-        (l.store_read, l.light_weights, d.light.resolution),
-        (
-            StoreRead::Normal,
-            LightWeights::Face,
-            LightingResolution::Half
-        )
+        (l.store_read, l.light_weights),
+        (StoreRead::Normal, LightWeights::Face)
     );
     assert_eq!(d.start_look().far_normal, [4.0, 8.0]);
     let banner = d
@@ -359,7 +352,7 @@ fn the_default_look_is_the_windows_pick() {
         [
             "look face, far normal 4..8",
             "source cave, ore three, 5 % beacons",
-            "beacon lights 0, lighting half"
+            "beacon lights 0, store read normal"
         ]
     );
     let run = bare_run(carved_rock());
@@ -370,13 +363,12 @@ fn the_default_look_is_the_windows_pick() {
             &run.modes,
             None
         ),
-        "upscaler off, scale 1; far normal 4..8; store read normal, weights face, lighting half; no pan"
+        "upscaler off, scale 1; far normal 4..8; store read normal, weights face; no pan"
     );
 }
 
 /// `--store-read` and `--light-weights` parse their two modes and refuse anything else;
-/// `Comma` and `Semicolon` change the banner's text and the aliasing row's to each mode, and
-/// the row names the light's resolution, which `F6` changes.
+/// `Comma` and `Semicolon` change the banner's text and the aliasing row's to each mode.
 #[test]
 fn the_store_read_toggle_shows_in_the_banner() {
     use svet_render::settings::{LightWeights, StoreRead};
@@ -428,27 +420,22 @@ fn the_store_read_toggle_shows_in_the_banner() {
         (
             "store read",
             "store read face",
-            "store read face, weights face, lighting half",
+            "store read face, weights face",
         ),
         (
             "light weights",
             "weights normal",
-            "store read face, weights normal, lighting half",
-        ),
-        (
-            "lighting resolution",
-            "lighting full",
-            "store read face, weights normal, lighting full",
+            "store read face, weights normal",
         ),
         (
             "store read",
             "store read normal",
-            "store read normal, weights normal, lighting full",
+            "store read normal, weights normal",
         ),
         (
             "light weights",
             "weights face",
-            "store read normal, weights face, lighting full",
+            "store read normal, weights face",
         ),
     ] {
         let (banner, row) = press(&mut run, key);
@@ -871,7 +858,7 @@ fn the_showcase_banner_names_its_source_and_the_lamp() {
         level
             .start_modes(0.0)
             .line()
-            .starts_with("source level, ore three, 5 % beacons, beacon lights 0, lighting ")
+            .starts_with("source level, ore three, 5 % beacons, beacon lights 0, store read ")
     );
 }
 
@@ -930,7 +917,7 @@ fn the_banner_names_the_probe_spacing_while_the_lamp_bounce_is_on() {
 fn the_start_banner_names_the_look_and_n_cycles() {
     let a = parse_args_from(argv(&[])).unwrap();
     let banner = a.start_modes(0.0).banner(0.0).expect("the start shows it");
-    let mut bare = hud::Modes::new(a.start_lighting(), a.light.resolution, 0.0)
+    let mut bare = hud::Modes::new(a.start_lighting(), 0.0)
         .with_source(a.mode.source_name())
         .with_probe_spacing(a.light.probe_spacing);
     bare.set_auto(a.light.adaptation, a.start_auto());

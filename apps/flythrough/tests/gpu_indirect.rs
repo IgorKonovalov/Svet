@@ -211,7 +211,6 @@ const WALL_LAMP: [f32; 3] = [30.0, 32.0, 37.0];
 impl FloorProbe {
     fn new(device: &svet_render::wgpu::Device, queue: &svet_render::wgpu::Queue, x0: i64) -> Self {
         let mut frame = svet_render::Frame::new(device, queue, 1, 1);
-        frame.set_resolution(svet_render::settings::LightingResolution::Full);
         frame.set_lighting(Lighting {
             lamp: false,
             filter: false,

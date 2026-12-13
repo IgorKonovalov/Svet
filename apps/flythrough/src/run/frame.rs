@@ -877,7 +877,7 @@ impl Run {
     }
 
     /// The frame's settings ahead of its `params`: an upscaler or sharpening change, the
-    /// lighting modes, the exposure's step, the resolution, the look, the store's read count,
+    /// lighting modes, the exposure's step, the look, the store's read count,
     /// the missing light and the ore's emission pulse; then marks the encode's start for the
     /// `slow frame:` block.
     fn configure_frame(&mut self, gpu: &Gpu, dt: f32, hud: bool) {
@@ -959,7 +959,7 @@ impl Run {
         // The bloom's four `Live` fields are the menu's and a profile cycle's.
         let (m, b) = (&self.modes, self.modes.bloom);
         gfx.apply(|s| {
-            (s.lighting_resolution, s.look, s.color) = (m.resolution, m.look, m.color);
+            (s.look, s.color) = (m.look, m.color);
             (s.bloom_levels, s.bloom_threshold) = (b.levels, b.threshold);
             (s.bloom_knee, s.bloom_strength) = (b.knee, b.strength);
             s.aerial = m.aerial;

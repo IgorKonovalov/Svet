@@ -475,8 +475,7 @@ impl Frame {
 impl<'a> LightStore<'a> {
     /// The lighting grid's pixels: what the store's missing count is a share of.
     pub fn light_pixels(self) -> u32 {
-        let [w, h] = self.frame.targets.light_size();
-        w * h
+        self.frame.targets.width * self.frame.targets.height
     }
 
     /// The live queue's books, if started, as the render thread reads them

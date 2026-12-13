@@ -86,7 +86,6 @@ pub struct Frame {
     targets: Targets,
     /// The copy of the double-buffered targets the next `encode` writes.
     cur: usize,
-    resolution: LightingResolution,
     /// The output size the frame's image is presented at; the targets are at the internal
     /// size.
     output: [u32; 2],
@@ -165,19 +164,12 @@ impl Frame {
             threads,
             pipes: Pipelines::new(device, threads.pipelines),
             binds: BindCache::default(),
-            targets: Targets::new(
-                device,
-                width,
-                height,
-                LightingResolution::default().scale(),
-                None,
-            ),
+            targets: Targets::new(device, width, height, None),
             baked: BakeLink::new(device),
             state: FrameState::new(device),
             up: UpscaleState::new(device, internal),
             probe: ProbeChannel::new(),
             cur: 0,
-            resolution: LightingResolution::default(),
             output,
             device: device.clone(),
             queue: queue.clone(),
@@ -287,7 +279,6 @@ impl Frame {
         self.state.frame = self.state.frame.wrapping_add(1);
         let h = self.history();
         h.prev_views = h.last_views;
-        h.prev_offset = h.last_offset;
         h.prev_still = h.last_still;
         h.valid = h.encoded;
         h.encoded = false;
@@ -632,7 +623,7 @@ impl Frame {
         self.up.requested = internal;
         let fsr = self.up.fsr.is_some();
         let [w, h] = if fsr { internal } else { output };
-        self.targets = Targets::new(device, w, h, self.resolution.scale(), fsr.then_some(output));
+        self.targets = Targets::new(device, w, h, fsr.then_some(output));
         if let Some(f) = self.up.fsr.as_mut() {
             f.resize(device, internal, output);
         }
@@ -643,14 +634,5 @@ impl Frame {
         }
         self.binds.clear();
         self.reset_history();
-    }
-
-    /// Runs the lighting passes at `resolution`; the lighting targets are replaced and the
-    /// history dropped when it changes.
-    pub(crate) fn set_resolution(&mut self, resolution: LightingResolution) {
-        if resolution != self.resolution {
-            self.resolution = resolution;
-            self.set_sizes(self.up.requested, self.output);
-        }
     }
 }

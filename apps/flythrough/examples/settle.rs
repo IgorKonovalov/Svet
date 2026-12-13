@@ -1165,7 +1165,6 @@ fn lamp_reach_at(level: &VeinLevel, name: &str, gpu: &svet_render::GpuWorld, cam
     let light = LightSettings::default();
     let size = [160u32, 90];
     let mut frame = Frame::new(device, queue, size[0], size[1]);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: true,
         candidates: 0,

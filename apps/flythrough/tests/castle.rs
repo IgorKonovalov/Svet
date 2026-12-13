@@ -379,11 +379,7 @@ fn the_castle_loads_through_the_scene() {
     let dir = std::path::Path::new(flythrough::structures::LIBRARY);
     let mut table = base.clone();
     flythrough::structures::add_library_rows(dir, None, &mut table);
-    let mut m = flythrough::hud::Modes::new(
-        svet_render::settings::Lighting::default(),
-        svet_render::settings::LightingResolution::default(),
-        0.0,
-    );
+    let mut m = flythrough::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
     m.structures = flythrough::structures::Library::load(dir, &table, &base);
     let j = m.structures.entries.len() - 1;
     let mut row = String::new();

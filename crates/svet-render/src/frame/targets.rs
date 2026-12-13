@@ -20,23 +20,16 @@ pub(super) fn composite_capture_texture(device: &wgpu::Device, size: [u32; 2]) -
     })
 }
 
-/// The frame's targets: the hit buffer, the translucent layers and the output at the internal
-/// resolution, and the lighting passes' targets on the lighting grid, the same at full
-/// resolution and half of it on each edge at half resolution (with its own hit buffer, sampled
-/// from the full one). The hit buffers and the history are kept twice, indexed by
-/// `Frame::cur`.
+/// The frame's targets: the hit buffer, the translucent layers, the lighting passes' targets and
+/// the output, all at the internal resolution (the output at FSR 2's when it runs). The hit
+/// buffers and the history are kept twice, indexed by `Frame::cur`.
 pub(super) struct Targets {
     pub(super) width: u32,
     pub(super) height: u32,
-    /// Full-resolution pixels per lighting pixel on an edge: 1 or 2.
-    pub(super) scale: u32,
     /// The hit buffer: position + t (rgba32float), and octahedral normal, material and flags
     /// (rgba16uint).
     pub(super) hit_pos: [wgpu::Texture; 2],
     pub(super) hit_info: [wgpu::Texture; 2],
-    /// The lighting grid's hit buffer at half resolution.
-    pub(super) half_pos: Option<[wgpu::Texture; 2]>,
-    pub(super) half_info: Option<[wgpu::Texture; 2]>,
     /// The translucent solid in front of each hit: its reflected light (rgba16float), or the
     /// steps view's counters.
     pub(super) layer: wgpu::Texture,
@@ -81,7 +74,6 @@ impl Targets {
         device: &wgpu::Device,
         width: u32,
         height: u32,
-        scale: u32,
         upscaled: Option<[u32; 2]>,
     ) -> Self {
         let sized = |label, format, width, height| {
@@ -102,40 +94,34 @@ impl Targets {
                 view_formats: &[],
             })
         };
-        let (lw, lh) = (width.div_ceil(scale), height.div_ceil(scale));
         let tex = |label, format| sized(label, format, width, height);
-        let lit = |label, format| sized(label, format, lw, lh);
         use wgpu::TextureFormat::{R32Uint, Rgba8Unorm, Rgba16Float, Rgba16Uint, Rgba32Float};
-        let half = scale > 1;
         Self {
             width,
             height,
-            scale,
             hit_pos: [0, 1].map(|_| tex("hit pos", Rgba32Float)),
             hit_info: [0, 1].map(|_| tex("hit info", Rgba16Uint)),
-            half_pos: half.then(|| [0, 1].map(|_| lit("half hit pos", Rgba32Float))),
-            half_info: half.then(|| [0, 1].map(|_| lit("half hit info", Rgba16Uint))),
             layer: tex("layer", Rgba16Float),
             transmit: tex("transmittance", R32Uint),
-            irradiance: lit("irradiance", Rgba16Float),
-            direct: lit("direct", Rgba16Float),
-            accum: [0, 1].map(|_| lit("accumulated irradiance", Rgba16Float)),
-            direct_accum: [0, 1].map(|_| lit("accumulated direct", Rgba16Float)),
-            moments: [0, 1].map(|_| lit("moments", Rgba16Float)),
-            vis: lit("visibility samples", Rgba8Unorm),
-            pair: [0, 1].map(|_| lit("visibility pair", Rgba16Float)),
-            filter: [0, 1].map(|_| lit("filter", Rgba16Float)),
+            irradiance: tex("irradiance", Rgba16Float),
+            direct: tex("direct", Rgba16Float),
+            accum: [0, 1].map(|_| tex("accumulated irradiance", Rgba16Float)),
+            direct_accum: [0, 1].map(|_| tex("accumulated direct", Rgba16Float)),
+            moments: [0, 1].map(|_| tex("moments", Rgba16Float)),
+            vis: tex("visibility samples", Rgba8Unorm),
+            pair: [0, 1].map(|_| tex("visibility pair", Rgba16Float)),
+            filter: [0, 1].map(|_| tex("filter", Rgba16Float)),
             strata: sized(
                 "gradient strata",
                 Rgba16Float,
-                lw.div_ceil(GRADIENT_STRATUM),
-                lh.div_ceil(GRADIENT_STRATUM),
+                width.div_ceil(GRADIENT_STRATUM),
+                height.div_ceil(GRADIENT_STRATUM),
             ),
             output: match upscaled {
                 Some([w, h]) => sized("frame target", Rgba8Unorm, w, h),
                 None => tex("frame target", Rgba8Unorm),
             },
-            indirect: lit("indirect irradiance", Rgba16Float),
+            indirect: tex("indirect irradiance", Rgba16Float),
             tiles: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("exposure meter tiles"),
                 size: METER_TILE_BYTES
@@ -151,31 +137,14 @@ impl Targets {
         [self.width, self.height].map(|n| n.div_ceil(METER_TILE))
     }
 
-    /// The lighting grid's size.
-    pub(super) fn light_size(&self) -> [u32; 2] {
-        [self.irradiance.width(), self.irradiance.height()]
-    }
-
-    /// The lighting grid's hit positions and records, copy `i`.
-    pub(super) fn lit_pos(&self, i: usize) -> &wgpu::Texture {
-        self.half_pos.as_ref().map_or(&self.hit_pos[i], |h| &h[i])
-    }
-
-    pub(super) fn lit_info(&self, i: usize) -> &wgpu::Texture {
-        self.half_info.as_ref().map_or(&self.hit_info[i], |h| &h[i])
-    }
-
     /// Bytes the targets occupy.
     pub(super) fn bytes(&self) -> u64 {
         let px = u64::from(self.width) * u64::from(self.height);
-        let [lw, lh] = self.light_size();
-        let lpx = u64::from(lw) * u64::from(lh);
-        let half = if self.scale > 1 { 2 * (16 + 8) } else { 0 };
         let strata = u64::from(self.strata.width()) * u64::from(self.strata.height());
         let output = u64::from(self.output.width()) * u64::from(self.output.height());
         px * (2 * (16 + 8) + 8)
             + output * 4
-            + lpx * (half + 8 + 8 + 2 * 8 + 2 * 8 + 2 * 8 + 2 * 8 + 8 + 4 + 2 * 8)
+            + px * (8 + 8 + 2 * 8 + 2 * 8 + 2 * 8 + 2 * 8 + 8 + 4 + 2 * 8)
             + strata * 8
             + self.tiles.size()
     }

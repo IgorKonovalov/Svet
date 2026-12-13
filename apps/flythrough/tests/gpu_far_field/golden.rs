@@ -2,7 +2,7 @@
 //! against the window's picks): the `outside` spawn of seed 1 looking at the horizon at noon,
 //! the near store within `r_full` chunks of the eye and levels 1 to 3 within `r_clip` level
 //! chunks, each on the view's side (south, up to the eye's chunk row), the hard switch (band off), the gradient clip normal (window 0033k's pick), the
-//! testbed's lighting at the half tier and its outdoor auto exposure. `far_field.png` is the
+//! testbed's lighting and its outdoor auto exposure. `far_field.png` is the
 //! shaded frame and `far_levels.png` the same in the `levels` view; `far_field_default.png` is
 //! the shaded frame at the defaults' radii, a soak test.
 
@@ -11,7 +11,7 @@ use flythrough::daylight::Clock;
 use flythrough::outdoor::{BASE_Z, MAX_RISE, OutdoorSource, Spawn};
 use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
 use svet_render::exposure::{AutoExposure, Exposure};
-use svet_render::settings::{Lighting, LightingResolution, LookSettings};
+use svet_render::settings::{Lighting, LookSettings};
 
 /// The view's azimuth from the spawn, degrees clockwise from north: south, over the hills to
 /// the horizon (the spawn faces the hill's cut at +x), every level in view.
@@ -114,7 +114,6 @@ impl Hills {
     /// The frame at noon at the testbed's picks with the far field drawn, nothing rendered.
     fn frame(&self) -> Frame {
         let mut frame = Frame::new(&self.device, &self.queue, WIDTH, HEIGHT);
-        frame.set_resolution(LightingResolution::Half);
         frame.set_lighting(Lighting {
             exposure: Exposure::Auto(AutoExposure {
                 min: flythrough::cli::OUTDOOR_MIN,

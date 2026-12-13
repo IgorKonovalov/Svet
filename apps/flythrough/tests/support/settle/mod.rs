@@ -14,9 +14,8 @@
 //! image and the display are read as the eye sees them: the luma of `pow(c, 2.2)`.
 //!
 //! Every grid's pixel maps to one internal pixel, whose hit (`debug::hit_positions`,
-//! `debug::hit_records`) and meter tile it takes: a lighting pixel to the pixel of its block
-//! the half-resolution hit buffer samples (`HALF_OFFSET`), a display pixel to the internal
-//! pixel under it. A tile's value is the mean of `meter_log2` over its pixels (the stillness
+//! `debug::hit_records`) and meter tile it takes: a lighting pixel to its own, a display pixel
+//! to the internal pixel under it. A tile's value is the mean of `meter_log2` over its pixels (the stillness
 //! rig's transform), and a tile counts where the meter's tile is full (every pixel hit, mean
 //! above `FULL_LOG2`) and the part's mean is above `FULL_LOG2` too.
 //!
@@ -93,9 +92,6 @@ pub const WARP_COS: f32 = 0.9;
 pub const DIG_RADIUS: i64 = 10;
 /// The far dig's distance from the eye, in voxels: down the passage.
 pub const DIG_FAR: u32 = 100;
-/// `frame/settings.rs`'s `HALF_OFFSET`: the internal pixel of each 2 x 2 the half-resolution
-/// lighting grid samples.
-const HALF_OFFSET: [u32; 2] = [0, 1];
 
 /// The fly-in's start for each pose, flown in a straight line to the pose holding its
 /// orientation (found by `find_paths`: every half-voxel step has a cube of 5 voxels of air
@@ -443,17 +439,7 @@ impl Pixels {
 
     /// The internal pixel a pixel of `grid` takes its hit and tile from.
     fn internal_of(&self, grid: [u32; 2], x: u32, y: u32) -> (u32, u32) {
-        if grid == self.grid {
-            let s = self.scale();
-            if s == 1 {
-                (x, y)
-            } else {
-                (
-                    (s * x + HALF_OFFSET[0]).min(SIZE[0] - 1),
-                    (s * y + HALF_OFFSET[1]).min(SIZE[1] - 1),
-                )
-            }
-        } else if grid == SIZE {
+        if grid == self.grid || grid == SIZE {
             (x, y)
         } else {
             (x * SIZE[0] / grid[0], y * SIZE[1] / grid[1])
