@@ -1,6 +1,6 @@
 # 0133: The removals: the light history, the field look, the unread GPU work, the bake slice as three numbers
 
-> **Status:** in progress (2026-12-11, lane plan-0133).
+> **Status:** in progress (2026-12-11, lane plan-0133); the dev phases are done (2026-12-13), the close review is next.
 > **Created:** 2026-12-04, from
 > [the engine overcomplication review](../reviews/2026-12-04-overcomplication-engine.md),
 > findings 1, 2, 3 and 7, and the owner's picks of the same day: Q2 (a), Q1 (b), Q4 (a), Q7 (b).
@@ -445,7 +445,7 @@ Added: three CPU tests in Phase 4, one in Phase 3, a sunlit entity in the walk's
 | 5: the owner's look at an entity's sun shadow | human | done (window 0133, 2026-12-12): light history on or off made no difference to the entity's sun shadow, no grain; question 1 (c)'s exception is not triggered, Phase 6 proceeds as amended (question 5 (a)); the owner's fault, the spiders cast no sun shadow on the ground, and two other observations are in the log | committed with this row |
 | 6: the light history and its arms leave the tree | dev | done; goldens hash-identical (327 of 327 on the GPU list, the walk passes); `light_history`, `source_fade`, `dig_hold`, `dig_estimate` and `sky_down_skip` left with their flags, `FIELDS` 97 to 92 rows; `history` stays (706 and 941 pixels under a lamp turn at the far rest, 0 in the still walk: a question for the architect in the log); `key_history`, `key_cap` and `penumbra` stay live under `key far ray` alone; the names that still match and their callers at the far rest, the deleted tests by kind and the soak readings in the log; `temporal.wgsl` 1197 to 1176 lines; VRAM freed 0 B (each target's reader named) | 801b6b05 |
 | 7: the exposure's limits leave the tree | dev | done; the premise held (log); `AutoExposure` 18 to 11 fields, flags 218 to 211; `ExposureState` 32 to 28 B (its `ceiling` word), `ExposureUniform` 144 to 112 B; the floor read-back went with the books' snapshot of the words under the eye; tests deleted and narrowed listed in the log; goldens hash-identical | caa3d503 |
-| 8: the readings, the docs and the tip | dev | in progress: the removal table with counts, the docs, the changelog and the tip's checks are done; the timing batch is 5 runs of 8 behind another session's gate run on the lock (the log's resume notes say what is left) | |
+| 8: the readings, the docs and the tip | dev | done; the removal table with counts, the docs, the changelog and the tip's checks in the log; the timing retake is 8 runs of 8 under one cap state (3.30 GHz): `gpu:light` 0.948 to 0.998 of the base (the control's own 0.955 and 0.960), the forest lands at 1558 and 1680 frames where the base does not in 3000, the hills' frames while in view waits 2.691 and 0.734 beside the control's own 3.912 (one base run read 353 with no waiting rest; the log has the series); the gate tier is the close review's (lane rule 4) | committed with this row |
 
 ### Notes
 
