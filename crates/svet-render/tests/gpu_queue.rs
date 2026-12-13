@@ -79,8 +79,9 @@ const COARSE: u32 = 16;
 /// Steps before a test gives up on an empty queue.
 const MAX_STEPS: usize = 600;
 
-/// A `Setup::slice_ms` under this asks for the smallest slice (a step draws the cap's floor).
-const SMALLEST_SLICE_MS: f64 = 1e-3;
+/// The smallest slice, waiting or landed (a step draws the cap's floor): it holds jobs in the
+/// loop over several steps.
+const SMALLEST: svet_render::bake::Slice = svet_render::bake::Slice::flat(1e-6);
 
 /// How a rig's queue and mirror start.
 struct Setup {
@@ -88,7 +89,7 @@ struct Setup {
     pool_bytes: u64,
     coarse: u32,
     near: i32,
-    slice_ms: f64,
+    slice: svet_render::bake::Slice,
     /// The queue's order; `None` keeps its default.
     order: Option<svet_render::bake::QueueOrder>,
 }
@@ -100,7 +101,7 @@ impl Setup {
             pool_bytes: 16 << 20,
             coarse: 0,
             near: svet_render::settings::QueueSettings::DEFAULT_NEAR,
-            slice_ms: 1.5,
+            slice: svet_render::bake::Slice::DEFAULT,
             order: None,
         }
     }
@@ -171,15 +172,10 @@ fn rig(world: std::sync::Arc<World>, setup: &Setup) -> Option<Q> {
     };
     rig.frame
         .light_mut()
-        .start_bake_queue(&rig.gpu, counts, setup.slice_ms);
+        .start_bake_queue(&rig.gpu, counts, setup.slice);
     rig.frame
         .light_mut()
         .set_bake_coarse(setup.coarse, setup.near);
-    if setup.slice_ms < SMALLEST_SLICE_MS {
-        // The smallest slice holds jobs in the loop over several steps; the drain value would
-        // replace it while chunks in view wait (ADR-0080 rule 3), so such a rig runs without one.
-        rig.frame.light_mut().set_bake_queue(|q| q.drain = None);
-    }
     if let Some(order) = setup.order {
         rig.frame
             .light_mut()
@@ -224,7 +220,7 @@ fn the_score_blends_distance_and_the_view() {
             &Setup {
                 coarse: COARSE,
                 near: 0,
-                slice_ms: 1e-6,
+                slice: SMALLEST,
                 order: Some(order),
                 ..Setup::at(ROW_EYE)
             },

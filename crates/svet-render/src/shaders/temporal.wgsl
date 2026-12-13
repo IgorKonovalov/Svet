@@ -121,7 +121,7 @@
 // of the first of ENTITY_STORE_CELLS cells behind it against that direction that holds one (the
 // nearest world face facing the same way), else the missing-light chain's at the first voxel, then mixed by the shading normal (`store_value_by_normal`) whatever
 // bit 14 says, and it counts in no store counter.
-// Any other near hit (no face: the field look, a translucent hit, a ray from inside rock) is a
+// Any other near hit (no face: a translucent hit, a ray from inside rock) is a
 // fallback: its own emissive samples' running mean over the pixel's age, `1 / (age + 1)`, until
 // the age reaches FALLBACK_CAP, then held, so a still fallback pixel holds still; it restarts
 // where the pixel resets (no accepted history, no history, an edit box), and follows an
@@ -803,10 +803,6 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             // A face's pixel is never fresh here (no light, no shadow ray); a moved part's is.
             let fresh_w = select(0.0, 1.0, fresh);
-            if (no_ray && rec_face) {
-                // This return keeps no history: a record's switch of source fades here.
-                sky_term = source_faded(sky_term, head, nr_voxel, rec, nf);
-            }
             var lit = sample.xyz + sky_term * exposure_now();
             if (dig_held && (params.lighting & LIGHTING_FILTER_OFF) != 0u) {
                 lit = max(lit - sky_pair_term(sky_e, seed.x, vis.a, rec.n), vec3<f32>(0.0));
@@ -850,14 +846,10 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // The heaviest tap's weight and its key slot, unblended.
     var slot_w = 0.0;
     var slot_y = 0.0;
-    // The dig hold (`in_dig_hold`): a pixel with no light history in a held box reprojects the
-    // pair alone, taken in `pair_taken`.
     let hist = light_history_at(gid.xy, rec);
-    let dig_pair = !hist && rec.found && in_dig_hold(rec.p);
-    var pair_taken = false;
-    if (rec.found && (hist || dig_pair) && !in_edit(rec.p)) {
+    if (rec.found && hist && !in_edit(rec.p)) {
         let vi = view_of(full_px(gid.xy));
-        if (hist && !rec.entity && !rec.field && rec.axis >= 0 && normal_mode() == NORMAL_FACE
+        if (!rec.entity && rec.axis >= 0 && normal_mode() == NORMAL_FACE
             && (params.lighting & LIGHTING_HOOK_NO_STAIR) == 0u) {
             stair_w = far_normal_weight(params.views[vi], rec.t);
         }
@@ -946,7 +938,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 m = textureLoad(prev_moments_in, tap, 0).xyz;
             }
         }
-        if (COUNT_STORE && hist) {
+        if (COUNT_STORE) {
             atomicAdd(&counters[5], 1u);
             if (w_sum <= 1e-3) {
                 var prev = HitRecord();
@@ -956,10 +948,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 count_rejection(prev, rec, still && all(near == px));
             }
         }
-        if (w_sum > 1e-3 && dig_pair) {
-            hp = hp / w_sum;
-            pair_taken = true;
-        } else if (w_sum > 1e-3) {
+        if (w_sum > 1e-3) {
             let ratio = exposure_ratio();
             h = h / w_sum * ratio;
             hd = hd / w_sum * ratio;
@@ -1000,14 +989,13 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             // history, so a store face's light reprojected onto it when it turned far is not held.
             let e_new = select(e_fallback, sample.xyz, stored || rec.level > 0u);
             accum = vec4<f32>(e_new, 0.0);
-            // Under `Lighting::light_history_far` alone (`Params::history` bit 2) the direct part
-            // keeps no history in motion, as at every nearer pixel: it is the key (the horizon or
-            // a far record's centre ray, functions of the hit) and a light's, and a blend would
-            // carry only what slid under the camera. While the view is still (`still`, bits
-            // 16..32) the history is the footprint's own and the blend averages the jitter: its
-            // weight is 1 / (still + 1) down to `a`. The pair, the moments and the age keep theirs.
-            let a_still = max(a, 1.0 / (f32(params.history >> 16u) + 1.0));
-            let a_d = select(a, a_still, (params.history & 4u) != 0u);
+            // The direct part keeps no history in motion, as at every nearer pixel: it is the key
+            // (the horizon or a far record's centre ray, functions of the hit) and a light's, and
+            // a blend would carry only what slid under the camera. While the view is still
+            // (`still`, bits 16..32) the history is the footprint's own and the blend averages
+            // the jitter: its weight is 1 / (still + 1) down to `a`. The pair, the moments and
+            // the age keep theirs.
+            let a_d = max(a, 1.0 / (f32(params.history >> 16u) + 1.0));
             acc_direct = mix(hd, direct, a_d);
             moments = mix(m.xy, vec2<f32>(l, l * l), a_moments);
             a_direct = a_d;
@@ -1029,28 +1017,19 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (estimate < 0.0) {
         estimate = column_estimate(rec.p, lift_n);
     }
-    let pair_ok = accepted || pair_taken;
-    var pair = select(seed, pair_step(vis.x, hp, pair_ok, estimate, seed_age), sky_cast);
-    if (sky_cast && rec_face && sky_on() && dig_ring_held(hist, rec.p)) {
+    var pair = select(seed, pair_step(vis.x, hp, accepted, estimate, seed_age), sky_cast);
+    if (sky_cast && rec_face && sky_on() && dig_ring_held(hist)) {
         // A stale ring face under the dig hold: its record's estimate at the cap, so the term
         // below stays its record's baked term until the re-bake lands.
         pair = vec4<f32>(estimate, 0.0, estimate, f32(max(sky.sky_history, 1u)));
     }
     if (no_ray) {
         // The no-ray value rides one fade.
-        let fx = no_ray_fade(seed.x, hp, pair_ok, seed.w);
+        let fx = no_ray_fade(seed.x, hp, accepted, seed.w);
         pair = vec4<f32>(fx.x, pair.y, fx.x, fx.y);
     }
     if (no_ray) {
-        var t_nr = sky_baked_term(store_head(), nr_voxel, nr_face, pair.x, rec, nr_nf);
-        if (rec_face && !pair_ok) {
-            // A record's term at a pixel with no history: its switch of source fades
-            // (`source_faded`); a taken history keeps `no_ray_fade` alone.
-            t_nr = source_faded(t_nr, store_head(), nr_voxel, rec, lift_n);
-            // The pair's r is the visibility shown: mixed from the value before by that weight.
-            let w = source_fade_weight(store_head(), nr_voxel);
-            pair.x = mix(no_record_before(store_head(), nr_voxel, rec, lift_n), pair.x, w);
-        }
+        let t_nr = sky_baked_term(store_head(), nr_voxel, nr_face, pair.x, rec, nr_nf);
         accum = vec4<f32>(accum.xyz + t_nr * exposure_now(), accum.w);
     }
     var t_sky = sky_pair_term(sky_e, pair.x, vis.a, rec.n);

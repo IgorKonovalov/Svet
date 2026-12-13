@@ -15,7 +15,7 @@ use crate::cli::{Args, PreRollMode, RunMode};
 use crate::edits::voxel_of;
 use crate::now;
 use crate::run::hud_feed::HUD_SCALE;
-use crate::run::hud_lines::{band_census_line, field_line, field_pass_line};
+use crate::run::hud_lines::band_census_line;
 use crate::run::queue::PRE_ROLL_SAMPLES;
 use crate::run::{
     ARMS_SET, ARMS_UNITS, BUILD_UNITS, ENTITY_SET, GfxPlan, Run, build_gfx, timed_prepare,
@@ -55,7 +55,6 @@ pub(crate) const UPLOAD: &str = Startup::Upload.name();
 pub(crate) const RESIDENCY: &str = Startup::Residency.name();
 pub(crate) const NEAR: &str = Startup::Near.name();
 pub(crate) const COARSE: &str = Startup::Coarse.name();
-pub(crate) const FIELD: &str = Startup::Field.name();
 pub(crate) const SETTLE: &str = "settling the world";
 
 /// The streamed world's near residency between steps.
@@ -159,7 +158,8 @@ pub(crate) enum Stage {
     PreRoll(Box<PreRollRun>),
     /// `--settled-start`'s wait for full residency and an idle queue ([`crate::run::settle`]).
     Settle(Box<crate::run::settle::Settle>),
-    Field,
+    /// The last step: the progress bar filled.
+    Finish,
     Done,
 }
 
@@ -231,8 +231,7 @@ impl Loading {
                 _ => COARSE,
             },
             Stage::Settle(_) => SETTLE,
-            Stage::Field => FIELD,
-            Stage::Done => "done",
+            Stage::Finish | Stage::Done => "done",
         }
     }
 
@@ -255,7 +254,7 @@ impl Loading {
             | Stage::Pipelines(_)
             | Stage::Arms(_)
             | Stage::Settle(_)
-            | Stage::Field
+            | Stage::Finish
             | Stage::Done => String::new(),
         }
     }
@@ -339,11 +338,7 @@ impl Run {
         let streamed = self.stream.is_some();
         Loading {
             stage,
-            progress: Stages::new(
-                streamed,
-                self.args.field_surface(),
-                self.light_arms_at_start(),
-            ),
+            progress: Stages::new(streamed, false, self.light_arms_at_start()),
             screen,
             bar: EasedBar::default(),
             fade_ms: self.args.loading.fade_ms,
@@ -430,7 +425,7 @@ impl Run {
                 loading.stage = if self.failure.is_some() {
                     Stage::Done
                 } else {
-                    Stage::Field
+                    Stage::Finish
                 };
             }
             loading.note_step(name, ms_since(t));
@@ -464,11 +459,7 @@ impl Run {
             Stage::Upload(u) => self.upload_step(gpu, &mut gfx, u, loading),
             Stage::Residency(r) => self.residency_step(gpu, &mut gfx, r, loading),
             Stage::PreRoll(p) => self.pre_roll_stage(gpu, &mut gfx, p, loading),
-            Stage::Field => {
-                if gfx.mirror.field_surface() {
-                    println!("{}", field_pass_line("initial fill", gfx.timed_field(gpu)));
-                    println!("{}", field_line(&gfx.mirror));
-                }
+            Stage::Finish => {
                 loading.progress.finish();
                 Stage::Done
             }

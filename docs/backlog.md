@@ -131,6 +131,17 @@ sky under the horizon past it. The owner: fade to haze, in a later plan. Candida
 perspective's density raised toward the far limit, or a fourth level reaching further.
 Still: `owner-stills/plan-0033/0033k-high-view.png` in the live archive.
 
+### The distant land as a cubemap from a grid-snapped origin (owner, 2026-12-13)
+
+From "Texel Splatting" (D. Ebert, arXiv 2603.14587, MIT code at github.com/dylanebert/texel-splatting):
+capture the scene into a cubemap from an origin snapped to a world grid, shade per texel, redraw only
+when the camera crosses a cell, Bayer-dither crossfade old to new cell. Texels tie to directions, so
+turning cannot shimmer. For us only past the far field's levels (kilometres out), where in-cell
+parallax and disocclusion are small: a shimmer-free backdrop and a cheap stand-in while the far field
+fills. Not the pixel-art look, not near the camera, no moving entities (the paper's own limits). It is
+a second far path beside ADR-0112's column store. Pick up only if Plans 0137 and 0139's windows leave
+visible far shimmer or a slow fill.
+
 ### Prefabs shared across placements, not copied
 
 `svet_world::StampedSource` keeps a rotated copy for every placement (a forest of 3 850 trees
@@ -192,7 +203,8 @@ parts with no test of what kind of pixel wrote them, and a fallback holds its me
 Left: a field surface, a translucent hit or an entity whose history comes from a store face
 beside it (the moments' w tells the kind). No reading attributes a defect to it. **What it
 takes:** the accumulated target read at such a border after a pan. **Pick up:** if a held tint
-shows beside a field surface or an entity, or with Plan 0133's history removals.
+shows beside an entity. Plan 0133 (closed 2026-12-13) removed the field surface and kept the
+history at the far rest alone, so the border left is an entity's.
 
 ### A narrow far-normal band stalls the bake queue (architect, 2026-12-06)
 
@@ -286,8 +298,8 @@ less (0.718 against 0.473). His call: a dug interior should read darker than the
 Candidates: metering on a mostly dark frame, the walls' bounce folded into the floor's record, an
 occlusion term at concave faces. **Pick up:** a look plan that reads the two scenes first.
 **2026-12-04:** the eye now compensates half (ADR-0033's amendment; "Auto exposure moves too
-hard" closed there, the limits' removal is Plan 0133 Phase 7); the owner re-reads the pit
-mouth under it before any look plan.
+hard" closed there; the limits left the tree with Plan 0133, closed 2026-12-13); the owner
+re-reads the pit mouth under it before any look plan.
 
 ### A black band between the forest canopy and the sky, seen from 20 m up (2026-11-26)
 
@@ -680,7 +692,8 @@ settings struct mixes what a consumer ships with levers only a reading uses, and
 has two sets of defaults. **What it takes:** a `debug` group the profiles do not vary and the
 consumer guide does not list, and one default. **Pick up:** after the removal plan (the
 review's questions 1, 2, 4 and 7) closes, as its last phase or Plan 0071's follow-on, so the
-split is made over the rows that are left.
+split is made over the rows that are left. **2026-12-13:** the removal plan, 0133, is closed;
+this is ripe, and it takes `NormalMode::Trilinear8` (no default uses it, no question named).
 
 ### Budget lines over with no owner
 
@@ -884,8 +897,10 @@ dwell and turn on a slope's voxel steps, the clip's step against the body's spee
 time that jumps (the window ran at about 50 fps). Not compared in motion against an earlier
 build. **What it takes:** a headless reading of one spider's drawn position per frame on the
 hills (step sizes, repeats, reversals) beside its tick positions, then the cut it names.
-**Pick up:** before Plan 0140's window if cheap (a moving shadow's edge is judged there), else
-when the owner names it again.
+Named again in Plan 0140's window (2026-12-13), with the owner's direction: "we need to ease and
+smooth the surface that it crawls": the cut is in the surface mover's path over voxel steps (an
+eased, smoothed support surface), not only in the drawn pose's blend.
+**Pick up:** after the batch of Plans 0136, 0137, 0139 and 0140 (the owner's pause), as its own plan.
 
 ### The spider's mover tick costs twice the guess
 
@@ -983,7 +998,8 @@ and Plan 0086's flicker amendment. Owed: an architect amendment to
 [Plan 0090](plans/0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md):
 (1) a prefab stamped on the hills at noon, the eye inside, counting the pixels that break rules
 1 to 5 over its settle; (2) the key mean's fade-in at an edit-cast shadow against the owner's
-`F`, which under ADR-0082's defaults applies with light history on only. The scene's flags
+`F`, which since Plan 0133 (the near light history gone) applies under `--key-far ray`
+alone, the one setting that keeps the key mean. The scene's flags
 exist since Plan 0120: `--source outdoor --castle` stamps the fortress on the hills at start-up
 (its Phase 1 followup names a pose). **Pick up:** before Plan 0090's lane (after 0092).
 
@@ -1201,6 +1217,49 @@ Small items a close review found, none blocking, each a reading or a fix when it
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
 
+### Plan 0133's leftovers (close review, 2026-12-13)
+
+From [Plan 0133](plans/done/0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md)
+(readings in `docs/plans/logs/0133.md`).
+
+- **The field look's readers are still in the tree** (the log's Phase 2, "Left for later"):
+  `MaterialFlags::CRISP` with the `.rig` grammar's `crisp` and `--crisp`, the cracks view
+  (`ViewMode::Cracks`, `CrackShares`), `--thin-rig`, `--seam-rig`, `--band-census`,
+  `svet-runtime`'s `startup::Stage::Field`, `SyncStats::pack_us` with `Stage::Pack`, and
+  `debug::MarchTimer`. Nothing reads them since the field left. **What it takes:** a chore;
+  `CRISP` is public API of `svet-world` and `svet-assets`, so the changelog names it. The
+  flags' cap in `scripts/budgets.json` falls with it.
+- **Arms that expire at the next close in the light path**, each with its question in its doc
+  line (`frame/settings.rs`): `lighting.history`'s `gradient` (it changes 706 and 941 pixels
+  at the far rest under a turning lamp and none in a still frame; with it go the gradient
+  pass, `gradient.wgsl`, the strata target and `--history`), `light_history_far` off,
+  `sky_rays` and `sky_history`, `candidates`, `key_far_mix`'s `blend`, `sky_bounce`,
+  `key_cover`, `landing_fade`, `column_wait`, `no_record_hold`'s `seeded`, and `key far
+  baked` (ADR-0082's mid-range question). `KeyFar::Ray` with `key_history`, `key_cap` and
+  `penumbra` is Plan 0140's. No question named: `NormalMode::Trilinear8`, `entity_light`'s
+  `own`, `no_record_sky`'s `binary`; they go to the settings split above.
+- **No gate test reads the far rest's history.** The near-history tests left with the arm;
+  what they asserted (`Frame::reset_history`, the edit box's kill, the reprojection, an
+  exposure step killing nothing) still runs at the far rest, read only by the soak tests
+  `a_far_staircase_keeps_its_history` and `a_still_camera_keeps_its_history`. No committed
+  test tells `gradient` from `edits` there: the soak test
+  `the_lamp_light_that_left_the_cone_drops_in_each_history_mode` passes with both modes on
+  the same frames. **What it takes:** one rig under 10 s at the far rest (a reset, an edit, a
+  lamp turn), or the row's removal. Pick up with Plan 0131's Phase 2 or Plan 0136's filter.
+- **`gpu_sun`'s shared `frame` helper lost `light_history: true`** and its call sites pass;
+  they were not read one by one for whether each still reads the key ray's mean or passes on
+  the far estimate alone (`the_penumbra_holds_still_on_the_long_history` among them). Plan
+  0140 removes `KeyFar::Ray`: read them there.
+- **`a_dig_changes_nothing_outside_its_reach`** (`gpu_outdoor/flicker.rs`, soak) was not run
+  after Phase 6; the next weekly soak reads it.
+- **The hills' frames until no chunk in view waits are two-valued** on the base and the tip
+  alike (353 against 1254 and 1381 on the base; `docs/nfr/02-frame-budget.md`): a rest of 26
+  to 48 chunks in view waits until the queue is near empty, or does not. Unexplained; the
+  timing batch ran under the 3.30 GHz cap. Pick up with the live queue's next plan, and
+  re-read the pairs uncapped then.
+- **Nit:** `apps/flythrough/examples/hero.rs`' module doc still says only `--look field`
+  mirrors the field's band slots; both are gone.
+
 ### Plan 0138's leftovers (close review, 2026-12-12)
 
 - **The editor's frame against the bare fly-through's is not read at a usable load**
@@ -1286,7 +1345,9 @@ From [Plan 0124](plans/done/0124-unbaked-faces-and-the-near-wait-a-graded-sky-an
   Phase 4b (the anchor search from sites, amended 2026-12-08), with the hook.
 - **The budget raises the plan's growth needs** (check-budgets fails on 7 counts at the close;
   the counts are in the readings log, "Close-review fix pass"). The owner's call at the merge;
-  `no_record_sky` and `no_record_hold` (2 flags, 2 rows, 2 fields) leave with Plan 0133 Phase 6.
+  `no_record_sky` and `no_record_hold` (2 flags, 2 rows, 2 fields) stayed at Plan 0133's
+  close (2026-12-13): its walk read `no_record_hold` live under the defaults, and the caps were
+  lowered there to the counts.
 
 ### Plan 0130's leftovers (close review, 2026-12-04)
 
@@ -1378,8 +1439,6 @@ From [Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-
   **Pick up:** the next weekly soak on a main past 317bd691; any of the three still red goes to a chore.
 - **The lavapipe threads' question stays open** (three against two; the owner's): the gate's
   wall is the lavapipe group's serial sum over its two threads.
-- **`--sky-anchor-floor` takes decimals only** (`0.0625`, not `1/16`), while ADR-0081 and the
-  owner speak in fractions. A nit for the next CLI pass.
 
 ### Plan 0126's leftovers (close review, 2026-12-03)
 
@@ -1543,11 +1602,8 @@ outdoor's main-thread mean, one boot, both binaries quiet; in view landed in the
 ### Plan 0098's, 0097's and 0094's leftovers (2026-11-20 to 2026-11-24)
 
 - Sequence B's "settled after" claim is thin; no gate test renders a held record (a rig under
-  10 s); `every_profile_holds_the_calm_picks` does not read `dig_hold`; `--dig-hold rays` goes
-  once the image test has another bite check (the owner's call).
-- The floor term and the lift reach the shader through soak tests alone; `tau_around` (1 s) has
-  no word from the owner.
-- `a_rare_hit_is_clamped` passes with the clamp off too.
+  10 s). The other items here left with Plan 0133 (2026-12-13): `dig_hold` and its `rays` arm,
+  the exposure's floor term and lift, and `a_rare_hit_is_clamped`.
 
 ### Plan 0096's leftovers (close review, 2026-11-23)
 

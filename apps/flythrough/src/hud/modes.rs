@@ -167,13 +167,11 @@ pub struct Modes {
     probe_spacing: u32,
     /// The headlamp's colour (`--lamp-kelvin`): the line names it after `lamp on`.
     pub(crate) lamp_color: crate::cli::LampColor,
-    /// The look the frame takes: `N` steps its preset's normal mode and tuning, `V` its far
+    /// The look the frame takes: `N` steps its preset's normal mode, `V` its far
     /// normal, `F9` its view.
     pub(crate) look: svet_render::settings::LookSettings,
     /// The preset `N` last chose, or `--look`'s with its part flags.
     pub(crate) preset: crate::LookPreset,
-    /// The run's mirror holds the field's band slots, so `N` steps through the field look.
-    pub(crate) field_surface: bool,
     /// Where the streamed mirror's new records are packed (`--mirror-pack`, `U`).
     pub(crate) mirror_pack: svet_render::Packing,
     /// The upscaler `F10` cycles and the sharpening the menu's `sharpen` entry steps, with
@@ -243,7 +241,6 @@ pub struct QueueModes {
     pub angle: f32,
     pub refine: f32,
     pub withdraw: bool,
-    pub budget: svet_render::bake::Budget,
     pub full_first: Option<i32>,
     pub missing_light: svet_render::settings::MissingLight,
     pub reach: svet_render::bake::ReachMode,
@@ -257,7 +254,6 @@ impl Default for QueueModes {
             angle: svet_render::bake::QUEUE_ANGLE_WEIGHT,
             refine: svet_render::bake::QUEUE_REFINE_WEIGHT,
             withdraw: true,
-            budget: svet_render::bake::Budget::default(),
             full_first: Some(svet_render::settings::QueueSettings::DEFAULT_NEAR),
             missing_light: svet_render::settings::MissingLight::Chain,
             reach: svet_render::bake::ReachMode::Full,
@@ -294,7 +290,7 @@ pub enum HudRow {
     Lighting,
     /// `upscaler fsr2 at 1.5, sharpen 0.50, pan off`.
     Upscaler,
-    /// `queue order score, ...; withdraw on; budget ...; full first 2; missing light chain;
+    /// `queue order score, ...; withdraw on; full first 2; missing light chain;
     /// reach full`.
     Queue,
     /// `cutaway auto, shadow ray on, dig radius 0.5 m`.
@@ -335,11 +331,6 @@ impl HudRow {
 }
 
 impl Modes {
-    /// Whether the look is the field's (`NormalMode::Contour`): the far field is off under it.
-    pub fn field_look(&self) -> bool {
-        self.look.normal_mode == svet_render::settings::NormalMode::Contour
-    }
-
     /// The modes at the start, the banner shown from `now_ms`.
     pub fn new(
         lighting: svet_render::settings::Lighting,
@@ -384,7 +375,6 @@ impl Modes {
             lamp_color: crate::cli::LampColor::default(),
             look: svet_render::settings::LookSettings::default(),
             preset: crate::LookPreset::DEFAULT,
-            field_surface: false,
             mirror_pack: svet_render::Packing::default(),
             upscaler: UpscalerBanner::new(UpscalerMode::Off, "1"),
             scale: "1.5",
@@ -487,7 +477,7 @@ impl Modes {
                 }
                 if let Some(far) = &self.far {
                     out.push_str(", ");
-                    far.write(out, self.field_look());
+                    far.write(out);
                 }
                 // The far sun step while the far field is placed, and off its default always.
                 if self.far.is_some()
@@ -534,12 +524,7 @@ impl Modes {
                     }
                     svet_render::bake::QueueOrder::Distance => out.push_str("queue order distance"),
                 }
-                let _ = write!(
-                    out,
-                    "; withdraw {}; budget {}; full first ",
-                    on(q.withdraw),
-                    q.budget
-                );
+                let _ = write!(out, "; withdraw {}; full first ", on(q.withdraw));
                 match q.full_first {
                     Some(r) => {
                         let _ = write!(out, "{r}");
@@ -606,7 +591,7 @@ impl Modes {
     }
 
     /// The auto symmetric preset `Q` passes through: its key, floor and time constants over
-    /// the start's auto (metering, ceiling, anchor, highlight, rate and strength kept).
+    /// the start's auto (metering, limits, rate and strength kept).
     fn symmetric(&self) -> svet_render::exposure::AutoExposure {
         let s = Adaptation::Symmetric.preset();
         let (key, min, cone_floor) = (s.key, s.min, s.cone_floor);
@@ -807,9 +792,6 @@ impl Modes {
             if l.key_cap > 0.0 {
                 let _ = write!(out, "key cap {} voxels, ", l.key_cap);
             }
-            if l.sky_down_skip {
-                out.push_str("no sky ray looking down, ");
-            }
             if l.key_history != svet_render::settings::Lighting::DEFAULT_KEY_HISTORY {
                 let _ = write!(out, "key history {}, ", l.key_history);
             }
@@ -825,43 +807,6 @@ impl Modes {
             if self.vines {
                 out.push_str("vines on, ");
             }
-            if let svet_render::exposure::Exposure::Auto(a) = l.exposure {
-                if let Some(n) = a.sky_anchor_ev {
-                    let _ = write!(out, "sky anchor {n}, ");
-                }
-                if a.sky_anchor_ev.is_some()
-                    && a.sky_anchor_share
-                        != svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_SHARE
-                {
-                    if a.sky_anchor_share > 0.0 {
-                        let _ = write!(out, "sky anchor share {}, ", a.sky_anchor_share);
-                    } else {
-                        out.push_str("sky anchor share off, ");
-                    }
-                }
-                if a.sky_anchor_ev.is_some()
-                    && a.sky_anchor_floor
-                        != svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_FLOOR
-                {
-                    if a.sky_anchor_floor > 0.0 {
-                        let _ = write!(out, "sky anchor floor {}, ", a.sky_anchor_floor);
-                    } else {
-                        out.push_str("sky anchor floor off, ");
-                    }
-                }
-                if a.sky_anchor_ev.is_some() {
-                    match a.sky_anchor_lift {
-                        None => out.push_str("sky anchor lift off, "),
-                        Some(l)
-                            if l
-                                != svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_LIFT =>
-                        {
-                            let _ = write!(out, "sky anchor lift {l}, ");
-                        }
-                        Some(_) => {}
-                    }
-                }
-            }
         }
         if let svet_render::exposure::Exposure::Auto(a) = l.exposure {
             if a.rate_ev_s != svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S {
@@ -870,11 +815,6 @@ impl Modes {
             if a.strength != svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_STRENGTH {
                 let _ = write!(out, "exposure strength {}, ", a.strength);
             }
-        }
-        if let svet_render::exposure::Exposure::Auto(a) = l.exposure
-            && a.highlight_percentile > 0.0
-        {
-            let _ = write!(out, "exposure highlight {}, ", a.highlight_percentile);
         }
         self.write_diag(out);
         let _ = write!(
@@ -912,32 +852,12 @@ impl Modes {
     }
 
     /// The rows off their default and the diagnosis switches that are on, in words, as the
-    /// line names them before the lighting's (`light history on, key jitter off, stair rules
+    /// line names them before the lighting's (`landing fade on, key jitter off, stair rules
     /// off, queue freeze on, `); empty with all off.
     pub fn write_diag(&self, out: &mut String) {
         let h = &self.diag.hooks;
-        if self.lighting.light_history != crate::default_lighting().light_history {
-            out.push_str(if self.lighting.light_history {
-                "light history on, "
-            } else {
-                "light history off, "
-            });
-        }
         if self.lighting.landing_fade {
             out.push_str("landing fade on, ");
-        }
-        if self.lighting.source_fade {
-            out.push_str("source fade on, ");
-        }
-        if self.lighting.dig_hold != crate::default_lighting().dig_hold {
-            out.push_str("dig hold ");
-            out.push_str(self.lighting.dig_hold.name());
-            out.push_str(", ");
-        }
-        if self.lighting.dig_estimate != crate::default_lighting().dig_estimate {
-            out.push_str("dig estimate ");
-            out.push_str(self.lighting.dig_estimate.name());
-            out.push_str(", ");
         }
         if self.lighting.light_history_far != crate::default_lighting().light_history_far {
             out.push_str(if self.lighting.light_history_far {

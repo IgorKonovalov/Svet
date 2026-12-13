@@ -96,17 +96,11 @@ struct Uniforms<'a> {
     bouncing: Vec<[f32; 3]>,
 }
 
-/// The encode's bind groups, and the walk the hit pass takes: the field surface, the split
-/// walk and its list.
+/// The encode's bind groups.
 struct Binds<'a> {
     world_bind: wgpu::BindGroup,
     /// The mirror's voxel edge in metres ([`GpuWorld::voxel_size`]).
     voxel_size: f32,
-    field: bool,
-    split: bool,
-    split_list: &'a wgpu::Buffer,
-    /// The hit pass's record target, `hit_info`.
-    rec: &'a wgpu::Texture,
     hit_bind: wgpu::BindGroup,
     half: bool,
     downsample_bind: wgpu::BindGroup,
@@ -181,14 +175,13 @@ impl Frame {
         self.state.styles.iter().any(|&w| w & SHADOW_ABSORB != 0)
     }
 
-    /// The hit pass's pipeline `which`, in the steps view (`count`) its counting variant, and
-    /// while no entity part is drawn the one whose `ENTITIES` is false.
-    pub(super) fn hit_pipeline(&self, which: HitPipe, count: bool) -> &wgpu::ComputePipeline {
+    /// The hit pass's pipeline, in the steps view (`count`) its counting variant, and while no
+    /// entity part is drawn the one whose `ENTITIES` is false.
+    pub(super) fn hit_pipeline(&self, count: bool) -> &wgpu::ComputePipeline {
         let device = &self.device;
         self.pipes.hit.get(
             device,
             &self.pipes.world_layout,
-            which,
             count,
             self.entities.parts_drawn() > 0,
         )
@@ -254,7 +247,7 @@ impl Frame {
             view_count: views.len() as u32,
             translucent_layers: self.state.look.translucent_layers,
             window_min: e.min.0,
-            face_mix: self.state.look.tuning.face_mix,
+            _pad_face: 0.0,
             far_normal: self.state.look.far_normal,
             sky_bounce: self.state.lighting.sky_bounce.clamp(0.0, 1.0),
             key_cap: self.state.lighting.key_cap.max(0.0),
@@ -434,8 +427,9 @@ impl Frame {
                 edits.boxes[2 * i + 1] = [max[0], max[1], max[2], 0];
             }
             edits.count = h.edits.len() as u32;
-            // The held dig boxes after the kill boxes, and `Params::history` bits 5 and 7.
-            p.history |= self.hold_digs(&mut h, &mut edits) << 5;
+            // The held dig boxes after the kill boxes, and `Params::history` bit 5.
+            self.hold_digs(&mut h, &mut edits);
+            p.history |= 1 << 5;
             boxes = std::mem::take(&mut h.edits);
             h.overflow = false;
             h.last_views = params.views;
@@ -497,9 +491,6 @@ impl Frame {
         } else {
             p.history = 0;
         }
-        // Bit 4: a landing's switch of source fades (temporal.wgsl `source_faded`), whatever
-        // the history.
-        p.history |= u32::from(self.state.lighting.source_fade) << 4;
         if now.count > 0 || self.sky.lights_direct(self.state.lighting.sky_rays) {
             p.lighting |= LIGHTING_DIRECT;
         }
@@ -543,17 +534,11 @@ impl Frame {
         }
     }
 
-    /// The held dig boxes (`Lighting::dig_hold`): every edit box from its frame until the live
-    /// queue holds no dig (with none, its frame) and DIG_HOLD_FADE frames more, written into
-    /// `edits` after its kill boxes in the room left. Returns the hold's bits: 1 under
-    /// `DigHold::Rays` (the ring's hold); under `On` 5 (the ring's hold, and no box's pair: the
-    /// store holds the box's value); under `Off` none, and the boxes are dropped.
-    fn hold_digs(&self, h: &mut History, edits: &mut EditsUniform) -> u32 {
-        if self.state.lighting.dig_hold == DigHold::Off {
-            h.dig_held.clear();
-            h.dig_left = 0;
-            return 0;
-        }
+    /// The held dig boxes: every edit box from its frame until the live queue holds no dig
+    /// (with none, its frame) and DIG_HOLD_FADE frames more, written into `edits` after its
+    /// kill boxes in the room left. The store holds each box's value as a record
+    /// (`bake::held`); the boxes tell the shaders which faces are a dig's (`in_held_box`).
+    fn hold_digs(&self, h: &mut History, edits: &mut EditsUniform) {
         let digs = self
             .baked
             .queue
@@ -574,49 +559,24 @@ impl Frame {
             edits.boxes[2 * (at + i) + 1] = [max[0], max[1], max[2], 0];
         }
         edits.held = h.dig_held.len().min(MAX_EDITS - at) as u32;
-        match self.state.lighting.dig_hold {
-            DigHold::On => 5,
-            _ => 1,
-        }
     }
 
     /// The encode's bind groups of the hit, light and temporal passes, of the filter and of
-    /// the output passes, with the walk the hit pass takes. Clears the store's counters.
+    /// the output passes. Clears the store's counters.
     fn bind_groups(&self, encoder: &mut wgpu::CommandEncoder, world: &GpuWorld) -> Binds<'_> {
         let device = &self.device;
         let t = &self.targets;
         let world_bind = self.world_bind(world);
-        // The cutaway and a mirror without band slots walk the voxels.
-        let field = self.state.look.normal_mode == NormalMode::Contour
-            && !self.state.look.cutaway
-            && world.field_surface();
-        // The split walk pays only where a brick walks as cubes: with no crisp row every band
-        // brick is a field brick. The cracks and steps views read the field walk's own leaks
-        // and counters, so they walk it unsplit.
-        let split = field
-            && self.state.field_split
-            && world.crisp_rows()
-            && !matches!(self.state.look.view, ViewMode::Cracks | ViewMode::Steps)
-            && u64::from(t.width) * u64::from(t.height)
-                <= u64::from(SPLIT_GROUP) * u64::from(MAX_WORKGROUPS);
-        // The hit pass binds the full list only in a frame that splits; the unsplit walk
-        // leaves the stub untouched.
-        let split_list = if split {
-            t.split_list(device)
-        } else {
-            &t.split_stub
-        };
         let (c, q) = (self.cur, self.cur ^ 1);
         let rec = &t.hit_info[c];
-        let hit_bind = self.binds.io(
+        let hit_bind = self.binds.io_at(
             device,
             &self.pipes.hit.out_layout,
+            &[0, 1, 2, 5, 6, 7, 8],
             &[
                 Res::Tex(&t.hit_pos[c]),
                 Res::Tex(rec),
                 Res::Tex(&t.layer),
-                Res::Buf(split_list),
-                Res::Buf(&t.split_args),
                 Res::Tex(&t.transmit),
                 Res::Buf(&self.baked.pool),
                 Res::Tex(self.far.hit_inputs()[0]),
@@ -681,10 +641,6 @@ impl Frame {
         Binds {
             world_bind,
             voxel_size: world.voxel_size(),
-            field,
-            split,
-            split_list,
-            rec,
             hit_bind,
             half,
             downsample_bind,
@@ -720,45 +676,8 @@ impl Frame {
         if self.far.on && self.far.levels_view {
             p.flags |= FLAG_FAR_LEVELS;
         }
-        let hit_pipe = if binds.split {
-            p.flags |= FLAG_FIELD_SPLIT;
-            HitPipe::Plain
-        } else if binds.field {
-            HitPipe::Field
-        } else {
-            HitPipe::Plain
-        };
-        let hit_pipeline = self.hit_pipeline(hit_pipe, counting);
-        let resume_bind = binds.split.then(|| {
-            encoder.clear_buffer(&t.split_args, 0, None);
-            encoder.clear_buffer(binds.split_list, 0, Some(16));
-            self.binds.io_at(
-                device,
-                &self.pipes.hit.resume_layout,
-                &[0, 1, 2, 3, 7, 8],
-                &[
-                    Res::Tex(&t.hit_pos[c]),
-                    Res::Tex(binds.rec),
-                    Res::Tex(&t.layer),
-                    Res::Buf(binds.split_list),
-                    Res::Tex(self.far.hit_inputs()[0]),
-                    Res::Tex(self.far.hit_inputs()[1]),
-                ],
-            )
-        });
+        let hit_pipeline = self.hit_pipeline(counting);
         let mut hit = Dispatches::one(frame_pass(world, hit_pipeline, &binds.hit_bind, 1, full));
-        if let Some(b) = &resume_bind {
-            hit.push(Dispatch {
-                indirect: Some((&t.split_args, 0)),
-                ..frame_pass(
-                    world,
-                    self.hit_pipeline(HitPipe::Resume, counting),
-                    b,
-                    1,
-                    [0, 0],
-                )
-            });
-        }
         if binds.half {
             hit.push(frame_pass(
                 world,
@@ -1137,33 +1056,8 @@ impl Frame {
             dt: self.dt,
             ..ExposureUniform::default()
         };
-        let mut around = self
-            .around
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        around.1 = None;
-        if let Some(link) = &self.baked.thread {
-            self.baked
-                .snapshot_reach
-                .note(&link.books, p.views[0].origin);
-        }
         if let Exposure::Auto(a) = &self.state.lighting.exposure {
             u.set_auto(a, self.sky.sky.is_some());
-            u.set_highlight(a, self.state.lighting.tone_map);
-            // The floor's term (ADR-0081): walked and smoothed only where it can move the
-            // ceiling, the anchor in force and `F_floor` over 0.
-            if u.anchor > 0.0 && u.sky_share > 0.0 && a.sky_anchor_floor > 0.0 {
-                let eye = p.views[0].origin;
-                let answer = match &self.baked.thread {
-                    Some(link) => link.books.sky_over_floor(eye),
-                    None => crate::bake::sky_over_floor(&self.baked.store, eye),
-                }
-                .map(|(f, _)| f);
-                around.1 = around.0.step(answer, self.dt, a.sky_around_tau);
-            } else {
-                around.0.reset();
-            }
-            u.set_around(a, around.1);
         }
         u
     }
@@ -1183,10 +1077,9 @@ impl Frame {
 
 impl Lighting {
     /// `Params::history`'s light bits for a frame whose history is `valid`: bit 0 the light
-    /// passes read it, bit 2 at the far alone ([`Lighting::light_history_far`], temporal.wgsl
-    /// `light_history_at`).
+    /// passes read it where the far normal's weight is 1 (temporal.wgsl `light_history_at`),
+    /// bit 2 the setting itself ([`Lighting::light_history_far`]).
     pub(crate) fn light_history_bits(&self, valid: bool) -> u32 {
-        let far_only = !self.light_history && self.light_history_far;
-        u32::from(valid && (self.light_history || far_only)) | u32::from(far_only) << 2
+        u32::from(valid && self.light_history_far) | u32::from(self.light_history_far) << 2
     }
 }

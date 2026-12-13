@@ -15,25 +15,22 @@
 //! face to bake); the coarse blocks among them counted apart. A census is whole when every chunk in
 //! view is settled.
 //!
-//! **The settle's pace.** While it settles, [`settle`] raises the queue's budget to
+//! **The settle's pace.** While it settles, [`settle`] raises the queue's waiting slice to
 //! [`SETTLE_SLICE_MS`] a frame, so a step's sample cap (the slice over the queue's ns a sample,
 //! clamped between a floor and the submit's own samples) is the submit's own on any adapter
 //! (on one with no GPU timestamps the queue's ns a sample is not measured, and the fly-through's
 //! slice would hold the cap near its floor: thousands of drawn frames a store). The knobs that
 //! decide what is baked (coarse samples, near and full-first radii, tiers by size on screen) are
-//! the fly-through's; the budget before is restored at the settle's end.
+//! the fly-through's; the slice before is restored at the settle's end.
 
 use svet_render::test_support::LightSetters;
 use svet_render::{
     Camera, Frame,
-    bake::{Budget, QueueStats},
+    bake::{QueueStats, Slice},
     wgpu,
 };
 
 use super::terms::Rig;
-
-/// The frame step the queue is told, in seconds (the rigs' 60 Hz).
-pub const INTERVAL_S: f64 = 1.0 / 60.0;
 
 /// The settle's frames between two censuses while the queue still reports a chunk in view
 /// waiting (a bounded world's edge chunks can keep it waiting for good), and the most frames.
@@ -62,12 +59,12 @@ pub fn fly_through_knobs(f: &mut Frame) {
     f.light_mut()
         .set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
     f.light_mut()
-        .set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
+        .set_bake_slice(svet_render::settings::QueueSettings::DEFAULT_SLICE);
 }
 
 /// The queue's view of `cam` as the fly-through gives it: the view's half angles (the frustum)
 /// and focal length, so the tiers by size on screen apply.
-pub fn view(f: &Frame, cam: &Camera, interval_s: f64) -> svet_render::bake::QueueView {
+pub fn view(f: &Frame, cam: &Camera) -> svet_render::bake::QueueView {
     let size = f.output_size();
     let aspect = size[0] as f32 / size[1] as f32;
     svet_render::bake::QueueView {
@@ -75,7 +72,6 @@ pub fn view(f: &Frame, cam: &Camera, interval_s: f64) -> svet_render::bake::Queu
         forward: cam.basis().0.to_array(),
         resident: None,
         samples: None,
-        interval_s,
         hold: None,
         half_angle: svet_render::internals::view_half_angle(cam.vfov, aspect),
         frustum: Some(svet_render::internals::view_half_angles(cam.vfov, aspect)),
@@ -93,15 +89,10 @@ pub fn wait(rig: &Rig) {
 }
 
 /// One step of the live queue at `cam`: a device wait first (so the frame before has finished
-/// and the queue sees its readbacks), then the step with [`view`] at [`INTERVAL_S`].
+/// and the queue sees its readbacks), then the step with [`view`].
 pub fn queue_step(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> QueueStats {
-    queue_step_at(rig, f, cam, INTERVAL_S)
-}
-
-/// [`queue_step`] with the frame step `interval_s`.
-pub fn queue_step_at(rig: &mut Rig, f: &mut Frame, cam: &Camera, interval_s: f64) -> QueueStats {
     wait(rig);
-    let v = view(f, cam, interval_s);
+    let v = view(f, cam);
     f.light_mut()
         .bake_queue_step(&mut rig.gpu, &rig.world, &v)
         .expect("the queue runs")
@@ -292,7 +283,7 @@ impl Settled {
 /// then on until no job is open and no block fades and the census is whole. The census is read
 /// when the queue reports nothing waiting in view, else every [`CENSUS_EVERY`] frames; at
 /// [`SETTLE_MAX`] frames the settle ends whatever the census, and its line says NOT WHOLE.
-/// The queue's budget is [`SETTLE_SLICE_MS`] meanwhile (the module's doc). Prints a progress
+/// The queue's slice while in-view work waits is [`SETTLE_SLICE_MS`] meanwhile (the module's doc). Prints a progress
 /// line every [`PROGRESS_EVERY`] frames and the end's line ([`Settled::line`]) under `label`.
 #[allow(
     clippy::disallowed_methods,
@@ -300,9 +291,10 @@ impl Settled {
 )]
 pub fn settle(rig: &mut Rig, f: &mut Frame, cam: &Camera, min: usize, label: &str) -> Settled {
     let t0 = std::time::Instant::now();
-    let before = f.light().bake_queue().map(|q| q.budget);
-    f.light_mut().set_bake_budget(Budget::PerFrame {
-        ms: SETTLE_SLICE_MS,
+    let before = f.light().bake_queue().map(|q| q.slice);
+    f.light_mut().set_bake_slice(Slice {
+        waiting_ms: SETTLE_SLICE_MS,
+        ..before.unwrap_or_default()
     });
     let samples0 = f
         .light()
@@ -332,7 +324,7 @@ pub fn settle(rig: &mut Rig, f: &mut Frame, cam: &Camera, min: usize, label: &st
         let c = census(rig, f, cam);
         if (quiet && c.whole()) || n >= SETTLE_MAX {
             if let Some(b) = before {
-                f.light_mut().set_bake_budget(b);
+                f.light_mut().set_bake_slice(b);
             }
             let s = Settled {
                 frames: n,

@@ -84,7 +84,8 @@ Open misses:
 - The streamed cave's main-thread frame (RTX): the sync's 6 ms budget (ADR-0089) and, since the
   2026-12-02 reboot, the GPU; the backlog's "A long pre-roll fills the workers' image cap".
 
-The Floor profile's bake budget is `frame:1.5` while the line is 1.0 ms; the owner took both as
+The Floor profile's bake slice is 1.5 ms while a chunk in view waits (`bake.slice`), where the
+line is 1.0 ms; the owner took both as
 proposed (Plan 0069's close) and they differ until a plan moves one. Every reading, the drain
 sweep behind the profiles' values, the superseded tables and the lab modes since removed are in
 [`docs/nfr/02-frame-budget.md`](nfr/02-frame-budget.md).

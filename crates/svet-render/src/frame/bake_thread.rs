@@ -228,14 +228,6 @@ impl<'a> LightStore<'a> {
         r
     }
 
-    /// The frames encoded while the bake thread ran, those whose eye lay past the reach of the
-    /// books' snapshot of the words under the step's eye, and those where the sky over the
-    /// floor read nothing at the encode's eye but an answer at the step's, and the longest run
-    /// of consecutive frames past the reach (a reading).
-    pub fn bake_snapshot_reach(self) -> [u64; 4] {
-        self.frame.baked.snapshot_reach.read()
-    }
-
     /// The render thread's laps in each frame the bake thread ran, in ms (a reading): the
     /// message's build; the take, the submits issued, the lists applied, the read-backs
     /// collected, the send and an edit's frame's wait for its step; then the frame call's whole.

@@ -151,7 +151,7 @@ fn the_reach_front_answers_as_the_walk_over_every_offset() {
 fn the_census_in_passes_counts_as_the_one_loop() {
     let mut rand = rng(0x0117_6C01);
     let new_queue = || {
-        let mut q = BakeQueue::new(BakeSettings::default(), 1.0);
+        let mut q = BakeQueue::new(BakeSettings::default(), Slice::flat(1.0));
         q.full_first = Some(3);
         q
     };
@@ -207,7 +207,6 @@ fn the_census_in_passes_counts_as_the_one_loop() {
             forward: [turn.cos(), turn.sin(), -0.1],
             resident: None,
             samples: None,
-            interval_s: 1.0 / 60.0,
             hold: None,
             half_angle: 0.8,
             frustum: Some([0.7, 0.45]),

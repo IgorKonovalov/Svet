@@ -246,62 +246,8 @@ fn lod_records_decode_to_the_mips_and_demotion_frees_the_full_slots() {
     );
 }
 
-/// A demotion that frees its pages in the same sync fits a full pool, with the field's band
-/// slots: three `Checker` chunks take exactly the reserved pages (their bricks in the 3-unit
-/// bin, their band bricks' band slots in the band bins); one sync demotes them to
-/// their own mips (a checkerboard's mip-bricks are uniform, so they take no slot) and adds a
-/// farther LOD-only chunk whose `Mixed` mips need 2- and 3-unit slots. The demotions empty
-/// the pages first, so those slots come from freed pages. A pool check that credited no tier
-/// change's frees would ask for a page past the reservation and fail the sync with
-/// `PoolTooLarge`.
-#[test]
-fn a_demotion_that_empties_pages_fits_a_full_pool() {
-    let Some((device, queue)) = device() else {
-        return;
-    };
-    let (world, chunks, mixed) = tier_world();
-    for x in 0..3 {
-        to_full(&world, x, &chunks);
-    }
-    let pages = pages_taken(&device, &queue, &world, true);
-    let mut gpu = GpuWorld::with_field_surface(
-        &device,
-        &queue,
-        GpuWorldConfig {
-            budget_bytes: pages_budget(u64::from(pages), 12),
-            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
-        },
-    );
-    gpu.set_focus(VoxelCoord([1, 1, 1]));
-    gpu.sync_now(&world, &device, &queue).unwrap();
-    assert_eq!(gpu.reserved_units(), pages * 4096);
-    // The bricks' slots and a band slot for each band brick (the bricks on the world's faces).
-    assert_eq!(gpu.live_bricks(), 3 * 512 + gpu.band_bricks() as u32);
-    assert_eq!(gpu.pages_issued(), pages);
-    assert!(pages >= 4, "{pages} pages over four bins");
-
-    for x in 0..3 {
-        let own = Arc::new(ChunkMips::build(&chunks[x as usize].read().unwrap()));
-        assert_eq!(own.full_bricks(), 0, "a checkerboard's mips are uniform");
-        to_lod(&world, x, &own);
-    }
-    world.insert_lod(ChunkCoord([3, 0, 0]), mixed[3].clone());
-    let need = mixed[3].full_bricks() as u32;
-    assert!(need > 0);
-    let st = gpu
-        .sync_now(&world, &device, &queue)
-        .expect("the demotions free the pages first");
-    assert_eq!(st.chunks, 4);
-    assert_eq!(gpu.live_bricks(), need);
-    assert_eq!(gpu.pages_issued(), pages);
-    let rb = Readback::new(&device, &queue, &gpu);
-    for x in 0..4 {
-        rb.assert_lod(&gpu, &world, ChunkCoord([x, 0, 0]));
-    }
-}
-
-/// The same without band slots: eight `Checker` chunks fill a four-page reservation of
-/// 3-unit slots; demoting them and adding a farther LOD-only chunk fits, its mip-bricks taking
+/// A demotion that frees its pages in the same sync fits a full pool: eight `Checker` chunks
+/// fill a four-page reservation of 3-unit slots; demoting them and adding a farther LOD-only chunk fits, its mip-bricks taking
 /// what the demotions free. A pool check that credited no tier change's frees would fail it
 /// with `PoolTooLarge`.
 #[test]

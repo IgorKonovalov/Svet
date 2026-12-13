@@ -21,8 +21,8 @@ memory cap, one quiet round each at a start load of 1.75 to 1.99, `r_full` 16; l
 259 203 264 B allocated; the `face` default 62 846 720 B live and 88 285 376 B allocated. The
 streamed flight's full residency (17 077 full and 40 700 LOD-only chunks): main's default 871
 679 852 B live, peak 992 795 308 B, 3 221 014 080 B allocated; the `face` default 502 928 492 B
-live, peak 532 183 724 B, the same allocation. The opt-in `--look field`, as a reading of an
-option: the level 159 089 984 B live (96 243 264 B of band slots over 418 668 band bricks), 223
+live, peak 532 183 724 B, the same allocation. The then opt-in `--look field` (the field look
+left the tree with Plan 0133), as a reading of an option: the level 159 089 984 B live (96 243 264 B of band slots over 418 668 band bricks), 223
 027 392 B allocated; the flight 941 827 116 B live (438 898 624 B of band slots over 1 829 483
 band bricks), peak 967 839 468 B, against Plan 0054 owner answer 4's 106 and 530 MB.
 
@@ -34,7 +34,8 @@ hand-off list (16 B of header and 16 B a pixel, 14 745 616 B) and its 16 B dispa
 allocated in every frame; after the fix 130 267 216 B, main's plus the 32 B placeholder list
 and the 16 B dispatch words. The full list is allocated by the first frame that runs the split
 walk (`--look field` with a crisp row); `only_a_split_frame_allocates_the_split_list` in
-`apps/flythrough/tests/gpu_look.rs` pins both.
+`apps/flythrough/tests/gpu_look.rs` pinned both, until the field look and its split walk left
+with Plan 0133.
 
 ## Everything else in VRAM: 1.5 GB, the frame's targets (Plans 0024 to 0041)
 

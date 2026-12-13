@@ -3,7 +3,7 @@
 pub(crate) use super::hud_notes::*;
 use crate::app::ms_since;
 use crate::audio::room_line;
-use crate::edits::{HIT_FOUND_BIT, voxel_of};
+use crate::edits::voxel_of;
 use crate::hud::{self, Cadence, FrameStats, HudStats, WorldSample};
 use crate::now;
 use crate::report::{Series, SyncSeries};
@@ -381,54 +381,6 @@ impl Hud {
     }
 }
 
-/// Per-frame readings of the field pass over the autopilot's flight: the band slots it
-/// filled and the render thread's CPU time in `update_field` every frame, and the pass's GPU
-/// time on the frames with band slots to fill.
-#[derive(Default)]
-pub(crate) struct FieldSamples {
-    pub(crate) items: Vec<f64>,
-    pub(crate) cpu_ms: Vec<f64>,
-    pub(crate) gpu_ms: Vec<f64>,
-}
-
-impl FieldSamples {
-    /// Records one flight frame's pass.
-    pub(crate) fn push(&mut self, items: usize, cpu_ms: f64, gpu_ms: Option<f64>) {
-        self.items.push(items as f64);
-        self.cpu_ms.push(cpu_ms);
-        self.gpu_ms.extend(gpu_ms);
-    }
-
-    /// The report's lines: p50, p99 and max of each reading.
-    pub(crate) fn lines(&mut self) -> Vec<String> {
-        let stats = |v: &mut Vec<f64>| {
-            [50.0, 99.0, 100.0].map(|p| if v.is_empty() { 0.0 } else { percentile(v, p) })
-        };
-        let frames = self.items.len();
-        let busy = self.items.iter().filter(|&&n| n > 0.0).count();
-        let [i50, i99, imax] = stats(&mut self.items);
-        let [c50, c99, cmax] = stats(&mut self.cpu_ms);
-        let mut out = vec![
-            format!(
-                "autopilot: field pass items: p50 {i50:.0}, p99 {i99:.0}, max {imax:.0} band slots over {frames} frames ({busy} with work)"
-            ),
-            format!(
-                "autopilot: field pass CPU (update_field, render thread): p50 {c50:.3} ms, p99 {c99:.3} ms, max {cmax:.3} ms over {frames} frames"
-            ),
-        ];
-        if self.gpu_ms.is_empty() {
-            out.push("autopilot: field pass GPU n/a (no TIMESTAMP_QUERY or no work)".into());
-        } else {
-            let n = self.gpu_ms.len();
-            let [g50, g99, gmax] = stats(&mut self.gpu_ms);
-            out.push(format!(
-                "autopilot: field pass GPU: p50 {g50:.3} ms, p99 {g99:.3} ms, max {gmax:.3} ms over the {n} frames with work"
-            ));
-        }
-        out
-    }
-}
-
 /// The cracks view's shares of the frame `frame` last rendered, read back from its hit pass's
 /// layers and records: a blocking copy of each.
 pub(crate) fn crack_shares(
@@ -624,7 +576,6 @@ impl Run {
         } else {
             "; bake thread off"
         });
-        let _ = write!(queue, "{}", StretchWords(args.bake.ring1_stretch, "; "));
         queue.push_str("; ");
         queue.push_str(words);
         match args.full_first() {
@@ -638,11 +589,7 @@ impl Run {
             args.bake.reach,
             self.queue.stats.map_or(0, |st| st.partial),
         );
-        write_budget_note(
-            queue,
-            args.bake.budget,
-            self.queue.stats.map_or(0.0, |st| st.slice_ms),
-        );
+        let _ = write!(queue, "; slice {}", args.bake.slice);
         s.modes.clear();
         self.modes.write_rows(&mut s.modes);
         let look = &self.modes.look;
@@ -841,7 +788,7 @@ impl Run {
         }
         if let Some(far) = &self.modes.far {
             hud::start_row(out);
-            far.write(out, self.modes.field_look());
+            far.write(out);
         }
         if let Some(secs) = self.args.bake.pre_roll_drain {
             crate::run::queue::write_drain_banner(
@@ -902,9 +849,8 @@ impl Run {
         }
     }
 
-    /// Prints the frame line over `samples`, under the field look with the smooth share of the
-    /// last frame's hits read back from `gpu`'s hit records.
-    pub(crate) fn report(&mut self, gpu: &Gpu, samples: Samples) {
+    /// Prints the frame line over `samples`.
+    pub(crate) fn report(&mut self, samples: Samples) {
         let Samples {
             mut cpu_ms,
             mut gpu_ms,
@@ -933,30 +879,8 @@ impl Run {
         } else {
             format!(", gpu hud {:.4} ms", percentile(&mut hud_ms, 50.0))
         };
-        // Under the field look, the smooth share of the last frame's hit pixels: hits whose
-        // material is not crisp. No other look reads the hit records back.
-        let share =
-            if self.modes.look.normal_mode == NormalMode::Contour && gfx.mirror.field_surface() {
-                let records = svet_render::debug::read_rgba16u(
-                    &gpu.device,
-                    &gpu.queue,
-                    svet_render::debug::hit_records(&gfx.frame),
-                );
-                let table = self.world.materials();
-                let (mut hits, mut smooth) = (0u64, 0u64);
-                for r in &records {
-                    if r[3] & HIT_FOUND_BIT != 0 {
-                        hits += 1;
-                        smooth += u64::from(!table.is_crisp(r[2]));
-                    }
-                }
-                let s = smooth as f64 / hits.max(1) as f64;
-                format!("; smooth share s {s:.4} of {hits} hits")
-            } else {
-                String::new()
-            };
         println!(
-            "frame ({w}x{h} from {iw}x{ih}, median of {}, {}): cpu {:.3} ms, gpu frame {gpu_line}{hud}{share}; frame targets {} B; full bricks {}, mirror {} B live, {} B allocated",
+            "frame ({w}x{h} from {iw}x{ih}, median of {}, {}): cpu {:.3} ms, gpu frame {gpu_line}{hud}; frame targets {} B; full bricks {}, mirror {} B live, {} B allocated",
             cpu_ms.len(),
             look_line(&self.modes.look, &self.modes.preset),
             percentile(&mut cpu_ms, 50.0),

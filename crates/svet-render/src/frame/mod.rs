@@ -97,9 +97,6 @@ pub struct Frame {
     dt: f32,
     /// The next encode's exposure pass jumps the adapted level to the meter.
     reset_exposure: std::sync::atomic::AtomicBool,
-    /// The sky share over the camera's floor, smoothed (ADR-0081), and the value the last
-    /// encode fed the exposure pass (`None`: absent or off).
-    around: std::sync::Mutex<(crate::exposure::SkyAround, Option<f32>)>,
     /// A copy of the composite's image at the internal size, taken right after the composite
     /// pass ([`Frame::set_composite_capture`]); `None` unless a test or tool asked for it.
     composite_capture: Option<wgpu::Texture>,
@@ -188,7 +185,6 @@ impl Frame {
             metering: Metering::default(),
             dt: 1.0 / 60.0,
             reset_exposure: std::sync::atomic::AtomicBool::new(true),
-            around: std::sync::Mutex::default(),
             composite_capture: None,
             entities: crate::entities::EntityMirror::new(
                 device,
@@ -223,24 +219,17 @@ impl Frame {
     }
 
     /// Makes the next frame's exposure pass that meters jump the adapted level to the meter
-    /// (a new frame starts so), and forgets the floor's smoothed sky share, so the next answer
-    /// is taken as is (the new place's, not a blend from the old one).
+    /// (a new frame starts so).
     pub fn reset_exposure(&mut self) {
         self.reset_exposure
             .store(true, std::sync::atomic::Ordering::Relaxed);
-        self.around
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .0
-            .reset();
     }
 
     /// Puts the frame's temporal state back as a new frame holds it, for tests that compare
     /// several settings rendered from one frame: the history whole (its validity, and the
     /// light lists, light and bounce keys, light-change window and held dig boxes that
     /// [`Frame::reset_history`] keeps), the frame index, and the exposure (the pass's state,
-    /// the exposure the next frame's passes use, its highlight state and the floor's smoothed
-    /// sky share, with [`Frame::reset_exposure`]'s jump). [`Frame::reset_history`] and
+    /// the exposure the next frame's passes use, with [`Frame::reset_exposure`]'s jump). [`Frame::reset_history`] and
     /// [`Frame::reset_exposure`] alone leave two renders from one frame differing by what
     /// rendered before them: the upscaler's light-change test compares against the light
     /// list `CHANGE_FRAMES` encodes back, and the exposure's jump lands at the end of the
@@ -266,21 +255,7 @@ impl Frame {
     /// (two or three frames late), else the last one read; `None` until the first. Each
     /// encode's commands must be submitted before the next encode or this call.
     pub fn exposure_readout(&self) -> Option<ExposureReadout> {
-        self.exposure
-            .readout(&self.device)
-            .map(|r| ExposureReadout {
-                sky_floor: self.sky_floor(),
-                ..r
-            })
-    }
-
-    /// The sky share over the camera's floor the last encode fed the exposure pass, smoothed
-    /// (ADR-0081); `None` while absent, with the floor's term off, or in manual.
-    pub fn sky_floor(&self) -> Option<f32> {
-        self.around
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .1
+        self.exposure.readout(&self.device)
     }
 
     /// The size the hit pass and the lighting passes render at.
@@ -473,15 +448,6 @@ impl Frame {
             self.reset_upscaler_history();
         }
         self.state.look = look;
-    }
-
-    /// Whether the field look walks split ([`FLAG_FIELD_SPLIT`], the default): the cube
-    /// walk's pipeline carries each ray to the first brick the field can hit in, and the field
-    /// walk goes on from there. Off, the field walk carries every ray from its origin. Either
-    /// gives the same hit records; the split walks only when the world's table holds a crisp
-    /// row ([`GpuWorld::crisp_rows`]), outside the cracks and steps views.
-    pub(crate) fn set_field_split(&mut self, on: bool) {
-        self.state.field_split = on;
     }
 
     /// Draws the far field the mirror holds ([`GpuWorld::set_far`]) when `on`, rasterised,

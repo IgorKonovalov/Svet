@@ -244,9 +244,9 @@ fn subject_pose(subject: &str) -> (Pose, Camera) {
 }
 
 /// One queue step at `cam` as the fly-through steps it: the view's frustum and focal length,
-/// the frame step's interval, after a device wait ([`support::baked::queue_step_at`]).
+/// after a device wait ([`support::baked::queue_step`]).
 fn step_queue(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> svet_render::bake::QueueStats {
-    support::baked::queue_step_at(rig, f, cam, 1.0 / f64::from(HZ))
+    support::baked::queue_step(rig, f, cam)
 }
 
 /// One frame at `cam`: the queue's step, the frame, a wait on the device.
@@ -529,7 +529,7 @@ fn clip(subject: &str, arm_name: &str, stem: &str, opts: &str) {
             &rig.queue,
             svet_render::debug::exposure_state(&s.frame),
             0,
-            32,
+            28,
         );
         let e = svet_render::exposure::ExposureState::from_bytes(&st).current;
         if pin == Some(i) {

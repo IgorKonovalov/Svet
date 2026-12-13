@@ -33,19 +33,16 @@ impl Run {
         );
         let frame = &mut gfx.frame;
         let settings = svet_render::bake::queue_settings();
-        frame.light_mut().start_bake_queue(
-            &gfx.mirror,
-            settings,
-            svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
-        );
+        frame
+            .light_mut()
+            .start_bake_queue(&gfx.mirror, settings, self.args.bake.slice);
         let a = &self.args.bake;
         crate::setup::apply_to(frame, |s| {
             let k = &mut s.bake;
             // The full-first radius follows `--near` until the pre-roll ends.
-            (k.budget, k.coarse_samples, k.near, k.full_first) =
-                (a.budget, a.coarse, a.near, Some(a.near));
-            (k.edit_ms, k.dig_reach, k.ring1_stretch) = (a.edit_ms, a.dig_reach, a.ring1_stretch);
-            (k.reach, k.tiers, k.drain) = (a.reach, a.tiers, a.drain);
+            (k.slice, k.coarse_samples, k.near, k.full_first) =
+                (a.slice, a.coarse, a.near, Some(a.near));
+            (k.dig_reach, k.reach, k.tiers) = (a.dig_reach, a.reach, a.tiers);
         });
         frame.light_mut().share_bake_world(self.world.clone());
         let thread = self.args.bake_thread();
@@ -238,7 +235,7 @@ impl Run {
                 if self.args.still.settled {
                     Stage::Settle(Box::default())
                 } else {
-                    Stage::Field
+                    Stage::Finish
                 }
             }
         }

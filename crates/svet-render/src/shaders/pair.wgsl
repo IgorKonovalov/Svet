@@ -1,6 +1,6 @@
 // The visibility pair (ADR-0070) of the temporal pass: its running means, the no-ray value's
-// fade, the sky term's source words, a landing's switch of source's fade, the dig hold's box
-// tests, the history's agreement tests and the store's light over the far ramp. Compiled after
+// fade, the sky term's source words, the held dig boxes' voxel test and the held dig value, the
+// history's agreement tests and the store's light over the far ramp. Compiled after
 // `sky.wgsl` and `edits.wgsl` and before `temporal.wgsl`, whose uniforms (`params`, `sky`),
 // bindings (`store`, `edits`, `counters`), private `stair_w` and helpers (`above_column`, the
 // store's readers) it uses.
@@ -367,77 +367,9 @@ fn horizon_sky(p: vec3<f32>, nf: vec3<f32>) -> f32 {
     return clamp(sum, 0.0, 1.0);
 }
 
-// A landing's switch of source fades (`Params::history` bit 4, `Lighting::source_fade`; ADR-0076
-// rule 3): a face whose sky term comes from its own cell's record with no ray, at a pixel that
-// takes no light history, shows `term` (the record's baked term) mixed from what it showed
-// before its chunk held a block (`no_record_before`: a held arm's value, else the column's
-// answer at the hit lifted along `n`) times the sky's irradiance about the shading normal, by
-// `(d + 1) / FADE_F` (`source_fade_weight`), `d` the frames since the chunk's first block landed (its block's word at
-// STORE_LANDED_AT, that frame plus one; 0 none); `term` alone from FADE_F frames on, with no
-// word, or with the bit clear.
-fn source_faded(term: vec3<f32>, head: StoreHead, v: vec3<i32>, rec: HitRecord, n: vec3<f32>) -> vec3<f32> {
-    let w = source_fade_weight(head, v);
-    if (w >= 1.0) {
-        return term;
-    }
-    let before = no_record_before(head, v, rec, n) * sky_open_by_normal(rec.n);
-    return mix(before, term, w);
-}
-
-// `source_faded`'s weight of the record at voxel `v`'s chunk: `(d + 1) / FADE_F` inside its
-// block's fade, else 1.
-fn source_fade_weight(head: StoreHead, v: vec3<i32>) -> f32 {
-    if ((params.history & 16u) == 0u) {
-        return 1.0;
-    }
-    let block = store_table(head, v >> vec3<u32>(6u)) & ~TABLE_COARSE;
-    if (block == 0u) {
-        return 1.0;
-    }
-    let w = store[block + STORE_LANDED_AT];
-    let d = params.frame - (w - 1u);
-    if (w == 0u || d >= u32(FADE_F) - 1u) {
-        return 1.0;
-    }
-    return f32(d + 1u) / FADE_F;
-}
-
-// The sky visibility a face showed before its chunk's first block landed, for the landing's
-// fade (`source_faded`): under a held arm its value at hit `rec` lifted along `n` with the
-// chunk's own summary not consulted (`no_record_value`), else the column's (`column_estimate`).
-fn no_record_before(head: StoreHead, v: vec3<i32>, rec: HitRecord, n: vec3<f32>) -> f32 {
-    if (!no_record_held()) {
-        return column_estimate(rec.p, n);
-    }
-    // The hit face's direction: `n` is its face normal.
-    let a = select(select(2u, 1u, abs(n.y) > 0.5), 0u, abs(n.x) > 0.5);
-    let face = 2u * a + select(0u, 1u, n[a] > 0.0);
-    return no_record_value(head, v >> vec3<u32>(6u), face, rec.p, n).x;
-}
-
-// A dig holds its light (`Params::history` bit 5, `Lighting::dig_hold`; ADR-0082 with no light
-// history). Whether `p` lies in a held dig box dilated by one voxel (as `in_edit`): the edit
-// boxes the encode keeps after the kill boxes from the edit's frame until the live queue holds
-// no dig and a fade's frames more. There a pixel with no light history reprojects the sky's
-// visibility pair alone (`pair_step` over the cast rays, then `no_ray_fade` at the landing),
-// as a pixel with the history does; its other parts keep none. Under bit 7 (`DigHold::On`) no
-// box is held here: the store holds the box's value as a record (`bake::held`).
-fn in_dig_hold(p: vec3<f32>) -> bool {
-    if ((params.history & 32u) == 0u || (params.history & 128u) != 0u) {
-        return false;
-    }
-    for (var i = edits.count; i < edits.count + edits.held; i++) {
-        let lo = vec3<f32>(edits.boxes[2u * i].xyz - 1);
-        let hi = vec3<f32>(edits.boxes[2u * i + 1u].xyz + 2);
-        if (all(p >= lo) && all(p <= hi)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// Whether voxel `v` lies in a held dig box (`Lighting::dig_hold`'s boxes after the frame's kill
-// boxes, edits.wgsl) dilated by one voxel, whatever the hold's bits: the voxel test the CPU's
+// Whether voxel `v` lies in a held dig box (the boxes the frame keeps for a dig after its kill
+// boxes, edits.wgsl, from the edit's frame until the live queue holds no dig and a fade's frames
+// more) dilated by one voxel: the voxel test the CPU's
 // held record splits a cell's faces by (`bake::held`), so the faces read here are its dig faces.
 fn in_held_box(v: vec3<i32>) -> bool {
     for (var i = edits.count; i < edits.count + edits.held; i++) {
@@ -448,7 +380,7 @@ fn in_held_box(v: vec3<i32>) -> bool {
     return false;
 }
 
-// Face `face` of voxel `v`'s held dig value (ADR-0082, `DigEstimate::Depth`) in x, with a 1 in
+// Face `face` of voxel `v`'s held dig value (ADR-0082) in x, with a 1 in
 // y: where the voxel lies in a held dig box, its own cell's record holds no KEY_BAKED and the
 // first key word's bit `face` (`bake::DIG_HELD`; SKY_STALE or not), the direction's sky byte,
 // which no other read takes (the record's mask lacks the direction or it holds no VIS_BAKED,
@@ -467,23 +399,21 @@ fn store_dig_held(head: StoreHead, v: vec3<i32>, face: u32) -> vec2<f32> {
     return vec2<f32>(f32(byte) / 255.0, 1.0);
 }
 
-// Whether a stale ring face's pair holds its record's estimate at the cap under the dig hold:
-// the bit set, the pixel with no light history (`hist`) and outside a held box. Its term is
-// then the record's baked term (temporal.wgsl's stale-ring path), the one it showed before the
-// dig marked the record stale, until the re-bake lands.
-fn dig_ring_held(hist: bool, p: vec3<f32>) -> bool {
-    return (params.history & 32u) != 0u && !hist && !in_dig_hold(p);
+// Whether a stale ring face's pair holds its record's estimate at the cap (`Params::history`
+// bit 5, set on every frame with a history): at a pixel with no light history (`hist`). Its
+// term is then the record's baked term (temporal.wgsl's stale-ring path), the one it showed
+// before the dig marked the record stale, until the re-bake lands.
+fn dig_ring_held(hist: bool) -> bool {
+    return (params.history & 32u) != 0u && !hist;
 }
 
-// Whether hit `rec` of lighting pixel `gid` reads the light passes' history: `Params::history`
-// bit 0, and under bit 2 (`Lighting::light_history_far`) only where the far
-// normal's weight is 1.
+// Whether hit `rec` of lighting pixel `gid` reads the light passes' history
+// (`Lighting::light_history_far`): `Params::history` bit 0, where the far normal's weight is 1.
 fn light_history_at(gid: vec2<u32>, rec: HitRecord) -> bool {
     if ((params.history & 1u) == 0u) {
         return false;
     }
-    return (params.history & 4u) == 0u
-        || far_normal_weight(params.views[view_of(full_px(gid))], rec.t) >= 1.0;
+    return far_normal_weight(params.views[view_of(full_px(gid))], rec.t) >= 1.0;
 }
 
 // The store's light at a far record over the ramp past level 1's start (`light_ramp_far`'s

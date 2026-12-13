@@ -184,7 +184,6 @@ impl PreRoll {
             forward: view.forward,
             resident: view.resident.clone(),
             samples: Some(self.cfg.samples),
-            interval_s: view.interval_s,
             hold: view.hold,
             half_angle: view.half_angle,
             frustum: view.frustum,

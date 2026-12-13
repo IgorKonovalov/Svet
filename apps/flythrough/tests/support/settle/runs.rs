@@ -1100,7 +1100,7 @@ pub fn eye_exposure(level: &VeinLevel, pose: &Pose, setting: Setting, frames: us
         &level.queue,
         svet_render::debug::exposure_state(&frame),
         0,
-        32,
+        28,
     );
     ExposureState::from_bytes(&st).previous
 }
@@ -1125,7 +1125,7 @@ pub fn eye_after_lamp_off(level: &VeinLevel, pose: &Pose, probe_move: Option<f32
         &level.queue,
         svet_render::debug::exposure_state(&frame),
         0,
-        32,
+        28,
     );
     ExposureState::from_bytes(&st).previous
 }

@@ -1,6 +1,6 @@
 # ADR-0041: The default surface is honest cubes; the trilinear zero set of the 27-count field is an opt-in look for smooth materials
 
-> **Status:** accepted (2026-11-03, Plan 0054 closed; see Outcome; its detail clauses fell with Plan 0055)
+> **Status:** accepted (2026-11-03, Plan 0054 closed; see Outcome; its detail clauses fell with Plan 0055); the field as an opt-in look superseded by ADR-0109 (2026-12-13: the field look left the tree, the tag `archive/field-look` keeps it)
 > **Date:** 2026-10-31 (rewritten 2026-11-01 on Plan 0054 owner answer 13: cubes the default)
 > **Related plan(s):** [Plan 0054](../plans/done/0054-field-surface-trilinear-zero-set-of-the-27-fraction.md)
 > (Phase 1's readings, the owner's Phase 2 pick and the owner's Phase 3b pick, owner answer 7,

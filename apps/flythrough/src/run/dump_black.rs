@@ -119,7 +119,6 @@ impl Run {
             resident: stream
                 .map(|s| svet_render::bake::ResidentFn::of_chunks(s.streamer.full_chunks())),
             samples: None,
-            interval_s: 0.0,
             hold: None,
             half_angle: 1.0,
             frustum: None,

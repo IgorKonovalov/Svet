@@ -1,6 +1,6 @@
 //! The mirror's slot images (ADR-0056): a streamed world mirrored with its new full records
 //! packed inline and from the stream workers' images reads back the same bytes, and an image
-//! the upload must not use (an edited chunk, other material flags, the field surface on) is
+//! the upload must not use (an edited chunk, other material flags) is
 //! dropped by its reason and the chunk packed inline.
 
 mod support;
@@ -86,16 +86,14 @@ struct Arm {
 }
 
 impl Arm {
-    /// An arm packing by `packing`, its hook's flags from `hook_table`, the field surface on
-    /// with `field`.
+    /// An arm packing by `packing`, its hook's flags from `hook_table`.
     fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         packing: Packing,
         hook_table: &MaterialTable,
-        field: bool,
     ) -> Self {
-        Self::with_budget(device, queue, packing, hook_table, field, SMALL_BUDGET)
+        Self::with_budget(device, queue, packing, hook_table, SMALL_BUDGET)
     }
 
     /// [`Arm::new`] with the mirror's reservation at `budget` bytes.
@@ -104,10 +102,9 @@ impl Arm {
         queue: &wgpu::Queue,
         packing: Packing,
         hook_table: &MaterialTable,
-        field: bool,
         budget: u64,
     ) -> Self {
-        Self::with_ring(device, queue, packing, hook_table, field, budget, 2)
+        Self::with_ring(device, queue, packing, hook_table, budget, 2)
     }
 
     /// [`Arm::with_budget`] streaming LOD records out to `r_lod` around the full radius of 2,
@@ -117,7 +114,6 @@ impl Arm {
         queue: &wgpu::Queue,
         packing: Packing,
         hook_table: &MaterialTable,
-        field: bool,
         budget: u64,
         r_lod: i32,
     ) -> Self {
@@ -145,11 +141,7 @@ impl Arm {
                 side: 2 * (r_lod + 1) + 1,
             })
         };
-        let gpu = if field {
-            GpuWorld::with_field_surface(device, queue, cfg)
-        } else {
-            GpuWorld::with_config(device, queue, cfg)
-        };
+        let gpu = GpuWorld::with_config(device, queue, cfg);
         Self {
             world,
             writer,
@@ -244,8 +236,8 @@ fn the_mirror_is_byte_identical_whichever_thread_packed() {
         return;
     };
     let table = rich_table();
-    let mut inline = Arm::new(&device, &queue, Packing::Inline, &table, false);
-    let mut workers = Arm::new(&device, &queue, Packing::Workers, &table, false);
+    let mut inline = Arm::new(&device, &queue, Packing::Inline, &table);
+    let mut workers = Arm::new(&device, &queue, Packing::Workers, &table);
     for focus in [VoxelCoord([0, 0, 0]), VoxelCoord([192, 0, 0])] {
         for arm in [&mut inline, &mut workers] {
             arm.stream(focus);
@@ -290,8 +282,8 @@ fn a_promoted_and_a_demoted_record_are_byte_identical_whichever_thread_packed() 
     };
     let table = rich_table();
     let budget = 256 << 20;
-    let mut inline = Arm::with_ring(&device, &queue, Packing::Inline, &table, false, budget, 4);
-    let mut workers = Arm::with_ring(&device, &queue, Packing::Workers, &table, false, budget, 4);
+    let mut inline = Arm::with_ring(&device, &queue, Packing::Inline, &table, budget, 4);
+    let mut workers = Arm::with_ring(&device, &queue, Packing::Workers, &table, budget, 4);
     let mut before: Option<(Vec<ChunkCoord>, Vec<ChunkCoord>)> = None;
     for focus in [VoxelCoord([0, 0, 0]), VoxelCoord([192, 0, 0])] {
         for arm in [&mut inline, &mut workers] {
@@ -380,9 +372,8 @@ fn a_deferred_chunk_with_an_image_is_deferred_whole() {
     let table = rich_table();
     for pages in [1, 8] {
         let budget = pages_budget(pages, 7 * 7 * 7);
-        let mut inline = Arm::with_budget(&device, &queue, Packing::Inline, &table, false, budget);
-        let mut workers =
-            Arm::with_budget(&device, &queue, Packing::Workers, &table, false, budget);
+        let mut inline = Arm::with_budget(&device, &queue, Packing::Inline, &table, budget);
+        let mut workers = Arm::with_budget(&device, &queue, Packing::Workers, &table, budget);
         for arm in [&mut inline, &mut workers] {
             arm.stream(VoxelCoord([0, 0, 0]));
         }
@@ -429,8 +420,8 @@ fn an_edited_chunk_ignores_its_image() {
         return;
     };
     let table = rich_table();
-    let mut inline = Arm::new(&device, &queue, Packing::Inline, &table, false);
-    let mut workers = Arm::new(&device, &queue, Packing::Workers, &table, false);
+    let mut inline = Arm::new(&device, &queue, Packing::Inline, &table);
+    let mut workers = Arm::new(&device, &queue, Packing::Workers, &table);
     let focus = VoxelCoord([0, 0, 0]);
     for arm in [&mut inline, &mut workers] {
         arm.stream(focus);
@@ -470,8 +461,8 @@ fn an_image_under_other_flags_is_ignored() {
     };
     let table = rich_table();
     let other = rich_table_but(Some(2));
-    let mut inline = Arm::new(&device, &queue, Packing::Inline, &table, false);
-    let mut workers = Arm::new(&device, &queue, Packing::Workers, &other, false);
+    let mut inline = Arm::new(&device, &queue, Packing::Inline, &table);
+    let mut workers = Arm::new(&device, &queue, Packing::Workers, &other);
     for arm in [&mut inline, &mut workers] {
         arm.stream(VoxelCoord([0, 0, 0]));
         arm.sync(&device, &queue);
@@ -480,26 +471,5 @@ fn an_image_under_other_flags_is_ignored() {
     let chunks = workers.total(|s| s.chunks);
     assert!(workers.hook.stats().made >= chunks);
     assert_eq!(workers.total(|s| s.images_other_flags), chunks);
-    assert_eq!(workers.total(|s| s.images_used), 0);
-}
-
-/// With the field surface on no image is used: the bytes equal the inline arm's, band slots
-/// included, and every record counts its image dropped for the field.
-#[test]
-fn no_image_is_used_with_the_field_surface_on() {
-    let Some((device, queue)) = device() else {
-        return;
-    };
-    let table = rich_table();
-    let mut inline = Arm::new(&device, &queue, Packing::Inline, &table, true);
-    let mut workers = Arm::new(&device, &queue, Packing::Workers, &table, true);
-    for arm in [&mut inline, &mut workers] {
-        arm.stream(VoxelCoord([0, 0, 0]));
-        arm.sync(&device, &queue);
-    }
-    assert_same_bytes(&device, &queue, &inline.gpu, &workers.gpu);
-    assert!(workers.gpu.band_bricks() > 0);
-    let chunks = workers.total(|s| s.chunks);
-    assert_eq!(workers.total(|s| s.images_field), chunks);
     assert_eq!(workers.total(|s| s.images_used), 0);
 }

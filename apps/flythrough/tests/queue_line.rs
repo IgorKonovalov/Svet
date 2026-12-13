@@ -15,7 +15,6 @@ fn view() -> QueueView {
         forward: [1.0, 0.0, 0.0],
         resident: None,
         samples: None,
-        interval_s: 0.0,
         hold: None,
         half_angle: 35f32.to_radians(),
         frustum: None,

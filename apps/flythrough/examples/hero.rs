@@ -434,7 +434,6 @@ impl Args {
             (Source::Outdoor, _) => {
                 let auto = AutoExposure {
                     min: flythrough::cli::OUTDOOR_MIN,
-                    max: flythrough::cli::OUTDOOR_MAX,
                     ..AutoExposure::eye()
                 };
                 let exposure = match self.exposure {
@@ -568,16 +567,8 @@ fn main() -> Result<(), String> {
     let light_radius = args.light.radius.unwrap_or(light_radius);
     let stills = args.stills(level_spawn);
     carve(&args, &mut writer, &stills[0].camera)?;
-    let field = args.look.normal_mode == svet_render::settings::NormalMode::Contour;
-    let (device, queue, adapter_name) = still::open_device(args.adapter.as_deref(), field, &world)?;
-    let mut gpu = still::fill_mirror(
-        &world,
-        &device,
-        &queue,
-        field,
-        light_radius,
-        &stills[0].camera,
-    )?;
+    let (device, queue, adapter_name) = still::open_device(args.adapter.as_deref(), &world)?;
+    let mut gpu = still::fill_mirror(&world, &device, &queue, light_radius, &stills[0].camera)?;
     for still in &stills {
         render_still(
             &args,
@@ -707,10 +698,7 @@ mod tests {
         assert_eq!(o.time, Some(17.0 * 60.0 + 45.0));
         assert!(o.sky().is_some() && d.sky().is_none());
         match o.stills(VoxelCoord([0; 3]))[0].exposure {
-            Exposure::Auto(a) => assert_eq!(
-                (a.min, a.max),
-                (flythrough::cli::OUTDOOR_MIN, flythrough::cli::OUTDOOR_MAX)
-            ),
+            Exposure::Auto(a) => assert_eq!((a.min, a.max), (flythrough::cli::OUTDOOR_MIN, 16.0)),
             e => panic!("outdoor exposure {e:?}"),
         }
         let fixed = parse(&["--source", "outdoor", "--exposure", "0.001"]).unwrap();

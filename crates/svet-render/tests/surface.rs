@@ -510,7 +510,6 @@ fn the_queue_view_from_a_camera_is_the_apps() {
             forward: camera.basis().0.to_array(),
             resident: None,
             samples: None,
-            interval_s: 0.0,
             hold: None,
             half_angle: view_half_angle(camera.vfov, aspect),
             frustum: Some(view_half_angles(camera.vfov, aspect)),
@@ -527,7 +526,6 @@ fn the_queue_view_from_a_camera_is_the_apps() {
                 v.half_angle.to_bits(),
                 v.frustum.map(|f| f.map(f32::to_bits)),
                 v.focal_px.map(f32::to_bits),
-                v.interval_s.to_bits(),
                 (v.samples, v.hold, v.full_radius, v.lod_radius),
                 v.resident.is_none(),
             )

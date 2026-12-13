@@ -86,23 +86,18 @@ pub(crate) const FILL_AT_S: [f64; 2] = [5.0, 15.0];
 /// What the exit's `streaming:` lines read beyond the `frames:` line: when the first world
 /// frame ran (milliseconds since start) and how many latencies `Stream::latency_ms` held
 /// then, the chunks resident full in the world and mirrored full at [`FILL_AT_S`] after it,
-/// and the syncs' slot-image counters summed (used, edited, other flags, field).
+/// and the syncs' slot-image counters summed (used, edited, other flags).
 #[derive(Debug, Default)]
 pub(crate) struct ExitTally {
     pub(crate) first_ms: Option<f64>,
     pub(crate) latency_from: usize,
     pub(crate) fill: [Option<[u64; 2]>; 2],
-    pub(crate) images: [u64; 4],
+    pub(crate) images: [u64; 3],
 }
 
 impl ExitTally {
     pub(crate) fn note_sync(&mut self, s: &svet_render::SyncStats) {
-        let add = [
-            s.images_used,
-            s.images_edited,
-            s.images_other_flags,
-            s.images_field,
-        ];
+        let add = [s.images_used, s.images_edited, s.images_other_flags];
         for (t, a) in self.images.iter_mut().zip(add) {
             *t += a;
         }
@@ -158,7 +153,7 @@ impl ExitTally {
         cap: usize,
         queue: Option<&svet_render::bake::QueueStats>,
     ) -> String {
-        let [used, edited, flags, field] = self.images;
+        let [used, edited, flags] = self.images;
         let mean = |ns: u64, n: u64| ns as f64 / n.max(1) as f64 / 1e3;
         let masks = queue.map_or_else(
             || "masks n/a".to_owned(),
@@ -176,7 +171,7 @@ impl ExitTally {
             svet_render::Packing::Workers => "workers",
         };
         format!(
-            "streaming: mirror images ({packing}): made {}, used {used}, refused by the cap {}, dropped as edited {edited}, other flags {flags}, field {field}; held peak {} B of the cap {cap} B (now {} B); the workers a chunk: image mean {:.1} us over {} images, {masks}",
+            "streaming: mirror images ({packing}): made {}, used {used}, refused by the cap {}, dropped as edited {edited}, other flags {flags}; held peak {} B of the cap {cap} B (now {} B); the workers a chunk: image mean {:.1} us over {} images, {masks}",
             hook.made,
             hook.refused,
             hook.peak_bytes,
@@ -362,11 +357,10 @@ mod tests {
                 images_used: 5 + k,
                 images_edited: 1,
                 images_other_flags: k,
-                images_field: 0,
                 ..Default::default()
             });
         }
-        assert_eq!(t.images, [11, 2, 1, 0]);
+        assert_eq!(t.images, [11, 2, 1]);
         let hook = svet_render::ImageHookStats {
             made: 4,
             refused: 3,
@@ -382,7 +376,7 @@ mod tests {
         };
         assert_eq!(
             t.images_line(svet_render::Packing::Workers, hook, 65_536, Some(&queue)),
-            "streaming: mirror images (workers): made 4, used 11, refused by the cap 3, dropped as edited 2, other flags 1, field 0; held peak 4096 B of the cap 65536 B (now 0 B); the workers a chunk: image mean 2.0 us over 4 images, masks mean 100.0 us, verdict mean 5.0 us over 10 chunks"
+            "streaming: mirror images (workers): made 4, used 11, refused by the cap 3, dropped as edited 2, other flags 1; held peak 4096 B of the cap 65536 B (now 0 B); the workers a chunk: image mean 2.0 us over 4 images, masks mean 100.0 us, verdict mean 5.0 us over 10 chunks"
         );
         assert!(
             t.images_line(svet_render::Packing::Inline, hook, 1, None)

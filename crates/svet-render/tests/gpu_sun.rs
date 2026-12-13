@@ -73,10 +73,8 @@ fn sky(sun: [f32; 3], moon: [f32; 3], e: [[f32; 3]; 2]) -> Sky {
 }
 
 /// The rigs' frame: full-resolution lighting, the lamp and the filter off, the exposure 1, no
-/// sky ray, and the light history on with the key light's far baked and blended: the
-/// mechanisms these tests read (the running means, the key ray's penumbra, a record's fade)
-/// ride the light history, which is off by default (ADR-0082). A test
-/// of another configuration sets it over this one.
+/// sky ray, and the key light's far baked and blended. A test of another configuration sets
+/// it over this one.
 fn frame(device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2], walk: ShadowWalk) -> Frame {
     let mut frame = Frame::new(device, queue, size[0], size[1]);
     frame.set_resolution(LightingResolution::Full);
@@ -86,7 +84,6 @@ fn frame(device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2], walk: Shado
         shadow_walk: walk,
         exposure: Exposure::Manual(1.0),
         sky_rays: 0,
-        light_history: true,
         key_far: svet_render::settings::KeyFar::Baked,
         key_far_mix: svet_render::settings::KeyFarMix::Blend,
         ..Lighting::default()
@@ -854,6 +851,12 @@ fn roof_slab_row(walk: ShadowWalk) -> Option<SlabRow> {
         vfov: 2.0 * 2f32.atan(),
     };
     let mut f = frame(&device, &queue, size, walk);
+    // The per-pixel disc ray at a world face is `KeyFar::Ray`'s: under the other two a cube
+    // face shows the far estimate, which has no disc penumbra.
+    f.set_lighting(Lighting {
+        key_far: svet_render::settings::KeyFar::Ray,
+        ..f.lighting()
+    });
     let mut s = sky(dir(90.0, 0.0), dir(-90.0, 0.0), [[1.0; 3], [0.0; 3]]);
     s.sun.angular_radius = 5f32.to_radians();
     f.set_sky(Some(s));
@@ -1374,7 +1377,14 @@ fn caught_up_queue(
         round: 64,
         ..Default::default()
     };
-    f.light_mut().start_bake_queue(&gpu, settings, 1.0e9);
+    f.light_mut().start_bake_queue(
+        &gpu,
+        settings,
+        svet_render::bake::Slice {
+            waiting_ms: 1.0e9,
+            ..svet_render::bake::Slice::DEFAULT
+        },
+    );
     f.light_mut().set_bake_coarse(0, 0);
     let eye = [96.0, 96.0, 32.0];
     for i in 0..600 {
@@ -1394,7 +1404,6 @@ fn caught_up_queue(
             forward: [0.0, 1.0, 0.0],
             resident: Some(resident),
             samples: None,
-            interval_s: 1.0 / 60.0,
             hold: None,
             half_angle: 1.0,
             frustum: None,
@@ -1547,48 +1556,4 @@ fn the_penumbra_holds_still_on_the_long_history() {
         p99_sun <= 4.0,
         "p99 {p99_sun} against T_still 4 (the lamp's {p99_lamp})"
     );
-}
-
-/// Plan 0086 Phase 19 bar 6: `Frame::reset_history` between two `Frame::render_once` calls restarts
-/// every pixel. The open floor under the noon sun, 8 frames stepped (every hit pixel's age 7),
-/// then a reset: the next step's moments read age 0 at every pixel, and `history_restarts`
-/// counts the reset; the step after reads age 1.
-#[test]
-fn a_reset_between_steps_restarts_the_history() {
-    let Some((device, queue)) = device() else {
-        return;
-    };
-    let world = floor_world([2, 2, 1], |_| false);
-    let gpu = mirror(&device, &queue, &world, None);
-    let cam = camera([64.0, 40.0]);
-    let mut f = frame(&device, &queue, SIZE, ShadowWalk::Full);
-    f.set_sky(Some(sky(
-        dir(90.0, 0.0),
-        dir(-45.0, 0.0),
-        [[1.0; 3], [0.0; 3]],
-    )));
-    let ages = |f: &Frame| -> Vec<f32> {
-        debug::read_rgba16f(&device, &queue, debug::moments(f))
-            .iter()
-            .map(|m| m[2])
-            .collect()
-    };
-    let light = LightSettings::default();
-    for _ in 0..8 {
-        f.render_once(&gpu, &cam, &light);
-    }
-    let before = ages(&f);
-    let center = (SIZE[1] as usize / 2) * SIZE[0] as usize + SIZE[0] as usize / 2;
-    println!("centre age before the reset: {}", before[center]);
-    assert_eq!(before[center], 7.0, "the history runs before the reset");
-    let restarts = debug::history_restarts(&f);
-    f.reset_history();
-    f.render_once(&gpu, &cam, &light);
-    let after = ages(&f);
-    let max = after.iter().copied().fold(0.0f32, f32::max);
-    println!("largest age after the reset: {max}");
-    assert!(after.iter().all(|&a| a == 0.0), "largest age {max}");
-    assert_eq!(debug::history_restarts(&f), restarts + 1);
-    f.render_once(&gpu, &cam, &light);
-    assert_eq!(ages(&f)[center], 1.0, "the history runs again");
 }

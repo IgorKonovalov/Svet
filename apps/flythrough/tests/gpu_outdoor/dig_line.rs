@@ -8,7 +8,7 @@ mod dig_line {
         use super::super::support;
         use std::collections::{BTreeMap, BTreeSet};
         use std::fmt::Write as _;
-        use support::defects::{HoleFrame, Stepper, dig_along, dig_along_timed, hole_frame, queue_step};
+        use support::defects::{HoleFrame, Stepper, dig_along_timed, hole_frame, queue_step};
         use support::terms::Rig;
         use svet_render::Camera;
 
@@ -45,7 +45,7 @@ mod dig_line {
             pub traces: Vec<svet_render::bake::DigTrace>,
             pub digs: Vec<(usize, [i64; 3], [i64; 3])>,
             /// Each dig's edit wall, ms ([`dig_along_timed`]).
-            pub edit_ms: Vec<f64>,
+            pub edit_cpu_ms: Vec<f64>,
             /// Per frame: the wait for an edit's step in ms and the submits the frame issued
             /// ([`svet_render::LightStore::bake_frame_issue`]).
             pub issue: Vec<(f64, u64)>,
@@ -87,21 +87,20 @@ mod dig_line {
         /// spawn at `--sun 10,180`, the fly-through's frame sizes) or `portable` (window 98d's
         /// run 3: [`RENOIR_EYE`] at 15:00, the Portable profile's sizes and queue), both looking
         /// down at [`fl::ABOVE_PITCH`] along the spawn's heading, with the fly-through's queue
-        /// flags (`--coarse` 256, `--near` 2, its tiers, drain, edit growth and ring 3).
+        /// flags (`--coarse` 256, `--near` 2, its tiers, slice and ring 3).
         /// `waiting`: the first dig at the first step whose chunks in view waiting are over 0
         /// and at most 101; else the queue is stepped at most `drain` frames until none waits
         /// and settled 240. Sequence `A`: three digs down one ray, the third one frame after
         /// the second; `B`: five at [`B_AIMS`] [`B_GAP`] frames apart, then a sixth into the
         /// first; `C`: `B`'s first, then its fourth alone [`C_GAP`] frames later. After the last,
         /// frames until no dig is left plus 16 and [`fl::DIG_TAIL`]. `wait`: the stepper's
-        /// device-wait mode ([`Stepper::wait`]), the fly-through's pace; `stretch`: the queue's
-        /// ring-1 stretch ([`svet_render::LightStoreMut::set_bake_ring1_stretch`]); `thread`: the queue's
+        /// device-wait mode ([`Stepper::wait`]), the fly-through's pace; `thread`: the queue's
         /// sliced steps on the bake thread ([`svet_render::LightStoreMut::set_bake_thread`], its books
         /// carrying the dig trace), else lockstep. `tap`: a reading's look at the run's points
         /// ([`Tap`]); with one, every frame reads its stages ([`hole_frame`]'s switch).
         #[allow(
             clippy::too_many_arguments,
-            reason = "the run's scene, state, sequence, arm, drain, stills, pace, stretch, mode and tap are independent"
+            reason = "the run's scene, state, sequence, arm, drain, stills, pace, mode and tap are independent"
         )]
         #[allow(clippy::too_many_lines, reason = "a reading's run, one pass over its frames")]
         pub(in super::super) fn line_run(
@@ -112,7 +111,6 @@ mod dig_line {
             drain: u32,
             png: Option<&std::path::Path>,
             wait: bool,
-            stretch: f64,
             thread: bool,
             mut tap: Option<TapFn<'_>>,
         ) -> Option<(LineRun, Rig)> {
@@ -140,17 +138,14 @@ mod dig_line {
             let cam = fl::pitched(&cam, fl::ABOVE_PITCH);
             let mut f = fl::flicker_frame_at(&rig, sky, None, false, flythrough::LeafShadow::Voxel, sizes);
             // The fly-through's queue flags (`BakeArgs`' defaults), and Portable's profile.
-            f.light_mut().set_bake_budget(svet_render::bake::Budget::default());
+            f.light_mut().set_bake_slice(svet_render::settings::QueueSettings::DEFAULT_SLICE);
             f.light_mut().set_bake_coarse(svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES, svet_render::settings::QueueSettings::DEFAULT_NEAR);
             f.light_mut().set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
-            f.light_mut().set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
-            f.light_mut().set_bake_digs(svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS, true);
-            f.light_mut().set_bake_ring1_stretch(stretch);
+            f.light_mut().set_bake_dig_reach(true);
             if portable {
                 let p = svet_render::RenderSettings::profile(svet_render::Profile::Portable);
-                f.light_mut().set_bake_budget(p.bake.budget);
+                f.light_mut().set_bake_slice(p.bake.slice);
                 f.light_mut().set_bake_tiers(p.bake.tiers);
-                f.light_mut().set_bake_drain(p.bake.drain);
                 f.set_lighting(svet_render::settings::Lighting {
                     lamp_bounce: p.lighting.lamp_bounce,
                     ..f.lighting()
@@ -211,7 +206,7 @@ mod dig_line {
             let fwd = cam.basis().0.to_array();
             let t = support::defects::march(&rig.world, eye, fwd, 400.0).expect("the view hits ground");
             let center = [0, 1, 2].map(|k| eye[k] + fwd[k] * t);
-            let (mut frames, mut traces, mut digs, mut edit_ms) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            let (mut frames, mut traces, mut digs, mut edit_cpu_ms) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
             let (mut issue, mut pool, mut apply) = (Vec::new(), Vec::new(), Vec::new());
             let (mut times, mut parts) = (Vec::new(), Vec::new());
             #[allow(clippy::disallowed_methods, reason = "a reading times the frames' wall")]
@@ -248,7 +243,7 @@ mod dig_line {
                     continue;
                 };
                 digs.push((frames.len(), dug.0, dug.1));
-                edit_ms.push(ms);
+                edit_cpu_ms.push(ms);
                 if let Some(t) = tap.as_mut() {
                     t(Tap::Edit { dig: d, lo: dug.0, hi: dug.1 }, &mut rig, &mut s);
                 }
@@ -272,7 +267,7 @@ mod dig_line {
                     }
                 }
             }
-            Some((LineRun { frames, traces, digs, edit_ms, issue, apply, times, parts, pool, thread, out, eye, head }, rig))
+            Some((LineRun { frames, traces, digs, edit_cpu_ms, issue, apply, times, parts, pool, thread, out, eye, head }, rig))
         }
 
         /// Each dig's aim and the frames to the next ([`line_run`]'s sequences).
@@ -579,7 +574,7 @@ mod dig_line {
                     lap("digs"),
                     st.bytes_total(),
                     st.bytes,
-                    run.edit_ms.get(di).copied().unwrap_or(f64::NAN)
+                    run.edit_cpu_ms.get(di).copied().unwrap_or(f64::NAN)
                 );
             }
             let rest = &run.frames[..run.digs.first().map_or(run.frames.len(), |d| d.0)];
@@ -597,13 +592,11 @@ mod dig_line {
         }
 
         /// Plan 0098 Phase 16 step 1's timeline: `SVET_LINE` is
-        /// `SCENE/STATE/SEQ/ARM/DRAIN/PACE/STRETCH/MODE` (`above` or `portable`, `drained` or
+        /// `SCENE/STATE/SEQ/ARM/DRAIN/PACE/MODE` (`above` or `portable`, `drained` or
         /// `waiting`, `A`, `B` or `C`, `support::defects`' dig arm tokens, the most frames the
-        /// queue drains, `wait` for the stepper's device-wait mode or `free`, the ring-1 stretch,
-        /// [`svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH`] by default, named `-sX` in the file's name
-        /// otherwise, and `thread` for the bake thread or `lock`, lockstep, by default, named
+        /// queue drains, `wait` for the stepper's device-wait mode or `free`, and `thread` for the bake thread or `lock`, lockstep, by default, named
         /// `-thread`); the text under
-        /// `live/p16/<adapter>-<scene>-<state>-<seq>-<arm>[-wait][-sX][-thread].txt`, the frames'
+        /// `live/p16/<adapter>-<scene>-<state>-<seq>-<arm>[-wait][-thread].txt`, the frames'
         /// PNGs beside it with `SVET_LINE_PNG` set.
         #[test]
         #[ignore = "reading"]
@@ -618,7 +611,6 @@ mod dig_line {
                 "free" => false,
                 p => panic!("SVET_LINE's pace {p}: wait or free"),
             };
-            let stretch: f64 = part("1.5").parse().expect("SVET_LINE's stretch");
             let thread = match part("lock").as_str() {
                 "thread" => true,
                 "lock" => false,
@@ -626,10 +618,9 @@ mod dig_line {
             };
             let adapter = std::env::var("SVET_TEST_ADAPTER").unwrap_or_else(|_| "lavapipe".into());
             let name = format!(
-                "{adapter}-{scene}-{state}-{seq}-{}{}{}",
+                "{adapter}-{scene}-{state}-{seq}-{}{}",
                 arm.replace([',', '='], "-"),
                 if wait { "-wait" } else { "" },
-                if stretch == svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH { String::new() } else { format!("-s{stretch}") }
             ) + if thread { "-thread" } else { "" };
             let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../live/p16");
             let png = std::env::var("SVET_LINE_PNG").is_ok().then(|| dir.join(&name));
@@ -637,7 +628,7 @@ mod dig_line {
                 std::fs::create_dir_all(p).expect("the stills' directory");
             }
             std::fs::create_dir_all(&dir).expect("the reading's directory");
-            let Some((run, _rig)) = line_run(&scene, state == "waiting", &seq, &arm, drain, png.as_deref(), wait, stretch, thread, None) else {
+            let Some((run, _rig)) = line_run(&scene, state == "waiting", &seq, &arm, drain, png.as_deref(), wait, thread, None) else {
                 return;
             };
             let text = line_text(&run);
@@ -664,210 +655,6 @@ mod dig_line {
                 }
             }
             out
-        }
-
-        /// A record's means over its faces: the direction values' luminance, the sky and key
-        /// visibilities, and its second sky word's flag bits (16 and up).
-        fn record_means(r: &[u32]) -> [f64; 4] {
-            use svet_render::internals::{record_key_visibility, record_visibility, rgb9e5_unpack};
-            let (mut n, mut l, mut v, mut k) = (0.0, 0.0, 0.0, 0.0);
-            for f in 0..6 {
-                if (r[6] >> (16 + f)) & 1 == 0 {
-                    continue;
-                }
-                n += 1.0;
-                let c = rgb9e5_unpack(r[f]);
-                l += 0.2126 * f64::from(c[0]) + 0.7152 * f64::from(c[1]) + 0.0722 * f64::from(c[2]);
-                v += f64::from(record_visibility(r, f).unwrap_or(-1.0));
-                k += f64::from(record_key_visibility(r, f).unwrap_or(-1.0));
-            }
-            let n = f64::max(n, 1.0);
-            [l / n, v / n, k / n, f64::from(r[8] >> 16)]
-        }
-
-        /// The blocks of the chunks with one within `pad` voxels of the box.
-        fn ring_blocks(f: &svet_render::Frame, lo: [i64; 3], hi: [i64; 3], pad: i64) -> BTreeMap<[i32; 3], Vec<u32>> {
-            let mut out = BTreeMap::new();
-            let a = lo.map(|v| (v - pad).div_euclid(64) as i32);
-            let b = hi.map(|v| (v + pad).div_euclid(64) as i32);
-            for z in a[2]..=b[2] {
-                for y in a[1]..=b[1] {
-                    for x in a[0]..=b[0] {
-                        if let Some(w) = f.light().store().block_words(svet_world::ChunkCoord([x, y, z])) {
-                            out.insert([x, y, z], w.to_vec());
-                        }
-                    }
-                }
-            }
-            out
-        }
-
-        /// Plan 0098 Phase 16 step 1 (b): the land arm's ring chunks, word by word. Three rigs
-        /// of [`line_run`]'s scene `above` (the queue stepped 3000 frames, settled): the first
-        /// dig of sequence A under `hold=land` and under the default, each until it lands plus
-        /// 16 and [`fl::DIG_TAIL`], the ring's blocks before and after; and a third with no dig
-        /// whose chunks take the coarse pass first (`--coarse 256`, full-first none), each
-        /// ring chunk's block read the step it is first coarse. Printed per ring chunk: the
-        /// means of the records the dig changed under each; for the chunk whose land block is
-        /// darkest against the default's, which records and which words differ.
-        #[test]
-        #[ignore = "reading"]
-        fn land_words() {
-            let mut arms = Vec::new();
-            for arm in ["hold=land", "default"] {
-                let Some((run, rig, before, after)) = land_run(arm) else {
-                    return;
-                };
-                arms.push((arm, run, before, after));
-                drop(rig);
-            }
-            let (lo, hi) = (arms[0].1 .0, arms[0].1 .1);
-            let coarse = coarse_blocks(lo, hi).unwrap_or_default();
-            let mut out = String::new();
-            let mut worst: Option<(f64, [i32; 3])> = None;
-            for (c, before) in &arms[1].2 {
-                let b = records(before);
-                let mut row = format!("{c:?}:");
-                let mut lum = [0.0f64; 3];
-                for (k, blocks) in [&arms[0].3, &arms[1].3, &coarse].into_iter().enumerate() {
-                    let Some(w) = blocks.get(c) else {
-                        row += " -";
-                        continue;
-                    };
-                    let r = records(w);
-                    let changed: Vec<[f64; 4]> = r
-                        .iter()
-                        .filter(|(s, v)| k == 2 || b.get(s) != Some(v))
-                        .map(|(_, v)| record_means(v))
-                        .collect();
-                    let n = changed.len().max(1) as f64;
-                    let m = changed.iter().fold([0.0; 4], |a, x| [a[0] + x[0], a[1] + x[1], a[2] + x[2], a[3] + x[3]]);
-                    lum[k] = m[0] / n;
-                    row += &format!(
-                        " {}: {} records, lum {:.4} sky {:.3} key {:.3} flags {:.1}",
-                        ["land", "default", "coarse first"][k],
-                        changed.len(),
-                        m[0] / n,
-                        m[1] / n,
-                        m[2] / n,
-                        m[3] / n
-                    );
-                }
-                let ratio = lum[0] / lum[1].max(1e-9);
-                if worst.is_none_or(|w| ratio < w.0) && arms[0].3.contains_key(c) {
-                    worst = Some((ratio, *c));
-                }
-                let _ = writeln!(out, "{row}; land / default {ratio:.3}");
-            }
-            if let Some((ratio, c)) = worst {
-                let _ = writeln!(out, "\nthe darkest: {c:?} (land / default {ratio:.3}); per brick slot the differing words (index: land default coarse-first)");
-                let l = records(&arms[0].3[&c]);
-                let d = records(arms[1].3.get(&c).expect("the default's block"));
-                let cf = coarse.get(&c).map(|w| records(w)).unwrap_or_default();
-                let bf = records(&arms[1].2[&c]);
-                let (mut kept, mut new_rec, mut diff) = (0, 0, [0usize; 11]);
-                for (slot, lw) in &l {
-                    let Some(dw) = d.get(slot) else {
-                        new_rec += 1;
-                        continue;
-                    };
-                    if bf.get(slot) == Some(lw) && lw == dw {
-                        kept += 1;
-                        continue;
-                    }
-                    let mut line = format!("  slot {slot}:");
-                    for i in 0..11 {
-                        if lw[i] != dw[i] {
-                            diff[i] += 1;
-                            let cw = cf.get(slot).map_or(0, |v| v[i]);
-                            line += &format!(" {i}: {:08x} {:08x} {cw:08x}", lw[i], dw[i]);
-                        }
-                    }
-                    let (ml, md) = (record_means(lw), record_means(dw));
-                    let _ = writeln!(out, "{line} | lum {:.4} {:.4} sky {:.3} {:.3}", ml[0], md[0], ml[1], md[1]);
-                }
-                let head: Vec<usize> = (svet_render::internals::SUMMARY_AT as usize..=svet_render::internals::LANDED_AT as usize)
-                    .filter(|&i| arms[0].3[&c].get(i) != arms[1].3[&c].get(i))
-                    .collect();
-                let _ = writeln!(out, "records kept alike {kept}, only in land {new_rec}, differing per word {diff:?}; head words differing {head:?}");
-            }
-            println!("{out}");
-            let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../live/p16");
-            std::fs::write(dir.join("land-words.txt"), out).expect("the table");
-        }
-
-        /// One arm of [`land_words`]: the dig's box, the rig, and the ring's blocks before the
-        /// dig and after its landing.
-        #[allow(clippy::type_complexity, reason = "a reading's tuple")]
-        fn land_run(arm: &str) -> Option<(([i64; 3], [i64; 3]), Rig, BTreeMap<[i32; 3], Vec<u32>>, BTreeMap<[i32; 3], Vec<u32>>)> {
-            let (mut rig, mut s, cam) = above_rig(arm, true)?;
-            for _ in 0..3000 {
-                queue_step(&mut rig, &mut s.frame, &cam);
-                s.run(&rig, &cam);
-            }
-            fl::settle(&mut rig, &mut s, &cam, 240);
-            let eye = cam.position.to_array();
-            let fwd = cam.basis().0.to_array();
-            let t = support::defects::march(&rig.world, eye, fwd, 400.0).expect("the view hits ground");
-            let c = [0, 1, 2].map(|k| (eye[k] + fwd[k] * t) as i64);
-            let before = ring_blocks(&s.frame, [c[0] - 6, c[1] - 6, c[2] - 6], [c[0] + 6, c[1] + 6, c[2] + 6], 40);
-            let dug = dig_along(&mut rig, &mut s.frame, &cam)?;
-            let mut tail = None;
-            for k in 0..1200usize {
-                let q = queue_step(&mut rig, &mut s.frame, &cam);
-                s.run(&rig, &cam);
-                if q.digs == 0 && k > 0 && tail.is_none() {
-                    tail = Some(k + 16 + fl::DIG_TAIL);
-                    println!("land words {arm}: landed at D+{k}");
-                }
-                if tail == Some(k) {
-                    break;
-                }
-            }
-            let after = ring_blocks(&s.frame, dug.0, dug.1, 32);
-            Some((dug, rig, before, after))
-        }
-
-        /// The coarse-first rig of [`land_words`]: each chunk within 32 voxels of the box,
-        /// its block the step it is first coarse (3000 steps at most).
-        fn coarse_blocks(lo: [i64; 3], hi: [i64; 3]) -> Option<BTreeMap<[i32; 3], Vec<u32>>> {
-            let (mut rig, mut s, cam) = above_rig("default", false)?;
-            let mut out = BTreeMap::new();
-            for k in 0..3000 {
-                queue_step(&mut rig, &mut s.frame, &cam);
-                s.run(&rig, &cam);
-                for (c, w) in ring_blocks(&s.frame, lo, hi, 32) {
-                    if s.frame.light().store().is_coarse(svet_world::ChunkCoord(c)) && !out.contains_key(&c) {
-                        println!("coarse first: {c:?} at step {k}");
-                        out.insert(c, w);
-                    }
-                }
-            }
-            Some(out)
-        }
-
-        /// [`line_run`]'s scene `above` frame and camera under `arm`; `full_first` false gives
-        /// every chunk with no block the coarse pass first.
-        fn above_rig(arm: &str, full_first: bool) -> Option<(Rig, Stepper, Camera)> {
-            let (rig, cam) = support::terms::forest_rig()?;
-            let clock = flythrough::daylight::Clock {
-                fixed_sun: Some([10.0, 180.0]),
-                ..Default::default()
-            };
-            let sky = clock.sky(flythrough::outdoor::BASE_Z as f32);
-            let cam = fl::pitched(&cam, fl::ABOVE_PITCH);
-            let mut f = fl::flicker_frame_at(&rig, sky, None, false, flythrough::LeafShadow::Voxel, [fl::INTERNAL, fl::OUT]);
-            f.light_mut().set_bake_budget(svet_render::bake::Budget::default());
-            f.light_mut().set_bake_coarse(svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES, svet_render::settings::QueueSettings::DEFAULT_NEAR);
-            f.light_mut().set_bake_tiers(svet_render::settings::QueueSettings::DEFAULT_TIERS);
-            f.light_mut().set_bake_drain(Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN));
-            f.light_mut().set_bake_digs(svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS, true);
-            if !full_first {
-                f.light_mut().set_bake_full_first(Some(-1));
-            }
-            fl::dig_arm(&mut f, arm);
-            let s = Stepper::new(&rig, f);
-            Some((rig, s, cam))
         }
     }
 
@@ -1090,11 +877,10 @@ mod dig_line {
         /// mode ([`line_run`]'s).
         pub(crate) fn claims(seq: &str, waiting: bool, arm: &str, wait: bool) -> Option<Claims> {
             let drain = if waiting { 600 } else { 1 };
-            let (line, _rig) = line_run("above", waiting, seq, arm, drain, None, wait, svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH, false, None)?;
+            let (line, _rig) = line_run("above", waiting, seq, arm, drain, None, wait, false, None)?;
             let land = ring1_landings(&line);
-            let hold = !arm.split(',').any(|t| t == "hold=off");
             let LineRun { frames, digs, out, eye, head, .. } = line;
-            let run = HoleRun { frames, n1: 1, digs, out, hold, eye };
+            let run = HoleRun { frames, n1: 1, digs, out, eye };
             // The groups at ring 1's landing (the owner's pick, 2026-11-24): a dig made at or
             // before the ring-1 landing of the one ahead joins its group, so a dig's `after` is
             // the frame before the next group's dig (B: the frame before the next dig), not the
@@ -1445,19 +1231,14 @@ mod dig_line {
                 let old = kept.iter().map(|p| f64::from(p.own.unwrap_or(f32::NAN))).sum::<f64>() / kn;
                 let new = kept.iter().map(|p| f64::from(p.value)).sum::<f64>() / kn;
                 let under = kept.iter().filter(|p| p.own.is_some_and(|o| byte(o) - byte(p.value) > 4)).count();
-                let outs: Vec<&&HeldPart> = parts.iter().filter(|p| p.outside > 0).collect();
-                let on = outs.len().max(1) as f64;
                 let _ = writeln!(
                     out,
-                    "  {c:?}: parts {}; with kept faces {} old {:.4} written {:.4} written over 4 bytes under {}; with faces outside counted as the dig's {} ({} faces) written {:.4}",
+                    "  {c:?}: parts {}; with kept faces {} old {:.4} written {:.4} written over 4 bytes under {}",
                     parts.len(),
                     kept.len(),
                     old,
                     new,
-                    under,
-                    outs.len(),
-                    outs.iter().map(|p| u64::from(p.outside)).sum::<u64>(),
-                    outs.iter().map(|p| f64::from(p.value)).sum::<f64>() / on
+                    under
                 );
             }
         }
@@ -1521,12 +1302,12 @@ mod dig_line {
                     }
                 }
             };
-            let Some((line, _rig)) = line_run("above", true, "B", "default", 600, None, true, svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH, false, Some(&mut tap)) else {
+            let Some((line, _rig)) = line_run("above", true, "B", "default", 600, None, true, false, Some(&mut tap)) else {
                 return;
             };
             let land = super::ring1_landings(&line);
             let LineRun { frames, digs, out, eye, head, .. } = line;
-            let run = HoleRun { frames, n1: 1, digs, out, hold: true, eye };
+            let run = HoleRun { frames, n1: 1, digs, out, eye };
             let groups = defects::hole_groups_at(&run, &land);
             let f4 = defects::hole_figures_in(&run, 4, &groups).0;
             let mut text = format!("{head}\n");

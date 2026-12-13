@@ -157,10 +157,10 @@ mod dig_depth {
         impl Session {
             /// The forest of seed 1 at 15:00 about `about` (the spawn's chunks when `None`), the
             /// fly-through's frame at the floor profile's sizes and queue (its tiers, coarse,
-            /// drain, edit growth, ring-1 stretch, the lamp's bounce on), the bake thread with
+            /// slice, the lamp's bounce on), the bake thread with
             /// `thread`; the queue drained (at most 30 000 frames) and 240 frames settled at
             /// `cam`.
-            fn new(about: Option<[i32; 3]>, cam: &Camera, thread: bool, radius: i64, estimate: svet_render::settings::DigEstimate) -> Option<Self> {
+            fn new(about: Option<[i32; 3]>, cam: &Camera, thread: bool, radius: i64) -> Option<Self> {
                 let rig = match about {
                     Some(a) => support::terms::forest_rig_about(a)?,
                     None => support::terms::forest_rig()?.0,
@@ -174,15 +174,12 @@ mod dig_depth {
                 let out = p.output_hint.expect("the floor's output");
                 let internal = [out[0] * 2 / 3, out[1] * 2 / 3];
                 let mut f = fl::flicker_frame_at(&rig, sky, None, false, flythrough::LeafShadow::Voxel, [internal, out]);
-                f.light_mut().set_bake_budget(p.bake.budget);
+                f.light_mut().set_bake_slice(p.bake.slice);
                 f.light_mut().set_bake_coarse(svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES, svet_render::settings::QueueSettings::DEFAULT_NEAR);
                 f.light_mut().set_bake_tiers(p.bake.tiers);
-                f.light_mut().set_bake_drain(p.bake.drain);
-                f.light_mut().set_bake_digs(svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS, true);
-                f.light_mut().set_bake_ring1_stretch(svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH);
+                f.light_mut().set_bake_dig_reach(true);
                 f.set_lighting(svet_render::settings::Lighting {
                     lamp_bounce: p.lighting.lamp_bounce,
-                    dig_estimate: estimate,
                     ..f.lighting()
                 });
                 if thread {
@@ -207,10 +204,9 @@ mod dig_depth {
                 fl::settle(&mut me.rig, &mut me.s, cam, 240);
                 let _ = writeln!(
                     me.log,
-                    "dig depth: adapter {}, {}, radius {radius} voxels, estimate {}, drained after {n} frames, output {out:?} internal {internal:?}",
+                    "dig depth: adapter {}, {}, radius {radius} voxels, drained after {n} frames, output {out:?} internal {internal:?}",
                     me.rig.adapter,
-                    if thread { "bake thread" } else { "lockstep" },
-                    estimate.name()
+                    if thread { "bake thread" } else { "lockstep" }
                 );
                 Some(me)
             }
@@ -234,7 +230,7 @@ mod dig_depth {
             /// The exposure state buffer after the last frame.
             fn state(&self) -> svet_render::exposure::ExposureState {
                 use svet_render::debug::read_buffer;
-                let b = read_buffer(&self.rig.device, &self.rig.queue, svet_render::debug::exposure_state(&self.s.frame), 0, 32);
+                let b = read_buffer(&self.rig.device, &self.rig.queue, svet_render::debug::exposure_state(&self.s.frame), 0, 28);
                 svet_render::exposure::ExposureState::from_bytes(&b)
             }
 
@@ -984,10 +980,10 @@ mod dig_depth {
         }
 
         /// [`dig_depth`]'s run of site `down` or `side` on the default adapter, lockstep, radius
-        /// 5, under `estimate`: the reads' text (as the reading prints it) and their figures.
-        pub(crate) fn forest_site(site: &str, estimate: svet_render::settings::DigEstimate) -> Option<(String, Vec<SiteRead>)> {
+        /// 5: the reads' text (as the reading prints it) and their figures.
+        pub(crate) fn forest_site(site: &str) -> Option<(String, Vec<SiteRead>)> {
             let (eye, h) = spawn_eye();
-            let mut s = Session::new(None, &down(eye), false, 5, estimate)?;
+            let mut s = Session::new(None, &down(eye), false, 5)?;
             println!("dig depth: {site} drained and settled");
             match site {
                 "down" => site_down(&mut s, eye),
@@ -1010,11 +1006,10 @@ mod dig_depth {
         }
 
         /// Plan 0105 Phase 1: the dig's blink at depth on the forest of seed 1 at 15:00 at
-        /// the floor profile's sizes and queue. `SVET_DIG` is `SITE/MODE/RADIUS/ARM`: `down` (a
+        /// the floor profile's sizes and queue. `SVET_DIG` is `SITE/MODE/RADIUS`: `down` (a
         /// shaft one dig wide, dug looking down), `side` (the shaft's wall dug from its axis),
         /// `wide` (a pit of five digs a round), `slope` (30 degrees down) or `tunnel` (`--spawn
-        /// inside`); `lock` or `thread`; the dig's radius in voxels (5, the fly-through's);
-        /// `Lighting::dig_estimate`, `surface` (the default) or `depth`. Per
+        /// inside`); `lock` or `thread`; the dig's radius in voxels (5, the fly-through's). Per
         /// read dig the queue settled and the eye held until the auto exposure is still, then
         /// the frames D-1 to D+24 and D+60 under the auto exposure, then the check frame (manual
         /// at D+60's exposure) and the settled frame `S` (manual at D-1's), each after
@@ -1031,8 +1026,6 @@ mod dig_depth {
             let mut part = |d: &str| it.next().filter(|s| !s.is_empty()).unwrap_or(d).to_string();
             let (site, mode) = (part("down"), part("lock"));
             let radius: i64 = part("5").parse().expect("SVET_DIG's radius");
-            let arm = part("surface");
-            let estimate = svet_render::settings::DigEstimate::from_name(&arm).expect("SVET_DIG's arm: surface or depth");
             let thread = match mode.as_str() {
                 "thread" => true,
                 "lock" => false,
@@ -1048,7 +1041,7 @@ mod dig_depth {
                 (None, eye, h)
             };
             let start = if site == "tunnel" { look(eye, h, 0.0) } else { down(eye) };
-            let Some(mut s) = Session::new(about, &start, thread, radius, estimate) else {
+            let Some(mut s) = Session::new(about, &start, thread, radius) else {
                 return;
             };
             match site.as_str() {
@@ -1070,10 +1063,10 @@ mod dig_depth {
             println!("{summary}");
             let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../live/p0105");
             std::fs::create_dir_all(&dir).expect("the reading's directory");
-            std::fs::write(dir.join(format!("{}-{site}-{mode}-r{radius}-{arm}.txt", s.rig.adapter.replace(' ', "_"))), text).expect("the table");
+            std::fs::write(dir.join(format!("{}-{site}-{mode}-r{radius}.txt", s.rig.adapter.replace(' ', "_"))), text).expect("the table");
         }
 
-        // The forest dig at depth's bars under the default estimate (Plan 0105 Phase 7c2), on
+        // The forest dig at depth's bars (Plan 0105 Phase 7c2), on
         // the reading's rig and figures ([`forest_site`]): readings that assert, run by name.
 
         /// The most `down` 1 m's mean may lie under `S` (display levels): a ratchet, not B2's
@@ -1121,11 +1114,10 @@ mod dig_depth {
             out
         }
 
-        /// Runs `site` under the default estimate, prints the reads and the figures, asserts
+        /// Runs `site`, prints the reads and the figures, asserts
         /// [`misses`].
         fn site_holds(site: &str, ratchet: Option<f64>) {
-            assert_eq!(svet_render::settings::DigEstimate::default(), svet_render::settings::DigEstimate::Depth, "the default estimate");
-            let Some((text, reads)) = forest_site(site, svet_render::settings::DigEstimate::default()) else {
+            let Some((text, reads)) = forest_site(site) else {
                 return;
             };
             println!("{text}");
@@ -1153,7 +1145,7 @@ mod dig_depth {
 
         /// Plan 0105 Phase 7c2, `down`: the forest of seed 1 at 15:00, a shaft one dig wide
         /// (radius 5) dug from the spawn's eye looking down, read at 1, 2, 3, 5 and 7 m
-        /// (Reading 18's rig, lockstep, the default `depth`), each read's frames from D+0 to the
+        /// (Reading 18's rig, lockstep), each read's frames from D+0 to the
         /// first on the job's record against `S` (the settled frame at D-1's exposure) over the
         /// dig's box: B1 at 3 and 5 m (the mean at most 4 levels over, the p95 at most 8), 5 m
         /// on a record in every one of those frames; at 1 m B2's first clause (the mean at most

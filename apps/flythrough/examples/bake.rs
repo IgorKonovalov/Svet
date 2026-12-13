@@ -306,7 +306,7 @@ struct ReadRig {
 fn read_rig(scene: Scene, eye: [f32; 3], adapter: &str) -> ReadRig {
     let (writer, _) = scene_world(scene).into_writer();
     let world = std::sync::Arc::clone(writer.world());
-    let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * UNIT_BYTES;
     let (device, queue, adapter) = adapter_device(adapter, "--adapter ", pool).expect("a device");
     let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
@@ -424,7 +424,7 @@ fn reference_world(scene: Scene) -> World {
 fn view_rig(view: &ReadView, size: [u32; 2], adapter: &str) -> (ReadRig, ChunkExtent) {
     let (writer, _) = reference_world(view.scene).into_writer();
     let world = std::sync::Arc::clone(writer.world());
-    let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * UNIT_BYTES;
     let (device, queue, adapter) = adapter_device(adapter, "--adapter ", pool).expect("a device");
     let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
