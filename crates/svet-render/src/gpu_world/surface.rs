@@ -246,7 +246,7 @@ impl SurfaceCells {
             return;
         }
         let e = CHUNK_EDGE_BRICKS;
-        for d in neighbours() {
+        for d in neighbors() {
             let n = ChunkCoord([0, 1, 2].map(|k| c.0[k] + d[k]));
             let Some(cells) = self.chunks.get(&n) else {
                 continue;
@@ -361,7 +361,7 @@ impl SurfaceCells {
     ) {
         let b = brick_of_slot(slot);
         let e = CHUNK_EDGE_BRICKS;
-        for d in neighbours() {
+        for d in neighbors() {
             if !region_differs(old, new, d) {
                 continue;
             }
@@ -399,7 +399,7 @@ impl SurfaceCells {
     }
 
     /// Decides tracked brick `slot` of `c` again: a tile it wants and lacks is allotted and
-    /// stale, one it no longer wants leaves behind a clear.
+    /// stale, one it holds and does not want leaves behind a clear.
     fn redecide(&mut self, c: ChunkCoord, slot: usize) {
         let Some(i) = self.chunks.get(&c).and_then(|cells| cells.at(slot)) else {
             return;
@@ -667,7 +667,7 @@ impl SurfaceCells {
 }
 
 /// The 26 neighbour offsets.
-fn neighbours() -> impl Iterator<Item = [i32; 3]> {
+fn neighbors() -> impl Iterator<Item = [i32; 3]> {
     (0..27)
         .map(|i| [i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1])
         .filter(|d| *d != [0; 3])
@@ -1067,13 +1067,13 @@ mod tests {
 
     /// The face layers of a mask, and the face, edge and corner regions a neighbour reads.
     #[test]
-    fn the_faces_and_the_regions_a_neighbour_reads() {
+    fn the_faces_and_the_regions_a_neighbor_reads() {
         let mut m = [0u64; 8];
         m[0] = 1; // voxel (0, 0, 0)
         let f = faces_of(&m);
         assert_eq!(f, [1, 0, 1, 0, 1, 0]);
         let z = [0u64; 6];
-        for d in neighbours() {
+        for d in neighbors() {
             let reads = d.iter().all(|&v| v <= 0);
             assert_eq!(region_differs(&z, &f, d), reads, "{d:?}");
         }
@@ -1081,7 +1081,7 @@ mod tests {
         m[3] = 1 << (7 + 8 * 5); // voxel (7, 5, 3)
         let f = faces_of(&m);
         assert_eq!(f, [0, 1 << (5 + 8 * 3), 0, 0, 0, 0]);
-        for d in neighbours() {
+        for d in neighbors() {
             assert_eq!(region_differs(&z, &f, d), d == [1, 0, 0], "{d:?}");
         }
     }
