@@ -5,7 +5,8 @@
 // with no skips or masks and a LOD-only chunk at level 1 (the pass's own parameters).
 //
 // Bindings, `surface_bake` (group 0 is the walk's: the parameters at 0, the pool shards at 1,
-// 7, 8 and 9, the records at 2, the chunk table at 3, the material rows at 4):
+// 7, 8 and 9, the records at 2, the chunk table at 3, the material rows at 4, the material
+// styles at 11):
 //   group 1, binding 0  the jobs, read: per tile the brick's first voxel (xyz) and the tile (w)
 //   group 1, binding 1  the store, write: rgba16uint, an array; a tile is 4 x 4 texels, the
 //                       texel (cy, cz) holding cells cx 0..3 in its channels

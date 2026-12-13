@@ -20,7 +20,8 @@
 //! **Which bricks hold a tile** is decided here, on the CPU, from the bricks the mirror wrote
 //! (the feed's changed bricks) and the world, with no readback: a brick of a full chunk inside
 //! the store's radius of the focus chunk that takes a mirror slot and whose opaque mask is
-//! mixed, or is full with a face neighbour whose facing layer is not. A neighbour in a chunk
+//! mixed (two parts of a brick's lattice always touch, so it holds a surface voxel), or is
+//! full with a face neighbour whose facing layer is not. A neighbour in a chunk
 //! the store does not track (absent, LOD-only, or past the radius) counts as not opaque, so
 //! the rule allots a superset at the tracked region's rim. Uniform bricks, mip bricks and
 //! buried bricks hold none.
@@ -65,6 +66,8 @@ struct BrickCells {
     wants: bool,
     /// The index word names `tile`.
     written: bool,
+    /// The opaque mask is full: the brick's surface voxels, if any, are on its faces.
+    full: bool,
     /// The opaque mask's face layers: -x, +x (bit `y + 8 z`), -y, +y (bit `x + 8 z`), -z, +z
     /// (bit `x + 8 y`).
     faces: [u64; 6],
@@ -405,7 +408,7 @@ impl SurfaceCells {
             return;
         };
         let b = self.chunks[&c].bricks[i];
-        let wants = b.faces != ONES || self.exposed(c, slot);
+        let wants = !b.full || self.exposed(c, slot);
         let mut tile = b.tile;
         let mut written = b.written;
         if wants && tile == NO_TILE {
@@ -466,6 +469,7 @@ impl SurfaceCells {
             (Some(i), true) => {
                 let b = &mut cells.bricks[i];
                 b.faces = faces;
+                b.full = mask == Some([u64::MAX; 8]);
                 b.written &= !wrote;
                 if b.tile != NO_TILE && wrote {
                     self.stale.insert((c, slot as u16));
@@ -490,6 +494,7 @@ impl SurfaceCells {
                         tile: NO_TILE,
                         wants: false,
                         written: false,
+                        full: mask == Some([u64::MAX; 8]),
                         faces,
                     },
                 );

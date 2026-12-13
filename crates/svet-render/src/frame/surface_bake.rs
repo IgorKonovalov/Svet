@@ -3,7 +3,9 @@
 //! a workgroup a tile, then one dispatch that sets the baked bricks' index words and clears
 //! the ones the store let go. A frame with an empty batch dispatches nothing. The pass binds
 //! its own copy of the walk's parameters: no skips or masks, a LOD-only chunk at level 1, so
-//! a tile's cells do not depend on the eye.
+//! a tile's cells do not depend on the eye. Its world group holds what the walk's solid test
+//! reaches: the parameters, the pool, the records, the table, the material rows and the
+//! material styles (binding 11).
 
 use super::compose::{COMMON_WGSL, HITREC_WGSL, MIRROR_WGSL, WALK_WGSL, compose};
 use super::*;
@@ -47,7 +49,7 @@ pub(crate) struct SurfaceBake {
     layouts: [wgpu::BindGroupLayout; 4],
     params: wgpu::Buffer,
     jobs: wgpu::Buffer,
-    /// The index jobs, grown to the largest batch.
+    /// The index jobs, grown to the largest batch; a dispatch covers the frame's jobs alone.
     index_jobs: std::sync::Mutex<wgpu::Buffer>,
     /// The last frame's run (`crate::debug::surface_bake_run`).
     pub(super) last: std::sync::Mutex<SurfaceBakeRun>,
@@ -95,6 +97,7 @@ impl SurfaceBake {
                 read(7),
                 read(8),
                 read(9),
+                read(11),
             ],
         );
         let own = layout(
@@ -207,6 +210,7 @@ impl Frame {
                     buf(7, world.pool_shard(1)),
                     buf(8, world.pool_shard(2)),
                     buf(9, world.pool_shard(3)),
+                    buf(11, &self.state.emission_scale),
                 ],
             });
             let g1 = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -240,7 +244,7 @@ impl Frame {
                 .index_jobs
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if held.size() != (jobs.len() * 8) as u64 {
+            if held.size() < (jobs.len() * 8) as u64 {
                 *held = index_buffer(&self.device, jobs.len());
             }
             self.queue
