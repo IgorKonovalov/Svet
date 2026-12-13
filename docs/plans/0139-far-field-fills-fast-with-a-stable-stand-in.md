@@ -251,7 +251,9 @@ Phase 6's batch, as soon as Phase 4 lands and the owner is at the desk.
   what this window does not hold, Plan 0141's: level 1 short out of view after a second jump
   (the pool), a far slope lit before its sun cell is computed, the dark under-sky where no
   level is mirrored for the seconds after the jump (the haze), and, at the start, a turn
-  inside the first second: the cone's margin arrives after the first frame.
+  inside the first second: the cone's margin arrives after the first frame. It also gives
+  the two waits after a jump as Phase 6 read them on the RTX (the coarsest level in view
+  about 3 to 5 s, every level in view 26 to 41 s), so the owner judges the wait knowing it.
 
 ### Phase 8: The ruins' source answers by bound
 - **Owner skill:** dev
@@ -315,7 +317,7 @@ RENOIR at Portable, both on the Ryzen 9 5900HS; `--profiler-dump`, the far row's
 | The same in the ruins, from the process's start, against main in the same batch (answer 8) | 0.6, noisy | 0.6, noisy |
 | A face beside an absent clip chunk, pixels at any frame of the fill | 0, exact | 0, exact |
 | The coarse path's CPU seconds for the three balls against main (Phase 8) | 0.5, noisy | 0.5, noisy |
-| The first world frame against the far field off (today at most 1.25) | 1.5, the ruins 2.5 (answer 10), noisy | 1.5, the ruins 2.5, noisy |
+| The first world frame against main in the same batch, on the medians of three pairs (answer 10) | 1.5, the ruins 2.5, noisy | 1.5, the ruins 2.5, noisy |
 
 The lines "a far hit with no computed sun cell", "clip chunks pending after two jumps", "a
 dark under-sky pixel where a ray crosses an unmirrored coarsest chunk" and "a far hit shown
@@ -351,6 +353,17 @@ level's. So, **for the owner's digest, moved on the recommendation (orchestrator
 
 A view order for the full tier's queue would bring the 25 s back toward 10 s; it is outside
 this plan (see below) and the owner's to ask for.
+
+**The first frame's row is against main** (taken on the recommendation, orchestrator,
+2026-12-13). It said "against the far field off (today at most 1.25)", the form of Plan
+0033's line that this plan removes; Phase 4's done-when, question 10 and its answer all say
+"of main's", and the 2.5 was set on a reading against main (2.56). Phase 6 logs both forms.
+
+**Phase 6's RTX batch read two lines over, both after a jump; no bar is moved** (the log,
+"Amendment of 2026-12-13 (architect), fourth"). The coarsest level in view: 2.90 s quiet,
+3.28 and 4.87 loaded, against 3. Every level in view: 26.2 s quiet, 35.4 and 41.0 loaded,
+against 25. Both are the workers' serial order times the source's speed, with no headroom in
+the bar; the load is on top. Neither is Plan 0141's. They are owner questions 11 and 12.
 
 No line for the column tiles (Phase 2 read 1.7 to 1.9 times main's writes a fill): their CPU
 cost sits inside `mirror sync: far field`, 0.13 to 0.16 of main's with them, and the
@@ -419,6 +432,21 @@ run 5): this plan holds it as a ratio to main; the cost is the backlog's.
 10. **The ruins' first world frame: (a).** At most 2.5 of main's on the medians of three pairs
     (the wait is a loading stage, stable image first); the forest keeps 1.5.
 
+### Owner questions (2026-12-13, after Phase 6's RTX batch)
+
+11. **The coarsest level in view after a jump, 3 s on the RTX (read 2.90, 3.28, 4.87).**
+    (a), recommended: the bar stays and the close names the line missed; the backlog takes
+    what would give it headroom (the order narrowed to the frame after a jump, or a cheaper
+    coarse path). (b) 4 s on the medians of three: looser. (c) A phase here: the cone with no
+    turn margin until the coarsest level in view lands (a guess: 2.3 s quiet); a turn in
+    those seconds then shows ground the order left behind, and the lane closes on 12-14.
+12. **Every level in view after a jump, 25 s on the RTX (read 26.2, 35.4, 41.0).** (a),
+    recommended: the bar stays, met after the first frame (18.8 s) and named missed after a
+    jump at the close; the backlog takes the view order for the full tier's queue, a plan
+    after 0141. (b) After a jump, 30 s on a quiet reading or the full tier's own time plus
+    8 s: looser. (c) The view order for the full tier here: a mechanism phase in
+    `svet-world`, past the lane's two days.
+
 ## What this plan does NOT do
 
 - No haze: none over the settled far limit (the backlog's "The far field's end fades into
@@ -463,6 +491,7 @@ unbounded path stays as what the bound is tested against.
 | 2026-12-13 | architect, taken on the recommendation, orchestrator, 2026-12-13 | 4, 6, Data shapes | Phase 3's eight items: the key's order and `StreamEvents::view` accepted; Phase 4 takes the mirror's view test, the trims and the unread `far upload: order` pair; Phase 6 logs both forms of two ratio lines. No bar moved; questions 7 and 8 are the owner's. |
 | 2026-12-13 | architect, taken on the recommendation, orchestrator, 2026-12-13 | 4 | The first frame's miss on the ruins: the loading's cone takes no turn margin (about 11 080 chunks waited for, not 14 591), the pairs are read again; no bar moved, no scope. The bar is owner question 10. |
 | 2026-12-13 | architect, the plan's cut for Phase 5 | 5, 7, Budgets | Phase 4 cannot land by 19:00 behind the GPU's turns: Phase 5 moves whole to Plan 0141 (its Phase 5, first in its order) with its two Budgets lines; the window's haze clause leaves. |
+| 2026-12-13 | architect, taken on the recommendation, orchestrator, 2026-12-13 | 7, Budgets | Phase 6's RTX batch, one code reading: the first frame's row is worded against main, as answer 10 (a wording fix, the bar as answered). The two lines missed after a jump keep their bars and are owner questions 11 and 12; neither is Plan 0141's. The window's brief names both waits. |
 
 ## Implementation log
 
