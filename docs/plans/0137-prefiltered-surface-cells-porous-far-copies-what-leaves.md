@@ -255,6 +255,8 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
 - **Done when:** the rehearsal sheet has no loud line and the log holds, on the RTX and for each far arm,
   the frame, the `far raster` scope and the far pool's reserved and live bytes: what the owner's pool pick
   costs.
+- **The sheet's line for `porous-far`** says what the arm shows: level 1 draws the envelope's domes, lit
+  by level 2's porous cells (the Risks' "A mixed arm's light"). No still is retaken for it.
 
 ### Phase 7: The owner's window
 - **Owner skill:** human
@@ -270,6 +272,10 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
   names is a brief by amendment.
 - **The ruins** take no far arm: the far arms are judged on the forest, and in the ruins the keys are
   the band's only.
+- **`porous-far` is not the envelope at level 1.** Its level 1 crowns are the envelope's domes under
+  the porous levels' light, dark and mottled from level 1's start (the Risks' "A mixed arm's light").
+  The arm is judged as that. The envelope's light on level 1 with porous copies past it would change
+  ADR-0112's read: if he asks for it, a question by amendment, not a fault of this arm.
 
 ### Phase 8: The removals, the bars and the tip's readings
 - **Owner skill:** dev
@@ -370,6 +376,13 @@ voxels; a cell with none stores 0 and is no tap. An index entry is set when its 
   handover is a judgment the window makes on `look.far_normal`'s two numbers, not a second mechanism.
 - **Porous holes as dots, and a thin trunk broken into dashes.** Read in Phase 4, judged in Phase 7; the
   envelope stays if the owner picks it.
+- **A mixed arm's light.** ADR-0112's read takes a far hit's light and normal from the store's layer
+  whose map cell spans two render pixels, mixed toward the next coarser (`sun_term.wgsl` `lit_read`),
+  and each level's store is built from that level's own cells (`far_sun.wgsl` `store_geometry`). The
+  layers are one surface's mip chain under the envelope and under `porous`. Under `porous-far` level 1
+  is a solid dome and level 2 the porous crown, so level 1's pixels read level 2's store: at 1080p 16 %
+  of it at level 1's start (864 voxels), all of it from 1542 (arithmetic on the code; the stills agree).
+  The arm stays and is judged as what it shows (Phase 7).
 - **The chore's pool.** The 9.5 M raise is on main (merge `16f3da76`); until it is on this branch the
   shipped pool is 25.2 M, where `porous-far` takes 88 % of it on the forest. The ruins leave 94 k quads
   of 28.5 M on the envelope, and take no porous arm (Phase 4, item 5).
@@ -496,6 +509,7 @@ Recommended option first.
 | 2026-12-12 | architect, on the owner's answer 2 | 2, 3, 4, 6, 7, 8 | Questions 7 to 9, each (a) (log, "The answers"): Phase 2 is the sparse near store at 2 B a cell, the one format, because the census reads 4 B over the 150 MB ceiling in the cave and the forest; Phase 4 takes both porous arms to the window, `porous` on a `far-read` pool of 16 M a level; Phase 8's bar 2 reads the near class under two pixels and the far pool is the owner's Phase 7 pick. The pool figures read the owner's raise to 9.5 M a level. Question 10 (the cave at 2 B is over the ceiling) is new. |
 | 2026-12-12 | architect, on the owner's answer 3 | 1, 2, 4, 8 | Question 10 (a): the cave takes what it reads, about 200 MB, and the 150 MB ceiling stands for scenes with a far field. Phase 8 gains bar 8, Plan 0033's far-against-near bar from Plan 0136's answer 3, read by term on Phase 1's rig. Phase 4 names main's 9.5 M pool (`16f3da76`) and the ruins' 94 k of headroom as a reading to take. The forest's error table and dots are at the vista, where Phase 1's are, not "the 0033k tree pose": the three arms are retaken there in one batch (log, "Answer 3"). |
 | 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | 4, 6, 7 | The ruins take no `--far-canopy` arm and stay out of it: no tree stands there, so Phase 4 takes no ruins run under a porous arm, Phase 6 reads the ruins once and Phase 7 judges the far arms on the forest (log, "The ruins and the near shaded rows"). No bar, pool or scope moved. The same section reads the near shaded rows' rise as a stale `svet-render` in the `main-rig` binaries (Notes). |
+| 2026-12-13 | architect, taken on the recommendation, orchestrator, 2026-12-13 | 6, 7 | `porous-far`'s level 1 crowns are the envelope's domes lit by level 2's porous store, on main's renderer and on Plan 0136's alike: ADR-0112's read mixes layers that this arm builds from two surfaces (log, "The porous-far crowns at level 1"). No code fault and no fix in this plan; the arm goes to the window named as what it shows. No bar, pool or scope moved. |
 
 ## Implementation log
 
