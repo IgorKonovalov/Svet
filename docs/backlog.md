@@ -544,29 +544,25 @@ raster as a ratio to main and cuts none of it. **What it takes:** the entry abov
 against the count. **Pick up:** at Plan 0137's close, which reads `far raster` with the porous
 copies, or with the plan that takes "A range past 1 km".
 
-### The far field's meshing off the render thread (Plan 0033 Phase 9 stutter work, 2026-12-10)
+### The far field's column tiles are its sync's largest cost while filling (Plan 0139 Phase 6, 2026-12-13)
 
-The far field's syncs are now time-budgeted (Plan 0033, 163d9c28 to 044c53e3): the worst frame at 30 m/s over
-the forest fell from about 340 ms to under 70 ms on the RTX 3080 Laptop at 2560 x 1440. However, the median
-while flying rose from about 21 ms to about 28 ms at High and Floor, because the budgeted work runs on every
-frame while the backlog lasts. Next costs, from the profiler (the plan's log, rounds c to e):
-- `remesh_uniform` drains, sorts and refills the whole waiting set on each sync;
-- `upload_queue` sorts the whole pending set by distance;
-- `far mesh beside` runs about 95 times a frame.
-**The fix:** an ordered queue kept across syncs, then the clip meshing on the stream workers. **When:** with the
-next far-field plan or before the showcase videos' fast-flight shot (Plan 0137 does not take it).
-Plan 0033's close (2026-12-11): the ordered queue landed (`a59ee59c`). `far mesh beside` is now the cost left,
-5.3 ms p50 a frame on the RENOIR at Portable and 4.4 on the RTX. Pending clip chunks in view, on the RENOIR's
-flight: p50 0, bursts to 204 and 3186 in 4 to 8 % of frames (`docs/nfr.md` §5, a miss). **Open question:** how
-many of those frames show sky rather than the coarser level. The counter does not split the two; a count of
-pending chunks with no mirrored coarser cover answers it. Readings in `docs/plans/logs/0033.md`, "Close fix pass".
+With the uniform chunks written free and no mesh on the render thread, `mirror sync: far columns` is the
+largest self cost under `mirror sync: far field` while the far field fills in flight: 0.40 to 0.44 of it
+(82 to 180 ms of 205 to 407 ms over 240 frames, RTX at Floor, the ruins), its p90 a sync 0.15 to 4.4 ms. A
+fill writes 1.88 times the column tiles main's wrote (56 913 against 30 279), and 0.85 of the levels' sun-term
+writes find the texel unchanged (`docs/plans/logs/0139.md`, Phases 4 and 6). **The fix:** one tile write a
+column for a sync's arrivals, and no write where the column's content did not move. **When:** with Plan 0141's
+sun-cell phase, which touches the same writes, or the next far-field plan.
 
-### The far upload queue's rebuild at each focus-chunk crossing (Plan 0033's close, 2026-12-11)
+### The start's wait for the far ground on a slow source (Plan 0139, owner answer 10, 2026-12-13)
 
-`mirror sync: far upload: order` re-keys the whole pending set (tens of thousands of clip chunks) each time the
-focus crosses a 64-voxel chunk: p99 10.5 ms on both adapters, 0.12 to 0.16 calls a frame while the far field
-fills (`docs/plans/logs/0033.md`, "Finding 3"). **The fix:** key the order against each level's own clip chunk,
-or re-key only the chunks whose ring or distance band changed. **When:** with the far meshing entry above.
+A streamed start waits for the coarsest level's clip chunks in view (the stage `streaming the far ground`). On
+the ruins that is 2.3 to 2.9 s for 11 079 chunks on the RTX at Floor: the coarse path's generation, then the
+uploads (2.6 s over 78 syncs even with every chunk generated, each sync stopped by its bytes). The ruins'
+first frame reads about 2.0 times main's and 2.7 times the far field off; the owner's line is 2.5 of main's
+there, 1.5 elsewhere. **What brings 1.5 back:** one column read shared down a clip column in the ruins'
+coarse path, and the stage's uploads in fewer, larger syncs. **When:** a far-field plan after 0141, on the
+owner's word.
 
 ### Each far level's fill time after the first frame (Plan 0033's close, 2026-12-11)
 
