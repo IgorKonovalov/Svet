@@ -131,6 +131,17 @@ sky under the horizon past it. The owner: fade to haze, in a later plan. Candida
 perspective's density raised toward the far limit, or a fourth level reaching further.
 Still: `owner-stills/plan-0033/0033k-high-view.png` in the live archive.
 
+### The distant land as a cubemap from a grid-snapped origin (owner, 2026-12-13)
+
+From "Texel Splatting" (D. Ebert, arXiv 2603.14587, MIT code at github.com/dylanebert/texel-splatting):
+capture the scene into a cubemap from an origin snapped to a world grid, shade per texel, redraw only
+when the camera crosses a cell, Bayer-dither crossfade old to new cell. Texels tie to directions, so
+turning cannot shimmer. For us only past the far field's levels (kilometres out), where in-cell
+parallax and disocclusion are small: a shimmer-free backdrop and a cheap stand-in while the far field
+fills. Not the pixel-art look, not near the camera, no moving entities (the paper's own limits). It is
+a second far path beside ADR-0112's column store. Pick up only if Plans 0137 and 0139's windows leave
+visible far shimmer or a slow fill.
+
 ### Prefabs shared across placements, not copied
 
 `svet_world::StampedSource` keeps a rotated copy for every placement (a forest of 3 850 trees
