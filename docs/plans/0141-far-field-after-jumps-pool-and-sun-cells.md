@@ -30,7 +30,10 @@ jumps away and back with every level whole behind the camera.
 - **The sun cell.** Where no layer holds a computed cell, `lit_read` and
   `store_own_visibility` answer fully lit ([Plan 0139's log](logs/0139.md), "The sun term
   where no cell is computed"). While the far field fills, a far hit under a caster is
-  bright until its tile is computed.
+  bright until its tile is computed. Seen in Plan 0139's window 0139a (2026-12-13): on the
+  jump back the far canyon slopes showed no cast shadow for a few seconds while loading, then
+  the shadows landed (`owner-stills/plan-0139/0139a-slope-shadow-loading.png` and
+  `0139a-slope-shadow-after.png` in the live archive).
 - **The haze.** After a jump the coarsest level in view is absent for up to three seconds
   on the RTX (Plan 0139's Budgets). There a miss under the horizon reads the dark
   under-sky, and a far hit behind an unmirrored chunk shows the rock's inside (its Phase 2

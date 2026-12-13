@@ -1,8 +1,8 @@
 # 0139: Far field fills fast with a stable stand-in
 
-> **Status:** in-progress (2026-12-12)
+> **Status:** done (2026-12-13): the coarsest level is the far ground from the first frame and fills in view first; no face beside an absent clip chunk; two RTX lines after a jump named missed
 > **Created:** 2026-12-12
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md)
 > **Related ADRs:** ADR-0116 (proposed with this plan); ADR-0028, 0095, 0112
 > **Runs:** beside the look track (Plans 0136, 0137); its window after 0136's. Closes by
 > 2026-12-14 15:00, the lane's two days; Plan 0141 takes what does not fit.
@@ -504,14 +504,14 @@ unbounded path stays as what the bound is tested against.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The fill timed and the columns counted | dev | done: the rig; runs 1 to 5 (RTX at Floor and High, RENOIR at Portable, a cold start and two jumps each) and the headless settle. The wait is the workers' order and the coarse path's cost, the columns are the sides ([log](logs/0139.md), "What Phase 1 says") | 7bf8a72d (wip), 6a9242bf (the rig), the readings with this row |
-| 2: No face beside an absent clip chunk | dev | done: the vertex stage collapses a side beside an absent or uniform solid chunk, a uniform solid chunk draws six fixed quads, the remesh is gone. The plateau test reads 3250 stone pixels on the tree before and 0 after; `mirror sync: far field` 0.16 and 0.13 of the control's; `far raster` inside the control's spread. For the architect: the half at y >= 0 prints 0 stone pixels, not over 0; the near two fifths at x < 640 prints 2878; the plateau test reads 16.9 and 18.9 s on lavapipe, capped ([log](logs/0139.md), Phase 2) | 5f809f19 (wip), 6fd33874 (wip), 5912cf71 (the GPU binaries' run) |
-| 3: One order: coarsest first, in view first | dev | done, with two done-whens not met as written: the workers take the six classes in order (`Queue::take`), `Streamer::set_view` takes the cone, the mirror keys its uploads on the streamer's keyed view (`StreamEvents::view`). RTX at Floor, uncapped, six pairs against main under the rig: the coarsest level in view mirrored 1.9 to 4.1 s after a first frame or a jump (main 117 to 176 s cold, not in 300 s after a jump), every level in view 18.9 to 36.9 s (0.14 to 0.24 of main's cold), the ball 60 to 102 s against 119 to 180 s. **The full tier whole reads 0.84 to 1.75 of main's cold and 1.08 to 2.17 after a jump: over 1.3 in two of six cold pairs and in one pair's jumps (that pair at load 10 against 4).** **`far upload: order` against the control's p99 is not read: the dump holds a run's last 240 frames.** For the architect: the view reaches the mirror as a `StreamEvents` field, not a second call; with no view every clip job is in view ([log](logs/0139.md), Phase 3) | eb41d4ef (wip), the readings with this row |
-| 4: The start holds for the coarsest level; free entries | dev | done: the stage `streaming the far ground` waits for the coarsest level's clip chunks in the loading's cone (no turn margin: 11 079 at the pose), generated and mirrored with no sync budget; uniform chunks that draw nothing are written free of the queue and the budget; the HUD's far row names the clip chunks in view still waiting. The start test reads 0 absent and 0 sky pixels under the skyline. First frame, medians of three pairs against `flythrough-p1` (RTX at Floor, capped at 3301 MHz): ruins 1.99 (bar 2.5), forest 1.10 (bar 1.5). `far upload: order` in flight: the longest call 0.022 to 0.034 ms against the control's 0.033 in the one window of three that holds it; pending at the leave 39 to 464 against 43 540 to 49 269. A fill writes 1.88 times the control's column tiles ([log](logs/0139.md), "Phase 4") | ffa9b21a and f3668086 (wip, the code), 260d0f26 (wip, the first readings), the readings and two moved assertions with this row |
+| 1: The fill timed and the columns counted | dev | done: the rig; runs 1 to 5 (RTX at Floor and High, RENOIR at Portable, a cold start and two jumps each) and the headless settle. The wait is the workers' order and the coarse path's cost, the columns are the sides ([log](../logs/0139.md), "What Phase 1 says") | 7bf8a72d (wip), 6a9242bf (the rig), the readings with this row |
+| 2: No face beside an absent clip chunk | dev | done: the vertex stage collapses a side beside an absent or uniform solid chunk, a uniform solid chunk draws six fixed quads, the remesh is gone. The plateau test reads 3250 stone pixels on the tree before and 0 after; `mirror sync: far field` 0.16 and 0.13 of the control's; `far raster` inside the control's spread. For the architect: the half at y >= 0 prints 0 stone pixels, not over 0; the near two fifths at x < 640 prints 2878; the plateau test reads 16.9 and 18.9 s on lavapipe, capped ([log](../logs/0139.md), Phase 2) | 5f809f19 (wip), 6fd33874 (wip), 5912cf71 (the GPU binaries' run) |
+| 3: One order: coarsest first, in view first | dev | done, with two done-whens not met as written: the workers take the six classes in order (`Queue::take`), `Streamer::set_view` takes the cone, the mirror keys its uploads on the streamer's keyed view (`StreamEvents::view`). RTX at Floor, uncapped, six pairs against main under the rig: the coarsest level in view mirrored 1.9 to 4.1 s after a first frame or a jump (main 117 to 176 s cold, not in 300 s after a jump), every level in view 18.9 to 36.9 s (0.14 to 0.24 of main's cold), the ball 60 to 102 s against 119 to 180 s. **The full tier whole reads 0.84 to 1.75 of main's cold and 1.08 to 2.17 after a jump: over 1.3 in two of six cold pairs and in one pair's jumps (that pair at load 10 against 4).** **`far upload: order` against the control's p99 is not read: the dump holds a run's last 240 frames.** For the architect: the view reaches the mirror as a `StreamEvents` field, not a second call; with no view every clip job is in view ([log](../logs/0139.md), Phase 3) | eb41d4ef (wip), the readings with this row |
+| 4: The start holds for the coarsest level; free entries | dev | done: the stage `streaming the far ground` waits for the coarsest level's clip chunks in the loading's cone (no turn margin: 11 079 at the pose), generated and mirrored with no sync budget; uniform chunks that draw nothing are written free of the queue and the budget; the HUD's far row names the clip chunks in view still waiting. The start test reads 0 absent and 0 sky pixels under the skyline. First frame, medians of three pairs against `flythrough-p1` (RTX at Floor, capped at 3301 MHz): ruins 1.99 (bar 2.5), forest 1.10 (bar 1.5). `far upload: order` in flight: the longest call 0.022 to 0.034 ms against the control's 0.033 in the one window of three that holds it; pending at the leave 39 to 464 against 43 540 to 49 269. A fill writes 1.88 times the control's column tiles ([log](../logs/0139.md), "Phase 4") | ffa9b21a and f3668086 (wip, the code), 260d0f26 (wip, the first readings), the readings and two moved assertions with this row |
 | 5 | dev | moved to Plan 0141 (its Phase 5), not started here | |
-| 6: The tip's readings, the lines and the docs | dev | done, with two lines named missed on the RTX (owner answers 11 and 12: the bars stay). One batch at f3668086's code against `flythrough-p1` (main before Plans 0136 and 0140), RTX at Floor and RADV RENOIR at Portable, loaded, the cap on in part of the RTX's first two holds. Met on both adapters: the coarsest level in view at the first world frame (0.00 s in 6 of 6 runs each); every level in view after the first frame 18.8 s and 9.4 s (25, 50); the full tier whole on the medians, cold 0.82 and 0.88, after a jump 1.24 and 1.24 (1.3); the forest's ball 11.2 s and 4.6 s (30, 60); the ruins' ball from the process's start 0.50 and 0.57 (0.6); the coarse path 0.23 and 0.35 (0.5); the first frame against main, forest 1.07 and 0.97 (1.5), ruins 1.96 and 1.91 (2.5). **Missed after a jump on the RTX: the coarsest level in view 4.87, 3.28, 2.90 s (3); every level in view 35.44, 41.04, 26.24 s (25).** The RENOIR's read 3.34, 2.95, 3.42 s (6) and 12.89, 12.96, 13.62 s (50): met. `far columns` is 0.40 to 0.44 of `mirror sync: far field` while filling, its largest self cost: the backlog has the entry. Gate tier on lavapipe: 2065 passed, 323 skipped; none of the plan's tests over the soak line (the plateau test 9.1 s loaded), so no mark; `check-budgets.mjs` exits 0, no cap raised. `docs/nfr.md` section 7 and its readings file, `docs/consumer-guide.md` (`set_view`) and the backlog carry the rest ([log](logs/0139.md), "Phase 6") | 872727cd and d2491224 (wip, the RTX batch and the docs), 4ad04e84 (the amendment), the RENOIR's jumps and the gate with this row |
-| 7: The owner's window | human | not started | |
-| 8: The ruins' source answers by bound | dev | done: `ruins::Bounded` answers a clip chunk of sky or deep rock before the stack runs; 262 chunks of six columns equal the stack's, the stack never asked for a bounded one. The three balls' sample 0.248 of the control's in each of three pairs (166 against 669 CPU s, RTX at Floor, capped at 3301 MHz); by bound 77.7, 90.0 and 95.3 % of a ball's uniform chunks; the coarsest level in view 14.6 CPU s against 57.5. For the architect: the test does not bite on the air margin or the reads' growth ([log](logs/0139.md), Phase 8) | bebd11d0 (wip), the readings with this row |
+| 6: The tip's readings, the lines and the docs | dev | done, with two lines named missed on the RTX (owner answers 11 and 12: the bars stay). One batch at f3668086's code against `flythrough-p1` (main before Plans 0136 and 0140), RTX at Floor and RADV RENOIR at Portable, loaded, the cap on in part of the RTX's first two holds. Met on both adapters: the coarsest level in view at the first world frame (0.00 s in 6 of 6 runs each); every level in view after the first frame 18.8 s and 9.4 s (25, 50); the full tier whole on the medians, cold 0.82 and 0.88, after a jump 1.24 and 1.24 (1.3); the forest's ball 11.2 s and 4.6 s (30, 60); the ruins' ball from the process's start 0.50 and 0.57 (0.6); the coarse path 0.23 and 0.35 (0.5); the first frame against main, forest 1.07 and 0.97 (1.5), ruins 1.96 and 1.91 (2.5). **Missed after a jump on the RTX: the coarsest level in view 4.87, 3.28, 2.90 s (3); every level in view 35.44, 41.04, 26.24 s (25).** The RENOIR's read 3.34, 2.95, 3.42 s (6) and 12.89, 12.96, 13.62 s (50): met. `far columns` is 0.40 to 0.44 of `mirror sync: far field` while filling, its largest self cost: the backlog has the entry. Gate tier on lavapipe: 2065 passed, 323 skipped; none of the plan's tests over the soak line (the plateau test 9.1 s loaded), so no mark; `check-budgets.mjs` exits 0, no cap raised. `docs/nfr.md` section 7 and its readings file, `docs/consumer-guide.md` (`set_view`) and the backlog carry the rest ([log](../logs/0139.md), "Phase 6") | 872727cd and d2491224 (wip, the RTX batch and the docs), 4ad04e84 (the amendment), the RENOIR's jumps and the gate with this row |
+| 7: The owner's window | human | done, window 0139a (2026-12-13, ruins at Floor, RTX, the tip 12096462): (a) the first frame's far slopes whole, yes; (c) after the 2 km jump the coarse stand-in reads as acceptable, "a bit of cubes is seen far away ... acceptable if not an easy fix" (`0139a-far-cubes.png`; the backlog's "Mid-distance far cells read as cubes"); (d) the fast flight ok. Seen besides: on the jump back the far slopes cast no shadow for a few seconds while loading, Plan 0141's sun cell (named in its context). Stills under `~/Work/svet-live-archive/owner-stills/plan-0139/` | close review |
+| 8: The ruins' source answers by bound | dev | done: `ruins::Bounded` answers a clip chunk of sky or deep rock before the stack runs; 262 chunks of six columns equal the stack's, the stack never asked for a bounded one. The three balls' sample 0.248 of the control's in each of three pairs (166 against 669 CPU s, RTX at Floor, capped at 3301 MHz); by bound 77.7, 90.0 and 95.3 % of a ball's uniform chunks; the coarsest level in view 14.6 CPU s against 57.5. For the architect: the test does not bite on the air margin or the reads' growth ([log](../logs/0139.md), Phase 8) | bebd11d0 (wip), the readings with this row |
 | 9, 10 | dev | moved to Plan 0141 (Phases 1 and 2), not started here | |
 
 ### Notes
@@ -589,13 +589,42 @@ unbounded path stays as what the bound is tested against.
 
 ### Close triggers
 
-- **What shipped:**
-- **Public API changed:**
-- **Budget readings:**
-- **Gate at the tip:**
-- **Outstanding `human` phases:**
+- **What shipped:** feature. The far field fills in one order on both sides (in view first,
+  the coarsest level first, ahead of the full tier outside the footprint); a start waits for
+  the coarsest level in view (`streaming the far ground`); the raster draws no side beside an
+  absent or uniform solid clip chunk; a uniform chunk is never meshed and one that draws
+  nothing is written free of the sync's budgets; the ruins' source answers sky and deep rock
+  by bound. The uniform chunks' remesh and `mesh_beside` left.
+- **Public API changed:** added `svet_world::stream::StreamView` (`new`, `holds_clip`),
+  `Streamer::set_view`, `StreamEvents::view`; `svet_runtime::startup::Stages::{new, list}`
+  take a fourth flag and `Startup::Far` is a stage; `FarStats::{free, meshed, stopped}` added
+  and `FarStats::remeshed` removed (`svet_render::debug`); `ruins::Bounded`. No flag, no
+  settings row; `--far-read fill` is behind the feature `far-read`.
+- **Budget readings:** `docs/nfr.md` section 7 and `docs/nfr/07-startup-and-build.md`, "The
+  far field's start and fill"; the log's Phase 6. Missed on the RTX after a jump of 2 km: the
+  coarsest level in view (3.28 s median, line 3 s) and every level in view (35.4 s, line 25
+  s), the bars kept by the owner's answers 11 (a) and 12 (a), each with its backlog entry.
+- **Gate at the tip:** the close review's run on the merge with main (4a809d48), lavapipe
+  required, the shared perf lock, load 6.3 to 4.2: 2069 passed, 313 skipped, in 1446 s; the
+  sole pass since main 6 passed.
+- **Outstanding `human` phases:** none.
 
 ## Followups
+
+- `docs/backlog.md`: "The far land after a jump: an order narrowed to the frame" (answer 11),
+  "The full tier's queue in view order" (answer 12), "Mid-distance far cells read as cubes on
+  the plateau after the fill" (window 0139a), "The far field's column tiles are its sync's
+  largest cost while filling" (Phase 6).
+- Plan 0141 (approved, stacked after this plan): the pool after jumps, the sun cell (the
+  window's slope without shadows while loading) and the haze where no level is mirrored.
+- The close review's minors (2026-12-13): the far ground stage reads the mirror through `svet_render::debug::clip_mirrored`,
+  the app's only read of one clip chunk; the Budgets' memory line ("read once") was not
+  read, and no buffer or reservation changed; `far_sun_step`'s `disc` arm (Plan 0033's
+  temporary arm, no question named) expires with this close, removed in a chore unless the
+  owner names its question; the plateau test and the start test read 10.2 and 10.3 s in the
+  close's loaded shared gate, at the soak line: re-read alone before any mark.
+
+The dev's notes at Phase 4, kept as written:
 
 - Phase 4 deviations (ffa9b21a, f3668086). New files: `apps/flythrough/tests/gpu_far_field/start.rs`
   (the amendment lists it) and `crates/svet-render/src/gpu_world/far/free.rs` (the free

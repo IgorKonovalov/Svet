@@ -1,8 +1,8 @@
 # ADR-0116: The far field fills coarsest level first and in view first, and draws no face beside an absent clip chunk
 
-> **Status:** proposed
+> **Status:** accepted (2026-12-13, at Plan 0139's close), with the Outcome below.
 > **Date:** 2026-12-12
-> **Related plan(s):** [Plan 0139](../plans/0139-far-field-fills-fast-with-a-stable-stand-in.md)
+> **Related plan(s):** [Plan 0139](../plans/done/0139-far-field-fills-fast-with-a-stable-stand-in.md)
 > (builds it). Rests on ADR-0028 and ADR-0095 and keeps their levels, meshes and ring rule. It
 > reverses one recorded choice, "the far field holds no start-up stage" (Plan 0033's close,
 > `docs/nfr.md` section 7), and replaces the uniform chunks' neighbour meshing.
@@ -91,3 +91,25 @@ culled against the table needs no snapshot.
 Leave the queues as they are and fade the far field in under the haze, or draw the sides in the
 haze's colour. It hides the columns and keeps the minute, which is the half of the finding the
 owner called unacceptable.
+
+## Outcome
+
+**2026-12-13, Plan 0139's close.** The Decision stands; its haze clause is Plan 0141's. What
+the plan read (`docs/plans/logs/0139.md`):
+
+- **The columns were the sides.** Phase 1's still classed them as side quads beside a clip
+  chunk not yet mirrored; with the vertex stage's collapse the plateau test reads 0 stone
+  pixels where it read 3250, and no uniform chunk is meshed (`FarStats::meshed` 0 over a fill).
+- **The wait was the workers' order and the coarse path's cost, not the upload.** The order
+  as built puts the view ahead of the level (in view, then coarser, then ring before
+  fallback, then nearer), on both sides; only the coarsest level's clip jobs in view go ahead
+  of the full tier outside the footprint. The ruins' source answering sky and deep rock by
+  bound (an app's own bound, no trait change) cut the coarse path to 0.23 to 0.35 of main's CPU seconds.
+- **The start's stage waits on the cone with no turn margin**; the frame loop's cone keeps
+  its margin. The first frame reads 1.96 (RTX) and 1.91 (RENOIR) of main's on the ruins,
+  under the owner's 2.5, and 1.07 and 0.97 on the forest.
+- **After a jump of 2 km on the RTX two lines miss**, the bars kept by the owner: the
+  coarsest level in view 3.28 s (3 s) and every level in view 35.4 s (25 s), both the
+  workers' serial order times the source's speed. The backlog holds both levers.
+- **The owner's window 0139a:** the first frame whole, the stand-in after the jump
+  acceptable with a few cubes far away, the fast flight clean.
