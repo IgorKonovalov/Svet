@@ -134,7 +134,7 @@ the status.
 | [0114](0114-a-pixel-shades-from-prefiltered-surface-cells-at-its-footprint.md) | A pixel shades from prefiltered surface cells at its footprint; its sample decides only the hit | proposed (Plan 0137) |
 | [0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md) | The editor is one window: egui panels around the fly-through's run in one process, and the line protocol stays the agents' way in | accepted (Plan 0138; Outcome 2026-12-12) |
 | [0116](0116-the-far-field-fills-coarsest-level-first-and-in-view-first-and-draws-no-face-beside-an-absent-clip-chunk.md) | The far field fills coarsest level first and in view first, and draws no face beside an absent clip chunk | proposed (Plan 0139) |
-| [0117](0117-an-entity-shadows-a-world-face-by-an-entity-only-walk-toward-the-sun.md) | An entity shadows a world face by an entity-only walk toward the sun | proposed (Plan 0140) |
+| [0117](0117-an-entity-shadows-a-world-face-by-an-entity-only-walk-toward-the-sun.md) | An entity shadows a world face by an entity-only walk toward the sun | accepted 2026-12-13 (Plan 0140), Outcome |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

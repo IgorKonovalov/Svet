@@ -1,9 +1,9 @@
 # 0140: Entities cast sun shadows under the default key
 
-> **Status:** in-progress (2026-12-13)
+> **Status:** done (2026-12-13): an entity casts a hard sun shadow on a world face under the defaults; `KeyFar::Ray` and the `soft` edge left
 > **Created:** 2026-12-12
-> **Milestone:** M6 (dynamic entities lit consistently) in [`docs/roadmap.md`](../roadmap.md)
-> **Related ADRs:** ADR-0117 (proposed); ADR-0050, 0079, 0082, 0084
+> **Milestone:** M6 (dynamic entities lit consistently) in [`docs/roadmap.md`](../../roadmap.md)
+> **Related ADRs:** ADR-0117 (accepted at this close, with an Outcome); ADR-0050, 0079, 0082, 0084
 > **Runs:** after Plan 0133 closes (its Phase 6 leaves `shade.wgsl`'s key path); re-read once
 > if Plan 0136 merges first.
 > **Source:** the owner, window 0133, 2026-12-12; stills `owner-11-no-spider-shadow.png` and
@@ -256,7 +256,7 @@ a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> lists and resume notes go to [`docs/plans/logs/0140.md`](logs/0140.md).
+> lists and resume notes go to [`docs/plans/logs/0140.md`](../logs/0140.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
@@ -365,6 +365,12 @@ a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
 - **Outstanding `human` phases:** none. The low sun was not judged at window 0140a.
 
 ## Followups
+
+- `docs/backlog.md`, "Plan 0140's leftovers (close review, 2026-12-13)": the one frame without
+  the shadow after a history reset, the always-set `LIGHTING_KEY_BAKED`, what no bar reads,
+  the arms that expire, the quiet re-read of the budget, the low sun.
+- `docs/backlog.md`, "The sun walk's levers not taken, and the light pass's cost with
+  entities".
 
 ## Owner questions
 

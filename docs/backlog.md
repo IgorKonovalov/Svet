@@ -510,8 +510,6 @@ first-hit exit only (the lane's two days). Left, with the readings in `docs/plan
   spiders, 2.6 to 2.9 ms with the part cap full, straight down from 14 m, RTX, Floor, before
   any walk. Not attributed. **What it takes:** a `profile-top.mjs --against` diff of the two
   dumps and the entity hit's own rays counted.
-- **`soft`'s penumbra is at most one model voxel wide** while the fly-through's sun is 3
-  degrees (5.2 cm a metre): only if `soft` is the pick and the owner names it too narrow.
 
 **Pick up:** the next entities plan that reads the light pass, or a RENOIR reading at Portable
 that names the walk.
@@ -962,7 +960,7 @@ from run 6 (`--source outdoor --seed 1 --eye 0,-5568,906,90,0 --sun 10,270`, the
 or run 5's eye (`0,640,859,90,0`) at a low sun facing it; the still he saw is
 `live/verdicts/hills-lowsun-raster-amazing.png` in the plan's worktree. **Over at Plan 0134's close** (`--check`, 2026-12-06, on main 4efd63bb plus
 0134, load1 5.76 at the hold): `skylight` 0.81 against 0.007, moved by Plan 0134 (the dug
-shaft's stepped wall now lit, as `--key-far ray` lights it; the committed still shows the old
+shaft's stepped wall now lit, as the per-pixel key ray lit it; the committed still shows the old
 black wall); `canopy` 0.022, `mist-forest` 0.013, `sunrise` 0.0043 and `hud` 0.030 not
 attributed (the canopy still's trees sit shifted, not a light change). **Pick up:** the rest
 with the next re-shoot, before a release tag. Long form in the archive.
@@ -995,8 +993,8 @@ and Plan 0086's flicker amendment. Owed: an architect amendment to
 [Plan 0090](plans/0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md):
 (1) a prefab stamped on the hills at noon, the eye inside, counting the pixels that break rules
 1 to 5 over its settle; (2) the key mean's fade-in at an edit-cast shadow against the owner's
-`F`, which since Plan 0133 (the near light history gone) applies under `--key-far ray`
-alone, the one setting that keeps the key mean. The scene's flags
+`F`, which since Plans 0133 and 0140 (the near light history and `KeyFar::Ray` gone) no world
+face shows: the key mean is kept at an entity hit alone, so (2) is void unless a mean returns. The scene's flags
 exist since Plan 0120: `--source outdoor --castle` stamps the fortress on the hills at start-up
 (its Phase 1 followup names a pose). **Pick up:** before Plan 0090's lane (after 0092).
 
@@ -1214,6 +1212,46 @@ Small items a close review found, none blocking, each a reading or a fix when it
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
 
+### Plan 0140's leftovers (close review, 2026-12-13)
+
+From [Plan 0140](plans/done/0140-entities-cast-sun-shadows-under-the-default-key.md) (readings
+in `docs/plans/logs/0140.md`); the walk's levers not taken are under "The sun walk's levers
+not taken" above.
+
+- **An entity's sun shadow is absent for one frame after a history reset** (the first frame,
+  a resize, `Frame::reset_history`). A near cube face casts the key ray there
+  (`shade.wgsl`'s `key_from_store` is false), the light pass runs no entities' walk, and the
+  temporal pass shows the reset mean's seed, the far estimate (`pair.wgsl`'s `key_mean`), not
+  the ray's sample. Read from the code, not from a run. **What it takes:** the walk's share on
+  the cast branch too (or the share multiplied into the seed), and a test that reads the
+  first frame after a reset. Pick up with the next entities plan in the light pass.
+- **`LIGHTING_KEY_BAKED` is always set** since `KeyFar::Ray` left: `key_from_store`'s test
+  of it and `temporal.wgsl`'s in `far_on` always pass, and both arms of `Lighting::flags`' match set it. The key ray
+  at a world cube face itself stays: an invalid-history frame, a sky-change frame and `key far
+  baked` with the approach penumbra reach it. **What it takes:** a chore that folds the bit
+  out of every reader, goldens unchanged.
+- **No bar reads** the disc penumbra's width from a cast ray (shown at an entity hit alone),
+  `key_cap` on a cast ray or on the entities' sun walk, or a tree shadow's travel with the sun
+  (the tests read the ray's geometry under `KeyFar::Ray` and left with it; the world's sun
+  shadow is the column horizon's, read by `gpu_sun`'s `key.rs`). `lighting.key_far` is listed
+  inert in the settings walk (the live queue): its one gate test of the image is
+  `a_records_landing_at_the_far_is_one_fade`. **What it takes:** a `key_cap` test on the walk
+  (a caster past the cap casts nothing) if the row stays past the settings split.
+- **Arms that expire at the next close in the light path**, beside Plan 0133's list:
+  `penumbra`'s `approach`, `key_history` and `key_cap` off their defaults (each with its new
+  question in `frame/settings.rs`). `EntitySunShadow::Off` is the owner's switch for a slow
+  adapter (Plan 0140's answer 4 (a)) and does not expire.
+- **The budget batch was read loaded under the 3.30 GHz CPU cap** (`docs/nfr.md` section 2,
+  indicative): re-read `off` and `hard` quiet and uncapped with the next light-pass batch.
+- **`shoot-images.mjs --check` was not run at the close** (the GPU turn was another lane's).
+  The shots that draw an entity are `walkers` and `spider-walk`, in the showcase; a key light
+  there would put a shadow under the spider that the committed clips lack. Read them at the
+  next check.
+- **The low sun was not judged** at window 0140a; the stills at 17:15 are in the lane's
+  `live/p2-stills/`.
+- **Nit:** `scripts/rehearse-window.test.mjs` still uses `--key-far ray` in its fixture
+  strings (any flag would do).
+
 ### Plan 0133's leftovers (close review, 2026-12-13)
 
 From [Plan 0133](plans/done/0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md)
@@ -1232,21 +1270,23 @@ From [Plan 0133](plans/done/0133-the-removals-the-light-history-the-field-look-t
   pass, `gradient.wgsl`, the strata target and `--history`), `light_history_far` off,
   `sky_rays` and `sky_history`, `candidates`, `key_far_mix`'s `blend`, `sky_bounce`,
   `key_cover`, `landing_fade`, `column_wait`, `no_record_hold`'s `seeded`, and `key far
-  baked` (ADR-0082's mid-range question). `KeyFar::Ray` with `key_history`, `key_cap` and
-  `penumbra` is Plan 0140's. No question named: `NormalMode::Trilinear8`, `entity_light`'s
+  baked` (ADR-0082's mid-range question). `KeyFar::Ray` left with Plan 0140 (closed
+  2026-12-13); `key_history`, `key_cap` and `penumbra` stayed with new questions and are in
+  "Plan 0140's leftovers" below. No question named: `NormalMode::Trilinear8`, `entity_light`'s
   `own`, `no_record_sky`'s `binary`; they go to the settings split above.
 - **No gate test reads the far rest's history.** The near-history tests left with the arm;
   what they asserted (`Frame::reset_history`, the edit box's kill, the reprojection, an
-  exposure step killing nothing) still runs at the far rest, read only by the soak tests
-  `a_far_staircase_keeps_its_history` and `a_still_camera_keeps_its_history`. No committed
+  exposure step killing nothing) still runs at the far rest, read only by the soak test
+  `a_still_camera_keeps_its_history` (`a_far_staircase_keeps_its_history` left with
+  `KeyFar::Ray`, Plan 0140). No committed
   test tells `gradient` from `edits` there: the soak test
   `the_lamp_light_that_left_the_cone_drops_in_each_history_mode` passes with both modes on
   the same frames. **What it takes:** one rig under 10 s at the far rest (a reset, an edit, a
   lamp turn), or the row's removal. Pick up with Plan 0131's Phase 2 or Plan 0136's filter.
 - **`gpu_sun`'s shared `frame` helper lost `light_history: true`** and its call sites pass;
   they were not read one by one for whether each still reads the key ray's mean or passes on
-  the far estimate alone (`the_penumbra_holds_still_on_the_long_history` among them). Plan
-  0140 removes `KeyFar::Ray`: read them there.
+  the far estimate alone (`the_penumbra_holds_still_on_the_long_history` among them). **Done
+  2026-12-13:** Plan 0140's Phase 4 read them, a row a test (`docs/plans/logs/0140.md`, Step 3).
 - **`a_dig_changes_nothing_outside_its_reach`** (`gpu_outdoor/flicker.rs`, soak) was not run
   after Phase 6; the next weekly soak reads it.
 - **The hills' frames until no chunk in view waits are two-valued** on the base and the tip
@@ -1415,8 +1455,7 @@ From [Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-
   **Pick up:** with the next quiet gpu-tier reading.
 - **`gpu_sun`'s `reading::reads_a_thin_far_walls_leak` compares nothing** under the default
   far source (`KeyFar::Column` casts no key ray to lift), as Phase 5 found for the staircase.
-  **Pick up:** set `KeyFar::Ray` there as the staircase test now does, the next time `gpu_sun`
-  is open.
+  **Done 2026-12-13:** removed with `KeyFar::Ray` (Plan 0140, Phase 4).
 - **Three soak tests fail before and after the floor's change alike** (Phase 5, under
   b53fc86f): `flicker::a_fresh_hole_holds_its_value_until_its_light_lands` (1.68 % against
   0.10 %), `the_forest_after_a_turn` (the sunlit floor settles in 60 frames, the headlamp's in
