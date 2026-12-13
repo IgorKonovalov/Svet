@@ -194,6 +194,19 @@ in motion the key is the store's value at the jittered hit. Plans 0136 and 0137 
 ADR-0112's read as it is. **What it takes:** Plan 0137's Phase 1 table for the far, by term.
 **Pick up:** when that table names the term, or the owner names the far in Plan 0136's window.
 
+### What the stores let go, each read with it off (Plan 0137's Phase 5, architect, 2026-12-13)
+
+Moved here when Plan 0137 was split at its day two. With the column store (ADR-0112) and the
+surface cells holding prefiltered values, three mechanisms may be redundant: the temporal mean of
+a store-lit key (Plan 0033's rule D; at the seam the key is the store's for 63 to 96 % of pixels),
+`fsr2.reactive_light` and its mask's light term, and `fsr2.jitter_phases` at 32 against 8.
+**What it takes:** one hook a candidate and one batch on Plan 0137's reference rig, three control
+runs for the spread: the error table at rest, the out-of-range share on run1's pan and run2r's
+walk, dots, the settle after clip `S`'s turn, the changed scope's ratio. A candidate inside the
+spread leaves without a window arm (Plan 0137's answer 1, 5 (a)); the phase's text is in that
+plan's history at `4e54494e`. **Pick up:** a plan of its own once Plan 0142's window has picked
+the band's and the far's arms.
+
 ### A fallback's mean can take a store pixel's light (architect, 2026-12-07)
 
 Plan 0033 brief 11h's code reading: the temporal pass sums the reprojected taps' accumulated
@@ -271,8 +284,8 @@ show "dots sparkling" at the top left in motion (Plan 0104's close; clips under
 every frame. Three ways, none measured: no jitter in the far band (far rays through the pixel
 centre), partial coverage in the far voxel data, a cached or rasterised stand-in (Plan 0033).
 **A plan reads first:** a blind pair at the canopy start, defaults against the upscaler off, the
-same clip with the key light off. **Taken by Plan 0137** (approved 2026-12-11; Plan 0033 closed
-2026-12-11). Long forms in the archive.
+same clip with the key light off. **Taken by Plan 0137** (the stores, built) **and Plan 0142** (the
+band's read and the owner's window; a draft, 2026-12-13). Long forms in the archive.
 Window 0033k (2026-12-09): from the far field's level 1 (about 90 m) the crowns are smooth
 plastic domes against the near's leafy voxels, trunks pink (owner: "trees does not look right";
 the rest of the image "close to ideal"). Stills `owner-stills/plan-0033/0033k-trees-*.png`. The
@@ -966,9 +979,11 @@ for the owner): `hud`, whose `--hud` run now draws Plan 0118's glance row and `F
 **Re-shot after Plan 0033 merged** (orchestrator, 2026-12-11, main 2f3c9eec; the owner took all 16 moved
 stills): the far field ends the black band past the streamed extent, and `mist-forest`'s far slopes lose
 their stair steps. Seen in the side-by-side sheets: `sunrise` and `canopy` show a blocky patch pattern on
-the near ground, `sunrise`'s nearest crown has a stepped edge, and there is less sun glare than before. It is
-Plan 0137's Phase 1 reads its source; the plan takes it if the source is a store read, else it
-goes to the lighting root-fix draft with the reading (owner, 2026-12-11).
+the near ground, `sunrise`'s nearest crown has a stepped edge, and there is less sun glare than before.
+Plan 0137's item 7c read the patches (2026-12-12): each is one voxel face, dark where it is turned
+from the low sun, with no edge on a store's 20 cm grid, so it is not a store read and goes to the
+lighting root-fix draft with that reading (owner, 2026-12-11; "Root light fixes after the castle's
+window").
 The castle's picks (Plan 0120's sheet, 2026-12-08; the owner then postponed the pictures to
 here): tile 4, the cypress approach at noon (`--source outdoor --castle-shot approach --time
 12:00 --lamp off --frames 301`, frame 300; the eye world (-416, 980, 556), yaw 0, pitch 14);

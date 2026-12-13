@@ -4,8 +4,8 @@
 > **Created:** 2026-12-11
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), on the look track; the shading of every scene
 > **Related ADRs:** ADR-0114 (proposed with this plan); ADR-0042, 0079, 0082, 0086, 0091, 0095, 0112, 0113
-> **Runs:** Phases 1 and 4 at approval, beside Plans 0136 and 0133. Phases 2, 3 and 5 after 0136 merges and
-> 0133's Phase 6 lands. The window after 0136's, before Plan 0116's Phase 7 and Plan 0035's cloud phases.
+> **Runs:** stacked on Plan 0136; closes after 0136 merges. Split at day two (2026-12-13): the read, the
+> window and the removals are [Plan 0142](0142-band-reads-surface-cells-the-window-removals.md).
 > **Source:** the owner, 2026-12-09 (the backlog's "Prefiltering beyond the far field", removed at approval);
 > [the research](../references/prefiltering-across-the-engine.md); Plan 0033's close; Plan 0136's answer 2.
 > **Readings** go in `docs/plans/logs/0137.md`.
@@ -21,7 +21,13 @@ tree's far copy keeps the crown's share of leaf to gap at every level, in place 
 reads as a plastic dome. Then one phase switches off what the stores may have made redundant (the temporal
 mean of a stored key, FSR 2's light mask, two normal modes, the envelope) and reads each against the
 reference. The first thing seen is Phase 1's table: how far today's frame is from the reference, by distance
-band and by light term. The owner judges the picks in one window.
+band and by light term.
+
+**Split by the two-day rule (2026-12-13).** This plan closes with what landed: the reference rig (Phase 1),
+the cells' store and bake, off by default (Phase 2), and `MipRule::Porous` with the two far arms behind
+`far-read` (Phase 4). Nothing reads the cells yet and no default image moves. The band's read, the owner's
+window, the removals and the bars are Plan 0142; what the stores let go (the old Phase 5) is a backlog
+entry until 0142's picks are known.
 
 ## Context & problem
 
@@ -40,7 +46,7 @@ band and by light term. The owner judges the picks in one window.
   field with no shading, so no shaded image meets it; what a supersampled image holds is unread.
 - **The far against the near.** Plan 0136's answer 3 moved Plan 0033's bar 6 here (the far's out-of-range
   share at most 1.25 times the near's). 0136's tip reads 3.0 times at rest and 2.1 on the pan, where the
-  near fell further than the far; which term holds the far's part is unread. Phase 8's bar 8.
+  near fell further than the far; which term holds the far's part is unread. Plan 0142's bar 8.
 - **Blocky patches on the near ground** in the re-shot `sunrise` and `canopy` stills (backlog, 2026-12-11):
   unread. `sun_term.wgsl` `store_own_visibility` takes one map cell with no blend, which would draw 20 cm
   blocks; a guess until Phase 1 reads it.
@@ -87,10 +93,10 @@ flowchart LR
 
 ## Implementation phases
 
-Phases 1 to 6 are exploration (lane rules 2b and 14): no image bar, every arm goes to the window, readings are
-logged without a stop. CPU and exact tests of data stay with their phase. Image bars and goldens are Phase
-8's, against the picks. Every arm and rig is behind the `far-read` feature, which the window's build enables.
-`dev` re-reads the paths at each phase start; the tree wins.
+Phases 1, 2 and 4 are exploration (lane rules 2b and 14): no image bar, readings are logged without a
+stop, every arm goes to Plan 0142's window. CPU and exact tests of data stay with their phase. Image bars
+and goldens are Plan 0142's, against the picks. Every arm and rig is behind the `far-read` feature.
+Phase numbers keep their places so the log and the commits still name them.
 
 ### Phase 1: The reference and the split
 - **Owner skill:** dev
@@ -168,27 +174,9 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
      cave takes what it reads (answer 3, 10 (a); about 200 MB by the census). A scene with a far field
      over 150 MB is one stop for the architect.
 
-### Phase 3: The band reads the cells
-- **Owner skill:** dev
-- **What:** `surface.wgsl`'s read: the eight cells around a hit, trilinear, the length kept. In `hit.wgsl`
-  the shading normal mixes from the face normal to the cell normal by `far_normal_weight`; the light passes
-  take the normal from the hit record and the baked record's directions are weighed by it. A hook holds the
-  per-voxel path as the before arm; the HUD shows `band cells` or `band voxel`.
-- **Files touched:** `crates/svet-render/src/shaders/surface.wgsl` (new), `hit.wgsl`, `walk.wgsl`,
-  `sky_light.wgsl`, `temporal.wgsl` (net lines down: it sits under the file cap), `frame/settings/hooks.rs`,
-  `apps/flythrough/src/hud/modes.rs`, `run/keys.rs`, `tests/gpu_surface.rs`.
-- **Done when:**
-  1. **Lavapipe, `gpu_surface`, under 10 s:** on the stair at a distance where a voxel is under one pixel,
-     the hit buffer's normal at every stair pixel decodes to (-0.7071, 0, 0.7071) within 0.04 a component
-     (the cells' code), and to the same code at each of 8 jitter phases.
-  2. **Exact, lavapipe, `gpu_surface`, under 10 s:** where a voxel is over 6 pixels the hit buffer is
-     bit-identical under both arms.
-  3. A brick with no tile, or whose tile is not yet written, reads the face normal (lavapipe, the same
-     binary, under 10 s).
-  4. The HUD line names the arm and changes with its key (`toggles.rs`, CPU).
-  5. The log holds Phase 1's error table (by item 7b's footprint classes) and dots for both arms, the
-     `hit`, `light` and `temporal` scopes as ratios to the before arm in one interleaved batch, and the
-     count of drawn pixels a frame whose cells were unwritten on a 30 m/s flight over the forest.
+### Phase 3: moved
+
+The band reads the cells: Plan 0142's Phase 1.
 
 ### Phase 4: Porous far copies
 - **Owner skill:** dev
@@ -228,88 +216,33 @@ logged without a stop. CPU and exact tests of data stay with their phase. Image 
      `apps/ruins`' own `FAR_RULE`, and `--far-canopy` reaches the forest only (the log, "The ruins and
      the near shaded rows").
 
-### Phase 5: What the stores let go, each read with it off
-- **Owner skill:** dev
-- **What:** One hook a candidate, then one batch with Phase 4's arms and, if built, Phase 3 on: (a) a
-  store-lit key (far, and near where the column store answers) passes around the temporal mean (Plan
-  0033's rule D); (b) `fsr2.reactive_light` at 0; (c) `fsr2.jitter_phases` at 8 and 32; (d) if Phase 1's
-  item 7c attributes the blocky patches to it, `store_own_visibility` read bilinearly.
-- **Read in Phase 1:** at the seam the key is the store's for 63 to 96 % of pixels and never a ray or a
-  record, so (a) covers the seam's key. Item 7d read `canopy`'s drift as the jitter cycle, which the
-  reference averages: the pose is in the batch.
-- **Files touched:** `crates/svet-render/src/shaders/temporal.wgsl`, `sun_term.wgsl`, `key_horizon.wgsl`,
-  `frame/settings/hooks.rs`; `apps/flythrough/src/run/reference.rs`, `hud/modes.rs`; the log.
-- **Done when:** the log holds, for each candidate off beside the control, three control runs giving the
-  spread: the error table at rest; the out-of-range share on run1's pan and run2r's walk; dots; the mean
-  change at outline pixels over the second after the 60-degree turn of Plan 0104's clip `S`; the changed
-  scope's ratio. `a_far_rest_is_still_under_the_jitter_small` and `fsr2_leaves_no_trail_behind_a_light_in_flight`
-  are run under (a) and (b) and their results logged. One line a candidate: inside the spread on every
-  table, or the table it moves.
+### Phases 5 to 7: moved
 
-### Phase 6: The runner rehearsed, and one reading in the window's shape
-- **Owner skill:** dev
-- **What:** `live/session0137.sh`, one run a scene with the arms on keys, rehearsed with
-  `scripts/rehearse-window.mjs`; the frame at High and Floor in the window's shape (windowed, HUD on, free
-  pacing) with every pick on: the forest once on each far arm, the ruins once (they take no far arm).
-- **Files touched:** `live/session0137.sh`, `docs/plans/logs/0137.md`.
-- **Done when:** the rehearsal sheet has no loud line and the log holds, on the RTX and for each far arm,
-  the frame, the `far raster` scope and the far pool's reserved and live bytes: what the owner's pool pick
-  costs.
-- **The sheet's line for `porous-far`** says what the arm shows: level 1 draws the envelope's domes, lit
-  by level 2's porous cells (the Risks' "A mixed arm's light"). No still is retaken for it.
+- **5, what the stores let go:** `docs/backlog.md`, "What the stores let go, each read with it off";
+  a plan after Plan 0142's picks.
+- **6, the runner rehearsed, and 7, the owner's window:** Plan 0142's Phases 2 and 3.
+- **The old Phase 8's removals, bars and tip readings:** Plan 0142's Phase 4.
 
-### Phase 7: The owner's window
-- **Owner skill:** human
-- **What:** The forest and the ruins at Phase 1's poses, at rest, on a turn and on a walk, at High and Floor.
-  Two before arms, both judgment calls: `band voxel` (crisper distant detail against shimmer) and the
-  envelope (domes against a porous crown whose thin trunk may break up), beside `porous-far` and `porous`
-  with Phase 6's cost of each on the sheet. A Phase 5 candidate that moved a table is a key; one inside
-  the spread is already off.
-- **Files touched:** none.
-- **Done when:** the owner has said whether the band's shimmer and the crowns' sparkle are gone, whether the
-  far crowns read as trees at each level, whether the near ground's patches are gone, and has picked each
-  arm and, with the far arm, the shipped far pool (answer 2, 8 (a)). His words go in the log; a fault he
-  names is a brief by amendment.
-- **The ruins** take no far arm: the far arms are judged on the forest, and in the ruins the keys are
-  the band's only.
-- **`porous-far` is not the envelope at level 1.** Its level 1 crowns are the envelope's domes under
-  the porous levels' light, dark and mottled from level 1's start (the Risks' "A mixed arm's light").
-  The arm is judged as that. The envelope's light on level 1 with porous copies past it would change
-  ADR-0112's read: if he asks for it, a question by amendment, not a fault of this arm.
-
-### Phase 8: The removals, the bars and the tip's readings
+### Phase 8: The tip as it closes
 - **Owner skill:** dev
-- **What:** "What this removes" against Phase 7's picks; the hooks and `--far-canopy` leave or become the one
-  path, and the `far-read` pool of 16 M a level leaves with them: the shipped pool is the owner's Phase 7
-  figure. Phase 5's and Phase 3's readings become tests where exact and a `mod reading` where noisy. One
-  batch at the tip.
-- **Files touched:** `crates/svet-render/src/shaders/`, `frame/settings.rs`, `settings.rs`; `apps/flythrough/`
-  (`trees.rs`, `cli/`, `hud/`, `run/`, the tests that name a removed mode); `docs/flythrough.md`.
+- **What:** No new mechanism. Main, holding Plan 0136's close, is merged in; the tests below defend that
+  what stays in the tree costs a default run nothing; the close triggers are written.
+- **Files touched:** `crates/svet-render/src/gpu_world/surface.rs` (a unit test),
+  `apps/flythrough/src/cli/` (a test, if none holds the claim), `docs/plans/logs/0137.md`, this plan's log.
 - **Done when:**
-  1. `rg -n "gradient27_normal" crates/svet-render/src/shaders` names only the gradient's definition and the
-     two bakes; every removal the picks allow is gone and `node scripts/check-budgets.mjs` exits 0 with no
-     cap raised.
-  2. **Noisy, a ratio in one batch** (RTX, High, Phase 1's poses; answer 2's 9 (a)): the error against the
-     reference of near-window pixels whose voxel is under two pixels (item 7b's class) is at most 0.75
-     times the base binary's. The seam class (the rig's `band`), near over two pixels and far are each
-     at most 1.0 plus the spread of three base runs.
-  3. **Noisy, a ratio:** far dots a frame at R1's pose at most 1.25 times the reference image's own count
-     (answer 1, question 4); Plan 0136's count is logged beside it.
-  4. **Noisy, a ratio** (`--profiler-dump`, interleaved twice, RTX and RADV RENOIR, Floor): `hit`, `temporal`
-     and the frame each at most 1.0 plus the spread; `far raster` at most 1.10 on the envelope or
-     `porous-far`. If the pick is `porous` at every level its line is the ratio the owner saw in Phase 7,
-     written by amendment with his pool figure.
-  5. Every moved default golden is re-blessed once on lavapipe and named in the log; a new golden
-     `band_crowns.png` in `gpu_outdoor_golden` (the forest at 60 m, SSIM floor 0.98, a soak test if over 10 s).
-  6. **The tip's batch** (quiet, exclusive lock; forest, hills, ruins, cave; Floor and High; both adapters):
-     the frame and the `hit`, `light`, `temporal`, `far raster` and FSR 2 scopes beside `nfr.md` section 2's
-     lines, and the mirror's live bytes with the cells and the far pool's beside section 3's.
-  7. The gate tier passes under `SVET_REQUIRE_SOFTWARE_ADAPTER=1`.
-  8. **Noisy, a ratio inside one run** (Plan 0033's bar 6, from Plan 0136's answer 3; RTX, High, the ruins
-     at 0136's run1, at rest and on its pan, three runs): the far's out-of-range share is at most 1.25
-     times the same run's near's. Beside it, at rest on Phase 1's rig, the far's and the near's error
-     against the reference by term view (albedo, normal, key, sky). A miss is one stop for the architect
-     with that table: it names the term the far's part sits in, and albedo is no store of this plan.
+  1. Main with Plan 0136 closed is merged into the lane. If 0136 is not on main, that is a stop for the
+     orchestrator, not a reason to merge `plan-0136` again.
+  2. **Exact, CPU, `surface.rs` unit test, under 1 s:** `GpuWorldConfig::default().surface_tiles` is 0,
+     and a store of 0 tiles fed a slab tracks no brick, allots no tile and queues no bake.
+  3. **Exact, CPU, `apps/flythrough` unit test, under 1 s:** a build without `far-read` rejects
+     `--far-canopy` and `--far-read` as unknown flags. The log names the test if one already holds it.
+  4. **Noisy, a ratio in one batch** (RTX, High, the forest's default run, `--profiler-dump`, interleaved
+     twice, three base runs for the spread): the frame and the `hit` scope at the tip are each at most 1.0
+     plus the spread against main's binary. The `mirror` line's live bytes are logged beside main's.
+  5. The gate tier passes under `SVET_REQUIRE_SOFTWARE_ADAPTER=1`; clippy, fmt and `cargo deny` exit 0;
+     `node scripts/check-budgets.mjs` exits 0 with no cap raised. The four `gpu_surface` tests' times in
+     that run are logged (the 10 s line is the gate run's, quiet: `nfr.md` section 7).
+  6. The close triggers and `scripts/loc.mjs`'s net lines against the plan's base are in the log.
 
 ## Data shapes
 
@@ -333,70 +266,52 @@ voxels; a cell with none stores 0 and is no tap. An index entry is set when its 
 
 ## Budgets
 
-- **VRAM** (`nfr.md` section 3, 3 GB, met at 0.30 to 0.47 GB): the ceiling is 150 MB (answer 2). From
-  item 7a's census (RTX, High's residency; arithmetic, not a reading of the store) at 2 B a cell, tiles
-  through the seam: ruins 14 MB, vista 65, hills 72, forest 97, cave 185; the index adds 1 to 11 MB.
-  The cave takes what it reads, about 200 MB with its index, inside section 3's 3 GB; the ceiling stands
-  for scenes with a far field (answer 3, 10 (a)). Phase 2 reads the bytes, the tip reports them.
-- **Primary rays** (3.0 ms, missed outdoors on the RTX at 3.22 to 3.34 ms): eight texel loads replace the
-  gradient's 26 lookups or six mask words. With the far normal off the `hit` scope reads 0.78 and 0.85 of
-  its default (vista, High, RTX, CPU capped and loaded: indicative). Phase 3 reads the cells as a ratio.
+- **VRAM** (`nfr.md` section 3, 3 GB, met at 0.30 to 0.47 GB): the ceiling is 150 MB (answer 2). Read
+  in Phase 2 (RTX, High's residency, `6e48a76e`), live tiles at 2 B a cell: ruins 17 MB, vista 87,
+  hills 95, forest 122, cave 185; the index is a spare word of the slot, 0 B. The chunk-at-a-time seam
+  keeps item 7a's `past` class (3 to 26 MB of those figures) and stays (amendment 6). The cave takes
+  what it reads, inside section 3's 3 GB; the ceiling stands for scenes with a far field (answer 3).
+  The store is off by default at this close, so no shipped figure moves; what it reserves when on
+  (four layers of 32 MiB with a far field, six without) is Plan 0142's Phase 1.
+- **RAM:** the store's CPU state reads 0.10 kB a live tile, 68 to 149 MB at the four big scenes
+  (Phase 2). A reading with no line of its own under section 3's 4 GB; 0 with the store off.
+- **Primary rays** (3.0 ms, missed outdoors on the RTX at 3.22 to 3.34 ms): untouched by a default
+  run here; Phase 8's ratio reads it.
 - **The far raster** (inside primary rays; 1.2 ms RTX, 6.1 ms RENOIR): porous copies take 2.27 times the
   envelope's quads in the pool's bins on the forest (3.51 at level 1, 1.37 and 1.02 at levels 2 and 3;
-  CPU), `porous-far` 1.11 times. Its time is unread; Phase 4 reads it and Phase 8's line is 1.10.
+  CPU), `porous-far` 1.11 times. Phase 4 read its time as a ratio (the log, bar 4).
 - **The far quad pool:** shipped at 9.5 M quads a level (28.5 M, 228 MB at 8 B a quad) by the owner's
   2026-12-12 raise from 8.4 M (25.2 M, 201.6 MB), a chore on main, so the ruins fit at High. On the
   forest the envelope takes 19.95 M, `porous-far` 22.14 M, `porous` 45.29 M. `porous` runs on 16 M a
-  level (48 M, 384 MB) in the `far-read` build only. The shipped pool after this plan is the owner's
-  pick in Phase 7; `nfr.md` takes it at the close.
-- **Denoise and upscale** (2.0 and 3.0 ms): Phase 5's candidates only remove work; read as ratios.
-- **The surface bake:** one dispatch a stale brick, none at rest. A guess: inside the streaming line while
-  flying; Phase 3's flight count and the tip's batch read it.
-- **Lavapipe:** each named GPU test under the 10 s soak line on a rig of a few bricks; one over it takes
-  the soak mark.
-- **The close** writes the tip's batch into `docs/nfr.md` sections 2 and 3 and their readings files.
+  level (48 M, 384 MB) in the `far-read` build only. The shipped pool is the owner's pick in Plan
+  0142's window.
+- **The surface bake:** one dispatch a frame over at most 1024 stale tiles, none at rest (Phase 2).
+- **Lavapipe:** each named GPU test under the 10 s soak line of `nfr.md` section 7, which is the gate
+  tier's run on a quiet dev reference. A phase reads its tests alone under the shared lock; a parallel
+  run beside other lanes' work is no reading. The close's gate run is the judge.
+- **The close** writes no figure into `docs/nfr.md`: Phase 8's ratio defends that none moved. The
+  primary rays, far raster, denoise and upscale lines are Plan 0142's.
 
 ## Risks & open questions
 
-- **Where the cells act.** At the seam the far field already gives the normal (83 to 90 % of pixels) and
-  the store the key. The cells act nearer: item 7b reads the normals row under two pixels at 13.1 % on
-  the forest's vista and 0.46 % on the bare slope (High), so bar 2 is won or lost on crowns.
-- **The cave over the ceiling.** 185 MB of tiles at 2 B plus 11 MB of index, from the census: it takes
-  what it reads (answer 3). A cave much over 200 MB in Phase 2's reading is disclosed, not capped here.
-- **The far against the near may be out of reach** (bar 8). The cells act on the near and the porous
-  copies raise the far's error at the vista, so the ratio can rise as in Plan 0136. If the far's part
-  sits in a term no store here holds, the bar's miss is an owner question with the term's table.
-- **A 12-bit normal.** The code's step is about 0.03 a component, coarser than the hit buffer's; a band
-  on a smooth slope would show in Phase 3's error table and in the window.
-- **Tile churn.** A step of the eye moves a ring of chunks across the seam; their tiles are baked and
-  freed. Phase 3's flight count reads the unwritten pixels.
-- **A pop where cells land late.** A fresh brick shades by its face normal until its cells are written.
-  Phase 3 counts those pixels in flight; the pre-roll drains the queue as Plan 0033's does.
-- **Softer distant rock.** The owner may prefer the voxel arm on walls and the cells on crowns. Then the
-  handover is a judgment the window makes on `look.far_normal`'s two numbers, not a second mechanism.
-- **Porous holes as dots, and a thin trunk broken into dashes.** Read in Phase 4, judged in Phase 7; the
-  envelope stays if the owner picks it.
-- **A mixed arm's light.** ADR-0112's read takes a far hit's light and normal from the store's layer
-  whose map cell spans two render pixels, mixed toward the next coarser (`sun_term.wgsl` `lit_read`),
-  and each level's store is built from that level's own cells (`far_sun.wgsl` `store_geometry`). The
-  layers are one surface's mip chain under the envelope and under `porous`. Under `porous-far` level 1
-  is a solid dome and level 2 the porous crown, so level 1's pixels read level 2's store: at 1080p 16 %
-  of it at level 1's start (864 voxels), all of it from 1542 (arithmetic on the code; the stills agree).
-  The arm stays and is judged as what it shows (Phase 7).
-- **The chore's pool.** The 9.5 M raise is on main (merge `16f3da76`); until it is on this branch the
-  shipped pool is 25.2 M, where `porous-far` takes 88 % of it on the forest. The ruins leave 94 k quads
-  of 28.5 M on the envelope, and take no porous arm (Phase 4, item 5).
-- **The seam of two stores** (cells near, columns far): `term_handoff` already mixes across it; Phase 3's
-  error table has the band's last metres as their own row.
-- **Shared shaders.** Plan 0136 edits `sun_term.wgsl`, `temporal.wgsl` and `atrous.wgsl`; Plan 0133's Phase 6
-  removes the history from `temporal.wgsl`, `sky_light.wgsl` and `atrous.wgsl`. Phases 3 and 5 start after
-  both, merge main at each phase start and re-read.
+The risks of the read, the window and the removals moved with their phases to Plan 0142.
+
+- **Code with no reader at the close.** The store, its bake and `MipRule::Porous` merge with no default
+  path through them. They are Plan 0142's first phase, not unpicked arms: 0142's close removes whatever
+  its window does not pick.
+- **The cave near its reserve.** Its high water is 1 508 946 of six layers' 1 572 864 tiles (Phase 2). A
+  brick left without a tile reads the face normal and is counted.
+- **A mixed arm's light.** Under `porous-far` level 1 is a solid dome lit by level 2's porous store
+  (the log, "The porous-far crowns at level 1"). The arm stays and is judged as that in 0142's window.
+- **Stacked on Plan 0136.** This lane holds 0136's commits; it merges after 0136 does.
 - **Determinism:** `MipRule::Porous` is integer and seeded, with a cross-platform vector. The cells are GPU
   floats in `svet-render`, outside the deterministic world; their tests are lavapipe's.
 - **Threading:** the bake is on the render thread's queue, as ADR-0112's refresh is. No new thread.
 
 ## What this plan does NOT do
 
+- **The band's read, the owner's window, any removal or image bar:** Plan 0142. ADR-0114 stays proposed
+  until that plan's close.
 - **A change to ADR-0112's column store or its read**, or the a-trous filter and the lighting grid (Plan 0136).
 - **Coverage mips for the LOD-only ring, the dropped thin roof and the mip exposure at a chunk face:**
   `svet-world`'s mips, in the backlog; the far field draws the source's coarse cells, not those mips.
@@ -404,32 +319,21 @@ voxels; a cell with none stores 0 and is no tap. An index entry is set when its 
 - **Cards for far trees:** Plan 0116's Phase 6b, which now compares against the porous copies.
 - **A mean albedo per cell, specular antialiasing, filterable shadow maps:** the first if a later reading
   finds albedo in the band's error; the others with Plan 0034's reflections.
-- **Cloud shadows:** Plan 0035's cloud phases multiply the key at the read, the band's included, and re-read
-  Phase 3's callers.
+- **Cloud shadows:** Plan 0035's cloud phases multiply the key at the read, the band's included.
 - **Anything `svet-world`'s queries, collision or the logic reads.** No Windows run, no baseline-card reading.
 
 ## What this removes
 
-Each store, what it lets go, and the proof. A candidate inside the control's spread on every Phase 5 table
-leaves without a window arm (answer 1, question 5); one that moves a table is the owner's pick in Phase 7.
+Nothing at this close, and the reason: every removal waits on a read path that is not built (the
+gradient in the hit, sky and temporal passes) or on the owner's pick in a window that has not run (the
+envelope, `FarCanopy`, the normal modes). The table of what each store lets go is Plan 0142's, which
+removes it in its Phase 4. The close reads `scripts/loc.mjs`: the net lines are growth, carried by 0142.
 
-| store | lets go | proved by |
-|---|---|---|
-| surface cells | `gradient27_normal` in the hit, sky and temporal passes (it stays in the two bakes); `trilinear8_normal`, `NormalMode::Trilinear8` and `Gradient27`, and `look.normal_mode` with them if no default uses them; the baked record's pick by entry face in the band | Phase 3's exact tests, Phase 8's item 1 and bar 2, the `hit` scope's ratio |
-| the column store (ADR-0112) and the cells | the temporal mean of a store-lit key (rule D), which is the far key at full resolution | `a_far_rest_is_still_under_the_jitter_small` under the hook, Phase 5's motion table |
-| prefiltered inputs to FSR 2 | `fsr2.reactive_light` and its mask's light term; a shorter jitter sequence | Phase 5's settle and trail readings |
-| porous far copies | `FarCanopy`, `envelope()`, the supplied copies' path in `trees.rs`, `world_budget --far-canopy` | Phase 4's readings, the owner's pick |
-| the reference | `heldlit` as a bar's reference (it stays a reading hook); Plan 0136's far-against-near ratio as a reading with no term (bar 8 reads it by term) | Phase 1's item 2, Phase 8's bar 8 |
+- **Carried to Plan 0142's close, not expiring here:** `--far-canopy` and its `porous` and `porous-far`
+  arms, the `far-read` pool of 16 M quads a level, the surface store off by default, Phase 1's rig.
+- **Stays:** `heldlit` as a reading hook; no bar reads it.
 
-- Also: every hook and `far-read` arm this plan adds, in Phase 8. Phase 1's rig stays behind `far-read`.
-- **Stays, with its question:** `far_normal_weight` and `look.far_normal` (where the crisp voxel gives way:
-  the art knob); FSR 2's history itself (edges); the a-trous filter on traced light (Plan 0136).
-- **Net lines, a guess:** plus 500 to 700 for the cells, their bake, the rule and the tests; minus 300 to 500
-  for the removals. The close reads `scripts/loc.mjs`.
-
-**Knob growth:** none. The arms are hooks and one flag behind the `far-read` feature and leave in Phase 8.
-Net at the close, by the picks: up to minus two render settings rows (`look.normal_mode`,
-`fsr2.reactive_light`). The approval raises no cap.
+**Knob growth:** none. The arms are one flag behind the `far-read` feature. The approval raised no cap.
 
 ## Owner answers
 
@@ -510,6 +414,7 @@ Recommended option first.
 | 2026-12-12 | architect, on the owner's answer 3 | 1, 2, 4, 8 | Question 10 (a): the cave takes what it reads, about 200 MB, and the 150 MB ceiling stands for scenes with a far field. Phase 8 gains bar 8, Plan 0033's far-against-near bar from Plan 0136's answer 3, read by term on Phase 1's rig. Phase 4 names main's 9.5 M pool (`16f3da76`) and the ruins' 94 k of headroom as a reading to take. The forest's error table and dots are at the vista, where Phase 1's are, not "the 0033k tree pose": the three arms are retaken there in one batch (log, "Answer 3"). |
 | 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | 4, 6, 7 | The ruins take no `--far-canopy` arm and stay out of it: no tree stands there, so Phase 4 takes no ruins run under a porous arm, Phase 6 reads the ruins once and Phase 7 judges the far arms on the forest (log, "The ruins and the near shaded rows"). No bar, pool or scope moved. The same section reads the near shaded rows' rise as a stale `svet-render` in the `main-rig` binaries (Notes). |
 | 2026-12-13 | architect, taken on the recommendation, orchestrator, 2026-12-13 | 6, 7 | `porous-far`'s level 1 crowns are the envelope's domes lit by level 2's porous store, on main's renderer and on Plan 0136's alike: ADR-0112's read mixes layers that this arm builds from two surfaces (log, "The porous-far crowns at level 1"). No code fault and no fix in this plan; the arm goes to the window named as what it shows. No bar, pool or scope moved. |
+| 2026-12-13 | architect, taken on the recommendation, orchestrator, 2026-12-13 | 3, 5 to 8 | The split at day two and Phase 2's four questions (log, "The split and Phase 2's questions"). Phases 3, 6 and 7 and the old Phase 8 move to Plan 0142; Phase 5 goes to the backlog; Phase 8 is the tip as it closes. The chunk-at-a-time seam stays, the CPU state is a reading with no line, a store with a far field reserves four layers and one without six, and the 10 s line is the quiet gate run's. No bar, ceiling or pool moved. |
 
 ## Implementation log
 
@@ -519,12 +424,12 @@ Recommended option first.
 |---|---|---|---|
 | 1: The reference and the split | dev | done: items 1 to 7 logged (amendment 1's 7a to 7d); the ruins cells (bar 8's baseline) and item 2's R1 dots read on the merge of `plan-0136` (`2defda8f`), with no main column for the ruins | 06f6c57c (wip), 3793416a, e3cd699f, 75b40d5a, 1dbfe4f4, e7e5714e, committed with this row |
 | 2: Surface cells in the mirror | dev | done-whens 1 to 6 logged (the log, "Phase 2"); for the architect: the chunk-at-a-time seam releases nothing outdoors, the CPU state, what a shipped store reserves | b8e97a61, 2c4008ba, 844c0dbd, 6e48a76e (wip), committed with this row |
-| 3: The band reads the cells | dev | not started | |
+| 3: The band reads the cells | dev | moved to Plan 0142 Phase 1 (amendment 6) | |
 | 4: Porous far copies | dev | done-whens 1 to 5 logged (5 on `p4m`, three arms; the ruins take no arm, amendment 4); the ruins envelope cell took no reference in 4000 frames | 54d9493a (wip), 6401f769, 42c43116, the bar 4 readings commit, 9a2cbedb, 1ecabf0d, 5cb29674, 17210fd7, committed with this row |
-| 5: What the stores let go | dev | not started | |
-| 6: The runner rehearsed | dev | not started | |
-| 7: The owner's window | human | not started | |
-| 8: The removals, the bars, the tip | dev | not started | |
+| 5: What the stores let go | dev | moved to the backlog (amendment 6) | |
+| 6: The runner rehearsed | dev | moved to Plan 0142 Phase 2 (amendment 6) | |
+| 7: The owner's window | human | moved to Plan 0142 Phase 3 (amendment 6) | |
+| 8: The tip as it closes | dev | not started | |
 
 ### Notes
 
@@ -552,8 +457,8 @@ Recommended option first.
   `apps/flythrough/src/run/{mod,far_read,surface_census}.rs` and `profiler/names.rs` (the census
   run's store line, three profiler rows). Public API: `GpuWorldConfig::surface_tiles` (0, the
   default, is no store) and `surface_radius`. The store is off in every run but `--far-read census`.
-- If Phase 7's pick is a porous arm, whether the ruins' clumps take `MipRule::Porous` is a question
-  for Phase 8's brief; nothing here builds it.
+- If the window's pick is a porous arm, whether the ruins' clumps take `MipRule::Porous` is a question
+  for Plan 0142's Phase 4; nothing here builds it.
 
 ### Close triggers
 

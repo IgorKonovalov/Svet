@@ -2,7 +2,8 @@
 
 > **Status:** proposed
 > **Date:** 2026-12-11
-> **Related plan(s):** [Plan 0137](../plans/0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md)
+> **Related plan(s):** [Plan 0137](../plans/0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md),
+> [Plan 0142](../plans/0142-band-reads-surface-cells-the-window-removals.md)
 
 ## Context
 
@@ -58,8 +59,8 @@ written, or when its chunk comes inside the seam; it does not run while the worl
 changed. The near cells meet it at the seam at the same cell size.
 
 **Porous matter keeps its coverage.** Which levels of a tree's far copy take the rule, and the
-far quad pool that pays for it, are the owner's pick in Plan 0137's window (its answer to
-question 8); the rule itself is this decision. A consumer marks an item's far copies porous
+far quad pool that pays for it, are the owner's pick in Plan 0142's window (Plan 0137's answer
+to question 8); the rule itself is this decision. A consumer marks an item's far copies porous
 (`MipRule::Porous` in `svet-world`): a coarse cell is solid when a hash of its coordinate is
 under the count of its solid children, so the solid share is the same at every level in
 expectation. The decision is made once, in integers, when the copy is built, never per frame.
