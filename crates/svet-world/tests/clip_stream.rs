@@ -1,7 +1,7 @@
 //! The far field's clip levels on the streamer (ADR-0028): each level holds its ball of clip
-//! chunks around the focus, steps incrementally, orders its jobs after the near ones (ring
-//! before fallback), generates the same cells at any worker count, and stays empty for a
-//! source with no coarse path.
+//! chunks around the focus, steps incrementally, orders its jobs among the near ones
+//! (ADR-0116: the coarsest level first, in view first), generates the same cells at any
+//! worker count and under any view, and stays empty for a source with no coarse path.
 
 mod support;
 
@@ -12,7 +12,7 @@ use svet_world::lod::{
     ClipChunk, ClipCoord, ClipFill, ClipResidency, MipRule, PlaneBoxSource, downsample_clip,
 };
 use svet_world::persist::PersistConfig;
-use svet_world::stream::Residency;
+use svet_world::stream::{Footprint, Residency, StreamView};
 use svet_world::stream::{Tier, chunks_entering, chunks_in_ball};
 
 use support::*;
@@ -327,21 +327,24 @@ fn distances(at: ClipCoord, p: [i64; 3]) -> (i64, i64) {
     (d2, far2)
 }
 
-/// Plan 0033 Phase 3, bar 3: on one worker every full load runs before every coarse call,
-/// every ring clip chunk (reaching past its finer level's switch distance) before every
-/// fallback one, each nearer first; with `r_lod` equal to `r_full` no chunk is ever
-/// LOD-only, nor after `set_radii(r_full - 1, r_full - 1)`, which leaves the clip levels
-/// alone.
+/// Plan 0033 Phase 3, bar 3, in ADR-0116's order: on one worker every full load runs before
+/// every coarse call (no footprint is set), the coarse calls run the coarsest level first,
+/// in a finer level every ring clip chunk (reaching past its finer level's switch distance)
+/// before every fallback one, each nearer first, and the coarsest level nearer first with no
+/// fallback term; with `r_lod` equal to `r_full` no chunk is ever LOD-only, nor after
+/// `set_radii(r_full - 1, r_full - 1)`, which leaves the clip levels alone.
 #[test]
-fn jobs_order_full_then_ring_then_fallback() {
+fn jobs_order_full_then_coarsest_then_ring_then_fallback() {
     let source = Arc::new(Recording {
         inner: Hills { seed: 3 },
         calls: Mutex::new(Vec::new()),
     });
     let (_, mut res) = resident(World::new(&test_table()));
-    let (r_full, r_clip) = (5, 5);
+    let (r_full, r_clip) = (5, 6);
     let mut s = Streamer::new(source.clone(), config(r_full, Some(clip(3, r_clip)), 1));
-    let at = [32, 32, 32];
+    // The focus chunk's centre is 32 voxels off its level 1 and level 3 chunks' and 96 off
+    // its level 2 chunk's, so each lies wholly inside its level's switch distance.
+    let at = [224, 224, 224];
     s.update(&[VoxelCoord(at)]);
     let ev = s.wait_idle(&mut res);
     assert!(ev.loaded.iter().all(|&(_, t)| t == Tier::Full));
@@ -357,34 +360,42 @@ fn jobs_order_full_then_ring_then_fallback() {
             .all(|c| matches!(c, Call::Clip(_)))
     );
 
-    // s_1 = (5 - 2) x 64; s_k = (5 - 2) x 64 x 2^(k - 1) for k = 2, 3.
-    let switch = |level: u8| -> i64 {
-        let finer = if level == 1 { r_full } else { r_clip };
-        (i64::from(finer - 2) * 64) << (level - 1)
-    };
+    // s_1 = (5 - 2) x 64; s_k = (6 - 2) x 64 x 2^(k - 1) for k = 2, 3.
     let p = at.map(i64::from);
-    let keyed: Vec<(bool, i64)> = calls[first_clip..]
+    let keyed: Vec<(u8, bool, i64)> = calls[first_clip..]
         .iter()
         .map(|c| {
             let Call::Clip(a) = *c else { unreachable!() };
             let (d2, far2) = distances(a, p);
-            (far2 <= switch(a.level).pow(2), d2)
+            (a.level, far2 <= switch(a.level, r_full, r_clip).pow(2), d2)
         })
         .collect();
-    let rings = keyed.iter().filter(|k| !k.0).count();
-    assert!(
-        rings > 0 && rings < keyed.len(),
-        "{rings} ring of {}",
-        keyed.len()
-    );
-    assert!(keyed[..rings].iter().all(|k| !k.0), "every ring job first");
-    assert!(
-        keyed
-            .windows(2)
-            .all(|w| w[0].0 != w[1].0 || w[0].1 <= w[1].1),
-        "nearer first"
-    );
     assert_eq!(keyed.len() as u64, 3 * chunks_in_ball(r_clip));
+    let ball = chunks_in_ball(r_clip) as usize;
+    for (i, level) in [3u8, 2, 1].into_iter().enumerate() {
+        let part = &keyed[i * ball..(i + 1) * ball];
+        assert!(part.iter().all(|k| k.0 == level), "level {level} in turn");
+        let inside = part.iter().filter(|k| k.1).count();
+        assert!(
+            inside > 0 && inside < ball,
+            "level {level}: {inside} inside"
+        );
+        if level == 3 {
+            assert!(
+                part[0].1,
+                "the coarsest level's nearest is inside its switch"
+            );
+            assert!(part.windows(2).all(|w| w[0].2 <= w[1].2), "nearer first");
+            continue;
+        }
+        let rings = ball - inside;
+        assert!(part[..rings].iter().all(|k| !k.1), "every ring job first");
+        assert!(
+            part.windows(2)
+                .all(|w| w[0].1 != w[1].1 || w[0].2 <= w[1].2),
+            "level {level}: nearer first"
+        );
+    }
 
     let resident = s.stats().resident_clip;
     source.calls.lock().unwrap().clear();
@@ -396,12 +407,330 @@ fn jobs_order_full_then_ring_then_fallback() {
     assert_eq!(s.stats().resident_clip, resident);
     assert!(source.calls.lock().unwrap().is_empty());
     for x in 1..=4 {
-        s.update(&[VoxelCoord([32 + 64 * x, 32, 32])]);
+        s.update(&[VoxelCoord([at[0] + 64 * x, at[1], at[2]])]);
         let ev = s.wait_idle(&mut res);
         assert!(ev.loaded.iter().all(|&(_, t)| t == Tier::Full));
         assert!(ev.demoted.is_empty());
         assert_eq!(s.stats().resident_lod, 0);
     }
+}
+
+/// Where `level` takes over from its finer level, voxels: `(r - 2) x 64 x 2^(level - 1)`
+/// with `r` the finer level's radius.
+fn switch(level: u8, r_full: i32, r_clip: i32) -> i64 {
+    let finer = if level == 1 { r_full } else { r_clip };
+    (i64::from(finer - 2) * 64) << (level - 1)
+}
+
+/// The view along `yaw` and `pitch` (degrees) with a cone of half angle `half` degrees.
+fn view(yaw: f64, pitch: f64, half: f64) -> StreamView {
+    let (y, p) = (yaw.to_radians(), pitch.to_radians());
+    let q = |v: f64| (v * 16384.0).round() as i32;
+    StreamView::new(
+        [q(p.cos() * y.cos()), q(p.cos() * y.sin()), q(p.sin())],
+        q(half.to_radians().cos()),
+    )
+}
+
+/// The radii the order tests stream: full 4, LOD-only to 5, three clip levels of radius 5.
+const ORDER_R: (i32, i32, i32) = (4, 5, 5);
+
+/// A streamer over the recording hills at [`ORDER_R`] on one worker under lockstep.
+fn order_streamer(seed: u64) -> (Arc<Recording<Hills>>, Streamer) {
+    let source = Arc::new(Recording {
+        inner: Hills { seed },
+        calls: Mutex::new(Vec::new()),
+    });
+    let mut cfg = config(ORDER_R.0, Some(clip(3, ORDER_R.2)), 1);
+    cfg.residency.r_lod = ORDER_R.1;
+    let mut s = Streamer::new(source.clone(), cfg);
+    s.set_lockstep(true);
+    (source, s)
+}
+
+/// A call's class in ADR-0116's order from the focus voxel `at`, read from the geometry
+/// alone: 0 a full load inside the footprint (every full load with none), 1 a clip chunk of
+/// the coarsest level in view (every clip chunk is in view with no view), 2 a full load
+/// outside the footprint, 3 a finer clip chunk in view, 4 a LOD-only load, 5 a clip chunk
+/// out of view.
+fn class(call: Call, at: [i32; 3], view: Option<StreamView>, footprint: Option<Footprint>) -> u8 {
+    let focus = VoxelCoord(at).chunk();
+    match call {
+        Call::Chunk(c) if c.distance2(focus) > i64::from(ORDER_R.0).pow(2) => 4,
+        Call::Chunk(c) => {
+            let o = [0, 1, 2].map(|k| c.0[k] - focus.0[k]);
+            2 * u8::from(footprint.is_some_and(|f| !f.contains(o)))
+        }
+        Call::Clip(a) if view.is_some_and(|v| !v.holds_clip(focus, a)) => 5,
+        Call::Clip(a) => 1 + 2 * u8::from(a.level != 3),
+    }
+}
+
+/// What ADR-0116's order asks of the calls of a first fill, taken in this order: no call of
+/// a class while one of an earlier class is still to come (the classes of [`class`]), inside
+/// classes 3 and 5 no clip chunk while one of a coarser level is still to come, and class 1
+/// nearest first, whether or not a chunk lies inside the coarsest level's switch distance.
+/// Returns the calls per class.
+fn assert_fill_order(
+    calls: &[Call],
+    at: [i32; 3],
+    view: Option<StreamView>,
+    footprint: Option<Footprint>,
+    what: &str,
+) -> [usize; 6] {
+    const NAMES: [&str; 6] = [
+        "a full job inside the footprint",
+        "a clip job of the coarsest level in view",
+        "a full job outside the footprint",
+        "a clip job of a finer level in view",
+        "a LOD-only job",
+        "a clip job out of view",
+    ];
+    let classes: Vec<u8> = calls
+        .iter()
+        .map(|&c| class(c, at, view, footprint))
+        .collect();
+    let mut counts = [0; 6];
+    // The lowest class, and per class the coarsest clip level, among the calls still to come.
+    let (mut queued, mut coarsest) = (u8::MAX, [0u8; 6]);
+    let mut d2_after = i64::MAX;
+    for (i, (&call, &k)) in calls.iter().zip(&classes).enumerate().rev() {
+        counts[usize::from(k)] += 1;
+        assert!(
+            k <= queued,
+            "{what}: call {i} is {} while {} is queued",
+            NAMES[usize::from(k)],
+            NAMES[usize::from(queued.min(5))]
+        );
+        queued = k;
+        let Call::Clip(a) = call else { continue };
+        assert!(
+            k == 1 || a.level >= coarsest[usize::from(k)],
+            "{what}: call {i} is {} of level {} while one of level {} is queued",
+            NAMES[usize::from(k)],
+            a.level,
+            coarsest[usize::from(k)]
+        );
+        coarsest[usize::from(k)] = a.level;
+        if k == 1 {
+            let d2 = distances(a, VoxelCoord(at).chunk().0.map(|c| i64::from(c) * 64 + 32)).0;
+            assert!(
+                d2 <= d2_after,
+                "{what}: call {i}, the coarsest in view, nearer first"
+            );
+            d2_after = d2;
+        }
+    }
+    counts
+}
+
+/// Plan 0139 Phase 3: under lockstep on one worker, a view and a footprint set, every take
+/// of the first fill follows ADR-0116's order ([`assert_fill_order`]), over seeded poses,
+/// views and footprints; every class has calls, and the coarsest level in view holds chunks
+/// inside its switch distance and past it (so "whatever their fallback flags" is read on
+/// both). At the first pose, with no footprint set no clip job is taken while a full job is
+/// queued, and with no view no clip job is out of view.
+#[test]
+fn the_first_fill_is_taken_in_one_order() {
+    let mut rng = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = |n: u64| {
+        rng = rng
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (rng >> 33) % n
+    };
+    for case in 0..4 {
+        // A focus chunk whose centre is 32 voxels off its level 3 chunk's.
+        let at = [0, 1, 2].map(|_| 224 + 512 * (next(5) as i32 - 2));
+        let v = view(
+            next(360) as f64,
+            next(120) as f64 - 60.0,
+            25.0 + next(50) as f64,
+        );
+        let footprint = Footprint {
+            half: next(2) as i32,
+            reach: 1 + next(2) as i32,
+        };
+        let what = format!("case {case}: at {at:?}, {v:?}, {footprint:?}");
+        let fill = |view: Option<StreamView>, footprint: Option<Footprint>| {
+            let (source, mut s) = order_streamer(case);
+            let (_, mut res) = resident(World::new(&test_table()));
+            s.set_view(view);
+            s.set_priority(footprint);
+            s.update(&[VoxelCoord(at)]);
+            let ev = s.wait_idle(&mut res);
+            assert_eq!(ev.view, view, "{what}");
+            let calls = source.calls.lock().unwrap().clone();
+            let (full, lod) = (chunks_in_ball(ORDER_R.0), chunks_in_ball(ORDER_R.1));
+            assert_eq!(calls.len() as u64, lod + 3 * chunks_in_ball(ORDER_R.2));
+            (calls, full as usize)
+        };
+
+        let (calls, _) = fill(Some(v), Some(footprint));
+        let counts = assert_fill_order(&calls, at, Some(v), Some(footprint), &what);
+        assert!(counts.iter().all(|&n| n > 0), "{what}: {counts:?} a class");
+        let p = VoxelCoord(at).chunk().0.map(|c| i64::from(c) * 64 + 32);
+        let inside = calls
+            .iter()
+            .filter(|&&c| class(c, at, Some(v), Some(footprint)) == 1)
+            .filter(|&&c| {
+                let Call::Clip(a) = c else { unreachable!() };
+                distances(a, p).1 <= switch(3, ORDER_R.0, ORDER_R.2).pow(2)
+            })
+            .count();
+        assert!(inside > 0 && inside < counts[1], "{what}: {inside} inside");
+
+        if case > 0 {
+            continue;
+        }
+        let (calls, full) = fill(Some(v), None);
+        let counts = assert_fill_order(&calls, at, Some(v), None, &what);
+        assert_eq!((counts[0], counts[2]), (full, 0), "{what}");
+        assert!(
+            calls[..full].iter().all(|c| matches!(c, Call::Chunk(_))),
+            "{what}: no clip job while a full job is queued"
+        );
+
+        let (calls, _) = fill(None, Some(footprint));
+        let counts = assert_fill_order(&calls, at, None, Some(footprint), &what);
+        assert!(counts[1] > 0 && counts[3] > 0 && counts[5] == 0, "{what}");
+    }
+}
+
+/// Plan 0139 Phase 3: the order follows a turn of the view only past the fixed step of 8
+/// degrees. The queue keyed for a view keeps it through a turn of 5 degrees and takes a view
+/// 20 degrees off, read as a mirror reads it ([`StreamEvents::view`]) from a streamer whose
+/// first fill has ended, so a poll runs no job. On a second streamer the same turns come
+/// before the fill, which is then taken in the last view's order, not the first view's.
+#[test]
+fn a_turn_rekeys_only_past_the_step() {
+    let at = [224, 224, 224];
+    let (a, b, c) = (
+        view(40.0, -10.0, 50.0),
+        view(45.0, -10.0, 50.0),
+        view(60.0, -10.0, 50.0),
+    );
+    let (_, mut s) = order_streamer(5);
+    let (_, mut res) = resident(World::new(&test_table()));
+    s.update(&[VoxelCoord(at)]);
+    assert_eq!(s.wait_idle(&mut res).view, None);
+    s.set_view(Some(a));
+    assert_eq!(s.poll(&mut res).view, None, "taken by the next update");
+    s.update(&[VoxelCoord(at)]);
+    assert_eq!(s.poll(&mut res).view, Some(a));
+    s.set_view(Some(b));
+    s.update(&[VoxelCoord(at)]);
+    assert_eq!(s.poll(&mut res).view, Some(a), "5 degrees: under the step");
+    s.set_view(Some(c));
+    s.update(&[VoxelCoord(at)]);
+    assert_eq!(s.poll(&mut res).view, Some(c), "20 degrees: past the step");
+    // A step of the focus takes the view as it is, whatever the turn.
+    s.set_view(Some(b));
+    s.update(&[VoxelCoord([at[0] + 64, at[1], at[2]])]);
+    assert_eq!(s.wait_idle(&mut res).view, Some(b));
+    s.set_view(None);
+    s.update(&[VoxelCoord([at[0] + 64, at[1], at[2]])]);
+    assert_eq!(s.poll(&mut res).view, None);
+
+    let (source, mut s) = order_streamer(5);
+    let (_, mut res) = resident(World::new(&test_table()));
+    s.update(&[VoxelCoord(at)]);
+    for v in [a, b, c] {
+        s.set_view(Some(v));
+        s.update(&[VoxelCoord(at)]);
+    }
+    assert_eq!(s.wait_idle(&mut res).view, Some(c));
+    let calls = source.calls.lock().unwrap().clone();
+    assert_fill_order(&calls, at, Some(c), None, "the view taken");
+    let classes: Vec<u8> = calls.iter().map(|&k| class(k, at, Some(a), None)).collect();
+    assert!(
+        classes.windows(2).any(|w| w[0] > w[1]),
+        "the first view's order is another"
+    );
+}
+
+/// Plan 0139 Phase 3: `StreamView::holds_clip` against the geometry in floats. Every clip
+/// chunk whose bounding sphere, grown by the focus chunk's, meets the cone is in view; a
+/// chunk whose sphere is 3 degrees clear of the cone and farther from the focus than twice
+/// the cone's set-back (the radius over the half angle's sine) is not; and both kinds occur
+/// at every level under every view; a cone of 180 degrees holds every chunk.
+#[test]
+fn a_view_holds_the_clip_chunks_its_cone_meets() {
+    let focus = ChunkCoord([3, -2, 1]);
+    let eye = focus.0.map(|c| f64::from(c) * 64.0 + 32.0);
+    let views: [[f64; 3]; 5] = [
+        [0.0, 0.0, 30.0],
+        [327.0, -15.0, 65.0],
+        [110.0, 40.0, 20.0],
+        [200.0, -70.0, 89.0],
+        [75.0, 5.0, 120.0],
+    ];
+    for [yaw, pitch, half] in views {
+        let v = view(yaw, pitch, half);
+        let (y, p) = (yaw.to_radians(), pitch.to_radians());
+        let f = [p.cos() * y.cos(), p.cos() * y.sin(), p.sin()];
+        for level in 1..=3u8 {
+            let (mut held, mut clear) = (0, 0);
+            let base = focus.0.map(|c| c >> level);
+            for o in (0..19 * 19 * 19).map(|i| [i % 19 - 9, i / 19 % 19 - 9, i / 361 - 9]) {
+                let at = ClipCoord::new(level, [0, 1, 2].map(|k| base[k] + o[k]));
+                let (lo, span) = (at.min_voxel(), at.span() as f64);
+                let d = [0, 1, 2].map(|k| lo[k] as f64 + span / 2.0 - eye[k]);
+                let len = d.iter().map(|x| x * x).sum::<f64>().sqrt();
+                let radius = (span + 64.0) * 3f64.sqrt() / 2.0;
+                let dot: f64 = (0..3).map(|k| d[k] * f[k]).sum();
+                let angle = (dot / len.max(1e-9)).clamp(-1.0, 1.0).acos().to_degrees();
+                let reach = (radius / len.max(radius)).asin().to_degrees();
+                let what = format!("{v:?} {at:?}: {angle:.1} off the axis, sphere {reach:.1}");
+                if len <= radius || angle <= half + reach {
+                    assert!(v.holds_clip(focus, at), "{what}: meets the cone");
+                    held += 1;
+                } else if angle > half + reach + 3.0 && len > 2.0 * radius / half.to_radians().sin()
+                {
+                    assert!(!v.holds_clip(focus, at), "{what}: clear of the cone");
+                    clear += 1;
+                }
+            }
+            assert!(held > 0, "{v:?} level {level}");
+            assert!(clear > 0, "{v:?} level {level}");
+        }
+    }
+    let all = StreamView::new([16384, 0, 0], -16384);
+    assert!(all.holds_clip(focus, ClipCoord::new(2, [-40, 3, 9])));
+}
+
+/// Plan 0139 Phase 3: the view moves the arrival order and nothing else. The hills streamed
+/// on 7 workers with a view set and turned at every step, the incremental queue and sweep
+/// checked against a rebuild, hold the same full chunks and clip chunks (the world's content
+/// hash and [`clip_hash`]) as with no view, after the first fill and after each of four
+/// focus steps.
+#[test]
+fn the_world_after_a_fill_is_the_same_with_and_without_a_view() {
+    let run = |with_view: bool| -> Vec<(u64, u64)> {
+        let (world, mut res) = resident(World::new(&test_table()));
+        let mut cfg = config(2, Some(clip(3, 6)), 7);
+        cfg.residency.r_lod = 3;
+        let mut s = Streamer::new(Arc::new(Hills { seed: 11 }), cfg);
+        s.set_incremental_oracle(true);
+        s.set_priority(Some(Footprint { half: 0, reach: 1 }));
+        let mut at = [-100, 200, 40];
+        (0..5)
+            .map(|step| {
+                at[0] += 128 * i32::from(step > 0);
+                if with_view {
+                    s.set_view(Some(view(70.0 * f64::from(step), -15.0, 55.0)));
+                }
+                s.update(&[VoxelCoord(at)]);
+                let ev = s.wait_idle(&mut res);
+                assert_eq!(ev.view.is_some(), with_view);
+                assert!(s.stats().resident_clip[0] >= 925);
+                (world_hash(&world), clip_hash(&world))
+            })
+            .collect()
+    };
+    let (plain, viewed) = (run(false), run(true));
+    assert_eq!(plain, viewed);
+    assert_ne!(plain[0], plain[4], "the steps moved the world");
 }
 
 /// FNV-1a over every resident clip chunk, ascending: the level byte, the coordinate as three

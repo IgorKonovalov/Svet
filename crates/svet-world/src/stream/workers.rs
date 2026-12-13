@@ -99,7 +99,8 @@ pub(super) struct Queue {
     pub(super) demote: VecDeque<DemoteJob>,
     /// Overlay builds, taken after the demotions and before any load.
     pub(super) overlay: VecDeque<OverlayJob>,
-    /// Clip chunks to generate, sorted descending by key, taken after every load.
+    /// Clip chunks to generate, sorted descending by key, taken among the loads
+    /// ([`Queue::take`]).
     pub(super) clip: Vec<ClipKey>,
     pub(super) shutdown: bool,
     /// The full jobs taken since the streamer started: a worker counts each one as it pops
@@ -338,16 +339,8 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
                 if let Some(job) = q.overlay.pop_front() {
                     break Work::Overlay(job);
                 }
-                if let Some(job) = q.jobs.pop() {
-                    if job.key.tier != Tier::Full {
-                        break Work::Load(job.key, 0, None);
-                    }
-                    q.full_taken += 1;
-                    let kept = q.keep.take(job.key.coord);
-                    break Work::Load(job.key, q.full_taken, kept);
-                }
-                if let Some(key) = q.clip.pop() {
-                    break Work::Clip(key.at);
+                if let Some(work) = q.take() {
+                    break work;
                 }
                 q.running -= 1;
                 shared.finished.notify_all();
@@ -394,6 +387,27 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
 }
 
 impl Queue {
+    /// The next load or clip job in the workers' order (ADR-0116), each queue nearest first
+    /// inside a class: the full loads inside the priority footprint (ADR-0104), the coarsest
+    /// level's clip jobs in view, the other full loads, the finer levels' clip jobs in view
+    /// (coarser first), the LOD-only loads, the clip jobs out of view (coarser first). The
+    /// coarsest level alone goes ahead of full loads: it is drawn under a full chunk that
+    /// has not landed, and a finer level is not.
+    fn take(&mut self) -> Option<Work> {
+        let near = self.jobs.last().map(|j| j.key.class());
+        let clip = self.clip.last().map(ClipKey::class);
+        if clip.is_some_and(|c| near.is_none_or(|n| c < n)) {
+            return self.clip.pop().map(|key| Work::Clip(key.at));
+        }
+        let job = self.jobs.pop()?;
+        if job.key.tier != Tier::Full {
+            return Some(Work::Load(job.key, 0, None));
+        }
+        self.full_taken += 1;
+        let kept = self.keep.take(job.key.coord);
+        Some(Work::Load(job.key, self.full_taken, kept))
+    }
+
     fn is_empty(&self) -> bool {
         self.jobs.is_empty()
             && self.io.is_empty()

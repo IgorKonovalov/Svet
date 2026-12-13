@@ -422,8 +422,12 @@ fn raster_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             entry(1, wgpu::BufferBindingType::Storage { read_only: true }, vs),
             entry(2, wgpu::BufferBindingType::Storage { read_only: true }, vs),
             entry(3, wgpu::BufferBindingType::Storage { read_only: false }, fs),
-            entry(4, wgpu::BufferBindingType::Storage { read_only: true }, fs),
-            entry(5, wgpu::BufferBindingType::Uniform, fs),
+            entry(
+                4,
+                wgpu::BufferBindingType::Storage { read_only: true },
+                vs | fs,
+            ),
+            entry(5, wgpu::BufferBindingType::Uniform, vs | fs),
         ],
     })
 }

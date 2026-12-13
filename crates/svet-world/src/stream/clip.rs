@@ -8,30 +8,127 @@
 //! level's jobs are rebuilt from its ball. The sweep of a level after a one-chunk step visits
 //! the shell that left its keep ball; after anything else it scans the level's residents.
 //!
-//! Clip jobs run after every near job (the worker takes them last). Among themselves a *ring*
-//! job (a clip chunk reaching past its finer level's switch distance, where it is drawn) runs
-//! before a *fallback* job (a clip chunk wholly inside it, drawn only where a finer chunk is
-//! absent), then nearer first by the squared distance in voxels from the centre of the
-//! nearest focus full chunk to the clip chunk's centre, then by coordinate. Level `k` takes
-//! over at `s_k = (r_(k-1) - 2) x 64 x 2^(k-1)` voxels, with `r_0 = r_full` and `r_k =
-//! r_clip`. Keys are recomputed whenever the focus full chunks change.
+//! Among themselves the clip jobs run in view first ([`StreamView`]; with none set every job
+//! is in view), then the coarser level first, then in a finer level a *ring* job (a clip
+//! chunk reaching past its finer level's switch distance, where it is drawn) before a
+//! *fallback* job (a clip chunk wholly inside it, drawn only where a finer chunk is absent),
+//! then nearer first by the squared distance in voxels from the centre of the nearest focus
+//! full chunk to the clip chunk's centre, then by coordinate. The coarsest level has no
+//! fallback term: there a chunk inside the switch distance is the ground under the full
+//! chunks that have not landed (ADR-0116). Level `k` takes over at `s_k = (r_(k-1) - 2) x 64
+//! x 2^(k-1)` voxels, with `r_0 = r_full` and `r_k = r_clip`. Keys are recomputed whenever
+//! the focus full chunks change, and when the view turns past a fixed step of 8 degrees.
+//! Where the workers take them among the near jobs is `workers.rs`'s `Queue::take`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::residency::{ShellKey, shell_offsets};
-use super::unit_step;
+use super::workers::lock;
+use super::{Streamer, unit_step};
 use crate::clip::{CLIP_LEVELS, ClipCoord, ClipResidency};
 use crate::coords::{CHUNK_EDGE, ChunkCoord};
 
-/// A clip job's queue key: smaller runs first.
+/// What the far field's fill order looks toward (ADR-0116): a cone from the focus. It moves
+/// only the order the clip chunks arrive in, never what the world holds once they have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StreamView {
+    /// The cone's axis, a unit vector in Q14.
+    forward: [i32; 3],
+    /// The cosine of the cone's half angle in Q14.
+    cos_half: i32,
+    /// One over the half angle's sine in Q14, a function of `cos_half`; at most 64.
+    back: i64,
+}
+
+/// One in Q14.
+const Q14: i64 = 1 << 14;
+
+impl StreamView {
+    /// The cosine in Q14 of the turn (8 degrees) past which the order is keyed again.
+    pub(crate) const STEP_COS: i32 = 16_225;
+
+    /// The cone along `forward` (a unit vector in Q14) whose half angle has the cosine
+    /// `cos_half` in Q14. The caller widens the angle past what it sees by 8 degrees or
+    /// more, since the order follows a turn only past a step of 8 degrees.
+    /// A half angle under one degree is tested as one degree.
+    pub fn new(forward: [i32; 3], cos_half: i32) -> Self {
+        let cos = i64::from(cos_half).clamp(-Q14, Q14);
+        let sin = ((Q14 * Q14 - cos * cos) as u64).isqrt() as i64;
+        Self {
+            forward,
+            cos_half,
+            back: Q14 * Q14 / sin.max(Q14 / 64),
+        }
+    }
+
+    /// Whether the order keyed for `self` is keyed again for `to`: another half angle, or an
+    /// axis turned past [`StreamView::STEP_COS`].
+    pub(crate) fn turned(&self, to: &StreamView) -> bool {
+        let dot: i64 = (0..3)
+            .map(|a| i64::from(self.forward[a]) * i64::from(to.forward[a]))
+            .sum();
+        self.cos_half != to.cos_half || dot < i64::from(Self::STEP_COS) * Q14
+    }
+
+    /// Whether clip chunk `at` is in view from the centre of focus full chunk `focus`: its
+    /// bounding sphere, grown by the focus chunk's own (the eye is anywhere in it), meets the
+    /// cone. Conservative: the sphere's centre is tested against the cone moved back along
+    /// its axis by the radius over the half angle's sine, which holds every sphere that
+    /// meets the cone. Positions are Q7 voxels, held to 2^22 voxels from the focus.
+    pub fn holds_clip(&self, focus: ChunkCoord, at: ClipCoord) -> bool {
+        let cos = i64::from(self.cos_half);
+        if cos <= -Q14 {
+            return true;
+        }
+        let edge = i64::from(CHUNK_EDGE);
+        let (lo, span) = (at.min_voxel(), at.span());
+        // Half a cube's diagonal is under 887/1024 of its edge.
+        let radius = (span + edge) * 887 / 1024 + 2;
+        let (mut dot, mut len2, mut f2) = (0i64, 0i64, 0i64);
+        for (a, f) in self.forward.map(i64::from).into_iter().enumerate() {
+            let c = lo[a] + span / 2 - (i64::from(focus.0[a]) * edge + edge / 2);
+            let v = (c.clamp(-(1 << 22), 1 << 22) << 7) + ((f * radius * self.back) >> 21);
+            dot += v * f;
+            len2 += v * v;
+            f2 += f * f;
+        }
+        // dot / (|v| |f|) >= cos, squared, with both sides over 2^28.
+        let lhs = i128::from(dot) * i128::from(dot);
+        let rhs = ((i128::from(cos * cos) * i128::from(len2)) >> 14) * i128::from(f2 >> 14);
+        if cos >= 0 {
+            dot >= 0 && lhs >= rhs
+        } else {
+            dot >= 0 || lhs <= rhs
+        }
+    }
+}
+
+/// A clip job's queue key: smaller runs first. Its fields in order are the workers' order
+/// among the clip jobs; [`ClipKey::class`] places them among the near jobs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct ClipKey {
-    /// Wholly inside its finer level's switch distance.
+    /// Outside the view; false for every job when no view is set.
+    pub(super) outside: bool,
+    /// Levels under the coarsest one streamed: 0 at the coarsest.
+    pub(super) finer: u8,
+    /// Wholly inside its finer level's switch distance; false at the coarsest level.
     pub(super) fallback: bool,
     /// Squared voxels from the nearest focus full chunk's centre to the clip chunk's centre.
     pub(super) d2: i64,
     pub(super) at: ClipCoord,
+}
+
+impl ClipKey {
+    /// The job's class in the workers' order (`Queue::take`): the coarsest level in view,
+    /// a finer level in view, out of view.
+    pub(super) fn class(&self) -> u8 {
+        match (self.outside, self.finer) {
+            (false, 0) => 1,
+            (false, _) => 3,
+            (true, _) => 5,
+        }
+    }
 }
 
 /// One level's residency state, in that level's chunk grid.
@@ -70,6 +167,10 @@ pub(super) struct ClipPlan {
     shells: HashMap<ShellKey, Arc<Vec<[i32; 3]>>>,
     /// A coarse call answered [`crate::lod::ClipFill::Unsupported`]: no clip job is queued again.
     pub(super) unsupported: bool,
+    /// The view the caller set last ([`Streamer::set_view`]), and the one the queue's keys
+    /// were computed for: it follows `wanted` at a refocus and at a turn past the step.
+    wanted: Option<StreamView>,
+    view: Option<StreamView>,
     #[cfg(any(test, feature = "stream-oracle"))]
     pub(super) oracle_checks: (u64, u64),
 }
@@ -88,9 +189,33 @@ impl ClipPlan {
             ],
             shells: HashMap::new(),
             unsupported: false,
+            wanted: None,
+            view: None,
             #[cfg(any(test, feature = "stream-oracle"))]
             oracle_checks: (0, 0),
         }
+    }
+
+    /// Whether the keyed view is behind the wanted one by more than the step (or by being
+    /// set or unset); it then takes the wanted one, and the caller keys the queue again.
+    fn turn(&mut self) -> bool {
+        let turned = match (self.view, self.wanted) {
+            (Some(a), Some(b)) => a.turned(&b),
+            (a, b) => a.is_some() != b.is_some(),
+        };
+        if turned {
+            self.view = self.wanted;
+        }
+        turned && !self.unsupported
+    }
+
+    /// Keys every job of `jobs` again for `focus`, `r_full` and the keyed view, and sorts
+    /// them descending.
+    fn rekey(&self, focus: &[ChunkCoord], r_full: i32, jobs: &mut [ClipKey]) {
+        for k in jobs.iter_mut() {
+            *k = self.key(k.at, focus, r_full);
+        }
+        jobs.sort_unstable_by(|a, b| b.cmp(a));
     }
 
     fn want2(&self) -> i64 {
@@ -125,6 +250,7 @@ impl ClipPlan {
             return 0;
         }
         let _ = oracle;
+        self.view = self.wanted;
         let mut queued = 0;
         for i in 0..self.levels.len() {
             let level = i as u8 + 1;
@@ -174,10 +300,7 @@ impl ClipPlan {
                 }
             }
         }
-        for k in jobs.iter_mut() {
-            *k = self.key(k.at, focus, r_full);
-        }
-        jobs.sort_unstable_by(|a, b| b.cmp(a));
+        self.rekey(focus, r_full, jobs);
         queued
     }
 
@@ -210,6 +333,8 @@ impl ClipPlan {
             l.in_flight.insert(c);
             l.wanted_since.entry(c).or_insert(tick);
             jobs.push(ClipKey {
+                outside: false,
+                finer: 0,
                 fallback: false,
                 d2: 0,
                 at: ClipCoord { level, chunk: c },
@@ -248,6 +373,8 @@ impl ClipPlan {
                         l.in_flight.insert(c);
                         l.wanted_since.entry(c).or_insert(tick);
                         jobs.push(ClipKey {
+                            outside: false,
+                            finer: 0,
                             fallback: false,
                             d2: 0,
                             at: ClipCoord { level, chunk: c },
@@ -263,12 +390,12 @@ impl ClipPlan {
     /// The queue key of `at` for the focus full chunks `focus` and the live `r_full`.
     fn key(&self, at: ClipCoord, focus: &[ChunkCoord], r_full: i32) -> ClipKey {
         let k = i64::from(at.level);
-        let finer = if at.level == 1 {
+        let under = if at.level == 1 {
             r_full
         } else {
             self.cfg.r_clip
         };
-        let switch = ((i64::from(finer) - 2).max(0) * i64::from(CHUNK_EDGE)) << (k - 1);
+        let switch = ((i64::from(under) - 2).max(0) * i64::from(CHUNK_EDGE)) << (k - 1);
         let lo = at.min_voxel();
         let span = at.span();
         let mut best: Option<(i64, i64)> = None;
@@ -287,8 +414,13 @@ impl ClipPlan {
             }
         }
         let (d2, far2) = best.unwrap_or((i64::MAX, i64::MAX));
+        let finer = self.levels.len() as u8 - at.level;
         ClipKey {
-            fallback: switch > 0 && far2 <= switch * switch,
+            outside: self
+                .view
+                .is_some_and(|v| !focus.iter().any(|f| v.holds_clip(*f, at))),
+            finer,
+            fallback: finer > 0 && switch > 0 && far2 <= switch * switch,
             d2,
             at,
         }
@@ -413,5 +545,60 @@ impl ClipPlan {
     /// Whether the sweep of some level is due.
     pub(super) fn sweep_due(&self) -> bool {
         self.levels.iter().any(|l| l.sweep)
+    }
+}
+
+impl Streamer {
+    /// Sets what the far field's fill order looks toward, or nothing (ADR-0116): the clip
+    /// jobs in view are taken first, and those out of view after the LOD-only tier. With none
+    /// every clip job counts as in view. The next [`Streamer::update`] takes it: at once when
+    /// the focus chunks changed, else only once the view has turned more than 8 degrees
+    /// from the one the order was keyed for. [`crate::StreamEvents::view`] is the keyed one.
+    pub fn set_view(&mut self, view: Option<StreamView>) {
+        if let Some(clip) = &mut self.clip {
+            clip.wanted = view;
+        }
+    }
+
+    /// The view the clip jobs' order is keyed for now.
+    pub(crate) fn view(&self) -> Option<StreamView> {
+        self.clip.as_ref().and_then(|c| c.view)
+    }
+
+    /// An update whose focus chunks did not change: keys the clip queue again when the view
+    /// turned past the step.
+    pub(super) fn turn_view(&mut self) {
+        let Some(clip) = self.clip.as_mut() else {
+            return;
+        };
+        if !clip.turn() {
+            return;
+        }
+        let mut q = lock(&self.shared.queue);
+        clip.rekey(&self.plan.focus, self.plan.residency.r_full, &mut q.clip);
+        drop(q);
+        self.shared.wake.notify_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A view of `yaw` and `half` degrees, level.
+    fn view(yaw: f64, half: f64) -> StreamView {
+        let q = |v: f64| (v * 16384.0).round() as i32;
+        let y = yaw.to_radians();
+        StreamView::new([q(y.cos()), q(y.sin()), 0], q(half.to_radians().cos()))
+    }
+
+    /// The order is keyed again for a view turned past the step (8 degrees) or of another
+    /// half angle, and kept through a turn under it.
+    #[test]
+    fn a_view_turns_past_the_step_or_at_another_half_angle() {
+        let (a, b, c) = (view(40.0, 50.0), view(45.0, 50.0), view(60.0, 50.0));
+        assert!(!a.turned(&b) && a.turned(&c) && b.turned(&c));
+        assert!(!a.turned(&view(47.9, 50.0)) && a.turned(&view(48.1, 50.0)));
+        assert!(a.turned(&view(40.0, 51.0)), "another half angle");
     }
 }

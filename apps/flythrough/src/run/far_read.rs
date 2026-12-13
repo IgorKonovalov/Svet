@@ -38,6 +38,10 @@ pub(crate) enum FarRead {
     /// The surface census of the resident chunks ([`super::surface_census`]) at the first frame
     /// from FROM on with the streamer's near jobs done and the mirror holding nothing to upload.
     Census(u32),
+    /// The fill's timeline per level and a half-filled frame's pixels by class
+    /// ([`super::far_fill`]), the run paced as a window from FROM on; `fill,FROM,jump` also
+    /// jumps 2 km away and back, `fill,FROM,fly` flies to the owner's pose.
+    Fill(u32, super::far_fill::Arm),
 }
 
 /// How the motion reading moves the camera.
@@ -141,6 +145,16 @@ impl FarRead {
             };
             return Some(Self::Reference(from.trim().parse().ok()?, counts));
         }
+        if kind == "fill" {
+            use super::far_fill::Arm;
+            let (from, jump) = match from.split_once(',') {
+                Some((f, "jump")) => (f, Arm::Jump),
+                Some((f, "fly")) => (f, Arm::Fly),
+                Some(_) => return None,
+                None => (from, Arm::Stay),
+            };
+            return Some(Self::Fill(from.trim().parse().ok()?, jump));
+        }
         let from = from.trim().parse().ok()?;
         match kind {
             "still" => Some(Self::Still(from)),
@@ -165,7 +179,8 @@ impl FarRead {
             | Self::Band(f)
             | Self::Meshes(f)
             | Self::Reference(f, _)
-            | Self::Census(f) => f,
+            | Self::Census(f)
+            | Self::Fill(f, _) => f,
         }
     }
 
@@ -193,12 +208,12 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|steps|seam|shadow|band|meshes|reference|motion,FROM[,BAND,RAMP|,N[,M]|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
+        "still|steps|seam|shadow|band|meshes|reference|fill|motion,FROM[,jump|fly|,BAND,RAMP|,N[,M]|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
             p.args.far_read = Some(FarRead::parse(v.text).ok_or_else(|| {
                 v.takes(
-                    "still|steps|seam|shadow|band|meshes|reference|motion,FROM[,BAND,RAMP|,N[,M]|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
+                    "still|steps|seam|shadow|band|meshes|reference|fill|motion,FROM[,jump|fly|,BAND,RAMP|,N[,M]|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
                 )
             })?);
             Ok(())
@@ -236,6 +251,8 @@ pub(crate) struct FarReading {
     sun: [u64; 3],
     /// The sun term's stale causes at the last frame, for the per-frame line.
     sun_causes: svet_render::debug::SunTermCauses,
+    /// The fill reading's state.
+    pub(super) fill: super::far_fill::Fill,
     done: bool,
 }
 
@@ -336,12 +353,13 @@ const STILL_PAIRS: u32 = 64;
 const REGIONS: [&str; 6] = ["level 0", "level 1", "level 2", "level 3", "sky", "entity"];
 
 impl Run {
-    /// The readings that take their own step (reference, census) at `frame`: whether the
+    /// The readings that take their own step (reference, census, fill) at `frame`: whether the
     /// reading is one of them.
     fn own_step(&mut self, gpu: &Gpu, frame: u32) -> bool {
         match self.args.far_read {
             Some(FarRead::Reference(from, c)) => self.reference_step(gpu, (from, c), frame),
             Some(FarRead::Census(from)) => self.census_step(from, frame),
+            Some(FarRead::Fill(from, arm)) => self.fill_step(gpu, from, frame, arm),
             _ => return false,
         }
         true
@@ -366,7 +384,7 @@ impl Run {
     /// run's last frame.
     pub(crate) fn far_read_step(&mut self, gpu: &Gpu, frame: u32) {
         let last = self.args.frames.map_or(u32::MAX, |n| n.saturating_sub(1));
-        if self.meshes_step(frame) || self.own_step(gpu, frame) || self.cost_step(frame, last) {
+        if self.own_step(gpu, frame) || self.meshes_step(frame) || self.cost_step(frame, last) {
             return;
         }
         let (Some(read), Some(gfx)) = (self.args.far_read, self.gfx.as_mut()) else {
@@ -397,8 +415,7 @@ impl Run {
             );
         }
         if let FarRead::Seam(from, widths) = read {
-            self.seam_step(gpu, [from, frame, last], widths);
-            return;
+            return self.seam_step(gpu, [from, frame, last], widths);
         }
         if frame < read.from() || self.far_reading.done {
             return;
@@ -516,11 +533,12 @@ impl Run {
                 super::far_band::dump(&f.read_rgba8(), &records, &pos, f.output_size(), internal);
                 r.done = true;
             }
-            // The seam, meshes and reference readings returned above.
+            // The seam, meshes, reference, census and fill readings returned above.
             FarRead::Seam(..)
             | FarRead::Meshes(_)
             | FarRead::Reference(..)
-            | FarRead::Census(_) => {}
+            | FarRead::Census(_)
+            | FarRead::Fill(..) => {}
         }
     }
 

@@ -1058,7 +1058,13 @@ against the baked store: no probe or store term takes sun or sky light.
   in every profile, and filling coarsest first behind the first frame. A far hit reads no baked
   light; the key light over the levels is a stored, prefiltered sun term. The misses it leaves
   (the hit pass on the RTX, the RENOIR's ring latency, the streaming line with the far meshing
-  on the render thread) are in `docs/nfr.md` and the backlog.
+  on the render thread) are in `docs/nfr.md` and the backlog. Since
+  [Plan 0139](plans/done/0139-far-field-fills-fast-with-a-stable-stand-in.md) (closed
+  2026-12-13, ADR-0116 accepted) a start waits for the coarsest level in view, so it is the
+  ground from the first frame; the levels fill in view first, no face is drawn beside a clip
+  chunk that has not arrived and no uniform chunk is meshed on the render thread. After a 2 km
+  jump on the RTX the coarsest level in view and every level in view miss their lines (the
+  owner kept the bars); Plan 0141 takes the pool after jumps, the sun cell and the haze.
 - **The removals** ([Plan 0133](plans/done/0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md),
   closed 2026-12-13; ADR-0109 accepted with an Outcome, ADR-0052 superseded): the field look,
   the light history off the far rest, the per-second bake budget and the auto exposure's

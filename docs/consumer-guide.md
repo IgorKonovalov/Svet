@@ -158,6 +158,17 @@ neither `Clone`; everything else holds the `Arc<World>` and reads:
   built and demotes and evicts the far ones through it; `wait_idle` blocks until its queue
   drains (tests, startup).
 
+A streamer with clip levels fills the far field in view first when the game tells it where it
+looks: `Streamer::set_view(Some(StreamView::new(forward, cos_half)))` each frame, a cone in Q14
+that holds the frame's corners plus a margin over 8 degrees, the turn at which the order is
+keyed again. The coarsest level's clip chunks in the cone then go ahead of the full chunks
+outside the priority footprint, and `StreamEvents::view` hands the mirror the view its uploads
+follow. **With no view every clip chunk counts as in view**, so the full tier waits for the
+coarsest level's whole ball; a game that streams clip levels sets one. A start that wants
+ground from its first frame waits for `svet_runtime::startup::far_ground` (the coarsest
+level's chunks in the cone, with no margin while the camera cannot turn) to be generated and
+mirrored: `Stage::Far`.
+
 An `Arc<World>`, `Server::world()` or a shared client's world cannot edit: the edit entry points
 are the writer's alone. The chunk store's writers (`ChunkStore::insert`, `remove` and
 `write_lock`, and `World::insert_lod`, `remove_lod`, `insert_clip` and `remove_clip`) are the

@@ -13,6 +13,7 @@ use crate::cli::flags::Parsing;
 use crate::cli::table::Flag;
 use crate::setup::Gfx;
 use svet_world::lod::{CLIP_LEVELS, ClipResidency};
+use svet_world::stream::StreamView;
 
 /// Each level's ball radius in its clip chunks (`ClipResidency::default`'s): the switch
 /// distances' and the far limit's.
@@ -96,6 +97,28 @@ pub(crate) fn switch_t(r_full: i32, r_clip: i32, levels: u8) -> [f32; 4] {
     }
     out[3] = ((r_clip - 2) * 64 * (1 << levels)) as f32;
     out
+}
+
+/// The turn the frame loop's fill order is widened by past the frame's corner, degrees: over
+/// the step a turn keys the order again at (`StreamView::STEP_COS`, 8 degrees).
+pub(crate) const VIEW_MARGIN_DEG: f32 = 10.0;
+
+/// What the far field's fill order looks toward under `camera` drawing `size` pixels: a cone
+/// along the camera's forward that holds the frame's corners, widened by `margin_deg`: the
+/// frame loop and the HUD pass [`VIEW_MARGIN_DEG`], the loading's stages none (the camera does
+/// not turn while loading, and a start waits for every chunk its cone holds). The streamer
+/// takes it, and the mirror from its events (ADR-0116).
+pub(crate) fn stream_view(
+    camera: &svet_render::Camera,
+    size: [u32; 2],
+    margin_deg: f32,
+) -> StreamView {
+    let (f, _, _) = camera.basis();
+    let ty = (camera.vfov / 2.0).tan();
+    let tx = ty * size[0] as f32 / size[1].max(1) as f32;
+    let half = (tx.hypot(ty).atan() + margin_deg.to_radians()).min(std::f32::consts::PI);
+    let q = |v: f32| (v * 16384.0).round() as i32;
+    StreamView::new(f.to_array().map(q), q(half.cos()))
 }
 
 /// Mirror bytes the far field adds to the run's reservation for its records and their slots
@@ -478,5 +501,93 @@ mod tests {
             svet_render::glam::Vec3::new(run.spawn.0[0] as f32 + 1001.0, 0.0, 0.0);
         run.far_live_step();
         assert_eq!(far_row(&run), on);
+    }
+
+    /// The distance from `d` to the pyramid from the origin along the corner rays `e`
+    /// (unit, in order around the frame, the pyramid's inside on `inward`'s positive side):
+    /// 0 inside, else the nearest of its four faces and four edges.
+    fn to_pyramid(d: svet_render::glam::Vec3, e: [svet_render::glam::Vec3; 4]) -> f32 {
+        let face = |a: svet_render::glam::Vec3, b: svet_render::glam::Vec3| {
+            let n = a.cross(b).normalize();
+            let p = d - n * d.dot(n);
+            // `p` in the wedge of `a` and `b`: both of its coordinates along them positive.
+            let (ab, pa, pb) = (a.dot(b), p.dot(a), p.dot(b));
+            let inside = pa - ab * pb >= 0.0 && pb - ab * pa >= 0.0;
+            (d.dot(n), inside)
+        };
+        let faces: [(f32, bool); 4] = std::array::from_fn(|i| face(e[i], e[(i + 1) % 4]));
+        if faces.iter().all(|(h, _)| *h >= 0.0) {
+            return 0.0;
+        }
+        let edges = e.map(|a| (d - a * d.dot(a).max(0.0)).length());
+        let on_face = faces.iter().filter(|(h, inside)| *h < 0.0 && *inside);
+        on_face
+            .map(|(h, _)| -h)
+            .chain(edges)
+            .fold(f32::MAX, f32::min)
+    }
+
+    /// Plan 0139 Phase 4: the cone a start waits on takes no turn margin, and still holds
+    /// the frame. At the ruins' reading pose and three other facings, every clip chunk of
+    /// the coarsest level's ball whose bounding sphere meets the frame's pyramid is in the
+    /// far ground under that cone; the cone with the frame loop's margin holds more.
+    #[test]
+    fn the_cone_with_no_margin_holds_every_clip_chunk_the_frame_meets() {
+        use svet_render::glam::Vec3;
+        let size = [1920, 1080];
+        let aspect = size[0] as f32 / size[1] as f32;
+        let (level, r) = (CLIP_LEVELS, R_CLIP);
+        for [yaw, pitch] in [[327.0, -15.0], [180.0, -12.0], [45.0, 30.0], [90.0, -60.0]] {
+            let camera = crate::setup::eye_camera([-3449.9, 2930.7, 842.0, yaw, pitch]);
+            let focus = crate::edits::voxel_of(camera.position);
+            let ground = |margin| {
+                let view = stream_view(&camera, size, margin);
+                svet_runtime::startup::far_ground(level, r, focus, &view)
+            };
+            let bare: std::collections::HashSet<_> = ground(0.0).into_iter().collect();
+            let (f, right, up) = camera.basis();
+            let ty = (camera.vfov / 2.0).tan();
+            let tx = ty * aspect;
+            // In the order that turns each face's normal (`a x b`) inward.
+            let corners = [[1.0, 1.0], [1.0, -1.0], [-1.0, -1.0], [-1.0, 1.0]]
+                .map(|[x, y]: [f32; 2]| (f + right * tx * x + up * ty * y).normalize());
+            assert_eq!(to_pyramid(f * 100.0, corners), 0.0, "the forward is inside");
+            assert!(
+                (to_pyramid(-f * 100.0, corners) - 100.0).abs() < 0.01,
+                "the apex behind"
+            );
+            let c = focus.chunk().0.map(|v| v >> level);
+            let mut met = 0;
+            let ball = (-r..=r).flat_map(|x| (-r..=r).map(move |y| [x, y]));
+            for [x, y, z] in ball.flat_map(|[x, y]| (-r..=r).map(move |z| [x, y, z])) {
+                if x * x + y * y + z * z > r * r {
+                    continue;
+                }
+                let at = svet_world::lod::ClipCoord::new(level, [c[0] + x, c[1] + y, c[2] + z]);
+                let span = at.span() as f32;
+                let mid = Vec3::from(at.min_voxel().map(|v| v as f32 + span / 2.0));
+                if to_pyramid(mid - camera.position, corners) <= span * 0.866_025_4 {
+                    met += 1;
+                    assert!(
+                        bare.contains(&at),
+                        "{at:?} meets the frame at {yaw} {pitch}"
+                    );
+                }
+            }
+            assert!(
+                met > 1000,
+                "{met} clip chunks meet the frame at {yaw} {pitch}"
+            );
+            let wide = ground(VIEW_MARGIN_DEG).len();
+            assert!(
+                bare.len() < wide,
+                "{} and {wide} at {yaw} {pitch}",
+                bare.len()
+            );
+            println!(
+                "{yaw} {pitch}: {met} meet the frame, {} in the cone, {wide} with the margin",
+                bare.len()
+            );
+        }
     }
 }

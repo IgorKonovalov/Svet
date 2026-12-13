@@ -12,6 +12,7 @@
 //   2  storage  chunks   a clip chunk's minimum voxel in xyz and its level in w
 //   3  storage  count    the fragments shaded, under COUNT_FRAGMENTS
 //   4  storage  chunk_table  the mirror's chunk table, the levels' entries from far.table_base
+//                        (both stages: a side quad's neighbour, a fragment's finer chunk)
 //   5  uniform  far      the far uniform (common.wgsl's `FarField`): the level windows
 //
 // A quad spans `width` cells along the axis after its face's axis and `height` along the one
@@ -25,6 +26,13 @@
 // its start less an overlap in its cells (`frame/far_field.rs`), so its surface reaches in
 // front of the finer level's end (level 1's: the near walk's) wherever a cell of it stands in
 // front of the finer surface there; the depth test keeps the nearer of the two.
+//
+// A side quad (its face looks out of its chunk from cell 0 or 63 on the face's axis) is
+// collapsed in the vertex stage while the clip chunk it looks into, of its own level, is
+// absent from the level's table or uniform solid (CLIP_UNIFORM_BIT without EMPTY_BIT, which
+// marks a translucent material): the cut through the rock beside a clip
+// chunk that has not arrived is never drawn, and a uniform solid chunk's six fixed quads
+// (`gpu_world/far.rs`'s `uniform_quads`) show only toward cells or air.
 
 struct Raster {
     // Rows of the clip transform over `p - origin` and 1: x, y, w; the depth is `RASTER_NEAR / w`.
@@ -67,6 +75,8 @@ override COUNT_FRAGMENTS: bool = false;
 // The depth of the near plane, one voxel.
 const RASTER_NEAR: f32 = 1.0;
 const FOUND_BIT: u32 = 0x80000000u;
+// A level table entry's uniform solid bit (far_field.wgsl's CLIP_UNIFORM_BIT).
+const CLIP_UNIFORM_BIT: u32 = 0x80000000u;
 
 struct VOut {
     @builtin(position) pos: vec4<f32>,
@@ -79,6 +89,26 @@ struct FOut {
     @location(0) plane: vec4<f32>,
     @location(1) rec: vec4<u32>,
 };
+
+// Level `k`'s window minimum in its own clip chunks.
+fn level_min(k: u32) -> vec3<i32> {
+    switch k {
+        case 1u: { return far.min1.xyz; }
+        case 2u: { return far.min2.xyz; }
+        default: { return far.min3.xyz; }
+    }
+}
+
+// Level `k`'s table entry of clip chunk `chunk`; ABSENT outside level `k`'s window.
+fn clip_entry(k: u32, chunk: vec3<i32>) -> u32 {
+    let rel = chunk - level_min(k);
+    let w = far.window;
+    if (any(rel < vec3<i32>(0)) || any(rel >= vec3<i32>(w))) {
+        return ABSENT;
+    }
+    let wr = ((chunk % w) + w) % w;
+    return chunk_table[far.table_base + (k - 1u) * u32(w * w * w) + u32(wr.x + w * (wr.y + w * wr.z))];
+}
 
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ci: u32) -> VOut {
@@ -112,30 +142,25 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ci: u32) -> VOut 
     out.world = p;
     out.plane = p[axis];
     out.rec = FOUND_BIT | (q.y & 0xFFFFu) | (face << 16u) | (k << 19u);
-    return out;
-}
-
-// Level `k`'s window minimum in its own clip chunks.
-fn level_min(k: u32) -> vec3<i32> {
-    switch k {
-        case 1u: { return far.min1.xyz; }
-        case 2u: { return far.min2.xyz; }
-        default: { return far.min3.xyz; }
+    // A side quad beside an absent or uniform solid clip chunk: every vertex at one point
+    // outside the clip volume, so no fragment.
+    let cell = vec3<u32>(q.x & 63u, (q.x >> 6u) & 63u, (q.x >> 12u) & 63u);
+    let along = dot(cell, vec3<u32>(lane == vec3<u32>(axis)));
+    let plus = (face & 1u) == 1u;
+    if (along == select(0u, 63u, plus)) {
+        let step = select(vec3<i32>(0), vec3<i32>(select(-1, 1, plus)), lane == vec3<u32>(axis));
+        let e = clip_entry(k, (ch.xyz >> vec3<u32>(6u + k)) + step);
+        if (e == ABSENT || ((e & CLIP_UNIFORM_BIT) != 0u && (e & EMPTY_BIT) == 0u)) {
+            out.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        }
     }
+    return out;
 }
 
 // Whether level `k`'s clip chunk holding voxel point `p` has its table entry written (present
 // or uniform air); false outside level `k`'s window.
 fn clip_mirrored(k: u32, p: vec3<f32>) -> bool {
-    let chunk = vec3<i32>(floor(p / f32(64u << k)));
-    let rel = chunk - level_min(k);
-    let w = far.window;
-    if (any(rel < vec3<i32>(0)) || any(rel >= vec3<i32>(w))) {
-        return false;
-    }
-    let wr = ((chunk % w) + w) % w;
-    let i = far.table_base + (k - 1u) * u32(w * w * w) + u32(wr.x + w * (wr.y + w * wr.z));
-    return chunk_table[i] != ABSENT;
+    return clip_entry(k, vec3<i32>(floor(p / f32(64u << k)))) != ABSENT;
 }
 
 @fragment

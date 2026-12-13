@@ -8,10 +8,14 @@
 //! rest under the upscaler's jitter is still along a cast shadow's edge. At full resolution a
 //! pixel with no traced sample passes around the spatial filter and is no tap of it.
 
+#[path = "gpu_far_field/clip.rs"]
+mod clip;
 #[path = "gpu_far_field/filter.rs"]
 mod filter;
 #[path = "gpu_far_field/golden.rs"]
 mod golden;
+#[path = "gpu_far_field/start.rs"]
+mod start;
 #[path = "gpu_far_field/sun.rs"]
 mod sun;
 mod support;
