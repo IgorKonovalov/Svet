@@ -933,7 +933,7 @@ fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
             l.translucent_layers = if l.translucent_layers == 2 { 4 } else { 2 }
         }
         "cutaway" => flip(&mut l.cutaway),
-        "far_normal" => l.far_normal = l.far_normal.map(|v| v + 1.0),
+        "far_normal" => other(&mut l.far_normal, [0.0; 2], DEFAULT_FAR_NORMAL),
         "far_sun_step" => other(&mut l.far_sun_step, FarSunStep::Key, FarSunStep::Disc),
         _ => return false,
     }
