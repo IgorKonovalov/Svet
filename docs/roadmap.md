@@ -1067,6 +1067,15 @@ against the baked store: no probe or store term takes sun or sky light.
   `KeyFar::Ray` stays until Plan 0140 draws an entity's sun shadow under the defaults. The
   rows that stayed each name their question; the settings split (the backlog) is next over
   them.
+- **The lighting at the render resolution** ([Plan 0136](plans/done/0136-full-resolution-lighting-and-the-filter-cut.md),
+  closed 2026-12-13; ADR-0113 accepted with an Outcome): the half lighting tier, its upsample
+  and `--lighting` left the tree, every profile shades at its render resolution, and Floor,
+  Portable and Rich moved to FSR 2 at 2 to pay for it (the owner's pick in the window). A
+  pixel that cast no ray this frame passes around the a-trous filter, near and far. The
+  flicker at rest fell to 0.28 (near), 0.40 (band) and 0.53 (far) of the half tier's in the
+  ruins, and the owner saw no shimmer and no dots at High. Floor's denoise line is missed
+  outdoors on the RTX (3.3 to 3.4 ms of 2.0, the temporal pass), disclosed and not tuned. The
+  far's dots bar and its bar against the near are Plan 0137's.
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. After Plan 0033. Flat faces with analytic normals stay, which answers the owner's

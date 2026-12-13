@@ -502,3 +502,14 @@ entry)` (68336a57). The hash map sits just past a doubling (114 688 slots), so t
 its high side. With both caps full (4 096 `Gone` entries, 4 096 ring entries) about 8.3 MiB,
 by arithmetic. The per-chunk brick masks it replaced held about 1.0 MiB at the same residency
 (arithmetic). Against section 3's 4 GB of RAM: 0.2 %.
+
+## The frame targets with the lighting at the render resolution (Plan 0136)
+
+The fly-through's `frame targets` line at 1920 x 1080 output on `67ed9da6` (RTX 3080 Laptop and
+RADV RENOIR alike): Floor, FSR 2 at 2 from 960 x 540, 533.9 MB outdoors and 532.0 MB in the
+cave; High, native, 921.4 MB and 900.8 MB. Every lighting target is the hit buffer's size and
+the half tier's second hit buffer is gone. `Frame::frame_bytes` at 1280 x 720 with no upscaler
+reads 164 342 312 B (100 137 616 B with the half tier and its hit buffer, before Plan 0133's
+removals took 104 B more), asserted by
+`gpu_frame`'s `frame_bytes_hold_the_store_and_no_emissive_history`. Against section 3's 1.5 GB
+for everything but the world: 36 % at Floor, 61 % at High.

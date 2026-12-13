@@ -1,14 +1,14 @@
 # 0136: Full-resolution lighting and the filter cut
 
-> **Status:** in-progress (2026-12-09)
+> **Status:** done (2026-12-13): the lighting runs at the render resolution on every profile and the half tier is gone; Floor's denoise line is an open miss outdoors on the RTX, disclosed
 > **Created:** 2026-12-09
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), on the look track; the light path of every scene
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md), on the look track; the light path of every scene
 > **Related ADRs:** ADR-0113 (proposed with this plan); ADR-0018, 0043, 0055, 0079, 0112
 > **Runs:** branch `plan-0136`, on main since Plan 0033 merged (2026-12-11); the base binary is main's render code.
 > **Source:** the owner, 2026-12-09: "we have way too many problems due to running half lighting resolution"; Plan
 > 0033 answer 21 (its bars 2 and 6 move here); main's backlog entry "Prefiltering beyond the far field" (its 7f and
 > 7g lines; this plan takes those two lines, the entry's three stores stay for the prefiltering plan).
-> **Readings** go in [`logs/0136.md`](logs/0136.md).
+> **Readings** go in [`logs/0136.md`](../logs/0136.md).
 
 ## TL;DR
 
@@ -26,7 +26,7 @@ Plan 0137. Phase 3 is done on its readings and the window is next.
 
 ## Context & problem
 
-- **Phase 1** (RTX 3080 Laptop, High, ruins; [`logs/0136.md`](logs/0136.md), `f463fd22`). Changed share at rest,
+- **Phase 1** (RTX 3080 Laptop, High, ruins; [`logs/0136.md`](../logs/0136.md), `f463fd22`). Changed share at rest,
   near / band / far, %: as built 2.11 / 3.86 / 2.96; full 1.10 / 2.05 / 1.57; filter off 1.38 / 2.85 / 2.53; both
   0.38 / 1.06 / 0.63. The out-of-range metric holds (albedo 0, 0.019, 0.019 of the changed share). Dots at rest and
   on the glide: 190 / 850 as built, 643 / 1614 with both; `heldlit` 31 / 61.
@@ -222,7 +222,8 @@ written for the recommended answers, which the owner took (answer 2).
      lamp; Floor and High): the frame and the light, temporal, a-trous and FSR 2 scopes beside `nfr.md` section
      2's lines, in the log for the close; the `atrous` scope's steps, if they recur, named with their runs. A
      Floor line missed on the RTX is disclosed with its scope, not tuned here. Every run's quiet stamp reads
-     no CPU cap (Phase 3's later parts ran capped at 3.3 GHz); a capped run is run again.
+     no CPU cap or labels its cell as capped (Phase 3's later parts ran capped at 3.3 GHz); a capped cell's
+     CPU-side figures are indicative.
   5. The gate tier passes under `SVET_REQUIRE_SOFTWARE_ADAPTER=1`.
   6. **Exact, lavapipe, `gpu_settings_rows`, about 30 s:** the settings rows walk passes with `INERT` as it is
      and its 20-pixel floor unchanged. `look.far_normal`'s test value (`settings.rs` `look_test_value`) is the
@@ -390,9 +391,11 @@ Recommended option first. Not taken: each changes the plan's scope or a bar. Rea
 | 2026-12-12 | architect; owner answer 3 | 3, 4 | Questions 5 (a) and 6 (a): the far at rest is held to at most today's by the changed and the out-of-range share; the far-against-near bar leaves for Plan 0137 and the ratio is logged; Phase 3 passes on its readings and Phase 4 opens on them. |
 | 2026-12-13 | architect, taken on the recommendation, orchestrator, 2026-12-13 | 5 | On Phase 5's stop: the walk's `look.far_normal` reads 0 because Phase 2's ratio 2 renders the walk at 96 x 54, where every hit is under the band's `lo` at the default and at the test value alike. The row is live; its test value becomes the band off (done-when 6). No bar loosened, no scope changed, `INERT` untouched; the reasoning is the log's "Phase 5 re-read". |
 
+| 2026-12-13 | architect at the close, taken on the recommendation, orchestrator, 2026-12-13 | 5 | Done-when 4's "a capped run is run again" becomes "a capped cell is labelled": the stale 3.30 GHz cap came and went all day and the owner's rule of 2026-12-13 is that a capped CPU never blocks work. The 13 capped cells of the tip's batch stand, labelled; their GPU scopes are the reading, their wall figures indicative. No bar loosened; the uncapped wall read is a backlog item. |
+
 ## Implementation log
 
-> Written by `dev`. Readings go to [`logs/0136.md`](logs/0136.md).
+> Written by `dev`. Readings go to [`logs/0136.md`](../logs/0136.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
@@ -447,3 +450,28 @@ Recommended option first. Not taken: each changes the plan's scope or a bar. Rea
   `test-changed.mjs --profile quick` 957 passed, the settings rows walk 1 passed. The gate tier
   and the sole run: not run, the close review's.
 - **Outstanding `human` phases:** none (Phase 4 held 2026-12-12).
+
+### Close notes (the close review, 2026-12-13, a fresh session)
+
+Clean: no blocker, no major. Settled on the recommendation (taken on the recommendation,
+orchestrator, 2026-12-13):
+
+- **The 13 capped tip cells stand, labelled** (the amendment of 2026-12-13): the GPU scopes are
+  the reading, the wall figures are indicative.
+- **Floor's denoise line is missed outdoors on the RTX** (3.31 to 3.43 ms against 2.0, the
+  temporal pass): accepted as disclosed, an open miss in `docs/nfr.md` section 2, not tuned.
+
+The gate at the close, on `3be38be6` (lavapipe required, shared perf lock, `4 6G`, the CPU
+capped at 3.30 GHz, load 6.7): 2046 run, 2046 passed, 323 skipped, 2078.2 s, loaded and
+indicative; the sole run 6 of 6, 105.4 s (`docs/nfr/07-startup-and-build.md`). ADR-0113 is
+accepted with an Outcome. `scripts/budgets.json` falls to the counts plus Plan 0140's approved
+line. The README's images are stale at every default entry; `--check` was not run. The minors
+(`dig_depth`'s reading miscount, the stale comment words, the four `filter` tests' gate time)
+are in the backlog.
+
+## Followups
+
+- `docs/backlog.md`, "Plan 0136's leftovers (close review, 2026-12-13)" and "The README's images".
+- Plan 0137 takes the far's dots bar and its bar against the near; Plan 0139 the unfilled far.
+- A dev chore: `gpu_outdoor/dig_depth.rs`'s held-pixel count (the kind modulo 4) and the stale
+  comment words.
