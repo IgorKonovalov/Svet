@@ -269,9 +269,8 @@ fn segment(
 /// scene has no lamps).
 fn portable(f: &mut Frame) {
     let p = svet_render::RenderSettings::profile(svet_render::Profile::Portable);
-    f.light_mut().set_bake_budget(p.bake.budget);
+    f.light_mut().set_bake_slice(p.bake.slice);
     f.light_mut().set_bake_tiers(p.bake.tiers);
-    f.light_mut().set_bake_drain(p.bake.drain);
     f.set_lighting(svet_render::settings::Lighting {
         lamp_bounce: p.lighting.lamp_bounce,
         ..f.lighting()

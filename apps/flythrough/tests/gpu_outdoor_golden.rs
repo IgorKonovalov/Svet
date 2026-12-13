@@ -3,7 +3,7 @@
 //! (Plan 0095) the forest at 15:00 under ADR-0079's key light, (Plan 0035) the hills at dawn
 //! under the media's defaults, (Plan 0115) the vegetation's floor form from inside the
 //! tunnel, each at the testbed's picks
-//! (both bodies at `daylight::BODY_RADIUS_DEG`, one sky ray, the half lighting tier, the
+//! (both bodies at `daylight::BODY_RADIUS_DEG`, one sky ray, the
 //! outdoor auto exposure, `--trees sparse` at `LEAF_FILL` unless a test names another).
 //! Lavapipe, 320 x 180, blessed with `SVET_BLESS=1`.
 
@@ -19,7 +19,7 @@ use svet_render::{
     Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
     exposure::{AutoExposure, Exposure},
     glam::Vec3,
-    settings::{Lighting, LightingResolution},
+    settings::Lighting,
     wgpu,
 };
 use svet_world::*;
@@ -222,7 +222,7 @@ impl Hills {
             [0, 1, 2].map(|k| c[k] + hi[k] + 1),
         );
         let world = World::generate(extent, source, &flythrough::outdoor_materials());
-        let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
         let (device, queue) = software_device(pool)?;
         let cfg = GpuWorldConfig {
             budget_bytes: 256 << 20,
@@ -254,15 +254,13 @@ impl Hills {
         flythrough::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]])
     }
 
-    /// A frame at the picks: the default lighting at the half tier, the outdoor auto
+    /// A frame at the picks: the default lighting, the outdoor auto
     /// exposure with instant adaptation, `lighting` applied over it, the sky of `clock`.
     fn frame(&mut self, clock: Clock, lighting: impl Fn(Lighting) -> Lighting) -> Frame {
         let mut frame = Frame::new(&self.device, &self.queue, WIDTH, HEIGHT);
-        frame.set_resolution(LightingResolution::Half);
         frame.set_lighting(lighting(Lighting {
             exposure: Exposure::Auto(AutoExposure {
                 min: flythrough::cli::OUTDOOR_MIN,
-                max: flythrough::cli::OUTDOOR_MAX,
                 ..AutoExposure::instant()
             }),
             ..flythrough::default_lighting()
@@ -291,14 +289,13 @@ impl Hills {
             &self.queue,
             svet_render::debug::exposure_state(&frame),
             0,
-            32,
+            28,
         );
         let st = svet_render::exposure::ExposureState::from_bytes(&st);
         println!(
-            "reading: at {:.0} min metered {:+.3}, ceiling {:+.3} EV, eye {:+.3} EV",
+            "reading: at {:.0} min metered {:+.3}, eye {:+.3} EV",
             clock.minutes,
             st.metered_log2,
-            st.ceiling.log2(),
             st.current.log2()
         );
         svet_render::debug::read_rgba8(&self.device, &self.queue, frame.target())

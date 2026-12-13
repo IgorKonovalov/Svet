@@ -106,11 +106,10 @@ pub fn layers(frame: &Frame) -> &wgpu::Texture {
     &frame.targets.layer
 }
 
-/// The lighting grid's hit positions the next or last encode writes: [`hit_positions`]
-/// at the full tier, the half tier's downsampled hits otherwise; the pixels of
+/// The hit positions the lighting passes read, the next or last encode's: the pixels of
 /// [`irradiance`], [`accumulated`] and [`filtered`].
 pub fn light_hit_positions(frame: &Frame) -> &wgpu::Texture {
-    frame.targets.lit_pos(frame.cur)
+    &frame.targets.hit_pos[frame.cur]
 }
 
 /// The temporal pass's moments (rgba16float: luminance, its square, the age in frames).
@@ -147,7 +146,8 @@ pub const SOURCE_HORIZON: u8 = 10;
 pub const COVER_CAP: f32 = 0.15;
 
 /// The divisor of the source word in the moments' w (`pair.wgsl`'s `source_fraction`): the w
-/// is the pixel's kind (0, 1 or 2) plus the word over this, a fraction under 0.5 for every word.
+/// is the pixel's kind (0, 1 or 2, plus 4 where it passes around the spatial filter, ADR-0113)
+/// plus the word over this, a fraction under 0.5 for every word.
 pub const SOURCE_SCALE: f32 = 32.0;
 
 /// The source word in a [`moments`] texel's w: its fraction times [`SOURCE_SCALE`].
@@ -205,7 +205,7 @@ pub fn gradient_strata(frame: &Frame) -> &wgpu::Texture {
 }
 
 /// The restarts of the temporal history so far: each [`Frame::reset_history`] (a size, an
-/// upscaler, a jitter or a lighting resolution change makes one) and each drop of the
+/// upscaler or a jitter change makes one) and each drop of the
 /// upscaler's history alone ([`Frame::reset_upscaler_history`], a change of view). An
 /// edit's history kill is not one.
 pub fn history_restarts(frame: &Frame) -> u64 {
@@ -231,13 +231,7 @@ pub fn pipeline_build_times(frame: &Frame) -> Vec<(&'static str, f64)> {
     frame.pipes.build_times()
 }
 
-/// The exposure's highlight state the exposure pass writes (16 bytes, `COPY_SRC`:
-/// [`crate::exposure::ExposureHighlight::from_bytes`] reads a copy), for tests and tools.
-pub fn exposure_highlight(frame: &Frame) -> &wgpu::Buffer {
-    frame.exposure.highlight()
-}
-
-/// The exposure state buffer the exposure pass writes (32 bytes, `COPY_SRC`:
+/// The exposure state buffer the exposure pass writes (28 bytes, `COPY_SRC`:
 /// [`crate::exposure::ExposureState::from_bytes`] reads a copy), for tests and tools.
 pub fn exposure_state(frame: &Frame) -> &wgpu::Buffer {
     frame.exposure.state()
@@ -287,7 +281,7 @@ pub fn set_aerial_brute_force(frame: &mut Frame, on: bool) {
 /// `E_sky` (ADR-0070): six `vec4<f32>`, the sky's cosine-weighted irradiance about each
 /// axis in face order (2 k toward -k, 2 k + 1 toward +k) in xyz, written by the last encode
 /// with a sky set; zero before the first. `+z`'s w is the key light's irradiance on a
-/// horizontal face at the base altitude, in luminance (the exposure's anchored ceiling).
+/// horizontal face at the base altitude, in luminance (the exposure's pivot).
 pub fn sky_irradiance(frame: &Frame) -> &wgpu::Buffer {
     &frame.sky.irradiance
 }

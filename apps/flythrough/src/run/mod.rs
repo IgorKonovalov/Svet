@@ -32,9 +32,8 @@ use svet_app::{Flow, Gpu};
 use svet_render::{
     Camera, FRAME_PASSES, Frame, GpuWorld, GpuWorldConfig, HudOverlay, LightSettings, MirrorWindow,
     PassTimer, Presenter,
-    debug::MarchTimer,
     loading::LoadingScreen,
-    settings::{Lighting, LightingResolution, LodSettings, RenderScale, UpscalerKind},
+    settings::{Lighting, LodSettings, RenderScale, UpscalerKind},
     wgpu,
 };
 use svet_world::{MaterialTable, VoxelCoord, World};
@@ -59,8 +58,10 @@ pub(crate) mod far_seam;
 pub(crate) mod far_shadow;
 pub(crate) mod flight_trace;
 pub(crate) mod frame;
+pub(crate) mod hold;
 pub(crate) mod hud_feed;
 pub(crate) mod hud_lines;
+pub(crate) mod hud_notes;
 pub(crate) mod keys;
 pub(crate) mod loading;
 pub(crate) mod pilot;
@@ -76,6 +77,7 @@ mod surface_census;
 pub(crate) mod switch;
 pub(crate) mod tables;
 pub(crate) mod tour;
+pub(crate) mod window;
 
 /// The running fly-through, once the world exists.
 pub(crate) struct Run {
@@ -100,7 +102,7 @@ pub(crate) struct Run {
     pub(crate) light: LightSettings,
     /// Every mode a key toggles (`toggles::TOGGLES`) and the banner naming them; the frame
     /// takes the lighting, the look, the cutaway and the upscaler from them at the start of
-    /// each frame (`F6`'s resolution and `F10`'s upscaler need the device).
+    /// each frame (`F10`'s upscaler needs the device).
     pub(crate) modes: hud::Modes,
     /// `F10` changed the upscaler: applied at the next frame.
     pub(crate) upscaler_changed: bool,
@@ -122,6 +124,8 @@ pub(crate) struct Run {
     /// The server's tick at `TICK_HZ`, fed each frame's time (a headless frame feeds one
     /// period, so a headless run ticks once a frame).
     pub(crate) tick_step: svet_runtime::tick::FixedStep,
+    /// `pause`, `play` and `step` (the inspect protocol) on the tick and the clock.
+    pub(crate) held: hold::Held,
     pub(crate) frame: u32,
     pub(crate) gfx: Option<Gfx>,
     pub(crate) samples: Option<Samples>,
@@ -171,6 +175,8 @@ pub(crate) struct Run {
     pub(crate) materials: Option<crate::materials::Watch>,
     /// `--watch-shaders`: the WGSL modules polled for a change (`crate::shaders`).
     pub(crate) shaders: Option<crate::shaders::ShaderWatch>,
+    /// `--inspect`: the inspector's server (`crate::inspect`), carried across a source switch.
+    pub(crate) inspect: Option<crate::inspect::Server>,
     /// `--vox-op`'s ops, until they are submitted.
     pub(crate) vox_ops: Option<crate::structures::VoxOps>,
     /// A structure placed from the belt, until the tick that applies its ops says the notice.
@@ -187,6 +193,9 @@ pub(crate) struct Run {
     /// The menu's `source` entry or `--switch-at` asked for the next world source: the app rebuilds the run
     /// after this frame (`run::switch`).
     pub(crate) switch: bool,
+    /// The arguments an `open` asked the next run for (`crate::inspect::files`); taken by the
+    /// switch in place of the next source's.
+    pub(crate) opened: Option<Args>,
     /// The menu's `trees` entry asked for the outdoor hills' next `--trees`: the app rebuilds the run after
     /// this frame through the switch's path (`run::switch`).
     pub(crate) retree: bool,
@@ -228,12 +237,9 @@ pub(crate) struct GfxPlan {
     kind: UpscalerKind,
     probe_spacing: u32,
     lighting: Lighting,
-    resolution: LightingResolution,
     /// The streamed world's LOD rule; `None` on a level.
     lod: Option<LodSettings>,
     mirror: GpuWorldConfig,
-    /// The mirror takes the field's band slots.
-    field: bool,
     /// The level's mirror focus (the spawn); `None` on the streamed world.
     focus: Option<VoxelCoord>,
     /// The settings at start pick a light pass arm ([`Run::light_arms_at_start`]): the
@@ -284,13 +290,12 @@ pub(crate) fn build_gfx(
     built: &AtomicU64,
 ) -> Gfx {
     let timer = PassTimer::with_passes(device, queue, FRAME_PASSES.len() as u32);
-    let field_timer = MarchTimer::new(device, queue);
     let t = now();
     let mut frame = Frame::with_threads(device, queue, plan.internal, plan.output, plan.threads);
     println!("{}", start_up_line(&frame, FRAME_SET, 0, ms_since(t)));
     built.fetch_add(FRAME_UNITS, Ordering::Relaxed);
     set_plan(&mut frame, &plan);
-    let mut mirror = reserve_mirror(device, queue, plan.mirror, plan.field);
+    let mut mirror = reserve_mirror(device, queue, plan.mirror);
     if let Some(focus) = plan.focus {
         mirror.set_focus(focus);
     }
@@ -299,7 +304,6 @@ pub(crate) fn build_gfx(
         frame,
         presenter: Presenter::new(device, plan.format),
         timer,
-        field_timer,
         hud: HudOverlay::new(device, queue, plan.format, HUD_SCALE),
         hud_timer: PassTimer::new(device, queue),
         meter: None,
@@ -332,7 +336,7 @@ pub(crate) const ARMS_SET: &str = "the light pass arms'";
 /// The `start-up:` line of the build `what` that took `ms` of wall time: the frame's thread
 /// count, then each pipeline it created (the frame's build times from index `from`) with
 /// its own wall time, in build order:
-/// `start-up: pipelines on 4 threads: the frame's 13 in 812 ms (hit 310, hit field 295, ...)`.
+/// `start-up: pipelines on 4 threads: the frame's 13 in 812 ms (hit 310, temporal 1205, ...)`.
 pub(crate) fn start_up_line(frame: &Frame, what: &str, from: usize, ms: f64) -> String {
     let times = svet_render::debug::pipeline_build_times(frame);
     start_up_text(
@@ -366,13 +370,12 @@ pub(crate) fn timed_prepare(frame: &Frame, what: &str, build: impl FnOnce()) {
 }
 
 /// `plan`'s settings on `frame`: the probe spacing, the upscaler (FSR 2's sharpening in its
-/// settings), the lighting and its resolution, and the LOD rule (the default on a level).
+/// settings), the lighting, and the LOD rule (the default on a level).
 fn set_plan(frame: &mut Frame, plan: &GfxPlan) {
     crate::setup::apply_to(frame, |s| {
         s.probe_spacing = plan.probe_spacing;
         set_upscaler(s, plan.kind, plan.scale);
         s.lighting = plan.lighting;
-        s.lighting_resolution = plan.resolution;
         s.lod = plan.lod.unwrap_or_default();
     });
 }
@@ -390,20 +393,14 @@ pub(crate) fn set_upscaler(
     s.scale = scale;
 }
 
-/// A mirror under `cfg`, with the field's band slots when `field`. Prints what it reserved
-/// and how long creating its buffers took.
+/// A mirror under `cfg`. Prints what it reserved and how long creating its buffers took.
 pub(crate) fn reserve_mirror(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     cfg: GpuWorldConfig,
-    field: bool,
 ) -> GpuWorld {
     let t = now();
-    let mirror = if field {
-        GpuWorld::with_field_surface(device, queue, cfg)
-    } else {
-        GpuWorld::with_config(device, queue, cfg)
-    };
+    let mirror = GpuWorld::with_config(device, queue, cfg);
     let ms = ms_since(t);
     let l = mirror.shard_layout();
     println!(
@@ -462,7 +459,7 @@ impl Run {
         let pool = if self.stream.is_some() {
             STREAM_POOL_BYTES
         } else {
-            svet_render::MirrorBudget::for_world(&self.world, self.args.field_surface()).pool_bytes
+            svet_render::MirrorBudget::for_world(&self.world).pool_bytes
         };
         device_request_for(adapter, pool)
     }
@@ -525,13 +522,11 @@ impl Run {
             kind,
             probe_spacing: self.args.light.probe_spacing,
             lighting: self.modes.lighting,
-            resolution: self.modes.resolution,
             lod: streamed.then_some(LodSettings {
                 r_full: self.args.residency.r_full,
                 forced_level: None,
             }),
             mirror: self.mirror_config(mirror),
-            field: self.args.field_surface(),
             focus: (!streamed).then_some(self.spawn),
             arms: self.light_arms_at_start(),
             threads: self.args.thread_plan(),
@@ -559,7 +554,7 @@ impl Run {
                     .iter()
                     .map(|&v| v as u64)
                     .product();
-                level_mirror_budget(&self.world, chunks, self.args.field_surface())
+                level_mirror_budget(&self.world, chunks)
             }
         })
     }
@@ -626,11 +621,10 @@ impl Drop for Run {
             println!("frames: bake thread cycle: while in view waits {line}");
         }
         if let Some(g) = self.gfx.as_ref()
-            && let [n, past, lost, run] = g.frame.light().bake_snapshot_reach()
-            && n > 0
+            && !g.frame.light().bake_snapshot_ms().is_empty()
         {
             println!(
-                "frames: bake thread snapshot: {n} frames, eye past its reach {past} (longest run {run}), sky over the floor lost {lost}; {}",
+                "frames: bake thread snapshot: {}",
                 queue::snapshot_ms_text(g.frame.light().bake_snapshot_ms())
             );
         }

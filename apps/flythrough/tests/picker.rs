@@ -11,10 +11,7 @@ use flythrough::hud::menu::{
 };
 use flythrough::walker;
 use svet_app::{Input, KeyCode};
-use svet_render::{
-    hud::HudColor,
-    settings::{Lighting, LightingResolution},
-};
+use svet_render::{hud::HudColor, settings::Lighting};
 
 /// A library of `a` (the committed walker), `b` (the walker broken on line 3) and `spider`
 /// (the committed spider) under the target's scratch directory (`picker-rows-<tag>`, one per
@@ -52,7 +49,7 @@ fn library_abs(tag: &str) -> library::Library {
 }
 
 fn modes_with(lib: library::Library) -> Modes {
-    let mut m = Modes::new(Lighting::default(), LightingResolution::Half, 0.0);
+    let mut m = Modes::new(Lighting::default(), 0.0);
     m.walkers = entities::Walkers::default().with_library(lib);
     m
 }

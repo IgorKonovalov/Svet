@@ -125,6 +125,11 @@ pub const NAMES: &[Name] = &[
         "the listener and the sources handed to the audio mixer",
     ),
     scope(
+        "inspector serve",
+        Frame,
+        "the inspector's client lines answered and its watched streams sent (--inspect)",
+    ),
+    scope(
         "walkers: step",
         Frame,
         "the walking entities' brains choose this frame's moves",
@@ -694,11 +699,6 @@ pub const NAMES: &[Name] = &[
         "bake thread: books sets",
         Bake,
         "the faceless, sealed and blocked chunks copied",
-    ),
-    scope(
-        "bake thread: books around",
-        Bake,
-        "the words of the blocks under the step's eye copied",
     ),
     scope(
         "bake: GPU submit",

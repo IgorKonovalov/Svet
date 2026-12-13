@@ -83,21 +83,11 @@ impl MaterialFlags {
     }
 
     /// Packs `brick` into `out`: a `Full` brick as its slot ([`MaterialFlags::fill_slot`]), a
-    /// uniform one as a [`CLASS_UNIFORM`] slot when `uniform_slot` (a band brick), else as its
-    /// entry alone. `band` (a band slot's first unit and its mask) goes into the header. A
-    /// slot's words are padded with `u32::MAX` to its bin, padding no reader reads.
-    pub(super) fn pack_brick(
-        &self,
-        brick: &Brick,
-        band: Option<(u32, &[u64; 8])>,
-        uniform_slot: bool,
-        out: &mut Vec<u32>,
-    ) -> BrickWords {
+    /// uniform one as its entry alone. A slot's words are padded with `u32::MAX` to its bin,
+    /// padding no reader reads.
+    pub(super) fn pack_brick(&self, brick: &Brick, out: &mut Vec<u32>) -> BrickWords {
         let (flag, code) = match brick {
-            Brick::Full(p) => (self.fill_slot(p, band, out), class_code(p.class())),
-            Brick::Uniform(m) if uniform_slot => {
-                (self.fill_uniform_slot(*m, band, out), CLASS_UNIFORM)
-            }
+            Brick::Full(p) => (self.fill_slot(p, out), class_code(p.class())),
             Brick::Uniform(m) => return BrickWords::Uniform(self.uniform_entry(*m)),
         };
         let bin = bin_of((out.len() / UNIT_WORDS) as u32);
@@ -105,54 +95,14 @@ impl MaterialFlags {
         BrickWords::Slot { flag, code, bin }
     }
 
-    /// Fills `out` with the CPU units of a [`CLASS_UNIFORM`] slot of material `m`: an opaque
-    /// mask all set for an opaque material and clear for air or a translucent one, the header
-    /// with `m` as palette entry 0 (none for air), its translucent words all set for a
-    /// translucent material, and `band` in [`HEADER_BAND_WORD`]; then, for a translucent
-    /// material, a translucent unit all set. Returns `TRANSLUCENT_BIT` for a translucent `m`.
-    pub(super) fn fill_uniform_slot(
-        &self,
-        m: MaterialId,
-        band: Option<(u32, &[u64; 8])>,
-        out: &mut Vec<u32>,
-    ) -> u32 {
-        out.clear();
-        out.resize(2 * UNIT_WORDS, 0);
-        let translucent = self.translucent[usize::from(m)];
-        if m != AIR && !translucent {
-            out[..OPAQUE_WORDS].fill(!0);
-        }
-        let header = UNIT_WORDS;
-        out[header + HEADER_PALETTE_WORD] = u32::from(m);
-        if let Some((u, mask)) = band {
-            band_header(&mut out[header..header + UNIT_WORDS], u, mask);
-        }
-        if translucent {
-            out[header + HEADER_TRANSLUCENT_WORD] = !0;
-            out[header + HEADER_TRANSLUCENT_WORD + 1] = !0;
-            out.resize(3 * UNIT_WORDS, !0);
-            return TRANSLUCENT_BIT;
-        }
-        0
-    }
-
     /// Fills `out` with the CPU units of `p`'s slot (module docs of the mirror): the opaque
     /// mask (the packed mask less the translucent voxels), the header, the planes or raw ids
-    /// copied from the packed words, the translucent unit of a planar brick holding a
-    /// translucent voxel, and `band`, a band slot's first unit and its band mask, in the header
-    /// ([`band_header`]). Returns `TRANSLUCENT_BIT` when the brick holds a translucent voxel,
+    /// copied from the packed words, and the translucent unit of a planar brick holding a
+    /// translucent voxel. Returns `TRANSLUCENT_BIT` when the brick holds a translucent voxel,
     /// else 0.
-    pub(super) fn fill_slot(
-        &self,
-        p: &Packed,
-        band: Option<(u32, &[u64; 8])>,
-        out: &mut Vec<u32>,
-    ) -> u32 {
+    pub(super) fn fill_slot(&self, p: &Packed, out: &mut Vec<u32>) -> u32 {
         out.clear();
         out.resize(2 * UNIT_WORDS, 0);
-        if let Some((u, mask)) = band {
-            band_header(&mut out[UNIT_WORDS..2 * UNIT_WORDS], u, mask);
-        }
         let glass = self.glass_of(p);
         let code = class_code(p.class());
         let mask = p.mask();
@@ -206,8 +156,8 @@ impl MaterialFlags {
     }
 }
 
-/// A full chunk's slot image (module docs): everything a new record of the chunk, with no band
-/// slots, takes from the chunk, made by [`SlotImage::of`] with no mirror and no device.
+/// A full chunk's slot image (module docs): everything a new record of the chunk takes from
+/// the chunk, made by [`SlotImage::of`] with no mirror and no device.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SlotImage {
     /// [`MaterialFlags::key`] of the flags it was packed under.
@@ -218,7 +168,7 @@ pub(crate) struct SlotImage {
     pub(super) bins: Box<[u8; CHUNK_BRICKS]>,
     /// Each `Full` brick's slot words padded to its bin, in ascending brick slot.
     pub(super) words: Vec<u32>,
-    /// What [`need_of`] gives a new record with no band: new slots per bin, and slot bytes.
+    /// What [`need_of`] gives a new record: new slots per bin, and slot bytes.
     pub(super) new: [u64; BIN_COUNT],
     pub(super) bytes: u64,
     /// Whether a brick's palette holds an emissive material ([`MaterialFlags::emits`]).
@@ -247,7 +197,7 @@ impl SlotImage {
         let mut emits = false;
         let mut buf = Vec::new();
         for (i, brick) in bricks.iter().enumerate() {
-            let packed = flags.pack_brick(brick, None, false, &mut buf);
+            let packed = flags.pack_brick(brick, &mut buf);
             entries[i] = packed.entry();
             if let BrickWords::Slot { bin, .. } = packed {
                 bins[i] = bin as u8;
@@ -530,19 +480,17 @@ impl GpuWorld {
     }
 
     /// Selection's size of a new full record of `coord` from its held image, read with no
-    /// lock: its new slots per bin and slot bytes, when the field surface is off and the image
-    /// was packed under the mirror's flags. Whether the chunk was edited since is the
+    /// lock: its new slots per bin and slot bytes, when the image was packed under the
+    /// mirror's flags. Whether the chunk was edited since is the
     /// backstop's check ([`GpuWorld::usable_image`]), which then sizes it inline.
     pub(super) fn image_need(&self, coord: ChunkCoord) -> Option<([u64; BIN_COUNT], u64)> {
         let h = self.images.held.get(&coord)?;
-        (self.field.band.is_none() && h.image.key == self.mats.key)
-            .then_some((h.image.new, h.image.bytes))
+        (h.image.key == self.mats.key).then_some((h.image.new, h.image.bytes))
     }
 
     /// Whether `coord`'s held image may stand in for a new full record of `chunk` (ADR-0056,
     /// Plan 0107's four conditions; the caller checked that no full record of the chunk exists,
-    /// and holds its read lock): the field surface off, packed under the mirror's flags, and
-    /// the chunk never edited. A refused image is dropped and counted by its reason; a usable
+    /// and holds its read lock): packed under the mirror's flags, and the chunk never edited. A refused image is dropped and counted by its reason; a usable
     /// one stays held until [`GpuWorld::take_image`], so a deferred chunk keeps it.
     pub(super) fn usable_image(
         &mut self,
@@ -553,9 +501,7 @@ impl GpuWorld {
         let Some(h) = self.images.held.get(&coord) else {
             return false;
         };
-        let refused = if self.field.band.is_some() {
-            &mut st.images_field
-        } else if h.image.key != self.mats.key {
+        let refused = if h.image.key != self.mats.key {
             &mut st.images_other_flags
         } else if chunk.is_edited() {
             &mut st.images_edited
@@ -608,7 +554,7 @@ impl GpuWorld {
         #[cfg(debug_assertions)]
         {
             let mut inline = Vec::new();
-            let packed = self.mats.pack_brick(brick, None, false, &mut inline);
+            let packed = self.mats.pack_brick(brick, &mut inline);
             assert_eq!(packed.entry(), entry, "brick {slot}: the image's entry");
             if bin != NO_BIN {
                 assert_eq!(words, &inline[..], "brick {slot}: the image's words");

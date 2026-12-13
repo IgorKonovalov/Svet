@@ -127,7 +127,7 @@ fn the_queue_runs_near_first_and_within_its_samples() {
     let Some(mut q) = rig(
         row(&[0, 1, 2, 3, 4, 5]),
         &Setup {
-            slice_ms: 1e-6,
+            slice: SMALLEST,
             near: 2,
             ..Setup::at(ROW_EYE)
         },
@@ -251,7 +251,7 @@ fn edit_fills_is_a_dig(order: svet_render::bake::QueueOrder) {
             &Setup {
                 coarse: COARSE,
                 near: 0,
-                slice_ms: 1e-6,
+                slice: SMALLEST,
                 order: Some(order),
                 ..Setup::at(ROW_EYE)
             },
@@ -316,7 +316,7 @@ fn a_blank_chunk_that_arrives_waits_behind_a_nearer_refinement_only_under_the_sc
             &Setup {
                 coarse: COARSE,
                 near: 0,
-                slice_ms: 1e-6,
+                slice: SMALLEST,
                 order: Some(order),
                 ..Setup::at(ROW_EYE)
             },
@@ -354,7 +354,7 @@ fn a_turn_resorts_the_queue() {
         row(&[0, 1, 2, 3, 4, 5]),
         &Setup {
             near: 0,
-            slice_ms: 1e-6,
+            slice: SMALLEST,
             order: Some(score(4.0)),
             counts: BakeSettings {
                 brick_samples: 4096,
@@ -422,7 +422,7 @@ fn cubes_rig() -> Option<Q> {
         writer,
         &Setup {
             near: 0,
-            slice_ms: 1e-6,
+            slice: SMALLEST,
             counts: BakeSettings {
                 brick_samples: 4096,
                 ..counts()
@@ -530,7 +530,9 @@ fn a_dig_is_never_withdrawn() {
     };
     // No extra slice for digs: the dig's job draws the cap's floor a step, so it is still in
     // the loop at the step after the move.
-    q.frame.light_mut().set_bake_queue(|q| q.edit_ms = 0.0);
+    q.frame
+        .light_mut()
+        .set_bake_queue(|q| q.slice.dig_extra_ms = 0.0);
     let one = ChunkCoord([1, 0, 0]);
     let mut n = 0;
     while q.frame.light().store().block(one).is_none() {
@@ -581,7 +583,7 @@ fn the_edge_of_the_view_does_not_churn() {
         writer,
         &Setup {
             near: 0,
-            slice_ms: 1e-6,
+            slice: SMALLEST,
             counts: BakeSettings {
                 brick_samples: 4096,
                 ..counts()
@@ -645,7 +647,7 @@ fn still_rig() -> Option<Q> {
         &Setup {
             coarse: COARSE,
             near: 0,
-            slice_ms: 1e-6,
+            slice: SMALLEST,
             counts: BakeSettings {
                 brick_samples: 1024,
                 ..counts()
@@ -802,7 +804,7 @@ const THREAD_FRAMES: usize = 20_000;
 /// applies what it made. Every block is then bit-identical to the same world drained in
 /// lockstep and to a one-shot bake, with no lockstep step between the join and the read. On the
 /// way, with the thread running, `bake_queue_mut` is `None`, and a knob set
-/// (`set_bake_digs`) reaches the books only through the next message: joined before a step
+/// (`set_bake_slice`) reaches the books only through the next message: joined before a step
 /// reads it, the books hold the old value until that step. The drain's frames are stepped by
 /// count ([`Q::step_counted`]): each waits for the thread's step of its own message, so the
 /// books a frame reads are the ones that step left. The printed frame count is a reading: the
@@ -833,15 +835,19 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
         q.frame.light_mut().bake_queue_mut().is_none(),
         "no direct write"
     );
-    let old = q.frame.settings().bake.edit_ms;
-    q.frame.light_mut().set_bake_digs(old + 5.0, true);
+    let old = q.frame.settings().bake.slice;
+    let more = svet_render::bake::Slice {
+        dig_extra_ms: old.dig_extra_ms + 5.0,
+        ..old
+    };
+    q.frame.light_mut().set_bake_slice(more);
     q.frame.light_mut().set_bake_thread(false);
     assert_eq!(
         q.frame
             .light_mut()
             .bake_queue_mut()
             .expect("lockstep")
-            .edit_ms,
+            .slice,
         old,
         "joined before a step read the message: the books hold the old value"
     );
@@ -851,11 +857,11 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
             .light_mut()
             .bake_queue_mut()
             .expect("lockstep")
-            .edit_ms,
-        old + 5.0,
+            .slice,
+        more,
         "the next step reads the knob set"
     );
-    q.frame.light_mut().set_bake_digs(old, true);
+    q.frame.light_mut().set_bake_slice(old);
     q.frame.light_mut().set_bake_thread(true);
     let mut quiet = 0;
     let mut frames = 0;
@@ -903,11 +909,11 @@ fn the_threaded_queue_drains_to_the_lockstep_store() {
 /// ADR-0080 rule 3 through the frame's own step, with no `request_census`: sixteen chunks in a
 /// row, a 16^3 rock cube over eight bricks of each (24 brick directions, 98 304 samples a chunk
 /// at 4096 a brick direction), the camera in chunk 8 looking +x, `near` 0, coarse off, the
-/// smallest budget and a drain of 0.2 ms over the line's 0.1 (both under the cap's floor of
+/// smallest slice raised to 0.2 ms while in-view work waits and 0.1 after (both under the cap's floor of
 /// 16 384 samples, so a chunk takes about six steps). The queue drains the first view (the
-/// slice the drain's while chunks 8 to 15 wait) and reaches the line with chunks behind the
+/// slice the waiting value while chunks 8 to 15 wait) and reaches the line with chunks behind the
 /// camera still to bake; the camera then turns to look -x, and within `WAITING_EVERY` (8) steps
-/// the step reads `draining` and the drain's slice, from the queue's own read of its in-view
+/// the step reads `draining` and the waiting slice, from the queue's own read of its in-view
 /// set.
 #[test]
 fn a_turn_onto_unbaked_chunks_drains_without_a_census_request() {
@@ -924,7 +930,7 @@ fn a_turn_onto_unbaked_chunks_drains_without_a_census_request() {
         writer,
         &Setup {
             near: 0,
-            slice_ms: 1e-6,
+            slice: SMALLEST,
             counts: BakeSettings {
                 brick_samples: 4096,
                 ..counts()
@@ -934,13 +940,12 @@ fn a_turn_onto_unbaked_chunks_drains_without_a_census_request() {
     ) else {
         return;
     };
-    let drain = svet_render::bake::Drain {
-        drain_ms: 0.2,
-        line_ms: 0.1,
+    let slice = svet_render::bake::Slice {
+        waiting_ms: 0.2,
+        landed_ms: 0.1,
+        ..SMALLEST
     };
-    q.frame
-        .light_mut()
-        .set_bake_queue(move |q| q.drain = Some(drain));
+    q.frame.light_mut().set_bake_queue(move |q| q.slice = slice);
     let unbaked_behind = |q: &Q| {
         (0..8)
             .filter(|&x| q.target([x, 0, 0]).is_none())
@@ -950,10 +955,10 @@ fn a_turn_onto_unbaked_chunks_drains_without_a_census_request() {
     for n in 0..MAX_STEPS {
         let st = q.step();
         if st.draining {
-            assert_eq!(st.slice_ms, drain.drain_ms, "step {n}: {st:?}");
+            assert_eq!(st.slice_ms, slice.waiting_ms, "step {n}: {st:?}");
             drained = true;
         } else if drained {
-            assert_eq!(st.slice_ms, drain.line_ms, "step {n}: {st:?}");
+            assert_eq!(st.slice_ms, slice.landed_ms, "step {n}: {st:?}");
             landed = Some(n);
             break;
         }
@@ -973,7 +978,7 @@ fn a_turn_onto_unbaked_chunks_drains_without_a_census_request() {
     for k in 1..=8 {
         let st = q.step();
         if st.draining {
-            assert_eq!(st.slice_ms, drain.drain_ms, "{st:?}");
+            assert_eq!(st.slice_ms, slice.waiting_ms, "{st:?}");
             assert!(st.drain_waiting > 0, "{st:?}");
             at = Some(k);
             break;
@@ -1153,7 +1158,7 @@ fn dig_rig() -> Option<Q> {
         writer,
         &Setup {
             near: 0,
-            slice_ms: 1e-6,
+            slice: SMALLEST,
             counts: BakeSettings {
                 brick_samples: 4096,
                 ..counts()

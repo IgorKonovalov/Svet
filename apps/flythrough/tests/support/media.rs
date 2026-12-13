@@ -5,9 +5,7 @@ use flythrough::daylight::Clock;
 use flythrough::outdoor::{BASE_Z, OutdoorSource, Spawn};
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    Camera, Frame, GpuWorld, GpuWorldConfig, MirrorWindow,
-    exposure::Exposure,
-    settings::{Lighting, LightingResolution},
+    Camera, Frame, GpuWorld, GpuWorldConfig, MirrorWindow, exposure::Exposure, settings::Lighting,
     wgpu,
 };
 use svet_world::*;
@@ -32,7 +30,7 @@ impl Outdoor {
             [c[0] + r + 1, c[1] + r + 1, c[2] + 2],
         );
         let world = World::generate(extent, &source, &flythrough::outdoor_materials());
-        let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
         let (device, queue) = super::software_device(pool)?;
         let cfg = GpuWorldConfig {
             budget_bytes: 256 << 20,
@@ -62,7 +60,6 @@ impl Outdoor {
     /// exposure `ex` and the aerial perspective `aerial`.
     pub fn frame(&self, aerial: bool, ex: f32) -> Frame {
         let mut f = Frame::new(&self.device, &self.queue, super::WIDTH, super::HEIGHT);
-        f.set_resolution(LightingResolution::Full);
         f.set_lighting(Lighting {
             lamp: false,
             exposure: Exposure::Manual(ex),

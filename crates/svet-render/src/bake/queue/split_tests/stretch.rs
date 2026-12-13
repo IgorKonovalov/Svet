@@ -1,4 +1,4 @@
-//! The ring-1 stretch ([`BakeQueue::ring1_stretch`], Plan 0099 Phase 2e): a submit whose ring-1
+//! The ring-1 stretch (`ring1_cap`, Plan 0099 Phase 2e): a submit whose ring-1
 //! dig jobs have more samples left than the cap, and at most the stretch times it, plans them
 //! whole and nothing else.
 
@@ -38,7 +38,6 @@ fn plan(ring1: &[u64], stretch: f64) -> (u64, bool, Vec<u64>, u64) {
     let mut rig = Rig::new(None);
     rig.queue.settings.round = ROUND;
     rig.queue.settings.brick_samples = 2000;
-    rig.queue.ring1_stretch = stretch;
     let settings = rig.queue.settings.clone();
     let run = BakeRun {
         mirror: &rig.shadow,
@@ -74,7 +73,7 @@ fn plan(ring1: &[u64], stretch: f64) -> (u64, bool, Vec<u64>, u64) {
     rig.queue.lp.free.clear();
     rig.queue.lp.pending.clear();
     let chunks = rig.queue.ring1_chunks();
-    let (cap, stretched) = ring1_cap(&rig.queue.lp, rig.queue.ring1_stretch, CAP, &chunks);
+    let (cap, stretched) = ring1_cap(&rig.queue.lp, stretch, CAP, &chunks);
     rig.queue.lp.dispatch(
         &run,
         &mut rig.half,
@@ -138,49 +137,4 @@ fn ring_one_within_the_stretch_goes_whole() {
         (CAP - 144_000..=CAP - 144_000 + round).contains(&other),
         "the other job takes the rest of the cap: {other}"
     );
-}
-
-/// Done when (2) of Plan 0099 Phase 2e, lockstep. The rig starts at 1.0 (set by name: at the
-/// default, 1.5, under which this ring goes whole unset). The stretch set to 1.5
-/// between frames 3 and 4 waits in the mailbox (the books keep 1.0 until the step), and the step
-/// that reads message 4 plans by it: its dig's ring 1 (280 samples in this rig) against a cap of
-/// 200 goes whole, at 280, where the same rig without the set sends the cap.
-#[test]
-fn the_stretch_reaches_the_bake_side_in_the_next_message() {
-    for set in [false, true] {
-        let mut rig = Rig::new(None);
-        rig.queue.ring1_stretch = 1.0;
-        for _ in 0..3 {
-            rig.step();
-        }
-        assert_eq!(rig.half.frame, 3);
-        if set {
-            rig.inbox
-                .push_set(Box::new(|q: &mut BakeQueue| q.ring1_stretch = 1.5));
-        }
-        assert_eq!(
-            rig.queue.ring1_stretch, 1.0,
-            "the set writes nothing before the step"
-        );
-        rig.half.hold = true;
-        rig.carve([0, 20, 4], [3, 23, 7]);
-        rig.samples = Some(200);
-        let msg = rig.message();
-        assert_eq!(msg.frame, 4);
-        rig.run(msg);
-        let st = rig.queue.stats;
-        assert!(!rig.queue.ring1_chunks().is_empty(), "a ring-1 job is open");
-        if set {
-            assert_eq!(rig.queue.ring1_stretch, 1.5);
-            assert_eq!((st.cap, st.stretched), (280, true), "the step plans by 1.5");
-            assert_eq!(st.submitted, 280, "ring 1 whole");
-        } else {
-            assert_eq!(
-                (st.cap, st.stretched),
-                (200, false),
-                "the priced cap at 1.0"
-            );
-            assert!(st.submitted < 280, "ring 1 cut: {}", st.submitted);
-        }
-    }
 }

@@ -7,6 +7,35 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+- **Breaking (`svet-render`, ADR-0109, Plan 0133):** the light pass keeps one path. Removed,
+  with nothing in their place:
+  - the field look: `NormalMode::Contour`, the `field` module (`FIELD_WGSL`, the band slot
+    constants and functions), `GpuWorld::with_field_surface`, `set_field_surface`,
+    `update_field`, `BuildSettings::field_surface`, `RenderSettings::field_split`,
+    `SurfaceTuning` and `look.tuning.face_mix`. `Trilinear8` and `Gradient27` stay;
+  - the light history off the far rest: `Lighting::light_history`, `source_fade`, `dig_hold`
+    (`DigHold`), `dig_estimate` (`DigEstimate`) and `sky_down_skip`.
+    `Lighting::light_history_far` is the history's one switch;
+  - the auto exposure's limits: `AutoExposure::{sky_anchor_ev, sky_anchor_share,
+    sky_anchor_floor, sky_around_tau, sky_anchor_lift, highlight_percentile,
+    highlight_max_pull_ev}`, `ExposureHighlight`, `AroundSource`, `ceiling_target`,
+    `step_ceiling`, `release_top`, `floor_term` and their default constants. `ExposureState`
+    is 28 bytes (32) and `ExposureUniform` 112 (144).
+- **Breaking (`svet-render`, Plan 0133):** the live queue's time slice is one struct,
+  `bake::Slice { waiting_ms, landed_ms, dig_extra_ms }` (`QueueSettings::slice`, the row
+  `bake.slice`, `DEFAULT_SLICE`). `Budget` with its per-second arm, `Drain`, `bake.budget`,
+  `bake.drain`, `bake.edit_ms`, `bake.ring1_stretch` and `QueueView::interval_s` are gone;
+  the ring-1 stretch is the constant 1.5.
+- **Changed (`svet-render`, Plan 0133):** the bake draws key rays, and the queue re-keys
+  under a moving sun, only under `KeyFar::Baked`; a record baked under any other setting holds
+  zero key words. The light pass casts a sky ray only where the temporal pass reads it. No
+  default golden moved.
+- **Removed (fly-through, Plan 0133):** `--look field`, `--face-mix`, `--bake-budget`,
+  `--bake-drain`, `--edit-ms`, `--bake-ring1-stretch` (one flag, `--bake-slice
+  WAITING,LANDED,DIG`, in their place), `--light-history`, `--source-fade`, `--dig-hold`,
+  `--dig-estimate`, `--sky-down-skip`, `--sky-anchor`, `--sky-anchor-share`,
+  `--sky-anchor-floor`, `--sky-anchor-lift`, `--exposure-highlight`,
+  `--exposure-highlight-pull` and `--exposure-max`.
 - **Added (`svet-runtime`, ADR-0107, Plan 0129):** a new crate of the run-time policy the
   fly-through ran in its own loop, as parts a game calls from its loop: `streaming`
   (`RadiusRule`, `PressureTerms`, `Deferrals`), `light` (`QueueStep`, `queue_view`, `Drain`,

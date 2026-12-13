@@ -14,7 +14,7 @@ use flythrough::toggles::{Press, Toggle, press};
 use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
 use svet_render::{
     hud::{HudBox, HudColor},
-    settings::{Lighting, LightingResolution},
+    settings::Lighting,
 };
 
 fn argv(args: &[&str]) -> Vec<String> {
@@ -122,14 +122,16 @@ fn the_tree_prints_live_values() {
     assert!(row.trim_end().ends_with(" F7"), "{row}");
 }
 
-/// `flythrough --keys` exits before a device: the parser sets `keys` (which `main` reads
-/// beside `--help`, before the window or a device), and a run without it does not.
+/// `flythrough --keys` exits before a device: the parser sets `keys` (which `main`, through
+/// `app::main_as`, reads beside `--help`, before the window or a device), and a run without it
+/// does not.
 #[test]
 fn keys_is_an_early_exit_beside_help() {
     let a = parse_args_from(argv(&["--keys"])).unwrap();
     assert!(a.keys && !a.help);
     assert!(!parse_args_from(argv(&[])).unwrap().keys);
-    let main = include_str!("../src/main.rs");
+    let app = include_str!("../src/app.rs");
+    let main = &app[app.find("pub fn main_as").expect("app has main_as")..];
     let keys_at = main.find("if args.keys").expect("main reads --keys");
     let device_at = main.find("setup::flythrough").expect("main starts the app");
     assert!(keys_at < device_at, "--keys exits before the app starts");
@@ -144,7 +146,6 @@ fn modes(lamp: bool) -> Modes {
             lamp_bounce: true,
             ..Lighting::default()
         },
-        LightingResolution::Half,
         0.0,
     )
 }
@@ -187,7 +188,7 @@ fn entry_row(words: &str, keys: &str) -> String {
 /// With the lamp off and the filter at 2 iterations, `Tab` draws the root page: the title, a
 /// row per group with the first selected (yellow) and `audio` grey with `needs --audio` (the
 /// run has no audio), a blank row and the footer. `Down` five
-/// times and `Enter` open `lighting`: its twelve toggles' words and binds, `lamp off` and
+/// times and `Enter` open `lighting`: its toggles' words and binds, `lamp off` and
 /// `filter 2` among them, `F7` in the lamp's key column and the menu-only rows with none,
 /// `aerial` grey with `needs --sky on`.
 #[test]
@@ -220,7 +221,6 @@ fn the_root_and_a_group_draw_their_rows() {
         ("shadow walk coarse", ""),
         ("filter iterations: filter 2", ""),
         ("history edits", ""),
-        ("lighting resolution: lighting half", ""),
         ("lamp off", "F7"),
         ("lamp bounce on", ""),
         ("ore pulse off", ""),
@@ -240,9 +240,9 @@ fn the_root_and_a_group_draw_their_rows() {
     want.push(String::new());
     want.push("Enter acts  Esc back  Tab closes  type to search".to_owned());
     assert_eq!(text, want.join("\n"));
-    let mut want_colors = vec![HudColor::White; 18];
+    let mut want_colors = vec![HudColor::White; 17];
     want_colors[1] = HudColor::Yellow;
-    want_colors[13] = HudColor::Gray;
+    want_colors[12] = HudColor::Gray;
     assert_eq!(colors, want_colors);
 }
 
@@ -857,11 +857,7 @@ fn the_key_rows_start_at_the_profiles_and_cycle_the_standing_values() {
         assert!(TOGGLES.iter().all(|t| t.name != name), "{name}");
     }
     for p in Profile::ALL {
-        let mut m = Modes::new(
-            RenderSettings::profile(p).lighting,
-            LightingResolution::Half,
-            0.0,
-        );
+        let mut m = Modes::new(RenderSettings::profile(p).lighting, 0.0);
         {
             let (name, cycle) = ("key cover", ["key cover off", "key cover ray"]);
             let t = toggle(name);

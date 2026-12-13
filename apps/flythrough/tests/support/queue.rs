@@ -5,7 +5,6 @@ use super::SyncNow;
 use super::cave_table;
 use flythrough::cave::{ORE, ROCK};
 use std::collections::BTreeMap;
-use svet_render::settings::LightingResolution;
 use svet_render::test_support::{FrameSetters, LightSetters};
 use svet_render::{BakeSettings, bake::QueueStats};
 use svet_render::{
@@ -81,8 +80,9 @@ pub struct Q {
     pub focal_px: Option<f32>,
 }
 
-/// A `Setup::slice_ms` under this asks for the smallest slice (a step draws the cap's floor).
-pub const SMALLEST_SLICE_MS: f64 = 1e-3;
+/// The smallest slice, waiting or landed (a step draws the cap's floor): it holds jobs in the
+/// loop over several steps.
+pub const SMALLEST: svet_render::bake::Slice = svet_render::bake::Slice::flat(1e-6);
 
 /// How a rig's queue and mirror start.
 pub struct Setup {
@@ -93,7 +93,7 @@ pub struct Setup {
     pub sync_budget: u64,
     pub coarse: u32,
     pub near: i32,
-    pub slice_ms: f64,
+    pub slice: svet_render::bake::Slice,
     /// The queue's order; `None` keeps its default.
     pub order: Option<svet_render::bake::QueueOrder>,
     /// The queue's counts.
@@ -111,7 +111,7 @@ impl Setup {
             sync_budget: u64::MAX,
             coarse: 0,
             near: svet_render::settings::QueueSettings::DEFAULT_NEAR,
-            slice_ms: 1.5,
+            slice: svet_render::bake::Slice::DEFAULT,
             order: None,
             counts: counts(),
             light_radius: 2,
@@ -131,7 +131,6 @@ pub fn camera_at(eye: [f32; 3]) -> Camera {
 
 pub fn new_frame(device: &wgpu::Device, queue: &wgpu::Queue, pool_bytes: u64) -> Frame {
     let mut frame = Frame::new(device, queue, 32, 18);
-    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: false,
         lamp_bounce: false,
@@ -162,13 +161,8 @@ pub fn rig(writer: WorldWriter, setup: &Setup) -> Option<Q> {
     let mut frame = new_frame(&device, &queue, setup.pool_bytes);
     frame
         .light_mut()
-        .start_bake_queue(&gpu, setup.counts.clone(), setup.slice_ms);
+        .start_bake_queue(&gpu, setup.counts.clone(), setup.slice);
     frame.light_mut().set_bake_coarse(setup.coarse, setup.near);
-    if setup.slice_ms < SMALLEST_SLICE_MS {
-        // The smallest slice holds jobs in the loop over several steps; the drain value would
-        // replace it while chunks in view wait (ADR-0080 rule 3), so such a rig runs without one.
-        frame.light_mut().set_bake_queue(|q| q.drain = None);
-    }
     if let Some(order) = setup.order {
         frame.light_mut().set_bake_queue(move |q| q.order = order);
     }
@@ -209,8 +203,6 @@ impl Q {
             forward: self.camera.basis().0.to_array(),
             resident: self.resident.map(svet_render::bake::ResidentFn::of_rule),
             samples: self.samples,
-            // A fixed 60 Hz frame: a per-second budget sizes the slice repeatably.
-            interval_s: 1.0 / 60.0,
             hold: None,
             half_angle: {
                 let [w, h] = self.frame.output_size();

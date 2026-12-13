@@ -6,26 +6,29 @@ use svet_render::{Profile, RenderSettings, settings::UpscalerChoice};
 
 impl Run {
     /// The render settings the run holds now: the flags' with the keys' changes (the
-    /// lighting, the look, the lighting resolution, the upscaler and the bake budget).
+    /// lighting, the look, the upscaler and the bake slice).
     pub(crate) fn live_settings(&self) -> RenderSettings {
+        self.live_settings_with(&self.modes)
+    }
+
+    /// [`Run::live_settings`] with the modes `m` in place of the run's.
+    pub(crate) fn live_settings_with(&self, m: &crate::hud::Modes) -> RenderSettings {
         let mut s = self.args.render_settings();
-        let (kind, scale) = self.args.upscaler_settings(self.modes.upscaler.mode);
-        s.lighting = self.modes.lighting;
-        s.look = self.modes.look;
-        s.color = self.modes.color;
-        self.modes.bloom.write_into(&mut s);
-        s.aerial = self.modes.aerial;
-        s.lighting_resolution = self.modes.resolution;
+        let (kind, scale) = self.args.upscaler_settings(m.upscaler.mode);
+        s.lighting = m.lighting;
+        s.look = m.look;
+        s.color = m.color;
+        m.bloom.write_into(&mut s);
+        s.aerial = m.aerial;
         s.upscaler = UpscalerChoice::of(&kind);
         s.scale = scale;
-        s.bake.budget = self.modes.queue.budget;
+        s.bake.slice = self.args.bake.slice;
         s.bake.tiers = self.args.bake.tiers;
-        s.bake.drain = self.args.bake.drain;
         s
     }
 
     /// Cycles to the next profile: its translucent layers, lamp bounce, light cap, internal
-    /// scale, bake budget and colour layers apply from the next frame; the `Rebuild` fields it
+    /// scale, bake slice and colour layers apply from the next frame; the `Rebuild` fields it
     /// still differs in (its residency, its mirror budget and the LOD radius that follows the
     /// residency; not those the fly-through sets itself, [`crate::cli::Args::restart_fields`])
     /// wait for a restart with `--profile`, and the profile row names them.
@@ -65,17 +68,17 @@ impl Run {
                 self.upscaler_changed = true;
             }
         }
-        self.args.bake.budget = to.bake.budget;
+        self.args.bake.slice = to.bake.slice;
         self.args.bake.tiers = to.bake.tiers;
-        self.args.bake.drain = to.bake.drain;
-        self.modes.queue.budget = to.bake.budget;
         if let Some(g) = self.gfx.as_mut() {
             let k = to.bake;
-            g.apply(|s| (s.bake.budget, s.bake.tiers, s.bake.drain) = (k.budget, k.tiers, k.drain));
+            g.apply(|s| (s.bake.slice, s.bake.tiers) = (k.slice, k.tiers));
         }
         let live = self.live_settings();
         let pending = crate::cli::Args::restart_fields(&to, &live);
         self.modes.profile = self.args.profile_row(&live, &pending);
+        self.hud.window.pending = pending;
+        self.hud.window.off_profile = None;
         self.say(self.modes.profile.clone());
     }
 

@@ -2,7 +2,7 @@
 //! against the window's picks): the `outside` spawn of seed 1 looking at the horizon at noon,
 //! the near store within `r_full` chunks of the eye and levels 1 to 3 within `r_clip` level
 //! chunks, each on the view's side (south, up to the eye's chunk row), the hard switch (band off), the gradient clip normal (window 0033k's pick), the
-//! testbed's lighting at the half tier and its outdoor auto exposure. `far_field.png` is the
+//! testbed's lighting and its outdoor auto exposure. `far_field.png` is the
 //! shaded frame and `far_levels.png` the same in the `levels` view; `far_field_default.png` is
 //! the shaded frame at the defaults' radii, a soak test.
 
@@ -11,7 +11,7 @@ use flythrough::daylight::Clock;
 use flythrough::outdoor::{BASE_Z, MAX_RISE, OutdoorSource, Spawn};
 use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
 use svet_render::exposure::{AutoExposure, Exposure};
-use svet_render::settings::{Lighting, LightingResolution, LookSettings};
+use svet_render::settings::{Lighting, LookSettings};
 
 /// The view's azimuth from the spawn, degrees clockwise from north: south, over the hills to
 /// the horizon (the spawn faces the hill's cut at +x), every level in view.
@@ -67,7 +67,7 @@ impl Hills {
             let hi = [at[0] + r_clip + 1, at[1] + 1, z[1] + 1];
             world.generate_clip(k, ChunkExtent::new(lo, hi), MipRule::Half, &source, 4);
         }
-        let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
         // The fly-through's far reservation: 256 MiB of records and slots past the near's, and
         // 4096 records and 9.5 million quads a level (`run::far`).
         let quads = 3 * 9_500_000;
@@ -114,11 +114,9 @@ impl Hills {
     /// The frame at noon at the testbed's picks with the far field drawn, nothing rendered.
     fn frame(&self) -> Frame {
         let mut frame = Frame::new(&self.device, &self.queue, WIDTH, HEIGHT);
-        frame.set_resolution(LightingResolution::Half);
         frame.set_lighting(Lighting {
             exposure: Exposure::Auto(AutoExposure {
                 min: flythrough::cli::OUTDOOR_MIN,
-                max: flythrough::cli::OUTDOOR_MAX,
                 ..AutoExposure::instant()
             }),
             ..flythrough::default_lighting()

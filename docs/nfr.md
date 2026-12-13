@@ -59,6 +59,7 @@ fly-through's exit `frames:` line (`flythrough --headless --source outdoor|cave 
 | The frame profiler's overhead: the fly-through without a profiler feature within the base's run-to-run spread; with `profiler` (puffin collecting every frame) under 0.2 ms of frame CPU p50 at about 300 scopes a frame (a guess until read) | 0.2 | off met: level p50 0.51-0.71 ms against the base's 0.67-6.05, cave 15.5-16.8 against 15.3-19.5; on: level +0.09 ms, cave +0.52 against off (medians of three; the cave's scopes 4522 a frame, inside off's 1.3 ms spread), loaded, indicative (ea5b2fb8). Close ruling: met at the level's 227 scopes; the cave's 4522 lie outside the line's premise, so the line holds per about 300 scopes and the cave's cost is a figure; a quiet re-read is owed (`docs/backlog.md`) | not read |
 | The live queue's step (`light queue: step`, the budget scope's line) | 1.0 | the cave glide with the bake thread on, a frame: 2.84-2.90 ms (Plan 0117 Phase 1, quiet), 0.76-1.01 at its close, met in 4 of 6 runs (ed3097f6, load under 2, the CPU not temperature-gated); the level 0.117 ms inclusive p50 (ea5b2fb8, loaded) | not read |
 | The streamed cave's main-thread frame mean, `--source cave --glide 300`, the bake thread on (read against 16.6 / 33.3) | 16.6 | missed 17.42-17.68 ms (Plan 0117 Phase 1, quiet), 16.14-16.67 after its Phase 3 (a094dfa2, quiet); held by `mirror sync`'s 6 ms budget. After 2026-12-02's reboot the glide reads 24.3-26.7 ms for Phase 1's binary and the tip alike, set by the GPU (ed3097f6, thermal-gated) | not read |
+| `svet-editor`'s frame against the bare fly-through's, the view maximised, same source, path, profile and render size (ADR-0115; a guess of +0.3 to 1.0 ms CPU, under +0.3 ms GPU), as main-thread and GPU frame p50 ratios | | not read at a usable load: two interleaved pairs, the ruins path's first 2000 frames at 1920 x 1080, Floor, exclusive perf lock, load 15-27, CPU 79-95 C (9e9a4d23, loaded): CPU 1.14 and 1.00, GPU 1.15 and 1.15; the bare runs alone read 28.5 and 17.3 ms CPU, so the pairs sit inside the control's spread. The panels shown at 1920 x 1080: CPU 1.18 and 0.87, GPU 1.18 and 1.18. The third pair, read whole after the close (load 5-8, CPU 72-90 C, the CPU under the stale 3.30 GHz cap): CPU 0.94, GPU 1.00; panels CPU 0.96, GPU 1.02. egui's own CPU scopes read +0.45 ms (`pass`) and +0.13 ms (`tessellate`) p50 with the panels. The GPU p50 sums the run's own pass timers; egui's pass has no timer, so its GPU cost is unattributed. Close ruling (Plan 0138, 2026-12-12): no miss, since a third control run can only widen the spread; a quiet, uncapped re-read with a timer on egui's pass is owed (`docs/backlog.md`) | not read |
 
 Open misses:
 
@@ -83,7 +84,8 @@ Open misses:
 - The streamed cave's main-thread frame (RTX): the sync's 6 ms budget (ADR-0089) and, since the
   2026-12-02 reboot, the GPU; the backlog's "A long pre-roll fills the workers' image cap".
 
-The Floor profile's bake budget is `frame:1.5` while the line is 1.0 ms; the owner took both as
+The Floor profile's bake slice is 1.5 ms while a chunk in view waits (`bake.slice`), where the
+line is 1.0 ms; the owner took both as
 proposed (Plan 0069's close) and they differ until a plan moves one. Every reading, the drain
 sweep behind the profiles' values, the superseded tables and the lab modes since removed are in
 [`docs/nfr/02-frame-budget.md`](nfr/02-frame-budget.md).

@@ -13,7 +13,7 @@ use crate::setup::CrispRows;
 
 use crate::{LogicChoice, LookPreset};
 use svet_app::Pacing;
-use svet_render::settings::{HistoryKill, LightingResolution, RenderScale, ShadowWalk, ViewMode};
+use svet_render::settings::{HistoryKill, RenderScale, ShadowWalk, ViewMode};
 
 /// What the rows write: the arguments, and the flags as given that [`super::parse::settle`]
 /// resolves against each other once every flag is read.
@@ -41,7 +41,6 @@ pub(crate) struct Given {
     pub(crate) exposure: bool,
     pub(crate) adaptation: bool,
     pub(crate) path_mode: bool,
-    pub(crate) face_mix: Option<f32>,
     pub(crate) far_normal: Option<[f32; 2]>,
     /// `--far-field on|off`; without it the profile's, on a source with a coarse path.
     pub(crate) far_field: Option<bool>,
@@ -97,6 +96,14 @@ pub fn gone_since_0102(flag: &str) -> String {
 
 /// The flags Plan 0102 removed, refused by the fly-through and its examples alike.
 pub const GONE_SINCE_0102: &[&str] = &["--jitter"];
+
+/// The refusal of `--lighting`, the flag Plan 0136 removed, in the fly-through and its examples.
+pub fn gone_since_0136(flag: &str) -> String {
+    format!(
+        "{flag} is gone since Plan 0136: the lighting runs at the render resolution (ADR-0113); --internal-scale lowers both"
+    )
+}
+pub const GONE_SINCE_0136: &[&str] = &["--lighting"];
 
 /// The lighting rows the fly-through and its examples share, writing the [`LightingArgs`]
 /// that `part` reaches in `T`.
@@ -197,15 +204,6 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
             "what kills the temporal history",
             move |t, v| {
                 part(t).history = v.named(HistoryKill::from_name, "edits or gradient")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--lighting"],
-            "full|half",
-            "the lighting passes' resolution",
-            move |t, v| {
-                part(t).resolution = v.named(LightingResolution::from_name, "full or half")?;
                 Ok(())
             },
         ),
@@ -666,15 +664,6 @@ fn look_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
-            &["--face-mix"],
-            "K",
-            "the preset's face mix, 0 to 0.5",
-            |p: &mut Parsing, v| {
-                p.given.face_mix = Some(super::parse::parse_unit(v.flag, v.text, 0.5)?);
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--far-normal"],
             "LO,HI",
             "face mode's far normal band in pixels a voxel",
@@ -912,20 +901,10 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::value(
             &["--bake-slice"],
-            "MS",
-            "the queue's slice a frame, 0.1 to 100 ms",
+            "WAITING,LANDED,DIG",
+            "the queue's slice a frame while in-view work waits, after, and its dig extra, ms",
             |p: &mut Parsing, v| {
-                let ms = v.parse_if(|ms: &f64| (0.1..=100.0).contains(ms), "0.1 to 100 ms")?;
-                p.args.bake.budget = svet_render::bake::Budget::PerFrame { ms };
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--bake-budget"],
-            "frame:MS|second:MS,CAP",
-            "the queue's budget (ADR-0052)",
-            |p: &mut Parsing, v| {
-                p.args.bake.budget = v.parse::<svet_render::bake::Budget>()?;
+                p.args.bake.slice = v.parse::<svet_render::bake::Slice>()?;
                 Ok(())
             },
         ),
@@ -987,28 +966,6 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
 fn bake_tail_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::value(
-            &["--edit-ms"],
-            "MS",
-            "the slice's growth while a dig waits, 0 to 100 ms",
-            |p: &mut Parsing, v| {
-                p.args.bake.edit_ms =
-                    v.parse_if(|ms: &f64| (0.0..=100.0).contains(ms), "0 to 100 ms")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--bake-ring1-stretch"],
-            "X",
-            "a dig's ring 1 goes whole in a submit within X times the priced cap, 1.0 to 2.0",
-            |p: &mut Parsing, v| {
-                p.args.bake.ring1_stretch = v.parse_if(
-                    |x: &f64| svet_render::bake::RING1_STRETCH_RANGE.contains(x),
-                    "1.0 to 2.0",
-                )?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--dig-reach"],
             "on|off",
             "a dig re-bakes the chunks within the light radius",
@@ -1033,6 +990,7 @@ fn removed_flags() -> Vec<Flag<Parsing>> {
         Flag::refused(GONE_SINCE_0057, gone_since_0057),
         Flag::refused(GONE_SINCE_0059, gone_since_0059),
         Flag::refused(GONE_SINCE_0102, gone_since_0102),
+        Flag::refused(GONE_SINCE_0136, gone_since_0136),
     ]
 }
 

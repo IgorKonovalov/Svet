@@ -41,13 +41,6 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
         fields: Vec::new(),
     };
     Some(match (label, name) {
-        ("field", "Params") => mirror!(crate::field::Params {
-            window_min,
-            units_per_shard,
-            window_size,
-            items,
-            groups_x
-        }),
         ("hud.wgsl", "Params") => mirror!(crate::hud::Params {
             scale,
             sample_count,
@@ -91,7 +84,7 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             changed,
             lamp
         }),
-        (_, "ExposureState" | "ExUniform" | "ExHighlight") => exposure_mirror(name),
+        (_, "ExposureState" | "ExUniform") => exposure_mirror(name),
         (_, "ProbeParams") => mirror!(crate::probes::ProbeUniform {
             origin,
             spacing,
@@ -171,8 +164,8 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
     })
 }
 
-/// `ExposureState` (common.wgsl, exposure.wgsl's `ExState` reads the same buffer),
-/// `ExUniform` and `ExHighlight` in exposure.wgsl.
+/// `ExposureState` (common.wgsl, exposure.wgsl's `ExState` reads the same buffer) and
+/// `ExUniform` in exposure.wgsl.
 fn exposure_mirror(name: &str) -> Mirror {
     match name {
         "ExposureState" => mirror!(crate::exposure::ExposureState {
@@ -182,14 +175,7 @@ fn exposure_mirror(name: &str) -> Mirror {
             metered_log2,
             frame,
             flags,
-            ceiling,
             sky
-        }),
-        "ExHighlight" => mirror!(crate::exposure::ExposureHighlight {
-            now_log2,
-            log2,
-            cap,
-            seen
         }),
         _ => mirror!(crate::exposure::ExposureUniform {
             tiles,
@@ -207,15 +193,8 @@ fn exposure_mirror(name: &str) -> Mirror {
             tau_cone,
             tau_rod,
             floor_log2,
-            anchor,
             rate_ev_s,
             max_rate_dt,
-            sky_share,
-            sky_around,
-            hi_tail,
-            hi_white,
-            lift,
-            hi_pull,
             ev_strength,
             pivot_sky
         }),
@@ -234,7 +213,6 @@ fn frame_params() -> Mirror {
         frame,
         lighting,
         window_min,
-        face_mix,
         window_size,
         size,
         light_floor,
@@ -249,10 +227,6 @@ fn frame_params() -> Mirror {
         light_table_base,
         history,
         prev_views,
-        light_size,
-        light_scale,
-        light_offset,
-        prev_light_offset,
         lighting2,
         output_size,
         key_cap,

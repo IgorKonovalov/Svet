@@ -26,14 +26,14 @@
 //! `flythrough [--seed N] [--level] [--pose vein|patch] [--source cave|level|showcase|outdoor|ruins] [--spawn outside|inside] [--time HH:MM] [--day-length S] [--sky on|off] [--shot NAME] [--vault] [--castle] [--castle-out PATH]
 //! [--castle-shot gate|nave|window|dungeon|crossing|apse|aisle|exterior|ward|ramp|wall|loggia] [--walk] [--render WxH] [--frames N] [--bench N]
 //! [--autopilot] [--census] [--sync-budget MIB] [--sync-ms MS] [--workers N] [--mirror-pack inline|workers] [--mirror-budget MIB] [--residency R_FULL,R_LOD]
-//! [--headless] [--look PRESET] [--face-mix K] [--far-normal LO,HI] [--band-census] [--view VIEW]
+//! [--headless] [--look PRESET] [--far-normal LO,HI] [--band-census] [--view VIEW]
 //! [--translucent-layers N] [--hud] [--save PATH] [--replay PATH] [--logic native|wasm[=PATH]]
 //! [--audio] [--audio-debug] [--room METRES] [--room-line] [--thin-rig] [--seam-rig] [--absorption A] [--mic]
 //! [--echo-db DB] [--tail-db DB] [--predelay-ms MS] [--tail-glide] [--direct-delay]
 //! [--flat-mix] [--pad on|off] [--emissive-ore on|off] [--ore-kinds one|three] [--beacon-lights 0|1|2] [--beacon-light-intensity F] [--beacon-share P] [--lamp on|off] [--lamp-toggle N]
 //! [--lamp-kelvin K|white] [--fade-reading]
 //! [--shadow-walk full|coarse] [--filter on|off] [--light-radius N]
-//! [--history edits|gradient] [--lighting full|half]
+//! [--history edits|gradient]
 //! [--lamp-bounce on|off] [--probe-spacing N] [--probe-rays N] [--probe-slices N]
 //! [--internal-scale 1|1.5|2] [--sharpen S] [--upscaler off|fsr2] [--pan DEG_PER_S]
 //! [--jitter-phases N] [--dither on|off] [--pace free|compositor]
@@ -105,15 +105,11 @@
 //! mode, the body spawned in the spawn pocket. The fly-through starts in `face`
 //! (`LookPreset::DEFAULT`, honest cubes with the far normal at `[2, 6]`, ADR-0041), and prints
 //! that look first; `--look` picks
-//! the starting preset (`flythrough::LookPreset`: `face`, `field`, `trilinear8`, `gradient27`),
-//! a normal mode with its face mix, overridable by `--face-mix`. `--far-normal LO,HI` (`--look face` starts with it off) blends
+//! the starting preset (`flythrough::LookPreset`: `face`, `trilinear8`, `gradient27`), a
+//! normal mode. `--far-normal LO,HI` (`--look face` starts with it off) blends
 //! face mode's shading normal toward the 27-count gradient where a voxel spans fewer than `HI`
 //! pixels, all the way at `LO` (`LookSettings::far_normal`); the banner and the look line show it
-//! in face mode, `far normal off` in the others, and the menu's `look` leaves it alone. Only a run started under
-//! `--look field` builds the field's band slots and runs the field pass; any other run's `look` entry
-//! skips the field. With the field's band slots the autopilot's report adds the field pass's
-//! band slots, CPU and GPU time over the flight, and the frame line the smooth share of the
-//! last frame's hits. `--view`
+//! in face mode, `far normal off` in the others, and the menu's `look` leaves it alone. `--view`
 //! starts in a view (`shaded`, `normals`, `hitmask`, `steps`, `cracks`, `albedo`; with
 //! `--frames`, `steps` prints the last frame's mean and p99 steps per ray on exit, and `cracks`
 //! its leaks' share); `F9` cycles the views in that order, the banner naming the view
@@ -132,7 +128,6 @@
 //! `--light-radius N` sets the chunks around the camera whose emitters light the frame
 //! (default 4);
 //! `--history gradient` also shortens history where A-SVGF's gradient sees the light change;
-//! `--lighting half` runs the lighting passes at half resolution on each edge;
 //! the light is the store (ADR-0046), filled from nothing by the live queue at the brick level (8 voxels, 4096 samples a
 //! brick direction): before the first frame, at full GPU, the chunks within `--near R` (default
 //! 2, Chebyshev) of the camera's at 4096 and every other mirrored chunk a coarse pass at
@@ -141,9 +136,9 @@
 //! mirror gains takes its coarse pass first, unless it lies within `--full-first off|N` of the
 //! camera's (default `--near`'s radius; `off` gives every blank chunk the coarse pass first; key
 //! the menu's `full-first` toggles `off` and `2`); its row in the banner, its depth on the HUD's store
-//! row and a `bake queue:` line a second on stdout; `--bake-slice MS` sets the slice (default
-//! 1.5), `--bake-budget frame:MS|second:MS,CAP` the budget as a slice a frame or milliseconds a
-//! second capped at a share of the frame (ADR-0052; the menu's `bake budget` cycles it);
+//! row and a `bake queue:` line a second on stdout; `--bake-slice WAITING,LANDED,DIG` sets the
+//! slice a frame while in-view work waits, after it lands, and its extra while a dig's bricks
+//! wait (the profile's by default; 1.5,1,3);
 //! `--missing-light black|neighbor|parent|chain` what a cube face with no baked value reads
 //! (ADR-0053: its chunk's summary, its face neighbours', its parent cells'; default `chain`; key
 //! the menu's `missing light` cycles it; the banner's queue row and the HUD's store row name it, and the `bake queue:`
@@ -152,7 +147,7 @@
 //! or bakes from the chunks resident full, flagged partial and re-queued as a refinement when a
 //! chunk within its reach arrives (`partial`; the menu's `reach` toggles it; the banner's queue row, the
 //! HUD's queue row and the `bake queue step:` line name it); a dig re-bakes its rings in the queue, ahead of
-//! every other job, the slice growing by `--edit-ms MS` (default 3) while they wait, and
+//! every other job, the slice growing by `--bake-slice`'s `DIG` while they wait, and
 //! `--dig-reach off` turns off ring 3 (the chunks within the light radius of a dig that touched
 //! lit bricks); `--bake-thread on|off` runs the live queue's sliced steps on the bake thread or in
 //! lockstep (default `on` in a window, `off` under `--headless`; the banner's queue row and the
@@ -169,8 +164,8 @@
 //! (default 16, 1.6 m; 4 to 64), `--probe-rays N` the rays each updated probe traces (default
 //! 64, 1 to 64) and `--probe-slices N` the share it refreshes a frame, one in N (8, the
 //! default, 16 or 32). In a window
-//! The menu's lighting page toggles the shadow walk, the history killer, the lighting
-//! resolution, the lamp (`F7`), the lamp's bounce, the exposure, the store read
+//! The menu's lighting page toggles the shadow walk, the history killer,
+//! the lamp (`F7`), the lamp's bounce, the exposure, the store read
 //! (`--store-read face|normal`, ADR-0049, default `normal`) and the light's filter
 //! weights (`--light-weights normal|face`, default `face`), the filter's weights at a
 //! young pixel (`--young-filter luma|edges`, default `luma`), where an entity's
@@ -279,7 +274,7 @@
 //! floor with free one-, two- and three-voxel rods, a diagonal branch and two sheets of the
 //! rig's wood), from a camera in front of the trunk; not with `--level`, `--source showcase`,
 //! `--castle`, `--autopilot`, `--vault`, `--room`, `--save` or `--replay`. The wood's row is
-//! crisp (`MaterialFlags::CRISP`): the field surface draws it as cubes.
+//! crisp (`MaterialFlags::CRISP`).
 //!
 //! `--seam-rig` runs in the bounded seam scene (`flythrough::thin_rig::SeamRig`: a flat rock
 //! wall with an 8 x 8 inlay of the rig's wood set flush in its face, and an L of two wood
@@ -287,8 +282,7 @@
 //! `--thin-rig`, and the wood's row crisp the same way.
 //!
 //! `--crisp none|rock|all` (default none) marks rows of the table crisp when it is built: the
-//! cave's rock row, or every row that is not translucent (a testbed switch for the field
-//! surface's per-material cost). Start-up prints `world crisp rows: ...`.
+//! cave's rock row, or every row that is not translucent. Start-up prints `world crisp rows: ...`.
 
 use crate::audio::Mix;
 use crate::castle;
@@ -302,10 +296,7 @@ use svet_app::Pacing;
 use svet_render::settings::UpscalerKind;
 use svet_render::{
     exposure::{AutoExposure, Exposure},
-    settings::{
-        HistoryKill, Lighting, LightingResolution, LookSettings, NormalMode, RenderScale,
-        ShadowWalk, ViewMode,
-    },
+    settings::{HistoryKill, Lighting, LookSettings, RenderScale, ShadowWalk, ViewMode},
 };
 use svet_world::stream::Residency;
 
@@ -324,16 +315,14 @@ mod still;
 pub mod table;
 
 pub use flags::{
-    GONE_SINCE_0057, GONE_SINCE_0102, gone_since_0057, gone_since_0102, help, lighting_flags,
+    GONE_SINCE_0057, GONE_SINCE_0102, GONE_SINCE_0136, gone_since_0057, gone_since_0102,
+    gone_since_0136, help, lighting_flags,
 };
 pub(crate) use flight::FlightArgs;
 pub(crate) use light::beacon_share_draw;
 pub use light::{DEFAULT_LAMP_KELVIN, LampColor};
 pub(crate) use loading::LoadingArgs;
-pub use outdoor::{
-    CAVE_EXPOSURE_MAX_EV, CAVE_HIGHLIGHT_PULL_EV, OUTDOOR_MAX, OUTDOOR_MIN, OutdoorArgs, SOURCES,
-    next_source,
-};
+pub use outdoor::{OUTDOOR_MIN, OutdoorArgs, SOURCES, next_source};
 pub use parse::*;
 pub use run_mode::RunMode;
 pub use settings::settings_lines;
@@ -386,8 +375,6 @@ pub struct LightingArgs {
     pub radius: Option<i32>,
     /// `--history edits|gradient`: what kills the temporal history.
     pub history: HistoryKill,
-    /// `--lighting full|half`: the lighting passes' resolution.
-    pub resolution: LightingResolution,
     /// `--probe-spacing N`: voxels between the probe volume's probes.
     pub probe_spacing: u32,
     /// `--probe-rays N`: rays each updated probe traces.
@@ -439,8 +426,7 @@ pub struct LightingArgs {
 /// The look's and the upscaler's flags.
 #[derive(Clone)]
 pub struct LookArgs {
-    /// `--look`: the starting preset with any part flag applied. `face` by default; only
-    /// `field` builds the field's band slots ([`Args::field_surface`]).
+    /// `--look`: the starting preset with any part flag applied. `face` by default.
     pub(crate) preset: LookPreset,
     pub(crate) view: ViewMode,
     /// `--translucent-layers`: translucent voxels composited in front of the opaque hit.
@@ -480,13 +466,10 @@ pub struct BakeArgs {
     /// `--bake-tiers NEAR,MID,FAR`: the live queue's sample tiers a brick direction by band
     /// (`svet_render::LightStoreMut::set_bake_tiers`); the profile's by default.
     pub(crate) tiers: [u32; 3],
-    /// `--bake-drain off|DRAIN,LINE`: the slice's drain and line values
-    /// (`svet_render::LightStoreMut::set_bake_drain`); the profile's by default.
-    pub(crate) drain: Option<svet_render::bake::Drain>,
-    /// `--bake-budget frame:MS|second:MS,CAP` (or `--bake-slice MS`, `frame:MS`): the live
-    /// queue's bake budget (default `frame:` `svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS`); key
-    /// The menu's `bake budget` cycles it through `BUDGET_CYCLE`.
-    pub(crate) budget: svet_render::bake::Budget,
+    /// `--bake-slice WAITING,LANDED,DIG`: the live queue's slice in ms a frame while in-view
+    /// work waits, after it lands, and its extra while a dig's bricks wait
+    /// (`svet_render::LightStoreMut::set_bake_slice`); the profile's by default.
+    pub(crate) slice: svet_render::bake::Slice,
     /// `--coarse N`: the live queue's coarse pass, `N` samples a brick direction (0 none;
     /// default `svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES`).
     pub(crate) coarse: u32,
@@ -531,16 +514,9 @@ pub struct BakeArgs {
     /// placed block is compared with the rule's zero record by case
     /// (`svet_render::bake::RuleAudit`), on the `bake queue:` line and in `run.json`'s `queue`.
     pub(crate) queue_rule_audit: bool,
-    /// `--edit-ms MS`: the live queue's slice grows by `MS` a frame while a dig's bricks wait
-    /// (default `svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS`).
-    pub(crate) edit_ms: f64,
     /// `--dig-reach on|off`: whether a dig that touched lit bricks re-bakes the chunks within the
     /// light radius (ring 3; on by default).
     pub(crate) dig_reach: bool,
-    /// `--bake-ring1-stretch X`: a dig's ring 1 goes whole in a submit while its samples are
-    /// within `X` times the priced cap, 1.0 to 2.0 (`svet_render::LightStoreMut::set_bake_ring1_stretch`;
-    /// default `svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH`, 1.5; 1.0 is the cap alone).
-    pub(crate) ring1_stretch: f64,
     /// `--bake-thread on|off`: whether the live queue's sliced steps run on the bake thread
     /// (`svet_render::LightStoreMut::set_bake_thread`, ADR-0083); `None` unset, which is on in a window
     /// and off, lockstep, under `--headless` ([`Args::bake_thread`]). A profile does not set
@@ -687,6 +663,8 @@ pub struct Args {
     pub materials: Option<std::path::PathBuf>,
     /// `--watch-shaders [DIR]`: the WGSL directory polled for changes (`crate::shaders`).
     pub watch_shaders: Option<std::path::PathBuf>,
+    /// `--inspect [ADDR]` (`crate::inspect`).
+    pub(crate) inspect: crate::inspect::InspectArgs,
     /// `--vox PATH[@x,y,z][*k]`: a `.vox` scene placed in the streamed cave at the start
     /// (`crate::structures`).
     pub vox: Option<crate::structures::VoxArg>,
@@ -811,10 +789,10 @@ pub struct Args {
     pub(crate) flight: FlightArgs,
 }
 
-/// The internal scale by default (`--internal-scale`): 1.5, so the fly-through starts in our
-/// upscaler at 720p for 1080p (the owner's default after ADR-0034's comparison, Plan 0041
-/// Phase 7). `--upscaler off` or `--internal-scale 1` is Plan 0024's frame.
-pub const DEFAULT_SCALE: RenderScale = RenderScale::OneHalf;
+/// The internal scale by default (`--internal-scale`): the floor profile's, 2, so the
+/// fly-through starts in FSR 2 at 960 x 540 for 1080p with the lighting at that resolution
+/// (ADR-0113). `--upscaler off` or `--internal-scale 1` is Plan 0024's frame.
+pub const DEFAULT_SCALE: RenderScale = RenderScale::Two;
 
 /// FSR 2's sharpening strength by default (`--sharpen`).
 pub const DEFAULT_SHARPEN: f32 = 0.5;
@@ -877,10 +855,8 @@ impl Args {
     }
 
     /// The auto exposure of `--adaptation`, `--adapt` and `--metering`, with the outdoor
-    /// source's floor and ceiling unless `--exposure` or `--adaptation` is given, then
-    /// `--exposure-max`'s ceiling and `--exposure-highlight-pull`'s bound (the cave's unset),
-    /// `--sky-anchor`'s, `--sky-anchor-share`'s and `--sky-anchor-floor`'s,
-    /// `--sky-anchor-lift`'s, `--exposure-rate`'s and `--exposure-highlight`'s.
+    /// source's floor unless `--exposure` or `--adaptation` is given, then `--exposure-rate`'s
+    /// and `--exposure-strength`'s.
     pub(crate) fn start_auto(&self) -> AutoExposure {
         let mut a = self.light.adaptation.preset();
         if let Some([light, cone, rod, floor]) = self.light.adapt {
@@ -892,27 +868,10 @@ impl Args {
         a.metering = self.light.metering;
         a.compensation_ev = self.light.exposure_comp.unwrap_or(0.0);
         if self.outdoor.auto {
-            (a.min, a.max) = (outdoor::OUTDOOR_MIN, outdoor::OUTDOOR_MAX);
-        }
-        self.outdoor
-            .set_ceiling_and_pull(&mut a, self.mode == RunMode::Cave);
-        if let Some(n) = self.outdoor.sky_anchor {
-            a.sky_anchor_ev = n;
-        }
-        if let Some(f) = self.outdoor.sky_anchor_share {
-            a.sky_anchor_share = f;
-        }
-        if let Some(f) = self.outdoor.sky_anchor_floor {
-            a.sky_anchor_floor = f;
-        }
-        if let Some(l) = self.outdoor.sky_anchor_lift {
-            a.sky_anchor_lift = l;
+            a.min = outdoor::OUTDOOR_MIN;
         }
         if let Some(r) = self.outdoor.exposure_rate {
             a.rate_ev_s = r;
-        }
-        if let Some(p) = self.outdoor.exposure_highlight {
-            a.highlight_percentile = p;
         }
         if let Some(k) = self.outdoor.exposure_strength {
             a.strength = k;
@@ -975,7 +934,7 @@ impl Args {
     /// the clock while a sky is set,
     /// and the probe spacing while the lamp's bounce is on, and the look's rows `--view`'s view.
     pub(crate) fn start_modes(&self, now_ms: f64) -> hud::Modes {
-        let mut m = hud::Modes::new(self.start_lighting(), self.light.resolution, now_ms)
+        let mut m = hud::Modes::new(self.start_lighting(), now_ms)
             .with_source(if self.mode.is_outdoor() {
                 Some(self.outdoor.source_words())
             } else {
@@ -1039,7 +998,6 @@ impl Args {
         m.pan = self.look.pan.map(|d| hud::Pan::new(d, now_ms));
         m.look = self.start_look();
         m.preset = self.look.preset;
-        m.field_surface = self.field_surface();
         m.mirror_pack = self.mirror_pack;
         m.cutaway = self.look.cutaway;
         let b = &self.bake;
@@ -1049,7 +1007,6 @@ impl Args {
             angle: b.queue_angle,
             refine: b.queue_refine,
             withdraw: b.queue_withdraw,
-            budget: b.budget,
             full_first: self.full_first(),
             missing_light: b.missing_light,
             reach: b.reach,
@@ -1111,10 +1068,6 @@ impl Args {
                 .outdoor
                 .key_history
                 .unwrap_or(svet_render::settings::Lighting::DEFAULT_KEY_HISTORY),
-            light_history: self
-                .outdoor
-                .light_history
-                .unwrap_or(crate::default_lighting().light_history),
             light_history_far: self
                 .outdoor
                 .light_history_far
@@ -1123,18 +1076,6 @@ impl Args {
                 .outdoor
                 .landing_fade
                 .unwrap_or(crate::default_lighting().landing_fade),
-            source_fade: self
-                .outdoor
-                .source_fade
-                .unwrap_or(crate::default_lighting().source_fade),
-            dig_hold: self
-                .outdoor
-                .dig_hold
-                .unwrap_or(crate::default_lighting().dig_hold),
-            dig_estimate: self
-                .outdoor
-                .dig_estimate
-                .unwrap_or(crate::default_lighting().dig_estimate),
             penumbra: self.outdoor.penumbra.unwrap_or(crate::DEFAULT_PENUMBRA),
             key_far: self.outdoor.key_far,
             key_far_mix: self.outdoor.key_far_mix,
@@ -1142,18 +1083,11 @@ impl Args {
             column_wait: self.outdoor.column_wait,
             sky_bounce: self.outdoor.sky_bounce,
             key_cap: self.outdoor.key_cap,
-            sky_down_skip: self.outdoor.sky_down_skip,
             key_cover: self.outdoor.key_cover,
             no_record_sky: self.outdoor.no_record_sky,
             no_record_hold: self.outdoor.no_record_hold,
             ..crate::default_lighting()
         })
-    }
-
-    /// Whether the run starts in the field look, so its mirror holds the field's band slots
-    /// and the field pass runs; no other run builds a band slot.
-    pub(crate) fn field_surface(&self) -> bool {
-        self.look.preset.normal_mode == NormalMode::Contour
     }
 
     /// The look the fly-through starts in.
@@ -1167,7 +1101,6 @@ impl Args {
             view: self.look.view,
             translucent_layers: self.look.translucent_layers,
             cutaway: false,
-            tuning: self.look.preset.tuning,
             far_normal: self.look.preset.far_normal,
             ..LookSettings::default()
         };

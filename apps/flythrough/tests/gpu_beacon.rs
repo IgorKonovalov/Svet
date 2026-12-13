@@ -76,7 +76,7 @@ mod reading {
         let source =
             CaveSource::new(1, ChunkExtent::new([0, 0, 0], LEVEL_CHUNKS)).with_ore_kinds(kinds);
         let world = World::generate(source.extent, &source, &table);
-        let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
         let (device, queue, adapter) = reading_device(pool)?;
         let cfg = GpuWorldConfig {
             budget_bytes: 256 << 20,
@@ -99,8 +99,7 @@ mod reading {
     }
 
     /// The floor profile's settings with the bloom at `bloom` levels, the lamp `lamp`, and the
-    /// fly-through cave's auto exposure (ceiling and highlight pull as `gpu_bloom_golden`'s vein
-    /// still), or a manual exposure of 1.
+    /// auto exposure with `max` at +2 EV, or a manual exposure of 1.
     fn settings(bloom: Option<u32>, lamp: bool, auto: bool) -> RenderSettings {
         let mut s = RenderSettings::profile(Profile::Floor);
         if let Some(b) = bloom {
@@ -110,7 +109,6 @@ mod reading {
         if auto {
             if let Exposure::Auto(a) = &mut s.lighting.exposure {
                 a.max = 4.0;
-                a.highlight_max_pull_ev = Some(1.5);
             }
         } else {
             s.lighting.exposure = Exposure::Manual(1.0);
@@ -172,7 +170,7 @@ mod reading {
             &l.queue,
             debug::exposure_state(frame),
             0,
-            32,
+            28,
         ));
         f64::from(e.current).log2()
     }

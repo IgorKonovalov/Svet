@@ -573,7 +573,6 @@ impl WorldRig {
             forward: self.camera.basis().0.to_array(),
             resident: None,
             samples: None,
-            interval_s: 1.0 / 60.0,
             hold: None,
             half_angle: crate::internals::view_half_angle(self.camera.vfov, w as f32 / h as f32),
             frustum: None,
@@ -623,16 +622,12 @@ pub trait FrameSetters {
     fn set_color(&mut self, layers: crate::settings::ColorLayers);
     /// [`crate::RenderSettings::lod`].
     fn set_lod(&mut self, lod: crate::settings::LodSettings);
-    /// [`crate::RenderSettings::lighting_resolution`]; a change replaces the targets.
-    fn set_resolution(&mut self, resolution: crate::settings::LightingResolution);
     /// [`crate::RenderSettings::upscaler`] and [`crate::RenderSettings::fsr2`] as one kind.
     fn set_upscaler_kind(&mut self, kind: crate::settings::UpscalerKind);
     /// The upscaler the frame runs.
     fn upscaler_kind(&self) -> crate::settings::UpscalerKind;
     /// [`crate::RenderSettings::metering`].
     fn set_metering(&mut self, metering: crate::exposure::Metering);
-    /// [`crate::RenderSettings::field_split`].
-    fn set_field_split(&mut self, on: bool);
     /// [`crate::RenderSettings::probe_spacing`]; rebuilds the probe volume.
     fn set_probe_spacing(&mut self, spacing: u32);
     /// [`crate::RenderSettings::bloom_levels`].
@@ -666,9 +661,6 @@ impl FrameSetters for Frame {
     fn set_lod(&mut self, lod: crate::settings::LodSettings) {
         Frame::set_lod(self, lod);
     }
-    fn set_resolution(&mut self, resolution: crate::settings::LightingResolution) {
-        Frame::set_resolution(self, resolution);
-    }
     fn set_upscaler_kind(&mut self, kind: crate::settings::UpscalerKind) {
         Frame::set_upscaler_kind(self, kind);
     }
@@ -678,9 +670,6 @@ impl FrameSetters for Frame {
     }
     fn set_metering(&mut self, metering: crate::exposure::Metering) {
         Frame::set_metering(self, metering);
-    }
-    fn set_field_split(&mut self, on: bool) {
-        Frame::set_field_split(self, on);
     }
     fn set_probe_spacing(&mut self, spacing: u32) {
         Frame::set_probe_spacing(self, spacing);
@@ -740,8 +729,8 @@ impl FrameOnce for Frame {
 /// [`Frame::apply_settings`] sets them; for the tests and reading tools [`FrameSetters`] is
 /// for.
 pub trait LightSetters {
-    /// The bake's per-frame budget.
-    fn set_bake_budget(&mut self, budget: crate::bake::Budget);
+    /// The bake's slice a frame.
+    fn set_bake_slice(&mut self, slice: crate::bake::Slice);
     /// The coarse samples and the ring they hold to (the full-first ring follows it).
     fn set_bake_coarse(&mut self, samples: u32, near: i32);
     /// The ring baked in full first.
@@ -750,12 +739,8 @@ pub trait LightSetters {
     fn set_bake_reach(&mut self, mode: crate::bake::ReachMode);
     /// The rays per tier.
     fn set_bake_tiers(&mut self, tiers: [u32; 3]);
-    /// The drain, `None` for none.
-    fn set_bake_drain(&mut self, drain: Option<crate::bake::Drain>);
-    /// The digs' budget and whether a dig's ring reaches.
-    fn set_bake_digs(&mut self, edit_ms: f64, reach_ring: bool);
-    /// The first ring's stretch, clamped to [`crate::bake::RING1_STRETCH_RANGE`].
-    fn set_bake_ring1_stretch(&mut self, stretch: f64);
+    /// Whether a dig's ring reaches.
+    fn set_bake_dig_reach(&mut self, reach_ring: bool);
     /// What a pixel shows where the store holds no light yet.
     fn set_missing_light(&mut self, mode: crate::settings::MissingLight);
     /// Whether the bake runs on its own thread.
@@ -763,8 +748,8 @@ pub trait LightSetters {
 }
 
 impl LightSetters for crate::LightStoreMut<'_> {
-    fn set_bake_budget(&mut self, budget: crate::bake::Budget) {
-        crate::LightStoreMut::set_bake_budget(self, budget);
+    fn set_bake_slice(&mut self, slice: crate::bake::Slice) {
+        crate::LightStoreMut::set_bake_slice(self, slice);
     }
     fn set_bake_coarse(&mut self, samples: u32, near: i32) {
         crate::LightStoreMut::set_bake_coarse(self, samples, near);
@@ -778,14 +763,8 @@ impl LightSetters for crate::LightStoreMut<'_> {
     fn set_bake_tiers(&mut self, tiers: [u32; 3]) {
         crate::LightStoreMut::set_bake_tiers(self, tiers);
     }
-    fn set_bake_drain(&mut self, drain: Option<crate::bake::Drain>) {
-        crate::LightStoreMut::set_bake_drain(self, drain);
-    }
-    fn set_bake_digs(&mut self, edit_ms: f64, reach_ring: bool) {
-        crate::LightStoreMut::set_bake_digs(self, edit_ms, reach_ring);
-    }
-    fn set_bake_ring1_stretch(&mut self, stretch: f64) {
-        crate::LightStoreMut::set_bake_ring1_stretch(self, stretch);
+    fn set_bake_dig_reach(&mut self, reach_ring: bool) {
+        crate::LightStoreMut::set_bake_dig_reach(self, reach_ring);
     }
     fn set_missing_light(&mut self, mode: crate::settings::MissingLight) {
         crate::LightStoreMut::set_missing_light(self, mode);

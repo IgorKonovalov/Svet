@@ -6,8 +6,8 @@
 //   0  uniform  params         views, mirror window, light, target size, flags (bit 0: shadow ray,
 //                              bit 1: occupancy masks, bits 2..4: normal mode,
 //                              bits 5..8: view, bit 9: skip empty cells larger than a voxel,
-//                              bit 10: cutaway, bit 19: the split field walk), the lighting
-//                              flags, exposure and the face mix
+//                              bit 10: cutaway), the lighting flags and
+//                              exposure
 //   1  storage  brick_pool0    shard 0 of the pool: [unit][16 x u32], 64-byte units; unit u is
 //                              unit u % units_per_shard of shard u / units_per_shard; 7, 8 and
 //                              9 are shards 1 to 3. A Full brick's slot is a run of units
@@ -19,9 +19,7 @@
 //                              layout (plane k is bit k of a voxel's palette index), or for
 //                              class 5 (Wide) 16 units of u16 ids, voxel i in half i % 2 of
 //                              word i / 2; then, for a planar brick holding a TRANSLUCENT
-//                              voxel, one unit of its translucent voxels. A band brick's
-//                              header names its band slot (word 15) and holds its band
-//                              prefix (words 12 and 13, see the field walk)
+//                              voxel, one unit of its translucent voxels
 //   2  storage  chunk_records  [record][528 x u32]: 16 words of brick bits (bit b of word
 //                              b / 32 set when entry b is not uniform air), then 512 brick
 //                              entries. Entry bit 31 set: the slot's first unit in bits 0..26
@@ -77,9 +75,7 @@ struct Params {
     frame: u32,
     lighting: u32,
     window_min: vec3<i32>,
-    // A field-surface hit's shading normal is mixed this far toward its entry face's normal
-    // (`SurfaceTuning::face_mix`); 0 keeps the field's.
-    face_mix: f32,
+    _pad_face: f32,
     window_size: vec3<i32>,
     _pad_window: i32,
     size: vec2<u32>,
@@ -104,17 +100,10 @@ struct Params {
     _pad7: u32,
     // The views of the previous frame, for reprojection.
     prev_views: array<View, 2>,
-    // The lighting grid: its size, the full-resolution pixels per lighting pixel on an edge
-    // (1 or 2), and this and last frame's offsets of the sampled pixel in each 2 x 2 (x in
-    // bits 0..8, y in bits 8..16).
-    light_size: vec2<u32>,
-    light_scale: u32,
-    light_offset: u32,
-    prev_light_offset: u32,
     lighting2: u32,
+    key_cap: f32,
     // The size of the frame's image (FSR 2's output); `size` without the upscaler.
     output_size: vec2<u32>,
-    key_cap: f32,
     // The face look's far shading normal (`LookSettings::far_normal`), in pixels per voxel:
     // `far_hi <= far_lo` is off.
     far_lo: f32,
@@ -127,6 +116,7 @@ struct Params {
     cam_chunk_x: i32,
     cam_chunk_y: i32,
     cam_chunk_z: i32,
+    _pad8: u32,
     // The colour grain's fade band in output pixels a voxel and its cells a voxel, then the
     // colour drift's second octave's cell in voxels (color.wgsl).
     grain_lo: f32,
@@ -257,8 +247,6 @@ struct ExposureState {
     metered_log2: f32,
     frame: u32,
     flags: u32,
-    // The exposure pass's ceiling in force (`ExposureState::ceiling`); no frame pass reads it.
-    ceiling: f32,
     // The exposure pass's metered share of sky (`ExposureState::sky`); no frame pass reads it.
     sky: f32,
 };
@@ -268,8 +256,7 @@ struct ExposureState {
 const BIG: f32 = 3.0e38;
 
 // Params.flags bits: the prelude's FLAG_SHADOWS, FLAG_MASKS, FLAG_SKIPS, FLAG_CUTAWAY,
-// FLAG_COLOR_SPECKLE, FLAG_COLOR_DRIFT, FLAG_COLOR_RAMP and FLAG_COLOR_GRAIN (color.wgsl) and FLAG_FIELD_SPLIT (the field look's split walk: the hit pipeline's `main` walks to the first
-// field brick and hands the ray to `field_resume`, `split_pixel`), FLAG_FAR_LEVELS (the far
+// FLAG_COLOR_SPECKLE, FLAG_COLOR_DRIFT, FLAG_COLOR_RAMP and FLAG_COLOR_GRAIN (color.wgsl), FLAG_FAR_LEVELS (the far
 // field's `levels` view, composite.wgsl), the normal mode at
 // NORMAL_SHIFT and the view at VIEW_SHIFT.
 const VIEW_BITS: u32 = 7u;
@@ -278,7 +265,6 @@ const VIEW_BITS: u32 = 7u;
 const NORMAL_FACE: u32 = 0u;
 const NORMAL_TRILINEAR8: u32 = 1u;
 const NORMAL_GRADIENT27: u32 = 2u;
-const NORMAL_CONTOUR: u32 = 3u;
 const VIEW_SHADED: u32 = 0u;
 const VIEW_NORMALS: u32 = 1u;
 const VIEW_HITMASK: u32 = 2u;
@@ -289,8 +275,8 @@ const VIEW_CRACKS: u32 = 5u;
 // Params.lighting bits are the prelude's LIGHTING_* (frame/settings.rs). Among them:
 // LIGHTING_AUTO_EXPOSURE, the exposure is automatic (this frame's is the state's `current`, not
 // `params.exposure`); LIGHTING_STORE_BY_NORMAL, a cube face reads the store by its shading
-// normal (temporal.wgsl, ADR-0049); LIGHTING_FACE_WEIGHTS, the half-resolution light's filters
-// compare face normals (`filter_normal`, ADR-0049).
+// normal (temporal.wgsl, ADR-0049); LIGHTING_FACE_WEIGHTS, the light's filter
+// compares face normals (`filter_normal`, ADR-0049).
 
 const PI: f32 = 3.14159265358979;
 
@@ -431,26 +417,9 @@ fn view_mode() -> u32 {
 // The cutaway view's miss colour, linear: a flat grey-blue the rooms read against.
 const CUTAWAY_SKY: vec3<f32> = vec3<f32>(0.30, 0.38, 0.50);
 
-// A packed lighting-grid offset (x in bits 0..8, y in 8..16).
-fn unpack_offset(o: u32) -> vec2<u32> {
-    return vec2<u32>(o & 0xFFu, (o >> 8u) & 0xFFu);
-}
-
-// The full-resolution pixel lighting pixel `lp` samples this frame, inside the target.
-fn full_px(lp: vec2<u32>) -> vec2<u32> {
-    return min(lp * params.light_scale + unpack_offset(params.light_offset), params.size - vec2<u32>(1u));
-}
-
-// A fractional full-resolution pixel position of last frame (centres at + 0.5) on last
-// frame's lighting grid, centres at + 0.5.
-fn prev_light_grid(q: vec2<f32>) -> vec2<f32> {
-    let o = vec2<f32>(unpack_offset(params.prev_light_offset));
-    return (q - 0.5 - o) / f32(params.light_scale) + 0.5;
-}
-
-// Whether lighting pixel `q` lies on the lighting grid.
-fn on_light_grid(q: vec2<i32>) -> bool {
-    return all(q >= vec2<i32>(0)) && all(q < vec2<i32>(params.light_size));
+// Whether pixel `q` lies in the frame.
+fn in_frame(q: vec2<i32>) -> bool {
+    return all(q >= vec2<i32>(0)) && all(q < vec2<i32>(params.size));
 }
 
 // The ray of one pixel.
@@ -569,47 +538,6 @@ fn emission_of(m: u32) -> vec3<f32> {
     return materials[m * 4u + 1u].xyz * emission_scale[emission_base + m];
 }
 
-// ---- The field surface (the Contour normal mode, the hit pipeline with FIELD_SURFACE) ----
-//
-// ADR-0041: the surface is the zero set of `phi = count / 27 - 1/2` trilinearly interpolated
-// over the voxel centres, `count` a voxel's solid voxels among the 27 around it, itself
-// included (solid is not air, a translucent voxel included). A band brick's header names its
-// band slot (HEADER_BAND_WORD: HEADER_BAND_BIT and the slot's first unit; a uniform band brick
-// has a class 6 slot for it): the band mask (unit 0, the opaque mask's layout), then the band
-// voxels' u8 counts in band-index order, the k-th in byte k % 4 of word k / 4 of unit 1 on;
-// the brick's header holds its band prefix (HEADER_BAND_PREFIX_WORD, `layer_prefix`), so a
-// voxel's band index is its layer's prefix and the band bits below it in its layer. A
-// band voxel's count is read there, any other voxel's is 27 when it is solid and 0 when it is
-// air. The walk is `march`'s DDA over the cells that hold a band voxel (0 < count < 27) or a
-// solid one: a band brick's band mask ORed with its opaque mask (all set for a uniform solid
-// brick, a translucent one included), and a chunk or a group of bricks is skipped only when
-// its brick bits are clear. In a band
-// voxel the ray's segment through the voxel is split at the voxel's three mid-planes into its
-// pieces in the dual cells it crosses (the cubes between eight voxel centres, at most four),
-// and on a piece whose cell's eight corners mix signs `phi` along the ray is a cubic in `t`:
-// the cubic's extrema split the piece into monotone runs, and the first run that rises to
-// zero holds the hit, found by eight steps of the Illinois method. A piece that starts at or
-// above zero is a hit at its start. A leak is a ray that reaches a solid voxel outside the
-// band, a piece whose corners all lie above zero, or a piece that starts more than
-// FIELD_LEAK_EPS above zero: each is hit there as a cube and flagged, in the cracks view's
-// place. A LOD-only chunk is walked as `march` walks it, its cells cubes.
-//
-// A crisp voxel (a voxel of a `MaterialFlags::CRISP` row, its band count carrying
-// CRISP_COUNT_BIT) counts as solid in the field and is hit as its cube where the ray enters
-// it, with its entry face's normal; no field piece inside it is tested. A dual cell with a
-// crisp corner gives a field hit only when one of its corners carries SMOOTH_COUNT_BIT (a
-// smooth solid band voxel), so two crisp faces meeting in a concave corner stay a sharp
-// corner, and a field hit takes the material of its largest-weight smooth solid corner. A band
-// brick whose header carries BAND_CUBES_BIT (no smooth solid voxel in it or its shell, set by
-// the field pass) can give no field hit and is walked as `march` walks a brick, its solid
-// voxels cubes.
-//
-// The shading normal is the normalised gradient of the trilinear `phi` at the hit, mixed
-// toward the entry face by the face mix (`face_mixed`). The hit record flags a field hit
-// (HIT_FIELD), so the light pass starts its shadow rays along the field normal
-// (`shadow_normal_of`); they walk the voxels (`march`), not the field. Translucent voxels are
-// solid to the field, and the field walk composites no translucent layer.
-
 // The light pass's visibility sample's b (shade.wgsl's `vis_out`) where the key light falls on
 // a face whose visibility the temporal pass's far estimate answers with no ray (ADR-0079):
 // under one half, which no tap that pools the key light's ray (atrous.wgsl) takes for a cast
@@ -619,3 +547,9 @@ const KEY_FROM_STORE: f32 = 0.25;
 // sky_light.wgsl): its value, the far estimate's near answer, is the sample's g. Between
 // KEY_FROM_STORE and its double, so the temporal pass takes it for no cast ray.
 const KEY_COVER: f32 = 0.375;
+// What the temporal pass adds to the moments' w at a pixel that cast no ray this frame
+// (temporal.wgsl `passes_filter`): its light is stored or a long mean, so it passes around the
+// a-trous filter whole and is no tap of it (ADR-0113). The filter takes a w over KIND_PASSES -
+// 0.5 for this mark and leaves such a pixel before it compares the kind under it against 0.5
+// or 1.5.
+const KIND_PASSES: f32 = 4.0;

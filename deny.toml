@@ -34,6 +34,12 @@ allow = [
 # mach-dxcompiler-rs declares only its own MIT, but its build script downloads and links a
 # prebuilt static DXC (Microsoft's DirectXShaderCompiler), which is under the University of
 # Illinois/NCSA Open Source License. Shipping a Windows binary owes DXC's notice (ADR-0035).
+# The editor's default fonts (ADR-0115): egui's bundled Ubuntu-Light and Noto Emoji, under the
+# font licences, for that crate alone. The editor ships in no tester archive.
+[[licenses.exceptions]]
+crate = "epaint_default_fonts"
+allow = ["OFL-1.1", "Ubuntu-font-1.0"]
+
 [[licenses.clarify]]
 crate = "mach-dxcompiler-rs"
 expression = "MIT AND NCSA"

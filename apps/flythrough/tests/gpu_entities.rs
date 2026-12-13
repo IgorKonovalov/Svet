@@ -213,7 +213,7 @@ fn an_entity_hides_the_wall_behind_it() {
 /// that draws an entity uses, so the first frame that draws a part creates none, and
 /// `Frame::new` builds none of them itself. The process's compute-pipeline count
 /// (`debug::compute_pipelines_created`, which every compute pipeline of `svet-render` passes):
-/// the call adds exactly the five it owns (the hit pass's three `ENTITIES`-true pipelines, the
+/// the call adds exactly the three it owns (the hit pass's `ENTITIES`-true pipeline, the
 /// entity light pass and the no-entity light pass), none of which the frame's creation built.
 /// Then a frame with no entity, and the 8-voxel cube of `an_entity_hides_the_wall_behind_it`
 /// drawn on the next two: the count is the same as after the call, and the part shows (one
@@ -228,7 +228,7 @@ fn the_first_frame_with_an_entity_builds_no_pipeline() {
     let prepared = svet_render::debug::compute_pipelines_created();
     assert_eq!(
         prepared - made,
-        5,
+        3,
         "the call builds the entity set and both light pipelines, none built by the frame"
     );
     let camera = level_camera(86.0, 26.0);
@@ -502,7 +502,7 @@ fn assert_golden_sized(name: &str, rgba: &[u8]) {
 
 // ---- Phase 3: light, shadow and emission ----
 
-use svet_render::{Light, settings::LightingResolution};
+use svet_render::Light;
 
 /// ADR-0044's term apart from the renderer: `PI * intensity * max(n . l, 0) / d^2` times the
 /// window `(1 - (d / r)^4)^2`, `r = sqrt(intensity / floor)`, at `p` with normal `n`.
@@ -847,14 +847,13 @@ fn the_probes_and_the_bake_see_no_entity() {
 }
 
 /// Phase 3 done-when 6: the walker in mid-stride on the lit box's floor, its eyes' light off and
-/// the box's light of 1200 above and behind it, so its shadow falls on the floor before it; the
-/// half lighting tier, 192 x 108, against the golden blessed once on lavapipe.
+/// the box's light of 1200 above and behind it, so its shadow falls on the floor before it;
+/// 192 x 108, against the golden blessed once on lavapipe.
 #[test]
 fn walker_shadow_golden() {
     let Some((mut rig, _)) = rig() else {
         return;
     };
-    rig.frame.set_resolution(LightingResolution::Half);
     rig.frame
         .set_lights(&[Light::point([112.0, 32.0, 22.0], 1200.0)]);
     let camera = Camera {
@@ -881,7 +880,6 @@ fn walker_walk_golden() {
     let Some((mut rig, _)) = rig() else {
         return;
     };
-    rig.frame.set_resolution(LightingResolution::Half);
     rig.frame
         .set_lights(&[Light::point([112.0, 32.0, 22.0], 1200.0)]);
     let camera = Camera {
@@ -1516,7 +1514,6 @@ fn reset_frame(
     f.set_entities(&EntitySet::new(), &[]);
     f.set_lights(&[]);
     f.set_upscaler_kind(kind.unwrap_or(svet_render::settings::UpscalerKind::Off));
-    f.set_resolution(LightingResolution::Full);
     f.set_sizes(internal, [W, H]);
     f.set_lighting(support::lights::box_lighting());
     f.set_dt(1.0 / 60.0);

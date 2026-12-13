@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0139.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0141.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -28,10 +28,11 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) | Planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs, far copies | approved 12-01 | M10, ADR-0091. P1-6 on main; 3b roots' cost (Q1); 6 far, 6b, 7, 8 wait on 0033. |
 | [0123](0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md) | Terrain primitives: gradient noise and a curve, erosion in `apps/`, the canyon, then mountains | approved 12-02 | M10, ADR-0102, 0110. Part A on main 12-05; Part B after 0033's render half and 0035 5a. |
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | M10. Look track; 0115 closed 12-08. Both arms (Q2 a). |
-| [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). P2 after 0133 P6. |
-| [0133](0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md) | The removals: the light history, the field look, unread GPU work, the bake slice, exposure limits | approved 12-04 | ADR-0109 (proposed). After 0033 merges (owner); P7 after the exposure chore. |
-| [0137](0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md) | Prefiltered surface cells in the near band, porous far copies for crowns, and what each store lets go | approved 12-11 | M10, ADR-0114 (proposed). Qs 7-10 answered 12-12; takes 0136's far/near bar. Render phases after 0136 merges and 0133 P6. |
-| [0138](0138-one-editor-window-around-the-fly-through.md) | One editor window around the fly-through | approved 12-11 | M7, ADR-0115 (proposed). Its lane starts from branch `plan-0118` with main merged. Beside 0137. |
+| [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). 0133 closed 12-13: P2 is free, after one re-read against the smaller `temporal.wgsl`. |
+| [0136](0136-full-resolution-lighting-and-the-filter-cut.md) | Full-resolution lighting and the filter cut | in-progress 12-09 | ADR-0113 (proposed). On main's 0033 (takes its bars 2 and 6, answer 21). P3 done on answer 3 (the far at most today's; bar 6 to 0137); P4's window is next. |
+| [0137](0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md) | Prefiltered surface cells in the near band, porous far copies for crowns, and what each store lets go | approved 12-11 | M10, ADR-0114 (proposed). P1 and P4 beside 0136; the render phases after 0136 merges (0133 closed 12-13). |
+| [0139](0139-far-field-fills-fast-with-a-stable-stand-in.md) | Far field fills fast with a stable stand-in | approved 12-12 | M10, ADR-0116 (proposed). Owner's finding, window 0136. Beside the look track; its window after 0136's. |
+| [0140](0140-entities-cast-sun-shadows-under-the-default-key.md) | Entities cast sun shadows under the default key | approved 12-12 | M6, ADR-0117 (proposed). Owner's finding, window 0133. 0133 closed 12-13; removes `KeyFar::Ray`. |
 <!-- roster:end -->
 
 ## Sequence
@@ -41,23 +42,24 @@ reasons an order changed are in `git log -p` on this file (the last full set is 
 The look track takes the GPU lock and the owner's windows, so it runs one plan at a time; the
 others are mostly headless and run beside it.
 
-1. **Now:** 0133 runs once 0033 merges (owner, 2026-12-07). 0033 closed 2026-12-11 (ADR-0028,
-   0095 and 0112 accepted). 0132 closed 2026-12-05 (ADR-0106 accepted).
-2. **Next:** 0131 (its Phase 2 after 0133's Phase 6, so after 0033). 0129 closed 2026-12-05 (ADR-0107
+1. **Now:** 0131 (its Phase 2 is free: 0133 closed 2026-12-13, ADR-0109 accepted). 0033 closed
+   2026-12-11 (ADR-0028, 0095 and 0112 accepted). 0132 closed 2026-12-05 (ADR-0106 accepted).
+2. **Next:** the settings split (below). 0129 closed 2026-12-05 (ADR-0107
    accepted). 0135 closed 2026-12-06
    (a partial win; ADR-0111 accepted).
 3. **Look track (serial, M10):** 0137 (approved 12-11; the owner's first pick after 0033; its window after
    0136's) → 0034 →
    0127 → 0035's cloud phases → 0037 → 0036 → 0110 (0115 closed 2026-12-08).
-4. **World lane beside it:** 0123 (Part B, 0033's render half now closed; 0114
+4. **World lane beside it:** 0139 (approved 12-12, the far field's fill) → 0123 (Part B, 0033's render half now closed; 0114
    closed 2026-12-08). 0116's Phases 6, 6b, 7 and 8 can start, 0033's render half closed. 0120 closed
    2026-12-09.
-5. **Tools lane, apps only:** 0138 (replaces 0118, abandoned 2026-12-11), with 0073's file half beside it → 0090.
-6. **Entities:** 0082 → 0085; 0084 after 0085, or beside it when only one other lane is open.
+5. **Tools lane, apps only:** 0073's file half (0138 closed 2026-12-12) → 0090.
+6. **Entities:** 0140 (approved 12-12; 0133 closed 12-13, one window) beside 0082 → 0085; 0084 after 0085, or beside it when only one other lane is open.
 
-Parked: 0103. Owed a draft: the removal plan of the engine review of 2026-12-04
+Parked: 0103. Owed a draft: the settings split of the engine review of 2026-12-04
 ([`../reviews/2026-12-04-overcomplication-engine.md`](../reviews/2026-12-04-overcomplication-engine.md),
-questions 1, 2, 4 and 7); its slot is the owner's at the draft. Chores go between phases on
+question 9; the backlog's "Shipped settings split from debug levers"), ripe since Plan 0133,
+the review's removal plan, closed; its slot is the owner's at the draft. Chores go between phases on
 whichever lane is idle.
 
 ## Conventions

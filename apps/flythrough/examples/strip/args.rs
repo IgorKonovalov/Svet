@@ -8,7 +8,7 @@ use flythrough::LookPreset;
 use flythrough::cli::table::{Flag, Section, Table, Val};
 use svet_render::{
     exposure::{AutoExposure, Exposure},
-    settings::{LightWeights, LightingResolution, RenderScale, ShadowWalk, StoreRead, ViewMode},
+    settings::{LightWeights, RenderScale, ShadowWalk, StoreRead, ViewMode},
 };
 
 /// The reading the example runs.
@@ -79,7 +79,6 @@ pub struct Args {
     pub light_radius: Option<i32>,
     pub probe_spacing: Option<u32>,
     pub sharpen: f32,
-    pub lighting: Option<LightingResolution>,
     pub store_read: StoreRead,
     pub weights: LightWeights,
     pub jitter_phases: Option<u32>,
@@ -134,7 +133,6 @@ impl Default for Args {
             light_radius: None,
             probe_spacing: None,
             sharpen: 0.5,
-            lighting: None,
             store_read: flythrough::default_lighting().store_read,
             weights: flythrough::default_lighting().light_weights,
             jitter_phases: None,
@@ -558,12 +556,9 @@ fn light_flags() -> Vec<Flag<Args>> {
                 Ok(())
             },
         ),
-        named(
-            &["--lighting"],
-            "full|half",
-            "the light passes' resolution (default: the frame's, half)",
-            LightingResolution::from_name,
-            |a, v| a.lighting = Some(v),
+        Flag::refused(
+            flythrough::cli::GONE_SINCE_0136,
+            flythrough::cli::gone_since_0136,
         ),
         named(
             &["--store-read"],

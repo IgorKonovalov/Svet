@@ -388,7 +388,7 @@ fn a_colored_light_in_flight_lights_its_channel_only() {
 }
 
 /// Phase 1 done-when 13: the lamp off and one list light of 1200 at (64, 32, 22), 32 still
-/// frames at the half tier: on every frame the direct part at the floor's lighting texel under
+/// frames: on every frame the direct part at the floor's lighting texel under
 /// the light reads its term within 2 % after the temporal pass (the lamp-off store-only path
 /// did not drop it), and after the filter it is non-zero (the early-out did not pass it
 /// around). The filtered value's ratio to the term is printed, not held to 2 % (owner,
@@ -398,8 +398,6 @@ fn a_list_light_with_the_lamp_off_survives_the_lamp_off_skips() {
     let Some(mut rig) = box_rig() else {
         return;
     };
-    rig.frame
-        .set_resolution(svet_render::settings::LightingResolution::Half);
     let camera = box_camera();
     let floor = rig.frame.lighting().light_floor;
     let light = Light::point([64.0, 32.0, 22.0], 1200.0);
@@ -407,7 +405,7 @@ fn a_list_light_with_the_lamp_off_survives_the_lamp_off_skips() {
     let (mut lo, mut hi) = (f32::MAX, f32::MIN);
     for f in 0..32 {
         step(&mut rig, &camera);
-        // The lighting grid is half the frame's: its hit buffer is the light pass's.
+        // The light pass's hit buffer.
         let pos = debug::read_rgba32f(
             &rig.device,
             &rig.queue,
@@ -433,51 +431,6 @@ fn a_list_light_with_the_lamp_off_survives_the_lamp_off_skips() {
         hi = hi.max(filt[i][0] / want);
     }
     println!("filtered / term over 32 frames in [{lo:.4}, {hi:.4}]");
-}
-
-/// Phase 1 done-when 8: in the gradient mode with two still list lights of 1200 and the lamp
-/// off, over 16 still frames after the first (which has no history) the list is unchanged,
-/// every stratum re-shades a lit pixel, and every stratum's lambda is at most 2^-10, one f16
-/// step (owner, 2026-11-15): the re-shade and the stored estimate differ by rounding alone.
-/// The gradient mode re-shades last frame's lighting, so the light history is on here
-/// (`Lighting::light_history`, off by default, ADR-0082).
-#[test]
-fn the_gradient_mode_holds_still_under_a_still_list() {
-    let Some(mut rig) = box_rig() else {
-        return;
-    };
-    rig.frame.set_lighting(Lighting {
-        history: svet_render::settings::HistoryKill::Gradient,
-        light_history: true,
-        ..rig.frame.lighting()
-    });
-    let camera = box_camera();
-    rig.frame.set_lights(&[
-        Light::point([54.0, 32.0, 22.0], 1200.0),
-        Light::point([84.0, 20.0, 22.0], 1200.0),
-    ]);
-    step(&mut rig, &camera);
-    let (mut worst, mut moved, mut n) = (0.0f32, 0usize, 0usize);
-    for f in 0..16 {
-        step(&mut rig, &camera);
-        assert!(!debug::lights_changed(&rig.frame));
-        let strata =
-            debug::read_rgba16f(&rig.device, &rig.queue, debug::gradient_strata(&rig.frame));
-        let lit = strata.iter().filter(|s| s[1] > 0.0).count();
-        assert_eq!(
-            lit,
-            strata.len(),
-            "frame {f}: strata re-shading a lit pixel"
-        );
-        n += strata.len();
-        moved += strata.iter().filter(|s| s[0] != 0.0).count();
-        worst = strata.iter().map(|s| s[0]).fold(worst, f32::max);
-    }
-    println!("{n} strata-frames: lambda above 0 at {moved}, largest {worst}");
-    assert!(
-        worst <= 1.0 / 1024.0,
-        "lambda {worst} over one f16 step under a still list"
-    );
 }
 
 /// Phase 2 done-when 1: a red light (1, 0, 0) and a blue light (0, 0, 1) of 1200 each at 20
@@ -687,7 +640,7 @@ fn a_light_beside_steps_shadows_as_the_exact_ray_does() {
 /// The widened ring rig of Plan 0058 Phase 5b, toward the window where the rings showed: the
 /// light box's far wall seen square-on from (110, 32, 26), a light of 600 at (124, 32, 26)
 /// (`SURFACE_GAP` 2 off it), lamp off, the identity tone map, manual exposure 16 (auto's +4 EV
-/// limit, where the level settled), no light floor, half lighting resolution, and a dim white
+/// limit, where the level settled), no light floor, and a dim white
 /// light of 30 at (60, 32, 26) in every frame (the level's baked light: the wall's other
 /// channels small but not zero). The final image after 32 still frames with `color` (none:
 /// the dim light alone), native at 192 x 108 or FSR 2 at 1.5 from 128 x 72.
@@ -700,7 +653,7 @@ fn ring_rig_image(rig: &Rig, native: bool, color: Option<[f32; 3]>) -> Vec<u8> {
 fn ring_rig_frame(rig: &Rig, native: bool, color: Option<[f32; 3]>) -> svet_render::Frame {
     use svet_render::{
         exposure::Exposure,
-        settings::{LightingResolution, ToneMap, UpscalerKind},
+        settings::{ToneMap, UpscalerKind},
     };
     let mut f = if native {
         box_frame(&rig.device, &rig.queue, [192, 108], [192, 108], None)
@@ -715,7 +668,6 @@ fn ring_rig_frame(rig: &Rig, native: bool, color: Option<[f32; 3]>) -> svet_rend
             )),
         )
     };
-    f.set_resolution(LightingResolution::Half);
     f.set_lighting(Lighting {
         tone_map: ToneMap::Identity,
         exposure: Exposure::Manual(16.0),
@@ -959,13 +911,13 @@ mod reading {
         let table = flythrough::showcase_materials();
         let source = ShowcaseSource::new(1);
         let world = svet_world::World::generate(source.extent(), &source, &table);
-        let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
         let Some((device, queue, adapter)) = support::reading_device(pool) else {
             return;
         };
         let chunks = world.extent().len() as u64;
         let cfg = GpuWorldConfig {
-            budget_bytes: flythrough::level_mirror_budget(&world, chunks, false),
+            budget_bytes: flythrough::level_mirror_budget(&world, chunks),
             light_radius: 19,
             ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };
@@ -1255,8 +1207,8 @@ mod reading {
     }
 
     /// Phases 5d and 5e on the level at the vein pose (seed 1, the ore emissive, baked around
-    /// the camera), lamp off, the pose's manual exposure, the lamp's bounce on, 192 x 108 at
-    /// the default (half) lighting resolution, no upscaler; one list light of 600 dropped 2
+    /// the camera), lamp off, the pose's manual exposure, the lamp's bounce on, 192 x 108,
+    /// no upscaler; one list light of 600 dropped 2
     /// voxels short of the surface the camera looks at. 5d: 240 frames with `BOUNCE` clear and
     /// set; per lighting texel, the gathered indirect (times the exposure) against the filtered
     /// direct part, its share where the indirect is lit, and at texels the light does not see
@@ -1665,7 +1617,7 @@ mod reading {
 
     /// Phase 5b: a pure red and a pure blue light of 600 at 2 voxels (the fly-through's
     /// SURFACE_GAP) off the box's far wall, lamp off, identity tone map, native and FSR 2 at
-    /// 1.5, lighting full and half, at manual exposure 1 and at the exposure auto settles to
+    /// 1.5, at manual exposure 1 and at the exposure auto settles to
     /// with the white light; each stage after 32 still frames against the white light's.
     #[test]
     #[ignore]
@@ -1673,7 +1625,7 @@ mod reading {
         use svet_render::{
             debug::{read_float, read_rgba8},
             exposure::{AutoExposure, Exposure},
-            settings::{LightingResolution, ToneMap, UpscalerKind},
+            settings::{ToneMap, UpscalerKind},
         };
         let Some(rig) = box_rig() else {
             return;
@@ -1696,7 +1648,7 @@ mod reading {
         // (the level's baked light in the window).
         let wide = std::env::var("SVET_WIDE").as_deref() == Ok("1");
         let ambient = Light::point([60.0, 32.0, 26.0], 30.0);
-        let run = |native: bool, res: LightingResolution, exposure: Exposure, lights: &[Light]| {
+        let run = |native: bool, exposure: Exposure, lights: &[Light]| {
             let mut lights = lights.to_vec();
             if wide {
                 lights.push(ambient);
@@ -1707,7 +1659,6 @@ mod reading {
             } else {
                 box_frame(&rig.device, &rig.queue, [128, 72], [192, 108], Some(fsr()))
             };
-            f.set_resolution(res);
             f.set_lighting(Lighting {
                 tone_map: ToneMap::Identity,
                 exposure,
@@ -1720,81 +1671,72 @@ mod reading {
             }
             f
         };
-        let resolutions: &[LightingResolution] = if wide {
-            &[LightingResolution::Half]
-        } else {
-            &[LightingResolution::Full, LightingResolution::Half]
-        };
         for native in [true, false] {
-            for &res in resolutions {
-                if wide {
-                    println!("(wide: exposure 16, floor 0, the dim white light in every frame)");
-                }
-                let auto = run(
-                    native,
-                    res,
-                    Exposure::Auto(AutoExposure::instant()),
-                    &[make([1.0; 3])],
+            if wide {
+                println!("(wide: exposure 16, floor 0, the dim white light in every frame)");
+            }
+            let auto = run(
+                native,
+                Exposure::Auto(AutoExposure::instant()),
+                &[make([1.0; 3])],
+            );
+            let settled = auto.exposure_readout().map_or(1.0, |r| r.exposure);
+            let exposures = if wide { vec![16.0] } else { vec![1.0, settled] };
+            for ex in exposures {
+                println!(
+                    "== {} exposure {ex}",
+                    if native { "native" } else { "fsr2 1.5" }
                 );
-                let settled = auto.exposure_readout().map_or(1.0, |r| r.exposure);
-                let exposures = if wide { vec![16.0] } else { vec![1.0, settled] };
-                for ex in exposures {
-                    println!(
-                        "== {} lighting {res:?} exposure {ex}",
-                        if native { "native" } else { "fsr2 1.5" }
-                    );
-                    let white = run(native, res, Exposure::Manual(ex), &[make([1.0; 3])]);
-                    let none = run(native, res, Exposure::Manual(ex), &[]);
-                    let w_target = read_rgba8(&rig.device, &rig.queue, white.target());
-                    let n_target = read_rgba8(&rig.device, &rig.queue, none.target());
-                    for (cname, color, k) in
-                        [("red", [1.0, 0.0, 0.0], 0), ("blue", [0.0, 0.0, 1.0], 2)]
-                    {
-                        let c = run(native, res, Exposure::Manual(ex), &[make(color)]);
-                        println!(" {cname}:");
-                        let rd = |f: &svet_render::Frame, t: &str| -> Vec<[f32; 4]> {
-                            let tex = match t {
-                                "direct" => debug::direct(f),
-                                "direct_acc" => debug::direct_accumulated(f),
-                                "filtered" => debug::filtered(f),
-                                "color_in" => f.fsr2().unwrap().color_in(),
-                                "prepared" => f.fsr2().unwrap().prepared(),
-                                "upscaled0" => f.fsr2().unwrap().upscaled(0),
-                                _ => f.fsr2().unwrap().upscaled(1),
-                            };
-                            read_float(&rig.device, &rig.queue, tex)
+                let white = run(native, Exposure::Manual(ex), &[make([1.0; 3])]);
+                let none = run(native, Exposure::Manual(ex), &[]);
+                let w_target = read_rgba8(&rig.device, &rig.queue, white.target());
+                let n_target = read_rgba8(&rig.device, &rig.queue, none.target());
+                for (cname, color, k) in [("red", [1.0, 0.0, 0.0], 0), ("blue", [0.0, 0.0, 1.0], 2)]
+                {
+                    let c = run(native, Exposure::Manual(ex), &[make(color)]);
+                    println!(" {cname}:");
+                    let rd = |f: &svet_render::Frame, t: &str| -> Vec<[f32; 4]> {
+                        let tex = match t {
+                            "direct" => debug::direct(f),
+                            "direct_acc" => debug::direct_accumulated(f),
+                            "filtered" => debug::filtered(f),
+                            "color_in" => f.fsr2().unwrap().color_in(),
+                            "prepared" => f.fsr2().unwrap().prepared(),
+                            "upscaled0" => f.fsr2().unwrap().upscaled(0),
+                            _ => f.fsr2().unwrap().upscaled(1),
                         };
-                        let mut names = vec!["direct", "direct_acc", "filtered"];
-                        if !native {
-                            names.extend(["color_in", "upscaled0", "upscaled1"]);
-                        }
-                        for t in names {
-                            stage_line(t, &rd(&c, t), &rd(&white, t), k);
-                        }
-                        if !native {
-                            // The prepared colour is rgb (Plan 0058 Phase 5b).
-                            stage_line("prepared", &rd(&c, "prepared"), &rd(&white, "prepared"), k);
-                        }
-                        // The final image, bytes against the white frame's (own) and the
-                        // no-light frame's (others).
-                        let t = read_rgba8(&rig.device, &rig.queue, c.target());
-                        let px = t.len() / 4;
-                        let (mut own_n, mut own_max, mut oth_n, mut oth_max) = (0, 0u8, 0, 0u8);
-                        for i in 0..px {
-                            let d = t[4 * i + k].abs_diff(w_target[4 * i + k]);
-                            own_max = own_max.max(d);
-                            own_n += usize::from(d > 2);
-                            for j in (0..3).filter(|&j| j != k) {
-                                let d = t[4 * i + j].abs_diff(n_target[4 * i + j]);
-                                oth_max = oth_max.max(d);
-                                oth_n += usize::from(d > 2);
-                            }
-                        }
-                        println!(
-                            "  target: own channel against white max {own_max}, {:.3} % past 2; others against none max {oth_max}, {oth_n} past 2",
-                            own_n as f64 * 100.0 / px as f64
-                        );
+                        read_float(&rig.device, &rig.queue, tex)
+                    };
+                    let mut names = vec!["direct", "direct_acc", "filtered"];
+                    if !native {
+                        names.extend(["color_in", "upscaled0", "upscaled1"]);
                     }
+                    for t in names {
+                        stage_line(t, &rd(&c, t), &rd(&white, t), k);
+                    }
+                    if !native {
+                        // The prepared colour is rgb (Plan 0058 Phase 5b).
+                        stage_line("prepared", &rd(&c, "prepared"), &rd(&white, "prepared"), k);
+                    }
+                    // The final image, bytes against the white frame's (own) and the
+                    // no-light frame's (others).
+                    let t = read_rgba8(&rig.device, &rig.queue, c.target());
+                    let px = t.len() / 4;
+                    let (mut own_n, mut own_max, mut oth_n, mut oth_max) = (0, 0u8, 0, 0u8);
+                    for i in 0..px {
+                        let d = t[4 * i + k].abs_diff(w_target[4 * i + k]);
+                        own_max = own_max.max(d);
+                        own_n += usize::from(d > 2);
+                        for j in (0..3).filter(|&j| j != k) {
+                            let d = t[4 * i + j].abs_diff(n_target[4 * i + j]);
+                            oth_max = oth_max.max(d);
+                            oth_n += usize::from(d > 2);
+                        }
+                    }
+                    println!(
+                        "  target: own channel against white max {own_max}, {:.3} % past 2; others against none max {oth_max}, {oth_n} past 2",
+                        own_n as f64 * 100.0 / px as f64
+                    );
                 }
             }
         }

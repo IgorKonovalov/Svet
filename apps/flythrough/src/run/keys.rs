@@ -83,6 +83,8 @@ impl Run {
     /// order, withdrawal, budget, full-first radius, missing light and reach, kept in `args`
     /// for the frame and the readings.
     pub(crate) fn apply_modes(&mut self, before: &hud::Modes) {
+        // The badge counts the fields off the profile again on the next frame.
+        self.hud.window.off_profile = None;
         // The bloom's settings: the frame takes them each frame; the notice names the change.
         if self.modes.bloom != before.bloom {
             self.args.look.bloom = self.modes.bloom;
@@ -100,7 +102,6 @@ impl Run {
         (bake.queue_distance, bake.queue_tier) = (q.distance, q.tier);
         (bake.queue_angle, bake.queue_refine, bake.queue_withdraw) =
             (q.angle, q.refine, q.withdraw);
-        bake.budget = q.budget;
         bake.full_first = Some(q.full_first);
         bake.missing_light = q.missing_light;
         bake.reach = q.reach;
@@ -119,9 +120,6 @@ impl Run {
             }
             if q.full_first != b.full_first {
                 s.bake.full_first = q.full_first;
-            }
-            if q.budget != b.budget {
-                s.bake.budget = q.budget;
             }
         });
         if (q.order(), q.withdraw) != (b.order(), b.withdraw) {
@@ -155,6 +153,7 @@ impl Run {
                 self.say(crate::inert::marked(&line, Some(why)));
             } else {
                 note(&line);
+                self.show_change(t.name, line);
             }
         }
         if let Some(before) = before {
@@ -176,6 +175,7 @@ impl Run {
                     self.say(line);
                 } else {
                     note(&line);
+                    self.show_change(t.name, line);
                 }
                 self.apply_modes(&before);
             }
@@ -187,7 +187,10 @@ impl Run {
                 let line = self.modes.row(t.row);
                 match self.inert_now(t.name) {
                     Some(why) => self.say(crate::inert::marked(&line, Some(why))),
-                    None => note(&line),
+                    None => {
+                        note(&line);
+                        self.show_change(t.name, line);
+                    }
                 }
                 self.apply_modes(&before);
             }
@@ -249,6 +252,7 @@ impl Run {
             coarse: self.coarse.is_some(),
             far: self.modes.far.is_some(),
             inert: crate::inert::Inert::of(&self.live_settings()),
+            stats: self.shown_page(),
         }
     }
 
@@ -326,6 +330,8 @@ impl Run {
 
     /// Runs `act`: the run's method an action's bind and its menu entry both call.
     pub(crate) fn act(&mut self, act: Act) {
+        // An action may move a setting: the badge counts again on the next frame.
+        self.hud.window.off_profile = None;
         match act {
             Act::Walk => self.toggle_walk(),
             Act::ResumePath => self.resume_path(),
@@ -401,6 +407,7 @@ impl Run {
             | Act::PreDelay(_)
             | Act::Glide
             | Act::DirectDelay => self.audio_act(act),
+            Act::StatsPage(page) => self.pick_page(page),
             Act::Readings => {
                 self.samples = Some(Samples::default());
                 self.say(format!(
@@ -444,19 +451,7 @@ impl Run {
                     ));
                 }
             }
-            Act::ProfilerPage => {
-                let on = !self.modes.diag.profiler_page;
-                self.modes.diag.profiler_page = on;
-                self.hud.profiler_page = on;
-                if on {
-                    self.hud.visible = true;
-                }
-                self.say(if on {
-                    "profiler: page shown"
-                } else {
-                    "profiler: the stats rows again"
-                });
-            }
+            Act::ProfilerPage => self.flip_profiler_page(),
             Act::ProfilerDump => match freeze::dump_now(freeze::epoch_secs()) {
                 Ok(path) => self.say(format!("profiler: dump written to {}", path.display())),
                 Err(why) => self.say(why),
@@ -478,13 +473,29 @@ impl Run {
         }
     }
 
+    /// The readings page's `profiler page`: the profiler's page in place of the `perf` page's
+    /// rows, the overlay on that page, or the stats rows again.
+    fn flip_profiler_page(&mut self) {
+        let on = !self.modes.diag.profiler_page;
+        self.modes.diag.profiler_page = on;
+        self.hud.profiler_page = on;
+        if on {
+            self.show_page(crate::hud::pages::Page::Perf);
+        }
+        self.say(if on {
+            "profiler: page shown"
+        } else {
+            "profiler: the stats rows again"
+        });
+    }
+
     /// The profiler armed to freeze on the next frame over the frame's line, or disarmed.
     /// Arming shows the overlay and the profiler page, whose state row says so.
     pub(crate) fn arm_freeze(&mut self, on: bool) {
         self.hud.armed = on;
         self.modes.diag.profiler_armed = on;
         if on {
-            self.hud.visible = true;
+            self.show_page(crate::hud::pages::Page::Perf);
             self.hud.profiler_page = true;
             self.modes.diag.profiler_page = true;
             self.hud.page_age = super::hud_feed::PAGE_EVERY;
@@ -513,11 +524,14 @@ impl Run {
             Some(f) => {
                 let at = f.at();
                 self.hud.frozen = Some(f);
-                self.hud.visible = true;
+                self.show_page(crate::hud::pages::Page::Perf);
                 self.modes.diag.profiler_frozen = Some(at);
+                // The profiler page's row names the freeze in the window; stdout keeps the
+                // change, and no notice row repeats it.
                 let mut words = String::new();
                 freeze::write_banner(&mut words, at);
-                self.say(words);
+                note(&words);
+                self.notice = None;
             }
             None => {
                 freeze::resume();

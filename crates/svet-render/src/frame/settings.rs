@@ -54,8 +54,7 @@ pub(crate) struct Params {
     /// [`Lighting::flags`].
     pub(crate) lighting: u32,
     pub(crate) window_min: [i32; 3],
-    /// [`SurfaceTuning::face_mix`].
-    pub(crate) face_mix: f32,
+    pub(crate) _pad_face: f32,
     pub(crate) window_size: [i32; 3],
     /// Pads `window_size` to 16 bytes (WGSL's `vec3<i32>` alignment for `size` after it).
     pub(crate) _pad_window: i32,
@@ -82,9 +81,11 @@ pub(crate) struct Params {
     pub(crate) candidates: u32,
     /// The slot of the light-sample buffer where the frame's candidate table starts.
     pub(crate) light_table_base: u32,
-    /// Bit 0: the previous frame's hit buffer and history are valid (set by
-    /// [`Frame::encode`]); bits 16..32 the frames the view has been still
-    /// ([`HISTORY_STILL_SHIFT`]).
+    /// Set by [`Frame::encode`]. Bit 0: the previous frame's hit buffer and history are valid
+    /// and the far keeps the light history; bit 1: they are valid and the upscaler's history
+    /// holds this view; bit 2: [`Lighting::light_history_far`]; bit 5: a frame with a history
+    /// (a stale ring face holds its record's term); bits 16..32 the frames the view has been
+    /// still ([`HISTORY_STILL_SHIFT`]).
     pub(crate) history: u32,
     /// The lamp's `offset_right`, `offset_down` and `turn` ([`LightSettings`]): what
     /// [`Frame::encode`] compares between encodes, with the cone and intensity, to decide
@@ -93,20 +94,13 @@ pub(crate) struct Params {
     pub(crate) lamp_pose: [f32; 3],
     /// The previous frame's views, for reprojection (set by [`Frame::encode`]).
     pub(crate) prev_views: [View; MAX_VIEWS],
-    /// The lighting grid's size, full-resolution pixels per lighting pixel on an edge, and
-    /// this and last frame's sampled pixel of each 2 x 2 (x in bits 0..8, y in 8..16; the
-    /// last set by [`Frame::encode`]).
-    pub(crate) light_size: [u32; 2],
-    pub(crate) light_scale: u32,
-    pub(crate) light_offset: u32,
-    pub(crate) prev_light_offset: u32,
-    /// [`LIGHTING2_SKY_DOWN_SKIP`]: the light pass's second word of switches.
+    /// The light pass's second word of switches ([`Lighting::flags2`]).
     pub(crate) lighting2: u32,
-    /// The size of the frame's image: the output size with the upscaler, else `size`.
-    pub(crate) output_size: [u32; 2],
     /// [`Lighting::key_cap`]: the key ray's length in voxels, past which the face counts lit;
     /// 0 for no cap.
     pub(crate) key_cap: f32,
+    /// The size of the frame's image: the output size with the upscaler, else `size`.
+    pub(crate) output_size: [u32; 2],
     /// [`LookSettings::far_normal`].
     pub(crate) far_normal: [f32; 2],
     /// [`Lighting::sky_bounce`] clamped to 0 ..= 1.
@@ -116,6 +110,7 @@ pub(crate) struct Params {
     /// The chunk of `views[0]`'s origin, which the LOD walk measures its levels from;
     /// [`Frame::encode`] sets it from the views.
     pub(crate) cam_chunk: [i32; 3],
+    pub(crate) _pad_cam: i32,
     /// The colour grain's fade band in output pixels a voxel and its cells a voxel
     /// (`ColorLayers::grain_band`, `ColorLayers::grain_cells`, `color.wgsl`), then the
     /// colour drift's second octave's cell in voxels at the mirror's voxel size.
@@ -217,8 +212,7 @@ pub(crate) const LIGHTING_AUTO_EXPOSURE: u32 = 1 << 13;
 /// ([`StoreRead::Normal`], ADR-0049).
 pub(crate) const LIGHTING_STORE_BY_NORMAL: u32 = 1 << 14;
 
-/// `Params::lighting` bit: the half-resolution upsample and the a-trous edge weights compare
-/// the taps' face normals ([`LightWeights::Face`], ADR-0049).
+/// `Params::lighting` bit: the a-trous edge weights compare the taps' face normals ([`LightWeights::Face`], ADR-0049).
 pub(crate) const LIGHTING_FACE_WEIGHTS: u32 = 1 << 15;
 
 /// `Params::lighting` bit: the a-trous filter drops its luminance weight at a pixel younger
@@ -364,25 +358,11 @@ pub(crate) const FLAG_COLOR_GRAIN: u32 = 1 << 14;
 /// `color.wgsl`).
 pub(crate) const FLAG_COLOR_DRIFT_OCTAVE: u32 = 1 << 15;
 
-/// `Params::flags` bit, set by the frame and not by a look: the field look's split walk. The
-/// hit pipeline walks each ray as the cube walk does until it enters a brick the field can hit
-/// in (a band brick of a full chunk with a smooth solid voxel in it or its shell), and a second
-/// dispatch walks the field from there ([`Frame::set_field_split`]).
-pub(crate) const FLAG_FIELD_SPLIT: u32 = 1 << 19;
-
 /// `Params::flags` bit, set by the frame and not by a look: the far field's `levels` view
 /// ([`crate::debug::set_far_levels_view`]): the composite tints each hit by its level.
 pub(crate) const FLAG_FAR_LEVELS: u32 = 1 << 20;
 
-/// `field_resume`'s workgroup size in `hit.wgsl`: the split walk hands at most
-/// `SPLIT_GROUP` times the dispatch limit of rays on, and a frame of more pixels walks the
-/// field unsplit.
-pub(super) const SPLIT_GROUP: u32 = 128;
-
-/// Workgroups a dispatch may count on one dimension (WebGPU's default limit).
-pub(super) const MAX_WORKGROUPS: u32 = 65535;
-
-/// How the marcher finds the normal at a hit, and in `Contour` the hit itself.
+/// How the marcher finds the normal at a hit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NormalMode {
     /// The normal of the voxel face the ray entered through.
@@ -393,31 +373,19 @@ pub enum NormalMode {
     Trilinear8,
     /// Central differences of occupancy over the 3 x 3 x 3 voxels around the hit voxel.
     Gradient27,
-    /// The field surface (ADR-0041): the primary ray hits the zero set of the trilinear
-    /// interpolation of `count / 27 - 1/2` over the voxel centres, `count` a voxel's solid
-    /// voxels among the 27 around it, and shades with the field's gradient; it moves the hit
-    /// too. Needs a mirror with the field's band slots ([`GpuWorld::with_field_surface`]);
-    /// without one, and in the cutaway view, the ray walks the voxels and shades as `Face`.
-    Contour,
 }
 
 named_enum!(NormalMode {
     Face => "face",
     Trilinear8 => "trilinear8",
     Gradient27 => "gradient27",
-    Contour => "contour",
 });
 
 impl NormalMode {
-    /// The next mode in `ALL` order, wrapping, skipping `Contour` unless `contour` is set.
-    pub fn next(self, contour: bool) -> Self {
+    /// The next mode in `ALL` order, wrapping.
+    pub fn next(self) -> Self {
         let i = Self::ALL.iter().position(|&m| m == self).unwrap_or(0);
-        let n = Self::ALL[(i + 1) % Self::ALL.len()];
-        if n == Self::Contour && !contour {
-            Self::Face
-        } else {
-            n
-        }
+        Self::ALL[(i + 1) % Self::ALL.len()]
     }
 }
 
@@ -441,11 +409,9 @@ pub enum ViewMode {
     /// The composited albedo, unlit and linear: each translucent layer's `albedo × opacity`
     /// front to back over the opaque hit's albedo; black on a miss.
     Albedo,
-    /// The field walk's leaks in the contour look, over the shaded image without its
-    /// translucent layers: the hit pass writes 1 into [`crate::debug::layers`]'s r for a ray that
-    /// reached rock outside the field's band or missed its crossing (hit there as a cube), and
-    /// the composite paints it red (see [`CrackShares`]). The voxel walk has no leak. Every
-    /// pass of the shaded view runs.
+    /// The walk's leaks over the shaded image without its translucent layers: the composite
+    /// paints red a pixel whose [`crate::debug::layers`] r is 1 (see [`CrackShares`]). The voxel
+    /// walk has no leak, so the hit pass writes 0 there. Every pass of the shaded view runs.
     Cracks = 5,
 }
 
@@ -525,20 +491,8 @@ impl CrackShares {
     }
 }
 
-/// The surface look's tuning beyond its normal mode: a mix of a field-surface hit's shading
-/// normal toward its entry face's normal. The default is no mix.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct SurfaceTuning {
-    /// A field-surface hit's shading normal is `normalize(mix(field, face, face_mix))`, `face`
-    /// the normal of the face the ray entered its voxel through; the hit point and the shadow
-    /// ray's offset keep the field's. In `[0, 0.5]`; 0 is the field normal.
-    pub face_mix: f32,
-}
-
-/// The surface look: normal mode, view, translucent layers, cutaway, the surface tuning and
-/// the far normal.
-/// The default is face normals, shaded, 4 layers, cutaway off, the tuning off, the far normal
-/// off.
+/// The surface look: normal mode, view, translucent layers, cutaway and the far normal.
+/// The default is face normals, shaded, 4 layers, cutaway off, the far normal off.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LookSettings {
     /// How the marcher finds the normal at a hit.
@@ -557,8 +511,6 @@ pub struct LookSettings {
     /// hemisphere light (`albedo × (0.3 + 0.7 × (0.5 + 0.5 n.z))`, world z up) with no lamp and
     /// no shadow ray, and a miss is a flat grey-blue sky.
     pub cutaway: bool,
-    /// The mix of a field-surface hit's shading normal toward its entry face's.
-    pub tuning: SurfaceTuning,
     /// Face mode's far shading normal, `[lo, hi]` in pixels per voxel across the view's width:
     /// at or below `lo` a hit shades with the 27-count gradient, at or above `hi` with its face
     /// normal, a smoothstep between. `hi <= lo` (`[0.0, 0.0]`) is off: the face normal, with no
@@ -593,7 +545,6 @@ impl Default for LookSettings {
             view: ViewMode::default(),
             translucent_layers: 4,
             cutaway: false,
-            tuning: SurfaceTuning::default(),
             far_normal: [0.0; 2],
             far_sun_step: FarSunStep::Key,
         }
@@ -675,16 +626,15 @@ named_enum!(StoreRead {
     Normal => "normal",
 });
 
-/// The normal the half-resolution light's filters compare between two hits: the composite's
-/// 2 x 2 upsample (`max(n.n', 0)^32`) and the a-trous edge weight (`max(n.n', 0)^128`).
-/// The plane term keeps the shading normal under both.
+/// The normal the light's filter compares between two hits: the a-trous edge weight
+/// (`max(n.n', 0)^128`). The plane term keeps the shading normal under both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LightWeights {
     /// The hit record's shading normal. The default.
     #[default]
     Normal,
-    /// A cube-face hit's face normal, facing the eye; a hit with no face axis (a field hit)
-    /// keeps its shading normal. Where the shading normal is the face normal it is
+    /// A cube-face hit's face normal, facing the eye; a hit with no face axis keeps its
+    /// shading normal. Where the shading normal is the face normal it is
     /// [`LightWeights::Normal`] to the bit.
     Face,
 }
@@ -747,37 +697,6 @@ named_enum!(HistoryKill {
     Gradient => "gradient",
 });
 
-/// The resolution the light, gradient, temporal and a-trous passes run at.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LightingResolution {
-    /// The internal resolution.
-    Full,
-    /// Half of it on each edge (the default: the only tier under the lighting line on the dev
-    /// box), on a hit buffer sampled from the full one (one pixel of each
-    /// 2 x 2, the lower-left one every frame); the composite upsamples by depth and normal.
-    #[default]
-    Half,
-}
-
-named_enum!(LightingResolution {
-    Full => "full",
-    Half => "half",
-});
-
-impl LightingResolution {
-    /// Full-resolution pixels per lighting pixel on an edge.
-    pub fn scale(self) -> u32 {
-        match self {
-            Self::Full => 1,
-            Self::Half => 2,
-        }
-    }
-}
-
-/// The sampled pixel of each 2 x 2 at half resolution (x, y): the lower-left, the same every
-/// frame, so a still camera's upsampled image holds still.
-pub(super) const HALF_OFFSET: [u32; 2] = [0, 1];
-
 /// The ratio of the output size to the internal size the frame renders at, on each edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RenderScale {
@@ -822,6 +741,9 @@ pub struct Lighting {
     /// The headlamp lights the frame; off leaves emissive light alone.
     pub lamp: bool,
     /// Emissive candidates the light pass resamples per pixel; 0 turns emissive light off.
+    /// The bake draws them for each sample; in a frame only a hit that draws its own emissive
+    /// sample does (an entity under [`EntityLight::Own`], a hit that reads no store). The
+    /// question it answers: how many candidates does a steady emissive value take?
     pub candidates: u32,
     /// The walk a shadow ray takes.
     pub shadow_walk: ShadowWalk,
@@ -833,7 +755,9 @@ pub struct Lighting {
     /// turn, clamped to 1 ..= `ATROUS_ITERATIONS` (default 4); the composite reads the
     /// target the last one wrote.
     pub atrous_iterations: u32,
-    /// What kills the temporal pass's history.
+    /// What kills the temporal pass's history ([`HistoryKill`]; default `Edits`). Read where
+    /// the history is kept, the far rest. The question it answers: does a light that changes
+    /// at the far rest need the gradient's cut, or is the blend's lag not seen there?
     pub history: HistoryKill,
     /// The lamp's bounce from the probe volume (ADR-0043's lamp channel over ADR-0023's
     /// volume): with the lamp on, the probes within [`Lighting::lamp_reach`] of it trace the
@@ -876,7 +800,7 @@ pub struct Lighting {
     /// no reach: the window is 1 and no light is culled. The headlamp's slot ignores it: the
     /// lamp has no reach.
     pub light_floor: f32,
-    /// The normal the half-resolution light's filters compare ([`LightWeights`]; default
+    /// The normal the light's filter compares ([`LightWeights`]; default
     /// `Normal`).
     pub light_weights: LightWeights,
     /// The a-trous weights at a young pixel ([`YoungFilter`]; default `Luma`).
@@ -887,43 +811,43 @@ pub struct Lighting {
     /// no fresh baked sky visibility (ADR-0070), 0 (none: bake only) to [`MAX_SKY_RAYS`]
     /// (default `DEFAULT_SKY_RAYS`): the share that reaches the sky above the horizon feeds
     /// the visibility pair, whose mean is coloured by the sky's irradiance about the normal.
+    /// Under the defaults an entity hit alone casts and shows it. The question it answers
+    /// (Plan 0133, owner question 1): which form of an entity's sky light is steady?
     pub sky_rays: u32,
     /// The visibility pair's running mean's cap in frames (ADR-0070), 1 to
     /// [`MAX_SKY_HISTORY`] (default `DEFAULT_SKY_HISTORY`): the sky rays' visibility at a
-    /// pixel with no fresh baked value is their mean over up to this many frames.
+    /// pixel with no fresh baked value is their mean over up to this many frames. Read where
+    /// the pair is kept: the far rest and a seeded no-record face. The question it answers:
+    /// how long a mean does the far rest's sky ray need to hold still?
     pub sky_history: u32,
     /// The key light's visibility mean's cap in frames (the visibility pair's `g`), 1 to
     /// [`MAX_SKY_HISTORY`] (default `DEFAULT_KEY_HISTORY`): its own cap, so the key light's
     /// mean through a canopy holds four times the sky rays' frames while a 10-degree jump
-    /// still resets it at once (the sky-change bit).
+    /// still resets it at once (the sky-change bit). Read under [`KeyFar::Ray`] alone, whose
+    /// question it shares: does an entity cast a sun shadow on the ground under the defaults
+    /// (Plan 0140)?
     pub key_history: u32,
-    /// The light passes read last frame's lighting (ADR-0082; default off): off, `Params::history`
-    /// bit 0 is clear and every lighting pixel resets (age 0) while the upscaler keeps its own.
-    pub light_history: bool,
     /// A landing block's sky visibilities ride the store's fade with its other words (default
-    /// off): off, they change in the frame it lands, softened only by the no-ray fade's history.
+    /// off): off, they change in the frame it lands. The question it answers: does a landing
+    /// block's sky light need the fade, or is the change in one frame not seen?
     pub landing_fade: bool,
-    /// A landing's switch of source fades (Plan 0098 Phase 6b, default off): a block records the
-    /// frame its chunk's first block landed, and where a pixel takes no light history its sky
-    /// term mixes from the column's answer to the block's baked term over that block's fade.
-    pub source_fade: bool,
-    /// What a dig shows until its re-bake lands with no light history ([`DigHold`]; default
-    /// `On`, a held value).
-    pub dig_hold: DigHold,
-    /// The held record's estimate under [`DigHold::On`] ([`DigEstimate`]; default `Depth`).
-    pub dig_estimate: DigEstimate,
-    /// With no light history, the light passes keep it where the far normal's weight is 1
-    /// (`Params::history` bit 2; default off, on in every named profile): there the a-trous
+    /// The light passes read last frame's lighting where the far normal's weight is 1
+    /// (`Params::history` bits 0 and 2; default off, on in every named profile), the light
+    /// history's one switch: every nearer pixel is this frame's alone. There the a-trous
     /// filter's variance stays the spatial estimate at every age (atrous.wgsl `far_rest`), so a
-    /// far face at rest keeps the picture of its first frames.
+    /// far face at rest keeps the picture of its first frames. The question it answers: does
+    /// the far rest need the history under Plan 0136's filter?
     pub light_history_far: bool,
-    /// How the key light's shadow ray makes its penumbra ([`Penumbra`]; default `Disc`).
+    /// How the key light's shadow ray makes its penumbra ([`Penumbra`]; default `Disc`). At a
+    /// world face it is read under [`KeyFar::Ray`] alone, whose question it shares: does an
+    /// entity cast a sun shadow on the ground under the defaults (Plan 0140)?
     pub penumbra: Penumbra,
     /// Where the key light's visibility comes from where a voxel is small on screen
     /// ([`KeyFar`]; default `Column`).
     pub key_far: KeyFar,
     /// How the store's key visibility joins the ray's mean inside the far normal's band
-    /// ([`KeyFarMix`]; default `Step`).
+    /// ([`KeyFarMix`]; default `Step`). The question it answers: is the step between the near
+    /// source and the far one seen inside the band, where a blend would hide it?
     pub key_far_mix: KeyFarMix,
     /// The normal a cube face's baked sky term reads its visibilities by ([`SkyNormal`];
     /// default `Smoothed`).
@@ -931,32 +855,35 @@ pub struct Lighting {
     /// The baked sky term's bounce floor `b`, 0 to 1 (default 0): the visibility is `(1 - b)
     /// v(n) + b m`, `m` the face's cell's six direction visibilities' mean weighted `(1 +
     /// n.d) / 2` over those it holds (a crude bounce from the brick's neighbourhood, one more
-    /// record read, no ray). Read where the store holds a baked visibility.
+    /// record read, no ray). Read where the store holds a baked visibility. The question it
+    /// answers: does a face the sky does not reach need a bounce floor, or is it dark by right?
     pub sky_bounce: f32,
     /// The key light's shadow ray's length in voxels, past which a face counts lit (0, the
     /// default: no cap; Plan 0096 Phase 6's lever (a), 1536 its first guess): a slow adapter's
-    /// light pass skips the ray's far march.
+    /// light pass skips the ray's far march. At a world face it is read under [`KeyFar::Ray`]
+    /// alone, whose question it shares: does an entity cast a sun shadow on the ground under
+    /// the defaults (Plan 0140)?
     pub key_cap: f32,
-    /// No sky ray from a face whose normal points down (`n.z < -0.5`): its sky visibility reads
-    /// 0, as the ground under it reaches no sky under the column rule (default off; Plan 0096
-    /// Phase 6's lever (b)).
-    pub sky_down_skip: bool,
     /// The live queue's column wait (ADR-0070's amendment of the second window; default off): on,
     /// a chunk bakes only once every column over its reach's footprint is final (holds every
     /// chunk the streamer will hold, [`crate::bake::QueueView::lod_radius`]); off, once no chunk of
     /// those columns is pending upload, a block baked under a column not yet final marked
-    /// provisional and baked again once when the columns turn final.
+    /// provisional and baked again once when the columns turn final. The question it answers:
+    /// is a provisional block's light, shown until its columns turn final, wrong enough to see?
     pub column_wait: bool,
     /// Degrees the key light turns past a block's baked direction, beyond its disc's angular
     /// radius, before the live queue re-bakes the block's key visibilities alone (ADR-0079;
     /// default `DEFAULT_KEY_STEP`).
     pub key_step: f32,
     /// The source that adds the key light back where the horizon reads shadow ([`KeyCover`];
-    /// default `Off`).
+    /// default `Off`). Read at a cube face inside the far normal's near. The question it
+    /// answers: does the column horizon shadow a near face the sun reaches (ADR-0084)?
     pub key_cover: KeyCover,
     /// The sky visibility a face with no record shows ([`NoRecordSky`]; default `Parents`).
     pub no_record_sky: NoRecordSky,
-    /// Whether that value is held or seeds the sky ray ([`NoRecordHold`]; default `Held`).
+    /// Whether that value is held or seeds the sky ray ([`NoRecordHold`]; default `Held`). The
+    /// question it answers: does a face with no record read truer from a held value or from
+    /// its own sky ray's mean?
     pub no_record_hold: NoRecordHold,
 }
 
@@ -1004,11 +931,7 @@ impl Default for Lighting {
             sky_rays: DEFAULT_SKY_RAYS,
             sky_history: DEFAULT_SKY_HISTORY,
             key_history: DEFAULT_KEY_HISTORY,
-            light_history: false,
             landing_fade: false,
-            source_fade: false,
-            dig_hold: DigHold::On,
-            dig_estimate: DigEstimate::default(),
             light_history_far: false,
             penumbra: Penumbra::Disc,
             key_far: KeyFar::Column,
@@ -1016,7 +939,6 @@ impl Default for Lighting {
             sky_normal: SkyNormal::Smoothed,
             sky_bounce: 0.0,
             key_cap: 0.0,
-            sky_down_skip: false,
             column_wait: false,
             key_step: DEFAULT_KEY_STEP,
             key_cover: KeyCover::Off,

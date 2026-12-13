@@ -15,11 +15,7 @@ fn the_banner_and_hud_name_the_color_and_the_removal() {
         lamp: false,
         ..svet_render::settings::Lighting::default()
     };
-    let mut m = Modes::new(
-        lamp_off,
-        svet_render::settings::LightingResolution::Half,
-        0.0,
-    );
+    let mut m = Modes::new(lamp_off, 0.0);
     for _ in 0..3 {
         m.lights
             .drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None)
@@ -59,11 +55,7 @@ fn the_banner_and_hud_name_the_bounce_flag() {
         lamp: false,
         ..svet_render::settings::Lighting::default()
     };
-    let mut m = Modes::new(
-        lamp_off,
-        svet_render::settings::LightingResolution::Half,
-        0.0,
-    );
+    let mut m = Modes::new(lamp_off, 0.0);
     for _ in 0..2 {
         m.lights
             .drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None)
@@ -91,11 +83,7 @@ fn the_banner_and_hud_name_the_bounce_flag() {
 #[test]
 fn f4_steps_the_filters_iterations() {
     use crate::toggles::TOGGLES;
-    let mut m = Modes::new(
-        svet_render::settings::Lighting::default(),
-        svet_render::settings::LightingResolution::Half,
-        0.0,
-    );
+    let mut m = Modes::new(svet_render::settings::Lighting::default(), 0.0);
     let f4 = TOGGLES
         .iter()
         .find(|t| t.name == "filter iterations")
@@ -121,8 +109,7 @@ fn the_banner_and_hud_name_the_lights() {
         lamp: false,
         ..svet_render::settings::Lighting::default()
     };
-    let half = svet_render::settings::LightingResolution::Half;
-    let mut m = Modes::new(lamp_off, half, 0.0);
+    let mut m = Modes::new(lamp_off, 0.0);
     for _ in 0..3 {
         m.lights
             .drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None)
@@ -144,7 +131,7 @@ fn the_banner_and_hud_name_the_lights() {
     m.show_lights(m.lights.count_words(false, m.light_cap), 30.0);
     assert!(m.banner(30.0).unwrap().lines().any(|l| l == "lights 3/16"));
     // Two lights, one in flight.
-    let mut f = Modes::new(lamp_off, half, 0.0);
+    let mut f = Modes::new(lamp_off, 0.0);
     f.lights
         .drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None)
         .unwrap();
@@ -177,7 +164,7 @@ fn the_banner_and_hud_name_the_lights() {
     );
     assert!(FULL_LINE.contains("0058"));
     // Over the cap: sixteen lights with the lamp switched on.
-    let mut over = Modes::new(lamp_off, half, 0.0).with_lights(full);
+    let mut over = Modes::new(lamp_off, 0.0).with_lights(full);
     over.lighting.lamp = true;
     assert_eq!(over.row(HudRow::Lights), "lights 16/16 over 1 colour white");
     // `--lights 3` parses.
@@ -213,7 +200,7 @@ fn wrapping_in_place_matches_the_row_by_row_wrap() {
     let long = "y".repeat(BANNER_COLS + 5);
     let cases: [Vec<&str>; 5] = [
         vec![
-            "lighting half",
+            "store read face",
             "shadow walk coarse",
             "history edits",
             "lamp on",
@@ -242,13 +229,12 @@ fn the_banner_names_each_change_and_fades_after_three_seconds() {
             light_history_far: true,
             ..svet_render::settings::Lighting::default()
         },
-        svet_render::settings::LightingResolution::default(),
         0.0,
     );
     let start = m.banner(0.0).expect("the banner shows at the start");
     assert_eq!(
         start,
-        "lighting half, store read face\nweights normal, shadow walk coarse\nhistory edits, lamp on 3500 K\nlamp bounce off at 64 rays 1/8, filter 4\nyoung luma, entity light world\nore pulse off, exposure manual +0.00 EV"
+        "store read face, weights normal\nshadow walk coarse, history edits\nlamp on 3500 K\nlamp bounce off at 64 rays 1/8, filter 4\nyoung luma, entity light world\nore pulse off, exposure manual +0.00 EV"
     );
     assert!(start.lines().all(|l| l.len() <= BANNER_COLS));
     let mut t = 1000.0;
@@ -256,7 +242,6 @@ fn the_banner_names_each_change_and_fades_after_three_seconds() {
     for (key, word) in [
         (ModeKey::ShadowWalk, "shadow walk full"),
         (ModeKey::History, "history gradient"),
-        (ModeKey::Resolution, "lighting full"),
         (ModeKey::Lamp, "lamp off"),
         (ModeKey::LampBounce, "lamp bounce on"),
         (ModeKey::Pulse, "ore pulse on"),
@@ -292,7 +277,6 @@ fn the_banner_names_each_change_and_fades_after_three_seconds() {
             ),
             ..svet_render::settings::Lighting::default()
         },
-        svet_render::settings::LightingResolution::default(),
         0.0,
     );
     q.set_readout(Some(svet_render::exposure::ExposureReadout {
@@ -301,10 +285,7 @@ fn the_banner_names_each_change_and_fades_after_three_seconds() {
         metered_log2: -6.0,
         frame: 9,
         held: false,
-        ceiling: 16.0,
         sky_share: 0.0,
-        sky_floor: None,
-        highlight: None,
     }));
     assert!(
         q.banner(0.0)
@@ -340,17 +321,13 @@ fn the_banner_names_each_change_and_fades_after_three_seconds() {
 #[test]
 fn the_banner_names_each_look_preset() {
     use crate::LookPreset;
-    let mut m = Modes::new(
-        svet_render::settings::Lighting::default(),
-        svet_render::settings::LightingResolution::default(),
-        0.0,
-    );
+    let mut m = Modes::new(svet_render::settings::Lighting::default(), 0.0);
     let lighting = m.banner(0.0).expect("the banner shows at the start");
     let mut preset = LookPreset::FACE;
     let mut t = 5000.0;
     let mut names = Vec::new();
     for _ in 0..LookPreset::ALL.len() {
-        preset = preset.next(true);
+        preset = preset.next();
         m.show_look(&preset, [0.0; 2], t);
         let b = m.banner(t).expect("a press shows the banner");
         assert_eq!(
@@ -362,13 +339,8 @@ fn the_banner_names_each_look_preset() {
         names.push(preset.name);
         t += BANNER_MS;
     }
-    assert_eq!(names, ["field", "trilinear8", "gradient27", "face"]);
-    assert_eq!(
-        LookPreset::FACE.next(false).name,
-        "trilinear8",
-        "without the field's band slots N skips the field"
-    );
-    assert_eq!(LookPreset::GRADIENT27.next(false), LookPreset::FACE);
+    assert_eq!(names, ["trilinear8", "gradient27", "face"]);
+    assert_eq!(LookPreset::GRADIENT27.next(), LookPreset::FACE);
     let first = m.banner(t - BANNER_MS).unwrap();
     assert!(first.starts_with("look face, far normal off\n"), "{first}");
     m.show_look(&LookPreset::FACE, [2.0, 6.0], t);
@@ -392,20 +364,16 @@ fn the_banner_names_each_look_preset() {
 #[test]
 fn the_banner_names_the_view() {
     use svet_render::settings::ViewMode;
-    let mut m = Modes::new(
-        svet_render::settings::Lighting::default(),
-        svet_render::settings::LightingResolution::default(),
-        0.0,
-    );
+    let mut m = Modes::new(svet_render::settings::Lighting::default(), 0.0);
     let lighting = m.banner(0.0).expect("the banner shows at the start");
-    m.show_look(&crate::LookPreset::FIELD, [0.0; 2], 0.0);
+    m.show_look(&crate::LookPreset::TRILINEAR8, [0.0; 2], 0.0);
     m.show_view(ViewMode::Cracks, 5000.0);
     assert_eq!(
         m.banner(5000.0).as_deref(),
         Some(
             format!(
                 "{}\n{lighting}",
-                wrap(&["look field", "far normal off", "view cracks"]).join("\n")
+                wrap(&["look trilinear8", "far normal off", "view cracks"]).join("\n")
             )
             .as_str()
         )
@@ -414,155 +382,12 @@ fn the_banner_names_the_view() {
     m.show_view(ViewMode::Shaded, 9000.0);
     assert_eq!(
         m.banner(9000.0).as_deref(),
-        Some(format!("look field, far normal off\n{lighting}").as_str())
+        Some(format!("look trilinear8, far normal off\n{lighting}").as_str())
     );
-}
-
-/// The sky anchor (at strength 1, so the row's `settles` shows): with a sky set the banner
-/// names `sky anchor N` for any `N` (the default is none) and `sky anchor floor X` for a floor share other than the
-/// default (`off` for 0) and `sky anchor lift L` for a lift other than the default 4 (`off`
-/// for none), and the exposure row the ceiling the read-back carries with its `N`, the lift,
-/// the read-back's sky share and the floor's share (`floor -` while absent); `Q`'s symmetric
-/// preset keeps the anchor, the lift and the floor's share; with no read-back the row names
-/// the model's `max`.
-#[test]
-fn the_banner_and_row_name_the_sky_anchor() {
-    let auto = svet_render::exposure::AutoExposure {
-        max: 4.0,
-        sky_anchor_ev: Some(4.0),
-        strength: 1.0,
-        ..svet_render::exposure::AutoExposure::eye()
-    };
-    let mut m = Modes::new(
-        svet_render::settings::Lighting {
-            exposure: svet_render::exposure::Exposure::Auto(auto),
-            ..svet_render::settings::Lighting::default()
-        },
-        svet_render::settings::LightingResolution::default(),
-        0.0,
-    );
-    m.set_auto(Adaptation::Eye, auto);
-    m.sky = true;
-    assert!(m.line().contains("sky anchor 4, "), "{}", m.line());
-    let mut two = m.clone();
-    two.set_auto(
-        Adaptation::Eye,
-        svet_render::exposure::AutoExposure {
-            sky_anchor_ev: Some(2.0),
-            ..auto
-        },
-    );
-    assert!(two.line().contains("sky anchor 2, "), "{}", two.line());
-    assert!(!m.line().contains("sky anchor floor"), "{}", m.line());
-    for (floor, word) in [
-        (0.25, "sky anchor floor 0.25, "),
-        (0.0, "sky anchor floor off, "),
-    ] {
-        let mut f = m.clone();
-        f.set_auto(
-            Adaptation::Eye,
-            svet_render::exposure::AutoExposure {
-                sky_anchor_floor: floor,
-                ..auto
-            },
-        );
-        assert!(f.line().contains(word), "{}", f.line());
-    }
-    assert!(!m.line().contains("sky anchor lift"), "{}", m.line());
-    for (lift, word) in [
-        (Some(6.0), "sky anchor lift 6, "),
-        (None, "sky anchor lift off, "),
-    ] {
-        let mut f = m.clone();
-        f.set_auto(
-            Adaptation::Eye,
-            svet_render::exposure::AutoExposure {
-                sky_anchor_lift: lift,
-                ..auto
-            },
-        );
-        assert!(f.line().contains(word), "{}", f.line());
-        f.set_readout(Some(svet_render::exposure::ExposureReadout {
-            exposure: 0.01,
-            adapted_log2: 0.0,
-            metered_log2: 0.0,
-            frame: 3,
-            held: false,
-            ceiling: 0.0625,
-            sky_share: 0.0,
-            sky_floor: Some(0.05),
-            highlight: None,
-        }));
-        let lw = lift.map_or("lift off".to_owned(), |l| format!("lift {l}"));
-        assert!(
-            f.exposure_row()
-                .to_string()
-                .ends_with(&format!("(anchor 4, {lw}, sky 0 %, floor 5 %)")),
-            "{}",
-            f.exposure_row()
-        );
-    }
-    assert_eq!(m.exposure_row().ceiling, Some((2.0, Some(4.0))));
-    m.set_readout(Some(svet_render::exposure::ExposureReadout {
-        exposure: 0.01,
-        adapted_log2: 0.0,
-        metered_log2: 0.0,
-        frame: 3,
-        held: false,
-        ceiling: 0.0625,
-        sky_share: 0.23,
-        sky_floor: Some(0.12),
-        highlight: None,
-    }));
-    let row = m.exposure_row();
-    assert_eq!(row.ceiling, Some((-4.0, Some(4.0))));
-    assert_eq!(row.sky_share, Some(0.23));
-    assert_eq!(
-        row.to_string(),
-        "exposure auto eye -6.64 EV  scene +0.0 EV  settles -4.00 EV  ceiling -4.00 EV (anchor 4, \
-         lift 4, sky 23 %, floor 12 %)"
-    );
-    m.set_readout(Some(svet_render::exposure::ExposureReadout {
-        exposure: 0.01,
-        adapted_log2: 0.0,
-        metered_log2: 0.0,
-        frame: 4,
-        held: false,
-        ceiling: 0.0625,
-        sky_share: 0.23,
-        sky_floor: None,
-        highlight: None,
-    }));
-    assert!(
-        m.exposure_row()
-            .to_string()
-            .ends_with("(anchor 4, lift 4, sky 23 %, floor -)"),
-        "{}",
-        m.exposure_row()
-    );
-    m.press(ModeKey::Exposure, 0.0);
-    let svet_render::exposure::Exposure::Auto(sym) = m.lighting.exposure else {
-        panic!("Q from auto eye is auto symmetric");
-    };
-    assert_eq!((sym.sky_anchor_ev, sym.max), (Some(4.0), 4.0));
-    assert_eq!(
-        (
-            sym.sky_anchor_floor,
-            sym.sky_around_tau,
-            sym.sky_anchor_lift
-        ),
-        (
-            auto.sky_anchor_floor,
-            auto.sky_around_tau,
-            auto.sky_anchor_lift
-        )
-    );
-    m.sky = false;
-    assert!(!m.line().contains("sky anchor"));
 }
 
 /// The debug page's diagnosis switches: each is menu only, its row reads its mode (`penumbra
-/// approach`, `light history on`), and a flip shows the banner again with the switch's words on
+/// approach`, `filter off`), and a flip shows the banner again with the switch's words on
 /// the lighting line, which name it while it is off its default and not after the flip back.
 /// All off is the start: no hook and no freeze, the default penumbra and sky normal.
 #[test]
@@ -573,7 +398,6 @@ fn the_diagnosis_switches_name_their_mode_in_the_banner() {
             penumbra: crate::DEFAULT_PENUMBRA,
             ..svet_render::settings::Lighting::default()
         },
-        svet_render::settings::LightingResolution::default(),
         0.0,
     );
     m.sky = true;
@@ -585,7 +409,6 @@ fn the_diagnosis_switches_name_their_mode_in_the_banner() {
         ("penumbra", "penumbra approach", "penumbra approach, "),
         ("sky normal", "sky normal face", "sky normal face, "),
         ("filter", "filter off", "filter off"),
-        ("light history", "light history on", "light history on, "),
         ("key jitter", "key jitter off", "key jitter off, "),
         ("stair rules", "stair rules off", "stair rules off, "),
         ("queue freeze", "queue freeze on", "queue freeze on, "),

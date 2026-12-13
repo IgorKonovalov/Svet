@@ -74,7 +74,7 @@ fn on(b: bool) -> &'static str {
 mod macros;
 mod cycle;
 mod needs;
-pub(crate) use cycle::{next_budget, next_missing_light, next_reach};
+pub(crate) use cycle::{next_missing_light, next_reach};
 pub use needs::Needs;
 
 /// The queue's order in words.
@@ -176,6 +176,8 @@ pub enum Act {
     DirectDelay,
     /// Takes the frame readings over the next frames and prints their line.
     Readings,
+    /// Shows a stats page, or turns the overlay off when it shows already.
+    StatsPage(crate::hud::pages::Page),
     /// Runs the dig benchmark.
     Bench,
     /// Stamps the castle prefab at the looked-at surface.
@@ -552,6 +554,10 @@ pub static ACTIONS: &[Action] = &[
     crate::profiler::freeze::FREEZE,
     crate::profiler::freeze::DUMP,
     crate::profiler::freeze::PAGE,
+    crate::hud::notice::PLACE_PAGE,
+    crate::hud::notice::PERF_PAGE,
+    crate::hud::notice::LIGHT_PAGE,
+    crate::hud::notice::MEMORY_PAGE,
     crate::shaders::ENTRY,
 ];
 
@@ -599,10 +605,6 @@ pub static TOGGLES: &[Toggle] = &[
     lighting!("history", History, |m| format!(
         "history {}",
         m.lighting.history.name()
-    )),
-    lighting!("lighting resolution", Resolution, |m| format!(
-        "lighting {}",
-        m.resolution.name()
     )),
     lighting!(F7, "lamp", Lamp, |m| format!(
         "lamp {}",
@@ -813,16 +815,6 @@ pub static TOGGLES: &[Toggle] = &[
     },
     Toggle {
         press: Press::Menu,
-        name: "bake budget",
-        group: Group::Queue,
-        needs: None,
-        number: None,
-        row: HudRow::Queue,
-        get: |m| format!("budget {}", m.queue.budget),
-        flip: |m, _| m.queue.budget = next_budget(m.queue.budget),
-    },
-    Toggle {
-        press: Press::Menu,
         name: "full-first",
         group: Group::Queue,
         needs: None,
@@ -952,31 +944,10 @@ pub static TOGGLES: &[Toggle] = &[
         }
     ),
     diag!(
-        "light history",
-        |m| format!("light history {}", on(m.lighting.light_history)),
-        |m| {
-            m.lighting.light_history = !m.lighting.light_history;
-        }
-    ),
-    diag!(
         "landing fade",
         |m| format!("landing fade {}", on(m.lighting.landing_fade)),
         |m| {
             m.lighting.landing_fade = !m.lighting.landing_fade;
-        }
-    ),
-    diag!(
-        "source fade",
-        |m| format!("source fade {}", on(m.lighting.source_fade)),
-        |m| {
-            m.lighting.source_fade = !m.lighting.source_fade;
-        }
-    ),
-    diag!(
-        "dig hold",
-        |m| format!("dig hold {}", m.lighting.dig_hold.name()),
-        |m| {
-            m.lighting.dig_hold = m.lighting.dig_hold.next();
         }
     ),
     diag!(

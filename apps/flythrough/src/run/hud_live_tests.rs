@@ -3,6 +3,7 @@
 //! not name it; and every menu entry that changes the run's settings or modes changes the text.
 
 use super::*;
+use crate::hud::menu::Activated;
 use crate::test_support::{argv, bare_run, carved_rock};
 use svet_render::RenderSettings;
 
@@ -26,7 +27,6 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("lod.forced_level", "none in the fly-through"),
     ("fsr2.reactive_translucent", "FSR 2's default"),
     ("fsr2.reactive_light", "FSR 2's default"),
-    ("field_split", "on in the fly-through"),
     (
         "probe_axis",
         "none in the fly-through: the volume follows the lamp's reach",
@@ -59,16 +59,8 @@ const UNNAMED: &[(&str, &str)] = &[
         "a start-up value, the profile's unless --translucent-layers",
     ),
     (
-        "look.tuning.face_mix",
-        "a part of --look's preset, read off the face look alone",
-    ),
-    (
         "metering",
         "--metering: the meter's weights, a start-up value",
-    ),
-    (
-        "bake.drain",
-        "a start-up value, the profile's unless --bake-drain",
     ),
     (
         "build.mirror_budget_bytes",
@@ -134,7 +126,6 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     g.history = l.history;
     g.probe_rays = l.probe_rays;
     g.probe_slices = l.probe_slices;
-    g.resolution = s.lighting_resolution;
     g.probe_spacing = s.probe_spacing;
     g.metering = s.metering;
     g.radius = Some(s.build.light_radius);
@@ -142,12 +133,8 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     o.sky_rays = Some(l.sky_rays);
     o.sky_history = Some(l.sky_history);
     o.key_history = Some(l.key_history);
-    o.light_history = Some(l.light_history);
     o.light_history_far = Some(l.light_history_far);
     o.landing_fade = Some(l.landing_fade);
-    o.source_fade = Some(l.source_fade);
-    o.dig_hold = Some(l.dig_hold);
-    o.dig_estimate = Some(l.dig_estimate);
     o.penumbra = Some(l.penumbra);
     o.key_far = l.key_far;
     o.key_far_mix = l.key_far_mix;
@@ -155,7 +142,6 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     o.sky_bounce = l.sky_bounce;
     o.column_wait = l.column_wait;
     o.key_cap = l.key_cap;
-    o.sky_down_skip = l.sky_down_skip;
     o.key_cover = l.key_cover;
     o.no_record_sky = l.no_record_sky;
     o.no_record_hold = l.no_record_hold;
@@ -177,27 +163,20 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     k.dither = s.fsr2.dither;
     k.translucent_layers = s.look.translucent_layers;
     k.preset.normal_mode = s.look.normal_mode;
-    k.preset.tuning = s.look.tuning;
     k.preset.far_normal = s.look.far_normal;
     k.view = s.look.view;
-    if s.build.field_surface {
-        k.preset.normal_mode = svet_render::settings::NormalMode::Contour;
-    }
     a.set_color_layers(s.color);
     a.look.bloom = crate::cli::settings::BloomArgs::of(s);
     a.look.aerial = s.aerial;
     a.light_cap = s.light_cap;
     let b = &mut a.bake;
-    b.budget = s.bake.budget;
+    b.slice = s.bake.slice;
     b.coarse = s.bake.coarse_samples;
     b.near = s.bake.near;
     b.full_first = Some(s.bake.full_first);
     b.reach = s.bake.reach;
-    b.edit_ms = s.bake.edit_ms;
     b.dig_reach = s.bake.dig_reach;
-    b.ring1_stretch = s.bake.ring1_stretch;
     b.tiers = s.bake.tiers;
-    b.drain = s.bake.drain;
     b.thread = Some(s.bake_thread);
     b.missing_light = s.missing_light;
     a.mirror_budget = Some(s.build.mirror_budget_bytes);
@@ -219,17 +198,30 @@ fn hud_text(run: &mut Run) -> String {
     run.hud.visible = true;
     run.hud.format_us = 0;
     run.hud.pass_ms = Some(vec![0.0; svet_render::FRAME_PASSES.len()]);
-    run.fill_hud(Some(crate::setup::GfxSample {
-        mirror_bytes: 0,
-        pool_live: 0,
-        pool_free: 0,
-        pressure: 0.0,
-        terms: [0.0; 2],
-        budget_bytes: 0,
-        light_samples: 0,
-        sizes: None,
-    }));
-    run.hud.text.clone()
+    // Every page in turn, then the modes block and the whole banner: the window draws the
+    // pages, and the menu, the inspector's `tree` and `--mode-text` the rest.
+    let mut text = String::new();
+    for page in crate::hud::pages::Page::ALL {
+        run.hud.window.page = page;
+        // The badge counts the fields off the profile whatever their values, as the profile
+        // row does: it moves for every row and names none.
+        run.hud.window.off_profile = Some(0);
+        run.hud.format_us = 0;
+        run.fill_hud(Some(crate::setup::GfxSample {
+            mirror_bytes: 0,
+            pool_live: 0,
+            pool_free: 0,
+            pressure: 0.0,
+            terms: [0.0; 2],
+            budget_bytes: 0,
+            light_samples: 0,
+            sizes: None,
+        }));
+        text.push_str(&run.hud.text);
+    }
+    text.push_str(&run.hud.stats.modes);
+    text.push_str(&run.banner().unwrap_or_default());
+    text
 }
 
 /// The rows of `list`.
@@ -404,52 +396,6 @@ fn the_flag_and_the_row_name_the_mode() {
         );
     }
     assert!(crate::cli::parse_args_from(argv(&["--bake-thread", "maybe"])).is_err());
-}
-
-/// `--bake-ring1-stretch 1.0` parses to the setting, and the HUD's queue row and the banner's
-/// queue row name it as `stretch 1.0`; unset or at the default 1.5 neither holds the word; a
-/// value outside 1.0 to 2.0 is refused (Plan 0099 Phase 2e, done-when 2, restated at Phase 3b's
-/// default, done-when 7).
-#[test]
-fn the_stretch_is_named_on_the_row_when_not_one() {
-    let parse = |extra: &[&str]| {
-        let mut v = vec!["--level", "--sky", "on"];
-        v.extend_from_slice(extra);
-        crate::cli::parse_args_from(argv(&v)).expect("parses")
-    };
-    assert_eq!(
-        svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH,
-        1.5
-    );
-    for (extra, stretch) in [
-        (&["--bake-ring1-stretch", "1.0"][..], 1.0),
-        (&[][..], 1.5),
-        (&["--bake-ring1-stretch", "1.5"][..], 1.5),
-    ] {
-        let args = parse(extra);
-        assert_eq!(args.bake.ring1_stretch, stretch, "{extra:?}");
-        assert_eq!(
-            args.render_settings().bake.ring1_stretch,
-            stretch,
-            "{extra:?}"
-        );
-        let mut banner = String::new();
-        crate::run::hud_feed::write_queue_banner_row(&mut banner, &args, "");
-        let hud = hud_text(&mut run_of(args));
-        if stretch == 1.5 {
-            assert!(!banner.contains("stretch"), "{extra:?}: {banner}");
-            assert!(!hud.contains("stretch"), "{extra:?}: {hud}");
-        } else {
-            assert!(banner.contains(", stretch 1.0,"), "{extra:?}: {banner}");
-            assert!(hud.contains("; stretch 1.0"), "{extra:?}: {hud}");
-        }
-    }
-    for bad in ["0.5", "2.5", "x"] {
-        assert!(
-            crate::cli::parse_args_from(argv(&["--bake-ring1-stretch", bad])).is_err(),
-            "{bad}"
-        );
-    }
 }
 
 /// Under `--tester` the banner the window draws (`write_banner`, with the stats HUD out of
@@ -685,7 +631,8 @@ fn the_frozen_ticker_picks_a_frame_with_left_and_shows_its_rows() {
     );
     run.act(crate::toggles::Act::ProfilerPage);
     run.fill_hud(None);
-    assert!(!run.hud.text.contains("profiler: "), "{}", run.hud.text);
+    // The notice row names the change (`profiler: the stats rows again`); the page is gone.
+    assert!(!run.hud.text.contains("profiler: live"), "{}", run.hud.text);
 }
 
 /// Plan 0091 Phase 13: `F3` (the `profiler freeze` entry's key) arms the freeze: the entry
@@ -739,6 +686,29 @@ fn f3_arms_a_freeze_on_the_next_frame_over_the_line() {
     assert!(!run.hud.armed);
 }
 
+/// Plan 0118 Phase 4: a freeze is named once in the window, by the profiler page's row
+/// (`profiler: frozen on frame N, bar B/M, ...`), with no notice row repeating it; stdout and
+/// the modes banner (`--mode-text`, the tester) keep `profiler: frozen at frame N`.
+#[test]
+fn a_freeze_is_named_by_one_row() {
+    let mut run = level_run();
+    started_ago(&mut run, 3100);
+    run.freeze_with(Some(fed_ring()));
+    run.fill_hud(None);
+    let text = run.hud.text.clone();
+    let frozen: Vec<&str> = text.lines().filter(|r| r.contains("frozen")).collect();
+    assert_eq!(
+        frozen,
+        ["profiler: frozen on frame 239, bar 124/124, Left/Right pick"],
+        "{text:?}"
+    );
+    let banner = run.banner().expect("the banner");
+    assert!(
+        banner.lines().any(|l| l == "profiler: frozen at frame 239"),
+        "{banner}"
+    );
+}
+
 /// The `profiler freeze` entry's row in its three states and the banner: `off` at the start;
 /// `frozen at frame 239` with the banner's row `profiler: frozen at frame 239` once frozen;
 /// `off` again with no frozen row after a second press; and, in a build without the feature,
@@ -788,4 +758,242 @@ fn the_freeze_entry_reads_off_frozen_and_built_without_the_feature() {
         Err(true)
     };
     assert_eq!(freeze_at, want);
+}
+
+/// A bounded-level run as `--level` starts it: no field off its profile.
+fn level_run() -> Run {
+    run_of(crate::cli::parse_args_from(argv(&["--level"])).expect("parses"))
+}
+
+/// The run started `ms` ago by its clock.
+fn started_ago(run: &mut Run, ms: u64) {
+    run.start = crate::now() - std::time::Duration::from_millis(ms);
+}
+
+/// The banner's rows this frame, the glance row fed from thirty 16.8 ms frames, 9.1 ms of
+/// main and 7.2 ms of GPU.
+fn window_rows(run: &mut Run) -> Vec<String> {
+    for _ in 0..30 {
+        run.hud.frames.record(0.0168);
+    }
+    run.hud.cpu_ms = 9.1;
+    run.hud.march_ms = Some(7.2);
+    run.write_banner();
+    run.hud.banner.lines().map(str::to_owned).collect()
+}
+
+/// Whether `row` reads `frame N.N  main N.N  bake (N.N|-)  gpu N.N ms`, with the badge
+/// after it if any.
+fn is_glance_row(row: &str) -> bool {
+    let Some(figures) = row.split(" ms").next() else {
+        return false;
+    };
+    let parts: Vec<&str> = figures.split("  ").collect();
+    let one_place = |v: &str| v.split_once('.').is_some_and(|(_, d)| d.len() == 1);
+    parts.len() == 4
+        && ["frame", "main", "bake", "gpu"]
+            .iter()
+            .zip(&parts)
+            .all(|(label, p)| {
+                p.strip_prefix(label)
+                    .and_then(|v| v.strip_prefix(' '))
+                    .is_some_and(|v| one_place(v) || (*label == "bake" && v == "-"))
+            })
+}
+
+/// The toggle named `name`.
+fn toggle(name: &str) -> &'static crate::toggles::Toggle {
+    crate::toggles::TOGGLES
+        .iter()
+        .find(|t| t.name == name)
+        .unwrap_or_else(|| panic!("no toggle {name}"))
+}
+
+/// Plan 0118 Phase 4: 3.1 s after the start with no change the window's overlay is the glance
+/// row alone, `frame 16.8  main 9.1  bake 0.0  gpu 7.2 ms` (the crosshair is the frame's, not
+/// the overlay's); 0.5 s after a `lamp` flip it is that row and the lamp's notice (`lamp: on
+/// (profile: off)`), and no row
+/// holds the modes line's words. Within the first 3 s the start's notice names the profile
+/// and the source.
+#[test]
+fn the_default_overlay_is_one_row() {
+    let mut run = level_run();
+    started_ago(&mut run, 100);
+    let rows = window_rows(&mut run);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(rows[1].starts_with("profile floor"), "{rows:?}");
+    started_ago(&mut run, 3100);
+    let rows = window_rows(&mut run);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(
+        rows[0].starts_with("frame 16.8  main 9.1  bake "),
+        "{rows:?}"
+    );
+    assert!(rows[0].ends_with("  gpu 7.2 ms"), "{rows:?}");
+    assert!(is_glance_row(&rows[0]));
+    let lamp = toggle("lamp");
+    let before = (lamp.get)(&run.modes);
+    run.menu_act(Activated::Toggle(lamp));
+    let after = (lamp.get)(&run.modes);
+    started_ago(&mut run, 3600);
+    let rows = window_rows(&mut run);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(is_glance_row(&rows[0]), "{rows:?}");
+    // The lamp writes `lighting.lamp`, a profile field: `lamp: on (profile: off)` on the
+    // level, whose profile starts it off.
+    let value = |w: &str| w.strip_prefix("lamp ").unwrap().to_owned();
+    assert_eq!(
+        rows[1],
+        format!("lamp: {} (profile: {})", value(&after), value(&before))
+    );
+    for row in &rows {
+        for word in ["source", "lighting", "store read"] {
+            assert!(!row.contains(word), "{row:?} holds {word:?}");
+        }
+    }
+}
+
+/// Plan 0118 Phase 4: flipping an entry that writes a profile field off the profile's value
+/// names both, `<label>: <value> (profile: <value>)`; flipping it back names the value alone.
+/// An entry that writes no field (`dig radius`) says its words.
+#[test]
+fn the_notice_names_the_profiles_value() {
+    let mut run = level_run();
+    let t = toggle("shadow walk");
+    let start = (t.get)(&run.modes);
+    run.menu_act(Activated::Toggle(t));
+    let now = (t.get)(&run.modes);
+    let value = |w: &str| w.strip_prefix("shadow walk ").unwrap().to_owned();
+    assert_eq!(
+        run.notice.as_ref().unwrap().0,
+        format!("shadow walk: {} (profile: {})", value(&now), value(&start))
+    );
+    while (t.get)(&run.modes) != start {
+        run.menu_act(Activated::Toggle(t));
+    }
+    assert_eq!(
+        run.notice.as_ref().unwrap().0,
+        format!("shadow walk: {}", value(&start))
+    );
+    let dig = toggle("dig radius");
+    run.menu_act(Activated::Step(dig, 1));
+    assert_eq!(run.notice.as_ref().unwrap().0, (dig.get)(&run.modes));
+}
+
+/// The badge at the glance row's right end, empty with none.
+fn badge(run: &mut Run) -> String {
+    started_ago(run, 3100);
+    let rows = window_rows(run);
+    let tail = rows[0]
+        .strip_prefix("frame ")
+        .unwrap()
+        .split(" ms")
+        .nth(1)
+        .unwrap();
+    tail.trim().to_owned()
+}
+
+/// Plan 0118 Phase 4: one profile field edited gives the badge `1 off profile`, a second `2
+/// off profile`; `F4` to another profile keeps the count its profile row reports (`+N`); a
+/// debug hook on adds `, diag`; both fields back and the hook off leave no badge.
+#[test]
+fn the_badge_counts_the_edits() {
+    let mut run = level_run();
+    assert_eq!(badge(&mut run), "");
+    let (a, b) = (toggle("shadow walk"), toggle("history"));
+    let (a0, b0) = ((a.get)(&run.modes), (b.get)(&run.modes));
+    run.menu_act(Activated::Toggle(a));
+    assert_eq!(badge(&mut run), "1 off profile");
+    run.menu_act(Activated::Toggle(b));
+    assert_eq!(badge(&mut run), "2 off profile");
+    run.modes.diag.queue_frozen = true;
+    assert_eq!(badge(&mut run), "2 off profile, diag");
+    run.modes.diag.queue_frozen = false;
+    for (t, w) in [(a, &a0), (b, &b0)] {
+        while (t.get)(&run.modes) != *w {
+            run.menu_act(Activated::Toggle(t));
+        }
+    }
+    assert_eq!(badge(&mut run), "");
+    run.menu_act(Activated::Toggle(a));
+    run.act(crate::toggles::Act::Profile);
+    let n = run
+        .modes
+        .profile
+        .split_once(" +")
+        .map_or(0, |(_, n)| n.split(',').next().unwrap().parse().unwrap());
+    let want = match n {
+        0 => String::new(),
+        n => format!("{n} off profile"),
+    };
+    assert_eq!(badge(&mut run), want, "{}", run.modes.profile);
+}
+
+/// Plan 0118 Phase 4: five `F2` presses walk `off, place, perf, light, memory, off`, the
+/// window's rows under 15 on each page, over the page's backdrop; `--hud` starts on `perf`;
+/// the readings entries pick a page by name (`light page`), and the same entry again turns
+/// the overlay off.
+#[test]
+fn f2_cycles_the_pages() {
+    use crate::hud::pages::Page;
+    let mut run = level_run();
+    started_ago(&mut run, 3100);
+    let mut input = svet_app::Input::default();
+    let mut f2 = |run: &mut Run| {
+        input.end_frame();
+        input.key_up(svet_app::KeyCode::F2);
+        input.key_down(svet_app::KeyCode::F2);
+        run.key_step(&input);
+    };
+    assert_eq!(run.shown_page(), None);
+    let mut walked = Vec::new();
+    for _ in 0..5 {
+        f2(&mut run);
+        walked.push(run.shown_page());
+        if run.hud.visible {
+            run.hud.pass_ms = Some(vec![0.25; svet_render::FRAME_PASSES.len()]);
+            let sample = crate::setup::GfxSample {
+                mirror_bytes: 0,
+                pool_live: 0,
+                pool_free: 0,
+                pressure: 0.0,
+                terms: [0.0; 2],
+                budget_bytes: 1,
+                light_samples: 0,
+                sizes: None,
+            };
+            let [backdrop, _] = run.layout_stats(Some(sample), [1280, 720]);
+            let n = run.hud.text.lines().count();
+            assert!(n < 15, "{:?}: {n} rows\n{}", run.shown_page(), run.hud.text);
+            // The page draws over its backdrop: every row, and a cell past the widest.
+            let widest = run.hud.text.lines().map(str::len).max().unwrap_or(0);
+            assert_eq!(
+                (backdrop.col, backdrop.row, backdrop.cols, backdrop.rows),
+                (0, 0, widest as u32 + 1, n as u32),
+                "{:?}\n{}",
+                run.shown_page(),
+                run.hud.text
+            );
+        }
+    }
+    use Page::*;
+    assert_eq!(
+        walked,
+        [Some(Place), Some(Perf), Some(Light), Some(Memory), None]
+    );
+    let args = crate::cli::parse_args_from(argv(&["--level", "--hud"])).expect("parses");
+    assert_eq!(crate::hud::menu::start_state(&args).1.stats, Some(Perf));
+    let hud = crate::run::hud_feed::Hud::new(true);
+    assert!(hud.visible && hud.window.page == Perf);
+    run.act(crate::toggles::Act::StatsPage(Light));
+    assert_eq!(run.shown_page(), Some(Light));
+    run.act(crate::toggles::Act::StatsPage(Light));
+    assert_eq!(run.shown_page(), None);
+    if crate::profiler::BUILT {
+        let mut f3 = svet_app::Input::default();
+        f3.end_frame();
+        f3.key_down(crate::profiler::freeze::KEY_FREEZE);
+        run.handle_input(&f3);
+        assert_eq!(run.shown_page(), Some(Perf), "F3 arms and shows perf");
+    }
 }

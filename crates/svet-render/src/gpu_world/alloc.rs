@@ -81,7 +81,7 @@ pub(super) struct BinAlloc {
 impl BinAlloc {
     /// Slots this bin can hand out without a new page.
     pub(super) fn available(&self, k: usize) -> u64 {
-        u64::from((self.end - self.next) / SLOT_BINS[k]) + self.free.len() as u64
+        u64::from((self.end - self.next) / BINS[k]) + self.free.len() as u64
     }
 }
 
@@ -227,7 +227,7 @@ impl PoolAlloc {
         let a = &self.bins[k];
         let free = a.free.iter().filter(|&&u| u / PAGE_UNITS == p).count() as u64;
         let cursor = if a.next < a.end && (a.end - 1) / PAGE_UNITS == p {
-            u64::from((a.end - a.next) / SLOT_BINS[k])
+            u64::from((a.end - a.next) / BINS[k])
         } else {
             0
         };
@@ -291,7 +291,7 @@ impl PoolAlloc {
             }
         };
         self.page_bin[page as usize] = Some(k as u8);
-        let b = SLOT_BINS[k];
+        let b = BINS[k];
         let a = &mut self.bins[k];
         // Pushed highest first, so they pop ascending.
         a.free.extend((a.next..a.end).step_by(b as usize).rev());
@@ -310,8 +310,8 @@ impl PoolAlloc {
                 self.take_page(k)?;
             }
             let a = &mut self.bins[k];
-            a.next += SLOT_BINS[k];
-            a.next - SLOT_BINS[k]
+            a.next += BINS[k];
+            a.next - BINS[k]
         };
         self.page_live[(u / PAGE_UNITS) as usize] += 1;
         self.bins[k].live += 1;

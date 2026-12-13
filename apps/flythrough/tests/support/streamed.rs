@@ -146,7 +146,6 @@ pub fn streamed_with(
                 streamer.full_chunks(),
             )),
             samples: None,
-            interval_s: 1.0 / 60.0,
             hold: Some(residency.r_full + gpu.light_radius() + 1),
             half_angle: {
                 let [w, h] = frame.output_size();
@@ -257,7 +256,7 @@ fn streamed_frame(
     frame.light_mut().start_bake_queue(
         gpu,
         svet_render::bake::queue_settings(),
-        svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
+        svet_render::bake::Slice::DEFAULT,
     );
     frame.light_mut().set_bake_coarse(8, 2);
     if let Some(h) = s.hold {

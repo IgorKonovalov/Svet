@@ -17,10 +17,7 @@ use crate::test_support::{applied, argv, bare_run, carved_rock, counting};
 use crate::toggles::TOGGLES;
 use svet_app::{Axis, Flow, Input, KeyCode, MouseButton, PadButton};
 use svet_render::glam::Vec3;
-use svet_render::{
-    FRAME_PASSES,
-    settings::{LightingResolution, ViewMode},
-};
+use svet_render::{FRAME_PASSES, settings::ViewMode};
 use svet_world::{ChunkCoord, EditOp, EditResult, FIXED_ONE, Fixed3, Mode, OpResult, VoxelCoord};
 
 /// A plain start's banner names the pacing, `pace free`, until the banner's time is up;
@@ -49,9 +46,9 @@ fn a_plain_start_s_banner_names_the_pace() {
 }
 
 /// A shown HUD's whole CPU half (`Run::fill_hud`: the values refreshed with a lighting row
-/// from a GPU sample and the frame's passes, the rows and strip formatted, and the banner's
-/// rows under them, at the start where the banner shows its pace, its modes, the upscaler
-/// and a pan) allocates on the first frame and 0 bytes on frames 2 to 100.
+/// from a GPU sample and the frame's passes, every page's rows and the strip formatted, and
+/// the window's rows under them at the start: the glance row, the badge and the start's
+/// notice) allocates on the first frame of each page and 0 bytes on frames 5 to 100.
 #[test]
 fn a_shown_hud_s_refresh_and_banner_allocate_nothing_after_the_first_frame() {
     let mut run = bare_run(carved_rock());
@@ -81,20 +78,20 @@ fn a_shown_hud_s_refresh_and_banner_allocate_nothing_after_the_first_frame() {
     for frame in 0..100u32 {
         let before = counting::bytes();
         run.hud.frames.record(0.016 + frame as f32 * 1e-5);
+        // Every page in turn, the `perf` page on the last frame.
+        run.hud.window.page = crate::hud::pages::Page::ALL[(frame as usize + 2) % 4];
         run.fill_hud(Some(g));
         per_frame.push(counting::bytes() - before);
     }
     let text = &run.hud.text;
-    assert!(text.contains(FRAME_PASSES[0]), "the lighting row: {text}");
-    assert!(text.contains("pace free"), "the banner: {text}");
-    assert!(
-        text.contains("upscaler fsr2"),
-        "the upscaler's banner: {text}"
-    );
-    assert!(text.contains("pan 1.5 deg/s"), "the pan's banner: {text}");
+    // FSR 2's nine passes (0.1 ms times their index) sum over any other pass.
+    assert!(text.contains("1  fsr2  "), "the ranked passes: {text}");
+    assert!(text.contains("frame "), "the glance row: {text}");
+    assert!(text.contains("profile floor"), "the start's notice: {text}");
     println!("bytes per frame: {per_frame:?}");
     assert!(per_frame[0] > 0, "the first frame grows the buffers");
-    assert_eq!(per_frame[1..], [0; 99]);
+    // The first visit to each page may grow them to its rows.
+    assert_eq!(per_frame[4..], [0; 96]);
 }
 
 /// A mirror sync that fails ends the session with its failure recorded, and the headless
@@ -298,7 +295,7 @@ fn the_aliasing_toggles_show_in_the_banner() {
             &run.modes,
             run.modes.pan.as_ref()
         ),
-        "upscaler fsr2, scale 1.5, sharpen 0.5; far normal 4..8; store read normal, weights face, lighting half; pan 1.1 deg/s"
+        "upscaler fsr2, scale 1.5, sharpen 0.5; far normal 4..8; store read normal, weights face; pan 1.1 deg/s"
     );
     let knobs = parse_args_from(argv(&["--jitter-phases", "8", "--dither", "on"]))
         .expect("the candidate knobs parse");
@@ -332,8 +329,8 @@ fn the_aliasing_toggles_show_in_the_banner() {
 
 /// The fly-through starts in the owner's picks of Plan 0061 Phase 4 and Plan 0098 (ADR-0082):
 /// far normal `[4, 8]`,
-/// the store read by the shading normal, the light's filters weighed by face, the light at
-/// half resolution; the start banner's mode rows and the aliasing row name all four.
+/// the store read by the shading normal, the light's filters weighed by face; the start
+/// banner's mode rows and the aliasing row name all three.
 #[test]
 fn the_default_look_is_the_windows_pick() {
     use svet_render::settings::{LightWeights, StoreRead};
@@ -341,12 +338,8 @@ fn the_default_look_is_the_windows_pick() {
     let d = parse_args_from(argv(&[])).expect("parses");
     let l = d.start_lighting();
     assert_eq!(
-        (l.store_read, l.light_weights, d.light.resolution),
-        (
-            StoreRead::Normal,
-            LightWeights::Face,
-            LightingResolution::Half
-        )
+        (l.store_read, l.light_weights),
+        (StoreRead::Normal, LightWeights::Face)
     );
     assert_eq!(d.start_look().far_normal, [4.0, 8.0]);
     let banner = d
@@ -359,7 +352,7 @@ fn the_default_look_is_the_windows_pick() {
         [
             "look face, far normal 4..8",
             "source cave, ore three, 5 % beacons",
-            "beacon lights 0, lighting half"
+            "beacon lights 0, store read normal"
         ]
     );
     let run = bare_run(carved_rock());
@@ -370,13 +363,12 @@ fn the_default_look_is_the_windows_pick() {
             &run.modes,
             None
         ),
-        "upscaler off, scale 1; far normal 4..8; store read normal, weights face, lighting half; no pan"
+        "upscaler off, scale 1; far normal 4..8; store read normal, weights face; no pan"
     );
 }
 
 /// `--store-read` and `--light-weights` parse their two modes and refuse anything else;
-/// `Comma` and `Semicolon` change the banner's text and the aliasing row's to each mode, and
-/// the row names the light's resolution, which `F6` changes.
+/// `Comma` and `Semicolon` change the banner's text and the aliasing row's to each mode.
 #[test]
 fn the_store_read_toggle_shows_in_the_banner() {
     use svet_render::settings::{LightWeights, StoreRead};
@@ -428,27 +420,22 @@ fn the_store_read_toggle_shows_in_the_banner() {
         (
             "store read",
             "store read face",
-            "store read face, weights face, lighting half",
+            "store read face, weights face",
         ),
         (
             "light weights",
             "weights normal",
-            "store read face, weights normal, lighting half",
-        ),
-        (
-            "lighting resolution",
-            "lighting full",
-            "store read face, weights normal, lighting full",
+            "store read face, weights normal",
         ),
         (
             "store read",
             "store read normal",
-            "store read normal, weights normal, lighting full",
+            "store read normal, weights normal",
         ),
         (
             "light weights",
             "weights face",
-            "store read normal, weights face, lighting full",
+            "store read normal, weights face",
         ),
     ] {
         let (banner, row) = press(&mut run, key);
@@ -491,7 +478,7 @@ fn the_banner_names_the_queue_order_and_its_weights() {
         assert_eq!(
             row,
             format!(
-                "in view: 0 waiting (0 coarse), drain 0.0 s, withdrawn 0, step 0.00 ms (render 0.00, movable 0.00); pre-roll full; bake thread on; {want}; withdraw on; full first 1; reach full; budget frame:1.5"
+                "in view: 0 waiting (0 coarse), drain 0.0 s, withdrawn 0, step 0.00 ms (render 0.00, movable 0.00); pre-roll full; bake thread on; {want}; withdraw on; full first 1; reach full; slice 1.5,1,3"
             )
         );
     };
@@ -582,7 +569,7 @@ fn the_banner_names_the_withdrawal() {
         let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
         assert!(
             row.ends_with(&format!(
-                "; {want}; full first 1; reach full; budget frame:1.5"
+                "; {want}; full first 1; reach full; slice 1.5,1,3"
             )),
             "{want}: {row}"
         );
@@ -613,11 +600,11 @@ fn the_banner_names_the_full_first_radius() {
     let mut run = bare_run(carved_rock());
     run.refresh_hud_stats(None);
     let banner = run.banner().expect("the queue's row is on the banner");
-    assert!(banner.contains(", full first 1, budget "), "{banner}");
+    assert!(banner.contains(", full first 1, slice "), "{banner}");
     assert!(banner.contains("(Tab: the light queue page)"), "{banner}");
     let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
     assert!(
-        row.ends_with("; full first 1; reach full; budget frame:1.5"),
+        row.ends_with("; full first 1; reach full; slice 1.5,1,3"),
         "{row}"
     );
     for want in ["off", "1", "off"] {
@@ -625,14 +612,12 @@ fn the_banner_names_the_full_first_radius() {
         run.refresh_hud_stats(None);
         let banner = run.banner().expect("the queue's row is on the banner");
         assert!(
-            banner.contains(&format!(", full first {want}, budget ")),
+            banner.contains(&format!(", full first {want}, slice ")),
             "{want}: {banner}"
         );
         let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
         assert!(
-            row.ends_with(&format!(
-                "; full first {want}; reach full; budget frame:1.5"
-            )),
+            row.ends_with(&format!("; full first {want}; reach full; slice 1.5,1,3")),
             "{want}: {row}"
         );
     }
@@ -655,7 +640,7 @@ fn the_banner_names_the_missing_light() {
     let mut run = bare_run(carved_rock());
     let banner = run.banner().expect("the queue's row is on the banner");
     assert!(
-        banner.contains(", missing light chain, reach full, digs "),
+        banner.contains(", missing light chain, reach full, ring 3 "),
         "{banner}"
     );
     assert!(banner.contains("(Tab: the light queue page)"), "{banner}");
@@ -663,7 +648,7 @@ fn the_banner_names_the_missing_light() {
         enter(&mut run, "missing light");
         let banner = run.banner().expect("the queue's row is on the banner");
         assert!(
-            banner.contains(&format!(", missing light {want}, reach full, digs ")),
+            banner.contains(&format!(", missing light {want}, reach full, ring 3 ")),
             "{want}: {banner}"
         );
     }
@@ -686,21 +671,21 @@ fn the_banner_names_the_reach() {
     let mut run = bare_run(carved_rock());
     run.refresh_hud_stats(None);
     let banner = run.banner().expect("the queue's row is on the banner");
-    assert!(banner.contains(", reach full, digs "), "{banner}");
+    assert!(banner.contains(", reach full, ring 3 "), "{banner}");
     assert!(banner.contains("(Tab: the light queue page)"), "{banner}");
     let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
-    assert!(row.contains("; reach full; budget "), "{row}");
+    assert!(row.contains("; reach full; slice "), "{row}");
     for (want, note) in [("partial", "partial (0 partial)"), ("full", "full")] {
         enter(&mut run, "reach");
         run.refresh_hud_stats(None);
         let banner = run.banner().expect("the queue's row is on the banner");
         assert!(
-            banner.contains(&format!(", reach {want}, digs ")),
+            banner.contains(&format!(", reach {want}, ring 3 ")),
             "{want}: {banner}"
         );
         let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
         assert!(
-            row.contains(&format!("; reach {note}; budget ")),
+            row.contains(&format!("; reach {note}; slice ")),
             "{want}: {row}"
         );
     }
@@ -714,65 +699,41 @@ fn the_banner_names_the_reach() {
     }
 }
 
-/// `--bake-budget` parses `frame:MS` and `second:MS,CAP` and refuses the rest, `--bake-slice
-/// MS` reads `frame:MS`; a plain start reads `frame:1.5`; `Backspace` steps the budget through
-/// `frame:1.5`, `second:150,0.25` and `second:300,0.25`, each press changing the banner and
-/// the HUD's queue row in the same frame, the row adding the last slice under a per-second
-/// budget.
+/// `--bake-slice WAITING,LANDED,DIG` parses its three numbers and refuses the rest; a plain
+/// start reads the profile's `1.5,1,3`, which the banner and the HUD's queue row name
+/// (Plan 0133 Phase 3).
 #[test]
-fn the_banner_names_the_budget() {
-    use svet_render::bake::Budget;
+fn the_banner_names_the_slice() {
+    use svet_render::bake::Slice;
     let mut run = bare_run(carved_rock());
     run.refresh_hud_stats(None);
     let banner = run.banner().expect("the queue's row is on the banner");
     assert!(
-        banner.contains(", budget frame:1.5, missing light chain, reach full, digs +"),
+        banner.contains(", slice 1.5,1,3, missing light chain, reach full, ring 3 "),
         "{banner}"
     );
     let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
-    assert!(row.ends_with("; budget frame:1.5"), "{row}");
-    run.queue.stats = Some(svet_render::bake::QueueStats {
-        slice_ms: 2.3125,
-        ..Default::default()
-    });
-    for (want, slice) in [
-        ("second:150,0.25", " (slice 2.31 ms)"),
-        ("second:300,0.25", " (slice 2.31 ms)"),
-        ("frame:1.5", ""),
-        ("second:150,0.25", " (slice 2.31 ms)"),
-    ] {
-        enter(&mut run, "bake budget");
-        run.refresh_hud_stats(None);
-        let banner = run.banner().expect("the queue's row is on the banner");
-        assert!(
-            banner.contains(&format!(
-                ", budget {want}, missing light chain, reach full, digs +"
-            )),
-            "{want}: {banner}"
-        );
-        assert!(banner.contains("(Tab: the light queue page)"), "{banner}");
-        let row = run.hud.stats.queue.clone().expect("the HUD's queue row");
-        assert!(
-            row.ends_with(&format!("; budget {want}{slice}")),
-            "{want}: {row}"
-        );
-    }
-    let b = |args: &[&str]| parse_args_from(argv(args)).map(|a| a.bake.budget);
-    assert_eq!(b(&[]), Ok(Budget::PerFrame { ms: 1.5 }));
-    assert_eq!(b(&["--bake-slice", "3"]), Ok(Budget::PerFrame { ms: 3.0 }));
+    assert!(row.ends_with("; slice 1.5,1,3"), "{row}");
+    let b = |args: &[&str]| parse_args_from(argv(args)).map(|a| a.bake.slice);
+    assert_eq!(b(&[]), Ok(Slice::DEFAULT));
     assert_eq!(
-        b(&["--bake-budget", "second:150,0.25"]),
-        Ok(Budget::PerSecond {
-            ms_per_s: 150.0,
-            cap: 0.25
+        b(&["--bake-slice", "6,1,3"]),
+        Ok(Slice {
+            waiting_ms: 6.0,
+            landed_ms: 1.0,
+            dig_extra_ms: 3.0
         })
     );
     assert_eq!(
-        b(&["--bake-budget", "frame:0.75"]),
-        Ok(Budget::PerFrame { ms: 0.75 })
+        b(&["--bake-slice", "2,0.5,0"]),
+        Ok(Slice {
+            waiting_ms: 2.0,
+            landed_ms: 0.5,
+            dig_extra_ms: 0.0
+        })
     );
-    for bad in ["second:150", "second:150,2", "frame:x", "150"] {
-        assert!(b(&["--bake-budget", bad]).is_err(), "{bad}");
+    for bad in ["3", "1,1", "1,1,1,1", "0,1,3", "1,1,-1", "1,x,3", "200,1,3"] {
+        assert!(b(&["--bake-slice", bad]).is_err(), "{bad}");
     }
 }
 
@@ -897,7 +858,7 @@ fn the_showcase_banner_names_its_source_and_the_lamp() {
         level
             .start_modes(0.0)
             .line()
-            .starts_with("source level, ore three, 5 % beacons, beacon lights 0, lighting ")
+            .starts_with("source level, ore three, 5 % beacons, beacon lights 0, store read ")
     );
 }
 
@@ -956,7 +917,7 @@ fn the_banner_names_the_probe_spacing_while_the_lamp_bounce_is_on() {
 fn the_start_banner_names_the_look_and_n_cycles() {
     let a = parse_args_from(argv(&[])).unwrap();
     let banner = a.start_modes(0.0).banner(0.0).expect("the start shows it");
-    let mut bare = hud::Modes::new(a.start_lighting(), a.light.resolution, 0.0)
+    let mut bare = hud::Modes::new(a.start_lighting(), 0.0)
         .with_source(a.mode.source_name())
         .with_probe_spacing(a.light.probe_spacing);
     bare.set_auto(a.light.adaptation, a.start_auto());
@@ -969,7 +930,7 @@ fn the_start_banner_names_the_look_and_n_cycles() {
     assert_eq!(knob.start_look().far_normal, [3.0, 10.0]);
     assert_eq!(
         look_line(&knob.start_look(), &knob.look.preset),
-        "look face (normals face, face mix 0, far normal 3..10), view shaded"
+        "look face (normals face, far normal 3..10), view shaded"
     );
     let banner = knob.start_modes(0.0).banner(0.0).unwrap();
     assert!(
@@ -983,17 +944,17 @@ fn the_start_banner_names_the_look_and_n_cycles() {
         );
     }
     let mut seen = vec![a.look.preset.name];
-    let mut p = a.look.preset.next(true);
+    let mut p = a.look.preset.next();
     while p.name != a.look.preset.name {
         seen.push(p.name);
-        p = p.next(true);
+        p = p.next();
     }
-    assert_eq!(seen, ["face", "field", "trilinear8", "gradient27"]);
+    assert_eq!(seen, ["face", "trilinear8", "gradient27"]);
 }
 
 /// The banner and the look line name the far normal in face mode only, the one mode that
 /// reads it: from the default `N` reads `far normal off` in trilinear8 and gradient27 and
-/// `far normal 4..8` back in face, and `--look field --far-normal 2,6` starts off.
+/// `far normal 4..8` back in face, and `--look trilinear8 --far-normal 2,6` starts off.
 #[test]
 fn the_far_normal_is_named_in_face_mode_only() {
     let a = parse_args_from(argv(&[])).unwrap();
@@ -1018,19 +979,19 @@ fn the_far_normal_is_named_in_face_mode_only() {
         );
         assert_eq!(
             look_line(&look, &preset),
-            format!("look {name} (normals {name}, face mix 0, far normal {far}), view shaded")
+            format!("look {name} (normals {name}, far normal {far}), view shaded")
         );
         t += 5000.0;
     }
-    let field = parse_args_from(argv(&["--look", "field", "--far-normal", "2,6"])).unwrap();
-    assert_eq!(field.start_look().far_normal, [2.0, 6.0]);
+    let other = parse_args_from(argv(&["--look", "trilinear8", "--far-normal", "2,6"])).unwrap();
+    assert_eq!(other.start_look().far_normal, [2.0, 6.0]);
     assert_eq!(
-        look_line(&field.start_look(), &field.look.preset),
-        "look field (normals contour, face mix 0, far normal off), view shaded"
+        look_line(&other.start_look(), &other.look.preset),
+        "look trilinear8 (normals trilinear8, far normal off), view shaded"
     );
-    let banner = field.start_modes(0.0).banner(0.0).unwrap();
+    let banner = other.start_modes(0.0).banner(0.0).unwrap();
     assert!(
-        banner.starts_with("look field, far normal off\n"),
+        banner.starts_with("look trilinear8, far normal off\n"),
         "{banner}"
     );
 }

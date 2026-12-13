@@ -171,7 +171,7 @@ fn sun_world(lo: [i32; 3], hi: [i32; 3]) -> (svet_world::World, castle::Site) {
     (svet_world::World::generate(extent, &src, &table), site)
 }
 
-/// `shot` at noon in `world`, at the outdoor goldens' picks (the half lighting tier, the
+/// `shot` at noon in `world`, at the outdoor goldens' picks (the
 /// outdoor auto exposure with instant adaptation, the lamp off, the sky of 12:00): the store
 /// baked over the eye's chunk and its neighbours, then 64 frames, read back as RGBA8; `None`
 /// without a software adapter. The eye's exposure prints as a reading.
@@ -191,13 +191,10 @@ fn sun_image(
         .pending_chunks
         > 0
     {}
-    rig.frame
-        .set_resolution(svet_render::settings::LightingResolution::Half);
     rig.frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         exposure: Exposure::Auto(AutoExposure {
             min: flythrough::cli::OUTDOOR_MIN,
-            max: flythrough::cli::OUTDOOR_MAX,
             ..AutoExposure::instant()
         }),
         ..flythrough::default_lighting()
@@ -227,7 +224,7 @@ fn sun_image(
         &rig.queue,
         svet_render::debug::exposure_state(&rig.frame),
         0,
-        32,
+        28,
     );
     let st = svet_render::exposure::ExposureState::from_bytes(&st);
     println!(

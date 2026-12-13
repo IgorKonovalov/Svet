@@ -12,9 +12,6 @@ pub(super) struct History {
     /// The views of the last `encode` with history, and whether one ran since `advance`.
     pub(super) last_views: [View; MAX_VIEWS],
     pub(super) encoded: bool,
-    /// The lighting grid's offset of the previous frame and of the last encode.
-    pub(super) prev_offset: u32,
-    pub(super) last_offset: u32,
     /// The frames since the view last changed, the jitter aside, of the previous frame and of
     /// the last encode (`Params::history` bits 16..32, [`HISTORY_STILL_SHIFT`]).
     pub(super) prev_still: u32,
@@ -23,7 +20,7 @@ pub(super) struct History {
     /// arrived.
     pub(super) edits: Vec<[[i32; 3]; 2]>,
     pub(super) overflow: bool,
-    /// The dig boxes held under `Lighting::dig_hold` and the frames left after the queue's
+    /// The dig boxes held for the store's held records and the frames left after the queue's
     /// last dig landed (or after the last box, with no live queue).
     pub(super) dig_held: Vec<[[i32; 3]; 2]>,
     pub(super) dig_left: u32,
@@ -203,7 +200,7 @@ pub(super) fn light_table(
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct EditsUniform {
     pub(crate) count: u32,
-    /// The held dig boxes (`Lighting::dig_hold`), after the `count` kill boxes.
+    /// The held dig boxes (`Frame::hold_digs`), after the `count` kill boxes.
     pub(crate) held: u32,
     pub(crate) _pad: [u32; 2],
     pub(crate) boxes: [[i32; 4]; 2 * MAX_EDITS],
@@ -226,8 +223,6 @@ pub(super) struct FrameState {
     pub(super) atrous_steps: [[wgpu::Buffer; 2]; ATROUS_ITERATIONS],
     pub(super) lod: LodSettings,
     pub(super) look: LookSettings,
-    /// Whether the field look takes the split walk ([`FLAG_FIELD_SPLIT`]); on by default.
-    pub(super) field_split: bool,
     pub(super) lighting: Lighting,
     /// The reading hooks ([`LightStoreMut::set_light_hooks`]).
     pub(super) hooks: LightHooks,
@@ -308,7 +303,6 @@ impl FrameState {
             atrous_steps,
             lod: LodSettings::default(),
             look: LookSettings::default(),
-            field_split: true,
             lighting: Lighting::default(),
             hooks: LightHooks::default(),
             emission_scale: wgpu::util::DeviceExt::create_buffer_init(

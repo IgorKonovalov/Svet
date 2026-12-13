@@ -8,12 +8,10 @@ use support::look::*;
 use support::*;
 use svet_render::test_support::FrameSetters;
 
-use svet_render::internals::PAGE_UNITS;
 use svet_render::{
     LightSettings,
     settings::{LookSettings, NormalMode, ViewMode},
 };
-use svet_world::World;
 
 #[test]
 fn face_normals_baseline() {
@@ -72,7 +70,6 @@ fn the_default_look_leaves_the_goldens_byte_for_byte() {
         view: ViewMode::Shaded,
         translucent_layers: 4,
         cutaway: false,
-        tuning: svet_render::settings::SurfaceTuning::default(),
         far_normal: [0.0; 2],
         far_sun_step: svet_render::settings::FarSunStep::Key,
     };
@@ -159,130 +156,6 @@ fn smoothed_normal_goldens() {
         );
         assert!(f >= 0.01, "{name}: {:.2} %", f * 100.0);
     }
-}
-
-/// Mode B: contour planes halve the pillar's silhouette error and bring the cavity's normal
-/// error under 12 degrees.
-#[test]
-#[ignore = "soak"]
-fn contour_planes_cut_the_silhouette_and_normal_errors() {
-    let Some((_, face_silhouette)) = metrics(NormalMode::Face) else {
-        return;
-    };
-    let (error, silhouette) = metrics_with(NormalMode::Contour, true).unwrap();
-    assert!(error <= 12.0, "contour {error:.2} degrees");
-    assert!(
-        2 * silhouette <= face_silhouette,
-        "contour silhouette {silhouette} pixels against face {face_silhouette}"
-    );
-}
-
-/// The axis fraction `A`: face mode's normals are all axes; contour's is printed,
-/// and contour still meets the cavity normal error and silhouette guardrails.
-#[test]
-#[ignore = "soak"]
-fn axis_fraction_of_face_and_contour() {
-    let Some(face) = guardrails_of(NormalMode::Face, false) else {
-        return;
-    };
-    let contour = guardrails_of(NormalMode::Contour, true).unwrap();
-    println!(
-        "axis fraction: face {:.2} %, contour {:.2} %",
-        face.axis_fraction * 100.0,
-        contour.axis_fraction * 100.0
-    );
-    assert_eq!(face.axis_fraction, 1.0, "face mode's normals are axes");
-    assert!(
-        contour.normal_error <= 12.0,
-        "contour {:.2} degrees",
-        contour.normal_error
-    );
-    assert!(
-        2 * contour.silhouette <= face.silhouette,
-        "contour silhouette {} pixels against face {}",
-        contour.silhouette,
-        face.silhouette
-    );
-}
-
-/// A world, its goldens with their lights, and whether its LOD walk is forced to level 1.
-type Scene<'a> = (&'a World, &'a [(&'a str, LightSettings)], bool);
-
-/// The band slots change no pixel in face mode: `primary.png`, `headlamp.png` and `lod.png`
-/// render byte for byte over a mirror with the field's band slots, over one shard and over two
-/// to four.
-#[test]
-#[ignore = "soak"]
-fn band_slots_leave_the_face_goldens_byte_for_byte() {
-    if std::env::var("SVET_BLESS").as_deref() == Ok("1") {
-        return;
-    }
-    let face = LookSettings::default();
-    let carved = carved_world();
-    let lod = lod_scene();
-    let Some((device, queue)) = software_device(field_pool_bytes(&carved).max(64 << 20)) else {
-        return;
-    };
-    let scenes: [Scene<'_>; 2] = [
-        (
-            &carved,
-            &[
-                ("primary.png", LightSettings::at_eye()),
-                ("headlamp.png", LightSettings::default()),
-            ],
-            false,
-        ),
-        (&lod, &[("lod.png", LightSettings::at_eye())], true),
-    ];
-    for (world, goldens, forced) in scenes {
-        // One shard first; its pages size the cap that spreads the next mirror over several.
-        let mut pages = 0u32;
-        for several in [false, true] {
-            let cap = several.then(|| pages.div_ceil(3) * PAGE_UNITS);
-            let mut rig = field_mirror_rig_on(device.clone(), queue.clone(), world, cap);
-            let shards = rig.gpu.shards_in_use();
-            pages = rig.gpu.pages_issued();
-            println!("max_shard_units {cap:?}: {pages} pages over {shards} shards");
-            if several {
-                assert!((2..=4).contains(&shards), "{shards} shards");
-            } else {
-                assert_eq!(shards, 1);
-            }
-            if forced {
-                rig.frame.set_lod(lod_forced_1());
-            }
-            for (name, light) in goldens {
-                let img = rig.render(&scene_camera(), light, face);
-                let golden = read_png(&golden_path(name)).0;
-                let differing = img.iter().zip(&golden).filter(|(a, b)| a != b).count();
-                assert_eq!(
-                    differing, 0,
-                    "{name} over {shards} shards: {differing} bytes differ"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn contour_golden() {
-    let world = carved_world();
-    let Some(mut rig) = field_mirror_rig(&world) else {
-        return;
-    };
-    let img = rig.render(
-        &scene_camera(),
-        &LightSettings::default(),
-        look(NormalMode::Contour, ViewMode::Shaded),
-    );
-    assert_golden("look_contour.png", &img);
-    let (face, _, _) = read_png(&golden_path("headlamp.png"));
-    let f = fraction_differing(&img, &face, 8);
-    println!(
-        "look_contour.png differs from headlamp.png at {:.2} % of pixels",
-        f * 100.0
-    );
-    assert!(f >= 0.01, "look_contour.png: {:.2} %", f * 100.0);
 }
 
 /// A material row is 64 B on the GPU, and the live mirror bytes are the slots' units, the
@@ -382,60 +255,9 @@ fn every_mode() {
     println!("| mode | cavity normal error (degrees) | pillar silhouette error (px) |");
     println!("|---|---|---|");
     for mode in NormalMode::ALL {
-        let Some((error, silhouette)) = metrics_with(mode, mode == NormalMode::Contour) else {
+        let Some((error, silhouette)) = metrics(mode) else {
             return;
         };
         println!("| {} | {error:.2} | {silhouette} |", mode.name());
-    }
-}
-
-mod reading {
-    use super::*;
-
-    /// The contour golden scene's dark specks with and without the headlamp's shadow ray, in
-    /// the field look (`NormalMode::Contour`) and in face mode, under the full walk, printed:
-    /// the shadows-on field render at the default walk is `look_contour.png` ([`contour_golden`]
-    /// holds it). The field's shadow ray walks the voxels from the hit along its normal, so a
-    /// field hit inside a voxel's cube can start shadowed; its count against face's is a
-    /// reading (ADR-0041), not a bar.
-    #[test]
-    #[ignore = "reading"]
-    fn reads_contour_dark_specks_with_and_without_shadows() {
-        let world = carved_world();
-        let Some(mut rig) = field_mirror_rig(&world) else {
-            return;
-        };
-        let off = LightSettings {
-            shadows: false,
-            ..LightSettings::default()
-        };
-        // The full walk: the claim is the shadow ray's origin, and the coarse walk's own
-        // darkening of grazing rays (any 2^3 block with rock is solid) confounds it.
-        rig.frame.set_lighting(svet_render::settings::Lighting {
-            shadow_walk: svet_render::settings::ShadowWalk::Full,
-            ..rig.frame.lighting()
-        });
-        let mut only_with = Vec::new();
-        for mode in [NormalMode::Contour, NormalMode::Face] {
-            let render = |rig: &mut LookRig, light: &LightSettings| {
-                rig.render(&scene_camera(), light, look(mode, ViewMode::Shaded))
-            };
-            let on_img = render(&mut rig, &LightSettings::default());
-            let off_img = render(&mut rig, &off);
-            let on = dark_specks(&on_img);
-            let off = dark_specks(&off_img);
-            let only_on = on.iter().filter(|i| off.binary_search(i).is_err()).count();
-            println!(
-                "{} ({WIDTH}x{HEIGHT}, headlamp): dark specks with shadows {}, without {}, only with {only_on}",
-                mode.name(),
-                on.len(),
-                off.len()
-            );
-            only_with.push(only_on);
-        }
-        println!(
-            "only with shadows: field {} against face {}",
-            only_with[0], only_with[1]
-        );
     }
 }

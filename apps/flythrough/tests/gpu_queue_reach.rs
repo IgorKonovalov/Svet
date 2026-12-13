@@ -958,7 +958,7 @@ fn an_opening_without_a_mirror_event_rebuilds_nothing() {
         8,
         7,
         Setup {
-            slice_ms: 1e-6,
+            slice: SMALLEST,
             counts: BakeSettings {
                 brick_samples: 1024,
                 ..counts()
@@ -1043,7 +1043,7 @@ fn a_flight_opens_in_the_start_commit_s_order() {
         &Setup {
             coarse: COARSE,
             near: 1,
-            slice_ms: 1e-6,
+            slice: SMALLEST,
             ..Setup::at([20.5, 32.5, 60.5])
         },
     ) else {
@@ -1139,7 +1139,7 @@ fn a_starved_queue_recovers() {
         &Setup {
             coarse: 64,
             near: 2,
-            slice_ms: 1e-6,
+            slice: SMALLEST,
             pool_bytes: 32 << 20,
             counts: BakeSettings {
                 brick_samples: 1024,
@@ -1274,7 +1274,7 @@ fn the_full_first_radius_leaves_the_order_alone() {
             &Setup {
                 coarse: COARSE,
                 near: 2,
-                slice_ms: 1e-6,
+                slice: SMALLEST,
                 ..Setup::at(ROW_EYE)
             },
         ) else {

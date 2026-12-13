@@ -220,6 +220,8 @@ struct RigView {
     lod_radius: Option<i32>,
     full_radius: Option<i32>,
     sky: u32,
+    /// The key light each message carries ([`FrameMessage::key`]).
+    key: Option<([f32; 3], f32)>,
 }
 
 impl Default for RigView {
@@ -230,6 +232,7 @@ impl Default for RigView {
             lod_radius: None,
             full_radius: None,
             sky: 0,
+            key: None,
         }
     }
 }
@@ -270,13 +273,12 @@ impl Rig {
         let _ = store.take_direct();
         let mut half = Half::default();
         half.lists.cap = cap;
-        let queue = BakeQueue::new(settings, 4.0);
+        let queue = BakeQueue::new(settings, Slice::flat(4.0));
         let step_settings = StepSettings {
             column_wait: queue.column_wait,
             key_step: queue.key_step,
             landing_fade: queue.landing_fade,
             dig_store_hold: queue.dig_store_hold,
-            dig_estimate: queue.dig_estimate,
             landed_word: queue.landed_word,
             far_normal: queue.far_normal,
         };
@@ -331,7 +333,6 @@ impl Rig {
             forward: [1.0, 0.0, 0.0],
             resident,
             samples: self.samples,
-            interval_s: 1.0 / 60.0,
             hold: None,
             half_angle: 1.0,
             frustum: None,
@@ -346,7 +347,7 @@ impl Rig {
             view,
             notes: n,
             sky: self.view.sky,
-            key: None,
+            key: self.view.key,
             settings: self.settings,
             arrivals: self.inbox.take(frame),
             landed: Vec::new(),
@@ -997,6 +998,7 @@ fn the_audit_counts_a_block_that_differs_from_the_zero_record() {
     assert_eq!(audited(&rig).1, 0);
 }
 
+mod keys;
 mod lister;
 mod routing;
 mod rule;

@@ -1,6 +1,6 @@
 # ADR-0084: A baked key ray that ends under a column's top is not lit; on a world face the key light's default stays the column map's horizon at the hit, and a cover source that may only add light (a ray near, the baked record at every distance) ships as a setting, off
 
-> **Status:** accepted (2026-11-25, Plan 0100's close), with the Outcome below. Proposed
+> **Status:** accepted (2026-11-25, Plan 0100's close), with the Outcome below; "the key bake stays on under `key far column`" superseded by ADR-0109 (2026-12-13: the key bake runs under `key far baked` alone). Proposed
 > 2026-11-23 with Plan 0100 and **rewritten 2026-11-25 while proposed,**
 > to what Plan 0100's window (Phase 8, 2026-11-25) and the owner's answers to its questions
 > 8, 9 and 10 decided. As first written it made the key light's visibility one value a face

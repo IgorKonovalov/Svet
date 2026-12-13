@@ -3,7 +3,7 @@
 
 use flythrough::hud::{HudRow, HudStats, Modes};
 use flythrough::toggles::{TOGGLES, Toggle};
-use svet_render::settings::{Lighting, LightingResolution};
+use svet_render::settings::Lighting;
 
 /// The modes a run starts with (the fly-through's penumbra, `flythrough::DEFAULT_PENUMBRA`, and
 /// its far light history), a pan running so `Period` has one to stop, a sky so the clock and
@@ -14,7 +14,7 @@ fn start() -> Modes {
         light_history_far: flythrough::default_lighting().light_history_far,
         ..Lighting::default()
     };
-    let mut m = Modes::new(lighting, LightingResolution::Half, 0.0).with_pan(10.0, 0.0);
+    let mut m = Modes::new(lighting, 0.0).with_pan(10.0, 0.0);
     m.sky = true;
     m.far = Some(flythrough::hud::FarRow {
         mode: flythrough::hud::FarMode::On,
@@ -144,13 +144,7 @@ fn no_two_inputs_share_a_key() {
         assert_eq!(named(name).press, Press::Menu, "{name}");
         assert_eq!(named(name).row, HudRow::Lights, "{name}");
     }
-    for name in [
-        "queue order",
-        "queue angle",
-        "queue withdraw",
-        "bake budget",
-        "full-first",
-    ] {
+    for name in ["queue order", "queue angle", "queue withdraw", "full-first"] {
         let t = named(name);
         assert_eq!(t.press, Press::Menu, "{name}");
         assert_eq!(t.row, HudRow::Queue);

@@ -10,7 +10,7 @@
 //! `tests/gpu_runtime_example.rs` mounts it as a module and runs `run` on the software adapter.
 
 use std::sync::Arc;
-use svet_render::bake::{Budget, ChunkWork, QueueView, queue_settings};
+use svet_render::bake::{ChunkWork, Slice, queue_settings};
 use svet_render::{Camera, DevicePreference, Frame, GpuWorld, GpuWorldConfig, MirrorWindow};
 use svet_render::{glam::Vec3, wgpu};
 use svet_runtime::light::{QueueStep, StreamedView, queue_view};
@@ -58,7 +58,7 @@ pub fn run(
     };
     let mut gpu = GpuWorld::with_config(device, queue, cfg);
     let mut frame = Frame::new(device, queue, 320, 180);
-    let (bake, slice) = (queue_settings(), Budget::DEFAULT_BAKE_SLICE_MS);
+    let (bake, slice) = (queue_settings(), Slice::DEFAULT);
     frame.light_mut().start_bake_queue(&gpu, bake, slice);
     let position = Vec3::new(32.0, 32.0, 24.0);
     let camera = Camera {
@@ -88,14 +88,13 @@ pub fn run(
         if let Some(r_full) = rule.step(PressureTerms::of(&gpu)) {
             streamer.set_radii(r_full, radii.r_lod);
         }
-        let interval_s = step.begin(now_ms, None).interval_ms.unwrap_or(0.0) / 1e3;
+        step.begin(now_ms, None);
         let streamed = StreamedView {
             streamer: &streamer,
             r_full: rule.r_full(),
             light_radius: gpu.light_radius(),
         };
         let view = queue_view(&camera, frame.output_size(), Some(streamed));
-        let view = QueueView { interval_s, ..view };
         let stats = frame.light_mut().bake_queue_step(&mut gpu, &world, &view);
         step.end(stats.transpose()?.as_ref(), now_ms);
         let lit = matches!(frame.light().store_holds(here.chunk()), Some((true, _)));

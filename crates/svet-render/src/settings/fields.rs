@@ -7,11 +7,11 @@ pub use crate::color::{
     MaterialColor,
 };
 pub use crate::frame::{
-    DigEstimate, DigHold, FarSunStep, HistoryKill, KeyCover, KeyFar, KeyFarMix, LightHooks,
-    LightWeights, Lighting, LightingResolution, LodSettings, LookSettings, MAX_BLOOM_LEVELS,
-    MAX_SKY_HISTORY, MAX_SKY_RAYS, NoRecordHold, NoRecordSky, NormalMode, Penumbra, RenderScale,
-    SHADOW_ABSORB, SHADOW_AS_BRICK, SHADOW_SIGMA_SHIFT, ShadowWalk, SkyNormal, StoreRead,
-    SurfaceTuning, ToneMap, ViewMode, YoungFilter, shadow_absorb,
+    FarSunStep, HistoryKill, KeyCover, KeyFar, KeyFarMix, LightHooks, LightWeights, Lighting,
+    LodSettings, LookSettings, MAX_BLOOM_LEVELS, MAX_SKY_HISTORY, MAX_SKY_RAYS, NoRecordHold,
+    NoRecordSky, NormalMode, Penumbra, RenderScale, SHADOW_ABSORB, SHADOW_AS_BRICK,
+    SHADOW_SIGMA_SHIFT, ShadowWalk, SkyNormal, StoreRead, ToneMap, ViewMode, YoungFilter,
+    shadow_absorb,
 };
 pub use crate::fsr2::{Fsr2Settings, UpscalerKind};
 
@@ -19,23 +19,14 @@ use super::{BuildSettings, QueueSettings, RenderSettings};
 
 /// The defaults its `Default` gives, by name.
 impl QueueSettings {
-    /// Milliseconds a frame the live queue's slice grows by while a dig's bricks wait (ADR-0046's
-    /// edit cap, by time on the slice's own ns a sample).
-    pub const DEFAULT_BAKE_EDIT_MS: f64 = crate::bake::DEFAULT_BAKE_EDIT_MS;
     /// A brick direction's samples in the live queue's coarse pass by default (`--coarse`).
     pub const DEFAULT_COARSE_SAMPLES: u32 = crate::bake::DEFAULT_COARSE_SAMPLES;
-    /// The floor profile's drain: 1.5 ms a frame while in-view work waits (the floor budget's own
-    /// slice: a longer slice landed the forest's view sooner but at a slower frame, Plan 0096
-    /// Phase 9's sweep), 1.0 once landed.
-    pub const DEFAULT_DRAIN: crate::bake::Drain = crate::bake::DEFAULT_DRAIN;
+    /// The floor profile's slice ([`crate::bake::Slice::DEFAULT`]): 1.5 ms a frame while in-view
+    /// work waits, 1.0 once landed, 3.0 more while a dig waits.
+    pub const DEFAULT_SLICE: crate::bake::Slice = crate::bake::DEFAULT_SLICE;
     /// Chunks (Chebyshev) around the camera's whose first pass is the full count, not the coarse one
     /// (`--near`).
     pub const DEFAULT_NEAR: i32 = crate::bake::DEFAULT_NEAR;
-    /// The live queue's ring-1 stretch ([`crate::bake::BakeQueue::ring1_stretch`]): 1.5, a dig's ring 1
-    /// planned whole in a submit up to one and a half times the priced cap (the owner's pick, Plan
-    /// 0099 question 7 (f), on the slow adapter's drained readings of Phase 2e); 1.0 is the cap
-    /// alone. A setting takes 1.0 to 2.0 ([`crate::bake::RING1_STRETCH_RANGE`]).
-    pub const DEFAULT_RING1_STRETCH: f64 = crate::bake::DEFAULT_RING1_STRETCH;
     /// The live queue's sample tiers a brick direction, near, mid and far ([`crate::bake::BakeQueue::tiers`]).
     pub const DEFAULT_TIERS: [u32; 3] = crate::bake::DEFAULT_TIERS;
 }

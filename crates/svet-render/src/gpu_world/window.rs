@@ -207,9 +207,9 @@ impl SyncTimer {
 pub(super) enum Stage {
     /// The window's moves, the feed's pull and `select`'s walk of the pending set.
     Select,
-    /// `need`: a chunk's solid masks, bands and slot sizes.
+    /// `need`: a chunk's solid masks and slot sizes.
     Size,
-    /// The band repair's pass over the bricks around this sync's writes.
+    /// A stage no sync laps ([`SyncStats::pack_us`]).
     Pack,
     /// Per sync and per record: the light-sample ranges' rebuild and writes, the dropped
     /// ranges' flush and each record's emissive check.
@@ -310,7 +310,7 @@ pub(super) enum Src {
 /// queue or changes (the feed names it, or it changes tier or record), so a chunk
 /// deferred by the time budget is not sized again. Only selection reads it: the upload's
 /// backstop sizes the chunk again under its read lock, exactly, so a kept size that went
-/// stale (a neighbour's edit moving a band) can defer a chunk for space, never mis-write it.
+/// stale can defer a chunk for space, never mis-write it.
 #[derive(Clone, Copy)]
 pub(super) struct Sizing {
     pub(super) lod: bool,
@@ -519,22 +519,9 @@ impl GpuWorld {
         self.note_entering(box_difference(new, old));
     }
 
-    /// Drops the kept size of `c`, which changed, and with the band on those of its 26
-    /// neighbours, whose band masks read it.
+    /// Drops the kept size of `c`, which changed.
     pub(super) fn forget_size(&mut self, c: ChunkCoord) {
-        if self.window.sizes.is_empty() {
-            return;
-        }
-        if self.field.band.is_none() {
-            self.window.sizes.remove(&c);
-            return;
-        }
-        for k in 0..27 {
-            let d = [k % 3 - 1, (k / 3) % 3 - 1, k / 9 - 1];
-            self.window
-                .sizes
-                .remove(&ChunkCoord([0, 1, 2].map(|a| c.0[a] + d[a])));
-        }
+        self.window.sizes.remove(&c);
     }
 
     /// Whether the sync's time budget is spent, reading the clock at `at`.
@@ -569,7 +556,6 @@ impl GpuWorld {
         self.window.stale.clear();
         let mut fit = Fit::new(self);
         let mut short = None;
-        let mut bands = std::mem::take(&mut self.field.bands);
         let mut sizes = std::mem::take(&mut self.window.sizes);
         let mut out_of_time = false;
         // The set is not changed during the walk: the stale chunks are unqueued after it.
@@ -639,7 +625,7 @@ impl GpuWorld {
                             let r = {
                                 profiling::scope!("mirror sync: size chunks");
                                 let b = Bricks::Chunk(&ch, self.queued_bricks(coord));
-                                self.need(world, coord, &b, rec, &mut bands)
+                                self.need(&b, rec)
                             };
                             self.lap(left);
                             r
@@ -648,7 +634,7 @@ impl GpuWorld {
                             let left = self.lap(Stage::Size);
                             let r = {
                                 profiling::scope!("mirror sync: size chunks");
-                                self.need(world, coord, &Bricks::Mips(mips), rec, &mut bands)
+                                self.need(&Bricks::Mips(mips), rec)
                             };
                             self.lap(left);
                             r
@@ -682,7 +668,6 @@ impl GpuWorld {
                 }
             }
         }
-        self.field.bands = bands;
         self.window.sizes = sizes;
         self.window.walk = walk;
         let mut stale = std::mem::take(&mut self.window.stale);
@@ -700,7 +685,6 @@ impl GpuWorld {
     /// deferred whole, and so is every later chunk but a demotion.
     pub(super) fn upload(
         &mut self,
-        world: &World,
         short: &mut Option<GpuWorldError>,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
@@ -740,15 +724,12 @@ impl GpuWorld {
                 }
                 _ => false,
             };
-            let mut bands = std::mem::take(&mut self.field.bands);
             let need = match &guard {
                 Some(ch) if image => {
-                    bands.clear();
                     let n = self.images.held[&coord].image.new;
                     #[cfg(debug_assertions)]
                     {
-                        let mut b = Vec::new();
-                        let inline = self.need(world, coord, &Bricks::Chunk(ch, mask), rec, &mut b);
+                        let inline = self.need(&Bricks::Chunk(ch, mask), rec);
                         assert_eq!(n, inline.0, "{coord:?}: the image's counts");
                     }
                     n
@@ -757,18 +738,13 @@ impl GpuWorld {
                     self.lap(Stage::Size);
                     let n = {
                         profiling::scope!("mirror sync: size chunks");
-                        self.need(world, coord, &Bricks::Chunk(ch, mask), rec, &mut bands)
-                            .0
+                        self.need(&Bricks::Chunk(ch, mask), rec).0
                     };
                     self.lap(Stage::Alloc);
                     n
                 }
-                None => {
-                    bands.clear();
-                    new
-                }
+                None => new,
             };
-            self.field.bands = bands;
             // The backstop: this chunk alone against the allocator as it is now. It must be
             // exact for every need it admits, so that no admitted chunk fails part-way: the
             // state is exact since a chunk's own tier-change frees precede its allocations,

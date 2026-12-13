@@ -1,6 +1,6 @@
 # ADR-0082: The light pass keeps no screen history by default and reads smooth sources to the mid range
 
-> **Status:** accepted (2026-11-24, at Plan 0098's close, v0.72.0; with an Outcome, added to 2026-11-27 at Plan 0105's close, v0.80.0)
+> **Status:** accepted (2026-11-24, at Plan 0098's close, v0.72.0; with an Outcome, added to 2026-11-27 at Plan 0105's close, v0.80.0); the clause that keeps the history as a render setting, and the Outcome's arms that stay settings, superseded by ADR-0109 (2026-12-13)
 > **Date:** 2026-11-21
 > **Related plan(s):** [Plan 0098](../plans/done/0098-a-calm-light-by-default-no-screen-history-smooth-sources-to-the-mid-range-and-the-fsr-2-turn.md), [Plan 0105](../plans/done/0105-the-digs-flash-at-depth-a-held-estimate-that-follows-the-holes-own-light.md) (the dig's held estimate; Outcome, 2026-11-27)
 

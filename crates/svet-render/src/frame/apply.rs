@@ -23,13 +23,11 @@ impl Frame {
             look: self.state.look,
             color: self.state.color,
             lod: self.state.lod,
-            lighting_resolution: self.resolution,
             scale,
             upscaler: UpscalerChoice::of(&self.up.kind),
             fsr2: self.up.fsr2,
             light_cap: self.light_cap(),
             metering: self.metering,
-            field_split: self.state.field_split,
             probe_spacing: self.probe.spacing,
             probe_axis: self.probe.axis_fixed,
             missing_light: self.light().missing_light(),
@@ -87,9 +85,6 @@ impl Frame {
         if any("lod.") {
             self.set_lod(s.lod);
         }
-        if any("lighting_resolution") {
-            self.set_resolution(s.lighting_resolution);
-        }
         if any("fsr2.") {
             self.up.fsr2 = s.fsr2;
             if self.up.kind.is_fsr2() && !any("upscaler") {
@@ -111,9 +106,6 @@ impl Frame {
         }
         if any("metering") {
             self.set_metering(s.metering);
-        }
-        if any("field_split") {
-            self.set_field_split(s.field_split);
         }
         if any("probe_spacing") {
             self.set_probe_spacing(s.probe_spacing);
@@ -144,14 +136,12 @@ impl Frame {
         }
         if any("bake.") {
             let b = s.bake;
-            self.light_mut().set_bake_budget(b.budget);
+            self.light_mut().set_bake_slice(b.slice);
             self.light_mut().set_bake_coarse(b.coarse_samples, b.near);
             self.light_mut().set_bake_full_first(b.full_first);
             self.light_mut().set_bake_reach(b.reach);
-            self.light_mut().set_bake_digs(b.edit_ms, b.dig_reach);
-            self.light_mut().set_bake_ring1_stretch(b.ring1_stretch);
+            self.light_mut().set_bake_dig_reach(b.dig_reach);
             self.light_mut().set_bake_tiers(b.tiers);
-            self.light_mut().set_bake_drain(b.drain);
         }
         if any("bake_thread") {
             self.light_mut().set_bake_thread(s.bake_thread);
