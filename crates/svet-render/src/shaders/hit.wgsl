@@ -8,7 +8,8 @@
 //   1  storage texture  hit_info_out   rgba16uint: the shading normal as two
 //                                      snorm16 octahedral coordinates (exact for the six axis
 //                                      normals), the material id, and flags: bit 0 hit, bit 1
-//                                      clear, bit 2 translucent layers in front,
+//                                      a miss the far haze takes (HIT_HAZE), bit 2
+//                                      translucent layers in front,
 //                                      bits 3..4 the entry face's axis plus one (0: the ray
 //                                      started inside rock, or an entity hit), bit 5 an entity
 //                                      hit (HIT_ENTITY, entity.wgsl), bits 6..15 its instance
@@ -195,8 +196,16 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // Read before the normal modes' lookups touch the walk and the counters.
     let translucent_seen = walk.saw_translucent && params.translucent_layers > 0u;
     var far_rec = FarRecord(vec4<f32>(0.0, 0.0, 0.0, BIG), vec4<u32>(0u), false);
+    let near_found = h.found;
     if (!h.found || far_turns(o, h)) {
         far_rec = far_hit_record(vec2<i32>(gid.xy), o, d);
+    }
+    // The far haze (ADR-0116): past the near walk, a far hit or a miss under the horizon whose
+    // ray crosses an absent entry of the coarsest level first is dropped and marked.
+    var haze = false;
+    if (!near_found && (far_rec.found || d.z < 0.0)) {
+        haze = far_haze_walk(o, d, select(BIG, far_rec.pos.w, far_rec.found));
+        far_rec.found = far_rec.found && !haze;
     }
     let counts = vec3<u32>(min(walk_steps, 255u), min(counted_loads(), 255u), min(counted_pool_reads(), 255u));
     // A near hit whose cell turned (`far_turns`) and whose pixel holds a far record is that
@@ -210,7 +219,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let view = view_mode();
     let px = vec2<i32>(gid.xy);
     var pos = vec4<f32>(0.0, 0.0, 0.0, BIG);
-    var info = vec4<u32>(0u);
+    var info = vec4<u32>(0u, 0u, 0u, select(0u, HIT_HAZE, haze));
     if (h.found) {
         let v = params.views[view_of(gid.xy)];
         let n = window_term_normal(v, o, d, h, surface_normal(v, o, d, h));

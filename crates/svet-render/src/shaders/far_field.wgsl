@@ -107,6 +107,58 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     return out;
 }
 
+// Level `k`'s table entry of clip chunk `c`, which lies in its window.
+fn far_level_entry(k: u32, c: vec3<i32>) -> u32 {
+    let w = far.window;
+    let wr = ((c % w) + w) % w;
+    return chunk_table[far.table_base + (k - 1u) * u32(w * w * w) + u32(wr.x + w * (wr.y + w * wr.z))];
+}
+
+// The far haze's walk (ADR-0116): whether the ray `o + d t` crosses an absent entry of the
+// coarsest level's table before `t_end` (its far hit, or BIG for a miss) and the far limit.
+// A DDA over the level's clip chunks from the one holding `o`, ending at the level window's
+// edge and after at most twice its edge in steps (`frame/far_field.rs`'s `haze_walk` is its
+// CPU twin, and asserts the bound); no walk while no entry inside the far limit's ball is
+// absent (`far.absent`).
+fn far_haze_walk(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> bool {
+    if (far.absent == 0u || !far_on()) {
+        return false;
+    }
+    let k = far.levels;
+    let span = f32(64u << k);
+    let lo = clip_min(k);
+    let w = far.window;
+    let t_stop = min(t_end, far.switch_t.w);
+    var c = vec3<i32>(floor(o / span));
+    let up = d > vec3<f32>(0.0);
+    let step = select(vec3<i32>(-1), vec3<i32>(1), up);
+    let still = d == vec3<f32>(0.0);
+    let safe = select(d, vec3<f32>(1.0), still);
+    var t_max = select((vec3<f32>(c + select(vec3<i32>(0), vec3<i32>(1), up)) * span - o) / safe, vec3<f32>(BIG), still);
+    let t_delta = select(span / abs(safe), vec3<f32>(BIG), still);
+    for (var i = 0; i < 2 * w; i++) {
+        if (any(c < lo) || any(c >= lo + vec3<i32>(w))) {
+            return false;
+        }
+        if (far_level_entry(k, c) == ABSENT) {
+            return true;
+        }
+        var a = 2;
+        if (t_max.x < t_max.y) {
+            a = select(2, 0, t_max.x < t_max.z);
+        } else if (t_max.y < t_max.z) {
+            a = 1;
+        }
+        let m = vec3<i32>(0, 1, 2) == vec3<i32>(a);
+        if (dot(select(vec3<f32>(0.0), t_max, m), vec3<f32>(1.0)) >= t_stop) {
+            return false;
+        }
+        c += select(vec3<i32>(0), step, m);
+        t_max += select(vec3<f32>(0.0), t_delta, m);
+    }
+    return false;
+}
+
 // The raster pass's hit at pixel `px` for the ray `o + d t`: the face's plane read back and
 // intersected with the ray, so `t` is the face's exact entry; a miss where it drew nothing.
 fn far_raster_hit(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarHit {

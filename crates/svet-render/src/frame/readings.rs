@@ -41,6 +41,12 @@ pub fn far_raster_record(frame: &Frame) -> Option<&wgpu::Texture> {
     frame.far.record_target()
 }
 
+/// The far raster pass's plane target (`r32float`, the internal size): per pixel the nearest
+/// far fragment's face plane in voxels on its axis, where the record has bit 31.
+pub fn far_raster_plane(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame.far.plane_target()
+}
+
 /// The light store's pool (`bake::Store`'s words: the header, the chunk table, the parent
 /// tables, the blocks) as the frame's passes read it: a blocking read of the whole buffer.
 pub fn read_store_pool(frame: &Frame) -> Vec<u32> {

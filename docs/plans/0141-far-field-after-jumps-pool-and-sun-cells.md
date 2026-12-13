@@ -1,6 +1,6 @@
 # 0141: Far field after jumps: pool and sun cells
 
-> **Status:** approved (2026-12-13, owner)
+> **Status:** in-progress (approved 2026-12-13, owner)
 > **Created:** 2026-12-13
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0116, ADR-0095, ADR-0112; none new
