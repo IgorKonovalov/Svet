@@ -156,9 +156,13 @@ struct Counters {
     near: u64,
     clip: u64,
     uploaded: u64,
+    /// Entries the mirror wrote outside its budgets (`FarStats::free`).
+    free: u64,
     meshed: u64,
     stopped: [u64; 3],
     columns: u64,
+    /// The sun term's writes and same-texel writes, each `[near, levels]`.
+    sun: [[u64; 2]; 2],
 }
 
 /// Whether clip chunk `at`'s bounding sphere meets the view of `camera` at `aspect`.
@@ -225,7 +229,7 @@ impl Fill {
         let d = self.at_line;
         let syncs = (now.frames - d.frames).max(1);
         println!(
-            "far fill t {t:.1}: resident {:?}, mirrored {:?}, waiting [view gen, view mir, ball gen, ball mir] {:?}; near resident full {} lod {} queued {} in flight {} generated {}, clip queued {} in flight {} generated {}; mirror pending {}; since the last line {syncs} syncs: uploads {} meshed {} columns {} stopped [time, bytes, pool] {:?}",
+            "far fill t {t:.1}: resident {:?}, mirrored {:?}, waiting [view gen, view mir, ball gen, ball mir] {:?}; near resident full {} lod {} queued {} in flight {} generated {}, clip queued {} in flight {} generated {}; mirror pending {}; since the last line {syncs} syncs: uploads {} free entries {} meshed {} columns {} stopped [time, bytes, pool] {:?}",
             st.map(|s| s.resident_clip[..usize::from(levels)].to_vec()),
             far.map(|f| {
                 (0..usize::from(levels))
@@ -246,6 +250,7 @@ impl Fill {
             now.clip - self.at_start.clip,
             far.map_or(0, |f| f.pending),
             now.uploaded - d.uploaded,
+            now.free - d.free,
             now.meshed - d.meshed,
             now.columns - d.columns,
             [0, 1, 2].map(|i| now.stopped[i] - d.stopped[i]),
@@ -298,11 +303,14 @@ impl Fill {
         );
         let solid: u32 = far.map_or(0, |f| f.solid.iter().sum());
         println!(
-            "far fill {name}: mirror: {n} syncs, uploads {} ({:.2} a sync), meshed on the render thread {} ({solid} uniform solid chunks held), columns {}, syncs stopped [time, bytes, pool] {:?}",
+            "far fill {name}: mirror: {n} syncs, uploads {} ({:.2} a sync), free entries {}, meshed on the render thread {} ({solid} uniform solid chunks held), columns {}, the sun term's writes [near, levels] {:?}, of them same texels {:?}, syncs stopped [time, bytes, pool] {:?}",
             now.uploaded - d.uploaded,
             (now.uploaded - d.uploaded) as f64 / n.max(1) as f64,
+            now.free - d.free,
             now.meshed - d.meshed,
             now.columns - d.columns,
+            [0, 1].map(|i| now.sun[0][i] - d.sun[0][i]),
+            [0, 1].map(|i| now.sun[1][i] - d.sun[1][i]),
             [0, 1, 2].map(|i| now.stopped[i] - d.stopped[i]),
         );
         println!("far fill {name}: mirror holds {far:?}");
@@ -322,6 +330,11 @@ impl Run {
             near: st.as_ref().map_or(0, |s| s.generated_chunks),
             clip: st.as_ref().map_or(0, |s| s.generated_clip),
             uploaded: far.as_ref().map_or(0, |f| f.uploaded),
+            free: far.as_ref().map_or(0, |f| f.free),
+            sun: self.gfx.as_ref().map_or([[0; 2]; 2], |g| {
+                let c = svet_render::debug::sun_term_causes(&g.mirror);
+                [c.writes, c.writes_same]
+            }),
             meshed: far.as_ref().map_or(0, |f| f.meshed),
             stopped: far
                 .as_ref()

@@ -241,7 +241,7 @@ pub struct WorldSample {
 }
 
 /// The far field's row of the HUD: clip chunks resident per level against their ball, the
-/// mirror's far bytes live and the edit overlay.
+/// clip chunks in view the mirror still waits for, its far bytes live and the edit overlay.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FarSample {
     /// Levels streamed, and each level's resident clip chunks.
@@ -249,6 +249,9 @@ pub struct FarSample {
     pub resident: [u32; 3],
     /// Clip chunks in a level's ball (`svet_world::stream::chunks_in_ball`).
     pub ball: u32,
+    /// Clip chunks in view, over the levels drawn, not mirrored yet; `None` while the mirror
+    /// draws no far field.
+    pub waiting: Option<u32>,
     /// The mirror's far field bytes live: its quads, level tables and column tiles.
     pub live_bytes: u64,
     /// Edit overlay entries and their bytes.
@@ -256,16 +259,19 @@ pub struct FarSample {
 }
 
 impl fmt::Display for FarSample {
-    /// `far levels 2023 2023 2023 of 2023, 94 MiB live, overlay 0 (0 B)`.
+    /// `far levels 2023 2023 2023 of 2023, 310 in view waiting, 94 MiB live, overlay 0 (0 B)`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("far levels")?;
         for r in &self.resident[..usize::from(self.levels.min(3))] {
             write!(f, " {r}")?;
         }
+        write!(f, " of {}", self.ball)?;
+        if let Some(n) = self.waiting {
+            write!(f, ", {n} in view waiting")?;
+        }
         write!(
             f,
-            " of {}, {} MiB live, overlay {} ({} B)",
-            self.ball,
+            ", {} MiB live, overlay {} ({} B)",
             self.live_bytes >> 20,
             self.overlay.0,
             self.overlay.1

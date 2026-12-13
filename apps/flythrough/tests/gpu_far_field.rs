@@ -11,6 +11,8 @@
 mod clip;
 #[path = "gpu_far_field/golden.rs"]
 mod golden;
+#[path = "gpu_far_field/start.rs"]
+mod start;
 #[path = "gpu_far_field/sun.rs"]
 mod sun;
 mod support;

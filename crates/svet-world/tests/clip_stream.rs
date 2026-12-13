@@ -558,8 +558,8 @@ fn the_first_fill_is_taken_in_one_order() {
             s.set_view(view);
             s.set_priority(footprint);
             s.update(&[VoxelCoord(at)]);
-            s.wait_idle(&mut res);
-            assert_eq!(s.view(), view, "{what}");
+            let ev = s.wait_idle(&mut res);
+            assert_eq!(ev.view, view, "{what}");
             let calls = source.calls.lock().unwrap().clone();
             let (full, lod) = (chunks_in_ball(ORDER_R.0), chunks_in_ball(ORDER_R.1));
             assert_eq!(calls.len() as u64, lod + 3 * chunks_in_ball(ORDER_R.2));
@@ -597,35 +597,49 @@ fn the_first_fill_is_taken_in_one_order() {
     }
 }
 
-/// Plan 0139 Phase 3: the order follows a turn of the view only past the fixed step
-/// ([`StreamView::STEP_COS`], 8 degrees). The queue keyed for a view keeps it through a turn
-/// of 5 degrees, takes a view 20 degrees off, and the fill is then taken in that view's
-/// order, which is not the first view's.
+/// Plan 0139 Phase 3: the order follows a turn of the view only past the fixed step of 8
+/// degrees. The queue keyed for a view keeps it through a turn of 5 degrees and takes a view
+/// 20 degrees off, read as a mirror reads it ([`StreamEvents::view`]) from a streamer whose
+/// first fill has ended, so a poll runs no job. On a second streamer the same turns come
+/// before the fill, which is then taken in the last view's order, not the first view's.
 #[test]
 fn a_turn_rekeys_only_past_the_step() {
     let at = [224, 224, 224];
-    let (source, mut s) = order_streamer(5);
-    let (_, mut res) = resident(World::new(&test_table()));
     let (a, b, c) = (
         view(40.0, -10.0, 50.0),
         view(45.0, -10.0, 50.0),
         view(60.0, -10.0, 50.0),
     );
-    assert!(!a.turned(&b) && a.turned(&c) && b.turned(&c));
-    assert!(a.turned(&view(40.0, -10.0, 51.0)), "another half angle");
+    let (_, mut s) = order_streamer(5);
+    let (_, mut res) = resident(World::new(&test_table()));
     s.update(&[VoxelCoord(at)]);
-    assert_eq!(s.view(), None);
+    assert_eq!(s.wait_idle(&mut res).view, None);
     s.set_view(Some(a));
-    assert_eq!(s.view(), None, "taken by the next update");
+    assert_eq!(s.poll(&mut res).view, None, "taken by the next update");
     s.update(&[VoxelCoord(at)]);
-    assert_eq!(s.view(), Some(a));
+    assert_eq!(s.poll(&mut res).view, Some(a));
     s.set_view(Some(b));
     s.update(&[VoxelCoord(at)]);
-    assert_eq!(s.view(), Some(a), "5 degrees: under the step");
+    assert_eq!(s.poll(&mut res).view, Some(a), "5 degrees: under the step");
     s.set_view(Some(c));
     s.update(&[VoxelCoord(at)]);
-    assert_eq!(s.view(), Some(c), "20 degrees: past the step");
-    s.wait_idle(&mut res);
+    assert_eq!(s.poll(&mut res).view, Some(c), "20 degrees: past the step");
+    // A step of the focus takes the view as it is, whatever the turn.
+    s.set_view(Some(b));
+    s.update(&[VoxelCoord([at[0] + 64, at[1], at[2]])]);
+    assert_eq!(s.wait_idle(&mut res).view, Some(b));
+    s.set_view(None);
+    s.update(&[VoxelCoord([at[0] + 64, at[1], at[2]])]);
+    assert_eq!(s.poll(&mut res).view, None);
+
+    let (source, mut s) = order_streamer(5);
+    let (_, mut res) = resident(World::new(&test_table()));
+    s.update(&[VoxelCoord(at)]);
+    for v in [a, b, c] {
+        s.set_view(Some(v));
+        s.update(&[VoxelCoord(at)]);
+    }
+    assert_eq!(s.wait_idle(&mut res).view, Some(c));
     let calls = source.calls.lock().unwrap().clone();
     assert_fill_order(&calls, at, Some(c), None, "the view taken");
     let classes: Vec<u8> = calls.iter().map(|&k| class(k, at, Some(a), None)).collect();
@@ -633,13 +647,6 @@ fn a_turn_rekeys_only_past_the_step() {
         classes.windows(2).any(|w| w[0] > w[1]),
         "the first view's order is another"
     );
-    // A step of the focus takes the view as it is, whatever the turn.
-    s.set_view(Some(b));
-    s.update(&[VoxelCoord([at[0] + 64, at[1], at[2]])]);
-    assert_eq!(s.view(), Some(b));
-    s.set_view(None);
-    s.update(&[VoxelCoord([at[0] + 64, at[1], at[2]])]);
-    assert_eq!(s.view(), None);
 }
 
 /// Plan 0139 Phase 3: `StreamView::holds_clip` against the geometry in floats. Every clip
@@ -714,8 +721,8 @@ fn the_world_after_a_fill_is_the_same_with_and_without_a_view() {
                     s.set_view(Some(view(70.0 * f64::from(step), -15.0, 55.0)));
                 }
                 s.update(&[VoxelCoord(at)]);
-                s.wait_idle(&mut res);
-                assert_eq!(s.view().is_some(), with_view);
+                let ev = s.wait_idle(&mut res);
+                assert_eq!(ev.view.is_some(), with_view);
                 assert!(s.stats().resident_clip[0] >= 925);
                 (world_hash(&world), clip_hash(&world))
             })

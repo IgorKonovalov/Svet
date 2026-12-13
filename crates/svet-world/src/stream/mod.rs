@@ -205,7 +205,7 @@ pub struct StreamEvents {
     /// Resident clip chunks the edit overlay rewrote, ascending; a clip chunk in `clip_loaded`
     /// of the same poll took the overlay before insertion and is not named here.
     pub clip_patched: Vec<ClipCoord>,
-    /// The view the clip jobs' order is keyed for ([`Streamer::view`]), for a mirror's order.
+    /// The view the clip jobs' order is keyed for ([`Streamer::set_view`]): a mirror's order.
     pub view: Option<StreamView>,
 }
 

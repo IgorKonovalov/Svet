@@ -17,7 +17,7 @@
 //! fallback term: there a chunk inside the switch distance is the ground under the full
 //! chunks that have not landed (ADR-0116). Level `k` takes over at `s_k = (r_(k-1) - 2) x 64
 //! x 2^(k-1)` voxels, with `r_0 = r_full` and `r_k = r_clip`. Keys are recomputed whenever
-//! the focus full chunks change, and when the view turns past [`StreamView::STEP_COS`].
+//! the focus full chunks change, and when the view turns past a fixed step of 8 degrees.
 //! Where the workers take them among the near jobs is `workers.rs`'s `Queue::take`.
 
 use std::collections::{HashMap, HashSet};
@@ -46,11 +46,11 @@ const Q14: i64 = 1 << 14;
 
 impl StreamView {
     /// The cosine in Q14 of the turn (8 degrees) past which the order is keyed again.
-    pub const STEP_COS: i32 = 16_225;
+    pub(crate) const STEP_COS: i32 = 16_225;
 
     /// The cone along `forward` (a unit vector in Q14) whose half angle has the cosine
-    /// `cos_half` in Q14. The caller widens the angle past what it sees by the turn
-    /// [`StreamView::STEP_COS`] allows, since the order follows a turn only past that step.
+    /// `cos_half` in Q14. The caller widens the angle past what it sees by 8 degrees or
+    /// more, since the order follows a turn only past a step of 8 degrees.
     /// A half angle under one degree is tested as one degree.
     pub fn new(forward: [i32; 3], cos_half: i32) -> Self {
         let cos = i64::from(cos_half).clamp(-Q14, Q14);
@@ -64,7 +64,7 @@ impl StreamView {
 
     /// Whether the order keyed for `self` is keyed again for `to`: another half angle, or an
     /// axis turned past [`StreamView::STEP_COS`].
-    pub fn turned(&self, to: &StreamView) -> bool {
+    pub(crate) fn turned(&self, to: &StreamView) -> bool {
         let dot: i64 = (0..3)
             .map(|a| i64::from(self.forward[a]) * i64::from(to.forward[a]))
             .sum();
@@ -552,8 +552,8 @@ impl Streamer {
     /// Sets what the far field's fill order looks toward, or nothing (ADR-0116): the clip
     /// jobs in view are taken first, and those out of view after the LOD-only tier. With none
     /// every clip job counts as in view. The next [`Streamer::update`] takes it: at once when
-    /// the focus chunks changed, else only once the view has turned past
-    /// [`StreamView::STEP_COS`] from the one the order was keyed for.
+    /// the focus chunks changed, else only once the view has turned more than 8 degrees
+    /// from the one the order was keyed for. [`crate::StreamEvents::view`] is the keyed one.
     pub fn set_view(&mut self, view: Option<StreamView>) {
         if let Some(clip) = &mut self.clip {
             clip.wanted = view;
@@ -561,7 +561,7 @@ impl Streamer {
     }
 
     /// The view the clip jobs' order is keyed for now.
-    pub fn view(&self) -> Option<StreamView> {
+    pub(crate) fn view(&self) -> Option<StreamView> {
         self.clip.as_ref().and_then(|c| c.view)
     }
 
@@ -578,5 +578,27 @@ impl Streamer {
         clip.rekey(&self.plan.focus, self.plan.residency.r_full, &mut q.clip);
         drop(q);
         self.shared.wake.notify_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A view of `yaw` and `half` degrees, level.
+    fn view(yaw: f64, half: f64) -> StreamView {
+        let q = |v: f64| (v * 16384.0).round() as i32;
+        let y = yaw.to_radians();
+        StreamView::new([q(y.cos()), q(y.sin()), 0], q(half.to_radians().cos()))
+    }
+
+    /// The order is keyed again for a view turned past the step (8 degrees) or of another
+    /// half angle, and kept through a turn under it.
+    #[test]
+    fn a_view_turns_past_the_step_or_at_another_half_angle() {
+        let (a, b, c) = (view(40.0, 50.0), view(45.0, 50.0), view(60.0, 50.0));
+        assert!(!a.turned(&b) && a.turned(&c) && b.turned(&c));
+        assert!(!a.turned(&view(47.9, 50.0)) && a.turned(&view(48.1, 50.0)));
+        assert!(a.turned(&view(40.0, 51.0)), "another half angle");
     }
 }

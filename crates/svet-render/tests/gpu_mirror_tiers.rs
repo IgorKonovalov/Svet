@@ -1142,3 +1142,131 @@ fn clip_chunks_streamed_before_the_far_field_keep_their_worker_meshes() {
     assert!(st.cells[0] > 0, "{st:?}");
     assert_eq!(st.worker_meshes, u64::from(st.cells[0]), "{st:?}");
 }
+
+/// Plan 0139 Phase 4: the upload order follows the view the stream's events carry
+/// ([`StreamEvents::view`]). Two `Cells` clip chunks of the coarsest level are pending: A, 480
+/// voxels from the focus chunk's centre and behind it, and B, 800 voxels ahead. A sync whose
+/// byte budget stops it after one upload mirrors B and not A when the events' view looks
+/// along +x (a cone of 30 degrees: B inside, A outside), and A and not B when they carry no
+/// view (nearest first).
+#[test]
+fn the_mirror_uploads_what_the_events_view_holds_first() {
+    use svet_world::lod::{ClipChunk, ClipCoord, MipRule, PlaneBoxSource};
+    use svet_world::stream::StreamView;
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let table = mixed_table();
+    let (a, b) = (ClipCoord::new(1, [-4, 0, 0]), ClipCoord::new(1, [6, 0, 0]));
+    let source = PlaneBoxSource::new(1)
+        .with_box([-480, 20, 10], [-420, 60, 40], 1)
+        .with_box([800, 20, 10], [840, 60, 40], 1);
+    let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &source, &table);
+    for at in [a, b] {
+        world.generate_clip(
+            1,
+            ChunkExtent::new(at.chunk.0, at.chunk.0.map(|c| c + 1)),
+            MipRule::Half,
+            &source,
+            1,
+        );
+        assert!(
+            matches!(world.clip(at).as_deref(), Some(ClipChunk::Cells(_))),
+            "{at:?} is a Cells chunk"
+        );
+    }
+    let view = StreamView::new([16384, 0, 0], 14189);
+    let focus = VoxelCoord([32, 32, 32]);
+    assert!(view.holds_clip(focus.chunk(), b) && !view.holds_clip(focus.chunk(), a));
+    for (view, first, second) in [(Some(view), b, a), (None, a, b)] {
+        let mut gpu = GpuWorld::with_config(
+            &device,
+            &queue,
+            GpuWorldConfig {
+                clip_window: 8,
+                clip_records: 16,
+                clip_quads: 1 << 16,
+                sync_budget_bytes: 1,
+                ..small(MirrorWindow::Fixed(world.extent()))
+            },
+        );
+        gpu.set_focus(focus);
+        // The near window first, so the far field's sync starts with no byte spent.
+        for _ in 0..8 {
+            gpu.sync_now(&world, &device, &queue).expect("fits");
+        }
+        assert_eq!(gpu.pending_chunks(), 0);
+        gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+        gpu.apply_events(&StreamEvents {
+            view,
+            ..StreamEvents::default()
+        });
+        gpu.sync_now(&world, &device, &queue).expect("fits");
+        let mirrored = |at| svet_render::debug::clip_mirrored(&gpu, at);
+        assert!(
+            mirrored(first) && !mirrored(second),
+            "view {view:?}: {first:?} first, mirrored {} and {}",
+            mirrored(first),
+            mirrored(second)
+        );
+        gpu.sync_now(&world, &device, &queue).expect("fits");
+        assert!(svet_render::debug::clip_mirrored(&gpu, second));
+    }
+}
+
+/// Plan 0139 Phase 4: a uniform air clip chunk's entry is written outside the sync's time
+/// budget. A row of 22 `Cells` clip chunks along x, the farthest layer of level 1's window;
+/// one world holds them alone, the other every clip chunk of the window, 12 145 of them
+/// uniform air and nearer the focus. Under a clock that spends a fifth of the time budget at
+/// each upload, each sync of either mirror uploads the same count of `Cells` chunks, 5 until
+/// the row is whole, and the first sync of the full window writes its 12 145 air entries.
+#[test]
+fn uniform_air_entries_take_none_of_a_syncs_time_budget() {
+    use svet_world::lod::{MipRule, PlaneBoxSource};
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let table = mixed_table();
+    let source = PlaneBoxSource::new(1).with_box([-1400, 20, 10], [1400, 60, 40], 1);
+    let r = 11;
+    let world_of = |extent: ChunkExtent| {
+        let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &source, &table);
+        world.generate_clip(1, extent, MipRule::Half, &source, 4);
+        world
+    };
+    let row = world_of(ChunkExtent::new([-11, 0, 0], [11, 1, 1]));
+    let window = world_of(ChunkExtent::new([-r, -r, 0], [r + 1, r + 1, 2 * r + 1]));
+    let step = std::time::Duration::from_millis(1);
+    let mirror = |world: &World| {
+        let mut gpu = GpuWorld::with_config(
+            &device,
+            &queue,
+            GpuWorldConfig {
+                clip_window: r,
+                clip_records: 64,
+                clip_quads: 1 << 18,
+                ..small(MirrorWindow::Fixed(world.extent()))
+            },
+        );
+        gpu.set_focus(VoxelCoord([32, 32, r * 128 + 64]));
+        gpu.sync_now(world, &device, &queue).expect("fits");
+        assert_eq!(gpu.pending_chunks(), 0);
+        gpu.set_sync_budget_time(Some(5 * step));
+        gpu.set_sync_clock(stepping_clock(step, SyncPoint::Uploaded));
+        gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+        gpu
+    };
+    let (mut bare, mut full) = (mirror(&row), mirror(&window));
+    let stats = |gpu: &GpuWorld| svet_render::debug::far_stats(gpu).expect("the far field is set");
+    let mut cells = Vec::new();
+    for sync in 0..6 {
+        bare.sync_now(&row, &device, &queue).expect("fits");
+        full.sync_now(&window, &device, &queue).expect("fits");
+        let (b, f) = (stats(&bare), stats(&full));
+        assert_eq!(f.cells[0], b.cells[0], "sync {sync}: {f:?} against {b:?}");
+        assert_eq!((b.air[0], b.free), (0, 0), "sync {sync}: {b:?}");
+        assert_eq!((f.air[0], f.free), (12_145, 12_145), "sync {sync}: {f:?}");
+        cells.push(f.cells[0]);
+    }
+    assert_eq!(cells, [5, 10, 15, 20, 22, 22]);
+}

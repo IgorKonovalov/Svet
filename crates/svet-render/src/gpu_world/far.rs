@@ -35,7 +35,9 @@
 //! vertex stage collapses a side quad beside an absent or uniform solid neighbour
 //! (`far_raster.wgsl`), so no neighbour's arrival changes a mesh. The uploads and the column
 //! tiles' writes stop once the far field's part of the sync has spent the sync's time budget,
-//! at least one of each a sync.
+//! at least one of each a sync. A uniform clip chunk that draws nothing as it arrives (air, a
+//! translucent material, or solid with no neighbour to show a side to) never enters the
+//! queue: its entry is written by the sync that finds it, outside both budgets (ADR-0116).
 
 use super::columns::{self, SHEET_CELLS};
 use super::*;
@@ -255,6 +257,9 @@ pub(crate) struct FarState {
     /// the whole set.
     order: BTreeSet<(OrderKey, ClipCoord)>,
     order_at: Option<OrderAt>,
+    /// The clip chunks queued since the last sync, in `pending` and not yet in `order`: the
+    /// next sync writes the entries that cost no upload and keys the rest.
+    arrived: Vec<ClipCoord>,
     /// Clip chunks a test holds out of the mirror (`debug::hold_clip`): pending, never uploaded.
     held_back: HashSet<ClipCoord>,
     prepared: ClipMeshes,
@@ -268,12 +273,10 @@ pub(crate) struct FarState {
 }
 
 impl FarState {
-    /// Queues clip chunk `at` for an upload.
+    /// Queues clip chunk `at` for an upload; the next sync places it (`far/free.rs`).
     fn pend(&mut self, at: ClipCoord) {
-        if self.pending.insert(at)
-            && let Some(o) = self.order_at
-        {
-            self.order.insert((order_key(at, o), at));
+        if self.pending.insert(at) {
+            self.arrived.push(at);
         }
     }
 
@@ -300,8 +303,11 @@ pub struct FarStats {
     pub air: [u32; 3],
     /// Clip chunks waiting for an upload and column tiles waiting for a write.
     pub pending: u64,
-    /// Clip chunks uploaded since the mirror started, and of them meshed on a stream worker.
+    /// Clip chunks uploaded from the queue since the mirror started.
     pub uploaded: u64,
+    /// Uniform clip chunks whose entries were written outside the sync's budgets since the
+    /// start: they drew nothing as they arrived.
+    pub free: u64,
     /// Of the uploaded clip chunks, those whose mesh came from a stream worker.
     pub worker_meshes: u64,
     /// Clip chunks meshed on the render thread since the start: `Cells` ones uploaded with
@@ -569,6 +575,7 @@ impl GpuWorld {
             pending: HashSet::new(),
             order: BTreeSet::new(),
             order_at: None,
+            arrived: Vec::new(),
             held_back: HashSet::new(),
             prepared: std::mem::take(&mut self.clip_meshes),
             sheets: Default::default(),
@@ -685,6 +692,10 @@ impl GpuWorld {
         profiling::scope!("mirror sync: far field");
         let from = (self.clock.read)(SyncPoint::Start);
         self.scroll(&mut far, world);
+        // The free entries' time is no part of the far field's budget.
+        let before = (self.clock.read)(SyncPoint::Start);
+        self.place_arrived(&mut far, world);
+        let from = from + (self.clock.read)(SyncPoint::Start).saturating_sub(before);
         self.upload_queue(&mut far, world, enc, st, from);
         self.flush_far(&mut far, from);
         self.far = Some(far);
@@ -822,11 +833,7 @@ impl GpuWorld {
             self.mats.read(world.materials());
         }
         let entry = match &*chunk {
-            ClipChunk::Uniform(m) if *m == AIR => EMPTY_BIT,
-            ClipChunk::Uniform(m) if world.materials().is_translucent(*m) => {
-                CLIP_UNIFORM_BIT | EMPTY_BIT | u32::from(*m)
-            }
-            ClipChunk::Uniform(m) => CLIP_UNIFORM_BIT | u32::from(*m),
+            ClipChunk::Uniform(m) => free::uniform_entry(world, *m),
             ClipChunk::Cells(ch) => match self.upload_clip_record(ch, enc, st) {
                 Ok(e) => e,
                 Err(_) => return Err(()),
@@ -854,21 +861,35 @@ impl GpuWorld {
             self.free_clip_record(entry);
             return Err(());
         }
+        self.hold_clip_entry(far, at, &chunk, entry, draws);
+        far.stats.uploaded += 1;
+        st.bytes += quads.len() as u64 * QUAD_BYTES + CHUNK_ENTRY_BYTES + 4;
+        Ok(())
+    }
+
+    /// Holds clip chunk `at` with table entry `entry`: the entry, its column's sheet, and
+    /// the draws of the uniform solid chunks beside it.
+    fn hold_clip_entry(
+        &mut self,
+        far: &mut FarState,
+        at: ClipCoord,
+        chunk: &ClipChunk,
+        entry: u32,
+        draws: bool,
+    ) {
+        let slot = slot_of(at, clip_edge(&self.cfg));
         far.held.insert(at, Held { entry, draws });
         far.table[slot as usize] = entry;
         far.table_dirty.push(slot);
         let col = [at.chunk.0[0], at.chunk.0[1]];
-        if let Some(s) = columns::clip_sheet(at.level, at.chunk.0[2], &chunk, &self.mats) {
-            far.sheets[l]
+        if let Some(s) = columns::clip_sheet(at.level, at.chunk.0[2], chunk, &self.mats) {
+            far.sheets[usize::from(at.level) - 1]
                 .entry(col)
                 .or_default()
                 .insert(at.chunk.0[2], s);
             far.dirty_columns.insert((at.level, col));
         }
         self.draw_uniform_beside(far, at);
-        far.stats.uploaded += 1;
-        st.bytes += quads.len() as u64 * QUAD_BYTES + CHUNK_ENTRY_BYTES + 4;
-        Ok(())
     }
 
     /// Writes `quads` into a range of the pool and clip chunk `at`'s draw at `slot`; false
@@ -1124,5 +1145,6 @@ fn slot_of(at: ClipCoord, w: i32) -> u32 {
     (u32::from(at.level) - 1) * cube + (wr[0] + w * (wr[1] + w * wr[2])) as u32
 }
 
+mod free;
 #[cfg(test)]
 mod tests;

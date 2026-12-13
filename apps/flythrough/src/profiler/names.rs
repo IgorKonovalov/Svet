@@ -282,6 +282,12 @@ pub const NAMES: &[Name] = &[
         "the far field's level windows moved to the focus and the entering clip chunks queued",
     ),
     scope(
+        "mirror sync: far free entries",
+        WorldSync,
+        "the clip chunks queued since the last sync placed: a uniform one that draws nothing \
+         has its table entry written, outside the sync's budgets, the others are keyed",
+    ),
+    scope(
         "mirror sync: far upload",
         WorldSync,
         "the queued clip chunks uploaded, the coarsest level first, under the sync's byte and \
