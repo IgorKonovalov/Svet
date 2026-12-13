@@ -345,8 +345,9 @@ fn the_composite_takes_its_own_texels_light() {
     );
 }
 
-/// The least pixels [`the_composite_takes_its_own_texels_light`] reads beside a moved texel.
-const BESIDE: usize = 1;
+/// The least pixels [`the_composite_takes_its_own_texels_light`] reads beside a moved texel: its
+/// count on lavapipe at 160 x 90 (of 6985 hit pixels with their own inputs equal).
+const BESIDE: usize = 539;
 
 /// [`box_arm`]'s readback: the composite's bytes, the moments and the hit positions.
 type BoxRead = (Vec<u8>, Vec<[f32; 4]>, Vec<[f32; 4]>);
