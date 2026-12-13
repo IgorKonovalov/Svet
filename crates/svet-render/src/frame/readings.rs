@@ -377,3 +377,19 @@ pub fn lights_over_cap(frame: &Frame) -> u32 {
         .saturating_sub(usize::from(frame.state.lighting.lamp));
     frame.state.lights.given_len.saturating_sub(cap) as u32
 }
+
+/// The surface cells' bake in the last encoded frame (ADR-0114): its dispatches, the tiles it
+/// wrote and the index words it set or cleared.
+pub fn surface_bake_run(frame: &Frame) -> super::surface_bake::SurfaceBakeRun {
+    *frame
+        .surface_bake
+        .last
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Runs the surface cells' bake until no tile of `world` is stale, each batch in its own
+/// submission: what it did in all.
+pub fn drain_surface_cells(frame: &Frame, world: &GpuWorld) -> super::surface_bake::SurfaceBakeRun {
+    frame.drain_surface_bake(world)
+}

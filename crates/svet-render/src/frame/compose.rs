@@ -77,6 +77,10 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("ENTRY_WORD", ENTRY_WORD as u32),
     ("HEADER_WORD", UNIT_WORDS as u32),
     ("HEADER_TRANSLUCENT_WORD", HEADER_TRANSLUCENT_WORD as u32),
+    (
+        "SURFACE_INDEX_WORD",
+        crate::gpu_world::surface::SURFACE_INDEX_WORD,
+    ),
     ("PAYLOAD_WORD", 2 * UNIT_WORDS as u32),
     ("MATERIAL_TRANSLUCENT", MaterialFlags::TRANSLUCENT.0),
     // `Params.flags` and `Params.lighting` (`frame/settings.rs`).
@@ -284,6 +288,10 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     ),
     ("bake.wgsl", include_str!("../shaders/bake.wgsl")),
     ("far_sun.wgsl", include_str!("../shaders/far_sun.wgsl")),
+    (
+        "surface_bake.wgsl",
+        include_str!("../shaders/surface_bake.wgsl"),
+    ),
     ("exposure.wgsl", include_str!("../shaders/exposure.wgsl")),
     (
         "fsr2/common.wgsl",
@@ -488,6 +496,9 @@ pub fn shader_sources() -> Vec<ShaderSource> {
         super::far_sun::far_sun_source(),
         "far_sun_mips",
     ));
+    for entry in ["surface_bake", "surface_index"] {
+        out.push(s(entry, super::surface_bake::surface_bake_source(), entry));
+    }
     out.push(s(
         "exposure",
         crate::exposure::exposure_source(),

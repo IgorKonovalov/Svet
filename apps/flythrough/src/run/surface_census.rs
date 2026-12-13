@@ -20,6 +20,28 @@ const BAND: f32 = 64.0;
 /// Bytes a brick's cells take (64 cells of a `u32`).
 const CELL_BYTES: u64 = 256;
 
+/// Tiles the census run's surface store reserves: six layers, 192 MiB (the cave's census reads
+/// 1.44 M surface bricks).
+pub(super) const STORE_TILES: u32 = 6 * svet_render::debug::LAYER_TILES;
+
+/// The store's line beside the census: what the mirror's CPU rule allotted and what it
+/// holds, with `slots` the mirror's live brick slots.
+pub(super) fn store_line(st: &svet_render::debug::SurfaceStats, slots: u32) -> String {
+    let tile = svet_render::debug::TILE_BYTES;
+    format!(
+        "far read census store: tiles live {} ({} MB at {tile} B), high water {} of {} ({} MB reserved), bricks left without a tile {}, baked {}, chunks tracked {}, CPU state {} MB; the index is a header word of each of the mirror's {slots} live slots (0 B more)",
+        st.tiles,
+        u64::from(st.tiles) * tile / 1_000_000,
+        st.high_water,
+        st.capacity,
+        st.reserved_bytes / 1_000_000,
+        st.without,
+        st.baked,
+        st.chunks,
+        st.cpu_bytes / 1_000_000,
+    )
+}
+
 /// Counts by class (before, within, past the band).
 #[derive(Default)]
 struct Row {

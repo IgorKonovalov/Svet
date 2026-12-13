@@ -595,6 +595,27 @@ impl Run {
     }
 
     /// The census reading's step at `frame` ([`FarRead::Census`]); it ends the run when taken.
+    /// `cfg` with the surface cells' store under the census reading (Plan 0137 Phase 2):
+    /// [`super::surface_census::STORE_TILES`] tiles, held inside level 1's switch plus its
+    /// 64 voxels compared a chunk at a time (the chunk's and the focus chunk's half diagonals
+    /// on top), or over every full chunk with no far field.
+    pub(crate) fn census_config(
+        &self,
+        cfg: svet_render::GpuWorldConfig,
+    ) -> svet_render::GpuWorldConfig {
+        if !matches!(self.args.far_read, Some(FarRead::Census(_))) {
+            return cfg;
+        }
+        let edge = svet_world::CHUNK_EDGE as f32;
+        let s = self.live_switch()[0];
+        svet_render::GpuWorldConfig {
+            surface_tiles: super::surface_census::STORE_TILES,
+            surface_radius: (self.args.far_draw && s > 0.0)
+                .then(|| ((s + 64.0) / edge + 3f32.sqrt()).ceil() as u32),
+            ..cfg
+        }
+    }
+
     fn census_step(&mut self, from: u32, frame: u32) {
         if frame < from || self.far_reading.done {
             return;
@@ -605,13 +626,19 @@ impl Run {
         let near_done = stream
             .stats
             .is_some_and(|st| st.in_flight == 0 && st.queued == 0);
-        if !near_done || gfx.mirror.pending_chunks() != 0 {
+        let cells = svet_render::debug::surface_stats(&gfx.mirror);
+        if !near_done || gfx.mirror.pending_chunks() != 0 || cells.stale + cells.pending != 0 {
             if (frame - from).is_multiple_of(250) {
                 self.idle_line(frame);
+                println!("far read census: waiting at frame {frame}: surface cells {cells:?}");
             }
             return;
         }
         self.idle_line(frame);
+        println!(
+            "{}",
+            super::surface_census::store_line(&cells, gfx.mirror.live_bricks())
+        );
         let eye = self.fly.camera.position.to_array();
         println!(
             "{}",
