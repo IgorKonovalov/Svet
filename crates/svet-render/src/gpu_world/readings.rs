@@ -279,6 +279,13 @@ pub fn far_clip_quads(world: &svet_world::World, at: svet_world::lod::ClipCoord)
     far::clip_quads(world, at)
 }
 
+/// The far field's clip chunks waiting for an upload by the pool's range each would take: per
+/// bin with one, its range in quads and the chunks. A reading: it meshes on the caller's thread
+/// each pending `Cells` chunk no worker meshed.
+pub fn far_pending_need(gpu: &GpuWorld, world: &svet_world::World) -> Vec<[u64; 2]> {
+    gpu.far_pending_need(world)
+}
+
 /// The quads the far field's pool takes for a mesh of `n` quads (its bin's range); none past
 /// the largest bin.
 pub fn far_range_quads(n: u32) -> Option<u32> {

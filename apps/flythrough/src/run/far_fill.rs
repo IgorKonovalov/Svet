@@ -317,6 +317,22 @@ impl Fill {
     }
 }
 
+/// An episode's pool lines (Plan 0141 Phase 1): the refusals by cause, the free quads by bin
+/// and what the pending clip chunks need by bin, with the totals.
+fn pool_lines(name: &str, f: &svet_render::FarStats, need: &[[u64; 2]]) {
+    let free: u64 = f.pool_free.iter().map(|b| b[1]).sum();
+    let tail = f.pool_quads[2] - f.pool_quads[1];
+    let needed: u64 = need.iter().map(|b| b[0] * b[1]).sum();
+    println!(
+        "far fill {name}: pool: refused [records, quads, uniform draws] {:?}; quads live {}, taken {}, capacity {}; free in ranges {free} and past the cursor {tail}; free [range, quads] by bin {:?}",
+        f.refused, f.pool_quads[0], f.pool_quads[1], f.pool_quads[2], f.pool_free
+    );
+    println!(
+        "far fill {name}: pool: the pending chunks need {needed} quads in {} ranges; [range, chunks] by bin {need:?}",
+        need.iter().map(|b| b[1]).sum::<u64>()
+    );
+}
+
 impl Run {
     /// The counters now.
     fn fill_counters(&self, frames: u64) -> Counters {
@@ -531,6 +547,13 @@ impl Run {
         let leave = arm == Arm::Fly && fill.episode == 0 && coarsest >= FLY_LEAVE;
         if (whole && idle) || t - lead > EPISODE_MAX || leave {
             fill.end_lines(t, lead, whole, counts, far.as_ref());
+            if let (Some(g), Some(f)) = (self.gfx.as_ref(), far.as_ref()) {
+                pool_lines(
+                    fill.name(),
+                    f,
+                    &svet_render::debug::far_pending_need(&g.mirror, &self.world),
+                );
+            }
             fill.ep = None;
             fill.episode += 1;
             let home = fill.home.expect("set with the first episode");
