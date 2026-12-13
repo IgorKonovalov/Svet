@@ -691,7 +691,10 @@ fn files_lists_by_kind() {
     let (mut s, mut host) = (Session::default(), sink());
     let out = ask(&mut s, &mut host, &format!("files\t{}", dir.display()));
     let mut want = vec![
-        format!("file\tmodel\t{}", dir.join("models/crawler.rig").display()),
+        format!(
+            "file\tmodel\t{}",
+            dir.join("models").join("crawler.rig").display()
+        ),
         format!("file\tscene\t{}", dir.join("hall.vox").display()),
     ];
     want.extend(
