@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0141.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0142.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -31,8 +31,9 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). P2 after 0133 P6. |
 | [0133](0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md) | The removals: the light history, the field look, unread GPU work, the bake slice, exposure limits | approved 12-04 | ADR-0109 (proposed). After 0033 merges (owner); P7 after the exposure chore. |
 | [0137](0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md) | Prefiltered surface cells in the near band, porous far copies for crowns, and what each store lets go | approved 12-11 | M10, ADR-0114 (proposed). P1 and P4 beside 0136 and 0133; the render phases after 0136 merges and 0133 P6. |
-| [0139](0139-far-field-fills-fast-with-a-stable-stand-in.md) | Far field fills fast with a stable stand-in | approved 12-12 | M10, ADR-0116 (proposed). Owner's finding, window 0136. Beside the look track; its window after 0136's. |
+| [0139](0139-far-field-fills-fast-with-a-stable-stand-in.md) | Far field fills fast with a stable stand-in | in-progress | M10, ADR-0116 (proposed). Phases 4 to 7 left; closes by 12-14 15:00 (the lane's two days). Owner questions 7 and 8 in its log. |
 | [0140](0140-entities-cast-sun-shadows-under-the-default-key.md) | Entities cast sun shadows under the default key | approved 12-12 | M6, ADR-0117 (proposed). Owner's finding, window 0133. After 0133 closes; removes `KeyFar::Ray`. |
+| [0141](0141-far-field-after-jumps-pool-and-sun-cells.md) | Far field after jumps: pool and sun cells | draft | M10. Plan 0139's Phases 9 and 10, moved by the two-day rule. Approval pending the owner; after 0139 closes. |
 <!-- roster:end -->
 
 ## Sequence
@@ -50,7 +51,7 @@ others are mostly headless and run beside it.
 3. **Look track (serial, M10):** 0137 (approved 12-11; the owner's first pick after 0033; its window after
    0136's) → 0034 →
    0127 → 0035's cloud phases → 0037 → 0036 → 0110 (0115 closed 2026-12-08).
-4. **World lane beside it:** 0139 (approved 12-12, the far field's fill) → 0123 (Part B, 0033's render half now closed; 0114
+4. **World lane beside it:** 0139 (the far field's fill, closes by 12-14) → 0141 (draft, the owner's approval pending) → 0123 (Part B, 0033's render half now closed; 0114
    closed 2026-12-08). 0116's Phases 6, 6b, 7 and 8 can start, 0033's render half closed. 0120 closed
    2026-12-09.
 5. **Tools lane, apps only:** 0073's file half (0138 closed 2026-12-12) → 0090.
