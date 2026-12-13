@@ -104,7 +104,7 @@ fn every_vine_hangs_from_a_lip() {
     let src = source();
     let (seed, rows) = (src.seed(), src.rows);
     let deco = vegetated(src);
-    let pass1 = DecoratedSource::new(deco.inner().clone(), Moss::new(seed, rows), seed);
+    let pass1 = DecoratedSource::new(deco.stack().inner().clone(), Moss::new(seed, rows), seed);
     let stain = Stain::new(seed, rows);
     let mut table = PrefabRegistry::new();
     let strands = vines(seed, rows.foliage, &mut table);
@@ -179,7 +179,7 @@ fn no_clump_or_patch_floats() {
     let src = source();
     let rows = src.rows;
     let deco = vegetated(src);
-    let planted = deco.inner();
+    let planted = deco.stack().inner();
     let items = planted.planting().items();
     let (lo, hi) = voxel_box();
     let chunks = generate(&deco, &extent().coords());

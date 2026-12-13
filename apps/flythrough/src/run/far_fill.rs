@@ -74,9 +74,6 @@ const EPISODE_MAX: f64 = 300.0;
 /// Frames between two checks of the balls' lists.
 const BALL_EVERY: u64 = 15;
 
-/// A coarse call under this many microseconds that answers uniform read no column.
-const BOUND_US: f64 = 20.0;
-
 /// The coarse calls timed a level.
 const COST_SAMPLES: usize = 1500;
 
@@ -604,9 +601,12 @@ impl Run {
     }
 
     /// Times the source's coarse path over [`COST_SAMPLES`] clip chunks of each level's ball
-    /// around the eye, on this thread, by answer: uniform with no column read (under
-    /// [`BOUND_US`]), uniform after its columns, `Cells`; and the `Cells` chunks' mesh as a
-    /// worker meshes it. The ruins' source only.
+    /// around the eye, and over as many of its chunks in view, on this thread, by the path
+    /// that answered: the bound (`ruins::Bounded::bound`), uniform after its columns,
+    /// `Cells`. Each chunk is timed with the bound and without it (the stack alone, what the
+    /// source was before the bound), the two in an order that alternates from one sample to
+    /// the next; and the ball's `Cells` chunks' mesh as a worker meshes it. The ruins'
+    /// source only.
     fn fill_cost(&self, levels: u8, clip: svet_world::lod::ClipResidency) {
         use svet_world::WorldSource;
         use svet_world::lod::ClipFill;
@@ -615,50 +615,84 @@ impl Run {
         }
         let source = ruins::vegetated(ruins::RuinsSource::standalone(self.args.seed));
         let camera = self.fly.camera;
+        let aspect = self.gfx.as_ref().map_or(16.0 / 9.0, |g| {
+            let [w, h] = g.frame.output_size();
+            w as f32 / h as f32
+        });
         for k in 1..=levels {
             let all = ball(k, focus_of(&camera, k), clip.r_clip);
-            let step = (all.len() / COST_SAMPLES).max(1);
-            // [calls, seconds] by answer, then the meshes.
-            let mut sums = [[0.0f64; 2]; 4];
-            for &at in all.iter().step_by(step) {
-                let mut out = svet_world::layout::Chunk::default();
-                let t0 = now();
-                let fill = source.coarse_chunk(at, clip.rule, &mut out);
-                let s = ms_since(t0) / 1000.0;
-                let class = match fill {
-                    ClipFill::Cells => 2,
-                    _ if s * 1.0e6 < BOUND_US => 0,
-                    _ => 1,
-                };
-                sums[class][0] += 1.0;
-                sums[class][1] += s;
-                if class == 2 {
-                    let t0 = now();
-                    let quads = svet_render::debug::far_clip_quads(&self.world, at);
-                    if quads.is_some() {
-                        sums[3][0] += 1.0;
-                        sums[3][1] += ms_since(t0) / 1000.0;
+            let seen: Vec<ClipCoord> = all
+                .iter()
+                .copied()
+                .filter(|&at| in_view(&camera, aspect, at))
+                .collect();
+            for (name, list) in [("ball", &all), ("view", &seen)] {
+                let step = (list.len() / COST_SAMPLES).max(1);
+                // By answer: calls, seconds with the bound, seconds without; then the meshes.
+                let mut sums = [[0.0f64; 3]; 4];
+                for (i, &at) in list.iter().step_by(step).enumerate() {
+                    let mut out = svet_world::layout::Chunk::default();
+                    let mut time = |bounded: bool| {
+                        out = svet_world::layout::Chunk::default();
+                        let t0 = now();
+                        let fill = if bounded {
+                            source.coarse_chunk(at, clip.rule, &mut out)
+                        } else {
+                            source.stack().coarse_chunk(at, clip.rule, &mut out)
+                        };
+                        (fill, ms_since(t0) / 1000.0)
+                    };
+                    let (fill, with, without) = if i % 2 == 0 {
+                        let (fill, with) = time(true);
+                        (fill, with, time(false).1)
+                    } else {
+                        let without = time(false).1;
+                        let (fill, with) = time(true);
+                        (fill, with, without)
+                    };
+                    let class = match fill {
+                        ClipFill::Cells => 2,
+                        _ if source.bound(at).is_some() => 0,
+                        _ => 1,
+                    };
+                    sums[class][0] += 1.0;
+                    sums[class][1] += with;
+                    sums[class][2] += without;
+                    if class == 2 && name == "ball" {
+                        let t0 = now();
+                        let quads = svet_render::debug::far_clip_quads(&self.world, at);
+                        if quads.is_some() {
+                            sums[3][0] += 1.0;
+                            sums[3][1] += ms_since(t0) / 1000.0;
+                        }
                     }
                 }
+                let row = |c: [f64; 3]| {
+                    let n = c[0].max(1.0);
+                    format!(
+                        "{} calls, {:.1} us each ({:.1} without the bound)",
+                        c[0],
+                        c[1] * 1.0e6 / n,
+                        c[2] * 1.0e6 / n
+                    )
+                };
+                let n = sums[..3].iter().map(|c| c[0]).sum::<f64>().max(1.0);
+                let whole =
+                    |j: usize| sums[..3].iter().map(|c| c[j]).sum::<f64>() / n * list.len() as f64;
+                println!(
+                    "far fill cost level {k} {name}: every {step}th of {} chunks, one thread: uniform by bound {}; uniform after columns {}; cells {}; cells mesh alone {} calls, {:.1} us each; the {name}'s coarse calls by this sample {:.1} CPU s ({:.1} without the bound); by the bound {:.1} % of the chunks, {:.1} % of the uniform ones",
+                    list.len(),
+                    row(sums[0]),
+                    row(sums[1]),
+                    row(sums[2]),
+                    sums[3][0],
+                    sums[3][1] * 1.0e6 / sums[3][0].max(1.0),
+                    whole(1),
+                    whole(2),
+                    100.0 * sums[0][0] / n,
+                    100.0 * sums[0][0] / (sums[0][0] + sums[1][0]).max(1.0),
+                );
             }
-            let row = |c: [f64; 2]| {
-                format!(
-                    "{} calls, {:.1} us each",
-                    c[0],
-                    c[1] * 1.0e6 / c[0].max(1.0)
-                )
-            };
-            let total = sums[..3].iter().map(|c| c[1]).sum::<f64>();
-            let n = sums[..3].iter().map(|c| c[0]).sum::<f64>();
-            println!(
-                "far fill cost level {k}: every {step}th of {} chunks, one thread: uniform by bound {}; uniform after columns {}; cells {}; cells mesh alone {}; the ball's coarse calls by this sample {:.1} CPU s",
-                all.len(),
-                row(sums[0]),
-                row(sums[1]),
-                row(sums[2]),
-                row(sums[3]),
-                total / n.max(1.0) * all.len() as f64
-            );
         }
     }
 }
