@@ -1736,3 +1736,31 @@ The hills' landing frame is two-valued on both binaries: in five of six hills ru
 not. The queue's depth reads 0 by frame 1380 and 1500 on the base and by 1080 and 1140 at the
 tip (0.783 and 0.760; the control's own 1.087). The runs' rows, stamps and the profiler diff
 are in `docs/plans/logs/0133.md`, Phase 8.
+
+## The entities' sun shadow in the light pass (Plan 0140)
+
+Plan 0140 Phase 4, the tip's budget batch against the 4.0 ms lighting line. One release binary
+(`c965f299`'s code, `--features profiler`), `lighting.entity_sun_shadow` `off` and `hard` (the
+default) alternated, `off` first, three rounds in one exclusive perf lock hold an adapter,
+2026-12-13. ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS; headless 1920x1080, 240 frames from a
+settled start: `--source outdoor --time 15:00 --entities 64 --eye -299.5,0.5,669.5,90,-89
+--settled-start`. Every run drew 36 spiders, the frame's part cap (`entities 36/64 parts
+504/512`). The figure is the light pass's GPU p50 in ms. The CPU was capped at 3.30 GHz at
+every stamp (`scaling_max_freq` 3301 of 4683 MHz) and other lanes were building: the 1-minute
+load at the runs' starts is beside each figure. Loaded and capped, so the milliseconds are
+indicative and the ratios are the reading.
+
+| adapter, profile | round | `off` (load) | `hard` (load) | `hard` / `off` |
+|---|---|---|---|---|
+| NVIDIA RTX 3080 Laptop (`--adapter rtx`), Floor | 1 | 3.186 (9.8) | 3.527 (15.8) | 1.107 |
+| | 2 | 2.694 (14.5) | 3.042 (17.4) | 1.129 |
+| | 3 | 2.978 (11.1) | 3.260 (7.6) | 1.095 |
+| AMD Radeon Graphics, RADV RENOIR (`--adapter renoir`), Portable | 1 | 8.282 (7.0) | 9.940 (6.2) | 1.200 |
+| | 2 | 7.995 (4.5) | 9.973 (3.4) | 1.247 |
+| | 3 | 8.059 (2.8) | 9.910 (2.8) | 1.230 |
+
+On the RTX at Floor the light pass with the shadow is under the 4.0 ms line on every round,
+0.28 to 0.35 ms over `off`; `off` itself is 2.69 to 3.19 ms at this pose with 36 spiders
+drawn. The RENOIR's figures are read as a ratio only: Portable's light pass at this pose is
+over the line with the row `off`. The runs' stamps and profiler dumps are named in
+`docs/plans/logs/0140.md`, Phase 4.

@@ -263,7 +263,7 @@ a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
 | 1: The reading and the reference test | dev | done | f8eae8d3 |
 | 2: The two edges behind one setting | dev | done | 351a72dc |
 | 3: The owner's window | human | done 2026-12-13, window 0140a: the pick is `hard` ("no meaningful difference between soft and hard, use what is cheaper"; "overall good"); the low sun not judged | the readings log |
-| 4: The pick is the default; the rest leaves | dev | in progress: step 1 (the default, `soft` out, the first-hit exit, the three tests, the golden) committed with this row; the budget batch, `KeyFar::Ray` and the docs to come | |
+| 4: The pick is the default; the rest leaves | dev | done: step 1 in 437c5591, `KeyFar::Ray` out in c965f299 (a checkpoint), the settings walk's fix, the budget batch and the docs committed with this row | committed with this row |
 
 ### Notes
 
@@ -311,6 +311,15 @@ a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
   with the approach penumbra still reach it), and `LIGHTING_KEY_BAKED` stays as a bit that is
   now always set. The `key_history`, `penumbra` and `key_cap` rows stay. The property batch's
   `off` arm was Phase 2's binary, not the tip's; the budget batch reads the tip's own `off`.
+- **Phase 4, the settings walk.** It failed on c965f299: `lighting.key_far` changes no pixel
+  at its test value (`baked`, the one value left beside the default). The row is added to the
+  walk's `INERT` as `Why::Queue`: the record's key visibility is baked only under `baked`, by
+  the live queue's re-bake, which the walk does not run. `lighting.penumbra`'s `live_under`
+  in `inert.rs` is key far baked with the far normal off (it was `key far ray`); under key
+  far baked alone the walk's frame holds no near cube face and the row changes no pixel
+  there. No test in the gate shows `lighting.key_far` changing the image through the walk.
+- **Phase 4, the budget batch.** Read loaded (1-minute load 2.8 to 17.4) with the CPU capped
+  at 3.30 GHz at every stamp: indicative. `--entities 64` draws 36 spiders (the part cap).
 - **Phase 4, what no bar reads after the arm left.** The disc penumbra's width from a cast
   ray, `key_cap` on a cast ray, and a tree shadow's travel by the ray; the tests removed with
   the arm are listed in the readings log, a row a test.

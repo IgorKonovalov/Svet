@@ -94,6 +94,9 @@ const INERT: &[(&str, Why)] = &[
         ),
     ),
     ("lighting.key_step", Why::Queue),
+    // The record's key visibility is baked under key far baked alone, by the live queue's
+    // key-only re-bake; the walk's one bake is the defaults', so every face reads the horizon.
+    ("lighting.key_far", Why::Queue),
     (
         "lighting.key_cover",
         Why::Absent("a cube face inside the far normal's near: none spans 6 pixels at 128 wide"),
@@ -453,8 +456,8 @@ fn differing(a: &[u8], b: &[u8]) -> usize {
 /// defaults. A table row with settings it acts under (`live_under`) changes at least
 /// `MIN_PIXELS` pixels there, where its condition does not hold, so the window's mark and
 /// the walk cannot disagree. The defaults' image repeats to the byte from a reset, before and
-/// after the walk, and each `live_under` image after its row's (key far baked), so a difference
-/// is the row's and not the order of the walk's. Each `LIVE_UNDER` row (the far normal off,
+/// after the walk, and each `live_under` image after its row's (key far baked, the far normal
+/// off), so a difference is the row's and not the order of the walk's. Each `LIVE_UNDER` row (the far normal off,
 /// the seeded no-record hold, an entity's own light), listed in `INERT` as `Why::Absent`, is
 /// walked the same way: from the defaults with its
 /// arrangement set, its flip changes at least `MIN_PIXELS` pixels and the reference repeats to
@@ -589,7 +592,8 @@ mod reading {
     type Named = (&'static str, Arrange);
 
     /// The arrangements each row is read under: the defaults, key far baked, the far rest's
-    /// history off, the seeded no-record hold, an entity's own light and the far normal off.
+    /// history off, the seeded no-record hold, an entity's own light, the far normal off, and
+    /// key far baked with the far normal off.
     const ARRANGEMENTS: &[Named] = &[
         ("defaults", |_| {}),
         ("key far baked", |s| {
@@ -599,6 +603,10 @@ mod reading {
         ("seeded", seeded),
         ("entity light own", own),
         ("far normal off", near),
+        ("key far baked, far normal off", |s| {
+            s.lighting.key_far = svet_render::settings::KeyFar::Baked;
+            near(s)
+        }),
         ("own, filter off", |s| {
             own(s);
             s.lighting.filter = false
@@ -641,6 +649,7 @@ mod reading {
         ("lighting.key_history", Some(|s| s.lighting.key_history = 1)),
         ("lighting.landing_fade", None),
         ("lighting.penumbra", None),
+        ("lighting.key_far", None),
         ("lighting.key_far_mix", None),
         ("lighting.sky_bounce", None),
         ("lighting.key_cap", None),
