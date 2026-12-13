@@ -22,7 +22,6 @@ mod device;
 pub mod entities;
 pub mod exposure;
 mod far_mesh;
-mod field;
 mod font8x8;
 mod frame;
 mod fsr2;
@@ -68,7 +67,7 @@ pub mod debug {
 }
 
 /// Not API, and no semver promise: the GPU contract (the mirror's record and slot layout, the
-/// bake's record and view constants and its record flags, the field's band units), the WGSL
+/// bake's record and view constants and its record flags), the WGSL
 /// sources, the GPU objects the frame holds, and pure functions the white-box tests assert
 /// against.
 #[doc(hidden)]
@@ -95,10 +94,6 @@ pub mod internals {
     pub use crate::entities::instances::EntityInstances;
     pub use crate::entities::pool::{PoolUpload, VolumePool};
     pub use crate::exposure::contract::{EXPOSURE_WGSL, METER_LOG2_LIMIT, STATE_HELD};
-    pub use crate::field::{
-        BAND_CUBES_BIT, CRISP_COUNT_BIT, MAX_BAND_UNITS, SMOOTH_COUNT_BIT, band_index,
-        band_slot_units,
-    };
     pub use crate::font8x8::{FONT, glyph};
     pub use crate::frame::{
         BLOOM_WGSL, Bloom, CHANGE_ABS, CHANGE_REL, ShaderSource, composite_hdr_source,
@@ -110,20 +105,18 @@ pub mod internals {
         FSR2_TONE_WGSL, Fsr2, fsr2_source, jitter_offset, jitter_phases,
     };
     pub use crate::gpu_world::{
-        ABSENT, BELT_KEEP_CHUNKS, BIN_COUNT, BINS, BITS_WORDS, CLASS_MASK, CLASS_SHIFT,
-        CLASS_UNIFORM, CLASS_WIDE, CLIP_UNIFORM_BIT, COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE,
-        EMPTY_BIT, ENTRY_WORD, FULL_BIT, HEADER_BAND_BIT, HEADER_BAND_PREFIX_WORD,
-        HEADER_BAND_WORD, HEADER_TRANSLUCENT_WORD, LIGHT_SAMPLE_BYTES, LOD_BIT, LOD_LEVEL_ENTRY,
-        LightSample, MATERIAL_FLOATS, MATERIAL_MASK, PAGE_BYTES, PAGE_UNITS, PALETTE_ENTRIES,
-        PLACEHOLDER_BYTES, RECORD_BYTES, RECORD_MASK, RECORD_WORDS, SLOT_BINS, ShardLayout,
-        SyncClock, SyncPoint, TRANSLUCENT_BIT, UNIT_BYTES, UNIT_MASK, UNIT_WORDS, band_bin_of,
-        bin_of, budget_for, class_code, exposed_emitters, layer_prefix, payload_units, slot_units,
-        slots_per_page,
+        ABSENT, BELT_KEEP_CHUNKS, BIN_COUNT, BINS, BITS_WORDS, CLASS_MASK, CLASS_SHIFT, CLASS_WIDE,
+        CLIP_UNIFORM_BIT, COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE, EMPTY_BIT, ENTRY_WORD, FULL_BIT,
+        HEADER_TRANSLUCENT_WORD, LIGHT_SAMPLE_BYTES, LOD_BIT, LOD_LEVEL_ENTRY, LightSample,
+        MATERIAL_FLOATS, MATERIAL_MASK, PAGE_BYTES, PAGE_UNITS, PALETTE_ENTRIES, PLACEHOLDER_BYTES,
+        RECORD_BYTES, RECORD_MASK, RECORD_WORDS, ShardLayout, SyncClock, SyncPoint,
+        TRANSLUCENT_BIT, UNIT_BYTES, UNIT_MASK, UNIT_WORDS, bin_of, budget_for, class_code,
+        exposed_emitters, payload_units, slot_units, slots_per_page,
     };
     pub use crate::loading::contract::LOADING_WGSL;
     pub use crate::probes::{MAX_AGE, ProbeUniform, SLICES, TestProbe, WINDOW_FRAMES};
 
-    /// The hit pass's modules (`common`, `mirror`, `walk`, `hitrec`, `field_walk`, `hit`), which
+    /// The hit pass's modules (`common`, `mirror`, `walk`, `hitrec`, `hit`), which
     /// compile after the prelude of the constants Rust defines. [`shader_sources`] lists every
     /// pass composed as its pipeline composes it.
     pub const MARCH_WGSL: &str = concat!(
@@ -131,7 +124,6 @@ pub mod internals {
         include_str!("shaders/mirror.wgsl"),
         include_str!("shaders/walk.wgsl"),
         include_str!("shaders/hitrec.wgsl"),
-        include_str!("shaders/field_walk.wgsl"),
         include_str!("shaders/hit.wgsl"),
     );
     /// The light pass, compiled after the walk's modules and before `emissive.wgsl`.
@@ -154,9 +146,6 @@ pub mod internals {
     /// The probe update's trace and blend, compiled after the modules its pass names
     /// ([`shader_sources`]).
     pub const PROBE_UPDATE_WGSL: &str = include_str!("shaders/probe_update.wgsl");
-    /// The field pass (`field.rs`), compiled after the prelude and `mirror.wgsl`
-    /// ([`shader_sources`] lists it composed).
-    pub const FIELD_WGSL: &str = include_str!("shaders/field.wgsl");
 }
 
 pub use bake::{BakeError, BakeSettings};

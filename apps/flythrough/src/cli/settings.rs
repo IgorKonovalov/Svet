@@ -73,17 +73,6 @@ fn sections() -> Vec<Section<Parsing>> {
                 },
             ),
             Flag::value(
-                &["--bake-drain"],
-                "off|DRAIN,LINE",
-                "the live queue's slice a frame in ms while a chunk in view waits for its tier's \
-                 record (at least the budget's) and once none does, each 0.1 to 100; off is the \
-                 budget alone [the profile's: 1.5,1 at floor, 6,1 at portable]",
-                |p: &mut Parsing, v| {
-                    p.args.bake.drain = (v.text != "off").then(|| v.parse()).transpose()?;
-                    Ok(())
-                },
-            ),
-            Flag::value(
                 &["--light-hooks"],
                 "NAME[,NAME]",
                 "the light passes' reading hooks: keyoff (no key light ray), skyalways (the sky \
@@ -291,7 +280,7 @@ pub(crate) const FLYTHROUGH_REBUILD_FIELDS: [&str; 4] = [
 
 impl Args {
     /// Sets every flag's default that `p` gives a value of its own: the translucent layers,
-    /// the lamp's bounce, the internal scale, the residency, the bake budget, the light cap,
+    /// the lamp's bounce, the internal scale, the residency, the bake slice, the light cap,
     /// the colour's layers (`Args::set_color_layers`) and the output hint, and at internal
     /// scale 1 the upscaler (the fly-through's own default there is `off`). The mirror budget of a streamed run follows the profile too
     /// (`Args::stream_mirror_budget`).
@@ -307,9 +296,8 @@ impl Args {
                 UpscalerChoice::Fsr2 => crate::hud::UpscalerMode::Fsr2,
             });
         self.residency = s.build.residency;
-        self.bake.budget = s.bake.budget;
+        self.bake.slice = s.bake.slice;
         self.bake.tiers = s.bake.tiers;
-        self.bake.drain = s.bake.drain;
         self.light_cap = s.light_cap;
         self.set_color_layers(s.color);
         self.look.bloom = BloomArgs::of(&s);
@@ -453,21 +441,17 @@ impl Args {
             fsr2,
             light_cap: self.light_cap,
             metering: self.light.metering,
-            field_split: true,
             probe_spacing: self.light.probe_spacing,
             probe_axis: None,
             missing_light: b.missing_light,
             bake: QueueSettings {
-                budget: b.budget,
+                slice: b.slice,
                 coarse_samples: b.coarse,
                 near: b.near,
                 full_first: self.full_first(),
                 reach: b.reach,
-                edit_ms: b.edit_ms,
                 dig_reach: b.dig_reach,
-                ring1_stretch: b.ring1_stretch,
                 tiers: b.tiers,
-                drain: b.drain,
             },
             bake_thread: self.bake_thread(),
             build: BuildSettings {
@@ -478,7 +462,6 @@ impl Args {
                 light_radius: self.light.radius(),
                 sync_budget_bytes: self.sync_budget,
                 sync_budget_time: self.sync_time,
-                field_surface: self.field_surface(),
                 residency: self.residency,
                 workers: self.workers,
                 far_draw: self.far_draw,
@@ -534,14 +517,9 @@ mod tests {
     /// The fly-through's own values over a profile's: the records sized to the residency,
     /// the key light's penumbra ([`crate::DEFAULT_PENUMBRA`]), the bake thread on (a window's
     /// default; every profile's is off), the streamed mirror's sync at 6 ms a frame (ADR-0089;
-    /// every profile's is none), the cave's start exposure (its ceiling and highlight
-    /// protection's bound) and no output hint without `--profile`.
+    /// every profile's is none) and no output hint without `--profile`.
     fn fly_through(p: Profile, hint: bool) -> RenderSettings {
         let mut s = RenderSettings::profile(p);
-        if let svet_render::exposure::Exposure::Auto(a) = &mut s.lighting.exposure {
-            a.max = crate::cli::outdoor::CAVE_EXPOSURE_MAX_EV.exp2();
-            a.highlight_max_pull_ev = Some(crate::cli::outdoor::CAVE_HIGHLIGHT_PULL_EV);
-        }
         s.lighting.penumbra = crate::DEFAULT_PENUMBRA;
         s.lighting.lamp = false;
         s.bake_thread = true;

@@ -1707,3 +1707,32 @@ code, loaded).
 The hit pass at 45 and 10 degrees, on against its control with no far field: RTX 1.373 and
 1.160 (3.344 and 3.222 ms against 2.436 and 2.777), RENOIR 1.313 and 1.315 (16.20 and 16.22 ms).
 The far raster is 1.2 ms of it on the RTX and 6.1 ms on the RENOIR, whatever the sun.
+
+## The light pass and the landing after the removals (Plan 0133)
+
+Plan 0133 Phase 8, readings, not a budget line. The tip (`801b6b05` code) against the code of
+the tag `archive/light-history` (`af3795f6`), alternated in one batch, base first in each
+pair, two pairs a scene. ROG Zephyrus G15 GA503QS: Ryzen 9 5900HS, RTX 3080 Laptop by
+`--adapter rtx`, headless 1920x1080, Floor, 3000 frames, one exclusive perf lock hold a run,
+2026-12-13. The CPU was capped at 3.30 GHz for the whole batch (`scaling_max_freq` 3301000 of
+4683471 on all 16 cores at every run's start and end), so the pairs hold as ratios and no
+figure here is an absolute for section 2. The 1-minute load at the runs' starts was 2.5 to
+12.8: loaded (indicative). Forest: `--source outdoor --spawn forest --trees forest --time
+15:00 --day-cycle`; hills: `--source outdoor --time 12:00`. The GPU figure is the `gpu:light`
+scope's sum over the timed frames of the dump's last 240; "lands" is the count of frames
+while a chunk in view waits for its tier.
+
+| scene, pair | `gpu:light` base, tip | ratio | lands at frame: base, tip | ratio | load base, tip |
+|---|---|---|---|---|---|
+| forest a | 1.398, 1.325 | 0.948 | not in 3000, 1558 | 0.519 or less | 3.04, 5.63 |
+| forest b | 1.335, 1.332 | 0.998 | not in 3000, 1680 | 0.560 or less | 12.84, 5.75 |
+| forest, the control (base b / base a) | | 0.955 | | 1.000 | |
+| hills a | 6.669, 6.411 | 0.961 | 353, 950 | 2.691 | 3.04, 2.52 |
+| hills b | 6.399, 6.368 | 0.995 | 1381, 1013 | 0.734 | 9.69, 9.03 |
+| hills, the control (base b / base a) | | 0.960 | | 3.912 | |
+
+The hills' landing frame is two-valued on both binaries: in five of six hills runs a rest of
+26 to 48 chunks in view waits until the queue is near empty, and in `base hills a` it does
+not. The queue's depth reads 0 by frame 1380 and 1500 on the base and by 1080 and 1140 at the
+tip (0.783 and 0.760; the control's own 1.087). The runs' rows, stamps and the profiler diff
+are in `docs/plans/logs/0133.md`, Phase 8.

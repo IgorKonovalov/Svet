@@ -902,7 +902,7 @@ fn the_start_look_and_upscaler_are_the_owners_picks() {
     assert_eq!(look.far_normal, [4.0, 8.0]);
     assert_eq!(
         look_line(&look, &a.look.preset),
-        "look face (normals face, face mix 0, far normal 4..8), view shaded"
+        "look face (normals face, far normal 4..8), view shaded"
     );
     let (kind, scale) = a.upscaler_settings(a.start_upscaler());
     assert_eq!((kind.name(), scale), ("fsr2", RenderScale::OneHalf));
@@ -914,41 +914,26 @@ fn the_start_look_and_upscaler_are_the_owners_picks() {
     assert_eq!(over.start_look().far_normal, [1.0, 2.0]);
 }
 
-/// No flag starts in the face look with no band slot, as `--look face` does, whose far
-/// normal is off; `--look field` alone builds the band slots.
+/// No flag starts in the face look, as `--look face` does, whose far normal is off.
 #[test]
 fn the_default_look_is_face() {
     let a = parse_args_from(argv(&[])).unwrap();
     assert_eq!(a.look.preset, LookPreset::DEFAULT);
     assert_eq!(a.look.preset.normal_mode, NormalMode::Face);
-    assert!(!a.field_surface());
-    assert!(
-        parse_args_from(argv(&["--look", "field"]))
-            .unwrap()
-            .field_surface()
-    );
-    for name in ["face", "trilinear8", "gradient27"] {
-        assert!(
-            !parse_args_from(argv(&["--look", name]))
-                .unwrap()
-                .field_surface(),
-            "{name}"
-        );
-    }
     let c = parse_args_from(argv(&["--look", "face"])).unwrap();
     assert_eq!(
         look_line(&c.start_look(), &c.look.preset),
-        "look face (normals face, face mix 0, far normal off), view shaded"
+        "look face (normals face, far normal off), view shaded"
     );
     assert_eq!(c.look.preset, LookPreset::FACE);
     assert_eq!(
         parse_args_from(argv(&["--look", "plain"])).err().as_deref(),
-        Some("--look takes face, field, trilinear8, gradient27, not plain")
+        Some("--look takes face, trilinear8, gradient27, not plain")
     );
 }
 
-/// `--look` pins each preset by name with its parts on the startup line, an unknown name
-/// lists the valid ones, and the part flag overrides the preset's part.
+/// `--look` pins each preset by name on the startup line, an unknown name lists the valid
+/// ones, and the field look's name and its face mix flag are refused.
 #[test]
 fn look_presets_parse_by_name_with_their_parts() {
     let line = |v: &[&str]| {
@@ -956,24 +941,23 @@ fn look_presets_parse_by_name_with_their_parts() {
         look_line(&a.start_look(), &a.look.preset)
     };
     assert_eq!(
-        line(&["--look", "field"]),
-        "look field (normals contour, face mix 0, far normal off), view shaded"
+        line(&["--look", "trilinear8"]),
+        "look trilinear8 (normals trilinear8, far normal off), view shaded"
     );
     for p in LookPreset::ALL {
         let a = parse_args_from(argv(&["--look", p.name])).unwrap();
         assert_eq!(a.look.preset, p, "{}", p.name);
         assert_eq!(a.start_look().normal_mode, p.normal_mode, "{}", p.name);
-        assert_eq!(a.start_look().tuning, p.tuning, "{}", p.name);
     }
     assert_eq!(
         parse_args_from(argv(&["--look", "contour-soft"]))
             .err()
             .as_deref(),
-        Some("--look takes face, field, trilinear8, gradient27, not contour-soft")
+        Some("--look takes face, trilinear8, gradient27, not contour-soft")
     );
     assert_eq!(
-        line(&["--look", "field", "--face-mix", "0.25"]),
-        "look field (normals contour, face mix 0.25, far normal off), view shaded"
+        parse_args_from(argv(&["--look", "field"])).err().as_deref(),
+        Some("--look takes face, trilinear8, gradient27, not field")
     );
     // The plane attribute's settings are gone: their flags are unknown arguments.
     for flag in [
@@ -991,7 +975,10 @@ fn look_presets_parse_by_name_with_their_parts() {
             "{flag}"
         );
     }
-    assert!(parse_args_from(argv(&["--face-mix", "0.6"])).is_err());
+    assert_eq!(
+        parse_args_from(argv(&["--face-mix", "0.25"])).err(),
+        Some("unknown argument --face-mix".to_owned())
+    );
     assert!(parse_args_from(argv(&["--look", "cubes-field"])).is_err());
 }
 

@@ -27,7 +27,6 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("lod.forced_level", "none in the fly-through"),
     ("fsr2.reactive_translucent", "FSR 2's default"),
     ("fsr2.reactive_light", "FSR 2's default"),
-    ("field_split", "on in the fly-through"),
     (
         "probe_axis",
         "none in the fly-through: the volume follows the lamp's reach",
@@ -60,16 +59,8 @@ const UNNAMED: &[(&str, &str)] = &[
         "a start-up value, the profile's unless --translucent-layers",
     ),
     (
-        "look.tuning.face_mix",
-        "a part of --look's preset, read off the face look alone",
-    ),
-    (
         "metering",
         "--metering: the meter's weights, a start-up value",
-    ),
-    (
-        "bake.drain",
-        "a start-up value, the profile's unless --bake-drain",
     ),
     (
         "build.mirror_budget_bytes",
@@ -143,12 +134,8 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     o.sky_rays = Some(l.sky_rays);
     o.sky_history = Some(l.sky_history);
     o.key_history = Some(l.key_history);
-    o.light_history = Some(l.light_history);
     o.light_history_far = Some(l.light_history_far);
     o.landing_fade = Some(l.landing_fade);
-    o.source_fade = Some(l.source_fade);
-    o.dig_hold = Some(l.dig_hold);
-    o.dig_estimate = Some(l.dig_estimate);
     o.penumbra = Some(l.penumbra);
     o.key_far = l.key_far;
     o.key_far_mix = l.key_far_mix;
@@ -156,7 +143,6 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     o.sky_bounce = l.sky_bounce;
     o.column_wait = l.column_wait;
     o.key_cap = l.key_cap;
-    o.sky_down_skip = l.sky_down_skip;
     o.key_cover = l.key_cover;
     o.no_record_sky = l.no_record_sky;
     o.no_record_hold = l.no_record_hold;
@@ -178,27 +164,20 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     k.dither = s.fsr2.dither;
     k.translucent_layers = s.look.translucent_layers;
     k.preset.normal_mode = s.look.normal_mode;
-    k.preset.tuning = s.look.tuning;
     k.preset.far_normal = s.look.far_normal;
     k.view = s.look.view;
-    if s.build.field_surface {
-        k.preset.normal_mode = svet_render::settings::NormalMode::Contour;
-    }
     a.set_color_layers(s.color);
     a.look.bloom = crate::cli::settings::BloomArgs::of(s);
     a.look.aerial = s.aerial;
     a.light_cap = s.light_cap;
     let b = &mut a.bake;
-    b.budget = s.bake.budget;
+    b.slice = s.bake.slice;
     b.coarse = s.bake.coarse_samples;
     b.near = s.bake.near;
     b.full_first = Some(s.bake.full_first);
     b.reach = s.bake.reach;
-    b.edit_ms = s.bake.edit_ms;
     b.dig_reach = s.bake.dig_reach;
-    b.ring1_stretch = s.bake.ring1_stretch;
     b.tiers = s.bake.tiers;
-    b.drain = s.bake.drain;
     b.thread = Some(s.bake_thread);
     b.missing_light = s.missing_light;
     a.mirror_budget = Some(s.build.mirror_budget_bytes);
@@ -418,52 +397,6 @@ fn the_flag_and_the_row_name_the_mode() {
         );
     }
     assert!(crate::cli::parse_args_from(argv(&["--bake-thread", "maybe"])).is_err());
-}
-
-/// `--bake-ring1-stretch 1.0` parses to the setting, and the HUD's queue row and the banner's
-/// queue row name it as `stretch 1.0`; unset or at the default 1.5 neither holds the word; a
-/// value outside 1.0 to 2.0 is refused (Plan 0099 Phase 2e, done-when 2, restated at Phase 3b's
-/// default, done-when 7).
-#[test]
-fn the_stretch_is_named_on_the_row_when_not_one() {
-    let parse = |extra: &[&str]| {
-        let mut v = vec!["--level", "--sky", "on"];
-        v.extend_from_slice(extra);
-        crate::cli::parse_args_from(argv(&v)).expect("parses")
-    };
-    assert_eq!(
-        svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH,
-        1.5
-    );
-    for (extra, stretch) in [
-        (&["--bake-ring1-stretch", "1.0"][..], 1.0),
-        (&[][..], 1.5),
-        (&["--bake-ring1-stretch", "1.5"][..], 1.5),
-    ] {
-        let args = parse(extra);
-        assert_eq!(args.bake.ring1_stretch, stretch, "{extra:?}");
-        assert_eq!(
-            args.render_settings().bake.ring1_stretch,
-            stretch,
-            "{extra:?}"
-        );
-        let mut banner = String::new();
-        crate::run::hud_feed::write_queue_banner_row(&mut banner, &args, "");
-        let hud = hud_text(&mut run_of(args));
-        if stretch == 1.5 {
-            assert!(!banner.contains("stretch"), "{extra:?}: {banner}");
-            assert!(!hud.contains("stretch"), "{extra:?}: {hud}");
-        } else {
-            assert!(banner.contains(", stretch 1.0,"), "{extra:?}: {banner}");
-            assert!(hud.contains("; stretch 1.0"), "{extra:?}: {hud}");
-        }
-    }
-    for bad in ["0.5", "2.5", "x"] {
-        assert!(
-            crate::cli::parse_args_from(argv(&["--bake-ring1-stretch", bad])).is_err(),
-            "{bad}"
-        );
-    }
 }
 
 /// Under `--tester` the banner the window draws (`write_banner`, with the stats HUD out of

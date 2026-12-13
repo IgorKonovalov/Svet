@@ -43,13 +43,13 @@ impl RenderSettings {
             ],
         ),
         (
-            "bake.budget",
+            "bake.slice",
             [
-                "PerFrame { ms: 1.5 }",
-                "PerFrame { ms: 0.75 }",
-                "PerFrame { ms: 1.5 }",
-                "PerFrame { ms: 1.5 }",
-                "PerFrame { ms: 1.5 }",
+                "Slice { waiting_ms: 1.5, landed_ms: 1.0, dig_extra_ms: 3.0 }",
+                "Slice { waiting_ms: 6.0, landed_ms: 1.0, dig_extra_ms: 3.0 }",
+                "Slice { waiting_ms: 1.5, landed_ms: 1.0, dig_extra_ms: 3.0 }",
+                "Slice { waiting_ms: 1.5, landed_ms: 1.0, dig_extra_ms: 3.0 }",
+                "Slice { waiting_ms: 1.5, landed_ms: 1.0, dig_extra_ms: 3.0 }",
             ],
         ),
         (
@@ -60,16 +60,6 @@ impl RenderSettings {
                 "[4096, 1024, 256]",
                 "[4096, 1024, 256]",
                 "[4096, 1024, 256]",
-            ],
-        ),
-        (
-            "bake.drain",
-            [
-                "Some(Drain { drain_ms: 1.5, line_ms: 1.0 })",
-                "Some(Drain { drain_ms: 6.0, line_ms: 1.0 })",
-                "Some(Drain { drain_ms: 1.5, line_ms: 1.0 })",
-                "Some(Drain { drain_ms: 1.5, line_ms: 1.0 })",
-                "Some(Drain { drain_ms: 1.5, line_ms: 1.0 })",
             ],
         ),
         (

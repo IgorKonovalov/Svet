@@ -173,10 +173,9 @@ impl Args {
                 aerial: floor.aerial,
             },
             bake: BakeArgs {
-                budget: svet_render::bake::Budget::default(),
+                slice: svet_render::settings::QueueSettings::DEFAULT_SLICE,
                 coarse: svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
                 tiers: svet_render::settings::QueueSettings::DEFAULT_TIERS,
-                drain: Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN),
                 near: svet_render::settings::QueueSettings::DEFAULT_NEAR,
                 full_first: None,
                 missing_light: svet_render::settings::MissingLight::Chain,
@@ -189,9 +188,7 @@ impl Args {
                 queue_census: false,
                 queue_rule_reading: false,
                 queue_rule_audit: false,
-                edit_ms: svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS,
                 dig_reach: true,
-                ring1_stretch: svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH,
                 thread: None,
                 depth: svet_render::bake::THREAD_DEPTH,
                 apply_mib: svet_render::bake::DEFAULT_APPLY_CAP >> 20,
@@ -340,7 +337,6 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     if mode.is_ruins() && (saves || args.vault || args.castle) {
         return Err(RUINS_REFUSES.to_owned());
     }
-    args.look.preset.tuning.face_mix = given.face_mix.unwrap_or(args.look.preset.tuning.face_mix);
     args.look.preset.far_normal = given.far_normal.unwrap_or(args.look.preset.far_normal);
     if args.autopilot && mode.is_level() {
         return Err("--autopilot streams; it does not take --level".to_owned());
@@ -528,18 +524,6 @@ pub(crate) fn parse_residency(v: &str) -> Result<Residency, String> {
         r_lod,
         ..RESIDENCY
     })
-}
-
-/// A number in `[0, max]` for `flag`.
-pub(crate) fn parse_unit(flag: &str, v: &str, max: f32) -> Result<f32, String> {
-    let x: f32 = v
-        .trim()
-        .parse()
-        .map_err(|_| format!("{flag} takes a number, not {v}"))?;
-    if !(0.0..=max).contains(&x) {
-        return Err(format!("{flag} must be in [0, {max}], not {x}"));
-    }
-    Ok(x)
 }
 
 /// `--far-normal LO,HI`: pixels per voxel, `0 <= LO < HI`.

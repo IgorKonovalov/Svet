@@ -49,7 +49,7 @@ impl FarMode {
 }
 
 /// The far field as the banner names it: `far field on, 3 levels to 1024 m`, `far field
-/// levels, ...`, `far field off`, and under the field look `far field off (field look)`.
+/// levels, ...` and `far field off`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FarRow {
     pub mode: FarMode,
@@ -59,18 +59,14 @@ pub struct FarRow {
 }
 
 impl FarRow {
-    /// Whether the frame draws the far field: its mode on or levels, and not the field look.
-    pub fn on(&self, field_look: bool) -> bool {
-        self.mode != FarMode::Off && !field_look
+    /// Whether the frame draws the far field: its mode on or levels.
+    pub fn on(&self) -> bool {
+        self.mode != FarMode::Off
     }
 
-    /// The banner's words for the row under the field look or not.
-    pub fn write(&self, out: &mut String, field_look: bool) {
+    /// The banner's words for the row.
+    pub fn write(&self, out: &mut String) {
         use std::fmt::Write as _;
-        if field_look {
-            out.push_str("far field off (field look)");
-            return;
-        }
         let _ = write!(out, "far field {}", self.mode.name());
         if self.mode != FarMode::Off {
             let _ = write!(out, ", {} levels to {} m", self.levels, self.limit_m);

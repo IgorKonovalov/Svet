@@ -309,7 +309,14 @@ fn pre_roll_rig(
         round: 64,
         ..Default::default()
     };
-    frame.light_mut().start_bake_queue(&gpu, settings, 1.0e9);
+    frame.light_mut().start_bake_queue(
+        &gpu,
+        settings,
+        svet_render::bake::Slice {
+            waiting_ms: 1.0e9,
+            ..svet_render::bake::Slice::DEFAULT
+        },
+    );
     frame.light_mut().set_bake_coarse(16, 1);
     (world, gpu, frame)
 }
@@ -336,7 +343,6 @@ fn boxed_at_zero(
         forward: [0.0, 1.0, 0.0],
         resident: None,
         samples: None,
-        interval_s: 0.0,
         hold: None,
         half_angle: 1.0,
         frustum: None,

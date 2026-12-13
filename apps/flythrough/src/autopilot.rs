@@ -1,7 +1,6 @@
 //! The autopilot's flight: its legs, the near ring it waits on and the settle clock.
 
 use crate::edits::{Failure, ball};
-use crate::run::hud_feed::FieldSamples;
 use std::time::Instant;
 use svet_app::Flow;
 use svet_render::glam::Vec3;
@@ -72,8 +71,6 @@ pub(crate) struct Autopilot {
     pub(crate) light_evicted: u64,
     pub(crate) light_refused: u64,
     pub(crate) light_wait_ms: f64,
-    /// The field pass over the flight, with the field's band slots.
-    pub(crate) field: FieldSamples,
     pub(crate) latency_from: usize,
     pub(crate) peak_mirror: u64,
     pub(crate) peak_allocated: u64,
@@ -131,7 +128,6 @@ impl Autopilot {
             light_evicted: 0,
             light_refused: 0,
             light_wait_ms: 0.0,
-            field: FieldSamples::default(),
             latency_from: 0,
             peak_mirror: 0,
             peak_allocated: 0,

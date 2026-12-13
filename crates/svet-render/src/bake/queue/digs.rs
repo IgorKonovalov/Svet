@@ -19,9 +19,8 @@ impl BakeQueue {
     /// ([`provisional_block`]): its kept bricks' records, and a brick the edit opened its
     /// neighbours' mean, so no dug face reads no value while its job waits; the job then fades
     /// from it. Under [`BakeQueue::dig_store_hold`] each touched brick's cells hold the held
-    /// visibilities instead ([`held_cells`]: the removed surface's times a near openness
-    /// read against the world, under [`BakeQueue::dig_estimate`]), which the light pass reads
-    /// as a record. A chunk the box touched that held no block is a whole dig; under
+    /// visibilities instead ([`held_cells`]: the removed surface's times an openness read
+    /// against the world), which the light pass reads as a record. A chunk the box touched that held no block is a whole dig; under
     /// [`BakeQueue::holds_whole`] it takes a provisional block and held records too, placed new,
     /// and its job fades from them as any dig's.
     pub(in crate::bake) fn take_boxes(
@@ -200,7 +199,6 @@ impl BakeQueue {
             .clamp(1, 16);
         let per = dug.len().div_ceil(threads).max(1);
         let (cell, hold, traced) = (self.settings.cell, self.dig_store_hold, self.trace_held);
-        let estimate = self.dig_estimate;
         std::thread::scope(|scope| {
             let handles: Vec<_> = dug
                 .chunks(per)
@@ -213,14 +211,8 @@ impl BakeQueue {
                                 let mut trace = Vec::new();
                                 let mut ns = 0u64;
                                 let held = if hold {
-                                    let mut solid = Opaque::about(
-                                        run.world,
-                                        &classes[..],
-                                        *c,
-                                        near,
-                                        cell,
-                                        estimate,
-                                    );
+                                    let mut solid =
+                                        Opaque::about(run.world, &classes[..], *c, near, cell);
                                     let t = stopwatch();
                                     let held = held_cells(
                                         &mut solid,
@@ -230,7 +222,6 @@ impl BakeQueue {
                                         &faces,
                                         near,
                                         cell,
-                                        estimate,
                                         traced.then_some(&mut trace),
                                     );
                                     ns = u64::try_from(stopwatch().duration_since(t).as_nanos())
@@ -550,11 +541,9 @@ impl BakeQueue {
     }
 
     /// Whether a whole dig (a chunk the box touched that held no block) holds the dig at the
-    /// edit as a chunk with a block does: under [`BakeQueue::dig_store_hold`] and
-    /// [`DigEstimate::Depth`]. Under [`DigEstimate::Surface`] its faces read no record until
-    /// its job lands.
+    /// edit as a chunk with a block does: under [`BakeQueue::dig_store_hold`].
     pub(in crate::bake) fn holds_whole(&self) -> bool {
-        self.dig_store_hold && self.dig_estimate == crate::settings::DigEstimate::Depth
+        self.dig_store_hold
     }
 
     /// A brick record's words under the settings' cell.

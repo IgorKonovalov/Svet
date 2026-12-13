@@ -33,10 +33,10 @@ pub struct QueueStats {
     /// The submits read back in the last step whose GPU time is in `ms` (0 where none was
     /// timed).
     pub read_submits: u64,
-    /// The last sliced step's slice in milliseconds, from the budget ([`Budget::slice_ms`]),
-    /// before a dig's growth.
+    /// The last sliced step's slice in milliseconds ([`crate::bake::Slice::step_ms`]), before
+    /// a dig's growth.
     pub slice_ms: f64,
-    /// Whether the last sliced step's slice was the drain value ([`crate::bake::Drain`]), and
+    /// Whether the last sliced step's slice was the waiting value ([`crate::bake::Slice`]), and
     /// the chunks in view still waiting for their tier's record it was read from
     /// (`BakeQueue::view_waiting`).
     pub draining: bool,
@@ -118,7 +118,7 @@ pub struct QueueStats {
     /// thread took, as `submitted` is).
     pub submits: u64,
     /// Whether the last step's cap was stretched to its ring-1 dig jobs' samples left
-    /// ([`BakeQueue::ring1_stretch`](crate::bake::BakeQueue::ring1_stretch)).
+    /// (up to 1.5 times the priced cap, Plan 0099 Phase 2e).
     pub stretched: bool,
     /// The stream workers' results taken since the queue started, and their time on the
     /// workers in total and at most, in nanoseconds ([`FacePrep`]).

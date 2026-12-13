@@ -188,24 +188,24 @@ fn the_reads_count_a_box_in_flight() {
 }
 
 /// Done when (12) of Plan 0099 Phase 3a, its route. A knob set between frames 3 and 4 (the
-/// frame's `set_bake_digs(5.0, false)`) waits in the mailbox: the books keep the old value
+/// frame's set of the dig extra to 5.0 ms and the reach ring off) waits in the mailbox: the books keep the old value
 /// through the step on message 3's frame and read 5.0 in the step on message 4, before its
 /// opening sizes the cap; the books are not written in between. With a dig waiting, that step's
 /// cap is the one 5.0 ms buys on top of the slice.
 #[test]
 fn a_knob_set_reaches_the_bake_side_in_the_next_message() {
     let mut rig = Rig::new(None);
-    let old = rig.queue.edit_ms;
+    let old = rig.queue.slice.dig_extra_ms;
     assert_ne!(old, 5.0);
     for _ in 0..3 {
         rig.step();
     }
     assert_eq!(rig.half.frame, 3);
     rig.inbox.push_set(Box::new(|q: &mut BakeQueue| {
-        (q.edit_ms, q.reach_ring) = (5.0, false);
+        (q.slice.dig_extra_ms, q.reach_ring) = (5.0, false);
     }));
     assert_eq!(
-        rig.queue.edit_ms, old,
+        rig.queue.slice.dig_extra_ms, old,
         "the set writes nothing before the step"
     );
     assert!(
@@ -222,7 +222,10 @@ fn a_knob_set_reaches_the_bake_side_in_the_next_message() {
     // The price as the step's opening reads it: a read-back updates it only after the opening.
     let cost = rig.queue.cost.clone();
     rig.run(msg);
-    assert_eq!((rig.queue.edit_ms, rig.queue.reach_ring), (5.0, false));
+    assert_eq!(
+        (rig.queue.slice.dig_extra_ms, rig.queue.reach_ring),
+        (5.0, false)
+    );
     assert!(
         !rig.queue.digs.is_empty() || !rig.queue.dig_open.is_empty(),
         "the dig is in the books"

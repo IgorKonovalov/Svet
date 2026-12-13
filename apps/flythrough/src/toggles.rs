@@ -74,7 +74,7 @@ fn on(b: bool) -> &'static str {
 mod macros;
 mod cycle;
 mod needs;
-pub(crate) use cycle::{next_budget, next_missing_light, next_reach};
+pub(crate) use cycle::{next_missing_light, next_reach};
 pub use needs::Needs;
 
 /// The queue's order in words.
@@ -819,16 +819,6 @@ pub static TOGGLES: &[Toggle] = &[
     },
     Toggle {
         press: Press::Menu,
-        name: "bake budget",
-        group: Group::Queue,
-        needs: None,
-        number: None,
-        row: HudRow::Queue,
-        get: |m| format!("budget {}", m.queue.budget),
-        flip: |m, _| m.queue.budget = next_budget(m.queue.budget),
-    },
-    Toggle {
-        press: Press::Menu,
         name: "full-first",
         group: Group::Queue,
         needs: None,
@@ -958,31 +948,10 @@ pub static TOGGLES: &[Toggle] = &[
         }
     ),
     diag!(
-        "light history",
-        |m| format!("light history {}", on(m.lighting.light_history)),
-        |m| {
-            m.lighting.light_history = !m.lighting.light_history;
-        }
-    ),
-    diag!(
         "landing fade",
         |m| format!("landing fade {}", on(m.lighting.landing_fade)),
         |m| {
             m.lighting.landing_fade = !m.lighting.landing_fade;
-        }
-    ),
-    diag!(
-        "source fade",
-        |m| format!("source fade {}", on(m.lighting.source_fade)),
-        |m| {
-            m.lighting.source_fade = !m.lighting.source_fade;
-        }
-    ),
-    diag!(
-        "dig hold",
-        |m| format!("dig hold {}", m.lighting.dig_hold.name()),
-        |m| {
-            m.lighting.dig_hold = m.lighting.dig_hold.next();
         }
     ),
     diag!(

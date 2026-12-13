@@ -347,7 +347,7 @@ fn goldens_match_bit_exactly_over_one_and_several_shards() {
         return;
     }
     let world = carved_world();
-    let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * UNIT_BYTES;
     let Some((device, queue)) = software_device(pool) else {
         return;
     };
@@ -639,7 +639,7 @@ fn cutaway_look() -> svet_render::settings::LookSettings {
 #[test]
 fn cutaway_level_golden_shows_sky_and_lit_rock() {
     let world = seed_1_level();
-    let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * UNIT_BYTES;
     let Some((device, queue)) = software_device(pool) else {
         return;
     };
@@ -1438,7 +1438,7 @@ fn the_lighting_targets_are_scale_free() {
         &source,
         &flythrough::with_emissive_ore(&cave_materials()),
     );
-    let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * UNIT_BYTES;
     let Some((device, queue)) = software_device(pool) else {
         return;
     };
@@ -1752,7 +1752,7 @@ mod reading {
     #[ignore = "a diagnostic reading on the high-performance adapter; run by hand with --ignored"]
     fn cutaway_steps_from_outside_the_level_at_1080p() {
         let world = seed_1_level();
-        let pool_bytes = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
+        let pool_bytes = flythrough::level_pool_units(&world) * UNIT_BYTES;
         let Some((device, queue, adapter)) =
             svet_render::test_support::high_performance_device(pool_bytes, wgpu::Features::empty())
         else {

@@ -293,9 +293,6 @@ pub(crate) fn center_fixed(p: Vec3) -> Fixed3 {
     svet_world::center_of_voxel(voxel_of(p))
 }
 
-/// The hit record's flag bit (word 3) for a hit: `hitrec.wgsl`'s `HIT_FOUND`.
-pub(crate) const HIT_FOUND_BIT: u16 = 1;
-
 /// Scroll lines banked into whole steps: smooth or touchpad scrolling delivers a fraction of
 /// a line per frame, which rounding per frame would turn into no step at all.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

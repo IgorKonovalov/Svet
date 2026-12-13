@@ -120,7 +120,8 @@ fn a_wall_facing_away_from_the_sun_bakes_dark() {
 // casts no key ray and the temporal pass reads the horizon.
 
 /// The far rig's frame: [`frame`] at 128 x 128 under `key_far`, the far normal's weight 1 at
-/// every pixel, a sun at elevation `el` in the west of radius 3 degrees.
+/// every pixel with the far rest's light history on (`Lighting::light_history_far`, on in every
+/// profile: a record's fade rides it), a sun at elevation `el` in the west of radius 3 degrees.
 fn far_frame(device: &wgpu::Device, queue: &wgpu::Queue, key_far: svet_render::settings::KeyFar, el: f32) -> Frame {
     let mut f = frame(device, queue, [128, 128], ShadowWalk::Full);
     f.set_look(svet_render::settings::LookSettings {
@@ -129,6 +130,7 @@ fn far_frame(device: &wgpu::Device, queue: &wgpu::Queue, key_far: svet_render::s
     });
     f.set_lighting(Lighting {
         key_far,
+        light_history_far: true,
         ..f.lighting()
     });
     let mut s = sky(dir(el, 270.0), dir(-40.0, 0.0), [[1.0; 3], [0.0; 3]]);
@@ -367,9 +369,8 @@ fn the_defaults_near_key_shadow_is_the_column_horizon() {
     let gpu = mirror(&device, &queue, &slab, None);
     let mut near = far_frame(&device, &queue, svet_render::settings::KeyFar::Column, 40.0);
     let d = Lighting::default();
-    assert!(!d.light_history && !d.light_history_far);
+    assert!(!d.light_history_far);
     near.set_lighting(Lighting {
-        light_history: d.light_history,
         key_far: d.key_far,
         key_far_mix: d.key_far_mix,
         penumbra: d.penumbra,
@@ -445,7 +446,6 @@ fn the_approach_penumbra_under_the_column_scores_the_cover_ray_alone() {
     });
     let gpu = mirror(&device, &queue, &roof, None);
     let d = Lighting::default();
-    assert!(!d.light_history);
     assert_eq!(d.key_far, svet_render::settings::KeyFar::Column);
     assert_eq!(d.key_cover, svet_render::settings::KeyCover::Off);
     type Shot = (Vec<(usize, Vec<f32>)>, Vec<(usize, f32)>);
@@ -459,7 +459,6 @@ fn the_approach_penumbra_under_the_column_scores_the_cover_ray_alone() {
     let mut run = |penumbra, key_cover| -> Vec<Shot> {
         f.reset_history();
         f.set_lighting(Lighting {
-            light_history: d.light_history,
             key_far: d.key_far,
             key_far_mix: d.key_far_mix,
             penumbra,

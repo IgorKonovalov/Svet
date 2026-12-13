@@ -568,7 +568,8 @@ const SLOT_FRAMES: usize = 48;
 /// [`an_enclosed_camera_sees_no_medium`]'s box and sky with a slot 6 m wide and 3.4 m tall cut
 /// through the top of the wall behind the camera, so the wall the camera faces sees the sky
 /// through it as a tunnel's wall sees its mouth. The sky rays (4 a lighting pixel) feed the
-/// visibility pair with the light history on; at the frame compared ([`SLOT_FRAMES`]) the mean
+/// visibility pair where the far rest keeps the light history (`Lighting::light_history_far`,
+/// the far normal's weight 1 at every pixel); at the frame compared ([`SLOT_FRAMES`]) the mean
 /// sky share of the lighting texels over the frame's middle half of columns (the facing wall)
 /// lies between `OPEN_X0 / 4` and `OPEN_X0 / 2`, and the frame equals the frame with the aerial
 /// perspective off byte for byte, over half its pixels lit.
@@ -599,9 +600,13 @@ fn a_tunnel_wall_takes_no_medium() {
         let mut f = Frame::new(&device, &queue, 160, 90);
         f.set_lighting(Lighting {
             exposure: Exposure::Manual(BOX_EX),
-            light_history: true,
             sky_rays: 4,
+            light_history_far: true,
             ..Lighting::default()
+        });
+        f.set_look(svet_render::settings::LookSettings {
+            far_normal: [1000.0, 2000.0],
+            ..f.look()
         });
         f.set_sky(Some(sky));
         set_aerial(&mut f, aerial);

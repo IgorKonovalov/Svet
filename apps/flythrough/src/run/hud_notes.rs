@@ -1,5 +1,5 @@
 //! The banner's and the HUD's note writers the run's feed uses: the pacing row, the live
-//! queue's banner row, and the queue row's reach, budget and depth parts. Each appends to a
+//! queue's banner row, and the queue row's reach and depth parts. Each appends to a
 //! buffer without allocating.
 
 use crate::cli::Args;
@@ -45,19 +45,6 @@ pub(crate) fn write_reach_note(
     }
 }
 
-/// Appends the HUD queue row's budget part to `out`: `; budget frame:1.5`, and the last step's
-/// slice under a per-second budget, `; budget second:150,0.25 (slice 2.31 ms)`.
-pub(crate) fn write_budget_note(
-    out: &mut String,
-    budget: svet_render::bake::Budget,
-    slice_ms: f64,
-) {
-    let _ = write!(out, "; budget {budget}");
-    if matches!(budget, svet_render::bake::Budget::PerSecond { .. }) {
-        let _ = write!(out, " (slice {slice_ms:.2} ms)");
-    }
-}
-
 /// Appends the live queue's banner row to `out`: the mode, its settings and slice, then
 /// `words` (its order and withdrawal) and its keys. The bricks' samples are the run's tiers
 /// (`Args::bake`'s: the profile's, `--bake-tiers`, or the profile the menu switched to), near,
@@ -82,33 +69,15 @@ pub(crate) fn write_queue_banner_row(out: &mut String, args: &Args, words: &str)
     }
     let _ = write!(
         out,
-        ", full first {}, budget {}, missing light {}, reach {}, digs +{} ms{}, ring 3 {}, pre-roll {}, bake thread {}; {words} (Tab: the light queue page)",
+        ", full first {}, slice {}, missing light {}, reach {}, ring 3 {}, pre-roll {}, bake thread {}; {words} (Tab: the light queue page)",
         FullFirstWords(args.full_first()),
-        args.bake.budget,
+        args.bake.slice,
         args.bake.missing_light.name(),
         args.bake.reach.name(),
-        args.bake.edit_ms,
-        StretchWords(args.bake.ring1_stretch, ", "),
         if args.bake.dig_reach { "on" } else { "off" },
         args.pre_roll().name(),
         if args.bake_thread() { "on" } else { "off" },
     );
-}
-
-/// The ring-1 stretch as the HUD and the banner name it: `stretch 1.0` after `sep` whenever
-/// it is not the default ([`svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH`], `--bake-ring1-stretch`),
-/// nothing at the default.
-pub(crate) struct StretchWords(pub(crate) f64, pub(crate) &'static str);
-
-impl std::fmt::Display for StretchWords {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.0 == svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH {
-            Ok(())
-        } else {
-            // `{:?}` keeps the point: `stretch 1.0`, `stretch 1.25`.
-            write!(f, "{}stretch {:?}", self.1, self.0)
-        }
-    }
 }
 
 /// Appends the HUD store row's queue part to `out`: `, queue depth N, coarse C, jobs J, slice

@@ -102,7 +102,6 @@ impl Run {
         (bake.queue_distance, bake.queue_tier) = (q.distance, q.tier);
         (bake.queue_angle, bake.queue_refine, bake.queue_withdraw) =
             (q.angle, q.refine, q.withdraw);
-        bake.budget = q.budget;
         bake.full_first = Some(q.full_first);
         bake.missing_light = q.missing_light;
         bake.reach = q.reach;
@@ -121,9 +120,6 @@ impl Run {
             }
             if q.full_first != b.full_first {
                 s.bake.full_first = q.full_first;
-            }
-            if q.budget != b.budget {
-                s.bake.budget = q.budget;
             }
         });
         if (q.order(), q.withdraw) != (b.order(), b.withdraw) {

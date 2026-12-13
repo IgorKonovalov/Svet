@@ -28,7 +28,7 @@ pub struct Rig {
 pub fn mirrored(world: svet_world::World, eye: svet_world::VoxelCoord) -> Option<Rig> {
     use super::SyncNow;
     use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow};
-    let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
     let (device, queue, adapter) = super::reading_device(pool)?;
     let (writer, _) = world.into_writer();
     let world = std::sync::Arc::clone(writer.world());
@@ -188,9 +188,6 @@ pub struct Cell {
     pub bake: bool,
     /// The key light's penumbra is the closest approach's (`--penumbra approach`).
     pub approach: bool,
-    /// The auto exposure's ceiling anchored this many EV over the sunlit ground's exposure
-    /// (`--sky-anchor N`); `None` keeps `OUTDOOR_MAX`.
-    pub anchor: Option<f32>,
     /// The baked sky term's normal (`--sky-normal`) and bounce floor (`--sky-bounce`).
     pub sky_normal: svet_render::settings::SkyNormal,
     pub sky_bounce: f32,
@@ -208,10 +205,6 @@ pub struct CellReading {
     pub samples: Vec<Vec<f32>>,
     pub grid_width: usize,
     pub exposure: f32,
-    /// The ceiling the auto exposure was clamped under at its 64th frame.
-    pub ceiling: f32,
-    /// The metered share of the view that is sky at its 64th frame.
-    pub sky: f32,
     /// The stripe metric at the last frame: over the lighting pixels whose hit is within 48
     /// voxels, the mean luminance of the stored and direct accumulations at hits on a
     /// horizontal face (a tread) and on a vertical one (a riser), and their counts.
@@ -276,8 +269,6 @@ pub fn run_cell(
     f.set_lighting(Lighting {
         exposure: Exposure::Auto(AutoExposure {
             min: flythrough::cli::OUTDOOR_MIN,
-            max: flythrough::cli::OUTDOOR_MAX,
-            sky_anchor_ev: cell.anchor,
             ..AutoExposure::instant()
         }),
         ..base
@@ -311,9 +302,9 @@ pub fn run_cell(
     }
     // The state buffer read back blocking: the exposure the next frame uses (the readout's
     // ring returns an older frame's state).
-    let st = debug::read_buffer(&rig.device, &rig.queue, debug::exposure_state(&f), 0, 32);
+    let st = debug::read_buffer(&rig.device, &rig.queue, debug::exposure_state(&f), 0, 28);
     let state = svet_render::exposure::ExposureState::from_bytes(&st);
-    let (exposure, ceiling, sky) = (state.current, state.ceiling, state.sky);
+    let exposure = state.current;
     f.set_lighting(Lighting {
         exposure: Exposure::Manual(exposure),
         ..base
@@ -375,8 +366,6 @@ pub fn run_cell(
         samples,
         grid_width: debug::direct(&f).width() as usize,
         exposure,
-        ceiling,
-        sky,
         stripe,
         parts,
     }
@@ -399,7 +388,6 @@ pub fn cells() -> Vec<Cell> {
                         no_stair: false,
                         bake: false,
                         approach: false,
-                        anchor: None,
                         sky_normal: svet_render::settings::SkyNormal::Face,
                         sky_bounce: 0.0,
                     });
@@ -479,7 +467,6 @@ pub fn default_cell(leaf: flythrough::LeafShadow) -> Cell {
         no_stair: false,
         bake: false,
         approach: false,
-        anchor: None,
         sky_normal: svet_render::settings::SkyNormal::Face,
         sky_bounce: 0.0,
     }

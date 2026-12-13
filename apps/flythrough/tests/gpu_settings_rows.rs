@@ -1,8 +1,9 @@
 //! Every row of the render settings changes the image under the fly-through's defaults, or is
 //! listed inert with its reason (lavapipe): one frame over one small world that holds what the
 //! rows act on (the sun's light and shadow, a sheltered part the headlamp lights, a baked half
-//! and an unbaked half, translucent panes, an emitter, list lights), each row flipped from the
-//! defaults to its test value (`RenderSettings::with_test_value`) and rendered from a reset.
+//! and an unbaked half, translucent panes, an emitter, list lights, an entity in the sun), each
+//! row flipped from the defaults to its test value (`RenderSettings::with_test_value`) and
+//! rendered from a reset.
 
 mod support;
 
@@ -29,9 +30,6 @@ enum Why {
     /// A `Rebuild` row: the frame leaves it to the caller, who recreates the mirror, the
     /// streamer or the entity pool; the walk rebuilds nothing.
     Rebuild(&'static str),
-    /// Inert in every arrangement the walk tried, what it needs not found: a finding
-    /// (`docs/backlog.md`, the harness chore's entry).
-    Open(&'static str),
     /// It acts on what the walk's world and still camera do not hold (motion, a dig, an
     /// entity, more frames).
     Absent(&'static str),
@@ -41,7 +39,7 @@ impl Why {
     /// The reason in words.
     fn words(self) -> &'static str {
         match self {
-            Why::Rebuild(w) | Why::Open(w) | Why::Absent(w) => w,
+            Why::Rebuild(w) | Why::Absent(w) => w,
             Why::Queue => "the live queue",
         }
     }
@@ -52,7 +50,9 @@ impl Why {
 const INERT: &[(&str, Why)] = &[
     (
         "lighting.history",
-        Why::Absent("a change of light under a light history, which the gradient kills"),
+        Why::Absent(
+            "a change of light where the far rest keeps the history, which the gradient kills",
+        ),
     ),
     (
         "lighting.probe_slices",
@@ -68,26 +68,30 @@ const INERT: &[(&str, Why)] = &[
         Why::Rebuild("the store's pool, allocated by the first bake"),
     ),
     ("lighting.landing_fade", Why::Queue),
-    ("lighting.source_fade", Why::Queue),
     ("lighting.column_wait", Why::Queue),
-    ("lighting.dig_hold", Why::Queue),
-    ("lighting.dig_estimate", Why::Queue),
     (
         "lighting.key_cap",
-        Why::Absent("a key ray past its test value's 1536 voxels: the world is 128 long"),
+        Why::Absent(
+            "a key ray at a world face (key far ray) past its test value's 1536 voxels: the world is 128 long",
+        ),
     ),
     (
         "lighting.key_history",
-        Why::Absent("frames past its test value's 64: in 8 the key mean counts under 64 samples"),
+        Why::Absent(
+            "a key ray's mean at a world face (key far ray) past its test value's 64 frames: the walk renders 8",
+        ),
     ),
     (
-        "lighting.sky_down_skip",
-        Why::Open("no pixel under key far ray, key far baked or the light history, or both"),
+        "lighting.sky_history",
+        Why::Absent(
+            "a sky ray drawn where the far keeps the light history: a seeded no-record face",
+        ),
     ),
-    ("lighting.entity_light", Why::Absent("an entity in view")),
     (
         "lighting.candidates",
-        Why::Open("no pixel here, under the defaults or with the light history on"),
+        Why::Absent(
+            "a hit that draws its own emissive sample: an entity under entity light own, the far normal off",
+        ),
     ),
     ("lighting.key_step", Why::Queue),
     (
@@ -95,16 +99,8 @@ const INERT: &[(&str, Why)] = &[
         Why::Absent("a cube face inside the far normal's near: none spans 6 pixels at 128 wide"),
     ),
     (
-        "look.tuning.face_mix",
-        Why::Absent("the field look, whose mirror holds the field's band slots (a rebuild)"),
-    ),
-    (
         "look.far_sun_step",
         Why::Absent("a sun that turns between frames, which stales the far sun term"),
-    ),
-    (
-        "field_split",
-        Why::Absent("the field look, whose mirror holds the field's band slots (a rebuild)"),
     ),
     ("lod.r_full", Why::Absent("chunks past 16 from the camera")),
     ("lod.forced_level", Why::Absent("LOD mips in the mirror")),
@@ -116,16 +112,13 @@ const INERT: &[(&str, Why)] = &[
         "fsr2.jitter_phases",
         Why::Absent("frames past the first 16 phases, which both sequences share"),
     ),
-    ("bake.budget", Why::Queue),
+    ("bake.slice", Why::Queue),
     ("bake.coarse_samples", Why::Queue),
     ("bake.near", Why::Queue),
     ("bake.full_first", Why::Queue),
     ("bake.reach", Why::Queue),
-    ("bake.edit_ms", Why::Queue),
     ("bake.dig_reach", Why::Queue),
-    ("bake.ring1_stretch", Why::Queue),
     ("bake.tiers", Why::Queue),
-    ("bake.drain", Why::Queue),
     // The thread moves when a list lands, not what it holds: the image at rest is the same.
     ("bake_thread", Why::Queue),
     (
@@ -159,10 +152,6 @@ const INERT: &[(&str, Why)] = &[
     (
         "build.sync_budget_time",
         Why::Rebuild("the time a sync spends"),
-    ),
-    (
-        "build.field_surface",
-        Why::Rebuild("the mirror's field band slots"),
     ),
     ("build.entity_pool_bytes", Why::Rebuild("the entity pool")),
     ("build.residency", Why::Rebuild("the streamer's radii")),
@@ -217,12 +206,26 @@ type Arrange = fn(&mut RenderSettings);
 /// of settings that holds what the defaults' frame lacks; each changes at least
 /// `MIN_PIXELS` pixels there. Not `INERT_WHEN`: the condition is the frame's size and the
 /// camera's place, not a setting the window could mark.
-const LIVE_UNDER: &[(&str, Arrange)] = &[(
-    // The far normal off: the cover ray is read at every cube face, the sheltered floor's
-    // among them, which the ray toward the sun leaves under the roof's edge.
-    "lighting.key_cover",
-    |s| s.look.far_normal = [0.0, 0.0],
-)];
+const LIVE_UNDER: &[(&str, Arrange)] = &[
+    (
+        // The far normal off: the cover ray is read at every cube face, the sheltered floor's
+        // among them, which the ray toward the sun leaves under the roof's edge.
+        "lighting.key_cover",
+        |s| s.look.far_normal = [0.0, 0.0],
+    ),
+    ("lighting.sky_history", seeded),
+    // An entity's own emissive sample with the far normal off: under the far normal the
+    // entity's own light alone leaves the flip under `MIN_PIXELS` (17 pixels).
+    ("lighting.candidates", |s| {
+        s.lighting.entity_light = svet_render::EntityLight::Own;
+        s.look.far_normal = [0.0, 0.0]
+    }),
+];
+
+/// The seeded no-record hold: a face with no record casts its sky ray.
+fn seeded(s: &mut RenderSettings) {
+    s.lighting.no_record_hold = svet_render::settings::NoRecordHold::Seeded;
+}
 
 /// The walk's world and its view.
 struct Fixture {
@@ -233,13 +236,21 @@ struct Fixture {
     /// The world's writer: the edits a test makes.
     writer: WorldWriter,
     camera: Camera,
+    /// The entity in the sun: a rock block standing on the grass.
+    entities: svet_entity::EntitySet,
+    model: std::sync::Arc<svet_entity::Model>,
 }
+
+/// The entity's size in its voxels and its root (its centre) in world voxels: on the grass
+/// outside the shelter, in view through the opening, beside the pillar.
+const ENTITY_SIZE: [u32; 3] = [6, 6, 12];
+const ENTITY_AT: [f32; 3] = [56.0, 24.0, 14.0];
 
 /// Two chunks along +x: rock to z 8 under a rock shelter (a roof at z 28 and three walls,
 /// open toward +x) in the first, grass to z 8 and a rock pillar in the second; three glass
 /// panes, a flight of steps (a riser every third voxel, for the far normal) and an emissive ore
-/// block inside the shelter, another ore block outside; the camera inside looking out through
-/// the opening, slightly down.
+/// block inside the shelter, another ore block outside; a rock entity standing on the grass in
+/// the sun; the camera inside looking out through the opening, slightly down.
 fn fixture() -> Option<Fixture> {
     use support::SyncNow;
     let mut table = flythrough::with_emissive_ore(&flythrough::outdoor_materials());
@@ -296,6 +307,21 @@ fn fixture() -> Option<Fixture> {
         > 0
     {}
     let camera = flythrough::camera_looking_at([8.5, 32.5, 15.5], [60.0, 32.5, 10.0]);
+    let n = ENTITY_SIZE.iter().product::<u32>() as usize;
+    let model = std::sync::Arc::new(
+        svet_entity::Model::new(vec![svet_entity::Part {
+            volume: std::sync::Arc::new(svet_world::Prefab::new(ENTITY_SIZE, vec![rock; n], None)),
+            parent: None,
+            pivot: ENTITY_SIZE.map(|s| (s * 128) as i32),
+            detail: 1,
+            coarse: 1,
+        }])
+        .expect("one part"),
+    );
+    let mut pose = svet_entity::Pose::rest(&model);
+    pose.root = svet_world::Fixed3(ENTITY_AT.map(|v| (v * 256.0).round() as i64));
+    let mut entities = svet_entity::EntitySet::new();
+    entities.insert(model.clone(), pose).expect("the pose fits");
     Some(Fixture {
         device,
         queue,
@@ -303,6 +329,8 @@ fn fixture() -> Option<Fixture> {
         world,
         writer,
         camera,
+        entities,
+        model,
     })
 }
 
@@ -356,6 +384,14 @@ fn new_frame(fx: &mut Fixture, s: &RenderSettings) -> Frame {
     f.set_sky(Some(sky()));
     f.set_lights(&lights());
     f.set_dt(1.0 / 60.0);
+    let h = f
+        .entity_mirror_mut()
+        .upload_model(&fx.model, fx.world.materials())
+        .expect("the pool has room");
+    let (id, _, _) = fx.entities.iter().next().expect("the entity");
+    let list = [(id, h)];
+    f.set_entities(&fx.entities, &list);
+    f.set_entities(&fx.entities, &list);
     f.light_mut()
         .bake_until(
             &mut fx.gpu,
@@ -417,9 +453,10 @@ fn differing(a: &[u8], b: &[u8]) -> usize {
 /// defaults. A table row with settings it acts under (`live_under`) changes at least
 /// `MIN_PIXELS` pixels there, where its condition does not hold, so the window's mark and
 /// the walk cannot disagree. The defaults' image repeats to the byte from a reset, before and
-/// after the walk, and each `live_under` image after its row's (key far ray, the light
-/// history, the seeded no-record hold), so a difference is the row's and not the order of the walk's. Each `LIVE_UNDER`
-/// row, listed in `INERT` as `Why::Absent`, is walked the same way: from the defaults with its
+/// after the walk, and each `live_under` image after its row's (key far ray), so a difference
+/// is the row's and not the order of the walk's. Each `LIVE_UNDER` row (the far normal off,
+/// the seeded no-record hold, an entity's own light), listed in `INERT` as `Why::Absent`, is
+/// walked the same way: from the defaults with its
 /// arrangement set, its flip changes at least `MIN_PIXELS` pixels and the reference repeats to
 /// the byte after, so a row absent from this frame is still shown to act.
 ///
@@ -541,5 +578,177 @@ fn every_settings_row_changes_the_image_or_is_listed_inert() {
         .chain(INERT_WHEN.iter().map(|r| r.row))
     {
         assert!(RenderSettings::class_of(n).is_some(), "{n} is no row");
+    }
+}
+
+/// Readings, run by hand: not the walk's bars.
+mod reading {
+    use super::*;
+
+    /// A named arrangement of settings over the defaults.
+    type Named = (&'static str, Arrange);
+
+    /// The arrangements each row is read under: the defaults, each key far arm, the far rest's
+    /// history off, the seeded no-record hold, an entity's own light, the far normal off, and
+    /// key far ray with each of the last four.
+    const ARRANGEMENTS: &[Named] = &[
+        ("defaults", |_| {}),
+        ("key far ray", ray),
+        ("key far baked", |s| {
+            s.lighting.key_far = svet_render::settings::KeyFar::Baked
+        }),
+        ("far history off", far_off),
+        ("seeded", seeded),
+        ("entity light own", own),
+        ("far normal off", near),
+        ("ray, far history off", |s| {
+            ray(s);
+            far_off(s)
+        }),
+        ("ray, seeded", |s| {
+            ray(s);
+            seeded(s)
+        }),
+        ("ray, far normal off", |s| {
+            ray(s);
+            near(s)
+        }),
+        ("ray, entity light own", |s| {
+            ray(s);
+            own(s)
+        }),
+        ("own, filter off", |s| {
+            own(s);
+            s.lighting.filter = false
+        }),
+        ("own, far normal off", |s| {
+            own(s);
+            near(s)
+        }),
+        ("own, far history off", |s| {
+            own(s);
+            far_off(s)
+        }),
+        ("own, seeded", |s| {
+            own(s);
+            seeded(s)
+        }),
+    ];
+
+    fn ray(s: &mut RenderSettings) {
+        s.lighting.key_far = svet_render::settings::KeyFar::Ray;
+    }
+    fn far_off(s: &mut RenderSettings) {
+        s.lighting.light_history_far = false;
+    }
+    fn own(s: &mut RenderSettings) {
+        s.lighting.entity_light = svet_render::EntityLight::Own;
+    }
+    fn near(s: &mut RenderSettings) {
+        s.look.far_normal = [0.0, 0.0];
+    }
+
+    /// The flips read: a row at its test value (`None`), or at a value the walk's small world
+    /// and 8 frames can show.
+    const FLIPS: &[(&str, Option<Arrange>)] = &[
+        ("lighting.candidates", None),
+        ("lighting.candidates", Some(|s| s.lighting.candidates = 0)),
+        ("lighting.history", None),
+        ("lighting.entity_light", None),
+        ("lighting.sky_rays", None),
+        ("lighting.sky_history", None),
+        ("lighting.sky_history", Some(|s| s.lighting.sky_history = 1)),
+        ("lighting.key_history", None),
+        ("lighting.key_history", Some(|s| s.lighting.key_history = 1)),
+        ("lighting.landing_fade", None),
+        ("lighting.penumbra", None),
+        ("lighting.key_far_mix", None),
+        ("lighting.sky_bounce", None),
+        ("lighting.key_cap", None),
+        ("lighting.key_cap", Some(|s| s.lighting.key_cap = 16.0)),
+        ("lighting.column_wait", None),
+        ("lighting.key_cover", None),
+    ];
+
+    /// Pixels each flip changes under each arrangement (Plan 0133 Phase 6's rule: a row with
+    /// no arrangement under which it changes a pixel leaves).
+    #[test]
+    #[ignore = "a reading: prints, asserts nothing"]
+    fn the_history_rows_under_each_arrangement() {
+        let Some(mut fx) = fixture() else { return };
+        let base = defaults();
+        let mut f = new_frame(&mut fx, &base);
+        for &(arrangement, arrange) in ARRANGEMENTS {
+            let mut on = base.clone();
+            arrange(&mut on);
+            let reference = render(&fx, &mut f, &on);
+            for &(row, custom) in FLIPS {
+                let mut s = on.with_test_value(row).expect("a test value");
+                if let Some(set) = custom {
+                    s = on.clone();
+                    set(&mut s);
+                }
+                let d = differing(&reference, &render(&fx, &mut f, &s));
+                let how = if custom.is_some() {
+                    "custom"
+                } else {
+                    "test value"
+                };
+                println!("reading: {arrangement:24} {row:28} {how:10} {d:6}");
+            }
+        }
+    }
+
+    /// `render` with the lamp's cone turned 30 degrees over the last `turned` frames.
+    fn render_turned(fx: &Fixture, f: &mut Frame, s: &RenderSettings, turned: usize) -> Vec<u8> {
+        let mut other = s.clone();
+        other.probe_spacing = if s.probe_spacing == 8 { 16 } else { 8 };
+        other.lighting.lamp_bounce = false;
+        f.apply_settings(&other);
+        f.render_once(&fx.gpu, &fx.camera, &LightSettings::default());
+        f.apply_settings(s);
+        f.restart_as_new();
+        let turn = LightSettings {
+            turn: 30f32.to_radians(),
+            ..LightSettings::default()
+        };
+        let still = LightSettings::default();
+        for i in 0..FRAMES {
+            let l = if i + turned >= FRAMES { &turn } else { &still };
+            f.render_once(&fx.gpu, &fx.camera, l);
+        }
+        svet_render::debug::read_rgba8(&fx.device, &fx.queue, f.target())
+    }
+
+    /// Pixels `lighting.history`'s flip changes when the lamp turns in the walk's last frames
+    /// (a change of light, which the still walk lacks), under the defaults and with the far
+    /// rest's history off; the turn's own pixels beside.
+    #[test]
+    #[ignore = "a reading: prints, asserts nothing"]
+    fn the_history_kill_under_a_lamp_turn() {
+        let Some(mut fx) = fixture() else { return };
+        let base = defaults();
+        let mut f = new_frame(&mut fx, &base);
+        for (arrangement, arrange) in [
+            ("defaults", (|_| {}) as Arrange),
+            ("far history off", far_off),
+        ] {
+            let mut on = base.clone();
+            arrange(&mut on);
+            let flipped = on
+                .with_test_value("lighting.history")
+                .expect("a test value");
+            let still = render(&fx, &mut f, &on);
+            for turned in [1, 2, 4] {
+                let a = render_turned(&fx, &mut f, &on, turned);
+                let b = render_turned(&fx, &mut f, &flipped, turned);
+                println!(
+                    "reading: {arrangement:24} turned {turned} frames: the turn changes {:6}, the history kill {:6}, repeat {:6}",
+                    differing(&still, &a),
+                    differing(&a, &b),
+                    differing(&a, &render_turned(&fx, &mut f, &on, turned)),
+                );
+            }
+        }
     }
 }

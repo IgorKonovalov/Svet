@@ -14,8 +14,8 @@ mod flicker {
     /// at N the lighting pixels outside the dilated box that cast the sky ray are no more than
     /// at N - 1 and those of age 0 no more than the most of the 8 still frames before, the
     /// history bits as at N - 1 with the upscaler's (bit 1) set and the light history's (bit 0)
-    /// clear, the light history being off by default (ADR-0082, Plan 0098 Phase 4), neither
-    /// change bit raised and the restarts unchanged. The share
+    /// clear (it is set only where the far rest keeps the history,
+    /// `Lighting::light_history_far`), neither change bit raised and the restarts unchanged. The share
     /// inside the dilated box is printed (Phase 21's bars hold there).
     #[test]
     #[ignore = "soak"]
@@ -58,49 +58,6 @@ mod flicker {
         assert_eq!(n.restarts, still[b - 1].restarts, "no restart at N");
     }
 
-    /// Plan 0098 Phase 8: a dig under the calm picks neither darkens its surround nor flashes.
-    /// `reading::dig_run`'s forest (the spawn at `--sun 10,180`, 30 degrees down, the
-    /// fly-through's frame, FSR 2 from 640 x 360 to 960 x 540, the live queue stepped through
-    /// [`DIG_DRAIN`] drain frames and a settle of 240), the 1 m dig ahead, read from N - 1 until its jobs
-    /// have landed plus 16 and [`reading::DIG_TAIL`] frames, under the defaults with no token
-    /// (`default`: the five picks, `Lighting::dig_hold` on; Plan 0098 Phase 4) against the
-    /// defaults before the picks with the light history on (`before`, window W2's run 5, "no
-    /// flash"). In every frame from N: the ring's share
-    /// (`support::defects::DigRow`: display pixels whose hit is outside the dug box and inside it
-    /// dilated by 64 voxels) darker by over 4 levels than both N - 1 and the settled frame is at
-    /// most the history arm's largest plus 2 points; the hole's share (hits inside the box
-    /// dilated by one voxel) brighter than the settled frame by over 4 levels is at most the
-    /// history arm's largest plus 2 points, and the hole's mean luma's excess over its settled
-    /// mean at most the history arm's largest plus 4 levels. `SVET_DIG`'s arm
-    /// (`support::defects::dig_spec`) replaces the defaults' arm: `forest/hold=off` is the
-    /// fault the bar was written for. Its claim is the ring's: the hole's is defended by
-    /// [`a_fresh_hole_holds_its_value_until_its_light_lands`], whose pose shows the white hole
-    /// this rig's does not and which reads no arm as its baseline. Both runs step in the
-    /// stepper's device-wait mode (`support::defects::Stepper::wait`), so the queue reads its
-    /// read-backs at a count of frames, not at the device's pace.
-    #[test]
-    #[ignore = "soak"]
-    fn a_dig_under_calm_neither_darkens_nor_flashes() {
-        let (scene, arm, drain) = super::support::defects::dig_spec(("forest", "default", DIG_DRAIN));
-        let Some((_, base, n1)) = reading::dig_run(&scene, "before", drain, true) else {
-            return;
-        };
-        let (_, rows, _) = reading::dig_run(&scene, &arm, drain, true).expect("the adapter");
-        let worst = |rs: &[super::support::defects::DigRow], k: fn(&super::support::defects::DigRow) -> f64| {
-            rs[n1 + 1..].iter().map(k).fold(f64::MIN, f64::max)
-        };
-        let ring = (worst(&base, |r| r.ring_dark_both), worst(&rows, |r| r.ring_dark_both));
-        let hole = (worst(&base, |r| r.hole_bright), worst(&rows, |r| r.hole_bright));
-        let excess = (worst(&base, |r| r.hole_excess), worst(&rows, |r| r.hole_excess));
-        println!(
-            "dig {scene} {arm} against before: ring dark {:.2} % against {:.2} %, hole bright {:.2} % against {:.2} %, hole excess {:+.1} against {:+.1}",
-            ring.1, ring.0, hole.1, hole.0, excess.1, excess.0
-        );
-        assert!(ring.1 <= ring.0 + 2.0, "the ring darkens: {:.2} % against {:.2} % + 2", ring.1, ring.0);
-        assert!(hole.1 <= hole.0 + 2.0, "the hole flashes: {:.2} % against {:.2} % + 2", hole.1, hole.0);
-        assert!(excess.1 <= excess.0 + 4.0, "the hole's mean: {:+.1} against {:+.1} + 4", excess.1, excess.0);
-    }
-
     /// Plan 0098 Phase 17: a fresh hole holds its value until its light lands, and the light
     /// lands within a few frames. `dig_line::hold::claims`' runs (the owner's pose at window
     /// 98d: the forest's spawn at `--sun 10,180`, looking steeply down; the fly-through's frame
@@ -123,7 +80,7 @@ mod flicker {
     /// group's landing no step away from its settled mean over 1 level; and the bars of
     /// `dig_line::hold::bar_misses` (each dig's ring at D+0 and D+1, the ring's worst frame,
     /// the hole's black over 32 levels before the landing). `SVET_DIG`'s arm
-    /// (`support::defects::dig_spec`; `hold=rays` the bite check) replaces the defaults'. Every
+    /// (`support::defects::dig_spec`) replaces the defaults'. Every
     /// run steps in the stepper's device-wait mode, so a landing is a count of frames, not the
     /// device's pace.
     #[test]
@@ -170,10 +127,6 @@ mod flicker {
             assert!(c.away <= 1.0, "{seq}: the landing is not one fade: {:+.2}", c.away);
         }
     }
-
-    /// The frames [`a_dig_under_calm_neither_darkens_nor_flashes`] drains its queue at most
-    /// before the settle: none (on lavapipe the view's records are in after the settle's 240).
-    const DIG_DRAIN: u32 = 0;
 
     pub(super) mod reading {
         use svet_render::test_support::{FrameSetters, LightSetters};
@@ -715,7 +668,6 @@ mod flicker {
                     forward: cam.basis().0.to_array(),
                     resident: Some(svet_render::bake::ResidentFn::of_chunks(st.full_chunks())),
                     samples: None,
-                    interval_s: 1.0 / 60.0,
                     hold: Some(residency.r_full + rig.gpu.light_radius() + 1),
                     half_angle: {
                         let [w, h] = f.output_size();
@@ -795,15 +747,11 @@ mod flicker {
         /// Frames read after the dig's jobs have landed and their fades ended.
         pub(in super::super) const DIG_TAIL: usize = 24;
 
-        /// The arm's tokens over the fly-through's defaults (the five picks of ADR-0082):
-        /// `calm` (the five picks named: light history off, key far column, key far
-        /// mix step, the band 4..8, the disc), then one put back each: `hist` (light history
-        /// on), `baked` (key far baked), `blend` (key far mix blend), `band` (the band 2..6),
-        /// `approach` (the approach penumbra); `before` (the fly-through's defaults before the
-        /// picks: `hist`, `baked`, `blend`, `band` and `approach`, window W2's run 5 "no
-        /// flash"); `pin` the
-        /// exposure manual at its settled value from the settle's end; `hold=on|land|rays|off`
-        /// (`Lighting::dig_hold`).
+        /// The arm's tokens over the fly-through's defaults (the picks of ADR-0082):
+        /// `calm` (the picks named: key far column, key far mix step, the band 4..8, the
+        /// disc), then one put back each: `baked` (key far baked), `blend` (key far mix
+        /// blend), `band` (the band 2..6), `approach` (the approach penumbra); `pin` the
+        /// exposure manual at its settled value from the settle's end.
         pub(in super::super) fn dig_arm(f: &mut svet_render::Frame, arm: &str) -> bool {
             let mut l = f.lighting();
             let mut look = f.look();
@@ -812,20 +760,11 @@ mod flicker {
                 match t {
                     "default" => {}
                     "calm" => {
-                        l.light_history = false;
                         l.key_far = svet_render::settings::KeyFar::Column;
                         l.key_far_mix = svet_render::settings::KeyFarMix::Step;
                         l.penumbra = svet_render::settings::Penumbra::Disc;
                         look.far_normal = [4.0, 8.0];
                     }
-                    "before" => {
-                        l.light_history = true;
-                        l.key_far = svet_render::settings::KeyFar::Baked;
-                        l.key_far_mix = svet_render::settings::KeyFarMix::Blend;
-                        look.far_normal = [2.0, 6.0];
-                        l.penumbra = svet_render::settings::Penumbra::Approach;
-                    }
-                    "hist" => l.light_history = true,
                     "baked" => l.key_far = svet_render::settings::KeyFar::Baked,
                     "blend" => l.key_far_mix = svet_render::settings::KeyFarMix::Blend,
                     "band" => look.far_normal = [2.0, 6.0],
@@ -833,9 +772,6 @@ mod flicker {
                     "pin" => pin = true,
                     // The dig timeline's: the bake's candidates at 0 (`dig_line::line_run`).
                     "cand0" => {}
-                    t if t.starts_with("hold=") => {
-                        l.dig_hold = svet_render::settings::DigHold::from_name(&t[5..]).expect("a hold");
-                    }
                     other => panic!("unknown dig arm token {other}"),
                 }
             }
@@ -887,7 +823,7 @@ mod flicker {
             );
             settle(&mut rig, &mut s, &cam, 240);
             if pin {
-                let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&s.frame), 0, 32);
+                let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&s.frame), 0, 28);
                 let e = svet_render::exposure::ExposureState::from_bytes(&st).current;
                 s.frame.set_lighting(svet_render::settings::Lighting {
                     exposure: svet_render::exposure::Exposure::Manual(e),
@@ -977,9 +913,8 @@ mod flicker {
             if portable {
                 // The Portable profile's queue and lamp (`RenderSettings::profile`).
                 let p = svet_render::RenderSettings::profile(svet_render::Profile::Portable);
-                f.light_mut().set_bake_budget(p.bake.budget);
+                f.light_mut().set_bake_slice(p.bake.slice);
                 f.light_mut().set_bake_tiers(p.bake.tiers);
-                f.light_mut().set_bake_drain(p.bake.drain);
                 f.set_lighting(svet_render::settings::Lighting {
                     lamp_bounce: p.lighting.lamp_bounce,
                     ..f.lighting()
@@ -987,7 +922,6 @@ mod flicker {
             }
             let out = sizes[1];
             dig_arm(&mut f, arm);
-            let hold = f.lighting().dig_hold != svet_render::settings::DigHold::Off;
             let mut s = Stepper::new(&rig, f);
             let mut n = 0;
             loop {
@@ -1041,7 +975,7 @@ mod flicker {
                 }
             }
             println!("hole {scene} {arm}: {} frames, digs {digs:?}", frames.len());
-            Some((support::defects::HoleRun { frames, n1: 1, digs, out, hold, eye }, rig))
+            Some((support::defects::HoleRun { frames, n1: 1, digs, out, eye }, rig))
         }
 
         /// Plan 0098 Phase 14 step 1's reading ([`hole_run`]; `SVET_DIG`'s scene `above` or
@@ -1445,7 +1379,7 @@ mod flicker {
             let pool = {
                 let (mut w, _) = World::generate(extent, &source, &table).into_writer();
                 place(&mut w);
-                flythrough::level_pool_units(w.world(), false) * svet_render::internals::UNIT_BYTES
+                flythrough::level_pool_units(w.world()) * svet_render::internals::UNIT_BYTES
             };
             let world = World::generate(extent, &source, &table);
             let mut rig = mirrored_with(world, eye, pool * 5 / 4)?;
@@ -1616,7 +1550,7 @@ mod flicker {
         }
 
         /// The fly-through's frame at its defaults on `rig` (the look, voxel leaves, the lamp
-        /// off, the outdoor auto exposure with the sky anchor, FSR 2 at 1.5, the live queue at
+        /// off, the outdoor auto exposure, FSR 2 at 1.5, the live queue at
         /// the fly-through's settings), `sky` set, the queue stepped until it drains (at most
         /// 30 000 frames).
         fn strip_frame(rig: &mut Rig, sky: svet_render::sky::Sky, cam: &Camera) -> Stepper {
@@ -1695,7 +1629,6 @@ mod flicker {
                 lamp: false,
                 exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
                     min: flythrough::cli::OUTDOOR_MIN,
-                    max: flythrough::cli::OUTDOOR_MAX,
                     ..svet_render::exposure::AutoExposure::default()
                 }),
                 ..flythrough::default_lighting()
@@ -1717,7 +1650,7 @@ mod flicker {
             f.light_mut().start_bake_queue(
                 &rig.gpu,
                 svet_render::bake::queue_settings(),
-                svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
+                svet_render::bake::Slice::DEFAULT,
             );
             f.light_mut().set_bake_coarse(8, 2);
             f
@@ -1742,7 +1675,7 @@ mod flicker {
             use svet_render::debug::{read_buffer, read_rgba16f};
             let (d, q) = (&rig.device, &rig.queue);
             let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-            let st = read_buffer(d, q, svet_render::debug::exposure_state(&s.frame), 0, 32);
+            let st = read_buffer(d, q, svet_render::debug::exposure_state(&s.frame), 0, 28);
             CastleParts {
                 exposure: svet_render::exposure::ExposureState::from_bytes(&st).previous,
                 stored: read_rgba16f(d, q, svet_render::debug::accumulated(&s.frame)).iter().map(lum).collect(),

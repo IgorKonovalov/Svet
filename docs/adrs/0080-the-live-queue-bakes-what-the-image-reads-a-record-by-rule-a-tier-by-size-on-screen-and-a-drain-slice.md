@@ -1,6 +1,6 @@
 # ADR-0080: The live queue bakes what the image reads: a record by rule where no ray is needed, a sample tier by the chunk's size on screen, and a slice that drains what is in view
 
-> **Status:** accepted 2026-11-23 at Plan 0096's close (v0.71.0), with an Outcome. **Amended 2026-11-20 (owner)**, while proposed, at Plan 0095's window
+> **Status:** accepted 2026-11-23 at Plan 0096's close (v0.71.0), with an Outcome; rule 3's "at least the budget's slice" superseded by ADR-0109 (2026-12-13: the slice is three numbers). **Amended 2026-11-20 (owner)**, while proposed, at Plan 0095's window
 > W1: the far tiers gain a reach clause (rule 4), since under the default reach rule no chunk
 > past about 11.2 chunks ever bakes and the far tier would have had nothing to bake; see
 > "Context, amended" and Alternatives E to G

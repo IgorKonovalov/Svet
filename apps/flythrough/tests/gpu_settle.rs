@@ -128,7 +128,6 @@ fn the_rig_reads_the_default_look() {
     let want = flythrough::LookPreset::DEFAULT;
     let look = frame.look();
     assert_eq!(look.normal_mode, want.normal_mode);
-    assert_eq!(look.tuning.face_mix, want.tuning.face_mix);
     assert_eq!(look.far_normal, want.far_normal);
     assert_eq!(look.view, svet_render::settings::ViewMode::Shaded);
     assert_eq!(

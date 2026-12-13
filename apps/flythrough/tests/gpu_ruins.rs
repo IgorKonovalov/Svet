@@ -47,7 +47,7 @@ fn lake_image() -> Option<Vec<u8>> {
         &ruins::materials(),
     );
 
-    let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
     let (device, queue) = software_device(pool)?;
     let cfg = GpuWorldConfig {
         budget_bytes: s.build.mirror_budget_bytes.max(pool),

@@ -151,8 +151,8 @@ fn a_params_built_between_encodes_does_not_move_the_lamp_the_encode_compares() {
     );
 }
 
-/// Five frames, each encoded with the frame's pass timer and a one-pass timer (the HUD's and
-/// the field pass's form) resolved and the store's counters copied, submitted, then read with
+/// Five frames, each encoded with the frame's pass timer and a one-pass timer (the HUD's
+/// form) resolved and the store's counters copied, submitted, then read with
 /// `try_read_all_ms`, `try_read_ms` and `try_store_stats`, the test waiting on the device
 /// between frames (outside the frame's calls): the reads are `None` until a set has
 /// finished, then per-pass values (one per `FRAME_PASSES` entry, finite, not all zero) and the
@@ -374,11 +374,11 @@ fn a_resize_builds_both_parities_once() {
     );
 }
 
-/// The compute pipelines a new frame builds: 15, read across `Frame::new` on lavapipe, the
+/// The compute pipelines a new frame builds: 13, read across `Frame::new` on lavapipe, the
 /// frame's own with no upscaler (FSR 2 builds its pipelines when it is selected), the sun
 /// term's pass and its store's mips among them; and no timed pass of the frame is an `upscale` or a `sharpen` pass.
 #[test]
-fn a_new_frame_builds_fifteen_pipelines_and_no_upscale_or_sharpen_pass() {
+fn a_new_frame_builds_thirteen_pipelines_and_no_upscale_or_sharpen_pass() {
     for pass in ["upscale", "sharpen"] {
         assert!(
             !svet_render::FRAME_PASSES.contains(&pass),
@@ -392,13 +392,13 @@ fn a_new_frame_builds_fifteen_pipelines_and_no_upscale_or_sharpen_pass() {
     let _frame = Frame::new(&device, &queue, 64, 48);
     let built = svet_render::debug::compute_pipelines_created() - made;
     println!("Frame::new built {built} compute pipelines");
-    assert_eq!(built, 15);
+    assert_eq!(built, 13);
 }
 
 /// A frame whose start-up pipelines are created on 4 threads renders the first frame of the
 /// one-chunk floor byte for byte as one created on 1 does, and both create the same pipelines
-/// once each: the 15 a new frame builds (by the process's pipeline count across each
-/// creation; 12 of them the start-up build's, the hit pass's three and every non-lazy pass of
+/// once each: the 13 a new frame builds (by the process's pipeline count across each
+/// creation; 10 of them the start-up build's, the hit pass's one and every non-lazy pass of
 /// the table, the others the exposure pass's and the sun term's two), each listed in `pipeline_build_times` under a
 /// label of its own. The entity set's build is left out: on lavapipe it takes the test past
 /// the soak line.
@@ -425,12 +425,12 @@ fn the_passes_built_on_four_threads_are_the_passes_built_on_one() {
             2,
             "the listers the consumer's workers leave"
         );
-        assert_eq!(created, 15, "{threads} threads: the frame's creation");
-        // The 15 less the exposure pass's and the sun term's two, which the frame builds beside
+        assert_eq!(created, 13, "{threads} threads: the frame's creation");
+        // The 13 less the exposure pass's and the sun term's two, which the frame builds beside
         // the table.
         assert_eq!(
             svet_render::debug::pipeline_build_times(&frame).len(),
-            12,
+            10,
             "{threads} threads"
         );
         let mut labels: Vec<&str> = svet_render::debug::pipeline_build_times(&frame)
@@ -452,7 +452,7 @@ fn the_passes_built_on_four_threads_are_the_passes_built_on_one() {
     let (one_labels, one) = build(1);
     let (four_labels, four) = build(4);
     assert_eq!(four_labels, one_labels);
-    assert_eq!(one_labels.len(), 12);
+    assert_eq!(one_labels.len(), 10);
     assert!(one.iter().any(|&b| b != 0), "the first frame is not blank");
     assert!(four == one, "the first frames differ");
 }
@@ -504,14 +504,14 @@ fn off_renders_at_the_output_size() {
 /// the instances 65 536 B and the pool 8 MiB; and its marks buffer, 4096 B (ADR-0074).
 const ENTITY_MIRROR: u64 = 4096 + 65_536 + (8 << 20) + 4096;
 
-/// The exposure's buffers in `frame_bytes`: the state twice (32 B each), the highlight state
-/// (16 B), the pass's 144-byte uniform and the read-back ring (3 x 256 B): 992 B.
-const EXPOSURE_BUFFERS: u64 = 2 * 32 + 16 + 144 + 3 * 256;
+/// The exposure's buffers in `frame_bytes`: the state twice (28 B each), the pass's 112-byte
+/// uniform and the read-back ring (3 x 256 B): 936 B.
+const EXPOSURE_BUFFERS: u64 = 2 * 28 + 112 + 3 * 256;
 
-/// The exposure's growth over the figures main's frame held before the sky count and the
-/// highlight: the meter tile from 8 to 16 B over 160 x 90 tiles at 1280 x 720 internal, the
-/// pass's uniform from 96 to 144 B, and the highlight state's 16 B buffer.
-const EXPOSURE_GROWTH: u64 = (16 - 8) * 160 * 90 + (144 - 96) + 16;
+/// The exposure's growth over the figures main's frame held before the sky count: the meter
+/// tile from 8 to 16 B over 160 x 90 tiles at 1280 x 720 internal and the pass's uniform from
+/// 96 to 112 B, less the state's ceiling word (32 to 28 B, twice; Plan 0133 Phase 7).
+const EXPOSURE_GROWTH: u64 = (16 - 8) * 160 * 90 + (112 - 96) - 2 * 4;
 
 /// The visibility pair (two `rgba16float` targets, 8 B a lighting pixel each) and the light
 /// pass's visibility samples (`rgba8unorm`, 4 B) at 640 x 360 lighting pixels (ADR-0070).
@@ -531,8 +531,9 @@ fn software() -> Option<(wgpu::Device, wgpu::Queue)> {
 /// less that upscaler's two 1080p `rgba16float` histories (2 x 8 B x 1920 x 1080 =
 /// 33 177 600 B) and its `rgba8unorm` output's growth from 1280 x 720 to 1080p (4 B x
 /// 1 152 000 = 4 608 000 B): 86 952 016 B; plus the entity mirror (8 458 240 B, ADR-0050),
-/// the exposure's growth (`EXPOSURE_GROWTH`, 115 264 B) and the visibility pair (`VIS_PAIR`)
-/// before the store's pool is allocated. The live queue's start allocates the pool at
+/// the exposure's growth (`EXPOSURE_GROWTH`, 115 208 B) and the visibility pair (`VIS_PAIR`)
+/// before the store's pool is allocated, less the field look's split walk's stub and dispatch
+/// (48 B, Plan 0133 Phase 2). The live queue's start allocates the pool at
 /// `Lighting::bake_pool_bytes` (256 MiB) under the adapter's storage binding, 128 MiB on
 /// lavapipe (134 217 728 B).
 #[test]
@@ -550,7 +551,7 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
     assert_eq!(base, 86_952_016);
     let pool = 128u64 << 20;
     println!("frame_bytes at 1280x720: {before} B before the store, pool {pool} B");
-    let base = base + VIS_PAIR + ENTITY_MIRROR + EXPOSURE_GROWTH;
+    let base = base + VIS_PAIR + ENTITY_MIRROR + EXPOSURE_GROWTH - 48;
     assert_eq!(before, base);
     let world = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
@@ -568,9 +569,11 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     gpu.sync(&world, &mut enc).expect("the mirror fits");
     queue.submit([enc.finish()]);
-    frame
-        .light_mut()
-        .start_bake_queue(&gpu, svet_render::bake::queue_settings(), 1.0);
+    frame.light_mut().start_bake_queue(
+        &gpu,
+        svet_render::bake::queue_settings(),
+        svet_render::bake::Slice::DEFAULT,
+    );
     let after = frame.frame_bytes();
     println!("frame_bytes with the store: {after} B");
     assert_eq!(after, base + pool);
@@ -613,8 +616,6 @@ fn with_direct_inventory(w: u32, h: u32) -> u64 {
         + lit * (2 * (16 + 8) + 8 + 2 * 8 + 2 * 8 + 2 * 8 + 8)
         + strata * 8
         + tiles
-        + 32
-        + 16
         + EXPOSURE_BUFFERS
         + ENTITY_MIRROR
         + 3 * 8 * lit
@@ -635,7 +636,7 @@ fn frame_bytes_hold_the_direct_pair() {
     // The inventory at the half tier: the hit buffers twice and the layers, transmittance; the
     // output; the half grid's hit buffers twice; the irradiance, direct, two accumulations, two
     // direct accumulations, two moments, two filters, the indirect; the strata; the tiles; the
-    // split walk's stub (32 B) and dispatch (16 B); the exposure's buffers (`EXPOSURE_BUFFERS`);
+    // exposure's buffers (`EXPOSURE_BUFFERS`);
     // and the entity mirror. A meter tile is 16 B.
     let strata = 640u64.div_ceil(3) * 360u64.div_ceil(3);
     let tiles = 16 * u64::from(1280u32.div_ceil(8) * 720u32.div_ceil(8));
@@ -644,8 +645,6 @@ fn frame_bytes_hold_the_direct_pair() {
         + lit * (2 * (16 + 8) + 8 + 2 * 8 + 2 * 8 + 2 * 8 + 8)
         + strata * 8
         + tiles
-        + 32
-        + 16
         + EXPOSURE_BUFFERS
         + ENTITY_MIRROR;
     let direct = 3 * 8 * lit;
