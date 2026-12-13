@@ -422,14 +422,14 @@ Recommended option first.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The reference and the split | dev | done: items 1 to 7 logged (amendment 1's 7a to 7d); the ruins cells (bar 8's baseline) and item 2's R1 dots read on the merge of `plan-0136` (`2defda8f`), with no main column for the ruins | 06f6c57c (wip), 3793416a, e3cd699f, 75b40d5a, 1dbfe4f4, e7e5714e, committed with this row |
-| 2: Surface cells in the mirror | dev | done-whens 1 to 6 logged (the log, "Phase 2"); for the architect: the chunk-at-a-time seam releases nothing outdoors, the CPU state, what a shipped store reserves | b8e97a61, 2c4008ba, 844c0dbd, 6e48a76e (wip), committed with this row |
+| 1: The reference and the split | dev | done: items 1 to 7 logged (amendment 1's 7a to 7d); the ruins cells (bar 8's baseline) and item 2's R1 dots read on the merge of `plan-0136` (`2defda8f`), with no main column for the ruins | 06f6c57c (wip), 3793416a, e3cd699f, 75b40d5a, 1dbfe4f4, e7e5714e, 4e54494e |
+| 2: Surface cells in the mirror | dev | done-whens 1 to 6 logged (the log, "Phase 2"); for the architect: the chunk-at-a-time seam releases nothing outdoors, the CPU state, what a shipped store reserves | b8e97a61, 2c4008ba, 844c0dbd, 6e48a76e (wip), 8cbdf986 |
 | 3: The band reads the cells | dev | moved to Plan 0142 Phase 1 (amendment 6) | |
-| 4: Porous far copies | dev | done-whens 1 to 5 logged (5 on `p4m`, three arms; the ruins take no arm, amendment 4); the ruins envelope cell took no reference in 4000 frames | 54d9493a (wip), 6401f769, 42c43116, the bar 4 readings commit, 9a2cbedb, 1ecabf0d, 5cb29674, 17210fd7, committed with this row |
+| 4: Porous far copies | dev | done-whens 1 to 5 logged (5 on `p4m`, three arms; the ruins take no arm, amendment 4); the ruins envelope cell took no reference in 4000 frames | 54d9493a (wip), 6401f769, 42c43116, the bar 4 readings commit, 9a2cbedb, 1ecabf0d, 5cb29674, 17210fd7, 711bcef3 |
 | 5: What the stores let go | dev | moved to the backlog (amendment 6) | |
 | 6: The runner rehearsed | dev | moved to Plan 0142 Phase 2 (amendment 6) | |
 | 7: The owner's window | human | moved to Plan 0142 Phase 3 (amendment 6) | |
-| 8: The tip as it closes | dev | not started | |
+| 8: The tip as it closes | dev | done-whens 1 to 4 and 6 logged (the log, "Phase 8"); 5 misses on one gate: `check-budgets.mjs` exits 1 on the merged tree, flythrough flags 208 over the cap of 207, for the owner (Notes); the gate tier is the close review's | 06b97fb9, 64ceaee3, dcdbaf5a (merges), 34fea39f (wip), committed with this row |
 
 ### Notes
 
@@ -459,7 +459,49 @@ Recommended option first.
   default, is no store) and `surface_radius`. The store is off in every run but `--far-read census`.
 - If the window's pick is a porous arm, whether the ruins' clumps take `MipRule::Porous` is a question
   for Plan 0142's Phase 4; nothing here builds it.
+- **Phase 8, done-when 5 unmet as stated: `check-budgets.mjs` exits 1** on the tree after main's
+  merge, `flythrough flags -> 208, over its cap of 207`. Plan 0136's and Plan 0140's closes lowered
+  the cap to main's count; the row over it is this plan's `--far-canopy` (behind `far-read`; the
+  counter reads the row whatever its `cfg`). "What this removes" says knob growth none and that the
+  approval raised no cap. No cap is raised and no flag moved here. `ci-cheap.mjs` reads 18 of 20 for
+  the same cause.
+- Phase 8, done-when 1: `plan-0136`'s tip was merged once more (`06b97fb9`) on the orchestrator's
+  word before Plan 0136 was on main, against the done-when's text; main followed twice (`64ceaee3`,
+  `dcdbaf5a`). The merges resolved conflicts in `docs/adrs/README.md` and `docs/plans/README.md`.
+- Phase 8, done-when 4: three rounds in place of "interleaved twice, three base runs" (the
+  orchestrator's batch), and taken twice. The first batch is no reading (the CPU cap lifted inside
+  it and every GPU scope moved together in its third round); the retake with the order turned is
+  the one logged against the bar.
 
 ### Close triggers
+
+- **What shipped:** feature, off by default. Phase 1's reference rig and census (`far-read`), Phase
+  2's surface cell store and bake (`GpuWorldConfig::surface_tiles` 0 by default: no store, no
+  texture, no dispatch), Phase 4's `MipRule::Porous` and the `--far-canopy` arms (`far-read`).
+  Nothing reads the cells and no default image moves.
+- **Public API changed:** `svet-world`: `MipRule::Porous`. `svet-render`:
+  `GpuWorldConfig::surface_tiles` and `surface_radius`; under `debug`, `SurfaceStats`,
+  `SurfaceBakeRun`, `surface_stats`, `surface_tile`, `read_surface_cells`, `read_surface_index`,
+  `surface_bake_run`, `drain_surface_cells`, `tile_texel`, `decode_cell`, `TILES_ROW`,
+  `LAYER_TILES`, `TILE_BYTES`. Shaders: `surface_bake.wgsl` (new); header word 10 of a brick's
+  slot is the surface index. Fly-through, `far-read` only: `--far-canopy`, `--far-read census`
+  and `reference`. `CHANGELOG.md` is not in the lane's diff.
+- **Budget readings:** no `docs/nfr.md` figure is written. The default forest run at the vista,
+  RTX 3080 Laptop, High, 1920 x 1080, tip `dcdbaf5a` over main `3404d1e5`, medians of three
+  interleaved pairs in one exclusive hold, the CPU free: frame p50 0.9845 (bar 1.0482), `gpu:hit`
+  0.9872 (bar 1.0484); `mirror` live bytes 436 361 004 in both. With the store on (Phase 2, RTX,
+  High, `6e48a76e`): live tiles 17 to 185 MB at the five scenes, CPU state 20 to 149 MB. The far
+  pool under `porous`: 16 M quads a level, 384 MB, `far-read` only (Phase 4). Net lines by
+  `scripts/loc.mjs`, `dcdbaf5a` against main `3404d1e5`: Rust code +1 897, Rust test +671, WGSL
+  +83. Knobs by `check-budgets.mjs`: flythrough flags 208 against main's 207 and a cap of 207;
+  the other three counts as main's.
+- **Gate at the tip:** on `dcdbaf5a`'s tree, 4 jobs and a 6G cap: `cargo build --workspace` exit
+  0; `cargo clippy --workspace --all-targets --features
+  flythrough/wasm,flythrough/profiler,flythrough/far-read -- -D warnings` exit 0; `cargo fmt --all
+  --check` exit 0; `cargo deny check` exit 0; `cargo nextest run --workspace --profile quick` 1676
+  run, 1676 passed, 55 skipped; **`node scripts/check-budgets.mjs` exit 1** (flythrough flags 208
+  over 207) and `node scripts/ci-cheap.mjs` 18 of 20 for it. Not run: the gate tier, the sole pass
+  and the doctests (the close review's). `gpu_surface` alone on lavapipe: the log, "Phase 8".
+- **Outstanding `human` phases:** none here; the window is Plan 0142's Phase 3.
 
 ## Followups
