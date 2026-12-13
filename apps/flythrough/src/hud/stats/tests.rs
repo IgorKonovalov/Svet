@@ -454,7 +454,7 @@ fn the_lighting_rows_follow_the_march_row() {
         }),
         store_note: String::new(),
         missing_light: "",
-        modes: "lighting full".to_owned(),
+        modes: "lamp off".to_owned(),
         sizes: None,
     });
     s.write_rows(&mut out, &mut colors);
@@ -466,7 +466,7 @@ fn the_lighting_rows_follow_the_march_row() {
     );
     assert_eq!(
         lines[4],
-        "lights 18522 samples, 9876 probes live, store 806 15.4 MB missing 3 brick level 59724; lighting full"
+        "lights 18522 samples, 9876 probes live, store 806 15.4 MB missing 3 brick level 59724; lamp off"
     );
     assert_eq!(colors[3], HudColor::White);
     s.lighting.as_mut().unwrap().passes[5].1 = 1.25;
@@ -480,10 +480,7 @@ fn the_lighting_rows_follow_the_march_row() {
     s.lighting.as_mut().unwrap().live_probes = None;
     s.lighting.as_mut().unwrap().store = None;
     s.write_rows(&mut out, &mut colors);
-    assert_eq!(
-        out.lines().nth(4),
-        Some("lights 18522 samples; lighting full")
-    );
+    assert_eq!(out.lines().nth(4), Some("lights 18522 samples; lamp off"));
     s.lighting.as_mut().unwrap().passes[1].1 = 6.0;
     s.write_rows(&mut out, &mut colors);
     assert_eq!(colors[3], HudColor::Yellow, "light + temporal over 6.0 ms");
@@ -542,7 +539,7 @@ fn the_upscale_row_sums_fsr2s_passes() {
         store: None,
         store_note: String::new(),
         missing_light: "",
-        modes: "lighting half".to_owned(),
+        modes: "lamp off".to_owned(),
         sizes: Some(FrameSizes {
             internal: [1280, 720],
             output: [1920, 1080],
@@ -574,7 +571,7 @@ fn the_size_row_reads_the_window_beside_the_internal_and_output_sizes() {
         store: None,
         store_note: String::new(),
         missing_light: "",
-        modes: "lighting half".to_owned(),
+        modes: "lamp off".to_owned(),
         sizes: Some(FrameSizes {
             internal: [853, 480],
             output: [1280, 720],

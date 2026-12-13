@@ -197,8 +197,6 @@ pub struct RenderSettings {
     pub color: crate::settings::ColorLayers,
     /// The LOD rule; `Live`.
     pub lod: LodSettings,
-    /// The lighting passes' resolution; `Settle`.
-    pub lighting_resolution: LightingResolution,
     /// The output size over the internal size ([`crate::Frame::set_sizes`]); `Settle`. It
     /// applies under FSR 2 alone: with [`UpscalerChoice::Off`] the frame renders at its output
     /// size, so the scale applies as 1 and reads back as 1 ([`RenderSettings::clamped`]).
@@ -305,7 +303,7 @@ impl RenderSettings {
     /// | field | Floor | Portable | Performance | High | Rich |
     /// |---|---|---|---|---|---|
     /// | `output_hint` | 1920 x 1080 | 1280 x 720 | none | 1920 x 1080 | 1920 x 1080 |
-    /// | `scale` | 1.5 | 1.5 | 2 | 1 | 1.5 |
+    /// | `scale` | 2 | 2 | 2 | 1 | 2 |
     /// | `upscaler` | FSR 2 | FSR 2 | FSR 2 | FSR 2 | FSR 2 |
     /// | `look.translucent_layers` | 4 | 2 | 4 | 4 | 4 |
     /// | `light_cap` | 16 | 4 | 16 | 16 | 16 |
@@ -344,8 +342,7 @@ impl RenderSettings {
                 ..crate::settings::ColorLayers::default()
             },
             lod: LodSettings::default(),
-            lighting_resolution: LightingResolution::Half,
-            scale: RenderScale::OneHalf,
+            scale: RenderScale::Two,
             upscaler: UpscalerChoice::Fsr2,
             fsr2: Fsr2Settings {
                 sharpness: 0.5,
@@ -478,7 +475,6 @@ impl RenderSettings {
         ("color.grain_cells", Live),
         ("lod.r_full", Live),
         ("lod.forced_level", Live),
-        ("lighting_resolution", Settle),
         ("scale", Settle),
         ("upscaler", Settle),
         ("fsr2.sharpness", Live),
@@ -527,7 +523,6 @@ impl RenderSettings {
         ("set_look", &["look."]),
         ("set_color", &["color."]),
         ("set_lod", &["lod."]),
-        ("set_resolution", &["lighting_resolution"]),
         ("set_upscaler_kind", &["upscaler", "fsr2."]),
         ("set_light_cap", &["light_cap"]),
         ("set_metering", &["metering"]),
@@ -762,11 +757,6 @@ impl RenderSettings {
             "color.grain_cells" => s.color.grain_cells += 1,
             "lod.r_full" => s.lod.r_full += 1,
             "lod.forced_level" => s.lod.forced_level = s.lod.forced_level.xor(Some(1)),
-            "lighting_resolution" => other(
-                &mut s.lighting_resolution,
-                LightingResolution::Full,
-                LightingResolution::Half,
-            ),
             "scale" => other(&mut s.scale, RenderScale::OneHalf, RenderScale::Two),
             "upscaler" => other(&mut s.upscaler, UpscalerChoice::Fsr2, UpscalerChoice::Off),
             "fsr2.sharpness" => {
@@ -944,7 +934,7 @@ fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
             l.translucent_layers = if l.translucent_layers == 2 { 4 } else { 2 }
         }
         "cutaway" => flip(&mut l.cutaway),
-        "far_normal" => l.far_normal = l.far_normal.map(|v| v + 1.0),
+        "far_normal" => other(&mut l.far_normal, [0.0; 2], DEFAULT_FAR_NORMAL),
         "far_sun_step" => other(&mut l.far_sun_step, FarSunStep::Key, FarSunStep::Disc),
         _ => return false,
     }

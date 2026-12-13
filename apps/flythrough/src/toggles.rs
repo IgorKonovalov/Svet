@@ -606,10 +606,6 @@ pub static TOGGLES: &[Toggle] = &[
         "history {}",
         m.lighting.history.name()
     )),
-    lighting!("lighting resolution", Resolution, |m| format!(
-        "lighting {}",
-        m.resolution.name()
-    )),
     lighting!(F7, "lamp", Lamp, |m| format!(
         "lamp {}",
         on(m.lighting.lamp)

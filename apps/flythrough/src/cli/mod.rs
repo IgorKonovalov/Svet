@@ -33,7 +33,7 @@
 //! [--flat-mix] [--pad on|off] [--emissive-ore on|off] [--ore-kinds one|three] [--beacon-lights 0|1|2] [--beacon-light-intensity F] [--beacon-share P] [--lamp on|off] [--lamp-toggle N]
 //! [--lamp-kelvin K|white] [--fade-reading]
 //! [--shadow-walk full|coarse] [--filter on|off] [--light-radius N]
-//! [--history edits|gradient] [--lighting full|half]
+//! [--history edits|gradient]
 //! [--lamp-bounce on|off] [--probe-spacing N] [--probe-rays N] [--probe-slices N]
 //! [--internal-scale 1|1.5|2] [--sharpen S] [--upscaler off|fsr2] [--pan DEG_PER_S]
 //! [--jitter-phases N] [--dither on|off] [--pace free|compositor]
@@ -128,7 +128,6 @@
 //! `--light-radius N` sets the chunks around the camera whose emitters light the frame
 //! (default 4);
 //! `--history gradient` also shortens history where A-SVGF's gradient sees the light change;
-//! `--lighting half` runs the lighting passes at half resolution on each edge;
 //! the light is the store (ADR-0046), filled from nothing by the live queue at the brick level (8 voxels, 4096 samples a
 //! brick direction): before the first frame, at full GPU, the chunks within `--near R` (default
 //! 2, Chebyshev) of the camera's at 4096 and every other mirrored chunk a coarse pass at
@@ -165,8 +164,8 @@
 //! (default 16, 1.6 m; 4 to 64), `--probe-rays N` the rays each updated probe traces (default
 //! 64, 1 to 64) and `--probe-slices N` the share it refreshes a frame, one in N (8, the
 //! default, 16 or 32). In a window
-//! The menu's lighting page toggles the shadow walk, the history killer, the lighting
-//! resolution, the lamp (`F7`), the lamp's bounce, the exposure, the store read
+//! The menu's lighting page toggles the shadow walk, the history killer,
+//! the lamp (`F7`), the lamp's bounce, the exposure, the store read
 //! (`--store-read face|normal`, ADR-0049, default `normal`) and the light's filter
 //! weights (`--light-weights normal|face`, default `face`), the filter's weights at a
 //! young pixel (`--young-filter luma|edges`, default `luma`), where an entity's
@@ -297,9 +296,7 @@ use svet_app::Pacing;
 use svet_render::settings::UpscalerKind;
 use svet_render::{
     exposure::{AutoExposure, Exposure},
-    settings::{
-        HistoryKill, Lighting, LightingResolution, LookSettings, RenderScale, ShadowWalk, ViewMode,
-    },
+    settings::{HistoryKill, Lighting, LookSettings, RenderScale, ShadowWalk, ViewMode},
 };
 use svet_world::stream::Residency;
 
@@ -318,7 +315,8 @@ mod still;
 pub mod table;
 
 pub use flags::{
-    GONE_SINCE_0057, GONE_SINCE_0102, gone_since_0057, gone_since_0102, help, lighting_flags,
+    GONE_SINCE_0057, GONE_SINCE_0102, GONE_SINCE_0136, gone_since_0057, gone_since_0102,
+    gone_since_0136, help, lighting_flags,
 };
 pub(crate) use flight::FlightArgs;
 pub(crate) use light::beacon_share_draw;
@@ -377,8 +375,6 @@ pub struct LightingArgs {
     pub radius: Option<i32>,
     /// `--history edits|gradient`: what kills the temporal history.
     pub history: HistoryKill,
-    /// `--lighting full|half`: the lighting passes' resolution.
-    pub resolution: LightingResolution,
     /// `--probe-spacing N`: voxels between the probe volume's probes.
     pub probe_spacing: u32,
     /// `--probe-rays N`: rays each updated probe traces.
@@ -793,10 +789,10 @@ pub struct Args {
     pub(crate) flight: FlightArgs,
 }
 
-/// The internal scale by default (`--internal-scale`): 1.5, so the fly-through starts in our
-/// upscaler at 720p for 1080p (the owner's default after ADR-0034's comparison, Plan 0041
-/// Phase 7). `--upscaler off` or `--internal-scale 1` is Plan 0024's frame.
-pub const DEFAULT_SCALE: RenderScale = RenderScale::OneHalf;
+/// The internal scale by default (`--internal-scale`): the floor profile's, 2, so the
+/// fly-through starts in FSR 2 at 960 x 540 for 1080p with the lighting at that resolution
+/// (ADR-0113). `--upscaler off` or `--internal-scale 1` is Plan 0024's frame.
+pub const DEFAULT_SCALE: RenderScale = RenderScale::Two;
 
 /// FSR 2's sharpening strength by default (`--sharpen`).
 pub const DEFAULT_SHARPEN: f32 = 0.5;
@@ -938,7 +934,7 @@ impl Args {
     /// the clock while a sky is set,
     /// and the probe spacing while the lamp's bounce is on, and the look's rows `--view`'s view.
     pub(crate) fn start_modes(&self, now_ms: f64) -> hud::Modes {
-        let mut m = hud::Modes::new(self.start_lighting(), self.light.resolution, now_ms)
+        let mut m = hud::Modes::new(self.start_lighting(), now_ms)
             .with_source(if self.mode.is_outdoor() {
                 Some(self.outdoor.source_words())
             } else {

@@ -198,8 +198,8 @@ fn no_ray_fade(t: f32, hp: vec4<f32>, accepted: bool, cap: f32) -> vec2<f32> {
 const FADE_EPS: f32 = 1.0 / 255.0;
 
 // The sky term's source at a hit, a reading's word (COUNT_STORE only), added to the moments'
-// w as `source / 32` (`source_fraction`): every reader of that w compares it against 0.5 or
-// 1.5, which a fraction under 0.5 leaves as it was. SOURCE_NONE: no store face, an entity or
+// w as `source / 32` (`source_fraction`): every reader of that w compares it against 0.5, 1.5
+// or KIND_PASSES - 0.5, which a fraction under 0.5 leaves as it was. SOURCE_NONE: no store face, an entity or
 // the sky off; RECORD: the face's own cell holds a fresh record (no ray); RECORD_STALE: it
 // holds one marked stale (the ray cast); OWN_SUMMARY and COLUMN: no record, the prior's value
 // from the chunk's own summary or the column held (`store_sky_fallback`; no ray); NO_VALUE: no
@@ -243,6 +243,30 @@ fn source_fraction(source: u32, on_entity: bool) -> f32 {
         return 0.0;
     }
     return f32(source) / SOURCE_SCALE;
+}
+
+// Whether hit `rec` passes around the a-trous filter (the moments' w plus KIND_PASSES): no ray
+// was cast at it this frame, as the light pass casts them (shade.wgsl, light.wgsl). A ray is
+// the key light's shadow ray (the visibility sample `vis`'s b at 1), the sky rays (its a) at a
+// hit inside level 1's start, a list light's shadow ray (on, with shadows, its term over 0:
+// `light_lit`) or a near hit's own emissive sample (one that reads no store, `stored` false).
+// A far record's sky rays feed the pair's long mean, which the composite reads as it reads the
+// store's light.
+fn passes_filter(rec: HitRecord, vis: vec4<f32>, stored: bool) -> bool {
+    if (!rec.found) {
+        return false;
+    }
+    let far_rec = rec.level > 0u && !reads_store(rec);
+    if (vis.z > 2.0 * KEY_FROM_STORE || (!far_rec && (vis.a > 0.5 || !stored))) {
+        return false;
+    }
+    for (var i = 0u; i < lights.count; i++) {
+        let li = lights.l[i];
+        if ((li.flags & LIGHT_SHADOWS) != 0u && light_term(li, rec.p, rec.n) > 0.0) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // The no-record sky arm (`Lighting::no_record_sky`, ADR-0103): `params.lighting2` bits 7 to 9.
@@ -413,7 +437,7 @@ fn light_history_at(gid: vec2<u32>, rec: HitRecord) -> bool {
     if ((params.history & 1u) == 0u) {
         return false;
     }
-    return far_normal_weight(params.views[view_of(full_px(gid))], rec.t) >= 1.0;
+    return far_normal_weight(params.views[view_of(gid)], rec.t) >= 1.0;
 }
 
 // The store's light at a far record over the ramp past level 1's start (`light_ramp_far`'s

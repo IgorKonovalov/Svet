@@ -33,7 +33,7 @@ use svet_render::{
     Camera, FRAME_PASSES, Frame, GpuWorld, GpuWorldConfig, HudOverlay, LightSettings, MirrorWindow,
     PassTimer, Presenter,
     loading::LoadingScreen,
-    settings::{Lighting, LightingResolution, LodSettings, RenderScale, UpscalerKind},
+    settings::{Lighting, LodSettings, RenderScale, UpscalerKind},
     wgpu,
 };
 use svet_world::{MaterialTable, VoxelCoord, World};
@@ -98,7 +98,7 @@ pub(crate) struct Run {
     pub(crate) light: LightSettings,
     /// Every mode a key toggles (`toggles::TOGGLES`) and the banner naming them; the frame
     /// takes the lighting, the look, the cutaway and the upscaler from them at the start of
-    /// each frame (`F6`'s resolution and `F10`'s upscaler need the device).
+    /// each frame (`F10`'s upscaler needs the device).
     pub(crate) modes: hud::Modes,
     /// `F10` changed the upscaler: applied at the next frame.
     pub(crate) upscaler_changed: bool,
@@ -233,7 +233,6 @@ pub(crate) struct GfxPlan {
     kind: UpscalerKind,
     probe_spacing: u32,
     lighting: Lighting,
-    resolution: LightingResolution,
     /// The streamed world's LOD rule; `None` on a level.
     lod: Option<LodSettings>,
     mirror: GpuWorldConfig,
@@ -367,13 +366,12 @@ pub(crate) fn timed_prepare(frame: &Frame, what: &str, build: impl FnOnce()) {
 }
 
 /// `plan`'s settings on `frame`: the probe spacing, the upscaler (FSR 2's sharpening in its
-/// settings), the lighting and its resolution, and the LOD rule (the default on a level).
+/// settings), the lighting, and the LOD rule (the default on a level).
 fn set_plan(frame: &mut Frame, plan: &GfxPlan) {
     crate::setup::apply_to(frame, |s| {
         s.probe_spacing = plan.probe_spacing;
         set_upscaler(s, plan.kind, plan.scale);
         s.lighting = plan.lighting;
-        s.lighting_resolution = plan.resolution;
         s.lod = plan.lod.unwrap_or_default();
     });
 }
@@ -520,7 +518,6 @@ impl Run {
             kind,
             probe_spacing: self.args.light.probe_spacing,
             lighting: self.modes.lighting,
-            resolution: self.modes.resolution,
             lod: streamed.then_some(LodSettings {
                 r_full: self.args.residency.r_full,
                 forced_level: None,

@@ -435,7 +435,6 @@ impl Args {
                 r_full: self.residency.r_full,
                 forced_level: None,
             },
-            lighting_resolution: self.light.resolution,
             scale,
             upscaler: UpscalerChoice::of(&kind),
             fsr2,

@@ -272,7 +272,7 @@ fn probe_irradiance(x: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 
 @compute @workgroup_size(8, 8, 1)
 fn gather(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= params.light_size.x || gid.y >= params.light_size.y) {
+    if (gid.x >= params.size.x || gid.y >= params.size.y) {
         return;
     }
     let px = vec2<i32>(gid.xy);

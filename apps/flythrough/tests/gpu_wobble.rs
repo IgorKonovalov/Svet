@@ -90,7 +90,6 @@ struct Arm {
     upscaler: &'static str,
     sharpen: f32,
     albedo: bool,
-    lighting_full: bool,
     filter: bool,
     far_normal: [f32; 2],
     pin_exposure: bool,
@@ -153,7 +152,7 @@ struct Arm {
 impl Arm {
     /// `SVET_WOBBLE`: comma-separated tokens over the defaults (`default` alone is the
     /// fly-through's frame): `off1` (no upscaler, scale 1), `s0`
-    /// (sharpen 0), `albedo`, `full`, `nofilter`, `farn0`, `pin`, `anyhist`, `keyoff`,
+    /// (sharpen 0), `albedo`, `nofilter`, `farn0`, `pin`, `anyhist`, `keyoff`,
     /// `sky0`, `brick`, `sun=EL/AZ`, `speed=M_S`, `turn=DEG`, `drain=N`, `face` (store read
     /// face), `phases=N`, `dither`, `nostair`, `wnormal`, `step`
     /// (`key_far_mix step`), `column` (`key_far column`), `pre=MS` (the queue's budget through
@@ -177,7 +176,6 @@ impl Arm {
             upscaler: "fsr2",
             sharpen: 0.5,
             albedo: false,
-            lighting_full: false,
             filter: true,
             far_normal: flythrough::LookPreset::DEFAULT.far_normal,
             pin_exposure: false,
@@ -228,7 +226,6 @@ impl Arm {
                 "off1" => a.upscaler = "off",
                 "s0" => a.sharpen = 0.0,
                 "albedo" => a.albedo = true,
-                "full" => a.lighting_full = true,
                 "nofilter" => a.filter = false,
                 "farn0" => a.far_normal = [0.0; 2],
                 "pin" => a.pin_exposure = true,
@@ -398,9 +395,6 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
         }),
         ..flythrough::default_lighting()
     });
-    if arm.lighting_full {
-        f.set_resolution(svet_render::settings::LightingResolution::Full);
-    }
     f.light_mut()
         .set_light_hooks(svet_render::settings::LightHooks {
             any_history: arm.any_history,

@@ -502,7 +502,7 @@ fn assert_golden_sized(name: &str, rgba: &[u8]) {
 
 // ---- Phase 3: light, shadow and emission ----
 
-use svet_render::{Light, settings::LightingResolution};
+use svet_render::Light;
 
 /// ADR-0044's term apart from the renderer: `PI * intensity * max(n . l, 0) / d^2` times the
 /// window `(1 - (d / r)^4)^2`, `r = sqrt(intensity / floor)`, at `p` with normal `n`.
@@ -847,14 +847,13 @@ fn the_probes_and_the_bake_see_no_entity() {
 }
 
 /// Phase 3 done-when 6: the walker in mid-stride on the lit box's floor, its eyes' light off and
-/// the box's light of 1200 above and behind it, so its shadow falls on the floor before it; the
-/// half lighting tier, 192 x 108, against the golden blessed once on lavapipe.
+/// the box's light of 1200 above and behind it, so its shadow falls on the floor before it;
+/// 192 x 108, against the golden blessed once on lavapipe.
 #[test]
 fn walker_shadow_golden() {
     let Some((mut rig, _)) = rig() else {
         return;
     };
-    rig.frame.set_resolution(LightingResolution::Half);
     rig.frame
         .set_lights(&[Light::point([112.0, 32.0, 22.0], 1200.0)]);
     let camera = Camera {
@@ -881,7 +880,6 @@ fn walker_walk_golden() {
     let Some((mut rig, _)) = rig() else {
         return;
     };
-    rig.frame.set_resolution(LightingResolution::Half);
     rig.frame
         .set_lights(&[Light::point([112.0, 32.0, 22.0], 1200.0)]);
     let camera = Camera {
@@ -1516,7 +1514,6 @@ fn reset_frame(
     f.set_entities(&EntitySet::new(), &[]);
     f.set_lights(&[]);
     f.set_upscaler_kind(kind.unwrap_or(svet_render::settings::UpscalerKind::Off));
-    f.set_resolution(LightingResolution::Full);
     f.set_sizes(internal, [W, H]);
     f.set_lighting(support::lights::box_lighting());
     f.set_dt(1.0 / 60.0);

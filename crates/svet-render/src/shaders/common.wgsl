@@ -100,17 +100,10 @@ struct Params {
     _pad7: u32,
     // The views of the previous frame, for reprojection.
     prev_views: array<View, 2>,
-    // The lighting grid: its size, the full-resolution pixels per lighting pixel on an edge
-    // (1 or 2), and this and last frame's offsets of the sampled pixel in each 2 x 2 (x in
-    // bits 0..8, y in bits 8..16).
-    light_size: vec2<u32>,
-    light_scale: u32,
-    light_offset: u32,
-    prev_light_offset: u32,
     lighting2: u32,
+    key_cap: f32,
     // The size of the frame's image (FSR 2's output); `size` without the upscaler.
     output_size: vec2<u32>,
-    key_cap: f32,
     // The face look's far shading normal (`LookSettings::far_normal`), in pixels per voxel:
     // `far_hi <= far_lo` is off.
     far_lo: f32,
@@ -123,6 +116,7 @@ struct Params {
     cam_chunk_x: i32,
     cam_chunk_y: i32,
     cam_chunk_z: i32,
+    _pad8: u32,
     // The colour grain's fade band in output pixels a voxel and its cells a voxel, then the
     // colour drift's second octave's cell in voxels (color.wgsl).
     grain_lo: f32,
@@ -281,8 +275,8 @@ const VIEW_CRACKS: u32 = 5u;
 // Params.lighting bits are the prelude's LIGHTING_* (frame/settings.rs). Among them:
 // LIGHTING_AUTO_EXPOSURE, the exposure is automatic (this frame's is the state's `current`, not
 // `params.exposure`); LIGHTING_STORE_BY_NORMAL, a cube face reads the store by its shading
-// normal (temporal.wgsl, ADR-0049); LIGHTING_FACE_WEIGHTS, the half-resolution light's filters
-// compare face normals (`filter_normal`, ADR-0049).
+// normal (temporal.wgsl, ADR-0049); LIGHTING_FACE_WEIGHTS, the light's filter
+// compares face normals (`filter_normal`, ADR-0049).
 
 const PI: f32 = 3.14159265358979;
 
@@ -423,26 +417,9 @@ fn view_mode() -> u32 {
 // The cutaway view's miss colour, linear: a flat grey-blue the rooms read against.
 const CUTAWAY_SKY: vec3<f32> = vec3<f32>(0.30, 0.38, 0.50);
 
-// A packed lighting-grid offset (x in bits 0..8, y in 8..16).
-fn unpack_offset(o: u32) -> vec2<u32> {
-    return vec2<u32>(o & 0xFFu, (o >> 8u) & 0xFFu);
-}
-
-// The full-resolution pixel lighting pixel `lp` samples this frame, inside the target.
-fn full_px(lp: vec2<u32>) -> vec2<u32> {
-    return min(lp * params.light_scale + unpack_offset(params.light_offset), params.size - vec2<u32>(1u));
-}
-
-// A fractional full-resolution pixel position of last frame (centres at + 0.5) on last
-// frame's lighting grid, centres at + 0.5.
-fn prev_light_grid(q: vec2<f32>) -> vec2<f32> {
-    let o = vec2<f32>(unpack_offset(params.prev_light_offset));
-    return (q - 0.5 - o) / f32(params.light_scale) + 0.5;
-}
-
-// Whether lighting pixel `q` lies on the lighting grid.
-fn on_light_grid(q: vec2<i32>) -> bool {
-    return all(q >= vec2<i32>(0)) && all(q < vec2<i32>(params.light_size));
+// Whether pixel `q` lies in the frame.
+fn in_frame(q: vec2<i32>) -> bool {
+    return all(q >= vec2<i32>(0)) && all(q < vec2<i32>(params.size));
 }
 
 // The ray of one pixel.
@@ -575,3 +552,9 @@ const KEY_COVER: f32 = 0.375;
 // 1, is the sample's g and multiplies the far estimate the temporal pass shows. Over half of
 // KEY_FROM_STORE (the key light falls) and under it by more than a step of the 8-bit target.
 const KEY_ENTITY: f32 = 0.1875;
+// What the temporal pass adds to the moments' w at a pixel that cast no ray this frame
+// (temporal.wgsl `passes_filter`): its light is stored or a long mean, so it passes around the
+// a-trous filter whole and is no tap of it (ADR-0113). The filter takes a w over KIND_PASSES -
+// 0.5 for this mark and leaves such a pixel before it compares the kind under it against 0.5
+// or 1.5.
+const KIND_PASSES: f32 = 4.0;

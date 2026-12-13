@@ -265,15 +265,13 @@ fn a_moving_entity_leaves_no_stale_sun_shadow() {
 
 /// Plan 0140 Phase 4: the walker in mid-stride on the open floor under the sun alone, behind
 /// it and to its left as the camera sees it, so its shadow falls on the floor before it; the
-/// default `Lighting` at the half lighting tier, 192 x 108, against the golden blessed once on
-/// lavapipe.
+/// default `Lighting`, 192 x 108, against the golden blessed once on lavapipe.
 #[test]
 fn walker_sun_shadow_golden() {
     let Some((mut rig, _)) = sun_rig_under([0.485_071_24, 0.485_071_24, 0.727_606_9], |_| {})
     else {
         return;
     };
-    rig.frame.set_resolution(LightingResolution::Half);
     let camera = Camera {
         position: [80.0, 32.0, 14.0].into(),
         yaw: 0.0,

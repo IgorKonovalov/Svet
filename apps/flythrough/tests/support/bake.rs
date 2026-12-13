@@ -9,9 +9,7 @@ use svet_render::test_support::FrameSetters;
 use flythrough::cave::{ORE, ROCK};
 use svet_render::{
     BakeSettings, Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
-    exposure::Exposure,
-    settings::{Lighting, LightingResolution},
-    wgpu,
+    exposure::Exposure, settings::Lighting, wgpu,
 };
 use svet_world::{
     AIR, ChunkCoord, ChunkExtent, EditOp, FIXED_ONE, Fixed3, MaterialTable, Mode, UniformSource,
@@ -50,7 +48,7 @@ pub fn air_world(size: [i32; 3], table: &MaterialTable) -> World {
     )
 }
 
-/// `writer`'s world mirrored whole under a frame at `size` (full-resolution lighting, no jitter,
+/// `writer`'s world mirrored whole under a frame at `size` (no jitter,
 /// lamp and probes off, exposure 8).
 pub fn rig_on(writer: WorldWriter, size: [u32; 2], light_radius: Option<i32>) -> Option<Rig> {
     rig_with(writer, light_radius, |device, queue| {
@@ -92,7 +90,6 @@ pub fn rig_with(
 
 pub fn new_frame(device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2]) -> Frame {
     let mut frame = Frame::new(device, queue, size[0], size[1]);
-    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: false,
         lamp_bounce: false,
@@ -380,8 +377,8 @@ pub fn vfov_of(size: [u32; 2]) -> f32 {
     2.0 * (35f32.to_radians().tan() * size[1] as f32 / size[0] as f32).atan()
 }
 
-/// One baked frame of the staircase per arm: (store read, far normal, look, weights,
-/// resolution) and its read-backs.
+/// One baked frame of the staircase per arm: (store read, far normal, look, weights) and its
+/// read-backs.
 pub struct StairFrame {
     pub accum: Vec<[f32; 4]>,
     pub pos: Vec<[f32; 4]>,
@@ -394,11 +391,9 @@ pub struct StairArm {
     pub weights: svet_render::settings::LightWeights,
     pub far_normal: [f32; 2],
     pub mode: svet_render::settings::NormalMode,
-    pub resolution: LightingResolution,
 }
 
 pub fn stair_frame(rig: &mut Rig, camera: &Camera, arm: &StairArm) -> StairFrame {
-    rig.frame.set_resolution(arm.resolution);
     rig.frame.set_lighting(Lighting {
         lamp: false,
         lamp_bounce: false,

@@ -1737,11 +1737,64 @@ not. The queue's depth reads 0 by frame 1380 and 1500 on the base and by 1080 an
 tip (0.783 and 0.760; the control's own 1.087). The runs' rows, stamps and the profiler diff
 are in `docs/plans/logs/0133.md`, Phase 8.
 
+## The lighting at the render resolution (Plan 0136)
+
+Plan 0136 Phase 5, the tip's batch on `67ed9da6` (the render code of the plan's tip; the
+commits after it change one test value and comments). ROG Zephyrus G15 GA503QS, release
+`flythrough` with `far-read,profiler`, headless, `--settled-start`, at rest, 1920 x 1080 output,
+150 frames, `--profiler-dump`, one exclusive perf lock hold a run, one run a cell, 2026-12-13.
+Floor renders 960 x 540 (FSR 2 at 2), High 1920 x 1080; the lighting passes run at that size
+(ADR-0113). The figures are the run's `frame (...)` line, the median of 30 timed frames; FSR 2
+sums its scopes. The cap column is `scaling_max_freq` at the run's start and end: 13 of the 16
+cells read under the stale 3.30 GHz CPU cap. Close ruling (taken on the recommendation,
+orchestrator, 2026-12-13, under the owner's rule of that day that a capped CPU never blocks
+work): a capped cell is labelled and stands; the GPU scopes are the timers' own and are what
+the lines below are read against, and every CPU-side figure (the wall) is indicative. Loads
+over 2 are loaded (indicative).
+
+| scene | profile | adapter | CPU cap | load before / after | GPU frame ms | light | temporal | a-trous | FSR 2 | hit | far raster | wall ms | frame targets MB |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| forest | Floor | RTX 3080 Laptop | none | 8.09 / 4.66 | 11.834 | 0.179 | 3.131 | 0.277 | 1.505 | 2.089 | 2.858 | 39.27 | 533.9 |
+| hills | Floor | RTX 3080 Laptop | none | 4.66 / 5.90 | 11.770 | 0.407 | 3.031 | 0.281 | 1.684 | 2.290 | 2.198 | 40.41 | 533.9 |
+| ruins | Floor | RTX 3080 Laptop | none | 22.10 / 23.09 | 13.889 | 1.789 | 3.152 | 0.276 | 1.404 | 2.341 | 3.335 | 33.59 | 533.9 |
+| cave, lamp on | Floor | RTX 3080 Laptop | free / 3.3 | 2.98 / 2.48 | 6.061 | 0.510 | 0.219 | 1.802 | 1.116 | 0.537 | 0.000 | 18.63 | 532.0 |
+| forest | High | RTX 3080 Laptop | 3.3 | 2.48 / 16.44 | 23.686 | 0.363 | 8.979 | 1.046 | 2.354 | 5.373 | 2.892 | 69.84 | 921.4 |
+| hills | High | RTX 3080 Laptop | 3.3 | 16.44 / 15.03 | 23.196 | 0.556 | 8.725 | 1.052 | 2.592 | 6.003 | 1.559 | 66.60 | 921.4 |
+| ruins | High | RTX 3080 Laptop | 3.3 | 15.03 / 12.09 | 25.014 | 4.216 | 7.144 | 1.134 | 2.052 | 5.742 | 2.876 | 45.26 | 921.4 |
+| cave, lamp on | High | RTX 3080 Laptop | 3.3 | 12.09 / 9.22 | 12.795 | 1.660 | 0.660 | 4.497 | 2.074 | 1.347 | 0.000 | 27.44 | 900.8 |
+| forest | Floor | RADV RENOIR | 3.3 | 9.22 / 8.84 | 74.517 | 0.728 | 26.562 | 3.344 | 7.901 | 14.821 | 13.832 | 82.17 | 533.9 |
+| hills | Floor | RADV RENOIR | 3.3 | 8.84 / 5.64 | 62.005 | 0.777 | 21.762 | 3.007 | 7.334 | 13.893 | 9.221 | 80.68 | 533.9 |
+| ruins | Floor | RADV RENOIR | 3.3 | 5.64 / 5.25 | 85.934 | 6.660 | 27.944 | 3.068 | 7.442 | 16.262 | 17.668 | 91.37 | 533.9 |
+| cave, lamp on | Floor | RADV RENOIR | 3.3 | 5.25 / 1.36 | 32.680 | 2.596 | 2.435 | 7.020 | 7.366 | 5.476 | 0.000 | 38.31 | 532.0 |
+| forest | High | RADV RENOIR | 3.3 | 1.36 / 1.36 | 190.293 | 2.612 | 86.954 | 12.287 | 15.799 | 44.101 | 13.985 | 196.96 | 921.4 |
+| hills | High | RADV RENOIR | 3.3 | 1.36 / 1.72 | 163.555 | 2.960 | 70.690 | 12.165 | 15.616 | 42.004 | 9.276 | 183.42 | 921.4 |
+| ruins | High | RADV RENOIR | 3.3 | 1.72 / 3.27 | 238.573 | 26.019 | 95.106 | 12.364 | 15.859 | 56.669 | 18.536 | 244.55 | 921.4 |
+| cave, lamp on | High | RADV RENOIR | 3.3 | 3.27 / 0.90 | 96.763 | 9.372 | 7.763 | 31.507 | 15.685 | 14.508 | 0.000 | 102.20 | 900.8 |
+
+Against section 2's Floor lines on the RTX: lighting 0.18 to 1.79 ms under 4.0; denoise
+(temporal plus a-trous) **3.41, 3.31 and 3.43 ms outdoors, over 2.0**, 3.0 to 3.2 ms of it the
+temporal pass over 960 x 540, and 2.02 ms in the cave under the lamp, where the lamp's pixels
+are traced and the a-trous pass takes 1.80; FSR 2 1.12 to 1.68 ms of the 3.0 it shares with the
+bloom and the tone map. Outdoors nearly every pixel's light is stored and passes around the
+a-trous filter, which reads 0.28 ms there. The wall figure is a free-paced headless run's and
+is not the frame line's "wall p50 while in view waits". The plan disclosed the denoise miss and
+did not tune it.
+
+Floor at ratio 2 against Floor as it shipped (half-resolution lighting at ratio 1.5), GPU
+frame, two interleaved pairs in the ruins at rest (Plan 0136 Phase 3, the plan's Phase 2
+binary against the same tree with main's render code, both arms under the CPU cap): 0.88 and
+0.95 on the RTX at 1920 x 1080 (9.88 and 9.82 ms against 11.24 and 10.38), 1.00 and 1.00 on
+the RENOIR at 1280 x 720 (50.0 ms). In the window's shape (2555 x 1403, the HUD on) High reads
+41.2 ms against 26.5 with the half tier, the temporal and light passes at four times the
+lighting pixels; High has no gate. The a-trous scope with stored light passed around it reads
+0.15 of the pass over every pixel (1.20 ms against 8.0 to 8.3, High at 2000 x 1098, RTX,
+loaded). Every row, stamp and dump path is in `docs/plans/logs/0136.md`, Phases 2, 3 and 5.
+
 ## The entities' sun shadow in the light pass (Plan 0140)
 
-Plan 0140 Phase 4, the tip's budget batch against the 4.0 ms lighting line. One release binary
-(`c965f299`'s code, `--features profiler`), `lighting.entity_sun_shadow` `off` and `hard` (the
-default) alternated, `off` first, three rounds in one exclusive perf lock hold an adapter,
+Plan 0140 Phase 4, the tip's budget batch against the 4.0 ms lighting line, at the half lighting
+tier (before Plan 0136 merged). One release binary (`c965f299`'s code, `--features profiler`),
+`lighting.entity_sun_shadow` `off` and `hard` (the default) alternated, `off` first, three rounds in one exclusive perf lock hold an adapter,
 2026-12-13. ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS; headless 1920x1080, 240 frames from a
 settled start: `--source outdoor --time 15:00 --entities 64 --eye -299.5,0.5,669.5,90,-89
 --settled-start`. Every run drew 36 spiders, the frame's part cap (`entities 36/64 parts

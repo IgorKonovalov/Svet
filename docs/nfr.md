@@ -31,10 +31,11 @@ adapter's readings stand in for it, labelled as its own.
 ## 2. Frame budget
 
 Target: **60 fps at 1080p output** on the baseline, the upscaler allowed. The budget is held per
-render profile (`svet_render::Profile`, ADR-0055): **Floor** (1080p, FSR 2 at 1.5) is the gate,
-16.6 ms split below; **Portable** (720p, FSR 2 at 1.5) is one line, 33.3 ms; Performance and
+render profile (`svet_render::Profile`, ADR-0055): **Floor** (1080p, FSR 2 at 2, the lighting at the render
+resolution, ADR-0113) is the gate, 16.6 ms split below; **Portable** (720p, FSR 2 at 2) is one
+line, 33.3 ms; Performance and
 High have no gate; **Rich** (Floor with the look features' rich forms, ADR-0090; 1080p, FSR 2 at
-1.5) is 16.6 ms on the RTX 3080 Laptop, split in the Rich table below. Read by the
+2) is 16.6 ms on the RTX 3080 Laptop, split in the Rich table below. Read by the
 fly-through's exit `frames:` line (`flythrough --headless --source outdoor|cave --render
 1920x1080 --adapter A --profile P`) and the tester's benches
 (`--path <scene> --report DIR`); release, exclusive perf lock, quiet unless marked loaded.
@@ -43,12 +44,12 @@ fly-through's exit `frames:` line (`flythrough --headless --source outdoor|cave 
 |---|---|---|---|
 | Streaming, upload, light extraction (CPU and copies) | 1.0 | p50 met 0.038 ms, p99 missed 22.5-32.9 ms (d20bf31); `update + poll + sync` p99 at most 16.6 ms on the tester's cave bench: met 12.0 ms (0ba10948); unmoved by Plan 0129, within the spread (fbb33f12, loaded); with the far field in flight p50 16.4 ms against 5.1 off (Plan 0033, e32d9012), 19.2-21.4 against 7.3-11.1 at the close (91ac0ba9, loaded), `far mesh beside` the largest part | not read against the line; the cave bench 13.9 ms at Portable (c3f71262); with the far field in flight p50 16.4 ms against 8.8 off (e32d9012) |
 | Primary rays (DDA, full detail + LOD) | 3.0 | met, inside a 6.7 ms forest frame (f8cbcb2d); with the far field (Plan 0033, the far raster in the hit pass) **missed** at the horizon view, 3.22-3.34 ms, 1.16-1.37x its control (e32d9012, loaded) | missed 10.7-21.9 ms outdoors (f8cbcb2d); the far field's horizon view 16.2 ms, 1.31x its control (e32d9012) |
-| Lighting (direct, the list lights' shadow rays, the baked read) | 4.0 | met 3.0-3.4 ms, the forest at 15:00 (b46cb3eb, loaded); the far field's horizon view 0.99-1.04 ms (e32d9012, loaded); with the entities' sun shadow (Plan 0140) met 3.04-3.53 ms at the part cap, 36 spiders drawn, 1.10-1.13x the row off (c965f299, loaded, the CPU capped: indicative) | missed 17.4 ms forest, 5.1 under the disc penumbra (91003891); hills met 1.6-2.1 ms (2026-11-23, the readings file); the far field's horizon view at Portable 4.8 ms (e32d9012); the entities' sun shadow at Portable 1.20-1.25x the row off, a ratio only (c965f299) |
-| Denoise (temporal + spatial) | 2.0 | missed 3.1-3.3 ms at the full lighting tier (03b00ab); the default half tier: the readings file | not read against the line |
+| Lighting (direct, the list lights' shadow rays, the baked read) | 4.0 | met 3.0-3.4 ms, the forest at 15:00 (b46cb3eb, loaded); the far field's horizon view 0.99-1.04 ms (e32d9012, loaded); at the render resolution (Plan 0136) met 0.18-1.79 ms outdoors at rest, the cave under the lamp 0.51 (67ed9da6, loaded); with the entities' sun shadow (Plan 0140, the half lighting tier before Plan 0136) met 3.04-3.53 ms at the part cap, 36 spiders drawn, 1.10-1.13x the row off (c965f299, loaded, the CPU capped: indicative) | missed 17.4 ms forest, 5.1 under the disc penumbra (91003891); hills met 1.6-2.1 ms (2026-11-23, the readings file); the far field's horizon view at Portable 4.8 ms (e32d9012); at the render resolution at rest 0.7-0.8 ms forest and hills, the cave 2.6, the ruins missed 6.7 (67ed9da6); the entities' sun shadow at Portable 1.20-1.25x the row off, a ratio only (c965f299) |
+| Denoise (temporal + spatial) | 2.0 | **missed** outdoors 3.31-3.43 ms at rest, 3.0-3.2 of it the temporal pass over 960 x 540; the cave under the lamp 2.02 ms, the a-trous 1.80 (Plan 0136, 67ed9da6, loaded) | missed 24.8-31.0 ms outdoors, the cave 9.5 (67ed9da6) |
 | The live bake's slice: 1.0 once nothing in view waits, the profile's drain value while it does (Floor 1.5, Portable 6.0) | 1.0 | met p50 0.76-0.80 ms, p99 1.2-1.3 while in view waits (cde2e966) | met p50 0.30-0.32, p99 0.53-0.59 (cde2e966) |
-| Upscale (FSR 2), tone map, post | 3.0 | met 1.32-1.34 ms FSR 2 at 1080p (9390b033, loaded); with the bloom's floor form (3 levels) 1.96-2.70 ms, one hills run at 5 levels 3.06 (b3ac4cba, loaded) | missed 9.4-9.5 ms (9390b033, loaded) |
+| Upscale (FSR 2), tone map, post | 3.0 | met 1.32-1.34 ms FSR 2 at 1080p (9390b033, loaded); with the bloom's floor form (3 levels) 1.96-2.70 ms, one hills run at 5 levels 3.06 (b3ac4cba, loaded); FSR 2 from 960 x 540 1.12-1.68 ms (67ed9da6, loaded) | missed 9.4-9.5 ms (9390b033, loaded); from 960 x 540 7.3-7.9 ms (67ed9da6) |
 | Headroom (entities, volumetrics, game work) | 2.6 | drawn on: 16 walkers with eye lights +1.8-2.2 ms GPU (c872cb1); 64 spiders +3.07 ms frame CPU (e1894054, loaded; the guess was +1.5) | 16 walkers +15-23 ms (c872cb1) |
-| **The frame, wall p50, while in view waits** | 16.6 / 33.3 | met 8.3 ms forest, 9.9 hills (cde2e966) | met at Portable 24.0 forest, 28.4 hills (cde2e966); at Floor 19.8-34.8 ms, no gate (9390b033) |
+| **The frame, wall p50, while in view waits** | 16.6 / 33.3 | met 8.3 ms forest, 9.9 hills (cde2e966); not read since Plan 0136 moved Floor to ratio 2: the GPU frame at rest reads 11.8 ms forest and hills, 13.9 ruins, 6.1 the cave (67ed9da6, loaded), and 0.88-0.95 of Floor as it shipped in an interleaved pair | met at Portable 24.0 forest, 28.4 hills (cde2e966); at Floor 19.8-34.8 ms, no gate (9390b033); the GPU frame at rest 62.0-85.9 ms outdoors, the cave 32.7 (67ed9da6) |
 | In view landed after the first world frame: RTX at most 10 s, RENOIR 30 s | | forest missed 17.9-19.0 s, hills met 6.5 s (cde2e966) | met 12.7 s forest, 11.5 hills (cde2e966) |
 | The residency empty after the first world frame: RTX at most 60 s, RENOIR 180 s | | met 23-29 s (cde2e966) | met 125 s forest, 93 hills (cde2e966) |
 | The submits fed at least 0.85 of the drain slice while in view waits | | missed 0.58-0.61 (cde2e966) | met 1.00 (cde2e966) |
@@ -74,7 +75,9 @@ Open misses:
 - Primary rays and lighting (RENOIR, outdoors): below the floor's class; Portable is its profile,
   the forest's light pass has no lever left in the shipped settings (Plan 0096's "What this plan
   does NOT do"); the perf plan's.
-- Denoise at the full tier (RTX): the half tier is the default; a reading at the default is owed.
+- Denoise outdoors (RTX): the temporal pass at the render resolution, 3.0 to 3.2 ms over 960 x 540
+  against the 2.0 ms line; disclosed and not tuned by Plan 0136. The pass or the line moves at the
+  owner's word; the backlog's "Plan 0136's leftovers". The wall line at ratio 2 is owed a reading.
 - Upscale (RENOIR): FSR 2's cost at 1080p output; Portable is its profile.
 - In view landed (RTX forest) and the submits fed: the tiered order (ADR-0048, kept by Plan 0099's
   ruling) and a bake step longer than a frame; the backlog's "The bake thread's feed on the RTX".
@@ -90,7 +93,7 @@ proposed (Plan 0069's close) and they differ until a plan moves one. Every readi
 sweep behind the profiles' values, the superseded tables and the lab modes since removed are in
 [`docs/nfr/02-frame-budget.md`](nfr/02-frame-budget.md).
 
-The Rich profile's split of its 16.6 ms on the RTX 3080 Laptop, 1080p output, FSR 2 at 1.5
+The Rich profile's split of its 16.6 ms on the RTX 3080 Laptop, 1080p output, FSR 2 at 2
 (proposals, ADR-0090; each look plan names its share of the rich forms' line in its cost per
 profile table). Every reading is loaded (indicative); the rows are in
 [`docs/nfr/02-frame-budget.md`](nfr/02-frame-budget.md), "The Rich profile and the voxels' colour
@@ -109,7 +112,7 @@ per profile".
 |---|---|---|
 | World in VRAM at the full-detail radius (about 100 m) plus LOD to about 1 km: live bytes against the reserved budget | 3 GB | met: 0.30 GB live on the hills, 0.47 GB in the cave at full residency, `r_full` 16 (a68f2659, 356b32a1); the far field (Plan 0033, its own bar 0.5 GB) met: far live peak 258.3 MB RTX at three levels, 224.5 MB RENOIR at two; the whole mirror 424.9 and 215.4 MB against 308.1 and 134.1 off (e32d9012, loaded); the far quad pool reserves 9.5 million quads a level, 228 MB at three levels at 8 B a quad (arithmetic), raised from 8.4 million (201.6 MB) so the ruins at High fit, the owner's 2026-12-12 |
 | World in RAM (resident chunks, edit persistence for paged-out chunks) | 4 GB | met: resident chunks 0.44 GB, process peak 0.97-1.01 GB (8440aa9); 1.24-1.33 GB with the castle (1474e59); the outdoor hills with the keep (ADR-0111) 454 MiB kept, peak 2.57 GB against 1.70 without (3660be52, loaded); the far field on, resident peak 329.9 MB against 297.6 off (RTX), 125.3 against 124.3 (RENOIR) (e32d9012, loaded) |
-| Everything else in VRAM (frame targets, history, entities, upscaler) | 1.5 GB | met: 531 MB of frame targets at 1920 x 1080 (a68f2659); the baked store 11.0-13.6 MB (b46cb3eb); the column map 10.7 MB (arithmetic) |
+| Everything else in VRAM (frame targets, history, entities, upscaler) | 1.5 GB | met: 531 MB of frame targets at 1920 x 1080 (a68f2659); with the lighting at the render resolution 533.9 MB at Floor (from 960 x 540) and 921.4 MB at High (Plan 0136, 67ed9da6); the baked store 11.0-13.6 MB (b46cb3eb); the column map 10.7 MB (arithmetic) |
 
 Read by the fly-through's `frame targets`, `mirror` and `store` lines, `world_budget --chunks
 20,20,8 --census` and `--stream 16,24` (`cargo run --release -p flythrough --example

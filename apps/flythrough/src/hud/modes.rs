@@ -27,8 +27,6 @@ pub enum ModeKey {
     Atrous,
     /// Edit boxes, or edit boxes and the gradient.
     History,
-    /// Full or half lighting resolution.
-    Resolution,
     /// `F7`: the headlamp.
     Lamp,
     /// The lamp's bounce from the probe volume.
@@ -87,13 +85,7 @@ impl Adaptation {
 }
 
 impl ModeKey {
-    pub const ALL: [Self; 5] = [
-        Self::ShadowWalk,
-        Self::History,
-        Self::Resolution,
-        Self::Lamp,
-        Self::Pulse,
-    ];
+    pub const ALL: [Self; 4] = [Self::ShadowWalk, Self::History, Self::Lamp, Self::Pulse];
 }
 
 /// The lighting modes the window's keys switch, and the banner that names them: shown for
@@ -108,7 +100,6 @@ pub struct Modes {
     /// empty without the flag. A row `shaders: <mode>` while set.
     pub shaders: String,
     pub lighting: svet_render::settings::Lighting,
-    pub resolution: svet_render::settings::LightingResolution,
     /// The ore's emission scale pulses.
     pub pulse: bool,
     /// The world source the line names first (`source showcase`), when it names one.
@@ -319,7 +310,7 @@ impl HudRow {
     pub fn prefix(self) -> &'static str {
         match self {
             Self::Look => "look ",
-            Self::Lighting => "lighting ",
+            Self::Lighting => "store read ",
             Self::Upscaler => "upscaler ",
             Self::Queue => "queue ",
             Self::Controls => "cutaway ",
@@ -332,16 +323,11 @@ impl HudRow {
 
 impl Modes {
     /// The modes at the start, the banner shown from `now_ms`.
-    pub fn new(
-        lighting: svet_render::settings::Lighting,
-        resolution: svet_render::settings::LightingResolution,
-        now_ms: f64,
-    ) -> Self {
+    pub fn new(lighting: svet_render::settings::Lighting, now_ms: f64) -> Self {
         Self {
             profile: String::new(),
             shaders: String::new(),
             lighting,
-            resolution,
             pulse: false,
             source: None,
             sky: false,
@@ -628,7 +614,7 @@ impl Modes {
 
     /// Switches the mode `key` changes and shows the banner from `now_ms`.
     pub fn press(&mut self, key: ModeKey, now_ms: f64) {
-        use svet_render::settings::{HistoryKill, LightingResolution, ShadowWalk};
+        use svet_render::settings::{HistoryKill, ShadowWalk};
         let symmetric = self.symmetric();
         let l = &mut self.lighting;
         match key {
@@ -649,12 +635,6 @@ impl Modes {
                 l.history = match l.history {
                     HistoryKill::Edits => HistoryKill::Gradient,
                     HistoryKill::Gradient => HistoryKill::Edits,
-                }
-            }
-            ModeKey::Resolution => {
-                self.resolution = match self.resolution {
-                    LightingResolution::Full => LightingResolution::Half,
-                    LightingResolution::Half => LightingResolution::Full,
                 }
             }
             ModeKey::StoreRead => {
@@ -728,19 +708,18 @@ impl Modes {
         self.banner_at = now_ms;
     }
 
-    /// The light's resolution and its filters in words, as the aliasing row names them:
-    /// `store read face, weights normal, lighting half`.
+    /// The light's store read and its filters' weights in words, as the aliasing row names
+    /// them: `store read face, weights normal`.
     pub fn write_filter_words(&self, out: &mut String) {
         let _ = write!(
             out,
-            "store read {}, weights {}, lighting {}",
+            "store read {}, weights {}",
             self.lighting.store_read.name(),
-            self.lighting.light_weights.name(),
-            self.resolution.name()
+            self.lighting.light_weights.name()
         );
     }
 
-    /// The modes in words (`lighting half, ..., lamp bounce on at 64 rays 1/8, probes 16, ...,
+    /// The modes in words (`store read face, ..., lamp bounce on at 64 rays 1/8, probes 16, ...,
     /// exposure auto eye +1.53 EV`), after `source NAME, ` when the modes name a source and
     /// `ore KINDS, ` when they name the ore's kinds.
     pub fn line(&self) -> String {
@@ -821,8 +800,7 @@ impl Modes {
         self.write_diag(out);
         let _ = write!(
             out,
-            "lighting {}, store read {}, weights {}, shadow walk {}, history {}, lamp {}, lamp bounce {} at {} rays 1/{}",
-            self.resolution.name(),
+            "store read {}, weights {}, shadow walk {}, history {}, lamp {}, lamp bounce {} at {} rays 1/{}",
             l.store_read.name(),
             l.light_weights.name(),
             l.shadow_walk.name(),

@@ -59,7 +59,7 @@ fn line_of(text: &str, needle: &str) -> usize {
 }
 
 /// On the cavity at 64 x 48, after 16 frames: an override of `composite.wgsl` whose last store
-/// writes magenta returns `Ok` naming the two passes that join it (`downsample`, `composite`)
+/// writes magenta returns `Ok` naming the pass that joins it (`composite`)
 /// and the next frame's image is magenta at every pixel; an override missing a semicolon
 /// returns `Err` whose message leads with `composite.wgsl:<the brace's line>: expected ;` and the next
 /// frame is byte-identical to the one before; the clean override again changes nothing
@@ -97,7 +97,7 @@ fn a_reload_swaps_a_clean_compile_and_keeps_the_old_on_an_error() {
         .reload_shaders(&with_composite(magenta.clone()))
         .expect("the magenta override compiles");
     println!("magenta: {:?} in {:.1} ms", ok.passes, ok.ms);
-    assert_eq!(ok.passes, ["downsample", "composite"]);
+    assert_eq!(ok.passes, ["composite"]);
     rig.step(&light);
     let tinted = rig.frame.read_rgba8();
     let magenta_px = tinted
@@ -138,7 +138,7 @@ fn a_reload_swaps_a_clean_compile_and_keeps_the_old_on_an_error() {
         .frame
         .reload_shaders(&with_composite(builtin.to_string()))
         .expect("the built-in text compiles");
-    assert_eq!(back.passes, ["downsample", "composite"]);
+    assert_eq!(back.passes, ["composite"]);
     rig.step(&light);
     let restored = rig.frame.read_rgba8();
     assert_ne!(
@@ -158,5 +158,5 @@ fn a_reload_swaps_a_clean_compile_and_keeps_the_old_on_an_error() {
         .frame
         .reload_shaders(&with_composite(magenta))
         .expect("the magenta override compiles with FSR 2 on");
-    assert_eq!(fsr.passes, ["downsample", "composite", "composite hdr"]);
+    assert_eq!(fsr.passes, ["composite", "composite hdr"]);
 }

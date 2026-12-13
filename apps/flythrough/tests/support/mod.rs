@@ -558,9 +558,7 @@ impl LookRig {
         let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         gpu.sync_now(world, &device, &queue)
             .expect("mirror fits the adapter");
-        let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-        // The walk and the look at full resolution: lighting at half would blur them.
-        frame.set_resolution(svet_render::settings::LightingResolution::Full);
+        let frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
         Self {
             device,
             queue,

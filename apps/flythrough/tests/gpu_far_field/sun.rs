@@ -671,12 +671,16 @@ fn run_term_out(rig: &mut FarRig, camera: &svet_render::Camera) -> (u32, u32) {
     }
 }
 
+/// The far read's footprint in render pixels at any lighting grid (`sun_term.wgsl`'s
+/// `READ_FOOTPRINT_PX`, ADR-0113).
+const READ_FOOTPRINT_PX: f32 = 2.0;
+
 /// Bar 5's ledge: one level-1 cell (2 voxels) deep at x [192, 256), |y| under 64, on the wall
 /// scene's ground, where level 1 draws it.
 const LEDGE: ([i32; 3], [i32; 3]) = ([192, -64, 0], [256, 64, 2]);
 
 /// The range `[lo, hi]` of the lit values the store's cells a read at up-face hit `p` (`dist`
-/// voxels along its ray, `fp` voxels a lighting pixel) can mix, under the sun toward `l`: the
+/// voxels along its ray, `fp` voxels the read's footprint) can mix, under the sun toward `l`: the
 /// 2 by 2 taps of `lit_layer` in the footprint's layer and the next coarser (`lit_read`'s
 /// octave), each tap's up class its fraction times the cosine, each wall with area anything
 /// from 0 to its fraction times its cosine (`store_frac` by the line). `None` where a tap is not
@@ -780,14 +784,13 @@ fn the_store_read_is_bilinear_under_jitter() {
     let (mut read, mut pairs, mut lip, mut worst) = (0usize, 0usize, 0usize, 0f32);
     for f in 0..16 {
         let px = key_frame(&mut rig, &camera, 1);
-        let scale = ((size[0] * size[1]) as f32 / px.len() as f32).sqrt();
         let mut now = Vec::with_capacity(px.len());
         for x in &px {
             if !on(x) {
                 now.push(None);
                 continue;
             }
-            let fp = x.p[3] * 2.0 * tan_x / size[0] as f32 * scale;
+            let fp = x.p[3] * 2.0 * tan_x / size[0] as f32 * READ_FOOTPRINT_PX;
             let lit = key_slot(x.slot).expect("a key slot");
             let (lo, hi) = ledge_range(&rig, &texels, [x.p[0], x.p[1], x.p[2]], 1, fp, l)
                 .unwrap_or_else(|| panic!("frame {f}: a tap not held at {:?}", x.p));
@@ -969,13 +972,49 @@ fn term_texel(rig: &FarRig, bytes: &[u8], layer: u8, x: [i32; 2]) -> Option<u32>
     ]))
 }
 
+/// The two mips over level 3 (`sun_term.wgsl`'s `level_store_mips`, layers 4 and 5), each
+/// read back with its width.
+fn term_mips(rig: &FarRig) -> [(Vec<[u32; 4]>, u32); 2] {
+    let [_, _, mips] = svet_render::debug::sun_store_textures(&rig.gpu);
+    [0, 1].map(|m| {
+        let w = (mips.width() >> m).max(1);
+        (
+            svet_render::debug::read_rgba32u_mip(&rig.device, &rig.queue, mips, m),
+            w,
+        )
+    })
+}
+
+/// The first word of the store at world column `x` of mip layer `layer` (4 or 5) from `mips`
+/// ([`term_mips`]): level 3's texel of the column shifted down by the layer's step over level
+/// 3, as `sun_term.wgsl`'s `sun_tap` reads it.
+fn mip_texel(
+    rig: &FarRig,
+    mips: &[(Vec<[u32; 4]>, u32); 2],
+    layer: u8,
+    x: [i32; 2],
+) -> Option<u32> {
+    let t = svet_render::debug::sun_term_texel(&rig.gpu, 3, x)?;
+    let (texels, w) = &mips[usize::from(layer - 4)];
+    let c = t.map(|v| v >> (layer - 3));
+    texels.get((c[1] * w + c[0]) as usize).map(|t| t[0])
+}
+
 /// The key visibility `sun_term.wgsl`'s filtered read gives a ground hit at `p` (z 0, face
 /// normal +z, under its column's top of height 0, so each tap's lit depth passes it and the
-/// up face rule does not apply) of clip level `level`, `dist` voxels along its ray, a lighting
-/// pixel `px` voxels there per voxel of distance: bilinear over the four map cells around its
-/// column in the finest layer whose map cell spans a lighting pixel, mixed toward the next
-/// coarser over the octave. `None` where a tap's cell is not held or not computed.
-fn blended_ground_key(rig: &FarRig, bytes: &[u8], p: [f32; 3], level: u8, px: f32) -> Option<f32> {
+/// up face rule does not apply) of clip level `level`, `dist` voxels along its ray, the read's
+/// footprint `px` voxels there per voxel of distance: bilinear over the four map cells around
+/// its column in the finest layer whose map cell spans the footprint, mixed toward the next
+/// coarser over the octave, through level 3 and its two mips (`mips`, [`term_mips`]). `None`
+/// where a tap's cell is not held or not computed.
+fn blended_ground_key(
+    rig: &FarRig,
+    bytes: &[u8],
+    mips: &[(Vec<[u32; 4]>, u32); 2],
+    p: [f32; 3],
+    level: u8,
+    px: f32,
+) -> Option<f32> {
     let layer_vis = |layer: u8| -> Option<f32> {
         let e = (2i32 << layer) as f32;
         let q = [p[0] / e - 0.5, p[1] / e - 0.5];
@@ -987,14 +1026,19 @@ fn blended_ground_key(rig: &FarRig, bytes: &[u8], p: [f32; 3], level: u8, px: f3
             let w = (if o[0] == 1 { f[0] } else { 1.0 - f[0] })
                 * (if o[1] == 1 { f[1] } else { 1.0 - f[1] });
             let c = [0, 1].map(|a| (b[a] as i32 + o[a]) * (2 << layer));
-            let t = term_texel(rig, bytes, layer, c).filter(|&t| t != 0)?;
+            let t = if layer <= 3 {
+                term_texel(rig, bytes, layer, c)
+            } else {
+                mip_texel(rig, mips, layer, c)
+            };
+            let t = t.filter(|&t| t != 0)?;
             v += w * ((t >> 1) & 0x3F) as f32 / 63.0;
         }
         Some(v)
     };
     let u = (px / 2.0).log2();
-    let l = (u.ceil().max(f32::from(level)) as u8).min(3);
-    let w = if l >= 3 {
+    let l = (u.ceil().max(f32::from(level)) as u8).min(5);
+    let w = if l >= 5 {
         0.0
     } else {
         (u - f32::from(l) + 1.0).clamp(0.0, 1.0)
@@ -1043,9 +1087,12 @@ fn the_term_read_is_the_blend_of_its_cells() {
         ..camera_looking_x(eye)
     };
     let bytes = term_bytes(&rig);
+    let mips = term_mips(&rig);
     let size = rig.frame.internal_size();
-    // A lighting pixel's edge per voxel of distance: the view's width over its pixels.
-    let per_t = 2.0 * (vfov * 0.5).tan() * size[0] as f32 / size[1] as f32 / size[0] as f32;
+    // The read's footprint per voxel of distance: the view's width over its pixels, times the
+    // footprint's render pixels.
+    let per_t = 2.0 * (vfov * 0.5).tan() * size[0] as f32 / size[1] as f32 / size[0] as f32
+        * READ_FOOTPRINT_PX;
     let (mut picked, mut off, mut worst, mut between_min) = (0usize, 0usize, 0f32, usize::MAX);
     for f in 0..16 {
         let px = key_frame(&mut rig, &camera, 1);
@@ -1064,6 +1111,7 @@ fn the_term_read_is_the_blend_of_its_cells() {
             let want = blended_ground_key(
                 &rig,
                 &bytes,
+                &mips,
                 [x.p[0], x.p[1], x.p[2]],
                 x.level as u8,
                 x.p[3] * per_t,

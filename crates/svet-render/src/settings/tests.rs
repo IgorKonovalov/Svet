@@ -74,7 +74,7 @@ fn the_default_is_the_floor_and_the_profiles_differ_in_their_rows() {
     );
     assert_eq!(
         floor.changed_fields(&RenderSettings::profile(Profile::Performance)),
-        ["scale", "output_hint"]
+        ["output_hint"]
     );
     assert_eq!(
         floor.changed_fields(&RenderSettings::profile(Profile::High)),
@@ -204,7 +204,7 @@ fn every_profile_holds_the_color_picks() {
 /// at the band's half and the disc penumbra, with the arms not picked off (the landing's two
 /// fades, the far's wide light) and the far's light history off; and every named profile holds the
 /// five, the far normal's band 4..8 among them. Plan 0033 brief 11e-2 (the owner's pick): every
-/// profile, each lighting at half resolution, keeps the light history at the far
+/// profile, each lighting at full resolution (ADR-0113), keeps the light history at the far
 /// (`light_history_far`), which the library's default leaves off.
 #[test]
 fn every_profile_holds_the_calm_picks() {
@@ -219,12 +219,6 @@ fn every_profile_holds_the_calm_picks() {
         let s = RenderSettings::profile(p);
         assert_eq!(picks(&s.lighting), calm, "{}", p.name());
         assert_eq!(s.look.far_normal, DEFAULT_FAR_NORMAL, "{}", p.name());
-        assert_eq!(
-            s.lighting_resolution,
-            crate::settings::LightingResolution::Half,
-            "{}",
-            p.name()
-        );
         assert!(s.lighting.light_history_far, "{}", p.name());
     }
 }

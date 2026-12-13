@@ -131,6 +131,17 @@ sky under the horizon past it. The owner: fade to haze, in a later plan. Candida
 perspective's density raised toward the far limit, or a fourth level reaching further.
 Still: `owner-stills/plan-0033/0033k-high-view.png` in the live archive.
 
+### The distant land as a cubemap from a grid-snapped origin (owner, 2026-12-13)
+
+From "Texel Splatting" (D. Ebert, arXiv 2603.14587, MIT code at github.com/dylanebert/texel-splatting):
+capture the scene into a cubemap from an origin snapped to a world grid, shade per texel, redraw only
+when the camera crosses a cell, Bayer-dither crossfade old to new cell. Texels tie to directions, so
+turning cannot shimmer. For us only past the far field's levels (kilometres out), where in-cell
+parallax and disocclusion are small: a shimmer-free backdrop and a cheap stand-in while the far field
+fills. Not the pixel-art look, not near the camera, no moving entities (the paper's own limits). It is
+a second far path beside ADR-0112's column store. Pick up only if Plans 0137 and 0139's windows leave
+visible far shimmer or a slow fill.
+
 ### Prefabs shared across placements, not copied
 
 `svet_world::StampedSource` keeps a rotated copy for every placement (a forest of 3 850 trees
@@ -183,6 +194,17 @@ videos' first camera path, or when the owner asks for a trailer.
   (proposed); its plan after M10, beside ADR-0094's.
 
 ## Look and light
+
+### The far's shimmer under the jitter has no mechanism's owner (architect, Plan 0136 Phase 3, 2026-12-12)
+
+With the lighting at full resolution the far (past level 1's start) changes 1.96 % of its pixels a
+frame at rest in the ruins against the near's 0.61, and its out-of-range share is 3.0 times the
+near's at rest and 2.1 on a pan (Plan 0136's log, "Phase 3" and "Phase 3 re-read"). The key is a
+mean at rest; the albedo and the shading normal at the jittered hit have none ahead of FSR 2, and
+in motion the key is the store's value at the jittered hit. Plans 0136 and 0137 both leave
+ADR-0112's read as it is. **What it takes:** Plan 0137's Phase 1 table for the far, by term.
+**Pick up:** when that table names the term. In Plan 0136's window (2026-12-12) the owner saw no
+shimmer and no dots at High, so nothing but the reading asks for it.
 
 ### A fallback's mean can take a store pixel's light (architect, 2026-12-07)
 
@@ -894,8 +916,10 @@ dwell and turn on a slope's voxel steps, the clip's step against the body's spee
 time that jumps (the window ran at about 50 fps). Not compared in motion against an earlier
 build. **What it takes:** a headless reading of one spider's drawn position per frame on the
 hills (step sizes, repeats, reversals) beside its tick positions, then the cut it names.
-**Pick up:** before Plan 0140's window if cheap (a moving shadow's edge is judged there), else
-when the owner names it again.
+Named again in Plan 0140's window (2026-12-13), with the owner's direction: "we need to ease and
+smooth the surface that it crawls": the cut is in the surface mover's path over voxel steps (an
+eased, smoothed support surface), not only in the drawn pose's blend.
+**Pick up:** after the batch of Plans 0136, 0137, 0139 and 0140 (the owner's pause), as its own plan.
 
 ### The spider's mover tick costs twice the guess
 
@@ -967,6 +991,11 @@ with the next re-shoot, before a release tag. Long form in the archive.
 
 **Stale after Plan 0138** (close review, 2026-12-12; `--check` not run, the GPU lock held
 for the owner): `hud`, whose `--hud` run now draws Plan 0118's glance row and `F2` pages.
+
+**Stale after Plan 0136** (close review, 2026-12-13; `--check` not run, on the orchestrator's
+word): every entry rendered at the defaults. Floor went to FSR 2 at 2 with the lighting at the
+render resolution, and every default golden moved with it. The re-shoot goes with the next
+release.
 
 **Re-shot after Plan 0033 merged** (orchestrator, 2026-12-11, main 2f3c9eec; the owner took all 16 moved
 stills): the far field ends the black band past the streamed extent, and `mist-forest`'s far slopes lose
@@ -1212,6 +1241,77 @@ Small items a close review found, none blocking, each a reading or a fix when it
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
 
+### Plan 0136's leftovers (close review, 2026-12-13)
+
+From [Plan 0136](plans/done/0136-full-resolution-lighting-and-the-filter-cut.md) (readings in
+`docs/plans/logs/0136.md`).
+
+- **Floor's denoise line is missed outdoors on the RTX**: 3.31 to 3.43 ms against 2.0 in the
+  forest, the hills and the ruins at rest, 3.0 to 3.2 ms of it the temporal pass over
+  960 x 540; the cave under the lamp reads 2.02 (the a-trous 1.80). Disclosed, not tuned
+  (the plan's Phase 5, done-when 4). The lighting line beside it has room: 0.2 to 1.8 ms of
+  4.0. **What it takes:** the owner's word on one of two: the two lines are re-cut (lighting
+  and denoise hold 6.0 ms between them and the pair reads 3.6 to 5.2), or a perf pass on `temporal.wgsl`
+  (a `profile-top.mjs` reading of what its 3 ms is at a stored pixel, which needs no
+  reprojection of a traced mean). **Pick up:** with Plan 0110 (the math hot paths), or sooner
+  if the Floor frame's wall line reads over 16.6 ms at ratio 2.
+- **The frame's wall line is unread at ratio 2.** "The frame, wall p50, while in view waits"
+  (`docs/nfr.md` section 2) was last read at ratio 1.5 with the half tier. The tip's batch
+  read the GPU scopes; 13 of its 16 cells ran under the stale 3.30 GHz CPU cap, labelled, and
+  their wall figures are indicative (the owner's rule of 2026-12-13: a capped CPU never
+  blocks work). **What it takes:** one quiet, uncapped run of the line's own command per
+  scene. **Pick up:** at the next tip batch of a render plan; it holds nothing.
+- **`dig_depth`'s reading miscounts the held pixels.** `gpu_outdoor/dig_depth.rs` counts a
+  `dig_held` pixel as a moments' w in `[2, 3)`; a pixel that passes around the filter now
+  carries `KIND_PASSES` (4) more, so a held pixel with no ray reads 6 and the printed "dig_held
+  pixels" line undercounts (by the code; not run). A reading (`#[ignore = "reading"]`), no
+  gate test. **What it takes:** the kind taken modulo 4 there, and one run of the reading.
+  **Pick up:** before Plan 0131's Phase 2 reads a landing with it.
+- **Words the removal left stale in source comments** (none asserted): the fly-through's module
+  doc and `upscaler_picks_the_kind_and_scale`'s doc name a default scale of 1.5
+  (`cli/mod.rs`, `cli/tests.rs`), as do `examples/settle.rs`, `tests/support/showcase.rs` and
+  `tests/support/settle/mod.rs`; `gpu_far_field.rs` `lit_pixels` still takes a `light` grid
+  and names `composite.wgsl`'s `downsample`; `LightWeights`' doc says "under both" of one
+  filter; `tests/support/media.rs` and `gpu_sun.rs` name a lighting tier; `hud/notice.rs`'s
+  `value_of` example is `lighting half`; `a_far_face_at_rest_keeps_the_open_filters_picture`'s
+  doc explains its bar by the filter's spatial variance, which a far face no longer meets. `svet_render::debug::light_hit_positions` is now
+  `hit_positions` under a second name. **What it takes:** a chore, comments and one accessor.
+- **`light_history_far`'s question is open.** Its doc line asks whether the far rest needs
+  the history with no spatial filter on its stored light; Plan 0133 left the question for
+  this plan's filter and this plan read nothing for it (`far_rest`, the one reader in the
+  filter, left). **What it takes:** the far rest's rig (`gpu_far_field.rs`
+  `far_rest_reading`, which already renders the row on and off) read for what the eye would
+  see of the difference, at the render resolution. **Pick up:** with Plan 0137's Phase 1, which reads the far by term on this tip.
+- **The arms Plan 0133 listed for "the next close in the light path"** met that close twelve
+  hours later and stay: each names its question in its doc line and the settings split
+  (above) is their plan. This plan adds no arm. **Pick up:** the owner's word, if any of them
+  should go in a chore before the split is drafted.
+- **Performance differs from Floor in its output hint alone** since Floor took ratio 2
+  (`settings/tests.rs` `the_default_is_the_floor_and_the_profiles_differ_in_their_rows`).
+  **Pick up:** the settings split.
+- **`emission_lands` and `fresh_lands` keep four taps** (`hitrec.wgsl`: the pixel and its
+  three neighbours toward + x and + y, what the full tier read, so FSR 2's reactive marks are
+  the window's). With one grid the own texel may be enough. **What it takes:** the reactive
+  mask's tests (`gpu_fsr2`) with one tap. **Pick up:** when FSR 2's marks are next open.
+- **The soak tier is unread at the render resolution** beyond the 37 soak tests Phases 2 and
+  5 ran by name: every test that built a default `Frame` ran the half tier before. The weekly
+  soak is the net; a red test there is this plan's.
+- **The owner's window, not reproduced headless:** black holes in the far land at High at
+  R1's pose (both arms draw the same black before the far field holds a level), and a far
+  wall lit as a hard bright rectangle through the canyon's shadow (where no layer of the sun
+  term holds a computed cell the read returns lit). Both are the unfilled far's:
+  [Plan 0139](plans/0139-far-field-fills-fast-with-a-stable-stand-in.md) reads them; the
+  stills are under `~/Work/svet-live-archive/owner-stills/plan-0136/`.
+- **The plan's four `filter` tests read 24 to 38 s in the close's gate** (`gpu_far_field`
+  `filter::the_composite_takes_its_own_texels_light` 37.7 s, `a_stored_pixel_is_no_tap` 31.3,
+  `stored_light_passes_around_the_filter` 30.7, `the_lamps_light_is_still_filtered` 24.2), under
+  the 3.30 GHz cap at load 6.7, so indicative (`docs/nfr/07-startup-and-build.md`). **What it
+  takes:** the four alone, quiet and uncapped; one still over 10 s is shortened, or takes the
+  soak mark if another gate test holds its mechanism. **Pick up:** the next gate-time chore.
+- **Lane rule 6:** one shared hold of the whole gpu tier ran 2152 s after the merge of main
+  (the path map took every gpu binary where two were named). Not projected; a note for the
+  orchestrator's rules, not a code item.
+
 ### Plan 0140's leftovers (close review, 2026-12-13)
 
 From [Plan 0140](plans/done/0140-entities-cast-sun-shadows-under-the-default-key.md) (readings
@@ -1264,8 +1364,9 @@ From [Plan 0133](plans/done/0133-the-removals-the-light-history-the-field-look-t
   `debug::MarchTimer`. Nothing reads them since the field left. **What it takes:** a chore;
   `CRISP` is public API of `svet-world` and `svet-assets`, so the changelog names it. The
   flags' cap in `scripts/budgets.json` falls with it.
-- **Arms that expire at the next close in the light path**, each with its question in its doc
-  line (`frame/settings.rs`): `lighting.history`'s `gradient` (it changes 706 and 941 pixels
+- **Arms that expire at the next close in the light path** (that close was Plan 0136's, the
+  same day: it removed none and its digest asks the owner; see its leftovers), each with its
+  question in its doc line (`frame/settings.rs`): `lighting.history`'s `gradient` (it changes 706 and 941 pixels
   at the far rest under a turning lamp and none in a still frame; with it go the gradient
   pass, `gradient.wgsl`, the strata target and `--history`), `light_history_far` off,
   `sky_rays` and `sky_history`, `candidates`, `key_far_mix`'s `blend`, `sky_bounce`,
@@ -1282,7 +1383,7 @@ From [Plan 0133](plans/done/0133-the-removals-the-light-history-the-field-look-t
   test tells `gradient` from `edits` there: the soak test
   `the_lamp_light_that_left_the_cone_drops_in_each_history_mode` passes with both modes on
   the same frames. **What it takes:** one rig under 10 s at the far rest (a reset, an edit, a
-  lamp turn), or the row's removal. Pick up with Plan 0131's Phase 2 or Plan 0136's filter.
+  lamp turn), or the row's removal. Pick up with Plan 0131's Phase 2 (Plan 0136 closed without it).
 - **`gpu_sun`'s shared `frame` helper lost `light_history: true`** and its call sites pass;
   they were not read one by one for whether each still reads the key ray's mean or passes on
   the far estimate alone (`the_penumbra_holds_still_on_the_long_history` among them). **Done

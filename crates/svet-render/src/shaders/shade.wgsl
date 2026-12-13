@@ -211,7 +211,7 @@ fn shade(@builtin(global_invocation_id) gid: vec3<u32>) {
 // The light pass at lighting pixel `gid.xy`.
 fn shade_px(gid: vec3<u32>) {
     let view = view_mode();
-    if (gid.x >= params.light_size.x || gid.y >= params.light_size.y || (view != VIEW_SHADED && view != VIEW_STEPS && view != VIEW_CRACKS)) {
+    if (gid.x >= params.size.x || gid.y >= params.size.y || (view != VIEW_SHADED && view != VIEW_STEPS && view != VIEW_CRACKS)) {
         return;
     }
     let px = vec2<i32>(gid.xy);
@@ -227,7 +227,7 @@ fn shade_px(gid: vec3<u32>) {
         var counts = vec4<f32>(0.0);
         var key = vec4<f32>(0.0);
         if (rec.found && (params.flags & FLAG_CUTAWAY) == 0u) {
-            let ray = pixel_ray(full_px(gid.xy));
+            let ray = pixel_ray(gid.xy);
             let o = shadow_origin(rec.p, shadow_normal_of(rec, ray.d));
             var steps = 0u;
             var storage = 0u;
@@ -250,7 +250,7 @@ fn shade_px(gid: vec3<u32>) {
             }
             counts = vec4<f32>(f32(steps), f32(storage), f32(pool), f32(rays));
             if (any(key_light_at(rec.p, rec.n) > vec3<f32>(0.0)) && rec.level == 0u
-                && !key_from_store(rec, params.views[view_of(full_px(gid.xy))])) {
+                && !key_from_store(rec, params.views[view_of(gid.xy)])) {
                 var d = disc_direction(sky.key_dir, sky.key_radius, rand(gid.xy, KEY_DIM), rand(gid.xy, KEY_DIM + 1u));
                 let approach = key_approach_at(rec);
                 if (approach) {
@@ -258,7 +258,7 @@ fn shade_px(gid: vec3<u32>) {
                     approach_tan = max(tan(sky.key_radius), 1.0e-4);
                     approach_min = 1.0;
                 }
-                set_ray_lift(rec, params.views[view_of(full_px(gid.xy))]);
+                set_ray_lift(rec, params.views[view_of(gid.xy)]);
                 walk_steps = 0u;
                 loads = 0u;
                 approach_on = approach;
@@ -278,14 +278,14 @@ fn shade_px(gid: vec3<u32>) {
     var vis = vec4<f32>(0.0);
     entity_fresh = false;
     if (rec.found) {
-        let ray = pixel_ray(full_px(gid.xy));
+        let ray = pixel_ray(gid.xy);
         let n = rec.n;
         if ((params.flags & FLAG_CUTAWAY) != 0u) {
             e = vec4<f32>(PI * (0.3 + 0.7 * (0.5 + 0.5 * n.z)));
         } else {
             let ns = shadow_normal_of(rec, ray.d);
             e = PI * lights_lit_rgb(rec.p, n, ns);
-            let view_here = params.views[view_of(full_px(gid.xy))];
+            let view_here = params.views[view_of(gid.xy)];
             set_ray_lift(rec, view_here);
             // The key light's visibility sample (sky_light.wgsl) goes to the temporal pass, which
             // keeps its running mean and adds the key light by it; where the store answers it

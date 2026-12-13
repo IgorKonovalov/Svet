@@ -365,7 +365,7 @@ mod reading {
     #[ignore = "reading"]
     fn reads_the_drift_lag() {
         use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
-        use svet_render::{Frame, GpuWorld, settings::LightingResolution};
+        use svet_render::{Frame, GpuWorld};
         let Some((device, queue, adapter, gpus, camera)) = tree_rig() else {
             return;
         };
@@ -384,7 +384,6 @@ mod reading {
         // Each run's direct part's luminance and hits every 16 frames, and the sun's elevation.
         let run = |gpu: &GpuWorld, drift: bool| {
             let mut f = Frame::new(&device, &queue, 320, 180);
-            f.set_resolution(LightingResolution::Full);
             f.set_lighting(Lighting {
                 lamp: false,
                 filter: true,

@@ -500,11 +500,10 @@ fn pilot_gpu_lines(p: &mut Autopilot, gfx: &Gfx) {
     }
     let [iw, ih] = gfx.frame.internal_size();
     println!(
-        "autopilot: frame targets {} B at {}x{} from {iw}x{ih} ({} lighting)",
+        "autopilot: frame targets {} B at {}x{} from {iw}x{ih}",
         gfx.frame.frame_bytes(),
         gfx.frame.target().width(),
-        gfx.frame.target().height(),
-        gfx.frame.settings().lighting_resolution.name()
+        gfx.frame.target().height()
     );
     println!("autopilot: {}", probe_bytes_line(gfx.frame.probes()));
 }

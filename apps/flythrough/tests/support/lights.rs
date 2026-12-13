@@ -9,7 +9,7 @@ use svet_render::test_support::FrameSetters;
 use svet_render::{
     Camera, Frame, LightSettings,
     exposure::Exposure,
-    settings::{Lighting, LightingResolution, UpscalerKind},
+    settings::{Lighting, UpscalerKind},
     wgpu,
 };
 use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, UniformSource, World};
@@ -73,7 +73,6 @@ pub fn box_frame(
         frame.set_upscaler_kind(k);
         frame.set_sizes(internal, output);
     }
-    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(box_lighting());
     frame.set_dt(1.0 / 60.0);
     frame

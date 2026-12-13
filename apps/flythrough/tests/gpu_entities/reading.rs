@@ -147,8 +147,7 @@ mod reading {
     /// looking straight down (`--eye -299.5,0.5,669.5,90,-89`), the sun of 15:00, 1920 x 1080
     /// under the Floor profile, and the fly-through's ring of 4 and of 64 of the library's
     /// selected entry around the eye. Counted on the CPU from the frame's hit buffer, at
-    /// every frame pixel (the half lighting tier walks one in four): the world cube-face pixels facing the sun; of those,
-    /// the pixels whose sun ray (from the shadow origin, to 512 voxels) enters the tree's root
+    /// every frame pixel: the world cube-face pixels facing the sun; of those, the pixels whose sun ray (from the shadow origin, to 512 voxels) enters the tree's root
     /// box, a leaf's box, and an entity voxel (`EntitySet::raycast`).
     #[test]
     #[ignore = "reading"]
@@ -180,7 +179,6 @@ mod reading {
         let settings = svet_render::RenderSettings::profile(svet_render::Profile::Floor);
         let size = [1920u32, 1080];
         let mut frame = svet_render::Frame::new(&rig.device, &rig.queue, size[0], size[1]);
-        frame.set_resolution(settings.lighting_resolution);
         frame.set_lighting(settings.lighting);
         let clock = flythrough::daylight::Clock {
             minutes: 900.0,
@@ -261,10 +259,9 @@ mod reading {
                 }
             }
             println!(
-                "{}: {n} of `{name}` ({} drawn), sun {sun:?}, lighting tier {:?}, {} pixels: world cube faces {world_faces}, facing the sun {facing}, sun ray in the root box {root}, in a leaf's box {leaf}, on an entity voxel {voxel}",
+                "{}: {n} of `{name}` ({} drawn), sun {sun:?}, {} pixels: world cube faces {world_faces}, facing the sun {facing}, sun ray in the root box {root}, in a leaf's box {leaf}, on an entity voxel {voxel}",
                 rig.adapter,
                 frame.entity_mirror().entities_drawn(),
-                settings.lighting_resolution,
                 pos.len(),
             );
         }
