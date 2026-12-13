@@ -510,6 +510,17 @@ ms of it on the RTX and 6.1 ms on the RENOIR whatever the sun: vertex work on su
 **The lever:** fewer quads past level 1, by merged coplanar faces or a later plan's
 coarser stand-in.
 
+### The far raster is half the RENOIR's march in the ruins at Portable (Plan 0139 Phase 1, 2026-12-13)
+
+Main's far field, ruins at Portable (internal 853 x 480, two clip levels), the pose of Plan
+0139's run 5: the GPU's march reads 29.15 ms a frame filled, `far raster` 14.11 ms of it and
+`hit` 5.48 (`6a9242bf`; `docs/plans/logs/0139.md`, run 5), against the 6.1 ms the entry above
+gives for the forest. The frame holds 29 to 32 ms against a 16.7 ms pace. Plan 0139 holds the
+raster as a ratio to main and cuts none of it. **What it takes:** the entry above's lever
+(fewer quads past level 1) read on this pose first: quads drawn a level, and the raster's time
+against the count. **Pick up:** at Plan 0137's close, which reads `far raster` with the porous
+copies, or with the plan that takes "A range past 1 km".
+
 ### The far field's meshing off the render thread (Plan 0033 Phase 9 stutter work, 2026-12-10)
 
 The far field's syncs are now time-budgeted (Plan 0033, 163d9c28 to 044c53e3): the worst frame at 30 m/s over
