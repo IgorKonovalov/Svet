@@ -487,7 +487,7 @@ unbounded path stays as what the bound is tested against.
 |---|---|---|---|
 | 1: The fill timed and the columns counted | dev | done: the rig; runs 1 to 5 (RTX at Floor and High, RENOIR at Portable, a cold start and two jumps each) and the headless settle. The wait is the workers' order and the coarse path's cost, the columns are the sides ([log](logs/0139.md), "What Phase 1 says") | 7bf8a72d (wip), 6a9242bf (the rig), the readings with this row |
 | 2: No face beside an absent clip chunk | dev | done: the vertex stage collapses a side beside an absent or uniform solid chunk, a uniform solid chunk draws six fixed quads, the remesh is gone. The plateau test reads 3250 stone pixels on the tree before and 0 after; `mirror sync: far field` 0.16 and 0.13 of the control's; `far raster` inside the control's spread. For the architect: the half at y >= 0 prints 0 stone pixels, not over 0; the near two fifths at x < 640 prints 2878; the plateau test reads 16.9 and 18.9 s on lavapipe, capped ([log](logs/0139.md), Phase 2) | 5f809f19 (wip), 6fd33874 (wip), 5912cf71 (the GPU binaries' run) |
-| 3: One order: coarsest first, in view first | dev | not started | |
+| 3: One order: coarsest first, in view first | dev | done, with two done-whens not met as written: the workers take the six classes in order (`Queue::take`), `Streamer::set_view` takes the cone, the mirror keys its uploads on the streamer's keyed view (`StreamEvents::view`). RTX at Floor, uncapped, six pairs against main under the rig: the coarsest level in view mirrored 1.9 to 4.1 s after a first frame or a jump (main 117 to 176 s cold, not in 300 s after a jump), every level in view 18.9 to 36.9 s (0.14 to 0.24 of main's cold), the ball 60 to 102 s against 119 to 180 s. **The full tier whole reads 0.84 to 1.75 of main's cold and 1.08 to 2.17 after a jump: over 1.3 in two of six cold pairs and in one pair's jumps (that pair at load 10 against 4).** **`far upload: order` against the control's p99 is not read: the dump holds a run's last 240 frames.** For the architect: the view reaches the mirror as a `StreamEvents` field, not a second call; with no view every clip job is in view ([log](logs/0139.md), Phase 3) | eb41d4ef (wip), the readings with this row |
 | 4: The start holds for the coarsest level; free entries | dev | not started | |
 | 5: The haze where no level is mirrored | dev | not started | |
 | 6: The tip's readings, the lines and the docs | dev | not started | |
@@ -533,6 +533,33 @@ unbounded path stays as what the bound is tested against.
   quiet). Phase 5 cuts its two printed holds and Phase 6's gate log decides, with the `sole`
   mark if it is over. Phase 5's rig holds the near two columns, not the half at y >= 0. The
   column tiles' rise has no bar: Phases 4 and 6 log it.
+
+- Phase 3 deviations (eb41d4ef). The key's fields are (outside the view, level, fallback,
+  distance), the view ahead of the level, not the Data shapes' (level, outside the view, ...):
+  the done-when's "no clip job out of view while a LOD-only job is queued" and "none in
+  view while a coarser one in view is queued" need it; the mirror's `order_key` has the same
+  fields. `StreamView` has private fields, `StreamView::new` and a set-back it computes once
+  (no division a key); `Streamer::view` reads the keyed view. Public surface past the plan's
+  "one public call": `StreamEvents::view` (how the mirror gets the view: a
+  `GpuWorld::set_far_view` passed `svet-render`'s pinned count of `GpuWorld` pub fns, 57, and
+  was not added), `StreamView::{new, turned, holds_clip, STEP_COS}`, `Streamer::view`. With no
+  view set every clip job counts as in view, so a caller that sets none gets every level
+  ahead of the LOD-only tier. `svet-dst`'s storm sets a seeded view, which moves nothing
+  there: its streamer has no clip level. Files outside the phase's list:
+  `apps/flythrough/src/run/frame.rs`, `run/loading.rs`, `run/loading/pre_roll.rs` (the view
+  set before each update), `run/far_fill.rs` (the rig's two near readings),
+  `crates/svet-render/src/gpu_world/far/tests.rs`, `crates/svet-world/tests/clip_stream.rs`.
+  The existing test `jobs_order_full_then_ring_then_fallback` is rewritten to the new order
+  as `jobs_order_full_then_coarsest_then_ring_then_fallback` (its pose and `r_clip` moved so
+  each level holds a chunk inside its switch). No test holds the mirror's read of
+  `StreamEvents::view`; `order_key` has a unit test.
+- Phase 3, done-whens not met as written: the full tier whole at most 1.3 of the control's
+  (noisy) is over in two of six cold pairs and in pair 4's jumps; the scope `far upload:
+  order` against the control's p99 is not read (the profiler dump holds the last 240
+  frames of a run, the rig's closing spin). The timed control is `flythrough-p1` (6a9242bf,
+  main's far field under the rig), so the ratios hold Phases 2 and 8 as well as the order.
+  Pair 1 is void: the CPU cap lifted during its control run. Pair 1's hold was 27 minutes,
+  over lane rule 6's 20; the later runs took a hold each.
 
 ### Close triggers
 
