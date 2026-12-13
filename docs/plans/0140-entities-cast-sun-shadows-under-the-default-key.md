@@ -263,7 +263,7 @@ a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
 | 1: The reading and the reference test | dev | done | f8eae8d3 |
 | 2: The two edges behind one setting | dev | done | 351a72dc |
 | 3: The owner's window | human | done 2026-12-13, window 0140a: the pick is `hard` ("no meaningful difference between soft and hard, use what is cheaper"; "overall good"); the low sun not judged | the readings log |
-| 4: The pick is the default; the rest leaves | dev | done: step 1 in 437c5591, `KeyFar::Ray` out in c965f299 (a checkpoint), the settings walk's fix, the budget batch and the docs committed with this row | committed with this row |
+| 4: The pick is the default; the rest leaves | dev | done: step 1 in 437c5591, `KeyFar::Ray` out in c965f299 (a checkpoint), the settings walk's fix, the budget batch and the docs in 075f11de | 075f11de |
 
 ### Notes
 
@@ -329,6 +329,40 @@ a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
   from the code, not from a run.
 
 ### Close triggers
+
+- **What shipped:** feature. An entity casts a hard sun shadow on a world cube face under
+  every `KeyFar` value, by an entity-only walk in the light pass that leaves at its first hit;
+  `KeyFar::Ray` and the `soft` edge are removed.
+- **Public API changed:** added `svet_render::settings::EntitySunShadow` (`Off`, `Hard`),
+  `Lighting::entity_sun_shadow`, the settings row `lighting.entity_sun_shadow`, the
+  fly-through's `--entity-sun-shadow off|hard` and its key `O`. Removed `KeyFar::Ray` and
+  `--key-far ray` (`CHANGELOG.md`). Shader interface: `Params::lighting2` bit 14 (the row on),
+  the `KEY_ENTITY` tag in `common.wgsl`; no new target, buffer or binding.
+- **Budget readings:** `docs/nfr.md` section 2's lighting row and
+  `docs/nfr/02-frame-budget.md`, "The entities' sun shadow in the light pass". The light
+  pass's GPU p50, `--source outdoor --time 15:00 --entities 64` (36 spiders drawn, the part
+  cap), 1920x1080, `c965f299`'s code, one exclusive perf lock hold an adapter, `off` and
+  `hard` alternated three rounds, 2026-12-13, ROG Zephyrus G15 GA503QS; the CPU capped at
+  3.30 GHz at every stamp, the 1-minute load 2.8 to 17.4: indicative. RTX 3080 Laptop at
+  Floor: `hard` 3.527, 3.042, 3.260 ms against `off` 3.186, 2.694, 2.978 (1.107, 1.129,
+  1.095), all under the 4.0 ms line. RADV RENOIR at Portable: `hard` 9.940, 9.973, 9.910 ms
+  against `off` 8.282, 7.995, 8.059 (1.200, 1.247, 1.230). The property batch of step 2 (the
+  tip against Phase 2's binary) is in the readings log. VRAM: no new allocation. Knobs by
+  `check-budgets.mjs`: flags 208 of 208, settings rows 93 of 93, `Lighting` fields 37 of 37,
+  `AutoExposure` fields 11 of 11. Net lines not read (`scripts/loc.mjs` is the close's).
+- **Gate at the tip** (`075f11de`'s tree, four lanes open, `lane-run.sh 4 6G`):
+  `cargo nextest run --workspace --profile quick --no-fail-fast`: 1662 run, 1641 passed, 21
+  failed, all of `svet-script-wasm` for guests not built in this worktree; after
+  `scripts/build-guests.sh`, `cargo nextest run -p svet-script-wasm --profile quick`: 27 run,
+  27 passed. `cargo test --doc --workspace`: exit 0. `cargo clippy --workspace --all-targets
+  --features flythrough/wasm,flythrough/profiler,flythrough/far-read -- -D warnings`: exit 0.
+  `cargo fmt --all --check`: exit 0. `cargo deny check`: exit 0. `node scripts/ci-cheap.mjs`:
+  20 of 20. The phase's gpu binaries on lavapipe (`lane-check.sh 4 6G
+  gpu_sun,gpu_entities,gpu_settings_rows,gpu_outdoor,gpu_wobble`, on `c965f299`): 61 run, 61
+  passed. The settings walk alone on lavapipe with the phase's fix: 1 run, 1 passed. Not run:
+  the gate tier and the sole pass (the close review's). `rg -nw "KeyFar::Ray" crates apps`:
+  nothing.
+- **Outstanding `human` phases:** none. The low sun was not judged at window 0140a.
 
 ## Followups
 
