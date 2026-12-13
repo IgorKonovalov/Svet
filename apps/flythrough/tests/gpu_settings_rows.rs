@@ -96,7 +96,7 @@ const INERT: &[(&str, Why)] = &[
     ("lighting.key_step", Why::Queue),
     (
         "lighting.key_cover",
-        Why::Absent("a cube face inside the far normal's near: none spans 6 pixels at 128 wide"),
+        Why::Absent("a cube face inside the far normal's near: none spans 6 pixels at 96 wide"),
     ),
     (
         "look.far_sun_step",
