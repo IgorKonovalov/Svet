@@ -21,6 +21,7 @@ use crate::bake::{
 use crate::color::COLOR_WORDS;
 use crate::entities::ENTITY_STACK;
 use crate::exposure::STATE_HELD;
+use crate::gpu_world::surface::SURFACE_INDEX_WORD;
 use crate::gpu_world::{
     ABSENT, CLASS_SHIFT, CLASS_WIDE, EMPTY_BIT, ENTRY_WORD, FULL_BIT, HEADER_TRANSLUCENT_WORD,
     LOD_BIT, MATERIAL_MASK, RECORD_MASK, RECORD_WORDS, TRANSLUCENT_BIT, UNIT_MASK, UNIT_WORDS,
@@ -77,10 +78,7 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("ENTRY_WORD", ENTRY_WORD as u32),
     ("HEADER_WORD", UNIT_WORDS as u32),
     ("HEADER_TRANSLUCENT_WORD", HEADER_TRANSLUCENT_WORD as u32),
-    (
-        "SURFACE_INDEX_WORD",
-        crate::gpu_world::surface::SURFACE_INDEX_WORD,
-    ),
+    ("SURFACE_INDEX_WORD", SURFACE_INDEX_WORD),
     ("PAYLOAD_WORD", 2 * UNIT_WORDS as u32),
     ("MATERIAL_TRANSLUCENT", MaterialFlags::TRANSLUCENT.0),
     // `Params.flags` and `Params.lighting` (`frame/settings.rs`).
