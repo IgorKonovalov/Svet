@@ -180,7 +180,7 @@ Phase 6's batch, as soon as Phase 4 lands and the owner is at the desk.
   rewritten to the new stage's order. A sync that writes 10 000 uniform air entries uploads
   the same count of `Cells` chunks as one that writes none (exact, the sync clock stubbed).
   Timed, interleaved with main: the time to the first world frame at most 1.5 of the control's
-  on the forest and the ruins (noisy; a proposal). Logged with the ruins pair, no bar, each
+  on the forest and 2.5 on the ruins (noisy; owner answer 10), on the medians of three pairs. Logged with the ruins pair, no bar, each
   against main's: the column tiles written a fill (`FarStats::columns_written`), `far columns`
   p50 and p90 a sync, and the sun term's far writes and same-writes
   (`SunTermCauses::writes`, `writes_same`). Phase 2 read 1.7 to 1.9 times main's tiles.
@@ -315,7 +315,7 @@ RENOIR at Portable, both on the Ryzen 9 5900HS; `--profiler-dump`, the far row's
 | The same in the ruins, from the process's start, against main in the same batch (answer 8) | 0.6, noisy | 0.6, noisy |
 | A face beside an absent clip chunk, pixels at any frame of the fill | 0, exact | 0, exact |
 | The coarse path's CPU seconds for the three balls against main (Phase 8) | 0.5, noisy | 0.5, noisy |
-| The first world frame against the far field off (today at most 1.25) | 1.5, noisy | 1.5, noisy |
+| The first world frame against the far field off (today at most 1.25) | 1.5, the ruins 2.5 (answer 10), noisy | 1.5, the ruins 2.5, noisy |
 
 The lines "a far hit with no computed sun cell", "clip chunks pending after two jumps", "a
 dark under-sky pixel where a ray crosses an unmirrored coarsest chunk" and "a far hit shown
@@ -346,8 +346,8 @@ level's. So, **for the owner's digest, moved on the recommendation (orchestrator
   not in 300 s after a jump (the log, Phase 1's closing table).
 - **New: the full tier whole, at most 1.3 of main's.** It lands later by the coarsest level
   in view.
-- **Not moved, missed on the ruins:** the first world frame's 1.5. Phase 4's pairs read 2.56
-  there (the forest 1.14); owner question 10 in the log is its bar.
+- **Moved on the ruins by owner answer 10:** the first world frame's 1.5 becomes 2.5 there
+  (Phase 4's pairs read 2.56 before the margin trim; the forest 1.14 keeps 1.5).
 
 A view order for the full tier's queue would bring the 25 s back toward 10 s; it is outside
 this plan (see below) and the owner's to ask for.
@@ -416,6 +416,8 @@ run 5): this plan holds it as a ratio to main; the cost is the backlog's.
 8. **The ruins' whole ball: (a), replacing answer 6.** Counted from the process's start, at
    most 0.6 of main's in the same batch (noisy). The 30 s and 60 s stay for the forest.
 9. **Plan 0141 approved** as this batch's remainder; it starts when this plan closes.
+10. **The ruins' first world frame: (a).** At most 2.5 of main's on the medians of three pairs
+    (the wait is a loading stage, stable image first); the forest keeps 1.5.
 
 ## What this plan does NOT do
 
