@@ -1070,6 +1070,37 @@ mod tests {
         assert_eq!(fed.bake().len(), 500);
     }
 
+    /// The default configuration holds no store, and a store of 0 tiles fed a slab (its
+    /// chunks written, one turned LOD-only, the focus moved, a voxel carved) tracks no brick,
+    /// allots no tile, queues no bake and reserves no texture.
+    #[test]
+    fn a_store_of_no_tiles_tracks_allots_and_queues_nothing() {
+        assert_eq!(crate::GpuWorldConfig::default().surface_tiles, 0);
+        assert_eq!(texture_size(0), None);
+        let slab = |p: [i32; 3]| if p[2] < 20 { ROCK } else { AIR };
+        let world = World::generate(
+            ChunkExtent::new([0; 3], [3, 3, 1]),
+            &FnSource(slab),
+            &table(),
+        );
+        let (mut writer, _residency) = world.into_writer();
+        let world = std::sync::Arc::clone(writer.world());
+        let none = SurfaceStats::default();
+        let mut fed = Fed::new(0, Some(1));
+        fed.sync(&world, [1, 1, 0]);
+        assert_eq!(fed.cells.stats(), none);
+        fed.cells.note_lod(ChunkCoord([2, 1, 0]));
+        carve(&mut writer, [70, 70, 19]);
+        fed.sync(&world, [0, 0, 0]);
+        assert_eq!(fed.cells.stats(), none);
+        assert!(fed.cells.chunks.is_empty() && fed.cells.pending.is_empty());
+        assert_eq!(
+            fed.cells.take(usize::MAX, |_, s| Some(s as u32)),
+            SurfaceBatch::default()
+        );
+        assert_eq!(fed.cells.stats(), none);
+    }
+
     /// The face layers of a mask, and the face, edge and corner regions a neighbour reads.
     #[test]
     fn the_faces_and_the_regions_a_neighbor_reads() {
