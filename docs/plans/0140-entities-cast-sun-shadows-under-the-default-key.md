@@ -231,7 +231,7 @@ a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: The reading and the reference test | dev | done | f8eae8d3 |
-| 2: The two edges behind one setting | dev | done | committed with this row |
+| 2: The two edges behind one setting | dev | done | 351a72dc |
 | 3: The owner's window | human | not started | |
 | 4: The pick is the default; the rest leaves | dev | not started | |
 
