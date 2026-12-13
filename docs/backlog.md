@@ -150,12 +150,6 @@ videos' first camera path, or when the owner asks for a trailer.
 
 ## Taken by open plans and ADRs
 
-- **Rework the fly-through's interface completely; one editor window** (owner, 2026-12-09, at
-  Plan 0084's window and window 0118a; the reference stills are in
-  `~/Work/svet-live-archive/owner-stills/plan-0118/`), **the in-window menu's future beside
-  the inspector** and **a typed command line in the window**:
-  [Plan 0138](plans/0138-one-editor-window-around-the-fly-through.md) with ADR-0115 (approved
-  2026-12-11; Plan 0118 abandoned, Plan 0073 cut to its settings file).
 - **Tall grass, wind and variety; Finer than 10 cm where it shows; Plan 0115's rich forms
   `Leaf` and `Hang`; the wind of "Methods worth copying"; grass per region**:
   [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
@@ -179,9 +173,7 @@ videos' first camera path, or when the owner asks for a trailer.
 - **The view's end: a haze fitted to the far limit**: Plan 0035's brief 5a in Phase 5 (amended 2026-12-02).
 - **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's Phases 3 and 4 (amended 2026-12-02).
 - **The view distance shown in metres**: Plan 0073's field table (its Phase 1; the menu of its
-  Phase 3 was withdrawn 2026-12-11), drawn by Plan 0138's inspector.
-- **The perf and memory pages as ranked top passes and pools used of capacity**: Plan 0118
-  Phase 4, built on branch `plan-0118` and carried by Plan 0138, judged in its Phase 5.
+  Phase 3 was withdrawn 2026-12-11), drawn by the editor's inspector.
 - **Chunk-scale world dynamics**:
   [ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)
   (proposed); its plan after M10, the owner's word.
@@ -322,6 +314,20 @@ horizon on stepped walls) covers it. Unread: the key light's source on a grazing
 near far normal's band, the speckle. **What it takes:** the pose headless at half and full
 lighting, a term split of the slope (the strip tool). **Pick up:** when the owner names it in a
 window again, or with Plan 0033's Phase 9.
+
+### Rings of dark dots on grass slopes (window 0133, 2026-12-12)
+
+Seen in both of the owner's stills of window 0133
+(`~/Work/svet-live-archive/owner-stills/plan-0133/owner-11-no-spider-shadow.png` and
+`owner-12-tree-shadow-on-spider.png`): arcs and rings of dark dots and short streaks on the lit
+grass slopes, following the terrain's contour steps and the edges of the trees' shadows. On main:
+the base's headless still at the lane's pose is byte-identical to Plan 0133's
+(`docs/plans/logs/0133.md`, "The spiders' sun shadow"), at `--time 15:00`, so not only under a
+low sun. Likely the same fault as "Dotted rows and moire on near slopes under a low sun" above
+(near field, level 0), not attributed: the column horizon read at a contour step's riser, the
+far normal's band, a cover source. **What it takes:** that entry's reading (the pose headless,
+a term split of the slope with the strip tool), at this pose too. **Pick up:** with that entry;
+the two close together.
 
 ### A mip by majority can drop a roof one or two voxels thick
 
@@ -855,6 +861,21 @@ engine upgrade.
 
 ## Entities
 
+### The spiders' movement is sporadic, not smooth (owner, window 0133, 2026-12-12)
+
+The owner, in Plan 0133's Phase 5 window (`--source outdoor --time 15:00 --entities 4
+--entities-walk on`, the RTX): "the spiders' movement is very sporadic, not smooth at all".
+Plan 0133 touched no entity code (its log, "The spiders' sun shadow": the diff over the
+fly-through's entities, `svet-entity`, the renderer's entities and `entity.wgsl` is empty), so
+it is on main. Unread, none attributed: the mover's tick against the frame (a fixed step drawn
+without `DisplayPose::between`, or the blend fed the wrong pair of ticks), the surface mover's
+dwell and turn on a slope's voxel steps, the clip's step against the body's speed, a frame
+time that jumps (the window ran at about 50 fps). Not compared in motion against an earlier
+build. **What it takes:** a headless reading of one spider's drawn position per frame on the
+hills (step sizes, repeats, reversals) beside its tick positions, then the cut it names.
+**Pick up:** before Plan 0140's window if cheap (a moving shadow's edge is judged there), else
+when the owner names it again.
+
 ### The spider's mover tick costs twice the guess
 
 Read 2026-11-18 at Plan 0079's close (`docs/nfr.md` section 8): 64 spiders' movers read 1.4 ms a
@@ -922,6 +943,9 @@ shaft's stepped wall now lit, as `--key-far ray` lights it; the committed still 
 black wall); `canopy` 0.022, `mist-forest` 0.013, `sunrise` 0.0043 and `hud` 0.030 not
 attributed (the canopy still's trees sit shifted, not a light change). **Pick up:** the rest
 with the next re-shoot, before a release tag. Long form in the archive.
+
+**Stale after Plan 0138** (close review, 2026-12-12; `--check` not run, the GPU lock held
+for the owner): `hud`, whose `--hud` run now draws Plan 0118's glance row and `F2` pages.
 
 **Re-shot after Plan 0033 merged** (orchestrator, 2026-12-11, main 2f3c9eec; the owner took all 16 moved
 stills): the far field ends the black band past the streamed extent, and `mist-forest`'s far slopes lose
@@ -1148,13 +1172,39 @@ pointing and text events", above). **Owner-decided
 2026-12-02 (a):** the palette accepts typed protocol lines with completion from the key table;
 not dropped in favour of the inspector alone. **2026-12-11:** Plan 0138 Phase 3 builds the
 console in the editor; the bare fly-through's palette waits on the owner's answer at Plan
-0138's window (whether the `Tab` menu stays). **Pick up:** after Plan 0138 closes.
+0138's window (whether the `Tab` menu stays). **2026-12-12:** it stays, with the `F2` pages
+(window 0138a). **Pick up:** now; Plan 0138 closed 2026-12-12.
+### The editor: iterate after Plan 0138 (owner, 2026-12-12)
+
+At window 0138a: "Editor is great, this is the way to go. We will iterate on it, but overall
+good." Every region was kept and the arms picked (every group with a search, the glance over
+the view, a click or `Tab` into the view); the `F11` look, the trackpad and the console drew
+no comment of their own, so nothing names what the next round changes yet. **What it takes:**
+a short interview on what he reaches for first in the editor, then a plan per round, each
+ending in a window. **Pick up:** now;
+[Plan 0138](plans/done/0138-one-editor-window-around-the-fly-through.md) closed 2026-12-12.
 
 ## Close-review leftovers, by plan
 
 Small items a close review found, none blocking, each a reading or a fix when its area is next
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
+
+### Plan 0138's leftovers (close review, 2026-12-12)
+
+- **The editor's frame against the bare fly-through's is not read at a usable load**
+  (`docs/nfr.md` section 2): three interleaved pairs, loaded, the third under the 3.30 GHz CPU
+  cap; GPU 1.15, 1.15 and 1.00. egui's CPU scopes read +0.45 ms with the panels shown. The GPU
+  p50 sums the run's own pass timers, so egui's GPU pass is in no reading, and ADR-0115's guess
+  of under 0.3 ms of GPU is unmeasured. **What it takes:** a GPU timer (or a profiler scope and
+  a Tracy capture) on the egui pass, then a quiet, uncapped re-read, as Plan 0138's readings log
+  (Phase 6) ran the pairs. Pick up at the editor's next round.
+- **`gpu_bloom_golden::bloom_floor_hall_golden` (soak) fails on main**: 1.0556 % of pixels past
+  2/255 on lavapipe (llvmpipe, Mesa 26.2.5) at main 16125cb8 and on the lane alike (Plan 0138's
+  readings log, Phase 6); Plan 0138's diff touches nothing it renders. Read it at the next soak
+  pass: a re-bless if the hall's light moved by a plan, a fix if not.
+- **Nit:** `apps/editor/tests/gpu_editor.rs`' doc comment still guesses about 40 s; it read
+  25.1 s on lavapipe under a shared hold.
 
 ### Plan 0120's leftovers (close review, 2026-12-09)
 

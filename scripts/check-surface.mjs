@@ -82,8 +82,8 @@ const PINS = {
     "MAX_LIGHTS", "Mark", "MirrorBudget", "MirrorWindow", "ModelHandle", "ModuleOverrides",
     "Packing", "PassTimer", "Presenter", "Profile", "RasterDrawn", "Reloaded", "RenderSettings",
     "SHADER_MODULES", "ShaderError", "SunTermRun", "SyncStats", "ThreadPlan", "View", "bake",
-    "debug", "entities", "exposure", "glam", "headless_device", "hud", "loading", "settings", "sky",
-    "threads", "wgpu",
+    "debug", "entities", "exposure", "glam", "headless_device", "hud", "loading", "settings",
+    "sky", "threads", "wgpu",
   ],
   // 5
   "svet-runtime": [
@@ -125,10 +125,10 @@ const PINS = {
     "LogicError", "NoLogic", "Server", "TickOutput", "TickReport", "WorldHost", "cells_in",
     "max_changed_cells", "mem_pair", "message",
   ],
-  // 23
+  // 24
   "svet-app": [
-    "App", "Axis", "Flow", "Gpu", "HeadlessConfig", "Input", "KeyCode", "MouseButton", "Pacing",
-    "PadButton", "ShellConfig", "ShellError", "ShellTimes", "backend_label", "input",
+    "App", "Axis", "Cursor", "Flow", "Gpu", "HeadlessConfig", "Input", "KeyCode", "MouseButton",
+    "Pacing", "PadButton", "ShellConfig", "ShellError", "ShellTimes", "backend_label", "input",
     "pick_adapter", "pick_surface_format", "run", "run_headless", "shell", "surface_color_space",
     "wgpu", "winit",
   ],

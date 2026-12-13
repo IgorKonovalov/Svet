@@ -53,7 +53,7 @@ fn line_of(b: budget::Budget) -> f64 {
 
 /// The line each glance figure is held to: the frame's for `frame`, `main` and `bake` (the
 /// table has no thread lines), the GPU total's (`gpu march`) for `gpu`.
-fn glance_line(k: usize) -> f64 {
+pub fn glance_line(k: usize) -> f64 {
     if k == 3 {
         line_of(budget::Budget::March)
     } else {
@@ -177,23 +177,9 @@ impl Page {
     /// Writes the page's two rows to `out`, a colour per row to `colors`: the glance, then
     /// the state.
     pub fn write(&self, out: &mut String, colors: &mut Vec<HudColor>) {
-        let mut worst = HudColor::White;
-        for (k, label) in GLANCE.iter().enumerate() {
-            if k > 0 {
-                out.push_str("  ");
-            }
-            match self.glance_ms(k) {
-                Some(ms) => {
-                    let _ = write!(out, "{label} {ms:.2}");
-                    worst = worse(worst, glance_color(ms, glance_line(k)));
-                }
-                None => {
-                    let _ = write!(out, "{label} -");
-                }
-            }
-        }
-        out.push_str(" ms\n");
-        colors.push(worst);
+        let figures = [0, 1, 2, 3].map(|k| self.glance_ms(k));
+        colors.push(crate::hud::notice::write_glance(figures, 2, out));
+        out.push('\n');
         let key = crate::profiler::freeze::KEY_NAME;
         match self.shown {
             Shown::Live => {
@@ -223,7 +209,7 @@ impl Page {
 }
 
 /// The worse of two glance colours.
-fn worse(a: HudColor, b: HudColor) -> HudColor {
+pub fn worse(a: HudColor, b: HudColor) -> HudColor {
     let rank = |c| match c {
         HudColor::Red => 2,
         HudColor::Yellow => 1,

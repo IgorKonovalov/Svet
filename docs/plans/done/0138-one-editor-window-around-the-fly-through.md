@@ -1,6 +1,6 @@
 # 0138: One editor window around the fly-through
 
-> **Status:** approved 2026-12-11
+> **Status:** done (2026-12-12): the editor shipped with window 0138a's picks; the frame ratio's third pair and a quiet re-read are owed in `docs/backlog.md`
 > **Created:** 2026-12-11
 > **Milestone:** M7 (tooling) in `docs/roadmap.md`
 > **Related ADRs:** ADR-0115 (proposed with this plan), ADR-0093 (replaced), ADR-0009,
@@ -151,9 +151,9 @@ menu that shows its state there. Their CPU tests of data and API stay with them.
 
 ### Phase 3: The bottom and the status bar: files, console, log, readings (exploration)
 - **Owner skill:** dev
-- **What:** A project panel lists the files the run can take (`files`: scenes, prefabs,
-  models, camera paths, the settings file, by kind) and a double click acts by kind through a
-  verb.
+- **What:** A project panel lists what the run can take (`files DIR`: the folder's `.vox`
+  and `.rig` files by kind, then each camera path by name; the paths are compiled into the
+  binary and have no file) and a double click acts by kind through a verb.
 - **Shape:** The console shows every line a panel sent and its reply and accepts typed lines with
   completion from `tree`. The status bar carries the glance row, the last notice and the
   `N off profile` badge; the readings pages are tabs. Arm: the glance row in the status bar,
@@ -166,8 +166,8 @@ menu that shows its state there. Their CPU tests of data and API stay with them.
   reply are the console's last two rows); `a_typed_line_is_a_panel_click` (the typed
   `flip<TAB>lamp` and the click leave the same `get`); `completion_is_the_trees_labels`
   (`la` offers `lamp` and `lamp bounce` and nothing the tree lacks); `files_lists_by_kind`
-  (a fixture directory of one `.vox`, one `.rig` and one path answers three rows with those
-  kinds).
+  (a fixture directory of one `.vox` and one `.rig` answers those two rows with their kinds,
+  then one row per camera path of `path.rs`'s `PATHS`, by name).
 
 ### Phase 4: The top, the view's input and no wheel (exploration)
 - **Owner skill:** dev
@@ -205,7 +205,11 @@ menu that shows its state there. Their CPU tests of data and API stay with them.
 - **Files touched:** `apps/editor/`, `apps/flythrough/src/{inspect,hud,run}/`,
   `docs/flythrough.md`, `docs/development.md`, `docs/consumer-guide.md` (the shell's seam),
   `docs/nfr.md`, `README.md` if it names the interface.
-- **Done when:** the View menu holds no arm row; `check-budgets.mjs` exits 0;
+- **Done when:** the View menu holds no arm row and the picks of window 0138a are the only
+  code: the inspector is every group with a search (the selection's sections are gone), the
+  glance row is over the view (the status bar keeps the notice and the badge), the view takes
+  the input on a click or `Tab` (no `Tab`-only mode); every region stays and the bare
+  fly-through's `Tab` menu and `F2` pages are untouched; `check-budgets.mjs` exits 0;
   `the_panels_cover_the_tree` (CPU, under 1 s, exact: every entry `tree` answers is drawn by
   some panel model state reachable from the hierarchy or the search); the editor's frame
   ratio of Budgets is in `docs/nfr.md` with its machine and commit; `docs/flythrough.md`
@@ -272,6 +276,16 @@ pub trait App {
 its file half; 0118's default screen comes with the branch; fixed regions; both input arms
 built; the tester archive unchanged.
 
+**Answered 2026-12-12 (owner, window 0138a): the editor is kept.** "Editor is great, this is
+the way to go. We will iterate on it, but overall good." Every region stays (menu, toolbar,
+hierarchy, view, inspector, project, console, status bar). The picks: the inspector shows
+every group with a search (lost: the selection's sections); the glance row sits over the view
+(lost: in the status bar); the view takes the input on a click or `Tab` (lost: `Tab` only).
+The bare fly-through keeps its `Tab` menu and its `F2` pages (question 2 stays at (a), no
+removal plan). The `F11` look, the trackpad and the console drew no comment of their own; the
+overall verdict covers them. The iteration is the backlog's "The editor: iterate after Plan
+0138".
+
 1. **The toolkit and the shape (ADR-0115).** (a, recommended) egui panels in one process
    around the run, in a new `svet-editor`; the `flythrough` binary keeps no UI library.
    (b) Our own panels on the text overlay: no dependency, a guess of thousands of lines.
@@ -328,6 +342,8 @@ none; its View-menu arms are not flags and leave in Phase 6.
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-11 | orchestrator, on the recommendation | 3 | Camera paths are compiled in and have no file, so the project panel lists the folder's `.vox` and `.rig` files, then each camera path by name; `files_lists_by_kind`'s fixture loses its path file. |
+| 2026-12-12 | owner, window 0138a | 6 | The done-when names the picks (every group with a search, the glance over the view, a click or `Tab`) and the three losing arms that leave; no region is dropped. |
 
 ## Implementation log
 
@@ -336,22 +352,97 @@ none; its View-menu arms are not flags and leave in Phase 6.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the walking skeleton | dev | not started | |
-| 2: the scene and the selection | dev | not started | |
-| 3: the bottom and the status bar | dev | not started | |
-| 4: the top, the input, no wheel | dev | not started | |
-| 5: the owner's window | human | not started | |
-| 6: picks, removals, notes, readings | dev | not started | |
+| 1: the walking skeleton | dev | done but `the_scene_rect_is_the_runs_target` (soak, not run in the lane); readings in [logs/0138.md](../logs/0138.md) | a94e6391 |
+| 2: the scene and the selection | dev | done (exploration: arms in the View menu) | 4dd30be0 |
+| 3: the bottom and the status bar | dev | done (exploration: the glance arm in the View menu); `files_lists_by_kind` on the recommended reading of "one path", owner question in Notes | 49c1425f |
+| 4: the top, the input, no wheel | dev | done (exploration: the view-input arm in the View menu); the frame reading logged, inside the noise at the lanes' load | e006a397 |
+| 5: the owner's window | human | done (window 0138a, 2026-12-12): keep all regions; every group with a search, the glance over the view, a click or `Tab`; the bare fly-through keeps `Tab` and `F2` | e938c5f4 |
+| 6: picks, removals, notes, readings | dev | done but the frame ratio's third pair (owed: the owner's game held the RTX); readings in [logs/0138.md](../logs/0138.md) | committed with this row |
 
 ### Notes
 
+- Step 0 (247cfe94): main merged in; the merge left `run/hud_feed.rs` and `hud/stats.rs` over
+  the 1200-line cap. Phase 1 moves the banner and queue note writers to `run/hud_notes.rs` and
+  the exposure and sky rows to `hud/stats/rows.rs` (files outside Phase 1's list).
+- Phase 1: the fly-through's `main` body moved to `app::main_as`, shared by `svet-editor`'s
+  `main` (`main.rs` outside the list), and `tests/menu.rs`'s scan of it follows it there.
+- Phase 1: the plan names "the Debug page's `inspector` action"; the branch had none to remove.
+- Phase 1: `the_scene_rect_is_the_runs_target` is born `#[ignore = "soak"]` as the plan says,
+  and the lane cannot run an ignored test; it waits for the orchestrator's run.
+
+- Phase 2: `scene` ends with `end`, as `tree` and `rows` do, where the Data shapes sketch
+  shows `ok`. No `select` verb: the selection is the editor's own state.
+- Phase 2: `set` reads a number's value without its unit (`0.7` of `0.7 m`), so a typed field
+  sends the bare number.
+- Phase 2: the editor's done-when tests are in `apps/editor/tests/panel.rs`, beside Phase 1's.
+  The number field replaces 0118's slider in both arms.
+
+- Phase 3, owner question: the done-when's fixture is "one `.vox`, one `.rig` and one path",
+  but camera paths are compiled in (`path.rs` `PATHS`) and have no file. Built on (a), the
+  recommended: `files DIR` lists the directory's files by kind, then every camera path by name
+  (`file path NAME`), and the test's fixture is a `.vox` and a `.rig` (plus a file the run
+  takes no flag for, left out), answering those two rows then the six path rows. (b) a path
+  file format (a plan of its own). (c) `files` lists no paths; the toolbar or the Run menu
+  picks them (Phase 4).
+- Phase 3: `open` restarts the run through the source switch (`run/switch.rs`, `run/mod.rs`,
+  outside the list): the parsed arguments with the kind's flag replaced. `open` of a `.rig`
+  (`--model`) through a switch is untested.
+- Phase 3: `files` lists `materials.txt` as `materials` beside scenes and models; the plan's
+  "prefabs" and "the settings file" have no flag a run takes them by, so they are not listed.
+- Phase 3: the ten-action transcript was replayed by a Python socket client
+  (`live/p3_replay.py`, one line and its reply at a time) for `nc`, which this box lacks.
+- Phase 3: the console's single-line field gives `Tab` to egui's focus; the console takes it
+  (a field break after the verb, a label completed or narrowed to the labels' shared start).
+- Phase 4: the hold is one point, `run/hold.rs`: held, the server's tick takes only the steps
+  asked (the accumulator untouched) and the clock moves by those ticks' periods; the frame
+  still draws, flies and bakes. Verbs `pause`, `play` and a bare `step` (`step LABEL` stays a
+  number's), answering `ok paused|playing TICK`.
+- Phase 4: what the toolbar and the main menu hold is `flythrough::inspect::roles` (the
+  toolbar's labels, the wheel's actions, the menus' groups), so the editor's source still names
+  no entry; a test checks each label against the tree. The panels moved from `app.rs` to
+  `chrome.rs` (no GPU state) so the `F11` test lays them out without a device.
+- Phase 4: the wheel's one move in a window is the belt's slot (`FIXED_ROWS`); `belt next` and
+  `belt before` are its buttons. The `F11` test reads the scene's rect,
+  which `fit_scene` sizes the run's target to; the target itself is in the soak `gpu_editor`.
+  The test is `the_maximized_view_is_the_window`: `check-spelling.mjs` holds identifiers to
+  American spelling.
+- Phase 4: `Tab` enters the view only while no egui field wants the keys (the console's
+  completion keeps it).
+
+- Phase 6: selecting a hierarchy node opens the first group it names in the every-group
+  inspector and empties the search (the coordinator's simplest reading of the plan's
+  silence; `Model::select`).
+- Phase 6: svet-app's `Cursor` joins `check-surface.mjs`'s pins (be0468dd, a file outside the
+  list); the gate came with main.
+- Phase 6: two fixes found by `gpu_editor`'s first runs: the egui texture deltas cleared
+  once applied (04f0608b, a debug-build panic) and the inspector's rows wrapped so the panel
+  keeps its width (9e9a4d23, with `a_full_inspector_keeps_its_width`, a test outside the
+  done-when).
+- Phase 6: `the_scene_rect_is_the_runs_target` was written before the picks; with the glance
+  row over the view (the pick) and the gizmo, it compares the scene byte for byte outside
+  the top 24 rows and the bottom-left 72 x 72 square and asserts the overlays changed some
+  pixel (db7ca38e). For the close review: a narrower comparison than "byte for byte" over
+  the whole rect, re-derived against the pick.
+- Phase 6: `--help`'s `--inspect` row names every verb (`apps/flythrough/src/inspect/mod.rs`)
+  so `docs/flythrough.md` can quote it.
+- Phase 6: the frame reading uses `run.json`'s p50s (it has no mean), as Phase 4 did; the
+  maximised arm is a reading-only build with the view maximised from the first frame
+  (`live/p6-full-arm.patch`), since the editor has no maximised start flag.
+
 ### Close triggers
 
-- **What shipped:**
-- **Public API changed:**
-- **Budget readings:**
-- **Gate at the tip:**
-- **Outstanding `human` phases:**
+- **What shipped:** `apps/editor` (`svet-editor`) with the picks of window 0138a; the
+  protocol's `scene`, `files`, `open`, `pause`, `play` and bare `step`; `apps/inspector` and
+  the `eframe` pin removed.
+- **Public API changed:** `svet_app::App::window_event`, `svet_app::App::cursor`,
+  `svet_app::Cursor` (pinned in `check-surface.mjs`).
+- **Budget readings:** the editor's frame ratio, two loaded pairs in `docs/nfr.md` section 2
+  (9e9a4d23), the third owed; build sizes and the feature map at Phase 1 in the readings log.
+- **Gate at the tip:** db7ca38e: workspace clippy exit 0; workspace quick tier 1681 run, 1660
+  passed, 21 failed (svet-script-wasm, guests pruned), 27 of 27 after `build-guests.sh`;
+  doctests exit 0; fmt exit 0; deny ok; ci-cheap 20 of 20; `gpu_editor`'s soak test passed on
+  lavapipe (25.1 s, shared hold). The gate tier is the close review's.
+- **Outstanding `human` phases:** none.
 
 ## Followups
 

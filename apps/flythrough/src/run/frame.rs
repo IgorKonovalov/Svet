@@ -213,6 +213,7 @@ impl Run {
             return flow;
         }
         let input = pass.input();
+        self.inspect_step(dt);
         // The first frame's delta spans startup, not a frame.
         if self.frame > 0 {
             self.hud.frames.record(dt);
@@ -348,7 +349,7 @@ impl Run {
             self.quit_asked = Some(now);
         }
         if !self.args.tester && (i.pressed(KeyCode::F2) || i.pad_pressed(PadButton::Select)) {
-            self.hud.visible = !self.hud.visible;
+            self.cycle_page();
         }
         (pass, None)
     }
@@ -576,8 +577,10 @@ impl Run {
             return Flow::Exit;
         };
         let params = gfx.frame.params(&gfx.mirror, &self.fly.camera, &self.light);
+        // The glance row's `gpu` reads the pass timer on every frame outside `--tester`.
         let timer = gfx.timer.as_ref().filter(|_| {
-            self.samples.is_some()
+            !self.args.tester
+                || self.samples.is_some()
                 || flying
                 || hud
                 || self.recorder.is_some()
@@ -800,6 +803,7 @@ impl Run {
         {
             self.hud.cracks = Some(crack_shares(gpu, &gfx.frame));
         }
+        self.hud.window.cols = (gpu.size[0] / (8 * crate::run::hud_feed::HUD_SCALE)) as usize;
         // The menu draws at its panel's glyph scale; the stats and the banner at the HUD's.
         let scale = match overlay {
             Overlay::Menu => menu::panel_scale(gpu.size[0], gpu.size[1]),
@@ -830,7 +834,7 @@ impl Run {
             Overlay::Banner => {
                 self.write_banner();
                 // The stats' colours are free with the HUD off: the banner's go there.
-                crate::run::hud_lines::banner_colors(&self.hud.banner, &mut self.hud.colors);
+                self.banner_colors_from(0);
                 let belt = self.belt_rows(gpu.size, true);
                 if let Some(gfx) = self.gfx.as_mut() {
                     let (text, colors) = (&self.hud.banner, &self.hud.colors);
@@ -967,8 +971,9 @@ impl Run {
         gfx.apply(|s| s.lighting = self.modes.lighting);
         gfx.frame.light_mut().set_light_hooks(self.modes.diag.hooks);
         gfx.frame.set_dt(step);
-        // The testbed's clock moves by the loop's step; the engine holds none.
-        self.modes.clock.advance(step);
+        // The testbed's clock moves by the loop's step (none while held); the engine holds none.
+        let period = self.tick_step.period_us();
+        self.modes.clock.advance(self.held.clock_s(step, period));
         super::tables::set_sky_and_styles(
             &self.modes,
             self.args.mode.is_outdoor(),

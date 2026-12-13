@@ -386,6 +386,7 @@ mod tests {
             coarse: false,
             far: false,
             inert: crate::inert::Inert::default(),
+            stats: None,
         };
         let row: Entry = group_entries(Group::Debug)
             .find(|e| e.label == "shaders")

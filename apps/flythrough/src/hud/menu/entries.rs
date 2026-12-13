@@ -169,6 +169,14 @@ pub fn write_tree(m: &Modes, v: &RunView, out: &mut String) {
 
 /// `flythrough --keys`' text: the tree at the modes and run flags `args` start with.
 pub fn keys_text(args: &crate::cli::Args) -> String {
+    let (m, v) = start_state(args);
+    let mut out = String::new();
+    write_tree(&m, &v, &mut out);
+    out
+}
+
+/// The modes and run flags `args` start with, before the world: what `--keys` prints over.
+pub fn start_state(args: &crate::cli::Args) -> (Modes, RunView) {
     let m = args.start_modes(0.0);
     let streaming = args.mode == crate::cli::RunMode::Cave;
     let v = RunView {
@@ -185,10 +193,9 @@ pub fn keys_text(args: &crate::cli::Args) -> String {
         coarse: !streaming,
         far: m.far.is_some(),
         inert: crate::inert::Inert::default(),
+        stats: args.hud.then_some(crate::hud::pages::Page::Perf),
     };
-    let mut out = String::new();
-    write_tree(&m, &v, &mut out);
-    out
+    (m, v)
 }
 
 /// Every key the tables and the fixed set bind, then the belt's digits
