@@ -495,6 +495,27 @@ vector; it never writes a voxel. Rejected: GPU simulation as the truth, a raster
 **Owner, 2026-12-02:** stays here; its ADR is drafted alongside ADR-0094's plan after M10. Long
 form (the frames pass, the scenes for its readings) in the archive.
 
+### The sun walk's levers not taken, and the light pass's cost with entities (Plan 0140, 2026-12-13)
+
+Plan 0140's Phase 2 read the entity-only sun walk over its guess; its Phase 4 takes the
+first-hit exit only (the lane's two days). Left, with the readings in `docs/plans/logs/0140.md`:
+- **The horizon skip:** no walk where `key_horizon_at` already reads 0. Saves in shade, nothing
+  on open ground; at the half tier the light pass and the temporal pass can disagree along a
+  shadow's edge, so it needs a reading of the pixels that change.
+- **A length cap on the walk:** unread whether the cost follows the ray's length past the root
+  box; it cuts long shadows at a low sun, the owner's to judge.
+- **The first-hit exit for the other `.found`-only callers** (the list lights' shadow rays,
+  `sky_shadowed`): it changes which pixels `entity_fresh` marks.
+- **The default light pass with entities drawn:** 0.08 ms with none, 1.3 to 1.4 ms at 4
+  spiders, 2.6 to 2.9 ms with the part cap full, straight down from 14 m, RTX, Floor, before
+  any walk. Not attributed. **What it takes:** a `profile-top.mjs --against` diff of the two
+  dumps and the entity hit's own rays counted.
+- **`soft`'s penumbra is at most one model voxel wide** while the fly-through's sun is 3
+  degrees (5.2 cm a metre): only if `soft` is the pick and the owner names it too narrow.
+
+**Pick up:** the next entities plan that reads the light pass, or a RENOIR reading at Portable
+that names the walk.
+
 ## Performance and the frame
 
 ### The hit pass with no far field reads over its 3.0 ms line outdoors on the RTX (2026-12-05)
