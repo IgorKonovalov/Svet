@@ -253,15 +253,16 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   1.8 to 2.0 s to the first frame on the RTX, loaded (f5655dd8; [the readings file](nfr/07-startup-and-build.md#the-near-set-at-chebyshev-1-and-the-reach-streamed-first-plan-0124-the-defaults-since-its-phase-7)).
   The far field's start (Plan 0139, ADR-0116): a stage, `streaming the far ground`, waits for the
   coarsest level's clip chunks in view, so the first frame has ground wherever the full tier has
-  not landed. The first frame with it on at most 1.5 times off, the ruins 2.5 of main's (the
-  owner's answer 10). Medians of three, on / off: forest 1.10 RTX Floor and 1.12 RENOIR Portable,
-  **met**; ruins 2.66 and 2.25 (1.96 and 1.91 of main's with its far field on): **met as answered,
-  over on the RTX against off** (f3668086 code, loaded, the cap on in part). It fills behind the
+  not landed. The first frame with it on at most 1.5 of main's, the ruins 2.5 of main's (the
+  owner's answer 10). Medians of three, on / main with its far field on: forest 1.07 RTX Floor
+  and 0.97 RENOIR Portable, ruins 1.96 and 1.91: **met** (f3668086 code, loaded, the cap on in
+  part; against the tip's far field off, a reading: 1.10 and 1.12, 2.66 and 2.25). It fills behind the
   first frame in view first: every level in view 18.8 s after it on the RTX and 9.4 s on the
   RENOIR (line 25 s and 50 s, **met**), every level's ball 11.2 s and 4.6 s on the forest (line
   30 s and 60 s, **met**), the ruins' ball at 0.50 and 0.57 of main's from the process's start
   (line 0.6, **met**). After a jump of 2 km on the RTX the coarsest level in view reads 3.28 s
-  (line 3 s) and every level in view 35.4 s (line 25 s): **missed**
+  (line 3 s) and every level in view 35.4 s (line 25 s): **missed**, the bars kept (the owner's
+  answers 11 and 12); on the RENOIR 3.34 s and 13.0 s (line 6 s and 50 s): **met**
   ([the readings file](nfr/07-startup-and-build.md#the-far-fields-start-and-fill-plan-0139)).
 - **The grown items' build** (Plan 0122): every `--woods sizes` variant in 3.38 s on 4 threads,
   over the 3 s first-frame line on its own: **a loaded miss** under `sizes` and `biomes`; the
