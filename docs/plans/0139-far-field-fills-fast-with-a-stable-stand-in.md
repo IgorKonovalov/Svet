@@ -4,7 +4,8 @@
 > **Created:** 2026-12-12
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0116 (proposed with this plan); ADR-0028, 0095, 0112
-> **Runs:** beside the look track (Plans 0136, 0137); its window after 0136's.
+> **Runs:** beside the look track (Plans 0136, 0137); its window after 0136's. Closes by
+> 2026-12-14 15:00, the lane's two days; Plan 0141 takes what does not fit.
 > **Source:** the owner, window 0136, 2026-12-12; stills `run2-owner-8-half-cubes.png`,
 > `run2-owner-9-hud.png`, `run2-owner-10-filled.png`, `run1-owner-1.png`, `run1-owner-3.png` under
 > `~/Work/svet-live-archive/owner-stills/plan-0136/`.
@@ -80,8 +81,13 @@ flowchart LR
 
 ## Implementation phases
 
-**Order of work:** 1, 2, 8, 3, 9, 4, 5, 10, 6, 7. Phases 8 to 10 answer Phase 1's run 1 and
-keep their numbers, so no reference moves.
+**Order of work:** 1, 2, 8, 3, 4, 5, 6, 7. Phase 8 answers Phase 1's run 1 and keeps its
+number. Phases 9 (the quad pool) and 10 (the sun cell) are Plan 0141's Phases 1 and 2: the
+lane closes by 2026-12-14 15:00, and its pace (four phases in 20 hours) leaves room for two
+mechanism phases, the tip's batch, the window and the close. **The cut for Phase 5:** it starts
+only if Phase 4's commit lands by 2026-12-13 19:00; later, it moves to Plan 0141 whole, by an
+architect's amendment of both plans, and the lane goes on to Phase 6. Phase 7 may run ahead
+of Phase 6's batch, as soon as the last mechanism phase lands and the owner is at the desk.
 
 ### Phase 1: The fill timed and the columns counted
 - **Owner skill:** dev
@@ -164,7 +170,9 @@ keep their numbers, so no reference moves.
   runs outside the time budget. The HUD's far row adds the clip chunks in view still waiting.
 - **Files touched:** `crates/svet-runtime/src/startup.rs`, `apps/flythrough/src/run/loading.rs`,
   `run/loading/pre_roll.rs`, `run/hud_feed.rs`, `hud/stats.rs`, `run/far_fill.rs` (the rig's
-  line), `crates/svet-render/src/gpu_world/far.rs`, `docs/flythrough.md`.
+  line), `crates/svet-render/src/gpu_world/far.rs`, `crates/svet-render/tests/gpu_mirror_tiers.rs`,
+  `crates/svet-world/src/stream/clip.rs`, `stream/mod.rs`, `crates/svet-dst/src/storm.rs`,
+  `docs/flythrough.md`.
 - **Done when:** `a_start_shows_the_coarsest_level_in_view` (`gpu_far_field`, about 6 s on
   lavapipe, a guess): at the first world frame of a streamed start, 0 clip chunks of the
   coarsest level in the view cone are absent from the mirror, exact, and the frame holds 0
@@ -177,6 +185,18 @@ keep their numbers, so no reference moves.
   against main's: the column tiles written a fill (`FarStats::columns_written`), `far columns`
   p50 and p90 a sync, and the sun term's far writes and same-writes
   (`SunTermCauses::writes`, `writes_same`). Phase 2 read 1.7 to 1.9 times main's tiles.
+  **Owed by Phase 3, here:** `the_mirror_uploads_what_the_events_view_holds_first`
+  (`gpu_mirror_tiers`, about 2 s on lavapipe, a guess): two `Cells` clip chunks of the
+  coarsest level pending, A nearer the focus and outside the cone of `StreamEvents::view`, B
+  farther and inside it; a sync whose byte budget stops it after one upload mirrors B and
+  not A, exact; the same events with no view mirror A, exact. It fails with
+  `take_clip_events` not taking the view. `StreamView::turned`, `StreamView::STEP_COS` and
+  `Streamer::view` are visible to their crate only (no caller outside it); the storm's
+  `set_view` goes (it streams no clip level). Phase 3's unread bar, timed: `fill,0,fly`
+  ended inside the flight, so the dump's 240 frames are the fill's, with focus crossings;
+  three pairs against `flythrough-p1`, back to back in one hold; `far upload: order` p99 at
+  most the control's p99 (noisy), its calls and longest call logged. Over it: logged and
+  reported, no variant (lane rule 14).
 
 ### Phase 5: The haze where no level is mirrored
 - **Owner skill:** dev
@@ -219,8 +239,9 @@ keep their numbers, so no reference moves.
 ### Phase 6: The tip's readings, the lines and the docs
 - **Owner skill:** dev
 - **What:** One batch at the tip against the bars under Budgets, on both adapters; `docs/nfr.md`
-  section 7 and its readings file take the figures; `docs/consumer-guide.md` names `set_view`;
-  the two backlog entries leave; Phase 1's rig stays behind `far-read` or goes.
+  section 7 and its readings file take the figures; `docs/consumer-guide.md` names `set_view`
+  and what no view costs; the backlog entries leave; Phase 1's rig stays behind `far-read`
+  (Plan 0141 reads with it).
 - **Files touched:** `docs/nfr.md`, `docs/nfr/07-startup-and-build.md`, `docs/consumer-guide.md`,
   `docs/backlog.md`, `docs/plans/logs/0139.md`.
 - **Done when:** the log holds the batch (machine, commit, load) with each bar met or named as
@@ -230,7 +251,16 @@ keep their numbers, so no reference moves.
   test of the side collapse, takes `#[ignore = "sole: the far raster's side collapse"]`, not
   the soak mark. The batch gives `far columns`' share of `mirror sync: far field` while
   filling and Phase 4's tile counts; if `far columns` is that scope's largest child, the dev
-  adds a backlog entry (one tile write a column a sync's arrivals), no fix here.
+  adds a backlog entry (one tile write a column a sync's arrivals), no fix here. A ratio
+  line is three pairs back to back in one hold, each run's load logged; the log gives each
+  pair's ratio and the ratio of the three's medians (owner question 7 picks which one the
+  full tier's line is judged on). The ruins' whole ball is logged both from the first clip
+  job and from the process's start (owner question 8). The lines after a jump are read on
+  the jump away only: the ball after two jumps is Plan 0141's. `docs/consumer-guide.md`
+  says that a streamer with no view takes every clip chunk as in view, so the full tier
+  waits for the coarsest level's whole ball. The backlog's "far upload queue's rebuild"
+  entry leaves only if Phase 4 read `far upload: order` at most the control's; else it
+  stays, naming the view's step beside the focus crossing.
 
 ### Phase 7: The owner's window
 - **Owner skill:** human
@@ -241,7 +271,10 @@ keep their numbers, so no reference moves.
   cut face or dark hole showed at the start, in flight or after the jump, that the haze after
   the jump reads as distance and gives way without a pop that bothers, that the coarsest
   level standing as the ground past the nearest chunks, until the full tier lands, reads as
-  a stand-in and not a defect, and that the fill no longer reads as a wait.
+  a stand-in and not a defect, and that the fill no longer reads as a wait. The brief names
+  what this window does not hold, Plan 0141's: level 1 short out of view after a second jump
+  (the pool), and a far slope lit before its sun cell is computed. If Phase 5 moved to Plan
+  0141, the haze clause leaves and the brief names the dark under-sky after the jump too.
 
 ### Phase 8: The ruins' source answers by bound
 - **Owner skill:** dev
@@ -267,58 +300,12 @@ keep their numbers, so no reference moves.
   answers under half of a ball's uniform chunks, the dev logs the share and stops: the cost
   is inside the band, and the architect amends.
 
-### Phase 9: The quad pool merges its free ranges
-- **Owner skill:** dev
-- **What:** `QuadRanges` merges a released range with its free neighbours, and a request
-  with no free range of its bin takes the smallest free range that holds it, the rest staying
-  free. The pool's size, the bins' rounding and the bindings stay. No quad moves on the GPU.
-- **Files touched:** `crates/svet-render/src/gpu_world/far.rs`,
-  `apps/flythrough/src/run/far_fill.rs`, `docs/plans/logs/0139.md`.
-- **Done when:** first the reading, on main, `fill,0,jump` at Floor: at each episode's end
-  the refusals by cause (records, quads) and the free quads by bin. If the records refuse, or
-  the free quads are under what the pending chunks need, the dev stops and the architect
-  amends: the pool's size is the owner's. Then, in `svet-render`'s unit tests (under 1 s
-  each): `a_released_pool_is_one_free_range` (a seeded spread of meshes filled to the first
-  refusal, every range released in a seeded order: one free range of the pool's capacity,
-  exact); `a_released_pool_serves_another_size` (filled with ranges of the smallest bin,
-  all released, then meshes of 40 000 quads: exactly `capacity / range_quads(40 000)`
-  served, rounded down, where main serves 0); no range handed out overlaps a live one, at
-  every alloc of both runs (property); `the_quad_pool_fills_to_its_capacity_within_a_quarter`
-  holds as written. At Floor, `fill,0,jump`: both jumps fill (0 clip chunks pending a level)
-  and the jump back has 0 syncs stopped by the pool (a property; order-dependent, so noisy).
-
-### Phase 10: A far hit with no sun cell reads its horizon
-- **Owner skill:** dev
-- **What:** Where no layer holds a computed cell, `lit_read` and `store_own_visibility` take
-  the key's visibility from the horizon walk the cell's own pass would take, at the hit
-  (`key_levels_tan`; a near cell both parts), times the face's cosine for `lit_read`. Never 1
-  by default.
-- **Files touched:** `crates/svet-render/src/shaders/sun_term.wgsl`, `key_horizon.wgsl`,
-  `far_field.wgsl`, `crates/svet-render/src/gpu_world/readings.rs` (`debug::hold_sun_term`),
-  `apps/flythrough/tests/gpu_far_field/sun.rs`, `apps/flythrough/src/run/far_fill.rs`,
-  `docs/plans/logs/0139.md`.
-- **Done when:** first the reading, on main at Phase 1's pose, a cold start and a jump: the
-  far hit pixels with no computed cell at each line of the fill's timeline. If the count is
-  over 0 once the fill and the sun term's queue are done, the dev stops: those cells are
-  never computed, not late, and the architect amends. Then, in `gpu_far_field`,
-  `a_far_hit_with_no_sun_cell_reads_its_horizon` (the wall rig of
-  `a_far_wall_shadows_the_ground_at_the_camera`, the sun term's pass held by
-  `debug::hold_sun_term` so no tile is computed; about 6 s on lavapipe, a guess): every far
-  ground pixel the test's own horizon (the wall's top over the pixel's distance against the
-  sun's elevation) puts under the wall by more than the disc's ramp has the record's lit
-  field 0, exact (main reads the cosine there, so the test fails on main); every one in the
-  open by more than the ramp has the field's value for the face's cosine, exact, the rig's
-  elevation chosen off a rounding edge; with the pass released and settled the image is
-  byte-equal to the one before this phase, exact. Timed, interleaved with the tip before it,
-  settled at Phase 1's pose: the scope `hit` at most the control's plus its spread (noisy);
-  while filling, the pixels that take the walk and `hit`'s milliseconds are logged, no bar.
-  If the hit pass cannot bind what the walk reads, the dev stops and the architect amends.
-
 ## Data shapes
 
 ```rust
 // illustrative
-/// What the far field's fill order looks toward; `None` orders by level, ring and distance.
+/// What the far field's fill order looks toward; `None` orders by level, ring and distance,
+/// every chunk in view. The mirror reads the keyed view from `StreamEvents::view`.
 pub struct StreamView {
     pub forward: [i32; 3], // Q14, a unit vector
     pub cos_half: i32,     // Q14, the cone's half angle with a margin
@@ -326,8 +313,10 @@ pub struct StreamView {
 impl Streamer { pub fn set_view(&mut self, view: Option<StreamView>); }
 
 // ClipKey, smaller first:
-// (coarsest level first, outside the view, fallback, d2, at)
+// (outside the view, levels under the coarsest, fallback, d2, at)
+// the view ahead of the level: a finer chunk in view goes before a coarser one out of it
 // fallback is false for every chunk of the coarsest level: there it is the ground
+// no view set: every clip chunk counts as in view
 ```
 
 A side quad needs no new bit: it is one whose face looks out of its chunk at cell 0 or 63 on
@@ -350,10 +339,11 @@ RENOIR at Portable, both on the Ryzen 9 5900HS; `--profiler-dump`, the far row's
 | A face beside an absent clip chunk, pixels at any frame of the fill | 0, exact | 0, exact |
 | A dark under-sky pixel where a ray crosses an unmirrored coarsest chunk | 0, exact | 0, exact |
 | A far hit shown behind an unmirrored coarsest chunk (Phase 5's rig) | 0, exact | 0, exact |
-| A far hit with no computed sun cell that reads fully lit under a caster (Phase 10's rig) | 0, exact | 0, exact |
-| Clip chunks pending after two jumps of 2 km at Floor, the quad pool at its size | 0 | 0 |
 | The coarse path's CPU seconds for the three balls against main (Phase 8) | 0.5, noisy | 0.5, noisy |
 | The first world frame against the far field off (today at most 1.25) | 1.5, noisy | 1.5, noisy |
+
+The lines "a far hit with no computed sun cell" and "clip chunks pending after two jumps"
+are Plan 0141's.
 
 Held, each read as a ratio to main in the same batch: `docs/nfr.md` section 2's streaming line
 (`update + poll + sync` p50 with the far field in flight, expected to fall with `far mesh
@@ -398,8 +388,8 @@ run 5): this plan holds it as a ratio to main; the cost is the backlog's.
 - **Phase 1 may refute the reading.** If the upload, not the generation, is the wait, Phase 4's
   free entries and Phase 2's removal carry the gain and Phase 3 shrinks to the order; if the
   columns are not the sides, Phase 2 is rewritten. The architect amends before Phase 2 starts.
-- **Determinism.** The view changes only arrival order. Phase 3's byte-equal test defends it;
-  `svet-dst`'s streamed scenario runs with a seeded view.
+- **Determinism.** The view changes only arrival order. Phase 3's byte-equal test defends it
+  (seven workers, the view turned between steps).
 - **Haze in place of a wall.** After a jump the coarsest level in view is absent for a time the
   plan bounds at three seconds on the RTX; Phase 5 fills it with the haze. The swap from haze to the level is a
   change of image the owner judges in the window. If the hit record has no free bit for the
@@ -412,11 +402,15 @@ run 5): this plan holds it as a ratio to main; the cost is the backlog's.
   rock's share; the chunks inside the band keep their 2 to 10 ms. If that share still holds
   the bars, the next step is one column read shared down a clip column, by amendment. More
   worker threads are not taken: the eight share the machine with the render and bake threads.
-- **The pool after jumps.** Read as free ranges stranded in bins the new pose does not ask
-  for (15.2 M live of 28.5 M taken, 6 011 chunks pending); a reading of the code, which
-  Phase 9's first step confirms or refutes before anything is built.
-- **The walk in the hit pass** costs a march a pixel while cells are missing. Phase 10 logs
-  how many pixels and for how long; Phase 3's order shortens it.
+- **The pool after jumps and the far hit with no sun cell** are Plan 0141's, with their
+  risks. Until it lands, level 1 stays short out of view after a second jump.
+- **A turn re-keys the upload queue.** `far upload: order` rebuilds the pending set's order
+  at each focus crossing, as on main, and now at each 8 degree step of the view: about
+  1.7 ms at 9 000 pending (Phase 3's closing spin), unread at a fill's 100 000. Phase 4's
+  free entries take the uniform chunks out of the set, and its pair reads the scope.
+- **Two bars wait for the owner** (questions 7 and 8, the log's amendment of 2026-12-13):
+  how the full tier's 1.3 is judged, and the ruins' whole ball at 0.33. The lane does not
+  wait: Phase 6 logs both forms of each.
 - **Threading.** No new thread or lock; the view is copied under the queue's lock at `update`.
 - **GPU.** The vertex stage reads a storage buffer the pass already binds; no new feature.
 
@@ -452,16 +446,16 @@ run 5): this plan holds it as a ratio to main; the cost is the backlog's.
 
 `mesh_beside`, `remesh_uniform`, `remesh_one`, `note_neighbors`, `REMESH_WAIT`,
 `FarState::remesh` and `remesh_waited`, `FarStats::remeshed`, the scopes `far mesh beside` and
-`far remesh`; the per-crossing re-key of the whole upload queue; the test
+`far remesh`; the uniform chunks' share of the upload queue's re-key (Phase 4's free entries;
+the re-key itself stays); the test
 `no_stage_waits_for_the_far_field` as written; `docs/nfr.md`'s "holds no stage" line; the two
 backlog entries named in the Context. Phase 1's rig stays only behind the feature `far-read`.
-Phase 9: `QuadRanges`' free list a bin. Phase 10: the fully lit answer of `lit_read` and
-`store_own_visibility` where no cell is computed. Phase 8 removes nothing: the stack's
+Phase 8 removes nothing: the stack's
 unbounded path stays as what the bound is tested against.
 
 **Knob growth:** none. No flag, no settings row, no `Lighting` or `AutoExposure` field; no cap in
-`scripts/budgets.json` moves. Phase 5's haze has no switch. One public call
-(`Streamer::set_view`) and one start-up stage.
+`scripts/budgets.json` moves. Phase 5's haze has no switch. Public: `Streamer::set_view`,
+`StreamView` (`new`, `holds_clip`), the field `StreamEvents::view`; one start-up stage.
 
 ## Amendments
 
@@ -477,6 +471,8 @@ unbounded path stays as what the bound is tested against.
 | 2026-12-12 | architect, taken on the recommendation, orchestrator, 2026-12-12 | 5, Budgets | Phase 2's limit: a far hit behind an unmirrored chunk of the coarsest level is dropped and reads as the haze; Phase 5 owns it, with its test. |
 | 2026-12-13 | architect, taken on the recommendation, orchestrator, 2026-12-13 | 5 | The hit test's rig holds the two clip columns nearest the eye (the half at y >= 0 reads 0 stone pixels), asserts its case is on screen and is run on the tree before the phase; Phase 2's two printed holds leave. No bar moved. |
 | 2026-12-13 | architect, taken on the recommendation, orchestrator, 2026-12-13 | 4, 6, Budgets | Readings, no bar: the column tiles written and the sun term's writes (Phase 4), `far columns`' share and the plan's tests against the soak line, quiet (Phase 6). No soak mark on Phase 2's test from a capped, loaded reading. |
+| 2026-12-13 | architect, the owner's two-day rule | 9, 10, 6, 7, Budgets | The lane closes by 2026-12-14 15:00: Phases 9 and 10 move to Plan 0141 (draft) with their two Budgets lines; Phase 5 starts only if Phase 4 lands by 2026-12-13 19:00. |
+| 2026-12-13 | architect, taken on the recommendation, orchestrator, 2026-12-13 | 4, 6, Data shapes | Phase 3's eight items: the key's order and `StreamEvents::view` accepted; Phase 4 takes the mirror's view test, the trims and the unread `far upload: order` pair; Phase 6 logs both forms of two ratio lines. No bar moved; questions 7 and 8 are the owner's. |
 
 ## Implementation log
 
@@ -493,8 +489,7 @@ unbounded path stays as what the bound is tested against.
 | 6: The tip's readings, the lines and the docs | dev | not started | |
 | 7: The owner's window | human | not started | |
 | 8: The ruins' source answers by bound | dev | done: `ruins::Bounded` answers a clip chunk of sky or deep rock before the stack runs; 262 chunks of six columns equal the stack's, the stack never asked for a bounded one. The three balls' sample 0.248 of the control's in each of three pairs (166 against 669 CPU s, RTX at Floor, capped at 3301 MHz); by bound 77.7, 90.0 and 95.3 % of a ball's uniform chunks; the coarsest level in view 14.6 CPU s against 57.5. For the architect: the test does not bite on the air margin or the reads' growth ([log](logs/0139.md), Phase 8) | bebd11d0 (wip), the readings with this row |
-| 9: The quad pool merges its free ranges | dev | not started | |
-| 10: A far hit with no sun cell reads its horizon | dev | not started | |
+| 9, 10 | dev | moved to Plan 0141 (Phases 1 and 2), not started here | |
 
 ### Notes
 
@@ -560,6 +555,14 @@ unbounded path stays as what the bound is tested against.
   main's far field under the rig), so the ratios hold Phases 2 and 8 as well as the order.
   Pair 1 is void: the CPU cap lifted during its control run. Pair 1's hold was 27 minutes,
   over lane rule 6's 20; the later runs took a hold each.
+- Phase 3, the architect's rulings (2026-12-13; the log's amendment of that date). The full
+  tier's line: no mechanism past the one the plan priced (the coarsest level in view ahead
+  of the full jobs outside the footprint); the bar's form is owner question 7. `far upload:
+  order` is read in Phase 4. Accepted: the key's order, `StreamEvents::view`, no view as all
+  in view, the rewritten order test, the files outside the list. Owed, Phase 4's: the
+  mirror's view test, three items narrowed to the crate, the storm's inert view removed.
+  `stream/mod.rs` and `run/frame.rs` sit at the file cap: a phase that grows one splits it
+  first, in a move-only commit; no cap moves.
 
 ### Close triggers
 

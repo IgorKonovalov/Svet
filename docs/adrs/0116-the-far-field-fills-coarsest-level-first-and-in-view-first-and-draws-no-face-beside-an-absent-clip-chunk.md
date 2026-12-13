@@ -34,8 +34,9 @@ them):
 
 ## Decision
 
-The far field fills in one order on both sides: the coarsest level first, and inside a level
-what the view holds first, then the ring, then by distance. The streamer takes the view as an
+The far field fills in one order on both sides: what the view holds first, and inside it the
+coarsest level first, then the ring, then by distance (a finer chunk in view goes before a
+coarser one out of it; the mirror reads the keyed view from the stream's events). The streamer takes the view as an
 optional hint that changes only when a chunk arrives, never what it holds; a worker takes the
 clip jobs in view of every level before the LOD-only tier's, and the ones out of view after it. A start holds the first frame for the
 coarsest level in view, and for nothing finer. The raster pass draws no face that lies on its
