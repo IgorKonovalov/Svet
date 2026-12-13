@@ -222,7 +222,7 @@ impl Hills {
             [0, 1, 2].map(|k| c[k] + hi[k] + 1),
         );
         let world = World::generate(extent, source, &flythrough::outdoor_materials());
-        let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
         let (device, queue) = software_device(pool)?;
         let cfg = GpuWorldConfig {
             budget_bytes: 256 << 20,
@@ -261,7 +261,6 @@ impl Hills {
         frame.set_lighting(lighting(Lighting {
             exposure: Exposure::Auto(AutoExposure {
                 min: flythrough::cli::OUTDOOR_MIN,
-                max: flythrough::cli::OUTDOOR_MAX,
                 ..AutoExposure::instant()
             }),
             ..flythrough::default_lighting()
@@ -290,14 +289,13 @@ impl Hills {
             &self.queue,
             svet_render::debug::exposure_state(&frame),
             0,
-            32,
+            28,
         );
         let st = svet_render::exposure::ExposureState::from_bytes(&st);
         println!(
-            "reading: at {:.0} min metered {:+.3}, ceiling {:+.3} EV, eye {:+.3} EV",
+            "reading: at {:.0} min metered {:+.3}, eye {:+.3} EV",
             clock.minutes,
             st.metered_log2,
-            st.ceiling.log2(),
             st.current.log2()
         );
         svet_render::debug::read_rgba8(&self.device, &self.queue, frame.target())

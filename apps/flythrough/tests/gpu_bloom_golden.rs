@@ -61,11 +61,8 @@ fn bloom_rich_hall_golden() {
     assert!(f > 0.001, "{:.4} % differ from the floor", f * 100.0);
 }
 
-/// The level's ore vein at `VEIN_POSE`, the lamp on or off (`lamp`), at the floor profile with the cave's start
-/// exposure the fly-through sets (its ceiling and highlight protection's bound on the pull,
-/// `flythrough::cli::CAVE_EXPOSURE_MAX_EV` and `CAVE_HIGHLIGHT_PULL_EV`, as
-/// `OutdoorArgs::set_ceiling_and_pull` reads them), the bloom at the profile's levels or
-/// off: the 320 x 180 still after [`VEIN_FRAMES`] frames, and the ore's own pixels (the output
+/// The level's ore vein at `VEIN_POSE`, the lamp on or off (`lamp`), at the floor profile's
+/// auto exposure, the bloom at the profile's levels or off: the 320 x 180 still after [`VEIN_FRAMES`] frames, and the ore's own pixels (the output
 /// pixels whose internal hit record is a hit on any of the ore's kinds' rows).
 fn vein_still(
     level: &mut support::stillness::VeinLevel,
@@ -78,13 +75,10 @@ fn vein_still(
     if !bloom {
         s.bloom_levels = 0;
     }
-    match &mut s.lighting.exposure {
-        Exposure::Auto(a) => {
-            a.max = flythrough::cli::CAVE_EXPOSURE_MAX_EV.exp2();
-            a.highlight_max_pull_ev = Some(flythrough::cli::CAVE_HIGHLIGHT_PULL_EV);
-        }
-        Exposure::Manual(_) => panic!("the floor profile meters"),
-    }
+    assert!(
+        matches!(s.lighting.exposure, Exposure::Auto(_)),
+        "the floor profile meters"
+    );
     let output = [WIDTH, HEIGHT];
     let internal = s.scale.internal(output);
     let mut frame = Frame::with_sizes(device, queue, internal, output);
@@ -116,7 +110,7 @@ fn vein_still(
         queue,
         svet_render::debug::exposure_state(&frame),
         0,
-        32,
+        28,
     ));
     println!(
         "vein, lamp {lamp}, bloom {}: eye {:+.3} EV",

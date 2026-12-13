@@ -209,7 +209,6 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         mut frame,
         presenter,
         timer,
-        field_timer,
         hud,
         hud_timer,
         meter,
@@ -225,7 +224,7 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         queue,
         svet_render::settings::BuildSettings::DEFAULT_ENTITY_POOL_BYTES,
     ));
-    let mut mirror = reserve_mirror(device, queue, plan.mirror, plan.field);
+    let mut mirror = reserve_mirror(device, queue, plan.mirror);
     if let Some(focus) = plan.focus {
         mirror.set_focus(focus);
     }
@@ -234,7 +233,6 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         frame,
         presenter,
         timer,
-        field_timer,
         hud,
         hud_timer,
         meter,
@@ -285,7 +283,9 @@ impl Flythrough {
         };
         let retree = std::mem::take(&mut run.retree) && !run.switch;
         run.switch = false;
-        let next = if retree {
+        let next = if let Some(opened) = run.opened.take() {
+            Some(opened)
+        } else if retree {
             retreed_args(&run.args, run.frame)
         } else {
             switched_args(&run.args, run.frame)
@@ -333,6 +333,7 @@ impl Flythrough {
         };
         self.audio = old.audio.take();
         self.room_probe = old.room_probe.take();
+        self.inspect = old.inspect.take();
         let (from, frame) = (old.args.mode, old.frame);
         drop(old);
         self.args = args;

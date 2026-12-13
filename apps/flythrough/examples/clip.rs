@@ -589,9 +589,8 @@ fn main() -> Result<(), String> {
         }
     }
 
-    let field = args.look.normal_mode == svet_render::settings::NormalMode::Contour;
-    let (device, queue, adapter_name) = still::open_device(args.adapter.as_deref(), field, &world)?;
-    let mut gpu = still::fill_mirror(&world, &device, &queue, field, light_radius, &camera)?;
+    let (device, queue, adapter_name) = still::open_device(args.adapter.as_deref(), &world)?;
+    let mut gpu = still::fill_mirror(&world, &device, &queue, light_radius, &camera)?;
     let exposure = args.exposure.unwrap_or(Exposure::Manual(DEFAULT_EXPOSURE));
     let mut frame = FrameSetup {
         size: args.size,

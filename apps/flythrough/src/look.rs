@@ -1,39 +1,33 @@
 //! The look presets the fly-through starts in and `N` cycles, and the light store's default
 //! read and weights.
 
-use svet_render::settings::{NormalMode, SurfaceTuning};
+use svet_render::settings::NormalMode;
 
-/// A named look of the window: a normal mode and the surface tuning. `--look` starts in one, `N` cycles them in [`LookPreset::ALL`] order.
+/// A named look of the window: a normal mode and the far normal. `--look` starts in one, `N` cycles them in [`LookPreset::ALL`] order.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LookPreset {
     pub name: &'static str,
     pub normal_mode: NormalMode,
-    pub tuning: SurfaceTuning,
     /// `LookSettings::far_normal`, `[0.0, 0.0]` off.
     pub far_normal: [f32; 2],
 }
 
 impl LookPreset {
-    /// A preset of `mode` with no face mix.
+    /// A preset of `mode` with the far normal off.
     const fn of(name: &'static str, normal_mode: NormalMode) -> Self {
         Self {
             name,
             normal_mode,
-            tuning: SurfaceTuning { face_mix: 0.0 },
             far_normal: [0.0; 2],
         }
     }
 
     pub const FACE: Self = Self::of("face", NormalMode::Face);
-    /// The field surface (ADR-0041, `NormalMode::Contour`), an opt-in look; a material marked
-    /// `MaterialFlags::CRISP` in the table renders as cubes in it. It needs a mirror with the
-    /// field's band slots.
-    pub const FIELD: Self = Self::of("field", NormalMode::Contour);
     pub const TRILINEAR8: Self = Self::of("trilinear8", NormalMode::Trilinear8);
     pub const GRADIENT27: Self = Self::of("gradient27", NormalMode::Gradient27);
 
-    /// `N`'s order: face, the field, then the two diagnostic normal modes.
-    pub const ALL: [Self; 4] = [Self::FACE, Self::FIELD, Self::TRILINEAR8, Self::GRADIENT27];
+    /// `N`'s order: face, then the two diagnostic normal modes.
+    pub const ALL: [Self; 3] = [Self::FACE, Self::TRILINEAR8, Self::GRADIENT27];
 
     /// The look the fly-through starts in without `--look`: honest cubes (ADR-0041) with the
     /// far normal at the profiles' band, `[4, 8]` (`svet_render::settings::LookSettings::DEFAULT_FAR_NORMAL`, ADR-0082),
@@ -53,10 +47,9 @@ impl LookPreset {
         Self::ALL.map(|p| p.name).join(", ")
     }
 
-    /// The next preset in [`LookPreset::ALL`] order, wrapping, skipping the field unless
-    /// `contour` is set (a mirror with the field's band slots). A preset not in the list
-    /// (one with a part overridden) continues from the first of its normal mode.
-    pub fn next(self, contour: bool) -> Self {
+    /// The next preset in [`LookPreset::ALL`] order, wrapping. A preset not in the list (one
+    /// with a part overridden) continues from the first of its normal mode.
+    pub fn next(self) -> Self {
         let i = Self::ALL
             .iter()
             .position(|p| *p == self)
@@ -66,15 +59,7 @@ impl LookPreset {
                     .position(|p| p.normal_mode == self.normal_mode)
             })
             .unwrap_or(0);
-        (1..=Self::ALL.len())
-            .map(|k| Self::ALL[(i + k) % Self::ALL.len()])
-            .find(|p| contour || p.normal_mode != NormalMode::Contour)
-            .unwrap_or(Self::FACE)
-    }
-
-    /// The parts beyond the normal mode: `face mix 0`.
-    pub fn parts(&self) -> String {
-        format!("face mix {}", self.tuning.face_mix)
+        Self::ALL[(i + 1) % Self::ALL.len()]
     }
 
     /// The far normal in words: `far normal 2..6` in face mode, the one mode that reads it, and

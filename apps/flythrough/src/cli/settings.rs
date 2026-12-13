@@ -13,6 +13,7 @@ use svet_render::{
 pub(super) fn late_sections() -> Vec<Section<Parsing>> {
     let mut s = Vec::from(super::loading::sections());
     s.extend(sections());
+    s.extend(crate::inspect::sections());
     s
 }
 
@@ -69,17 +70,6 @@ fn sections() -> Vec<Section<Parsing>> {
                         }
                         _ => Err("--bake-tiers takes NEAR,MID,FAR, each 16 to 65536".into()),
                     }
-                },
-            ),
-            Flag::value(
-                &["--bake-drain"],
-                "off|DRAIN,LINE",
-                "the live queue's slice a frame in ms while a chunk in view waits for its tier's \
-                 record (at least the budget's) and once none does, each 0.1 to 100; off is the \
-                 budget alone [the profile's: 1.5,1 at floor, 6,1 at portable]",
-                |p: &mut Parsing, v| {
-                    p.args.bake.drain = (v.text != "off").then(|| v.parse()).transpose()?;
-                    Ok(())
                 },
             ),
             Flag::value(
@@ -290,7 +280,7 @@ pub(crate) const FLYTHROUGH_REBUILD_FIELDS: [&str; 4] = [
 
 impl Args {
     /// Sets every flag's default that `p` gives a value of its own: the translucent layers,
-    /// the lamp's bounce, the internal scale, the residency, the bake budget, the light cap,
+    /// the lamp's bounce, the internal scale, the residency, the bake slice, the light cap,
     /// the colour's layers (`Args::set_color_layers`) and the output hint, and at internal
     /// scale 1 the upscaler (the fly-through's own default there is `off`). The mirror budget of a streamed run follows the profile too
     /// (`Args::stream_mirror_budget`).
@@ -306,9 +296,8 @@ impl Args {
                 UpscalerChoice::Fsr2 => crate::hud::UpscalerMode::Fsr2,
             });
         self.residency = s.build.residency;
-        self.bake.budget = s.bake.budget;
+        self.bake.slice = s.bake.slice;
         self.bake.tiers = s.bake.tiers;
-        self.bake.drain = s.bake.drain;
         self.light_cap = s.light_cap;
         self.set_color_layers(s.color);
         self.look.bloom = BloomArgs::of(&s);
@@ -361,20 +350,40 @@ impl Args {
     /// The fields the flags edited on top of the profile: those whose value differs from the
     /// profile's as the fly-through reads it (`--profile NAME` and no other flag).
     pub(crate) fn profile_edits(&self, now: &RenderSettings) -> Vec<&'static str> {
+        self.profile_base().render_settings().changed_fields(now)
+    }
+
+    /// The arguments the profile alone gives this run (`--profile NAME`, its source and
+    /// session, no other flag): what [`Self::profile_edits`] counts against, and the modes a
+    /// notice names the profile's value from.
+    pub(crate) fn profile_base(&self) -> super::Args {
         let mut base = super::Args::defaults();
         base.seed_profile(self.profile);
         // The bake thread's mode unset is the session's (a window's or a headless run's), not
         // an edit.
         base.headless = self.headless;
-        // The source's start exposure (the cave's ceiling and bound) is not an edit, nor the
-        // far field the profile draws where the source has a coarse path.
+        // The source's start values (the cave's ceiling and bound, an open sky's exposure
+        // range, the showcase shot's exposure and light radius) are not edits, nor the far
+        // field the profile draws where the source has a coarse path.
         base.mode = self.mode;
+        base.shot = self.shot;
+        base.ruins_shot = self.ruins_shot;
         (base.castle, base.vox_op) = (self.castle, self.vox_op);
         base.vox.clone_from(&self.vox);
+        base.settle_source(false, false);
         base.far_draw = RenderSettings::profile(self.profile).build.far_draw && base.coarse_path();
         // The hint is the profile's only under an explicit `--profile`; not an edit.
         base.output_hint = self.output_hint;
-        base.render_settings().changed_fields(now)
+        base
+    }
+
+    /// The fields edited off the profile (`now` against [`Self::profile_edits`]'s base), but
+    /// those `pending` a restart: the profile row's `+N` and the window's badge.
+    pub(crate) fn off_profile(&self, now: &RenderSettings, pending: &[&str]) -> usize {
+        self.profile_edits(now)
+            .iter()
+            .filter(|f| !pending.contains(f))
+            .count()
     }
 
     /// The fields of `to` a running fly-through cannot take from the profile it cycled to
@@ -396,11 +405,7 @@ impl Args {
     /// restart (they are not counted as edits).
     pub(crate) fn profile_row(&self, now: &RenderSettings, pending: &[&str]) -> String {
         let mut row = format!("profile: {}", self.profile.name());
-        let n = self
-            .profile_edits(now)
-            .iter()
-            .filter(|f| !pending.contains(f))
-            .count();
+        let n = self.off_profile(now, pending);
         if n > 0 {
             row.push_str(&format!(" +{n}"));
         }
@@ -435,21 +440,17 @@ impl Args {
             fsr2,
             light_cap: self.light_cap,
             metering: self.light.metering,
-            field_split: true,
             probe_spacing: self.light.probe_spacing,
             probe_axis: None,
             missing_light: b.missing_light,
             bake: QueueSettings {
-                budget: b.budget,
+                slice: b.slice,
                 coarse_samples: b.coarse,
                 near: b.near,
                 full_first: self.full_first(),
                 reach: b.reach,
-                edit_ms: b.edit_ms,
                 dig_reach: b.dig_reach,
-                ring1_stretch: b.ring1_stretch,
                 tiers: b.tiers,
-                drain: b.drain,
             },
             bake_thread: self.bake_thread(),
             build: BuildSettings {
@@ -460,7 +461,6 @@ impl Args {
                 light_radius: self.light.radius(),
                 sync_budget_bytes: self.sync_budget,
                 sync_budget_time: self.sync_time,
-                field_surface: self.field_surface(),
                 residency: self.residency,
                 workers: self.workers,
                 far_draw: self.far_draw,
@@ -516,14 +516,9 @@ mod tests {
     /// The fly-through's own values over a profile's: the records sized to the residency,
     /// the key light's penumbra ([`crate::DEFAULT_PENUMBRA`]), the bake thread on (a window's
     /// default; every profile's is off), the streamed mirror's sync at 6 ms a frame (ADR-0089;
-    /// every profile's is none), the cave's start exposure (its ceiling and highlight
-    /// protection's bound) and no output hint without `--profile`.
+    /// every profile's is none) and no output hint without `--profile`.
     fn fly_through(p: Profile, hint: bool) -> RenderSettings {
         let mut s = RenderSettings::profile(p);
-        if let svet_render::exposure::Exposure::Auto(a) = &mut s.lighting.exposure {
-            a.max = crate::cli::outdoor::CAVE_EXPOSURE_MAX_EV.exp2();
-            a.highlight_max_pull_ev = Some(crate::cli::outdoor::CAVE_HIGHLIGHT_PULL_EV);
-        }
         s.lighting.penumbra = crate::DEFAULT_PENUMBRA;
         s.lighting.lamp = false;
         s.bake_thread = true;
@@ -709,5 +704,45 @@ mod tests {
             );
         }
         assert!(parse_args_from(argv(&["--render", "wide"])).is_err());
+    }
+
+    /// A plain start of every source, under every profile, each shot of the sources with
+    /// shots, in a window and headless, edits no field: the window shows no badge until a flag
+    /// or a key moves one off the profile.
+    #[test]
+    fn a_plain_start_of_any_source_is_on_the_profile() {
+        let shots = |m: crate::cli::RunMode| -> Vec<&'static str> {
+            match m {
+                crate::cli::RunMode::Showcase => crate::showcase::SHOTS.map(|s| s.name).to_vec(),
+                crate::cli::RunMode::Ruins => ruins::SHOT_NAMES.to_vec(),
+                _ => vec![],
+            }
+        };
+        for m in crate::cli::SOURCES {
+            let src = m.source_name().expect("a source has a name");
+            let mut runs: Vec<Vec<&str>> = vec![vec!["--source", src]];
+            runs.extend(
+                shots(m)
+                    .into_iter()
+                    .map(|s| vec!["--source", src, "--shot", s]),
+            );
+            for run in runs {
+                for profile in std::iter::once(None).chain(Profile::ALL.map(Some)) {
+                    for headless in [false, true] {
+                        let mut v = run.clone();
+                        if let Some(p) = profile {
+                            v.extend(["--profile", p.name()]);
+                        }
+                        if headless {
+                            v.push("--headless");
+                        }
+                        let a = parse_args_from(argv(&v)).expect("parses");
+                        let now = a.render_settings();
+                        assert_eq!(a.profile_edits(&now), Vec::<&str>::new(), "{v:?}");
+                        assert_eq!(a.off_profile(&now, &[]), 0, "{v:?}");
+                    }
+                }
+            }
+        }
     }
 }

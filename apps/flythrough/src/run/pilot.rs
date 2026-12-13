@@ -261,15 +261,10 @@ impl Run {
             return;
         };
         let r = self.args.residency;
-        // The frame bar's credit: the flight's frames had the field pass's GPU time not
-        // been spent, `F_d* = F_d T / (T - G)`, `T` the first to last flight frame and `G` the
-        // pass's GPU milliseconds over the same frames.
+        // The frame bar: `T` the first to last flight frame, `F_d` the flight's frames.
         let t = p.flight_span_ms.map_or(0.0, |(a, b)| b - a);
-        let g: f64 = p.field.gpu_ms.iter().sum();
-        let f = p.flight_frames as f64;
-        let credited = if t > g { f * t / (t - g) } else { f };
         println!(
-            "autopilot: frame bar: T {t:.1} ms, G {g:.1} ms, F_d {} frames, F_d* {credited:.1}",
+            "autopilot: frame bar: T {t:.1} ms, F_d {} frames",
             p.flight_frames
         );
         println!(
@@ -511,9 +506,4 @@ fn pilot_gpu_lines(p: &mut Autopilot, gfx: &Gfx) {
         gfx.frame.target().height()
     );
     println!("autopilot: {}", probe_bytes_line(gfx.frame.probes()));
-    if !p.field.items.is_empty() {
-        for line in p.field.lines() {
-            println!("{line}");
-        }
-    }
 }

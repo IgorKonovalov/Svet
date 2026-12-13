@@ -1,0 +1,39 @@
+[package]
+name = "svet-editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "The editor: one window of egui panels around the fly-through's run"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+name = "svet_editor"
+path = "src/lib.rs"
+
+[[bin]]
+name = "svet-editor"
+path = "src/main.rs"
+
+# The only member that links a UI library (ADR-0115): egui, drawn with egui-wgpu on the
+# engine's device and fed by egui-winit from the shell's event hook.
+[dependencies]
+egui.workspace = true
+egui-wgpu.workspace = true
+egui-winit.workspace = true
+flythrough = { path = "../flythrough" }
+log.workspace = true
+svet-app.workspace = true
+svet-render.workspace = true
+
+[features]
+# The fly-through's frame profiler (`--profiler-dump`), as its own feature of that name.
+profiler = ["flythrough/profiler"]
+
+[dev-dependencies]
+pollster.workspace = true
+svet-render = { workspace = true, features = ["test-support"] }

@@ -144,13 +144,7 @@ fn no_two_inputs_share_a_key() {
         assert_eq!(named(name).press, Press::Menu, "{name}");
         assert_eq!(named(name).row, HudRow::Lights, "{name}");
     }
-    for name in [
-        "queue order",
-        "queue angle",
-        "queue withdraw",
-        "bake budget",
-        "full-first",
-    ] {
+    for name in ["queue order", "queue angle", "queue withdraw", "full-first"] {
         let t = named(name);
         assert_eq!(t.press, Press::Menu, "{name}");
         assert_eq!(t.row, HudRow::Queue);

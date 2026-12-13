@@ -97,7 +97,7 @@ fn sliced_rig(n: i32, k: usize, count: u32, slice_ms: f64, masks: bool) -> Rig {
     rig.queue.settings.brick_samples = count;
     rig.queue.settings.round = count;
     rig.queue.coarse_samples = 0;
-    rig.queue.budget = Budget::PerFrame { ms: slice_ms };
+    rig.queue.slice = Slice::flat(slice_ms);
     if masks {
         let classes = rig.queue.classes(rig.world.materials());
         for c in rig.world.store().coords() {

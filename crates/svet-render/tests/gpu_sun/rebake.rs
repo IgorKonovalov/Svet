@@ -11,7 +11,7 @@ fn start_key_queue(f: &mut Frame, gpu: &GpuWorld) {
         round: 64,
         ..Default::default()
     };
-    f.light_mut().start_bake_queue(gpu, settings, 1.0e9);
+    f.light_mut().start_bake_queue(gpu, settings, svet_render::bake::Slice { waiting_ms: 1.0e9, ..svet_render::bake::Slice::DEFAULT });
     f.light_mut().set_bake_coarse(0, 0);
 }
 

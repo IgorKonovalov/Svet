@@ -122,14 +122,16 @@ fn the_tree_prints_live_values() {
     assert!(row.trim_end().ends_with(" F7"), "{row}");
 }
 
-/// `flythrough --keys` exits before a device: the parser sets `keys` (which `main` reads
-/// beside `--help`, before the window or a device), and a run without it does not.
+/// `flythrough --keys` exits before a device: the parser sets `keys` (which `main`, through
+/// `app::main_as`, reads beside `--help`, before the window or a device), and a run without it
+/// does not.
 #[test]
 fn keys_is_an_early_exit_beside_help() {
     let a = parse_args_from(argv(&["--keys"])).unwrap();
     assert!(a.keys && !a.help);
     assert!(!parse_args_from(argv(&[])).unwrap().keys);
-    let main = include_str!("../src/main.rs");
+    let app = include_str!("../src/app.rs");
+    let main = &app[app.find("pub fn main_as").expect("app has main_as")..];
     let keys_at = main.find("if args.keys").expect("main reads --keys");
     let device_at = main.find("setup::flythrough").expect("main starts the app");
     assert!(keys_at < device_at, "--keys exits before the app starts");

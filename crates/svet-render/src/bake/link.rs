@@ -291,7 +291,7 @@ pub(crate) fn bake_step(
     if let Some(hook) = side.hook.as_mut() {
         hook(&side.queue, &m.msg);
     }
-    let (frame, eye) = (m.msg.frame, m.msg.view.eye);
+    let frame = m.msg.frame;
     let mut half = Recorder {
         ops: Vec::new(),
         read_backs: m.read_backs.into(),
@@ -337,7 +337,7 @@ pub(crate) fn bake_step(
     profiling::scope!("bake thread: books");
     let at = stopwatch();
     side.queue.answer_rule_hashes(&side.store);
-    let books = Arc::new(Books::of(&mut side.queue, &mut side.store, frame, eye));
+    let books = Arc::new(Books::of(&mut side.queue, &mut side.store, frame));
     let end = stopwatch();
     vec![Made::Books(Snapshot {
         books,
@@ -424,12 +424,7 @@ impl ThreadLink {
         let timer = side.queue.settings.timer.take();
         let settings = side.queue.settings.clone();
         let frame = side.queue.frame;
-        let books = Arc::new(Books::of(
-            &mut side.queue,
-            &mut side.store,
-            frame,
-            [f32::NAN; 3],
-        ));
+        let books = Arc::new(Books::of(&mut side.queue, &mut side.store, frame));
         let last = side.queue.stats;
         let boxes = BoxSender::default();
         side.queue.box_signal = Some(boxes.signal());

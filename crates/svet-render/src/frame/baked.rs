@@ -105,8 +105,6 @@ pub(super) struct BakeLink {
     pub(super) leftover: Option<crate::bake::FrameMessage>,
     /// A bake thread's panic read outside a step, for the next step to return.
     pub(super) failed: Option<crate::bake::BakeError>,
-    /// The encode's reads of the books' snapshot while the thread runs.
-    pub(super) snapshot_reach: crate::bake::SnapshotReach,
     /// The readings [`LightStore::bake_render_laps`] and [`LightStore::bake_fade_frames`] return.
     pub(super) render_laps: Vec<[f32; 8]>,
     pub(super) fade_frames: [u64; 2],
@@ -182,7 +180,6 @@ impl BakeLink {
             unissued: Vec::new(),
             leftover: None,
             failed: None,
-            snapshot_reach: Default::default(),
             render_laps: Vec::new(),
             fade_frames: [0; 2],
             dig_waits: Vec::new(),
@@ -292,17 +289,9 @@ impl Frame {
                 column_wait: lighting.column_wait,
                 key_step: lighting.key_step,
                 landing_fade: lighting.landing_fade,
-                dig_store_hold: lighting.dig_hold == crate::settings::DigHold::On,
-                dig_estimate: lighting.dig_estimate,
-                // The frame's number for a first block's landing word (a pre-roll's step, which
-                // draws a fixed sample count, writes 0).
-                landed_word: lighting.source_fade.then(|| {
-                    if view.samples.is_some() {
-                        0
-                    } else {
-                        self.state.frame.wrapping_add(1)
-                    }
-                }),
+                dig_store_hold: true,
+                // No pass reads a first block's landing word (`bake::LANDED_AT`): it stays 0.
+                landed_word: None,
                 far_normal: self.state.look.far_normal,
             };
             let (sky, key) = (self.bake_sky(), self.bake_key());
@@ -403,10 +392,14 @@ impl Frame {
     }
 
     /// The key light the bake's key rays aim at (ADR-0079): the sky's key light above the
-    /// horizon, its direction and angular radius; `None` with no sky or none up.
+    /// horizon, its direction and angular radius, under `key far baked` alone
+    /// ([`crate::bake::bake_key_of`]); `None` with no sky, none up, or another `key_far`.
     pub(super) fn bake_key(&self) -> Option<([f32; 3], f32)> {
         let (_, body) = self.sky.sky.as_ref()?.key_light()?;
-        Some((body.direction, body.angular_radius))
+        crate::bake::bake_key_of(
+            self.state.lighting.key_far,
+            Some((body.direction, body.angular_radius)),
+        )
     }
 
     /// The frame parameters a bake dispatches with: no view but the LOD walk's camera chunk,
@@ -740,14 +733,14 @@ impl<'a> LightStoreMut<'a> {
     }
 
     /// Starts the live queue (ADR-0046's scheduler): the store emptied for `gpu`'s window, every
-    /// block with brick records of `settings`' cell, filled by [`LightStoreMut::bake_queue_step`] a slice
-    /// of `slice_ms` a frame (the knobs' budget from then on), with the frame's other queue
-    /// knobs; the first allocates the pool ([`Lighting::bake_pool_bytes`]).
+    /// block with brick records of `settings`' cell, filled by [`LightStoreMut::bake_queue_step`] at
+    /// `slice` (the knobs' slice from then on), with the frame's other queue knobs; the first
+    /// allocates the pool ([`Lighting::bake_pool_bytes`]).
     pub fn start_bake_queue(
         &mut self,
         gpu: &GpuWorld,
         settings: crate::bake::BakeSettings,
-        slice_ms: f64,
+        slice: crate::bake::Slice,
     ) {
         let queue = &self.frame.queue.clone();
         // The old queue's books and what its thread made are dropped with it.
@@ -771,14 +764,12 @@ impl<'a> LightStoreMut<'a> {
         // A new queue reads no arrival made for the old one; its messages count from 1.
         self.frame.baked.inbox = crate::bake::Inbox::default();
         self.frame.baked.messages = 0;
-        let mut q = crate::bake::BakeQueue::new(settings, slice_ms);
+        let mut q = crate::bake::BakeQueue::new(settings, slice);
         let k = &mut self.frame.baked.knobs;
-        k.budget = q.budget;
+        k.slice = slice;
         (q.coarse_samples, q.near, q.full_first) = (k.coarse_samples, k.near, k.full_first);
-        (q.edit_ms, q.reach_ring) = (k.edit_ms, k.dig_reach);
-        q.ring1_stretch = k.ring1_stretch;
+        q.reach_ring = k.dig_reach;
         q.tiers = k.tiers;
-        q.drain = k.drain;
         q.set_reach_mode(k.reach);
         self.frame.baked.queue = Some(q);
     }
@@ -815,10 +806,10 @@ impl<'a> LightStoreMut<'a> {
         }
     }
 
-    /// The live queue's bake budget (ADR-0052).
-    pub(crate) fn set_bake_budget(&mut self, budget: crate::bake::Budget) {
-        self.frame.baked.knobs.budget = budget;
-        self.set_bake_queue(move |q| q.budget = budget);
+    /// The live queue's slice a frame ([`crate::bake::Slice`], ADR-0080 rule 3).
+    pub(crate) fn set_bake_slice(&mut self, slice: crate::bake::Slice) {
+        self.frame.baked.knobs.slice = slice;
+        self.set_bake_queue(move |q| q.slice = slice);
     }
 
     /// The live queue's coarse pass: `samples` a brick direction (0 none) for a chunk's first
@@ -856,31 +847,11 @@ impl<'a> LightStoreMut<'a> {
         self.set_bake_queue(move |q| q.tiers = tiers);
     }
 
-    /// The live queue's slice's two values (ADR-0080 rule 3): the drain value while a chunk in
-    /// view waits for its tier's record, the line's once none does; `None` is the budget alone.
-    pub(crate) fn set_bake_drain(&mut self, drain: Option<crate::bake::Drain>) {
-        self.frame.baked.knobs.drain = drain;
-        self.set_bake_queue(move |q| q.drain = drain);
-    }
-
-    /// The live queue's digs: the slice's growth while a dig's bricks wait, and whether a dig
-    /// that touched lit bricks re-bakes the chunks within the light radius (ring 3).
-    pub(crate) fn set_bake_digs(&mut self, edit_ms: f64, reach_ring: bool) {
-        (
-            self.frame.baked.knobs.edit_ms,
-            self.frame.baked.knobs.dig_reach,
-        ) = (edit_ms, reach_ring);
-        self.set_bake_queue(move |q| (q.edit_ms, q.reach_ring) = (edit_ms, reach_ring));
-    }
-
-    /// The live queue's ring-1 stretch ([`crate::bake::BakeQueue::ring1_stretch`]), clamped to
-    /// [`crate::bake::RING1_STRETCH_RANGE`]: a dig's ring 1 goes whole in a submit while its samples
-    /// are within this many times the priced cap. It reaches the bake half in the next message.
-    pub(crate) fn set_bake_ring1_stretch(&mut self, stretch: f64) {
-        let r = crate::bake::RING1_STRETCH_RANGE;
-        let stretch = stretch.clamp(*r.start(), *r.end());
-        self.frame.baked.knobs.ring1_stretch = stretch;
-        self.set_bake_queue(move |q| q.ring1_stretch = stretch);
+    /// The live queue's digs: whether a dig that touched lit bricks re-bakes the chunks within
+    /// the light radius (ring 3).
+    pub(crate) fn set_bake_dig_reach(&mut self, reach_ring: bool) {
+        self.frame.baked.knobs.dig_reach = reach_ring;
+        self.set_bake_queue(move |q| q.reach_ring = reach_ring);
     }
 
     /// Hands the live queue the stream workers' prepared masks ([`crate::bake::FacePrep`]),

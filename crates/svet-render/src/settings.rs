@@ -11,7 +11,7 @@
 
 pub use self::fields::*;
 
-use crate::bake::{Budget, ReachMode};
+use crate::bake::ReachMode;
 use crate::exposure::Metering;
 use crate::frame::MAX_LIGHTS;
 use crate::gpu_world::GpuWorldConfig;
@@ -72,8 +72,9 @@ impl UpscalerChoice {
 /// queue runs and hands them to the queue [`crate::LightStoreMut::start_bake_queue`] starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct QueueSettings {
-    /// The bake budget (ADR-0052).
-    pub budget: Budget,
+    /// The slice a frame ([`crate::bake::Slice`], ADR-0080 rule 3): while a chunk in view
+    /// waits, once none does, and the extra while a dig waits.
+    pub slice: crate::bake::Slice,
     /// Samples a brick direction of the coarse pass, 0 for none.
     pub coarse_samples: u32,
     /// The chunks (Chebyshev) around the camera's past which a chunk's first block takes the
@@ -83,35 +84,23 @@ pub struct QueueSettings {
     pub full_first: Option<i32>,
     /// The reach mode.
     pub reach: ReachMode,
-    /// The slice's growth a frame while a dig's bricks wait, in ms.
-    pub edit_ms: f64,
     /// Whether a dig that touched lit bricks re-bakes the chunks within the light radius.
     pub dig_reach: bool,
-    /// The ring-1 stretch, 1.0 to 2.0: how far over
-    /// its priced cap a submit goes to send a dig's ring 1 whole; 1.0 is the cap alone. 1.5 in
-    /// every profile (`crate::bake::DEFAULT_RING1_STRETCH`).
-    pub ring1_stretch: f64,
     /// The sample tiers a brick direction by band, near, mid and far (ADR-0080).
     pub tiers: [u32; 3],
-    /// The slice's drain and line values (ADR-0080 rule 3);
-    /// `None` is the budget alone.
-    pub drain: Option<crate::bake::Drain>,
 }
 
 impl Default for QueueSettings {
     /// The live queue's own defaults ([`crate::bake::BakeQueue::new`]).
     fn default() -> Self {
         Self {
-            budget: Budget::default(),
+            slice: crate::bake::DEFAULT_SLICE,
             coarse_samples: crate::bake::DEFAULT_COARSE_SAMPLES,
             near: crate::bake::DEFAULT_NEAR,
             full_first: Some(crate::bake::DEFAULT_NEAR),
             reach: ReachMode::default(),
-            edit_ms: crate::bake::DEFAULT_BAKE_EDIT_MS,
             dig_reach: true,
-            ring1_stretch: crate::bake::DEFAULT_RING1_STRETCH,
             tiers: crate::bake::DEFAULT_TIERS,
-            drain: Some(crate::bake::DEFAULT_DRAIN),
         }
     }
 }
@@ -138,8 +127,6 @@ pub struct BuildSettings {
     /// Time a sync spends ([`GpuWorldConfig::sync_budget_time`];
     /// [`crate::GpuWorld::set_sync_budget_time`]).
     pub sync_budget_time: Option<std::time::Duration>,
-    /// The mirror holds the field surface's band slots ([`crate::GpuWorld::set_field_surface`]).
-    pub field_surface: bool,
     /// Bytes of the entity pool ([`crate::Frame::set_entity_mirror`]).
     pub entity_pool_bytes: u64,
     /// The streamer's radii, for the caller's `svet_world::StreamConfig`.
@@ -151,7 +138,7 @@ pub struct BuildSettings {
 }
 
 impl Default for BuildSettings {
-    /// [`GpuWorldConfig::new`]'s mirror, no field slots, the default entity pool, residency 16/24/1.
+    /// [`GpuWorldConfig::new`]'s mirror, the default entity pool, residency 16/24/1.
     fn default() -> Self {
         let m = GpuWorldConfig::default();
         Self {
@@ -163,7 +150,6 @@ impl Default for BuildSettings {
             light_sync_samples: m.light_sync_samples,
             sync_budget_bytes: m.sync_budget_bytes,
             sync_budget_time: m.sync_budget_time,
-            field_surface: false,
             entity_pool_bytes: crate::entities::DEFAULT_ENTITY_POOL_BYTES,
             far_draw: false,
             residency: svet_world::stream::Residency {
@@ -224,8 +210,6 @@ pub struct RenderSettings {
     pub light_cap: u32,
     /// How the exposure pass weights the meter under a manual exposure; `Live`.
     pub metering: Metering,
-    /// The field look's split walk; `Live`.
-    pub field_split: bool,
     /// Voxels between the probe volume's probes; `Live`.
     pub probe_spacing: u32,
     /// The probe volume's fixed side, `None` to follow the lamp's reach; `Live`.
@@ -329,9 +313,8 @@ impl RenderSettings {
     /// | `build.far_draw` | on | on | on | on | on |
     /// | `lod.r_full` | 16 | 12 | 16 | 16 | 16 |
     /// | `build.mirror_budget_bytes` | 3 GiB | 3 GiB x (12 / 16)^3 | 3 GiB | 3 GiB | 3 GiB |
-    /// | `bake.budget` | 1.5 ms a frame | 0.75 ms a frame | 1.5 ms a frame | 1.5 ms a frame | 1.5 ms a frame |
+    /// | `bake.slice` | 1.5, 1.0, 3.0 ms | 6.0, 1.0, 3.0 ms | 1.5, 1.0, 3.0 ms | 1.5, 1.0, 3.0 ms | 1.5, 1.0, 3.0 ms |
     /// | `bake.tiers` | 4096, 1024, 256 | 1024, 256, 256 | 4096, 1024, 256 | 4096, 1024, 256 | 4096, 1024, 256 |
-    /// | `bake.drain` | 1.5, 1.0 ms | 6.0, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms | 1.5, 1.0 ms |
     /// | `color.ao_ramp` | off | off | off | off | on |
     /// | `bloom_levels` | 3 | 0 | 3 | 3 | 5 |
     ///
@@ -367,7 +350,6 @@ impl RenderSettings {
             },
             light_cap: MAX_LIGHTS as u32,
             metering: Metering::default(),
-            field_split: true,
             probe_spacing: crate::probes::DEFAULT_PROBE_SPACING,
             probe_axis: None,
             missing_light: MissingLight::default(),
@@ -408,14 +390,11 @@ impl RenderSettings {
                 s.build.residency = residency;
                 s.lod.r_full = residency.r_full;
                 s.build.mirror_budget_bytes = FLOOR_MIRROR_BYTES / 64 * 27;
-                s.bake.budget = crate::bake::Budget::PerFrame {
-                    ms: crate::bake::DEFAULT_BAKE_SLICE_MS / 2.0,
-                };
                 s.bake.tiers = [1024, 256, 256];
-                s.bake.drain = Some(crate::bake::Drain {
-                    drain_ms: 6.0,
-                    line_ms: 1.0,
-                });
+                s.bake.slice = crate::bake::Slice {
+                    waiting_ms: 6.0,
+                    ..crate::bake::DEFAULT_SLICE
+                };
                 s
             }
             Profile::Performance => Self {
@@ -466,11 +445,7 @@ impl RenderSettings {
         ("lighting.sky_rays", Live),
         ("lighting.sky_history", Live),
         ("lighting.key_history", Live),
-        ("lighting.light_history", Live),
         ("lighting.landing_fade", Live),
-        ("lighting.source_fade", Live),
-        ("lighting.dig_hold", Live),
-        ("lighting.dig_estimate", Live),
         ("lighting.light_history_far", Live),
         ("lighting.penumbra", Live),
         ("lighting.key_far", Live),
@@ -478,7 +453,6 @@ impl RenderSettings {
         ("lighting.sky_normal", Live),
         ("lighting.sky_bounce", Live),
         ("lighting.key_cap", Live),
-        ("lighting.sky_down_skip", Live),
         ("lighting.column_wait", Live),
         ("lighting.key_step", Live),
         ("lighting.key_cover", Live),
@@ -488,7 +462,6 @@ impl RenderSettings {
         ("look.view", Settle),
         ("look.translucent_layers", Live),
         ("look.cutaway", Live),
-        ("look.tuning.face_mix", Live),
         ("look.far_normal", Live),
         ("look.far_sun_step", Live),
         ("color.speckle", Live),
@@ -510,20 +483,16 @@ impl RenderSettings {
         ("fsr2.dither", Live),
         ("light_cap", Live),
         ("metering", Live),
-        ("field_split", Live),
         ("probe_spacing", Live),
         ("probe_axis", Live),
         ("missing_light", Live),
-        ("bake.budget", Live),
+        ("bake.slice", Live),
         ("bake.coarse_samples", Live),
         ("bake.near", Live),
         ("bake.full_first", Live),
         ("bake.reach", Live),
-        ("bake.edit_ms", Live),
         ("bake.dig_reach", Live),
-        ("bake.ring1_stretch", Live),
         ("bake.tiers", Live),
-        ("bake.drain", Live),
         ("bake_thread", Live),
         ("build.mirror_budget_bytes", Rebuild),
         ("build.record_chunks", Rebuild),
@@ -533,7 +502,6 @@ impl RenderSettings {
         ("build.light_sync_samples", Rebuild),
         ("build.sync_budget_bytes", Rebuild),
         ("build.sync_budget_time", Rebuild),
-        ("build.field_surface", Rebuild),
         ("build.entity_pool_bytes", Rebuild),
         ("build.residency", Rebuild),
         ("build.workers", Rebuild),
@@ -557,24 +525,20 @@ impl RenderSettings {
         ("set_upscaler_kind", &["upscaler", "fsr2."]),
         ("set_light_cap", &["light_cap"]),
         ("set_metering", &["metering"]),
-        ("set_field_split", &["field_split"]),
         ("set_probe_spacing", &["probe_spacing"]),
         ("set_probe_axis", &["probe_axis"]),
         ("set_missing_light", &["missing_light"]),
-        ("set_bake_budget", &["bake.budget"]),
+        ("set_bake_slice", &["bake.slice"]),
         (
             "set_bake_coarse",
             &["bake.coarse_samples", "bake.near", "bake.full_first"],
         ),
         ("set_bake_full_first", &["bake.full_first"]),
         ("set_bake_reach", &["bake.reach"]),
-        ("set_bake_digs", &["bake.edit_ms", "bake.dig_reach"]),
-        ("set_bake_ring1_stretch", &["bake.ring1_stretch"]),
+        ("set_bake_dig_reach", &["bake.dig_reach"]),
         ("set_bake_tiers", &["bake.tiers"]),
-        ("set_bake_drain", &["bake.drain"]),
         ("set_bake_thread", &["bake_thread"]),
         ("set_entity_mirror", &["build.entity_pool_bytes"]),
-        ("set_field_surface", &["build.field_surface"]),
         ("set_far_field", &["build.far_draw"]),
         ("set_sync_budget_time", &["build.sync_budget_time"]),
         ("set_mark_colors", &["mark_colors"]),
@@ -814,7 +778,6 @@ impl RenderSettings {
                     Metering::CenterWeighted { .. } => Metering::Average,
                 }
             }
-            "field_split" => flip(&mut s.field_split),
             "probe_spacing" => s.probe_spacing = if s.probe_spacing == 8 { 16 } else { 8 },
             "probe_axis" => {
                 s.probe_axis = if s.probe_axis.is_some() {
@@ -828,12 +791,7 @@ impl RenderSettings {
                 MissingLight::Chain,
                 MissingLight::Black,
             ),
-            "bake.budget" => {
-                s.bake.budget = match s.bake.budget {
-                    Budget::PerFrame { ms } => Budget::PerFrame { ms: ms + 1.0 },
-                    Budget::PerSecond { .. } => Budget::default(),
-                }
-            }
+            "bake.slice" => s.bake.slice.waiting_ms += 1.0,
             "bake.coarse_samples" => s.bake.coarse_samples = s.bake.coarse_samples / 2 + 1,
             "bake.near" => s.bake.near += 1,
             "bake.full_first" => {
@@ -844,17 +802,8 @@ impl RenderSettings {
                 }
             }
             "bake.reach" => other(&mut s.bake.reach, ReachMode::Full, ReachMode::Partial),
-            "bake.edit_ms" => s.bake.edit_ms += 1.0,
             "bake.dig_reach" => flip(&mut s.bake.dig_reach),
-            "bake.ring1_stretch" => s.bake.ring1_stretch += 0.5,
             "bake.tiers" => s.bake.tiers[1] /= 2,
-            "bake.drain" => {
-                s.bake.drain = if s.bake.drain.is_some() {
-                    None
-                } else {
-                    Some(crate::bake::DEFAULT_DRAIN)
-                }
-            }
             "build.mirror_budget_bytes" => s.build.mirror_budget_bytes /= 2,
             "build.record_chunks" => {
                 s.build.record_chunks = if s.build.record_chunks.is_some() {
@@ -875,7 +824,6 @@ impl RenderSettings {
                     Some(std::time::Duration::from_millis(2))
                 }
             }
-            "build.field_surface" => flip(&mut s.build.field_surface),
             "build.entity_pool_bytes" => s.build.entity_pool_bytes /= 2,
             "build.residency" => s.build.residency.r_full -= 1,
             "build.workers" => {
@@ -985,7 +933,6 @@ fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
             l.translucent_layers = if l.translucent_layers == 2 { 4 } else { 2 }
         }
         "cutaway" => flip(&mut l.cutaway),
-        "tuning.face_mix" => l.tuning.face_mix = 0.5 - l.tuning.face_mix,
         "far_normal" => l.far_normal = l.far_normal.map(|v| v + 1.0),
         "far_sun_step" => other(&mut l.far_sun_step, FarSunStep::Key, FarSunStep::Disc),
         _ => return false,
@@ -998,8 +945,8 @@ fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
 fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
     use crate::exposure::Exposure;
     use crate::frame::{
-        DigEstimate, DigHold, EntityLight, HistoryKill, KeyFar, KeyFarMix, LightWeights, Penumbra,
-        ShadowWalk, SkyNormal, StoreRead, ToneMap, YoungFilter,
+        EntityLight, HistoryKill, KeyFar, KeyFarMix, LightWeights, Penumbra, ShadowWalk, SkyNormal,
+        StoreRead, ToneMap, YoungFilter,
     };
     match name {
         "exposure" => {
@@ -1015,24 +962,15 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
         "key_history" => l.key_history = if l.key_history == 256 { 64 } else { 256 },
         "candidates" => l.candidates = if l.candidates == 4 { 8 } else { 4 },
         "shadow_walk" => other(&mut l.shadow_walk, ShadowWalk::Full, ShadowWalk::Coarse),
-        "light_history" => flip(&mut l.light_history),
         "landing_fade" => flip(&mut l.landing_fade),
-        "source_fade" => flip(&mut l.source_fade),
-        "dig_hold" => other(&mut l.dig_hold, DigHold::On, DigHold::Rays),
-        "dig_estimate" => other(
-            &mut l.dig_estimate,
-            DigEstimate::Surface,
-            DigEstimate::Depth,
-        ),
         "light_history_far" => flip(&mut l.light_history_far),
         "penumbra" => other(&mut l.penumbra, Penumbra::Disc, Penumbra::Approach),
-        "key_far" => other(&mut l.key_far, KeyFar::Baked, KeyFar::Ray),
+        "key_far" => other(&mut l.key_far, KeyFar::Ray, KeyFar::Baked),
         "key_far_mix" => other(&mut l.key_far_mix, KeyFarMix::Blend, KeyFarMix::Step),
         "sky_normal" => other(&mut l.sky_normal, SkyNormal::Face, SkyNormal::Smoothed),
         "sky_bounce" => l.sky_bounce = if l.sky_bounce == 0.0 { 0.3 } else { 0.0 },
         "column_wait" => flip(&mut l.column_wait),
         "key_cap" => l.key_cap = if l.key_cap == 0.0 { 1536.0 } else { 0.0 },
-        "sky_down_skip" => flip(&mut l.sky_down_skip),
         "key_step" => l.key_step = if l.key_step == 3.0 { 6.0 } else { 3.0 },
         "key_cover" => other(
             &mut l.key_cover,

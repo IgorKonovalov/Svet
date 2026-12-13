@@ -76,7 +76,7 @@ impl ThreadRig {
         let settings = rig.queue.settings.clone();
         prep(&mut rig.queue);
         let side = BakeSide {
-            queue: std::mem::replace(&mut rig.queue, BakeQueue::new(settings, 4.0)),
+            queue: std::mem::replace(&mut rig.queue, BakeQueue::new(settings, Slice::flat(4.0))),
             store: std::mem::replace(&mut rig.store, Store::new(64 << 20)),
             shadow: std::mem::take(&mut rig.shadow),
             world: world.clone(),
@@ -354,7 +354,7 @@ fn a_panic_on_the_bake_thread_is_the_next_steps_error() {
     assert_eq!(read, Some(BakeError::Thread("a broken step".into())));
 }
 
-/// Done when (12) of Plan 0099 Phase 3a, with the thread on. `set_bake_digs(5.0, false)`
+/// Done when (12) of Plan 0099 Phase 3a, with the thread on. a set of the dig extra to 5.0 ms and the reach ring off
 /// between frames 3 and 4 goes into the mailbox: the books on the bake thread hold the old
 /// value when the step on message 4 starts (no direct write), read 5.0 in it before its opening
 /// sizes the cap, and that step's cap is the one 5.0 ms buys on top of the slice.
@@ -365,7 +365,8 @@ fn a_knob_set_reaches_the_bake_thread_in_the_next_message() {
     let s = seen.clone();
     let hook: Hook = Box::new(move |q, m| {
         if m.frame == 4 {
-            *s.lock().expect("one step") = Some((q.edit_ms, q.reach_ring, q.cost.clone()));
+            *s.lock().expect("one step") =
+                Some((q.slice.dig_extra_ms, q.reach_ring, q.cost.clone()));
         }
     });
     let mut t = ThreadRig::new(Some(hook), OUTBOX_BYTES);
@@ -373,7 +374,7 @@ fn a_knob_set_reaches_the_bake_thread_in_the_next_message() {
         t.frame_stepped(s);
     }
     t.rig.inbox.push_set(Box::new(|q: &mut BakeQueue| {
-        (q.edit_ms, q.reach_ring) = (5.0, false);
+        (q.slice.dig_extra_ms, q.reach_ring) = (5.0, false);
     }));
     t.rig.half.hold = true;
     t.carve([0, 20, 4], [3, 23, 7]);
@@ -597,43 +598,6 @@ fn a_waiting_box_ends_the_opening() {
             .any(|a| a.kind == W_TABLE && a.offset == table && a.bytes == 4),
         "its table word"
     );
-}
-
-/// Done when (2) of Plan 0099 Phase 2e, with the thread on. The rig starts at 1.0 (set by name
-/// before the thread takes the books: the default is 1.5). The stretch set to 1.5
-/// between frames 3 and 4 goes into the mailbox: the books on the bake thread hold 1.0 when the
-/// step on message 4 starts (no setter writes the bake half directly), and that step plans by
-/// 1.5: its dig's ring 1 (280 samples in this rig) against a cap of 200 goes whole.
-#[test]
-fn the_stretch_reaches_the_bake_thread_in_the_next_message() {
-    let seen: Arc<Mutex<Option<f64>>> = Arc::new(Mutex::new(None));
-    let s = seen.clone();
-    let hook: Hook = Box::new(move |q, m| {
-        if m.frame == 4 {
-            *s.lock().expect("one step") = Some(q.ring1_stretch);
-        }
-    });
-    let mut t = ThreadRig::sized(Some(hook), OUTBOX_BYTES, CHUNKS[0], CHUNKS[0], |q| {
-        q.ring1_stretch = 1.0;
-    });
-    for s in 1..=3 {
-        t.frame_stepped(s);
-    }
-    t.rig
-        .inbox
-        .push_set(Box::new(|q: &mut BakeQueue| q.ring1_stretch = 1.5));
-    t.rig.half.hold = true;
-    t.carve([0, 20, 4], [3, 23, 7]);
-    t.rig.samples = Some(200);
-    t.frame_stepped(4);
-    let old = seen.lock().expect("read").take().expect("step 4 ran");
-    assert_eq!(old, 1.0, "the set wrote nothing before the step");
-    t.frame().expect("the frame takes step 4");
-    let books = t.link.books.clone();
-    assert_eq!(books.frame, 4, "the newest step taken read message 4");
-    let st = books.stats;
-    assert_eq!((st.cap, st.stretched), (280, true), "the step plans by 1.5");
-    assert_eq!(st.submitted, 280, "ring 1 whole");
 }
 
 /// A render half that logs its calls by frame: `"F tables S"` and `"F issue S"`, the slot

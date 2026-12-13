@@ -4,8 +4,6 @@
 // Hit record flags.
 const HIT_FOUND: u32 = 1u;
 
-const HIT_FIELD: u32 = 2u;
-
 const HIT_TRANSLUCENT: u32 = 4u;
 
 const HIT_AXIS_SHIFT: u32 = 3u;
@@ -31,7 +29,7 @@ const HIT_LIT_MAX: f32 = 127.0;
 // A block's summary record (`bake::SUMMARY_AT`): just past its 512-word directory.
 const STORE_SUMMARY_AT: u32 = 512u;
 // A block's landing word (`bake::LANDED_AT`): just past the summary, the frame its chunk's first
-// block landed plus one under `Lighting::source_fade`, 0 for none.
+// block landed plus one where the queue was given one (`bake::LANDED_AT`), 0 for none.
 const STORE_LANDED_AT: u32 = 523u;
 const STORE_ORIGIN: u32 = 4u;
 const STORE_SIZE: u32 = 8u;
@@ -113,25 +111,11 @@ const SHADOW_OFFSET: f32 = 0.5;
 // voxel by the same share of it.
 var<private> shadow_scale: f32 = 1.0;
 
-// The field normal `n` of a field-surface hit whose stored shading normal is `m`, the face mix
-// of `n` toward its entry face's normal `f`: `(1 - k) n = l m - k f` with `l = |mix|` the root
-// of `l^2 - 2 l k (m.f) + k^2 - (1 - k)^2 = 0`, real for `k <= 1/2`; `m` itself at 0.
-fn face_unmixed(m: vec3<f32>, f: vec3<f32>) -> vec3<f32> {
-    let k = params.face_mix;
-    if (k <= 0.0) {
-        return m;
-    }
-    let mf = dot(m, f);
-    let l = k * mf + sqrt(max(k * k * mf * mf - k * k + (1.0 - k) * (1.0 - k), 0.0));
-    return normalize(l * m - k * f);
-}
-
 // One pixel's hit record, decoded from the hit buffer: `n` is the shading normal,
 // `axis` the entry face's axis (-1: the ray started inside rock, or an entity's voxel, whose
 // faces are not on the world's grid); `entity` an entity hit and `instance` its part's instance.
 struct HitRecord {
     found: bool,
-    field: bool,
     translucent: bool,
     axis: i32,
     material: u32,
@@ -151,7 +135,6 @@ fn unpack_hit(pos: vec4<f32>, info: vec4<u32>) -> HitRecord {
     let level = select((flags >> HIT_LEVEL_SHIFT) & 3u, 0u, (flags & HIT_ENTITY) != 0u);
     return HitRecord(
         (flags & HIT_FOUND) != 0u,
-        (flags & HIT_FIELD) != 0u,
         (flags & HIT_TRANSLUCENT) != 0u,
         i32((flags >> HIT_AXIS_SHIFT) & 3u) - 1,
         info.z,
@@ -170,27 +153,20 @@ fn unpack_hit(pos: vec4<f32>, info: vec4<u32>) -> HitRecord {
     );
 }
 
-// The shadow normal of a hit seen along `d`: an entity hit's turned face normal; a
-// field-surface hit's field normal, unmixed
-// (`face_unmixed`); else the entry face's normal, `-d` for a ray that started inside rock.
+// The shadow normal of a hit seen along `d`: an entity hit's turned face normal; else the
+// entry face's normal, `-d` for a ray that started inside rock.
 fn shadow_normal_of(rec: HitRecord, d: vec3<f32>) -> vec3<f32> {
     if (rec.entity) {
         return rec.n;
     }
     if (rec.axis < 0) {
-        return select(-d, rec.n, rec.field);
+        return -d;
     }
-    let face = select(vec3<f32>(0.0), vec3<f32>(-sign(d[rec.axis])), axis_mask(rec.axis));
-    if (rec.field) {
-        return face_unmixed(rec.n, face);
-    }
-    return face;
+    return select(vec3<f32>(0.0), vec3<f32>(-sign(d[rec.axis])), axis_mask(rec.axis));
 }
 
 // Where the shadow rays of a hit at `p` with shadow normal `ns` start: SHADOW_OFFSET (times
-// `shadow_scale`) along `ns`. The shadow rays walk the voxels (`march`), crisp and smooth alike solid, and a
-// field-surface hit lies up to half a voxel off its voxels' faces, so the offset is a step out
-// of the voxels' rock as much as off the surface.
+// `shadow_scale`) along `ns`. The shadow rays walk the voxels (`march`).
 fn shadow_origin(p: vec3<f32>, ns: vec3<f32>) -> vec3<f32> {
     return p + ns * (SHADOW_OFFSET * shadow_scale);
 }
@@ -240,7 +216,7 @@ fn face_seed_key(v: vec3<i32>, face: u32) -> vec2<u32> {
 // the near face beside it). The light pass draws no emissive sample for it, and the temporal
 // pass reads its brick record.
 fn reads_store(rec: HitRecord) -> bool {
-    return rec.found && rec.axis >= 0 && !rec.field
+    return rec.found && rec.axis >= 0
         && (rec.level == 0u || rec.t < params.far_seam.x);
 }
 
@@ -251,7 +227,7 @@ fn reads_store(rec: HitRecord) -> bool {
 fn light_ramp_far(rec: HitRecord) -> f32 {
     let s = params.far_seam.x;
     let ramp = params.far_seam.z;
-    if (!rec.found || rec.axis < 0 || rec.field || rec.level == 0u || s <= 0.0 || ramp <= 0.0
+    if (!rec.found || rec.axis < 0 || rec.level == 0u || s <= 0.0 || ramp <= 0.0
         || rec.t < s) {
         return 1.0;
     }
@@ -268,7 +244,7 @@ fn entity_reads_store(rec: HitRecord) -> bool {
 // Whether the key ray cast at hit `rec` is the approach penumbra's (LIGHTING_PENUMBRA_APPROACH,
 // ADR-0079): not at a cube face under LIGHTING_KEY_COLUMN, where no key ray is cast for the
 // penumbra (ADR-0084): a ray cast there is the disc's, and `approach` scores the near cover
-// ray alone (`key_cover_near`). An entity or a field surface keeps it.
+// ray alone (`key_cover_near`). An entity keeps it.
 fn key_approach_at(rec: HitRecord) -> bool {
     return (params.lighting & LIGHTING_PENUMBRA_APPROACH) != 0u
         && !((params.lighting & LIGHTING_KEY_COLUMN) != 0u && reads_store(rec) && !rec.entity);
@@ -288,9 +264,9 @@ fn store_face(axis: i32, nf: vec3<f32>) -> u32 {
 // compare for hit `rec` seen from `origin`: its shading normal; with Params.lighting bit 15, a
 // cube-face hit's face normal instead, its axis signed toward the side of the face's plane
 // `origin` lies on (the eye's side: `shadow_normal_of`'s sign of the ray `p - origin`). A hit
-// with no face axis or a field hit keeps its shading normal.
+// with no face axis keeps its shading normal.
 fn filter_normal(rec: HitRecord, origin: vec3<f32>) -> vec3<f32> {
-    if ((params.lighting & LIGHTING_FACE_WEIGHTS) == 0u || rec.axis < 0 || rec.field) {
+    if ((params.lighting & LIGHTING_FACE_WEIGHTS) == 0u || rec.axis < 0) {
         return rec.n;
     }
     let s = select(1.0, -1.0, rec.p[rec.axis] > origin[rec.axis]);

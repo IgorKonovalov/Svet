@@ -24,8 +24,9 @@
 //   4  storage, read      light_store     the store (`bake::Store`, temporal.wgsl's `store`),
 //                                        read for `sky_baked`
 //   5  storage texture   vis_out         rgba8unorm: the sky rays' visibility sample (ADR-0070,
-//                                        `sky_visibility_sample`) in r, and 1 in a where the
-//                                        sky rays were cast; 0 where none was (no sky,
+//                                        `sky_visibility_sample`) in r where the temporal
+//                                        pass reads it (`sky_sample_read`, else 0), and 1 in a
+//                                        where the sky rays stand; 0 where none do (no sky,
 //                                        `sky_rays` 0, a miss, the cutaway, the steps view, or a
 //                                        face with a fresh baked visibility, `sky_baked`). The
 //                                        key light's visibility sample (`key_visibility`) in g
@@ -92,26 +93,33 @@ fn sky_baked(v: vec3<i32>, face: u32) -> bool {
         && (vis & VIS_BAKED) != 0u && (vis & SKY_STALE) == 0u;
 }
 
+// Whether the temporal pass reads this frame's sky sample (`vis_out`'s r) at hit `rec` in
+// `view`: its `pair_step` takes the sample only where a light history is taken, so only where
+// pair.wgsl's `light_history_at` holds (`Params::history` bit 0 and the far normal's weight 1).
+// Elsewhere the sky rays stand (`vis_out`'s a) with no ray drawn: the pass shows the pair's
+// seed there.
+fn sky_sample_read(rec: HitRecord, view: View) -> bool {
+    return (params.history & 1u) != 0u && far_normal_weight(view, rec.t) >= 1.0;
+}
+
 // Whether the light pass leaves the key light's visibility at cube face hit `rec` of view
 // `view` to the temporal pass's far estimate, with no ray (ADR-0079): under LIGHTING_KEY_BAKED
 // (the record where fresh, else the column map's horizon; the horizon alone under
 // LIGHTING_KEY_COLUMN), where the far normal's weight is 1 (at least one half under
 // LIGHTING_KEY_STEP). Also at every distance where a cast sample would be shown nowhere
-// (ADR-0082): the light history's setting off (`Params::history` bit 0 clear on a frame whose
-// history is valid, bit 1 set) or kept at the far alone (bit 2 with bits 0 and 1: a pixel the
-// far branch below does not take reads no history, `light_history_at`), no sky jump and no
+// (ADR-0082): a frame whose history is valid (`Params::history` bit 1; a pixel the far branch
+// below does not take reads no light history, `light_history_at`), no sky jump and no
 // approach penumbra's ray at the face (`key_approach_at`: none at a cube face under
 // LIGHTING_KEY_COLUMN). There the temporal
 // pass's key branch resets at every pixel, and a reset mean under the far estimate is its
 // seed, the far estimate itself, which the no-ray branch shows too (`key_mean`, `key_far_fade`
-// with no history taken). A frame whose history is invalid clears both bits whatever the
-// setting, so it casts as it would without this clause, and a slot the history-on paths read
-// next frame is never left by it.
+// with no history taken). A frame whose history is invalid clears the bit, so it casts as it
+// would without this clause, and a slot the far's history reads next frame is never left by it.
 fn key_from_store(rec: HitRecord, view: View) -> bool {
     if ((params.lighting & LIGHTING_KEY_BAKED) == 0u || !reads_store(rec)) {
         return false;
     }
-    let no_history = (params.history & 3u) == 2u || (params.history & 7u) == 7u;
+    let no_history = (params.history & 2u) != 0u;
     if (no_history && (params.lighting & LIGHTING_SKY_CHANGED) == 0u
         && !key_approach_at(rec)) {
         return true;
@@ -309,7 +317,11 @@ fn shade_px(gid: vec3<u32>) {
             let baked = reads_store(rec) && (sky_baked(sv, sf) || sky_chained(sv, sf))
                 && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u;
             if (!baked && sky_on() && sky.sky_rays > 0u) {
-                vis = vec4<f32>(sky_visibility_sample(rec, ns, gid.xy), vis.y, vis.z, 1.0);
+                var open = 0.0;
+                if (sky_sample_read(rec, view_here)) {
+                    open = sky_visibility_sample(rec, ns, gid.xy);
+                }
+                vis = vec4<f32>(open, vis.y, vis.z, 1.0);
             }
             // A cube face's emissive light is the store's (temporal.wgsl): no sample, no shadow
             // ray; so is an entity hit's under LIGHTING_ENTITY_WORLD. Any other hit draws its own.

@@ -248,14 +248,18 @@ mod tests {
             };
             assert!(e.contains("from 1 to 8"), "{bad}: {e}");
         }
-        let times = [("hit", 310.4), ("hit field", 295.0), ("temporal", 1204.6)];
+        let times = [
+            ("hit", 310.4),
+            ("hit entities", 295.0),
+            ("temporal", 1204.6),
+        ];
         assert_eq!(
             crate::run::start_up_text(1, crate::run::FRAME_SET, &times, 1810.2),
-            "start-up: pipelines on 1 thread: the frame's 3 in 1810 ms (hit 310, hit field 295, temporal 1205)"
+            "start-up: pipelines on 1 thread: the frame's 3 in 1810 ms (hit 310, hit entities 295, temporal 1205)"
         );
         assert_eq!(
             crate::run::start_up_text(4, crate::run::ENTITY_SET, &times[..2], 612.0),
-            "start-up: pipelines on 4 threads: the entity set's 2 in 612 ms (hit 310, hit field 295)"
+            "start-up: pipelines on 4 threads: the entity set's 2 in 612 ms (hit 310, hit entities 295)"
         );
         assert_eq!(
             crate::run::start_up_text(4, crate::run::ARMS_SET, &[], 0.0),

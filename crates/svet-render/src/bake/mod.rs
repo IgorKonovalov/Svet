@@ -55,7 +55,6 @@ use crate::frame::{LIGHT_TABLE_ENTRIES, LightTableUniform, Params};
 use crate::gpu_util::{Io, compute_pipeline_with, io_layout};
 use crate::gpu_world::{CHANGES_MAX, GpuWorld};
 
-mod around;
 mod budget;
 pub(crate) mod faces;
 mod footprint;
@@ -76,7 +75,6 @@ pub(crate) mod summary;
 mod thread;
 mod writes;
 
-pub(crate) use self::around::*;
 pub(crate) use self::budget::*;
 pub(crate) use self::faces::*;
 pub(crate) use self::footprint::*;
@@ -97,10 +95,7 @@ pub(crate) use self::writes::*;
 
 // The bake's public surface: the store, the live queue, its budget and order, the pre-roll,
 // the dig trace and the audits. The rest of the module is the crate's.
-pub use self::around::{AroundSource, sky_over_floor};
-pub use self::budget::{
-    Budget, Drain, ParseSettingError, RING1_STRETCH_RANGE, THREAD_DEPTH, THREAD_SLOTS,
-};
+pub use self::budget::{ParseSettingError, Slice, THREAD_DEPTH, THREAD_SLOTS};
 pub use self::faces::ChunkWork;
 pub use self::job::DigReport;
 pub use self::link::DEFAULT_APPLY_CAP;

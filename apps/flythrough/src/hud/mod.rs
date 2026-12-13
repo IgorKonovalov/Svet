@@ -14,6 +14,7 @@ pub mod fps_meter;
 mod media;
 pub mod menu;
 mod modes;
+pub mod notice;
 mod stats;
 mod upscaler;
 

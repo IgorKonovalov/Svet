@@ -195,7 +195,6 @@ fn sun_image(
         lamp: false,
         exposure: Exposure::Auto(AutoExposure {
             min: flythrough::cli::OUTDOOR_MIN,
-            max: flythrough::cli::OUTDOOR_MAX,
             ..AutoExposure::instant()
         }),
         ..flythrough::default_lighting()
@@ -225,7 +224,7 @@ fn sun_image(
         &rig.queue,
         svet_render::debug::exposure_state(&rig.frame),
         0,
-        32,
+        28,
     );
     let st = svet_render::exposure::ExposureState::from_bytes(&st);
     println!(

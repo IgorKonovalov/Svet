@@ -360,7 +360,7 @@ impl BakeQueue {
             profiling::scope!("light queue: withdraw passed");
             self.refresh_waiting(store, view, false);
             let cap = view.samples.unwrap_or_else(|| {
-                let slice = self.step_slice(view.interval_s);
+                let slice = self.step_slice();
                 self.stats.slice_ms = slice;
                 self.priced_cap(slice)
             });
@@ -415,13 +415,12 @@ impl BakeQueue {
         Ok((cap, opened_step))
     }
 
-    /// The submit's sample cap for `slice`: grown by [`BakeQueue::edit_ms`] while a dig waits or
+    /// The submit's sample cap for `slice`: grown by the slice's dig extra while a dig waits or
     /// its jobs are in the loop, and priced by the class of the job the submit plans first. A
     /// ring-1 dig waiting or in a job prices it by ring 1's figure, else a dig job by the
     /// dig's ([`DigCost::cap`]), else the general price ([`SampleCost::cap`]).
     pub(super) fn priced_cap(&self, slice: f64) -> u64 {
-        let dig = !self.digs.is_empty() || !self.dig_open.is_empty();
-        let ms = slice + if dig { self.edit_ms } else { 0.0 };
+        let ms = self.cap_ms(slice);
         let class = if self
             .digs
             .values()
@@ -435,6 +434,13 @@ impl BakeQueue {
             JobClass::Other
         };
         self.dig_cost.cap(class, &self.cost, ms)
+    }
+
+    /// The ms a submit's cap is priced on for a step's `slice`: the slice, plus its dig extra
+    /// ([`Slice::dig_extra_ms`]) while a dig waits or its jobs are in the loop.
+    pub(super) fn cap_ms(&self, slice: f64) -> f64 {
+        let dig = !self.digs.is_empty() || !self.dig_open.is_empty();
+        slice + if dig { self.slice.dig_extra_ms } else { 0.0 }
     }
 
     /// The chunks of the ring-1 dig jobs in the loop ([`BakeQueue::open_digs`]).
@@ -589,7 +595,7 @@ impl BakeQueue {
                 // its block to the sink, as a pending job with nothing to draw ends at its opening.
                 self.lp.close_ended(run, store, &settings, &mut sink);
             }
-            let (cap, stretched) = ring1_cap(&self.lp, self.ring1_stretch, cap, &ring1);
+            let (cap, stretched) = ring1_cap(&self.lp, RING1_STRETCH, cap, &ring1);
             // The projection the draw meets ([`BakeQueue::projection`]), for the pooled opening's
             // reading.
             let projected = pooled.then(|| {
@@ -1032,14 +1038,13 @@ impl Placement<'_> {
 /// off.
 /// The submit's cap with the step's ring-1 dig jobs (`ring1`) open and ahead in `lp`: the
 /// samples those open jobs have left to plan where they are over `cap` and at most `stretch`
-/// ([`BakeQueue::ring1_stretch`]) times it, so ring 1 is planned whole and no other job takes a
+/// ([`RING1_STRETCH`] in the queue) times it, so ring 1 is planned whole and no other job takes a
 /// round; else `cap`. True where it stretched.
 pub(super) fn ring1_cap(lp: &JobLoop, stretch: f64, cap: u64, ring1: &ChunkSet) -> (u64, bool) {
     if ring1.is_empty() {
         return (cap, false);
     }
     let left = lp.open_samples_left(|c| ring1.contains(c));
-    let stretch = stretch.clamp(*RING1_STRETCH_RANGE.start(), *RING1_STRETCH_RANGE.end());
     let bound = (cap as f64 * stretch).floor() as u64;
     if left > cap && left <= bound {
         (left, true)

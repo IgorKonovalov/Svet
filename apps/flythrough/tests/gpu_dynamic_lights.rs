@@ -433,51 +433,6 @@ fn a_list_light_with_the_lamp_off_survives_the_lamp_off_skips() {
     println!("filtered / term over 32 frames in [{lo:.4}, {hi:.4}]");
 }
 
-/// Phase 1 done-when 8: in the gradient mode with two still list lights of 1200 and the lamp
-/// off, over 16 still frames after the first (which has no history) the list is unchanged,
-/// every stratum re-shades a lit pixel, and every stratum's lambda is at most 2^-10, one f16
-/// step (owner, 2026-11-15): the re-shade and the stored estimate differ by rounding alone.
-/// The gradient mode re-shades last frame's lighting, so the light history is on here
-/// (`Lighting::light_history`, off by default, ADR-0082).
-#[test]
-fn the_gradient_mode_holds_still_under_a_still_list() {
-    let Some(mut rig) = box_rig() else {
-        return;
-    };
-    rig.frame.set_lighting(Lighting {
-        history: svet_render::settings::HistoryKill::Gradient,
-        light_history: true,
-        ..rig.frame.lighting()
-    });
-    let camera = box_camera();
-    rig.frame.set_lights(&[
-        Light::point([54.0, 32.0, 22.0], 1200.0),
-        Light::point([84.0, 20.0, 22.0], 1200.0),
-    ]);
-    step(&mut rig, &camera);
-    let (mut worst, mut moved, mut n) = (0.0f32, 0usize, 0usize);
-    for f in 0..16 {
-        step(&mut rig, &camera);
-        assert!(!debug::lights_changed(&rig.frame));
-        let strata =
-            debug::read_rgba16f(&rig.device, &rig.queue, debug::gradient_strata(&rig.frame));
-        let lit = strata.iter().filter(|s| s[1] > 0.0).count();
-        assert_eq!(
-            lit,
-            strata.len(),
-            "frame {f}: strata re-shading a lit pixel"
-        );
-        n += strata.len();
-        moved += strata.iter().filter(|s| s[0] != 0.0).count();
-        worst = strata.iter().map(|s| s[0]).fold(worst, f32::max);
-    }
-    println!("{n} strata-frames: lambda above 0 at {moved}, largest {worst}");
-    assert!(
-        worst <= 1.0 / 1024.0,
-        "lambda {worst} over one f16 step under a still list"
-    );
-}
-
 /// Phase 2 done-when 1: a red light (1, 0, 0) and a blue light (0, 0, 1) of 1200 each at 20
 /// voxels above the floor and 20 apart, (54, 32, 22) and (74, 32, 22): on the first frame the
 /// floor pixel under the red one reads direct `(9.40, 0, 3.30)` and the one under the blue one
@@ -956,13 +911,13 @@ mod reading {
         let table = flythrough::showcase_materials();
         let source = ShowcaseSource::new(1);
         let world = svet_world::World::generate(source.extent(), &source, &table);
-        let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
         let Some((device, queue, adapter)) = support::reading_device(pool) else {
             return;
         };
         let chunks = world.extent().len() as u64;
         let cfg = GpuWorldConfig {
-            budget_bytes: flythrough::level_mirror_budget(&world, chunks, false),
+            budget_bytes: flythrough::level_mirror_budget(&world, chunks),
             light_radius: 19,
             ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };

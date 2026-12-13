@@ -221,16 +221,12 @@ impl BakeQueue {
         self.stats.waiting_max_ms = self.stats.waiting_max_ms.max(ms);
     }
 
-    /// The step's slice in ms after a frame of `interval_s` seconds: the drain's value while a
-    /// chunk of [`BakeQueue::view_waiting`] waits, its line's once none does, the budget's
-    /// without a drain.
-    pub(super) fn step_slice(&mut self, interval_s: f64) -> f64 {
+    /// The step's slice in ms ([`Slice::step_ms`]): its waiting value while a chunk of
+    /// [`BakeQueue::view_waiting`] waits, its landed value once none does.
+    pub(super) fn step_slice(&mut self) -> f64 {
         let waiting = !self.view_waiting.is_empty();
-        self.stats.draining = self.drain.is_some() && waiting;
-        match self.drain {
-            Some(d) => d.slice_ms(&self.budget, interval_s, waiting),
-            None => self.budget.slice_ms(interval_s),
-        }
+        self.stats.draining = waiting;
+        self.slice.step_ms(waiting)
     }
 
     /// Whether chunk `c` waits for no record: not mirrored full, faceless, sealed, or holding

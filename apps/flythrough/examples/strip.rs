@@ -257,11 +257,11 @@ fn level_scene(args: &Args, base: &MaterialTable) -> Option<Scene> {
     } else {
         Pose::named(pose).expect("--shot takes vein, patch or spawn on the level")
     };
-    let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * UNIT_BYTES;
     let (device, queue, adapter) = reading_device(args.adapter.as_deref(), pool)?;
     let base_cfg = GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()));
     let cfg = GpuWorldConfig {
-        budget_bytes: flythrough::level_mirror_budget(&world, world.extent().len() as u64, false),
+        budget_bytes: flythrough::level_mirror_budget(&world, world.extent().len() as u64),
         light_radius: light_radius(args, base_cfg.light_radius),
         ..base_cfg
     };
@@ -297,10 +297,10 @@ fn scene(args: &Args) -> Option<Scene> {
         .iter()
         .find(|s| s.name == shot)
         .expect("--shot takes hall, chasm or crystals on the showcase");
-    let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * UNIT_BYTES;
     let (device, queue, adapter) = reading_device(args.adapter.as_deref(), pool)?;
     let cfg = GpuWorldConfig {
-        budget_bytes: flythrough::level_mirror_budget(&world, world.extent().len() as u64, false),
+        budget_bytes: flythrough::level_mirror_budget(&world, world.extent().len() as u64),
         light_radius: light_radius(args, 19),
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
@@ -1238,7 +1238,6 @@ fn light_frame(
     frame.set_look(LookSettings {
         normal_mode: preset.normal_mode,
         view: args.view,
-        tuning: preset.tuning,
         far_normal: preset.far_normal,
         ..LookSettings::default()
     });

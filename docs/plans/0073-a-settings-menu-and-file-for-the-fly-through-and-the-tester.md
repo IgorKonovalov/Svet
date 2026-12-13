@@ -5,7 +5,7 @@
 > settings-file half. Phases 1, 2 and 4 stay (the field table, the file and its layers,
 > `--settings`, save and reset). Phases 3, 5, 6 and 7 (the text-grid settings menu, the
 > tester's menu rows, their window and its notes) are **withdrawn**: the editor of
-> [Plan 0138](0138-one-editor-window-around-the-fly-through.md) draws the field table's rows.
+> [Plan 0138](done/0138-one-editor-window-around-the-fly-through.md) draws the field table's rows.
 > Every note below about the menu (2026-11-12, 2026-11-16, 2026-12-02) is read under this one.
 > **Created:** 2026-11-12
 > **Milestone:** none of its own. The testbed and the tester build (M7, Plan 0068) on Plan

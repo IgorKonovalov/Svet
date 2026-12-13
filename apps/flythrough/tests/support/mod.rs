@@ -29,17 +29,6 @@ use flythrough::cave_materials;
 use svet_render::{Camera, GpuWorldError, SyncStats, wgpu};
 use svet_world::*;
 
-/// The exposure's buffers in `Frame::frame_bytes`: the state twice (32 B each), the
-/// highlight state (`ExposureHighlight`, 16 B), the pass's 144-byte uniform and the read-back
-/// ring (3 x 256 B): 992 B.
-pub const EXPOSURE_BUFFERS: u64 = 2 * 32 + 16 + 144 + 3 * 256;
-
-/// The exposure's growth over the figures main's frame held before the sky count and the
-/// highlight: the meter tile from 8 to 16 B over 160 x 90 tiles at 1280 x 720 internal, the
-/// pass's uniform from 96 to 144 B (the rate, the sky share, the highlight's words, the strength), and the
-/// highlight state's 16 B buffer.
-pub const EXPOSURE_GROWTH: u64 = (16 - 8) * 160 * 90 + (144 - 96) + 16;
-
 /// A scoped thread's result, its panic re-raised on the caller's thread with its own message.
 /// A test runs independent renders (each its own mirror and frame on the one device) on their
 /// own threads: on lavapipe most of a render's time is single-threaded pipeline compilation,
@@ -654,55 +643,6 @@ pub fn camera_looking_x(position: [f32; 3]) -> Camera {
 pub fn center_pixel(rgba: &[u8]) -> [u8; 3] {
     let i = ((HEIGHT / 2) * WIDTH + WIDTH / 2) as usize * 4;
     [rgba[i], rgba[i + 1], rgba[i + 2]]
-}
-
-// ---- The field surface and the sharpness scenes (tests/gpu_look.rs, tests/sharpness.rs) ----
-
-use svet_render::{internals::PAGE_UNITS, internals::UNIT_BYTES};
-
-/// Pool bytes a mirror with the field's band slots needs for `world`'s bricks, with a page of
-/// headroom for each bin's partly filled page.
-pub fn field_pool_bytes(world: &World) -> u64 {
-    (flythrough::level_pool_units(world, true) + 10 * u64::from(PAGE_UNITS)) * UNIT_BYTES
-}
-
-/// `world` mirrored with the field surface's band slots over a fixed window, shards capped at
-/// `max_shard_units`, every band slot filled.
-pub fn field_mirror_rig_on(
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    world: &World,
-    max_shard_units: Option<u32>,
-) -> LookRig {
-    let cfg = GpuWorldConfig {
-        max_shard_units,
-        ..GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
-    };
-    let mut gpu = GpuWorld::with_field_surface(&device, &queue, cfg);
-    gpu.sync_now(world, &device, &queue)
-        .expect("mirror fits the adapter");
-    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    let filled = gpu.update_field(&mut enc);
-    queue.submit([enc.finish()]);
-    assert_eq!(
-        filled as u64,
-        gpu.band_bricks(),
-        "every band slot is filled"
-    );
-    let frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    LookRig {
-        device,
-        queue,
-        gpu,
-        frame,
-    }
-}
-
-/// [`field_mirror_rig_on`] on the software adapter; `None` with a printed skip when there is
-/// none.
-pub fn field_mirror_rig(world: &World) -> Option<LookRig> {
-    let (device, queue) = software_device(field_pool_bytes(world).max(64 << 20))?;
-    Some(field_mirror_rig_on(device, queue, world, None))
 }
 
 /// Bytes at which `a` and `b` differ.

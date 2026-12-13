@@ -25,7 +25,7 @@ var<private> ray_lift: vec3<f32> = vec3<f32>(0.0);
 // shading normal times LIFT and the far normal's weight, where the weight is over one half.
 fn set_ray_lift(rec: HitRecord, v: View) {
     ray_lift = vec3<f32>(0.0);
-    if (rec.entity || rec.field || rec.axis < 0 || normal_mode() != NORMAL_FACE
+    if (rec.entity || rec.axis < 0 || normal_mode() != NORMAL_FACE
         || (params.lighting & LIGHTING_HOOK_NO_STAIR) != 0u) {
         return;
     }
@@ -108,8 +108,7 @@ const KEY_COVER_OFFSET: f32 = 0.01;
 // random number, no history: a function of the face and the frame's key direction. -1 where the
 // arm is off or the face is past the near.
 fn key_cover_near(rec: HitRecord, ns: vec3<f32>, v: View) -> f32 {
-    if ((params.lighting2 & LIGHTING2_KEY_COVER_RAY) == 0u || rec.axis < 0 || rec.entity
-        || rec.field) {
+    if ((params.lighting2 & LIGHTING2_KEY_COVER_RAY) == 0u || rec.axis < 0 || rec.entity) {
         return -1.0;
     }
     if (far_normal_weight(v, rec.t) >= 0.5) {
@@ -144,10 +143,10 @@ const SKY_RAY_VOXELS: f32 = 512.0;
 // The sky rays' normal (xyz) and lift (w) at hit `rec` with shadow normal `ns`, the bake's
 // at every distance (light.wgsl's `sky_ray`): a world cube face at level 0 takes its voxel's
 // 27-count gradient normal (`ns` where it vanishes) and LIFT, whatever the normal mode and the
-// far normal's weight; a clip level's hit its clip normal (`rec.n`) and LIFT; an entity's or a
-// field's hit `rec.n` and no lift, and so does every hit under LIGHTING_HOOK_NO_STAIR.
+// far normal's weight; a clip level's hit its clip normal (`rec.n`) and LIFT; an entity's hit
+// `rec.n` and no lift, and so does every hit under LIGHTING_HOOK_NO_STAIR.
 fn sky_ray_frame(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
-    if (rec.entity || rec.field || rec.axis < 0
+    if (rec.entity || rec.axis < 0
         || (params.lighting & LIGHTING_HOOK_NO_STAIR) != 0u) {
         return vec4<f32>(rec.n, 0.0);
     }
@@ -167,9 +166,7 @@ fn sky_ray_frame(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
 // times the sky's irradiance above the horizon about the normal. 0 with no ray.
 fn sky_visibility_sample(rec: HitRecord, ns: vec3<f32>, px: vec2<u32>) -> f32 {
     let count = sky.sky_rays;
-    // A face looking down reaches no sky through the ground under the column rule: no ray
-    // under LIGHTING2_SKY_DOWN_SKIP.
-    if (count == 0u || ((params.lighting2 & LIGHTING2_SKY_DOWN_SKIP) != 0u && rec.n.z < -0.5)) {
+    if (count == 0u) {
         return 0.0;
     }
     let fr = sky_ray_frame(rec, ns);

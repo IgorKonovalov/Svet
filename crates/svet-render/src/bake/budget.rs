@@ -4,68 +4,70 @@ use std::collections::VecDeque;
 
 use super::JobClass;
 
-/// The live queue's slice by default, in milliseconds of a frame.
-pub(crate) const DEFAULT_BAKE_SLICE_MS: f64 = 1.5;
-
-/// The least slice a per-second budget gives a step, in milliseconds: what a step with no
-/// interval yet (the first) or a very short one bakes.
-pub(crate) const BAKE_SLICE_FLOOR_MS: f64 = 0.25;
-
-/// The live queue's bake budget (ADR-0052): a slice a frame, or milliseconds of GPU time a
-/// second of wall time spent in slices sized by the frame's interval.
+/// The live queue's slice a frame (ADR-0080 rule 3, ADR-0046's edit cap), three numbers in
+/// milliseconds: `waiting_ms` while a chunk in view waits for its tier's record, `landed_ms`
+/// once none does, and `dig_extra_ms` added to either while a dig's bricks wait or its jobs are
+/// in the loop. A step's slice is `waiting_ms` or `landed_ms`; its submit's cap is priced on
+/// that plus `dig_extra_ms` under a dig.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Budget {
-    /// Milliseconds of bake a frame, whatever the frame's length.
-    PerFrame {
-        /// Milliseconds of bake a frame.
-        ms: f64,
-    },
-    /// Milliseconds of bake a second: a step's slice is `ms_per_s` times the last frame's
-    /// interval in seconds, at most `cap` of that interval and at least
-    /// `BAKE_SLICE_FLOOR_MS`.
-    PerSecond {
-        /// Milliseconds of bake a second of wall time.
-        ms_per_s: f64,
-        /// The most of a frame's interval a slice takes, a fraction.
-        cap: f64,
-    },
+pub struct Slice {
+    /// Milliseconds of bake a frame while a chunk in view waits for its tier's record.
+    pub waiting_ms: f64,
+    /// Milliseconds of bake a frame once no chunk in view waits (the `docs/nfr.md` bake line).
+    pub landed_ms: f64,
+    /// Milliseconds a frame the slice grows by while a dig's bricks wait.
+    pub dig_extra_ms: f64,
 }
 
-/// The defaults its `Default` gives, by name.
-impl Budget {
-    /// The live queue's slice by default, in milliseconds of a frame.
-    pub const DEFAULT_BAKE_SLICE_MS: f64 = DEFAULT_BAKE_SLICE_MS;
-}
+/// The floor profile's slice: 1.5 ms a frame while in-view work waits (a longer slice landed
+/// the forest's view sooner but at a slower frame, Plan 0096 Phase 9's sweep), 1.0 once landed,
+/// and 3.0 more while a dig waits.
+pub(crate) const DEFAULT_SLICE: Slice = Slice {
+    waiting_ms: 1.5,
+    landed_ms: 1.0,
+    dig_extra_ms: 3.0,
+};
 
-impl Default for Budget {
+impl Default for Slice {
     fn default() -> Self {
-        Budget::PerFrame {
-            ms: DEFAULT_BAKE_SLICE_MS,
-        }
+        DEFAULT_SLICE
     }
 }
 
-impl Budget {
-    /// The step's slice in milliseconds after a frame of `interval_s` seconds.
-    pub fn slice_ms(&self, interval_s: f64) -> f64 {
-        match *self {
-            Budget::PerFrame { ms } => ms,
-            Budget::PerSecond { ms_per_s, cap } => {
-                let interval_ms = interval_s.max(0.0) * 1e3;
-                (ms_per_s * interval_s.max(0.0))
-                    .min(cap * interval_ms)
-                    .max(BAKE_SLICE_FLOOR_MS)
-            }
+impl Slice {
+    /// The floor profile's slice ([`Slice::default`]).
+    pub const DEFAULT: Slice = DEFAULT_SLICE;
+
+    /// `ms` a frame whether or not a chunk in view waits, with the default dig extra.
+    pub const fn flat(ms: f64) -> Self {
+        Slice {
+            waiting_ms: ms,
+            landed_ms: ms,
+            dig_extra_ms: DEFAULT_SLICE.dig_extra_ms,
         }
+    }
+
+    /// The step's slice in ms: `waiting_ms` with a chunk in view `waiting`, else `landed_ms`.
+    pub fn step_ms(&self, waiting: bool) -> f64 {
+        if waiting {
+            self.waiting_ms
+        } else {
+            self.landed_ms
+        }
+    }
+
+    /// The ms a submit's cap is priced on: the step's slice, plus `dig_extra_ms` under a `dig`.
+    pub fn cap_ms(&self, waiting: bool, dig: bool) -> f64 {
+        self.step_ms(waiting) + if dig { self.dig_extra_ms } else { 0.0 }
     }
 }
 
-/// A setting's text that did not parse ([`std::str::FromStr`] on [`Budget`], [`Drain`],
+/// A setting's text that did not parse ([`std::str::FromStr`] on [`Slice`],
 /// [`crate::settings::MissingLight`] and [`crate::bake::ReachMode`]): the setting, the text, and what it
 /// takes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseSettingError {
-    /// The setting, as a flag's help names it (`bake budget`).
+    /// The setting, as a flag's help names it (`bake slice`).
     pub setting: &'static str,
     /// The text, or the part of it, that did not parse.
     pub text: String,
@@ -95,123 +97,47 @@ impl std::fmt::Display for ParseSettingError {
 
 impl std::error::Error for ParseSettingError {}
 
-impl std::str::FromStr for Budget {
+impl std::str::FromStr for Slice {
     type Err = ParseSettingError;
 
-    /// Parses `frame:MS` or `second:MS,CAP` (the form [`std::fmt::Display`] writes).
+    /// Parses `WAITING,LANDED,DIG` in ms (the form [`std::fmt::Display`] writes): the first
+    /// two 0.1 to 100, the third 0 to 100.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        const SETTING: &str = "bake budget";
-        let num = |v: &str| {
+        const SETTING: &str = "bake slice";
+        let num = |v: &str, lo: f64, expected: &'static str| {
             v.trim()
                 .parse::<f64>()
                 .ok()
-                .filter(|x| x.is_finite() && *x >= 0.0)
-                .ok_or_else(|| ParseSettingError::new(SETTING, v, "a non-negative number"))
+                .filter(|x| x.is_finite() && (lo..=100.0).contains(x))
+                .ok_or_else(|| ParseSettingError::new(SETTING, v, expected))
         };
-        match s.split_once(':') {
-            Some(("frame", ms)) => Ok(Budget::PerFrame { ms: num(ms)? }),
-            Some(("second", rest)) => {
-                let (ms, cap) = rest
-                    .split_once(',')
-                    .ok_or_else(|| ParseSettingError::new(SETTING, s, "second:MS,CAP"))?;
-                let cap_v = num(cap)?;
-                if cap_v <= 0.0 || cap_v > 1.0 {
-                    return Err(ParseSettingError::new(SETTING, cap, "a cap in (0, 1]"));
-                }
-                Ok(Budget::PerSecond {
-                    ms_per_s: num(ms)?,
-                    cap: cap_v,
-                })
-            }
-            _ => Err(ParseSettingError::new(
-                SETTING,
-                s,
-                "frame:MS or second:MS,CAP",
-            )),
-        }
-    }
-}
-
-impl std::fmt::Display for Budget {
-    /// `frame:1.5` or `second:150,0.25`.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match *self {
-            Budget::PerFrame { ms } => write!(f, "frame:{ms}"),
-            Budget::PerSecond { ms_per_s, cap } => write!(f, "second:{ms_per_s},{cap}"),
-        }
-    }
-}
-
-/// The slice's two values (ADR-0080 rule 3): `drain_ms` a frame while a chunk in view waits
-/// for its tier's record, at least the [`Budget`]'s slice; `line_ms` a frame once none does
-/// (the `docs/nfr.md` bake line).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Drain {
-    /// Milliseconds of bake a frame while a chunk in view waits for its tier's record.
-    pub drain_ms: f64,
-    /// Milliseconds of bake a frame once no chunk in view waits.
-    pub line_ms: f64,
-}
-
-/// The floor profile's drain: 1.5 ms a frame while in-view work waits (the floor budget's own
-/// slice: a longer slice landed the forest's view sooner but at a slower frame, Plan 0096
-/// Phase 9's sweep), 1.0 once landed.
-pub(crate) const DEFAULT_DRAIN: Drain = Drain {
-    drain_ms: 1.5,
-    line_ms: 1.0,
-};
-
-impl Drain {
-    /// The step's slice after a frame of `interval_s` seconds under `budget`, with a chunk in
-    /// view `waiting` or not.
-    pub fn slice_ms(&self, budget: &Budget, interval_s: f64, waiting: bool) -> f64 {
-        if waiting {
-            self.drain_ms.max(budget.slice_ms(interval_s))
-        } else {
-            self.line_ms
-        }
-    }
-}
-
-impl std::str::FromStr for Drain {
-    type Err = ParseSettingError;
-
-    /// Parses `DRAIN,LINE` in ms (the form [`std::fmt::Display`] writes), each 0.1 to 100.
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        const SETTING: &str = "bake drain";
-        let num = |v: &str| {
-            v.trim()
-                .parse::<f64>()
-                .ok()
-                .filter(|x| x.is_finite() && (0.1..=100.0).contains(x))
-                .ok_or_else(|| ParseSettingError::new(SETTING, v, "0.1 to 100 ms"))
+        let parts: Vec<&str> = s.split(',').collect();
+        let [w, l, d] = parts[..] else {
+            return Err(ParseSettingError::new(SETTING, s, "WAITING,LANDED,DIG"));
         };
-        let (d, l) = s
-            .split_once(',')
-            .ok_or_else(|| ParseSettingError::new(SETTING, s, "DRAIN,LINE"))?;
-        Ok(Drain {
-            drain_ms: num(d)?,
-            line_ms: num(l)?,
+        Ok(Slice {
+            waiting_ms: num(w, 0.1, "0.1 to 100 ms")?,
+            landed_ms: num(l, 0.1, "0.1 to 100 ms")?,
+            dig_extra_ms: num(d, 0.0, "0 to 100 ms")?,
         })
     }
 }
 
-impl std::fmt::Display for Drain {
-    /// `4,1`.
+impl std::fmt::Display for Slice {
+    /// `1.5,1,3`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{},{}", self.drain_ms, self.line_ms)
+        write!(
+            f,
+            "{},{},{}",
+            self.waiting_ms, self.landed_ms, self.dig_extra_ms
+        )
     }
 }
 
-/// Milliseconds a frame the live queue's slice grows by while a dig's bricks wait (ADR-0046's
-/// edit cap, by time on the slice's own ns a sample).
-pub(crate) const DEFAULT_BAKE_EDIT_MS: f64 = 3.0;
-
-/// The live queue's ring-1 stretch ([`crate::bake::BakeQueue::ring1_stretch`]): 1.5, a dig's ring 1
-/// planned whole in a submit up to one and a half times the priced cap (the owner's pick, Plan
-/// 0099 question 7 (f), on the slow adapter's drained readings of Phase 2e); 1.0 is the cap
-/// alone. A setting takes 1.0 to 2.0 ([`RING1_STRETCH_RANGE`]).
-pub(crate) const DEFAULT_RING1_STRETCH: f64 = 1.5;
+/// The live queue's ring-1 stretch: a dig's ring 1 planned whole in a submit up to one and a
+/// half times the priced cap (the owner's pick, Plan 0099 question 7 (f), on the slow adapter's
+/// drained readings of Phase 2e).
+pub(crate) const RING1_STRETCH: f64 = 1.5;
 
 /// Submits the live queue's steps hold unread at most on the bake thread (ADR-0083): a slot
 /// turns once in two frames at best there, issued at a frame's take and read in a later
@@ -226,9 +152,6 @@ pub const THREAD_DEPTH: usize = 3;
 /// by the step's time against the frame, and they read a later ring 1 on a dig (Plan 0099
 /// Phase 4c2). The count changes no record.
 pub const THREAD_SLOTS: usize = 16;
-
-/// The values the ring-1 stretch takes; a value outside is clamped into it.
-pub const RING1_STRETCH_RANGE: std::ops::RangeInclusive<f64> = 1.0..=2.0;
 
 /// The least submit the live queue's cap sends, in samples.
 pub(crate) const CAP_FLOOR_SAMPLES: u64 = 16_384;
@@ -258,8 +181,8 @@ const COST_DECAY: f64 = 0.8;
 /// milliseconds and the nanoseconds a sample, both from the submits read back. A cap sized by
 /// the mean ns a sample alone prices a slice of another size by the old submits' share of the
 /// fixed part: where that part is near the slice (a slow adapter under a 1 ms line), a slice
-/// that grows (a dig's `edit_ms`) buys a fraction of what it could, and one that shrinks (the
-/// drain's end) overdraws. The steady state is the same under either.
+/// that grows (a dig's extra) buys a fraction of what it could, and one that shrinks (the
+/// waiting value's end) overdraws. The steady state is the same under either.
 ///
 /// The ns a sample is the slope of a least-squares line over the last [`COST_FIT`]
 /// read-backs' dispatches, taken when their sizes have spread by [`COST_SPREAD`] (and by the
@@ -425,82 +348,30 @@ impl DigCost {
 mod tests {
     use super::*;
 
-    /// At 150 ms a second a 10 ms interval gives a 1.5 ms slice and a 66 ms one 9.9 ms; at 300
-    /// ms a second and a cap of 0.25 the 66 ms interval gives the cap's 16.5 ms; a 0 interval
-    /// gives the floor. A per-frame budget ignores the interval; both forms parse back from
-    /// their text.
+    /// The step's slice is `waiting_ms` while a chunk in view waits and `landed_ms` after; a
+    /// dig adds `dig_extra_ms` to the cap's ms either way; `WAITING,LANDED,DIG` parses back.
     #[test]
-    fn a_per_second_budget_sizes_the_slice_by_the_interval() {
-        let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
-        let s150 = Budget::PerSecond {
-            ms_per_s: 150.0,
-            cap: 0.25,
+    fn the_slice_reads_its_three_numbers() {
+        let s = Slice {
+            waiting_ms: 4.0,
+            landed_ms: 1.0,
+            dig_extra_ms: 3.0,
         };
-        assert!(near(s150.slice_ms(0.010), 1.5), "{}", s150.slice_ms(0.010));
-        assert!(near(s150.slice_ms(0.066), 9.9), "{}", s150.slice_ms(0.066));
-        let s300 = Budget::PerSecond {
-            ms_per_s: 300.0,
-            cap: 0.25,
-        };
-        assert!(near(s300.slice_ms(0.066), 16.5), "{}", s300.slice_ms(0.066));
-        assert_eq!(s150.slice_ms(0.0), BAKE_SLICE_FLOOR_MS);
-        assert_eq!(s300.slice_ms(0.0), BAKE_SLICE_FLOOR_MS);
-        let f = Budget::PerFrame { ms: 1.5 };
-        assert_eq!(f.slice_ms(0.0), 1.5);
-        assert_eq!(f.slice_ms(0.066), 1.5);
-        assert_eq!(f.to_string(), "frame:1.5");
-        assert_eq!(s150.to_string(), "second:150,0.25");
-        assert_eq!("frame:1.5".parse::<Budget>(), Ok(f));
-        assert_eq!("second:150,0.25".parse::<Budget>(), Ok(s150));
+        assert_eq!((s.step_ms(true), s.step_ms(false)), (4.0, 1.0));
+        assert_eq!((s.cap_ms(true, true), s.cap_ms(false, true)), (7.0, 4.0));
+        assert_eq!(DEFAULT_SLICE.to_string(), "1.5,1,3");
+        assert_eq!("4,1,3".parse::<Slice>(), Ok(s));
         assert_eq!(
-            "second:150".parse::<Budget>(),
+            "4,1".parse::<Slice>(),
             Err(ParseSettingError::new(
-                "bake budget",
-                "second:150",
-                "second:MS,CAP"
+                "bake slice",
+                "4,1",
+                "WAITING,LANDED,DIG"
             ))
         );
         assert_eq!(
-            "second:150,0".parse::<Budget>().map_err(|e| e.to_string()),
-            Err("bake budget: \"0\" is not a cap in (0, 1]".to_owned())
-        );
-        assert_eq!(
-            "minute:3".parse::<Budget>(),
-            Err(ParseSettingError::new(
-                "bake budget",
-                "minute:3",
-                "frame:MS or second:MS,CAP"
-            ))
-        );
-    }
-
-    /// Plan 0096 Phase 4 (ADR-0080 rule 3): the drain value while a chunk in view waits, at
-    /// least the budget's slice, and the line's once none does; `DRAIN,LINE` parses.
-    #[test]
-    fn the_drain_slice_is_the_drain_value_while_waiting_and_the_line_after() {
-        let d = Drain {
-            drain_ms: 4.0,
-            line_ms: 1.0,
-        };
-        assert_eq!(DEFAULT_DRAIN.to_string(), "1.5,1");
-        let f = Budget::PerFrame { ms: 1.5 };
-        assert_eq!(d.slice_ms(&f, 1.0 / 60.0, true), 4.0);
-        assert_eq!(d.slice_ms(&f, 1.0 / 60.0, false), 1.0);
-        let big = Budget::PerFrame { ms: 8.0 };
-        assert_eq!(
-            d.slice_ms(&big, 1.0 / 60.0, true),
-            8.0,
-            "the budget's floor"
-        );
-        assert_eq!("4,1".parse::<Drain>(), Ok(d));
-        assert_eq!(d.to_string(), "4,1");
-        assert_eq!(
-            "4".parse::<Drain>(),
-            Err(ParseSettingError::new("bake drain", "4", "DRAIN,LINE"))
-        );
-        assert_eq!(
-            "0,1".parse::<Drain>(),
-            Err(ParseSettingError::new("bake drain", "0", "0.1 to 100 ms"))
+            "0,1,3".parse::<Slice>(),
+            Err(ParseSettingError::new("bake slice", "0", "0.1 to 100 ms"))
         );
     }
 }

@@ -61,46 +61,6 @@ impl Uploader {
     }
 }
 
-/// The field surface's band slots while it is on ([`GpuWorld::set_field_surface`]), and what
-/// changed for it in this sync: chunks written whole, dirty bricks (world brick coordinates)
-/// and chunks whose record was written new, dropped or replaced.
-#[derive(Default)]
-pub(super) struct FieldState {
-    pub(super) band: Option<Band>,
-    pub(super) chunks: HashSet<ChunkCoord>,
-    pub(super) bricks: HashSet<[i32; 3]>,
-    pub(super) shells: HashSet<ChunkCoord>,
-    /// The band masks of the chunk being selected or uploaded, by brick slot
-    /// ([`GpuWorld::need`]).
-    pub(super) bands: Vec<Option<[u64; 8]>>,
-}
-
-/// The field surface's band slots (ADR-0041, module docs) and the pass that fills them.
-pub(super) struct Band {
-    pub(super) pass: crate::field::FieldPass,
-    /// Each full chunk's band slots by brick slot: the slot's first unit, or `ABSENT`.
-    pub(super) slots: HashMap<ChunkCoord, Box<[u32; CHUNK_BRICKS]>>,
-    /// The field pass's work list: band slots to fill, with their brick's origin in voxels.
-    pub(super) items: HashMap<u32, [i32; 3]>,
-    /// The bricks of each chunk written in this sync, whose band is current.
-    pub(super) fresh: HashMap<ChunkCoord, [u64; 8]>,
-    /// Bricks (world brick coordinates) whose band slot could not be placed, tried again at
-    /// the next sync.
-    pub(super) retry: HashSet<[i32; 3]>,
-}
-
-impl Band {
-    pub(super) fn slot(&self, c: ChunkCoord, i: usize) -> u32 {
-        self.slots.get(&c).map_or(ABSENT, |s| s[i])
-    }
-
-    pub(super) fn is_fresh(&self, c: ChunkCoord, i: usize) -> bool {
-        self.fresh
-            .get(&c)
-            .is_some_and(|m| m[i / 64] >> (i % 64) & 1 != 0)
-    }
-}
-
 /// The mirror's staging belt: `wgpu`'s mapped chunks sub-allocated per staged run, each run
 /// copied to its destination by a command recorded into the sync's encoder (ADR-0022).
 pub(super) struct Belt {
@@ -372,10 +332,6 @@ impl GpuWorld {
             self.up.materials = Self::create_materials(&self.device, rows.len());
         }
         self.mats.rows = rows.len() as u64;
-        self.mats.crisp = (0..table.len()).any(|i| {
-            let id = i as MaterialId;
-            table.is_crisp(id) && !table.is_translucent(id)
-        });
         let bytes: &[u8] = bytemuck::cast_slice(&rows);
         self.up.belt.write(enc, &self.up.materials, 0, bytes);
         st.writes += 1;

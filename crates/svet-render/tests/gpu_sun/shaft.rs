@@ -125,15 +125,10 @@ fn shaft_run() -> Option<ShaftRun> {
         altitude_zero_z: SHAFT_GROUND as f32,
         ..Sky::uniform(1.0)
     }));
-    assert_eq!(
-        f.lighting().dig_estimate,
-        svet_render::settings::DigEstimate::Depth,
-        "the default estimate"
-    );
     f.light_mut().start_bake_queue(
         &gpu,
         svet_render::bake::queue_settings(),
-        svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
+        svet_render::bake::Slice::DEFAULT,
     );
     f.light_mut().set_bake_coarse(8, 2);
     let cam = shaft_camera();
@@ -226,8 +221,7 @@ fn shaft_run() -> Option<ShaftRun> {
 /// voxels dug from the ground ([`SHAFT_GROUND`], rock 56 voxels deep over 3 x 3 x 2 chunks under
 /// `Sky::uniform(1.0)`, the layer above air) by four digs of 10 voxels to 40 under it, each
 /// settled (the queue holding no dig, no fade, no job and no coarse block, then
-/// [`SHAFT_TAIL`] frames) before the next, under the default `Lighting::dig_estimate`
-/// (`depth`) and dig hold, lockstep (the live queue stepped in the test, the device waited each
+/// [`SHAFT_TAIL`] frames) before the next, under the dig hold, lockstep (the live queue stepped in the test, the device waited each
 /// frame), [`dig_frame`]'s lighting, seen from over the axis looking down. The last dig is read
 /// from D+0 to D+[`SHAFT_READ`] - 1, the last frame the settled one. (a) Every cell record
 /// holding a face the last dig made (a solid voxel beside a voxel it carved, by cell and

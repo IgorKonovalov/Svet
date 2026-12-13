@@ -91,6 +91,7 @@ impl Args {
             clip: None,
             materials: None,
             watch_shaders: None,
+            inspect: Default::default(),
             vox: None,
             vox_clear: true,
             vox_op: false,
@@ -172,10 +173,9 @@ impl Args {
                 aerial: floor.aerial,
             },
             bake: BakeArgs {
-                budget: svet_render::bake::Budget::default(),
+                slice: svet_render::settings::QueueSettings::DEFAULT_SLICE,
                 coarse: svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
                 tiers: svet_render::settings::QueueSettings::DEFAULT_TIERS,
-                drain: Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN),
                 near: svet_render::settings::QueueSettings::DEFAULT_NEAR,
                 full_first: None,
                 missing_light: svet_render::settings::MissingLight::Chain,
@@ -188,9 +188,7 @@ impl Args {
                 queue_census: false,
                 queue_rule_reading: false,
                 queue_rule_audit: false,
-                edit_ms: svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS,
                 dig_reach: true,
-                ring1_stretch: svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH,
                 thread: None,
                 depth: svet_render::bake::THREAD_DEPTH,
                 apply_mib: svet_render::bake::DEFAULT_APPLY_CAP >> 20,
@@ -259,6 +257,30 @@ const ROOM_REFUSES: &str = "--room builds its own world; it does not take --leve
 const RIGS_REFUSE: &str = "--thin-rig and --seam-rig build their own world; they do not take \
      --level, --source showcase, --castle, --autopilot, --vault, --room, --save or --replay";
 
+impl Args {
+    /// The start values the source (`self.mode`, and its shot) gives the flags left unset: the
+    /// headlamp off, the light radius, the showcase's manual exposure and an open sky's auto
+    /// exposure range, but where `--exposure` or `--adaptation` is `given`. The profile's base
+    /// takes them too, so a plain start of any source edits no field.
+    pub(super) fn settle_source(&mut self, exposure_given: bool, adaptation_given: bool) {
+        let mode = self.mode;
+        // The headlamp starts off on every source unless `--lamp on`: the world's own light is
+        // the default view. The showcase's light radius keeps every emitter of the hall in the
+        // buffer from any eye.
+        self.light.lamp = Some(self.light.lamp.unwrap_or(false));
+        self.light.radius = Some(self.light.radius.unwrap_or(if mode.is_showcase() {
+            SHOWCASE_LIGHT_RADIUS
+        } else {
+            svet_render::GpuWorldConfig::DEFAULT_LIGHT_RADIUS
+        }));
+        // The showcase starts at its shot's manual exposure unless `--exposure` is given.
+        if mode.is_showcase() && !exposure_given {
+            self.light.exposure = Some(self.shot.exposure_milli as f32 / 1000.0);
+        }
+        self.outdoor.auto = mode.open_sky() && !exposure_given && !adaptation_given;
+    }
+}
+
 /// `--shot NAME` on `mode`: a showcase shot or a ruins shot by name; another source has none.
 fn settle_shot(args: &mut Args, mode: RunMode, name: &str) -> Result<(), String> {
     let takes = |names: &[&str]| format!("--shot takes {}, not {name}", names.join(", "));
@@ -297,19 +319,7 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     if let Some(name) = &given.shot {
         settle_shot(args, mode, name)?;
     }
-    // The headlamp starts off on every source unless `--lamp on`: the world's own light is
-    // the default view. The showcase's light radius keeps every emitter of the hall in the
-    // buffer from any eye.
-    args.light.lamp = Some(args.light.lamp.unwrap_or(false));
-    args.light.radius = Some(args.light.radius.unwrap_or(if mode.is_showcase() {
-        SHOWCASE_LIGHT_RADIUS
-    } else {
-        svet_render::GpuWorldConfig::DEFAULT_LIGHT_RADIUS
-    }));
-    // The showcase starts at its shot's manual exposure unless `--exposure` is given.
-    if mode.is_showcase() && !given.exposure {
-        args.light.exposure = Some(args.shot.exposure_milli as f32 / 1000.0);
-    }
+    args.settle_source(given.exposure, given.adaptation);
     if args.pose.is_some() && !mode.is_level() {
         let names: Vec<&str> = crate::START_POSES.iter().map(|p| p.name).collect();
         return Err(format!(
@@ -321,14 +331,12 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     if mode.is_showcase() && (saves || args.vault || args.autopilot || args.castle) {
         return Err(SHOWCASE_REFUSES.to_owned());
     }
-    args.outdoor.auto = mode.open_sky() && !given.exposure && !given.adaptation;
     if mode.is_outdoor() && (saves || args.vault) {
         return Err(super::outdoor::OUTDOOR_REFUSES.to_owned());
     }
     if mode.is_ruins() && (saves || args.vault || args.castle) {
         return Err(RUINS_REFUSES.to_owned());
     }
-    args.look.preset.tuning.face_mix = given.face_mix.unwrap_or(args.look.preset.tuning.face_mix);
     args.look.preset.far_normal = given.far_normal.unwrap_or(args.look.preset.far_normal);
     if args.autopilot && mode.is_level() {
         return Err("--autopilot streams; it does not take --level".to_owned());
@@ -387,6 +395,9 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
 /// and `--tester` only with a path, `--report` with a path or `--queue-rule-reading` (a run
 /// whose `run.json` carries the queue's object alone).
 pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String> {
+    if args.tester && args.inspect.addr.is_some() {
+        return Err(crate::inspect::TESTER_REFUSAL.to_owned());
+    }
     let Some(path) = args.path else {
         let report = args.report.is_some() && !args.bake.queue_rule_reading;
         if path_mode_flag || report || args.tester {
@@ -513,18 +524,6 @@ pub(crate) fn parse_residency(v: &str) -> Result<Residency, String> {
         r_lod,
         ..RESIDENCY
     })
-}
-
-/// A number in `[0, max]` for `flag`.
-pub(crate) fn parse_unit(flag: &str, v: &str, max: f32) -> Result<f32, String> {
-    let x: f32 = v
-        .trim()
-        .parse()
-        .map_err(|_| format!("{flag} takes a number, not {v}"))?;
-    if !(0.0..=max).contains(&x) {
-        return Err(format!("{flag} must be in [0, {max}], not {x}"));
-    }
-    Ok(x)
 }
 
 /// `--far-normal LO,HI`: pixels per voxel, `0 <= LO < HI`.

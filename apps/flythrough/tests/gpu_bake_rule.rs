@@ -10,7 +10,7 @@
 mod support;
 
 use std::collections::BTreeMap;
-use svet_render::test_support::LightSetters;
+use svet_render::test_support::{FrameSetters, LightSetters};
 
 use flythrough::cave::ROCK;
 use svet_world::{ChunkCoord, Mode};
@@ -472,10 +472,11 @@ const SLAB_LIT: usize = 64;
 /// A 3 x 2 x 2-chunk world: rock floor to z 64, air over it, and a roof slab of rock over z
 /// [100, 110) on every column from y 8 on, so the floor is covered but along the window's -y
 /// side; no emitter, the live queue at light radius 2 (cap 128 voxels), the rule off, a sun at
-/// elevation 10 from -y. From [`SLAB_FLOOR`]'s floor a key ray runs at most 64 voxels across
-/// the ground (11.3 up) to the window's -y side, under the roof's edge, and leaves the window
-/// there at most at z 75, above the edge columns' top (63) and under the roof: every floor face
-/// of the chunk stays lit, [`SLAB_LIT`] of them, the count before the change.
+/// elevation 10 from -y, `key far baked` (the bake's key rays). From [`SLAB_FLOOR`]'s floor a
+/// key ray runs at most 64 voxels across the ground (11.3 up) to the window's -y side, under
+/// the roof's edge, and leaves the window there at most at z 75, above the edge columns' top
+/// (63) and under the roof: every floor face of the chunk stays lit, [`SLAB_LIT`] of them, the
+/// count before the change.
 #[test]
 fn a_key_ray_that_leaves_the_windows_side_above_every_top_stays_lit() {
     use support::queue::{Setup, box_op, fill, rig, world_of};
@@ -492,6 +493,11 @@ fn a_key_ray_that_leaves_the_windows_side_above_every_top_stays_lit() {
         svet_render::sky::Body::sun([0.0, -e.cos(), e.sin()]),
         svet_render::sky::Body::moon([0.0, 0.0, -1.0]),
     )));
+    // The bake draws key rays under `key far baked` alone (`bake_key_of`).
+    q.frame.set_lighting(svet_render::settings::Lighting {
+        key_far: svet_render::settings::KeyFar::Baked,
+        ..q.frame.settings().lighting
+    });
     q.frame
         .light_mut()
         .set_bake_queue(move |q| q.zero_rule = false);

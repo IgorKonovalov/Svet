@@ -113,7 +113,7 @@ pub fn vein_level_kinds_on(
     .with_ore_kinds(kinds);
     let (writer, _) = World::generate(source.extent, &source, &table).into_writer();
     let world = std::sync::Arc::clone(writer.world());
-    let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
     let (device, queue, adapter) = device(pool)?;
     let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
@@ -152,7 +152,7 @@ pub fn outdoor_level_on(
     let (writer, _) =
         World::generate(extent, &source, &flythrough::outdoor_materials()).into_writer();
     let world = std::sync::Arc::clone(writer.world());
-    let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
     let (device, queue, adapter) = device(pool)?;
     let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,

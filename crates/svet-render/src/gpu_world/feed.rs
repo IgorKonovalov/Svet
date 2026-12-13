@@ -231,25 +231,6 @@ impl GpuWorld {
         };
         self.note_change(coord);
         self.columns.remove(coord);
-        if let Some(slots) = self
-            .field
-            .band
-            .as_mut()
-            .and_then(|b| b.slots.remove(&coord))
-        {
-            for &u in slots.iter().filter(|&&u| u != ABSENT) {
-                self.field
-                    .band
-                    .as_mut()
-                    .expect("held above")
-                    .items
-                    .remove(&u);
-                self.pool.free_slot(u);
-            }
-        }
-        if self.field.band.is_some() {
-            self.field.shells.insert(coord);
-        }
         self.drop_lights(coord);
         self.free_record(rec);
         if self.in_window(coord) {

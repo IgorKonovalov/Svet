@@ -158,7 +158,7 @@ impl Run {
         let Some(row) = self.modes.far.as_ref() else {
             return;
         };
-        let on = row.on(self.modes.field_look());
+        let on = row.on();
         let levels_view = on && row.mode == crate::hud::FarMode::Levels;
         if !self.far_placed {
             return;
@@ -407,8 +407,7 @@ mod tests {
 
     /// Plan 0033 Phase 8 bar 1 (brief 4b): under `--far-field on` three activations of the menu's
     /// `far field` entry (Look page) find the banner's far row naming `far field levels`, `far
-    /// field off` and `far field on` in turn, shown from each activation; under the field look the
-    /// row reads `far field off (field look)`. The levels stream with the eye, so an eye far from the spawn changes nothing in it.
+    /// field off` and `far field on` in turn, shown from each activation. The levels stream with the eye, so an eye far from the spawn changes nothing in it.
     #[test]
     fn the_far_field_banner_names_each_mode() {
         let a = parse_args_from(argv(&["--far-field", "on"])).expect("parses");
@@ -432,9 +431,6 @@ mod tests {
             run.far_live_step();
             assert_eq!(far_row(&run), want);
         }
-        run.modes.look.normal_mode = svet_render::settings::NormalMode::Contour;
-        assert_eq!(far_row(&run), "far field off (field look)");
-        run.modes.look.normal_mode = svet_render::settings::NormalMode::Face;
         run.fly.camera.position =
             svet_render::glam::Vec3::new(run.spawn.0[0] as f32 + 1001.0, 0.0, 0.0);
         run.far_live_step();
