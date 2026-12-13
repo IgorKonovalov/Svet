@@ -1,6 +1,6 @@
 # 0140: Entities cast sun shadows under the default key
 
-> **Status:** approved (2026-12-12)
+> **Status:** in-progress (2026-12-13)
 > **Created:** 2026-12-12
 > **Milestone:** M6 (dynamic entities lit consistently) in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0117 (proposed); ADR-0050, 0079, 0082, 0084
@@ -226,16 +226,26 @@ a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> lists and resume notes go to `docs/plans/logs/0140.md`.
+> lists and resume notes go to [`docs/plans/logs/0140.md`](logs/0140.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The reading and the reference test | dev | not started | |
+| 1: The reading and the reference test | dev | done | committed with this row |
 | 2: The two edges behind one setting | dev | not started | |
 | 3: The owner's window | human | not started | |
 | 4: The pick is the default; the rest leaves | dev | not started | |
 
 ### Notes
+
+- **The tree against the draft.** The plan was drafted before Plan 0133 merged; nothing it
+  names is gone. `Params::lighting2`'s shader constants come from `src/frame/compose.rs`,
+  which `Files touched` does not list.
+- **Phase 1, deviations.** The pixel counts come from a `reading` test that rebuilds the
+  fly-through's scene, not from the fly-through. The timing batch's "64 entities" draws 36
+  spiders (the 512-part cap). The reference test's passing run was taken on a tree that held
+  Phase 2's changes (the readings log says why).
+- **A fact the plan's premises miss.** The fly-through's sun has a 3 degree angular radius
+  (`--sun-radius`), not the real quarter degree the plan's "1 cm per metre" comes from.
 
 ### Close triggers
 

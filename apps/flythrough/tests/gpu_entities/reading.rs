@@ -142,6 +142,134 @@ mod reading {
         }
     }
 
+    /// Plan 0140 Phase 1: what an entity-only walk toward the sun would touch. The hills of
+    /// seed 1 in the chunks within 4 of the eye's (2 in z), the eye 14 m over the spawn
+    /// looking straight down (`--eye -299.5,0.5,669.5,90,-89`), the sun of 15:00, 1920 x 1080
+    /// under the Floor profile, and the fly-through's ring of 4 and of 64 of the library's
+    /// selected entry around the eye. Counted on the CPU from the frame's hit buffer, at
+    /// every frame pixel (the half lighting tier walks one in four): the world cube-face pixels facing the sun; of those,
+    /// the pixels whose sun ray (from the shadow origin, to 512 voxels) enters the tree's root
+    /// box, a leaf's box, and an entity voxel (`EntitySet::raycast`).
+    #[test]
+    #[ignore = "reading"]
+    fn the_sun_walks_pixel_counts() {
+        use flythrough::entities::{Walkers, library, pool};
+        use flythrough::outdoor::OutdoorSource;
+        // The run's table: the walker's rows, then the rows the library's rigs name.
+        let args = flythrough::cli::parse_args_from(["--source", "outdoor"].map(str::to_owned))
+            .expect("parses");
+        let mut table = walker::with_walker(&flythrough::outdoor_materials());
+        let (file, _) = flythrough::materials::load(None).expect("the material file");
+        let wanted: Vec<String> = library::rig_material_names(&args)
+            .into_iter()
+            .filter(|n| flythrough::viewer::material(&table, n).is_none())
+            .filter_map(|n| {
+                let spaced = n.replace('_', " ");
+                [n, spaced].into_iter().find(|f| file.row(f).is_some())
+            })
+            .collect();
+        flythrough::materials::append_named(&mut table, &file, wanted.iter().map(String::as_str));
+        let eye = [-299.5f32, 0.5, 669.5];
+        let at = svet_world::VoxelCoord(eye.map(|v| v.floor() as i32));
+        let c = at.chunk().0;
+        let extent = ChunkExtent::new([c[0] - 4, c[1] - 4, c[2] - 4], [c[0] + 5, c[1] + 5, c[2] + 1]);
+        let world = World::generate(extent, &OutdoorSource::new(1), &table);
+        let Some(rig) = support::terms::mirrored(world, at) else {
+            return;
+        };
+        let settings = svet_render::RenderSettings::profile(svet_render::Profile::Floor);
+        let size = [1920u32, 1080];
+        let mut frame = svet_render::Frame::new(&rig.device, &rig.queue, size[0], size[1]);
+        frame.set_resolution(settings.lighting_resolution);
+        frame.set_lighting(settings.lighting);
+        let clock = flythrough::daylight::Clock {
+            minutes: 900.0,
+            ..Default::default()
+        };
+        let sky = clock.sky(flythrough::outdoor::BASE_Z as f32);
+        let sun = Vec3::from(sky.sun.direction).normalize();
+        frame.set_sky(Some(sky));
+        let (yaw, pitch) = (90f32.to_radians(), -89f32.to_radians());
+        let camera = Camera {
+            position: eye.into(),
+            yaw,
+            pitch,
+            vfov: 1.0,
+        };
+        for n in [4u32, 64] {
+            let lib = library::scan(std::path::Path::new(library::DEFAULT_DIR));
+            let mut w = Walkers::with_ring(n).with_library(lib).with_seed(1);
+            assert_eq!(w.library.build(&table), Vec::<String>::new(), "the library builds");
+            let name = w.library.entries[w.library.selected].name.clone();
+            frame.entity_mirror_mut().clear();
+            pool::feed(&mut w, &rig.world, eye, &mut frame, &rig.queue);
+            frame.render_once(&rig.gpu, &camera, &svet_render::LightSettings::default());
+            let pos = svet_render::debug::read_rgba32f(
+                &rig.device,
+                &rig.queue,
+                svet_render::debug::hit_positions(&frame),
+            );
+            let rec = svet_render::debug::read_rgba16u(
+                &rig.device,
+                &rig.queue,
+                svet_render::debug::hit_records(&frame),
+            );
+            let tree = frame.entity_mirror().instances().tree_words().to_vec();
+            let f = |i: usize| f32::from_bits(tree[i]);
+            let (mut world_faces, mut facing, mut root, mut leaf, mut voxel) = (0u32, 0u32, 0u32, 0u32, 0u32);
+            for (p, r) in pos.iter().zip(&rec) {
+                let Some((_, face)) = support::bake::hit_face(eye, *p, *r) else {
+                    continue;
+                };
+                if r[3] & 32 != 0 {
+                    continue;
+                }
+                world_faces += 1;
+                let mut nrm = [0.0f32; 3];
+                nrm[(face / 2) as usize] = if face % 2 == 1 { 1.0 } else { -1.0 };
+                let nrm = Vec3::from(nrm);
+                if nrm.dot(sun) <= 0.0 {
+                    continue;
+                }
+                facing += 1;
+                let o = Vec3::new(p[0], p[1], p[2]) + 0.5 * nrm;
+                let far = o + sun * 512.0;
+                // The tree as entity.wgsl walks it: 8 words a node, the bounds then two words,
+                // bit 31 of the first a leaf.
+                let (mut in_root, mut in_leaf) = (false, false);
+                let mut stack = vec![0usize];
+                while let Some(k) = stack.pop() {
+                    let w0 = k * 8;
+                    let bx = [[f(w0), f(w0 + 1), f(w0 + 2)], [f(w0 + 3), f(w0 + 4), f(w0 + 5)]];
+                    if !segment_meets(o.to_array(), far.to_array(), bx) {
+                        continue;
+                    }
+                    in_root = true;
+                    if tree[w0 + 6] & (1 << 31) != 0 {
+                        in_leaf = true;
+                    } else {
+                        stack.push(tree[w0 + 6] as usize);
+                        stack.push(tree[w0 + 7] as usize);
+                    }
+                }
+                root += u32::from(in_root);
+                leaf += u32::from(in_leaf);
+                if in_leaf {
+                    let o_fixed = Fixed3(o.to_array().map(|v| (v * 256.0).round() as i64));
+                    let d = sun.to_array().map(|v| (v * 256.0).round() as i64);
+                    voxel += u32::from(w.set.raycast(o_fixed, d, 512 * 256).is_some());
+                }
+            }
+            println!(
+                "{}: {n} of `{name}` ({} drawn), sun {sun:?}, lighting tier {:?}, {} pixels: world cube faces {world_faces}, facing the sun {facing}, sun ray in the root box {root}, in a leaf's box {leaf}, on an entity voxel {voxel}",
+                rig.adapter,
+                frame.entity_mirror().entities_drawn(),
+                settings.lighting_resolution,
+                pos.len(),
+            );
+        }
+    }
+
     /// Phase 5 done-when 2, the CPU: `Frame::set_entities` at 64 walkers on a ring (each frame a
     /// new pose, so every part moves), and `EntitySet::raycast` at those walkers over 4096 seeded
     /// rays from the ring's centre, the mean of each.
