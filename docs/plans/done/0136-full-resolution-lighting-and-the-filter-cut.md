@@ -1,14 +1,14 @@
 # 0136: Full-resolution lighting and the filter cut
 
-> **Status:** in-progress (2026-12-09)
+> **Status:** done (2026-12-13): the lighting runs at the render resolution on every profile and the half tier is gone; Floor's denoise line is an open miss outdoors on the RTX, disclosed
 > **Created:** 2026-12-09
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), on the look track; the light path of every scene
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md), on the look track; the light path of every scene
 > **Related ADRs:** ADR-0113 (proposed with this plan); ADR-0018, 0043, 0055, 0079, 0112
 > **Runs:** branch `plan-0136`, on main since Plan 0033 merged (2026-12-11); the base binary is main's render code.
 > **Source:** the owner, 2026-12-09: "we have way too many problems due to running half lighting resolution"; Plan
 > 0033 answer 21 (its bars 2 and 6 move here); main's backlog entry "Prefiltering beyond the far field" (its 7f and
 > 7g lines; this plan takes those two lines, the entry's three stores stay for the prefiltering plan).
-> **Readings** go in [`logs/0136.md`](logs/0136.md).
+> **Readings** go in [`logs/0136.md`](../logs/0136.md).
 
 ## TL;DR
 
@@ -26,7 +26,7 @@ Plan 0137. Phase 3 is done on its readings and the window is next.
 
 ## Context & problem
 
-- **Phase 1** (RTX 3080 Laptop, High, ruins; [`logs/0136.md`](logs/0136.md), `f463fd22`). Changed share at rest,
+- **Phase 1** (RTX 3080 Laptop, High, ruins; [`logs/0136.md`](../logs/0136.md), `f463fd22`). Changed share at rest,
   near / band / far, %: as built 2.11 / 3.86 / 2.96; full 1.10 / 2.05 / 1.57; filter off 1.38 / 2.85 / 2.53; both
   0.38 / 1.06 / 0.63. The out-of-range metric holds (albedo 0, 0.019, 0.019 of the changed share). Dots at rest and
   on the glide: 190 / 850 as built, 643 / 1614 with both; `heldlit` 31 / 61.
@@ -222,7 +222,8 @@ written for the recommended answers, which the owner took (answer 2).
      lamp; Floor and High): the frame and the light, temporal, a-trous and FSR 2 scopes beside `nfr.md` section
      2's lines, in the log for the close; the `atrous` scope's steps, if they recur, named with their runs. A
      Floor line missed on the RTX is disclosed with its scope, not tuned here. Every run's quiet stamp reads
-     no CPU cap (Phase 3's later parts ran capped at 3.3 GHz); a capped run is run again.
+     no CPU cap or labels its cell as capped (Phase 3's later parts ran capped at 3.3 GHz); a capped cell's
+     CPU-side figures are indicative.
   5. The gate tier passes under `SVET_REQUIRE_SOFTWARE_ADAPTER=1`.
   6. **Exact, lavapipe, `gpu_settings_rows`, about 30 s:** the settings rows walk passes with `INERT` as it is
      and its 20-pixel floor unchanged. `look.far_normal`'s test value (`settings.rs` `look_test_value`) is the
@@ -390,9 +391,11 @@ Recommended option first. Not taken: each changes the plan's scope or a bar. Rea
 | 2026-12-12 | architect; owner answer 3 | 3, 4 | Questions 5 (a) and 6 (a): the far at rest is held to at most today's by the changed and the out-of-range share; the far-against-near bar leaves for Plan 0137 and the ratio is logged; Phase 3 passes on its readings and Phase 4 opens on them. |
 | 2026-12-13 | architect, taken on the recommendation, orchestrator, 2026-12-13 | 5 | On Phase 5's stop: the walk's `look.far_normal` reads 0 because Phase 2's ratio 2 renders the walk at 96 x 54, where every hit is under the band's `lo` at the default and at the test value alike. The row is live; its test value becomes the band off (done-when 6). No bar loosened, no scope changed, `INERT` untouched; the reasoning is the log's "Phase 5 re-read". |
 
+| 2026-12-13 | architect at the close, taken on the recommendation, orchestrator, 2026-12-13 | 5 | Done-when 4's "a capped run is run again" becomes "a capped cell is labelled": the stale 3.30 GHz cap came and went all day and the owner's rule of 2026-12-13 is that a capped CPU never blocks work. The 13 capped cells of the tip's batch stand, labelled; their GPU scopes are the reading, their wall figures indicative. No bar loosened; the uncapped wall read is a backlog item. |
+
 ## Implementation log
 
-> Written by `dev`. Readings go to [`logs/0136.md`](logs/0136.md).
+> Written by `dev`. Readings go to [`logs/0136.md`](../logs/0136.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
@@ -401,7 +404,7 @@ Recommended option first. Not taken: each changes the plan's scope or a bar. Rea
 | 2: Full by default, stored light around the filter | dev | done; items 1 to 7 met (lavapipe exact tests, the soak set, `atrous` 0.15 of the base on the RTX, the settings table); 21 goldens re-blessed; deviations in the log's Phase 2 | 07b4d739 (wip), committed with this row |
 | 3: The bars and the rehearsal | dev | read; a miss, one stop for the architect (done-when 6): rest's far 0.53 of the base (bar 0.5) and its far against near 3.0 times, the pan's far against near 2.1 times, the walk's band margin within the base's spread; Floor's frame 0.88 to 1.00 of shipped on both adapters; the runner rehearsed with no loud line, the window not opened; readings and the merges in the log's Phase 3 | 7ba92bcb |
 | 4: The owner's window | human | held 2026-12-12; the owner's words in the log's Phase 4: no shimmer and no dots at High, full better than half; Floor keeps full lighting at ratio 2 (not kept: half at 1.5); the cave good; one fault named for this plan, black holes in the far land at full lighting at R1's pose | 78e28954 |
-| 5: The half tier leaves | dev | in progress: done-whens 1, 2 and 3 met on lavapipe (the tier and `--lighting` gone, the composite test 0 of 6985, 19 goldens re-blessed and named); done-when 4 has 3 of 16 cells (the CPU capped at 3.3 GHz since 02:40 on 2026-12-13, a capped run does not count); one stop for the architect, the sole-marked settings rows walk fails on `lighting.light_history` (this phase) and `look.far_normal` (before it); resume notes, deviations and readings in the log's Phase 5 | d7f450cd (wip), 76228856 (the merge of main `87f83fa2`), committed with this row |
+| 5: The half tier leaves | dev | done but for one clause; done-whens 1, 2, 3 and 6 met on lavapipe (the tier and `--lighting` gone, the composite test 0 of 6985, 19 goldens re-blessed and named, the walk passes with `look.far_normal` at 16183 pixels); done-when 4's 16 cells are in the log, 13 of them read under the 3.3 GHz CPU cap (its no-cap clause not met for those, on the orchestrator's instruction); Floor's denoise line missed on the RTX outdoors (3.3 to 3.4 ms against 2.0, the temporal scope), disclosed, not tuned; done-when 5 (the gate tier) is the close review's; deviations and readings in the log's Phase 5 | d7f450cd, 5a7c09b2 (wip), 76228856 and 67ed9da6 (the merges of main `87f83fa2` and `318886a6`), 36992002 (the walk's test value), committed with this row |
 
 ### Notes
 
@@ -410,4 +413,65 @@ Recommended option first. Not taken: each changes the plan's scope or a bar. Rea
   arms draw the same black; settled, neither draws any (the log's "After the window"). No code
   changed for it. The merge of main `16f3da76` is `c66e1452`.
 
+- Phase 5, done-when 4: 13 of the 16 tip cells read under the 3.3 GHz CPU cap, against the
+  clause "a capped run is run again" (the cap came and went through 2026-12-13; the orchestrator's
+  instruction was to take the cells in the machine's state and label them). The three uncapped
+  cells are the RTX's Floor forest, hills and ruins. An uncapped re-read of the CPU-side figures
+  is not taken.
+- Phase 5, the Floor denoise line (`nfr.md` section 2, 2.0 ms) is missed on the RTX in the forest,
+  the hills and the ruins: 3.3 to 3.4 ms, 3.0 to 3.2 of it the temporal scope. Not tuned.
+- Phase 5, done-when 5 (the gate tier) is not run in the lane (lane rule 4).
+- The merge of main `318886a6` is `67ed9da6`; three `gpu_frame` exact counts moved by both sides'
+  removals (the log's Phase 5 item 7). The whole gpu tier of `flythrough` and `svet-render` ran
+  in one shared hold of 2152 s there, over lane rule 6's 20 minutes.
+- Followups noticed, not acted on: `frame/settings.rs`'s doc of `light_history_far` and
+  `gpu_far_field.rs`'s `STAIR_OFF_HASH` doc still name `atrous.wgsl` `far_rest`, which this plan
+  removed; `INERT`'s reason for `lighting.key_cover` says "at 128 wide" (the walk renders 96).
+
 ### Close triggers
+
+- **What shipped:** the lighting at the render resolution on every profile (Floor, Portable and
+  Rich at ratio 2), stored light passing around the a-trous filter, the far read's two-pixel
+  footprint; `LightingResolution`, `--lighting`, the `downsample` pass and `far_rest` removed.
+- **Public API changed:** removed `LightingResolution`, `RenderSettings::lighting_resolution`
+  and its row, `Frame::set_resolution`, `--lighting` (refused with a gone-since message).
+- **Budget readings:** the log's Phase 5 item 4, 16 cells on `67ed9da6` (RTX 3080 Laptop and RADV
+  RENOIR; forest, hills, ruins, cave; Floor and High; 1920 x 1080), 3 uncapped and 13 under the
+  3.3 GHz CPU cap, loads 1 to 23. On the RTX at Floor: GPU frame 11.8, 11.8, 13.9 and 6.1 ms;
+  lighting 0.18 to 1.79 ms (line 4.0); denoise 3.41, 3.31, 3.43 and 2.02 ms (line 2.0); FSR 2
+  1.12 to 1.68 ms. Frame targets 533.9 MB at Floor, 921.4 at High. Knobs by `check-budgets.mjs`
+  on the merged tree: flags 206 of 208, rows 91 of 93, `Lighting` fields 36 of 37, `AutoExposure`
+  11 of 11. Lines, the branch against its merge base with main, Rust and WGSL: + 1448, - 1219
+  over 96 files; `scripts/loc.mjs` at the tip: 145 632 Rust code, 120 064 Rust test, 8 274 WGSL.
+- **Gate at the tip:** on `67ed9da6` (`4 6G`): build, clippy with `-D warnings`, fmt and
+  `build-guests.sh` exit 0; the quick tier over the workspace 1661 run, 1661 passed, 55 skipped;
+  the gpu tier of `flythrough` and `svet-render` on lavapipe 383 run, 383 passed. On `36992002`:
+  clippy, fmt, doctests and `cargo deny check` exit 0, `ci-cheap.mjs` 20 of 20,
+  `test-changed.mjs --profile quick` 957 passed, the settings rows walk 1 passed. The gate tier
+  and the sole run: not run, the close review's.
+- **Outstanding `human` phases:** none (Phase 4 held 2026-12-12).
+
+### Close notes (the close review, 2026-12-13, a fresh session)
+
+Clean: no blocker, no major. Settled on the recommendation (taken on the recommendation,
+orchestrator, 2026-12-13):
+
+- **The 13 capped tip cells stand, labelled** (the amendment of 2026-12-13): the GPU scopes are
+  the reading, the wall figures are indicative.
+- **Floor's denoise line is missed outdoors on the RTX** (3.31 to 3.43 ms against 2.0, the
+  temporal pass): accepted as disclosed, an open miss in `docs/nfr.md` section 2, not tuned.
+
+The gate at the close, on `3be38be6` (lavapipe required, shared perf lock, `4 6G`, the CPU
+capped at 3.30 GHz, load 6.7): 2046 run, 2046 passed, 323 skipped, 2078.2 s, loaded and
+indicative; the sole run 6 of 6, 105.4 s (`docs/nfr/07-startup-and-build.md`). ADR-0113 is
+accepted with an Outcome. `scripts/budgets.json` falls to the counts plus Plan 0140's approved
+line. The README's images are stale at every default entry; `--check` was not run. The minors
+(`dig_depth`'s reading miscount, the stale comment words, the four `filter` tests' gate time)
+are in the backlog.
+
+## Followups
+
+- `docs/backlog.md`, "Plan 0136's leftovers (close review, 2026-12-13)" and "The README's images".
+- Plan 0137 takes the far's dots bar and its bar against the near; Plan 0139 the unfilled far.
+- A dev chore: `gpu_outdoor/dig_depth.rs`'s held-pixel count (the kind modulo 4) and the stale
+  comment words.

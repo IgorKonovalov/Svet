@@ -1,8 +1,8 @@
 # ADR-0113: Lighting runs at the render resolution: FSR 2 is the one upscaler, and prefiltered light passes around the spatial filter
 
-> **Status:** proposed
+> **Status:** accepted 2026-12-13 (Plan 0136's close), with an Outcome
 > **Date:** 2026-12-09
-> **Related plan(s):** [Plan 0136](../plans/0136-full-resolution-lighting-and-the-filter-cut.md);
+> **Related plan(s):** [Plan 0136](../plans/done/0136-full-resolution-lighting-and-the-filter-cut.md);
 > the readings are Plan 0033's (`docs/plans/logs/0033.md`, "Brief 7f", "Brief 7g re-read")
 
 ## Context
@@ -89,3 +89,38 @@ at High, "what is better for performance is right") and spends frame time on the
 - **Refines** ADR-0018 (its half tier leaves), ADR-0043 (the pass-around covers every stored
   term) and ADR-0055 (a profile's scale is its resolution lever). ADR-0112's store and its
   read stand.
+
+## Outcome
+
+**2026-12-13, Plan 0136's close.** The three decisions stand and are built. Two premises of
+the Context did not hold, and decision 3 is built per pixel, not near against far.
+
+- **Decision 1, as decided.** `LightingResolution`, `--lighting`, the `downsample` entry, the
+  composite's four-tap hand-off and the light grid's words in the frame uniform are gone. The
+  lighting targets are the hit buffer's size and the composite reads its own texel
+  (`gpu_far_field` `the_composite_takes_its_own_texels_light`).
+- **Decision 2: Floor, Portable and Rich run FSR 2 at 2.** At 1.5 Floor read at its frame
+  line and 3.3 times its denoise line. At 2 its GPU frame reads 0.88 to 0.95 of Floor as it
+  shipped on the RTX 3080 Laptop and 1.00 on the RADV RENOIR. The owner's window
+  (2026-12-12) kept full lighting at ratio 2 over half lighting at 1.5. Performance now
+  differs from Floor in its output hint alone.
+- **Decision 3 is a rule per pixel.** A pixel at which no ray was cast this frame passes
+  around the a-trous filter whole and is no tap of it, near or far; the temporal pass marks it
+  in the moments' w. The Context expected the near to stay filtered; at High in the ruins the
+  near casts almost no ray, so what the filter blurred there was stored light. A traced pixel
+  (the lamp's and a list light's shadow rays, a stale sky cell, a near emissive sample) is
+  filtered as before. `far_rest`, the far's spatial variance at every age, left with it.
+- **The dots premise was wrong.** Full resolution with no filter reads more white dots in a
+  frame, not fewer (43 against 8 at the reading's pose): the selector is in the far read, and
+  the half grid and the filter masked as much as they carried. The far read's footprint is
+  fixed at two render pixels, the half tier's (14 a frame), and the bar "at most the count
+  with no shading" moved to Plan 0137 with the far-against-near bar. In the window the owner
+  saw no dots and no shimmer at High.
+- **The flicker at rest fell as the Context read it:** the near's changed share 0.28 and the
+  band's 0.40 of the half tier's, the far's 0.53, in the ruins at High.
+- **Cost.** Floor's denoise line is missed outdoors on the RTX, 3.3 to 3.4 ms against 2.0, the
+  temporal pass over 960 x 540; the lighting line is met with room (0.2 to 1.8 ms of 4.0).
+  High, with no gate, reads 41 ms against 26 in the window's shape. `docs/nfr.md` section 2
+  and `docs/nfr/02-frame-budget.md` have the rows.
+- **Not needed:** the fallback of two grids by term.
+

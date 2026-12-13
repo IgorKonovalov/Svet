@@ -833,10 +833,10 @@ pub struct Lighting {
     pub landing_fade: bool,
     /// The light passes read last frame's lighting where the far normal's weight is 1
     /// (`Params::history` bits 0 and 2; default off, on in every named profile), the light
-    /// history's one switch: every nearer pixel is this frame's alone. There the a-trous
-    /// filter's variance stays the spatial estimate at every age (atrous.wgsl `far_rest`), so a
-    /// far face at rest keeps the picture of its first frames. The question it answers: does
-    /// the far rest need the history under Plan 0136's filter?
+    /// history's one switch: every nearer pixel is this frame's alone. There a pixel's stored
+    /// light passes around the a-trous filter and a traced one takes its moments' variance as
+    /// a nearer pixel does (ADR-0113). The question it answers: does the far rest need the
+    /// history with no spatial filter on its stored light?
     pub light_history_far: bool,
     /// How the key light's shadow ray makes its penumbra ([`Penumbra`]; default `Disc`). At a
     /// world face it is read under [`KeyFar::Ray`] alone, whose question it shares: does an
