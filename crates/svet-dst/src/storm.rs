@@ -172,6 +172,12 @@ pub fn run(storm: &Storm, setup: &dyn Fn(&World)) -> Result<StormSummary, StormF
     setup(&world);
     let mut streamer = Streamer::new(Arc::new(NoiseSource(storm.world)), config());
     streamer.set_lockstep(true);
+    // A seeded view (ADR-0116): it may move a far field's arrival order and nothing the
+    // checks read. This scenario streams no clip level, so here it is only taken.
+    streamer.set_view(Some(svet_world::stream::StreamView::new(
+        [[16384, 0, 0], [0, -16384, 0], [0, 0, 16384]][(seed % 3) as usize],
+        4096 + (seed >> 8) as i32 % 8192,
+    )));
     let mut focus = ChunkCoord([0; 3]);
     streamer.update(&[focus_voxel(focus)]);
     let mut readers = [Shadow::default(), Shadow::default()];

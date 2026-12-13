@@ -1,5 +1,5 @@
-//! The far field's unit tests: the quad pool's bins, the uniform chunk's six quads and the
-//! side rule.
+//! The far field's unit tests: the quad pool's bins, the uniform chunk's six quads, the side
+//! rule and the upload order's key.
 
 use super::*;
 
@@ -102,4 +102,42 @@ fn the_quad_pool_fills_to_its_capacity_within_a_quarter() {
         assert!(r.alloc(n).is_some(), "{n}");
     }
     assert_eq!(r.top, top);
+}
+
+/// The upload order's key (ADR-0116), around focus chunk (0, 0, 0) looking along +x with a
+/// cone of 60 degrees, three levels drawn: a chunk in view sorts before one out of view
+/// whatever their levels; in view the coarsest level first; the coarsest level nearest first
+/// with no fallback term, where a finer level's chunk inside its start sorts after its ring;
+/// and with no view every chunk is in view. With two levels drawn, level 2 is the coarsest.
+#[test]
+fn the_upload_order_is_in_view_then_coarsest_then_ring() {
+    let view = StreamView::new([16384, 0, 0], 8192);
+    let switch = [192.0f32, 480.0, 960.0, 2560.0].map(f32::to_bits);
+    let at: OrderAt = ([0; 3], switch, Some(view), 3);
+    let key = |level, chunk: [i32; 3], at| order_key(ClipCoord::new(level, chunk), at);
+    // Ahead: level 3's chunk at the focus (inside its start) and four chunks out; level 1's
+    // at the focus and eight out. Behind: the same mirrored in x.
+    let (near3, far3) = (key(3, [0, 0, 0], at), key(3, [4, 0, 0], at));
+    let (near1, far1) = (key(1, [0, 0, 0], at), key(1, [8, 0, 0], at));
+    let (back3, back1) = (key(3, [-5, 0, 0], at), key(1, [-9, 0, 0], at));
+    assert_eq!(
+        (near3.0, far3.0, near1.0, far1.0),
+        (false, false, false, false)
+    );
+    assert_eq!((back3.0, back1.0), (true, true));
+    assert_eq!(
+        (near3.2, far3.2),
+        (false, false),
+        "no fallback at the coarsest"
+    );
+    assert_eq!((near1.2, far1.2), (true, false));
+    let mut order = [back1, far1, near1, back3, far3, near3];
+    order.sort();
+    assert_eq!(order, [near3, far3, far1, near1, back3, back1]);
+
+    let none: OrderAt = ([0; 3], switch, None, 3);
+    assert!(!key(3, [-5, 0, 0], none).0 && !key(1, [-9, 0, 0], none).0);
+    let two: OrderAt = ([0; 3], switch, Some(view), 2);
+    assert!(!key(2, [0, 0, 0], two).2, "level 2 is the coarsest of two");
+    assert!(key(2, [0, 0, 0], at).2, "and a fallback under level 3");
 }

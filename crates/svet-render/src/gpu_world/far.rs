@@ -42,6 +42,7 @@ use super::*;
 use crate::far_mesh::mesh_chunk;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use svet_world::lod::{ClipChunk, ClipCoord};
+use svet_world::stream::StreamView;
 
 /// The table entry bit of a uniform solid clip chunk; its material is under [`MATERIAL_MASK`].
 pub const CLIP_UNIFORM_BIT: u32 = 1 << 31;
@@ -203,17 +204,20 @@ struct Held {
     draws: bool,
 }
 
-/// A queued clip chunk's place in the upload order: the coarsest level first, then in each
-/// level the ring before the fallback, then nearest the focus first.
-type OrderKey = (std::cmp::Reverse<u8>, bool, u64);
+/// A queued clip chunk's place in the upload order, the streamer's order of its clip jobs
+/// (ADR-0116): in view first, then the coarser level first, then in a finer level the ring
+/// before the fallback, then nearest the focus first.
+type OrderKey = (bool, std::cmp::Reverse<u8>, bool, u64);
 
-/// What the upload order was keyed against: the focus chunk and the switch's bits.
-type OrderAt = ([i32; 3], [u32; 4]);
+/// What the upload order was keyed against: the focus chunk, the switch's bits, the view and
+/// the levels drawn.
+type OrderAt = ([i32; 3], [u32; 4], Option<StreamView>, u8);
 
-/// Clip chunk `at`'s [`OrderKey`] against the focus chunk and the level starts: fallback when
-/// its farthest corner lies inside its level's start, by its centre's squared distance from
-/// the focus chunk's centre.
-fn order_key(at: ClipCoord, (focus, switch): OrderAt) -> OrderKey {
+/// Clip chunk `at`'s [`OrderKey`]: outside the view by the streamer's own test (in view
+/// with no view set); fallback when it is finer than the coarsest level and its farthest
+/// corner lies inside its level's start (the coarsest level is the ground wherever it is, so
+/// it has no fallback term); by its centre's squared distance from the focus chunk's centre.
+fn order_key(at: ClipCoord, (focus, switch, view, levels): OrderAt) -> OrderKey {
     let f = focus.map(|c| f64::from(c) * 64.0 + 32.0);
     let span = at.span() as f64;
     let lo = at.min_voxel();
@@ -222,7 +226,9 @@ fn order_key(at: ClipCoord, (focus, switch): OrderAt) -> OrderKey {
         .sum();
     let far_corner = d2.sqrt() + span * 0.5 * 3f64.sqrt();
     let start = f64::from(f32::from_bits(switch[usize::from(at.level) - 1]));
-    (std::cmp::Reverse(at.level), far_corner < start, d2 as u64)
+    let outside = view.is_some_and(|v| !v.holds_clip(svet_world::ChunkCoord(focus), at));
+    let fallback = at.level < levels && far_corner < start;
+    (outside, std::cmp::Reverse(at.level), fallback, d2 as u64)
 }
 
 /// One level's clip chunk columns: each its clip chunks' sheets by chunk height.
@@ -238,11 +244,15 @@ pub(crate) struct FarState {
     pub(crate) mesh: Option<MeshPool>,
     /// Where levels 1 to 3 start along a ray and the far limit, voxels: the queue's order.
     switch: [f32; 4],
+    /// The view the queue's order is keyed for: the streamer's own, as its last events gave
+    /// it ([`StreamEvents::view`]), so both sides fill in one order (ADR-0116).
+    view: Option<StreamView>,
     held: HashMap<ClipCoord, Held>,
     pending: HashSet<ClipCoord>,
     /// The pending clip chunks in upload order, kept across syncs: keyed once against
-    /// `order_at`, rebuilt when the focus chunk or the switch moves (or a window's move drops
-    /// a slab of them), so a sync takes the next ones without sorting the whole set.
+    /// `order_at`, rebuilt when the focus chunk, the switch or the keyed view moves (or a
+    /// window's move drops a slab of them), so a sync takes the next ones without sorting
+    /// the whole set.
     order: BTreeSet<(OrderKey, ClipCoord)>,
     order_at: Option<OrderAt>,
     /// Clip chunks a test holds out of the mirror (`debug::hold_clip`): pending, never uploaded.
@@ -554,6 +564,7 @@ impl GpuWorld {
                 (3 * cube) as u32,
             )),
             switch,
+            view: None,
             held: HashMap::new(),
             pending: HashSet::new(),
             order: BTreeSet::new(),
@@ -592,6 +603,7 @@ impl GpuWorld {
             self.hold_clip_meshes(events);
             return;
         };
+        far.view = events.view;
         for (at, p) in &events.clip_prepared {
             if let Ok(m) = p.0.clone().downcast::<ClipMesh>() {
                 far.prepared.insert(*at, m);
@@ -659,7 +671,7 @@ impl GpuWorld {
     }
 
     /// The far field's part of a sync, after the near window's: the windows moved to the
-    /// focus, the queue uploaded ring first, then fallback, under the byte budget, and the
+    /// focus, the queue uploaded in its order ([`OrderKey`]) under the byte budget, and the
     /// table entries and column tiles written.
     pub(super) fn sync_far(
         &mut self,
@@ -729,8 +741,7 @@ impl GpuWorld {
         }
     }
 
-    /// Uploads the queued clip chunks, the coarsest level first and in each level the ring
-    /// first, then fallback, each nearest the focus first, until the sync's byte budget is
+    /// Uploads the queued clip chunks in [`OrderKey`]'s order until the sync's byte budget is
     /// spent or the records or the quad pool are full.
     fn upload_queue(
         &mut self,
@@ -744,7 +755,12 @@ impl GpuWorld {
             return;
         }
         profiling::scope!("mirror sync: far upload");
-        let at_now: OrderAt = (self.window.focus.0, far.switch.map(f32::to_bits));
+        let at_now: OrderAt = (
+            self.window.focus.0,
+            far.switch.map(f32::to_bits),
+            far.view,
+            far.levels,
+        );
         if far.order_at != Some(at_now) {
             profiling::scope!("mirror sync: far upload: order");
             far.order_at = Some(at_now);

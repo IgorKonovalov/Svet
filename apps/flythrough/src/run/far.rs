@@ -13,6 +13,7 @@ use crate::cli::flags::Parsing;
 use crate::cli::table::Flag;
 use crate::setup::Gfx;
 use svet_world::lod::{CLIP_LEVELS, ClipResidency};
+use svet_world::stream::StreamView;
 
 /// Each level's ball radius in its clip chunks (`ClipResidency::default`'s): the switch
 /// distances' and the far limit's.
@@ -96,6 +97,22 @@ pub(crate) fn switch_t(r_full: i32, r_clip: i32, levels: u8) -> [f32; 4] {
     }
     out[3] = ((r_clip - 2) * 64 * (1 << levels)) as f32;
     out
+}
+
+/// The turn the fill order's cone is widened by past the frame's corner, degrees: over the
+/// step a turn keys the order again at (`StreamView::STEP_COS`, 8 degrees).
+const VIEW_MARGIN_DEG: f32 = 10.0;
+
+/// What the far field's fill order looks toward under `camera` drawing `size` pixels: a cone
+/// along the camera's forward that holds the frame's corners, widened by
+/// [`VIEW_MARGIN_DEG`]. The streamer takes it, and the mirror from its events (ADR-0116).
+pub(crate) fn stream_view(camera: &svet_render::Camera, size: [u32; 2]) -> StreamView {
+    let (f, _, _) = camera.basis();
+    let ty = (camera.vfov / 2.0).tan();
+    let tx = ty * size[0] as f32 / size[1].max(1) as f32;
+    let half = (tx.hypot(ty).atan() + VIEW_MARGIN_DEG.to_radians()).min(std::f32::consts::PI);
+    let q = |v: f32| (v * 16384.0).round() as i32;
+    StreamView::new(f.to_array().map(q), q(half.cos()))
 }
 
 /// Mirror bytes the far field adds to the run's reservation for its records and their slots
