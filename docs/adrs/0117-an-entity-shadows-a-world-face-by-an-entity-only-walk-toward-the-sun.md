@@ -1,8 +1,8 @@
 # ADR-0117: An entity shadows a world face by an entity-only walk toward the sun
 
-> **Status:** proposed
+> **Status:** accepted (2026-12-13, at Plan 0140's close), with the Outcome below.
 > **Date:** 2026-12-12
-> **Related plan(s):** [Plan 0140](../plans/0140-entities-cast-sun-shadows-under-the-default-key.md)
+> **Related plan(s):** [Plan 0140](../plans/done/0140-entities-cast-sun-shadows-under-the-default-key.md)
 > (builds it). Rests on ADR-0050 (the entity walk), ADR-0079, ADR-0082 and ADR-0084 (a world
 > face's key visibility has no ray and no screen history) and keeps all four.
 
@@ -91,3 +91,30 @@ out (the baked and far light never see an entity).
 Cast the full key ray (world and entities, a disc sample) only at pixels whose sun ray crosses
 an entity's box. It lost because inside that volume the world's shadow would switch source, from
 the horizon to a raw disc sample: a visible patch of grain that travels with the entity.
+
+## Outcome
+
+**2026-12-13, Plan 0140's close.** The Decision stands. What the plan read
+(`docs/plans/logs/0140.md`):
+
+- **The edge is the hard silhouette.** Both edges went to window 0140a; the owner: "no
+  meaningful difference between soft and hard, use what is cheaper". The closest-pass penumbra
+  left the tree. As built it was at most one model voxel wide, outside the silhouette.
+- **The factor rides `vis_out`'s g under a tag in b** (`KEY_ENTITY`), and multiplies the far
+  estimate the temporal pass shows; the key slot keeps the world's value. No new target,
+  binding or pipeline, and a frame with no entity builds and runs what it did.
+- **The root box does not cull as the Decision guessed.** At the plan's pose (straight down on
+  the ring, the sun at 15:00) half of the sunlit pixels' rays enter the root box and over a
+  third a leaf's, at 4 spiders and at the part cap alike. The sun's walk leaves at its first
+  hit; the horizon skip and a length cap are in the backlog.
+- **The cost.** The light pass's GPU p50 with the part cap full (36 spiders drawn), 1080p:
+  1.10 to 1.13 times the row off on the RTX 3080 Laptop at Floor (3.04 to 3.53 ms against the
+  4.0 ms line), 1.20 to 1.25 times on RADV RENOIR at Portable; read loaded under a CPU cap,
+  indicative (`docs/nfr/02-frame-budget.md`).
+- **`KeyFar::Ray` left**, with the tests that read its ray. The key ray at a world cube face
+  is still cast on a frame whose history is invalid, on a sky-change frame, and under `key far
+  baked` with the approach penumbra.
+- **One frame without the shadow.** On a frame whose history is invalid a near face casts the
+  key ray, runs no walk and shows the far estimate, so "in the same frame" does not hold on
+  the first frame after a reset (the backlog, "Plan 0140's leftovers").
+- **Not judged:** the low sun, and the edge against a tree's shadow in the owner's words.

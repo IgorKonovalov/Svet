@@ -27,8 +27,8 @@
 //! - `planted::reading::planted_pan`: `SVET_PLANTED=classic,grown`;
 //! - `vegetation::reading::vegetation_pan`: `SVET_VEG=<arm>,..`, `SVET_VEG_PROFILE`.
 //!
-//! The soak tests `the_defaults_hold_still_at_rest_and_the_far_holds` and
-//! `the_far_moves_no_worse_than_the_before` assert; everything else reads.
+//! The soak test `the_defaults_hold_still_at_rest_and_the_far_holds` asserts; everything else
+//! reads.
 #![allow(
     dead_code,
     clippy::too_many_lines,
@@ -154,7 +154,7 @@ impl Arm {
     /// fly-through's frame): `off1` (no upscaler, scale 1), `s0`
     /// (sharpen 0), `albedo`, `nofilter`, `farn0`, `pin`, `anyhist`, `keyoff`,
     /// `sky0`, `brick`, `sun=EL/AZ`, `speed=M_S`, `turn=DEG`, `drain=N`, `face` (store read
-    /// face), `phases=N`, `dither`, `nostair`, `wnormal`, `ray` (`key_far ray`), `step`
+    /// face), `phases=N`, `dither`, `nostair`, `wnormal`, `step`
     /// (`key_far_mix step`), `column` (`key_far column`), `pre=MS` (the queue's budget through
     /// the drain, the default's after it), `approach` / `disc` (the penumbra; the fly-through's
     /// default unless named), `absorb` (the leaves absorb, `--leaf-shadow absorb`), `turnf=N`
@@ -254,7 +254,6 @@ impl Arm {
                 "hold" => a.hold = v.parse().unwrap(),
                 "kh" => a.key_history = v.parse().unwrap(),
                 "sh" => a.sky_history = v.parse().unwrap(),
-                "ray" => a.key_far = svet_render::settings::KeyFar::Ray,
                 "column" => a.key_far = svet_render::settings::KeyFar::Column,
                 "step" => a.key_far_mix = svet_render::settings::KeyFarMix::Step,
                 "pre" => a.pre_ms = Some(v.parse().unwrap()),
@@ -1748,162 +1747,4 @@ fn the_defaults_hold_still_at_rest_and_the_far_holds() {
     }
     QUEUE_ON.with(|q| q.set(true));
     assert!(fails.is_empty(), "{}", fails.join("; "));
-}
-
-/// One run of the gate scene's protocol: the share of far pixels over 4 levels on each
-/// segment, and the near's at the stop.
-#[derive(Debug)]
-struct Gate {
-    /// The still strip's far pairs, mean.
-    still: f64,
-    /// The fly's far and near pairs, mean.
-    fly: f64,
-    fly_near: f64,
-    /// The stop's first frame against its last: near, far.
-    stop_near: f64,
-    stop_far: f64,
-    /// The hold's frames +0, +30 and +60 against its last, far.
-    hold: [f64; 3],
-    /// The far's and near's shares of the display at the hold's end.
-    far_px: f64,
-    near_px: f64,
-    /// The store's census at the settle's end.
-    census: String,
-}
-
-/// The gate scene's frames: the shared settle (`support::baked::settle`, at least 120 frames,
-/// then until the census is whole), a still strip of 16, a fly of 20 at 1 m/s, a stop held
-/// 60, a 60-degree turn over 10, a hold of 120.
-const GATE_SETTLE: usize = 120;
-const GATE_STILL: usize = 16;
-const GATE_FLY: usize = 20;
-const GATE_STOP: usize = 60;
-const GATE_TURN: usize = 10;
-const GATE_HOLD: usize = 120;
-
-/// The gate scene's protocol for `arm` from `cam0`: the queue steps through the settle, and
-/// after it only when `!frozen`.
-fn gate_run(rig: &mut Rig, cam0: &Camera, arm: support::wobble::Arm, frozen: bool) -> Gate {
-    use support::wobble::{FAR, NEAR, depth, frame, moved, over, share, step, yawed};
-    let mut f = frame(rig, arm);
-    support::baked::fly_through_knobs(&mut f);
-    let census = support::baked::settle(rig, &mut f, cam0, GATE_SETTLE, arm.name())
-        .census
-        .line();
-    let q = !frozen;
-    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
-    let mut last = support::wobble::read(rig, &f, cam0);
-    let mut still = Vec::new();
-    for _ in 0..GATE_STILL {
-        let r = step(rig, &mut f, cam0, q);
-        still.push(over(&last.luma, &r.luma, &r.class, FAR));
-        last = r;
-    }
-    let (mut fly, mut fly_near) = (Vec::new(), Vec::new());
-    let mut cam = *cam0;
-    for k in 1..=GATE_FLY {
-        cam = moved(cam0, k as f32 / 60.0);
-        let r = step(rig, &mut f, &cam, q);
-        fly.push(over(&last.luma, &r.luma, &r.class, FAR));
-        fly_near.push(over(&last.luma, &r.luma, &r.class, NEAR));
-        last = r;
-    }
-    let stop: Vec<_> = (0..GATE_STOP).map(|_| step(rig, &mut f, &cam, q)).collect();
-    let end = stop.last().unwrap();
-    let stop_near = over(&stop[0].luma, &end.luma, &end.class, NEAR);
-    let stop_far = over(&stop[0].luma, &end.luma, &end.class, FAR);
-    let mut turned = cam;
-    for k in 1..=GATE_TURN {
-        turned = yawed(&cam, 60.0 * k as f32 / GATE_TURN as f32);
-        step(rig, &mut f, &turned, q);
-    }
-    let hold: Vec<_> = (0..GATE_HOLD)
-        .map(|_| step(rig, &mut f, &turned, q))
-        .collect();
-    let end = hold.last().unwrap();
-    let g = Gate {
-        still: mean(&still),
-        fly: mean(&fly),
-        fly_near: mean(&fly_near),
-        stop_near,
-        stop_far,
-        hold: [0, 30, 60].map(|i| over(&hold[i].luma, &end.luma, &end.class, FAR)),
-        far_px: share(&end.class, FAR),
-        near_px: share(&end.class, NEAR),
-        census,
-    };
-    println!(
-        "gate, {} on {}{} ({}): still far {:.2} %; fly far {:.2} % near {:.2} %; stop +0 near {:.2} % far {:.2} %; hold +0 / +30 / +60 far {:.2} / {:.2} / {:.2} %; far {:.1} % of the display, near {:.1} %; {}",
-        arm.name(),
-        rig.adapter,
-        if frozen {
-            ", queue frozen"
-        } else {
-            ", undrained"
-        },
-        g.census,
-        g.still,
-        g.fly,
-        g.fly_near,
-        g.stop_near,
-        g.stop_far,
-        g.hold[0],
-        g.hold[1],
-        g.hold[2],
-        g.far_px,
-        g.near_px,
-        depth(&f)
-    );
-    g
-}
-
-/// Plan 0095 Phase 10 bar 1 (ADR-0079, as amended 2026-11-20: the far no worse than the before):
-/// [`support::wobble`]'s scene, a 3 x 3 x 2 chunk forest of seed 1 at 320 x 180 through FSR 2
-/// at 1.5 to 480 x 270, no drain, the queue stepping at the default budget from the first frame;
-/// [`gate_run`]'s protocol (the shared settle from a fresh store under the fly-through's bake
-/// knobs, at least 120 frames and until the census is whole, a still strip of 16, a 20-frame fly at 1 m/s, a
-/// stop held 60, a 60-degree turn over 10 frames, a hold of 120: the hold runs past 60 frames so
-/// +60 has a final frame to read against). With the queue frozen at the settle's end, under the
-/// picks against the before (`key far ray`, `penumbra disc`) read in the same run: the far
-/// class's share over 4 levels on the still's pairs (mean), the fly's pairs (mean), and from the
-/// hold's last frame at +30 and +60, each at or under the before's plus 1 point. Printed, not
-/// asserted (as amended 2026-11-21): the near class's stop +0 beside the lighting-off (albedo)
-/// run's (at this 320-pixel grid the far normal's band starts at about 2.2 m, so most near
-/// pixels read the far estimate; the near bar is the 1080p soak test's at rest,
-/// [`the_defaults_hold_still_at_rest_and_the_far_holds`]), and the same segments undrained with the queue's
-/// depth, the picks' +60 beside the before's (Plan 0096's far tiers re-read it). Far is a hit 6 m out or more
-/// ([`support::wobble::NEAR_M`]: the far normal's weight at least 0.996 at this width). Every
-/// figure prints. `SVET_TEST_ADAPTER` picks the adapter (unset, lavapipe).
-#[test]
-#[ignore = "soak"]
-fn the_far_moves_no_worse_than_the_before() {
-    use support::wobble::Arm;
-    let Some((mut rig, cam)) = support::wobble::forest() else {
-        return;
-    };
-    let picks = gate_run(&mut rig, &cam, Arm::Picks, true);
-    let before = gate_run(&mut rig, &cam, Arm::Before, true);
-    let off = gate_run(&mut rig, &cam, Arm::Albedo, true);
-    let picks_u = gate_run(&mut rig, &cam, Arm::Picks, false);
-    let before_u = gate_run(&mut rig, &cam, Arm::Before, false);
-    println!(
-        "gate readings: stop +0 near picks {:.2} %, before {:.2} %, lighting off {:.2} %; undrained +60 far picks {:.2} %, before {:.2} %",
-        picks.stop_near, before.stop_near, off.stop_near, picks_u.hold[2], before_u.hold[2]
-    );
-    assert!(
-        picks.far_px > 5.0,
-        "far {:.1} % of the display",
-        picks.far_px
-    );
-    for (seg, p, b) in [
-        ("still", picks.still, before.still),
-        ("fly", picks.fly, before.fly),
-        ("hold +30", picks.hold[1], before.hold[1]),
-        ("hold +60", picks.hold[2], before.hold[2]),
-    ] {
-        assert!(
-            p <= b + 1.0,
-            "{seg}: far {p:.2} % over 4 against the before's {b:.2} % + 1"
-        );
-    }
 }

@@ -287,7 +287,7 @@ mod tests {
     }
 
     /// The start text names a flag the run was given: the mode banner at its start carries
-    /// the lighting line, and `--key-far ray` shows there; the exit text carries the mode
+    /// the lighting line, and `--key-far baked` shows there; the exit text carries the mode
     /// rows, the same words in the HUD's lighting row.
     #[test]
     fn the_mode_text_names_a_flag_the_run_was_given() {
@@ -296,13 +296,13 @@ mod tests {
             v.extend_from_slice(extra);
             crate::cli::parse_args_from(argv(&v)).expect("parses")
         };
-        let given = run_of(args(&["--key-far", "ray"]));
+        let given = run_of(args(&["--key-far", "baked"]));
         let start = given.start_text();
         assert!(start.starts_with("banner (first frame):\n"), "{start}");
-        assert!(start.contains("key far ray"), "{start}");
-        assert!(given.exit_text().contains("key far ray"));
+        assert!(start.contains("key far baked"), "{start}");
+        assert!(given.exit_text().contains("key far baked"));
         let plain = run_of(args(&[]));
-        assert!(!plain.start_text().contains("key far ray"));
+        assert!(!plain.start_text().contains("key far baked"));
         assert!(plain.exit_text().contains("\nmodes:\n"));
     }
 
