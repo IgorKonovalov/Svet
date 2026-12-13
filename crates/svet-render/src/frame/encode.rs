@@ -343,6 +343,7 @@ impl Frame {
             slot.store(v, std::sync::atomic::Ordering::Relaxed);
         }
         self.encode_far_sun(encoder, world, uni.p.views[0].origin);
+        self.encode_surface_bake(encoder, world);
         let binds = self.bind_groups(encoder, world);
         let size = [self.targets.width, self.targets.height];
         self.far.write(&self.queue, world, &uni.p.views[0], size);

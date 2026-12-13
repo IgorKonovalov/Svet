@@ -85,46 +85,29 @@ impl Dots {
     /// Counts frame `fr`'s dots at threshold `step` with level 1's switch `s`, printing the
     /// first rows.
     pub(super) fn frame(&mut self, fr: &DotFrame<'_>, step: u8, s: f32, frame: u32) {
-        let [w, h] = fr.output;
-        let lum: Vec<f32> = fr.display.chunks_exact(4).map(luma).collect();
-        let step = f32::from(step);
-        let mut count = 0u32;
+        let found = find(
+            fr.display,
+            (fr.records, fr.pos),
+            [fr.output, fr.internal],
+            s,
+            f32::from(step),
+        );
         let mut stand = 0u32;
-        let mut here = Vec::new();
-        for y in 2..h.saturating_sub(2) {
-            for x in 2..w.saturating_sub(2) {
-                let j = internal_at(x, y, fr.output, fr.internal);
-                if !(1..4).contains(&region(fr.records[j])) || fr.pos[j][3] < s + BAND {
-                    continue;
-                }
-                let l = lum[(y * w + x) as usize];
-                let mut ring_max = f32::MIN;
-                for dy in -2i32..=2 {
-                    for dx in -2i32..=2 {
-                        if dx.abs() == 2 || dy.abs() == 2 {
-                            let k = ((y as i32 + dy) as u32 * w + (x as i32 + dx) as u32) as usize;
-                            ring_max = ring_max.max(lum[k]);
-                        }
-                    }
-                }
-                if l - ring_max < step {
-                    continue;
-                }
-                count += 1;
-                let at = y * w + x;
-                here.push(at);
-                if self.last.binary_search(&at).is_ok() {
-                    stand += 1;
-                }
-                if self.rows < ROWS {
-                    self.rows += 1;
-                    println!("{}", row(fr, [x, y], j, [l, ring_max], frame));
-                }
+        let mut here = Vec::with_capacity(found.len());
+        for &(xy, j, l) in &found {
+            let at = xy[1] * fr.output[0] + xy[0];
+            here.push(at);
+            if self.last.binary_search(&at).is_ok() {
+                stand += 1;
+            }
+            if self.rows < ROWS {
+                self.rows += 1;
+                println!("{}", row(fr, xy, j, l, frame));
             }
         }
         self.standing
             .push(if self.per_frame.is_empty() { 0 } else { stand });
-        self.per_frame.push(count);
+        self.per_frame.push(found.len() as u32);
         self.last = here;
     }
 
@@ -144,6 +127,43 @@ impl Dots {
             self.standing
         );
     }
+}
+
+/// The dots of `display` (rgba8, `output`) at threshold `step`, hits `records` and `pos` at the
+/// `internal` size, level 1's switch `s`: per dot its display pixel, the internal pixel under
+/// it, and its luma and the ring's highest.
+pub(super) fn find(
+    display: &[u8],
+    (records, pos): (&[[u16; 4]], &[[f32; 4]]),
+    [output, internal]: [[u32; 2]; 2],
+    s: f32,
+    step: f32,
+) -> Vec<([u32; 2], usize, [f32; 2])> {
+    let [w, h] = output;
+    let lum: Vec<f32> = display.chunks_exact(4).map(luma).collect();
+    let mut found = Vec::new();
+    for y in 2..h.saturating_sub(2) {
+        for x in 2..w.saturating_sub(2) {
+            let j = internal_at(x, y, output, internal);
+            if !(1..4).contains(&region(records[j])) || pos[j][3] < s + BAND {
+                continue;
+            }
+            let l = lum[(y * w + x) as usize];
+            let mut ring_max = f32::MIN;
+            for dy in -2i32..=2 {
+                for dx in -2i32..=2 {
+                    if dx.abs() == 2 || dy.abs() == 2 {
+                        let k = ((y as i32 + dy) as u32 * w + (x as i32 + dx) as u32) as usize;
+                        ring_max = ring_max.max(lum[k]);
+                    }
+                }
+            }
+            if l - ring_max >= step {
+                found.push(([x, y], j, [l, ring_max]));
+            }
+        }
+    }
+    found
 }
 
 /// The dot's row (see the module's doc).

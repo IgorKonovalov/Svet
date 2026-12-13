@@ -1083,7 +1083,14 @@ against the baked store: no probe or store term takes sun or sky light.
   flicker at rest fell to 0.28 (near), 0.40 (band) and 0.53 (far) of the half tier's in the
   ruins, and the owner saw no shimmer and no dots at High. Floor's denoise line is missed
   outdoors on the RTX (3.3 to 3.4 ms of 2.0, the temporal pass), disclosed and not tuned. The
-  far's dots bar and its bar against the near are Plan 0137's.
+  far's dots bar and its bar against the near are Plan 0142's.
+- **Prefiltered stores, built and unread** ([Plan 0137](plans/done/0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md),
+  closed 2026-12-14, split at day two; ADR-0114 proposed until Plan 0142 closes): the reference
+  image (the mean of many jittered frames) and its error tables by band and term, the surface
+  cells' store and bake in `svet-render` (2 B a 20 cm cell, off by default), and
+  `MipRule::Porous` in `svet-world` with the trees' porous far arms behind `far-read`. Nothing
+  reads the cells and no default image moves; the default forest run reads 0.98 of main's
+  frame. The band's read, the owner's window and the removals are Plan 0142's.
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. After Plan 0033. Flat faces with analytic normals stay, which answers the owner's

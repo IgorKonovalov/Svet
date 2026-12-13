@@ -367,3 +367,47 @@ fn half_rule_canopy_block_and_trunk() {
     // 11^3 + 3 x 2 x 11^2 at level 1; then 125 + 75 + 15 + 1 + 75 and 27 + 3 x 2 x 2.
     assert_eq!(solid_cells(&shifted, MipRule::Half, LEAF), [2057, 291, 39]);
 }
+
+/// The cells a level of `cells` holds that are not air.
+fn solid(cells: &[MaterialId]) -> usize {
+    cells.iter().filter(|&&m| m != AIR).count()
+}
+
+/// The porous rule (ADR-0114) keeps a full cell and drops an empty one: a 16³ cube of one
+/// material reduces to 512, 64 and 8 solid cells of that material; an empty one to none.
+#[test]
+fn the_porous_rule_keeps_a_solid_cube_and_an_empty_one() {
+    let full = lod::cube_levels(&[7; 16 * 16 * 16], 16, MipRule::Porous);
+    assert_eq!(full.each_ref().map(|l| solid(l)), [512, 64, 8]);
+    assert!(full.iter().flatten().all(|&m| m == 7));
+    let empty = lod::cube_levels(&[AIR; 16 * 16 * 16], 16, MipRule::Porous);
+    assert_eq!(empty.each_ref().map(|l| solid(l)), [0, 0, 0]);
+}
+
+/// A 32³ cube kept at 96 of 256 by a hash with its own salt, the cube the porous rule's
+/// vector reduces (`mip_vectors.rs`).
+fn porous_sample() -> Vec<MaterialId> {
+    (0..32 * 32 * 32)
+        .map(|i| {
+            let p = [i % 32, i / 32 % 32, i / 1024];
+            if svet_world::hash::hash3(0x5A17, p) % 256 < 96 {
+                4
+            } else {
+                AIR
+            }
+        })
+        .collect()
+}
+
+/// The porous rule keeps the share of solid to air: of the sample's cells, level 1 holds
+/// 1376 to 1696 (1536 expected), level 2 135 to 249 (192), level 3 4 to 44 (24), five
+/// standard deviations each side. The counts print for the vector.
+#[test]
+fn the_porous_rule_keeps_the_share() {
+    let levels = lod::cube_levels(&porous_sample(), 32, MipRule::Porous);
+    let n = levels.each_ref().map(|l| solid(l));
+    println!("porous counts {n:?}");
+    assert!((1376..=1696).contains(&n[0]), "{n:?}");
+    assert!((135..=249).contains(&n[1]), "{n:?}");
+    assert!((4..=44).contains(&n[2]), "{n:?}");
+}

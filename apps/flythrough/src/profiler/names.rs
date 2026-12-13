@@ -100,6 +100,16 @@ pub const NAMES: &[Name] = &[
         "Run::place_far, at the pre-roll's end, runs the sun term's pass until no tile is due",
     ),
     scope(
+        "surface bake",
+        Frame,
+        "the surface cells' stale tiles taken from the store, their bake and index pass recorded",
+    ),
+    scope(
+        "surface bake: drain",
+        Frame,
+        "the surface cells' bake run until no tile is stale",
+    ),
+    scope(
         "frame submit",
         Frame,
         "the frame's command buffer handed to the GPU queue",
@@ -318,6 +328,11 @@ pub const NAMES: &[Name] = &[
         WorldSync,
         "the far field's changed column tiles merged and written with their sun terms, under the \
          sync's time budget",
+    ),
+    scope(
+        "mirror sync: surface cells",
+        WorldSync,
+        "the surface cells' store reads the bricks the sync wrote and decides their tiles",
     ),
     scope(
         "mirror sync: belt copies",

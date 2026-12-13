@@ -32,6 +32,12 @@ pub(crate) enum FarRead {
     /// At FROM, the far field's counts and, per level, its `Cells` clip chunks' quads meshed
     /// alone (as the stream workers mesh them) against meshed beside their neighbours.
     Meshes(u32),
+    /// Each frame's distance to the mean of N jittered frames at rest, per view and term
+    /// ([`super::reference`]; `reference,FROM[,N[,M]]`).
+    Reference(u32, super::reference::Counts),
+    /// The surface census of the resident chunks ([`super::surface_census`]) at the first frame
+    /// from FROM on with the streamer's near jobs done and the mirror holding nothing to upload.
+    Census(u32),
     /// The fill's timeline per level and a half-filled frame's pixels by class
     /// ([`super::far_fill`]), the run paced as a window from FROM on; `fill,FROM,jump` also
     /// jumps 2 km away and back, `fill,FROM,fly` flies to the owner's pose.
@@ -132,6 +138,13 @@ impl FarRead {
             let w = [band.trim().parse().ok()?, ramp.trim().parse().ok()?];
             return Some(Self::Seam(from.trim().parse().ok()?, Some(w)));
         }
+        if kind == "reference" {
+            let (from, counts) = match from.split_once(',') {
+                Some((from, words)) => (from, super::reference::Counts::parse(words)?),
+                None => (from, super::reference::Counts::default()),
+            };
+            return Some(Self::Reference(from.trim().parse().ok()?, counts));
+        }
         if kind == "fill" {
             use super::far_fill::Arm;
             let (from, jump) = match from.split_once(',') {
@@ -150,6 +163,7 @@ impl FarRead {
             "shadow" => Some(Self::Shadow(from)),
             "band" => Some(Self::Band(from)),
             "meshes" => Some(Self::Meshes(from)),
+            "census" => Some(Self::Census(from)),
             "motion" => Some(Self::Motion(from, MotionArm::default())),
             _ => None,
         }
@@ -164,6 +178,8 @@ impl FarRead {
             | Self::Motion(f, _)
             | Self::Band(f)
             | Self::Meshes(f)
+            | Self::Reference(f, _)
+            | Self::Census(f)
             | Self::Fill(f, _) => f,
         }
     }
@@ -192,12 +208,12 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|steps|seam|shadow|band|meshes|fill|motion,FROM[,jump|fly|,BAND,RAMP|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
+        "still|steps|seam|shadow|band|meshes|reference|fill|motion,FROM[,jump|fly|,BAND,RAMP|,N[,M]|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
             p.args.far_read = Some(FarRead::parse(v.text).ok_or_else(|| {
                 v.takes(
-                    "still|steps|seam|shadow|band|meshes|fill|motion,FROM[,jump|fly|,BAND,RAMP|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
+                    "still|steps|seam|shadow|band|meshes|reference|fill|motion,FROM[,jump|fly|,BAND,RAMP|,N[,M]|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
                 )
             })?);
             Ok(())
@@ -227,6 +243,9 @@ pub(crate) struct FarReading {
     pub(super) seam: super::far_seam::Seam,
     /// The motion reading's sums.
     motion: super::far_motion::Motion,
+    /// The reference reading's sums, and the frame it started at.
+    reference: super::reference::Reference,
+    reference_from: Option<u32>,
     /// The sun term's pass over the run (ADR-0112): frames it ran, tiles written, the most
     /// tiles a frame.
     sun: [u64; 3],
@@ -334,6 +353,18 @@ const STILL_PAIRS: u32 = 64;
 const REGIONS: [&str; 6] = ["level 0", "level 1", "level 2", "level 3", "sky", "entity"];
 
 impl Run {
+    /// The readings that take their own step (reference, census, fill) at `frame`: whether the
+    /// reading is one of them.
+    fn own_step(&mut self, gpu: &Gpu, frame: u32) -> bool {
+        match self.args.far_read {
+            Some(FarRead::Reference(from, c)) => self.reference_step(gpu, (from, c), frame),
+            Some(FarRead::Census(from)) => self.census_step(from, frame),
+            Some(FarRead::Fill(from, arm)) => self.fill_step(gpu, from, frame, arm),
+            _ => return false,
+        }
+        true
+    }
+
     /// The motion reading's `cost` arm at `frame` (the run's last `last`): the reading's move
     /// alone, with no frame read back; whether the reading is one.
     fn cost_step(&mut self, frame: u32, last: u32) -> bool {
@@ -353,10 +384,7 @@ impl Run {
     /// run's last frame.
     pub(crate) fn far_read_step(&mut self, gpu: &Gpu, frame: u32) {
         let last = self.args.frames.map_or(u32::MAX, |n| n.saturating_sub(1));
-        if let Some(FarRead::Fill(from, jump)) = self.args.far_read {
-            return self.fill_step(gpu, from, frame, jump);
-        }
-        if self.meshes_step(frame) || self.cost_step(frame, last) {
+        if self.own_step(gpu, frame) || self.meshes_step(frame) || self.cost_step(frame, last) {
             return;
         }
         let (Some(read), Some(gfx)) = (self.args.far_read, self.gfx.as_mut()) else {
@@ -387,8 +415,7 @@ impl Run {
             );
         }
         if let FarRead::Seam(from, widths) = read {
-            self.seam_step(gpu, [from, frame, last], widths);
-            return;
+            return self.seam_step(gpu, [from, frame, last], widths);
         }
         if frame < read.from() || self.far_reading.done {
             return;
@@ -506,9 +533,174 @@ impl Run {
                 super::far_band::dump(&f.read_rgba8(), &records, &pos, f.output_size(), internal);
                 r.done = true;
             }
-            // The seam and meshes readings returned above.
-            FarRead::Seam(..) | FarRead::Meshes(_) | FarRead::Fill(..) => {}
+            // The seam, meshes, reference, census and fill readings returned above.
+            FarRead::Seam(..)
+            | FarRead::Meshes(_)
+            | FarRead::Reference(..)
+            | FarRead::Census(_)
+            | FarRead::Fill(..) => {}
         }
+    }
+
+    /// The reference reading's step at `frame`, and the view the next frame takes when the
+    /// reading changes it. The reading starts at the first frame from `from` on at which
+    /// [`Run::world_idle`] holds, so the world and its light are at rest; it ends the run when done.
+    fn reference_step(
+        &mut self,
+        gpu: &Gpu,
+        (from, counts): (u32, super::reference::Counts),
+        frame: u32,
+    ) {
+        if frame < from || self.far_reading.done {
+            return;
+        }
+        let start = match self.far_reading.reference_from {
+            Some(f) => f,
+            None if self.world_idle() => {
+                println!("far read reference: the world idle at frame {frame}");
+                self.idle_line(frame);
+                self.far_reading.reference_from = Some(frame);
+                frame
+            }
+            None => {
+                if (frame - from).is_multiple_of(250) {
+                    self.idle_line(frame);
+                }
+                return;
+            }
+        };
+        let Some(gfx) = self.gfx.as_mut() else { return };
+        let (device, queue) = (&gpu.device, &gpu.queue);
+        let f = &mut gfx.frame;
+        let records =
+            svet_render::debug::read_rgba16u(device, queue, svet_render::debug::hit_records(f));
+        let pos =
+            svet_render::debug::read_rgba32f(device, queue, svet_render::debug::hit_positions(f));
+        let internal_h = f.internal_size()[1] as f32;
+        let shot = super::reference::Shot {
+            records: &records,
+            pos: &pos,
+            s: self.far_switch[0],
+            px_angle: 2.0 * (self.fly.camera.vfov * 0.5).tan() / internal_h,
+        };
+        if super::reference::place(counts, frame - start)
+            .is_some_and(|(stage, at)| stage == 0 && at < super::reference::SETTLE + counts.n)
+        {
+            let e = f.exposure_readout();
+            println!(
+                "far read reference series: frame {frame}, exposure {:?}, adapted log2 {:?}, metered log2 {:?}, light queue [jobs, in view waiting, fading, coarse, depth] {:?}",
+                e.map(|e| e.exposure),
+                e.map(|e| e.adapted_log2),
+                e.map(|e| e.metered_log2),
+                self.queue.stats.map(|st| [
+                    st.jobs,
+                    st.drain_waiting,
+                    st.fading,
+                    st.coarse,
+                    st.depth
+                ])
+            );
+        }
+        let r = &mut self.far_reading;
+        let (view, done) = r.reference.step(f, gpu, &shot, (counts, start, frame));
+        r.done = done;
+        if let Some(v) = view {
+            self.modes.look.view = v;
+        }
+        if done {
+            self.args.frames = Some(frame + 1);
+        }
+    }
+
+    /// The census reading's step at `frame` ([`FarRead::Census`]); it ends the run when taken.
+    /// `cfg` with the surface cells' store under the census reading (Plan 0137 Phase 2):
+    /// [`super::surface_census::STORE_TILES`] tiles, held inside level 1's switch plus its
+    /// 64 voxels compared a chunk at a time (the chunk's and the focus chunk's half diagonals
+    /// on top), or over every full chunk with no far field.
+    pub(crate) fn census_config(
+        &self,
+        cfg: svet_render::GpuWorldConfig,
+    ) -> svet_render::GpuWorldConfig {
+        if !matches!(self.args.far_read, Some(FarRead::Census(_))) {
+            return cfg;
+        }
+        let edge = svet_world::CHUNK_EDGE as f32;
+        let s = self.live_switch()[0];
+        svet_render::GpuWorldConfig {
+            surface_tiles: super::surface_census::STORE_TILES,
+            surface_radius: (self.args.far_draw && s > 0.0)
+                .then(|| ((s + 64.0) / edge + 3f32.sqrt()).ceil() as u32),
+            ..cfg
+        }
+    }
+
+    fn census_step(&mut self, from: u32, frame: u32) {
+        if frame < from || self.far_reading.done {
+            return;
+        }
+        let (Some(stream), Some(gfx)) = (self.stream.as_ref(), self.gfx.as_ref()) else {
+            return;
+        };
+        let near_done = stream
+            .stats
+            .is_some_and(|st| st.in_flight == 0 && st.queued == 0);
+        let cells = svet_render::debug::surface_stats(&gfx.mirror);
+        if !near_done || gfx.mirror.pending_chunks() != 0 || cells.stale + cells.pending != 0 {
+            if (frame - from).is_multiple_of(250) {
+                self.idle_line(frame);
+                println!("far read census: waiting at frame {frame}: surface cells {cells:?}");
+            }
+            return;
+        }
+        self.idle_line(frame);
+        println!(
+            "{}",
+            super::surface_census::store_line(&cells, gfx.mirror.live_bricks())
+        );
+        let eye = self.fly.camera.position.to_array();
+        println!(
+            "{}",
+            super::surface_census::line(&self.world, eye, self.far_switch[0])
+        );
+        self.far_reading.done = true;
+        self.args.frames = Some(frame + 1);
+    }
+
+    /// The terms [`Run::world_idle`] reads, at `frame`.
+    fn idle_line(&self, frame: u32) {
+        let (Some(stream), Some(gfx)) = (self.stream.as_ref(), self.gfx.as_ref()) else {
+            return;
+        };
+        let st = stream
+            .stats
+            .map(|st| [st.in_flight, st.queued, st.queued_clip, st.clip_in_flight]);
+        let far = svet_render::debug::far_stats(&gfx.mirror);
+        println!(
+            "far read reference: at frame {frame}: streamer [in flight, queued, clip queued, clip in flight] {st:?}, mirror pending {}, far [pending, deferred syncs] {:?}, far quads {:?} of {:?}, light queue [jobs, in view waiting, fading, coarse] {:?}; {}",
+            gfx.mirror.pending_chunks(),
+            far.as_ref().map(|f| [f.pending, f.deferred_syncs]),
+            far.as_ref().map(|f| f.quads),
+            far.as_ref().map(|f| f.pool_quads),
+            self.queue
+                .stats
+                .map(|st| [st.jobs, st.drain_waiting, st.fading, st.coarse]),
+            super::hud_lines::bins_line(&gfx.mirror)
+        );
+    }
+
+    /// Whether the streamer holds no job, near or clip, the mirror no chunk or clip chunk to
+    /// upload, and the light queue (when there is one) has baked the view ([`view_baked`]).
+    fn world_idle(&self) -> bool {
+        let (Some(stream), Some(gfx)) = (self.stream.as_ref(), self.gfx.as_ref()) else {
+            return true;
+        };
+        let far = svet_render::debug::far_stats(&gfx.mirror).is_none_or(|f| f.pending == 0);
+        stream.stats.is_some_and(|st| {
+            st.in_flight == 0 && st.queued == 0 && st.queued_clip == 0 && st.clip_in_flight == 0
+        }) && gfx.mirror.pending_chunks() == 0
+            && far
+            && (gfx.frame.light().bake_queue().is_none()
+                || self.queue.stats.is_some_and(view_baked))
     }
 }
 
@@ -725,6 +917,13 @@ fn rest_dump(
         Ok(()) => println!("far read rest: wrote {} ({w} x {h})", dir.display()),
         Err(e) => eprintln!("far read rest: cannot write {}: {e}", dir.display()),
     }
+}
+
+/// Whether the light queue has nothing left to bake for a standing camera: no job, no chunk in
+/// view waiting for its tier's record and no block fading. `drain_idle` also asks for no
+/// coarse block, which a live queue at its frame budget does not refine outside the view.
+fn view_baked(st: svet_render::bake::QueueStats) -> bool {
+    st.jobs == 0 && st.drain_waiting == 0 && st.fading == 0
 }
 
 #[cfg(test)]

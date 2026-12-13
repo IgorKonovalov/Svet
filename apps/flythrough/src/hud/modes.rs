@@ -104,6 +104,8 @@ pub struct Modes {
     pub pulse: bool,
     /// The world source the line names first (`source showcase`), when it names one.
     pub source: Option<&'static str>,
+    /// The trees' far copies' arm off its default (`far canopy porous` after the source).
+    pub far_canopy: Option<&'static str>,
     /// A sky is set: the line names the clock's time and cycle after the source.
     pub sky: bool,
     /// The cave's ore kinds (`--ore-kinds`): the line names them after the source
@@ -330,6 +332,7 @@ impl Modes {
             lighting,
             pulse: false,
             source: None,
+            far_canopy: None,
             sky: false,
             ore: None,
             beacon_lights: None,
@@ -734,6 +737,9 @@ impl Modes {
         let on = |b: bool| if b { "on" } else { "off" };
         if let Some(s) = self.source {
             let _ = write!(out, "source {s}, ");
+        }
+        if let Some(c) = self.far_canopy {
+            let _ = write!(out, "far canopy {c}, ");
         }
         if let Some(o) = self.ore {
             let _ = write!(out, "ore {}, ", o.name());

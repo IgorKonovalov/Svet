@@ -4,7 +4,7 @@
 use super::{BrickRef, PREFAB_BRICK_EDGE, Prefab};
 use crate::grow::SparseBricks;
 use crate::material::{AIR, MaterialId};
-use crate::mips::{MipRule, cube_levels};
+use crate::mips::{MipRule, cube_levels_at};
 
 /// A tile's core edge in voxels.
 pub const LEVEL_TILE: i32 = 64;
@@ -112,7 +112,7 @@ fn level_tiled(
                         }
                     }
                 }
-                let levels = cube_levels(buf, r, rule);
+                let levels = cube_levels_at(buf, r, rule, r0);
                 let level = &levels[usize::from(n - 1)];
                 let le = r >> n;
                 let a = LEVEL_APRON >> n;
