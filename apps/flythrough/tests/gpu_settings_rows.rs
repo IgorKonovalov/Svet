@@ -209,11 +209,14 @@ const LIVE_UNDER: &[(&str, Arrange)] = &[
         |s| s.look.far_normal = [0.0, 0.0],
     ),
     ("lighting.sky_history", seeded),
-    // An entity's own emissive sample with the far normal off: under the far normal the
-    // entity's own light alone leaves the flip under `MIN_PIXELS` (17 pixels).
+    // An entity's own emissive sample with the far normal off, at one jitter phase: under the
+    // far normal the entity's own light alone leaves the flip under `MIN_PIXELS` (17 pixels),
+    // and FSR 2's accumulation over the default 8 phases spreads the flip's few pixels under
+    // it too (19 pixels; one phase 27, lavapipe).
     ("lighting.candidates", |s| {
         s.lighting.entity_light = svet_render::EntityLight::Own;
-        s.look.far_normal = [0.0, 0.0]
+        s.look.far_normal = [0.0, 0.0];
+        s.fsr2.jitter_phases = Some(1)
     }),
 ];
 
@@ -450,7 +453,7 @@ fn differing(a: &[u8], b: &[u8]) -> usize {
 /// the walk cannot disagree. The defaults' image repeats to the byte from a reset, before and
 /// after the walk, and each `live_under` image after its row's (key far baked, the far normal
 /// off), so a difference is the row's and not the order of the walk's. Each `LIVE_UNDER` row (the far normal off,
-/// the seeded no-record hold, an entity's own light), listed in `INERT` as `Why::Absent`, is
+/// the seeded no-record hold, an entity's own light at one jitter phase), listed in `INERT` as `Why::Absent`, is
 /// walked the same way: from the defaults with its
 /// arrangement set, its flip changes at least `MIN_PIXELS` pixels and the reference repeats to
 /// the byte after, so a row absent from this frame is still shown to act.
