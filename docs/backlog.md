@@ -164,6 +164,16 @@ a still at the same pose with every level whole and the far levels coloured, to 
 apart; then, for the stand-in, Plan 0141's order work, for level 2, a smoother far surface
 (the far normal's filter, or a finer level 2), each the owner's to pick by eye.
 
+### Plan 0137's merge costs gpu:hit +0.2 ms from 300 m up (RTX, Floor), unattributed between the surface cells and the porous copies (orchestrator, Plan 0141 Phase 3, 2026-12-14)
+
+From 300 m over the ruins' pose (z 3842.0), `gpu:hit` settled reads 0.906 to 0.920 ms after
+the merge of main (Plan 0137) into plan-0141, against 0.699 to 0.718 before it: three pairs,
+and no other GPU scope moves more than 0.04 ms. Plan 0141's Phase 5 alone reads level. At the
+owner's pose the move is about +0.14 ms, read in a frame that also ran the light queue.
+**What it takes:** a pair per Plan 0137 arm (surface cells, porous far copies) at the same
+pose, then the hit pass's added work named by `profile-top`. Pick it up before the next budget
+pass on `hit`. Readings: `docs/plans/logs/0141.md`, Phase 3, the split from 300 m up.
+
 ### The distant land as a cubemap from a grid-snapped origin (owner, 2026-12-13)
 
 From "Texel Splatting" (D. Ebert, arXiv 2603.14587, MIT code at github.com/dylanebert/texel-splatting):

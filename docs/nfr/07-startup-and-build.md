@@ -610,3 +610,20 @@ The runs, their loads and the tables a pair: `docs/plans/logs/0139.md`, Phase 6.
 | The ruins' ball from the process's start against main (bar 0.6) | 0.52, 0.50, 0.56 | 0.57, 0.59, 0.53 |
 | The coarse path's CPU seconds against main (bar 0.5) | 0.25, 0.23, 0.25 | 0.35, 0.33, 0.34 |
 
+
+## The far field after jumps (Plan 0141)
+
+2026-12-14, 73322c4c, Ryzen 9 5900HS, headless, the exclusive perf lock, not capped, load 0.8
+to 5.1. Ruins at -3449.9 2930.7 842.0, yaw 327 pitch -15, `--far-read fill,0,jump` (the cold
+start, a jump of 2 km along +x, the jump back). "Plan 0139's tip" is c5fdf2ce. "Filled" means
+every level's ball is mirrored with nothing queued; an episode is read for at most 300 s.
+The runs and their stamps: `docs/plans/logs/0141.md`, Phase 3.
+
+| line | RTX 3080 Laptop, Floor | RADV RENOIR, Portable |
+|---|---|---|
+| Filled: cold start, jump away, jump back, s | 67.5, 67.7, 64.1 | 36.7, 38.7, 36.1 |
+| The same on Plan 0139's tip, s | 61.3, not in 300, not in 300 | 38.9, not in 300, 35.7 |
+| Clip chunks pending and quads refused after the jump back | 0, 0 | 0, 0 |
+| The same on Plan 0139's tip | 696, 28 988 | 0, 8498 |
+| Fill lines with a far hit on no computed sun cell | 0 of 191 | 0 of 94 |
+| The scope `hit` settled at the pose, against the tip before Phase 2 (three pairs) | 1.241 against 1.294 ms | 2.802 against 2.731 ms |
