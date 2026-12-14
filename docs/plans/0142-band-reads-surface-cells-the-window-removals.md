@@ -90,13 +90,15 @@ merges main at each phase start and re-reads the paths; the tree wins.
 - **Files touched:** `crates/svet-render/src/shaders/surface.wgsl` (new), `hit.wgsl`, `walk.wgsl`,
   `sky_light.wgsl`, `temporal.wgsl` (net lines down: it sits under the file cap), `frame/compose.rs`,
   `frame/settings/hooks.rs`, `tests/gpu_surface.rs`; `apps/flythrough/src/hud/modes.rs`, `run/keys.rs`,
-  `run/far.rs` (the reserve), `run/reference.rs`.
+  `run/far.rs` (the reserve), `run/reference.rs`, `cli/settings.rs` (two `--light-hooks` values).
 - **Done when:**
   1. **Lavapipe, `gpu_surface`, 6 to 9 s alone:** on the stair at a distance where a voxel is under one
      pixel, the hit buffer's normal at every stair pixel decodes to (-0.7071, 0, 0.7071) within 0.04 a
      component (the cells' code), and to the same code at each of 8 jitter phases.
-  2. **Exact, lavapipe, `gpu_surface`, 6 to 9 s alone:** where a voxel is over 6 pixels the hit buffer
-     is bit-identical under both arms.
+  2. **Exact, lavapipe, `gpu_surface`, 6 to 9 s alone:** where a voxel is at or over `look.far_normal`'s
+     upper end (8 pixels under the default [4, 8]), where `far_normal_weight` is 0, the hit buffer is
+     bit-identical under both arms, over a compared set that is not empty. Between the two ends the
+     arms mix toward different normals by design.
   3. **Lavapipe, `gpu_surface`, 6 to 9 s alone:** a brick with no tile, or whose tile is not yet
      written, reads the face normal.
   4. **Exact, CPU, under 1 s:** the HUD line names the arm and changes with its key (`toggles.rs`);
@@ -107,7 +109,11 @@ merges main at each phase start and re-reads the paths; the tree wins.
      the dots; the `hit`, `light` and `temporal` scopes as ratios to the before arm, interleaved; the
      drawn pixels a frame whose cells were unwritten on a 30 m/s flight over the forest; bricks left
      without a tile at the forest, hills, ruins and cave; the process peak (`VmHWM`) with the store on
-     beside off.
+     beside off. **The arms in a headless run** take no new flag: two values of the existing
+     `--light-hooks`, parsed in the `far-read` build only. `bandvoxel` seeds `LightHooks::band_voxel`
+     (the menu's `band` entry flips the same hook); `nostore` reserves no tiles (`run/far.rs`
+     `surface_config`), so nothing bakes and the band reads per voxel: the off side of the peak.
+     The flag cap is full and the render settings rows and `Lighting` fields are at their caps.
 
 ### Phase 2: What the stores let go, each read with it off
 - **Owner skill:** dev
@@ -319,6 +325,8 @@ Recommended option first.
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-14 | architect, taken on the recommendation, orchestrator, 2026-12-14 | 1 | Done-when 2's threshold is `look.far_normal`'s upper end (8 px by default), where `far_normal_weight` is 0: "over 6 pixels" crossed the mixed range, where the arms differ by design. The bar is unchanged: bit-identical wherever the cells do not act. |
+| 2026-12-14 | architect, taken on the recommendation, orchestrator, 2026-12-14 | 1 | Done-when 5's arms are two `--light-hooks` values in the `far-read` build, `bandvoxel` and `nostore`; no flag, row or field is added (the flag cap is full; rows and `Lighting` fields at their caps). Rejected: a `--far-read` word (a reading, not a state, and on every kind), a `--far-canopy` value (the trees' far copies, gone at the close), a settings row (over its cap). |
 | 2026-12-13 | architect, on the owner's answer 1 | 2 to 5 | Question 1 (b): Plan 0137's old Phase 5 (what the stores let go) is Phase 2, back from the backlog, without its item (d); the runner, the window and the removals are Phases 3, 4 and 5. The removals table takes back the stored key's temporal mean and FSR 2's light mask and jitter sequence. The plan is approved and runs past the lane's two days. |
 
 ## Implementation log
