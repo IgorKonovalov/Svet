@@ -174,6 +174,18 @@ yet: which pass draws the stripes (the near sun shadow before its light is baked
 key estimate), and whether 0142's arms are needed to reproduce it. **What it takes:** a
 still at the same pose and frame on main, then on 0142's arms, to tell the two apart.
 
+### The grown woods' light on load: under the canopy near trees black until the light settles, the mid-distance pale (owner, window 0142b, 2026-12-14)
+
+In window 0142b (binary `37175e25`, `--tree-form grown --woods sizes|biomes --spawn vista`,
+High, RTX) the owner said the light is "clearly wrong on load": mid-distance trees pale and
+washed out with grey-white trunks, near trees very dark, and some trees completely black until
+they settle "after a while". He named it a separate issue from the far copies. Stills:
+`owner-stills/plan-0142/0142b-img23.png` to `img26.png` in the live archive. Against the rule
+that a settle of about a minute is unacceptable (a stable approximation while baking). Not
+read yet: whether main shows it too (no still at that pose on main's binary was taken).
+**What it takes:** a headless still series at that pose on main from frame 0, then the bake
+queue's and the fallbacks' readings where the trees are black.
+
 ### Plan 0137's merge costs gpu:hit +0.2 ms from 300 m up (RTX, Floor), unattributed between the surface cells and the porous copies (orchestrator, Plan 0141 Phase 3, 2026-12-14)
 
 From 300 m over the ruins' pose (z 3842.0), `gpu:hit` settled reads 0.906 to 0.920 ms after
