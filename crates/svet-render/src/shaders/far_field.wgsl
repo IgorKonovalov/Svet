@@ -21,6 +21,12 @@
 @group(1) @binding(8) var far_record: texture_2d<u32>;
 
 const CLIP_UNIFORM_BIT: u32 = 0x80000000u;
+
+// Whether `far_hit_record` walks the key's horizon where no sun cell is computed. The driver
+// sizes the kernel's registers for the walk whether a pixel takes it or not, so the frame
+// keeps a pipeline with it folded out and takes this one only while some sun cell of a placed
+// layer is never computed (`SunTerms::any_never_computed`).
+override FAR_WALK: bool = true;
 const FAR_FOUND_BIT: u32 = 0x80000000u;
 
 // The hit flags' level bits (hitrec.wgsl's HIT_LEVEL_SHIFT reads them).
@@ -92,10 +98,11 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     let nf = face_normal(d, h);
     let lr = lit_read(p, nf, d, f.level, h.t, key);
     var n = lr.n;
-    // No computed sun cell under the hit: the horizon walk its cell's pass would take.
+    // No computed sun cell under the hit: the horizon walk its cell's pass would take, the
+    // levels part alone (a far hit's level is 1 to 3).
     var lit_v = lr.lit;
-    if (!lr.found) {
-        lit_v *= key_walk_visibility(p, nf, f.level);
+    if (FAR_WALK && !lr.found) {
+        lit_v *= key_walk_levels_visibility(p, nf, f.level);
     }
     let lit = u32(round(clamp(lit_v, 0.0, 1.0) * HIT_LIT_MAX));
     // The reading hooks (LightHooks): the face's normal and the cell's material held fixed.

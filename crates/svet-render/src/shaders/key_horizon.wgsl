@@ -417,26 +417,54 @@ fn key_over_wide(tan_h: f32, widen: f32) -> f32 {
 // horizon (no sky, or the key set) nothing walks: `lit_read`'s cosine answers there, and
 // `term_key_visibility` answers 0 before it reads the store.
 fn key_walk_visibility(p: vec3<f32>, nf: vec3<f32>, first: u32) -> f32 {
+    if (first > 0u) {
+        return key_walk_levels_visibility(p, nf, first);
+    }
+    if (sky.key_dir.z <= 0.0) {
+        return 1.0;
+    }
+    let q = key_walk_from(p, nf, f32(COLUMN_CELL));
+    let note = key_walk_begin();
+    let tan_h = max(key_near_tan(q, key_flat().xy), key_levels_tan(q, key_flat().xy, true));
+    term_note = note;
+    return key_walk_over(tan_h, f32(COLUMN_CELL));
+}
+
+// `key_walk_visibility` for a level's cell (`first` 1 to 3): the levels part alone, so a pass
+// that reads level hits only carries no near walk.
+fn key_walk_levels_visibility(p: vec3<f32>, nf: vec3<f32>, first: u32) -> f32 {
     if (sky.key_dir.z <= 0.0) {
         return 1.0;
     }
     let edge = f32(COLUMN_CELL << first);
-    let q = vec3<f32>(p.xy + nf.xy * 0.5, p.z + edge + 0.5);
-    let key = key_flat();
+    let q = key_walk_from(p, nf, edge);
+    let note = key_walk_begin();
+    let tan_h = key_levels_tan(q, key_flat().xy, false);
+    term_note = note;
+    return key_walk_over(tan_h, edge);
+}
+
+// The walk's start for a hit `p` with face normal `nf` in a cell of `edge` voxels: half a voxel
+// off its face and lifted as the pass lifts a cell's top.
+fn key_walk_from(p: vec3<f32>, nf: vec3<f32>, edge: f32) -> vec3<f32> {
+    return vec3<f32>(p.xy + nf.xy * 0.5, p.z + edge + 0.5);
+}
+
+// Resets the walk's notes (`term_*`) and returns `term_note` as it was, for the caller to put
+// back.
+fn key_walk_begin() -> bool {
     let note = term_note;
     term_note = true;
-    term_tan_e = key.z;
+    term_tan_e = key_flat().z;
     term_tan = -3.0e38;
     term_d = 1.0;
-    var tan_h = -3.0e38;
-    if (first == 0u) {
-        tan_h = max(key_near_tan(q, key.xy), key_levels_tan(q, key.xy, true));
-    } else {
-        tan_h = key_levels_tan(q, key.xy, false);
-    }
-    let widen = edge * key.z / max(term_d, edge);
-    term_note = note;
-    return key_over_wide(tan_h, widen);
+    return note;
+}
+
+// The visible fraction over the horizon `tan_h`, the ramp widened by a cell of `edge` voxels
+// over the horizon's distance (`term_d`).
+fn key_walk_over(tan_h: f32, edge: f32) -> f32 {
+    return key_over_wide(tan_h, edge * key_flat().z / max(term_d, edge));
 }
 
 // The key light's visibility from the prefiltered store (ADR-0112) at a hit `p` with face

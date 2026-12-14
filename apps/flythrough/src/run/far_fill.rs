@@ -515,8 +515,13 @@ impl Run {
         if t - fill.line_at >= 1.0 {
             fill.line(t, levels, counts, st.as_ref(), far.as_ref());
             if let Some([hits, gaps]) = self.sun_gaps(gpu, levels) {
+                let walks = self
+                    .gfx
+                    .as_ref()
+                    .is_some_and(|g| svet_render::debug::hit_walks(&g.frame));
+                let arm = if walks { "walk" } else { "bare" };
                 println!(
-                    "far fill sun t {t:.1}: far hits {hits}, with no computed sun cell {gaps}"
+                    "far fill sun t {t:.1}: far hits {hits}, with no computed sun cell {gaps}, hit arm {arm}"
                 );
             }
         }

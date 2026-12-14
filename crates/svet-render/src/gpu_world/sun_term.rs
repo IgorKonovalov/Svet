@@ -537,6 +537,14 @@ impl SunTerms {
             .sum()
     }
 
+    /// Whether a slot of a placed layer is never computed (stamped 0), held or not and
+    /// whatever the key: the frame's hit pass takes its walk arm while it holds.
+    pub(crate) fn any_never_computed(&self) -> bool {
+        self.layers
+            .iter()
+            .any(|l| l.min.is_some() && l.stamps.contains(&0))
+    }
+
     /// The books' bytes: per slot a stamp, a top and a stale bit.
     pub(crate) fn bytes(&self) -> usize {
         self.layers
@@ -757,5 +765,44 @@ mod tests {
         let want = sorted(want);
         assert_eq!(want.len(), 40);
         assert_eq!(sorted(t.stale()), want);
+    }
+
+    /// Plan 0141 Phase 2: the hit pass's walk flag. Unplaced books hold none; placed, every
+    /// slot is never computed; drained, none is, and the stale tiles of a turn keep it clear. A
+    /// placement that scrolls level 3 one column sets it again, held or not, until a drain
+    /// stamps the scrolled column.
+    #[test]
+    fn the_walk_flag_holds_while_a_slot_is_never_computed() {
+        let k = key(0.0);
+        let eye = [0.0; 2];
+        let mut t = SunTerms::new([51, 51], 47);
+        assert!(!t.any_never_computed(), "nothing placed");
+        t.place(NEAR, [-25, -25]);
+        for layer in 1..=3 {
+            t.place(layer, [-23, -23]);
+        }
+        assert!(t.any_never_computed());
+        t.drain(Some(&k), eye, |_, _| {});
+        assert!(!t.any_never_computed(), "every slot stamped");
+        t.mark(Some(&key(3.1)));
+        assert_eq!(t.stale().len(), 51 * 51 + 3 * 2209);
+        assert!(!t.any_never_computed(), "stale is not never computed");
+
+        t.hold(true);
+        t.place(3, [-22, -23]);
+        assert!(t.any_never_computed(), "the scrolled column, held");
+        assert_eq!(
+            t.drain(Some(&k), eye, |_, _| {}),
+            0,
+            "held: nothing computed"
+        );
+        assert!(t.any_never_computed(), "still held");
+        let mut down = key(0.0);
+        down.dir[2] = -0.1;
+        t.hold(false);
+        assert_eq!(t.drain(Some(&down), eye, |_, _| {}), 0, "the sun down");
+        assert!(t.any_never_computed(), "whatever the key");
+        t.drain(Some(&k), eye, |_, _| {});
+        assert!(!t.any_never_computed(), "the scrolled column stamped");
     }
 }

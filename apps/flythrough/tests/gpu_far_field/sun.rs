@@ -1582,8 +1582,8 @@ mod reading {
 const NO_CELL_EL: f32 = 15.0;
 
 /// The display of [`wall_world`] from [`ground_camera`] under the sun [`NO_CELL_EL`] up from
-/// +x with the sun term drained: the fnv hash of its rgba bytes on lavapipe, read on the tree
-/// before Plan 0141 Phase 2 under this test's rig.
+/// +x with the sun term drained: the fnv hash of its rgba bytes on lavapipe, every sun cell
+/// computed, so no pixel takes the no-cell walk (Plan 0141 Phase 2).
 const NO_CELL_SETTLED_HASH: u64 = 0x682b_f51d_a596_74e0;
 
 /// Plan 0141 Phase 2: a far hit with no sun cell reads its horizon. [`wall_world`] under the

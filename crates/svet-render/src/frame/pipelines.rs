@@ -433,8 +433,8 @@ pub(super) const MAX_BUILD_THREADS: usize = 8;
 /// One pipeline of a start-up build.
 #[derive(Clone, Copy)]
 enum Job {
-    /// The hit pass's pipeline, with `ENTITIES` true or false.
-    Hit(bool),
+    /// The hit pass's pipeline, with `ENTITIES` and `FAR_WALK` true or false.
+    Hit(bool, bool),
     /// Pass `p` of [`PASSES`].
     Pass(usize),
     /// The composite's FSR 2 variant ([`composite_hdr_pass`]).
@@ -444,7 +444,7 @@ enum Job {
 impl Job {
     fn label(self) -> &'static str {
         match self {
-            Self::Hit(entities) => Marcher::label(entities),
+            Self::Hit(entities, walk) => Marcher::label((entities, walk)),
             Self::Pass(p) => PASSES[p].label,
             Self::CompositeHdr => "composite hdr",
         }
@@ -468,8 +468,9 @@ impl Pipelines {
         let probe_layout = probe_layout(device);
         let built: [OnceLock<wgpu::ComputePipeline>; PASSES.len()] =
             std::array::from_fn(|_| OnceLock::new());
-        let bare: OnceLock<wgpu::ComputePipeline> = OnceLock::new();
-        let jobs: Vec<Job> = std::iter::once(Job::Hit(false))
+        let bare: [OnceLock<wgpu::ComputePipeline>; 2] = Default::default();
+        let jobs: Vec<Job> = [Job::Hit(false, false), Job::Hit(false, true)]
+            .into_iter()
             .chain(
                 (0..PASSES.len())
                     .filter(|&p| !PASSES[p].lazy)
@@ -477,10 +478,15 @@ impl Pipelines {
             )
             .collect();
         let ms = run_jobs(threads, jobs.len(), |j| match jobs[j] {
-            Job::Hit(entities) => {
-                let pipe =
-                    Marcher::build_one(device, &world_layout, &hit_layout, entities, &NO_OVERRIDES);
-                let _ = bare.set(pipe);
+            Job::Hit(entities, walk) => {
+                let pipe = Marcher::build_one(
+                    device,
+                    &world_layout,
+                    &hit_layout,
+                    (entities, walk),
+                    &NO_OVERRIDES,
+                );
+                let _ = bare[usize::from(walk)].set(pipe);
             }
             Job::Pass(p) => {
                 built[p].get_or_init(|| {
@@ -490,7 +496,7 @@ impl Pipelines {
             }
             Job::CompositeHdr => {}
         });
-        let bare = bare.into_inner().expect("the hit job ran");
+        let bare = bare.map(|b| b.into_inner().expect("the hit jobs ran"));
         Self {
             world_layout,
             hit: Marcher::from_parts(hit_layout, bare),
@@ -503,39 +509,39 @@ impl Pipelines {
         }
     }
 
-    /// Builds the hit pass's `ENTITIES`-true pipeline and both light pipelines (`P_LIGHT` and
+    /// Builds the hit pass's `ENTITIES`-true pair and both light pipelines (`P_LIGHT` and
     /// `P_LIGHT_BARE`) unless they are built, on [`Pipelines::threads`] threads, so no later
     /// frame, with entities or without, builds a pipeline outside the steps view and the
     /// store counters.
     pub(super) fn prepare_entities(&self, device: &wgpu::Device) {
-        let set: OnceLock<wgpu::ComputePipeline> = OnceLock::new();
+        let set: [OnceLock<wgpu::ComputePipeline>; 2] = Default::default();
         let hits = if self.hit.entities_built() {
             Vec::new()
         } else {
-            vec![Job::Hit(true)]
+            vec![Job::Hit(true, false), Job::Hit(true, true)]
         };
         let jobs: Vec<Job> = hits
             .into_iter()
             .chain(self.unbuilt([P_LIGHT, P_LIGHT_BARE]))
             .collect();
         let ms = run_jobs(self.threads, jobs.len(), |j| match jobs[j] {
-            Job::Hit(entities) => {
+            Job::Hit(entities, walk) => {
                 let pipe = Marcher::build_one(
                     device,
                     &self.world_layout,
                     &self.hit.out_layout,
-                    entities,
+                    (entities, walk),
                     &self.overrides,
                 );
-                let _ = set.set(pipe);
+                let _ = set[usize::from(walk)].set(pipe);
             }
             Job::Pass(p) => {
                 self.pipeline(device, p);
             }
             Job::CompositeHdr => {}
         });
-        if let Some(pipe) = set.into_inner() {
-            self.hit.set_entities(pipe);
+        if let [Some(bare), Some(walk)] = set.map(OnceLock::into_inner) {
+            self.hit.set_entities([bare, walk]);
         }
         self.note(&jobs, &ms);
     }
@@ -616,9 +622,9 @@ impl Pipelines {
         };
         let mut jobs: Vec<Job> = Vec::new();
         if joins(HIT_MODULES) {
-            jobs.push(Job::Hit(false));
+            jobs.extend([Job::Hit(false, false), Job::Hit(false, true)]);
             if self.hit.entities_built() {
-                jobs.push(Job::Hit(true));
+                jobs.extend([Job::Hit(true, false), Job::Hit(true, true)]);
             }
         }
         jobs.extend(
@@ -633,11 +639,11 @@ impl Pipelines {
             jobs.iter().map(|_| OnceLock::new()).collect();
         run_jobs(self.threads, jobs.len(), |j| {
             let pipe = match jobs[j] {
-                Job::Hit(entities) => Marcher::try_build_one(
+                Job::Hit(entities, walk) => Marcher::try_build_one(
                     device,
                     &self.world_layout,
                     &self.hit.out_layout,
-                    entities,
+                    (entities, walk),
                     overrides,
                 ),
                 Job::Pass(p) => {
@@ -681,16 +687,18 @@ impl Pipelines {
         rebuilt: Rebuilt,
         overrides: ModuleOverrides,
     ) -> Option<wgpu::ComputePipeline> {
-        let mut hit: [Option<wgpu::ComputePipeline>; 2] = Default::default();
+        let mut hit: [[Option<wgpu::ComputePipeline>; 2]; 2] = Default::default();
         let mut hdr = None;
         for (job, pipe) in rebuilt.jobs.into_iter().zip(rebuilt.pipes) {
             match job {
-                Job::Hit(entities) => hit[usize::from(entities)] = Some(pipe),
+                Job::Hit(entities, walk) => {
+                    hit[usize::from(entities)][usize::from(walk)] = Some(pipe);
+                }
                 Job::Pass(p) => self.built[p] = OnceLock::from(pipe),
                 Job::CompositeHdr => hdr = Some(pipe),
             }
         }
-        let [bare, entities] = hit;
+        let [bare, entities] = hit.map(|[b, w]| b.zip(w).map(|(b, w)| [b, w]));
         self.hit.swap(bare, entities, &overrides);
         self.overrides = overrides;
         hdr
