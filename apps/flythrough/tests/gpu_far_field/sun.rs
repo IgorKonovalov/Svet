@@ -14,7 +14,9 @@ const WALL_SWITCH: [f32; 4] = [SWITCH_1, 2560.0, 5120.0, 10240.0];
 
 /// The plane with [`FAR_WALL`], the near store over [`NEAR`] and the three levels generated
 /// over what the views and the horizon toward +x cross: |y| under 1024 voxels, x from the eye
-/// to each level's window's end (`r_clip` 22) and z to the wall's top.
+/// to each level's window's end (`r_clip` 22) and z to the wall's top. Level 3 reaches z 1536,
+/// over the cameras at z 1500.5: a ray from an eye in an absent entry of the coarsest level
+/// crosses it first and carries the far haze (Plan 0141 Phase 5), so no far hit would show.
 fn wall_world() -> World {
     wall_world_from([-4, -2, -1])
 }
@@ -26,7 +28,7 @@ fn wall_world_from(west: [i32; 3]) -> World {
     for (k, lo, hi) in [
         (1, [west[0], -8, -1], [23, 8, 8]),
         (2, [west[1], -4, -1], [23, 4, 4]),
-        (3, [west[2], -2, -1], [21, 2, 2]),
+        (3, [west[2], -2, -1], [21, 2, 3]),
     ] {
         world.generate_clip(k, ChunkExtent::new(lo, hi), MipRule::Half, &source, 4);
     }
