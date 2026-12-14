@@ -1597,7 +1597,9 @@ const NO_CELL_SETTLED_HASH: u64 = 0x682b_f51d_a596_74e0;
 /// ([`NO_CELL_SETTLED_HASH`]), exact.
 ///
 /// Read on the tree before the phase (it bites): the pixels under the wall read the cosine.
+/// About 38.5 s on lavapipe at the gate, over the soak line.
 #[test]
+#[ignore = "soak"]
 fn a_far_hit_with_no_sun_cell_reads_its_horizon() {
     let world = wall_world();
     let place = Place {
