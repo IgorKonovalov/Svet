@@ -179,8 +179,9 @@ still at the same pose and frame on main, then on 0142's arms, to tell the two a
 In window 0142b (binary `37175e25`, `--tree-form grown --woods sizes|biomes --spawn vista`,
 High, RTX) the owner said the light is "clearly wrong on load": mid-distance trees pale and
 washed out with grey-white trunks, near trees very dark, and some trees completely black until
-they settle "after a while". He named it a separate issue from the far copies. Stills:
-`owner-stills/plan-0142/0142b-img23.png` to `img26.png` in the live archive. Against the rule
+they settle "after a while"; on the biomes run the middle distance darkens while loading after
+a fine start (img27) and settles at full load (img28). He named it a separate issue from the
+far copies. Stills: `owner-stills/plan-0142/0142b-img23.png` to `img28.png` in the live archive. Against the rule
 that a settle of about a minute is unacceptable (a stable approximation while baking). Not
 read yet: whether main shows it too (no still at that pose on main's binary was taken).
 **What it takes:** a headless still series at that pose on main from frame 0, then the bake
