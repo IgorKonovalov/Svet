@@ -165,40 +165,47 @@ merges main at each phase start and re-reads the paths; the tree wins.
 
 ### Phase 5: The removals, the bars and the tip's readings
 - **Owner skill:** dev
-- **What:** "What this removes" against Phase 4's picks: the hooks and `--far-canopy` leave or become
-  the one path, the `far-read` pool of 16 M a level leaves, the shipped pool is the owner's figure,
-  and `GpuWorldConfig`'s default takes the store if the cells are picked. Phase 2's and Phase 1's
-  readings become tests where exact and a `mod reading` where noisy. One batch at the tip.
+- **What:** "What this removes" against Phase 4's picks (porous everywhere, `band voxel`, key mean
+  on, 8 jitter phases): the cells and the hooks (2d7b8819, adcac728), `--far-canopy`, the envelope
+  and the 16 M `far-read` pool leave; the shipped pool is porous's peak plus 25 % (Budgets). Phase 2's and Phase 1's readings become
+  tests where exact and a `mod reading` where noisy. One batch at the tip.
 - **Files touched:** `crates/svet-render/src/shaders/`, `frame/settings.rs`, `settings.rs`,
   `gpu_world/mod.rs`; `apps/flythrough/` (`trees.rs`, `cli/`, `hud/`, `run/`, the tests that name a
-  removed mode); `docs/flythrough.md`, `docs/consumer-guide.md` (the store's reserve).
+  removed mode, `tests/far_field_source.rs`); `docs/flythrough.md`, `docs/consumer-guide.md`.
 - **Done when:**
-  1. If the cells are picked, `rg -n "gradient27_normal" crates/svet-render/src/shaders` names only the
-     gradient's definition and the two bakes; every removal the picks allow is gone and
-     `node scripts/check-budgets.mjs` exits 0 with no cap raised.
-  2. **Noisy, a ratio in one batch** (RTX, High, Phase 1's poses; Plan 0137's answer 2, 9 (a)): the
-     error against the reference of near-window pixels whose voxel is under two pixels is at most 0.75
-     times the base binary's. The seam class (the rig's `band`), near over two pixels and far are each
-     at most 1.0 plus the spread of three base runs.
+  1. n/a under `band voxel` (the gradient stays in the hit and light passes). Every removal the
+     picks allow is gone and `node scripts/check-budgets.mjs` exits 0 with no cap raised.
+  2. **Noisy, a ratio in one batch** (RTX, High, Phase 1's poses; Plan 0137's answer 2, 9 (a)): every
+     class of the error against the reference (near under two pixels, the seam class `band`, near
+     over two pixels, far) is at most 1.0 plus the spread of three base runs. Near under two pixels
+     should read about 1.0: the 0.75 bar was the cells', n/a under `band voxel`.
   3. **Noisy, a ratio:** far dots a frame at R1's pose at most 1.25 times the reference image's own
      count (Plan 0137's answer 1, question 4); Plan 0136's count is logged beside it.
   4. **Noisy, a ratio** (`--profiler-dump`, interleaved twice, RTX and RADV RENOIR, Floor): `hit`,
-     `temporal` and the frame each at most 1.0 plus the spread; `far raster` at most 1.10 on the
-     envelope or `porous-far`. If the pick is `porous` at every level its line is the ratio the owner
-     saw in Phase 4, written by amendment with his pool figure.
-  5. Every moved default golden is re-blessed once on lavapipe and named in the log; a new golden
-     `band_crowns.png` in `gpu_outdoor_golden` (the forest at 60 m, SSIM floor 0.98; born
-     `#[ignore = "soak"]` if over 10 s alone).
+     `temporal` and the frame each at most 1.0 plus the spread. `far raster` under `porous` against
+     the base binary's envelope, in Phase 3's window shape: at most the ratio the owner saw plus the
+     spread, 2.24 at High (5.29 against 2.36 ms) and 2.15 at Floor (3.84 against 1.79), RTX.
+  5. Every moved default golden is re-blessed once on lavapipe and named in the log. No new golden:
+     `band_crowns.png` named the cells' crowns.
   6. **The tip's batch** (quiet, exclusive lock; forest, hills, ruins, cave; Floor and High; both
      adapters): the frame and the `hit`, `light`, `temporal`, `far raster` and FSR 2 scopes beside
-     `nfr.md` section 2's lines; the mirror's live bytes, the cells' reserve and the far pool's beside
-     section 3's; the process peak with the store's CPU state.
+     `nfr.md` section 2's lines; the mirror's live bytes and the far pool's reserved and live
+     quads beside section 3's; the process peak.
   7. The gate tier passes under `SVET_REQUIRE_SOFTWARE_ADAPTER=1`.
   8. **Noisy, a ratio inside one run** (Plan 0033's bar 6, from Plan 0136's answer 3; RTX, High, the
      ruins at 0136's run1, at rest and on its pan, three runs): the far's out-of-range share is at most
      1.25 times the same run's near's. Beside it, at rest on the rig, the far's and the near's error
      against the reference by term view (albedo, normal, key, sky). A miss is one stop for the
      architect with that table: it names the term the far's part sits in.
+  9. **Exact, CPU, quick tier** (taken on the recommendation, orchestrator, 2026-12-14):
+     `far_field_source.rs`'s two downsample claims (`classic_far_copies_match_the_downsample`,
+     `far_copies_match_the_downsample`) read the copies' own frame: the coarse path's plant cells
+     equal each placed plant's `FarCopy` built under the porous rule. A porous hole is hashed in the
+     prefab's frame for a copy and in the world's for a downsample, so the two disagree by design;
+     the porous rule's share is the `svet-world` mip vectors' claim.
+  10. **The owner's glance** (asked 2026-12-14; Phase 4 showed only the classic form): the grown
+     woods with `--woods sizes` and `--woods biomes` under porous at the shipped pool, one short
+     run each; his words go in the log, and a fault he names is a brief by amendment.
 
 ## Data shapes
 
@@ -218,9 +225,12 @@ with none reads the face normal.
 
 ## Budgets
 
-- **VRAM** (`nfr.md` section 3, 3 GB): the cells reserve 134 MB with a far field (under Plan 0137's
-  150 MB ceiling) and 201 MB without (its answer 3). Live tiles read 17 to 122 MB outdoors and 185 MB in
-  the cave (Plan 0137 Phase 2, RTX, High). The tip reports the reserve and the live bytes.
+- **VRAM** (`nfr.md` section 3, 3 GB): the cells leave under `band voxel`, so their reserve does
+  not ship. The far pool's reserve rises from 228 to 456 MB, more if sizes or biomes read higher
+  (below). Against the 3 GB line, arithmetic: plus 228 MB on a world of 0.30 to 0.47 GB live, met. Against the far field's own
+  0.5 GB bar (Plan 0033) the pool's reserve alone is 0.91 of it and porous's peak holds 363 MB of
+  live quads, so the far field's live peak with its other bytes may pass 0.5 GB: the tip reads it,
+  and a pass goes to the owner at the close as a raise of that bar.
 - **RAM** (section 3, 4 GB, met at a peak of 0.97 to 2.57 GB): the store's CPU state reads 0.10 kB a
   live tile, 68 to 149 MB at the four big scenes. A reading with no line of its own; Phase 1 and the
   tip read the process peak with the store on beside off.
@@ -228,11 +238,14 @@ with none reads the face normal.
   the gradient's 26 lookups or six mask words. With the far normal off the `hit` scope read 0.78 and
   0.85 of its default (Plan 0137 item 6, loaded: indicative). Phase 1 reads the cells as a ratio.
 - **Denoise and upscale** (2.0 and 3.0 ms): Phase 2's candidates only remove work; read as ratios.
-- **The far raster and the far quad pool:** Plan 0137's readings stand (the envelope 19.95 M quads on
-  the forest, `porous-far` 22.14 M, `porous` 45.29 M; the shipped pool 28.5 M). The shipped pool after
-  this plan is the owner's pick in Phase 4; `nfr.md` takes it at the close.
-- **The surface bake:** at most 1024 tiles a frame, none at rest. A guess: inside the streaming line
-  while flying; Phase 1's flight count and the tip's batch read it.
+- **The far raster and the far quad pool:** the shipped pool is porous's peak high-water over the
+  census set plus 25 % (owner, Phase 4). The set: the forest's spawn and vista (classic), the grown
+  form with `--woods first`, `sizes` and `biomes`, the hills, the ruins. From the census without
+  sizes and biomes the peak is 45.39 M quads at the forest's spawn (RTX, High, `83d9f029`; the log's
+  "The pool's readings"); times 1.25 is 56.74 M, so 19.0 M a level, 57.0 M, 456 MB at 8 B a quad (was
+  9.5 M, 28.5 M, 228 MB). If sizes or biomes read higher, the lane's log raises the figure by the
+  same rule, with no amendment. `far raster` under porous read 2.24 and 2.15 times the envelope's
+  (Phase 3). `nfr.md` takes both at the close.
 - **Lavapipe:** each named GPU test under the 10 s line of section 7, which is the gate tier's quiet
   run; a phase reads its tests alone under the shared lock. One over the line takes the soak mark.
 - **The close** writes the tip's batch into `docs/nfr.md` sections 2 and 3 and their readings files.
@@ -325,6 +338,7 @@ Recommended option first.
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-14 | architect, on the owner's picks; done-when 9 taken on the recommendation, orchestrator, 2026-12-14 | 5 | Porous at every level, `band voxel`, key mean on, 8 jitter phases: the pool is porous's census peak plus 25 % (19.0 M a level, 456 MB, before sizes and biomes), done-when 4's `far raster` line is the seen ratio plus the spread, done-whens 1, 2's 0.75 bar and 5's new golden are n/a, done-when 9's downsample claims read the copies' own frame, and done-when 10 is the owner's glance at the grown woods. |
 | 2026-12-14 | architect, taken on the recommendation, orchestrator, 2026-12-14 | 1 | Done-when 2's threshold is `look.far_normal`'s upper end (8 px by default), where `far_normal_weight` is 0: "over 6 pixels" crossed the mixed range, where the arms differ by design. The bar is unchanged: bit-identical wherever the cells do not act. |
 | 2026-12-14 | architect, taken on the recommendation, orchestrator, 2026-12-14 | 1 | Done-when 5's arms are two `--light-hooks` values in the `far-read` build, `bandvoxel` and `nostore`; no flag, row or field is added (the flag cap is full; rows and `Lighting` fields at their caps). Rejected: a `--far-read` word (a reading, not a state, and on every kind), a `--far-canopy` value (the trees' far copies, gone at the close), a settings row (over its cap). |
 | 2026-12-13 | architect, on the owner's answer 1 | 2 to 5 | Question 1 (b): Plan 0137's old Phase 5 (what the stores let go) is Phase 2, back from the backlog, without its item (d); the runner, the window and the removals are Phases 3, 4 and 5. The removals table takes back the stored key's temporal mean and FSR 2's light mask and jitter sequence. The plan is approved and runs past the lane's two days. |
