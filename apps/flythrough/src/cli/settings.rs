@@ -75,13 +75,23 @@ fn sections() -> Vec<Section<Parsing>> {
             Flag::value(
                 &["--light-hooks"],
                 "NAME[,NAME]",
-                "the light passes' reading hooks: keyoff (no key light ray), skyalways (the sky \
-                 ray whatever the record) [none]",
+                if cfg!(feature = "far-read") {
+                    "the light passes' reading hooks: keyoff (no key light ray), skyalways (the \
+                     sky ray whatever the record), bandvoxel (the band's normal per voxel), \
+                     nostore (no surface cells reserved) [none]"
+                } else {
+                    "the light passes' reading hooks: keyoff (no key light ray), skyalways (the \
+                     sky ray whatever the record) [none]"
+                },
                 |p: &mut Parsing, v| {
                     for name in v.string().split(',') {
                         match name {
                             "keyoff" => p.args.light_hooks.key_off = true,
                             "skyalways" => p.args.light_hooks.sky_ray_always = true,
+                            #[cfg(feature = "far-read")]
+                            "bandvoxel" => p.args.light_hooks.band_voxel = true,
+                            #[cfg(feature = "far-read")]
+                            "nostore" => p.args.no_surface_store = true,
                             _ => return Err(format!("--light-hooks: {name} is no hook")),
                         }
                     }

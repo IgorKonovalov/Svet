@@ -701,6 +701,10 @@ pub struct Args {
     /// `--far-read`: the far field's reading and its first frame.
     #[cfg(feature = "far-read")]
     pub(crate) far_read: Option<crate::run::far_read::FarRead>,
+    /// `--light-hooks nostore`: the surface cells' store reserves no tiles (the band per voxel,
+    /// nothing baked: the store's off side of a reading).
+    #[cfg(feature = "far-read")]
+    pub(crate) no_surface_store: bool,
     /// `--hud`: start with the stats HUD shown.
     pub(crate) hud: bool,
     /// `--census`: print the brick census on exit.

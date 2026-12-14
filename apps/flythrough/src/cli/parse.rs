@@ -108,6 +108,8 @@ impl Args {
             settle_far: false,
             #[cfg(feature = "far-read")]
             far_read: None,
+            #[cfg(feature = "far-read")]
+            no_surface_store: false,
             hud: false,
             census: false,
             save: None,

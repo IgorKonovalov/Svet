@@ -448,6 +448,16 @@ fn the_light_hooks_flag_seeds_the_modes_and_the_line_names_them() {
     let mut words = String::new();
     m.write_diag(&mut words);
     assert!(words.contains("light hooks keyoff+skyalways, "), "{words}");
+    // The far-read build's band arm (Plan 0142): `bandvoxel` seeds the hook the `band` entry
+    // flips, and the lighting row names it.
+    #[cfg(feature = "far-read")]
+    {
+        let m = parse(&["--light-hooks", "bandvoxel"])
+            .expect("parses")
+            .start_modes(0.0);
+        assert!(m.diag.hooks.band_voxel);
+        assert!(m.row(HudRow::Lighting).contains("band voxel, "));
+    }
 }
 
 /// The far-read build's band arm (Plan 0142 Phase 1): the menu's `band` entry reads `band

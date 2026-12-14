@@ -184,6 +184,10 @@ impl Run {
         &self,
         cfg: svet_render::GpuWorldConfig,
     ) -> svet_render::GpuWorldConfig {
+        #[cfg(feature = "far-read")]
+        if self.args.no_surface_store {
+            return cfg;
+        }
         let tiles = surface_tiles(self.args.far_draw);
         if tiles == 0 {
             return cfg;
@@ -401,6 +405,20 @@ mod tests {
             base.surface_tiles, 0,
             "the library's default holds no store"
         );
+        #[cfg(feature = "far-read")]
+        {
+            let a = crate::cli::parse_args_from(crate::test_support::argv(&[
+                "--light-hooks",
+                "nostore",
+            ]))
+            .expect("parses");
+            run.args.no_surface_store = a.no_surface_store;
+            assert_eq!(
+                run.mirror_config(base).surface_tiles,
+                0,
+                "--light-hooks nostore"
+            );
+        }
     }
 
     /// The pool holds 16 million quads a level under `--far-canopy porous` in the `far-read`
