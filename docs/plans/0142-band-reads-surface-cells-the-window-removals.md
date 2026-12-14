@@ -335,7 +335,7 @@ Recommended option first.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The band reads the cells | dev | not started | |
+| 1: The band reads the cells | dev | done: `surface.wgsl`'s eight-cell read in the hit pass, the light passes' normal from the record, the `band` entry and `--light-hooks bandvoxel,nostore`, the reserve (4 or 6 layers, far-read only); lavapipe done-whens 1 to 3 pass (the two 16-chunk rigs 9.5 and 11.0 s alone against 6 to 9 s: a reading); done-when 5's tables, scopes (temporal 0.48 of the voxel arm's), flight, census and peak in the log | eb0e74bf, 0c82ec96, 9fa839e7 (wip), the row's commit |
 | 2: What the stores let go | dev | not started | |
 | 3: The runner rehearsed | dev | not started | |
 | 4: The owner's window | human | not started | |
