@@ -389,7 +389,9 @@ fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, f
 // (`light_px_voxels`, no upscaler's mip bias), mixed toward the next coarser over the octave,
 // through level 3 and its two mips; a layer where no tap weighs reads the next coarser. The
 // record's face is a cell of layer `first` (a voxel near). The cosine is on `lsun`, the live
-// sun's direction (the shading normal does not depend on it).
+// sun's direction (the shading normal does not depend on it). Where no layer weighs, `found`
+// is false and `lit` the cosine alone: a reader of `lit` multiplies it by the horizon walk at
+// the hit (`key_walk_visibility`, key_horizon.wgsl).
 fn lit_read(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, first: u32, dist: f32, lsun: vec3<f32>) -> LitRead {
     let fp = light_px_voxels(dist);
     let face = f32(1u << first);
@@ -415,8 +417,8 @@ fn lit_read(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, first: u32, dist: f32, ls
 // The key visibility of a hit's own face at `p` with face normal `nf` from the store of its
 // column in layer `first` or the next coarser computed one: the face's class's visible fraction
 // at the point by the shadow line (`store_line_frac`); an up face whose point lies over a map cell
-// under its column's top is inside the heightfield (an overhang's floor), 0; 1 where no layer
-// holds a computed cell.
+// under its column's top is inside the heightfield (an overhang's floor), 0; where no layer
+// holds a computed cell, the horizon walk at the hit (`key_walk_visibility`, key_horizon.wgsl).
 fn store_own_visibility(p: vec3<f32>, nf: vec3<f32>, first: u32) -> f32 {
     let x = vec2<i32>(floor((p - nf * (0.5 * f32(1u << first))).xy));
     let k = store_class(nf);
@@ -430,5 +432,5 @@ fn store_own_visibility(p: vec3<f32>, nf: vec3<f32>, first: u32) -> f32 {
         }
         return store_line_frac(t, p.z);
     }
-    return 1.0;
+    return key_walk_visibility(p, nf, first);
 }

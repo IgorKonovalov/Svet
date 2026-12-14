@@ -188,6 +188,8 @@ pub(crate) struct SunTerms {
     scanned: Option<(u32, u32)>,
     /// The causes of the tiles stamped so far.
     causes: SunTermCauses,
+    /// While set, no tile is due: the pass computes none (`debug::hold_sun_term`).
+    held: bool,
 }
 
 impl SunTerms {
@@ -206,7 +208,13 @@ impl SunTerms {
             lowest: COLUMN_NONE,
             scanned: None,
             causes: SunTermCauses::default(),
+            held: false,
         }
+    }
+
+    /// Holds the pass (`on`): no tile is due until released (`debug::hold_sun_term`).
+    pub(crate) fn hold(&mut self, on: bool) {
+        self.held = on;
     }
 
     /// Places `layer`'s window at column `min` (the near map's chunk minimum, or a level
@@ -380,9 +388,9 @@ impl SunTerms {
 
     /// The tiles due under `key`, at most [`FAR_SUN_TILES`]: the never computed first, then
     /// the stale, each nearest first by its centre's distance from `eye` (x, y in voxels).
-    /// Empty with the key at or below the horizon. Call [`SunTerms::mark`] first.
+    /// Empty with the key at or below the horizon, or held. Call [`SunTerms::mark`] first.
     pub(crate) fn queue(&self, key: Option<&SunKey>, eye: [f64; 2]) -> Vec<SunTile> {
-        if !key.is_some_and(SunKey::up) {
+        if self.held || !key.is_some_and(SunKey::up) {
             return Vec::new();
         }
         let mut due: Vec<(bool, u64, SunTile)> = Vec::new();

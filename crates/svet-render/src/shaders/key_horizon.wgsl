@@ -409,6 +409,36 @@ fn key_over_wide(tan_h: f32, widen: f32) -> f32 {
     return clamp((key_flat().z - tan_h) / (2.0 * r + widen) + 0.5, 0.0, 1.0);
 }
 
+// The key light's visibility at a hit `p` with face normal `nf` whose column holds no computed
+// cell in layer `first` or a coarser one (`store_own_visibility`, `lit_read`): the horizon walk
+// that cell's own pass takes (far_sun.wgsl; a near cell both parts, a level's cell the levels
+// part), from the hit half a voxel off its face and lifted as the pass lifts a cell's top, its
+// ramp widened by the cell over the horizon's distance as there. With no key light over the
+// horizon (no sky, or the key set) nothing walks: `lit_read`'s cosine answers there, and
+// `term_key_visibility` answers 0 before it reads the store.
+fn key_walk_visibility(p: vec3<f32>, nf: vec3<f32>, first: u32) -> f32 {
+    if (sky.key_dir.z <= 0.0) {
+        return 1.0;
+    }
+    let edge = f32(COLUMN_CELL << first);
+    let q = vec3<f32>(p.xy + nf.xy * 0.5, p.z + edge + 0.5);
+    let key = key_flat();
+    let note = term_note;
+    term_note = true;
+    term_tan_e = key.z;
+    term_tan = -3.0e38;
+    term_d = 1.0;
+    var tan_h = -3.0e38;
+    if (first == 0u) {
+        tan_h = max(key_near_tan(q, key.xy), key_levels_tan(q, key.xy, true));
+    } else {
+        tan_h = key_levels_tan(q, key.xy, false);
+    }
+    let widen = edge * key.z / max(term_d, edge);
+    term_note = note;
+    return key_over_wide(tan_h, widen);
+}
+
 // The key light's visibility from the prefiltered store (ADR-0112) at a hit `p` with face
 // normal `nf`, its column read from layer `first` (0 the near map, k level k) or the next
 // coarser computed one: its own face's visible fraction (`store_own_visibility`). 0 where the

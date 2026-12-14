@@ -88,9 +88,16 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     // The store's one read (ADR-0112) at the pixel's footprint under the key light: the shading
     // normal and the key's lit value, kept in the record for the temporal pass.
     let key = select(vec3<f32>(0.0, 0.0, 1.0), params.far_key.xyz, params.far_key.w > 0.0);
-    let lr = lit_read(o + d * h.t, face_normal(d, h), d, f.level, h.t, key);
+    let p = o + d * h.t;
+    let nf = face_normal(d, h);
+    let lr = lit_read(p, nf, d, f.level, h.t, key);
     var n = lr.n;
-    let lit = u32(round(clamp(lr.lit, 0.0, 1.0) * HIT_LIT_MAX));
+    // No computed sun cell under the hit: the horizon walk its cell's pass would take.
+    var lit_v = lr.lit;
+    if (!lr.found) {
+        lit_v *= key_walk_visibility(p, nf, f.level);
+    }
+    let lit = u32(round(clamp(lit_v, 0.0, 1.0) * HIT_LIT_MAX));
     // The reading hooks (LightHooks): the face's normal and the cell's material held fixed.
     if ((params.lighting2 & LIGHTING2_HOOK_FAR_NORMAL_UP) != 0u) {
         h.axis = 2;

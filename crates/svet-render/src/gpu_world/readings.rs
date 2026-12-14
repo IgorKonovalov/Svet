@@ -214,6 +214,12 @@ pub fn hold_clip(gpu: &mut GpuWorld, at: svet_world::lod::ClipCoord, on: bool) {
     gpu.hold_clip(at, on);
 }
 
+/// Holds the sun term's pass (`on`): no tile is computed until released (`!on`), so every
+/// column reads as never computed; a test's stand-in for a sun term still queued.
+pub fn hold_sun_term(gpu: &GpuWorld, on: bool) {
+    gpu.sun_terms().hold(on);
+}
+
 /// The far field's column tiles of level `level` (1 to 3) as the GPU holds them, mip 0, rows
 /// top to bottom: each level window's columns at their coordinates modulo the window's edge.
 pub fn far_column_texels(gpu: &GpuWorld, level: u8) -> Vec<i32> {

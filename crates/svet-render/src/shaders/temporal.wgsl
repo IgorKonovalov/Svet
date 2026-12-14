@@ -1148,7 +1148,12 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (handoff > 0.0 && sky.key_dir.z > 0.0) {
             // The handoff: toward level 1's lit value, so at its start both sides hold one.
             let ray = pixel_ray(gid.xy);
-            let far_lit = lit_read(rec.p, shadow_normal_of(rec, ray.d), ray.d, 1u, rec.t, sky.key_dir).lit;
+            let nf = shadow_normal_of(rec, ray.d);
+            let lr = lit_read(rec.p, nf, ray.d, 1u, rec.t, sky.key_dir);
+            var far_lit = lr.lit;
+            if (!lr.found) {
+                far_lit *= key_walk_visibility(rec.p, nf, 1u);
+            }
             lit = mix(k * max(dot(rec.n, sky.key_dir), 0.0), far_lit, handoff);
         }
         if (ramp.key.y > 0.0 && lit >= 0.0) {
