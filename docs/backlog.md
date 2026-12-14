@@ -164,6 +164,16 @@ a still at the same pose with every level whole and the far levels coloured, to 
 apart; then, for the stand-in, Plan 0141's order work, for level 2, a smoother far surface
 (the far normal's filter, or a finer level 2), each the owner's to pick by eye.
 
+### The ruins' far shading looks wrong while loading: long striped shadows, a dark lake (owner, window 0142a, 2026-12-14)
+
+In window 0142a (Plan 0142's build), on the ruins while the land was still loading, the owner
+saw shadows drawn as long parallel stripes across slopes and the lake, and the lake as a flat
+dark blue. Still: `owner-stills/plan-0142/0142a-img22.png` in the live archive. Window 0141a,
+on the ruins at Floor through a cold fill and a 2 km jump, showed no such fault. Not read
+yet: which pass draws the stripes (the near sun shadow before its light is baked, or the far
+key estimate), and whether 0142's arms are needed to reproduce it. **What it takes:** a
+still at the same pose and frame on main, then on 0142's arms, to tell the two apart.
+
 ### Plan 0137's merge costs gpu:hit +0.2 ms from 300 m up (RTX, Floor), unattributed between the surface cells and the porous copies (orchestrator, Plan 0141 Phase 3, 2026-12-14)
 
 From 300 m over the ruins' pose (z 3842.0), `gpu:hit` settled reads 0.906 to 0.920 ms after
