@@ -225,6 +225,7 @@ notes below the table are the readings as recorded, in the same order.
 | 2026-12-05 | Plan 0129 | `083294c4` | 1944 | 1894.3 | 20.7 at the lock, 11.2 at the end, three lanes, loaded | over 19 min by 754 s, indicative, not a reading against the line; 163 tests over 10 s, none the plan's |
 | 2026-12-08 | Plan 0092 | `1319688d` | 1966 | 2523.1 | 7.49 at the start, 12.64 at the end, shared lock beside other lanes' gates, loaded | over 19 min by 1383 s, indicative, not a reading against the line; 237 tests over 10 s, none the plan's (`gpu_reload` 9.7 s) |
 | 2026-12-13 | Plan 0136 | `3be38be6` | 2046 | 2078.2 | 6.74 at the start, 6.53 at the end, shared lock, CPU capped at 3.30 GHz, loaded | over 19 min by 938 s, indicative, not a reading against the line; 185 tests over 10 s; the plan's four `gpu_far_field` `filter` tests 24.2 to 37.7 s |
+| 2026-12-14 | Plan 0141 | `d46851a7` | 2093 | 2432.0 | 15.4 at the start, 7.45 at the end, shared lock beside Plan 0142's lane, loaded | over 19 min by 1292 s, indicative, not a reading against the line; 205 tests over 10 s; the plan's `a_far_hit_with_no_sun_cell_reads_its_horizon` 38.5 s, its soak mark owed |
 
 ### The readings as recorded
 

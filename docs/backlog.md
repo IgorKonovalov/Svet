@@ -184,6 +184,17 @@ owner's pose the move is about +0.14 ms, read in a frame that also ran the light
 pose, then the hit pass's added work named by `profile-top`. Pick it up before the next budget
 pass on `hit`. Readings: `docs/plans/logs/0141.md`, Phase 3, the split from 300 m up.
 
+### The hit pass keeps its far walk arm at night (Plan 0141's close review, 2026-12-14)
+
+The frame takes the hit pass's `FAR_WALK` pipeline while `SunTerms::any_never_computed()`
+holds, whatever the key light, as Plan 0141's amendment wrote it. With the key under the
+horizon the sun term's queue computes no tile, so after a placement scrolls a slot the walk
+arm stays on until sunrise, though the walk answers 1 at once there. Its price is the arm's
+registers: 0.06 to 0.08 ms of `gpu:hit` on the RTX at the owner's pose (Plan 0141 Phase 2's
+first pair, `docs/plans/logs/0141.md`). **The fix:** take the walk arm only while the key is
+up and a slot is never computed, with `the_walk_flag_holds_while_a_slot_is_never_computed`
+reading the key's half. **When:** the next plan that touches the sun term or the hit pass.
+
 ### The distant land as a cubemap from a grid-snapped origin (owner, 2026-12-13)
 
 From "Texel Splatting" (D. Ebert, arXiv 2603.14587, MIT code at github.com/dylanebert/texel-splatting):
@@ -642,8 +653,8 @@ largest self cost under `mirror sync: far field` while the far field fills in fl
 (82 to 180 ms of 205 to 407 ms over 240 frames, RTX at Floor, the ruins), its p90 a sync 0.15 to 4.4 ms. A
 fill writes 1.88 times the column tiles main's wrote (56 913 against 30 279), and 0.85 of the levels' sun-term
 writes find the texel unchanged (`docs/plans/logs/0139.md`, Phases 4 and 6). **The fix:** one tile write a
-column for a sync's arrivals, and no write where the column's content did not move. **When:** with Plan 0141's
-sun-cell phase, which touches the same writes, or the next far-field plan.
+column for a sync's arrivals, and no write where the column's content did not move. **When:** the next far-field
+plan (Plan 0141's sun-cell phase, closed 2026-12-14, left these writes as they were).
 
 ### The start's wait for the far ground on a slow source (Plan 0139, owner answer 10, 2026-12-13)
 

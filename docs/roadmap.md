@@ -1064,7 +1064,11 @@ against the baked store: no probe or store term takes sun or sky light.
   ground from the first frame; the levels fill in view first, no face is drawn beside a clip
   chunk that has not arrived and no uniform chunk is meshed on the render thread. After a 2 km
   jump on the RTX the coarsest level in view and every level in view miss their lines (the
-  owner kept the bars); Plan 0141 takes the pool after jumps, the sun cell and the haze.
+  owner kept the bars). Since
+  [Plan 0141](plans/done/0141-far-field-after-jumps-pool-and-sun-cells.md) (closed 2026-12-14)
+  the quad pool's free ranges merge, so every level fills after two 2 km jumps on both
+  adapters; a far hit with no computed sun cell reads its horizon, and a pixel whose ray
+  crosses an absent coarsest chunk reads as haze at the far limit.
 - **The removals** ([Plan 0133](plans/done/0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md),
   closed 2026-12-13; ADR-0109 accepted with an Outcome, ADR-0052 superseded): the field look,
   the light history off the far rest, the per-second bake budget and the auto exposure's
