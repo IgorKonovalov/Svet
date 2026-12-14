@@ -337,7 +337,7 @@ Recommended option first.
 |---|---|---|---|
 | 1: The band reads the cells | dev | done: `surface.wgsl`'s eight-cell read in the hit pass, the light passes' normal from the record, the `band` entry and `--light-hooks bandvoxel,nostore`, the reserve (4 or 6 layers, far-read only); lavapipe done-whens 1 to 3 pass (the two 16-chunk rigs 9.5 and 11.0 s alone against 6 to 9 s: a reading); done-when 5's tables, scopes (temporal 0.48 of the voxel arm's), flight, census and peak in the log | eb0e74bf, 0c82ec96, 9fa839e7 (wip), the row's commit |
 | 2: What the stores let go | dev | done: the hook `key_pass` and `--light-hooks keypass,noreactive` (far-read), clip S's arms; seven arms a table at rest (vista x3 far arms, canopy), on run1's pan and run2r's walk, clip S's turn, scopes, the two named tests: (a) moves tables (keep the mean), (b) inside the spread (its trail owed: the test asserts the mask), (c) moves both ways (8 phases favoured); window keys for (a) and (c) | f9a8b5ef (wip), the row's commit |
-| 3: The runner rehearsed | dev | not started | |
+| 3: The runner rehearsed | dev | done: `live/session0142a.sh` (forest x3 far arms, the ruins; band, key mean and jitter on the menu), rehearsal sheet with no loud line; the window's shape on the RTX at High and Floor: frame, `hit`, `far raster`, far quads (porous 3.5 times the envelope's level 1, its raster 2.2 times; bytes not printed) | the row's commit |
 | 4: The owner's window | human | not started | |
 | 5: The removals, the bars, the tip | dev | not started | |
 
