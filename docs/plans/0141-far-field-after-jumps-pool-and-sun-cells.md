@@ -120,6 +120,25 @@ of the lane's first commit; later, it moves to a next plan by an architect's ame
   settled at that pose: the scope `hit` at most the control's plus its spread (noisy);
   while filling, the pixels that take the walk and `hit`'s milliseconds are logged, no bar.
   If the hit pass cannot bind what the walk reads, the dev stops and the architect amends.
+- **The hit pass's walk is a pipeline variant** (taken on the recommendation, orchestrator,
+  2026-12-14). The first timed pair missed `hit` by 0.06 to 0.08 ms with no pixel walking: the
+  driver sizes registers for the whole kernel, so the inlined walk costs every frame. A
+  branch, a uniform check or a function boundary cannot change that. So: an `override FAR_WALK: bool
+  = true` gates `far_hit_record`'s walk, and the walk there is the levels part only (a far hit's
+  layer is 1 to 3; the near part stays for `store_own_visibility`'s near callers). The hit pass
+  keeps a walk and a no-walk pipeline per `ENTITIES` arm, each pair built together, and `hit`
+  and `hit walk` both at start-up. The frame picks the walk arm while
+  `SunTerms::any_never_computed()` holds: a slot of a placed layer stamped 0, read after the
+  frame's sun-term step and regardless of `held` or the key. Added to Done when: a
+  `sun_term.rs` unit test that the flag is set after a placement scrolls a slot and while
+  held, and clear once every slot is stamped; the timed pair is retaken once, same bar. The
+  RTX reading logs the arm at each fill line. If the retake misses again, the dev stops; that
+  owner question is (a) accept the cost, or (b) the walk at temporal's reader with a record
+  bit. Added files: `frame/marcher.rs`, `frame/encode.rs`, `frame/pipelines.rs`,
+  `gpu_world/sun_term.rs`, under `crates/svet-render/src/`.
+- **Allowed touch, `temporal.wgsl`:** the never-true `if (far.levels > 3u) { return; }` at
+  the entry, a uniform `far` read that keeps llvmpipe from a null descriptor in
+  `key_levels_tan` (the log's bisect).
 
 ### Phase 3: The tip's readings and the docs
 - **Owner skill:** dev
@@ -253,6 +272,7 @@ cap in `scripts/budgets.json` moves. Phase 5's haze has no switch.
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-13 | architect, Plan 0139's cut for its Phase 5 | 5, 4, Budgets | The haze where no level is mirrored lands here first, its text moved whole with its two Budgets lines; the window judges it; Phase 2 takes a cut for the lane's two days. |
+| 2026-12-14 | architect, orchestrator's recommendation | 2 | `hit`'s miss with no pixel walking: the walk moves into a pipeline variant picked while a slot is never computed, the hit side the levels part only, one retake; the temporal guard allowed. |
 
 ## Implementation log
 
