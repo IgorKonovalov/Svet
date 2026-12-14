@@ -49,9 +49,6 @@ mod canopy {
                     far_lit: false,
                     far_material: false,
                     far_window_up: false,
-                    band_voxel: false,
-                    band_unwritten: false,
-                    key_pass: false,
                 },
             },
             Arm {
@@ -73,9 +70,6 @@ mod canopy {
                     far_lit: false,
                     far_material: false,
                     far_window_up: false,
-                    band_voxel: false,
-                    band_unwritten: false,
-                    key_pass: false,
                 },
             },
             Arm {
@@ -97,9 +91,6 @@ mod canopy {
                     far_lit: false,
                     far_material: false,
                     far_window_up: false,
-                    band_voxel: false,
-                    band_unwritten: false,
-                    key_pass: false,
                 },
             },
             Arm {
@@ -121,9 +112,6 @@ mod canopy {
                     far_lit: false,
                     far_material: false,
                     far_window_up: false,
-                    band_voxel: false,
-                    band_unwritten: false,
-                    key_pass: false,
                 },
             },
         ];

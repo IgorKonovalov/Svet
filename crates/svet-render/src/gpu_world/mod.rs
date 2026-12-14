@@ -23,8 +23,7 @@
 //! unit 1          the header (HEADER_* words): the brick's palette of up to 16 u16 ids,
 //!                 ascending, entry j in half j % 2 of word j / 2; the two translucent words
 //!                 (bit bx + 4 by + 16 bz set when 2^3 block (bx, by, bz) holds a TRANSLUCENT
-//!                 voxel); word 10 the surface cells' index (SURFACE_INDEX_WORD: uploaded
-//!                 as 0, set by the surface bake); words 11 to 15 held at 0
+//!                 voxel); words 10 to 15 held at 0
 //! units 2..       the payload: 0, 1, 2 or 4 bit planes in the mask's bit layout, plane k's
 //!                 bits forming bit k of a voxel's palette index; or, for a brick of more than
 //!                 16 materials (class Wide), 16 units of u16 ids, voxel i in half i % 2 of
@@ -102,7 +101,6 @@ pub(crate) mod readings;
 mod slot;
 mod stage;
 pub(crate) mod sun_term;
-pub(crate) mod surface;
 mod window;
 
 pub use self::alloc::*;
@@ -391,12 +389,6 @@ pub struct GpuWorldConfig {
     /// Quads reserved for the far field's meshes (8 bytes each, ADR-0013): the pool the raster
     /// pass draws from, created once at this size.
     pub clip_quads: u32,
-    /// Tiles the surface cells' store holds (ADR-0114), its texture reserved at creation;
-    /// 0 for no store.
-    pub surface_tiles: u32,
-    /// Full chunks within this many chunks of the focus chunk hold surface cells, released
-    /// past one more; `None` for every full chunk (a world with no far field).
-    pub surface_radius: Option<u32>,
 }
 
 /// The defaults [`GpuWorldConfig::new`] gives, by name.
@@ -435,8 +427,6 @@ impl GpuWorldConfig {
             clip_window: 0,
             clip_records: 0,
             clip_quads: 0,
-            surface_tiles: 0,
-            surface_radius: None,
         }
     }
 }
@@ -474,12 +464,6 @@ pub struct GpuWorld {
     /// The sun term's stale set (ADR-0112): the column flush and the far field's placement
     /// record their writes, the frame's sun term pass takes its due tiles.
     sun: std::sync::Mutex<sun_term::SunTerms>,
-    /// The surface cells (ADR-0114): which brick holds which tile and the stale set, taken
-    /// by the frame's bake, and the store's texture.
-    surface: std::sync::Mutex<surface::SurfaceCells>,
-    surface_store: Option<wgpu::Texture>,
-    /// What the hit pass binds for the cells: the store, or one texel of one layer.
-    surface_bound: wgpu::Texture,
 }
 
 impl Default for GpuWorldConfig {
@@ -539,7 +523,6 @@ impl GpuWorld {
                 usage: storage,
             },
         );
-        let surface_store = surface::texture(device, cfg.surface_tiles);
         Self {
             device: device.clone(),
             lights: LightMirror::new(device, cfg.light_samples),
@@ -560,14 +543,6 @@ impl GpuWorld {
             clip_meshes: Default::default(),
             level_columns: columns::level_texture(device, 0),
             level_store: columns::level_store_textures(device, 0),
-            surface: std::sync::Mutex::new(surface::SurfaceCells::new(
-                cfg.surface_tiles,
-                cfg.surface_radius,
-            )),
-            surface_bound: surface_store
-                .clone()
-                .unwrap_or_else(|| surface::placeholder(device)),
-            surface_store,
             sun: std::sync::Mutex::new(sun_term::SunTerms::new(
                 [window_size[0].max(1), window_size[1].max(1)],
                 if cfg_clip_window > 0 {
@@ -1001,10 +976,6 @@ impl GpuWorld {
             // stages: its records and slots are the near's, its quads its own pool's.
             self.lap(Stage::Alloc);
             self.sync_far(world, enc, &mut st);
-        }
-        {
-            profiling::scope!("mirror sync: surface cells");
-            self.sync_surface(world);
         }
         if result.is_ok()
             && st.chunks == 0

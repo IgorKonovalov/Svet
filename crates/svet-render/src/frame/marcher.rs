@@ -22,7 +22,7 @@ pub(crate) struct Marcher {
 
 impl Marcher {
     /// The hit pass's output layout. The far field's raster plane and record sit at 7 and 8,
-    /// as `far_field.wgsl` binds them, the surface cells at 9 (`surface.wgsl`).
+    /// as `far_field.wgsl` binds them.
     pub(super) fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         use wgpu::TextureFormat::{R32Uint, Rgba16Float, Rgba16Uint, Rgba32Float};
         crate::gpu_util::io_layout_at(
@@ -36,7 +36,6 @@ impl Marcher {
                 (6, Io::ReadStorage),
                 (7, Io::Float),
                 (8, Io::Uint),
-                (9, Io::UintArray),
             ],
         )
     }

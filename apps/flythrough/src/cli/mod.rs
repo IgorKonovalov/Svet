@@ -701,13 +701,6 @@ pub struct Args {
     /// `--far-read`: the far field's reading and its first frame.
     #[cfg(feature = "far-read")]
     pub(crate) far_read: Option<crate::run::far_read::FarRead>,
-    /// `--light-hooks nostore`: the surface cells' store reserves no tiles (the band per voxel,
-    /// nothing baked: the store's off side of a reading).
-    #[cfg(feature = "far-read")]
-    pub(crate) no_surface_store: bool,
-    /// `--light-hooks noreactive`: FSR 2's `reactive_light` at 0 (Plan 0142 Phase 2's (b)).
-    #[cfg(feature = "far-read")]
-    pub(crate) no_reactive_light: bool,
     /// `--hud`: start with the stats HUD shown.
     pub(crate) hud: bool,
     /// `--census`: print the brick census on exit.
@@ -977,14 +970,6 @@ impl Args {
             m.diag.hooks.far_normal_up = true;
             m.diag.hooks.far_window_up = true;
         }
-        // `--far-read unwritten,FROM`: the band's hits that wait on their cells marked.
-        #[cfg(feature = "far-read")]
-        if self
-            .far_read
-            .is_some_and(crate::run::far_read::FarRead::marks_unwritten)
-        {
-            m.diag.hooks.band_unwritten = true;
-        }
         // `--far-read motion,FROM,lit`: a clip hit's key visibility held at 1.
         #[cfg(feature = "far-read")]
         if self
@@ -1051,12 +1036,6 @@ impl Args {
                     sharpness: self.look.sharpen,
                     jitter_phases: self.look.jitter_phases,
                     dither: self.look.dither,
-                    #[cfg(feature = "far-read")]
-                    reactive_light: if self.no_reactive_light {
-                        0.0
-                    } else {
-                        svet_render::settings::Fsr2Settings::default().reactive_light
-                    },
                     ..svet_render::settings::Fsr2Settings::default()
                 }),
                 self.look.internal_scale,

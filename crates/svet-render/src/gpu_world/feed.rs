@@ -226,21 +226,9 @@ impl GpuWorld {
 
     /// Frees `coord`'s record and slots and clears its table entry, leaving it queued.
     pub(super) fn drop_record(&mut self, coord: ChunkCoord) {
-        let Some(Mirrored {
-            record: rec, lod, ..
-        }) = self.recs.mirrored.remove(&coord)
-        else {
+        let Some(Mirrored { record: rec, .. }) = self.recs.mirrored.remove(&coord) else {
             return;
         };
-        let cells = self
-            .surface
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner);
-        if lod {
-            cells.note_lod(coord);
-        } else {
-            cells.note_dropped(coord);
-        }
         self.note_change(coord);
         self.columns.remove(coord);
         self.drop_lights(coord);

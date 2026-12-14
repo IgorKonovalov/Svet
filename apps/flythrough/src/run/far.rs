@@ -141,17 +141,6 @@ const CLIP_QUADS: u32 = 9_500_000;
 #[cfg(feature = "far-read")]
 const POROUS_CLIP_QUADS: u32 = 16_000_000;
 
-/// Tiles the surface cells' store reserves (ADR-0114, Plan 0142 Phase 1) in the `far-read`
-/// build: four layers (1 048 576 tiles, 134 MB) with a far field, whose forest held 93 % of
-/// them at High, and six (1 572 864, 201 MB) with none, whose cave held 96 % (Plan 0137's log,
-/// done-when 6). 0 in a build without the feature: no store.
-pub(crate) fn surface_tiles(far_field: bool) -> u32 {
-    if !cfg!(feature = "far-read") {
-        return 0;
-    }
-    svet_render::debug::LAYER_TILES * if far_field { 4 } else { 6 }
-}
-
 /// `Cells` clip chunks the mirror's records hold a level: brief 0's placement held 3241 to
 /// 3921 a level.
 const CLIP_RECORDS: u32 = 4096;
@@ -172,32 +161,6 @@ impl Run {
             clip_window: c.r_clip + c.hysteresis,
             clip_records: CLIP_RECORDS * levels,
             clip_quads: self.clip_quads() * levels,
-            ..cfg
-        }
-    }
-
-    /// `cfg` with the surface cells' store ([`surface_tiles`]) held inside level 1's switch plus
-    /// its 64 voxels compared a chunk at a time (the chunk's and the focus chunk's half
-    /// diagonals on top), or over every full chunk with no far field; `cfg` as it is in a build
-    /// without `far-read`.
-    pub(crate) fn surface_config(
-        &self,
-        cfg: svet_render::GpuWorldConfig,
-    ) -> svet_render::GpuWorldConfig {
-        #[cfg(feature = "far-read")]
-        if self.args.no_surface_store {
-            return cfg;
-        }
-        let tiles = surface_tiles(self.args.far_draw);
-        if tiles == 0 {
-            return cfg;
-        }
-        let edge = svet_world::CHUNK_EDGE as f32;
-        let s = self.live_switch()[0];
-        svet_render::GpuWorldConfig {
-            surface_tiles: tiles,
-            surface_radius: (self.args.far_draw && s > 0.0)
-                .then(|| ((s + 64.0) / edge + 3f32.sqrt()).ceil() as u32),
             ..cfg
         }
     }
@@ -383,42 +346,6 @@ mod tests {
         assert_eq!(on.clip_window, R_CLIP + 1);
         assert_eq!(on.clip_records, 3 * CLIP_RECORDS);
         assert_eq!(on.clip_quads, 3 * CLIP_QUADS);
-    }
-
-    /// The surface cells' store reserves 1 048 576 tiles for a source with a far field and
-    /// 1 572 864 for one without in the `far-read` build, and none in a build without it.
-    #[test]
-    fn the_far_read_build_reserves_the_surface_cells() {
-        let mut run = bare_run(carved_rock());
-        let base = svet_render::GpuWorldConfig::default();
-        for (far, want) in [(true, 1_048_576), (false, 1_572_864)] {
-            run.args.far_draw = far;
-            let want = if cfg!(feature = "far-read") { want } else { 0 };
-            assert_eq!(surface_tiles(far), want);
-            assert_eq!(
-                run.mirror_config(base).surface_tiles,
-                want,
-                "far field {far}"
-            );
-        }
-        assert_eq!(
-            base.surface_tiles, 0,
-            "the library's default holds no store"
-        );
-        #[cfg(feature = "far-read")]
-        {
-            let a = crate::cli::parse_args_from(crate::test_support::argv(&[
-                "--light-hooks",
-                "nostore",
-            ]))
-            .expect("parses");
-            run.args.no_surface_store = a.no_surface_store;
-            assert_eq!(
-                run.mirror_config(base).surface_tiles,
-                0,
-                "--light-hooks nostore"
-            );
-        }
     }
 
     /// The pool holds 16 million quads a level under `--far-canopy porous` in the `far-read`

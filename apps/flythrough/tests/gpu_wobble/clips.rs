@@ -18,8 +18,7 @@
 //! `SVET_CLIP=<subject>:<arm>[:<stem>]`: subject `T` (the terraces eye), `C` (the canopy start
 //! [`CANOPY_START`]) or `S` (the tunnel's slot); arm `default`, `native` (`T` and `S` only: the
 //! upscaler off at [`native_size`], stretched to the window by the present's bilinear blit) or
-//! `ray` (`C` only: `--key-cover ray`), or Plan 0142 Phase 2's `keypass`, `noreact` (the
-//! far-read build), `jit8` and `jit32` (any subject); `stem` the output under `live/anchor/` (the subject and arm when
+//! `ray` (`C` only: `--key-cover ray`); `stem` the output under `live/anchor/` (the subject and arm when
 //! not given). Frames stream to `ffmpeg` (`libx264rgb -qp 0`, Matroska) as `<stem>.mkv`; beside
 //! it `<stem>.txt` (a frame a line: eye, yaw, pitch, exposure, the queue's chunks baked so far
 //! and blocks fading), frame 1 as `<stem>-f1.png` and raw `<stem>-f1.rgb`. `SVET_CLIP=search` picks the canopy start (see [`search`]).
@@ -70,14 +69,6 @@ fn window_flags(subject: &str, arm: &str) -> Vec<&'static str> {
         ("T", "native") => v.extend(["--upscaler", "off", "--render", "1280x720"]),
         ("S", "native") => v.extend(["--upscaler", "off", "--render", "1687x919"]),
         ("C", "ray") => v.extend(["--key-cover", "ray"]),
-        // Plan 0142 Phase 2's candidates (the far-read build): FSR 2's light mask off and its
-        // jitter sequence at 8 and 32 phases; `keypass` is a hook ([`window_frame`]).
-        #[cfg(feature = "far-read")]
-        (_, "keypass") => {}
-        #[cfg(feature = "far-read")]
-        (_, "noreact") => v.extend(["--light-hooks", "noreactive"]),
-        (_, "jit8") => v.extend(["--jitter-phases", "8"]),
-        (_, "jit32") => v.extend(["--jitter-phases", "32"]),
         _ => panic!("arm {arm} is not one of subject {subject}'s"),
     }
     v
@@ -318,13 +309,6 @@ fn window_frame(rig: &Rig, pose: &Pose, subject: &str, arm_name: &str) -> (Frame
     ));
     let flags = window_flags(subject, arm_name);
     let ch = f.apply_settings(&window_settings(&flags));
-    if arm_name == "keypass" {
-        f.light_mut()
-            .set_light_hooks(svet_render::settings::LightHooks {
-                key_pass: true,
-                ..Default::default()
-            });
-    }
     f.set_dt(1.0 / HZ);
     let note = format!(
         "the window's flags {flags:?}: live {:?} settled {:?} rebuild (not applied) {:?}",

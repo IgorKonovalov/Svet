@@ -422,8 +422,8 @@ fn sky_open_by_normal(n: vec3<f32>) -> vec3<f32> {
 
 // A cube face's baked sky term (ADR-0070) at hit `rec` of voxel `v`, face `face` (face normal
 // `nf`), whose visibility for its own direction is `vis`: `vis` times the sky's irradiance
-// above the horizon about the shading normal, or under LIGHTING_SKY_SMOOTHED about `g`
-// (`light_normal`: the 27-count gradient's, or the cells'), the mix over the directions `g` leans toward (`g_a^2` above 1e-4) of
+// above the horizon about the shading normal, or under LIGHTING_SKY_SMOOTHED about the 27-count
+// gradient's normal `g`, the mix over the directions `g` leans toward (`g_a^2` above 1e-4) of
 // each direction's visibility (`store_sky_visibility`; the face's own is `vis`) times
 // `sky_open_irradiance` of it, over the directions that hold one (the face's alone where none
 // does). With `params.sky_bounce` `b` over 0 the visibility part is `(1 - b)` of that plus `b`
@@ -433,7 +433,7 @@ fn sky_baked_term(head: StoreHead, v: vec3<i32>, face: u32, vis: f32, rec: HitRe
     var n = rec.n;
     var term = vis * sky_open_by_normal(n);
     if ((params.lighting & LIGHTING_SKY_SMOOTHED) != 0u && rec.axis >= 0) {
-        n = light_normal(Hit(true, v, rec.axis, rec.t, rec.material), rec.n, nf);
+        n = gradient27_normal(Hit(true, v, rec.axis, rec.t, rec.material), nf);
         var sum = vec3<f32>(0.0);
         var weight = 0.0;
         for (var a = 0u; a < 3u; a++) {
@@ -1073,7 +1073,6 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         kind = 2.0;
     }
     var t_key = vec3<f32>(0.0);
-    var store_key = false; // The key is the store's, no ray: no ray branch or a far record.
     if (vis.z > 0.5 * KEY_FROM_STORE) {
         let key_cast = vis.z > 2.0 * KEY_FROM_STORE;
         let g = key_slot_decode(hp.y);
@@ -1138,14 +1137,12 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             let tagged = vis.z > 0.5 * KEY_FROM_STORE && vis.z < 0.875 * KEY_FROM_STORE;
             k = f.x * select(1.0, vis.y, tagged);
             pair.y = f.y;
-            store_key = true;
         } else if (rec.level > 0u) {
             // A far record: the store's lit value the hit pass read (`rec.lit`), no history;
             // under the reading hook LightHooks::far_lit, the visibility 1 on its shading normal.
             let hook = (params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u;
             lit = select(select(rec.lit, 0.0, sky.key_dir.z <= 0.0), max(dot(rec.n, sky.key_dir), 0.0), hook);
             pair.y = key_slot_encode(clamp(lit, 0.0, 1.0), KEY_SRC_HORIZON);
-            store_key = true;
         }
         let handoff = select(0.0, term_handoff(rec.t), rec.level == 0u && !on_entity);
         if (handoff > 0.0 && sky.key_dir.z > 0.0) {
@@ -1164,12 +1161,6 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         } else {
             t_key = key_light_at(rec.p, rec.n) * k * exposure_now();
         }
-    }
-    if (store_key && (params.lighting2 & LIGHTING2_HOOK_KEY_PASS) != 0u) {
-        // The reading hook LightHooks::key_pass: the store's key passes around the direct
-        // part's mean (Plan 0033's rule D), this frame's direct part and key, no history.
-        acc_direct = direct;
-        a_direct = 1.0;
     }
     if (any(t_key > vec3<f32>(0.0))) {
         acc_direct += a_direct * vec4<f32>(t_key, luminance(t_key));

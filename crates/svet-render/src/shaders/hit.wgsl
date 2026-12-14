@@ -213,12 +213,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var info = vec4<u32>(0u);
     if (h.found) {
         let v = params.views[view_of(gid.xy)];
-        // Under the cells the walk's normal is the face's: `window_term_normal` mixes the band.
-        var n = face_normal(d, h);
-        if (!band_cells() || normal_mode() != NORMAL_FACE) {
-            n = surface_normal(v, o, d, h);
-        }
-        n = window_term_normal(v, o, d, h, n);
+        let n = window_term_normal(v, o, d, h, surface_normal(v, o, d, h));
         let flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT);
         pos = vec4<f32>(o + d * h.t, h.t);
         info = vec4<u32>(octa16_encode(n), h.material, flags);
@@ -252,14 +247,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(transmit_out, px, vec4<u32>(t9e5_pack(transmit), 0u, 0u, 0u));
 }
 
-// A window hit's shading normal in face mode. Under the surface cells (`band_cells`, ADR-0114)
-// the face normal mixed toward the cells' (`surface_cells_normal` inside the hit voxel) by the
-// far normal's weight `w`, the face normal where `w` is 0 or no cell answers. Else under the
-// prefiltered store (ADR-0112): where `w` is over 0 and the hit lies within one map cell under
-// its column's top with a computed cell in the near map, the store's normal there (`lit_read`
-// from the near map) by `w` in place of the gradient's. Then over the handoff's band
-// (`term_handoff`) toward level 1's (`lit_read` from level 1). Elsewhere `n`, the walk's
-// (`surface_normal`; the face's under the cells).
+// A window hit's shading normal under the prefiltered store (ADR-0112), in face mode: where
+// the far normal's weight `w` is over 0 and the hit lies within one map cell under its column's
+// top with a computed cell in the near map, the store's normal there (`lit_read` from the near
+// map) by `w` in place of the gradient's; and over the handoff's band (`term_handoff`) toward
+// level 1's (`lit_read` from level 1). Elsewhere `n`, the walk's (`surface_normal`).
 fn window_term_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit, n: vec3<f32>) -> vec3<f32> {
     if (h.axis < 0 || normal_mode() != NORMAL_FACE) {
         return n;
@@ -268,16 +260,7 @@ fn window_term_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit, n: vec3<f32>)
     let p = o + d * h.t;
     var out = n;
     let w = far_normal_weight(v, h.t);
-    if (band_cells()) {
-        let c = select(vec4<f32>(0.0), surface_cells_normal(p - 0.5 * nf), w > 0.0);
-        if (c.w > 0.0) {
-            out = select(normalize(mix(nf, c.xyz, w)), c.xyz, w >= 1.0);
-        }
-        // The reading hook (LightHooks::band_unwritten): a hit that waits on its tile marked.
-        if (c.w < 0.0 && (params.lighting2 & LIGHTING2_HOOK_UNWRITTEN) != 0u) {
-            out = vec3<f32>(-1.0) * inverseSqrt(3.0);
-        }
-    } else if (w > 0.0 && (params.lighting2 & LIGHTING2_HOOK_FAR_WINDOW_UP) == 0u) {
+    if (w > 0.0 && (params.lighting2 & LIGHTING2_HOOK_FAR_WINDOW_UP) == 0u) {
         // The own cell's computed bit and top alone: `lit_read` reads its store.
         let x = vec2<i32>(floor((p - nf * 0.5).xy));
         var found = false;

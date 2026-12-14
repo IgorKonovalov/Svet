@@ -249,13 +249,7 @@ impl Frame {
             far_normal: self.state.look.far_normal,
             sky_bounce: self.state.lighting.sky_bounce.clamp(0.0, 1.0),
             key_cap: self.state.lighting.key_cap.max(0.0),
-            lighting2: self.state.lighting.flags2()
-                | self.state.hooks.bits2()
-                | if world.surface_store().is_some() && !self.state.hooks.band_voxel {
-                    LIGHTING2_BAND_CELLS
-                } else {
-                    0
-                },
+            lighting2: self.state.lighting.flags2() | self.state.hooks.bits2(),
             window_size: e.size(),
             lamp: Light::headlamp(camera, light),
             lamp_pose: [light.offset_right, light.offset_down, light.turn],
@@ -349,7 +343,6 @@ impl Frame {
             slot.store(v, std::sync::atomic::Ordering::Relaxed);
         }
         self.encode_far_sun(encoder, world, uni.p.views[0].origin);
-        self.encode_surface_bake(encoder, world);
         let binds = self.bind_groups(encoder, world);
         let size = [self.targets.width, self.targets.height];
         self.far.write(&self.queue, world, &uni.p.views[0], size);
@@ -567,7 +560,7 @@ impl Frame {
         let hit_bind = self.binds.io_at(
             device,
             &self.pipes.hit.out_layout,
-            &[0, 1, 2, 5, 6, 7, 8, 9],
+            &[0, 1, 2, 5, 6, 7, 8],
             &[
                 Res::Tex(&t.hit_pos[c]),
                 Res::Tex(rec),
@@ -576,7 +569,6 @@ impl Frame {
                 Res::Buf(&self.baked.pool),
                 Res::Tex(self.far.hit_inputs()[0]),
                 Res::Tex(self.far.hit_inputs()[1]),
-                Res::Array(world.surface_bound()),
             ],
         );
         // The store's counters: missing, brick reads, coarse reads.
