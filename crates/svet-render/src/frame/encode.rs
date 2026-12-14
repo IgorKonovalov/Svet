@@ -173,15 +173,17 @@ impl Frame {
         self.state.styles.iter().any(|&w| w & SHADOW_ABSORB != 0)
     }
 
-    /// The hit pass's pipeline, in the steps view (`count`) its counting variant, and while no
-    /// entity part is drawn the one whose `ENTITIES` is false.
-    pub(super) fn hit_pipeline(&self, count: bool) -> &wgpu::ComputePipeline {
+    /// The hit pass's pipeline, in the steps view (`count`) its counting variant, while no
+    /// entity part is drawn the one whose `ENTITIES` is false, and with `walk` the one whose
+    /// `FAR_WALK` is true.
+    pub(super) fn hit_pipeline(&self, count: bool, walk: bool) -> &wgpu::ComputePipeline {
         let device = &self.device;
         self.pipes.hit.get(
             device,
             &self.pipes.world_layout,
             count,
             self.entities.parts_drawn() > 0,
+            walk,
         )
     }
 
@@ -342,6 +344,12 @@ impl Frame {
             slot.store(v, std::sync::atomic::Ordering::Relaxed);
         }
         self.encode_far_sun(encoder, world, uni.p.views[0].origin);
+        // The hit pass's far walk while a sun cell of a placed layer is never computed, read
+        // after the sun term's step.
+        let walk = world.sun_terms().any_never_computed();
+        self.state
+            .hit_walk
+            .store(walk, std::sync::atomic::Ordering::Relaxed);
         let binds = self.bind_groups(encoder, world);
         let size = [self.targets.width, self.targets.height];
         self.far.write(&self.queue, world, &uni.p.views[0], size);
@@ -354,7 +362,7 @@ impl Frame {
             self.state.look.view == ViewMode::Steps,
             timer.zip(raster).map(|(t, i)| t.render_writes_at(i as u32)),
         );
-        self.record(encoder, &uni, &binds, timer);
+        self.record(encoder, &uni, &binds, timer, walk);
     }
 
     /// The encode's uniform stage: the frame's parameters with the history's fields (with
@@ -622,6 +630,7 @@ impl Frame {
         uni: &Uniforms<'_>,
         binds: &Binds<'_>,
         timer: Option<&PassTimer>,
+        walk: bool,
     ) {
         let device = &self.device;
         let queue = &self.queue;
@@ -636,7 +645,7 @@ impl Frame {
         if self.far.on && self.far.levels_view {
             p.flags |= FLAG_FAR_LEVELS;
         }
-        let hit_pipeline = self.hit_pipeline(counting);
+        let hit_pipeline = self.hit_pipeline(counting, walk);
         let hit = Dispatches::one(frame_pass(world, hit_pipeline, &binds.hit_bind, 1, full));
         let [gradient, atrous] = self.filter_dispatches(binds, &p);
         p.lighting &= !LIGHTING_INDIRECT;

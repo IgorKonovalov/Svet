@@ -23,7 +23,8 @@
 //! fit the records or the quad pool waits.
 //!
 //! The quads live in one buffer reserved at the mirror's creation (ADR-0013,
-//! [`GpuWorldConfig::clip_quads`]), handed out in power-of-two bins and never grown. A clip
+//! [`GpuWorldConfig::clip_quads`]), handed out in bins' ranges best fit from free ranges
+//! that merge at a release ([`QuadRanges`]), and never grown. A clip
 //! chunk's draw is its table entry's index, so the chunk entries need no allocator. A `Cells`
 //! clip chunk is meshed alone (its neighbours as air: the faces at its sides are drawn, hidden
 //! by the neighbour where it is solid) on the stream worker that generated it
@@ -115,65 +116,11 @@ impl MeshPool {
     }
 }
 
-/// The quads range bin `b` holds.
-const fn bin_quads(b: usize) -> u32 {
-    let steps = QUAD_BIN_STEPS as u32;
-    (QUAD_BIN_MIN << (b / QUAD_BIN_STEPS)) / steps * (steps + (b % QUAD_BIN_STEPS) as u32)
-}
-
-/// The pool's ranges, apart from its buffers: bins of [`bin_quads`] each, a free list a bin,
-/// and a cursor below which every range was handed out once; never grown.
-#[derive(Debug)]
-struct QuadRanges {
-    capacity: u32,
-    top: u32,
-    free: Vec<Vec<u32>>,
-    live: u64,
-}
-
-impl QuadRanges {
-    fn new(capacity: u32) -> Self {
-        Self {
-            capacity,
-            top: 0,
-            free: vec![Vec::new(); QUAD_BINS],
-            live: 0,
-        }
-    }
-
-    /// The smallest bin whose range holds `n` quads, none past the largest.
-    fn bin(n: u32) -> Option<usize> {
-        // The doubling `o` whose first range `base` is at most `n` (or the first): `n` under
-        // `2 base` needs `s` quarters of `base` past it, 4 of them being the next doubling's.
-        let o = (n.max(QUAD_BIN_MIN) / QUAD_BIN_MIN).ilog2() as usize;
-        let base = QUAD_BIN_MIN << o;
-        let s = (u64::from(n) * QUAD_BIN_STEPS as u64).div_ceil(u64::from(base));
-        let b = QUAD_BIN_STEPS * o + s.saturating_sub(QUAD_BIN_STEPS as u64) as usize;
-        (b < QUAD_BINS).then_some(b)
-    }
-
-    /// A range of `n` quads, or none when the pool has no room.
-    fn alloc(&mut self, n: u32) -> Option<u32> {
-        let b = Self::bin(n)?;
-        let size = bin_quads(b);
-        let first = if let Some(f) = self.free[b].pop() {
-            f
-        } else if self.capacity - self.top >= size {
-            self.top += size;
-            self.top - size
-        } else {
-            return None;
-        };
-        self.live += u64::from(n);
-        Some(first)
-    }
-
-    /// Frees the range at `first` that [`QuadRanges::alloc`] gave for `n` quads.
-    fn release(&mut self, first: u32, n: u32) {
-        let b = Self::bin(n).expect("an allocated range has a bin");
-        self.free[b].push(first);
-        self.live -= u64::from(n);
-    }
+/// What refused a clip chunk's upload: [`FarStats::refused`]'s index.
+#[derive(Clone, Copy, Debug)]
+enum Refusal {
+    Records = 0,
+    Quads = 1,
 }
 
 /// The box of `quads` (`far_raster.wgsl`'s layout) in cells of their clip chunk, max
@@ -269,6 +216,10 @@ pub(crate) struct FarState {
     /// The levels' table entries as the GPU holds them after the next flush.
     table: Vec<u32>,
     table_dirty: Vec<u32>,
+    /// Whether an entry of the coarsest level inside the far limit's ball is absent
+    /// ([`GpuWorld::far_absent`]), and whether the table or the limit changed since it was read.
+    absent: bool,
+    absent_stale: bool,
     stats: FarStats,
 }
 
@@ -317,6 +268,13 @@ pub struct FarStats {
     pub columns_written: u64,
     /// Syncs whose clip uploads stopped at a full record list or quad pool.
     pub deferred_syncs: u64,
+    /// Refusals since the start: an upload by the records, an upload by the quad pool, and a
+    /// uniform solid chunk's draw beside a changed neighbour by the quad pool.
+    pub refused: [u64; 3],
+    /// The pool's free quads by bin: each bin's range in quads and the free quads in ranges
+    /// of that bin (a free range under the largest bin it holds), bins with none left out;
+    /// the room past the cursor is the capacity less `pool_quads[1]`.
+    pub pool_free: Vec<[u64; 2]>,
     /// Syncs whose clip uploads stopped with chunks still queued because the far field's
     /// part had spent the sync's time budget, and because the sync's byte budget was spent.
     pub stopped: [u64; 2],
@@ -424,6 +382,61 @@ impl GpuWorld {
         })
     }
 
+    /// The clip chunks waiting for an upload by the pool's range each takes: per bin with one,
+    /// its range in quads and the chunks (a worker's mesh where one came, else meshed alone
+    /// from `world`; uniform solid chunks as six quads). A reading: it may mesh on the caller's
+    /// thread (`debug::far_pending_need`).
+    pub(crate) fn far_pending_need(&self, world: &World) -> Vec<[u64; 2]> {
+        let Some(f) = self.far.as_ref() else {
+            return Vec::new();
+        };
+        let mut by = BTreeMap::<u32, u64>::new();
+        for at in &f.pending {
+            let n = match f.prepared.get(at) {
+                Some(m) => m.quads.len(),
+                None => clip_quads(world, *at).unwrap_or(0),
+            };
+            if let Some(r) = range_quads(n as u32).filter(|_| n > 0) {
+                *by.entry(r).or_default() += 1;
+            }
+        }
+        by.into_iter().map(|(r, n)| [u64::from(r), n]).collect()
+    }
+
+    /// Whether the far field's coarsest level has an absent table entry inside the far limit's
+    /// ball: a clip chunk not yet mirrored that the hit pass's haze walk may cross
+    /// (`far_field.wgsl`'s `far_haze_walk`); false with no far field set.
+    pub(crate) fn far_absent(&self) -> bool {
+        self.far.as_ref().is_some_and(|f| f.absent)
+    }
+
+    /// [`GpuWorld::far_absent`] read from `far`'s table: an absent entry of the coarsest level
+    /// whose clip chunk meets the ball of the far limit about the focus chunk's centre, the
+    /// limit widened by half a chunk's diagonal (the eye lies anywhere in the focus chunk).
+    fn coarsest_absent(&self, far: &FarState) -> bool {
+        let w = clip_edge(&self.cfg);
+        let k = far.levels;
+        let min = far.min[usize::from(k) - 1];
+        let f = self.window.focus.0.map(|c| f64::from(c) * 64.0 + 32.0);
+        let r = f64::from(far.switch[3]) + 32.0 * 3f64.sqrt();
+        let span = (64i64 << k) as f64;
+        (0..w * w * w).any(|i| {
+            let c = [min[0] + i % w, min[1] + i / w % w, min[2] + i / (w * w)];
+            let at = ClipCoord::new(k, c);
+            if far.table[slot_of(at, w) as usize] != ABSENT {
+                return false;
+            }
+            let lo = at.min_voxel();
+            let d2: f64 = (0..3)
+                .map(|a| {
+                    let l = lo[a] as f64;
+                    (l - f[a]).max(f[a] - (l + span)).max(0.0).powi(2)
+                })
+                .sum();
+            d2 < r * r
+        })
+    }
+
     /// Calls `f` with each clip chunk waiting for an upload.
     pub(crate) fn for_each_pending_clip(&self, mut f: impl FnMut(ClipCoord)) {
         if let Some(far) = self.far.as_ref() {
@@ -484,6 +497,7 @@ impl GpuWorld {
             }
             let r = &p.ranges;
             s.pool_quads = [r.live, u64::from(r.top), u64::from(r.capacity)];
+            s.pool_free = r.free_by_bin();
             s.mesh_bytes = p.quads.size() + p.chunks.size();
         }
         s.table_bytes = f.table.len() as u64 * 4;
@@ -544,6 +558,7 @@ impl GpuWorld {
         if let Some(f) = self.far.as_mut()
             && f.levels == levels
         {
+            f.absent_stale |= f.switch[3] != switch[3];
             f.switch = switch;
             return;
         }
@@ -582,6 +597,8 @@ impl GpuWorld {
             dirty_columns: HashSet::new(),
             table,
             table_dirty,
+            absent: true,
+            absent_stale: true,
             stats: FarStats::default(),
         });
     }
@@ -797,8 +814,9 @@ impl GpuWorld {
             };
             match up {
                 Ok(()) => far.unpend(at),
-                Err(()) => {
+                Err(r) => {
                     far.stats.deferred_syncs += 1;
+                    far.stats.refused[r as usize] += 1;
                     break;
                 }
             }
@@ -810,8 +828,8 @@ impl GpuWorld {
     }
 
     /// Uploads clip chunk `at` (again, when held): its entry, its record and slots for
-    /// `Cells`, its quads; `Err` when the records or the quad pool have no room, with nothing
-    /// of it held.
+    /// `Cells`, its quads; `Err` with the one that had no room, the records or the quad pool,
+    /// with nothing of it held.
     fn upload_clip(
         &mut self,
         far: &mut FarState,
@@ -819,7 +837,7 @@ impl GpuWorld {
         at: ClipCoord,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
-    ) -> Result<(), ()> {
+    ) -> Result<(), Refusal> {
         let w = clip_edge(&self.cfg);
         let l = usize::from(at.level) - 1;
         if at.level > far.levels || !in_window(at.chunk.0, far.min[l], w) {
@@ -836,7 +854,7 @@ impl GpuWorld {
             ClipChunk::Uniform(m) => free::uniform_entry(world, *m),
             ClipChunk::Cells(ch) => match self.upload_clip_record(ch, enc, st) {
                 Ok(e) => e,
-                Err(_) => return Err(()),
+                Err(_) => return Err(Refusal::Records),
             },
         };
         let quads = match &*chunk {
@@ -859,7 +877,7 @@ impl GpuWorld {
         let draws = !quads.is_empty();
         if draws && !self.write_draw(far, at, slot, &quads) {
             self.free_clip_record(entry);
-            return Err(());
+            return Err(Refusal::Quads);
         }
         self.hold_clip_entry(far, at, &chunk, entry, draws);
         far.stats.uploaded += 1;
@@ -963,7 +981,9 @@ impl GpuWorld {
             let slot = slot_of(n, w);
             let draws = if want {
                 let m = (h.entry & MATERIAL_MASK) as MaterialId;
-                self.write_draw(far, n, slot, &uniform_quads(m))
+                let drawn = self.write_draw(far, n, slot, &uniform_quads(m));
+                far.stats.refused[2] += u64::from(!drawn);
+                drawn
             } else {
                 let pool = far.mesh.as_mut().expect("set_far makes the pool");
                 if let Some(d) = pool.draws.remove(&slot) {
@@ -981,6 +1001,10 @@ impl GpuWorld {
     /// window's move dirties a row of columns at once, each merged from its clip chunks' sheets.
     fn flush_far(&mut self, far: &mut FarState, from: std::time::Duration) {
         profiling::scope!("mirror sync: far flush");
+        if far.absent_stale || !far.table_dirty.is_empty() {
+            far.absent = self.coarsest_absent(far);
+            far.absent_stale = false;
+        }
         if !far.table_dirty.is_empty() {
             profiling::scope!("mirror sync: far table");
             let mut d = std::mem::take(&mut far.table_dirty);
@@ -1146,5 +1170,7 @@ fn slot_of(at: ClipCoord, w: i32) -> u32 {
 }
 
 mod free;
+mod ranges;
+use ranges::{QuadRanges, bin_quads};
 #[cfg(test)]
 mod tests;

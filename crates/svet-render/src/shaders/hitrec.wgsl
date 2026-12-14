@@ -6,6 +6,11 @@ const HIT_FOUND: u32 = 1u;
 
 const HIT_TRANSLUCENT: u32 = 4u;
 
+// A miss the far haze takes (far_field.wgsl's `far_haze_walk`): its ray crosses an absent entry
+// of the coarsest level before its far hit or the far limit; set on a miss alone, the record
+// otherwise 0. Under the horizon the composite shades it as the aerial volume at the far limit.
+const HIT_HAZE: u32 = 2u;
+
 const HIT_AXIS_SHIFT: u32 = 3u;
 
 // An entity's voxel (entity.wgsl): no cube face (axis bits 0), the instance from bit

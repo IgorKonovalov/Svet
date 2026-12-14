@@ -41,6 +41,12 @@ pub fn far_raster_record(frame: &Frame) -> Option<&wgpu::Texture> {
     frame.far.record_target()
 }
 
+/// The far raster pass's plane target (`r32float`, the internal size): per pixel the nearest
+/// far fragment's face plane in voxels on its axis, where the record has bit 31.
+pub fn far_raster_plane(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame.far.plane_target()
+}
+
 /// The light store's pool (`bake::Store`'s words: the header, the chunk table, the parent
 /// tables, the blocks) as the frame's passes read it: a blocking read of the whole buffer.
 pub fn read_store_pool(frame: &Frame) -> Vec<u32> {
@@ -221,6 +227,15 @@ pub fn last_encoded_flags(frame: &Frame) -> (u32, u32) {
         h.load(std::sync::atomic::Ordering::Relaxed),
         l.load(std::sync::atomic::Ordering::Relaxed),
     )
+}
+
+/// Whether the last encode's hit pass took its pipeline with the far hit's horizon walk
+/// (`FAR_WALK`): while some sun cell of a placed layer is never computed.
+pub fn hit_walks(frame: &Frame) -> bool {
+    frame
+        .state
+        .hit_walk
+        .load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Each pipeline the frame's start-up builds have created so far (its creation, then

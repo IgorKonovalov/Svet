@@ -374,11 +374,11 @@ fn a_resize_builds_both_parities_once() {
     );
 }
 
-/// The compute pipelines a new frame builds: 12, read across `Frame::new` on lavapipe, the
-/// frame's own with no upscaler (FSR 2 builds its pipelines when it is selected), the sun
-/// term's pass and its store's mips among them; and no timed pass of the frame is an `upscale` or a `sharpen` pass.
+/// The compute pipelines a new frame builds: 13, read across `Frame::new` on lavapipe, the
+/// frame's own with no upscaler (FSR 2 builds its pipelines when it is selected), the hit
+/// pass's two arms, the sun term's pass and its store's mips among them; and no timed pass of the frame is an `upscale` or a `sharpen` pass.
 #[test]
-fn a_new_frame_builds_twelve_pipelines_and_no_upscale_or_sharpen_pass() {
+fn a_new_frame_builds_thirteen_pipelines_and_no_upscale_or_sharpen_pass() {
     for pass in ["upscale", "sharpen"] {
         assert!(
             !svet_render::FRAME_PASSES.contains(&pass),
@@ -392,14 +392,15 @@ fn a_new_frame_builds_twelve_pipelines_and_no_upscale_or_sharpen_pass() {
     let _frame = Frame::new(&device, &queue, 64, 48);
     let built = svet_render::debug::compute_pipelines_created() - made;
     println!("Frame::new built {built} compute pipelines");
-    assert_eq!(built, 12);
+    assert_eq!(built, 13);
 }
 
 /// A frame whose start-up pipelines are created on 4 threads renders the first frame of the
 /// one-chunk floor byte for byte as one created on 1 does, and both create the same pipelines
-/// once each: the 12 a new frame builds (by the process's pipeline count across each
-/// creation; 9 of them the start-up build's, the hit pass's one and every non-lazy pass of
-/// the table, the others the exposure pass's and the sun term's two), each listed in `pipeline_build_times` under a
+/// once each: the 13 a new frame builds (by the process's pipeline count across each
+/// creation; 10 of them the start-up build's, the hit pass's two (`FAR_WALK` false and true)
+/// and every non-lazy pass of the table, the others the exposure pass's and the sun term's
+/// two), each listed in `pipeline_build_times` under a
 /// label of its own. The entity set's build is left out: on lavapipe it takes the test past
 /// the soak line.
 #[test]
@@ -425,12 +426,12 @@ fn the_passes_built_on_four_threads_are_the_passes_built_on_one() {
             2,
             "the listers the consumer's workers leave"
         );
-        assert_eq!(created, 12, "{threads} threads: the frame's creation");
-        // The 12 less the exposure pass's and the sun term's two, which the frame builds beside
+        assert_eq!(created, 13, "{threads} threads: the frame's creation");
+        // The 13 less the exposure pass's and the sun term's two, which the frame builds beside
         // the table.
         assert_eq!(
             svet_render::debug::pipeline_build_times(&frame).len(),
-            9,
+            10,
             "{threads} threads"
         );
         let mut labels: Vec<&str> = svet_render::debug::pipeline_build_times(&frame)
@@ -452,7 +453,7 @@ fn the_passes_built_on_four_threads_are_the_passes_built_on_one() {
     let (one_labels, one) = build(1);
     let (four_labels, four) = build(4);
     assert_eq!(four_labels, one_labels);
-    assert_eq!(one_labels.len(), 9);
+    assert_eq!(one_labels.len(), 10);
     assert!(one.iter().any(|&b| b != 0), "the first frame is not blank");
     assert!(four == one, "the first frames differ");
 }

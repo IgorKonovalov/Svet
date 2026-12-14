@@ -225,6 +225,7 @@ notes below the table are the readings as recorded, in the same order.
 | 2026-12-05 | Plan 0129 | `083294c4` | 1944 | 1894.3 | 20.7 at the lock, 11.2 at the end, three lanes, loaded | over 19 min by 754 s, indicative, not a reading against the line; 163 tests over 10 s, none the plan's |
 | 2026-12-08 | Plan 0092 | `1319688d` | 1966 | 2523.1 | 7.49 at the start, 12.64 at the end, shared lock beside other lanes' gates, loaded | over 19 min by 1383 s, indicative, not a reading against the line; 237 tests over 10 s, none the plan's (`gpu_reload` 9.7 s) |
 | 2026-12-13 | Plan 0136 | `3be38be6` | 2046 | 2078.2 | 6.74 at the start, 6.53 at the end, shared lock, CPU capped at 3.30 GHz, loaded | over 19 min by 938 s, indicative, not a reading against the line; 185 tests over 10 s; the plan's four `gpu_far_field` `filter` tests 24.2 to 37.7 s |
+| 2026-12-14 | Plan 0141 | `d46851a7` | 2093 | 2432.0 | 15.4 at the start, 7.45 at the end, shared lock beside Plan 0142's lane, loaded | over 19 min by 1292 s, indicative, not a reading against the line; 205 tests over 10 s; the plan's `a_far_hit_with_no_sun_cell_reads_its_horizon` 38.5 s, its soak mark owed |
 
 ### The readings as recorded
 
@@ -610,3 +611,20 @@ The runs, their loads and the tables a pair: `docs/plans/logs/0139.md`, Phase 6.
 | The ruins' ball from the process's start against main (bar 0.6) | 0.52, 0.50, 0.56 | 0.57, 0.59, 0.53 |
 | The coarse path's CPU seconds against main (bar 0.5) | 0.25, 0.23, 0.25 | 0.35, 0.33, 0.34 |
 
+
+## The far field after jumps (Plan 0141)
+
+2026-12-14, 73322c4c, Ryzen 9 5900HS, headless, the exclusive perf lock, not capped, load 0.8
+to 5.1. Ruins at -3449.9 2930.7 842.0, yaw 327 pitch -15, `--far-read fill,0,jump` (the cold
+start, a jump of 2 km along +x, the jump back). "Plan 0139's tip" is c5fdf2ce. "Filled" means
+every level's ball is mirrored with nothing queued; an episode is read for at most 300 s.
+The runs and their stamps: `docs/plans/logs/0141.md`, Phase 3.
+
+| line | RTX 3080 Laptop, Floor | RADV RENOIR, Portable |
+|---|---|---|
+| Filled: cold start, jump away, jump back, s | 67.5, 67.7, 64.1 | 36.7, 38.7, 36.1 |
+| The same on Plan 0139's tip, s | 61.3, not in 300, not in 300 | 38.9, not in 300, 35.7 |
+| Clip chunks pending and quads refused after the jump back | 0, 0 | 0, 0 |
+| The same on Plan 0139's tip | 696, 28 988 | 0, 8498 |
+| Fill lines with a far hit on no computed sun cell | 0 of 191 | 0 of 94 |
+| The scope `hit` settled at the pose, against the tip before Phase 2 (three pairs) | 1.241 against 1.294 ms | 2.802 against 2.731 ms |

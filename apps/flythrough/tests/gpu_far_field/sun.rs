@@ -14,7 +14,9 @@ const WALL_SWITCH: [f32; 4] = [SWITCH_1, 2560.0, 5120.0, 10240.0];
 
 /// The plane with [`FAR_WALL`], the near store over [`NEAR`] and the three levels generated
 /// over what the views and the horizon toward +x cross: |y| under 1024 voxels, x from the eye
-/// to each level's window's end (`r_clip` 22) and z to the wall's top.
+/// to each level's window's end (`r_clip` 22) and z to the wall's top. Level 3 reaches z 1536,
+/// over the cameras at z 1500.5: a ray from an eye in an absent entry of the coarsest level
+/// crosses it first and carries the far haze (Plan 0141 Phase 5), so no far hit would show.
 fn wall_world() -> World {
     wall_world_from([-4, -2, -1])
 }
@@ -26,7 +28,7 @@ fn wall_world_from(west: [i32; 3]) -> World {
     for (k, lo, hi) in [
         (1, [west[0], -8, -1], [23, 8, 8]),
         (2, [west[1], -4, -1], [23, 4, 4]),
-        (3, [west[2], -2, -1], [21, 2, 2]),
+        (3, [west[2], -2, -1], [21, 2, 3]),
     ] {
         world.generate_clip(k, ChunkExtent::new(lo, hi), MipRule::Half, &source, 4);
     }
@@ -1574,4 +1576,114 @@ mod reading {
             }
         }
     }
+}
+
+/// [`a_far_hit_with_no_sun_cell_reads_its_horizon`]'s sun elevation, degrees: the wall's top
+/// shadows the ground from about x 285, and the up face's lit field `127 sin el` (32.87) lies
+/// off a rounding edge.
+const NO_CELL_EL: f32 = 15.0;
+
+/// The display of [`wall_world`] from [`ground_camera`] under the sun [`NO_CELL_EL`] up from
+/// +x with the sun term drained: the fnv hash of its rgba bytes on lavapipe, every sun cell
+/// computed, so no pixel takes the no-cell walk (Plan 0141 Phase 2).
+const NO_CELL_SETTLED_HASH: u64 = 0x682b_f51d_a596_74e0;
+
+/// Plan 0141 Phase 2: a far hit with no sun cell reads its horizon. [`wall_world`] under the
+/// sun [`NO_CELL_EL`] up from +x, the sun term's pass held (`debug::hold_sun_term`) so no tile
+/// is computed. The test's own horizon at a far ground pixel (z 0, normal +z, x in [0, 500)) is
+/// the wall's top (z 1000) over its near face (x 4000), from the pixel lifted as the walk lifts
+/// it (its level's map cell and half a voxel). Every pixel under it by more than the disc's ramp
+/// (the disc's radius, the walk's widening and the map cell's tangent) has the record's lit
+/// field 0, exact; every one in the open by more than the ramp has the up face's cosine,
+/// `round(127 sin el)`, exact. Released and drained, the display is the one before the phase
+/// ([`NO_CELL_SETTLED_HASH`]), exact.
+///
+/// Read on the tree before the phase (it bites): the pixels under the wall read the cosine.
+/// About 38.5 s on lavapipe at the gate, over the soak line.
+#[test]
+#[ignore = "soak"]
+fn a_far_hit_with_no_sun_cell_reads_its_horizon() {
+    let world = wall_world();
+    let place = Place {
+        focus: VoxelCoord(EYE.map(|v| v as i32)),
+        levels: 3,
+        clip_window: 22,
+        clip_records: 2048,
+        budget: 256 << 20,
+    };
+    let Some(mut rig) = rig_at(&world, true, &place, WALL_SWITCH) else {
+        return;
+    };
+    svet_render::debug::hold_sun_term(&rig.gpu, true);
+    set_sun(&mut rig, NO_CELL_EL);
+    let camera = ground_camera();
+    for _ in 0..2 {
+        rig.frame
+            .render_once(&rig.gpu, &camera, &LightSettings::default());
+    }
+    let (d, q) = (&rig.device, &rig.queue);
+    let pos = svet_render::debug::read_rgba32f(d, q, svet_render::debug::hit_positions(&rig.frame));
+    let info = svet_render::debug::read_rgba16u(d, q, svet_render::debug::hit_records(&rig.frame));
+    let tan_e = NO_CELL_EL.to_radians().tan();
+    let r = svet_render::sky::SUN_ANGULAR_RADIUS.tan();
+    let open_lit = (127.0 * NO_CELL_EL.to_radians().sin()).round() as u16;
+    let (mut under, mut open, mut ramp) = (Vec::new(), Vec::new(), 0usize);
+    for (p, rec) in pos.iter().zip(&info) {
+        let level = (rec[3] >> 7) & 3;
+        let n = svet_render::test_support::octa16_normal(rec[0], rec[1]);
+        if rec[3] & 1 == 0
+            || level == 0
+            || !(0.0..500.0).contains(&p[0])
+            || p[2].abs() > 1e-3
+            || !near(n, [0.0, 0.0, 1.0])
+        {
+            continue;
+        }
+        let cell = f32::from(2u16 << level);
+        let d = (FAR_WALL.0[0] as f32 - p[0]).max(1.0);
+        let tan_h = (FAR_WALL.1[2] as f32 - (cell + 0.5)) / d;
+        let margin = r + cell * tan_e / d + cell * FAR_WALL.1[2] as f32 / (d * d);
+        let lit = rec[3] >> 9;
+        if tan_h > tan_e + margin {
+            under.push(lit);
+        } else if tan_h < tan_e - margin {
+            open.push(lit);
+        } else {
+            ramp += 1;
+        }
+    }
+    let count = |v: &[u16], x: u16| v.iter().filter(|&&l| l == x).count();
+    println!(
+        "sun term held: far ground pixels under the wall {} (lit 0: {}), in the open {} (lit {open_lit}: {}), in the ramp {ramp}",
+        under.len(),
+        count(&under, 0),
+        open.len(),
+        count(&open, open_lit)
+    );
+    assert!(
+        under.len() > 100,
+        "{} far ground pixels under the wall",
+        under.len()
+    );
+    assert!(
+        open.len() > 100,
+        "{} far ground pixels in the open",
+        open.len()
+    );
+    assert_eq!(
+        count(&under, 0),
+        under.len(),
+        "lit far ground under the wall"
+    );
+    assert_eq!(count(&open, open_lit), open.len(), "far ground in the open");
+
+    svet_render::debug::hold_sun_term(&rig.gpu, false);
+    set_sun(&mut rig, NO_CELL_EL);
+    for _ in 0..2 {
+        rig.frame
+            .render_once(&rig.gpu, &camera, &LightSettings::default());
+    }
+    let hash = fnv(&rig.frame.read_rgba8());
+    println!("released and drained: hash {hash:#018x}");
+    assert_eq!(hash, NO_CELL_SETTLED_HASH, "the settled display");
 }

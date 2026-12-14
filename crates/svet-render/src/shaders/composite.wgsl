@@ -378,6 +378,24 @@ fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
     return media(c, ap, h, r.d, t, ex, w);
 }
 
+// A miss under the horizon the far haze takes (HIT_HAZE, ADR-0116), seen along unit `d`: the
+// sky at the horizon on the pixel's azimuth, as far as the far limit (`Params::far_seam`'s w)
+// through the media there (`media`, the open air's weight), the aerial term read from the volume
+// at the pixel's own direction. Distance where the coarsest level has not yet arrived.
+fn far_haze(px: vec2<i32>, d: vec3<f32>, ex: f32) -> vec3<f32> {
+    let flat = vec2<f32>(d.x, d.y);
+    let hz = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(normalize(flat), 0.0), dot(flat, flat) > 0.0);
+    let o = pixel_ray(vec2<u32>(px)).o;
+    let t_m = params.far_seam.w * sky.voxel_size;
+    var ap = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    if ((sky.flags & SKY_AERIAL_BRUTE) != 0u) {
+        ap = textureLoad(aerial_in, px, 0);
+    } else if (t_m > 0.0) {
+        ap = aerial_at(aerial_in, aerial_uv(d), t_m);
+    }
+    return media(sky_radiance(hz) * ex, ap, sky_altitude(o), d, t_m, ex, 1.0);
+}
+
 // Writes pixel `px`'s colour; returns its meter term in the shaded view, else zero.
 fn composite_px(px: vec2<i32>) -> vec4<f32> {
     let rec = unpack_hit(textureLoad(hit_pos_in, px, 0), textureLoad(hit_info_in, px, 0));
@@ -409,7 +427,11 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         c = CUTAWAY_SKY * ex;
     } else if (!rec.found && sky_on()) {
         let d = pixel_ray(vec2<u32>(px)).d;
-        c = media_at(px, rec, (sky_radiance(d) + body_disc(d)) * ex, ex);
+        if ((textureLoad(hit_info_in, px, 0).w & HIT_HAZE) != 0u && d.z < 0.0) {
+            c = far_haze(px, d, ex);
+        } else {
+            c = media_at(px, rec, (sky_radiance(d) + body_disc(d)) * ex, ex);
+        }
     }
     if (rec.found) {
         if (view == VIEW_NORMALS) {

@@ -199,6 +199,9 @@ struct FarField {
     levels: u32,
     window: i32,
     table_base: u32,
+    // 1 while the coarsest level has an absent entry inside the far limit's ball
+    // (`GpuWorld::far_absent`): the hit pass's haze walk (far_field.wgsl) runs only then.
+    absent: u32,
     // Each level's window minimum in its own clip chunks (xyz).
     min1: vec4<i32>,
     min2: vec4<i32>,

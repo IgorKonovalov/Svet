@@ -214,6 +214,12 @@ pub fn hold_clip(gpu: &mut GpuWorld, at: svet_world::lod::ClipCoord, on: bool) {
     gpu.hold_clip(at, on);
 }
 
+/// Holds the sun term's pass (`on`): no tile is computed until released (`!on`), so every
+/// column reads as never computed; a test's stand-in for a sun term still queued.
+pub fn hold_sun_term(gpu: &GpuWorld, on: bool) {
+    gpu.sun_terms().hold(on);
+}
+
 /// The far field's column tiles of level `level` (1 to 3) as the GPU holds them, mip 0, rows
 /// top to bottom: each level window's columns at their coordinates modulo the window's edge.
 pub fn far_column_texels(gpu: &GpuWorld, level: u8) -> Vec<i32> {
@@ -277,6 +283,13 @@ pub fn far_mesh_alone_cost(gpu: &GpuWorld, world: &svet_world::World) -> [[u64; 
 /// neighbours (absent is air); none when `world` holds no `at`.
 pub fn far_clip_quads(world: &svet_world::World, at: svet_world::lod::ClipCoord) -> Option<usize> {
     far::clip_quads(world, at)
+}
+
+/// The far field's clip chunks waiting for an upload by the pool's range each would take: per
+/// bin with one, its range in quads and the chunks. A reading: it meshes on the caller's thread
+/// each pending `Cells` chunk no worker meshed.
+pub fn far_pending_need(gpu: &GpuWorld, world: &svet_world::World) -> Vec<[u64; 2]> {
+    gpu.far_pending_need(world)
 }
 
 /// The quads the far field's pool takes for a mesh of `n` quads (its bin's range); none past

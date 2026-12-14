@@ -42,14 +42,18 @@ pub(crate) const ENTITY_WGSL: &str = include_str!("../shaders/entity.wgsl");
 pub(crate) const SKY_LIGHT_WGSL: &str = include_str!("../shaders/sky_light.wgsl");
 pub(crate) const SHADE_WGSL: &str = include_str!("../shaders/shade.wgsl");
 
-/// The hit pass's modules.
+/// The hit pass's modules. The sky's and the key horizon's for `sun_term.wgsl`'s walk where
+/// no sun cell is computed (`key_walk_visibility`), all of their bindings in group 0.
 pub(crate) const HIT_MODULES: &[&str] = &[
     COMMON_WGSL,
     MIRROR_WGSL,
     WALK_WGSL,
     HITREC_WGSL,
     ENTITY_WGSL,
+    SKY_ATMOSPHERE_WGSL,
+    SKY_WGSL,
     SUN_TERM_WGSL,
+    KEY_HORIZON_WGSL,
     FAR_FIELD_WGSL,
     HIT_WGSL,
 ];
