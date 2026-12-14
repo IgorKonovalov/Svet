@@ -398,7 +398,7 @@ impl HazeTruth {
     }
 
     /// Pixel `i`'s haze along `d` at far limit `limit` voxels, display values.
-    fn colour(&self, i: usize, d: Vec3, limit: f32) -> [f32; 3] {
+    fn color(&self, i: usize, d: Vec3, limit: f32) -> [f32; 3] {
         let (b, scale, voxel, alt) = (self.sky[3], self.sky[35], self.sky[40], self.sky[42]);
         let (view, vw) = (&self.view.0, self.view.1);
         let tau = 2.0 * std::f32::consts::PI;
@@ -515,7 +515,7 @@ fn an_unmirrored_level_reads_as_haze() {
     let m = marks(&held);
     let mut worst = 0f32;
     for &i in &m {
-        let want = truth.colour(i, pixel_dir(&camera, i), HAZE_LIMIT);
+        let want = truth.color(i, pixel_dir(&camera, i), HAZE_LIMIT);
         for (c, w) in want.iter().enumerate() {
             let got = held.rgba[4 * i + c];
             let off = (f32::from(got) - w * 255.0).abs();
