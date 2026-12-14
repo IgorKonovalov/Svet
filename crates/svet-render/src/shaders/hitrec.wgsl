@@ -272,33 +272,3 @@ fn filter_normal(rec: HitRecord, origin: vec3<f32>) -> vec3<f32> {
     let s = select(1.0, -1.0, rec.p[rec.axis] > origin[rec.axis]);
     return select(vec3<f32>(0.0), vec3<f32>(s), axis_mask(rec.axis));
 }
-
-// Whether an emitter's light lands at internal pixel `px` (hit `rec`): the hit's material
-// emits, or the temporal pass's emissive part in `emissive` (the store's value at a cube face,
-// a fallback's sample elsewhere) is non-zero at it or at its three neighbours toward + x and + y. The
-// upscalers mark an emission scale change at these pixels alone; the rest keeps its history.
-fn emission_lands(emissive: texture_2d<f32>, px: vec2<i32>, rec: HitRecord) -> bool {
-    if (any(materials[rec.material * 4u + 1u].xyz != vec3<f32>(0.0))) {
-        return true;
-    }
-    for (var i = 0; i < 4; i++) {
-        let q = px + vec2<i32>(i & 1, i >> 1);
-        if (in_frame(q) && any(textureLoad(emissive, q, 0).xyz > vec3<f32>(0.0))) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// Whether a fresh pixel (light.wgsl: a shadow ray crossed a moving entity's box, or the hit is
-// a moved part's) lies at internal pixel `px`: the temporal pass's accumulation `accum` carries
-// 1 in a at it or at its three neighbours toward + x and + y. The upscalers mark such a pixel changed.
-fn fresh_lands(accum: texture_2d<f32>, px: vec2<i32>) -> bool {
-    for (var i = 0; i < 4; i++) {
-        let q = px + vec2<i32>(i & 1, i >> 1);
-        if (in_frame(q) && textureLoad(accum, q, 0).w > 0.5) {
-            return true;
-        }
-    }
-    return false;
-}

@@ -26,9 +26,7 @@ use crate::gpu_world::{
     LOD_BIT, MATERIAL_MASK, RECORD_MASK, RECORD_WORDS, TRANSLUCENT_BIT, UNIT_MASK, UNIT_WORDS,
 };
 use crate::probes::{MOVED_BIT, TOUCHED_BIT};
-use crate::sky::{
-    SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_PREV_KEY, SKY_UNIFORM,
-};
+use crate::sky::{SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_UNIFORM};
 use svet_world::MaterialFlags;
 
 pub(crate) const COMMON_WGSL: &str = include_str!("../shaders/common.wgsl");
@@ -182,7 +180,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("SKY_UNIFORM", SKY_UNIFORM),
     ("SKY_MULTISCATTER", SKY_MULTISCATTER),
     ("SKY_KEY", SKY_KEY),
-    ("SKY_PREV_KEY", SKY_PREV_KEY),
     ("SKY_AERIAL", SKY_AERIAL),
     ("SKY_AERIAL_BRUTE", SKY_AERIAL_BRUTE),
     ("SKY_TRANSMITTANCE_W", super::sky::TRANSMITTANCE_SIZE[0]),

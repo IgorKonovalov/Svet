@@ -479,7 +479,6 @@ impl RenderSettings {
         ("upscaler", Settle),
         ("fsr2.sharpness", Live),
         ("fsr2.reactive_translucent", Live),
-        ("fsr2.reactive_light", Live),
         ("fsr2.jitter_phases", Live),
         ("fsr2.dither", Live),
         ("light_cap", Live),
@@ -763,7 +762,6 @@ impl RenderSettings {
                 s.fsr2.sharpness = if s.fsr2.sharpness == 0.25 { 0.5 } else { 0.25 }
             }
             "fsr2.reactive_translucent" => s.fsr2.reactive_translucent /= 2.0,
-            "fsr2.reactive_light" => s.fsr2.reactive_light /= 2.0,
             "fsr2.jitter_phases" => {
                 s.fsr2.jitter_phases = if s.fsr2.jitter_phases.is_some() {
                     None

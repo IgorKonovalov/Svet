@@ -210,31 +210,26 @@ pub(super) fn bounce_moves(
         .collect()
 }
 
-/// `Lights` in `common.wgsl`, field for field: the list now, the list of the older frame the
-/// upscalers compare against, both counts, whether the two differ, and 1 when slot 0 is the
-/// headlamp.
+/// `Lights` in `common.wgsl`, field for field: the list now, its count, and 1 when slot 0 is
+/// the headlamp.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct LightsUniform {
     pub(crate) l: [Light; MAX_LIGHTS],
-    pub(crate) old: [Light; MAX_LIGHTS],
     pub(crate) count: u32,
-    pub(crate) old_count: u32,
-    pub(crate) changed: u32,
     pub(crate) lamp: u32,
+    pub(crate) _pad: [u32; 2],
 }
 
-const _: () = assert!(size_of::<LightsUniform>() == 2064);
+const _: () = assert!(size_of::<LightsUniform>() == 1040);
 
 impl LightsUniform {
-    pub(super) fn of(now: &LightList, old: &LightList, lamp: bool) -> Self {
+    pub(super) fn of(now: &LightList, lamp: bool) -> Self {
         Self {
             l: now.l,
-            old: old.l,
             count: now.count,
-            old_count: old.count,
-            changed: u32::from(now != old),
             lamp: u32::from(lamp),
+            _pad: [0; 2],
         }
     }
 }
@@ -387,11 +382,10 @@ mod tests {
     }
 
     #[test]
-    fn the_uniform_marks_a_list_that_differs_from_the_older_one() {
+    fn the_uniform_holds_the_list_and_the_lamp_flag() {
         let a = LightList::slots(None, &[lit(1)], 0.1, MAX_LIGHTS);
-        let b = LightList::slots(None, &[lit(2)], 0.1, MAX_LIGHTS);
-        assert_eq!(LightsUniform::of(&a, &a, false).changed, 0);
-        assert_eq!(LightsUniform::of(&b, &a, false).changed, 1);
-        assert_eq!(LightsUniform::of(&a, &a, true).lamp, 1);
+        let u = LightsUniform::of(&a, false);
+        assert_eq!((u.count, u.lamp, u.l[0]), (a.count, 0, a.l[0]));
+        assert_eq!(LightsUniform::of(&a, true).lamp, 1);
     }
 }

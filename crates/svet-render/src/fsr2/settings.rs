@@ -8,8 +8,6 @@ pub struct Fsr2Settings {
     pub sharpness: f32,
     /// The reactive mask's weight on a translucent layer's `1 - transmittance`.
     pub reactive_translucent: f32,
-    /// The reactive mask's value where the light at a hit changed.
-    pub reactive_light: f32,
     /// The jitter sequence's phase count; `None` is [`DEFAULT_JITTER_PHASES`] at every scale
     /// (FSR's own, [`jitter_phases`], is 8 at scale 1 and 32 at 2).
     pub jitter_phases: Option<u32>,
@@ -33,7 +31,6 @@ impl Default for Fsr2Settings {
         Self {
             sharpness: 0.0,
             reactive_translucent: 1.0,
-            reactive_light: 1.0,
             jitter_phases: None,
             dither: false,
         }

@@ -22,31 +22,6 @@ pub(crate) fn jitter_at(frame: u32, phases: u32) -> [f32; 2] {
     [halton(i, 2) - 0.5, halton(i, 3) - 0.5]
 }
 
-/// The light-change test FSR 2's input pass applies to a still pixel (`light_changed` in
-/// `fsr2/input.wgsl`): the list of lights' summed unshadowed term at the hit moved by more
-/// than [`CHANGE_REL`] of the larger of the two and by more than [`CHANGE_ABS`] since the
-/// list of `CHANGE_FRAMES` frames before (ADR-0044), or the sky's key light or scale moved
-/// past the same thresholds since the frame before.
-pub const CHANGE_REL: f32 = 0.1;
-
-/// ... and by more than this, in the lamp's irradiance units ([`CHANGE_REL`]).
-pub const CHANGE_ABS: f32 = 0.01;
-
-/// The frames between the light lists [`CHANGE_REL`] compares, 1 to [`LAMP_FRAMES`].
-pub(crate) const CHANGE_FRAMES: usize = 24;
-
-/// Frames of light lists the frame keeps for [`CHANGE_FRAMES`].
-pub(crate) const LAMP_FRAMES: usize = 32;
-
-/// `LightChange` in `fsr2/input.wgsl`, field for field: [`CHANGE_REL`] and [`CHANGE_ABS`].
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct LightChangeUniform {
-    pub(crate) change_rel: f32,
-    pub(crate) change_abs: f32,
-    pub(crate) _pad: [f32; 2],
-}
-
 /// The source of the composite's variant for FSR 2: `HDR_TARGET` set and the target
 /// rgba32float, linear radiance before exposure in the shaded view.
 pub fn composite_hdr_source() -> String {
@@ -231,12 +206,9 @@ impl Frame {
     }
 }
 
-/// The upscaler's state: the light-change thresholds FSR 2's input pass reads, the internal
-/// size asked for, the upscaler the frame runs and, with FSR 2, its context and the
+/// The upscaler's state: the internal size asked for, the upscaler the frame runs and, with FSR 2, its context and the
 /// composite's variant.
 pub(super) struct UpscaleState {
-    /// [`LightChangeUniform`], written once.
-    pub(super) light_change: wgpu::Buffer,
     /// The internal size [`Frame::set_sizes`] last asked for: FSR 2 renders at it, and
     /// without FSR 2 the frame renders at its output size.
     pub(super) requested: [u32; 2],
@@ -256,20 +228,8 @@ pub(super) struct UpscaleState {
 }
 
 impl UpscaleState {
-    pub(super) fn new(device: &wgpu::Device, requested: [u32; 2]) -> Self {
+    pub(super) fn new(requested: [u32; 2]) -> Self {
         Self {
-            light_change: wgpu::util::DeviceExt::create_buffer_init(
-                device,
-                &wgpu::util::BufferInitDescriptor {
-                    label: Some("light change"),
-                    contents: bytemuck::bytes_of(&LightChangeUniform {
-                        change_rel: CHANGE_REL,
-                        change_abs: CHANGE_ABS,
-                        _pad: [0.0; 2],
-                    }),
-                    usage: wgpu::BufferUsages::UNIFORM,
-                },
-            ),
             requested,
             kind: UpscalerKind::Off,
             fsr2: crate::settings::Fsr2Settings::default(),

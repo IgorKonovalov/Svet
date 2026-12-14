@@ -108,10 +108,6 @@ const INERT: &[(&str, Why)] = &[
     ("lod.r_full", Why::Absent("chunks past 16 from the camera")),
     ("lod.forced_level", Why::Absent("LOD mips in the mirror")),
     (
-        "fsr2.reactive_light",
-        Why::Absent("a light that changes between frames"),
-    ),
-    (
         "fsr2.jitter_phases",
         Why::Absent("frames past the first 16 phases, which both sequences share"),
     ),

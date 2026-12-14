@@ -45,22 +45,18 @@ pub(crate) const SHADING_CHANGE_MIP: i32 = 4;
 pub(crate) struct InputUniform {
     pub(crate) near: f32,
     pub(crate) reactive_translucent: f32,
-    pub(crate) reactive_light: f32,
-    pub(crate) _pad: f32,
+    pub(crate) _pad: [f32; 2],
 }
 
 /// The frame's targets FSR reads and writes: this frame's hit buffer and translucent layers,
-/// the edit boxes and the light-change thresholds' uniform (the older lamp), the frame's rgba8
+/// the edit boxes, the frame's rgba8
 /// image, and the copy of the double-buffered resources this frame writes (the other is last
 /// frame's).
 pub(crate) struct FrameInputs<'a> {
     pub hit_pos: &'a wgpu::Texture,
     pub hit_info: &'a wgpu::Texture,
     pub layer: &'a wgpu::Texture,
-    /// The temporal pass's emissive part this frame (the input pass's `in_emissive`).
-    pub emissive: &'a wgpu::Texture,
     pub edits: &'a wgpu::Buffer,
-    pub lamp: &'a wgpu::Buffer,
     pub output: &'a wgpu::Texture,
     /// The frame's blue noise (`blue_noise` in `common.wgsl`), RCAS's dither.
     pub blue_noise: &'a wgpu::Texture,
@@ -194,8 +190,7 @@ impl Fsr2 {
             bytemuck::bytes_of(&InputUniform {
                 near: NEAR,
                 reactive_translucent: self.settings.reactive_translucent,
-                reactive_light: self.settings.reactive_light,
-                _pad: 0.0,
+                _pad: [0.0; 2],
             }),
         );
         let r = &self.res;
@@ -235,11 +230,9 @@ impl Fsr2 {
                 Tex(f.layer),
                 Buf(&self.input_tuning),
                 Buf(f.edits),
-                Buf(f.lamp),
                 Tex(&r.depth),
                 Tex(&r.motion),
                 Tex(&r.reactive),
-                Tex(f.emissive),
             ],
         );
         let spd_mips = f.binds.io(

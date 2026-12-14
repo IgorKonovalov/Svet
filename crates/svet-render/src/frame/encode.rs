@@ -394,7 +394,6 @@ impl Frame {
         let mut moves = Vec::new();
         let mut boxes: Vec<[[i32; 3]; 2]> = Vec::new();
         let mut edits: EditsUniform = bytemuck::Zeroable::zeroed();
-        let mut old_list = now;
         if keep == Keep::History {
             let mut h = self
                 .state
@@ -458,23 +457,11 @@ impl Frame {
                 light_window = true;
                 h.light_window -= 1;
             }
-            let back = CHANGE_FRAMES.clamp(1, LAMP_FRAMES);
-            old_list = h
-                .lists
-                .len()
-                .checked_sub(back)
-                .and_then(|i| h.lists.get(i))
-                .or(h.lists.front())
-                .copied()
-                .unwrap_or(now);
             // The bouncing lights that moved: their position or axis changed in their slot.
-            if h.lists.back().is_some() {
-                moves = super::lights::bounce_moves(&now, h.lists.back());
+            if h.last.is_some() {
+                moves = super::lights::bounce_moves(&now, h.last.as_ref());
             }
-            if h.lists.len() == LAMP_FRAMES {
-                h.lists.pop_front();
-            }
-            h.lists.push_back(now);
+            h.last = Some(now);
         } else {
             p.history = 0;
         }
@@ -483,7 +470,7 @@ impl Frame {
         }
         self.state.lights.write(
             queue,
-            LightsUniform::of(&now, &old_list, params.lighting & LIGHTING_LAMP != 0),
+            LightsUniform::of(&now, params.lighting & LIGHTING_LAMP != 0),
         );
         queue.write_buffer(&self.state.edits, 0, bytemuck::bytes_of(&edits));
         let table = light_table(world, p.views[0].origin, &self.state.light_near);
@@ -759,9 +746,7 @@ impl Frame {
                         hit_pos: &t.hit_pos[c],
                         hit_info: &t.hit_info[c],
                         layer: &t.layer,
-                        emissive: &t.accum[c],
                         edits: &self.state.edits,
-                        lamp: &self.up.light_change,
                         output: &t.output,
                         blue_noise: &self.state.blue_noise,
                         cur: c,

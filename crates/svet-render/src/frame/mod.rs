@@ -167,7 +167,7 @@ impl Frame {
             targets: Targets::new(device, width, height, None),
             baked: BakeLink::new(device),
             state: FrameState::new(device),
-            up: UpscaleState::new(device, internal),
+            up: UpscaleState::new(internal),
             probe: ProbeChannel::new(),
             cur: 0,
             output,
@@ -219,12 +219,11 @@ impl Frame {
 
     /// Puts the frame's temporal state back as a new frame holds it, for tests that compare
     /// several settings rendered from one frame: the history whole (its validity, and the
-    /// light lists, light and bounce keys, light-change window and held dig boxes that
+    /// last light list, light and bounce keys, light-change window and held dig boxes that
     /// [`Frame::reset_history`] keeps), the frame index, and the exposure (the pass's state,
     /// the exposure the next frame's passes use, with [`Frame::reset_exposure`]'s jump). [`Frame::reset_history`] and
     /// [`Frame::reset_exposure`] alone leave two renders from one frame differing by what
-    /// rendered before them: the upscaler's light-change test compares against the light
-    /// list `CHANGE_FRAMES` encodes back, and the exposure's jump lands at the end of the
+    /// rendered before them: the exposure's jump lands at the end of the
     /// next frame, whose passes use the exposure the frames before left. The lamp channel's
     /// probes are the caller's (a frame with the channel off restarts them).
     #[cfg(feature = "test-support")]

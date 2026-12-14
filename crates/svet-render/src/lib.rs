@@ -96,8 +96,8 @@ pub mod internals {
     pub use crate::exposure::contract::{EXPOSURE_WGSL, METER_LOG2_LIMIT, STATE_HELD};
     pub use crate::font8x8::{FONT, glyph};
     pub use crate::frame::{
-        BLOOM_WGSL, Bloom, CHANGE_ABS, CHANGE_REL, ShaderSource, composite_hdr_source,
-        far_raster_pipeline, media_probe_source, shader_sources,
+        BLOOM_WGSL, Bloom, ShaderSource, composite_hdr_source, far_raster_pipeline,
+        media_probe_source, shader_sources,
     };
     pub use crate::fsr2::{
         DEFAULT_JITTER_PHASES, FSR2_ACCUMULATE_WGSL, FSR2_DEPTH_CLIP_WGSL, FSR2_INPUT_WGSL,
