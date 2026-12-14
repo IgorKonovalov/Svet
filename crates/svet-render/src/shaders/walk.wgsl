@@ -1005,6 +1005,21 @@ fn surface_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit) -> vec3<f32> {
     return normalize(mix(nf, g, w));
 }
 
+// Whether the band reads the surface cells (LIGHTING2_BAND_CELLS, ADR-0114).
+fn band_cells() -> bool {
+    return (params.lighting2 & LIGHTING2_BAND_CELLS) != 0u;
+}
+
+// The light passes' smoothed normal at cube-face hit `h` whose record holds `rn`, face normal
+// `nf`: under the cells a record normal off its face's is the hit pass's (the cells' in the
+// band) and is taken; else the 27-count gradient, `nf` where it vanishes.
+fn light_normal(h: Hit, rn: vec3<f32>, nf: vec3<f32>) -> vec3<f32> {
+    if (band_cells() && any(rn != nf)) {
+        return rn;
+    }
+    return gradient27_normal(h, nf);
+}
+
 // The direction the shadow ray of a voxel-walk hit `h` leaves along: its entry face's normal:
 // the offset is a robustness step out of the surface, not part of the look.
 fn shadow_normal(d: vec3<f32>, h: Hit) -> vec3<f32> {

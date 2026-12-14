@@ -157,8 +157,8 @@ const SKY_RAY_VOXELS: f32 = 512.0;
 
 // The sky rays' normal (xyz) and lift (w) at hit `rec` with shadow normal `ns`, the bake's
 // at every distance (light.wgsl's `sky_ray`): a world cube face at level 0 takes its voxel's
-// 27-count gradient normal (`ns` where it vanishes) and LIFT, whatever the normal mode and the
-// far normal's weight; a clip level's hit its clip normal (`rec.n`) and LIFT; an entity's hit
+// 27-count gradient normal (`ns` where it vanishes; under the cells `light_normal`) and LIFT,
+// whatever the normal mode and the far normal's weight; a clip level's hit its clip normal (`rec.n`) and LIFT; an entity's hit
 // `rec.n` and no lift, and so does every hit under LIGHTING_HOOK_NO_STAIR.
 fn sky_ray_frame(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
     if (rec.entity || rec.axis < 0
@@ -169,7 +169,7 @@ fn sky_ray_frame(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
         return vec4<f32>(rec.n, LIFT);
     }
     let h = Hit(true, store_voxel(rec.p, ns), rec.axis, rec.t, rec.material);
-    return vec4<f32>(gradient27_normal(h, ns), LIFT);
+    return vec4<f32>(light_normal(h, rec.n, ns), LIFT);
 }
 
 // The sky rays' visibility at hit `rec`, shadow normal `ns`, lighting pixel `px` (ADR-0070):

@@ -70,6 +70,17 @@ fn on(b: bool) -> &'static str {
     if b { "on" } else { "off" }
 }
 
+/// The band's arm in words: `band cells` (the surface cells' normal) or `band voxel`.
+#[cfg(feature = "far-read")]
+pub fn band_words(m: &Modes) -> String {
+    let arm = if m.diag.hooks.band_voxel {
+        "voxel"
+    } else {
+        "cells"
+    };
+    format!("band {arm}")
+}
+
 #[macro_use]
 mod macros;
 mod cycle;
@@ -971,6 +982,12 @@ pub static TOGGLES: &[Toggle] = &[
             m.diag.hooks.no_stair = !m.diag.hooks.no_stair;
         }
     ),
+    // The band's normal from the surface cells or per voxel (Plan 0142's arms; the fly-through
+    // reserves the store in this build alone, `run::far`).
+    #[cfg(feature = "far-read")]
+    diag!("band", band_words, |m| {
+        m.diag.hooks.band_voxel = !m.diag.hooks.band_voxel;
+    }),
     diag!(
         "queue freeze",
         |m| format!("queue freeze {}", on(m.diag.queue_frozen)),

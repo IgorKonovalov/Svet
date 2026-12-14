@@ -1,6 +1,6 @@
 # 0142: Band reads surface cells, the window, removals
 
-> **Status:** approved 2026-12-13 (owner)
+> **Status:** in-progress
 > **Created:** 2026-12-13
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), on the look track; the shading of every scene
 > **Related ADRs:** ADR-0114 (proposed; accepted at this plan's close); ADR-0042, 0079, 0082, 0086, 0091, 0095, 0112, 0113

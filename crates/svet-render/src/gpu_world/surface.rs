@@ -714,6 +714,25 @@ pub(crate) fn texture(device: &wgpu::Device, capacity: u32) -> Option<wgpu::Text
     }))
 }
 
+/// What the hit pass binds where the mirror holds no store: one texel of one layer, never read
+/// (no brick's index word names a tile).
+pub(crate) fn placeholder(device: &wgpu::Device) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("surface cells: none"),
+        size: wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Uint,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    })
+}
+
 /// The texel of cell row `(cy, cz)` of tile `tile`: x, y and the layer. The texel's channel
 /// `cx` is the cell.
 pub fn tile_texel(tile: u32, cy: u32, cz: u32) -> [u32; 3] {
@@ -745,6 +764,11 @@ impl GpuWorld {
     /// The surface cells' texture; `None` with no store ([`GpuWorldConfig::surface_tiles`] 0).
     pub(crate) fn surface_store(&self) -> Option<&wgpu::Texture> {
         self.surface_store.as_ref()
+    }
+
+    /// The store, or its placeholder where there is none: the hit pass's binding.
+    pub(crate) fn surface_bound(&self) -> &wgpu::Texture {
+        &self.surface_bound
     }
 
     pub(crate) fn surface(&self) -> std::sync::MutexGuard<'_, SurfaceCells> {

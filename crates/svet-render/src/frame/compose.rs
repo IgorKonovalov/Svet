@@ -21,7 +21,7 @@ use crate::bake::{
 use crate::color::COLOR_WORDS;
 use crate::entities::ENTITY_STACK;
 use crate::exposure::STATE_HELD;
-use crate::gpu_world::surface::SURFACE_INDEX_WORD;
+use crate::gpu_world::surface::{LAYER_TILES, SURFACE_INDEX_WORD, TILES_ROW};
 use crate::gpu_world::{
     ABSENT, CLASS_SHIFT, CLASS_WIDE, EMPTY_BIT, ENTRY_WORD, FULL_BIT, HEADER_TRANSLUCENT_WORD,
     LOD_BIT, MATERIAL_MASK, RECORD_MASK, RECORD_WORDS, TRANSLUCENT_BIT, UNIT_MASK, UNIT_WORDS,
@@ -37,6 +37,7 @@ pub(crate) const MIRROR_WGSL: &str = include_str!("../shaders/mirror.wgsl");
 pub(crate) const WALK_WGSL: &str = include_str!("../shaders/walk.wgsl");
 pub(crate) const HITREC_WGSL: &str = include_str!("../shaders/hitrec.wgsl");
 pub(crate) const HIT_WGSL: &str = include_str!("../shaders/hit.wgsl");
+pub(crate) const SURFACE_WGSL: &str = include_str!("../shaders/surface.wgsl");
 pub(crate) const FAR_FIELD_WGSL: &str = include_str!("../shaders/far_field.wgsl");
 pub(crate) const SUN_TERM_WGSL: &str = include_str!("../shaders/sun_term.wgsl");
 pub(crate) const EMISSIVE_WGSL: &str = include_str!("../shaders/emissive.wgsl");
@@ -54,6 +55,7 @@ pub(crate) const HIT_MODULES: &[&str] = &[
     ENTITY_WGSL,
     SUN_TERM_WGSL,
     FAR_FIELD_WGSL,
+    SURFACE_WGSL,
     HIT_WGSL,
 ];
 
@@ -79,6 +81,9 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("HEADER_WORD", UNIT_WORDS as u32),
     ("HEADER_TRANSLUCENT_WORD", HEADER_TRANSLUCENT_WORD as u32),
     ("SURFACE_INDEX_WORD", SURFACE_INDEX_WORD),
+    // The surface cells' store (`gpu_world::surface`): tiles in a row of a layer, in a layer.
+    ("SURFACE_TILES_ROW", TILES_ROW),
+    ("SURFACE_LAYER_TILES", LAYER_TILES),
     ("PAYLOAD_WORD", 2 * UNIT_WORDS as u32),
     ("MATERIAL_TRANSLUCENT", MaterialFlags::TRANSLUCENT.0),
     // `Params.flags` and `Params.lighting` (`frame/settings.rs`).
@@ -119,6 +124,11 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING2_HOOK_FAR_LIT", LIGHTING2_HOOK_FAR_LIT),
     ("LIGHTING2_HOOK_FAR_MATERIAL", LIGHTING2_HOOK_FAR_MATERIAL),
     ("LIGHTING2_HOOK_FAR_WINDOW_UP", LIGHTING2_HOOK_FAR_WINDOW_UP),
+    ("LIGHTING2_BAND_CELLS", LIGHTING2_BAND_CELLS),
+    (
+        "LIGHTING2_HOOK_BAND_UNWRITTEN",
+        LIGHTING2_HOOK_BAND_UNWRITTEN,
+    ),
     ("LIGHTING2_NO_RECORD_SHIFT", LIGHTING2_NO_RECORD_SHIFT),
     ("LIGHTING2_NO_RECORD_HELD", LIGHTING2_NO_RECORD_HELD),
     ("HORIZON_AZIMUTHS", HORIZON_AZIMUTHS),
@@ -240,6 +250,7 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     ("sun_term.wgsl", include_str!("../shaders/sun_term.wgsl")),
     ("far_field.wgsl", include_str!("../shaders/far_field.wgsl")),
     ("hit.wgsl", include_str!("../shaders/hit.wgsl")),
+    ("surface.wgsl", include_str!("../shaders/surface.wgsl")),
     ("light.wgsl", include_str!("../shaders/light.wgsl")),
     ("emissive.wgsl", include_str!("../shaders/emissive.wgsl")),
     ("gradient.wgsl", include_str!("../shaders/gradient.wgsl")),

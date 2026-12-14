@@ -46,6 +46,14 @@ pub struct LightHooks {
     /// A near walk's hit whose far normal weighs in (`walk.wgsl` `far_normal_weight` over 0)
     /// takes the normal +z: the window's half of the normal held (`far_normal_up` the clip's).
     pub far_window_up: bool,
+    /// The band's normal stays per voxel with a surface cells' store in the mirror (ADR-0114):
+    /// the 27-count gradient's blend, the before arm of the cells' read. Without a store the
+    /// band is per voxel either way.
+    pub band_voxel: bool,
+    /// Under the cells a band hit whose brick holds no written tile (none given, or not yet
+    /// baked) takes the normal `-(1, 1, 1) / sqrt 3`, which no cell or face gives: its pixels
+    /// counted from the hit buffer.
+    pub band_unwritten: bool,
 }
 
 impl LightHooks {
@@ -56,6 +64,7 @@ impl LightHooks {
             (self.far_lit, LIGHTING2_HOOK_FAR_LIT),
             (self.far_material, LIGHTING2_HOOK_FAR_MATERIAL),
             (self.far_window_up, LIGHTING2_HOOK_FAR_WINDOW_UP),
+            (self.band_unwritten, LIGHTING2_HOOK_BAND_UNWRITTEN),
         ]
         .into_iter()
         .filter(|&(on, _)| on)

@@ -8,6 +8,8 @@ pub(crate) enum Io {
     Float,
     /// A `texture_2d<u32>`.
     Uint,
+    /// A `texture_2d_array<u32>`, bound by [`Res::Array`].
+    UintArray,
     /// A write-only storage texture of this format.
     Store(wgpu::TextureFormat),
     /// A uniform buffer.
@@ -34,6 +36,14 @@ pub(crate) fn io_layout_at(
         .map(|&(b, k)| match k {
             Io::Float => sampled_texture(b, FLOAT),
             Io::Uint => sampled_texture(b, UINT),
+            Io::UintArray => wgpu::BindGroupLayoutEntry {
+                ty: wgpu::BindingType::Texture {
+                    sample_type: UINT,
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                ..sampled_texture(b, UINT)
+            },
             Io::Store(f) => storage_texture(b, f),
             Io::Uniform | Io::Storage | Io::ReadStorage => wgpu::BindGroupLayoutEntry {
                 binding: b,
@@ -62,6 +72,8 @@ pub(crate) fn io_layout_at(
 /// One binding of a pass's group-2 bind group.
 pub(crate) enum Res<'a> {
     Tex(&'a wgpu::Texture),
+    /// A texture viewed as an array whatever its layer count.
+    Array(&'a wgpu::Texture),
     Buf(&'a wgpu::Buffer),
 }
 
@@ -76,6 +88,10 @@ pub(crate) fn bind_io_at(
         .iter()
         .map(|r| match r {
             Res::Tex(t) => Some(view(t)),
+            Res::Array(t) => Some(t.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                ..Default::default()
+            })),
             Res::Buf(_) => None,
         })
         .collect();
@@ -88,7 +104,9 @@ pub(crate) fn bind_io_at(
             resource: match (r, v) {
                 (Res::Buf(b), _) => b.as_entire_binding(),
                 (_, Some(v)) => wgpu::BindingResource::TextureView(v),
-                (Res::Tex(_), None) => unreachable!("a texture binding has its view"),
+                (Res::Tex(_) | Res::Array(_), None) => {
+                    unreachable!("a texture binding has its view")
+                }
             },
         })
         .collect();
@@ -109,7 +127,7 @@ enum Bound {
 impl Bound {
     fn is(&self, r: &Res<'_>) -> bool {
         match (self, r) {
-            (Bound::Tex(a), Res::Tex(b)) => a == *b,
+            (Bound::Tex(a), Res::Tex(b) | Res::Array(b)) => a == *b,
             (Bound::Buf(a), Res::Buf(b)) => a == *b,
             _ => false,
         }
@@ -212,14 +230,17 @@ impl BindCache {
         }
         let group = bind_io_at(device, layout, at, res);
         s.groups += 1;
-        s.views += res.iter().filter(|r| matches!(r, Res::Tex(_))).count() as u64;
+        s.views += res
+            .iter()
+            .filter(|r| matches!(r, Res::Tex(_) | Res::Array(_)))
+            .count() as u64;
         s.entries.push(Cached {
             layout: layout.clone(),
             at: at.to_vec(),
             bound: res
                 .iter()
                 .map(|r| match r {
-                    Res::Tex(t) => Bound::Tex((*t).clone()),
+                    Res::Tex(t) | Res::Array(t) => Bound::Tex((*t).clone()),
                     Res::Buf(b) => Bound::Buf((*b).clone()),
                 })
                 .collect(),

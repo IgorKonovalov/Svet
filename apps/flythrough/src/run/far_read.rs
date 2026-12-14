@@ -42,6 +42,9 @@ pub(crate) enum FarRead {
     /// ([`super::far_fill`]), the run paced as a window from FROM on; `fill,FROM,jump` also
     /// jumps 2 km away and back, `fill,FROM,fly` flies to the owner's pose.
     Fill(u32, super::far_fill::Arm),
+    /// From FROM on, each frame's hit pixels whose band normal waits on its surface cells
+    /// (`LightHooks::band_unwritten`) and the store's counts ([`super::reference`]).
+    Unwritten(u32),
 }
 
 /// How the motion reading moves the camera.
@@ -164,6 +167,7 @@ impl FarRead {
             "band" => Some(Self::Band(from)),
             "meshes" => Some(Self::Meshes(from)),
             "census" => Some(Self::Census(from)),
+            "unwritten" => Some(Self::Unwritten(from)),
             "motion" => Some(Self::Motion(from, MotionArm::default())),
             _ => None,
         }
@@ -180,6 +184,7 @@ impl FarRead {
             | Self::Meshes(f)
             | Self::Reference(f, _)
             | Self::Census(f)
+            | Self::Unwritten(f)
             | Self::Fill(f, _) => f,
         }
     }
@@ -187,6 +192,11 @@ impl FarRead {
     /// Whether the reading holds the far normal from the run's first frame.
     pub(crate) fn holds_normal(self) -> bool {
         matches!(self, Self::Motion(_, a) if a.held)
+    }
+
+    /// Whether the reading marks the band's hits that wait on their cells from the first frame.
+    pub(crate) fn marks_unwritten(self) -> bool {
+        matches!(self, Self::Unwritten(_))
     }
 
     /// Whether the reading holds a clip hit's key visibility at 1 from the run's first frame.
@@ -208,12 +218,12 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|steps|seam|shadow|band|meshes|reference|fill|motion,FROM[,jump|fly|,BAND,RAMP|,N[,M]|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
+        "still|steps|seam|shadow|band|meshes|reference|fill|unwritten|motion,FROM[,jump|fly|,BAND,RAMP|,N[,M]|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
             p.args.far_read = Some(FarRead::parse(v.text).ok_or_else(|| {
                 v.takes(
-                    "still|steps|seam|shadow|band|meshes|reference|fill|motion,FROM[,jump|fly|,BAND,RAMP|,N[,M]|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
+                    "still|steps|seam|shadow|band|meshes|reference|fill|unwritten|motion,FROM[,jump|fly|,BAND,RAMP|,N[,M]|,still|pan|walk[,held][,lit][,disc][,cls][,maskw|maskr][,dots[N]]]",
                 )
             })?);
             Ok(())
@@ -359,6 +369,7 @@ impl Run {
         match self.args.far_read {
             Some(FarRead::Reference(from, c)) => self.reference_step(gpu, (from, c), frame),
             Some(FarRead::Census(from)) => self.census_step(from, frame),
+            Some(FarRead::Unwritten(from)) => self.unwritten_step(gpu, from, frame),
             Some(FarRead::Fill(from, arm)) => self.fill_step(gpu, from, frame, arm),
             _ => return false,
         }
@@ -533,12 +544,8 @@ impl Run {
                 super::far_band::dump(&f.read_rgba8(), &records, &pos, f.output_size(), internal);
                 r.done = true;
             }
-            // The seam, meshes, reference, census and fill readings returned above.
-            FarRead::Seam(..)
-            | FarRead::Meshes(_)
-            | FarRead::Reference(..)
-            | FarRead::Census(_)
-            | FarRead::Fill(..) => {}
+            // The seam, meshes, reference, census, unwritten and fill readings returned above.
+            _ => {}
         }
     }
 
@@ -613,27 +620,7 @@ impl Run {
     }
 
     /// The census reading's step at `frame` ([`FarRead::Census`]); it ends the run when taken.
-    /// `cfg` with the surface cells' store under the census reading (Plan 0137 Phase 2):
-    /// [`super::surface_census::STORE_TILES`] tiles, held inside level 1's switch plus its
-    /// 64 voxels compared a chunk at a time (the chunk's and the focus chunk's half diagonals
-    /// on top), or over every full chunk with no far field.
-    pub(crate) fn census_config(
-        &self,
-        cfg: svet_render::GpuWorldConfig,
-    ) -> svet_render::GpuWorldConfig {
-        if !matches!(self.args.far_read, Some(FarRead::Census(_))) {
-            return cfg;
-        }
-        let edge = svet_world::CHUNK_EDGE as f32;
-        let s = self.live_switch()[0];
-        svet_render::GpuWorldConfig {
-            surface_tiles: super::surface_census::STORE_TILES,
-            surface_radius: (self.args.far_draw && s > 0.0)
-                .then(|| ((s + 64.0) / edge + 3f32.sqrt()).ceil() as u32),
-            ..cfg
-        }
-    }
-
+    /// The store is the build's ([`Run::surface_config`]).
     fn census_step(&mut self, from: u32, frame: u32) {
         if frame < from || self.far_reading.done {
             return;

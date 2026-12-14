@@ -449,3 +449,26 @@ fn the_light_hooks_flag_seeds_the_modes_and_the_line_names_them() {
     m.write_diag(&mut words);
     assert!(words.contains("light hooks keyoff+skyalways, "), "{words}");
 }
+
+/// The far-read build's band arm (Plan 0142 Phase 1): the menu's `band` entry reads `band
+/// cells` at the start and flips to `band voxel`, which the lighting row then names, and back.
+#[cfg(feature = "far-read")]
+#[test]
+fn the_lighting_row_names_the_band_arm_and_its_entry_flips_it() {
+    use crate::toggles::TOGGLES;
+    let mut m = Modes::new(svet_render::settings::Lighting::default(), 0.0);
+    let tog = TOGGLES
+        .iter()
+        .find(|x| x.name == "band")
+        .expect("a band entry");
+    assert_eq!(tog.press, Press::Menu);
+    assert_eq!((tog.get)(&m), "band cells");
+    assert!(!m.row(HudRow::Lighting).contains("band "));
+    (tog.flip)(&mut m, 1000.0);
+    assert!(m.diag.hooks.band_voxel);
+    assert_eq!((tog.get)(&m), "band voxel");
+    assert!(m.row(HudRow::Lighting).contains("band voxel, "));
+    (tog.flip)(&mut m, 2000.0);
+    assert_eq!((tog.get)(&m), "band cells");
+    assert!(!m.row(HudRow::Lighting).contains("band "));
+}

@@ -858,6 +858,9 @@ impl Modes {
         if h.no_stair {
             out.push_str("stair rules off, ");
         }
+        if h.band_voxel {
+            out.push_str("band voxel, ");
+        }
         // `--light-hooks`' words, joined by `+`: `light hooks keyoff+skyalways, `.
         let named = [(h.key_off, "keyoff"), (h.sky_ray_always, "skyalways")];
         let mut first = true;

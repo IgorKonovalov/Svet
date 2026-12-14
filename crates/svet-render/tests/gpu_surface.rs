@@ -1,13 +1,15 @@
 //! The surface cells in the mirror (ADR-0114, Plan 0137 Phase 2): the bake's tiles read back
 //! on lavapipe over rigs of a few chunks. A slab's top cells hold +z at full length, a stair's
 //! diagonal cells its 45 degree normal across brick and chunk faces, a sparse sphere's cells a
-//! short mean, and a still world dispatches nothing. Nothing reads the cells yet: the tests
-//! read the store's texture and the bricks' index words.
+//! short mean, and a still world dispatches nothing. The hit pass's read (Plan 0142 Phase 1):
+//! a far stair's hits take the cells' normal at every jitter phase, a near one's hit buffer is
+//! the per-voxel arm's bit for bit, and a brick without a written tile reads its face normal.
 
 use std::f32::consts::FRAC_1_SQRT_2;
 use svet_render::debug::{self, decode_cell, tile_texel};
-use svet_render::test_support::{WorldRig, camera_at_center};
-use svet_render::{GpuWorldConfig, LightSettings, MirrorWindow};
+use svet_render::settings::{Fsr2Settings, LightHooks, UpscalerKind};
+use svet_render::test_support::{FrameSetters, WorldRig, camera_at_center, octa16_normal};
+use svet_render::{Camera, GpuWorldConfig, LightSettings, MirrorWindow, View};
 use svet_world::layout::brick_slot;
 use svet_world::*;
 
@@ -232,4 +234,222 @@ fn a_still_world_dispatches_nothing() {
     }
     assert_eq!(dispatches, 0);
     assert_eq!(debug::surface_stats(&rig.gpu).baked, st.baked);
+}
+
+/// The stair's slope `z = x` faces `STAIR_N`; the cameras look down it at its point
+/// `(64, y, 64)` from `d` voxels along the normal, with a 30 degree vertical field.
+const STAIR_N: [f32; 3] = [-FRAC_1_SQRT_2, 0.0, FRAC_1_SQRT_2];
+
+fn stair_camera(y: f32, d: f32) -> Camera {
+    Camera {
+        position: [64.0 + STAIR_N[0] * d, y, 64.0 + STAIR_N[2] * d].into(),
+        yaw: 0.0,
+        pitch: -std::f32::consts::FRAC_PI_4,
+        vfov: 30f32.to_radians(),
+    }
+}
+
+/// The stair `z <= x` over `extent` with a store of `tiles` tiles, seen by `camera`; `None`
+/// with no adapter. Nothing baked yet.
+fn stair_rig(extent: ChunkExtent, tiles: u32, camera: Camera) -> Option<WorldRig> {
+    let world = World::generate(
+        extent,
+        &FnSource(|p: [i32; 3]| if p[2] <= p[0] { ROCK } else { AIR }),
+        &table(),
+    );
+    let cfg = GpuWorldConfig {
+        surface_tiles: tiles,
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(extent))
+    };
+    WorldRig::with_config(world, cfg, SIZE, SIZE, camera)
+}
+
+/// One pixel of the hit buffer: its position, `t`, encoded normal, axis plus one, and a
+/// voxel's width in pixels there.
+struct Px {
+    p: [f32; 3],
+    code: [u16; 2],
+    axis: u16,
+    px: f32,
+}
+
+/// The hit buffer of the rig's last frame, hit pixels only.
+fn hits(rig: &WorldRig) -> Vec<Option<Px>> {
+    let pos = rig.read_f32(debug::hit_positions(&rig.frame));
+    let rec = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
+    let v = View::of_camera(&rig.camera, [0, 0, SIZE[0], SIZE[1]]);
+    let k = SIZE[0] as f32 / (v.tan_left + v.tan_right);
+    rec.iter()
+        .enumerate()
+        .map(|(i, r)| {
+            (r[3] & 1 == 1).then(|| Px {
+                p: [pos[4 * i], pos[4 * i + 1], pos[4 * i + 2]],
+                code: [r[0], r[1]],
+                axis: (r[3] >> 3) & 3,
+                px: k / pos[4 * i + 3],
+            })
+        })
+        .collect()
+}
+
+/// Whether hit `h` lies on the stair's slope with `y` inside `ys`, eight voxels or more off
+/// its ends in x.
+fn on_slope(h: &Px, ys: [f32; 2]) -> bool {
+    (8.0..120.0).contains(&h.p[0]) && (ys[0]..ys[1]).contains(&h.p[1])
+}
+
+/// The voxel behind hit `h`'s entry face (the stair is seen from `-x` and `+z`).
+fn hit_voxel(h: &Px) -> [i32; 3] {
+    let mut q = h.p;
+    match h.axis {
+        1 => q[0] += 0.5,
+        3 => q[2] -= 0.5,
+        a => panic!("the stair shows no face of axis {}", a as i32 - 1),
+    }
+    q.map(|v| v.floor() as i32)
+}
+
+/// Whether encoded normal `code` is hit `h`'s face normal: `-x` for axis 0, `+z` for axis 2.
+fn is_face(h: &Px) -> bool {
+    let want = if h.axis == 1 {
+        [-1.0, 0.0, 0.0]
+    } else {
+        [0.0, 0.0, 1.0]
+    };
+    octa16_normal(h.code[0], h.code[1]) == want
+}
+
+fn near_diagonal(code: [u16; 2]) -> bool {
+    let n = octa16_normal(code[0], code[1]);
+    (0..3).all(|k| (n[k] - STAIR_N[k]).abs() <= 0.04)
+}
+
+/// Where a voxel is under one pixel, every slope pixel's normal decodes to the cells' code
+/// (-0.7071, 0, 0.7071) within 0.04 a component, and to the same code at each of FSR 2's 8
+/// jitter phases.
+#[test]
+fn a_far_stair_takes_the_cells_normal_at_every_jitter_phase() {
+    let extent = ChunkExtent::new([0, 0, -1], [2, 1, 2]);
+    let Some(mut rig) = stair_rig(extent, 8192, stair_camera(32.0, 80.0)) else {
+        return;
+    };
+    debug::drain_surface_cells(&rig.frame, &rig.gpu);
+    rig.frame
+        .set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings {
+            jitter_phases: Some(8),
+            ..Fsr2Settings::default()
+        }));
+    let mut first: Option<Vec<Option<[u16; 2]>>> = None;
+    let mut slope = 0;
+    for phase in 0..8 {
+        rig.step(&LightSettings::default());
+        let px = hits(&rig);
+        let codes: Vec<Option<[u16; 2]>> = px
+            .iter()
+            .map(|h| {
+                let h = h.as_ref().filter(|h| on_slope(h, [8.0, 56.0]))?;
+                assert!(h.px < 1.0, "a voxel is {} px at {:?}", h.px, h.p);
+                assert!(
+                    near_diagonal(h.code),
+                    "phase {phase} at {:?}: {:?}",
+                    h.p,
+                    octa16_normal(h.code[0], h.code[1])
+                );
+                Some(h.code)
+            })
+            .collect();
+        slope = codes.iter().flatten().count();
+        assert!(slope > 400, "{slope} slope pixels at phase {phase}");
+        match &first {
+            None => first = Some(codes),
+            Some(f) => {
+                for (i, (a, b)) in f.iter().zip(&codes).enumerate() {
+                    if let (Some(a), Some(b)) = (a, b) {
+                        assert_eq!(a, b, "pixel {i} at phase {phase}");
+                    }
+                }
+            }
+        }
+    }
+    println!("{slope} slope pixels a phase");
+}
+
+/// Where a voxel is over 8 pixels (the far normal's default `look.far_normal` upper edge, so
+/// its weight is 0) the hit buffer is bit-identical under the cells and the per-voxel arm.
+#[test]
+fn a_near_stairs_hit_buffer_is_the_voxel_arms_bit_for_bit() {
+    let extent = ChunkExtent::new([0, 0, -1], [2, 1, 2]);
+    let Some(mut rig) = stair_rig(extent, 8192, stair_camera(32.0, 2.5)) else {
+        return;
+    };
+    debug::drain_surface_cells(&rig.frame, &rig.gpu);
+    let mut read = |band_voxel| {
+        rig.frame.light_mut().set_light_hooks(LightHooks {
+            band_voxel,
+            ..LightHooks::default()
+        });
+        rig.step(&LightSettings::default());
+        let pos = rig.read_f32(debug::hit_positions(&rig.frame));
+        let rec = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
+        let px = hits(&rig);
+        (pos, rec, px)
+    };
+    let cells = read(false);
+    let voxel = read(true);
+    let hit: Vec<&Px> = cells.2.iter().flatten().collect();
+    assert_eq!(
+        hit.len(),
+        (SIZE[0] * SIZE[1]) as usize,
+        "every pixel hits the slope"
+    );
+    for h in &hit {
+        assert!(h.px > 8.0, "a voxel is {} px at {:?}", h.px, h.p);
+    }
+    assert_eq!(cells.1, voxel.1, "the records");
+    assert!(cells.0 == voxel.0, "the positions");
+}
+
+/// A brick with no tile (the store full) or whose tile is not yet written (the bake's first
+/// frame takes 1024 of them) reads its face normal; a written one the cells'. The stair runs
+/// 16 chunks in y (2048 surface bricks; 8 chunks hold 1024), so they outnumber both the store
+/// and one frame's bake.
+#[test]
+fn a_brick_without_a_written_tile_reads_its_face_normal() {
+    let extent = ChunkExtent::new([0, 0, -1], [2, 16, 2]);
+    let Some(mut rig) = stair_rig(extent, 1536, stair_camera(512.0, 80.0)) else {
+        return;
+    };
+    rig.step(&LightSettings::default());
+    let st = debug::surface_stats(&rig.gpu);
+    assert!(st.without > 0 && st.stale + st.pending > 0, "{st:?}");
+    let mut words = std::collections::HashMap::new();
+    let (mut face, mut cells) = (0, 0);
+    for h in hits(&rig)
+        .iter()
+        .flatten()
+        .filter(|h| on_slope(h, [8.0, 1016.0]))
+    {
+        let v = hit_voxel(h);
+        let chunk = v.map(|x| x.div_euclid(CHUNK_EDGE));
+        let slot = brick_slot(v.map(|x| x.rem_euclid(CHUNK_EDGE) / BRICK_EDGE));
+        let word = *words.entry((chunk, slot)).or_insert_with(|| {
+            debug::read_surface_index(&rig.device, &rig.queue, &rig.gpu, ChunkCoord(chunk), slot)
+        });
+        if word.unwrap_or(0) == 0 {
+            assert!(
+                is_face(h),
+                "no written tile at {v:?}: {:?}",
+                octa16_normal(h.code[0], h.code[1])
+            );
+            face += 1;
+        } else {
+            assert!(near_diagonal(h.code), "a written tile at {v:?}");
+            cells += 1;
+        }
+    }
+    println!("{face} face pixels, {cells} cells pixels; {st:?}");
+    assert!(
+        face > 0 && cells > 0,
+        "{face} face pixels, {cells} cells pixels"
+    );
 }

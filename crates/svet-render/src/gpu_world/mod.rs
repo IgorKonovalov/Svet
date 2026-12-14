@@ -478,6 +478,8 @@ pub struct GpuWorld {
     /// by the frame's bake, and the store's texture.
     surface: std::sync::Mutex<surface::SurfaceCells>,
     surface_store: Option<wgpu::Texture>,
+    /// What the hit pass binds for the cells: the store, or one texel of one layer.
+    surface_bound: wgpu::Texture,
 }
 
 impl Default for GpuWorldConfig {
@@ -537,6 +539,7 @@ impl GpuWorld {
                 usage: storage,
             },
         );
+        let surface_store = surface::texture(device, cfg.surface_tiles);
         Self {
             device: device.clone(),
             lights: LightMirror::new(device, cfg.light_samples),
@@ -561,7 +564,10 @@ impl GpuWorld {
                 cfg.surface_tiles,
                 cfg.surface_radius,
             )),
-            surface_store: surface::texture(device, cfg.surface_tiles),
+            surface_bound: surface_store
+                .clone()
+                .unwrap_or_else(|| surface::placeholder(device)),
+            surface_store,
             sun: std::sync::Mutex::new(sun_term::SunTerms::new(
                 [window_size[0].max(1), window_size[1].max(1)],
                 if cfg_clip_window > 0 {

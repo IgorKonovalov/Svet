@@ -970,6 +970,14 @@ impl Args {
             m.diag.hooks.far_normal_up = true;
             m.diag.hooks.far_window_up = true;
         }
+        // `--far-read unwritten,FROM`: the band's hits that wait on their cells marked.
+        #[cfg(feature = "far-read")]
+        if self
+            .far_read
+            .is_some_and(crate::run::far_read::FarRead::marks_unwritten)
+        {
+            m.diag.hooks.band_unwritten = true;
+        }
         // `--far-read motion,FROM,lit`: a clip hit's key visibility held at 1.
         #[cfg(feature = "far-read")]
         if self

@@ -183,7 +183,7 @@ impl Sources {
         let n: u64 = self.normal.iter().sum();
         let pct = |v: u64, of: u64| 100.0 * v as f64 / of.max(1) as f64;
         let mut w = format!(
-            "normal (of {n} hit px): face {:.2} %, gradient or mixed {:.2} %, clip {:.2} %;",
+            "normal (of {n} hit px): face {:.2} %, gradient, cells or mixed {:.2} %, clip {:.2} %;",
             pct(self.normal[0], n),
             pct(self.normal[1], n),
             pct(self.normal[2], n)
@@ -482,6 +482,38 @@ impl Reference {
             self.dots.len(),
             total as f32 / self.dots.len().max(1) as f32,
             self.dots
+        );
+    }
+}
+
+impl super::Run {
+    /// The unwritten reading's step after drawn frame `frame` (`--far-read unwritten,FROM`,
+    /// Plan 0142 Phase 1): from `from` on, the hit pixels whose band normal waits on its
+    /// surface cells (the hook's mark, `-(1, 1, 1) / sqrt 3`) among the frame's level-0 hits,
+    /// and the store's counts, one line a frame.
+    pub(super) fn unwritten_step(&mut self, gpu: &Gpu, from: u32, frame: u32) {
+        if frame < from {
+            return;
+        }
+        let Some(gfx) = self.gfx.as_ref() else { return };
+        let records = svet_render::debug::read_rgba16u(
+            &gpu.device,
+            &gpu.queue,
+            svet_render::debug::hit_records(&gfx.frame),
+        );
+        let near: Vec<&[u16; 4]> = records.iter().filter(|r| region(**r) == 0).collect();
+        let marked = near
+            .iter()
+            .filter(|r| {
+                let n = super::far_classes::octa16([r[0], r[1]]);
+                n.iter().all(|v| (v + 3f32.sqrt().recip()).abs() < 1e-3)
+            })
+            .count();
+        let st = svet_render::debug::surface_stats(&gfx.mirror);
+        println!(
+            "far read unwritten: frame {frame}: {marked} of {} level-0 hit px wait on their cells; \
+             store {st:?}",
+            near.len()
         );
     }
 }

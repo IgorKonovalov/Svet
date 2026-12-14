@@ -422,8 +422,8 @@ fn sky_open_by_normal(n: vec3<f32>) -> vec3<f32> {
 
 // A cube face's baked sky term (ADR-0070) at hit `rec` of voxel `v`, face `face` (face normal
 // `nf`), whose visibility for its own direction is `vis`: `vis` times the sky's irradiance
-// above the horizon about the shading normal, or under LIGHTING_SKY_SMOOTHED about the 27-count
-// gradient's normal `g`, the mix over the directions `g` leans toward (`g_a^2` above 1e-4) of
+// above the horizon about the shading normal, or under LIGHTING_SKY_SMOOTHED about `g`
+// (`light_normal`: the 27-count gradient's, or the cells'), the mix over the directions `g` leans toward (`g_a^2` above 1e-4) of
 // each direction's visibility (`store_sky_visibility`; the face's own is `vis`) times
 // `sky_open_irradiance` of it, over the directions that hold one (the face's alone where none
 // does). With `params.sky_bounce` `b` over 0 the visibility part is `(1 - b)` of that plus `b`
@@ -433,7 +433,7 @@ fn sky_baked_term(head: StoreHead, v: vec3<i32>, face: u32, vis: f32, rec: HitRe
     var n = rec.n;
     var term = vis * sky_open_by_normal(n);
     if ((params.lighting & LIGHTING_SKY_SMOOTHED) != 0u && rec.axis >= 0) {
-        n = gradient27_normal(Hit(true, v, rec.axis, rec.t, rec.material), nf);
+        n = light_normal(Hit(true, v, rec.axis, rec.t, rec.material), rec.n, nf);
         var sum = vec3<f32>(0.0);
         var weight = 0.0;
         for (var a = 0u; a < 3u; a++) {

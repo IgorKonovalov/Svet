@@ -27,10 +27,6 @@
 @group(1) @binding(5) var<storage, read_write> surface_pool3: array<u32>;
 @group(1) @binding(6) var<storage, read> surface_index_jobs: array<vec2<u32>>;
 
-// Tiles in a row of a layer and in a layer (`gpu_world::surface`'s TILES_ROW, LAYER_TILES).
-const SURFACE_TILES_ROW: u32 = 512u;
-const SURFACE_LAYER_TILES: u32 = 262144u;
-
 // The 12 bits of unit normal `n`'s octahedral code.
 fn surface_octa(n: vec3<f32>) -> u32 {
     let s = abs(n.x) + abs(n.y) + abs(n.z);
