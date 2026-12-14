@@ -538,28 +538,31 @@ impl PlantSurface for ForestSurface {
 /// copies under `canopy`.
 fn classic_items(seed: u64, leaf_fill: u32, canopy: FarCanopy) -> Vec<Item> {
     (0..TREE_VARIANTS)
-        .map(|v| {
-            let shape = variant_shape(seed, v);
-            let leaf = leaf_row(seed, v);
-            let p = build_tree(shape, seed ^ v as u64, leaf_fill, leaf);
-            let [ax, ay] = shape.axis();
-            let anchor = [ax, ay, TRUNK_SINK];
-            let item = Item::new(Arc::new(p), anchor, 1);
-            match canopy {
-                FarCanopy::Voxels => item.with_far(FAR_RULE),
-                FarCanopy::Porous => item.with_far(MipRule::Porous),
-                FarCanopy::Envelope | FarCanopy::PorousFar => {
-                    let env = envelope(shape, item.prefab.size(), leaf);
-                    let mut copies = FarCopy::build(&env, anchor, FAR_RULE);
-                    if canopy == FarCanopy::PorousFar {
-                        let porous = FarCopy::build(&item.prefab, anchor, MipRule::Porous);
-                        copies[1..].clone_from_slice(&porous[1..]);
-                    }
-                    item.with_far_copies(copies)
-                }
-            }
-        })
+        .map(|v| classic_item(seed, v, leaf_fill, canopy))
         .collect()
+}
+
+/// Classic variant `v` as an item, as [`classic_items`] builds it.
+fn classic_item(seed: u64, v: usize, leaf_fill: u32, canopy: FarCanopy) -> Item {
+    let shape = variant_shape(seed, v);
+    let leaf = leaf_row(seed, v);
+    let p = build_tree(shape, seed ^ v as u64, leaf_fill, leaf);
+    let [ax, ay] = shape.axis();
+    let anchor = [ax, ay, TRUNK_SINK];
+    let item = Item::new(Arc::new(p), anchor, 1);
+    match canopy {
+        FarCanopy::Voxels => item.with_far(FAR_RULE),
+        FarCanopy::Porous => item.with_far(MipRule::Porous),
+        FarCanopy::Envelope | FarCanopy::PorousFar => {
+            let env = envelope(shape, item.prefab.size(), leaf);
+            let mut copies = FarCopy::build(&env, anchor, FAR_RULE);
+            if canopy == FarCanopy::PorousFar {
+                let porous = FarCopy::build(&item.prefab, anchor, MipRule::Porous);
+                copies[1..].clone_from_slice(&porous[1..]);
+            }
+            item.with_far_copies(copies)
+        }
+    }
 }
 
 /// A classic tree's envelope in its prefab's frame (`size`): the trunk as [`BARK`] and every
@@ -935,17 +938,18 @@ mod tests {
     /// The porous-far arm's copies: level 1 the envelope arm's, levels 2 and 3 the porous arm's.
     #[test]
     fn porous_far_takes_the_envelope_near_and_the_porous_rule_past() {
-        let cells = |c: Option<FarCopy>| c.map(|c| (c.origin, c.cells.size(), c.cells.id()));
-        let at = |canopy, level| {
-            cells(classic_items(7, LEAF_FILL, canopy)[0].far_copy(level, svet_world::Rot::IDENTITY))
+        // Variant 0 alone, each arm built once: the claim compares no other variant.
+        let [porous_far, envelope, porous] =
+            [FarCanopy::PorousFar, FarCanopy::Envelope, FarCanopy::Porous]
+                .map(|canopy| classic_item(7, 0, LEAF_FILL, canopy));
+        let at = |item: &Item, level| {
+            item.far_copy(level, svet_world::Rot::IDENTITY)
+                .map(|c| (c.origin, c.cells.size(), c.cells.id()))
         };
-        assert_eq!(at(FarCanopy::PorousFar, 1), at(FarCanopy::Envelope, 1));
+        assert_eq!(at(&porous_far, 1), at(&envelope, 1));
         for level in [2, 3] {
-            assert_eq!(
-                at(FarCanopy::PorousFar, level),
-                at(FarCanopy::Porous, level)
-            );
+            assert_eq!(at(&porous_far, level), at(&porous, level));
         }
-        assert_ne!(at(FarCanopy::PorousFar, 2), at(FarCanopy::Envelope, 2));
+        assert_ne!(at(&porous_far, 2), at(&envelope, 2));
     }
 }
