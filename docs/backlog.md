@@ -172,7 +172,8 @@ dark blue. Still: `owner-stills/plan-0142/0142a-img22.png` in the live archive. 
 on the ruins at Floor through a cold fill and a 2 km jump, showed no such fault. Not read
 yet: which pass draws the stripes (the near sun shadow before its light is baked, or the far
 key estimate), and whether 0142's arms are needed to reproduce it. **What it takes:** a
-still at the same pose and frame on main, then on 0142's arms, to tell the two apart.
+still at the same pose and frame on main, then on 0142's arms, to tell the two apart. It may be
+the same cause as "The grown woods' light on load" (a coarse level's light too dark).
 
 ### The grown woods' light on load: under the canopy near trees black until the light settles, the mid-distance pale (owner, window 0142b, 2026-12-14)
 
@@ -184,8 +185,12 @@ a fine start (img27) and settles at full load (img28). He named it a separate is
 far copies. Stills: `owner-stills/plan-0142/0142b-img23.png` to `img28.png` in the live archive. Against the rule
 that a settle of about a minute is unacceptable (a stable approximation while baking). Not
 read yet: whether main shows it too (no still at that pose on main's binary was taken).
-**What it takes:** a headless still series at that pose on main from frame 0, then the bake
-queue's and the fallbacks' readings where the trees are black.
+**Hypothesis (owner):** one coarse level's light reads too dark while the finer levels load.
+**The proof:** a headless strip of stills every N frames through the load, on the grown woods
+(`--woods sizes` and `biomes`, from the vista) and on the ruins canyon's pose, with the level
+each band of pixels reads beside each still where the HUD or a view mode can show it. The ruins'
+odd shading while loading (the entry "The ruins' far shading looks wrong while loading", window
+0142a img22) may be the same cause; read both in one strip.
 
 ### Plan 0137's merge costs gpu:hit +0.2 ms from 300 m up (RTX, Floor), unattributed between the surface cells and the porous copies (orchestrator, Plan 0141 Phase 3, 2026-12-14)
 
