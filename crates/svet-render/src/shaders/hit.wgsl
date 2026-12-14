@@ -274,7 +274,7 @@ fn window_term_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit, n: vec3<f32>)
             out = select(normalize(mix(nf, c.xyz, w)), c.xyz, w >= 1.0);
         }
         // The reading hook (LightHooks::band_unwritten): a hit that waits on its tile marked.
-        if (c.w < 0.0 && (params.lighting2 & LIGHTING2_HOOK_BAND_UNWRITTEN) != 0u) {
+        if (c.w < 0.0 && (params.lighting2 & LIGHTING2_HOOK_UNWRITTEN) != 0u) {
             out = vec3<f32>(-1.0) * inverseSqrt(3.0);
         }
     } else if (w > 0.0 && (params.lighting2 & LIGHTING2_HOOK_FAR_WINDOW_UP) == 0u) {

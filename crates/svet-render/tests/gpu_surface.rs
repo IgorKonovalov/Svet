@@ -7,7 +7,7 @@
 
 use std::f32::consts::FRAC_1_SQRT_2;
 use svet_render::debug::{self, decode_cell, tile_texel};
-use svet_render::settings::{Fsr2Settings, LightHooks, UpscalerKind};
+use svet_render::settings::{Fsr2Settings, LightHooks, LookSettings, UpscalerKind};
 use svet_render::test_support::{FrameSetters, WorldRig, camera_at_center, octa16_normal};
 use svet_render::{Camera, GpuWorldConfig, LightSettings, MirrorWindow, View};
 use svet_world::layout::brick_slot;
@@ -249,8 +249,9 @@ fn stair_camera(y: f32, d: f32) -> Camera {
     }
 }
 
-/// The stair `z <= x` over `extent` with a store of `tiles` tiles, seen by `camera`; `None`
-/// with no adapter. Nothing baked yet.
+/// The stair `z <= x` over `extent` with a store of `tiles` tiles, seen by `camera`, the far
+/// normal at the profiles' `look.far_normal` (the frame's own default is off, where every hit
+/// takes its face normal under both arms); `None` with no adapter. Nothing baked yet.
 fn stair_rig(extent: ChunkExtent, tiles: u32, camera: Camera) -> Option<WorldRig> {
     let world = World::generate(
         extent,
@@ -261,7 +262,13 @@ fn stair_rig(extent: ChunkExtent, tiles: u32, camera: Camera) -> Option<WorldRig
         surface_tiles: tiles,
         ..GpuWorldConfig::new(MirrorWindow::Fixed(extent))
     };
-    WorldRig::with_config(world, cfg, SIZE, SIZE, camera)
+    let mut rig = WorldRig::with_config(world, cfg, SIZE, SIZE, camera)?;
+    let look = rig.frame.look();
+    rig.frame.set_look(LookSettings {
+        far_normal: LookSettings::DEFAULT_FAR_NORMAL,
+        ..look
+    });
+    Some(rig)
 }
 
 /// One pixel of the hit buffer: its position, `t`, encoded normal, axis plus one, and a
@@ -334,6 +341,11 @@ fn a_far_stair_takes_the_cells_normal_at_every_jitter_phase() {
         return;
     };
     debug::drain_surface_cells(&rig.frame, &rig.gpu);
+    let st = debug::surface_stats(&rig.gpu);
+    assert!(
+        st.tiles > 0 && st.without == 0 && st.stale == 0 && st.pending == 0,
+        "{st:?}"
+    );
     rig.frame
         .set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings {
             jitter_phases: Some(8),
@@ -349,17 +361,34 @@ fn a_far_stair_takes_the_cells_normal_at_every_jitter_phase() {
             .map(|h| {
                 let h = h.as_ref().filter(|h| on_slope(h, [8.0, 56.0]))?;
                 assert!(h.px < 1.0, "a voxel is {} px at {:?}", h.px, h.p);
-                assert!(
-                    near_diagonal(h.code),
-                    "phase {phase} at {:?}: {:?}",
-                    h.p,
-                    octa16_normal(h.code[0], h.code[1])
-                );
                 Some(h.code)
             })
             .collect();
         slope = codes.iter().flatten().count();
         assert!(slope > 400, "{slope} slope pixels at phase {phase}");
+        let off: Vec<&Px> = px
+            .iter()
+            .flatten()
+            .filter(|h| on_slope(h, [8.0, 56.0]) && !near_diagonal(h.code))
+            .collect();
+        if let Some(h) = off.first() {
+            let v = hit_voxel(h);
+            let chunk = ChunkCoord(v.map(|x| x.div_euclid(CHUNK_EDGE)));
+            let slot = brick_slot(v.map(|x| x.rem_euclid(CHUNK_EDGE) / BRICK_EDGE));
+            let word = debug::read_surface_index(&rig.device, &rig.queue, &rig.gpu, chunk, slot);
+            let faces = off.iter().filter(|h| is_face(h)).count();
+            panic!(
+                "phase {phase}: {} of {slope} slope pixels off the cells' code ({faces} the face \
+                 normal); the first at {:?} (voxel {v:?}, axis {}): {:?}, index word {word:?}, \
+                 tile {:?}, {:?}",
+                off.len(),
+                h.p,
+                h.axis,
+                octa16_normal(h.code[0], h.code[1]),
+                debug::surface_tile(&rig.gpu, chunk, slot),
+                debug::surface_stats(&rig.gpu)
+            );
+        }
         match &first {
             None => first = Some(codes),
             Some(f) => {

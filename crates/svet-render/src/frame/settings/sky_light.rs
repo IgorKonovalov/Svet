@@ -219,7 +219,7 @@ pub(crate) const LIGHTING2_BAND_CELLS: u32 = 1 << 15;
 
 /// `Params::lighting2` bit, a reading hook ([`super::LightHooks::band_unwritten`]): under the
 /// cells a band hit whose brick holds no written tile takes the normal `-(1, 1, 1) / sqrt 3`.
-pub(crate) const LIGHTING2_HOOK_BAND_UNWRITTEN: u32 = 1 << 16;
+pub(crate) const LIGHTING2_HOOK_UNWRITTEN: u32 = 1 << 16;
 
 // `Params::lighting2` bits 0 (`1`), 4 (`1 << 4`), 6 (`1 << 6`), 11 (`1 << 11`) and 12 (`1 << 12`) are free: no setting
 // sets them and no shader reads them. They are not reused for another meaning, so a bit keeps its number.

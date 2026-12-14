@@ -64,7 +64,7 @@ impl LightHooks {
             (self.far_lit, LIGHTING2_HOOK_FAR_LIT),
             (self.far_material, LIGHTING2_HOOK_FAR_MATERIAL),
             (self.far_window_up, LIGHTING2_HOOK_FAR_WINDOW_UP),
-            (self.band_unwritten, LIGHTING2_HOOK_BAND_UNWRITTEN),
+            (self.band_unwritten, LIGHTING2_HOOK_UNWRITTEN),
         ]
         .into_iter()
         .filter(|&(on, _)| on)
