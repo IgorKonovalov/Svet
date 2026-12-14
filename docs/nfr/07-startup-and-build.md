@@ -95,7 +95,7 @@ overlaps the same way.
 **None.** No test took the soak mark or the sole mark in this chore. The GPU tests over the line
 at the cap that are over it at full clock too by the ratio (over 14.2 s at the cap) are the
 gate's only test of their mechanism: most are the deliberate gate variants of soak tests
-(`a_red_light_near_a_wall_draws_no_rings_under_fsr2`, `fsr2_marks_a_dropped_list_light`), the
+(`a_red_light_near_a_wall_draws_no_rings_under_fsr2`), the
 three loading-screen runs are one fly-through process each, and the rest step one rig whose
 state carries from arm to arm (a second bake on the same store, a frame swapped mid-run), so
 overlapping their arms would change what they test. With the wall under the line they stay in
@@ -103,7 +103,6 @@ the gate and are listed here:
 
 | Binary | Test | Base gate (N = 1) | Quiet after gate (N = 2) |
 |---|---|---|---|
-| `flythrough::gpu_fsr2` | `fsr2_marks_a_dropped_list_light` | 18.3 | 15.6 |
 | `flythrough::gpu_loading` | `a_benchmark_warms_up_from_the_first_world_frame` | 17.7 | 21.3 |
 | `flythrough::gpu_dynamic_lights` | `a_pulsing_emitter_marks_only_where_its_light_lands` | 17.4 | 18.8 |
 | `flythrough::gpu_loading` | `a_source_switch_shows_the_loading_frames_before_the_new_world` | 12.8 (a) | (a) |

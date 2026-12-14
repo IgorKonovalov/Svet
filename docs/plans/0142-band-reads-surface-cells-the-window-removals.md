@@ -353,7 +353,7 @@ Recommended option first.
 | 2: What the stores let go | dev | done: the hook `key_pass` and `--light-hooks keypass,noreactive` (far-read), clip S's arms; seven arms a table at rest (vista x3 far arms, canopy), on run1's pan and run2r's walk, clip S's turn, scopes, the two named tests: (a) moves tables (keep the mean), (b) inside the spread (its trail owed: the test asserts the mask), (c) moves both ways (8 phases favoured); window keys for (a) and (c) | f9a8b5ef (wip), 83d9f029 |
 | 3: The runner rehearsed | dev | done: `live/session0142a.sh` (forest x3 far arms, the ruins; band, key mean and jitter on the menu), rehearsal sheet with no loud line; the window's shape on the RTX at High and Floor: frame, `hit`, `far raster`, far quads (porous 3.5 times the envelope's level 1, its raster 2.2 times; bytes not printed) | 26be4473 |
 | 4: The owner's window | human | done: session 0142a; picks: porous at every level, the pool at porous's peak plus 25 %, `band voxel`, key mean kept, 8 jitter phases; the ruins' loading shade (img22) named to Plan 0141; his words in the log | the row's commit |
-| 5: The removals, the bars, the tip | dev | not started | |
+| 5: The removals, the bars, the tip | dev | in progress: bars 2, 4 (far raster), 8 missed, architect reading pending; VRAM pending the biomes cell. Done: the removals, jitter 8, the 57 M pool, done-whens 9 and 10, 3 met, 5 (`fsr2.png` re-blessed), the settings-rows candidates arrangement at one jitter phase (bar 20 kept); readings and pending cells in the log | 2d7b8819, adcac728, c6d9404b, 37175e25, 41d3ad55, ae3fed2a, b7e520e3, the row's commit |
 
 ### Notes
 
