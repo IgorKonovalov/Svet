@@ -4,14 +4,12 @@
 //! ```text
 //! cargo run --release -p flythrough --example world_budget -- --source outdoor --far 3,22 --trees none
 //! cargo run --release -p flythrough --example world_budget -- --source outdoor --far 3,22 \
-//!     --trees forest --leaf-fill 64 --far-canopy voxels
+//!     --trees forest --leaf-fill 64
 //! ```
 //!
 //! Flags: `--far LEVELS,R` (clip levels 1 to `LEVELS`, radius `R` clip chunks; default 3,22),
 //! `--trees none|sparse|forest` (default none), `--leaf-fill N` (default the trees' `LEAF_FILL`),
-//! `--far-canopy envelope|voxels|porous|porous-far` (default envelope: the classic trees' far
-//! copies from their envelope, their voxels, their voxels under the porous rule, or the
-//! envelope at level 1 and the porous rule past it, `trees::FarCanopy`), `--spawn outside|inside|forest` (default
+//! `--spawn outside|inside|forest` (default
 //! forest with trees, outside without), `--eye X,Y[,LIFT]` (the eye at column `(X, Y)`, `LIFT`
 //! voxels over the surface there, default 300; overrides `--spawn`), `--threads N` (default
 //! half the logical cores, the streamer's default workers), `--flight SECONDS` (streams the
@@ -64,7 +62,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use flythrough::outdoor::{BARK, GRASS, OutdoorSource, SOIL, Spawn, is_leaf};
-use flythrough::trees::{FarCanopy, ForestSource, LEAF_FILL, Placement, TRUNK_SINK, TreeDensity};
+use flythrough::trees::{ForestSource, LEAF_FILL, Placement, TRUNK_SINK, TreeDensity};
 use flythrough::{chunk_ram, now, outdoor_materials};
 use svet_render::internals::{BIN_COUNT, RECORD_BYTES};
 use svet_world::{
@@ -80,7 +78,6 @@ pub struct FarArgs {
     r: i32,
     trees: TreeDensity,
     leaf_fill: u32,
-    canopy: FarCanopy,
     spawn: Option<Spawn>,
     /// `--eye X,Y[,LIFT]`: the eye's column and its height over the surface there.
     eye: Option<[i32; 3]>,
@@ -99,7 +96,6 @@ impl Default for FarArgs {
             r: 22,
             trees: TreeDensity::None,
             leaf_fill: LEAF_FILL,
-            canopy: FarCanopy::Envelope,
             spawn: None,
             eye: None,
             threads: (std::thread::available_parallelism().map_or(1, usize::from) / 2).max(1),
@@ -128,12 +124,6 @@ impl FarArgs {
                     .unwrap_or_else(|| usage(v));
             }
             "--leaf-fill" => self.leaf_fill = v.parse().unwrap_or_else(|_| usage(v)),
-            "--far-canopy" => {
-                self.canopy = *FarCanopy::ALL
-                    .iter()
-                    .find(|c| c.name() == v)
-                    .unwrap_or_else(|| usage(v));
-            }
             "--spawn" => {
                 self.spawn = Some(
                     *Spawn::ALL
@@ -374,7 +364,7 @@ pub fn run(seed: u64, a: &FarArgs) {
         Source::Hills(hills)
     } else {
         let start = now();
-        let f = ForestSource::new(hills, a.trees, a.leaf_fill).with_far_canopy(a.canopy);
+        let f = ForestSource::new(hills, a.trees, a.leaf_fill);
         println!(
             "{:LABEL$}{} trees, built in {:.2} s",
             "forest:",
@@ -405,14 +395,13 @@ pub fn run(seed: u64, a: &FarArgs) {
     let focus_full = ChunkCoord(eye.map(|v| v.div_euclid(CHUNK_EDGE)));
     let table = outdoor_materials();
     println!(
-        "{:LABEL$}seed {seed}, {pose} eye {eye:?}, levels {}, R {}, trees {} (leaf fill {}, \
-         far canopy {}), {} threads",
+        "{:LABEL$}seed {seed}, {pose} eye {eye:?}, levels {}, R {}, trees {} (leaf fill {}), \
+         {} threads",
         "outdoor far field:",
         a.levels,
         a.r,
         a.trees.name(),
         a.leaf_fill,
-        a.canopy.name(),
         a.threads
     );
     println!(
@@ -518,10 +507,9 @@ fn fly(seed: u64, a: &FarArgs, source: Source, seconds: u32) {
         eye: [x, y, source.hills().height(x, y) + lift],
     };
     println!(
-        "{:LABEL$}seed {seed}, trees {} (far canopy {})",
+        "{:LABEL$}seed {seed}, trees {}",
         "outdoor flight:",
         a.trees.name(),
-        a.canopy.name(),
     );
     let table = outdoor_materials();
     match source {

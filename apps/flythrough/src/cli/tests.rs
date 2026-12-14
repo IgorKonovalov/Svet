@@ -384,17 +384,12 @@ fn the_emitter_cap_is_gone() {
     );
 }
 
-/// A build without the `far-read` feature holds neither reading flag: `--far-canopy` and
-/// `--far-read` are unknown arguments, whatever value follows.
+/// A build without the `far-read` feature holds no `--far-read`: an unknown argument,
+/// whatever value follows.
 #[cfg(not(feature = "far-read"))]
 #[test]
-fn a_build_without_far_read_holds_neither_of_its_flags() {
-    for (flag, value) in [
-        ("--far-canopy", "porous"),
-        ("--far-canopy", "envelope"),
-        ("--far-read", "census"),
-        ("--far-read", "still"),
-    ] {
+fn a_build_without_far_read_holds_no_far_read_flag() {
+    for (flag, value) in [("--far-read", "census"), ("--far-read", "still")] {
         assert_eq!(
             parse_args_from(argv(&[flag, value])).err(),
             Some(format!("unknown argument {flag}")),

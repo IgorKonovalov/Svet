@@ -432,7 +432,8 @@ fn forest_vector() {
 /// near chunks over the ground at the `grove` and `edge` spawns, of the level-1 clip chunk
 /// holding each spawn's ground, and the first giant item's prefab id. The constants were
 /// blessed on Linux and re-pinned for the ground clump at roughness 0 (Plan 0115 Phase 4's
-/// pick: the grove's level-1 clip chunk and the edge's second near chunk); a mismatch on either
+/// pick: the grove's level-1 clip chunk and the edge's second near chunk), and again for the
+/// porous far copies (Plan 0142's pick: both level-1 clip chunks); a mismatch on either
 /// CI arm is a defect in an integer path.
 #[test]
 fn biomes_vector() {
@@ -478,12 +479,12 @@ const BIOMES_VECTOR: [u64; 11] = [
     0xd406_59c9_616f_e2b7,
     0xe57e_d514_076f_9345,
     0x9990_9f04_d236_f0b2,
-    0xa142_b6e9_e5a1_7eee,
+    0x724f_0d6a_d00e_a593,
     0x93f4_9382_8270_5e51,
     0xd503_c2aa_d4bd_85ee,
     0xed00_37d0_06ff_2ff6,
     0xed3a_a130_0615_aee8,
-    0x30db_8fd3_e95d_e429,
+    0x7f05_3319_ef4c_eca4,
     0xa42b_3a64_fb7d_8dac,
 ];
 

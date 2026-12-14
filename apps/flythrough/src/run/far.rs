@@ -126,20 +126,13 @@ pub(crate) fn stream_view(
 /// ([`CLIP_QUADS`]).
 const FAR_BUDGET: u64 = 256 << 20;
 
-/// Quads the mirror's pool reserves a level, the three levels sharing one pool: the census of
-/// the vista's ball of radius 22 under the forest takes 19.95 million in the pool's bins (18.10
-/// million live, 9.27 million of the ranges at level 1; the log's brief 4a fix). The ruins at
-/// High take about 27 million in the bins (9.97 million live at level 1), so three levels hold
-/// 28.5 million: 228 MB, past a 128 MiB storage binding (an adapter that binds no more holds
-/// the pool to its binding).
-const CLIP_QUADS: u32 = 9_500_000;
-
-/// Quads a level the pool reserves while `--far-canopy porous` is on in the `far-read` build:
-/// porous copies at every level take 45.29 million in the pool's bins at the forest's vista,
-/// so three levels of 16 million (384 MB) hold them with 6 % to spare (Plan 0137 Phase 4,
-/// answer 2's 8 (a)). No other arm or build reserves it.
-#[cfg(feature = "far-read")]
-const POROUS_CLIP_QUADS: u32 = 16_000_000;
+/// Quads the mirror's pool reserves a level, the three levels sharing one pool: the trees'
+/// porous copies (`trees::CANOPY_RULE`) take at most 45.39 million in the pool's ranges, at the
+/// forest's spawn at High (the vista 45.27, the grown form 25.83, the hills 13.46, the ruins
+/// 11.41; Plan 0142 Phase 5's census), so three levels hold that and a quarter more: 57
+/// million, 456 MB, past a 128 MiB storage binding (an adapter that binds no more holds the
+/// pool to its binding).
+const CLIP_QUADS: u32 = 19_000_000;
 
 /// `Cells` clip chunks the mirror's records hold a level: brief 0's placement held 3241 to
 /// 3921 a level.
@@ -160,19 +153,9 @@ impl Run {
             budget_bytes: cfg.budget_bytes + FAR_BUDGET,
             clip_window: c.r_clip + c.hysteresis,
             clip_records: CLIP_RECORDS * levels,
-            clip_quads: self.clip_quads() * levels,
+            clip_quads: CLIP_QUADS * levels,
             ..cfg
         }
-    }
-
-    /// Quads the pool reserves a level: [`CLIP_QUADS`], or [`POROUS_CLIP_QUADS`] under
-    /// `--far-canopy porous` in the `far-read` build.
-    fn clip_quads(&self) -> u32 {
-        #[cfg(feature = "far-read")]
-        if self.args.outdoor.far_canopy() == crate::trees::FarCanopy::Porous {
-            return POROUS_CLIP_QUADS;
-        }
-        CLIP_QUADS
     }
 
     /// The streamer's live `r_full` and the far field's `r_clip`: the switch's radii.
@@ -345,33 +328,7 @@ mod tests {
         assert_eq!(on.budget_bytes, budget + FAR_BUDGET);
         assert_eq!(on.clip_window, R_CLIP + 1);
         assert_eq!(on.clip_records, 3 * CLIP_RECORDS);
-        assert_eq!(on.clip_quads, 3 * CLIP_QUADS);
-    }
-
-    /// The pool holds 16 million quads a level under `--far-canopy porous` in the `far-read`
-    /// build, and the shipped 9.5 million under every other arm and in a build without the
-    /// feature.
-    #[test]
-    fn the_porous_arm_alone_takes_the_wider_pool() {
-        use crate::trees::FarCanopy;
-        let mut run = bare_run(carved_rock());
-        run.args.far_draw = true;
-        let base = svet_render::GpuWorldConfig::default();
-        assert_eq!(run.mirror_config(base).clip_quads, 3 * 9_500_000);
-        for arm in FarCanopy::ALL {
-            run.args.outdoor.far_canopy = arm;
-            let want = if cfg!(feature = "far-read") && arm == FarCanopy::Porous {
-                16_000_000
-            } else {
-                9_500_000
-            };
-            assert_eq!(
-                run.mirror_config(base).clip_quads,
-                3 * want,
-                "{}",
-                arm.name()
-            );
-        }
+        assert_eq!(on.clip_quads, 57_000_000, "the porous peak and a quarter");
     }
 
     /// The menu's `far sun step` entry (Look page) steps its value with no restart, and the
