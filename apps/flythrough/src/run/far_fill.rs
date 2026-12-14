@@ -317,6 +317,22 @@ impl Fill {
     }
 }
 
+/// An episode's pool lines (Plan 0141 Phase 1): the refusals by cause, the free quads by bin
+/// and what the pending clip chunks need by bin, with the totals.
+fn pool_lines(name: &str, f: &svet_render::FarStats, need: &[[u64; 2]]) {
+    let free: u64 = f.pool_free.iter().map(|b| b[1]).sum();
+    let tail = f.pool_quads[2] - f.pool_quads[1];
+    let needed: u64 = need.iter().map(|b| b[0] * b[1]).sum();
+    println!(
+        "far fill {name}: pool: refused [records, quads, uniform draws] {:?}; quads live {}, taken {}, capacity {}; free in ranges {free} and past the cursor {tail}; free [range, quads] by bin {:?}",
+        f.refused, f.pool_quads[0], f.pool_quads[1], f.pool_quads[2], f.pool_free
+    );
+    println!(
+        "far fill {name}: pool: the pending chunks need {needed} quads in {} ranges; [range, chunks] by bin {need:?}",
+        need.iter().map(|b| b[1]).sum::<u64>()
+    );
+}
+
 impl Run {
     /// The counters now.
     fn fill_counters(&self, frames: u64) -> Counters {
@@ -498,6 +514,16 @@ impl Run {
         let fill = &mut self.far_reading.fill;
         if t - fill.line_at >= 1.0 {
             fill.line(t, levels, counts, st.as_ref(), far.as_ref());
+            if let Some([hits, gaps]) = self.sun_gaps(gpu, levels) {
+                let walks = self
+                    .gfx
+                    .as_ref()
+                    .is_some_and(|g| svet_render::debug::hit_walks(&g.frame));
+                let arm = if walks { "walk" } else { "bare" };
+                println!(
+                    "far fill sun t {t:.1}: far hits {hits}, with no computed sun cell {gaps}, hit arm {arm}"
+                );
+            }
         }
 
         let fill = &self.far_reading.fill;
@@ -531,6 +557,13 @@ impl Run {
         let leave = arm == Arm::Fly && fill.episode == 0 && coarsest >= FLY_LEAVE;
         if (whole && idle) || t - lead > EPISODE_MAX || leave {
             fill.end_lines(t, lead, whole, counts, far.as_ref());
+            if let (Some(g), Some(f)) = (self.gfx.as_ref(), far.as_ref()) {
+                pool_lines(
+                    fill.name(),
+                    f,
+                    &svet_render::debug::far_pending_need(&g.mirror, &self.world),
+                );
+            }
             fill.ep = None;
             fill.episode += 1;
             let home = fill.home.expect("set with the first episode");
@@ -610,6 +643,50 @@ impl Run {
         }
         self.fly.camera.yaw = yaw(i).to_radians();
         self.far_reading.fill.spin = Some(n + 1);
+    }
+
+    /// The far hit pixels of the last frame, and those of them whose column holds no computed
+    /// sun cell in the hit's level or any coarser one through `levels`: where `sun_term.wgsl`'s
+    /// `store_own_visibility` finds no layer (Plan 0141 Phase 2's reading).
+    fn sun_gaps(&self, gpu: &Gpu, levels: u8) -> Option<[u64; 2]> {
+        let gfx = self.gfx.as_ref()?;
+        let (device, queue) = (&gpu.device, &gpu.queue);
+        let f = &gfx.frame;
+        let records =
+            svet_render::debug::read_rgba16u(device, queue, svet_render::debug::hit_records(f));
+        let pos =
+            svet_render::debug::read_rgba32f(device, queue, svet_render::debug::hit_positions(f));
+        let [_, store, _] = svet_render::debug::sun_store_textures(&gfx.mirror);
+        let words = svet_render::debug::read_rgba32u_mip(device, queue, store, 0);
+        let (w, h) = (store.width() as usize, store.height() as usize);
+        let eye = self.fly.camera.position.to_array();
+        let computed = |layer: u8, x: [i32; 2]| {
+            svet_render::debug::sun_term_texel(&gfx.mirror, layer, x).is_some_and(|t| {
+                let i = (usize::from(layer) - 1) * w * h + t[1] as usize * w + t[0] as usize;
+                words.get(i).is_some_and(|v| v[0] & 1 != 0)
+            })
+        };
+        let (mut hits, mut gaps) = (0u64, 0u64);
+        for (rec, p) in records.iter().zip(&pos) {
+            let level = super::far_read::region(*rec);
+            if !(1..=3).contains(&level) {
+                continue;
+            }
+            hits += 1;
+            // The point half a cell inside the face, as the shader's column read takes it.
+            let mut q = [p[0], p[1], p[2]];
+            let axis = (u32::from(rec[3]) >> 3 & 3) as usize;
+            if axis > 0 {
+                let a = axis - 1;
+                let toward = (q[a] - eye[a]).signum();
+                q[a] += toward * 0.5 * f32::from(1u16 << level);
+            }
+            let x = [q[0].floor() as i32, q[1].floor() as i32];
+            if !(level..=levels.max(level)).any(|l| computed(l, x)) {
+                gaps += 1;
+            }
+        }
+        Some([hits, gaps])
     }
 
     /// Writes the display and the class map, and prints the frame's pixels by class.

@@ -164,6 +164,37 @@ a still at the same pose with every level whole and the far levels coloured, to 
 apart; then, for the stand-in, Plan 0141's order work, for level 2, a smoother far surface
 (the far normal's filter, or a finer level 2), each the owner's to pick by eye.
 
+### The ruins' far shading looks wrong while loading: long striped shadows, a dark lake (owner, window 0142a, 2026-12-14)
+
+In window 0142a (Plan 0142's build), on the ruins while the land was still loading, the owner
+saw shadows drawn as long parallel stripes across slopes and the lake, and the lake as a flat
+dark blue. Still: `owner-stills/plan-0142/0142a-img22.png` in the live archive. Window 0141a,
+on the ruins at Floor through a cold fill and a 2 km jump, showed no such fault. Not read
+yet: which pass draws the stripes (the near sun shadow before its light is baked, or the far
+key estimate), and whether 0142's arms are needed to reproduce it. **What it takes:** a
+still at the same pose and frame on main, then on 0142's arms, to tell the two apart.
+
+### Plan 0137's merge costs gpu:hit +0.2 ms from 300 m up (RTX, Floor), unattributed between the surface cells and the porous copies (orchestrator, Plan 0141 Phase 3, 2026-12-14)
+
+From 300 m over the ruins' pose (z 3842.0), `gpu:hit` settled reads 0.906 to 0.920 ms after
+the merge of main (Plan 0137) into plan-0141, against 0.699 to 0.718 before it: three pairs,
+and no other GPU scope moves more than 0.04 ms. Plan 0141's Phase 5 alone reads level. At the
+owner's pose the move is about +0.14 ms, read in a frame that also ran the light queue.
+**What it takes:** a pair per Plan 0137 arm (surface cells, porous far copies) at the same
+pose, then the hit pass's added work named by `profile-top`. Pick it up before the next budget
+pass on `hit`. Readings: `docs/plans/logs/0141.md`, Phase 3, the split from 300 m up.
+
+### The hit pass keeps its far walk arm at night (Plan 0141's close review, 2026-12-14)
+
+The frame takes the hit pass's `FAR_WALK` pipeline while `SunTerms::any_never_computed()`
+holds, whatever the key light, as Plan 0141's amendment wrote it. With the key under the
+horizon the sun term's queue computes no tile, so after a placement scrolls a slot the walk
+arm stays on until sunrise, though the walk answers 1 at once there. Its price is the arm's
+registers: 0.06 to 0.08 ms of `gpu:hit` on the RTX at the owner's pose (Plan 0141 Phase 2's
+first pair, `docs/plans/logs/0141.md`). **The fix:** take the walk arm only while the key is
+up and a slot is never computed, with `the_walk_flag_holds_while_a_slot_is_never_computed`
+reading the key's half. **When:** the next plan that touches the sun term or the hit pass.
+
 ### The distant land as a cubemap from a grid-snapped origin (owner, 2026-12-13)
 
 From "Texel Splatting" (D. Ebert, arXiv 2603.14587, MIT code at github.com/dylanebert/texel-splatting):
@@ -622,8 +653,8 @@ largest self cost under `mirror sync: far field` while the far field fills in fl
 (82 to 180 ms of 205 to 407 ms over 240 frames, RTX at Floor, the ruins), its p90 a sync 0.15 to 4.4 ms. A
 fill writes 1.88 times the column tiles main's wrote (56 913 against 30 279), and 0.85 of the levels' sun-term
 writes find the texel unchanged (`docs/plans/logs/0139.md`, Phases 4 and 6). **The fix:** one tile write a
-column for a sync's arrivals, and no write where the column's content did not move. **When:** with Plan 0141's
-sun-cell phase, which touches the same writes, or the next far-field plan.
+column for a sync's arrivals, and no write where the column's content did not move. **When:** the next far-field
+plan (Plan 0141's sun-cell phase, closed 2026-12-14, left these writes as they were).
 
 ### The start's wait for the far ground on a slow source (Plan 0139, owner answer 10, 2026-12-13)
 

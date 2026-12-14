@@ -42,7 +42,7 @@ mod state;
 pub(crate) mod surface_bake;
 mod targets;
 mod timer;
-pub use far_field::{RasterDrawn, far_raster_pipeline};
+pub use far_field::{RasterDrawn, far_raster_pipeline, haze_walk};
 mod upscale;
 
 use self::baked::*;

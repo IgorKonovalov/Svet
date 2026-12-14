@@ -254,6 +254,8 @@ pub(super) struct FrameState {
     /// `Params.history` and `Params.lighting` as the last encode wrote them
     /// ([`Frame::last_encoded_flags`]).
     pub(super) last_flags: [std::sync::atomic::AtomicU32; 2],
+    /// Whether the last encode's hit pass took its `FAR_WALK` pipeline ([`crate::debug::hit_walks`]).
+    pub(super) hit_walk: std::sync::atomic::AtomicBool,
     /// The list of lights ([`Frame::set_lights`]) and its uniform.
     pub(super) lights: LightsState,
     /// The a-trous dispatches the last encode recorded ([`Frame::atrous_dispatches`]).
@@ -338,6 +340,7 @@ impl FrameState {
             history: std::sync::Mutex::new(History::default()),
             lamp_changed: std::sync::atomic::AtomicBool::new(false),
             last_flags: Default::default(),
+            hit_walk: Default::default(),
             lights: LightsState::new(device),
             atrous_dispatches: std::sync::atomic::AtomicU32::new(0),
             light_near: std::sync::Mutex::default(),

@@ -1,12 +1,12 @@
 # 0141: Far field after jumps: pool and sun cells
 
-> **Status:** approved (2026-12-13, owner)
+> **Status:** done (2026-12-14): the quad pool's free ranges merge, so both 2 km jumps fill on both adapters; a far hit with no sun cell reads its horizon; the haze where no level is mirrored; one test of the plan owes its soak mark
 > **Created:** 2026-12-13
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md)
 > **Related ADRs:** ADR-0116, ADR-0095, ADR-0112; none new
 > **Runs:** after Plan 0139 closes, from main.
 > **Source:** Plan 0139's Phases 9, 10 and 5, moved whole on 2026-12-13 by the owner's rule
-> that a lane lives at most two days ([its log](logs/0139.md), the split and the cut).
+> that a lane lives at most two days ([its log](../logs/0139.md), the split and the cut).
 > **Readings** go in `docs/plans/logs/0141.md`.
 
 ## TL;DR
@@ -28,7 +28,7 @@ jumps away and back with every level whole behind the camera.
   9 332 to 23 219 chunks. Read in code, not yet counted: `QuadRanges` keeps a free list a
   bin, and a range freed in one bin never serves another.
 - **The sun cell.** Where no layer holds a computed cell, `lit_read` and
-  `store_own_visibility` answer fully lit ([Plan 0139's log](logs/0139.md), "The sun term
+  `store_own_visibility` answer fully lit ([Plan 0139's log](../logs/0139.md), "The sun term
   where no cell is computed"). While the far field fills, a far hit under a caster is
   bright until its tile is computed. Seen in Plan 0139's window 0139a (2026-12-13): on the
   jump back the far canyon slopes showed no cast shadow for a few seconds while loading, then
@@ -120,6 +120,25 @@ of the lane's first commit; later, it moves to a next plan by an architect's ame
   settled at that pose: the scope `hit` at most the control's plus its spread (noisy);
   while filling, the pixels that take the walk and `hit`'s milliseconds are logged, no bar.
   If the hit pass cannot bind what the walk reads, the dev stops and the architect amends.
+- **The hit pass's walk is a pipeline variant** (taken on the recommendation, orchestrator,
+  2026-12-14). The first timed pair missed `hit` by 0.06 to 0.08 ms with no pixel walking: the
+  driver sizes registers for the whole kernel, so the inlined walk costs every frame. A
+  branch, a uniform check or a function boundary cannot change that. So: an `override FAR_WALK: bool
+  = true` gates `far_hit_record`'s walk, and the walk there is the levels part only (a far hit's
+  layer is 1 to 3; the near part stays for `store_own_visibility`'s near callers). The hit pass
+  keeps a walk and a no-walk pipeline per `ENTITIES` arm, each pair built together, and `hit`
+  and `hit walk` both at start-up. The frame picks the walk arm while
+  `SunTerms::any_never_computed()` holds: a slot of a placed layer stamped 0, read after the
+  frame's sun-term step and regardless of `held` or the key. Added to Done when: a
+  `sun_term.rs` unit test that the flag is set after a placement scrolls a slot and while
+  held, and clear once every slot is stamped; the timed pair is retaken once, same bar. The
+  RTX reading logs the arm at each fill line. If the retake misses again, the dev stops; that
+  owner question is (a) accept the cost, or (b) the walk at temporal's reader with a record
+  bit. Added files: `frame/marcher.rs`, `frame/encode.rs`, `frame/pipelines.rs`,
+  `gpu_world/sun_term.rs`, under `crates/svet-render/src/`.
+- **Allowed touch, `temporal.wgsl`:** the never-true `if (far.levels > 3u) { return; }` at
+  the entry, a uniform `far` read that keeps llvmpipe from a null descriptor in
+  `key_levels_tan` (the log's bisect).
 
 ### Phase 3: The tip's readings and the docs
 - **Owner skill:** dev
@@ -253,6 +272,7 @@ cap in `scripts/budgets.json` moves. Phase 5's haze has no switch.
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-13 | architect, Plan 0139's cut for its Phase 5 | 5, 4, Budgets | The haze where no level is mirrored lands here first, its text moved whole with its two Budgets lines; the window judges it; Phase 2 takes a cut for the lane's two days. |
+| 2026-12-14 | architect, orchestrator's recommendation | 2 | `hit`'s miss with no pixel walking: the walk moves into a pipeline variant picked while a slot is never computed, the hit side the levels part only, one retake; the temporal guard allowed. |
 
 ## Implementation log
 
@@ -261,20 +281,64 @@ cap in `scripts/budgets.json` moves. Phase 5's haze has no switch.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 5: The haze where no level is mirrored | dev | not started | |
-| 1: The quad pool merges its free ranges | dev | not started | |
-| 2: A far hit with no sun cell reads its horizon | dev | not started | |
-| 3: The tip's readings and the docs | dev | not started | |
-| 4: The owner's window | human | not started | |
+| 5: The haze where no level is mirrored | dev | done: both haze tests pass on lavapipe; the walk also runs on near hits the dissolve turns; `WHOLE_HASH` re-derived (option A, orchestrator, 2026-12-14: 500 misses past the finite world carry the haze); `hit` p50 at the pose 0.990 against 1.010 ms, from 300 m up 0.874 against 0.733 (one pair, to retake in Phase 3) | ec14d7d5, e6863f4c |
+| 1: The quad pool merges its free ranges | dev | done: the base reading refused after jumps with 3 to 5 times the need free in ranges; the two unit tests and the fill-to-capacity test pass; at Floor both jumps fill (107.6 s, 75.4 s), 0 refusals, 0 syncs stopped by the pool | this commit |
+| 2: A far hit with no sun cell reads its horizon | dev | done: the walk runs in a `FAR_WALK` arm of the hit pass, picked while a slot is never computed; `a_far_hit_with_no_sun_cell_reads_its_horizon` and the gpu tier pass on lavapipe (283 + 6); RTX fill lines, walk arm on 3 of 161; the retaken pair `hit` p50 1.331 and 1.325 against base2 1.340, bar 1.387 (the first base void, the machine); the walk flag ignores the key light (log) | 3c928e47, this commit |
+| 3: The tip's readings and the docs | dev | done: after two 2 km jumps every level fills on both adapters (RTX 67.7, 64.1 s; RENOIR 38.7, 36.1 s), 0 clip chunks pending, 0 refused, where Plan 0139's tip does not fill in 300 s; no far hit on an uncomputed sun cell on any fill line; `hit` level with the tip before Phase 2 (RTX 1.241 against 1.294 ms, RENOIR 2.802 against 2.731); against Plan 0139's tip +0.2 ms from 300 m up, split to the merge of Plan 0137 (Phase 5 alone level; backlog); `check-budgets.mjs` 0, no cap raised; the gate and `test-times.mjs` left for the close review; the `far-read` rig goes after Phase 4's window | this commit |
+| 4: The owner's window | human | done: window 0141a, 2026-12-14, the owner: "all good", "jump is good" (haze as distance with no pop, no bright flash before the shadow, whole all round); the cold fill and the jump away seen, the jump back not seen (closed at about 111 s; Phase 3's batch fills it on both adapters); the `far-read` rig stays, named by Plan 0142 and the backlog (log) | this commit |
 
 ### Notes
 
 ### Close triggers
 
-- **What shipped:**
-- **Public API changed:**
-- **Budget readings:**
-- **Gate at the tip:**
-- **Outstanding `human` phases:**
+- **What shipped:** fix and feature. `QuadRanges` keeps free ranges by start and by size,
+  best fit, merged at a release, so a range freed in one bin serves any other; a far hit
+  whose column holds no computed sun cell takes the key's visibility from the horizon walk
+  its cell's pass would take, in a `FAR_WALK` arm of the hit pass picked while a slot is never
+  computed; a pixel under the horizon whose ray crosses an absent entry of the coarsest
+  level reads the aerial volume at the far limit over its horizon sky (`HIT_HAZE`, ADR-0116).
+- **Public API changed:** added `svet_render::debug::hold_sun_term`, `far_pending_need`,
+  `hit_walks`, `far_raster_plane`, `internals::haze_walk`, and `FarStats::refused` by cause
+  and `FarStats::pool_free` by bin. Shader interface: `FarField::absent` (a word added to the
+  far uniform), the hit record's flag bit 1 is `HIT_HAZE`, the override `FAR_WALK`; no new
+  binding. No flag, settings row or knob.
+- **Budget readings:** `docs/nfr.md` section 7's far fill line and
+  `docs/nfr/07-startup-and-build.md`, "The far field after jumps (Plan 0141)": after two
+  2 km jumps every level fills on the RTX at Floor (67.7, 64.1 s) and the RENOIR at Portable
+  (38.7, 36.1 s), 0 pending, 0 refused, where Plan 0139's tip leaves them unfilled after
+  300 s; 0 fill lines with a far hit on no computed sun cell. `gpu:hit` settled, three pairs:
+  level with the tip before Phase 2 on both adapters; against the tip before Phase 5 +0.11 ms
+  at the pose and +0.16 ms from 300 m up on the RTX, split to the merge of Plan 0137 (Phase 5
+  alone -0.02 ms; `docs/backlog.md`). The held frame wall p50 while filling, read at the close
+  from the batch's frame marks (`live/p1/*/run.log`, the lane's runs): against the tip before
+  Phase 2, the cold fill, RTX 15 against 15 ms (1.00) and RENOIR 46 to 47 against 45 ms
+  (about 1.03, the hold's first base run left out); against Plan 0139's tip, RTX 15 to 16
+  against 17 ms in every episode (0.9 or under), RENOIR jump back 45 against 42 ms (1.07),
+  jump away 51 against 38 ms, not like for like (that tip refuses its meshes and never fills).
+  The RTX's p90 while filling, about 20 to 30 ms, rose with the merge of Plan 0137, not this
+  plan's phases. The memory line held: the pool and the records keep their reservations.
+- **Gate at the tip:** d46851a7, `SVET_GATE_OK=1 SVET_REQUIRE_SOFTWARE_ADAPTER=1`, gate
+  profile, after `scripts/build-guests.sh`, shared perf lock: 2093 run, 2093 passed, 313
+  skipped, 2432.0 s at load 15.4 to 7.5 beside Plan 0142's lane, indicative. 205 tests over
+  10 s; of this plan's, `a_far_hit_with_no_sun_cell_reads_its_horizon` read 38.5 s (the
+  lane's 22.7 to 85.8 s): it owes its soak mark; the two haze tests read 10.4 and 9.8 s,
+  loaded, at the line.
+- **Outstanding `human` phases:** none. Window 0141a saw the cold fill and the jump away;
+  the jump back is Phase 3's batch.
 
 ## Followups
+
+- **Owed chore:** `#[ignore = "soak"]` on `a_far_hit_with_no_sun_cell_reads_its_horizon`
+  (`apps/flythrough/tests/gpu_far_field/sun.rs`), with its doc comment's time; Phase 3's
+  done-when, not done in the lane.
+- `docs/backlog.md`, "The hit pass keeps its far walk arm at night": the walk flag ignores
+  the key light, as the amendment wrote it.
+- `docs/backlog.md`, "Plan 0137's merge costs gpu:hit +0.2 ms from 300 m up".
+- The rig under `far-read` stays: Plan 0142 names the feature and decides what leaves at
+  its Phase 5; the backlog's fill-order entries read their fixes on `--far-read fill,0,jump`.
+- **Arms:** this plan adds none (`FAR_WALK` is picked by the frame, not a setting). Plan
+  0139's close expired `look.far_sun_step = disc` (Plan 0033's temporary arm, no question
+  named); it is still in the tree: a chore removes it unless the owner names its question.
+- Close review nits: `a_hit_behind_an_unmirrored_chunk_reads_as_haze`'s "a near hit is
+  never marked" cannot fail, since the hit pass clears `found` on a marked pixel; the
+  marked set's equality with the test's own walk carries that claim.

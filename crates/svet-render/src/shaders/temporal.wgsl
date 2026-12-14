@@ -655,6 +655,14 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= params.size.x || gid.y >= params.size.y) {
         return;
     }
+    // `far` read here first, in uniform control flow (never true: at most three levels). On
+    // llvmpipe the pass's later reads of `far` share this one's descriptor; without it the
+    // first read sits deep in the key horizon's walk (`key_horizon_at` at the pair's far
+    // estimate), the descriptor is held per lane, and a lane that never took that branch
+    // reads it null (a SIGSEGV in lavapipe's JIT code).
+    if (far.levels > 3u) {
+        return;
+    }
     let px = vec2<i32>(gid.xy);
     let rec = unpack_hit(textureLoad(hit_pos_in, px, 0), textureLoad(hit_info_in, px, 0));
     // The emissive irradiance in rgb; the direct part in rgb, its luminance in a.
@@ -1148,7 +1156,12 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (handoff > 0.0 && sky.key_dir.z > 0.0) {
             // The handoff: toward level 1's lit value, so at its start both sides hold one.
             let ray = pixel_ray(gid.xy);
-            let far_lit = lit_read(rec.p, shadow_normal_of(rec, ray.d), ray.d, 1u, rec.t, sky.key_dir).lit;
+            let nf = shadow_normal_of(rec, ray.d);
+            let lr = lit_read(rec.p, nf, ray.d, 1u, rec.t, sky.key_dir);
+            var far_lit = lr.lit;
+            if (!lr.found) {
+                far_lit *= key_walk_visibility(rec.p, nf, 1u);
+            }
             lit = mix(k * max(dot(rec.n, sky.key_dir), 0.0), far_lit, handoff);
         }
         if (ramp.key.y > 0.0 && lit >= 0.0) {

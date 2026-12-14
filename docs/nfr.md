@@ -264,6 +264,12 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   (line 3 s) and every level in view 35.4 s (line 25 s): **missed**, the bars kept (the owner's
   answers 11 and 12); on the RENOIR 3.34 s and 13.0 s (line 6 s and 50 s): **met**
   ([the readings file](nfr/07-startup-and-build.md#the-far-fields-start-and-fill-plan-0139)).
+  After two jumps of 2 km (Plan 0141, the quad pool's free ranges merging), every level's
+  ball is mirrored on the RTX at Floor in 67.7 s and 64.1 s, and on the RENOIR at Portable in
+  38.7 s and 36.1 s. No clip chunk is pending and the pool refuses none. In the same batch,
+  Plan 0139's tip leaves the jump away unfilled after 300 s on both adapters, and the jump
+  back unfilled on the RTX: **met**
+  (73322c4c, loaded; [the readings file](nfr/07-startup-and-build.md#the-far-field-after-jumps-plan-0141)).
 - **The grown items' build** (Plan 0122): every `--woods sizes` variant in 3.38 s on 4 threads,
   over the 3 s first-frame line on its own: **a loaded miss** under `sizes` and `biomes`; the
   default `first` builds in 72 ms ([the readings file](nfr/07-startup-and-build.md#the-grown-items-build-at-load-plan-0122)).

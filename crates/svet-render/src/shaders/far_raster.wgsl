@@ -62,6 +62,7 @@ struct FarField {
     levels: u32,
     window: i32,
     table_base: u32,
+    absent: u32,
     min1: vec4<i32>,
     min2: vec4<i32>,
     min3: vec4<i32>,

@@ -20,7 +20,9 @@ pub(crate) struct FarUniform {
     levels: u32,
     window: i32,
     table_base: u32,
-    pad: u32,
+    /// 1 while the coarsest level has an absent entry inside the far limit's ball
+    /// (`GpuWorld::far_absent`): the hit pass's haze walk runs only then.
+    absent: u32,
     min: [[i32; 4]; 3],
     switch_t: [f32; 4],
 }
@@ -221,6 +223,11 @@ impl FarField {
         self.targets.as_ref().map(|t| &t.record)
     }
 
+    /// The raster plane target, while the far field is drawn.
+    pub(crate) fn plane_target(&self) -> Option<&wgpu::Texture> {
+        self.targets.as_ref().map(|t| &t.plane)
+    }
+
     /// Bytes of the raster targets.
     pub(crate) fn bytes(&self) -> u64 {
         self.targets
@@ -266,6 +273,7 @@ impl FarField {
             u.levels = u32::from(f.levels);
             u.window = world.clip_window_edge();
             u.table_base = world.clip_table_base();
+            u.absent = u32::from(world.far_absent());
             for (k, m) in f.min.iter().enumerate() {
                 u.min[k] = [m[0], m[1], m[2], 0];
             }
@@ -281,12 +289,18 @@ impl FarField {
     }
 
     /// The dissolve's words for `Params::far_seam`: level 1's start, the band and the ramp,
-    /// while a resident far field is drawn; all 0 (off) otherwise.
+    /// and the far limit (the composite's haze, `composite.wgsl`), while a resident far field
+    /// is drawn; all 0 (off) otherwise.
     pub(crate) fn seam_words(&self, world: &GpuWorld) -> [f32; 4] {
         if !self.on || world.far().is_none() {
             return [0.0; 4];
         }
-        [self.switch_t[0], self.seam[0], self.seam[1], 0.0]
+        [
+            self.switch_t[0],
+            self.seam[0],
+            self.seam[1],
+            self.switch_t[3],
+        ]
     }
 
     /// Whether the last [`FarField::encode`] recorded the pass.
@@ -611,9 +625,98 @@ pub(crate) fn unmirrored_in_view(
     n
 }
 
+/// `far_field.wgsl`'s `far_haze_walk`, step for step in `f32`: the ray `o + d t` walked over
+/// the coarsest level `k`'s clip chunks (edge `64 << k` voxels) from the one holding `o`, in
+/// the level's window of edge `w` from `min`, until `t_stop` (the far hit or the far limit) or
+/// the window's edge; `entry` gives a chunk's table entry. Returns whether it met an absent
+/// entry first, and the steps it took (at most `2 w`, the shader's cap).
+pub fn haze_walk(
+    o: [f32; 3],
+    d: [f32; 3],
+    t_stop: f32,
+    (k, w, min): (u8, i32, [i32; 3]),
+    entry: impl Fn([i32; 3]) -> u32,
+) -> (bool, u32) {
+    let span = (64u32 << k) as f32;
+    let mut c = [0, 1, 2].map(|a| (o[a] / span).floor() as i32);
+    let step = d.map(|v| if v > 0.0 { 1 } else { -1 });
+    let mut t_max = [0, 1, 2].map(|a| {
+        if d[a] == 0.0 {
+            f32::MAX
+        } else {
+            ((c[a] + i32::from(d[a] > 0.0)) as f32 * span - o[a]) / d[a]
+        }
+    });
+    let t_delta = d.map(|v| if v == 0.0 { f32::MAX } else { span / v.abs() });
+    for i in 0..2 * w as u32 {
+        if (0..3).any(|a| c[a] < min[a] || c[a] >= min[a] + w) {
+            return (false, i);
+        }
+        if entry(c) == crate::gpu_world::ABSENT {
+            return (true, i);
+        }
+        let a = if t_max[0] < t_max[1] {
+            if t_max[0] < t_max[2] { 0 } else { 2 }
+        } else if t_max[1] < t_max[2] {
+            1
+        } else {
+            2
+        };
+        if t_max[a] >= t_stop {
+            return (false, i + 1);
+        }
+        c[a] += step[a];
+        t_max[a] += t_delta[a];
+    }
+    (false, 2 * w as u32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The haze walk's bound: from any point of the focus chunk's coarsest clip chunk (the
+    /// window's centre) along a seeded spread of directions, with every entry present and no
+    /// stop, a walk leaves the window before its cap of twice the window's edge, and with the
+    /// chunk it starts in absent it marks at step 0.
+    #[test]
+    fn the_haze_walk_leaves_the_window_inside_its_cap() {
+        for (k, r) in [(1u8, 16), (3, 22), (3, 4)] {
+            let w = 2 * r + 1;
+            let span = (64u32 << k) as f32;
+            let min = [-r; 3];
+            let mut seed = 0x9e37_79b9_u64;
+            let mut next = || {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                (seed >> 40) as f32 / (1u64 << 24) as f32
+            };
+            let mut most = 0;
+            for _ in 0..20_000 {
+                let o = [next(), next(), next()].map(|v| v * span);
+                let d = [next(), next(), next()].map(|v| v * 2.0 - 1.0);
+                let n = d.iter().map(|v| v * v).sum::<f32>().sqrt();
+                if n < 1e-3 {
+                    continue;
+                }
+                let d = d.map(|v| v / n);
+                let (marked, steps) = haze_walk(o, d, f32::MAX, (k, w, min), |_| 0);
+                assert!(!marked);
+                assert!(steps < 2 * w as u32, "{steps} steps of {w} along {d:?}");
+                most = most.max(steps);
+                let all_absent = |_| crate::gpu_world::ABSENT;
+                assert_eq!(
+                    haze_walk(o, d, f32::MAX, (k, w, min), all_absent),
+                    (true, 0)
+                );
+            }
+            assert!(
+                most > w as u32,
+                "a diagonal crosses more than an edge: {most}"
+            );
+        }
+    }
 
     /// The raster pass's source parses and validates under naga.
     #[test]

@@ -3,6 +3,9 @@
 //! mirror: the cut through the stone is never on screen.
 
 use super::*;
+use svet_render::Camera;
+use svet_render::glam::Vec3;
+use svet_render::settings::{Lighting, ToneMap};
 use svet_world::lod::ClipCoord;
 
 /// The plateau's inside. Its cap and the ground are [`GROUND`].
@@ -90,8 +93,10 @@ fn hold(rig: &mut FarRig, world: &World, on: bool, pick: impl Fn([i32; 3]) -> bo
 /// The frame of [`plateau_world`] with nothing held, as a far field draws it that shows every
 /// side beside every neighbour and meshes the uniform chunks against theirs: [`frame_hash`]
 /// on lavapipe. The collapse of a side beside an absent or uniform solid chunk changes no
-/// pixel of a whole plateau (Plan 0139 Phase 2).
-const WHOLE_HASH: u64 = 0xc624_0bd2_3be4_58f3;
+/// pixel of a whole plateau (Plan 0139 Phase 2). The far limit is 1e9, so the misses just
+/// under the horizon at the frame's sides walk out of the finite world into clip chunks it
+/// never holds and carry the far haze (Plan 0141 Phase 5): 500 records marked.
+const WHOLE_HASH: u64 = 0x9477_4685_c571_c7d3;
 
 /// Plan 0139 Phase 2: the plateau seen from the side. With nothing held, no pixel is stone
 /// (the cap covers it) and the frame is [`WHOLE_HASH`]'s, exact. With every
@@ -99,13 +104,8 @@ const WHOLE_HASH: u64 = 0xc624_0bd2_3be4_58f3;
 /// that every clip chunk left stands beside held ones on all its sides, 0 pixels are stone,
 /// exact: no side is drawn beside an absent clip chunk (a far field that draws them shows
 /// the cut sides of the held chunks' neighbours as stone). Released, the frame is the first
-/// one again.
-///
-/// Printed, no bar: the stone pixels with the half of the plateau at y >= 0 held, and with
-/// its two columns of clip chunks nearest the eye held, where the chunks left stand beside
-/// each other. A ray that enters one through its collapsed side meets the side its mirrored
-/// neighbour draws toward it; the eye is half a voxel off the plane y = 0, so only the second
-/// hold puts absent chunks in front of the ones left.
+/// one again. A hold that puts absent chunks in front of the ones left is
+/// [`a_hit_behind_an_unmirrored_chunk_reads_as_haze`]'s.
 #[test]
 fn a_held_back_neighbor_shows_no_side() {
     let world = plateau_world();
@@ -158,18 +158,464 @@ fn a_held_back_neighbor_shows_no_side() {
     hold(&mut rig, &world, false, checker);
     let back = frame_of(&rig);
     assert_eq!(frame_hash(&back), WHOLE_HASH, "released");
+}
 
-    let half = |c: [i32; 3]| c[1] >= 0;
-    hold(&mut rig, &world, true, half);
+/// The haze's manual exposure: the sky at the horizon and the aerial term under 1 at noon,
+/// so the identity tone map clamps none of them.
+const HAZE_EX: f32 = 5e-5;
+
+/// The far limit of the haze's rigs, voxels: the ball it bounds lies inside level 1's
+/// generated clip chunks over every ray of the view (a ray at the view's side, 51 degrees off
+/// +x, reaches y 740 of 768), so with nothing held no ray crosses an absent entry.
+const HAZE_LIMIT: f32 = 900.0;
+
+/// The rig of the plateau at `focus`, the far limit `limit`, with the noon sky (no mist), the
+/// aerial perspective on, the lamp off, the manual exposure [`HAZE_EX`] and the identity
+/// tone map.
+fn haze_rig(world: &World, focus: [f32; 3], limit: f32) -> Option<FarRig> {
+    let place = Place {
+        focus: VoxelCoord(focus.map(|v| v as i32)),
+        levels: 1,
+        clip_window: CLIP_WINDOW,
+        clip_records: 2048,
+        budget: 192 << 20,
+    };
+    let mut rig = rig_at(world, true, &place, [SWITCH_1, f32::MAX, f32::MAX, limit])?;
+    rig.frame.set_lighting(Lighting {
+        lamp: false,
+        exposure: svet_render::exposure::Exposure::Manual(HAZE_EX),
+        tone_map: ToneMap::Identity,
+        ..flythrough::default_lighting()
+    });
+    let noon = flythrough::daylight::Clock {
+        minutes: 720.0,
+        ..Default::default()
+    };
+    rig.frame.set_sky(Some(noon.sky(0.0)));
+    let mut st = rig.frame.settings();
+    st.aerial = true;
+    rig.frame.apply_settings(&st);
+    Some(rig)
+}
+
+/// One frame under a camera: the target's rgba bytes, the hit records, and the far raster's
+/// record and plane.
+struct HazeFrame {
+    rgba: Vec<u8>,
+    records: Vec<[u16; 4]>,
+    raster: Vec<u32>,
+    plane: Vec<f32>,
+}
+
+fn haze_frame(rig: &FarRig, camera: &Camera) -> HazeFrame {
+    rig.frame.render(&rig.gpu, camera, &LightSettings::at_eye());
+    let (d, q) = (&rig.device, &rig.queue);
+    let words = |t: &wgpu::Texture| {
+        svet_render::debug::read_texels4(d, q, t)
+            .chunks(4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .collect::<Vec<u32>>()
+    };
+    HazeFrame {
+        rgba: svet_render::debug::read_rgba8(d, q, rig.frame.target()),
+        records: svet_render::debug::read_rgba16u(
+            d,
+            q,
+            svet_render::debug::hit_records(&rig.frame),
+        ),
+        raster: words(svet_render::debug::far_raster_record(&rig.frame).expect("drawn")),
+        plane: words(svet_render::debug::far_raster_plane(&rig.frame).expect("drawn"))
+            .into_iter()
+            .map(f32::from_bits)
+            .collect(),
+    }
+}
+
+/// The hit record's far haze bit (`hitrec.wgsl`'s HIT_HAZE).
+const HIT_HAZE: u16 = 2;
+
+/// Whether record `r` is marked by the far haze.
+fn marked(r: &[u16; 4]) -> bool {
+    r[3] & HIT_HAZE != 0
+}
+
+/// Whether record `r` is a near hit: found, no entity, level 0.
+fn near_hit(r: &[u16; 4]) -> bool {
+    r[3] & 1 != 0 && r[3] & 32 == 0 && (r[3] >> 7) & 3 == 0
+}
+
+/// The unit ray of pixel `i` under `c` (the hit pass's `pixel_ray` with no jitter).
+fn pixel_dir(c: &Camera, i: usize) -> Vec3 {
+    let (f, r, u) = c.basis();
+    let t = (c.vfov * 0.5).tan();
+    let a = WIDTH as f32 / HEIGHT as f32;
+    let (px, py) = ((i % WIDTH as usize) as f32, (i / WIDTH as usize) as f32);
+    let nx = (px + 0.5) / WIDTH as f32 * 2.0 - 1.0;
+    let ny = (py + 0.5) / HEIGHT as f32 * 2.0 - 1.0;
+    (f + r * (nx * t * a) - u * (ny * t)).normalize()
+}
+
+/// The far raster's hit `t` at pixel `i` of `f` along `d` from `o` (`far_raster_hit`): none
+/// where it drew nothing.
+fn raster_t(f: &HazeFrame, i: usize, o: Vec3, d: Vec3) -> Option<f32> {
+    let r = f.raster[i];
+    if r & 0x8000_0000 == 0 {
+        return None;
+    }
+    let axis = (((r >> 16) & 7) / 2) as usize;
+    (d[axis] != 0.0).then(|| (f.plane[i] - o[axis]) / d[axis])
+}
+
+/// Level 1's window minimum about a focus at `focus`: its clip chunk less [`CLIP_WINDOW`].
+fn window_min(focus: [f32; 3]) -> [i32; 3] {
+    focus.map(|v| (v as i32).div_euclid(128) - CLIP_WINDOW)
+}
+
+/// The test's own walk of pixel `i` (`svet_render::internals::haze_walk`, the hit pass's
+/// CPU twin) over the table the test knows: a clip chunk is absent where `held` holds it or
+/// `world` holds none. Whether the pixel is to be marked: no near hit, a far hit or a ray under
+/// the horizon, and an absent entry met before the far hit or the limit.
+fn walk_marks(
+    world: &World,
+    held: &dyn Fn([i32; 3]) -> bool,
+    (f, camera, limit): (&HazeFrame, &Camera, f32),
+    i: usize,
+) -> bool {
+    if near_hit(&f.records[i]) {
+        return false;
+    }
+    let o = camera.position;
+    let d = pixel_dir(camera, i);
+    let hit = raster_t(f, i, o, d);
+    if hit.is_none() && d.z >= 0.0 {
+        return false;
+    }
+    let p = o.to_array();
+    let entry = |c: [i32; 3]| {
+        if held(c) || world.clip(ClipCoord::new(1, c)).is_none() {
+            svet_render::internals::ABSENT
+        } else {
+            0
+        }
+    };
+    let stop = hit.unwrap_or(f32::MAX).min(limit);
+    let w = 2 * CLIP_WINDOW + 1;
+    svet_render::internals::haze_walk(p, d.to_array(), stop, (1, w, window_min(p)), entry).0
+}
+
+/// The sky-view LUT's texel row of zenith angle `zenith` (`sky_view_v` of
+/// `sky_atmosphere.wgsl` and the texel-centre mapping) for a camera at radius `r` km over a
+/// planet of radius `b` km.
+fn sky_view_row(zenith: f32, rows: usize, b: f32, r: f32) -> f32 {
+    use std::f32::consts::PI;
+    let beta = ((r * r - b * b).max(0.0).sqrt() / r)
+        .clamp(-1.0, 1.0)
+        .acos();
+    let zha = PI - beta;
+    let v = if zenith < zha {
+        0.5 * (1.0 - (1.0 - zenith / zha).max(0.0).sqrt())
+    } else {
+        0.5 + 0.5 * ((zenith - zha) / beta.max(1e-6)).clamp(0.0, 1.0).sqrt()
+    };
+    v * (rows as f32 - 1.0)
+}
+
+/// `t`, a `w`-wide texture, bilinear at texel coordinates `(x, y)`: x wrapping when `wrap`,
+/// clamped otherwise; y clamped.
+fn bilinear(t: &[[f32; 4]], w: usize, x: f32, y: f32, wrap: bool) -> [f32; 4] {
+    let h = t.len() / w;
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let mut out = [0.0; 4];
+    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        let xi = if wrap {
+            (x0 as i32 + dx).rem_euclid(w as i32)
+        } else {
+            (x0 as i32 + dx).clamp(0, w as i32 - 1)
+        } as usize;
+        let yi = (y0 as i32 + dy).clamp(0, h as i32 - 1) as usize;
+        let wgt = if dx == 1 { fx } else { 1.0 - fx } * if dy == 1 { fy } else { 1.0 - fy };
+        for k in 0..4 {
+            out[k] += wgt * t[yi * w + xi][k];
+        }
+    }
+    out
+}
+
+/// The haze's display colour as the test computes it: `inscatter(limit) + transmittance(limit)
+/// x sky(horizon, azimuth)`, the sky read from the read-back sky-view LUT on the pixel's
+/// azimuth at the horizon, the aerial term from the read-back volume (an atlas of 32 x 32
+/// froxels a slice of 32 km, `aerial_at`) at the pixel's own place and the far limit, both
+/// over the sky's view scale and times the exposure, then the identity tone map and the
+/// display encode.
+struct HazeTruth {
+    view: (Vec<[f32; 4]>, usize),
+    volume: (Vec<[f32; 4]>, usize),
+    /// The sky uniform's words (`SkyUniform`): the planet's radius in km (3), the view scale
+    /// (35), the voxel's edge in metres (40) and the camera's altitude in km (42).
+    sky: Vec<f32>,
+}
+
+impl HazeTruth {
+    fn read(rig: &FarRig) -> Self {
+        let (d, q) = (&rig.device, &rig.queue);
+        let luts = svet_render::debug::sky_luts(&rig.frame).expect("a sky is set");
+        let vol = svet_render::debug::aerial_volume(&rig.frame).expect("a sky is set");
+        let buf = svet_render::debug::sky_uniform(&rig.frame);
+        let bytes = svet_render::debug::read_buffer(d, q, buf, 0, 44 * 4);
+        Self {
+            view: (
+                svet_render::debug::read_float(d, q, luts[1]),
+                luts[1].width() as usize,
+            ),
+            volume: (
+                svet_render::debug::read_float(d, q, vol),
+                vol.width() as usize,
+            ),
+            sky: bytes
+                .chunks(4)
+                .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                .collect(),
+        }
+    }
+
+    /// The volume's slice `k` at `uv`, bilinear in the slice (`aerial_tap`).
+    fn tap(&self, uv: [f32; 2], k: usize) -> [f32; 4] {
+        let (vol, w) = (&self.volume.0, self.volume.1);
+        let p = uv.map(|u| u * 32.0 - 0.5);
+        let f = p.map(|v| v - v.floor());
+        let mut t = [0.0; 4];
+        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let q = [p[0].floor() as i32 + dx, p[1].floor() as i32 + dy]
+                .map(|v| v.clamp(0, 31) as usize);
+            let wx = if dx == 1 { f[0] } else { 1.0 - f[0] };
+            let wy = if dy == 1 { f[1] } else { 1.0 - f[1] };
+            for c in 0..4 {
+                t[c] += wx * wy * vol[q[1] * w + 32 * k + q[0]][c];
+            }
+        }
+        t
+    }
+
+    /// Pixel `i`'s haze along `d` at far limit `limit` voxels, display values.
+    fn color(&self, i: usize, d: Vec3, limit: f32) -> [f32; 3] {
+        let (b, scale, voxel, alt) = (self.sky[3], self.sky[35], self.sky[40], self.sky[42]);
+        let (view, vw) = (&self.view.0, self.view.1);
+        let tau = 2.0 * std::f32::consts::PI;
+        let az = d.y.atan2(d.x).rem_euclid(tau);
+        let x = az / tau * vw as f32 - 0.5;
+        let y = sky_view_row(
+            std::f32::consts::FRAC_PI_2,
+            view.len() / vw,
+            b,
+            b + alt.max(0.01),
+        );
+        let sky = bilinear(view, vw, x, y, true);
+        let slices = self.volume.1 / 32;
+        let uv = [
+            ((i % WIDTH as usize) as f32 + 0.5) / WIDTH as f32,
+            ((i / WIDTH as usize) as f32 + 0.5) / HEIGHT as f32,
+        ];
+        let s = (limit * voxel / 32_000.0).max(0.0).sqrt() * slices as f32;
+        let ap = if s >= slices as f32 {
+            self.tap(uv, slices - 1)
+        } else {
+            let k = s.floor() as usize;
+            let lo = if k > 0 {
+                self.tap(uv, k - 1)
+            } else {
+                [0.0, 0.0, 0.0, 1.0]
+            };
+            let hi = self.tap(uv, k);
+            [0, 1, 2, 3].map(|c| lo[c] + (hi[c] - lo[c]) * (s - k as f32))
+        };
+        [0, 1, 2].map(|c| {
+            let v = HAZE_EX / scale * (sky[c] * ap[3] + ap[c]);
+            v.clamp(0.0, 1.0).powf(1.0 / 2.2)
+        })
+    }
+}
+
+/// Holds every level-1 clip chunk `world` holds out of the mirror and syncs.
+fn hold_all(rig: &mut FarRig, world: &World) -> usize {
+    let all: Vec<ClipCoord> = world
+        .clip_coords()
+        .into_iter()
+        .filter(|c| c.level == 1)
+        .collect();
+    for &at in &all {
+        svet_render::debug::hold_clip(&mut rig.gpu, at, true);
+    }
+    for _ in 0..3 {
+        svet_render::test_support::sync_now(&mut rig.gpu, world).expect("the mirror fits");
+    }
+    all.len()
+}
+
+/// The eye over the plateau's rim (Plan 0141 Phase 5): 200 voxels short of it, 100 over its
+/// top, looking +x and 25 degrees down at its top, the ground past it and the horizon.
+const RIM_EYE: [f32; 3] = [200.5, 0.5, 300.5];
+
+fn rim_camera() -> Camera {
+    Camera {
+        position: RIM_EYE.into(),
+        yaw: 0.0,
+        pitch: (-25f32).to_radians(),
+        vfov: 70f32.to_radians(),
+    }
+}
+
+/// The frame of [`plateau_world`] from [`RIM_EYE`] with nothing held, under [`haze_rig`]:
+/// the fnv hash of its rgba bytes on lavapipe, read on Plan 0139's tip (the tree before Plan
+/// 0141 Phase 5) under this test's rig.
+const RIM_HASH: u64 = 0x7bd1_735e_1d40_f9de;
+
+/// Plan 0141 Phase 5: the plateau seen from over its rim, the far field on, the far limit
+/// [`HAZE_LIMIT`]. With nothing held, 0 pixels are marked and the image is [`RIM_HASH`]'s,
+/// exact: a ray that leaves the ball through the far limit with every entry on its way
+/// mirrored keeps today's image (the misses under the horizon there, over 0, are not marked).
+/// With every clip chunk of the coarsest level (level 1) held out of the mirror, the marked
+/// pixels are exactly the misses under the horizon (the two sets equal, so no miss over it
+/// is marked), and each reads within 2/255 a channel `inscatter(limit) + transmittance(limit)
+/// x sky(horizon, azimuth)`, which the test computes from the read-back volume and sky view
+/// ([`HazeTruth`]).
+#[test]
+fn an_unmirrored_level_reads_as_haze() {
+    let world = plateau_world();
+    let Some(mut rig) = haze_rig(&world, RIM_EYE, HAZE_LIMIT) else {
+        return;
+    };
+    let camera = rim_camera();
+    let n = WIDTH as usize * HEIGHT as usize;
+    let below = |i: usize| pixel_dir(&camera, i).z < 0.0;
+    let misses_below = |f: &HazeFrame| -> Vec<usize> {
+        (0..n)
+            .filter(|&i| f.records[i][3] & 1 == 0 && below(i))
+            .collect()
+    };
+    let marks =
+        |f: &HazeFrame| -> Vec<usize> { (0..n).filter(|&i| marked(&f.records[i])).collect() };
+    let whole = haze_frame(&rig, &camera);
+    let hash = fnv(&whole.rgba);
     println!(
-        "the half at y >= 0 held: {} stone pixels (a reading)",
-        pixels_of(&frame_of(&rig), STONE)
+        "nothing held: {} marked, {} misses under the horizon, hash {hash:#018x}",
+        marks(&whole).len(),
+        misses_below(&whole).len()
     );
-    hold(&mut rig, &world, false, half);
+    assert!(
+        !misses_below(&whole).is_empty(),
+        "the ball's edge is on screen"
+    );
+    assert_eq!(marks(&whole).len(), 0, "marked with nothing held");
+    assert_eq!(hash, RIM_HASH, "the image with nothing held");
+
+    let held_n = hold_all(&mut rig, &world);
+    let held = haze_frame(&rig, &camera);
+    let truth = HazeTruth::read(&rig);
+    let m = marks(&held);
+    let mut worst = 0f32;
+    for &i in &m {
+        let want = truth.color(i, pixel_dir(&camera, i), HAZE_LIMIT);
+        for (c, w) in want.iter().enumerate() {
+            let got = held.rgba[4 * i + c];
+            let off = (f32::from(got) - w * 255.0).abs();
+            worst = worst.max(off);
+            assert!(
+                off <= 2.0,
+                "pixel {i} channel {c}: {got} against {:.2}",
+                w * 255.0
+            );
+        }
+    }
+    println!(
+        "every clip chunk held ({held_n}): {} marked, {} misses under the horizon, the haze within {worst:.2} of 255 of the test's",
+        m.len(),
+        misses_below(&held).len()
+    );
+    assert!(m.len() > 1000, "{} marked", m.len());
+    assert_eq!(
+        m,
+        misses_below(&held),
+        "the marked pixels are the misses under the horizon"
+    );
+}
+
+/// Plan 0141 Phase 5: Plan 0139 Phase 2's plateau and eye, the far limit [`HAZE_LIMIT`], its
+/// two columns of clip chunks nearest the eye held (clip x 3 and 4, voxels x < 640): every
+/// ray into the plateau crosses held chunks before the ones left, which stand beside each
+/// other. First, the test's own walk ([`walk_marks`]) finds over 0 pixels whose raster hit is
+/// stone behind a held chunk: a side a chunk left draws toward a `Cells` chunk left in front
+/// of it, on screen. Then the marked pixels are exactly those whose ray that walk takes across
+/// a held chunk before its far hit or the limit (the two sets equal); 0 pixels are stone,
+/// exact; a near hit is never marked; a marked hit over the horizon has the image of the miss
+/// at its pixel (the frame with every clip chunk held, where it is a miss), exact.
+///
+/// Read on the tree before the phase (it bites): the stone pixels of the hold are over 0.
+#[test]
+fn a_hit_behind_an_unmirrored_chunk_reads_as_haze() {
+    let world = plateau_world();
+    let Some(mut rig) = haze_rig(&world, EYE, HAZE_LIMIT) else {
+        return;
+    };
+    let camera = camera_looking_x(EYE);
+    let n = WIDTH as usize * HEIGHT as usize;
     let near = |c: [i32; 3]| c[0] < 5;
     hold(&mut rig, &world, true, near);
+    let f = haze_frame(&rig, &camera);
+    let in_plateau =
+        |c: [i32; 3]| (0..3).all(|a| c[a] >= PLATEAU_CLIPS.0[a] && c[a] < PLATEAU_CLIPS.1[a]);
+    let held = |c: [i32; 3]| in_plateau(c) && near(c);
+    let expect: Vec<usize> = (0..n)
+        .filter(|&i| walk_marks(&world, &held, (&f, &camera, HAZE_LIMIT), i))
+        .collect();
+    let behind_stone = expect
+        .iter()
+        .filter(|&&i| f.raster[i] & 0x8000_0000 != 0 && (f.raster[i] & 0xFFFF) as u16 == STONE)
+        .count();
+    let stone = f
+        .records
+        .iter()
+        .filter(|r| r[3] & 1 != 0 && r[2] == STONE)
+        .count();
+    let marks: Vec<usize> = (0..n).filter(|&i| marked(&f.records[i])).collect();
     println!(
-        "the near two fifths at x < 640 held: {} stone pixels (a reading)",
-        pixels_of(&frame_of(&rig), STONE)
+        "the near two fifths held: {} rays across a held chunk, {behind_stone} onto stone behind it; {} marked, {stone} stone pixels",
+        expect.len(),
+        marks.len()
     );
+    assert!(
+        behind_stone > 0,
+        "a stone side behind a held chunk is on screen"
+    );
+    assert_eq!(marks, expect, "the marked pixels are the walk's");
+    assert_eq!(stone, 0, "stone pixels");
+    assert!(
+        f.records.iter().all(|r| !(marked(r) && near_hit(r))),
+        "a near hit is marked"
+    );
+
+    let above: Vec<usize> = marks
+        .iter()
+        .copied()
+        .filter(|&i| pixel_dir(&camera, i).z >= 0.0)
+        .collect();
+    hold_all(&mut rig, &world);
+    let bare = haze_frame(&rig, &camera);
+    println!(
+        "{} marked hits over the horizon, against the frame with every clip chunk held",
+        above.len()
+    );
+    assert!(!above.is_empty(), "a marked hit over the horizon");
+    for &i in &above {
+        assert_eq!(
+            bare.records[i][3] & 1,
+            0,
+            "pixel {i} is a miss with every chunk held"
+        );
+        assert_eq!(
+            f.rgba[4 * i..4 * i + 4],
+            bare.rgba[4 * i..4 * i + 4],
+            "pixel {i}"
+        );
+    }
 }
