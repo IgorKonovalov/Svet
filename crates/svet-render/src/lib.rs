@@ -53,11 +53,15 @@ pub mod debug {
     pub use crate::bake::stages::{Regime, STEP_STAGES, StepStages, StepTally, WRITE_KINDS};
     pub use crate::bake::summary::{LightSummaries, ParentTable};
     pub use crate::frame::readings::*;
+    pub use crate::frame::surface_bake::SurfaceBakeRun;
     pub use crate::frame::{CrackShares, MarchTimer, input_views};
     pub use crate::fsr2::Fsr2Stage;
     pub use crate::gpu_util::{compute_pipelines_created, pipeline_cache_data, set_pipeline_cache};
     pub use crate::gpu_world::readings::*;
     pub use crate::gpu_world::sun_term::SunTermCauses;
+    pub use crate::gpu_world::surface::{
+        LAYER_TILES, SurfaceStats, TILE_BYTES, TILES_ROW, decode_cell, tile_texel,
+    };
     pub use crate::gpu_world::{BELT_CHUNK_BYTES, BinStats, slot_image_maker};
     pub use crate::probes::{ProbeRead, ProbeVolume};
     pub use crate::readback::{

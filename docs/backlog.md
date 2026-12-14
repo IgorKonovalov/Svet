@@ -225,6 +225,9 @@ videos' first camera path, or when the owner asks for a trailer.
   with a dark rectangle on it, probably the column map's coarse horizon shadow; still in
   `~/Work/svet-live-archive/chore-soak-fails/stills/`. Owner, 2026-12-07: judged with 0134's
   pending wall verdict, in the next window on outdoor light.
+- **What the stores let go, each read with it off** (Plan 0137's old Phase 5, 2026-12-13):
+  [Plan 0142](plans/0142-band-reads-surface-cells-the-window-removals.md)'s Phase 2 (approved,
+  2026-12-13).
 - **Weather thickens the haze**: Plan 0036's Decision, the weather haze (amended 2026-12-02).
 - **The view's end: a haze fitted to the far limit**: Plan 0035's brief 5a in Phase 5 (amended 2026-12-02).
 - **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's Phases 3 and 4 (amended 2026-12-02).
@@ -328,13 +331,17 @@ show "dots sparkling" at the top left in motion (Plan 0104's close; clips under
 every frame. Three ways, none measured: no jitter in the far band (far rays through the pixel
 centre), partial coverage in the far voxel data, a cached or rasterised stand-in (Plan 0033).
 **A plan reads first:** a blind pair at the canopy start, defaults against the upscaler off, the
-same clip with the key light off. **Taken by Plan 0137** (approved 2026-12-11; Plan 0033 closed
-2026-12-11). Long forms in the archive.
+same clip with the key light off. **Taken by Plan 0137** (the stores, built) **and Plan 0142** (the
+band's read and the owner's window; approved, 2026-12-13). Long forms in the archive.
 Window 0033k (2026-12-09): from the far field's level 1 (about 90 m) the crowns are smooth
 plastic domes against the near's leafy voxels, trunks pink (owner: "trees does not look right";
 the rest of the image "close to ideal"). Stills `owner-stills/plan-0033/0033k-trees-*.png`. The
 research's item 3 (leaf coverage a mip cell, hashed in world space, the cell's mean
 normal) is the fix; the first tree work after Plan 0033.
+Plan 0137 item 7d (2026-12-12): at the `canopy` shot standing still, the image before FSR 2
+cycles with its 8 jitter phases, mean luma 0.029 to 0.089 over the hits, the error in the
+leaves 2 to 8 px a voxel (75 % of their mean), the albedo, exposure and light queue flat
+(the log, item 7d).
 
 ### A second of settling after a turn: FSR 2's history (owner, 2026-11-26)
 
@@ -1057,9 +1064,11 @@ levels are whole may move. Read them with the same re-shoot.
 **Re-shot after Plan 0033 merged** (orchestrator, 2026-12-11, main 2f3c9eec; the owner took all 16 moved
 stills): the far field ends the black band past the streamed extent, and `mist-forest`'s far slopes lose
 their stair steps. Seen in the side-by-side sheets: `sunrise` and `canopy` show a blocky patch pattern on
-the near ground, `sunrise`'s nearest crown has a stepped edge, and there is less sun glare than before. It is
-Plan 0137's Phase 1 reads its source; the plan takes it if the source is a store read, else it
-goes to the lighting root-fix draft with the reading (owner, 2026-12-11).
+the near ground, `sunrise`'s nearest crown has a stepped edge, and there is less sun glare than before.
+Plan 0137's item 7c read the patches (2026-12-12): each is one voxel face, dark where it is turned
+from the low sun, with no edge on a store's 20 cm grid, so it is not a store read and goes to the
+lighting root-fix draft with that reading (owner, 2026-12-11; "Root light fixes after the castle's
+window").
 The castle's picks (Plan 0120's sheet, 2026-12-08; the owner then postponed the pictures to
 here): tile 4, the cypress approach at noon (`--source outdoor --castle-shot approach --time
 12:00 --lamp off --frames 301`, frame 300; the eye world (-416, 980, 556), yaw 0, pitch 14);

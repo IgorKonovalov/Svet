@@ -39,6 +39,7 @@ pub(crate) mod readings;
 mod settings;
 mod sky;
 mod state;
+pub(crate) mod surface_bake;
 mod targets;
 mod timer;
 pub use far_field::{RasterDrawn, far_raster_pipeline, haze_walk};
@@ -119,6 +120,8 @@ pub struct Frame {
     far: far_field::FarField,
     /// The sun term's pass (ADR-0112, [`Frame::drain_sun_terms`]).
     far_sun: far_sun::FarSun,
+    /// The surface cells' bake (ADR-0114).
+    surface_bake: surface_bake::SurfaceBake,
 }
 
 impl Frame {
@@ -191,6 +194,7 @@ impl Frame {
             mark_colors: crate::entities::MARK_COLORS,
             far: far_field::FarField::new(device),
             far_sun: far_sun::FarSun::new(device),
+            surface_bake: surface_bake::SurfaceBake::default(),
         }
     }
 

@@ -291,3 +291,46 @@ pub fn far_pending_need(gpu: &GpuWorld, world: &svet_world::World) -> Vec<[u64; 
 pub fn far_range_quads(n: u32) -> Option<u32> {
     far::range_quads(n)
 }
+
+/// The surface cells' counts (ADR-0114).
+pub fn surface_stats(gpu: &GpuWorld) -> surface::SurfaceStats {
+    gpu.surface().stats()
+}
+
+/// The tile brick `slot` of full chunk `coord` holds, once the bake has written it and set the
+/// brick's index word.
+pub fn surface_tile(gpu: &GpuWorld, coord: ChunkCoord, slot: usize) -> Option<u32> {
+    gpu.surface().tile(coord, slot)
+}
+
+/// The surface cells' texture read back (four cells a texel, layers in order, rows top to
+/// bottom) and its width, height and layers; `None` with no store.
+pub fn read_surface_cells(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    gpu: &GpuWorld,
+) -> Option<(Vec<[u16; 4]>, [u32; 3])> {
+    let t = gpu.surface_store()?;
+    let size = [t.width(), t.height(), t.depth_or_array_layers()];
+    Some((crate::readback::read_rgba16u(device, queue, t), size))
+}
+
+/// The index word of brick `slot` of full chunk `coord` read back from the pool (a tile's
+/// number plus one, or 0); `None` where the brick takes no slot.
+pub fn read_surface_index(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    gpu: &GpuWorld,
+    coord: ChunkCoord,
+    slot: usize,
+) -> Option<u32> {
+    let unit = gpu.surface_unit(coord, slot)?;
+    let ups = gpu.shard_layout().units_per_shard;
+    let at =
+        (u64::from(unit % ups) * UNIT_WORDS as u64 + u64::from(surface::SURFACE_INDEX_WORD)) * 4;
+    let bytes =
+        crate::readback::read_buffer(device, queue, gpu.pool_shard((unit / ups) as usize), at, 4);
+    Some(u32::from_le_bytes(
+        bytes[..4].try_into().expect("four bytes"),
+    ))
+}

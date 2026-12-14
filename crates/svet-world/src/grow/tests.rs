@@ -436,11 +436,12 @@ fn tiled_levels_are_the_cube_ones() {
     assert!(g.prefab.size()[0] > 128, "{:?}", g.prefab.size());
     prefabs.push((g.prefab, g.root));
     for (i, (p, root)) in prefabs.iter().enumerate() {
-        // The wide prefab under the far field's rule alone: its cube build is the slow side.
+        // The wide prefab under the far field's rule and the porous one (whose hash reads the
+        // tile's place in the cube) alone: its cube build is the slow side.
         let rules: &[MipRule] = if i == 3 {
-            &[MipRule::Half]
+            &[MipRule::Half, MipRule::Porous]
         } else {
-            &[MipRule::AnySolid, MipRule::Half]
+            &[MipRule::AnySolid, MipRule::Half, MipRule::Porous]
         };
         for &rule in rules {
             for shift in [[0, 0, 0], [3, -5, 1]] {

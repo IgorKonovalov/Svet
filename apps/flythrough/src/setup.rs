@@ -883,13 +883,15 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
         let forest = match args.outdoor.tree_form() {
             crate::trees::TreeForm::Classic => {
                 crate::trees::ForestSource::new(hills, trees, crate::trees::LEAF_FILL)
+                    .with_far_canopy(args.outdoor.far_canopy())
             }
-            crate::trees::TreeForm::Grown => crate::trees::ForestSource::woods(
+            crate::trees::TreeForm::Grown => crate::trees::ForestSource::woods_under(
                 hills,
                 trees,
                 args.outdoor.woods(),
                 workers,
                 Vec::new(),
+                args.outdoor.far_canopy(),
             ),
         };
         if vines {
