@@ -74,8 +74,6 @@ pub(crate) mod reference;
 pub(crate) mod settle;
 pub(crate) mod slow_frames;
 pub(crate) mod still;
-#[cfg(feature = "far-read")]
-mod surface_census;
 pub(crate) mod switch;
 pub(crate) mod tables;
 pub(crate) mod tour;
@@ -564,15 +562,12 @@ impl Run {
     /// `cfg` reserving [`Run::mirror_budget`] with the run's light radius, and the far field's
     /// share on top of that budget under `--far-field` ([`Run::far_config`]).
     pub(crate) fn mirror_config(&self, cfg: GpuWorldConfig) -> GpuWorldConfig {
-        let cfg = self.far_config(GpuWorldConfig {
+        self.far_config(GpuWorldConfig {
             budget_bytes: self.mirror_budget(),
             light_radius: self.args.light.radius(),
             light_samples: self.args.light_samples.unwrap_or(cfg.light_samples),
             ..cfg
-        });
-        #[cfg(feature = "far-read")]
-        let cfg = self.census_config(cfg);
-        cfg
+        })
     }
 
     /// Sizes the frame to the window (`gpu.size`) unless `--render` or the profile fixes it
