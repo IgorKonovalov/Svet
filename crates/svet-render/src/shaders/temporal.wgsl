@@ -655,6 +655,14 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= params.size.x || gid.y >= params.size.y) {
         return;
     }
+    // `far` read here first, in uniform control flow (never true: at most three levels). On
+    // llvmpipe the pass's later reads of `far` share this one's descriptor; without it the
+    // first read sits deep in the key horizon's walk (`key_horizon_at` at the pair's far
+    // estimate), the descriptor is held per lane, and a lane that never took that branch
+    // reads it null (a SIGSEGV in lavapipe's JIT code).
+    if (far.levels > 3u) {
+        return;
+    }
     let px = vec2<i32>(gid.xy);
     let rec = unpack_hit(textureLoad(hit_pos_in, px, 0), textureLoad(hit_info_in, px, 0));
     // The emissive irradiance in rgb; the direct part in rgb, its luminance in a.
