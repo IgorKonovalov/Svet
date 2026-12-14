@@ -78,7 +78,8 @@ fn sections() -> Vec<Section<Parsing>> {
                 if cfg!(feature = "far-read") {
                     "the light passes' reading hooks: keyoff (no key light ray), skyalways (the \
                      sky ray whatever the record), bandvoxel (the band's normal per voxel), \
-                     nostore (no surface cells reserved) [none]"
+                     nostore (no surface cells reserved), keypass (the store's key around the \
+                     temporal mean), noreactive (FSR 2's reactive_light 0) [none]"
                 } else {
                     "the light passes' reading hooks: keyoff (no key light ray), skyalways (the \
                      sky ray whatever the record) [none]"
@@ -92,6 +93,10 @@ fn sections() -> Vec<Section<Parsing>> {
                             "bandvoxel" => p.args.light_hooks.band_voxel = true,
                             #[cfg(feature = "far-read")]
                             "nostore" => p.args.no_surface_store = true,
+                            #[cfg(feature = "far-read")]
+                            "keypass" => p.args.light_hooks.key_pass = true,
+                            #[cfg(feature = "far-read")]
+                            "noreactive" => p.args.no_reactive_light = true,
                             _ => return Err(format!("--light-hooks: {name} is no hook")),
                         }
                     }

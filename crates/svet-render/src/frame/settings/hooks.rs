@@ -54,6 +54,10 @@ pub struct LightHooks {
     /// baked) takes the normal `-(1, 1, 1) / sqrt 3`, which no cell or face gives: its pixels
     /// counted from the hit buffer.
     pub band_unwritten: bool,
+    /// A key light the store lit with no ray (the no-ray far estimate, a far record's lit
+    /// value) passes around the temporal pass's direct mean (Plan 0033's rule D): the pixel
+    /// shows this frame's direct part and key, no history.
+    pub key_pass: bool,
 }
 
 impl LightHooks {
@@ -65,6 +69,7 @@ impl LightHooks {
             (self.far_material, LIGHTING2_HOOK_FAR_MATERIAL),
             (self.far_window_up, LIGHTING2_HOOK_FAR_WINDOW_UP),
             (self.band_unwritten, LIGHTING2_HOOK_UNWRITTEN),
+            (self.key_pass, LIGHTING2_HOOK_KEY_PASS),
         ]
         .into_iter()
         .filter(|&(on, _)| on)

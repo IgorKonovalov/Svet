@@ -705,6 +705,9 @@ pub struct Args {
     /// nothing baked: the store's off side of a reading).
     #[cfg(feature = "far-read")]
     pub(crate) no_surface_store: bool,
+    /// `--light-hooks noreactive`: FSR 2's `reactive_light` at 0 (Plan 0142 Phase 2's (b)).
+    #[cfg(feature = "far-read")]
+    pub(crate) no_reactive_light: bool,
     /// `--hud`: start with the stats HUD shown.
     pub(crate) hud: bool,
     /// `--census`: print the brick census on exit.
@@ -1048,6 +1051,12 @@ impl Args {
                     sharpness: self.look.sharpen,
                     jitter_phases: self.look.jitter_phases,
                     dither: self.look.dither,
+                    #[cfg(feature = "far-read")]
+                    reactive_light: if self.no_reactive_light {
+                        0.0
+                    } else {
+                        svet_render::settings::Fsr2Settings::default().reactive_light
+                    },
                     ..svet_render::settings::Fsr2Settings::default()
                 }),
                 self.look.internal_scale,

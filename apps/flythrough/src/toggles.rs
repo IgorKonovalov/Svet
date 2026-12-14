@@ -988,6 +988,15 @@ pub static TOGGLES: &[Toggle] = &[
     diag!("band", band_words, |m| {
         m.diag.hooks.band_voxel = !m.diag.hooks.band_voxel;
     }),
+    // The store's key around the temporal mean (Plan 0142 Phase 2's (a), `--light-hooks keypass`).
+    #[cfg(feature = "far-read")]
+    diag!(
+        "key mean",
+        |m| format!("key mean {}", on(!m.diag.hooks.key_pass)),
+        |m| {
+            m.diag.hooks.key_pass = !m.diag.hooks.key_pass;
+        }
+    ),
     diag!(
         "queue freeze",
         |m| format!("queue freeze {}", on(m.diag.queue_frozen)),

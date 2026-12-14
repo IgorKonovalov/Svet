@@ -482,3 +482,36 @@ fn the_lighting_row_names_the_band_arm_and_its_entry_flips_it() {
     assert_eq!((tog.get)(&m), "band cells");
     assert!(!m.row(HudRow::Lighting).contains("band "));
 }
+
+/// Plan 0142 Phase 2's arms in the far-read build: `keypass` seeds the hook the menu's `key
+/// mean` entry flips and the lighting row names; `noreactive` sets FSR 2's `reactive_light` to 0.
+#[cfg(feature = "far-read")]
+#[test]
+fn the_key_mean_entry_and_the_reactive_arm_seed_phase_2s_arms() {
+    use crate::toggles::TOGGLES;
+    let parse = |a: &[&str]| crate::cli::parse_args_from(crate::test_support::argv(a));
+    let mut m = parse(&["--light-hooks", "keypass"])
+        .expect("parses")
+        .start_modes(0.0);
+    assert!(m.diag.hooks.key_pass);
+    assert!(m.row(HudRow::Lighting).contains("key mean off, "));
+    let tog = TOGGLES
+        .iter()
+        .find(|x| x.name == "key mean")
+        .expect("an entry");
+    assert_eq!((tog.get)(&m), "key mean off");
+    (tog.flip)(&mut m, 1000.0);
+    assert_eq!((tog.get)(&m), "key mean on");
+    assert!(!m.row(HudRow::Lighting).contains("key mean"));
+    let reactive = |a: &[&str]| {
+        let (kind, _) = parse(a)
+            .expect("parses")
+            .upscaler_settings(crate::hud::UpscalerMode::Fsr2);
+        match kind {
+            svet_render::settings::UpscalerKind::Fsr2(s) => s.reactive_light,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(reactive(&["--light-hooks", "noreactive"]), 0.0);
+    assert_eq!(reactive(&[]), 1.0);
+}

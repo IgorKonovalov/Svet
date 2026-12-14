@@ -964,9 +964,14 @@ fn control() {
     if native.exists() {
         files.push(("no upscaler pinned at 397", native));
     }
+    control_of(&p4, files, &[(398, 440), (500, 542)]);
+}
+
+/// [`control`] on `files` at the frame pairs `pairs`, the maps written to `p4`.
+fn control_of(p4: &Path, files: Vec<(&str, PathBuf)>, pairs: &[(usize, usize)]) {
     for ((lbl, mkv), (f0, f1)) in files
         .into_iter()
-        .flat_map(|c| [(c.clone(), (398, 440)), (c, (500, 542))])
+        .flat_map(|c| pairs.iter().map(move |&p| (c.clone(), p)))
     {
         let g0 = gray(&frame_of(&mkv, f0));
         let g1 = gray(&frame_of(&mkv, f1));
@@ -1019,6 +1024,13 @@ mod reading {
         for name in var.split(',') {
             if name == "control" {
                 control();
+            } else if let Some(stems) = name.strip_prefix("control:") {
+                // Plan 0142 Phase 2: `control:<stem>+<stem>..`, the clips `live/anchor/<stem>.mkv`
+                // (`S` renders) at 398 against 440 and 453 (the second after the turn) and 500
+                // against 542.
+                let a = live().join("anchor");
+                let files = stems.split('+').map(|s| (s, a.join(format!("{s}.mkv"))));
+                control_of(&a, files.collect(), &[(398, 440), (398, 453), (500, 542)]);
             } else {
                 got.insert(name.to_owned(), measure(name));
             }
