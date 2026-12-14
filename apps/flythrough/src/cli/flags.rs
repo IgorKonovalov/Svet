@@ -751,7 +751,7 @@ fn look_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--jitter-phases"],
             "N",
-            "FSR 2's jitter phase count, 1 to 1024",
+            "FSR 2's jitter phase count, 1 to 1024 [8]",
             |p: &mut Parsing, v| {
                 p.args.look.jitter_phases =
                     Some(v.parse_if(|n: &u32| (1..=1024).contains(n), "1 to 1024")?);

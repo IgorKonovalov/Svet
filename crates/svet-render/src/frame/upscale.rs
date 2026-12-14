@@ -16,7 +16,7 @@ pub(super) fn halton(mut i: u32, b: u32) -> f32 {
 
 /// The sub-pixel jitter of frame `frame` in a sequence of `phases`, in internal pixels:
 /// elements `1 ..= phases` of the Halton (2, 3) sequence by `frame % phases`, centred on zero,
-/// each component in `(-0.5, 0.5)`. FSR 2 takes its own count (`fsr2::jitter_phases`).
+/// each component in `(-0.5, 0.5)`. FSR 2 takes its setting's count (`Fsr2Settings::phases`).
 pub(crate) fn jitter_at(frame: u32, phases: u32) -> [f32; 2] {
     let i = frame % phases.max(1) + 1;
     [halton(i, 2) - 0.5, halton(i, 3) - 0.5]

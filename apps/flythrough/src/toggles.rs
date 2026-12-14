@@ -357,7 +357,7 @@ pub static ACTIONS: &[Action] = &[
                 .fsr2_knobs
                 .split(", ")
                 .find_map(|w| w.strip_prefix("phases "));
-            format!("jitter phases {}", phases.unwrap_or("fsr2's"))
+            format!("jitter phases {}", phases.unwrap_or("8"))
         }),
         act: Act::JitterPhases,
         needs: None,

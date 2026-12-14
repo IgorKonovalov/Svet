@@ -70,7 +70,7 @@ pub struct View {
     /// The sub-pixel offset of every ray of the view, in internal pixels, each component in
     /// `(-0.5, 0.5)`, y down the rows as the pixels are; zero by the constructors
     /// (`Frame::params_for` sets it per frame when the frame jitters, under FSR 2: FSR 2's
-    /// offset of the frame negated, over `fsr2::jitter_phases`).
+    /// offset of the frame negated, over `Fsr2Settings::phases`).
     pub jitter: [f32; 2],
     #[doc(hidden)]
     pub _pad2: [f32; 2],

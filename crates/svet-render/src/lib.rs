@@ -100,9 +100,9 @@ pub mod internals {
         far_raster_pipeline, media_probe_source, shader_sources,
     };
     pub use crate::fsr2::{
-        FSR2_ACCUMULATE_WGSL, FSR2_DEPTH_CLIP_WGSL, FSR2_INPUT_WGSL, FSR2_LOCK_WGSL,
-        FSR2_LUMINANCE_PYRAMID_WGSL, FSR2_PASSES, FSR2_RCAS_WGSL, FSR2_RECONSTRUCT_WGSL,
-        FSR2_TONE_WGSL, Fsr2, fsr2_source, jitter_offset, jitter_phases,
+        DEFAULT_JITTER_PHASES, FSR2_ACCUMULATE_WGSL, FSR2_DEPTH_CLIP_WGSL, FSR2_INPUT_WGSL,
+        FSR2_LOCK_WGSL, FSR2_LUMINANCE_PYRAMID_WGSL, FSR2_PASSES, FSR2_RCAS_WGSL,
+        FSR2_RECONSTRUCT_WGSL, FSR2_TONE_WGSL, Fsr2, fsr2_source, jitter_offset, jitter_phases,
     };
     pub use crate::gpu_world::{
         ABSENT, BELT_KEEP_CHUNKS, BIN_COUNT, BINS, BITS_WORDS, CLASS_MASK, CLASS_SHIFT, CLASS_WIDE,

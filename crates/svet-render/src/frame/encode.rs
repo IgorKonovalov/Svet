@@ -230,8 +230,7 @@ impl Frame {
             .map(Fsr2::settings);
         let jitter = if let Some(f) = self.up.fsr.as_ref().filter(|f| !f.bypassed()) {
             // FSR's sample of pixel p lies at p + 0.5 - offset (`fsr2::jitter_offset`).
-            let [w, _] = self.internal_size();
-            let [x, y] = jitter_at(self.state.frame, f.settings().phases(w, self.output[0]));
+            let [x, y] = jitter_at(self.state.frame, f.settings().phases());
             [-x, -y]
         } else {
             [0.0; 2]

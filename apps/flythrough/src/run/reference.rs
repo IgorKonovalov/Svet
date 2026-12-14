@@ -427,7 +427,7 @@ impl Reference {
         (stage, c, from, frame): (usize, Counts, u32, u32),
     ) {
         let (internal, output) = (f.internal_size(), f.output_size());
-        let phases = f.settings().fsr2.phases(internal[0], output[0]);
+        let phases = f.settings().fsr2.phases();
         let view = STAGES[stage].name();
         let source = if f.fsr2().is_some() {
             "fsr2 input"

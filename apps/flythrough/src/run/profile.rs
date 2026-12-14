@@ -104,13 +104,12 @@ impl Run {
         self.say(format!("render scale {}", next.name()));
     }
 
-    /// The debug page's `jitter phases`: FSR 2's jitter phase count steps through its own
-    /// (`8 (display / render)^2`), 8 and 32, applied from the next frame; the upscaler banner
-    /// names a count that is set.
+    /// The debug page's `jitter phases`: FSR 2's jitter phase count steps between the
+    /// engine's default (`Fsr2Settings::default`'s 8) and 32, applied from the next frame; the
+    /// upscaler banner names a count that is set.
     pub(crate) fn cycle_jitter_phases(&mut self) {
         let next = match self.args.look.jitter_phases {
-            None => Some(8),
-            Some(8) => Some(32),
+            None => Some(32),
             Some(_) => None,
         };
         self.args.look.jitter_phases = next;
@@ -124,7 +123,7 @@ impl Run {
         }
         self.say(format!(
             "jitter phases {}",
-            next.map_or("fsr2's".to_owned(), |n| n.to_string())
+            next.map_or("8".to_owned(), |n| n.to_string())
         ));
     }
 }

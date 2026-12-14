@@ -126,7 +126,7 @@ impl Fsr2 {
             pre_exposure,
             previous_pre_exposure: if reset { pre_exposure } else { *prev },
             tan_half_fov: tan_h,
-            jitter_sequence_length: self.settings.phases(w, self.res.display[0]) as f32,
+            jitter_sequence_length: self.settings.phases() as f32,
             delta_time: dt,
             dynamic_res_change: 0.0,
             view_space_to_meters: voxel_size,

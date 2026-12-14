@@ -460,7 +460,7 @@ impl Run {
                 r.last = Some((display, levels));
                 // The key light's visibility (the light pass's samples, g) at far pixels,
                 // against the frame one jitter cycle on.
-                let cycle = f.settings().fsr2.phases(internal[0], output[0]);
+                let cycle = f.settings().fsr2.phases();
                 if frame == from || frame == from + cycle {
                     // The samples are at the light passes' resolution; each takes the region
                     // of the hit under its top-left internal pixel.

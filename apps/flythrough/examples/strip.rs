@@ -56,7 +56,7 @@
 //! - FSR 2's candidate knobs (`Fsr2Settings`): `--jitter-phases` (the jitter's phase count; the
 //!   fold's default follows it) and `--dither on` (the tone pass's static one-level dither).
 //! - `--read fold`: after the settle, `--frames` still frames folded over `--phases` (default:
-//!   `fsr2::jitter_phases`, 18 for `off`): `T`, `L`, `J`
+//!   the frame's phase count, 18 for `off`): `T`, `L`, `J`
 //!   (`support::aliasing`), the guard's energy, the jumps by class and footprint over the first
 //!   cycle's mask, and `jumps.png` (T's jumps per pixel, white at `JUMPS_WHITE` jumps),
 //!   `jumps-l.png`, `mask.png`, `last.png` and `clusters.png` (the 8 worst 32-pixel tiles).
@@ -1184,11 +1184,8 @@ fn make_frame(args: &Args, device: &wgpu::Device, queue: &wgpu::Queue) -> (Frame
             f
         }
     };
-    let internal = frame.internal_size();
     let phases = match args.upscaler {
-        "fsr2" => frame
-            .fsr2()
-            .map_or(0, |f| f.settings().phases(internal[0], w)),
+        "fsr2" => frame.fsr2().map_or(0, |f| f.settings().phases()),
         _ => 18,
     };
     (frame, args.phases.unwrap_or(phases))

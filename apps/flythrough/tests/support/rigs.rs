@@ -606,17 +606,12 @@ pub enum Pipe {
 }
 
 impl Pipe {
-    /// The frames of one jitter cycle of the pipeline under `kind`: FSR 2's own count at the
-    /// pipeline's sizes, else 16 (an unjittered frame read over the frames the bars have
-    /// always used for it).
+    /// The frames of one jitter cycle of the pipeline under `kind`: FSR 2's setting's count
+    /// (`Fsr2Settings::phases`), else 16 (an unjittered frame read over the frames the bars
+    /// have always used for it).
     pub fn phases(self, kind: UpscalerKind) -> u32 {
         match (self, kind) {
-            (Pipe::U1, UpscalerKind::Fsr2(_)) => {
-                svet_render::internals::jitter_phases(OUTPUT[0], OUTPUT[0])
-            }
-            (Pipe::U15, UpscalerKind::Fsr2(_)) => {
-                svet_render::internals::jitter_phases(INTERNAL[0], OUTPUT[0])
-            }
+            (Pipe::U1 | Pipe::U15, UpscalerKind::Fsr2(s)) => s.phases(),
             _ => 16,
         }
     }
