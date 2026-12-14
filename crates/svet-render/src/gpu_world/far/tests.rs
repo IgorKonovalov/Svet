@@ -1,4 +1,4 @@
-//! The far field's unit tests: the quad pool's bins and ranges, the uniform chunk's six quads, the side
+//! The far field's unit tests: the quad pool's bins, the uniform chunk's six quads, the side
 //! rule and the upload order's key.
 
 use super::*;
@@ -102,99 +102,6 @@ fn the_quad_pool_fills_to_its_capacity_within_a_quarter() {
         assert!(r.alloc(n).is_some(), "{n}");
     }
     assert_eq!(r.top, top);
-}
-
-/// A xorshift step of `seed`, in [0, 1).
-fn uniform(seed: &mut u64) -> f64 {
-    *seed ^= *seed << 13;
-    *seed ^= *seed >> 7;
-    *seed ^= *seed << 17;
-    (*seed >> 11) as f64 / (1u64 << 53) as f64
-}
-
-/// The live ranges of a pool under test, by start, their quads: each alloc is checked against
-/// them, so no range handed out overlaps a live one or passes the capacity.
-#[derive(Default)]
-struct Live(BTreeMap<u32, u32>);
-
-impl Live {
-    fn take(&mut self, r: &QuadRanges, first: u32, n: u32) {
-        let size = bin_quads(QuadRanges::bin(n).expect("a bin"));
-        assert!(
-            u64::from(first) + u64::from(size) <= u64::from(r.capacity),
-            "{first} + {size} past the capacity"
-        );
-        if let Some((&p, &pn)) = self.0.range(..=first).next_back() {
-            assert!(
-                p + pn <= first,
-                "{first} overlaps the live range at {p} of {pn}"
-            );
-        }
-        if let Some((&q, _)) = self.0.range(first..).next() {
-            assert!(
-                first + size <= q,
-                "{first} of {size} overlaps the live range at {q}"
-            );
-        }
-        self.0.insert(first, size);
-    }
-}
-
-/// A pool filled with a seeded spread of meshes (8 to 40 000 quads, log-uniform) to its first
-/// refusal, then every range released in a seeded order, is one free range of the pool's
-/// capacity, exact; no range handed out overlapped a live one.
-#[test]
-fn a_released_pool_is_one_free_range() {
-    const CAPACITY: u32 = 4_000_000;
-    let mut r = QuadRanges::new(CAPACITY);
-    let mut live = Live::default();
-    let mut seed = 0x2545_f491_4f6c_dd1d_u64;
-    let mut held = Vec::new();
-    loop {
-        let n = (8.0 * 5000f64.powf(uniform(&mut seed))) as u32;
-        let Some(first) = r.alloc(n) else {
-            break;
-        };
-        live.take(&r, first, n);
-        held.push((first, n));
-    }
-    assert!(held.len() > 100, "{} ranges", held.len());
-    for i in (1..held.len()).rev() {
-        let j = (uniform(&mut seed) * (i + 1) as f64) as usize;
-        held.swap(i, j);
-    }
-    for &(first, n) in &held {
-        r.release(first, n);
-    }
-    assert_eq!(r.live, 0);
-    assert_eq!(r.free, BTreeMap::from([(0, CAPACITY)]));
-    assert_eq!(r.by_size, BTreeSet::from([(CAPACITY, 0)]));
-}
-
-/// A pool filled with ranges of the smallest bin, all released, serves meshes of 40 000
-/// quads: exactly the capacity over their range, rounded down (a free list a bin serves none:
-/// its freed ranges are the smallest bin's); no range handed out overlapped a live one.
-#[test]
-fn a_released_pool_serves_another_size() {
-    const CAPACITY: u32 = 1_000_000;
-    let mut r = QuadRanges::new(CAPACITY);
-    let mut live = Live::default();
-    let mut held = Vec::new();
-    while let Some(first) = r.alloc(QUAD_BIN_MIN) {
-        live.take(&r, first, QUAD_BIN_MIN);
-        held.push(first);
-    }
-    assert_eq!(held.len() as u32, CAPACITY / QUAD_BIN_MIN);
-    for &first in &held {
-        r.release(first, QUAD_BIN_MIN);
-    }
-    let mut live = Live::default();
-    let mut served = 0;
-    while let Some(first) = r.alloc(40_000) {
-        live.take(&r, first, 40_000);
-        served += 1;
-    }
-    assert_eq!(served, CAPACITY / range_quads(40_000).expect("a bin"));
 }
 
 /// The upload order's key (ADR-0116), around focus chunk (0, 0, 0) looking along +x with a

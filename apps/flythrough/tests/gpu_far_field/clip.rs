@@ -93,8 +93,10 @@ fn hold(rig: &mut FarRig, world: &World, on: bool, pick: impl Fn([i32; 3]) -> bo
 /// The frame of [`plateau_world`] with nothing held, as a far field draws it that shows every
 /// side beside every neighbour and meshes the uniform chunks against theirs: [`frame_hash`]
 /// on lavapipe. The collapse of a side beside an absent or uniform solid chunk changes no
-/// pixel of a whole plateau (Plan 0139 Phase 2).
-const WHOLE_HASH: u64 = 0xc624_0bd2_3be4_58f3;
+/// pixel of a whole plateau (Plan 0139 Phase 2). The far limit is 1e9, so the misses just
+/// under the horizon at the frame's sides walk out of the finite world into clip chunks it
+/// never holds and carry the far haze (Plan 0141 Phase 5): 500 records marked.
+const WHOLE_HASH: u64 = 0x9477_4685_c571_c7d3;
 
 /// Plan 0139 Phase 2: the plateau seen from the side. With nothing held, no pixel is stone
 /// (the cap covers it) and the frame is [`WHOLE_HASH`]'s, exact. With every
@@ -466,7 +468,7 @@ fn rim_camera() -> Camera {
 /// The frame of [`plateau_world`] from [`RIM_EYE`] with nothing held, under [`haze_rig`]:
 /// the fnv hash of its rgba bytes on lavapipe, read on Plan 0139's tip (the tree before Plan
 /// 0141 Phase 5) under this test's rig.
-const RIM_HASH: u64 = 0;
+const RIM_HASH: u64 = 0x7bd1_735e_1d40_f9de;
 
 /// Plan 0141 Phase 5: the plateau seen from over its rim, the far field on, the far limit
 /// [`HAZE_LIMIT`]. With nothing held, 0 pixels are marked and the image is [`RIM_HASH`]'s,

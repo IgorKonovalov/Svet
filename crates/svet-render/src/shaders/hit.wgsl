@@ -196,16 +196,18 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // Read before the normal modes' lookups touch the walk and the counters.
     let translucent_seen = walk.saw_translucent && params.translucent_layers > 0u;
     var far_rec = FarRecord(vec4<f32>(0.0, 0.0, 0.0, BIG), vec4<u32>(0u), false);
-    let near_found = h.found;
-    if (!h.found || far_turns(o, h)) {
+    let turned = !h.found || far_turns(o, h);
+    if (turned) {
         far_rec = far_hit_record(vec2<i32>(gid.xy), o, d);
     }
-    // The far haze (ADR-0116): past the near walk, a far hit or a miss under the horizon whose
-    // ray crosses an absent entry of the coarsest level first is dropped and marked.
+    // The far haze (ADR-0116): a far hit (a near hit the dissolve turned among them) or a miss
+    // under the horizon whose ray crosses an absent entry of the coarsest level first is
+    // dropped and marked: the pixel is a miss.
     var haze = false;
-    if (!near_found && (far_rec.found || d.z < 0.0)) {
+    if (turned && (far_rec.found || (!h.found && d.z < 0.0))) {
         haze = far_haze_walk(o, d, select(BIG, far_rec.pos.w, far_rec.found));
         far_rec.found = far_rec.found && !haze;
+        h.found = h.found && !haze;
     }
     let counts = vec3<u32>(min(walk_steps, 255u), min(counted_loads(), 255u), min(counted_pool_reads(), 255u));
     // A near hit whose cell turned (`far_turns`) and whose pixel holds a far record is that

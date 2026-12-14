@@ -261,7 +261,7 @@ cap in `scripts/budgets.json` moves. Phase 5's haze has no switch.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 5: The haze where no level is mirrored | dev | not started | |
+| 5: The haze where no level is mirrored | dev | done: both haze tests pass on lavapipe; the walk also runs on near hits the dissolve turns; `WHOLE_HASH` re-derived (option A, orchestrator, 2026-12-14: 500 misses past the finite world carry the haze); `hit` p50 at the pose 0.990 against 1.010 ms, from 300 m up 0.874 against 0.733 (one pair, to retake in Phase 3) | ec14d7d5 and the next commit |
 | 1: The quad pool merges its free ranges | dev | not started | |
 | 2: A far hit with no sun cell reads its horizon | dev | not started | |
 | 3: The tip's readings and the docs | dev | not started | |
