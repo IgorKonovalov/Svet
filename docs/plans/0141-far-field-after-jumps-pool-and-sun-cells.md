@@ -283,7 +283,7 @@ cap in `scripts/budgets.json` moves. Phase 5's haze has no switch.
 |---|---|---|---|
 | 5: The haze where no level is mirrored | dev | done: both haze tests pass on lavapipe; the walk also runs on near hits the dissolve turns; `WHOLE_HASH` re-derived (option A, orchestrator, 2026-12-14: 500 misses past the finite world carry the haze); `hit` p50 at the pose 0.990 against 1.010 ms, from 300 m up 0.874 against 0.733 (one pair, to retake in Phase 3) | ec14d7d5, e6863f4c |
 | 1: The quad pool merges its free ranges | dev | done: the base reading refused after jumps with 3 to 5 times the need free in ranges; the two unit tests and the fill-to-capacity test pass; at Floor both jumps fill (107.6 s, 75.4 s), 0 refusals, 0 syncs stopped by the pool | this commit |
-| 2: A far hit with no sun cell reads its horizon | dev | not started | |
+| 2: A far hit with no sun cell reads its horizon | dev | done: the walk runs in a `FAR_WALK` arm of the hit pass, picked while a slot is never computed; `a_far_hit_with_no_sun_cell_reads_its_horizon` and the gpu tier pass on lavapipe (283 + 6); RTX fill lines, walk arm on 3 of 161; the retaken pair `hit` p50 1.331 and 1.325 against base2 1.340, bar 1.387 (the first base void, the machine); the walk flag ignores the key light (log) | 3c928e47, this commit |
 | 3: The tip's readings and the docs | dev | not started | |
 | 4: The owner's window | human | not started | |
 
