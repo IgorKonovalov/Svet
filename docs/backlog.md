@@ -1035,6 +1035,11 @@ engine upgrade.
 
 ## Entities
 
+### Entities in a tester scene (owner, 2026-12-15)
+
+Entities in a tester scene: the woods' spiders were judged creepy and misplaced (owner,
+2026-12-15); bring entities back placed on the ground in view, or one far away.
+
 ### The spiders' movement is sporadic, not smooth (owner, window 0133, 2026-12-12)
 
 The owner, in Plan 0133's Phase 5 window (`--source outdoor --time 15:00 --entities 4
@@ -1089,8 +1094,7 @@ needs more than 64 on screen.
 Parked 2026-11-18 (Plan 0079's Decision 5); re-read 2026-12-15. `apps/flythrough/src/entities/walker.rs`
 and `Walkers::walk_pose` (its `f32` circle) exist only for a run with no entities library. The
 tester archive is no longer one: `scripts/package-tester.sh` packs `assets/entities/` (the
-release workflow greps `flythrough --library` for the spider), and the tester's `woods` scene
-places six of the library's selected entry. **Still owed:** the removal itself. `library::builtin`,
+release workflow greps `flythrough --library` for the spider). **Still owed:** the removal itself. `library::builtin`,
 the circle and the `with_walker` rows go, and the tests that stand on the built-in walker move
 to the library's `walker` rig: `grep -rn "with_walker\|walker::\|Pick::Builtin\|Source::Builtin\|walk_pose" apps crates`
 names the sites, too many files for a release chore. **Pick up:** its own chore, any time; what

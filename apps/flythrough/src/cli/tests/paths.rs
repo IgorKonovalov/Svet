@@ -86,7 +86,8 @@ fn the_woods_path_needs_its_trees_and_leaves_the_sun_and_the_entities_free() {
     let scene: Vec<&str> = crate::path::Scene::Woods.flags().to_vec();
     let a = parse_args_from(argv(&[&scene[..], &["--path", "woods"]].concat()))
         .expect("the scene's flags parse");
-    assert_eq!((a.entities, a.entities_walk), (6, true));
+    // The tester's scene places no entity.
+    assert_eq!((a.entities, a.entities_walk), (0, false));
     for refused in [
         vec!["--source", "outdoor", "--spawn", "edge", "--path", "woods"],
         vec![
