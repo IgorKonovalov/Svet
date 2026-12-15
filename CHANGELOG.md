@@ -5,8 +5,82 @@ One entry per release, written at its tag together with the version bump in `Car
 act on. Up to 0.96.0 an entry was written at each plan's close. Format: [Keep a Changelog](https://keepachangelog.com/),
 SemVer 0.x (any minor may break the API until 1.0).
 
-## [Unreleased]
+## [0.97.0] - unreleased
 
+Everything merged since 0.96.0, one entry for the release. The far field, the lighting at the
+render resolution and the aerial perspective move every outdoor image; the breaking lines
+below name the new call.
+
+<!-- 0131 -->
+- **Added (`svet-render`, `svet-world`, `svet-runtime`, Plans 0033, 0139, 0141):** the far
+  field, a clipmap of three coarse levels drawn to about 1 km. `BuildSettings::far_draw` (the
+  row `build.far_draw`, on in every profile, `Rebuild`), `Frame::set_far_field`,
+  `GpuWorldConfig::{clip_window, clip_records, clip_quads}`, the fly-through's
+  `--far-field on|off` and `--settle-far`. A game that streams clip levels tells the streamer
+  where it looks each frame, `Streamer::set_view(Some(StreamView::new(forward, cos_half)))`:
+  the coarsest level then fills in view first and is the far ground from the first frame;
+  with no view the full tier waits for the coarsest level's whole ball.
+  `StreamEvents::{clip_prepared, view}` feed the mirror, and `startup::far_ground` with
+  `Stage::Far` is the start that waits for that ground.
+- **Changed (`svet-render`, Plans 0137, 0142):** a far level's tree crowns are porous copies
+  at every level, and the band reads the voxel. Nothing to set.
+- **Breaking (`svet-render`, Plan 0142):** FSR 2's light term in the reactive mask is gone:
+  `Fsr2Settings::reactive_light` and the prepare pass's `emissive` and `lamp` inputs are
+  removed, `Fsr2Settings::phases()` takes no size, and the jitter sequence is
+  `DEFAULT_JITTER_PHASES` (8) at every scale unless `fsr2.jitter_phases` names one.
+- **Breaking (`svet-render`, Plan 0136):** the lighting runs at the render resolution in every
+  profile. `LightingResolution`, `RenderSettings::lighting_resolution` and its row are gone,
+  with the fly-through's `--lighting full|half` (`Lighting::far_light_wide` left with Plan
+  0033). The
+  Floor profile draws at `RenderScale::Two` (it was `OneHalf` under half-resolution light),
+  and the a-trous filter no longer runs on a store-lit pixel: every default golden moved.
+- **Added (`svet-render`, ADR-0030, Plan 0035):** the aerial perspective and its media.
+  `RenderSettings::aerial` (the row `aerial`, `Live`, on in every profile; a bare `Frame`
+  starts with it off), `Sky::haze` and `Sky::mist` (`sky::Mist`), the fly-through's
+  `--aerial on|off|N` (a haze peak, x300 by default) and `--mist off|dawn`. No cloud ships.
+- **Added (`svet-render`, ADR-0103, Plan 0124):** a face with no sky record shows a graded
+  answer and holds it until its record lands: `Lighting::no_record_sky` (`NoRecordSky`,
+  `Binary` or `Parents`, the default) and `Lighting::no_record_hold` (`NoRecordHold`, `Held`
+  by default, or `Seeded`), their rows, and the fly-through's `--no-record-sky` and
+  `--no-record-hold`. The streamer loads the near chunks' light footprint first:
+  `Streamer::set_priority` takes a `stream::Footprint`.
+- **Changed (`svet-render`, Plans 0134, 0141):** the far key's horizon lifts on stepped
+  walls, a far hit with no sun cell reads its horizon, and the haze draws where no far level
+  is mirrored. `LookSettings::far_sun_step` (`FarSunStep::Key`, the default, or `Disc`) sets
+  when a far sun cell is stale. The sky term of a pixel with no ray is computed once (no
+  image moves).
+- **Added (`svet-world`, ADR-0110, Plan 0123 Part A):** `noise::GradientNoise` (`sample2`,
+  `sample3`, both with derivatives, in integers) and `curve::Curve` (knots, `eval`, `range`).
+  The terrain recipes on them (fBm, warp, erosion, the simulated basin) are `apps/terrain`.
+- **Changed (`svet-world`, ADR-0111, Plan 0135):** generation keeps up with flight at 12 m/s:
+  the chunk a LOD-only load generated is kept for its promotion, with no second generation
+  (`stream::DEFAULT_KEEP_CAP_BYTES`, the streamer's `kept_chunks`, `kept_bytes` and
+  `promoted_from_keep` counts).
+- **Added (fly-through, Plan 0115):** vegetation forms as world voxels through the
+  decoration pass: clumps, flowers and vines (vines off by default, behind `--vines`).
+- **Added (`svet-app`, Plan 0138):** two `App` hooks an interface draws on:
+  `App::window_event` sees each window event first and returns `true` to keep it out of
+  `Input`, and `App::cursor` answers `Cursor::Grabbed` or `Cursor::Free` before every frame.
+- **Added (apps):** `apps/editor` (`svet-editor`, ADR-0115, Plan 0138: an egui window around
+  the fly-through's view, over `--inspect [ADDR]`); `apps/ruins` (`--source ruins`, Plan
+  0114); `apps/castle` (Plan 0120: `--source outdoor --castle` on the hills or `--castle` in
+  the cave, more `--castle-shot` names; the fly-through's own `castle.rs` is gone).
+- **Added (fly-through):** `--watch-shaders [DIR]` rebuilds the pipelines of a saved WGSL
+  module and keeps the old ones on an error (Plan 0092); an always-on frame meter, bottom
+  left; `--exit-after S`, `--flight-trace`; `--path` takes `castle-sun`, `woods` and `ruins`;
+  `--spawn` takes `vista`, `south` and `far-south`.
+- **Changed (tester):** the menu has a woods scene (the grown woods by biome at the sparse
+  density, no entity) and no castle-sun scene. Under `--tester` a benchmark over a far field
+  holds its start, clock and frames until every far level is generated and mirrored, or 300 s;
+  `run.json` is schema 3 with `far_fill { ms, timed_out, bytes }`, and the launcher's row
+  shows the wait after the load.
+- **Changed (`svet-render`, feature `test-support`):** `test_support::software_device` and
+  `any_adapter` open the hardware adapter `SVET_TEST_ADAPTER` names (`TEST_ADAPTER`; any part
+  of a Vulkan adapter's name) in lavapipe's place, and lavapipe with a printed line where no
+  adapter carries the name. `SVET_REQUIRE_SOFTWARE_ADAPTER=1` outranks it. A test that
+  compares against an image blessed on lavapipe asks `hardware_named()` and skips the
+  comparison. `scripts/test-changed.mjs --profile gpu` takes `--adapter rtx|lavapipe` (`rtx`
+  unless the software adapter is required) and every tier runs `--no-fail-fast`.
 - **Added (`svet-render`, ADR-0117, Plan 0140):** an entity casts the key light's shadow on
   a world face under the defaults. `Lighting::entity_sun_shadow` (`settings::EntitySunShadow`,
   `Off` or `Hard`; `Hard` by default and in every profile), the row
