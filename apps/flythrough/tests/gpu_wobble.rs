@@ -126,9 +126,6 @@ struct Arm {
     /// The upscaler's scale, output over internal width (`scale=X`, 1.5 by default); `off1`
     /// renders at the output.
     scale: f32,
-    /// `Lighting::landing_fade` (`lfade`): a landing block's sky visibilities ride the store's
-    /// fade.
-    landing_fade: bool,
     /// The fly's frames (`fly=N`, 180 by default; 20 is the short fly of Plan 0097's finding).
     fly: usize,
     /// The normals view (`normals`): the shading normal as colour, for the term split.
@@ -161,7 +158,7 @@ impl Arm {
     /// (the turn's frames), `calm` (window W1's
     /// picks named, the fly-through's defaults (ADR-0082): `column`,
     /// `step`, `disc` and the far normal 4..8), `native` (as `off1`), `scale=X` (the upscaler's scale), `farn=LO/HI` (the far
-    /// normal's band), `lfade` (`Lighting::landing_fade` on), `fly=N` (the fly's frames) and
+    /// normal's band), `fly=N` (the fly's frames) and
     /// `normals` (the normals view); Plan 0098 Phase 5's arm `hfar` (`light_history_far`);
     /// Plan 0098 Phase 9's `baked` (`key_far baked`); Plan 0100 Phase 3's `coarse=N`, `ff=N|none` and
     /// `skyface`; Phase 6's `keycover=off|ray`; Phase 8b's `out=WxH`.
@@ -208,7 +205,6 @@ impl Arm {
             leaves_absorb: false,
             turn_frames: 40,
             scale: 1.5,
-            landing_fade: flythrough::default_lighting().landing_fade,
             fly: 180,
             normals: false,
             light_history_far: false,
@@ -274,7 +270,6 @@ impl Arm {
                     a.penumbra = svet_render::settings::Penumbra::Disc;
                     a.far_normal = [4.0, 8.0];
                 }
-                "lfade" => a.landing_fade = true,
                 "normals" => a.normals = true,
                 "hfar" => a.light_history_far = true,
                 "fly" => a.fly = v.parse().unwrap(),
@@ -371,7 +366,6 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
         key_far: arm.key_far,
         key_far_mix: arm.key_far_mix,
         penumbra: arm.penumbra,
-        landing_fade: arm.landing_fade,
         light_history_far: arm.light_history_far,
         key_cover: arm.key_cover,
         sky_normal: if arm.sky_face {

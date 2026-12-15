@@ -94,7 +94,7 @@ pub enum KeyCover {
     /// Near (the far normal's weight under one half), one ray from the face's centre toward the
     /// key light's disc centre, times its transmittance, cast every frame with no random number
     /// and shown with no mean; under [`crate::settings::Penumbra::Approach`] its closest-approach score.
-    /// Its length is `key_cap`'s. Past the half, the horizon alone.
+    /// Past the half, the horizon alone.
     Ray,
 }
 

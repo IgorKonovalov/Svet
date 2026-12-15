@@ -408,9 +408,6 @@ pub struct BakeQueue {
     /// its key visibilities alone once the key light has turned past it and its disc's radius
     /// from the light they were baked under (`BakeQueue::mark_keys`).
     pub key_step: f32,
-    /// [`crate::settings::Lighting::landing_fade`], set by the frame each step: a landing block's sky
-    /// visibilities fade with its direction values (`fade_mix`).
-    pub landing_fade: bool,
     /// Set by the frame each step, always on: a dig's touched bricks take held
     /// records at the edit (`bake::held`), whose visibilities fade to the job's at its landing.
     pub dig_store_hold: bool,
@@ -689,7 +686,6 @@ impl BakeQueue {
             columns_final: Default::default(),
             column_wait: false,
             key_step: crate::frame::DEFAULT_KEY_STEP,
-            landing_fade: false,
             dig_store_hold: true,
             trace_held: false,
             held_trace: Vec::new(),

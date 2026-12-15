@@ -462,7 +462,7 @@ fn the_cave_in_a_window_pre_rolls_full_and_the_outdoor_hills_near() {
 
 /// Plan 0098 Phase 4 (ADR-0082, window W2's picks): with no flag the start's lighting and look
 /// are the picks (key far column, key far mix step, the disc penumbra, far normal 4..8), the
-/// arms not picked are off (`landing fade`, `far light wide`) and `light history far` is on
+/// arms not picked are off (`far light wide`) and `light history far` is on
 /// (Plan 0033 brief 11e-2); the lighting row and the banner name none of them. Each flag
 /// moves its row alone and is named: `--key-far baked` and `--key-far-mix blend` read `key far
 /// baked, key far mix blend`, `--penumbra approach` reads `penumbra approach`, `--far-normal
@@ -479,17 +479,11 @@ fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
         (KeyFar::Column, KeyFarMix::Step, Penumbra::Disc)
     );
     assert_eq!(base.start_look().far_normal, [4.0, 8.0]);
-    assert_eq!((l.landing_fade, l.light_history_far), (false, true));
+    assert!(l.light_history_far);
     let m = base.start_modes(0.0);
     assert!(!m.row(HudRow::Lighting).contains("light history"));
     let banner = m.banner(0.0).unwrap().replace('\n', ", ");
-    for word in [
-        "calm",
-        "light history",
-        "key far",
-        "penumbra",
-        "landing fade",
-    ] {
+    for word in ["calm", "light history", "key far", "penumbra"] {
         assert!(!banner.contains(word), "{word}: {banner}");
     }
 

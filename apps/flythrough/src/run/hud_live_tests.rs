@@ -21,14 +21,10 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("lighting.young_filter", "a menu entry's, luma at the start"),
     ("lighting.sky_history", "the library's default"),
     ("lighting.key_history", "the library's default"),
-    ("lighting.key_cap", "the library's default"),
-    ("lighting.landing_fade", "a menu entry's, off at the start"),
     (
         "lighting.atrous_iterations",
         "a menu entry's, the library's at the start",
     ),
-    ("lighting.probe_rays", "the library's default"),
-    ("lighting.probe_slices", "the library's default"),
     ("build.sync_budget_bytes", "the fly-through's 2 MiB"),
     ("look.cutaway", "a key's, off at the start"),
     (

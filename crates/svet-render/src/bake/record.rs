@@ -273,8 +273,7 @@ pub const FADE_AT: u64 = SUMMARY_AT + BRICK_WORDS as u64;
 /// [`DIG_FADE`]) and `FADE_VIS`; 0 where the block was placed with no fade.
 pub const FADE_SHAPE: u64 = FADE_AT + 1;
 
-/// [`FADE_SHAPE`]'s bit: the sky visibilities ride the fade (`Lighting::landing_fade`, or a
-/// dig's held record).
+/// [`FADE_SHAPE`]'s bit: the sky visibilities ride the fade (a dig's held record).
 pub(crate) const FADE_VIS: u32 = 1 << 5;
 
 /// A block's word holding the first word of the block it fades from, of the same layout, kept

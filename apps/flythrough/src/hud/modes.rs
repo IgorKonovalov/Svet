@@ -770,9 +770,6 @@ impl Modes {
             if l.sky_bounce > 0.0 {
                 let _ = write!(out, "sky bounce {}, ", l.sky_bounce);
             }
-            if l.key_cap > 0.0 {
-                let _ = write!(out, "key cap {} voxels, ", l.key_cap);
-            }
             if l.key_history != svet_render::settings::Lighting::DEFAULT_KEY_HISTORY {
                 let _ = write!(out, "key history {}, ", l.key_history);
             }
@@ -807,8 +804,8 @@ impl Modes {
             l.history.name(),
             LampWords(l.lamp, self.lamp_color),
             on(l.lamp_bounce),
-            l.rays(),
-            l.slices(),
+            svet_render::settings::Lighting::PROBE_RAYS,
+            svet_render::settings::Lighting::PROBE_SLICES,
         );
         if l.lamp_bounce {
             let _ = write!(out, ", probes {}", self.probe_spacing);
@@ -832,13 +829,10 @@ impl Modes {
     }
 
     /// The rows off their default and the diagnosis switches that are on, in words, as the
-    /// line names them before the lighting's (`landing fade on, key jitter off, stair rules
+    /// line names them before the lighting's (`light history far off, key jitter off, stair rules
     /// off, queue freeze on, `); empty with all off.
     pub fn write_diag(&self, out: &mut String) {
         let h = &self.diag.hooks;
-        if self.lighting.landing_fade {
-            out.push_str("landing fade on, ");
-        }
         if self.lighting.light_history_far != crate::default_lighting().light_history_far {
             out.push_str(if self.lighting.light_history_far {
                 "light history far on, "

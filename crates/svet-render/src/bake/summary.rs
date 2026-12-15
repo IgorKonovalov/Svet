@@ -570,7 +570,7 @@ pub(super) fn provisional_block(
 
 /// The block a first block fades from under a fallback mode (ADR-0053): `block`'s layout and
 /// tails, every cell's direction values the chain's `chain` for that direction (0 where the chain
-/// holds none). Under `vis` (`Lighting::landing_fade`), where the chain and the cell both hold
+/// holds none). Under `vis` ([`FADE_VIS`]), where the chain and the cell both hold
 /// [`VIS_BAKED`] and neither is [`SKY_STALE`], the cell's six sky visibilities are the chain's
 /// (what the light pass read through `store_sky_fallback` before the block), its own flags
 /// kept, so the visibilities fade from there too.
@@ -611,7 +611,7 @@ fn vis_mixable(w: u32) -> bool {
 /// A fade's block at `t` of the way from `from` to `to` (one layout): `to`'s words, each cell's
 /// direction values mixed in linear light and packed again, and where both hold [`KEY_BAKED`]
 /// its six key visibilities mixed and rounded to `u8` (a key re-bake's landing is one fade,
-/// ADR-0079), and under `vis` (`Lighting::landing_fade`) where both hold [`VIS_BAKED`] and
+/// ADR-0079), and under `vis` ([`FADE_VIS`]) where both hold [`VIS_BAKED`] and
 /// neither is [`SKY_STALE`] its six sky visibilities likewise (with no screen history the light
 /// pass shows their change in the frame the block lands, Plan 0098 Phase 6). The reference of
 /// the light pass's mix, and the block a dig's job fades from where it lands on two links

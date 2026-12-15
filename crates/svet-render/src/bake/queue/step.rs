@@ -506,7 +506,6 @@ impl BakeQueue {
             steps: self.steps,
             frame: self.frame,
             record: record_words(self.settings.cell),
-            landing_fade: self.landing_fade,
             dig_store_hold: self.dig_store_hold,
         };
         let mut sink =
@@ -776,8 +775,6 @@ struct Placement<'a> {
     /// [`BakeQueue::frame`]: the clock of the fade counts ([`BakeQueue::fade_links`]).
     frame: u64,
     record: usize,
-    /// [`BakeQueue::landing_fade`].
-    landing_fade: bool,
     /// [`BakeQueue::dig_store_hold`]: a dig's landing fades its sky visibilities too, from the
     /// held record.
     dig_store_hold: bool,
@@ -898,7 +895,7 @@ impl Placement<'_> {
                 // before the block's own summary joins the chain (ADR-0053).
                 Some(chain) => {
                     self.stats.landings[LANDED_FALLBACK] += 1;
-                    let from = fallback_block(&block, &chain, self.record, self.landing_fade);
+                    let from = fallback_block(&block, &chain, self.record, false);
                     count_landing(&mut self.stats.landing_cells, &from, &block, self.record);
                     self.first_fading(store, coord, first, block, chain);
                 }
@@ -926,7 +923,7 @@ impl Placement<'_> {
             store.put(coord, first, block);
             return;
         }
-        let shape = FADE | if self.landing_fade { FADE_VIS } else { 0 };
+        let shape = FADE;
         store.put_fading(
             coord,
             first,
@@ -959,7 +956,7 @@ impl Placement<'_> {
             self.stats.fade_links[beneath.min(3) - 1][usize::from(dug)] += 1;
         }
         count_landing(&mut self.stats.landing_cells, &from, &block, self.record);
-        let vis = self.landing_fade || (dug && self.dig_store_hold);
+        let vis = dug && self.dig_store_hold;
         let fades = &mut *self.shader_fades;
         if fades.stalled() {
             // No frame was shown since the last step: the block is put as it is.

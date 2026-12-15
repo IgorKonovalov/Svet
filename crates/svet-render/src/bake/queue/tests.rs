@@ -251,13 +251,13 @@ fn assert_rides_the_fade(frames: &[Vec<u32>], from: &[u32], to: &[u32], what: &s
     }
 }
 
-/// Plan 0098 Phase 6: under `Lighting::landing_fade` a landing block's every word the light
+/// Plan 0098 Phase 6: under `FADE_VIS` a landing block's every word the light
 /// pass reads moves from its old value to its new one over the queue's [`FADE`] frames, the
 /// sky visibilities with the direction values and the key visibilities, and no frame moves a
 /// word further than its share of the whole change plus one unit of rounding: after a
 /// refinement lands over the chunk's block of the same layout, and after a first block lands
 /// over the missing-light chain ([`fallback_block`], whose sky visibilities are then the
-/// chain's). With the switch off the sky visibilities change in the landing's first frame.
+/// chain's). Without the bit the sky visibilities change in the landing's first frame.
 #[test]
 fn a_landing_moves_every_read_word_over_the_fade() {
     let old = two_cell_block(

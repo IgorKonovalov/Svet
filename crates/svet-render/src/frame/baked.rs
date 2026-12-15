@@ -280,7 +280,6 @@ impl Frame {
             let settings = crate::bake::StepSettings {
                 column_wait: lighting.column_wait,
                 key_step: lighting.key_step,
-                landing_fade: lighting.landing_fade,
                 dig_store_hold: true,
                 shader_frame: self.state.frame,
                 far_normal: self.state.look.far_normal,

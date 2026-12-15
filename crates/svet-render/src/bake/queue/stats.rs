@@ -617,7 +617,7 @@ pub const LANDED_BARE: usize = 3;
 
 /// [`QueueStats::landing_cells`]: the six direction values (faded).
 pub const LANDING_DIRECTIONS: usize = 0;
-/// The sky visibilities, both baked alike (faded under [`crate::settings::Lighting::landing_fade`]).
+/// The sky visibilities, both baked alike (faded under `FADE_VIS`).
 pub const LANDING_VIS: usize = 1;
 /// The sky visibilities' flags (baked, stale) changed: not faded.
 pub const LANDING_VIS_FLAG: usize = 2;
