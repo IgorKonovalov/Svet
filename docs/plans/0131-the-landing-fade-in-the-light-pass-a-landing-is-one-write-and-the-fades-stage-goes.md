@@ -485,7 +485,7 @@ readings log.
 | 3: first landings, chains, the parents | dev | done; the third link's done-when is met under the amendment (the hold to the second link's last frame); one mechanism the plan does not name, the standing frame (the Notes); the readings in [the log](logs/0131.md), the two tunnel trace cells of six filled by Phase 4 | `6ea562f4` |
 | 4: the after readings | dev | done but one bar: `light queue: fades` is called under `shader` (the Notes; for the architect). The two trace cells, the two exact tests (the dig's job lands 3 frames after the refinement, not 2) and every Budgets row in [the log](logs/0131.md); the timed rows read on a loaded machine | `2e627057` |
 | 5: the owner's window | human | done 2026-12-15: hills "it was good all the way"; cave "nope, every mode is practically the same"; the second look "i was not sure about first scene, but all is the same on it". The pick is `shader`: the owner asked "what is cheaper" and confirmed it (`shader-parents` adds the per-frame parent record rewrites on the CPU). The notes and the runs' counts in [the log](logs/0131.md) | `8b384322` |
-| 6: the default, removal, tests, docs | dev | done but the gate tier, the tip's quiet batch (and with it `docs/nfr.md`) and the soak-marked goldens, which are the close's; the RENOIR night cell follows the merge (the owner, 2026-12-15). `shader` is the only path; flags 207 of 207, rows 91 of 91; the gpu tier's goldens byte-identical between base and tip; net Rust code -372 lines (`scripts/loc.mjs`). The stage is renamed `close`, not removed, and six CPU tests read differently (the Notes); the readings in [the log](logs/0131.md) | committed with this row |
+| 6: the default, removal, tests, docs | dev | done but the gate tier, the tip's quiet batch (and with it `docs/nfr.md`) and the soak-marked goldens, which are the close's; the RENOIR night cell follows the merge (the owner, 2026-12-15). `shader` is the only path; flags 207 of 207, rows 91 of 91; the gpu tier's goldens byte-identical between base and tip; net Rust code -372 lines (`scripts/loc.mjs`). The stage is renamed `close`, not removed, and six CPU tests read differently (the Notes); the readings in [the log](logs/0131.md) | `799e17b0` |
 
 ### Notes
 
@@ -501,7 +501,7 @@ readings log.
 
 ### Close triggers
 
-- **Gate commands at the tip** (the working tree of Phase 6's commit, the dev box, RTX 3080
+- **Gate commands at the tip** (`799e17b0`, the dev box, RTX 3080
   Laptop and lavapipe; counts and times in the log's Phase 6 "Gate"): `cargo fmt --all
   --check` exit 0; `cargo clippy --workspace --all-targets --features
   flythrough/wasm,flythrough/profiler -- -D warnings` exit 0; `cargo nextest run --workspace
