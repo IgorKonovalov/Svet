@@ -113,9 +113,21 @@ pub fn sphere_overlaps(world: &World, sphere: &Sphere) -> bool {
 /// [`sweep`] for a sphere: the same conservative advancement with the sphere's gap
 /// `max(0, d - r)` and its closing rule ([`Sphere`]).
 pub fn sweep_sphere(world: &World, sphere: &Sphere, delta: Fixed3) -> Sweep {
+    let delta = bounded(delta);
     let (lo, hi) = swept_region(sphere, delta.0);
     let boxes = collect(world, lo, hi, &mut QueryStats::default());
     sweep_in(&boxes, sphere, delta)
+}
+
+/// The most a sweep moves along an axis, in fixed units: 2^23 voxels.
+const MAX_DELTA: i64 = 1 << 31;
+
+/// `delta` with each component clamped to `2^31` fixed units either way, which keeps the
+/// region scan's chunk coordinates inside `i32` and the advance's sums inside `i64` whatever
+/// the caller passes. It does not make a long sweep cheap: the scan visits every chunk
+/// coordinate of the swept box.
+fn bounded(delta: Fixed3) -> Fixed3 {
+    Fixed3(delta.0.map(|d| d.clamp(-MAX_DELTA, MAX_DELTA)))
 }
 
 /// The region [`sweep`] collects its boxes over.
@@ -133,8 +145,8 @@ pub(crate) fn sweep_region<S: Shape>(body: &S, delta: Fixed3) -> ([i64; 3], [i64
 /// It stops on `g == 0` (that box is the contact), when an advance would overlap a box (that
 /// box is the contact; the advance is not taken), when the delta is spent (no contact), when
 /// every component rounds to zero, or after [`MAX_SWEEP_ITERATIONS`] (the nearest box the
-/// remaining delta closes on is the contact). Delta components are bounded to `2^31` fixed
-/// units.
+/// remaining delta closes on is the contact). Each delta component is clamped to `2^31` fixed
+/// units either way before anything else.
 pub fn sweep(world: &World, body: &Body, delta: Fixed3) -> Sweep {
     sweep_with_stats(world, body, delta).0
 }
@@ -142,6 +154,7 @@ pub fn sweep(world: &World, body: &Body, delta: Fixed3) -> Sweep {
 /// [`sweep`] plus the work its region scan did.
 pub fn sweep_with_stats(world: &World, body: &Body, delta: Fixed3) -> (Sweep, QueryStats) {
     let mut stats = QueryStats::default();
+    let delta = bounded(delta);
     let (lo, hi) = swept_region(body, delta.0);
     let boxes = collect(world, lo, hi, &mut stats);
     (sweep_in(&boxes, body, delta), stats)
