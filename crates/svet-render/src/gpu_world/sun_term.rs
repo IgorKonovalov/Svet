@@ -172,6 +172,19 @@ pub struct SunTermCauses {
     pub invalidate: [u64; 2],
 }
 
+/// A tile's state in the stale set's books (a reading, `debug::sun_term_state`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SunTileState {
+    /// Its layer is not placed, or the layer's window does not hold its column.
+    Absent,
+    /// Resident and never computed: no stamp, or its slot moved to another column.
+    NeverComputed,
+    /// Computed and marked stale: the pass has not written it since.
+    Stale,
+    /// Computed under its stamp's key light, not stale.
+    Computed,
+}
+
 const CAUSE_OWN: u8 = 1;
 const CAUSE_STRIP: u8 = 4;
 const CAUSE_TURN: u8 = 16;
@@ -519,6 +532,23 @@ impl SunTerms {
             }
         }
         out
+    }
+
+    /// `tile`'s state in the books and the highest top last written to it (`None` for no
+    /// top, or an absent tile).
+    pub(crate) fn state(&self, tile: SunTile) -> (SunTileState, Option<i32>) {
+        let l = &self.layers[usize::from(tile.layer)];
+        let Some(i) = l.resident(tile.col) else {
+            return (SunTileState::Absent, None);
+        };
+        let state = if l.stamps[i] == 0 {
+            SunTileState::NeverComputed
+        } else if l.is_stale(i) {
+            SunTileState::Stale
+        } else {
+            SunTileState::Computed
+        };
+        (state, (l.highs[i] != COLUMN_NONE).then_some(l.highs[i]))
     }
 
     /// `layer`'s window: its first column and its size in tiles, x and y; `None` before it is

@@ -73,6 +73,19 @@ pub fn sun_term_causes(gpu: &GpuWorld) -> sun_term::SunTermCauses {
     gpu.sun_terms().causes()
 }
 
+/// The sun term's tile of world column `x` in `layer` (0 the near map, `k` clip level `k`) as
+/// the stale set's books hold it, and the highest top last written to it (`None` for a tile
+/// with no top, or an absent one).
+pub fn sun_term_state(
+    gpu: &GpuWorld,
+    layer: u8,
+    x: [i32; 2],
+) -> (sun_term::SunTileState, Option<i32>) {
+    let span = sun_term::tile_span(layer);
+    let col = x.map(|v| v.div_euclid(span));
+    gpu.sun_terms().state(sun_term::SunTile { layer, col })
+}
+
 /// The store's texel of world column `x` in `layer` (0 the near map, `k` clip level `k`):
 /// its texel in that layer's texture (`sun_store_textures`; a level's in its array layer
 /// `k - 1`), `None` where the layer's window does not hold the column.
