@@ -19,7 +19,7 @@ mod first_fade {
         /// the classes and the queue's held third links. `SVET_TEST_ADAPTER` picks the adapter.
         #[test]
         #[ignore = "reading"]
-        fn first_landing_parents() {
+        fn first_landing_traces() {
             use std::collections::{BTreeSet, VecDeque};
             use support::rules::{F, MEAN_FRAMES, T_FADE, TraceClass, trace_classes};
             let env = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.into());

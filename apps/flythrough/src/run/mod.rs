@@ -638,13 +638,6 @@ impl Drop for Run {
             {
                 println!("frames: {line}");
             }
-            let [fading, stepped] = g.frame.light().bake_fade_frames();
-            if fading > 0 {
-                println!(
-                    "frames: fade steps: {stepped} of {fading} frames while a block faded ({:.4})",
-                    stepped as f64 / fading as f64
-                );
-            }
             if let Some(line) = queue::round_trip_line(&g.frame.light().bake_round_trip()) {
                 println!("frames: {line}");
             }

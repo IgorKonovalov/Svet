@@ -322,8 +322,9 @@ fn apply_list(
     unconfirmed: &mut std::collections::HashMap<[i32; 3], (u64, u32, Option<u64>)>,
 ) -> u64 {
     let mut calls = 0;
-    // The shader's frame is a wrapping `u32` (`Params.frame`).
-    let word = (frame as u32).wrapping_add(1);
+    // The shader's frame is a wrapping `u32` (`Params.frame`). A stamp of 0 reads as no fade:
+    // the list applied at frame `u32::MAX` is stamped 1, a fade one frame shorter.
+    let word = (frame as u32).wrapping_add(1).max(1);
     for mut w in l.writes {
         if let Some(Landing { chunk, at, stamp }) = w.landing {
             // A stamped write is a block's words from its first.

@@ -633,7 +633,7 @@ fn tier_words(block: &[u32], record: usize) -> std::collections::HashSet<usize> 
 
 /// The hashes of the store's blocks a reading compares across runs (`BakeQueue::rule_hashes`,
 /// [`QueueRead::rule_hashes`]). A block's hash is FNV-1a 64 over its words as little-endian
-/// `u32`, the landing word ([`LANDED_AT`], the frame the chunk's first block landed in) left
+/// `u32`, the fade words ([`FADE_AT`] to the head's end: when and where the block landed) left
 /// out; a set's is FNV-1a 64 over its chunks ascending, each as its coordinate (three
 /// little-endian `i32`) then its block's hash (little-endian `u64`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -657,12 +657,12 @@ pub struct RuleHashes {
     pub blocks: u64,
 }
 
-/// A block's hash ([`RuleHashes`]): its words but the landing word and the fade words, which
-/// hold when and where the block landed, not its light.
+/// A block's hash ([`RuleHashes`]): its words but the fade words, which hold when and
+/// where the block landed, not its light.
 pub(crate) fn block_hash(words: &[u32]) -> u64 {
     let mut h = svet_world::hash::Fnv1a::default();
     for (i, w) in words.iter().enumerate() {
-        if !(LANDED_AT as usize..BLOCK_HEAD_WORDS as usize).contains(&i) {
+        if !(FADE_AT as usize..BLOCK_HEAD_WORDS as usize).contains(&i) {
             h.write(&w.to_le_bytes());
         }
     }

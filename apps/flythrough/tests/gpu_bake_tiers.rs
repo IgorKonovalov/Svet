@@ -284,7 +284,7 @@ mod reading {
     use super::*;
 
     /// Plan 0133's control: the lockstep store's hash ([`svet_render::bake::QueueRead::rule_hashes`],
-    /// the whole store's, the landing word left out) on fixed rigs under each profile's queue
+    /// the whole store's, the fade words left out) on fixed rigs under each profile's queue
     /// and lighting rows, a fixed sun up: [`far_row`] seen from chunk 0 (every tier), and
     /// [`border_box`] settled, then dug (a box carved across the rock's top) and settled again.
     #[test]

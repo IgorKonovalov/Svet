@@ -383,11 +383,10 @@ pub(crate) struct ThreadLink {
     last: QueueStats,
     /// Counts the messages sent with a box, for the bake thread's opening.
     boxes: BoxSender,
-    /// The last frame's render-side laps in ms ([`RENDER_LAPS`]), the steps it took, and the
-    /// blocks fading in the books it held before it took them (a reading).
+    /// The last frame's render-side laps in ms ([`RENDER_LAPS`]) and the steps it took (a
+    /// reading).
     pub(crate) laps: [f64; RENDER_LAPS.len()],
     pub(crate) took: usize,
-    pub(crate) fading_before: u64,
     /// The ops taken past a frame's first submit, in order: the next frame replays them first
     /// (ADR-0083: a frame issues at most one prepared submit).
     pub(crate) carried: Vec<Op>,
@@ -444,7 +443,6 @@ impl ThreadLink {
             boxes,
             laps: [0.0; RENDER_LAPS.len()],
             took: 0,
-            fading_before: 0,
             carried: Vec::new(),
             issued_at: VecDeque::new(),
             round_trip: BakeRoundTrip::default(),
@@ -764,7 +762,6 @@ pub(crate) fn render_frame(
         laps[k] += now.duration_since(lap).as_secs_f64() * 1e3;
         lap = now;
     };
-    link.fading_before = link.last.fading;
     let frame = msg.frame;
     let holds_box = msg.arrivals.iter().any(|a| matches!(a, Arrival::Box(_)));
     link.waited = holds_box;

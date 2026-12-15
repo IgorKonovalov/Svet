@@ -156,7 +156,6 @@ impl Rig {
             key_step: queue.key_step,
             landing_fade: queue.landing_fade,
             dig_store_hold: queue.dig_store_hold,
-            landed_word: queue.landed_word,
             shader_frame: 0,
             far_normal: queue.far_normal,
         };

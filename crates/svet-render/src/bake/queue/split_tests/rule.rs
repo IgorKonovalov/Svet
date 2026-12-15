@@ -388,18 +388,18 @@ fn a_ruled_chunk_lists_its_border_faces_when_the_neighbor_arrives() {
 
 /// Plan 0101 Phase 4 (c), the hash line's reading ([`RuleHashes`]). `C` is ruled on the rule's
 /// rig: the zeroed chunks' hashes name `C` alone, its hash FNV-1a 64 over its block's words but
-/// the landing word, the set's over its coordinate and that hash; a landing word changed moves no
+/// the 14 fade words, the set's over its coordinate and that hash; a fade word changed moves no
 /// hash, a record word changed moves `C`'s, the set's and the store's. The bake thread's answer
 /// is read once per newer request.
 #[test]
-fn the_rule_hashes_name_each_zeroed_block_and_skip_its_landing_word() {
+fn the_rule_hashes_name_each_zeroed_block_and_skip_its_fade_words() {
     use svet_world::hash::Fnv1a;
     let mut rig = rule_rig(3);
     settle(&mut rig, "C ruled");
     assert_eq!(jobs(&rig), 0, "C ruled with no job");
     assert!(rig.queue.zeroed.contains(&C));
     let words = rig.store.words.get(&C).expect("C's block").clone();
-    let landed = LANDED_AT as usize;
+    let landed = FADE_AT as usize;
     let mut f = Fnv1a::default();
     for (i, w) in words.iter().enumerate() {
         if !(landed..BLOCK_HEAD_WORDS as usize).contains(&i) {
@@ -418,13 +418,13 @@ fn the_rule_hashes_name_each_zeroed_block_and_skip_its_landing_word() {
     assert_eq!(
         h.chunks,
         vec![(C, f.finish())],
-        "C alone, its words but the landing word and the fade words"
+        "C alone, its words but the fade words"
     );
     assert_eq!(h.zeroed, set.finish());
     assert_eq!(h.blocks, 1, "only C has faces");
     assert_eq!(h.store, h.zeroed, "the store holds C's block alone");
 
-    rig.store.words.get_mut(&C).expect("C's block")[landed] ^= 0x5a5a;
+    rig.store.words.get_mut(&C).expect("C's block")[FADE_CHAIN as usize] ^= 0x5a5a;
     let first = rig.store.blocks[&C].0;
     rig.store.landed(C, first, 77);
     assert_eq!(
@@ -435,7 +435,7 @@ fn the_rule_hashes_name_each_zeroed_block_and_skip_its_landing_word() {
     assert_eq!(
         rig.queue.rule_hashes_of(&rig.store, 7),
         h,
-        "the landing word and the fade stamp are not hashed"
+        "the fade words are not hashed"
     );
     let last = words.len() - 1;
     assert_ne!(last, landed);

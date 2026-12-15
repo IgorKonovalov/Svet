@@ -33,18 +33,15 @@ const HIT_LIT_MAX: f32 = 127.0;
 // then each surface brick's record.
 // A block's summary record (`bake::SUMMARY_AT`): just past its 512-word directory.
 const STORE_SUMMARY_AT: u32 = 512u;
-// A block's landing word (`bake::LANDED_AT`): just past the summary, the frame its chunk's first
-// block landed plus one where the queue was given one (`bake::LANDED_AT`), 0 for none.
-const STORE_LANDED_AT: u32 = 523u;
 // A block's fade words (`bake::FADE_AT`, ADR-0108): the shader frame its list was applied in
 // plus one (0: no fade), the fade's shape (its frames in bits 0 to 4; STORE_FADE_VIS: the sky
 // visibilities ride it), the first word of the block it fades from, of the same layout (0:
 // none), and the missing-light chain's record (BRICK_WORDS words) a first block fades from,
 // read where the shape holds frames and the from word is 0.
-const STORE_FADE_AT: u32 = 524u;
-const STORE_FADE_SHAPE: u32 = 525u;
-const STORE_FADE_FROM: u32 = 526u;
-const STORE_FADE_CHAIN: u32 = 527u;
+const STORE_FADE_AT: u32 = 523u;
+const STORE_FADE_SHAPE: u32 = 524u;
+const STORE_FADE_FROM: u32 = 525u;
+const STORE_FADE_CHAIN: u32 = 526u;
 const STORE_FADE_VIS: u32 = 32u;
 const STORE_ORIGIN: u32 = 4u;
 const STORE_SIZE: u32 = 8u;

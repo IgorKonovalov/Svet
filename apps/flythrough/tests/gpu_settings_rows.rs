@@ -114,7 +114,6 @@ const INERT: &[(&str, Why)] = &[
     ("bake.reach", Why::Queue),
     ("bake.dig_reach", Why::Queue),
     ("bake.tiers", Why::Queue),
-    // Where a landing fades, not what it lands on: the image at rest is the same.
     // The thread moves when a list lands, not what it holds: the image at rest is the same.
     ("bake_thread", Why::Queue),
     (

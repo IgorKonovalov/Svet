@@ -428,11 +428,6 @@ pub struct BakeQueue {
     /// Set by the frame each step, always on: a dig's touched bricks take held
     /// records at the edit (`bake::held`), whose visibilities fade to the job's at its landing.
     pub dig_store_hold: bool,
-    /// Set by the frame each step, which gives `None` (no pass reads the word): `None` off
-    /// (every block's [`LANDED_AT`] word 0); else the word a chunk's first block writes there,
-    /// the frame plus one, or 0 for a block placed before the first frame (the pre-roll). A
-    /// later landing of the chunk keeps its block's word.
-    pub landed_word: Option<u32>,
     /// The shader's frame of the step's message ([`StepSettings::shader_frame`]).
     pub(super) shader_frame: u32,
     /// The fades the light pass runs.
@@ -716,7 +711,6 @@ impl BakeQueue {
             dig_store_hold: true,
             trace_held: false,
             held_trace: Vec::new(),
-            landed_word: None,
             shader_frame: 0,
             shader_fades: Default::default(),
             keys: Default::default(),

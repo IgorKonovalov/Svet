@@ -256,16 +256,10 @@ pub(crate) fn record_words(cell: u32) -> usize {
 /// just past the directory, so the chunk table's word reaches it with no second read.
 pub const SUMMARY_AT: u64 = DIRECTORY_WORDS;
 
-/// A block's word holding the frame its chunk's first block landed plus one where the queue is
-/// given one (`BakeQueue::landed_word`; the frame gives none), 0 for none: written with the block's
-/// words at a first landing, kept by every later landing of the chunk, never written per frame.
-/// Just past the summary, which `Store::summarize` rewrites and this word is not part of.
-pub const LANDED_AT: u64 = SUMMARY_AT + BRICK_WORDS as u64;
-
 /// A block's word holding the shader frame its list was applied in plus one where the light
 /// pass runs its landing fade (ADR-0108), 0 for none: stamped by the render half at apply
 /// (`Lists::apply`), never by the bake half, whose copy takes it from the report.
-pub const FADE_AT: u64 = LANDED_AT + 1;
+pub const FADE_AT: u64 = SUMMARY_AT + BRICK_WORDS as u64;
 
 /// A block's word holding its fade's shape: the frames in bits 0 to 4 ([`FADE`] or
 /// [`DIG_FADE`]) and `FADE_VIS`; 0 where the block was placed with no fade.
@@ -283,8 +277,8 @@ pub const FADE_FROM: u64 = FADE_SHAPE + 1;
 /// from (ADR-0108), read where the block's shape holds frames and [`FADE_FROM`] is 0.
 pub const FADE_CHAIN: u64 = FADE_FROM + 1;
 
-/// A block's words before its first brick record: the directory, the summary, the landing word
-/// and the fade words.
+/// A block's words before its first brick record: the directory, the summary and the fade
+/// words.
 pub(crate) const BLOCK_HEAD_WORDS: u64 = FADE_CHAIN + BRICK_WORDS as u64;
 
 /// The weight of the target at shader frame `frame` in a fade stamped `at` ([`FADE_AT`]) of
