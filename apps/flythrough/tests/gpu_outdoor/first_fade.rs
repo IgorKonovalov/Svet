@@ -6,13 +6,11 @@ mod first_fade {
         use super::super::flicker::reading::{INTERNAL, OUT, flicker_frame_at};
         use super::super::support;
         use support::defects::{Stepper, grid_of, queue_step};
-        use svet_render::test_support::LightSetters;
 
         /// Plan 0131 Phase 3 (exploration, no bar): the pixels beside a first landing that have
-        /// no record of their own, by rule 3's classes, per `bake.fade` arm. The scene of
+        /// no record of their own, by rule 3's classes. The scene of
         /// `SVET_FADE_SCENE` (`hills`, the default, or `tunnel`, its inward view) with an empty
-        /// store, the exposure pinned, the arm of `SVET_FADE_ARM` (`cpu`, `shader`, the
-        /// default, or `shader-parents`), the queue stepped as the window steps it until it
+        /// store, the exposure pinned, the queue stepped as the window steps it until it
         /// drains (at most `SVET_FADE_FRAMES`, 1200). An event is a frame in which a chunk
         /// takes its first block; its region the pixels whose hit lies in a chunk within one
         /// chunk of it that holds no block from 8 frames before the event to `F + 16` after
@@ -24,10 +22,8 @@ mod first_fade {
         fn first_landing_parents() {
             use std::collections::{BTreeSet, VecDeque};
             use support::rules::{F, MEAN_FRAMES, T_FADE, TraceClass, trace_classes};
-            use svet_render::bake::BakeFade;
             let env = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.into());
             let scene = env("SVET_FADE_SCENE", "hills");
-            let arm: BakeFade = env("SVET_FADE_ARM", "shader").parse().expect("a bake.fade arm");
             let frames: usize = env("SVET_FADE_FRAMES", "1200").parse().expect("a count");
             let rigged = match scene.as_str() {
                 "tunnel" => support::terms::tunnel_rig().map(|(r, [_, (_, cam)])| (r, cam)),
@@ -41,7 +37,6 @@ mod first_fade {
             let f = flicker_frame_at(&rig, noon, Some(8.0), false, leaf, [INTERNAL, OUT]);
             let mut s = Stepper::new(&rig, f);
             s.wait = true;
-            s.frame.light_mut().set_bake_fade(arm);
             let extent = rig.world.extent();
             let chunks: Vec<[i32; 3]> = extent.coords().iter().map(|c| c.0).collect();
             let held = |s: &Stepper| -> BTreeSet<[i32; 3]> {
@@ -118,10 +113,9 @@ mod first_fade {
                 .collect();
             let other: usize = classes[1..].iter().sum();
             println!(
-                "reading: first landing parents, {scene}, fade {} ({}): drained at frame {drained:?}; \
+                "reading: first landing parents, {scene} ({}): drained at frame {drained:?}; \
                  {events} events with a no-record pixel beside them, {pixels} pixel traces, not Fade {other} \
                  ({:.3} %), classes [{}]; landings {:?}, third links held {}, flattened {}",
-                arm.name(),
                 rig.adapter,
                 100.0 * other as f64 / pixels.max(1) as f64,
                 cls.join(", "),

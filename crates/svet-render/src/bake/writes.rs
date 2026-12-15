@@ -165,11 +165,6 @@ impl ListMaker {
         }
     }
 
-    /// The bytes appended so far: the lists closed, the open list and the open unit.
-    pub(crate) fn bytes(&self) -> usize {
-        self.done.iter().map(|l| l.bytes).sum::<usize>() + self.current.bytes + self.unit_bytes
-    }
-
     fn close(&mut self) {
         if !self.current.is_empty() {
             let mut l = std::mem::take(&mut self.current);

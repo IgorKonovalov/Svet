@@ -79,7 +79,6 @@ impl Run {
             (k.slice, k.coarse_samples, k.near, k.full_first) =
                 (a.slice, a.coarse, a.near, Some(a.near));
             (k.dig_reach, k.reach, k.tiers) = (a.dig_reach, a.reach, a.tiers);
-            k.fade = a.fade;
         });
         frame.light_mut().share_bake_world(self.world.clone());
         let thread = self.args.bake_thread();

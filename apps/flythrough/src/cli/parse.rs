@@ -180,7 +180,6 @@ impl Args {
                 full_first: None,
                 missing_light: svet_render::settings::MissingLight::Chain,
                 reach: svet_render::bake::ReachMode::Full,
-                fade: svet_render::bake::BakeFade::Cpu,
                 queue_distance: false,
                 queue_angle: svet_render::bake::QUEUE_ANGLE_WEIGHT,
                 queue_refine: svet_render::bake::QUEUE_REFINE_WEIGHT,

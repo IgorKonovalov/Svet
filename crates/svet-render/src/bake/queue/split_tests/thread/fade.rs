@@ -63,12 +63,11 @@ fn frame_settled(t: &mut ThreadRig, e: &Entered) {
 }
 
 /// Done when (3) of Plan 0099 Phase 3c, the case of [`the_edits_frame_waits_for_its_list_and_no_other_frame_does`]:
-/// a dig into chunk 0 while its ring 1's fade runs, with the step before the dig's held so that
-/// its lists (a fade's show of chunk 0) and the dig's come in one frame. The frame returns with
+/// a dig into chunk 0 while its ring 1's fade runs in the light pass, with the step before the
+/// dig's held so that its lists and the dig's come in one frame. The frame returns with
 /// chunk 0's held block's words at the place the pool's chunk table names, as the store's copy
-/// holds them. The frames up to the held step each wait for their step (the fade is paced by
-/// the frame number, so a step that comes late moves it further); the held step is let go by
-/// the dig's box being sent.
+/// holds them. The frames up to the held step each wait for their step; the held step is let
+/// go by the dig's box being sent.
 pub(super) fn a_dig_into_a_fading_chunk_shows_its_held_block() {
     const A: [i32; 3] = [0, 0, 0];
     let (hook, held, entered, reached) = gated();
@@ -86,7 +85,7 @@ pub(super) fn a_dig_into_a_fading_chunk_shows_its_held_block() {
         }
     }
     assert!(fading, "the first dig's ring 1 lands and fades");
-    // The next step (S) shows the fade and is held; the dig's step (D) reads the box after it.
+    // The next step (S) is held; the dig's step (D) reads the box after it.
     held.store(t.rig.half.frame + 1, SeqCst);
     t.frame().expect("the held step's message goes out");
     reached.recv().expect("the step is held");
@@ -111,8 +110,8 @@ pub(super) fn a_dig_into_a_fading_chunk_shows_its_held_block() {
         t.rig.half.frame
     );
     assert!(
-        shows >= 2,
-        "the fade's show and the held block both written at chunk 0's place in the edit's frame ({shows})"
+        shows >= 1,
+        "the held block written at chunk 0's place in the edit's frame ({shows})"
     );
     let ThreadRig {
         link, rig, pool, ..

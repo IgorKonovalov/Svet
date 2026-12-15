@@ -1,8 +1,7 @@
 //! A first landing, a landing on a running fade and the parents in the light pass's fade
-//! (ADR-0108, [`BakeFade::Shader`] and [`BakeFade::ShaderParents`]): a first block is one
-//! write carrying the chain's record, a landing on a running fade keeps two places, a third
-//! link waits for the running fade's last frame, and the parents' arm rewrites the parent
-//! records alone.
+//! (ADR-0108): a first block is one write carrying the chain's record, its parent records
+//! written once; a landing on a running fade keeps two places, and a third link waits for the
+//! running fade's last frame.
 
 use super::keys_sun as sun;
 use super::shader_fade::{is_free, pool_word};
@@ -11,13 +10,12 @@ use crate::settings::KeyFar;
 
 const FAR: [i32; 3] = [2, 0, 0];
 
-/// Chunks 0 and 1 settled under `fade`, every fade ended, then chunk [`FAR`] added: the rig
+/// Chunks 0 and 1 settled, every fade ended, then chunk [`FAR`] added: the rig
 /// just before the step that lands its coarse first block, with the chain's record for it and
 /// the landings counted so far.
-fn first_landing(fade: BakeFade, lit: bool) -> (Rig, [u32; BRICK_WORDS], [u64; 4]) {
+fn first_landing(lit: bool) -> (Rig, [u32; BRICK_WORDS], [u64; 4]) {
     let mut rig = Rig::sized(None, 3, 2);
     rig.queue.coarse_samples = 16;
-    rig.queue.bake_fade = fade;
     rig.half.pool = Some(Vec::new());
     rig.half.glow = true;
     if lit {
@@ -25,7 +23,7 @@ fn first_landing(fade: BakeFade, lit: bool) -> (Rig, [u32; BRICK_WORDS], [u64; 4
         rig.view.key = crate::bake::bake_key_of(KeyFar::Baked, sun(10.0));
     }
     rig.until("chunks 0 and 1 settle", |r| {
-        r.read().empty() && r.queue.fades.is_empty() && r.queue.shader_fades.len() == 0
+        r.read().empty() && r.queue.shader_fades.len() == 0
     });
     for _ in 0..=FADE {
         rig.step();
@@ -54,14 +52,14 @@ fn land_first(rig: &mut Rig, before: [u64; 4]) -> usize {
     mark
 }
 
-/// Plan 0131 Phase 3. A first block over the missing-light chain under `shader`: one write of
+/// Plan 0131 Phase 3. A first block over the missing-light chain: one write of
 /// the block's length, whose `FADE_CHAIN` is the chain's record read before the block's
 /// summary joined it, with no from block, `FADE` frames and the stamp of the landing's shader
 /// frame; no other write of the block over the fade's 16 frames, and the book holds no fade
 /// after them.
 #[test]
 fn a_first_landing_is_one_block_write() {
-    let (mut rig, chain, before) = first_landing(BakeFade::Shader, false);
+    let (mut rig, chain, before) = first_landing(false);
     let mark = land_first(&mut rig, before);
     rig.half.hold = true;
     let landed = rig.queue.shader_frame;
@@ -80,7 +78,6 @@ fn a_first_landing_is_one_block_write() {
     assert_eq!(pool_word(&rig, first + FADE_AT), landed + 1);
     assert_eq!(rig.store.words[&FAR][FADE_AT as usize], landed + 1);
     assert!(rig.store.kept.is_empty(), "no place is kept for the chain");
-    assert!(rig.queue.fades.is_empty(), "the bake half fades nothing");
     assert_eq!(rig.queue.shader_fades.len(), 1);
     for _ in 1..FADE {
         rig.step();
@@ -98,63 +95,35 @@ fn a_first_landing_is_one_block_write() {
     assert_eq!(rig.store.blocks[&FAR], (first, words));
 }
 
-/// Plan 0131 Phase 3. Over a first landing's 16 frames, under `shader-parents`: the one block
-/// write, then each frame at most two parent records of 44 bytes and no other write, the
-/// parents moving in more than one frame and ending at the block's summary; under `shader`
-/// the landing's step writes the parents at the target and no frame after it writes anything.
+/// Plan 0131 Phase 3. A first landing's step writes the block once and its parent records at
+/// the target; no frame of its fade's 16 writes anything after it, and the chain's copy of
+/// the summary is the block's own.
 #[test]
-fn the_parents_arm_rewrites_the_parent_records_alone() {
-    let mut ends = Vec::new();
-    for fade in [BakeFade::ShaderParents, BakeFade::Shader] {
-        let (mut rig, _, before) = first_landing(fade, false);
-        let mark = land_first(&mut rig, before);
-        rig.half.hold = true;
-        let (first, words) = rig.store.blocks[&FAR];
-        let landing = &rig.half.applied[mark..];
-        let blocks = landing.iter().filter(|w| w.bytes == words as usize * 4);
-        assert_eq!(blocks.count(), 1, "{fade:?}: the block");
-        let parents = landing.iter().filter(|w| w.kind == W_SUMMARY).count();
-        assert!((1..=2).contains(&parents), "{fade:?}: {parents} parents");
-        let mut moved = 0;
-        for d in 1..=FADE {
-            let at = rig.half.applied.len();
-            rig.step();
-            let writes: Vec<(usize, usize)> = rig.half.applied[at..]
-                .iter()
-                .map(|w| (w.kind, w.bytes))
-                .collect();
-            if fade == BakeFade::Shader {
-                assert!(writes.is_empty(), "frame {d}: {writes:?}");
-                continue;
-            }
-            assert!(writes.len() <= 2, "frame {d}: {writes:?}");
-            assert!(
-                writes.iter().all(|w| *w == (W_SUMMARY, 4 * BRICK_WORDS)),
-                "frame {d}: {writes:?}"
-            );
-            moved += usize::from(!writes.is_empty());
-        }
-        if fade == BakeFade::ShaderParents {
-            assert!(moved >= 8, "the parents moved in {moved} frames");
-        }
-        assert_eq!(rig.queue.shader_fades.len(), 0, "{fade:?}: the fade ended");
+fn a_first_landing_writes_its_parents_once() {
+    let (mut rig, _, before) = first_landing(false);
+    let mark = land_first(&mut rig, before);
+    rig.half.hold = true;
+    let (_, words) = rig.store.blocks[&FAR];
+    let landing = &rig.half.applied[mark..];
+    let blocks = landing.iter().filter(|w| w.bytes == words as usize * 4);
+    assert_eq!(blocks.count(), 1, "the block");
+    let parents = landing.iter().filter(|w| w.kind == W_SUMMARY).count();
+    assert!((1..=2).contains(&parents), "{parents} parents");
+    for d in 1..=FADE {
         let at = rig.half.applied.len();
         rig.step();
-        assert_eq!(
-            rig.half.applied.len(),
-            at,
-            "{fade:?}: nothing after the fade"
-        );
-        // The chain's copy of the summary is the block's own in both arms, and the pool's
-        // block was written once.
-        let own = &rig.store.words[&FAR][SUMMARY_AT as usize..][..BRICK_WORDS];
-        let mut summary = *rig.store.light.summary(FAR).expect("FAR's summary");
-        // The block's sun stamp rides the summary's first key word in the block alone.
-        summary[KEY_WORD] = own[KEY_WORD];
-        assert_eq!(&summary[..7], &own[..7], "{fade:?}: the summary's values");
-        ends.push((first, rig.store.light.summary(FAR).copied()));
+        let writes: Vec<(usize, usize)> = rig.half.applied[at..]
+            .iter()
+            .map(|w| (w.kind, w.bytes))
+            .collect();
+        assert!(writes.is_empty(), "frame {d}: {writes:?}");
     }
-    assert_eq!(ends[0].1, ends[1].1, "both arms end at one summary");
+    assert_eq!(rig.queue.shader_fades.len(), 0, "the fade ended");
+    let own = &rig.store.words[&FAR][SUMMARY_AT as usize..][..BRICK_WORDS];
+    let mut summary = *rig.store.light.summary(FAR).expect("FAR's summary");
+    // The block's sun stamp rides the summary's first key word in the block alone.
+    summary[KEY_WORD] = own[KEY_WORD];
+    assert_eq!(&summary[..7], &own[..7], "the summary's values");
 }
 
 /// What the light pass reads of every cell record of `fine`, a block stamped `at` that landed
@@ -234,7 +203,7 @@ fn assert_starts_from_shown(rig: &Rig, chain: &[u32; BRICK_WORDS], coarse_at: u3
         }
         flat(&out)
     };
-    // What the bake half's fade would show there, and what a dig's job would fade from.
+    // The reference mix of the two blocks there, and what a dig's job would fade from.
     let mut cpu = Vec::new();
     fade_mix(
         &mut cpu,
@@ -302,7 +271,7 @@ fn assert_starts_from_shown(rig: &Rig, chain: &[u32; BRICK_WORDS], coarse_at: u3
 /// the chain's record in its head, and the book stands at two links. By the reference of the
 /// light pass's read, in the frame before its landing the refinement's from value is the
 /// first fade's value at that frame (5 sixteenths of the way, within one `rgb9e5` step and
-/// one byte of the block the bake half's fade would show, and of what a dig's job landing
+/// one byte of the reference mix of the two blocks (`fade_mix`), and of what a dig's job landing
 /// there would be given to fade from, `shown_now`); over its 16 frames every value moves one
 /// way, by at most a sixteenth of its change a frame, and ends at the refinement's own.
 ///
@@ -311,7 +280,7 @@ fn assert_starts_from_shown(rig: &Rig, chain: &[u32; BRICK_WORDS], coarse_at: u3
 /// first block's place freed, as a one-link refade from the refinement's block.
 #[test]
 fn a_landing_on_a_running_fade_starts_from_what_is_shown() {
-    let (mut rig, chain, before) = first_landing(BakeFade::Shader, true);
+    let (mut rig, chain, before) = first_landing(true);
     land_first(&mut rig, before);
     let coarse_at = rig.queue.shader_frame;
     let coarse = rig.store.blocks[&FAR];
@@ -405,7 +374,7 @@ fn a_landing_on_a_running_fade_starts_from_what_is_shown() {
 /// no fade words, no stamp, no place kept, nothing in the book, and nothing waits.
 #[test]
 fn a_landing_with_the_frame_standing_is_put_with_no_fade() {
-    let (mut rig, _, before) = first_landing(BakeFade::Shader, false);
+    let (mut rig, _, before) = first_landing(false);
     let stand = |rig: &mut Rig| {
         rig.shader_ahead = 500u32.wrapping_sub(rig.half.frame as u32 + 1);
         rig.step();
@@ -504,7 +473,7 @@ fn cells(block: &[u32], record: usize) -> Vec<usize> {
 /// pool's words not free are the books' at every step after, so neither is freed again.
 #[test]
 fn a_digs_job_on_two_links_fades_from_the_shown_mix() {
-    let (mut rig, chain, before) = first_landing(BakeFade::Shader, true);
+    let (mut rig, chain, before) = first_landing(true);
     land_first(&mut rig, before);
     let c = rig.queue.shader_frame;
     let coarse = rig.store.blocks[&FAR];
@@ -567,6 +536,8 @@ fn a_digs_job_on_two_links_fades_from_the_shown_mix() {
     assert_eq!(rig.queue.shader_frame, c + 8);
     let s = rig.read().stats();
     assert_eq!((s.fade_flattened, s.fade_held), (1, 0));
+    // By the counts of running fades: the refinement landed on one, the dig's job on two.
+    assert_eq!(s.fade_links, [[1, 0], [0, 1], [0, 0]]);
     assert_eq!(s.landings[LANDED_REFADED], refaded + 1);
     let dig = rig.store.blocks[&FAR];
     assert!(dig.0 != fine.0 && dig.0 != coarse.0, "at its job's place");
@@ -659,7 +630,7 @@ fn a_digs_job_on_two_links_fades_from_the_shown_mix() {
 /// at shader frame `s + 3`, every read-back held, with the coarse block's place, the
 /// refinement's and `s`.
 fn refade_three_on() -> (Rig, (u64, u64), (u64, u64), u32) {
-    let (mut rig, _, before) = first_landing(BakeFade::Shader, true);
+    let (mut rig, _, before) = first_landing(true);
     land_first(&mut rig, before);
     rig.half.hold = true;
     for _ in 0..=FADE {
@@ -759,7 +730,11 @@ fn a_fade_running_into_a_standing_frame_keeps_its_clock() {
     let head = pool_block(&rig, (keyed.0 + FADE_AT, BLOCK_HEAD_WORDS - FADE_AT));
     assert_eq!(head, [0; 14], "no fade word");
     assert_eq!(rig.store.words[&FAR][FADE_AT as usize], 0);
-    assert!(!rig.queue.shader_fades.has(&FAR), "nothing in the book");
+    assert_eq!(
+        rig.queue.shader_fades.links(&FAR, keyed.0),
+        0,
+        "nothing in the book"
+    );
     assert_eq!(rig.queue.shader_fades.len(), 0);
     assert!(rig.store.kept.is_empty());
     assert!(is_free(&rig.store, fine), "the old block's place");

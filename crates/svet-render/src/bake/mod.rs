@@ -110,7 +110,6 @@ pub use self::queue::{
     ResidentFn, RuleAudit, RuleHashes, RuleMissed, finality_blockers, in_view_census,
     queue_settings, reach_crosses,
 };
-pub use self::record::BakeFade;
 pub use self::store::{Store, StoreStats};
 pub use self::summary::ReachMode;
 pub use self::writes::ListsApplied;

@@ -235,8 +235,6 @@ pub struct QueueModes {
     pub full_first: Option<i32>,
     pub missing_light: svet_render::settings::MissingLight,
     pub reach: svet_render::bake::ReachMode,
-    /// Where a landing's fade runs (`--bake-fade`).
-    pub fade: svet_render::bake::BakeFade,
 }
 
 impl Default for QueueModes {
@@ -250,7 +248,6 @@ impl Default for QueueModes {
             full_first: Some(svet_render::settings::QueueSettings::DEFAULT_NEAR),
             missing_light: svet_render::settings::MissingLight::Chain,
             reach: svet_render::bake::ReachMode::Full,
-            fade: svet_render::bake::BakeFade::Cpu,
         }
     }
 }
@@ -522,10 +519,9 @@ impl Modes {
                 }
                 let _ = write!(
                     out,
-                    "; missing light {}; reach {}; fade: {}",
+                    "; missing light {}; reach {}",
                     q.missing_light.name(),
-                    q.reach.name(),
-                    q.fade.label()
+                    q.reach.name()
                 );
             }
             HudRow::Controls => {

@@ -91,7 +91,7 @@ pub(super) fn settle(rig: &mut Rig, what: &str) {
             && r.queue.lp.open.is_empty()
             && r.queue.lp.pending.is_empty()
             && r.half.flights.is_empty()
-            && r.queue.fades.is_empty()
+            && r.queue.shader_fades.len() == 0
     });
 }
 
@@ -150,8 +150,8 @@ fn a_catch_up_the_rule_answers_writes_the_zero_record_without_a_job() {
     assert_eq!(flags_of_c(&rig), [false; 4], "the zero record is final");
     let zero = zero_of_c(&mut rig);
     assert_eq!(
-        rig.store.words.get(&C),
-        Some(&zero),
+        rig.store.words.get(&C).map(|w| unfaded(w)),
+        Some(zero),
         "C's block is the zero record"
     );
     let l = rig.queue.stats.landings;
@@ -378,8 +378,8 @@ fn a_ruled_chunk_lists_its_border_faces_when_the_neighbor_arrives() {
     assert_eq!(flags_of_c(&rig), [false; 4], "the four flags clear");
     let zero = zero_of_c(&mut rig);
     assert_eq!(
-        rig.store.words.get(&C),
-        Some(&zero),
+        rig.store.words.get(&C).map(|w| unfaded(w)),
+        Some(zero),
         "C's record is the zero record of its faces with N present"
     );
     assert!(rig.queue.zeroed.contains(&D), "D still zeroed");

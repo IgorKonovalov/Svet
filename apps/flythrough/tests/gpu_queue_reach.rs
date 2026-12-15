@@ -35,89 +35,79 @@ fn step_of(w: u32) -> f32 {
     2f32.powi((w >> 27) as i32 - 24)
 }
 
-/// A record fading from `from` to `to` over `frames` steps, shown each step: every value word
-/// moves by at most `|to - from| / frames` a step plus one `rgb9e5` step, and the last shows `to`.
-fn assert_fade(what: &str, from: &[u32], shown: &[Vec<u32>], to: &[u32], frames: u32) {
-    assert!(
-        shown.len() <= frames as usize,
-        "{what}: {} steps to reach the target, FADE {frames}",
-        shown.len()
-    );
-    assert_eq!(
-        shown.last().map(Vec::as_slice),
-        Some(to),
-        "{what}: ends at the target"
-    );
-    let mut prev = from;
-    for (k, now) in shown.iter().enumerate() {
-        for w in value_words(to) {
-            let (a, b) = (
-                svet_render::internals::rgb9e5_unpack(prev[w]),
-                svet_render::internals::rgb9e5_unpack(now[w]),
-            );
-            let (x, y) = (
-                svet_render::internals::rgb9e5_unpack(from[w]),
-                svet_render::internals::rgb9e5_unpack(to[w]),
-            );
-            let ulp = step_of(prev[w]).max(step_of(now[w]));
-            for ch in 0..3 {
-                let share = (y[ch] - x[ch]).abs() / frames as f32;
-                assert!(
-                    (b[ch] - a[ch]).abs() <= share + ulp * 1.0001,
-                    "{what}, step {k}, word {w} channel {ch}: moved {} for a share {share} and a step {ulp}",
-                    (b[ch] - a[ch]).abs()
-                );
-            }
-        }
-        prev = now;
+/// A fade the light pass runs, as [`record_fades`] saw it land: the chunk's block before the
+/// landing, the pool's words at the place the new block's head names (what it fades from), the
+/// pool's new block and the store's copy of it.
+type Fade = (Vec<u32>, Vec<u32>, Vec<u32>, Vec<u32>);
+
+/// A landing's fade of `frames` frames in the light pass (ADR-0108): the pool holds the new
+/// block itself, written once; the place its head names holds the old block's value words; and
+/// by the head's stamp and shape (`fade_weight`, the reference of the shader's test) the frame
+/// `k` after the landing's shows the block at `(k + 1) / frames` over the old one, a share of
+/// the change a frame, and the frame `frames - 1` after it the block itself.
+fn assert_fade(what: &str, (old, from, shown, to): &Fade, frames: u32) {
+    use svet_render::internals::{FADE_AT, FADE_SHAPE, fade_weight};
+    assert_eq!(shown, to, "{what}: the pool holds the block");
+    let (at, shape) = (shown[FADE_AT as usize], shown[FADE_SHAPE as usize]);
+    assert_ne!(at, 0, "{what}: stamped at the apply");
+    assert_eq!(shape & 31, frames, "{what}: the fade's frames");
+    for w in value_words(to) {
+        assert_eq!(
+            from[w], old[w],
+            "{what}: word {w} of the block it fades from"
+        );
     }
+    for k in 0..frames - 1 {
+        let want = (k + 1) as f32 / frames as f32;
+        assert_eq!(
+            fade_weight(at, shape, at - 1 + k),
+            Some(want),
+            "{what}: frame {k}"
+        );
+    }
+    assert_eq!(
+        fade_weight(at, shape, at - 1 + frames - 1),
+        None,
+        "{what}: ends at the block"
+    );
 }
 
-/// A fade as [`record_fades`] saw it: the block shown before it, each step's, and the target.
-type Fade = (Vec<u32>, Vec<Vec<u32>>, Vec<u32>);
-
-/// Steps the queue until it is empty, recording `c`'s pool block each step from the step its
-/// target changes: each fade's `from` (the block shown the step before), the blocks shown and
-/// its target.
+/// Steps the queue until it is empty, a frame a step (a landing fades only where a frame was
+/// shown since the step before it), recording each landing on `c` that keeps the block's
+/// layout and fades: [`Fade`].
 fn record_fades(q: &mut Q, c: [i32; 3]) -> Vec<Fade> {
+    use svet_render::internals::{FADE_FROM, FADE_SHAPE};
     let mut fades = Vec::new();
-    let mut shown_before = q.shown(c);
     let mut target_before = q.target(c);
-    let mut open: Option<Fade> = None;
     for _ in 0..MAX_STEPS {
+        q.frame.advance();
         q.step();
-        let (shown, target) = (q.shown(c), q.target(c));
-        if target != target_before {
-            if let Some(f) = open.take() {
-                fades.push(f);
-            }
-            if let (Some(from), Some(s), Some(t)) = (&shown_before, &shown, &target)
-                && from.len() == t.len()
-                && from[..512] == t[..512]
-                && s != t
-            {
-                open = Some((from.clone(), Vec::new(), t.clone()));
-            }
+        let target = q.target(c);
+        if target != target_before
+            && let (Some(old), Some(t)) = (&target_before, &target)
+            && old.len() == t.len()
+            && old[..512] == t[..512]
+            && t[FADE_SHAPE as usize] & 31 != 0
+        {
+            let shown = q.shown(c).expect("the pool's block");
+            let at = shown[FADE_FROM as usize] as usize;
+            assert_ne!(at, 0, "a block of the same layout fades from a block");
+            let pool = svet_render::debug::read_store_pool(&q.frame);
+            let from = pool[at..at + t.len()].to_vec();
+            fades.push((old.clone(), from, shown, t.clone()));
         }
-        if let (Some(f), Some(s)) = (open.as_mut(), &shown) {
-            f.1.push(s.clone());
-            if Some(s) == target.as_ref() {
-                fades.push(open.take().expect("open"));
-            }
-        }
-        shown_before = shown;
         target_before = target;
-        if q.q().empty() && open.is_none() {
+        if q.q().empty() {
             break;
         }
     }
-    assert!(open.is_none(), "a fade still runs when the queue is empty");
+    assert!(q.q().empty(), "{:?}", q.q().stats());
     fades
 }
 
-/// The coarse block's refinement fades over `FADE` steps, and a dig's job (from the dig's
-/// provisional block) over `DIG_FADE`: each record moves at most its share a step plus one
-/// `rgb9e5` step, and ends at the new block.
+/// The coarse block's refinement fades over `FADE` frames, and a dig's job (from the dig's
+/// provisional block) over `DIG_FADE`: the light pass moves each record its share a frame from
+/// the block kept in the pool, and ends at the new block.
 #[test]
 fn a_fade_moves_a_record_by_its_share_a_frame() {
     let (world, eye) = border_box();
@@ -133,28 +123,20 @@ fn a_fade_moves_a_record_by_its_share_a_frame() {
     };
     let refined = record_fades(&mut q, [1, 0, 0]);
     assert_eq!(refined.len(), 1, "chunk 1's coarse block is refined once");
-    let (from, shown, to) = &refined[0];
+    let (old, _, _, to) = &refined[0];
     assert!(
-        value_words(to).any(|w| from[w] != to[w]),
+        value_words(to).any(|w| old[w] != to[w]),
         "the refinement changes a record"
     );
-    assert_fade(
-        "the refinement",
-        from,
-        shown,
-        to,
-        svet_render::internals::FADE,
-    );
+    assert_fade("the refinement", &refined[0], svet_render::internals::FADE);
     // A carve in the lit top of the box, inside chunk 1.
     q.edit(&box_op([70, 26, 37], [74, 30, 40], Mode::Carve));
     let dug = record_fades(&mut q, [1, 0, 0]);
     assert!(!dug.is_empty(), "the dig's job fades in");
-    for (k, (from, shown, to)) in dug.iter().enumerate() {
+    for (k, fade) in dug.iter().enumerate() {
         assert_fade(
             &format!("dig fade {k}"),
-            from,
-            shown,
-            to,
+            fade,
             svet_render::internals::DIG_FADE,
         );
     }
@@ -175,8 +157,8 @@ fn frame_shot(q: &mut Q) -> (Vec<u8>, QueueStats) {
     (shot, st)
 }
 
-/// Plan 0131 Phase 2 (ADR-0108): the border box's coarse block refined in view under
-/// `fade: shader`, the frame rendered each step in the window's order. The steps draw a fixed
+/// Plan 0131 Phase 2 (ADR-0108): the border box's coarse block refined in view, the frame
+/// rendered each step in the window's order. The steps draw a fixed
 /// count of samples, a 24th of chunk 1's refinement, so the refinement lands once the first
 /// block's fade has ended and the image has stood still for `rules::MEAN_FRAMES` frames. Over
 /// the 16 frames from the landing, every pixel the landing changes classes as `Fade` under
@@ -214,9 +196,6 @@ fn a_refinement_fades_in_the_light_pass() {
     lighting.tone_map = svet_render::settings::ToneMap::Identity;
     lighting.exposure = svet_render::exposure::Exposure::Manual(3.0);
     q.frame.set_lighting(lighting);
-    q.frame
-        .light_mut()
-        .set_bake_fade(svet_render::bake::BakeFade::Shader);
     q.samples = Some(job / 24);
     // The coarse block lands over the missing-light chain and fades from the chain's record,
     // in the shader's frames: every step is a frame, not encoded here.
@@ -315,28 +294,76 @@ fn a_refinement_fades_in_the_light_pass() {
     println!("the largest one-frame move of the decoded light: {most:.3} of its bar");
 }
 
+/// Plan 0131 Phase 6 (ADR-0076 rule 1). The border box from the refinement test's eye, the
+/// frame rendered each step in the window's order until the queue is empty and no block
+/// fades, then a fade's frames more. The 32 frames after that are bit-identical: every
+/// block's head still holds its ended fade's stamp, shape and from place, and a fade word
+/// outside its frames changes no pixel.
+#[test]
+fn a_still_camera_after_the_landings_renders_identical_frames() {
+    use svet_render::internals::{FADE, FADE_AT};
+    let (world, _) = border_box();
+    let Some(mut q) = rig(
+        world,
+        &Setup {
+            coarse: COARSE,
+            near: 0,
+            ..Setup::at([58.5, 30.5, 48.5])
+        },
+    ) else {
+        return;
+    };
+    let mut lighting = q.frame.lighting();
+    lighting.tone_map = svet_render::settings::ToneMap::Identity;
+    lighting.exposure = svet_render::exposure::Exposure::Manual(3.0);
+    q.frame.set_lighting(lighting);
+    let mut ended = false;
+    for _ in 0..MAX_STEPS {
+        let (_, st) = frame_shot(&mut q);
+        if q.q().empty() && st.fading == 0 {
+            ended = true;
+            break;
+        }
+    }
+    assert!(ended, "the landings end: {:?}", q.q().stats());
+    for _ in 0..FADE {
+        frame_shot(&mut q);
+    }
+    let stamped = [[0, 0, 0], [1, 0, 0]]
+        .iter()
+        .filter(|c| q.shown(**c).is_some_and(|b| b[FADE_AT as usize] != 0))
+        .count();
+    assert!(stamped > 0, "a block's head holds an ended fade's stamp");
+    let (first, _) = frame_shot(&mut q);
+    assert!(
+        first.chunks(4).any(|p| p[..3] != [0, 0, 0]),
+        "the frame shows the box"
+    );
+    for k in 1..32 {
+        let (shot, st) = frame_shot(&mut q);
+        assert_eq!(st.fading, 0, "frame {k}: nothing fades");
+        assert!(shot == first, "frame {k} differs from the first");
+    }
+}
+
 /// ADR-0053's arrival. Chunk 0 holds a small rock slab under an ore cube, chunk 1 a large rock
 /// floor (at 4096 samples a brick direction, many submits' work), so chunk 0's block lands
 /// first (asserted). Under `chain`, chunk 1's first block fades from the chain's value at its
 /// landing, chunk 0's summary through its face neighbour: on the step it lands, every value word
 /// of its records shows `fallback + (block - fallback) / FADE` within one `rgb9e5` step, not the
-/// block's value. Under `black` that step shows the block itself. Under `fade: shader` the
-/// pool holds the block itself and the light pass shows the same mix: the block's head names
+/// block's value. Under `black` that step shows the block itself. The
+/// pool holds the block itself and the light pass shows the mix: the block's head names
 /// no from block and carries that chain value as its `FADE_CHAIN` record, its shape `FADE`
 /// frames, and its stamp puts the landing's frame at a weight of `1 / FADE` and the frame
 /// `FADE - 1` later at the block (`fade_weight`, the reference of the shader's test).
 #[test]
 fn a_first_block_fades_from_its_fallback() {
-    use svet_render::bake::BakeFade;
     use svet_render::internals::{
         BRICK_WORDS, FADE, FADE_AT, FADE_CHAIN, FADE_FROM, FADE_SHAPE, fade_weight,
     };
     use svet_render::{debug::LightSummaries, settings::MissingLight};
     let modes = [MissingLight::Chain, MissingLight::Black];
-    for (mode, fade) in modes
-        .into_iter()
-        .flat_map(|m| [BakeFade::Cpu, BakeFade::Shader].map(|f| (m, f)))
-    {
+    for mode in modes {
         let (mut writer, _residency) = world_of([2, 1, 1], AIR).into_writer();
         fill(&mut writer, [16, 12, 16], [28, 16, 28], ROCK);
         fill(&mut writer, [20, 22, 20], [24, 26, 24], ORE);
@@ -354,7 +381,6 @@ fn a_first_block_fades_from_its_fallback() {
             return;
         };
         q.frame.light_mut().set_missing_light(mode);
-        q.frame.light_mut().set_bake_fade(fade);
         let mut landed = false;
         for _ in 0..MAX_STEPS {
             let before = q.target([0, 0, 0]);
@@ -390,23 +416,18 @@ fn a_first_block_fades_from_its_fallback() {
         let fallback = only_a0
             .chain([1, 0, 0], mode)
             .expect("the chain has chunk 0's value");
-        // Under `shader` the pool's head holds the fade: the chain's record, no from block,
-        // `FADE` frames, and a stamp that puts the landing's frame at `1 / FADE`.
+        // The pool's head holds the fade: the chain's record, no from block, `FADE` frames,
+        // and a stamp that puts the landing's frame at `1 / FADE`.
         let head = |w: u64| shown[w as usize];
         let chain = &shown[FADE_CHAIN as usize..FADE_CHAIN as usize + BRICK_WORDS];
-        let weight = (fade == BakeFade::Shader).then(|| {
-            assert_eq!(chain, &fallback[..], "the head's chain record");
-            assert_eq!(head(FADE_FROM), 0, "no from block");
-            assert_eq!(head(FADE_SHAPE) & 31, FADE);
-            let (at, shape) = (head(FADE_AT), head(FADE_SHAPE));
-            assert_ne!(at, 0, "stamped at the apply");
-            assert_eq!(fade_weight(at, shape, at - 1 + FADE - 2), Some(15.0 / 16.0));
-            assert_eq!(fade_weight(at, shape, at - 1 + FADE - 1), None, "the block");
-            fade_weight(at, shape, at - 1).expect("the landing's frame fades")
-        });
-        if weight.is_none() {
-            assert_eq!(head(FADE_SHAPE), 0, "cpu: no fade words");
-        }
+        assert_eq!(chain, &fallback[..], "the head's chain record");
+        assert_eq!(head(FADE_FROM), 0, "no from block");
+        assert_eq!(head(FADE_SHAPE) & 31, FADE);
+        let (at, shape) = (head(FADE_AT), head(FADE_SHAPE));
+        assert_ne!(at, 0, "stamped at the apply");
+        assert_eq!(fade_weight(at, shape, at - 1 + FADE - 2), Some(15.0 / 16.0));
+        assert_eq!(fade_weight(at, shape, at - 1 + FADE - 1), None, "the block");
+        let t = fade_weight(at, shape, at - 1).expect("the landing's frame fades");
         let (mut checked, mut differ, mut moved) = (0, 0, 0);
         for &d in &to[..512] {
             if d == 0 {
@@ -421,21 +442,16 @@ fn a_first_block_fades_from_its_fallback() {
                     [0.0; 3]
                 };
                 let target = svet_render::internals::rgb9e5_unpack(to[w]);
-                // What the frame shows: the pool's word, or the light pass's mix of the
-                // head's chain record and the pool's word at the landing frame's weight.
-                let got = match weight {
-                    Some(t) => {
-                        assert_eq!(shown[w], to[w], "the pool holds the block");
-                        let c = svet_render::internals::rgb9e5_unpack(chain[f]);
-                        let c = if chain[6] >> (16 + f) & 1 != 0 {
-                            c
-                        } else {
-                            [0.0; 3]
-                        };
-                        [0, 1, 2].map(|k| c[k] * (1.0 - t) + target[k] * t)
-                    }
-                    None => svet_render::internals::rgb9e5_unpack(shown[w]),
+                // What the frame shows: the light pass's mix of the head's chain record and
+                // the pool's word at the landing frame's weight.
+                assert_eq!(shown[w], to[w], "the pool holds the block");
+                let c = svet_render::internals::rgb9e5_unpack(chain[f]);
+                let c = if chain[6] >> (16 + f) & 1 != 0 {
+                    c
+                } else {
+                    [0.0; 3]
                 };
+                let got = [0, 1, 2].map(|k| c[k] * (1.0 - t) + target[k] * t);
                 let ulp = step_of(shown[w]);
                 for k in 0..3 {
                     let want = from[k] + (target[k] - from[k]) / FADE as f32;
@@ -894,6 +910,8 @@ fn a_full_pool_keeps_the_queue_alive() {
     );
     let (mut faded, mut st) = (0, QueueStats::default());
     for _ in 0..200 {
+        // A frame a step: a landing fades only where a frame was shown since the step before.
+        q.frame.advance();
         st = q.step();
         q.assert_places_apart(&all);
         faded = faded.max(st.fading);

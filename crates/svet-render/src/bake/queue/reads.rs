@@ -115,7 +115,7 @@ impl QueueRead<'_> {
             }
         };
         [
-            ("fades", q.fades.contains_key(&c) || q.shader_fades.has(&c)),
+            ("fades", q.shader_fades.shows(&c, q.shader_frame)),
             ("digs", q.digs.contains_key(&c)),
             ("dig_open", q.dig_open.contains_key(&c)),
             ("reach", q.reach.contains(&c)),
@@ -145,7 +145,6 @@ impl QueueRead<'_> {
         let idle = match self.src {
             Source::Live { queue: q, .. } => {
                 q.lp.idle()
-                    && q.fades.is_empty()
                     && q.shader_fades.len() == 0
                     && q.counted_idle
                     && q.stats.depth == 0

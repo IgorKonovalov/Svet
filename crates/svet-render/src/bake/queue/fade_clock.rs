@@ -1,26 +1,8 @@
-//! A fade's clock (ADR-0083): a fade moves by the frames elapsed since its block was placed, read
-//! from the frame number a step runs at, not by the steps it was given. In lockstep a step runs
-//! every frame and the two agree; a bake step that comes late takes one larger move.
+//! The fades' books (ADR-0108): the light pass fades a landing by the fade words in its block's
+//! head, in the shader's frame clock. The bake half keeps which chunks fade, when each kept
+//! place is freed, and the counts of landings on a running fade.
 
 use super::*;
-
-impl Fade {
-    /// Moves the fade to frame `now`: the frames shown since its placement at `start`, the
-    /// placement's own frame counting as the first, at most `frames`. Never moves back. Returns
-    /// whether it has ended (its target shown).
-    pub(super) fn advance(&mut self, now: u64) -> bool {
-        let elapsed = now.saturating_sub(self.start).saturating_add(1);
-        let at = u32::try_from(elapsed).unwrap_or(u32::MAX).min(self.frames);
-        self.frame = self.frame.max(at);
-        self.frame >= self.frames
-    }
-}
-
-/// Whether `c`'s block runs a dig's fade ([`Fade::dig`]): ring 2 of a split chunk waits it out
-/// ([`BakeQueue::open_digs`]). A landing fade of another kind does not hold a dig.
-pub(super) fn dig_fading(fades: &BTreeMap<[i32; 3], Fade>, c: &[i32; 3]) -> bool {
-    fades.get(c).is_some_and(|f| f.dig)
-}
 
 /// The fades running by chunk (a reading, ADR-0108's counts): each link's last frame and the
 /// bytes of the block it fades from, which a fade run by the light pass would keep in the pool
@@ -66,15 +48,13 @@ impl FadeLinks {
 
 /// A fade the light pass runs (ADR-0108): the fading block's first word, its stamp (`FADE_AT`)
 /// once the render half has reported it, its shape (`FADE_SHAPE`), whether it is a dig job's,
-/// its links (2: the block it fades from was fading when it landed), and a first landing's
-/// summaries where the bake half moves the parents ([`BakeFade::ShaderParents`]).
+/// and its links (2: the block it fades from was fading when it landed).
 struct ShaderFade {
     block: u64,
     at: Option<u32>,
     shape: u32,
     dig: bool,
     links: u8,
-    parents: Option<[[u32; BRICK_WORDS]; 2]>,
 }
 
 /// The bake half's book of the fades the light pass runs, by chunk: when each from place is
@@ -93,14 +73,12 @@ pub(in crate::bake) struct ShaderFades {
 
 impl ShaderFades {
     /// `c`'s block at `block` was put fading ([`Store::put_fading`]) with `shape`, on
-    /// `links - 1` running fades; `parents`: a first landing's summary where its fade starts
-    /// and its own, for the parents' rewrite.
+    /// `links - 1` running fades.
     pub(in crate::bake) fn start(
         &mut self,
         c: [i32; 3],
         block: u64,
         (shape, dig, links): (u32, bool, u8),
-        parents: Option<[[u32; BRICK_WORDS]; 2]>,
     ) {
         let at = None;
         self.by.insert(
@@ -111,7 +89,6 @@ impl ShaderFades {
                 shape,
                 dig,
                 links,
-                parents,
             },
         );
     }
@@ -136,8 +113,6 @@ impl ShaderFades {
     /// ended by the store. A frame behind the last step's (a rig's reset of the frame
     /// counter) ends every fade: each block's stamp is written 0, a block's whose fade ended
     /// before too, so the counter climbing back through a stamp's frames fades nothing again.
-    /// A first landing's parents move to the fade's weight at `now`, and to its summary at
-    /// the end.
     pub(in crate::bake) fn retire(&mut self, store: &mut Store, now: u32) {
         if self.last.is_some_and(|l| now.wrapping_sub(l) >= 1 << 31) {
             store.begin_unit();
@@ -145,11 +120,7 @@ impl ShaderFades {
                 store.end_fade(c, true);
             }
             store.end_unit();
-            for (c, f) in std::mem::take(&mut self.by) {
-                if let Some([_, to]) = f.parents.filter(|_| store.blocks.contains_key(&c)) {
-                    store.set_parents(c, to);
-                }
-            }
+            self.by.clear();
         }
         self.stalled = self.last == Some(now);
         self.last = Some(now);
@@ -173,18 +144,6 @@ impl ShaderFades {
             if ended {
                 store.end_fade(*c, false);
             }
-            if let Some([from, to]) = f.parents {
-                // A block whose list is not applied yet stands at its first frame.
-                let t = match f.at {
-                    Some(at) => fade_weight(at, f.shape, now),
-                    None => Some(1.0 / frames as f32),
-                };
-                let mut shown = to;
-                if let Some(t) = t {
-                    mix_record(&mut shown, &from, &to, t, f.shape & FADE_VIS != 0);
-                }
-                store.set_parents(*c, shown);
-            }
             !ended
         });
     }
@@ -194,7 +153,8 @@ impl ShaderFades {
         self.by.remove(c);
     }
 
-    /// Whether `c`'s block runs a dig job's fade (as [`dig_fading`]).
+    /// Whether `c`'s block runs a dig job's fade: ring 2 of a split chunk waits it out
+    /// ([`BakeQueue::open_digs`]). A landing fade of another kind does not hold a dig.
     pub(in crate::bake) fn dig(&self, c: &[i32; 3]) -> bool {
         self.by.get(c).is_some_and(|f| f.dig)
     }
@@ -207,9 +167,13 @@ impl ShaderFades {
         self.stalled
     }
 
-    /// Whether `c`'s block fades in the light pass.
-    pub(in crate::bake) fn has(&self, c: &[i32; 3]) -> bool {
-        self.by.contains_key(c)
+    /// Whether the frame at shader frame `now` shows `c`'s block mixed with what it fades
+    /// from: the fade's frames but its last, which shows the block itself (the kept place is
+    /// freed a step later); a block whose list is not applied yet counts.
+    pub(in crate::bake) fn shows(&self, c: &[i32; 3], now: u32) -> bool {
+        self.by.get(c).is_some_and(|f| {
+            f.at.is_none_or(|at| fade_weight(at, f.shape, now).is_some())
+        })
     }
 
     /// The links of the fade `c`'s block at `block` runs: 0 for none, 1, or 2 (a landing on it
@@ -292,7 +256,7 @@ impl BakeQueue {
     /// in the loop for its chunk's fade to end (ADR-0108); a dig's job never waits.
     pub(super) fn hold_third_links(&mut self) {
         self.lp.hold.clear();
-        if self.bake_fade != BakeFade::Cpu && !self.shader_fades.stalled() {
+        if !self.shader_fades.stalled() {
             let full = self.shader_fades.full();
             let full = full.filter(|c| !self.dig_open.contains_key(c));
             self.lp.hold.extend(full);
@@ -310,78 +274,9 @@ impl BakeQueue {
 mod tests {
     use super::*;
 
-    /// One brick's record at the block's start (`dir` points past it), its cells' key words
-    /// baked with bytes `v`.
-    fn block(v: u8) -> Vec<u32> {
-        let record = record_words(BRICK_CELL);
-        let mut b = vec![0u32; CHUNK_BRICKS + record];
-        b[0] = ((CHUNK_BRICKS + record) as u32) << 11 | 1;
-        for cell in (CHUNK_BRICKS..CHUNK_BRICKS + record).step_by(BRICK_WORDS) {
-            let k = cell + KEY_WORD;
-            b[k] = u32::from_le_bytes([v; 4]);
-            b[k + 1] = KEY_BAKED | u32::from(v) | u32::from(v) << 8;
-        }
-        b
-    }
-
-    fn fade(start: u64, frames: u32, from: Vec<u32>, dig: bool) -> Fade {
-        Fade {
-            first: 0,
-            from,
-            start,
-            frame: 0,
-            frames,
-            vis: false,
-            dig,
-        }
-    }
-
-    /// Done when (4) of Plan 0099 Phase 2: a 16-frame fade whose bake steps arrive at frames 1,
-    /// 2, 5, 9 and 16: every shown word lies between its old and new value, never moves back,
-    /// moves at most the elapsed frames' share of the change plus one unit of rounding, and
-    /// equals the new value at frame 16.
-    #[test]
-    fn a_fade_is_monotone_when_steps_are_skipped() {
-        let record = record_words(BRICK_CELL);
-        let (old, new) = (10u8, 250u8);
-        let (from, to) = (block(old), block(new));
-        // Placed in the step at frame 1, whose fades stage shows its first frame: before it the
-        // pool showed `from`, the fade's frame 0.
-        let mut f = fade(1, FADE, from.clone(), false);
-        let key = CHUNK_BRICKS + KEY_WORD;
-        let byte = |w: u32| (w & 255) as i32;
-        let mut last = i32::from(old);
-        let mut last_frame = 0u64;
-        let mut shown = Vec::new();
-        for now in [1u64, 2, 5, 9, 16] {
-            f.advance(now);
-            let t = f.frame as f32 / f.frames as f32;
-            fade_mix(&mut shown, &f.from, &to, t, record, f.vis);
-            let v = byte(shown[key]);
-            assert!(
-                (i32::from(old)..=i32::from(new)).contains(&v),
-                "frame {now}: {v} outside {old}..={new}"
-            );
-            assert!(v >= last, "frame {now}: moved back from {last} to {v}");
-            // The elapsed frames' share of the change, plus one unit of rounding.
-            let share =
-                (i32::from(new) - i32::from(old)) * (now - last_frame) as i32 / FADE as i32 + 1;
-            assert!(
-                v - last <= share,
-                "frame {now}: moved {} over {} frames, more than {share}",
-                v - last,
-                now - last_frame
-            );
-            last = v;
-            last_frame = now;
-        }
-        assert_eq!(f.frame, f.frames);
-        assert_eq!(shown, to, "the target at frame 16");
-    }
-
     /// Plan 0131 Phase 2: what the light pass reads of a fading record (`shader_mix`, the
-    /// reference of `store_read.wgsl`'s `store_rgb` and `store_byte`) against the block the
-    /// bake half's fade writes (`fade_mix`), at `k / 16` for `k` 1 to 16 over three block
+    /// reference of `store_read.wgsl`'s `store_rgb` and `store_byte`) against the reference
+    /// mix of two blocks (`fade_mix`), at `k / 16` for `k` 1 to 16 over three block
     /// pairs: within one `rgb9e5` step a channel and one byte step a visibility; the target
     /// itself at `k = 16`, and at a shader frame behind the stamp (`d` wrapped).
     #[test]
@@ -438,8 +333,7 @@ mod tests {
             for k in 1..=FADE {
                 let ((rgb, bytes), t) = read(from, to, *vis, at - 1 + (k - 1));
                 assert_eq!(t, (k < FADE).then_some(k as f32 / FADE as f32), "frame {k}");
-                // The fades stage writes the mix, and at the last frame the target itself
-                // (`advance_fades`).
+                // The reference: the mix, and at the last frame the target itself.
                 if k < FADE {
                     fade_mix(&mut shown, from, to, k as f32 / FADE as f32, record, *vis);
                 } else {
@@ -480,32 +374,52 @@ mod tests {
         }
     }
 
-    /// Done when (8) of Plan 0099 Phase 2: ring 1 of a split chunk placed at frame 10, bake
-    /// steps at frames 11, 13 and 14: ring 2 opens at neither 11 nor 13 and opens at 14 (the
-    /// openings run before the step's fades stage, which drops an ended fade). A chunk under a
-    /// 16-frame landing fade opens its dig's bricks in the first step.
+    /// Ring 2 of a split chunk waits out a dig job's fade in the shader's frames: ring 1's
+    /// block is stamped in the step at shader frame 10 (its word 11), the steps come at
+    /// frames 11, 13 and 14, and the book names the chunk a dig's fade at 11 and 13 and not
+    /// at 14, the frame `DIG_FADE` after the stamp's, where the kept place is freed too. A
+    /// landing fade of another kind, running, holds no dig.
     #[test]
     fn ring_two_waits_out_a_dig_fade_whose_steps_are_skipped() {
+        let record = record_words(BRICK_CELL);
         let c = [1, 2, 3];
-        let mut fades = BTreeMap::new();
-        // Placed at frame 10, whose fades stage shows its first frame.
-        let mut f = fade(10, DIG_FADE, block(0), true);
-        f.advance(10);
-        fades.insert(c, f);
+        let block = || {
+            let mut b = vec![0u32; BLOCK_HEAD_WORDS as usize + record];
+            b[0] = (b.len() as u32) << 11 | 1;
+            b
+        };
+        let words = block().len() as u64;
+        let landed = |frames: u32, dig: bool| {
+            let mut store = Store::new(1 << 20);
+            store.start_queue(ChunkExtent::new([0, 0, 0], [4, 4, 4]), BRICK_CELL);
+            let old = store.alloc(words).expect("a place");
+            store.put(ChunkCoord(c), old, block());
+            let new = store.alloc(words).expect("a place");
+            let from = FadeFrom::Block {
+                words: block(),
+                linked: false,
+            };
+            store.put_fading(ChunkCoord(c), new, block(), frames, from);
+            let mut fades = ShaderFades::default();
+            fades.retire(&mut store, 10);
+            fades.start(c, new, (frames, dig, 1));
+            fades.stamped(&mut store, (c, new, 11));
+            (store, fades, old)
+        };
+        let (mut store, mut fades, old) = landed(DIG_FADE, true);
         let mut opened = Vec::new();
-        for now in [11u64, 13, 14] {
-            // The opening, then the fades stage.
-            if !dig_fading(&fades, &c) {
+        for now in [11u32, 13, 14] {
+            fades.retire(&mut store, now);
+            if !fades.dig(&c) {
                 opened.push(now);
             }
-            if fades.get_mut(&c).is_some_and(|f| f.advance(now)) {
-                fades.remove(&c);
-            }
         }
-        assert_eq!(opened.first(), Some(&14), "ring 2 opened at {opened:?}");
-        // A landing fade, not a dig's: no wait.
-        let mut fades = BTreeMap::new();
-        fades.insert(c, fade(0, FADE, block(0), false));
-        assert!(!dig_fading(&fades, &c));
+        assert_eq!(opened, [14], "ring 2 opened at {opened:?}");
+        assert!(store.kept.is_empty(), "the kept place is freed with it");
+        assert!(store.free.iter().any(|&(f, w)| f <= old && old < f + w));
+        let (mut store, mut fades, _) = landed(FADE, false);
+        fades.retire(&mut store, 11);
+        assert_eq!(fades.len(), 1, "the landing's fade runs");
+        assert!(!fades.dig(&c));
     }
 }

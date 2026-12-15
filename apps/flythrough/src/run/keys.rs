@@ -105,7 +105,6 @@ impl Run {
         bake.full_first = Some(q.full_first);
         bake.missing_light = q.missing_light;
         bake.reach = q.reach;
-        bake.fade = q.fade;
         // The workers' hook holds the one switch: the mirror drops the images it holds from it
         // at its next sync.
         if m.mirror_pack != before.mirror_pack
@@ -118,9 +117,6 @@ impl Run {
         g.apply(|s| {
             if q.reach != b.reach {
                 s.bake.reach = q.reach;
-            }
-            if q.fade != b.fade {
-                s.bake.fade = q.fade;
             }
             if q.full_first != b.full_first {
                 s.bake.full_first = q.full_first;

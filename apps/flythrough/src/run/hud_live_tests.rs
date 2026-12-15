@@ -176,7 +176,6 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     b.full_first = Some(s.bake.full_first);
     b.reach = s.bake.reach;
     b.dig_reach = s.bake.dig_reach;
-    b.fade = s.bake.fade;
     b.tiers = s.bake.tiers;
     b.thread = Some(s.bake_thread);
     b.missing_light = s.missing_light;

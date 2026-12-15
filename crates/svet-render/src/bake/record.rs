@@ -2,7 +2,6 @@
 //! block words and flags. Pure CPU.
 
 use super::*;
-use crate::frame::named_enum;
 
 /// The stop's standard error, in display levels.
 pub(crate) const BAKE_SE: f32 = 0.5;
@@ -287,48 +286,6 @@ pub const FADE_CHAIN: u64 = FADE_FROM + 1;
 /// A block's words before its first brick record: the directory, the summary, the landing word
 /// and the fade words.
 pub(crate) const BLOCK_HEAD_WORDS: u64 = FADE_CHAIN + BRICK_WORDS as u64;
-
-/// Where a landing's fade runs (ADR-0108).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum BakeFade {
-    /// The bake half mixes every fading block each step and writes it again.
-    #[default]
-    Cpu,
-    /// The light pass mixes a landed block with the block it replaced, or a first block with
-    /// the missing-light chain's record, by the block's fade words. A first landing's parent
-    /// records are written once, at the target.
-    Shader,
-    /// [`BakeFade::Shader`], with the parent records over a first landing rewritten by the
-    /// bake half each frame of its fade.
-    ShaderParents,
-}
-
-named_enum!(BakeFade {
-    Cpu => "cpu",
-    Shader => "shader",
-    ShaderParents => "shader-parents",
-});
-
-impl BakeFade {
-    /// The name a mode row shows.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Cpu => "cpu",
-            Self::Shader => "shader",
-            Self::ShaderParents => "shader + parents",
-        }
-    }
-}
-
-impl std::str::FromStr for BakeFade {
-    type Err = ParseSettingError;
-
-    /// The arm named `s`.
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::from_name(s)
-            .ok_or_else(|| ParseSettingError::new("bake fade", s, "cpu, shader or shader-parents"))
-    }
-}
 
 /// The weight of the target at shader frame `frame` in a fade stamped `at` ([`FADE_AT`]) of
 /// shape `shape` ([`FADE_SHAPE`]): `(d + 1) / frames` with `d` the frames since the stamp's

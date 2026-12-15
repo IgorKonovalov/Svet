@@ -951,15 +951,6 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
-            &["--bake-fade"],
-            "cpu|shader|shader-parents",
-            "where a landing's fade runs: the bake thread, the light pass, or the light pass with a first landing's parents moved by the bake thread (ADR-0108)",
-            |p: &mut Parsing, v| {
-                p.args.bake.fade = v.parse::<svet_render::bake::BakeFade>()?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--reach"],
             "full|partial",
             "whether a near-band chunk waits for its whole light reach (mid and far: partial)",

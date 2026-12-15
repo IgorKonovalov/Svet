@@ -1028,3 +1028,14 @@ mod start;
 mod stretch;
 mod thread;
 mod whole;
+
+/// `words` with the head's fade words 0 (ADR-0108): the stamp, the shape, the from place and
+/// the chain's record are the landing's, not the record's, so two blocks of one bake compare
+/// equal whatever landing wrote them.
+pub(super) fn unfaded(words: &[u32]) -> Vec<u32> {
+    let mut w = words.to_vec();
+    if let Some(head) = w.get_mut(FADE_AT as usize..BLOCK_HEAD_WORDS as usize) {
+        head.fill(0);
+    }
+    w
+}

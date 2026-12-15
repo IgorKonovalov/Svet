@@ -167,9 +167,9 @@ fn two_cell_block(dirs: [[f32; 3]; 2], vis: [[f32; 6]; 2], key: [[f32; 6]; 2]) -
     b
 }
 
-/// The frames a landing shows from `from` to `to` under the queue's fade: `from` as it lands,
-/// then [`fade_mix`] at `k / FADE` for `k` 1 to `FADE - 1`, then `to` itself (the fades'
-/// last frame writes the store's copy).
+/// The frames a landing shows from `from` to `to` under the queue's fade, by the reference
+/// mix: `from` as it lands, then [`fade_mix`] at `k / FADE` for `k` 1 to `FADE - 1`, then `to`
+/// itself.
 fn fade_frames(from: &[u32], to: &[u32], vis: bool) -> Vec<Vec<u32>> {
     let mut out = vec![from.to_vec()];
     for k in 1..FADE {
@@ -258,7 +258,6 @@ fn assert_rides_the_fade(frames: &[Vec<u32>], from: &[u32], to: &[u32], what: &s
 /// refinement lands over the chunk's block of the same layout, and after a first block lands
 /// over the missing-light chain ([`fallback_block`], whose sky visibilities are then the
 /// chain's). With the switch off the sky visibilities change in the landing's first frame.
-/// The block's summary is recomputed from the frame's words at each write (`Store::show`).
 #[test]
 fn a_landing_moves_every_read_word_over_the_fade() {
     let old = two_cell_block(
@@ -305,7 +304,7 @@ fn a_landing_moves_every_read_word_over_the_fade() {
 /// missing-light chain or bare, writes the landing frame plus one at [`LANDED_AT`]; a
 /// refinement and a key re-bake landing on the chunk keep that first value; with the switch off,
 /// and for a block placed with no frame (the pre-roll), the word is 0. The word rides the
-/// block's fade unchanged in every frame (the fade stage writes nothing new).
+/// block's fade unchanged in every frame of the reference mix.
 #[test]
 fn a_first_landing_writes_its_frame_and_later_landings_keep_it() {
     use super::step::landed_word;

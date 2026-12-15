@@ -17,14 +17,14 @@ fn drain(rig: &mut Rig) -> u32 {
     panic!("the queue drains within 4000 frames");
 }
 
-/// Every chunk's block words, by chunk.
+/// Every chunk's block words, by chunk, the fade words left out ([`unfaded`]).
 fn blocks(rig: &Rig) -> Vec<([i32; 3], Vec<u32>)> {
     let mut out: Vec<_> = rig
         .world
         .store()
         .coords()
         .into_iter()
-        .filter_map(|c| rig.store.block_words(c).map(|w| (c.0, w.to_vec())))
+        .filter_map(|c| rig.store.block_words(c).map(|w| (c.0, unfaded(w))))
         .collect();
     out.sort();
     out
@@ -478,7 +478,7 @@ fn settled_c_is_lockstep(rig: &mut Rig, what: &str) {
     assert_eq!(jobs(rig), 0, "{what}: no job");
     assert!(rig.queue.zeroed(ChunkCoord(C)), "{what}: C is zeroed");
     let zero = zero_of_c(rig);
-    let words = rig.store.words.get(&C).expect("C's record");
+    let words = unfaded(rig.store.words.get(&C).expect("C's record"));
     let differ = words.iter().zip(&zero).filter(|(a, b)| a != b).count();
     assert_eq!(
         (words.len(), differ),

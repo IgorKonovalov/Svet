@@ -1,4 +1,4 @@
-//! A refade in the light pass (ADR-0108, [`BakeFade::Shader`]): one block write at the job's
+//! A refade in the light pass (ADR-0108): one block write at the job's
 //! place with fade words in its head, the old block's place kept until the fade ends in the
 //! shader's frame clock, a reset of that clock, and a chunk leaving mid-fade.
 
@@ -12,14 +12,13 @@ const AHEAD: u32 = 1000;
 /// A coarse block landed on [`FAR`] and its fade over the missing-light chain ended, its
 /// refinement's read-back held: the next step with `rig.half.hold` false lands the refinement
 /// on no running fade. Returns the coarse block's place.
-fn refinement_held(fade: BakeFade) -> (Rig, (u64, u64)) {
+fn refinement_held() -> (Rig, (u64, u64)) {
     let mut rig = Rig::sized(None, 3, 2);
     rig.queue.coarse_samples = 16;
-    rig.queue.bake_fade = fade;
     rig.shader_ahead = AHEAD;
     rig.half.pool = Some(Vec::new());
     rig.until("chunks 0 and 1 settle", |r| {
-        r.read().empty() && r.queue.fades.is_empty() && r.queue.shader_fades.len() == 0
+        r.read().empty() && r.queue.shader_fades.len() == 0
     });
     rig.mirror.held = 3;
     rig.mirror.changed.push(ChunkCoord(FAR));
@@ -32,8 +31,11 @@ fn refinement_held(fade: BakeFade) -> (Rig, (u64, u64)) {
     for _ in 0..=FADE {
         rig.step();
     }
-    assert!(rig.queue.fades.is_empty(), "the first block's fade ended");
-    assert_eq!(rig.queue.shader_fades.len(), 0, "in the light pass too");
+    assert_eq!(
+        rig.queue.shader_fades.len(),
+        0,
+        "the first block's fade ended"
+    );
     assert_eq!(landings(&rig)[LANDED_REFADED], before[LANDED_REFADED]);
     let old = rig.store.blocks[&FAR];
     (rig, old)
@@ -55,82 +57,61 @@ pub(super) fn pool_word(rig: &Rig, at: u64) -> u32 {
     u32::from_le_bytes(p[at..at + 4].try_into().expect("4 bytes"))
 }
 
-/// Plan 0131 Phase 2. A coarse block's refinement, over the 16 frames from its landing:
-/// under `shader` one write of the block's length, at its job's place, one table word and the
-/// summaries' writes, and nothing more; under `cpu` 18 writes of the block's length at the old
-/// place (the landing unit's block and what it shows, then 16 shows: `refade`'s `put` and
-/// `show`, and `advance_fades` from the landing's own step). The shader frame runs 1 000
-/// ahead of the message's: the block's stamp is the landing step's shader frame plus one, the
-/// old place is kept through shader frame `FADE_AT - 1 + 15` and free from the step at
-/// `FADE_AT - 1 + 16`, which no count of the message's frame reaches.
+/// Plan 0131 Phase 2. A coarse block's refinement, over the 16 frames from its landing: one
+/// write of the block's length, at its job's place, one table word and the summaries' writes,
+/// and nothing more. The shader frame runs 1 000 ahead of the message's: the block's stamp is
+/// the landing step's shader frame plus one, the old place is kept through shader frame
+/// `FADE_AT - 1 + 15` and free from the step at `FADE_AT - 1 + 16`, which no count of the
+/// message's frame reaches.
 #[test]
 fn a_refade_is_one_block_write() {
-    for fade in [BakeFade::Shader, BakeFade::Cpu] {
-        let (mut rig, old) = refinement_held(fade);
-        let bytes = old.1 as usize * 4;
-        rig.half.hold = false;
-        let mark = rig.half.applied.len();
+    let (mut rig, old) = refinement_held();
+    let bytes = old.1 as usize * 4;
+    rig.half.hold = false;
+    let mark = rig.half.applied.len();
+    rig.step();
+    let landed = rig.queue.shader_frame;
+    assert_eq!(landed, rig.queue.frame as u32 + AHEAD);
+    assert!(!rig.store.is_coarse(ChunkCoord(FAR)), "the refinement");
+    let new = rig.store.blocks[&FAR];
+    assert_eq!(new.1, old.1, "one layout");
+    assert_ne!(new.0, old.0, "at its job's place");
+    let w = &rig.store.words[&FAR];
+    assert_eq!(w[FADE_AT as usize], landed + 1, "the stamp, reported");
+    assert_eq!(pool_word(&rig, new.0 + FADE_AT), landed + 1);
+    assert_eq!(pool_word(&rig, new.0 + FADE_SHAPE), FADE);
+    assert_eq!(pool_word(&rig, new.0 + FADE_FROM), old.0 as u32);
+    assert_eq!(rig.store.kept_places(&FAR), [old]);
+    for d in 1..FADE {
+        assert!(!is_free(&rig.store, old), "the old place at frame {d}");
         rig.step();
-        let landed = rig.queue.shader_frame;
-        assert_eq!(landed, rig.queue.frame as u32 + AHEAD);
-        assert!(!rig.store.is_coarse(ChunkCoord(FAR)), "the refinement");
-        let new = rig.store.blocks[&FAR];
-        assert_eq!(new.1, old.1, "one layout");
-        let shader = fade == BakeFade::Shader;
-        if shader {
-            assert_ne!(new.0, old.0, "at its job's place");
-            let w = &rig.store.words[&FAR];
-            assert_eq!(w[FADE_AT as usize], landed + 1, "the stamp, reported");
-            assert_eq!(pool_word(&rig, new.0 + FADE_AT), landed + 1);
-            assert_eq!(pool_word(&rig, new.0 + FADE_SHAPE), FADE);
-            assert_eq!(pool_word(&rig, new.0 + FADE_FROM), old.0 as u32);
-            assert_eq!(rig.store.kept_places(&FAR), [old]);
-        } else {
-            assert_eq!(new, old, "at the old place");
-            assert!(rig.store.kept.is_empty());
-        }
-        for d in 1..FADE {
-            if shader {
-                assert!(!is_free(&rig.store, old), "the old place at frame {d}");
-            }
-            rig.step();
-            assert_eq!(rig.queue.shader_frame, landed + d);
-        }
-        // The 16 frames from the landing: `landed` to `landed + 15`.
-        let writes = &rig.half.applied[mark..];
-        let blocks: Vec<u64> = writes
-            .iter()
-            .filter(|w| w.bytes == bytes)
-            .map(|w| w.offset / 4)
-            .collect();
-        let rest: Vec<(usize, usize)> = writes
-            .iter()
-            .filter(|w| w.bytes != bytes && w.kind != W_SUMMARY)
-            .map(|w| (w.kind, w.bytes))
-            .collect();
-        if shader {
-            assert_eq!(blocks, [new.0], "one block write");
-            assert_eq!(rest, [(W_TABLE, 4)], "and its table word");
-            assert_eq!(rig.store.kept_places(&FAR), [old], "kept at frame 15");
-            assert!(!is_free(&rig.store, old));
-            rig.step();
-            assert_eq!(rig.queue.shader_frame, landed + FADE);
-            assert!(rig.store.kept.is_empty(), "freed at FADE_AT - 1 + 16");
-            assert!(is_free(&rig.store, old));
-            assert_eq!(rig.queue.shader_fades.len(), 0);
-            assert_eq!(
-                rig.half.applied.len(),
-                mark + writes_len(&blocks, &rest, mark, &rig)
-            );
-        } else {
-            assert_eq!(
-                blocks,
-                vec![old.0; 18],
-                "the landing unit's two and 16 shows"
-            );
-            assert!(rest.iter().all(|r| *r == (W_TABLE, 4)), "{rest:?}");
-        }
+        assert_eq!(rig.queue.shader_frame, landed + d);
     }
+    // The 16 frames from the landing: `landed` to `landed + 15`.
+    let writes = &rig.half.applied[mark..];
+    let blocks: Vec<u64> = writes
+        .iter()
+        .filter(|w| w.bytes == bytes)
+        .map(|w| w.offset / 4)
+        .collect();
+    let rest: Vec<(usize, usize)> = writes
+        .iter()
+        .filter(|w| w.bytes != bytes && w.kind != W_SUMMARY)
+        .map(|w| (w.kind, w.bytes))
+        .collect();
+    assert_eq!(blocks, [new.0], "one block write");
+    assert_eq!(rest, [(W_TABLE, 4)], "and its table word");
+    assert_eq!(rig.store.kept_places(&FAR), [old], "kept at frame 15");
+    assert!(!is_free(&rig.store, old));
+    rig.step();
+    assert_eq!(rig.queue.shader_frame, landed + FADE);
+    assert!(rig.store.kept.is_empty(), "freed at FADE_AT - 1 + 16");
+    assert!(is_free(&rig.store, old));
+    assert_eq!(rig.queue.shader_fades.len(), 0);
+    assert_eq!(
+        rig.half.applied.len(),
+        mark + writes_len(&blocks, &rest, mark, &rig)
+    );
 }
 
 /// The writes applied since `mark` when the step after the fade's last frame wrote nothing:
@@ -151,7 +132,7 @@ fn writes_len(blocks: &[u64], rest: &[(usize, usize)], mark: usize, rig: &Rig) -
 /// block, the light pass's too), one each.
 #[test]
 fn a_shader_frame_reset_ends_the_running_fades() {
-    let (mut rig, old) = refinement_held(BakeFade::Shader);
+    let (mut rig, old) = refinement_held();
     rig.half.hold = false;
     rig.shader_ahead = 100u32.wrapping_sub(rig.half.frame as u32 + 1);
     rig.step();
@@ -198,7 +179,7 @@ fn a_shader_frame_reset_ends_the_running_fades() {
 /// place and the place it fades from are both free, and the book holds no fade.
 #[test]
 fn a_chunk_leaving_mid_fade_frees_both_places() {
-    let (mut rig, old) = refinement_held(BakeFade::Shader);
+    let (mut rig, old) = refinement_held();
     rig.half.hold = false;
     rig.step();
     let new = rig.store.blocks[&FAR];

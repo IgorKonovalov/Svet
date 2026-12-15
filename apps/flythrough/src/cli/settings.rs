@@ -451,7 +451,6 @@ impl Args {
                 reach: b.reach,
                 dig_reach: b.dig_reach,
                 tiers: b.tiers,
-                fade: b.fade,
             },
             bake_thread: self.bake_thread(),
             build: BuildSettings {

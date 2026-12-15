@@ -83,9 +83,9 @@ fn far_row() -> WorldWriter {
 /// (its nearest point 480 voxels from the eye's chunk's centre, 1.6 px a voxel) is baked at the
 /// far tier, its records' tier bits far (2). The camera steps to chunk 6 (96 voxels, 8.0 px): the
 /// chunk is re-listed as a refinement, its new records carry the near tier's bits (0), and its
-/// block fades once: one run of steps holding a fade, of `FADE - 1` steps (the landing step's
-/// advance is the fade's first frame; the step whose advance reaches `FADE` ends it), and no
-/// second.
+/// block fades once: one run of steps whose frame shows a fade, of `FADE - 1` steps (the
+/// landing step's frame is the fade's first; the frame `FADE - 1` after it shows the block
+/// itself), and no second.
 #[test]
 fn a_far_record_is_promoted_as_one_fade_when_the_camera_comes_near() {
     let c = [8, 0, 0];
@@ -99,6 +99,8 @@ fn a_far_record_is_promoted_as_one_fade_when_the_camera_comes_near() {
     let mut runs: Vec<usize> = Vec::new();
     let mut fading = false;
     for _ in 0..MAX_STEPS {
+        // A frame a step: a landing fades only where a frame was shown since the step before.
+        q.frame.advance();
         q.step();
         let now = q.q().tracks(ChunkCoord(c)).contains(&"fades");
         if now {

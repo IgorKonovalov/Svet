@@ -617,8 +617,9 @@ fn vis_mixable(w: u32) -> bool {
 /// its six key visibilities mixed and rounded to `u8` (a key re-bake's landing is one fade,
 /// ADR-0079), and under `vis` (`Lighting::landing_fade`) where both hold [`VIS_BAKED`] and
 /// neither is [`SKY_STALE`] its six sky visibilities likewise (with no screen history the light
-/// pass shows their change in the frame the block lands, Plan 0098 Phase 6). The fades write it
-/// each frame, and a block landing on a running fade starts its own from it.
+/// pass shows their change in the frame the block lands, Plan 0098 Phase 6). The reference of
+/// the light pass's mix, and the block a dig's job fades from where it lands on two links
+/// ([`Store::flatten`]).
 pub(super) fn fade_mix(
     shown: &mut Vec<u32>,
     from: &[u32],

@@ -147,7 +147,7 @@ pub struct Store {
     /// [`Store::summarize`] marks their summary [`SKY_STALE`] until their job's block lands
     /// (the queue removes them there), so the light pass reads no sky from a summary made of
     /// held and guess records. Through every rewrite in between: [`Store::put`] (a second box's
-    /// provisional block), [`Store::show`] and [`Store::mark_sky_stale`] all summarise.
+    /// provisional block) and [`Store::mark_sky_stale`] both summarise.
     pub(super) held_whole: std::collections::BTreeSet<[i32; 3]>,
 }
 
@@ -179,12 +179,8 @@ pub(crate) enum FadeFrom {
     /// runs, so the block it fades from stays kept too and the light pass reads two links.
     Block { words: Vec<u32>, linked: bool },
     /// The missing-light chain's record, read before the block's summary joined the chain (a
-    /// first block). `parents`: the summary the chain's copy and the parents take in place of
-    /// the block's own, where the bake half moves them through the fade.
-    Chain {
-        record: [u32; BRICK_WORDS],
-        parents: Option<[u32; BRICK_WORDS]>,
-    },
+    /// first block).
+    Chain { record: [u32; BRICK_WORDS] },
 }
 
 impl Store {
@@ -643,24 +639,6 @@ impl Store {
         free_place(&mut self.free, &mut self.end_words, first, words);
     }
 
-    /// Writes `words` at `first` in the pool alone: what a fading block shows while the store's
-    /// copy holds its target.
-    /// Its summary is written into `words` first, and the parents follow it.
-    pub(crate) fn show(&mut self, coord: ChunkCoord, first: u64, words: &mut [u32]) {
-        self.begin_unit();
-        // The fade words are the block's own, whatever block the shown words were mixed from.
-        let fade = FADE_AT as usize..FADE_CHAIN as usize;
-        if let Some(b) = self.words.get(&coord.0).and_then(|b| b.get(fade.clone()))
-            && let Some(w) = words.get_mut(fade)
-        {
-            w.copy_from_slice(b);
-        }
-        self.summarize(coord.0, words);
-        let mark = self.landing_mark(coord.0, Stamp::Keep);
-        self.emit(first * 4, bytemuck::cast_slice(words), W_POOL, mark);
-        self.end_unit();
-    }
-
     /// Marks `slots`' records of `coord`'s block [`SKY_STALE`] in the store's copy and the
     /// pool (a dig's ring, ADR-0070), and its summary record ([`mark_summary_stale`]: a dig
     /// job is queued for the chunk); a chunk with no block or no baked visibility there is
@@ -702,16 +680,6 @@ impl Store {
     /// for the block it replaces is freed: the new block names none.
     pub(super) fn put(&mut self, coord: ChunkCoord, first: u64, block: Vec<u32>) {
         self.put_stamped(coord, first, block, None);
-    }
-
-    /// Sets the chain's copy of `c`'s summary to `summary` and writes the parent records above
-    /// it that changed, the block's own words left as they are: a first landing's parents
-    /// through its fade ([`BakeFade::ShaderParents`]).
-    pub(crate) fn set_parents(&mut self, c: [i32; 3], summary: [u32; BRICK_WORDS]) {
-        profiling::scope!("light queue: summaries");
-        self.begin_unit();
-        self.set_summary(c, Some(summary));
-        self.end_unit();
     }
 
     /// [`Store::put`] of a block the light pass fades (ADR-0108) over `shape` (`FADE_SHAPE`)
@@ -762,7 +730,6 @@ impl Store {
         let mut head = [0u32; (BLOCK_HEAD_WORDS - FADE_AT) as usize];
         let mut stamp = Stamp::End;
         let mut older = self.kept.remove(&coord.0).unwrap_or_default();
-        let mut shown = None;
         match (fade, old) {
             (Some((shape, FadeFrom::Block { words, linked })), Some(place)) => {
                 (head[1], head[2]) = (shape, place.0 as u32);
@@ -773,11 +740,10 @@ impl Store {
                 kept.extend(older.drain(..keep));
                 self.kept.insert(coord.0, kept);
             }
-            (Some((shape, FadeFrom::Chain { record, parents })), None) => {
+            (Some((shape, FadeFrom::Chain { record })), None) => {
                 head[1] = shape;
                 head[3..].copy_from_slice(&record);
                 stamp = Stamp::Start;
-                shown = parents;
             }
             _ => {}
         }
@@ -787,13 +753,7 @@ impl Store {
         if let Some(w) = block.get_mut(FADE_AT as usize..BLOCK_HEAD_WORDS as usize) {
             w.copy_from_slice(&head);
         }
-        match shown {
-            Some(s) => {
-                self.write_summary(coord.0, &mut block);
-                self.set_parents(coord.0, s);
-            }
-            None => self.summarize(coord.0, &mut block),
-        }
+        self.summarize(coord.0, &mut block);
         let mark = self.landing_mark(coord.0, stamp);
         self.emit(first * 4, bytemuck::cast_slice(&block), W_POOL, mark);
         self.emit(

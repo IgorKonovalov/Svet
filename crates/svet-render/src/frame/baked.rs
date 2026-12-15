@@ -772,7 +772,6 @@ impl<'a> LightStoreMut<'a> {
         q.reach_ring = k.dig_reach;
         q.tiers = k.tiers;
         q.set_reach_mode(k.reach);
-        q.bake_fade = k.fade;
         self.frame.baked.queue = Some(q);
     }
 
@@ -847,14 +846,6 @@ impl<'a> LightStoreMut<'a> {
     pub(crate) fn set_bake_tiers(&mut self, tiers: [u32; 3]) {
         self.frame.baked.knobs.tiers = tiers;
         self.set_bake_queue(move |q| q.tiers = tiers);
-    }
-
-    /// Where the live queue's landings fade (ADR-0108): on the bake half, or in the light pass
-    /// for a block that replaces one of the same layout. A fade running when it changes ends
-    /// where it was started.
-    pub(crate) fn set_bake_fade(&mut self, fade: crate::bake::BakeFade) {
-        self.frame.baked.knobs.fade = fade;
-        self.set_bake_queue(move |q| q.bake_fade = fade);
     }
 
     /// The live queue's digs: whether a dig that touched lit bricks re-bakes the chunks within

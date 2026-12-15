@@ -7,6 +7,18 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+- **Changed (`svet-render`, ADR-0108, Plan 0131):** a landing's fade runs in the light pass.
+  A baked block is written to the pool once, with fade words in its head (`FADE_AT`,
+  `FADE_SHAPE`, `FADE_FROM`, `FADE_CHAIN`; a block's head is 14 words longer), and the pass
+  mixes it with the block it replaced, kept in the pool until the fade's last frame, or with
+  the missing-light chain's record, by the shader's frame. The bake thread rewrites no fading
+  block. A consumer acts on two things: a pool sized near its use holds the replaced blocks
+  for a fade's frames (`QueueStats::pool_high`, `pool_full`), and a queue step taken with no
+  frame shown since the last (the same `Frame` frame index) lands its blocks with no fade.
+- **Breaking (`svet-render`, Plan 0131):** `QueueStats::fade_bytes` and `fade_bytes_max` are
+  gone, and the step's stage `fades` (`debug::STEP_STAGES`) is `close`: the step's counts and
+  the landings released to the view. The fly-through's profiler scope is `light queue:
+  close`, and its exit line `bake lists:` no longer ends in the fades' shown bytes.
 - **Added (`svet-render`, ADR-0117, Plan 0140):** an entity casts the key light's shadow on
   a world face under the defaults. `Lighting::entity_sun_shadow` (`settings::EntitySunShadow`,
   `Off` or `Hard`; `Hard` by default and in every profile), the row

@@ -484,143 +484,43 @@ readings log.
 | 2: a refade is one write | dev | done; the one-frame clause of the GPU test's done-when, not met in display bytes at this commit, is asserted on the decoded light (the amendment's form) by Phase 3's commit and passes (the log's Phase 3 section) | `dae6afc4` |
 | 3: first landings, chains, the parents | dev | done; the third link's done-when is met under the amendment (the hold to the second link's last frame); one mechanism the plan does not name, the standing frame (the Notes); the readings in [the log](logs/0131.md), the two tunnel trace cells of six filled by Phase 4 | `6ea562f4` |
 | 4: the after readings | dev | done but one bar: `light queue: fades` is called under `shader` (the Notes; for the architect). The two trace cells, the two exact tests (the dig's job lands 3 frames after the refinement, not 2) and every Budgets row in [the log](logs/0131.md); the timed rows read on a loaded machine | `2e627057` |
-| 5: the owner's window | human | done 2026-12-15: hills "it was good all the way"; cave "nope, every mode is practically the same"; the second look "i was not sure about first scene, but all is the same on it". The pick is `shader`: the owner asked "what is cheaper" and confirmed it (`shader-parents` adds the per-frame parent record rewrites on the CPU). The notes and the runs' counts in [the log](logs/0131.md) | committed with this row |
-| 6: the default, removal, tests, docs | dev | not started | |
+| 5: the owner's window | human | done 2026-12-15: hills "it was good all the way"; cave "nope, every mode is practically the same"; the second look "i was not sure about first scene, but all is the same on it". The pick is `shader`: the owner asked "what is cheaper" and confirmed it (`shader-parents` adds the per-frame parent record rewrites on the CPU). The notes and the runs' counts in [the log](logs/0131.md) | `8b384322` |
+| 6: the default, removal, tests, docs | dev | done but the gate tier, the tip's quiet batch (and with it `docs/nfr.md`) and the soak-marked goldens, which are the close's; the RENOIR night cell follows the merge (the owner, 2026-12-15). `shader` is the only path; flags 207 of 207, rows 91 of 91; the gpu tier's goldens byte-identical between base and tip; net Rust code -372 lines (`scripts/loc.mjs`). The stage is renamed `close`, not removed, and six CPU tests read differently (the Notes); the readings in [the log](logs/0131.md) | committed with this row |
 
 ### Notes
 
-- **Name drift, read 2026-12-15 against main `f014ec40`** (the mechanism of each stands):
-  - `pair.wgsl`'s `source_faded` is gone (Plan 0133) and no pass reads `LANDED_AT`: the frame
-    gives the queue no landing word (`StepSettings::landed_word: None`, `frame/baked.rs`). The
-    stamp at apply the plan builds `FADE_AT` on is still in the tree (`Landing`, `apply_list`
-    and `Lists::report` in `bake/writes.rs`, `FrameMessage::landed`, `Store::landed`).
-  - The store's value reads are in three files besides `hit.wgsl`: `store_read.wgsl` (Phase 1's
-    move out of `temporal.wgsl`), `pair.wgsl` (`record_sky` over summaries and parent records,
-    `store_dig_held`) and `hitrec.wgsl` (`store_tap`, the taps' cells only). `shade.wgsl` reads
-    the store's flags and masks alone (`light_store`). Phase 2's file list names `temporal.wgsl`,
-    `hitrec.wgsl` and `hit.wgsl`.
-  - `advance_fades` is in `bake/queue/digs.rs`, `refade` and the first-landing branch in
-    `Placement::place` (`bake/queue/step.rs`), `Store::show` in `bake/store.rs`, `fade_mix` and
-    `fallback_block` in `bake/summary.rs`, the `fades` stage in `bake/stages.rs`, as the plan
-    names them. The split tests are `bake/queue/split_tests.rs` and `split_tests/`.
-  - The queue's settings reach it through `RenderSettings::FIELDS` rows (`settings.rs`) and
-    `Frame::apply`, not a field set on `BakeQueue` by the caller.
-- **Phase 1 deviations.** `bake/queue/fade_clock.rs` (the `FadeLinks` book), `bake/queue/mod.rs`
-  (its field), `bake/queue/split_tests/links.rs` (the test, new), `split_tests/keys.rs` (`sun`
-  made `pub(super)`), `apps/flythrough/src/run/mod.rs` (the exit line's print), `lib.rs`,
-  `frame/mod.rs`, `frame/compose.rs`, `frame/pipelines.rs` and `bake/summary.rs` (the new
-  module's name) are outside the phase's list, in crates it names.
-- **Phase 1, `store_read.wgsl`.** `temporal.wgsl` stood at 1 195 lines, so its store reads
-  moved (788 and 414 lines after). The compiled passes are not byte-identical: naga's IR of the
-  `temporal` and `temporal counting` sources differs (a hash of the module's debug form, before
-  `ef6ae7f5b36abe83`, after `524c244910e6fadb` with the module before `temporal.wgsl`,
-  `86127f6b947cb793` with it after), the other 39 sources' are equal. The text moved is
-  unchanged; the bindings stay at the top of `temporal.wgsl`, so no order of two files gives
-  the old declaration order. The readings log has the golden runs.
-- **Phase 1, the depth's meaning.** `QueueStats::fade_links` counts a refaded landing by the
-  fades still running beneath it on its chunk: one (a first block's fade, or one refade), two,
-  three or more. ADR-0108's "third link" (Phase 3's held landing) is the count at two or more.
-- **Phase 2, the done-when not met as stated.** `a_refinement_fades_in_the_light_pass` asserts
-  the classes (every changed pixel `Fade`), the stills before the landing and from the fade's
-  last frame, the pool written once and each channel moving one way; it does not assert the
-  one-frame bar `|new - old| / 16 + 2 / 255`. The display byte is `pow(c, 1 / 2.2)` of the
-  light, so a mix linear in the light moves a falling byte more in its last frames: the
-  largest one-frame move is 2.25 levels over its share under the identity tone map at manual
-  exposure 3 (9 for a share of 6.75, a channel falling 251 to 143), and at least 3.81 under
-  the default ACES at exposure 8 (7 for a share of 3.19). The test prints the reading.
-- **Phase 2, the GPU test's rig.** The border box seen from its own eye changes 1 pixel of
-  576 at the refinement, so the camera stands at `[58.5, 30.5, 48.5]` (18 pixels change, each
-  by 8 levels or more); the steps draw a 24th of the job (`BakeQueue::samples`) so the
-  refinement lands after the first block's CPU fade and 8 still frames. One arm (`shader`).
-  It ran 14.1, 15.4 and 9.6 s on lavapipe at loads of 6 to 14 and carries a `sole:` mark, not the
-  plan's soak mark: it is the gate's only image test of the mechanism.
-- **Phase 2, the toggle has no key.** The `fade` entry is the menu's only (`Press::Menu`): a
-  digit key fails `menu::the_shortcuts_are_the_table` (the digits are the belt's) and
-  ADR-0061's key table is the owner's. The done-when says "the key toggles it live";
-  `run::tests::the_mode_row_names_the_fade` covers the row and the entry.
-- **Phase 2 deviations, the mechanism.**
-  - The apply's `LANDED_AT` stamp is gone (`Store::mark_landing`, `Placement::marks_landing`):
-    `Landing` carries the `FADE_AT` stamp instead (`Stamp::{Start, Keep, End}`), and a stamp's
-    report is the chunk, the block's first word and the word (`writes::Stamped`). The bake
-    half still writes `LANDED_AT` from `landed_word` with the block.
-  - All 14 fade words are in the head now (`FADE_AT`, `FADE_SHAPE`, `FADE_FROM`, `FADE_CHAIN`
-    with its 11 record words; `BLOCK_HEAD_WORDS` 524 to 538), so the layout changes once;
-    `FADE_CHAIN` is written 0 and read by nothing until Phase 3.
-  - `Store::kept` owns a from place; a new block on the chunk, the chunk's removal, a
-    rewindow, a reset and the fade's end free it. `QueueStats::bytes` of the store counts it.
-  - A landing on a running shader fade is one link from the running block's own words (the
-    older from place freed at once): a step in the image, 46 of 6 161 refaded landings on the
-    outdoor. A landing on a running CPU fade (a first block's) fades from the pool's shown
-    words. A switch of `bake.fade` lets a running fade end where it started.
-  - The reset clears `FADE_AT` of every block whose copy holds a stamp, ended fades' too (a
-    counter climbing back through an old stamp would read a freed place). An ended fade's
-    `FADE_AT`, `FADE_SHAPE` and `FADE_FROM` stay in the head; the counter's wrap after 2^32
-    frames is not handled.
-  - `block_hash` skips the head from `LANDED_AT` on (the stamps are the render half's).
-  - `fade_weight` and `shader_mix` (the helper's Rust reference, `bake/record.rs`) are
-    `#[cfg(test)]`.
-  - `QueueStats::pool_high` and the exit line's `pool most N bytes in use, pool_full N`.
-- **Phase 2, files outside the list** (crates the plan names): `bake/{mod.rs,issue.rs}`,
-  `bake/queue/{books.rs,reads.rs,blocked_tests.rs}`, `frame/apply.rs`, `test_support.rs`,
-  `apps/flythrough/src/{toggles.rs,hud/modes.rs}`,
-  `apps/flythrough/src/run/{keys.rs,tests.rs,hud_live_tests.rs,loading/pre_roll.rs}`,
-  `apps/flythrough/tests/{gpu_queue_reach.rs,gpu_settings_rows.rs}`.
-- **Phase 2, noticed.** `render_once` rigs advance the frame index before the encode, so a
-  stamp's first frame shows 2/16 there (the window and `frame_shot` show 1/16): Phase 6's
-  goldens. A chunk's `ShaderFades` entry leaves the book one step after the chunk leaves the
-  mirror (its places are freed in the step it leaves). The dig hold in `frame/encode.rs`
-  still reads the CPU fade's clock.
-- **Phase 3, a mechanism the plan does not name: the standing frame.** Under the shader arms
-  a step whose shader frame equals the last step's puts its landings with no fade and holds
-  no third link (`ShaderFades::stalled`; `a_landing_with_the_frame_standing_is_put_with_no_fade`).
-  The fly-through's pre-roll and the rigs that step the queue without a frame advance the
-  message count and not the shader frame: with fades started there no fade ends (the kept
-  places and the third links wait for a frame that never comes), and every block of the
-  pre-roll would start its fade at the reveal, which `cpu` does not show. For the architect.
-- **Phase 3, the third link.** Met under the amendment: a refinement's or key re-bake's job
-  whose chunk holds two links is not closed (`JobLoop::hold`, its read-back kept open) until
-  the step at the second link's `FADE_AT + 15`, then lands as a one-link refade from the
-  second link's block; `QueueStats::fade_held` counts the jobs held. A dig's job on two links
-  writes what they show once as a block with no fade at the current place (`Store::flatten`,
-  `shown_now`) and fades from it; `QueueStats::fade_flattened` counts them. No unit test
-  drives the dig's arm; the exit line prints both counts.
-- **Phase 3 deviations, the mechanism.**
-  - The parents' arm does not summarize a mixed block each frame: it mixes the two ends'
-    summary records (`mix_record`, the cell body of `fade_mix`) by `fade_weight` at the
-    step's shader frame and writes the chunk's parent records from that (`Store::set_parents`);
-    before the stamp's report it writes the first sixteenth.
-  - `Store::kept` holds a list of places a chunk (two for two links), each with its words:
-    `Store::landed` patches a kept copy's `FADE_AT` as it does the block's, and `shown_now`
-    reads the copies.
-  - The older link's place is freed by the Phase 2 rule on the newest link's clock (the first
-    step whose shader frame is its `FADE_AT - 1 + frames` or later), which is the second
-    link's last frame plus one.
-  - The book drops an entry whose store copy holds no fade shape (a block put with no fade
-    over it).
-  - The dig hold in `frame/encode.rs` reads `QueueStats::digs_unapplied` (a dig's fade in the
-    book whose stamp has not come back) beside the open digs; `bake/held.rs` is not touched.
-  - `fade_weight`, the four fade word offsets and `link_weight` are public in `bake/record.rs`
-    (the GPU tests read them through the internals export of `lib.rs`).
-- **Phase 3, the tests' rigs.** `a_refinement_fades_in_the_light_pass` advances the frame at
-  each queue step before the coarse block (a standing frame would put it with no fade);
-  `a_first_block_fades_from_its_fallback` runs `cpu` and `shader`, each over the chain and
-  over black, and advances the frame a step. `a_shader_frame_reset_ends_the_running_fades`
-  takes the `FADE_AT` clears of other blocks whose fades had ended (one for its chunk, three
-  at most in the list). The split tests' fake read-backs carry light (`Half.glow`); they
-  were all zero.
-- **Phase 3, files outside the list** (crates the plan names): `bake/job_loop.rs` (the hold),
-  `bake/queue/stats.rs`, `lib.rs`, `bake/queue/split_tests.rs`,
-  `bake/queue/split_tests/shader_links.rs` (new), `apps/flythrough/src/{toggles.rs,hud/modes.rs}`,
-  `apps/flythrough/src/run/{queue.rs,tests.rs}`, `apps/flythrough/src/cli/mod.rs`,
-  `apps/flythrough/tests/gpu_outdoor.rs` and `gpu_outdoor/first_fade.rs` (new, the reading),
-  `docs/flythrough.md`. `pair.wgsl` and `temporal.wgsl` are not touched.
-- **Phase 3, noticed.** The parents and the summaries still read the new block alone in the
-  shader; under `shader` a first landing's parents step at the landing. The exit line adds
-  `third links held N, flattened N`.
-- **Phase 4** (the log's "Phase 4, the notes"): `light queue: fades` is called under `shader`,
-  a bar missed as written; the dig lands 3 frames on, not 2; no quiet wait; no gpu tier.
+- **The notes are in the readings log** ([logs/0131.md](logs/0131.md), "The plan's notes"),
+  moved there whole at Phase 6 for this section's line cap: the name drift read against main
+  `f014ec40`; every phase's deviations, done-whens not met as stated, files outside its list
+  and what it noticed.
+- **Phase 6 in short.** The stage `fades` is renamed `close`, not removed. Six CPU tests and
+  one GPU test read differently under the only path (Phase 1's depth test among them: a key
+  re-bake as a third link waits, so the depth-2 count is asserted for a dig's job). The gate
+  tier, the quiet batch with `docs/nfr.md`, and the soak-marked goldens were not run.
+  `lane-check.sh` fails on the merged runner; six tests fail on the RTX and pass on lavapipe.
 
 ### Close triggers
+
+- **Gate commands at the tip** (the working tree of Phase 6's commit, the dev box, RTX 3080
+  Laptop and lavapipe; counts and times in the log's Phase 6 "Gate"): `cargo fmt --all
+  --check` exit 0; `cargo clippy --workspace --all-targets --features
+  flythrough/wasm,flythrough/profiler -- -D warnings` exit 0; `cargo nextest run --workspace
+  --profile quick` exit 0, 1 702 of 1 702, 55 skipped; `cargo test --workspace --doc` exit 0;
+  `cargo deny check` exit 0; `node scripts/ci-cheap.mjs` 20 of 20. The gate tier: not run.
+- **gpu.** RTX: 330 tests, 323 passed, 7 failed (one fixed and re-run with its binary, 22 of
+  22; six pass on lavapipe); the sole tests 6 of 6. lavapipe: the goldens 40 of 40, the
+  done-when tests and the six 34 of 34, `a_refinement_fades_in_the_light_pass` passed,
+  `a_still_camera_keeps_its_history` (soak, once) passed.
+- **Budgets.** No timed reading in Phase 6. Phase 4's rows stand as logged (loaded machine):
+  bytes applied and the pool's counts met; `light queue: fades` re-read by the amendment;
+  the GPU rows within their bars on the means, `gpu:temporal` higher under `shader` in each
+  outdoor pair (+0.089 to +0.508 ms). The tip's quiet batch owes the absolute milliseconds.
+- **Knobs.** Flags 207 of 207, rows 91 of 91, `Lighting` 37 of 37, `AutoExposure` 11 of 11.
+- **Lines** (`scripts/loc.mjs`, Phase 6 against the merge before it): Rust code 149 836 to
+  149 464, tests 121 563 to 121 527, comments 52 494 to 52 432, WGSL 8 501 unchanged.
+- **Owed to the close:** the gate tier; the soak (its goldens); the quiet batch and
+  `docs/nfr.md`; a headless cave pair, main against this branch. After the merge: the
+  RENOIR night cell.
 
 ## Followups
 
