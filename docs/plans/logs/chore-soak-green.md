@@ -158,41 +158,32 @@ None is inside D+3 to D+5. Ranks 4 to 8 are not read. The CPU conditions (F1 to 
 read on this tree: the forest chore's census file (`tests/support/above_frame.rs`) was never
 committed and is not in the archive; `scratch_pose.rs` there is the older census.
 
-### Resume notes
+### After the reboot (2026-12-15, `736827c8`)
 
-The lane stopped for a reboot on 2026-12-15 at about 15:00. The owner's five answers:
+Lavapipe, the shared perf lock, three lanes open (`lane-run.sh 4 6G`).
 
-1. **Dig at depth, two bytes: done**, `90edbd62`, passed on lavapipe. Left: the backlog line
-   that Plan 0131's dig-hold rewrite reads the bar again.
-2. **The forest branch: merged**, `51079ec7`. **The fresh hole: not restated, red.** Left:
-   - `the_forest_after_a_turn` by name at its merged pose (the command below with
-     `-E 'binary(gpu_outdoor) & test(=the_forest_after_a_turn)'`).
-   - the reference landing at ranks 4 to 8: apply `live/scratch-ref.patch` (a `SCRATCH_EYE`
-     override in `line_run` and the reading `dig_line::hold::reading::scratch_ref`; scratch,
-     not for a commit), then the command below with `--run-ignored only`, `SCRATCH_EYES=
-     '-144,784,579;-128,784,577;64,496,619;-112,800,587;-144,800,582'` and `-E
-     'binary(gpu_outdoor) & test(=dig_line::hold::reading::scratch_ref)'`.
-   - if no eye reads D+3 to D+5, the rules cannot pick a pose on this tree: their band is the
-     old scene's queue, the queue's code has moved since (Plan 0133's bake slice), and the
-     miss is no longer the white. That is the architect's, with these tables.
-   - else the rules' steps 2 to 5 (the pose constant, `above_frame`, the gate-tier CPU test,
-     the bite), none started.
-3. **The full soak: not run here** (the orchestrator's, at 16G). The scratch worktree
-   `live/bisect` and its target dir are removed.
-4. **Performance stays: the backlog line is not written** (under "Performance differs from
-   Floor in its output hint alone": the owner keeps the profile, `profile_hall_golden` asserts
-   the floor's image for it, `e392dcde`).
-5. **Hall: the backlog line is not written** (the spread 0.003053, 0.0043, 0.0054 across
-   sessions is unexplained; the tolerance is 0.009, `0a0772f2`).
+`the_forest_after_a_turn` at `TURN_EYE`, by name: passed, 207.5 s, 1-minute load 15.5 at its
+end. `sun 60,180: floor p99 at rest 1.00, settled 0 frames after the turn`; `sun 10,180:
+settled 0 frames`; `the headlamp: settled 5 frames after the turn`.
 
-Also left: the backlog's "Soak tests red on main" (the fixed list is this log's class table;
-what is left is the fresh hole and tonight's run), `docs/nfr/07-startup-and-build.md`'s "No
-run yet" (the orchestrator's, after the run), and the tip checks: the quick tier over the
-changed crates, clippy, fmt, `node scripts/ci-cheap.mjs` (last read clean on `101dd6a0`; the
-merge and `90edbd62` are unread, and the merge changes `.config/nextest.toml`).
+The reference landing at ranks 4 to 8 (`live/scratch-ref.patch` applied for the run and taken
+out again, not committed; one hold, 609.3 s, load 4.4 at its end, bars not read):
 
-The lavapipe command, from the worktree, `R=.claude/skills/orchestrate/references`:
-`SVET_REQUIRE_SOFTWARE_ADAPTER=1 $R/perf-lock.sh shared env LANE_SLOT=gpu $R/lane-run.sh 4 6G
-cargo nextest run -p flythrough --profile gpu --run-ignored all --no-fail-fast --status-level
-pass --final-status-level fail --success-output immediate -E '<filter>'`. A `timeout` in front
-of `perf-lock.sh` counts the wait for the lock, which ran to 20 minutes today.
+| eye | reference landings of A's three digs |
+|---|---|
+| `[-144, 784, 579]` (rank 4) | D+[1, 2, 1] |
+| `[-128, 784, 577]` (rank 5) | D+[8, 2, 1] |
+| `[64, 496, 619]` (rank 6) | D+[1, 8, 7] |
+| `[-112, 800, 587]` (rank 7) | D+[1, 2, 1] |
+| `[-144, 800, 582]` (rank 8) | D+[1, 2, 1] |
+
+With the table above: at the spawn and the eight ranked eyes no dig of A's reference lands in
+D+3 to D+5 (the landings read are 1, 2, 7, 8 and 9). By the rules' step 2 no candidate's F5 is
+in its band, so no pose is picked and the test is **not restated: it stays red**, its bars
+untouched. Stopped for the architect with these two tables: the band is the old scene's queue
+and the queue's code has moved since (Plan 0133's bake slice); the white the rules were
+written about reads 0.00 %, and the miss is the ring's black. F1 to F4 were not read on this
+tree (the census file was never committed).
+
+The owner's answers 4 and 5 and the dig bar's re-read are lines in `docs/backlog.md`; the
+full soak and `docs/nfr/07-startup-and-build.md`'s "No run yet" are the orchestrator's.
