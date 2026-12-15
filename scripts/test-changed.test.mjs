@@ -2,14 +2,14 @@
 // `cargo metadata --no-deps` (read once; no build). Run: node --test scripts/test-changed.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  binariesMapped, binariesNaming, buildCommand, changedItems, ciClippyFeatures, crossReads, enclosingItems, gpuTargets, lastCommit, publicItems, readMetadata,
-  readOwnFiles, REQUIRE_SOFTWARE, runEnv, selectPackages, soleCommand, soleTests, withDependents,
+  binariesMapped, binariesNaming, buildCommand, changedItems, ciClippyFeatures, crossReads, enclosingItems, gpuTargets, guestsMissing, lastCommit, publicItems, readMetadata,
+  GOLDENS, pickAdapter, readOwnFiles, REQUIRE_SOFTWARE, runEnv, selectPackages, soleCommand, soleTests, TEST_ADAPTER, withDependents,
 } from "./test-changed.mjs";
 
 const metadata = readMetadata();
@@ -237,6 +237,67 @@ test("a_tier_with_gpu_tests_requires_the_software_adapter_unless_skips_are_allow
   assert.equal(env[REQUIRE_SOFTWARE], "0", "the caller's environment is not mutated");
 });
 
+// The gpu tier's adapter: the rtx for a phase, lavapipe for whoever asks or already requires
+// the software adapter (a wrapper under the shared lock), and for every other tier.
+test("the_gpu_tier_takes_the_rtx_unless_lavapipe_is_asked_for_or_required", () => {
+  assert.equal(pickAdapter({ profile: "gpu", env: {} }), "rtx");
+  assert.equal(pickAdapter({ profile: "gpu", env: { [REQUIRE_SOFTWARE]: "1" } }), "lavapipe");
+  assert.equal(pickAdapter({ profile: "gpu", asked: "rtx", env: { [REQUIRE_SOFTWARE]: "1" } }), "rtx");
+  assert.equal(pickAdapter({ profile: "gpu", asked: "lavapipe", env: {} }), "lavapipe");
+  for (const profile of ["quick", "gate", "soak", "full"]) assert.equal(pickAdapter({ profile, env: {} }), "lavapipe", profile);
+});
+
+// On the rtx the tests read SVET_TEST_ADAPTER and must not see the require variable, which
+// outranks it; on lavapipe a leftover SVET_TEST_ADAPTER is taken out.
+test("an_rtx_run_names_the_adapter_and_drops_the_software_requirement", () => {
+  const env = { PATH: "/bin", [REQUIRE_SOFTWARE]: "1", [TEST_ADAPTER]: "radeon" };
+  const rtx = runEnv({ profile: "gpu", adapter: "rtx", env });
+  assert.equal(rtx.required, false);
+  assert.equal(rtx.env[TEST_ADAPTER], "rtx");
+  assert.equal(REQUIRE_SOFTWARE in rtx.env, false);
+  const soft = runEnv({ profile: "gpu", adapter: "lavapipe", env });
+  assert.equal(soft.required, true);
+  assert.equal(soft.env[REQUIRE_SOFTWARE], "1");
+  assert.equal(TEST_ADAPTER in soft.env, false);
+  // The quick tier opens no device: its environment is the caller's.
+  assert.equal(runEnv({ profile: "quick", adapter: "rtx", env }).env[TEST_ADAPTER], "radeon");
+  assert.equal(env[TEST_ADAPTER], "radeon", "the caller's environment is not mutated");
+});
+
+// Goldens are blessed on lavapipe: an rtx run's filter leaves them out, in the named
+// binaries' form, the package form, the workspace form and the sole run.
+test("an_rtx_run_leaves_the_goldens_out_of_every_filter", () => {
+  const exprOf = (args) => args[args.indexOf("-E") + 1];
+  const files = new Set(["crates/svet-render/src/lib.rs"]);
+  const named = buildCommand({ metadata, files, profile: "gpu", binaries: ["gpu_exposure"], adapter: "rtx" }).args;
+  assert.equal(exprOf(named), `(binary(=gpu_exposure)) & not ${GOLDENS}`);
+  const tier = buildCommand({ metadata, files, profile: "gpu", adapter: "rtx" }).args;
+  assert.equal(exprOf(tier), `(rdeps(svet-render)) & not ${GOLDENS}`);
+  const all = buildCommand({ metadata, files: new Set(["Cargo.lock"]), profile: "gpu", adapter: "rtx" }).args;
+  assert.equal(exprOf(all), `not ${GOLDENS}`);
+  const second = soleCommand({ metadata, files, profile: "gpu", sole, adapter: "rtx" }).args;
+  assert.equal(exprOf(second), `((package(=flythrough) & test(/(^|::)a_gpu_one$/))) & not ${GOLDENS}`);
+  // Lavapipe keeps them.
+  assert.equal(exprOf(buildCommand({ metadata, files, profile: "gpu", binaries: ["gpu_exposure"], adapter: "lavapipe" }).args), "binary(=gpu_exposure)");
+  assert.equal(GOLDENS, "(binary(/golden/) | test(/golden/))");
+});
+
+// One failure or timeout must not hide the tests behind it: every test run is --no-fail-fast
+// unless the caller's own arguments set the policy; clippy takes none.
+test("a_test_run_does_not_stop_at_the_first_failure", () => {
+  const files = new Set(["crates/svet-sim/src/body.rs"]);
+  for (const profile of ["quick", "gpu", "gate", "soak"]) {
+    assert.ok(buildCommand({ metadata, files, profile }).args.includes("--no-fail-fast"), profile);
+  }
+  assert.ok(soleCommand({ metadata, files, profile: "quick", sole }).args.includes("--no-fail-fast"));
+  for (const own of [["--fail-fast"], ["--max-fail=3"], ["--max-fail", "3"], ["--no-fail-fast"]]) {
+    const args = buildCommand({ metadata, files, profile: "quick", passthrough: own }).args;
+    assert.equal(args.filter((a) => a === "--no-fail-fast").length, own[0] === "--no-fail-fast" ? 1 : 0, own.join(" "));
+    assert.equal(soleCommand({ metadata, files, profile: "quick", sole, passthrough: own }).args.filter((a) => a === "--no-fail-fast").length, own[0] === "--no-fail-fast" ? 1 : 0);
+  }
+  assert.ok(!buildCommand({ metadata, files, clippy: true }).args.includes("--no-fail-fast"));
+});
+
 // The script's own run line: the gpu tier's cargo command carries the variable, and with
 // `--allow-skip` it does not (a dry run; nothing builds).
 test("the_gpu_tier_runs_with_the_variable_and_allow_skip_runs_without_it", () => {
@@ -251,12 +312,48 @@ test("the_gpu_tier_runs_with_the_variable_and_allow_skip_runs_without_it", () =>
     assert.equal(out.status, 0, out.stderr);
     return out.stderr.split("\n").filter((l) => l.startsWith("test-changed: ") && l.includes("cargo nextest run"));
   };
-  const required = run();
+  const required = run("--adapter", "lavapipe");
   assert.ok(required.length > 0);
   for (const l of required) assert.ok(l.startsWith(`test-changed: ${REQUIRE_SOFTWARE}=1 cargo nextest run`), l);
-  const allowed = run("--allow-skip");
+  const allowed = run("--adapter", "lavapipe", "--allow-skip");
   assert.ok(allowed.length > 0);
   for (const l of allowed) assert.ok(!l.includes(REQUIRE_SOFTWARE), l);
+  // No flag: the rtx, with the goldens out; a caller that requires the software adapter
+  // (lane-check under the shared lock) stays on lavapipe.
+  const rtx = run();
+  assert.ok(rtx.length > 0);
+  for (const l of rtx) {
+    assert.ok(l.startsWith(`test-changed: ${TEST_ADAPTER}=rtx cargo nextest run`), l);
+    assert.ok(l.includes(`& not ${GOLDENS}`) && l.includes("--no-fail-fast"), l);
+  }
+  env[REQUIRE_SOFTWARE] = "1";
+  for (const l of run()) assert.ok(l.startsWith(`test-changed: ${REQUIRE_SOFTWARE}=1 cargo nextest run`) && !l.includes("& not"), l);
+  delete env[REQUIRE_SOFTWARE];
+  // The flag is the gpu tier's alone, and takes two names.
+  const bad = (...args) => spawnSync(process.execPath, [script, "--dry-run", ...args], { encoding: "utf8", env });
+  assert.equal(bad("--profile", "gate", "--adapter", "rtx").status, 2);
+  assert.equal(bad("--profile", "quick", "--adapter", "lavapipe").status, 2);
+  assert.equal(bad("--profile", "gpu", "--adapter", "radeon").status, 2);
+  assert.equal(bad("--profile", "gpu", "--adapter").status, 2);
+});
+
+// A fresh worktree has no built guests: a run that takes svet-script-wasm is told before it
+// fails 20 tests on the missing files.
+test("a_run_of_the_wasm_host_without_built_guests_is_named", () => {
+  const root = mkdtempSync(join(tmpdir(), "test-changed-guests-"));
+  try {
+    const wasm = ["nextest", "run", "-p", "svet-script-wasm", "--profile", "quick"];
+    assert.equal(guestsMissing(wasm, root), true, "no target/guests at all");
+    assert.equal(guestsMissing(["nextest", "run", "--workspace"], root), true);
+    assert.equal(guestsMissing(["nextest", "run", "-p", "svet-sim"], root), false, "the package is not taken");
+    assert.equal(guestsMissing(["clippy", "--workspace"], root), false, "clippy loads no guest");
+    mkdirSync(join(root, "target/guests"), { recursive: true });
+    assert.equal(guestsMissing(wasm, root), true, "an empty directory");
+    writeFileSync(join(root, "target/guests/echo.wasm"), "");
+    assert.equal(guestsMissing(wasm, root), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("a_head_without_a_parent_takes_no_files_and_a_second_commit_takes_its_own", () => {
