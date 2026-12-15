@@ -651,6 +651,16 @@ hold the readings). **Pick up:** that plan, next in the look queue after Plan 01
 
 ## Performance and the frame
 
+### Release `overflow-checks` in the headless crates: one reading of its cost (owner, 2026-12-15)
+
+[the weekly review of 2026-12-15](reviews/2026-12-15-weekly.md), finding 8, question 6 (b): the release profile sets no
+`overflow-checks`, so an unchecked integer edge panics a dev build and wraps a release one.
+The checked arithmetic at the wire, file and guest edge is `chore-decoders`' (question 6
+(a)). **What it takes:** `overflow-checks = true` for `svet-world`, `svet-sim` and `svet-net`
+in the release profile, read as ABBA pairs on the edit benches and on one fly-through run's
+streaming and frame scopes; the owner picks from the ratio. **Pick up:** at the next timed
+batch under the exclusive lock (it needs the GPU turn); until then no figure is claimed.
+
 ### The landing fade's code in the tap costs `gpu:temporal` 0.15 ms at rest (Plan 0131's close, 2026-12-15)
 
 With the fade in the light pass (ADR-0108) `gpu:light` + `gpu:temporal` read +0.150 ms at a
@@ -861,7 +871,33 @@ has two sets of defaults. **What it takes:** a `debug` group the profiles do not
 consumer guide does not list, and one default. **Pick up:** after the removal plan (the
 review's questions 1, 2, 4 and 7) closes, as its last phase or Plan 0071's follow-on, so the
 split is made over the rows that are left. **2026-12-13:** the removal plan, 0133, is closed;
-this is ripe, and it takes `NormalMode::Trilinear8` (no default uses it, no question named).
+this is ripe. The arms no default uses no longer wait for it: the next entry dates them.
+
+### Unpicked arms, each with the date it leaves by (owner, 2026-12-15)
+
+[the weekly review of 2026-12-15](reviews/2026-12-15-weekly.md), finding 2, question 2 (a): "expires at the next close in its area" removed nothing in
+four closes, so each arm has a date. **An arm below leaves at the first close in its area
+after its date**, in a chore on the closing lane, unless a window used it since; the close
+review names the window or removes the arm. This entry is the one list (the leftovers of
+Plans 0133, 0136 and 0140 point here); an arm leaves the list with its code.
+
+- **Now, no date:** `NormalMode::Trilinear8`, `EntityLight::Own`, `NoRecordSky::Binary` and
+  the `LIGHTING_KEY_BAKED` fold (always set; `shade.wgsl` and `temporal.wgsl` test a
+  constant): one chore, goldens equal, started when `chore-flag-removal` is on main.
+- **With Plan 0145's Phase 6, not a date:** `NoRecordHold::Seeded` (its "What this removes").
+- **After 2026-12-22, the sky and key light** (`frame/settings/sky_light.rs`):
+  `Penumbra::Approach`, `KeyFar::Baked` (the bake's key rays go with it; ADR-0082's
+  mid-range question), `KeyFarMix::Blend`, `SkyNormal::Face`, `KeyCover::Ray`.
+- **After 2026-12-22, the light pass and its filter** (`frame/settings.rs`):
+  `FarSunStep::Disc`, `ShadowWalk::Full`, `StoreRead::Normal`, `LightWeights::Face`,
+  `YoungFilter::Edges`, `HistoryKill::Gradient` (with the gradient pass, `gradient.wgsl`,
+  the strata target and `--history`).
+- **After 2026-12-22, the rows off their defaults** the two leftovers lists carried
+  (`lighting.*`): `light_history_far` off, `sky_rays`, `sky_history`, `key_history`,
+  `candidates`, `sky_bounce`, `landing_fade`, `column_wait`, `key_cap`. For a number or a
+  switch what leaves is the row: the default becomes a constant.
+- **Does not expire:** `EntitySunShadow::Off`, the owner's switch for a slow adapter (Plan
+  0140's answer 4 (a)).
 
 ### Budget lines over with no owner
 
@@ -938,6 +974,18 @@ to 7.28 ms a frame and frames over 33.3 ms 1.5 to 1.8x (`docs/plans/logs/0135.md
 uploads.
 
 ## World, streaming and structures
+
+### The far step and the settle belong to `svet-runtime` (owner, 2026-12-15)
+
+[the weekly review of 2026-12-15](reviews/2026-12-15-weekly.md), finding 5, question 5 (a): the far field's policy (the level switch distances, the
+fill cone, the mirror's sizing, the frame's order of `set_far` and `set_far_field`, the sky
+then sun-term sequence) and "resident and the light idle" live in `apps/flythrough/src/run/`
+(`far.rs`, `settle.rs`), and the run loop steers by three `svet_render::debug` reads whose
+API may change (`far_stats`, `clip_mirrored`, `far_unmirrored_in_view`). A consumer would
+copy all of it. **What it takes:** a short plan in closed Plan 0129's shape: the far step and
+the settle move to `svet-runtime`, the three reads get stable names outside `debug`, the
+fly-through calls them; no image change. **Pick up:** after Plans 0143 and 0144 close (the
+plans index's Sequence, Perf), before the first consumer wires a far field.
 
 ### One forest: the grown trees picked at a window, classic removed (owner, 2026-12-04)
 
@@ -1149,6 +1197,17 @@ nothing and say so).
 
 ## Tooling, tests and process
 
+### A census of the reading tests, then a removal chore (owner, 2026-12-15)
+
+[the weekly review of 2026-12-15](reviews/2026-12-15-weekly.md), finding 3, question 4 (a): the `#[ignore = "reading"]` tests run in no tier and most
+print rather than assert; `gpu_outdoor/dig_depth.rs` is known wrong and still there.
+**What it takes:** a census from `check-test-tiers.mjs`'s list: each reading test with the
+last log that cites a run of it (`docs/plans/logs/`, `docs/nfr/`); then one chore removes
+those no log of an open plan cites, and the seven unit tests behind `far-read` go with
+their rigs (Plan 0144's close). **Pick up:** once `chore-soak-green` is on main and one
+weekly soak is green. From now a close keeps a reading test only if the plan's log cites a
+run of it (the architect skill's review step).
+
 ### Rehearsals and load strips start as a window does: `--pre-roll near`, the second run (owner, 2026-12-15)
 
 A default headless run hides every fault of a load: `--headless` defaults to `--pre-roll full`
@@ -1161,20 +1220,6 @@ rehearsal and any load strip pass `--pre-roll near` and are the binary's second,
 to warm the pipelines, then passes `--pre-roll near` on the run it shoots; the orchestrate
 skill's window brief and `docs/development.md` say so in a line. Plan 0145's own strips name
 the flags in its phases and do not wait on this.
-
-### A close review that fixes its small findings at once (owner, 2026-12-15)
-
-From the last dev commit to the merge, closes took 20 to 60 minutes in late November and 1.4 to
-11.5 hours over Plans 0133 to 0142, typically 3 to 5 (git timestamps, read 2026-12-15). The
-long ones (0137, 0114) are a finding, then a fix agent started cold, then the checks rerun and
-sometimes a second review. The owner agreed the process changes. **What it takes:** an
-architect and orchestrate skill change, with a rejected alternative named: the reviewer sorts
-its findings into small (a comment, a doc row, a cap, a missing assertion: listed with
-file:line, never stopping the ceremony) and stopping (behaviour or a missed bar); a dev agent
-briefed beside the review applies the small ones on the same branch while the gate tier runs,
-and only what they touch reruns. Also read: which readings a close really needs before its
-merge, and which can follow it as a post-merge batch (the RENOIR cell went that way for Plan
-0131). **Pick up:** now, the next harness pass, before the next plan closes after 0131.
 
 ### Found at Plan 0131's close, none of it the plan's (close review, 2026-12-15)
 
@@ -1590,10 +1635,8 @@ From [Plan 0136](plans/done/0136-full-resolution-lighting-and-the-filter-cut.md)
   filter, left). **What it takes:** the far rest's rig (`gpu_far_field.rs`
   `far_rest_reading`, which already renders the row on and off) read for what the eye would
   see of the difference, at the render resolution. **Pick up:** with Plan 0137's Phase 1, which reads the far by term on this tip.
-- **The arms Plan 0133 listed for "the next close in the light path"** met that close twelve
-  hours later and stay: each names its question in its doc line and the settings split
-  (above) is their plan. This plan adds no arm. **Pick up:** the owner's word, if any of them
-  should go in a chore before the split is drafted.
+- **The arms Plan 0133 listed** are dated in "Unpicked arms, each with the date it leaves
+  by" (Performance and the frame). This plan adds no arm.
 - **Performance differs from Floor in its output hint alone** since Floor took ratio 2
   (`settings/tests.rs` `the_default_is_the_floor_and_the_profiles_differ_in_their_rows`).
   **Pick up:** the settings split.
@@ -1633,11 +1676,8 @@ not taken" above.
   the ray's sample. Read from the code, not from a run. **What it takes:** the walk's share on
   the cast branch too (or the share multiplied into the seed), and a test that reads the
   first frame after a reset. Pick up with the next entities plan in the light pass.
-- **`LIGHTING_KEY_BAKED` is always set** since `KeyFar::Ray` left: `key_from_store`'s test
-  of it and `temporal.wgsl`'s in `far_on` always pass, and both arms of `Lighting::flags`' match set it. The key ray
-  at a world cube face itself stays: an invalid-history frame, a sky-change frame and `key far
-  baked` with the approach penumbra reach it. **What it takes:** a chore that folds the bit
-  out of every reader, goldens unchanged.
+- **`LIGHTING_KEY_BAKED` is always set** since `KeyFar::Ray` left: the fold is in the chore
+  of "Unpicked arms, each with the date it leaves by".
 - **No bar reads** the disc penumbra's width from a cast ray (shown at an entity hit alone),
   `key_cap` on a cast ray or on the entities' sun walk, or a tree shadow's travel with the sun
   (the tests read the ray's geometry under `KeyFar::Ray` and left with it; the world's sun
@@ -1645,10 +1685,8 @@ not taken" above.
   inert in the settings walk (the live queue): its one gate test of the image is
   `a_records_landing_at_the_far_is_one_fade`. **What it takes:** a `key_cap` test on the walk
   (a caster past the cap casts nothing) if the row stays past the settings split.
-- **Arms that expire at the next close in the light path**, beside Plan 0133's list:
-  `penumbra`'s `approach`, `key_history` and `key_cap` off their defaults (each with its new
-  question in `frame/settings.rs`). `EntitySunShadow::Off` is the owner's switch for a slow
-  adapter (Plan 0140's answer 4 (a)) and does not expire.
+- **This plan's arms** (`penumbra`'s `approach`, `key_history` and `key_cap` off their
+  defaults) are dated in "Unpicked arms, each with the date it leaves by".
 - **The budget batch was read loaded under the 3.30 GHz CPU cap** (`docs/nfr.md` section 2,
   indicative): re-read `off` and `hard` quiet and uncapped with the next light-pass batch.
 - **`shoot-images.mjs --check` was not run at the close** (the GPU turn was another lane's).
@@ -1672,17 +1710,9 @@ From [Plan 0133](plans/done/0133-the-removals-the-light-history-the-field-look-t
   `debug::MarchTimer`. Nothing reads them since the field left. **What it takes:** a chore;
   `CRISP` is public API of `svet-world` and `svet-assets`, so the changelog names it. The
   flags' cap in `scripts/budgets.json` falls with it.
-- **Arms that expire at the next close in the light path** (that close was Plan 0136's, the
-  same day: it removed none and its digest asks the owner; see its leftovers), each with its
-  question in its doc line (`frame/settings.rs`): `lighting.history`'s `gradient` (it changes 706 and 941 pixels
-  at the far rest under a turning lamp and none in a still frame; with it go the gradient
-  pass, `gradient.wgsl`, the strata target and `--history`), `light_history_far` off,
-  `sky_rays` and `sky_history`, `candidates`, `key_far_mix`'s `blend`, `sky_bounce`,
-  `key_cover`, `landing_fade`, `column_wait`, `no_record_hold`'s `seeded`, and `key far
-  baked` (ADR-0082's mid-range question). `KeyFar::Ray` left with Plan 0140 (closed
-  2026-12-13); `key_history`, `key_cap` and `penumbra` stayed with new questions and are in
-  "Plan 0140's leftovers" below. No question named: `NormalMode::Trilinear8`, `entity_light`'s
-  `own`, `no_record_sky`'s `binary`; they go to the settings split above.
+- **This plan's arms** are dated in "Unpicked arms, each with the date it leaves by"
+  (Performance and the frame). `lighting.history`'s `gradient` changes 706 and 941 pixels at
+  the far rest under a turning lamp and none in a still frame.
 - **No gate test reads the far rest's history.** The near-history tests left with the arm;
   what they asserted (`Frame::reset_history`, the edit box's kill, the reprojection, an
   exposure step killing nothing) still runs at the far rest, read only by the soak test

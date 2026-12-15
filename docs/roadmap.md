@@ -722,12 +722,14 @@ a cheap query.
   hall and, on the hills under `--source outdoor --castle`, inside a crusader fortress stamped
   over a banked clear; the tester's `castle-sun` scene. Its light findings are engine work in
   the backlog ("Root light fixes after the castle's window").
-- Anything from a `.vox` (Plans 0083 and 0084, drafted 2026-11-16, await go): every palette
-  entry a material row and the material table a text file (ADR-0065); prefabs stored as bricks
-  and a stamp past the residency sphere kept as a placement the world finishes as chunks arrive
-  (ADR-0066); layers, hidden nodes, mirrors and an integer scale from the scene graph; a
-  Structures page in the fly-through; then staged structures as logged stamps with a write
-  policy and a region, revealed over ticks and demolished (ADR-0067).
+- Anything from a `.vox`
+  ([Plan 0083](plans/done/0083-anything-from-a-vox-palette-materials-a-material-file-and-large-scenes-stamped-into-the-world.md),
+  closed 2026-11-19, v0.66.0; ADR-0065 and ADR-0066 accepted): every palette entry a material
+  row and the material table a text file; prefabs stored as bricks and a stamp past the
+  residency sphere kept as a placement the world finishes as chunks arrive; layers, hidden
+  nodes, mirrors and an integer scale from the scene graph; a Structures page in the
+  fly-through. Open: staged structures as logged stamps with a write policy and a region,
+  revealed over ticks and demolished (Plan 0084, approved; ADR-0067, proposed).
 - Test tiers for the gate every lane runs: `quick` (CPU only, no perf lock) after every dev
   phase, `gpu` under the lock for render phases, `gate` (everything but the soak list) at a
   plan's tip, its close and in CI, `soak` weekly and on request, `full` only when the owner
@@ -807,18 +809,18 @@ show it). Owner's interview, 2026-10-22: outdoors is a general capability, the v
 about 1 km, liquids render first and flow later, and the sky and weather are fully dynamic but
 set by the game, never by a wall clock in the engine.
 
-**Order (owner, 2026-11-03):** Plan 0051, Plan 0056 (the aliasing spike) from its verdict, the verdict plan, Plans 0044 and 0045, Plan 0048 if it
-stands (the verdict shrinks it to scheme A or C, or drops it), then this milestone. As of
-2026-11-05: 0051, 0056 and the verdict plan 0057 are closed, Plan 0059's reference and an antialiasing plan come next (owner), the far-normal plan Plan 0056
-owes comes with the antialiasing plan, and 0048 was dropped under
-ADR-0043 (owner, 2026-11-04). Its first plan
-is a render-profile plan, the owner's parked settings and profiles idea, which holds M10 against
-the budget and comes before Plan 0032. Drafted 2026-11-11 as [Plan 0069](plans/done/0069-render-settings-one-surface-an-apply-class-per-field-and-named-quality-profiles.md) with ADR-0055, approved the same day with every recommendation taken; closed 2026-11-17 (v0.60.0) with four profiles (Floor, Portable, Performance, High) and the frame lines below.
-
-**Order (owner, 2026-11-10; amended 2026-11-11 and 2026-11-12):** Plans 0060, 0061, 0067, 0045, 0070, 0058,
-the rest of 0044, the render-profile plan (Plan 0069), Plan 0071 (closed 2026-12-03, v0.92.0: the consumer's path, `docs/consumer-guide.md`), Plan 0125 (closed 2026-12-03, v0.93.0: the API surface, a consumer root per crate, American identifiers, the render objects holding their device, ADR-0105), Plan 0132 (closed 2026-12-05: the world's writer and a change cursor per reader, ADR-0106), Plan 0129 (closed 2026-12-05: `svet-runtime`, the run-time policy as parts a game calls from its own loop, ADR-0107), Plan 0073 (the settings menu and file, as pages of Plan 0080's menu; 0080 itself closed 2026-11-17, v0.62.0, ADR-0061 accepted), then the plan that removes the `own` upscaler (Plan 0102, closed
-2026-11-25, v0.74.0, ADR-0086 accepted), then M6 (Plans 0062, 0063), then this milestone in plan order,
-0032 to 0037, each on main after the one before it closes. **Reordered 2026-11-16 (owner):** Plan 0069, then 0032, start once Plans 0062 and 0063 merge, beside Plans 0077 to 0080; Plan 0071, Plan 0073 and the `own` removal no longer hold M10. The six plans were rewritten on 2026-11-10
+**Order:** `docs/plans/README.md`'s Sequence holds it. The plans this milestone waited on are
+closed: the render profiles
+([Plan 0069](plans/done/0069-render-settings-one-surface-an-apply-class-per-field-and-named-quality-profiles.md),
+2026-11-17, v0.60.0, ADR-0055: one settings surface, an apply class per field and the named
+profiles that hold M10 against the budget), the menu (Plan 0080, 2026-11-17, v0.62.0,
+ADR-0061), the `own` upscaler's removal (Plan 0102, 2026-11-25, v0.74.0, ADR-0086), the
+consumer's path (Plan 0071, 2026-12-03, v0.92.0: `docs/consumer-guide.md`), the API surface
+(Plan 0125, 2026-12-03, v0.93.0, ADR-0105: a consumer root per crate, American identifiers,
+the render objects holding their device), the world's writer and a change cursor per reader
+(Plan 0132, 2026-12-05, ADR-0106) and `svet-runtime` (Plan 0129, 2026-12-05, ADR-0107: the
+run-time policy as parts a game calls from its own loop). Plan 0073 (the settings file) is
+open and does not hold M10. The milestone's plans of 2026-10-22 were rewritten on 2026-11-10
 against the baked store: no probe or store term takes sun or sky light.
 
 - **Sun and sky** ([Plan 0032](plans/done/0032-sun-and-sky-hillaire-atmosphere-time-of-day-and-an-outdoor-testbed.md),
@@ -998,13 +1000,17 @@ against the baked store: no probe or store term takes sun or sky light.
   frames over 33 ms and none over 100 ms, the owner: "gone mostly". A hitch line now stands in
   `docs/nfr.md` section 2. **Left open** (the backlog's "Plan 0111's leftovers"): the queue
   lock under load (6g), the column map's strip flush (6h's cut), `alloc` over its line.
+- **The landing fade in the light pass** ([Plan 0131](plans/done/0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md),
+  closed 2026-12-15; ADR-0108 accepted): a baked block is written once with fade words in its head,
+  and the light pass mixes it with the block it replaced, kept in the pool until the fade
+  ends; the queue's `fades` stage is gone. On the quiet outdoor the bytes the bake thread
+  applies fall from 3.2 to 0.26 GB a run and nothing waits behind the apply cap; the temporal
+  pass costs about 0.15 ms more at rest (RTX 3080 Laptop, loaded), accepted by the owner.
 - **A surface detail layer** ([Plan 0081](plans/done/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md),
-  drafted 2026-11-16, awaits the owner's go; ADR-0063 proposed): grass, moss, strands,
-  fungus caps, flowers, pebbles and snow tufts as a procedural shell marched in the hit pass
-  where a ray meets a face whose material has a style, lit as a hit, faded to the face's
-  albedo by the voxel's size on screen, swayed by a wind the game sets; a render-side table
-  per material id, cosmetic and client-only, nothing in the world, the op log, the queries or
-  the bake. After Plan 0032, before Plan 0033; it takes Plan 0036's wind when that lands.
+  **dropped 2026-12-03**: the drawn blades looked bad to the owner; ADR-0063 stays proposed):
+  grass, moss, strands, fungus caps, flowers, pebbles and snow tufts as a procedural shell
+  marched in the hit pass, cosmetic and client-only. Vegetation is world voxels instead (Plan
+  0115, and Plan 0127's spike of tall grass and flowers).
 - **The target look** (drafted 2026-11-28 on Opus, the Fable second pass and the owner's
   go 2026-12-01; [ADR-0090](adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
   accepted 2026-12-01): the owner's reference is overgrown voxel ruins in canyons

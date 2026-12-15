@@ -54,11 +54,13 @@ turn. The look track takes the GPU lock and the owner's windows, so it runs one 
 5. **Entities:** 0082 → 0085a (variants) → 0084 → 0085b (the bake and stamp).
 6. **Perf:** the sky term's fold chore (in flight) → the sky term's perf plan (the gradient
    normal computed once, a spike first) and the far raster plan (the facing draw, indexed
-   quads), both being drafted → 0110, amended. Bloom's sampled reads are a chore after the
-   sky term's plan.
+   quads), both approved 12-15 (0144 parked after Phase 1) → the far step and the settle into `svet-runtime` (a short new
+   plan, the weekly review's answer 5) → 0110, amended. Bloom's sampled reads are a chore
+   after the sky term's plan.
 
 The new plans named here without a number (the root light fixes, the clouds, one
-forest, the castle's far field, the mountains, the settings split) take theirs at the draft;
+forest, the castle's far field, the mountains, the settings split, the far step in
+`svet-runtime`) take theirs at the draft;
 until then the backlog holds each, and the clouds' notes are closed Plan 0035's cloud phases. Chores go between phases on whichever lane is idle.
 
 ## Conventions

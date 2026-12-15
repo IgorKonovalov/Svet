@@ -572,9 +572,30 @@ Since 2026-12-01 (owner) the soak tier runs weekly on the dev reference under th
 by `scripts/soak-night.sh` (`../nfr.md` section 7), and not on CI's schedule. One reading a run, newest
 last: the date, main's commit, tests run, passed and failed (by name), nextest's wall, the
 1-minute load at the lock and at the end, and the tests `node scripts/test-times.mjs` names.
-The whole log is `~/Work/svet-soak-logs/<date>.log`.
+The whole log is `~/Work/svet-soak-logs/<date>.log`; the ranking is `<date>-times.txt` beside it.
 
-No run yet.
+| date | main | run, passed, failed | wall | load at the lock, at the end |
+|---|---|---|---|---|
+| 2026-12-06 | 4efd63bb | 148, 141, 7 | 3922 s | 0.00, 2.86 |
+| 2026-12-13 | 2a9c6c4c | 185, 167, 18 | 7394 s | 8.01, 1.99 |
+
+Failed on 2026-12-06: `gpu_outdoor`'s `a_source_switch_leaves_nothing_behind`,
+`a_source_switch_leaves_nothing_behind_in_60_frames`,
+`ceiling::the_tunnel_exposes_for_its_walls_by_day` and
+`flicker::a_fresh_hole_holds_its_value_until_its_light_lands`; `gpu_wobble`'s
+`the_defaults_hold_still_at_rest_and_the_far_holds` and `the_far_moves_no_worse_than_the_before`;
+`svet-render`'s `gpu_mirror_schedule::thirty_schedules_of_256_steps_mirror_as_fresh_uploads`.
+
+Failed on 2026-12-13: the goldens `bloom_floor_hall`, `bloom_rich_hall`, `castle_sun_nave`,
+`castle_sun_ward`, `portable_profile` (`gpu_castle_golden`), `color_floor_hall`,
+`color_rich_hall`, `high_profile`, `performance_profile`, `outdoor_forest_sunset`,
+`planted_biomes`, and `gpu_outdoor_golden`'s `outdoor_goldens_differ_by_time_of_day` and
+`the_cave_mouth_is_lit_from_outside`; `gpu_outdoor`'s
+`flicker::a_dig_changes_nothing_outside_its_reach`,
+`flicker::a_fresh_hole_holds_its_value_until_its_light_lands` and
+`the_underground_eye_reads_no_sky`; `gpu_wobble`'s `the_far_moves_no_worse_than_the_before`;
+`svet-render`'s `gpu_sun::a_dig_at_depth_holds_no_light_over_its_landing`. The soak chore that
+takes them is in `docs/backlog.md` ("Soak tests red on main").
 
 ## The grown items' build at load (Plan 0122)
 

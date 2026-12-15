@@ -158,14 +158,20 @@ impl ChunkExtent {
         }
     }
 
-    /// Chunks along each axis.
+    /// Chunks along each axis, saturated at `i32::MAX`.
     pub fn size(&self) -> [i32; 3] {
-        [0, 1, 2].map(|k| (self.max.0[k] - self.min.0[k]).max(0))
+        // A log file's header gives any two corners: the span is taken wide and saturated.
+        [0, 1, 2].map(|k| {
+            let span = i64::from(self.max.0[k]) - i64::from(self.min.0[k]);
+            span.clamp(0, i64::from(i32::MAX)) as i32
+        })
     }
 
-    /// Number of chunks in the extent.
+    /// Number of chunks in the extent, saturated at `usize::MAX`.
     pub fn len(&self) -> usize {
-        self.size().iter().map(|&n| n as usize).product()
+        self.size()
+            .iter()
+            .fold(1usize, |n, &s| n.saturating_mul(s as usize))
     }
 
     /// Whether the extent holds no chunk.

@@ -545,17 +545,29 @@ impl<'a> NetRunner<'a> {
             .check_replay(start, self.server.ops(), self.server.prefabs())
     }
 
-    fn check_resim(&self, start: &Start) -> Result<(), (Invariant, String)> {
-        let fail = |d: String| Err((Invariant::Resim, d));
+    /// The session so far as a save: the server's op and input logs and the prefabs its
+    /// stamps name.
+    pub fn log_file(&self) -> LogFile {
         let ops = self.server.ops();
-        let file = LogFile {
+        LogFile {
             seed: self.spec.noise_seed,
             source_version: SOURCE_VERSION,
             extent: self.spec.extent(),
             ops: ops.clone(),
             inputs: self.server.inputs().clone(),
             prefabs: self.server.prefabs().subset(ops.prefab_ids()),
-        };
+        }
+    }
+
+    /// The tick the server runs next: no entry of [`Self::log_file`] is at or past it.
+    pub fn current_tick(&self) -> u64 {
+        self.server.current_tick()
+    }
+
+    fn check_resim(&self, start: &Start) -> Result<(), (Invariant, String)> {
+        let fail = |d: String| Err((Invariant::Resim, d));
+        let ops = self.server.ops();
+        let file = self.log_file();
         let back = match LogFile::decode(&file.encode()) {
             Ok(b) if b == file => b,
             Ok(_) => return fail("the log file decodes to a different file".into()),
@@ -568,7 +580,12 @@ impl<'a> NetRunner<'a> {
             &back.prefabs,
             &back.ops,
             &back.inputs,
+            self.server.current_tick(),
         );
+        let again = match again {
+            Ok(again) => again,
+            Err(e) => return fail(format!("the logs do not re-simulate: {e}")),
+        };
         if again.encode() != ops.encode() {
             let (a, b) = (again.entries(), ops.entries());
             let i = (0..a.len().max(b.len()))

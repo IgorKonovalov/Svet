@@ -16,6 +16,7 @@
 //! assert!(net.steps >= 2 + 4 * 2);
 //! ```
 
+pub mod corrupt;
 pub mod disk;
 pub mod fault_steps;
 pub mod invariants;
