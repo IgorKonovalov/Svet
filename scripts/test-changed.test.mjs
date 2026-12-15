@@ -298,6 +298,18 @@ test("a_test_run_does_not_stop_at_the_first_failure", () => {
   assert.ok(!buildCommand({ metadata, files, clippy: true }).args.includes("--no-fail-fast"));
 });
 
+// nextest refuses `--no-run` beside a fail policy: a build-only run (lane-check.sh's first
+// step) carries `--no-run` and no `--no-fail-fast`.
+test("a_build_only_run_takes_no_fail_policy", () => {
+  const files = new Set(["crates/svet-sim/src/body.rs"]);
+  for (const profile of ["quick", "gpu", "gate"]) {
+    const args = buildCommand({ metadata, files, profile, passthrough: ["--no-run"] }).args;
+    assert.ok(args.includes("--no-run") && !args.includes("--no-fail-fast"), profile);
+  }
+  const own = soleCommand({ metadata, files, profile: "quick", sole, passthrough: ["--no-run"] }).args;
+  assert.ok(own.includes("--no-run") && !own.includes("--no-fail-fast"));
+});
+
 // The script's own run line: the gpu tier's cargo command carries the variable, and with
 // `--allow-skip` it does not (a dry run; nothing builds).
 test("the_gpu_tier_runs_with_the_variable_and_allow_skip_runs_without_it", () => {
