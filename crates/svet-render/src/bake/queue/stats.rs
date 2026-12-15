@@ -230,6 +230,15 @@ pub struct QueueStats {
     /// started, by read ([`LANDING_DIRECTIONS`] to [`LANDING_TAIL`]); and every cell those
     /// landings hold, changed or not ([`LANDING_RECORDS`]).
     pub landing_cells: [u64; 7],
+    /// Of the refaded landings since the queue started, those that landed on a running fade,
+    /// by the fades running beneath them (one, two, three or more: `FadeLinks::land`) and by
+    /// kind (a dig job's second).
+    pub fade_links: [[u64; 2]; 3],
+    /// The bytes of the blocks refaded landings fade from, each counted from its landing to
+    /// its fade's last frame: summed over the steps, and the most in one step.
+    pub from_bytes: u64,
+    /// The most from bytes held in one step.
+    pub from_bytes_max: u64,
     /// The chunks in view (the view cone and the near shell) waiting for their light at the
     /// last census, by band and class, and the samples they still need ([`InViewWaiting`]).
     pub in_view: InViewWaiting,

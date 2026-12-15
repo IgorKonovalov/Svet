@@ -22,6 +22,48 @@ pub(super) fn dig_fading(fades: &BTreeMap<[i32; 3], Fade>, c: &[i32; 3]) -> bool
     fades.get(c).is_some_and(|f| f.dig)
 }
 
+/// The fades running by chunk (a reading, ADR-0108's counts): each link's last frame and the
+/// bytes of the block it fades from, which a fade run by the light pass would keep in the pool
+/// until then.
+#[derive(Default)]
+pub(in crate::bake) struct FadeLinks {
+    links: BTreeMap<[i32; 3], Vec<(u64, u64)>>,
+}
+
+impl FadeLinks {
+    /// A block lands on `c` at frame `now` and fades over `frames` from a block of `bytes` (0:
+    /// from no block, a first landing). Returns the fades of `c` still running beneath it: a
+    /// fade placed at frame `s` shows its target from frame `s + frames - 1` on.
+    pub(in crate::bake) fn land(
+        &mut self,
+        c: [i32; 3],
+        now: u64,
+        frames: u32,
+        bytes: u64,
+    ) -> usize {
+        let v = self.links.entry(c).or_default();
+        let beneath = v.iter().filter(|&&(last, _)| last > now).count();
+        v.push((now + u64::from(frames) - 1, bytes));
+        beneath
+    }
+
+    /// `c`'s block was replaced with no fade.
+    pub(in crate::bake) fn clear(&mut self, c: &[i32; 3]) {
+        self.links.remove(c);
+    }
+
+    /// The from bytes held at frame `now`: a link's from block is kept one frame past the
+    /// fade's last, the frame its place would be freed in. Drops the links freed before `now`
+    /// and those of chunks `held` is false for.
+    pub(in crate::bake) fn held(&mut self, now: u64, held: impl Fn(&[i32; 3]) -> bool) -> u64 {
+        self.links.retain(|c, v| {
+            v.retain(|&(last, _)| last + 1 >= now);
+            !v.is_empty() && held(c)
+        });
+        self.links.values().flatten().map(|&(_, b)| b).sum()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

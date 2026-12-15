@@ -248,6 +248,10 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
         "key_horizon.wgsl",
         include_str!("../shaders/key_horizon.wgsl"),
     ),
+    (
+        "store_read.wgsl",
+        include_str!("../shaders/store_read.wgsl"),
+    ),
     ("temporal.wgsl", include_str!("../shaders/temporal.wgsl")),
     ("atrous.wgsl", include_str!("../shaders/atrous.wgsl")),
     ("color.wgsl", include_str!("../shaders/color.wgsl")),

@@ -1105,7 +1105,7 @@ mod tests {
                 .expect("level 2");
             assert!(l1.iter().all(|&w| w < l2_min), "level 1 before level 2");
         }
-        let wgsl = include_str!("../shaders/temporal.wgsl");
+        let wgsl = include_str!("../shaders/store_read.wgsl");
         let hitrec = include_str!("../shaders/hitrec.wgsl");
         assert!(hitrec.contains(&format!("const STORE_SUMMARY_AT: u32 = {SUMMARY_AT}u;")));
         assert!(hitrec.contains(&format!("const STORE_LANDED_AT: u32 = {LANDED_AT}u;")));

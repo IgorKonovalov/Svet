@@ -319,6 +319,8 @@ pub struct BakeQueue {
     /// Candidates not ready at a check, the step that checked them and what refused them.
     pub(super) blocked: BlockedMarks,
     pub(super) fades: BTreeMap<[i32; 3], Fade>,
+    /// The fades running by chunk, for the counts of [`QueueStats::fade_links`].
+    pub(super) fade_links: fade_clock::FadeLinks,
     pub(super) steps: u64,
     /// The step before which no candidate is sorted: set when none was ready.
     pub(super) quiet_until: u64,
@@ -678,6 +680,7 @@ impl BakeQueue {
             stale: Default::default(),
             blocked: Default::default(),
             fades: BTreeMap::new(),
+            fade_links: Default::default(),
             steps: 0,
             quiet_until: 0,
             counted_idle: false,

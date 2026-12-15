@@ -654,6 +654,9 @@ impl Drop for Run {
             ) {
                 println!("frames: {line}");
             }
+            if let Some(line) = queue::landings_line(self.queue.stats.as_ref()) {
+                println!("frames: {line}");
+            }
         }
         if let Some(line) = self.hud.run.line() {
             println!("{line}");

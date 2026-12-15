@@ -495,6 +495,7 @@ impl BakeQueue {
             gpu: run.mirror,
             stale: &mut self.stale,
             fades: &mut self.fades,
+            fade_links: &mut self.fade_links,
             stats: &mut self.stats,
             job_coarse: &mut self.job_coarse,
             job_count: &mut self.job_count,
@@ -709,6 +710,11 @@ impl BakeQueue {
                 }
             }
             self.advance_fades(store, record);
+            let held = self
+                .fade_links
+                .held(self.frame, |c| store.blocks.contains_key(c));
+            self.stats.from_bytes += held;
+            self.stats.from_bytes_max = self.stats.from_bytes_max.max(held);
             self.land_waiting(run.mirror, store);
             if self.stats.rule_missed.landed_at.is_none() {
                 if !self.view_waiting.is_empty() {
@@ -755,6 +761,7 @@ struct Placement<'a> {
     /// [`BakeQueue::stale`].
     stale: &'a mut std::collections::HashMap<[i32; 3], u64>,
     fades: &'a mut BTreeMap<[i32; 3], Fade>,
+    fade_links: &'a mut super::fade_clock::FadeLinks,
     stats: &'a mut QueueStats,
     job_coarse: &'a mut std::collections::HashMap<[i32; 3], bool>,
     job_count: &'a mut std::collections::HashMap<[i32; 3], u32>,
@@ -914,6 +921,7 @@ impl Placement<'_> {
                 self.stats.landings[LANDED_UNFADED] += 1;
                 store.release(f, from.len() as u64);
                 self.fades.remove(&coord.0);
+                self.fade_links.clear(&coord.0);
                 store.put(coord, first, block);
             }
             None => match store.light.chain(coord.0, store.missing) {
@@ -931,6 +939,8 @@ impl Placement<'_> {
                     store.show(coord, first, &mut from);
                     store.mark_landing = false;
                     store.end_unit();
+                    self.fade_links.clear(&coord.0);
+                    self.fade_links.land(coord.0, self.frame, FADE, 0);
                     self.fades.insert(
                         coord.0,
                         Fade {
@@ -1004,6 +1014,12 @@ impl Placement<'_> {
             _ => from,
         };
         self.stats.landings[LANDED_REFADED] += 1;
+        let frames = if dug { DIG_FADE } else { FADE };
+        let bytes = 4 * from.len() as u64;
+        let beneath = self.fade_links.land(coord.0, self.frame, frames, bytes);
+        if beneath > 0 {
+            self.stats.fade_links[beneath.min(3) - 1][usize::from(dug)] += 1;
+        }
         count_landing(&mut self.stats.landing_cells, &from, &block, self.record);
         store.release(first, block.len() as u64);
         store.begin_unit();
@@ -1023,7 +1039,7 @@ impl Placement<'_> {
                 from,
                 start: self.frame,
                 frame: 0,
-                frames: if dug { DIG_FADE } else { FADE },
+                frames,
                 vis: self.landing_fade || (dug && self.dig_store_hold),
                 dig: dug,
             },

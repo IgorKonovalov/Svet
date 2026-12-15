@@ -135,6 +135,8 @@ pub mod internals {
     /// The key light's column horizon (the march over the column map, read at the hit), composed
     /// into the temporal and the light passes.
     pub const KEY_HORIZON_WGSL: &str = include_str!("shaders/key_horizon.wgsl");
+    /// The temporal pass's reads of the light store, compiled before `temporal.wgsl`.
+    pub const STORE_READ_WGSL: &str = include_str!("shaders/store_read.wgsl");
     /// The temporal pass, compiled after the modules its pass names.
     pub const TEMPORAL_WGSL: &str = include_str!("shaders/temporal.wgsl");
     /// The variance estimate and the a-trous filter, compiled after the modules its pass names.

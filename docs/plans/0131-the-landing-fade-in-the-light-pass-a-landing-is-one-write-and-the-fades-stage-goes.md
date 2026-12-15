@@ -1,6 +1,6 @@
 # 0131: The landing fade in the light pass: a landing is one write, and the `fades` stage goes
 
-> **Status:** approved (owner, 2026-12-03)
+> **Status:** in-progress (approved by the owner 2026-12-03, started 2026-12-15)
 > **Owner answers:** Q1 after 0124 merges, beside 0129; Q2 parent records step unless the
 > Phase 3 traces attribute breaks to them; Q3 the CPU fade removed after the window. Drafted
 > 2026-12-03 as the owner's next draft after the backlog review, Q5 (a).
@@ -306,14 +306,47 @@ exclusive perf lock, quiet-gated. Base and tip are the same binary under `--bake
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the base's readings and the counts | dev | not started | |
-| 2: a refade is one write | dev | not started | |
+| 1: the base's readings and the counts | dev | done but the RADV RENOIR rounds (queued) and the quiet milliseconds; the readings in [the log](logs/0131.md) | committed with this row |
+| 2: a refade is one write | dev | stopped before its start: the knob caps (the log's Phase 2 section) | |
 | 3: first landings, chains, the parents | dev | not started | |
 | 4: the after readings | dev | not started | |
 | 5: the owner's window | human | not started | |
 | 6: the default, removal, tests, docs | dev | not started | |
 
 ### Notes
+
+- **Name drift, read 2026-12-15 against main `f014ec40`** (the mechanism of each stands):
+  - `pair.wgsl`'s `source_faded` is gone (Plan 0133) and no pass reads `LANDED_AT`: the frame
+    gives the queue no landing word (`StepSettings::landed_word: None`, `frame/baked.rs`). The
+    stamp at apply the plan builds `FADE_AT` on is still in the tree (`Landing`, `apply_list`
+    and `Lists::report` in `bake/writes.rs`, `FrameMessage::landed`, `Store::landed`).
+  - The store's value reads are in three files besides `hit.wgsl`: `store_read.wgsl` (Phase 1's
+    move out of `temporal.wgsl`), `pair.wgsl` (`record_sky` over summaries and parent records,
+    `store_dig_held`) and `hitrec.wgsl` (`store_tap`, the taps' cells only). `shade.wgsl` reads
+    the store's flags and masks alone (`light_store`). Phase 2's file list names `temporal.wgsl`,
+    `hitrec.wgsl` and `hit.wgsl`.
+  - `advance_fades` is in `bake/queue/digs.rs`, `refade` and the first-landing branch in
+    `Placement::place` (`bake/queue/step.rs`), `Store::show` in `bake/store.rs`, `fade_mix` and
+    `fallback_block` in `bake/summary.rs`, the `fades` stage in `bake/stages.rs`, as the plan
+    names them. The split tests are `bake/queue/split_tests.rs` and `split_tests/`.
+  - The queue's settings reach it through `RenderSettings::FIELDS` rows (`settings.rs`) and
+    `Frame::apply`, not a field set on `BakeQueue` by the caller.
+- **Phase 1 deviations.** `bake/queue/fade_clock.rs` (the `FadeLinks` book), `bake/queue/mod.rs`
+  (its field), `bake/queue/split_tests/links.rs` (the test, new), `split_tests/keys.rs` (`sun`
+  made `pub(super)`), `apps/flythrough/src/run/mod.rs` (the exit line's print), `lib.rs`,
+  `frame/mod.rs`, `frame/compose.rs`, `frame/pipelines.rs` and `bake/summary.rs` (the new
+  module's name) are outside the phase's list, in crates it names.
+- **Phase 1, `store_read.wgsl`.** `temporal.wgsl` stood at 1 195 lines, so its store reads
+  moved (788 and 414 lines after). The compiled passes are not byte-identical: naga's IR of the
+  `temporal` and `temporal counting` sources differs (a hash of the module's debug form, before
+  `ef6ae7f5b36abe83`, after `524c244910e6fadb` with the module before `temporal.wgsl`,
+  `86127f6b947cb793` with it after), the other 39 sources' are equal. The text moved is
+  unchanged; the bindings stay at the top of `temporal.wgsl`, so no order of two files gives
+  the old declaration order. The readings log has the golden runs.
+- **Phase 1, the depth's meaning.** `QueueStats::fade_links` counts a refaded landing by the
+  fades still running beneath it on its chunk: one (a first block's fade, or one refade), two,
+  three or more. ADR-0108's "third link" (Phase 3's held landing) is the count at two or more.
+- **Phase 2 is stopped, not started** (2026-12-15): see the readings log's Phase 2 section.
 
 ### Close triggers
 
