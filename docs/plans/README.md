@@ -25,7 +25,6 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) | The math hot paths, measured then cut: shader math and f16 by adapter | approved 11-27 | ADR-0088. Amendment owed: ABBA ratio on the RTX, the RENOIR one batch at the close. |
 | [0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) | Planted content: a scatter of any prefab, grown trees with roots and logs, far copies | in-progress | Phase 6b retired on window 0142b (ADR-0091 Alternative F not tried); closes after its branch merges. |
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | Amendment owed: cut at its spike, arm A before arm B. |
-| [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). 0133 closed 12-13: P2 is free, after one re-read against the smaller `temporal.wgsl`. |
 | [0143](0143-the-smoothed-sky-normal-computed-once.md) | The smoothed sky normal, computed once | approved 12-15 | M10. After the sky-fold chore and 0131 are on main; a spike picks the carrier. No knob. |
 | [0144](0144-far-raster-facing-draws-and-indexed-quads.md) | Far raster: facing draws and indexed quads | approved 12-15 | M10, ADR-0095. From main, beside 0143; no image change, no knob. |
 | [0145](0145-stable-light-while-the-world-loads.md) | Stable light while the world loads | approved 12-15 | M10, ADR-0118, 0119 (accepted). Look track, first; after 0131 is on main. No knob added. |
@@ -43,7 +42,7 @@ turn. The look track takes the GPU lock and the owner's windows, so it runs one 
 
 0. **Process, before any render lane:** the soak-green chore, then the harness pass, the
    runner library and the dev chore.
-1. **Now:** 0131 (in flight). 0116 closes once a dev lane merges branch `plan-0116` (its
+1. **Now:** 0131 closed 2026-12-15. 0116 closes once a dev lane merges branch `plan-0116` (its
    Phase 3b).
 2. **Look track (serial, one window each):** 0145 (the light while loading; after 0131
    merges) → the castle's root light fixes → water 1 (0034 redrafted, the ruins lake) → 0127's spike → clouds 1 → the
@@ -51,7 +50,7 @@ turn. The look track takes the GPU lock and the owner's windows, so it runs one 
 3. **World lane:** one forest (0116's Phase 8 and the backlog's entry, one new plan) → the
    stamped castle's far field → the mountains (0123's Part B, a new plan).
 4. **Tools lane:** the flag-removal chore → the settings split → 0073 → the editor's next
-   round. 0090 is redrafted once the soak is green and 0131 is closed.
+   round. 0090 is redrafted once the soak is green (0131 closed 2026-12-15).
 5. **Entities:** 0082 → 0085a (variants) → 0084 → 0085b (the bake and stamp).
 6. **Perf:** the sky term's fold chore (in flight) → the sky term's perf plan (the gradient
    normal computed once, a spike first) and the far raster plan (the facing draw, indexed

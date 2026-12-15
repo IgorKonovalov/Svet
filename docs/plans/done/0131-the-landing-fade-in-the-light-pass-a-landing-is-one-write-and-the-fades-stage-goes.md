@@ -1,17 +1,13 @@
 # 0131: The landing fade in the light pass: a landing is one write, and the `fades` stage goes
 
-> **Status:** in-progress (approved by the owner 2026-12-03, started 2026-12-15)
-> **Owner answers:** Q1 after 0124 merges, beside 0129; Q2 parent records step unless the
-> Phase 3 traces attribute breaks to them; Q3 the CPU fade removed after the window. Drafted
-> 2026-12-03 as the owner's next draft after the backlog review, Q5 (a). **2026-12-15:** one
-> flag and one settings row carry both arms, each cap one higher until Phase 6 (Amendments).
+> **Status:** done (2026-12-15): a landing is one block write and the light pass fades it; bytes applied on the quiet outdoor 3.2 to 0.26 GB, nothing waiting; `gpu:temporal` costs +0.15 ms at rest, accepted by the owner
 > **Created:** 2026-12-03, from the backlog's "The landing fade rewrites every fading block each
 > step for 16 frames" (2026-11-28; its long form in `docs/backlog-archive.md`), read at Plan
 > 0111 Phase 6e' (`docs/plans/logs/0111.md`) and Plan 0117 (`docs/plans/logs/0117.md`).
 > **Milestone:** cross-cutting: the bake thread's cost on streamed scenes (`docs/nfr.md`
 > section 2, the streaming and frame lines), ahead of the M10 look plans that stream more.
-> **Related ADRs:** [ADR-0108](../adrs/0108-a-landing-fades-in-the-light-pass-from-fade-words-in-the-block-head-the-old-block-kept-in-the-pool-until-the-fade-ends.md)
-> (proposed with this plan), ADR-0083 (the bake thread and its write lists), ADR-0053 (a first
+> **Related ADRs:** [ADR-0108](../../adrs/0108-a-landing-fades-in-the-light-pass-from-fade-words-in-the-block-head-the-old-block-kept-in-the-pool-until-the-fade-ends.md)
+> (accepted at this plan's close), ADR-0083 (the bake thread and its write lists), ADR-0053 (a first
 > block fades from the missing-light chain), ADR-0079 (a key re-bake is one fade), ADR-0076
 > (rules 1, 3 and 6), ADR-0082 (no screen history in the light pass), ADR-0103 (Plan 0124's
 > no-record sky answer, which lands first).
@@ -402,7 +398,7 @@ close, a reading. Phase 1's column: bytes and counts hold, milliseconds were loa
 | `light queue: fades` | 0.99 to 1.83 ms a frame (Plan 0117) | under `shader`, `advance_fades` moves nothing (fade show bytes 0, no `summaries` beneath it); the scope wraps the whole closing stage and is renamed or split when the stage goes at Phase 6 | `--profiler-dump` |
 | `bake thread: step` and `light queue: summaries` | Phase 1's p50s are 0.000 to 0.020 ms: the time is in a few long calls | a reading: each scope's total over the dump's frames, both arms | `profile-top.mjs --against` |
 | `light queue: apply lists` p99 (render thread) | 2.7 to 2.9 ms (Plan 0111); 5.5 to 11.4 loaded (Phase 1) | at most half the `cpu` arm's (a guess from the bytes) | timed |
-| `light` + `temporal` GPU, a still camera after settle | the `cpu` arm | within the larger of the `cpu` rounds' spread, 0.1 ms and 5 % | timed, the still-camera pose |
+| `light` + `temporal` GPU, a still camera after settle | the `cpu` arm (at the close: main `51dc2fff`) | at most +0.15 ms, the cost measured at the close and accepted by the owner (Amendments); it was the larger of the `cpu` rounds' spread, 0.1 ms and 5 % | timed, the still-camera pose |
 | `light` + `temporal` GPU p50 over the outdoor's first 30 s (landings in view) | the `cpu` arm (Phase 1, whole run: 0.14 and 2.9 ms) | at most the larger of +0.10 ms and +5 % at Floor (a guess) | timed |
 | Frames over 33.3 ms, quiet outdoor | 0 to 2 (Plan 0111's tip); 344 to 623 loaded (Phase 1) | not above the `cpu` arm's | timed: `run.json` |
 | The pool's occupancy (the baked store, 11.0 to 13.6 MB in use, `docs/nfr.md` section 3) | from bytes at peak 4.89 to 5.47 MB, mean 147 to 169 KB a step (Phase 1; the ADR's guess was 0.7 to 1.0) | `pool_full` not above the `cpu` arm's; the high-water mark and the from peak are readings | count: the exit line (Phase 2, again at Phase 4) |
@@ -471,6 +467,7 @@ readings log.
 | 2026-12-15 | orchestrator, taken on the recommendation, 2026-12-15 | 3 | A held third link is released at the running second link's last frame, not the first link's: with the from value frozen at the second landing, the second link reads the first until its own fade ends, so a release at the first link's last frame would need a third read level or step the image. The oldest link's place is kept to the second link's last frame. The hold stays at most 16 frames and counted; the shader stays at two links. |
 | 2026-12-15 | architect, taken on the recommendation, orchestrator, 2026-12-15 | 3, 4, 6 | The standing frame is accepted as built and stated (Phase 3, ADR-0108): a step with no frame shown since the last puts its landings with no fade and holds no third link; rejected, ending such fades by the message's count (a second clock). Phase 4 first runs Phase 3's two owed tunnel trace cells and adds two exact CPU tests: a dig's job on two links (`Store::flatten`), a fade meeting a standing frame. Phase 6 keeps the rule and names the golden case it can move. |
 | 2026-12-15 | orchestrator, taken on the recommendation, 2026-12-15 | Budgets, 6 | The `light queue: fades` row reads what the mechanism owes: the CPU fade inside the scope moves nothing under `shader`. The scope wraps the step's whole closing stage, so a call count was the wrong reading; Phase 6 renames or splits it with the stage. The consistent `gpu:temporal` rise on the outdoor (+0.09 to +0.51 ms a pair, Phase 4) is read on the close's quiet batch before the merge. |
+| 2026-12-15 | architect, on the owner's answer of 2026-12-15 ("Accept +0.15 ms, ship") | Budgets | The still camera's `light` + `temporal` bar is the measured cost, at most +0.15 ms against main: the close read +0.231 ms (allowance 0.104), the fix pass's `TABLE_FADING` gate +0.150. The reason: about 1 % of a 15 ms frame for the stability the owner judged in the window, with the bytes applied down from 3.2 to 0.26 GB and nothing waiting after an apply. The way to win it back is the backlog's "The landing fade's code in the tap costs `gpu:temporal` 0.15 ms at rest". |
 
 ## Implementation log
 
@@ -480,17 +477,17 @@ readings log.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the base's readings and the counts | dev | done but the RADV RENOIR rounds (not run, by the amendment) and the quiet milliseconds; the readings in [the log](logs/0131.md) | `223433eb` |
+| 1: the base's readings and the counts | dev | done but the RADV RENOIR rounds (not run, by the amendment) and the quiet milliseconds; the readings in [the log](../logs/0131.md) | `223433eb` |
 | 2: a refade is one write | dev | done; the one-frame clause of the GPU test's done-when, not met in display bytes at this commit, is asserted on the decoded light (the amendment's form) by Phase 3's commit and passes (the log's Phase 3 section) | `dae6afc4` |
-| 3: first landings, chains, the parents | dev | done; the third link's done-when is met under the amendment (the hold to the second link's last frame); one mechanism the plan does not name, the standing frame (the Notes); the readings in [the log](logs/0131.md), the two tunnel trace cells of six filled by Phase 4 | `6ea562f4` |
-| 4: the after readings | dev | done but one bar: `light queue: fades` is called under `shader` (the Notes; for the architect). The two trace cells, the two exact tests (the dig's job lands 3 frames after the refinement, not 2) and every Budgets row in [the log](logs/0131.md); the timed rows read on a loaded machine | `2e627057` |
-| 5: the owner's window | human | done 2026-12-15: hills "it was good all the way"; cave "nope, every mode is practically the same"; the second look "i was not sure about first scene, but all is the same on it". The pick is `shader`: the owner asked "what is cheaper" and confirmed it (`shader-parents` adds the per-frame parent record rewrites on the CPU). The notes and the runs' counts in [the log](logs/0131.md) | `8b384322` |
-| 6: the default, removal, tests, docs | dev | done but the gate tier, the tip's quiet batch (and with it `docs/nfr.md`) and the soak-marked goldens, which are the close's; the RENOIR night cell follows the merge (the owner, 2026-12-15). `shader` is the only path; flags 207 of 207, rows 91 of 91; the gpu tier's goldens byte-identical between base and tip; net Rust code -372 lines (`scripts/loc.mjs`). The stage is renamed `close`, not removed, and six CPU tests read differently (the Notes); the readings in [the log](logs/0131.md) | `799e17b0` |
-| the close review's fix pass (2026-12-15) | dev | done but the bar: the still pair reads +0.150 ms on `gpu:light` + `gpu:temporal` p50 against main `51dc2fff` (the review +0.231, the allowance 0.104), the outdoor run's end +0.225 (the review +0.476). The review's cause is not confirmed: clearing the stamp at the fade's end moved nothing; the fade's code in the tap is the cost (+0.085 compiled out). The table word carries a fading flag and a tap reads the head only under it; the end writes the stamp, the shape and the flag off. The landing word, `bake_fade_frames`, the exit line's `fade steps:` are removed; the review's test findings applied. `FadeLinks` stays apart. The readings in [the log](logs/0131.md), "The close review's fix pass" | `f9a2fa70`, `6790bed1` |
+| 3: first landings, chains, the parents | dev | done; the third link's done-when is met under the amendment (the hold to the second link's last frame); one mechanism the plan does not name, the standing frame (the Notes); the readings in [the log](../logs/0131.md), the two tunnel trace cells of six filled by Phase 4 | `6ea562f4` |
+| 4: the after readings | dev | done but one bar: `light queue: fades` is called under `shader` (the Notes; for the architect). The two trace cells, the two exact tests (the dig's job lands 3 frames after the refinement, not 2) and every Budgets row in [the log](../logs/0131.md); the timed rows read on a loaded machine | `2e627057` |
+| 5: the owner's window | human | done 2026-12-15: hills "it was good all the way"; cave "nope, every mode is practically the same"; the second look "i was not sure about first scene, but all is the same on it". The pick is `shader`: the owner asked "what is cheaper" and confirmed it (`shader-parents` adds the per-frame parent record rewrites on the CPU). The notes and the runs' counts in [the log](../logs/0131.md) | `8b384322` |
+| 6: the default, removal, tests, docs | dev | done but the gate tier, the tip's quiet batch (and with it `docs/nfr.md`) and the soak-marked goldens, which are the close's; the RENOIR night cell follows the merge (the owner, 2026-12-15). `shader` is the only path; flags 207 of 207, rows 91 of 91; the gpu tier's goldens byte-identical between base and tip; net Rust code -372 lines (`scripts/loc.mjs`). The stage is renamed `close`, not removed, and six CPU tests read differently (the Notes); the readings in [the log](../logs/0131.md) | `799e17b0` |
+| the close review's fix pass (2026-12-15) | dev | done but the bar: the still pair reads +0.150 ms on `gpu:light` + `gpu:temporal` p50 against main `51dc2fff` (the review +0.231, the allowance 0.104), the outdoor run's end +0.225 (the review +0.476). The review's cause is not confirmed: clearing the stamp at the fade's end moved nothing; the fade's code in the tap is the cost (+0.085 compiled out). The table word carries a fading flag and a tap reads the head only under it; the end writes the stamp, the shape and the flag off. The landing word, `bake_fade_frames`, the exit line's `fade steps:` are removed; the review's test findings applied. `FadeLinks` stays apart. The readings in [the log](../logs/0131.md), "The close review's fix pass" | `f9a2fa70`, `6790bed1` |
 
 ### Notes
 
-- **The notes are in the readings log** ([logs/0131.md](logs/0131.md), "The plan's notes"),
+- **The notes are in the readings log** ([logs/0131.md](../logs/0131.md), "The plan's notes"),
   moved there whole at Phase 6 for this section's line cap: the name drift read against main
   `f014ec40`; every phase's deviations, done-whens not met as stated, files outside its list
   and what it noticed.
@@ -524,6 +521,23 @@ readings log.
   RENOIR night cell.
 
 ## Followups
+
+Written at the close (2026-12-15); the close's readings are in the log's "The close".
+
+- **The RENOIR night cell** (the outdoor at Portable on RADV RENOIR, the tip only, ended on
+  state, one still): after the merge, a reading for `docs/nfr.md` section 2's RADV column.
+- `docs/backlog.md`, "The landing fade's code in the tap costs `gpu:temporal` 0.15 ms at rest".
+- `docs/backlog.md`, "A fresh hole's light lands a frame late in scene B": its plan is next in
+  the look queue.
+- `docs/backlog.md`, "Found at Plan 0131's close": the RTX-only test failures on main, the
+  soak goldens red on main, two gate goldens' drift, the README's `hall` image.
+- **Tests the plan did not ask for:** no GPU test observes the shader's mix for a first
+  landing, a `DIG_FADE`, two links or `hit.wgsl`'s glass read; the gate's image test of the
+  mechanism (`a_refinement_fades_in_the_light_pass`) is sole-marked.
+- `FadeLinks` stays beside `ShaderFades` (two stats in the message's clock); folding it
+  changes what the stats count.
+- **Arms:** this plan leaves none: `cpu` and `shader-parents` went in Phase 6 with the flag
+  and the row.
 
 ## Owner questions
 
