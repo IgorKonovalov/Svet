@@ -111,8 +111,8 @@ impl ShaderFades {
     /// (the shader's own `d`, in wrapping `u32`: every frame up to the last showed the target)
     /// ends, its from places freed. A fade whose block is not the store's at its place was
     /// ended by the store. A frame behind the last step's (a rig's reset of the frame
-    /// counter) ends every fade: each block's stamp is written 0, a block's whose fade ended
-    /// before too, so the counter climbing back through a stamp's frames fades nothing again.
+    /// counter) ends every fade, each block's stamp written 0 as at any fade's end, so the
+    /// counter climbing back through a stamp's frames fades nothing again.
     pub(in crate::bake) fn retire(&mut self, store: &mut Store, now: u32) {
         if self.last.is_some_and(|l| now.wrapping_sub(l) >= 1 << 31) {
             store.begin_unit();
@@ -142,7 +142,9 @@ impl ShaderFades {
             let ended =
                 f.at.is_some_and(|at| now.wrapping_sub(at.wrapping_sub(1)) >= frames);
             if ended {
-                store.end_fade(*c, false);
+                // The fade words and the table word's flag go with the places: a tap of a
+                // block that faded once reads what one of a block that never did reads.
+                store.end_fade(*c, true);
             }
             !ended
         });

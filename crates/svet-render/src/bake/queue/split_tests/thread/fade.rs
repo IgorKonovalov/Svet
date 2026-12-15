@@ -109,9 +109,9 @@ pub(super) fn a_dig_into_a_fading_chunk_shows_its_held_block() {
         held.load(SeqCst),
         t.rig.half.frame
     );
-    assert!(
-        shows >= 1,
-        "the held block written at chunk 0's place in the edit's frame ({shows})"
+    assert_eq!(
+        shows, 1,
+        "the held block written once at chunk 0's place in the edit's frame"
     );
     let ThreadRig {
         link, rig, pool, ..
@@ -129,7 +129,7 @@ pub(super) fn a_dig_into_a_fading_chunk_shows_its_held_block() {
     let table = store.table_word(ChunkCoord(A)) as usize * 4;
     let word = u32::from_le_bytes(pool[table..table + 4].try_into().expect("4 bytes"));
     assert_eq!(
-        u64::from(word & !crate::bake::TABLE_COARSE),
+        u64::from(word & crate::bake::TABLE_FIRST),
         first,
         "the pool's table names the books' place"
     );

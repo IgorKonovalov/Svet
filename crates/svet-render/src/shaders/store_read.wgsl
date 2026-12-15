@@ -82,12 +82,14 @@ fn store_link(block: u32, shape: u32) -> StoreLink {
     return StoreLink(old - block, chain, (shape & STORE_FADE_VIS) != 0u);
 }
 
-// The fade of the block at word `block`; none for 0 (a parent record has no block).
-fn store_fade(block: u32) -> StoreFade {
+// The fade of the block whose table word, TABLE_COARSE off, is `word`; none without
+// TABLE_FADING (a block no fade runs on, read no further; 0: a parent record has no block).
+fn store_fade(word: u32) -> StoreFade {
     let none = StoreLink(0u, 0u, false);
-    if (block == 0u) {
+    if ((word & TABLE_FADING) == 0u) {
         return StoreFade(1.0, none, 1.0, none);
     }
+    let block = word & TABLE_FIRST;
     let at = store[block + STORE_FADE_AT];
     if (at == 0u) {
         return StoreFade(1.0, none, 1.0, none);
@@ -189,25 +191,28 @@ fn store_byte(fade: StoreFade, rec: u32, word: u32, face: u32) -> f32 {
 }
 
 // Cell `c`'s (world cells of 1 << `head.shift` voxels) record's first word in x, 0 where its
-// brick has no record, and its block's first word in y. A brick's record is its cells'
+// brick has no record, and its block's first word with its TABLE_FADING flag in y (what
+// `store_fade` takes). A brick's record is its cells'
 // BRICK_WORDS records, `x + n (y + n z)` with n cells a side, just before its run.
 fn store_cell_at(head: StoreHead, c: vec3<i32>) -> vec2<u32> {
     let per = 3u - head.shift;
     let b = c >> vec3<u32>(per);
-    let block = store_table(head, b >> vec3<u32>(3u)) & ~TABLE_COARSE;
+    let word = store_table(head, b >> vec3<u32>(3u));
+    let block = word & TABLE_FIRST;
     if (block == 0u) {
         return vec2<u32>(0u);
     }
+    let fades = word & ~TABLE_COARSE;
     let s = b & vec3<i32>(7);
     let dir = store[block + u32(s.x + 8 * (s.y + 8 * s.z))];
     if (dir == 0u) {
-        return vec2<u32>(0u, block);
+        return vec2<u32>(0u, fades);
     }
     let n = 1 << per;
     let l = c & vec3<i32>(n - 1);
     let sub = u32(l.x + n * (l.y + n * l.z));
     let cells = u32(n * n * n);
-    return vec2<u32>(block + (dir >> 11u) - BRICK_WORDS * cells + BRICK_WORDS * sub, block);
+    return vec2<u32>(block + (dir >> 11u) - BRICK_WORDS * cells + BRICK_WORDS * sub, fades);
 }
 
 // Cell `c`'s value for direction `face` times its material's emission scale now in rgb, with a
@@ -264,11 +269,12 @@ fn store_sky_visibility(head: StoreHead, v: vec3<i32>, face: u32) -> vec2<f32> {
 // Chunk `c`'s summary's sky visibility for `face` in x, with a 1 in y; 0 where the chunk holds
 // no block, or its summary lacks the direction or was baked with no sky.
 fn store_summary_sky(head: StoreHead, c: vec3<i32>, face: u32) -> vec2<f32> {
-    let block = store_table(head, c) & ~TABLE_COARSE;
+    let word = store_table(head, c) & ~TABLE_COARSE;
+    let block = word & TABLE_FIRST;
     if (block == 0u) {
         return vec2<f32>(0.0);
     }
-    return record_sky(block, block + STORE_SUMMARY_AT, face);
+    return record_sky(word, block + STORE_SUMMARY_AT, face);
 }
 
 // Cell `c`'s key light visibility for direction `face` (ADR-0079) in x, with a 1 in y; 0 where
@@ -456,8 +462,9 @@ fn store_mode() -> u32 {
 }
 
 // The record at word `rec`'s value for direction `face` times its material's emission scale now
-// in rgb, with a 1 in a; 0 where its mask lacks the direction. `block` is the record's block,
-// whose fade the value reads through (a summary), or 0 (a parent record).
+// in rgb, with a 1 in a; 0 where its mask lacks the direction. `block` is the table word,
+// TABLE_COARSE off, of the record's block, whose fade the value reads through (a summary), or
+// 0 (a parent record).
 fn store_record(block: u32, rec: u32, face: u32) -> vec4<f32> {
     let tail = store[rec + 6u];
     if (((tail >> (16u + face)) & 1u) == 0u) {
@@ -469,11 +476,12 @@ fn store_record(block: u32, rec: u32, face: u32) -> vec4<f32> {
 
 // Chunk `c`'s summary's value for `face`; 0 where the chunk holds no block.
 fn store_summary(head: StoreHead, c: vec3<i32>, face: u32) -> vec4<f32> {
-    let block = store_table(head, c) & ~TABLE_COARSE;
+    let word = store_table(head, c) & ~TABLE_COARSE;
+    let block = word & TABLE_FIRST;
     if (block == 0u) {
         return vec4<f32>(0.0);
     }
-    return store_record(block, block + STORE_SUMMARY_AT, face);
+    return store_record(word, block + STORE_SUMMARY_AT, face);
 }
 
 // The level-`level` (1 or 2) parent record over chunk `c` for `face` (`parent_record_at`); 0

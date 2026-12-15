@@ -286,8 +286,8 @@ fn no_record_held() -> bool {
 
 // The record at word `rec`'s sky visibility for `face` in x, with a 1 in y; 0 where its mask
 // lacks the direction, it was baked with no sky (VIS_BAKED clear) or is SKY_STALE. `block` is
-// the record's block, whose fade the byte reads through (a summary; store_read.wgsl's
-// `store_byte`), or 0 (a parent record).
+// the table word, TABLE_COARSE off, of the record's block, whose fade the byte reads through
+// (a summary; store_read.wgsl's `store_byte`), or 0 (a parent record).
 fn record_sky(block: u32, rec: u32, face: u32) -> vec2<f32> {
     if (((store[rec + 6u] >> (16u + face)) & 1u) == 0u
         || (store[rec + VIS_WORD + 1u] & VIS_BAKED) == 0u
@@ -320,7 +320,7 @@ fn parent_record_at(head: StoreHead, c: vec3<i32>, level: u32) -> u32 {
 // Whether chunk `c` holds a block whose summary is SKY_STALE (a dig's job queued): its faces
 // keep the sky ray under every arm.
 fn summary_stale(head: StoreHead, c: vec3<i32>) -> bool {
-    let block = store_table(head, c) & ~TABLE_COARSE;
+    let block = store_table(head, c) & TABLE_FIRST;
     return block != 0u && (store[block + STORE_SUMMARY_AT + VIS_WORD + 1u] & SKY_STALE) != 0u;
 }
 

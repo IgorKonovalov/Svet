@@ -628,7 +628,7 @@ impl<'a> LightStore<'a> {
             );
             bytemuck::pod_collect_to_vec(&bytes)
         };
-        let first = u64::from(self.read_table_word(coord)? & !crate::bake::TABLE_COARSE);
+        let first = u64::from(self.read_table_word(coord)? & crate::bake::TABLE_FIRST);
         if first == 0 {
             return None;
         }

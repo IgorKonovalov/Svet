@@ -58,11 +58,15 @@ pub(super) fn pool_word(rig: &Rig, at: u64) -> u32 {
 }
 
 /// Plan 0131 Phase 2. A coarse block's refinement, over the 16 frames from its landing: one
-/// write of the block's length, at its job's place, one table word and the summaries' writes,
-/// and nothing more. The shader frame runs 1 000 ahead of the message's: the block's stamp is
-/// the landing step's shader frame plus one, the old place is kept through shader frame
-/// `FADE_AT - 1 + 15` and free from the step at `FADE_AT - 1 + 16`, which no count of the
-/// message's frame reaches.
+/// write of the block's length, at its job's place, one table word carrying `TABLE_FADING`,
+/// and nothing more (no summary's or parent's write: the block's summary is in its words and
+/// the rig's parents do not move). The shader frame runs 1 000 ahead of the message's: the
+/// block's stamp is the landing step's shader frame plus one, the old place is kept through
+/// shader frame `FADE_AT - 1 + 15` and free from the step at `FADE_AT - 1 + 16`, which no
+/// count of the message's frame reaches. That step, the first after the fade's last frame,
+/// writes the block's stamp and shape 0 (two words, one write) and its table word without
+/// the flag, and nothing else: a tap of a block whose fade ended stops at the table word, as
+/// at a block that never faded.
 #[test]
 fn a_refade_is_one_block_write() {
     let (mut rig, old) = refinement_held();
@@ -101,35 +105,45 @@ fn a_refade_is_one_block_write() {
         .collect();
     assert_eq!(blocks, [new.0], "one block write");
     assert_eq!(rest, [(W_TABLE, 4)], "and its table word");
+    assert_eq!(writes.len(), 2, "and nothing more: no summary's write");
+    let table = rig.store.table_word(ChunkCoord(FAR));
+    assert_eq!(pool_word(&rig, table), new.0 as u32 | TABLE_FADING);
     assert_eq!(rig.store.kept_places(&FAR), [old], "kept at frame 15");
     assert!(!is_free(&rig.store, old));
+    assert_eq!(pool_word(&rig, new.0 + FADE_AT), landed + 1, "at frame 15");
+    let last = rig.half.applied.len();
     rig.step();
     assert_eq!(rig.queue.shader_frame, landed + FADE);
     assert!(rig.store.kept.is_empty(), "freed at FADE_AT - 1 + 16");
     assert!(is_free(&rig.store, old));
     assert_eq!(rig.queue.shader_fades.len(), 0);
-    assert_eq!(
-        rig.half.applied.len(),
-        mark + writes_len(&blocks, &rest, mark, &rig)
-    );
-}
-
-/// The writes applied since `mark` when the step after the fade's last frame wrote nothing:
-/// the block's, the others' and the summaries'.
-fn writes_len(blocks: &[u64], rest: &[(usize, usize)], mark: usize, rig: &Rig) -> usize {
-    let summaries = rig.half.applied[mark..]
+    // The fade's end: the stamp and the shape read 0 in the pool and the copy.
+    let end: Vec<(u64, usize, usize)> = rig.half.applied[last..]
         .iter()
-        .filter(|w| w.kind == W_SUMMARY)
-        .count();
-    blocks.len() + rest.len() + summaries
+        .map(|w| (w.offset, w.bytes, w.kind))
+        .collect();
+    assert_eq!(
+        end,
+        [((new.0 + FADE_AT) * 4, 8, W_POOL), (table * 4, 4, W_TABLE)],
+        "the head's two words and the table word"
+    );
+    assert_eq!(pool_word(&rig, table), new.0 as u32, "no flag");
+    for w in [FADE_AT, FADE_SHAPE] {
+        assert_eq!(pool_word(&rig, new.0 + w), 0, "word {w}");
+        assert_eq!(rig.store.words[&FAR][w as usize], 0, "the copy's word {w}");
+    }
+    assert_eq!(pool_word(&rig, new.0 + FADE_FROM), old.0 as u32);
+    let at = rig.half.applied.len();
+    rig.step();
+    assert_eq!(rig.half.applied.len(), at, "no write after the end");
 }
 
 /// Plan 0131 Phase 2. A refade stamped at shader frame 100 (its word 101), then a message at
-/// shader frame 3, behind it: that step writes one word, 0, at the block's `FADE_AT` and
-/// nothing else of the block, the from place is free and the book holds no fade; the steps
-/// after it, the counter climbing back through the stamp's frames, free nothing again. The
-/// step's other writes are the same word of the blocks whose fade had ended (chunk 1's first
-/// block, the light pass's too), one each.
+/// shader frame 3, behind it: that step writes two words, 0, at the block's `FADE_AT` and
+/// `FADE_SHAPE`, its table word without `TABLE_FADING`, and nothing else; the from place is
+/// free and the book holds no fade; the steps after it, the counter climbing back through the
+/// stamp's frames, free nothing again. No other block is written: a fade that ended wrote
+/// its own stamp 0 then.
 #[test]
 fn a_shader_frame_reset_ends_the_running_fades() {
     let (mut rig, old) = refinement_held();
@@ -150,15 +164,18 @@ fn a_shader_frame_reset_ends_the_running_fades() {
         .iter()
         .map(|w| (w.offset, w.bytes))
         .collect();
-    let stamps = |c: &[i32; 3]| ((rig.store.blocks[c].0 + FADE_AT) * 4, 4);
-    let of_far: Vec<_> = writes.iter().filter(|w| **w == stamps(&FAR)).collect();
-    assert_eq!(of_far.len(), 1, "one word at FADE_AT: {writes:?}");
-    let ended: Vec<(u64, usize)> = rig.store.blocks.keys().map(stamps).collect();
-    assert!(writes.iter().all(|w| ended.contains(w)), "{writes:?}");
+    let table = rig.store.table_word(ChunkCoord(FAR));
+    assert_eq!(
+        writes,
+        [((new.0 + FADE_AT) * 4, 8), (table * 4, 4)],
+        "the stamp and the shape, the table word"
+    );
+    assert_eq!(pool_word(&rig, table), new.0 as u32, "no flag");
     let cleared = writes.len();
-    assert!(cleared <= 3, "at most a word a block: {writes:?}");
-    assert_eq!(pool_word(&rig, new.0 + FADE_AT), 0);
-    assert_eq!(rig.store.words[&FAR][FADE_AT as usize], 0);
+    for w in [FADE_AT, FADE_SHAPE] {
+        assert_eq!(pool_word(&rig, new.0 + w), 0, "word {w}");
+        assert_eq!(rig.store.words[&FAR][w as usize], 0, "the copy's word {w}");
+    }
     assert!(rig.store.kept.is_empty());
     assert!(is_free(&rig.store, old), "the from place is free");
     assert_eq!(rig.queue.shader_fades.len(), 0);

@@ -13,8 +13,16 @@ pub(crate) const BAKE_EXPOSURE: f32 = 8.0;
 pub(crate) const STORE_TABLE: u64 = 16;
 
 /// A chunk table word's flag: the chunk's block is the live queue's coarse pass, refined later.
-/// The block's first word is the rest (a pool is under 2^31 words).
+/// The block's first word is [`TABLE_FIRST`]'s bits.
 pub(crate) const TABLE_COARSE: u32 = 1 << 31;
+
+/// A chunk table word's flag: the light pass runs the block's landing fade (ADR-0108), set
+/// with the block's put and cleared at the fade's end. A tap reads a block's fade words only
+/// under it: the table word is one every tap reads, a block's head is not.
+pub(crate) const TABLE_FADING: u32 = 1 << 30;
+
+/// A chunk table word's bits holding its block's first word (a pool is under 2^30 words).
+pub(crate) const TABLE_FIRST: u32 = !(TABLE_COARSE | TABLE_FADING);
 
 /// The frame's read counters' word that counts the lighting pixels that read a coarse block.
 pub const STORE_COARSE_READS: u64 = 2;

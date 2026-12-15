@@ -68,7 +68,8 @@ fn glass_store_cell(c: vec3<i32>, face: u32, shift: u32) -> vec4<f32> {
     if (any(w < vec3<i32>(0)) || any(w >= size)) {
         return vec4<f32>(0.0);
     }
-    let block = glass_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))] & ~TABLE_COARSE;
+    let word = glass_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))];
+    let block = word & TABLE_FIRST;
     if (block == 0u) {
         return vec4<f32>(0.0);
     }
@@ -89,8 +90,8 @@ fn glass_store_cell(c: vec3<i32>, face: u32, shift: u32) -> vec4<f32> {
     var x = t9e5_unpack(glass_store[rec + face]);
     // The block's landing fade (ADR-0108): store_read.wgsl's `store_fade` and `store_rgb` over
     // this binding.
-    let fade_at = glass_store[block + STORE_FADE_AT];
-    if (fade_at != 0u) {
+    if ((word & TABLE_FADING) != 0u) {
+        let fade_at = glass_store[block + STORE_FADE_AT];
         let t = store_fade_weight(fade_at, glass_store[block + STORE_FADE_SHAPE]);
         if (t < 1.0) {
             var was = glass_store_from(block, rec, face);

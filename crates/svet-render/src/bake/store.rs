@@ -310,23 +310,33 @@ impl Store {
     }
 
     /// Ends the light pass's fade of `c`'s block: the places it fades from are freed, and with
-    /// `clear` the stamp is written 0 in the pool and the copy (one word), so no frame reads
-    /// that place again whatever the shader's frame.
+    /// `clear` the stamp and the shape are written 0 in the pool and the copy (two words) and
+    /// the table word loses [`TABLE_FADING`], so the block reads as one put with no fade: a
+    /// tap stops at the table word, whatever the shader's frame, and the copy's stamp of 0 is
+    /// not a list waiting to be applied.
     pub(crate) fn end_fade(&mut self, c: [i32; 3], clear: bool) {
         self.free_kept(&c);
         let Some(&(first, _)) = self.blocks.get(&c).filter(|_| clear) else {
             return;
         };
+        const _: () = assert!(FADE_SHAPE == FADE_AT + 1);
         if let Some(w) = self
             .words
             .get_mut(&c)
-            .and_then(|w| w.get_mut(FADE_AT as usize))
+            .and_then(|w| w.get_mut(FADE_AT as usize..=FADE_SHAPE as usize))
         {
-            *w = 0;
+            w.fill(0);
         }
         let mark = self.landing_mark(c, Stamp::End);
         let at = (first + FADE_AT) * 4;
-        self.emit(at, bytemuck::bytes_of(&0u32), W_POOL, mark);
+        self.emit(at, bytemuck::cast_slice(&[0u32; 2]), W_POOL, mark);
+        let coord = ChunkCoord(c);
+        self.emit(
+            self.table_word(coord) * 4,
+            bytemuck::bytes_of(&self.table_value(coord, first)),
+            W_TABLE,
+            None,
+        );
     }
 
     /// The chunks whose block's copy holds a fade stamp, or fades from a kept place.
@@ -475,14 +485,16 @@ impl Store {
     }
 
     /// The chunk table's word for `coord`'s block at `first`: the first word, flagged
-    /// [`TABLE_COARSE`] where the block is coarse.
+    /// [`TABLE_COARSE`] where the block is coarse and [`TABLE_FADING`] where its copy's shape
+    /// holds frames (a fade put and not ended: [`Store::end_fade`] writes the shape 0).
     pub(super) fn table_value(&self, coord: ChunkCoord, first: u64) -> u32 {
-        first as u32
-            | if self.coarse.contains(&coord.0) {
-                TABLE_COARSE
-            } else {
-                0
-            }
+        let coarse = self.coarse.contains(&coord.0);
+        let shape = self
+            .words
+            .get(&coord.0)
+            .and_then(|w| w.get(FADE_SHAPE as usize));
+        let fading = shape.is_some_and(|s| s & 31 != 0);
+        first as u32 | if coarse { TABLE_COARSE } else { 0 } | if fading { TABLE_FADING } else { 0 }
     }
 
     /// The brick records' cell in voxels.
@@ -756,15 +768,16 @@ impl Store {
         self.summarize(coord.0, &mut block);
         let mark = self.landing_mark(coord.0, stamp);
         self.emit(first * 4, bytemuck::cast_slice(&block), W_POOL, mark);
+        self.end_words = self.end_words.max(first + block.len() as u64);
+        self.blocks.insert(coord.0, (first, block.len() as u64));
+        // The table word reads the copy's shape ([`Store::table_value`]).
+        self.words.insert(coord.0, block);
         self.emit(
             self.table_word(coord) * 4,
             bytemuck::bytes_of(&self.table_value(coord, first)),
             W_TABLE,
             None,
         );
-        self.end_words = self.end_words.max(first + block.len() as u64);
-        self.blocks.insert(coord.0, (first, block.len() as u64));
-        self.words.insert(coord.0, block);
         self.touch(coord.0);
         self.end_unit();
     }

@@ -49,7 +49,9 @@ const STORE_SIZE: u32 = 8u;
 // are 4 voxels (eight a brick), else 8. A record is BRICK_WORDS a cell: six rgb9e5 direction
 // values in face order, then `material | direction mask << 16`. STORE_TABLE is the first
 // window chunk's word. TABLE_COARSE is a chunk table word's flag (`bake::TABLE_COARSE`): the
-// block is the live queue's coarse pass; the rest of the word is the block's first word.
+// block is the live queue's coarse pass. TABLE_FADING is another (`bake::TABLE_FADING`): the
+// block's landing fade runs, and only then does a tap read the block's fade words. TABLE_FIRST
+// is the word's other bits, the block's first word.
 
 // One of the 2 x 2 cells (world cells of 1 << `shift` voxels) around voxel `v`'s centre in the
 // plane of face `face` (its own cell's layer along the normal), and its bilinear weight by the

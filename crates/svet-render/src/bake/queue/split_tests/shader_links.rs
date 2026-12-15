@@ -96,8 +96,9 @@ fn a_first_landing_is_one_block_write() {
 }
 
 /// Plan 0131 Phase 3. A first landing's step writes the block once and its parent records at
-/// the target; no frame of its fade's 16 writes anything after it, and the chain's copy of
-/// the summary is the block's own.
+/// the target; no frame of its fade's 15 writes anything after it, the step after its last
+/// frame writes the stamp and the shape 0 (one write of two words) and the table word
+/// without `TABLE_FADING`, and the chain's copy of the summary is the block's own.
 #[test]
 fn a_first_landing_writes_its_parents_once() {
     let (mut rig, _, before) = first_landing(false);
@@ -109,16 +110,26 @@ fn a_first_landing_writes_its_parents_once() {
     assert_eq!(blocks.count(), 1, "the block");
     let parents = landing.iter().filter(|w| w.kind == W_SUMMARY).count();
     assert!((1..=2).contains(&parents), "{parents} parents");
+    let (first, _) = rig.store.blocks[&FAR];
     for d in 1..=FADE {
         let at = rig.half.applied.len();
         rig.step();
-        let writes: Vec<(usize, usize)> = rig.half.applied[at..]
+        let writes: Vec<(u64, usize, usize)> = rig.half.applied[at..]
             .iter()
-            .map(|w| (w.kind, w.bytes))
+            .map(|w| (w.offset, w.kind, w.bytes))
             .collect();
-        assert!(writes.is_empty(), "frame {d}: {writes:?}");
+        if d < FADE {
+            assert!(writes.is_empty(), "frame {d}: {writes:?}");
+        } else {
+            let table = rig.store.table_word(ChunkCoord(FAR)) * 4;
+            let end = [((first + FADE_AT) * 4, W_POOL, 8), (table, W_TABLE, 4)];
+            assert_eq!(writes, end, "the end");
+        }
     }
     assert_eq!(rig.queue.shader_fades.len(), 0, "the fade ended");
+    for w in [FADE_AT, FADE_SHAPE] {
+        assert_eq!(pool_word(&rig, first + w), 0, "word {w} after the fade");
+    }
     let own = &rig.store.words[&FAR][SUMMARY_AT as usize..][..BRICK_WORDS];
     let mut summary = *rig.store.light.summary(FAR).expect("FAR's summary");
     // The block's sun stamp rides the summary's first key word in the block alone.
@@ -390,9 +401,9 @@ fn a_landing_with_the_frame_standing_is_put_with_no_fade() {
     }
     assert_eq!(landings(&rig)[LANDED_FALLBACK], before[LANDED_FALLBACK] + 1);
     let coarse = rig.store.blocks[&FAR];
-    for w in [FADE_AT, FADE_SHAPE, FADE_FROM, FADE_CHAIN] {
-        assert_eq!(pool_word(&rig, coarse.0 + w), 0, "word {w}");
-    }
+    let head = |r: &Rig, b: (u64, u64)| pool_block(r, (b.0 + FADE_AT, BLOCK_HEAD_WORDS - FADE_AT));
+    assert_eq!(head(&rig, coarse), [0; 14], "no fade word");
+    assert!(rig.store.kept.is_empty(), "no place kept");
     assert_eq!(rig.queue.shader_fades.len(), 0);
     let l = landings(&rig);
     for _ in 0..400 {
@@ -404,9 +415,7 @@ fn a_landing_with_the_frame_standing_is_put_with_no_fade() {
     assert_eq!(landings(&rig)[LANDED_REFADED], l[LANDED_REFADED] + 1);
     let fine = rig.store.blocks[&FAR];
     assert!(!rig.store.is_coarse(ChunkCoord(FAR)));
-    for w in [FADE_AT, FADE_SHAPE, FADE_FROM] {
-        assert_eq!(pool_word(&rig, fine.0 + w), 0, "word {w}");
-    }
+    assert_eq!(head(&rig, fine), [0; 14], "no fade word");
     assert!(rig.store.kept.is_empty());
     assert!(fine.0 == coarse.0 || is_free(&rig.store, coarse));
     assert_eq!(rig.queue.shader_fades.len(), 0);
@@ -667,7 +676,8 @@ fn step_at(rig: &mut Rig, frame: u32) {
 /// With nothing landing: over the standing steps the block's 14 fade words, its kept place
 /// and the book's one link are unchanged and no write is applied; with the frame moving again
 /// the place it fades from is kept through shader frame `s + 15` and free from the step at
-/// `s + 16`, `FADE_AT - 1 + 16`, as if no step had stood, and no write touches the block.
+/// `s + 16`, `FADE_AT - 1 + 16`, as if no step had stood, and the one write that touches the
+/// block is that step's, the stamp and the shape 0.
 ///
 /// With a key re-bake read back during the standing steps: it is put at its job's place with
 /// no fade word, the book holds nothing for the chunk, the refinement's place and the coarse
@@ -702,10 +712,21 @@ fn a_fade_running_into_a_standing_frame_keeps_its_clock() {
     assert!(is_free(&rig.store, coarse));
     assert_eq!(rig.queue.shader_fades.len(), 0);
     assert_eq!(rig.store.blocks[&FAR], fine);
-    assert_eq!(head(&rig), before, "the block's fade words stay");
+    let mut ended = before.clone();
+    ended[..2].fill(0);
+    assert_eq!(
+        head(&rig),
+        ended,
+        "the stamp and the shape 0, the rest stays"
+    );
     let block = fine.0 * 4..(fine.0 + fine.1) * 4;
-    let touched = |w: &Applied| w.offset < block.end && w.offset + w.bytes as u64 > block.start;
-    assert!(!rig.half.applied[mark..].iter().any(touched));
+    let touched = |w: &&Applied| w.offset < block.end && w.offset + w.bytes as u64 > block.start;
+    let on_block: Vec<(u64, usize)> = rig.half.applied[mark..]
+        .iter()
+        .filter(touched)
+        .map(|w| (w.offset, w.bytes))
+        .collect();
+    assert_eq!(on_block, [((fine.0 + FADE_AT) * 4, 8)], "the end's write");
     let (held, named) = pool_books(&rig);
     assert_eq!(held, named);
 
