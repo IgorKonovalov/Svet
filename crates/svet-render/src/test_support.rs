@@ -8,12 +8,52 @@
 //! running them elsewhere. `SVET_TEST_ADAPTER_FILTER`, when set, keeps only the adapters whose name holds
 //! it (ignoring case): a filter that matches nothing stands in for a machine without the
 //! adapter.
+//!
+//! `SVET_TEST_ADAPTER`, when it names a hardware adapter (`rtx`, any part of a Vulkan adapter's
+//! name), moves the asserting tests onto it: [`software_device`] and [`any_adapter`] take it
+//! in lavapipe's place. That is the fast run of a phase (`scripts/test-changed.mjs --adapter
+//! rtx`); a comparison blessed on lavapipe (a golden) is left out of such a run
+//! ([`hardware_named`]). [`REQUIRE_SOFTWARE`] outranks it, so a gate stays on lavapipe.
 
 /// The variable that turns a missing software adapter from a skip into a panic.
 pub const REQUIRE_SOFTWARE: &str = "SVET_REQUIRE_SOFTWARE_ADAPTER";
 
 /// The variable that keeps only the adapters whose name holds its value.
 pub const ADAPTER_FILTER: &str = "SVET_TEST_ADAPTER_FILTER";
+
+/// The variable that names the hardware adapter the asserting tests run on in lavapipe's place.
+pub const TEST_ADAPTER: &str = "SVET_TEST_ADAPTER";
+
+/// The adapter name [`TEST_ADAPTER`] asks for, lower case: `None` when it is unset, empty,
+/// `fallback` or `lavapipe` (the software adapter's own names), or under [`REQUIRE_SOFTWARE`].
+fn hardware_name() -> Option<String> {
+    let want = std::env::var(TEST_ADAPTER)
+        .unwrap_or_default()
+        .to_lowercase();
+    let software = ["", "fallback", "lavapipe", "llvmpipe"].contains(&want.as_str());
+    (!software && !software_required()).then_some(want)
+}
+
+/// Whether [`TEST_ADAPTER`] names a hardware adapter for this run: a comparison against an
+/// image blessed on lavapipe skips itself then, with a printed line.
+pub fn hardware_named() -> bool {
+    hardware_name().is_some()
+}
+
+/// The Vulkan adapter [`TEST_ADAPTER`] names, when it names one. A name no adapter carries
+/// is printed and gives `None`, so the caller falls back to its usual pick.
+fn named_adapter() -> Option<wgpu::Adapter> {
+    let want = hardware_name()?;
+    let all = adapters(wgpu::Backends::VULKAN);
+    let names: Vec<String> = all.iter().map(|a| a.get_info().name).collect();
+    let found = all
+        .into_iter()
+        .find(|a| a.get_info().name.to_lowercase().contains(&want));
+    if found.is_none() {
+        println!("{TEST_ADAPTER}={want} matches no adapter of {names:?}; the usual pick instead");
+    }
+    found
+}
 
 /// Whether `SVET_REQUIRE_SOFTWARE_ADAPTER=1`.
 pub fn software_required() -> bool {
@@ -230,20 +270,25 @@ pub fn open_pipeline_cache_file() -> Option<std::path::PathBuf> {
 }
 
 /// A device on the software Vulkan adapter ([`software_adapter`], [`device_on`]): the adapter
-/// goldens and exact pixel counts are blessed on.
+/// goldens and exact pixel counts are blessed on. When [`TEST_ADAPTER`] names a hardware
+/// adapter the device is on that one instead ([`hardware_named`]).
 pub fn software_device(
     pool_bytes: u64,
     features: wgpu::Features,
 ) -> Option<(wgpu::Device, wgpu::Queue)> {
-    let adapter = software_adapter()?;
+    let adapter = named_adapter().or_else(software_adapter)?;
     Some(device_on(&adapter, pool_bytes, features))
 }
 
 /// The software adapter where there is one, else (without [`REQUIRE_SOFTWARE`]) the first
-/// adapter of any backend: for tests whose assertions hold on any adapter.
+/// adapter of any backend: for tests whose assertions hold on any adapter. The hardware adapter
+/// [`TEST_ADAPTER`] names comes first, when it names one.
 pub fn any_adapter() -> Option<wgpu::Adapter> {
     if software_required() {
         return software_adapter();
+    }
+    if let Some(named) = named_adapter() {
+        return Some(named);
     }
     let all = adapters(wgpu::Backends::all());
     let software = all.iter().position(|a| {

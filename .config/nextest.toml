@@ -18,8 +18,10 @@
 # A dev phase runs `node scripts/test-changed.mjs --profile quick`: the tier narrowed to the
 # crates the working tree changed and their dependents. When the change reaches the renderer it
 # adds `--profile gpu --binaries <gpu_* names>` under the perf lock: the binaries the phase
-# names plus those whose own file the change touched. The whole gpu tier runs at a plan's tip. A
-# bare `cargo nextest run` is the gate tier.
+# names plus those whose own file the change touched, on the RTX with the goldens left out
+# (`--adapter rtx`, the script's default for the gpu tier); `--adapter lavapipe` and every other
+# tier compare the goldens. The script runs every tier `--no-fail-fast`. The whole gpu tier runs
+# at a plan's tip. A bare `cargo nextest run` is the gate tier.
 #
 # The tests carry their own marks; no profile lists a test:
 #
@@ -53,6 +55,7 @@
 # sum. The `ci` profiles lift the cap on a dedicated runner.
 [test-groups]
 lavapipe = { max-threads = 2 }
+heavy-cpu = { max-threads = 1 }
 
 [profile.default]
 default-filter = 'all()'
@@ -119,7 +122,24 @@ inherits = "soak"
 filter = 'all()'
 test-group = '@global'
 
-# CPU load in a lane, ~5 s alone (owner 2026-12-03)
+# The quick tier's heavy CPU tests: each builds a whole scene (the castle, the ruins, a far
+# field's copies) or shrinks a long scenario, 4 to 14 s in a lane, and side by side under a
+# loaded machine they crossed the tier's 30 s and were killed (38 of 85 lane runs, 2026-12-14).
+# They run one at a time in their own group, beside the rest of the tier, with 90 s before the
+# kill.
+# The list is read from a run's times (`node scripts/test-times.mjs <log>`: the quick tests
+# at or over about 5 s in a lane); `node scripts/check-test-tiers.mjs` fails on a name here
+# that no source declares any more.
 [[profile.quick.overrides]]
-filter = "test(=run::structure_tests::the_castle_world_maps_the_structures) | test(=run::structure_tests::the_spider_builds_on_every_source_castle)"
-slow-timeout = { period = "30s", terminate-after = 3 }
+filter = """
+test(=castle_vector) | test(=showcase_vector)
+| test(=far_copies_match_the_downsample) | test(=classic_far_copies_match_the_downsample)
+| test(=the_castle_path_flies_in_air) | test(=the_ruins_path_flies_in_air)
+| test(=the_castle_loads_through_the_scene)
+| test(=the_castle_encodes_to_the_same_bytes_on_any_thread_count)
+| test(=run::structure_tests::the_ghost_is_a_coarse_copy_in_its_frame)
+| test(=run::structure_tests::the_built_castle_has_an_icon)
+| test(=a_feed_that_skips_the_eviction_is_caught_and_shrunk_to_a_file)
+"""
+test-group = 'heavy-cpu'
+slow-timeout = { period = "15s", terminate-after = 6 }

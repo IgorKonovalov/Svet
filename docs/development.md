@@ -179,7 +179,8 @@ the list; Windows runs the CPU tests and DX12 pipeline creation on WARP). Locall
 
 ```sh
 node scripts/test-changed.mjs --profile quick    # the crates a change touched, no GPU
-node scripts/test-changed.mjs --profile gpu --binaries gpu_one_frame   # named GPU binaries
+node scripts/test-changed.mjs --profile gpu --binaries gpu_one_frame   # named GPU binaries, on the RTX
+node scripts/test-changed.mjs --profile gpu --binaries gpu_one_frame --adapter lavapipe   # the same, goldens compared
 SVET_REQUIRE_SOFTWARE_ADAPTER=1 cargo nextest run --profile gate   # the gate tier, at a plan's tip and close
 cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check && cargo deny check
 ```
@@ -189,6 +190,16 @@ A GPU test that finds no software Vulkan adapter fails, naming itself, wherever
 tiers, and in the gate command above. Without it the test prints `skipped` and passes, a green
 run that tested nothing; `test-changed.mjs --allow-skip` asks for that on a machine without
 lavapipe.
+
+The gpu tier of `test-changed.mjs` takes `--adapter rtx|lavapipe`. `rtx`, its default, is the
+fast run while a change is in work: it sets `SVET_TEST_ADAPTER=rtx`, the asserting tests open
+their device on the hardware adapter of that name (on lavapipe, with a printed line, where
+there is none), and every binary and test named `golden` is left out, because the baselines
+are lavapipe's. A failure there is read again with `--adapter lavapipe` before it counts.
+`lavapipe` is the run that proves: a plan's close, the gate and the soak tiers take no other.
+Every test run of the script is `--no-fail-fast`, so one failure does not hide the tests
+behind it. The quick tier's heaviest CPU tests run one at a time in the `heavy-cpu` group of
+`.config/nextest.toml`.
 
 GPU tests run headless on a software Vulkan adapter (a pinned build of Mesa's lavapipe) on
 CI's Linux arm, where the golden baselines are blessed, so every feature has a test that needs

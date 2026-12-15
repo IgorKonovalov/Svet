@@ -627,6 +627,16 @@ first-hit exit only (the lane's two days). Left, with the readings in `docs/plan
 **Pick up:** the next entities plan that reads the light pass, or a RENOIR reading at Portable
 that names the walk.
 
+### A fresh hole's light lands a frame late in scene B (owner, 2026-12-15)
+
+`flicker::a_fresh_hole_holds_its_value_until_its_light_lands` (soak) at the spawn pose: scene A
+passes with the accepted ring (RING_AT 1.15 at D+0, 0.90 at D+1). Scene B's dig 5 lands at D+3
+against the D+2 bound, and the ring reads white on 21.67 % of its pixels for 2 frames (black-32
+2.93 %, white-16 0.28 %). This is a real flash. The owner kept the bar: the test stays red, and
+the landing mechanism gets its own small plan (what dig 5 waits on in B; the soak chore's logs
+hold the readings). **Pick up:** that plan, next in the look queue after Plan 0131 merges, since
+0131 moves the landing fade into the light pass.
+
 ## Performance and the frame
 
 ### The hit pass with no far field reads over its 3.0 ms line outdoors on the RTX (2026-12-05)
