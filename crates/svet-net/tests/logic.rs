@@ -145,7 +145,9 @@ fn echo_logic_applies_inputs_in_order_and_resimulates_to_equal_bytes() {
         &PrefabRegistry::new(),
         server.ops(),
         server.inputs(),
-    );
+        u64::MAX,
+    )
+    .unwrap();
     assert_eq!(ops.encode(), server.ops().encode());
     assert_eq!(ops.len(), 100);
     assert_eq!(fresh.voxel_hash(), server.world().voxel_hash());
@@ -200,7 +202,9 @@ fn seeded_logic_resimulates_from_its_seed_and_a_different_seed_differs() {
         &PrefabRegistry::new(),
         server.ops(),
         server.inputs(),
-    );
+        u64::MAX,
+    )
+    .unwrap();
     assert_eq!(ops7.encode(), server.ops().encode());
     assert_eq!(same.voxel_hash(), server.world().voxel_hash());
 
@@ -213,7 +217,9 @@ fn seeded_logic_resimulates_from_its_seed_and_a_different_seed_differs() {
         &PrefabRegistry::new(),
         server.ops(),
         server.inputs(),
-    );
+        u64::MAX,
+    )
+    .unwrap();
     assert_ne!(other.voxel_hash(), server.world().voxel_hash());
     assert_eq!(ops8.len(), 100);
     let differ = ops8
@@ -277,7 +283,9 @@ fn a_refused_host_apply_is_announced_not_logged_and_returned_to_the_logic() {
         &PrefabRegistry::new(),
         server.ops(),
         server.inputs(),
-    );
+        u64::MAX,
+    )
+    .unwrap();
     assert_eq!(ops.encode(), server.ops().encode());
 }
 
@@ -402,7 +410,9 @@ fn submitted_ops_interleave_with_the_logic_and_resimulate_to_equal_bytes() {
         &PrefabRegistry::new(),
         server.ops(),
         server.inputs(),
-    );
+        u64::MAX,
+    )
+    .unwrap();
     assert_eq!(ops.encode(), server.ops().encode());
     assert_eq!(fresh.voxel_hash(), server.world().voxel_hash());
 
@@ -416,7 +426,9 @@ fn submitted_ops_interleave_with_the_logic_and_resimulate_to_equal_bytes() {
         &PrefabRegistry::new(),
         &OpLog::new(),
         server.inputs(),
-    );
+        u64::MAX,
+    )
+    .unwrap();
     assert_ne!(fresh.voxel_hash(), server.world().voxel_hash());
 }
 
@@ -483,7 +495,162 @@ fn submissions_at_tick_0_after_init_ops_and_a_refused_only_tick_resimulate() {
         &PrefabRegistry::new(),
         server.ops(),
         server.inputs(),
-    );
+        u64::MAX,
+    )
+    .unwrap();
     assert_eq!(ops.encode(), server.ops().encode());
     assert_eq!(fresh.voxel_hash(), server.world().voxel_hash());
+}
+
+/// Counts its ticks and applies nothing.
+struct CountTicks(Arc<std::sync::atomic::AtomicU64>);
+
+impl Logic for CountTicks {
+    fn init(&mut self, _: &mut dyn Host, _: u64) {}
+    fn tick(&mut self, _: &mut dyn Host, _: u64, _: &[ClientInput]) -> TickOutput {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        TickOutput::default()
+    }
+}
+
+fn resim(
+    logic: Box<dyn Logic>,
+    ops: &OpLog,
+    inputs: &InputLog,
+    max_tick: u64,
+) -> Result<OpLog, ResimError> {
+    let (writer, _) = solid3_world().into_writer();
+    Server::resimulate(
+        writer,
+        logic,
+        0,
+        &PrefabRegistry::new(),
+        ops,
+        inputs,
+        max_tick,
+    )
+}
+
+/// A last tick only the file vouches for is held to the caller's bound before the logic runs
+/// once: one op entry at tick 2^60, and one input at `u64::MAX` under no bound at all. At the
+/// bound itself every tick runs.
+#[test]
+fn a_last_tick_past_the_callers_bound_is_refused_before_any_tick_runs() {
+    let carve = seeded_carves(0x7E57, 1)[0];
+    let ticks = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let count = || Box::new(CountTicks(ticks.clone()));
+    let ran = || ticks.load(std::sync::atomic::Ordering::Relaxed);
+
+    let mut ops = OpLog::new();
+    ops.record(1 << 60, 0, carve);
+    assert_eq!(
+        resim(count(), &ops, &InputLog::new(), 1000),
+        Err(ResimError::TickLimit {
+            tick: 1 << 60,
+            limit: 1000
+        })
+    );
+    let mut inputs = InputLog::new();
+    inputs.push(u64::MAX, 0, Vec::new());
+    assert_eq!(
+        resim(count(), &OpLog::new(), &inputs, u64::MAX),
+        Err(ResimError::TickLimit {
+            tick: u64::MAX,
+            limit: u64::MAX - 1
+        })
+    );
+    assert_eq!(ran(), 0);
+
+    let mut inputs = InputLog::new();
+    inputs.push(1000, 0, Vec::new());
+    assert_eq!(
+        resim(count(), &OpLog::new(), &inputs, 999),
+        Err(ResimError::TickLimit {
+            tick: 1000,
+            limit: 999
+        })
+    );
+    assert_eq!(ran(), 0);
+    assert_eq!(
+        resim(count(), &OpLog::new(), &inputs, 1000),
+        Ok(OpLog::new())
+    );
+    assert_eq!(ran(), 1001);
+}
+
+/// Logs whose ticks descend are no session's: the op log's (its seqs ascend, so it decodes)
+/// and the input log's, each named by the entry that steps back.
+#[test]
+fn logs_whose_ticks_descend_are_refused() {
+    let carve = seeded_carves(0x7E57, 1)[0];
+    let mut ops = OpLog::new();
+    ops.record(5, 0, carve);
+    ops.record(3, 1, carve);
+    assert_eq!(OpLog::decode(&ops.encode()), Ok(ops.clone()));
+    assert_eq!(
+        resim(Box::new(EchoLogic), &ops, &InputLog::new(), u64::MAX),
+        Err(ResimError::TickOrder { tick: 3 })
+    );
+    let mut inputs = InputLog::new();
+    inputs.push(2, 0, Vec::new());
+    inputs.push(2, 1, Vec::new());
+    inputs.push(1, 0, Vec::new());
+    assert_eq!(
+        resim(Box::new(EchoLogic), &OpLog::new(), &inputs, u64::MAX),
+        Err(ResimError::TickOrder { tick: 1 })
+    );
+}
+
+/// A log that is not this logic's on these inputs: the logic applies eight carves at tick 0
+/// (seqs 0 to 7) where the log holds one op, and the boundary logged at tick 1 under seq 6
+/// lies below the seq the re-run reached. Reported, where the op log's own assertion on
+/// ascending seqs would have fired.
+#[test]
+fn a_boundary_below_the_seq_the_rerun_reached_is_a_differing_log() {
+    let carves = seeded_carves(0xD1FF, 8);
+    let mut ops = OpLog::new();
+    ops.record(0, 5, carves[0]);
+    ops.record_boundary(1, 6);
+    let mut inputs = InputLog::new();
+    for c in &carves {
+        inputs.push(0, 0, op_bytes(*c));
+    }
+    assert_eq!(
+        resim(Box::new(EchoLogic), &ops, &inputs, u64::MAX),
+        Err(ResimError::Differs { tick: 1, seq: 6 })
+    );
+    // With the boundary at the seq the re-run reached, the same logs run through.
+    let mut ops = OpLog::new();
+    ops.record(0, 5, carves[0]);
+    ops.record_boundary(1, 8);
+    let rebuilt = resim(Box::new(EchoLogic), &ops, &inputs, u64::MAX).unwrap();
+    let seqs: Vec<u32> = rebuilt.entries().iter().map(LogEntry::seq).collect();
+    assert_eq!(seqs, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+}
+
+/// A boundary logged at the last seq leaves none for the logic, and one logged a seq before
+/// it leaves one: the second op the logic applies at that tick would wrap the counter. Both
+/// are reported at their tick.
+#[test]
+fn seqs_past_the_last_one_are_reported_not_wrapped() {
+    let carves = seeded_carves(0x5E05, 2);
+    let mut ops = OpLog::new();
+    ops.record_boundary(0, u32::MAX);
+    assert_eq!(
+        resim(Box::new(EchoLogic), &ops, &InputLog::new(), u64::MAX),
+        Err(ResimError::SeqSpace { tick: 0 })
+    );
+
+    let mut ops = OpLog::new();
+    ops.record_boundary(2, u32::MAX - 1);
+    let mut inputs = InputLog::new();
+    inputs.push(2, 0, op_bytes(carves[0]));
+    let rebuilt = resim(Box::new(EchoLogic), &ops, &inputs, u64::MAX).unwrap();
+    let seqs: Vec<u32> = rebuilt.entries().iter().map(LogEntry::seq).collect();
+    assert_eq!(seqs, [u32::MAX - 1, u32::MAX]);
+    inputs.push(2, 0, op_bytes(carves[1]));
+    assert_eq!(
+        resim(Box::new(EchoLogic), &ops, &inputs, u64::MAX),
+        Err(ResimError::SeqSpace { tick: 2 })
+    );
 }
