@@ -997,7 +997,7 @@ behind the first frame (`absorb`'s arms stage 42 s at 1 thread, 25 at 4; `absorb
 read 70 s at window 94b), why `light` costs the NVIDIA compiler 19 s, the exposure, sky, FSR 2 and
 bake pipelines not yet split (`--pipeline-threads`' default moved into `svet_render::ThreadPlan`
 by the 2026-12-01 review's chore). **Pick up:** before the next tester archive, or when the owner asks for a faster first
-start. [Plan 0103](plans/0103-a-pipeline-cache-for-the-renderer-bytes-the-consumer-keeps.md) (the
+start. [Plan 0103](plans/done/0103-a-pipeline-cache-for-the-renderer-bytes-the-consumer-keeps.md) (the
 pipeline cache, parked: the driver's own cache already warms a second start) does not help a
 first start.
 

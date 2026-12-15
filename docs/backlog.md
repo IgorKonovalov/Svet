@@ -755,7 +755,11 @@ From [the review](reviews/2026-11-26-work-off-the-render-thread.md):
 - **The cold first start:** at 4 threads the RTX's first frame is 37.3 s (the two `light`
   pipelines are 37 s of 49); left: the census acted on (what a default start needs before its
   first frame), the default-off arms built behind it, why `light` costs the NVIDIA compiler
-  19 s. Plan 0103's cache does not help a first start.
+  19 s. A pipeline cache does not help a first start.
+- **A pipeline cache the consumer keeps** (Plan 0103, retired unbuilt 2026-12-15, with
+  ADR-0087): the driver's disk cache already warms a second start. **Pick up:** a consumer
+  asks for it, or a second start is measured cold (as on 2026-11-16, NVIDIA's cache over its
+  size limit).
 - **Over the 3 s line** (`docs/nfr.md` section 7): the cave under `near` 4.5 s, the tunnel in
   the window 3.9 s, the hall on the RENOIR 3.5 s.
 - **The loading frames stutter** near 24 fps on the cave and castle (a step of 70 to 140 ms
