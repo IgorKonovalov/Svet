@@ -75,8 +75,11 @@ mod flicker {
 
     /// Plan 0098 Phase 17: a fresh hole holds its value until its light lands, and the light
     /// lands within a few frames. `dig_line::hold::claims`' runs (the owner's pose at window
-    /// 98d: the forest's spawn at `--sun 10,180`, looking steeply down; the fly-through's frame
-    /// and queue flags), sequence A (three digs down one ray, the third with the second in
+    /// 98d, `--sun 10,180`, looking steeply down, at the eye that frames it,
+    /// `support::above_frame::ABOVE_EYE`: a view of ground only with the centre ray on grass,
+    /// and the sky over the dig's footprint, both asserted by `above_frame` before any run, so
+    /// a bar's miss is the mechanism's and not the planting's; the fly-through's frame and
+    /// queue flags), sequence A (three digs down one ray, the third with the second in
     /// flight) and B (five digs about the view's centre eight frames apart, a sixth into the
     /// first) on the waiting queue (600 frames in: lavapipe's rig never drains, 161 chunks in
     /// view waiting), and A at the queue's start for the reference landing. No arm is the
@@ -102,7 +105,10 @@ mod flicker {
     #[ignore = "soak"]
     fn a_fresh_hole_holds_its_value_until_its_light_lands() {
         use super::dig_line::hold::claims;
+        use super::support::above_frame::{ABOVE_EYE, above_frame};
         let (_, arm, _) = super::support::defects::dig_spec(("above", "default", 0));
+        let frame = above_frame(ABOVE_EYE).unwrap_or_else(|miss| panic!("{miss}"));
+        println!("the frame at {ABOVE_EYE:?}: {frame:?}");
         let Some(reference) = claims("A", false, &arm, true) else {
             return;
         };
@@ -880,7 +886,7 @@ mod flicker {
 
         /// The pitch of the dig from above (degrees, up positive): the owner's pose at W3
         /// (`1b-dig2-during.png`: the forest's spawn, looking steeply down at open ground).
-        pub(in super::super) const ABOVE_PITCH: f32 = -65.0;
+        pub(in super::super) const ABOVE_PITCH: f32 = support::above_frame::PITCH;
 
         /// The eye of the owner's dig on the RADV RENOIR at Portable (W3's run 5,
         /// `5-radeon-dig-dots.png`'s HUD), voxels.

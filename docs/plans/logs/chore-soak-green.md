@@ -257,3 +257,56 @@ red with step 2's lines logged; step 3's table names the first commit whose ring
 takes the held estimate's disagreement with the landed record, once step 3 names its commit.
 The backlog's line gives `gpu_sun`'s two-byte bar to "Plan 0131's dig-hold rewrite", and Plan
 0131 as amended does not touch the estimate.
+
+### The fresh hole at rank 1 (dev, 2026-12-15)
+
+**The owner's answer to the ruling's question (2026-12-15): "accept the ring".** The held
+estimate's disagreement with the landed record (about 1 % of the ring darker for one to two
+frames at the dig) is accepted; `RING_AT` and `RING_WORST` were to be re-blessed to the
+readings at rank 1, every other bar as written, and a miss of anything but the ring's black
+stops with no constant edited. The brief's step 3 (the spawn's attribution) is dropped under
+this answer and was not run.
+
+**The frame** (`tests/support/above_frame.rs`, written again from the forest chore's step 1
+rig text and `scratch_pose.rs`; F1 and F3 only). `outdoor::the_dig_from_above_keeps_its_frame`
+by name, the quick profile, `lane-run.sh 4 6G`: passed, 2.80 s.
+
+| eye | ground in view | centre ray | footprint sky | `above_frame` |
+|---|---|---|---|---|
+| `ABOVE_EYE` `[-112, 784, 582]` | 100.0 % | grass at 19.5 | 14.9 % | in the frame |
+| the spawn `[0, 640, 579]` | 100.0 % | grass at 19.5 | 27.1 % | `the pose no longer frames the sky over the footprint: 27.1 % against 14.2 % within 5 points` |
+
+The test asserts both rows (the spawn's miss by its message), which is the bite on the gate's
+side; the soak test calls the same function before its first run. The scratch bite of the soak
+test (`ABOVE_EYE` at the spawn) was not run.
+
+**The bars at `ABOVE_EYE`, read once** (`flicker::a_fresh_hole_holds_its_value_until_its_light_lands`
+by name, lavapipe, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, `--profile gpu --run-ignored all`,
+`lane-run.sh 4 6G`, three lanes open; no bar constant edited):
+
+| hold | wall | 1-minute load, start / end | result |
+|---|---|---|---|
+| shared perf lock | 227.4 s | 10.0 / 4.3 | failed |
+| exclusive perf lock (lane rule 6's rerun) | 271.4 s | 4.8 / 8.5 | failed, every figure the same |
+
+`hole A default: ring 1 lands D+[1, 2, 1] (reference D+1); before the landing white 0.00 %
+black 0.00 % (32 levels), after white 0.00 % black 0.01 %, ring white 0.00 % black 0.00 %, dots
+0.00 % (settled 0.00 %), shift 0.26, away +0.08`
+
+`over 8 levels: before the landing + fade white 1.27 % black 11.95 %`; `over 16 levels: white
+0.38 % black 0.63 %`; over 32 and 64, 0.00 %.
+
+**The miss:** `A: the hole whitens over 8 levels before its light lands: 1.27 % against
+0.10 %` (the white over 16 levels, 0.38 % against 0.05 %, is behind it). The test stops there:
+A's per-dig ring lines and all of B are not read. The ring's black, the one bar the owner's
+answer loosens, reads 0.00 % at this pose, so there is nothing to re-bless and nothing was.
+
+| pose | white over 8 levels | ring black (the run's worst) | the first miss |
+|---|---|---|---|
+| the spawn (`f014ec40`, above) | 0.00 % | 1.07 % | the ring at D+0 |
+| `ABOVE_EYE` (this tree) | 1.27 % | 0.00 % | the white over 8 |
+
+Stopped for the owner and the architect with this table, by the owner's rule and the brief's
+step 2 ("a bar misses: the test stays red, no constant edited"). The pose, the frame and the
+gate test are committed; the test is red under its soak mark at `ABOVE_EYE`.
+

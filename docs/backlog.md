@@ -1088,12 +1088,19 @@ the one below). Left:
   takes:** a dev chore on the log's brief: the pose at rank 1 with F1 and F3 asserted, the
   bars read once there, and the spawn's ring attributed to a commit. **Pick up:** now; it
   fails every soak until then. Plan 0131's tip check of this test is owed once it is green.
+  **The owner, 2026-12-15: the ring is accepted** (the held estimate against the landed
+  record, about 1 % of the ring darker for one to two frames at the dig; no plan owns it, the
+  ring's bars to be re-blessed, the attribution dropped). **Read at rank 1 the same day**
+  (the log's "The fresh hole at rank 1"): the pose is `ABOVE_EYE` `[-112, 784, 582]`, its
+  frame asserted in the gate tier; there the ring's black reads 0.00 % and the miss is A's
+  white over 8 levels, 1.27 % against 0.10 %, which the answer does not cover. No constant
+  was edited and the test is still red. **Pick up:** the owner's or the architect's word on
+  the white at `ABOVE_EYE` (or the spawn as the pose, where only the accepted ring misses).
 - **`gpu_sun`'s `a_dig_at_depth_holds_no_light_over_its_landing` passes at two bytes, not
   one** (the owner, 2026-12-15): the hold's CPU estimate writes 3 where the landed record
-  reads 1 since Plan 0033's one sky ray. **Pick up:** Plan 0131's dig-hold rewrite re-reads
-  this test and returns the bar to one byte, or says why not. **Drift (architect, 2026-12-15):**
-  Plan 0131 as amended leaves `bake/held.rs` untouched, so this line has no owner; an owner
-  question in the ruling above.
+  reads 1 since Plan 0033's one sky ray. **Accepted by the owner (2026-12-15):** the
+  estimate's disagreement with the landed record stays, with no plan owning it; the bar is two
+  bytes and is not owed to Plan 0131, which leaves `bake/held.rs` untouched.
 - **No full soak has run on the fixed tree** (the lane's 6G cap killed the one attempt). The
   orchestrator runs it; `docs/nfr/07-startup-and-build.md` takes its line.
 

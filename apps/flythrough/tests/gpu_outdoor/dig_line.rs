@@ -9,6 +9,7 @@ mod dig_line {
         use std::collections::{BTreeMap, BTreeSet};
         use std::fmt::Write as _;
         use support::defects::{HoleFrame, Stepper, dig_along_timed, hole_frame, queue_step};
+        use support::above_frame::ABOVE_EYE;
         use support::terms::Rig;
         use svet_render::Camera;
 
@@ -83,8 +84,8 @@ mod dig_line {
             source.base().spawn(Spawn::Forest).1.map(|v| v as f32)
         }
 
-        /// The dig timeline's run: `scene` `above` (the RTX's pose of window 98d, the forest's
-        /// spawn at `--sun 10,180`, the fly-through's frame sizes) or `portable` (window 98d's
+        /// The dig timeline's run: `scene` `above` (the RTX's pose of window 98d framed at
+        /// [`ABOVE_EYE`], `--sun 10,180`, the fly-through's frame sizes) or `portable` (window 98d's
         /// run 3: [`RENOIR_EYE`] at 15:00, the Portable profile's sizes and queue), both looking
         /// down at [`fl::ABOVE_PITCH`] along the spawn's heading, with the fly-through's queue
         /// flags (`--coarse` 256, `--near` 2, its tiers, slice and ring 3).
@@ -127,12 +128,12 @@ mod dig_line {
                 };
                 (rig, cam, clock, [[853, 480], [1280, 720]])
             } else {
-                let (rig, cam) = support::terms::forest_rig()?;
+                let rig = support::terms::forest_rig_about(ABOVE_EYE)?;
                 let clock = flythrough::daylight::Clock {
                     fixed_sun: Some([10.0, 180.0]),
                     ..Default::default()
                 };
-                (rig, cam, clock, [fl::INTERNAL, fl::OUT])
+                (rig, support::above_frame::camera(ABOVE_EYE), clock, [fl::INTERNAL, fl::OUT])
             };
             let sky = clock.sky(flythrough::outdoor::BASE_Z as f32);
             let cam = fl::pitched(&cam, fl::ABOVE_PITCH);
