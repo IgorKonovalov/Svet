@@ -11,29 +11,6 @@ use svet_world::{
     decorate::Neighborhood, layout::Chunk,
 };
 
-#[path = "support/above_frame.rs"]
-#[allow(dead_code, reason = "shared with the GPU tests, which take the camera")]
-mod above_frame;
-
-/// The dig from above keeps its frame in the generated forest
-/// (`above_frame::above_frame` at `ABOVE_EYE`: ground only in view, the centre ray on grass at
-/// its distance, the sky over the footprint in its band), so a re-planting or a scatter change
-/// that moves it fails here by name and not at a bar of the soak tier's fresh hole. The
-/// spawn, which the forest's planted scatter opened to the sky, is out of the frame.
-#[test]
-fn the_dig_from_above_keeps_its_frame() {
-    use above_frame::{ABOVE_EYE, above_frame, census};
-    let c = above_frame(ABOVE_EYE).unwrap_or_else(|miss| panic!("{miss}"));
-    println!("the frame at {ABOVE_EYE:?}: {c:?}");
-    let spawn = OutdoorSource::new(1).spawn(Spawn::Forest).0.0;
-    let miss = above_frame(spawn).expect_err("the spawn is out of the frame");
-    println!("the spawn {spawn:?}: {:?}; {miss}", census(spawn));
-    assert!(
-        miss.starts_with("the pose no longer frames the sky over the footprint"),
-        "{miss}"
-    );
-}
-
 /// The mouth leads in and the chamber is roofed: the tunnel's axis from the surface at the
 /// mouth to the chamber's centre is air; every column within 40 voxels of the chamber's centre
 /// has at least 60 non-air voxels between the chamber's top and the surface; and a 6-connected

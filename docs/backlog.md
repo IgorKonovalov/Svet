@@ -1090,12 +1090,13 @@ the one below). Left:
   fails every soak until then. Plan 0131's tip check of this test is owed once it is green.
   **The owner, 2026-12-15: the ring is accepted** (the held estimate against the landed
   record, about 1 % of the ring darker for one to two frames at the dig; no plan owns it, the
-  ring's bars to be re-blessed, the attribution dropped). **Read at rank 1 the same day**
-  (the log's "The fresh hole at rank 1"): the pose is `ABOVE_EYE` `[-112, 784, 582]`, its
-  frame asserted in the gate tier; there the ring's black reads 0.00 % and the miss is A's
-  white over 8 levels, 1.27 % against 0.10 %, which the answer does not cover. No constant
-  was edited and the test is still red. **Pick up:** the owner's or the architect's word on
-  the white at `ABOVE_EYE` (or the spawn as the pose, where only the accepted ring misses).
+  attribution dropped), and the test stays at the spawn: rank 1 of the pose rules whitens A
+  (1.27 % over 8 levels against 0.10 %) and was withdrawn the same day. A's ring bars are
+  re-blessed (dig 1, 1.07 / 0.85 %) and **A passes; the test is red at B**, which no soak
+  since the re-planting had reached: `B dig 5: ring 1 lands D+3 (reference D+1)`, with the
+  black before the landing at 2.93 % and the ring's white at 21.67 % behind it (the log's
+  "The fresh hole back at the spawn"). **Pick up:** the owner's or the architect's word on
+  B's dig 5; none of it is the accepted ring.
 - **`gpu_sun`'s `a_dig_at_depth_holds_no_light_over_its_landing` passes at two bytes, not
   one** (the owner, 2026-12-15): the hold's CPU estimate writes 3 where the landed record
   reads 1 since Plan 0033's one sky ray. **Accepted by the owner (2026-12-15):** the

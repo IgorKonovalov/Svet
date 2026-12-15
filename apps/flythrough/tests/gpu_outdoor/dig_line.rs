@@ -9,7 +9,6 @@ mod dig_line {
         use std::collections::{BTreeMap, BTreeSet};
         use std::fmt::Write as _;
         use support::defects::{HoleFrame, Stepper, dig_along_timed, hole_frame, queue_step};
-        use support::above_frame::ABOVE_EYE;
         use support::terms::Rig;
         use svet_render::Camera;
 
@@ -84,8 +83,8 @@ mod dig_line {
             source.base().spawn(Spawn::Forest).1.map(|v| v as f32)
         }
 
-        /// The dig timeline's run: `scene` `above` (the RTX's pose of window 98d framed at
-        /// [`ABOVE_EYE`], `--sun 10,180`, the fly-through's frame sizes) or `portable` (window 98d's
+        /// The dig timeline's run: `scene` `above` (the RTX's pose of window 98d, the forest's
+        /// spawn at `--sun 10,180`, the fly-through's frame sizes) or `portable` (window 98d's
         /// run 3: [`RENOIR_EYE`] at 15:00, the Portable profile's sizes and queue), both looking
         /// down at [`fl::ABOVE_PITCH`] along the spawn's heading, with the fly-through's queue
         /// flags (`--coarse` 256, `--near` 2, its tiers, slice and ring 3).
@@ -128,12 +127,12 @@ mod dig_line {
                 };
                 (rig, cam, clock, [[853, 480], [1280, 720]])
             } else {
-                let rig = support::terms::forest_rig_about(ABOVE_EYE)?;
+                let (rig, cam) = support::terms::forest_rig()?;
                 let clock = flythrough::daylight::Clock {
                     fixed_sun: Some([10.0, 180.0]),
                     ..Default::default()
                 };
-                (rig, support::above_frame::camera(ABOVE_EYE), clock, [fl::INTERNAL, fl::OUT])
+                (rig, cam, clock, [fl::INTERNAL, fl::OUT])
             };
             let sky = clock.sky(flythrough::outdoor::BASE_Z as f32);
             let cam = fl::pitched(&cam, fl::ABOVE_PITCH);
@@ -699,15 +698,19 @@ mod dig_line {
         /// `flicker::a_fresh_hole_holds_its_value_until_its_light_lands`' bars: each dig's ring
         /// black share at 4 levels at D+0 and D+1 (%), A then B. B's dig 5 is Plan 0105 Phase
         /// 7a4a's group (Phase 7b3's reading 0.46 / 0.43 %); every other dig its reading rounded
-        /// up to 0.05 plus 0.05 (Phase 7b3b's, after its fix).
+        /// up to 0.05 plus 0.05 (Phase 7b3b's, after its fix). A's dig 1 is re-read by the same
+        /// rule on the forest as planted since: the owner loosened it on 2026-12-15, accepting
+        /// that the edit's held estimate sits under the landed record there (about 1 % of the
+        /// ring darker for the one to two frames until ring 1 lands).
         const RING_AT: [&[[f64; 2]]; 2] = [
-            // A, read 0.00 / 0.01, 0.00 / 0.02, 0.02 / 0.00.
-            &[[0.05, 0.10], [0.05, 0.10], [0.10, 0.05]],
+            // A, read 0.00 / 0.01, 0.00 / 0.02, 0.02 / 0.00; dig 1 re-read 1.07 / 0.85.
+            &[[1.15, 0.90], [0.05, 0.10], [0.10, 0.05]],
             // B, read 0.00 / 0.00, 0.04 / 0.04, 0.02 / 0.01, 0.17 / 0.08, 0.46 / 0.43, 0.00 / 0.00.
             &[[0.05, 0.05], [0.10, 0.10], [0.10, 0.10], [0.25, 0.15], [0.55, 0.50], [0.05, 0.05]],
         ];
-        /// The ring's worst frame at 4 levels (%), A and B (Phase 7b3's reading 0.03 and 1.21 %).
-        const RING_WORST: [f64; 2] = [0.10, 1.35];
+        /// The ring's worst frame at 4 levels (%), A and B (Phase 7b3's reading 0.03 and 1.21 %;
+        /// A re-read 1.07 %, dig 1's D+0, with [`RING_AT`]'s).
+        const RING_WORST: [f64; 2] = [1.15, 1.35];
         /// The hole's black share over 32 levels before its light lands (%), A and B (Phase
         /// 7b3's reading 0.00 and 1.37 %).
         const BLACK_32: [f64; 2] = [0.10, 1.55];

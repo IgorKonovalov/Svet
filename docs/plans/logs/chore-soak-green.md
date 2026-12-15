@@ -310,3 +310,54 @@ Stopped for the owner and the architect with this table, by the owner's rule and
 step 2 ("a bar misses: the test stays red, no constant edited"). The pose, the frame and the
 gate test are committed; the test is red under its soak mark at `ABOVE_EYE`.
 
+### The fresh hole back at the spawn, A's ring re-blessed (dev, 2026-12-15)
+
+**The owner's answer to the table above (2026-12-15): the spawn and the accepted ring.** The
+test goes back to the spawn; `ABOVE_EYE`, `above_frame` and the gate test of `1cf9670e` are
+removed (they would guard no test's pose); only `RING_AT` and `RING_WORST` are re-blessed, to
+the spawn's readings by the constants' rule (rounded up to 0.05, plus 0.05); a miss of
+anything but the ring stops.
+
+**Re-blessed, the owner's loosening of 2026-12-15** (A only; the readings are the soak's of
+this chore, above, and both holds below):
+
+| constant | was | read at the spawn | now |
+|---|---|---|---|
+| `RING_AT`, A dig 1, D+0 | 0.05 | 1.07 % | 1.15 |
+| `RING_AT`, A dig 1, D+1 | 0.10 | 0.85 % | 0.90 |
+| `RING_WORST`, A | 0.10 | 1.07 % (D1+0) | 1.15 |
+
+A's digs 2 and 3 read 0.00 / 0.00 % and keep their bars. No other constant is edited.
+
+**The test by name at the spawn** (lavapipe, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`,
+`--profile gpu --run-ignored all`, `lane-run.sh 4 6G`):
+
+| hold | wall | 1-minute load, start / end | result |
+|---|---|---|---|
+| shared perf lock | 416.2 s | 11.7 / 11.5 | A passes; fails at B |
+| exclusive perf lock (lane rule 6's rerun) | 347.7 s | 11.1 / 4.3 | the same, every figure |
+
+`hole A default: ring 1 lands D+[1, 2, 1] (reference D+1); before the landing white 0.00 %
+black 0.00 % (32 levels), after white 0.00 % black 0.04 %, ring white 0.00 % black 1.07 %, dots
+0.01 % (settled 0.00 %), shift 0.94, away +0.35`; A dig 1 `1.07 %, D+1 0.85 %`, digs 2 and 3
+`0.00 %, 0.00 %`; the worst frame D1+0. **A passes every bar** with the three constants above.
+
+`hole B default: ring 1 lands D+[1, 1, 1, 1, 3, 1] (reference D+1); before the landing white
+0.28 % black 2.93 % (32 levels), after white 0.00 % black 0.01 %, ring white 21.67 % black
+1.83 %, dots 0.06 % (settled 0.00 %), shift 0.35, away +0.02`. B's white before the landing:
+over 8 levels 0.29 %, 16 0.28 %, 32 0.28 %, 64 0.27 %; black 13.14, 6.91, 2.93, 0.00 %.
+`frames over 2 % at 4 levels: D5+0 ring 21.5/0.9 hole 0.3/17.2; D5+1 ring 21.7/0.3 hole
+0.3/14.9; D5+2 ring 8.0/0.1 hole 0.2/12.5`; dig 5 `digs whole 2 at D+0, +2 from D-1`.
+
+**The miss:** `B dig 5: ring 1 lands D+3 (reference D+1)`, the landing bound
+(`l <= reference + 1`), not a ring bar. The test stops there, so B's per-dig ring lines are
+not read. From the `hole B` line the bars behind it would read: the black over 32 levels
+before the landing 2.93 % (2 %, and `BLACK_32` 1.55 %), the white over 16 levels 0.28 %
+(0.15 %), the ring's white 21.67 % (2 %), the ring's black 1.83 % (`RING_WORST` 1.35 %). In
+the old scene (`c0aee08f`, the forest chore's log) B read D+[1, 1, 1, 1, 2, 1] against a
+reference of D+4, black 1.37 %, ring white 0.03 % black 1.21 %. B has not been read on this
+forest before: every soak since the re-planting stopped at A.
+
+Stopped for the owner and the architect by the owner's rule: B's `RING_AT` and `RING_WORST`
+are not re-blessed (unread behind the landing's miss), and the test is red at B's dig 5.
+

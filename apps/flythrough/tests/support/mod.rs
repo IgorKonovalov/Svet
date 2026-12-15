@@ -2,7 +2,6 @@
 //! image comparisons.
 #![allow(dead_code, reason = "shared across test binaries; each uses a subset")]
 
-pub mod above_frame;
 pub mod aliasing;
 pub mod bake;
 pub mod baked;
