@@ -443,3 +443,338 @@ fn a_landing_with_the_frame_standing_is_put_with_no_fade() {
     assert_eq!(rig.queue.shader_fades.len(), 0);
     assert_eq!(rig.read().stats().fade_held, 0);
 }
+
+/// A box in chunk 1, 12 voxels from [`FAR`]'s side: `FAR` is in the dig's ring and the box
+/// touches no brick of it, so its fading block stays (a touched chunk's provisional block ends
+/// its fades at the edit) and its dig's job lands on what fades there.
+const BESIDE_FAR: ([i32; 3], [i32; 3]) = ([112, 20, 4], [115, 23, 7]);
+
+/// The pool's words of the place `first .. first + words` as the applied writes left them.
+fn pool_block(rig: &Rig, (first, words): (u64, u64)) -> Vec<u32> {
+    (0..words).map(|k| pool_word(rig, first + k)).collect()
+}
+
+/// The pool's words not free, and the words its books name: the header, every block, every
+/// kept place and every job's place. Equal while each place is freed once.
+fn pool_books(rig: &Rig) -> (u64, u64) {
+    let (s, lp) = (&rig.store, &rig.queue.lp);
+    let record = rig.queue.record_words();
+    let pending = lp.pending.iter().map(|j| layout(&j.faces, record).1);
+    let open = lp.open.iter().chain(&lp.withdrawn);
+    let jobs: u64 = pending
+        .chain(open.map(|j| layout(&j.faces, record).1))
+        .sum();
+    let kept: u64 = s.kept.values().flatten().map(|k| k.place.1).sum();
+    let blocks: u64 = s.blocks.values().map(|b| b.1).sum();
+    (
+        s.capacity() / 4 - s.free_words(),
+        s.head_words + blocks + kept + jobs,
+    )
+}
+
+/// The cell records' offsets in `block`, in the directory's order.
+fn cells(block: &[u32], record: usize) -> Vec<usize> {
+    let dirs = block[..CHUNK_BRICKS].iter().filter(|d| **d != 0);
+    dirs.flat_map(|&dir| {
+        let run = (dir >> 11) as usize;
+        (run - record..run).step_by(BRICK_WORDS)
+    })
+    .collect()
+}
+
+/// Plan 0131 Phase 4. A coarse first block fading from the chain (landed in the step at shader
+/// frame `c`, stamped `c + 1`), its refinement 5 frames in (the step at `c + 5`, stamped
+/// `c + 6`: two links), then a box beside the chunk in the message of `c + 6`. That step opens
+/// the touched chunk's ring-1 job alone (`open_digs`), the step at `c + 7` opens this chunk's
+/// dig job, and the step at `c + 8` reads it back: 3 frames after the refinement, the first
+/// step a ring chunk's dig can land in.
+///
+/// The dig's job never waits (`fade_held` 0) and would be a third link, so its step writes,
+/// in one unit (a list of its own under a cap of a block and a half), two blocks and no
+/// third. At the refinement's place: a block with no fade word, whose every cell reads, within
+/// one `rgb9e5` step a channel and one byte a visibility, what the reference of the light
+/// pass's two links read there at shader frame `c + 7`, the last frame before the unit (the
+/// first fade stopped at 5 sixteenths, the refinement 3 sixteenths over it). At the job's
+/// place: the dig's block, fading from the refinement's place over [`DIG_FADE`] frames,
+/// stamped `c + 9`, one link. In the unit's frame, `c + 8`, the reference of the dig's fade
+/// reads that mix moved a quarter to the dig's block.
+///
+/// The coarse block's place is free from that step. The refinement's is kept through shader
+/// frame `c + 11` and free from the step at `c + 12`, the dig's `FADE_AT - 1 + DIG_FADE`; the
+/// pool's words not free are the books' at every step after, so neither is freed again.
+#[test]
+fn a_digs_job_on_two_links_fades_from_the_shown_mix() {
+    let (mut rig, chain, before) = first_landing(BakeFade::Shader, true);
+    land_first(&mut rig, before);
+    let c = rig.queue.shader_frame;
+    let coarse = rig.store.blocks[&FAR];
+    rig.step();
+    rig.half.hold = true;
+    for _ in 0..3 {
+        rig.step();
+    }
+    rig.half.hold = false;
+    rig.step();
+    let fine = rig.store.blocks[&FAR];
+    assert_eq!(rig.queue.shader_frame, c + 5);
+    assert_eq!(rig.queue.shader_fades.links(&FAR, fine.0), 2);
+    assert_eq!(pool_word(&rig, fine.0 + FADE_AT), c + 6);
+
+    rig.carve(BESIDE_FAR.0, BESIDE_FAR.1);
+    rig.step();
+    let open: Vec<[i32; 3]> = rig.queue.dig_open.keys().copied().collect();
+    assert_eq!(open, [[1, 0, 0]], "the edit's step opens ring 1 alone");
+    assert!(rig.queue.digs.contains_key(&FAR), "FAR's ring waits a step");
+    rig.step();
+    assert_eq!(rig.queue.shader_frame, c + 7);
+    assert!(
+        rig.queue.dig_open.contains_key(&FAR),
+        "FAR's dig job is open"
+    );
+    // The ring's stale marks rewrote the block where it is: its fade and its links stand.
+    assert_eq!(rig.store.blocks[&FAR], fine);
+    assert_eq!(rig.store.kept_places(&FAR), [coarse]);
+    assert_eq!(rig.queue.shader_fades.links(&FAR, fine.0), 2);
+    assert_eq!(pool_word(&rig, fine.0 + FADE_AT), c + 6);
+    assert_eq!(pool_word(&rig, coarse.0 + FADE_AT), c + 1);
+    let s = rig.read().stats();
+    assert_eq!((s.fade_flattened, s.fade_held), (0, 0));
+    let record = rig.queue.record_words();
+    let own = rig.store.words[&FAR].clone();
+    let first = rig.store.kept[&FAR][0].words.clone();
+    assert_eq!(
+        (first[FADE_AT as usize], own[FADE_AT as usize]),
+        (c + 1, c + 6)
+    );
+    let shown = two_links((&chain, &first, c + 1), (&own, c + 6), c + 7, record);
+    let stood = flat(&two_links(
+        (&chain, &first, c + 1),
+        (&own, c + 6),
+        c + 6,
+        record,
+    ));
+    assert_ne!(flat(&shown), stood, "the two links move in that frame");
+
+    // The dig's step, under a cap of a block and a half: two blocks in one unit are a list
+    // of their own, two units would be two lists and the second would wait a frame.
+    let bytes = fine.1 as usize * 4;
+    let (mark, whole) = (rig.half.applied.len(), rig.half.lists.applied.whole);
+    let refaded = s.landings[LANDED_REFADED];
+    rig.half.lists.cap = Some(bytes * 3 / 2);
+    rig.step();
+    rig.half.lists.cap = None;
+    rig.half.hold = true;
+    assert_eq!(rig.queue.shader_frame, c + 8);
+    let s = rig.read().stats();
+    assert_eq!((s.fade_flattened, s.fade_held), (1, 0));
+    assert_eq!(s.landings[LANDED_REFADED], refaded + 1);
+    let dig = rig.store.blocks[&FAR];
+    assert!(dig.0 != fine.0 && dig.0 != coarse.0, "at its job's place");
+    let blocks: Vec<u64> = rig.half.applied[mark..]
+        .iter()
+        .filter(|w| w.bytes == bytes)
+        .map(|w| w.offset / 4)
+        .collect();
+    assert_eq!(blocks, [fine.0, dig.0], "two block writes, no third");
+    assert_eq!(rig.half.lists.applied.whole, whole + 1, "one unit");
+    assert!(rig.half.lists.waiting.is_empty(), "applied in its step");
+
+    // The refinement's place: what the two links showed, with no fade.
+    let mix = pool_block(&rig, fine);
+    let head = &mix[FADE_AT as usize..BLOCK_HEAD_WORDS as usize];
+    assert_eq!(head, [0; 14], "no fade word");
+    assert_eq!(mix[..CHUNK_BRICKS], own[..CHUNK_BRICKS], "one layout");
+    let at = cells(&mix, record);
+    assert_eq!(at.len(), shown.len());
+    for (&cell, want) in at.iter().zip(&shown) {
+        let got = flat(&[shader_plain(&mix[cell..])]);
+        for (j, (g, w)) in got.iter().zip(flat(&[*want])).enumerate() {
+            let step = if j < 18 {
+                2f32.powi((mix[cell + j / 3] >> 27) as i32 - 24)
+            } else {
+                1.0
+            };
+            assert!((g - w).abs() <= step, "cell {cell} value {j}: {g} {w}");
+        }
+    }
+
+    // The job's place: the dig's block, one link from that mix.
+    let block = pool_block(&rig, dig);
+    assert_eq!(block[FADE_FROM as usize], fine.0 as u32);
+    assert_eq!(block[FADE_SHAPE as usize] & 31, DIG_FADE);
+    assert_eq!(block[FADE_AT as usize], c + 9);
+    assert_eq!(rig.store.words[&FAR][FADE_AT as usize], c + 9);
+    assert_eq!(rig.queue.shader_fades.links(&FAR, dig.0), 1);
+    assert_eq!(rig.store.kept_places(&FAR), [fine]);
+    assert_eq!(
+        rig.store.kept[&FAR][0].words, mix,
+        "the kept copy is the mix"
+    );
+    let shape = block[FADE_SHAPE as usize];
+    assert_eq!(fade_weight(c + 9, shape, c + 8), Some(0.25));
+    let mut moved = 0;
+    for (&cell, was) in at.iter().zip(&shown) {
+        let (from, to) = (&mix[cell..], &block[cell..]);
+        let got = shader_mix_over(shader_plain(from), from, to, 0.25, shape & FADE_VIS != 0);
+        let target = shader_plain(to);
+        for f in 0..6 {
+            let step = 2f32.powi((from[f] >> 27).max(to[f] >> 27) as i32 - 24);
+            for k in 0..3 {
+                let (w, t) = (was.0[f][k], target.0[f][k]);
+                let want = w + (t - w) * 0.25;
+                let g = got.0[f][k];
+                assert!((g - want).abs() <= step, "cell {cell} {f} {k}: {g} {want}");
+                moved += usize::from(g != w);
+            }
+        }
+    }
+    assert!(moved > 0, "the dig's first frame moves a value");
+
+    // The places: the coarse block's free at once, the refinement's at the dig's fade's end.
+    assert!(is_free(&rig.store, coarse), "the coarse block's place");
+    assert!(!is_free(&rig.store, fine) && !is_free(&rig.store, dig));
+    let (held, named) = pool_books(&rig);
+    assert_eq!(held, named, "at the dig's step");
+    for d in 1..DIG_FADE {
+        rig.step();
+        assert_eq!(rig.queue.shader_frame, c + 8 + d);
+        assert_eq!(rig.store.kept_places(&FAR), [fine], "kept at frame {d}");
+        assert!(!is_free(&rig.store, fine));
+        let (held, named) = pool_books(&rig);
+        assert_eq!(held, named, "frame {d}");
+    }
+    for d in DIG_FADE..DIG_FADE + 2 * FADE {
+        rig.step();
+        assert!(!rig.store.kept.contains_key(&FAR), "freed at frame {d}");
+        assert_eq!(rig.queue.shader_fades.links(&FAR, dig.0), 0);
+        assert_eq!(rig.store.blocks[&FAR], dig);
+        let (held, named) = pool_books(&rig);
+        assert_eq!(held, named, "frame {d}");
+    }
+    assert_eq!(rig.queue.shader_frame, c + 8 + DIG_FADE + 2 * FADE - 1);
+}
+
+/// [`FAR`]'s refinement landed on its ended first fade in the step at shader frame `s` (a
+/// refade stamped `s + 1`, one link from the coarse block's place), then three steps: the rig
+/// at shader frame `s + 3`, every read-back held, with the coarse block's place, the
+/// refinement's and `s`.
+fn refade_three_on() -> (Rig, (u64, u64), (u64, u64), u32) {
+    let (mut rig, _, before) = first_landing(BakeFade::Shader, true);
+    land_first(&mut rig, before);
+    rig.half.hold = true;
+    for _ in 0..=FADE {
+        rig.step();
+    }
+    assert_eq!(rig.queue.shader_fades.len(), 0, "the first fade ended");
+    let coarse = rig.store.blocks[&FAR];
+    rig.half.hold = false;
+    rig.step();
+    rig.half.hold = true;
+    let s = rig.queue.shader_frame;
+    let fine = rig.store.blocks[&FAR];
+    assert_ne!(fine.0, coarse.0);
+    assert_eq!(pool_word(&rig, fine.0 + FADE_AT), s + 1);
+    for _ in 0..3 {
+        rig.step();
+    }
+    assert_eq!(rig.queue.shader_frame, s + 3);
+    assert_eq!(rig.store.kept_places(&FAR), [coarse]);
+    assert_eq!(rig.queue.shader_fades.links(&FAR, fine.0), 1);
+    (rig, coarse, fine, s)
+}
+
+/// One step whose message carries shader frame `frame`.
+fn step_at(rig: &mut Rig, frame: u32) {
+    rig.shader_ahead = frame.wrapping_sub(rig.half.frame as u32 + 1);
+    rig.step();
+    assert_eq!(rig.queue.shader_frame, frame);
+}
+
+/// Plan 0131 Phase 4 (the standing frame, ADR-0108). A refade stamped `s + 1` (its step at
+/// shader frame `s`), three steps on, then five steps with the frame standing at `s + 3`.
+///
+/// With nothing landing: over the standing steps the block's 14 fade words, its kept place
+/// and the book's one link are unchanged and no write is applied; with the frame moving again
+/// the place it fades from is kept through shader frame `s + 15` and free from the step at
+/// `s + 16`, `FADE_AT - 1 + 16`, as if no step had stood, and no write touches the block.
+///
+/// With a key re-bake read back during the standing steps: it is put at its job's place with
+/// no fade word, the book holds nothing for the chunk, the refinement's place and the coarse
+/// block's are free, and over the frames after (through the old stamp's last and past it) the
+/// free list does not change and the pool's words not free are the books': each freed once.
+#[test]
+fn a_fade_running_into_a_standing_frame_keeps_its_clock() {
+    let (mut rig, coarse, fine, s) = refade_three_on();
+    let head = |rig: &Rig| pool_block(rig, (fine.0 + FADE_AT, BLOCK_HEAD_WORDS - FADE_AT));
+    let before = head(&rig);
+    assert_eq!(before[..3], [s + 1, before[1], coarse.0 as u32]);
+    assert_eq!(before[1] & 31, FADE);
+    let mark = rig.half.applied.len();
+    for k in 0..5 {
+        step_at(&mut rig, s + 3);
+        assert_eq!(head(&rig), before, "standing step {k}");
+        assert_eq!(rig.store.words[&FAR][FADE_AT as usize], s + 1);
+        assert_eq!(rig.store.kept_places(&FAR), [coarse]);
+        assert!(!is_free(&rig.store, coarse));
+        assert_eq!(rig.queue.shader_fades.links(&FAR, fine.0), 1);
+        assert_eq!(rig.queue.shader_fades.len(), 1);
+    }
+    assert_eq!(rig.half.applied.len(), mark, "no write while standing");
+    for frame in s + 4..s + FADE {
+        step_at(&mut rig, frame);
+        assert_eq!(rig.store.kept_places(&FAR), [coarse], "frame {frame}");
+        assert!(!is_free(&rig.store, coarse));
+        assert_eq!(rig.queue.shader_fades.len(), 1);
+    }
+    step_at(&mut rig, s + FADE);
+    assert!(rig.store.kept.is_empty(), "freed at FADE_AT - 1 + 16");
+    assert!(is_free(&rig.store, coarse));
+    assert_eq!(rig.queue.shader_fades.len(), 0);
+    assert_eq!(rig.store.blocks[&FAR], fine);
+    assert_eq!(head(&rig), before, "the block's fade words stay");
+    let block = fine.0 * 4..(fine.0 + fine.1) * 4;
+    let touched = |w: &Applied| w.offset < block.end && w.offset + w.bytes as u64 > block.start;
+    assert!(!rig.half.applied[mark..].iter().any(touched));
+    let (held, named) = pool_books(&rig);
+    assert_eq!(held, named);
+
+    // The sun turns as the frame starts to stand: the key re-bakes land in standing steps.
+    let (mut rig, coarse, fine, s) = refade_three_on();
+    rig.half.hold = false;
+    rig.view.key = crate::bake::bake_key_of(KeyFar::Baked, sun(20.0));
+    let refaded = rig.read().stats().landings[LANDED_REFADED];
+    for _ in 0..5 {
+        step_at(&mut rig, s + 3);
+    }
+    rig.half.hold = true;
+    let st = rig.read().stats();
+    assert_eq!(st.keys_baked, 3, "the three chunks' key re-bakes");
+    assert_eq!(st.landings[LANDED_REFADED], refaded + 3);
+    assert_eq!((st.fade_held, st.fade_flattened), (0, 0));
+    let keyed = rig.store.blocks[&FAR];
+    assert!(
+        keyed.0 != fine.0 && keyed.0 != coarse.0,
+        "at its job's place"
+    );
+    let head = pool_block(&rig, (keyed.0 + FADE_AT, BLOCK_HEAD_WORDS - FADE_AT));
+    assert_eq!(head, [0; 14], "no fade word");
+    assert_eq!(rig.store.words[&FAR][FADE_AT as usize], 0);
+    assert!(!rig.queue.shader_fades.has(&FAR), "nothing in the book");
+    assert_eq!(rig.queue.shader_fades.len(), 0);
+    assert!(rig.store.kept.is_empty());
+    assert!(is_free(&rig.store, fine), "the old block's place");
+    assert!(is_free(&rig.store, coarse), "the kept place");
+    let (held, named) = pool_books(&rig);
+    assert_eq!(held, named, "after the landing");
+    let (free, end) = (rig.store.free.clone(), rig.store.end_words);
+    let mark = rig.half.applied.len();
+    for frame in s + 4..s + 3 * FADE {
+        step_at(&mut rig, frame);
+        assert_eq!(rig.store.blocks[&FAR], keyed);
+        assert_eq!(rig.queue.shader_fades.len(), 0);
+        assert_eq!((&rig.store.free, rig.store.end_words), (&free, end));
+        let (held, named) = pool_books(&rig);
+        assert_eq!(held, named, "frame {frame}");
+    }
+    assert_eq!(rig.half.applied.len(), mark, "no write after it");
+}

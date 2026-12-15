@@ -481,8 +481,8 @@ readings log.
 |---|---|---|---|
 | 1: the base's readings and the counts | dev | done but the RADV RENOIR rounds (not run, by the amendment) and the quiet milliseconds; the readings in [the log](logs/0131.md) | `223433eb` |
 | 2: a refade is one write | dev | done; the one-frame clause of the GPU test's done-when, not met in display bytes at this commit, is asserted on the decoded light (the amendment's form) by Phase 3's commit and passes (the log's Phase 3 section) | `dae6afc4` |
-| 3: first landings, chains, the parents | dev | done; the third link's done-when is met under the amendment (the hold to the second link's last frame); one mechanism the plan does not name, the standing frame (the Notes); the readings in [the log](logs/0131.md), but two trace cells of six (the tunnel under `shader-parents` and `cpu`, not run: the machine's reboot; the log's resume notes) | committed with this row |
-| 4: the after readings | dev | not started | |
+| 3: first landings, chains, the parents | dev | done; the third link's done-when is met under the amendment (the hold to the second link's last frame); one mechanism the plan does not name, the standing frame (the Notes); the readings in [the log](logs/0131.md), the two tunnel trace cells of six filled by Phase 4 | `6ea562f4` |
+| 4: the after readings | dev | done but one bar: `light queue: fades` is called under `shader` (the Notes; for the architect). The two trace cells, the two exact tests (the dig's job lands 3 frames after the refinement, not 2) and every Budgets row in [the log](logs/0131.md); the timed rows read on a loaded machine | committed with this row |
 | 5: the owner's window | human | not started | |
 | 6: the default, removal, tests, docs | dev | not started | |
 
@@ -616,6 +616,8 @@ readings log.
 - **Phase 3, noticed.** The parents and the summaries still read the new block alone in the
   shader; under `shader` a first landing's parents step at the landing. The exit line adds
   `third links held N, flattened N`.
+- **Phase 4** (the log's "Phase 4, the notes"): `light queue: fades` is called under `shader`,
+  a bar missed as written; the dig lands 3 frames on, not 2; no quiet wait; no gpu tier.
 
 ### Close triggers
 
