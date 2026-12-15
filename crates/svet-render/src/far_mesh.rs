@@ -199,6 +199,32 @@ fn merge(chunk: &ClipChunk, faces: &[[u64; N]], axis: usize, dir: usize, out: &m
     }
 }
 
+/// The six directions of `quads` in face order: the end of each direction's quads from the
+/// first, and its plane in cells along its axis, a `+` direction's lowest face plane (64 with
+/// no quad) and a `-` direction's highest (0 with none). The quads' face bits must not
+/// descend, as [`mesh_chunk`] emits them.
+pub(crate) fn directions(quads: &[[u32; 2]]) -> ([u32; 6], [u32; 6]) {
+    let mut ends = [0u32; 6];
+    let mut plane = [0, 64, 0, 64, 0, 64];
+    let mut last = 0;
+    for q in quads {
+        let face = ((q[0] >> 18) & 7) as usize;
+        debug_assert!(last <= face && face < 6, "face {face} after {last}");
+        last = face;
+        ends[face] += 1;
+        let at = ((q[0] >> (6 * (face / 2))) & 63) + (face as u32 & 1);
+        plane[face] = if face % 2 == 1 {
+            plane[face].min(at)
+        } else {
+            plane[face].max(at)
+        };
+    }
+    for f in 1..6 {
+        ends[f] += ends[f - 1];
+    }
+    (ends, plane)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,5 +301,39 @@ mod tests {
             }
         }
         assert!(total > 6 * 6, "{total} quads");
+    }
+
+    /// The face of quad `q`.
+    fn face(q: &[u32; 2]) -> u32 {
+        (q[0] >> 18) & 7
+    }
+
+    /// A seeded `Cells` clip chunk's quads come in face order: the face bits never descend,
+    /// every direction holds quads, and [`directions`]' six ends partition the range, each
+    /// part one face's quads, with each direction's plane its faces' lowest (`+`) or highest
+    /// (`-`) in cells.
+    #[test]
+    fn a_meshs_quads_ascend_by_face() {
+        let opaque = |m: MaterialId| m != 0 && m != 4;
+        let mut quads = Vec::new();
+        mesh_chunk(&seeded_cells(99), |_, _| None, opaque, &mut quads);
+        assert!(quads.windows(2).all(|w| face(&w[0]) <= face(&w[1])));
+        let (ends, plane) = directions(&quads);
+        assert_eq!(ends[5] as usize, quads.len());
+        let mut from = 0;
+        for f in 0..6 {
+            let part = &quads[from as usize..ends[f] as usize];
+            assert!(!part.is_empty(), "direction {f} has no quad");
+            assert!(part.iter().all(|q| face(q) == f as u32), "direction {f}");
+            let along = part.iter().map(|q| (q[0] >> (6 * (f / 2))) & 63);
+            let want = if f % 2 == 1 {
+                along.min().expect("quads") + 1
+            } else {
+                along.max().expect("quads")
+            };
+            assert_eq!(plane[f], want, "direction {f}'s plane");
+            from = ends[f];
+        }
+        assert_eq!(directions(&[]), ([0; 6], [0, 64, 0, 64, 0, 64]));
     }
 }

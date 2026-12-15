@@ -285,6 +285,15 @@ pub fn far_clip_quads(world: &svet_world::World, at: svet_world::lod::ClipCoord)
     far::clip_quads(world, at)
 }
 
+/// [`far_clip_quads`]' quads as the pool holds them, two words each (`far_raster.wgsl`'s
+/// layout: the face in bits 18..21 of the first), in face order.
+pub fn far_clip_quad_words(
+    world: &svet_world::World,
+    at: svet_world::lod::ClipCoord,
+) -> Option<Vec<[u32; 2]>> {
+    far::clip_quad_words(world, at)
+}
+
 /// The far field's clip chunks waiting for an upload by the pool's range each would take: per
 /// bin with one, its range in quads and the chunks. A reading: it meshes on the caller's thread
 /// each pending `Cells` chunk no worker meshed.

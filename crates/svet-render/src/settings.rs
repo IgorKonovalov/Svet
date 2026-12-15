@@ -600,6 +600,11 @@ impl RenderSettings {
              view of the far field's menu cycle",
         ),
         (
+            "set_far_raster_all_faces",
+            "a test hook: the far raster draws every direction of a chunk, the control of the \
+             facing draws' equality test",
+        ),
+        (
             "set_far_seam",
             "a reading and test hook: the far field's dissolve widths, the band and the ramp, \
              against their constants",

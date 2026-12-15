@@ -55,6 +55,22 @@ fn a_uniform_chunks_quads_are_its_six_sides() {
     assert_eq!(quad_bounds(&quads), [[0; 3], [64; 3]]);
 }
 
+/// A uniform solid chunk's fixed quads come in face order, one a direction: the face bits
+/// never descend, the six ends partition the range one quad each, and each direction's plane
+/// is its side of the chunk.
+#[test]
+fn a_uniform_chunks_quads_ascend_by_face() {
+    let quads = uniform_quads(7);
+    assert!(
+        quads
+            .windows(2)
+            .all(|w| (w[0][0] >> 18) & 7 <= (w[1][0] >> 18) & 7)
+    );
+    let (ends, plane) = directions(&quads);
+    assert_eq!(ends, [1, 2, 3, 4, 5, 6]);
+    assert_eq!(plane, [0, 64, 0, 64, 0, 64]);
+}
+
 /// A side shows toward `Cells`, uniform air and a uniform translucent chunk; not toward an
 /// absent or a uniform solid one.
 #[test]

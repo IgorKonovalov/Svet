@@ -42,7 +42,7 @@
 
 use super::columns::{self, SHEET_CELLS};
 use super::*;
-use crate::far_mesh::mesh_chunk;
+use crate::far_mesh::{directions, mesh_chunk};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use svet_world::lod::{ClipChunk, ClipCoord};
 use svet_world::stream::StreamView;
@@ -63,12 +63,16 @@ const QUAD_BYTES: u64 = 8;
 /// Bytes of one chunk entry.
 const CHUNK_ENTRY_BYTES: u64 = 16;
 
-/// A meshed chunk as the raster pass draws it: its quads, its draw (the instance, its level
-/// table entry's index), its level, its clip chunk coordinate and its box in voxels.
+/// A meshed chunk as the raster pass draws it: its quads by direction, its draw (the instance,
+/// its level table entry's index), its level, its clip chunk coordinate and its box in voxels.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct DrawChunk {
     pub(crate) first: u32,
-    pub(crate) quads: u32,
+    /// The end of each direction's quads past `first`, in face order; `ends[5]` is the count.
+    pub(crate) ends: [u32; 6],
+    /// Per direction, the plane (voxels on its axis) its faces must be seen past: a `+`
+    /// direction's lowest face plane, a `-` direction's highest.
+    pub(crate) plane: [f32; 6],
     pub(crate) slot: u32,
     pub(crate) level: u8,
     pub(crate) chunk: [i32; 3],
@@ -112,7 +116,7 @@ impl MeshPool {
     }
 
     fn release(&mut self, d: &DrawChunk) {
-        self.ranges.release(d.first, d.quads);
+        self.ranges.release(d.first, d.ends[5]);
     }
 }
 
@@ -493,7 +497,7 @@ impl GpuWorld {
         s.quads = [0; 3];
         if let Some(p) = &f.mesh {
             for d in p.draws.values() {
-                s.quads[usize::from(d.level) - 1] += u64::from(d.quads);
+                s.quads[usize::from(d.level) - 1] += u64::from(d.ends[5]);
             }
             let r = &p.ranges;
             s.pool_quads = [r.live, u64::from(r.top), u64::from(r.capacity)];
@@ -937,11 +941,13 @@ impl GpuWorld {
         );
         let [qlo, qhi] = quad_bounds(quads);
         let cell = span / 64;
+        let (ends, plane) = directions(quads);
         pool.draws.insert(
             slot,
             DrawChunk {
                 first,
-                quads: quads.len() as u32,
+                ends,
+                plane: std::array::from_fn(|f| (lo[f / 2] + i64::from(plane[f]) * cell) as f32),
                 slot,
                 level: at.level,
                 chunk: at.chunk.0,
@@ -1139,19 +1145,28 @@ fn uniform_drawn(far: &FarState, at: ClipCoord, w: i32) -> bool {
 /// alone, a uniform solid one its six fixed quads when a neighbour `world` holds is `Cells` or
 /// uniform air; none when `world` holds no `at`.
 pub(crate) fn clip_quads(world: &World, at: ClipCoord) -> Option<usize> {
+    clip_quad_words(world, at).map(|q| q.len())
+}
+
+/// [`clip_quads`]' quads, in the order the pool holds them.
+pub(crate) fn clip_quad_words(world: &World, at: ClipCoord) -> Option<Vec<[u32; 2]>> {
     let chunk = world.clip(at)?;
     let table = world.materials();
     let air = |m: MaterialId| m == AIR || table.is_translucent(m);
     Some(match &*chunk {
-        ClipChunk::Cells(_) => mesh_alone(world, &chunk).len(),
-        ClipChunk::Uniform(m) if air(*m) => 0,
-        ClipChunk::Uniform(_) => {
+        ClipChunk::Cells(_) => mesh_alone(world, &chunk),
+        ClipChunk::Uniform(m) if air(*m) => Vec::new(),
+        ClipChunk::Uniform(m) => {
             let shown = beside(at).iter().any(|n| {
                 world
                     .clip(*n)
                     .is_some_and(|c| !matches!(&*c, ClipChunk::Uniform(m) if !air(*m)))
             });
-            if shown { 6 } else { 0 }
+            if shown {
+                uniform_quads(*m).to_vec()
+            } else {
+                Vec::new()
+            }
         }
     })
 }

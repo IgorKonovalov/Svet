@@ -1,6 +1,6 @@
 # 0144: Far raster: facing draws and indexed quads
 
-> **Status:** approved (owner, 2026-12-15)
+> **Status:** in-progress
 > **Owner answers:** approved 2026-12-15 with the recommended answers: the spike's hooks ride `--light-hooks`; a phase under the allowance is reverted; 0143 stops if the direction reads cost more than the gradient; the carrier rule as written; the close review may start before the RENOIR night batch.
 > **Created:** 2026-12-15
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
@@ -200,11 +200,22 @@ settings row or a `Lighting` field.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: Draw the directions that can face the eye | dev | not started | |
+| 1: Draw the directions that can face the eye | dev | built; the encode bar missed with the constant in, three soak goldens not run (readings: [`logs/0144.md`](logs/0144.md)) | committed with this row |
 | 2: Four indexed vertices a quad | dev | not started | |
 | 3: The tip's readings and the docs | dev | not started | |
 
 ### Notes
+
+- Phase 1, done-whens not met as stated: the main thread's `frame encode` plus `frame submit`
+  rises over its allowance in both forest pairs, before and after the whole-draw constant
+  (`WHOLE_UNDER`, 2048 quads); the three soak-marked far goldens were not run by name (the
+  command was denied in the session).
+- Phase 1, files outside the list, all in `svet-render`: `src/gpu_world/readings.rs`
+  (`debug::far_clip_quad_words`, the quad words the test counts), `src/gpu_world/far/tests.rs`
+  (the uniform quads' test), `src/settings.rs` (the setter's row in `NOT_SETTINGS`).
+  `src/far_mesh.rs` takes `directions` (the ends and planes) beside its test.
+- Phase 1: `RasterDrawn::chunks` counts a chunk when a quad of it is submitted.
+- Phase 1: the `gpu_far_field` test reads 8.9 s on lavapipe against the plan's guessed 5 s.
 
 ### Close triggers
 

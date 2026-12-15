@@ -3,7 +3,7 @@
 //! and record targets the hit pass adopts on a miss.
 
 use super::*;
-use crate::gpu_world::MeshPool;
+use crate::gpu_world::{DrawChunk, MeshPool};
 
 /// The raster pass's own source; [`raster_source`] puts the prelude before it.
 const FAR_RASTER_WGSL: &str = include_str!("../shaders/far_raster.wgsl");
@@ -50,7 +50,8 @@ struct RasterTargets {
     depth: wgpu::Texture,
 }
 
-/// What the last raster pass drew: clip chunks and quads per level.
+/// What the last raster pass drew: clip chunks and quads per level, the quads those of the
+/// directions that can face the eye ([`facing_runs`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RasterDrawn {
     /// Clip chunks drawn, levels 1 to 3.
@@ -83,6 +84,9 @@ pub(crate) struct FarField {
     pub(crate) seam: [f32; 2],
     /// The `levels` view: the composite tints each hit by its level ([`FLAG_FAR_LEVELS`]).
     pub(crate) levels_view: bool,
+    /// Draws every direction of a chunk, facing the eye or not
+    /// ([`crate::debug::set_far_raster_all_faces`]).
+    pub(crate) all_faces: bool,
 }
 
 /// Voxels level 1's raster starts in front of its start along a ray: the near walk ends at the
@@ -163,6 +167,7 @@ impl FarField {
             switch_t: [0.0; 4],
             seam: SEAM,
             levels_view: false,
+            all_faces: false,
             uniform: buffer(
                 "far",
                 std::mem::size_of::<FarUniform>() as u64,
@@ -399,11 +404,20 @@ impl FarField {
         pass.set_pipeline(&self.pipelines[usize::from(counting)]);
         pass.set_bind_group(0, &bind, &[]);
         let mut drawn = RasterDrawn::default();
+        let eye = [ru.origin[0], ru.origin[1], ru.origin[2]];
         for d in &draws {
-            pass.draw(6 * d.first..6 * (d.first + d.quads), d.slot..d.slot + 1);
             let l = usize::from(d.level) - 1;
-            drawn.chunks[l] += 1;
-            drawn.quads[l] += u64::from(d.quads);
+            let before = drawn.quads[l];
+            let whole_under = if self.all_faces {
+                u32::MAX
+            } else {
+                WHOLE_UNDER
+            };
+            facing_runs(d, eye, whole_under, |from, to| {
+                pass.draw(6 * (d.first + from)..6 * (d.first + to), d.slot..d.slot + 1);
+                drawn.quads[l] += u64::from(to - from);
+            });
+            drawn.chunks[l] += u32::from(drawn.quads[l] > before);
         }
         drop(pass);
         self.recorded
@@ -580,7 +594,7 @@ fn visible(
     u: &RasterUniform,
     (start, end): ([f32; 4], [f32; 4]),
     finer_mirrored: impl Fn(u8, [i32; 3]) -> bool,
-) -> Vec<crate::gpu_world::DrawChunk> {
+) -> Vec<DrawChunk> {
     pool.draws
         .values()
         .filter(|d| {
@@ -592,6 +606,45 @@ fn visible(
         })
         .copied()
         .collect()
+}
+
+/// The quads under which a chunk is drawn whole, in one draw ([`facing_runs`]): the vertex
+/// work its far directions cost is under the main thread's cost of a second and third draw.
+const WHOLE_UNDER: u32 = 2048;
+
+/// Calls `draw` with each run of `d`'s quads to draw from `eye` (voxels), as `from..to` past
+/// the chunk's first quad: the directions that can face the eye, adjacent ones joined, at most
+/// three runs. A `+` direction is kept while the eye is past its lowest face plane less one
+/// cell of the level, a `-` direction while it is short of its highest plus one, so a face
+/// within rounding of edge-on is drawn; a direction skipped holds only faces the pipeline's
+/// back-face cull drops. A chunk of fewer than `whole_under` quads keeps all six, one run.
+fn facing_runs(d: &DrawChunk, eye: [f32; 3], whole_under: u32, mut draw: impl FnMut(u32, u32)) {
+    let all = d.ends[5] < whole_under;
+    let cell = (1u32 << d.level) as f32;
+    let (mut from, mut to) = (0, 0);
+    for f in 0..6 {
+        let start = if f == 0 { 0 } else { d.ends[f - 1] };
+        let end = d.ends[f];
+        let kept = all
+            || if f % 2 == 1 {
+                eye[f / 2] > d.plane[f] - cell
+            } else {
+                eye[f / 2] < d.plane[f] + cell
+            };
+        if start == end || !kept {
+            continue;
+        }
+        if to != start {
+            if to > from {
+                draw(from, to);
+            }
+            from = start;
+        }
+        to = end;
+    }
+    if to > from {
+        draw(from, to);
+    }
 }
 
 /// Of `world`'s far field's clip chunks waiting for an upload (`gpu`'s pending set), those
@@ -716,6 +769,68 @@ mod tests {
                 "a diagonal crosses more than an edge: {most}"
             );
         }
+    }
+
+    /// A chunk at level 1 with `n` quads in each direction; on every axis its `+` faces' lowest
+    /// plane is at 100 and its `-` faces' highest at 110.
+    fn chunk_of(n: [u32; 6]) -> DrawChunk {
+        let mut ends = n;
+        for f in 1..6 {
+            ends[f] += ends[f - 1];
+        }
+        DrawChunk {
+            first: 40,
+            ends,
+            plane: [110.0, 100.0, 110.0, 100.0, 110.0, 100.0],
+            slot: 0,
+            level: 1,
+            chunk: [0; 3],
+            min: [100.0; 3],
+            max: [110.0; 3],
+        }
+    }
+
+    fn runs(d: &DrawChunk, eye: [f32; 3], all: bool) -> Vec<(u32, u32)> {
+        let mut out = Vec::new();
+        facing_runs(d, eye, if all { u32::MAX } else { 0 }, |a, b| {
+            out.push((a, b))
+        });
+        out
+    }
+
+    /// The directions drawn from an eye: off a corner the three toward it, as separate runs
+    /// or joined where adjacent; between the two planes of an axis both of its directions;
+    /// a direction is kept to one cell (2 voxels at level 1) behind its plane and no further;
+    /// an empty direction joins its neighbours; all six are one run, and so is a chunk of
+    /// fewer quads than the count it is drawn whole under (the switch's arm: every chunk).
+    #[test]
+    fn the_runs_drawn_are_the_directions_toward_the_eye() {
+        let d = chunk_of([1, 2, 3, 4, 5, 6]);
+        assert_eq!(runs(&d, [0.0; 3], false), [(0, 1), (3, 6), (10, 15)]);
+        assert_eq!(runs(&d, [200.0; 3], false), [(1, 3), (6, 10), (15, 21)]);
+        assert_eq!(runs(&d, [200.0, 0.0, 0.0], false), [(1, 6), (10, 15)]);
+        assert_eq!(runs(&d, [0.0, 105.0, 0.0], false), [(0, 1), (3, 15)]);
+        assert_eq!(runs(&d, [105.0; 3], false), [(0, 21)]);
+        assert_eq!(runs(&d, [0.0; 3], true), [(0, 21)]);
+        // One cell behind a plane: `+x` at 100 is kept from past 98, `-x` at 110 to under 112.
+        assert_eq!(runs(&d, [98.5, 0.0, 0.0], false), [(0, 6), (10, 15)]);
+        assert_eq!(
+            runs(&d, [98.0, 0.0, 0.0], false),
+            [(0, 1), (3, 6), (10, 15)]
+        );
+        let past = [(1, 3), (6, 10), (15, 21)];
+        assert_eq!(
+            runs(&d, [111.5, 200.0, 200.0], false),
+            [(0, 3), past[1], past[2]]
+        );
+        assert_eq!(runs(&d, [112.0, 200.0, 200.0], false), past);
+        let gap = chunk_of([1, 0, 3, 0, 0, 6]);
+        assert_eq!(runs(&gap, [0.0; 3], false), [(0, 4)]);
+        assert_eq!(runs(&gap, [200.0; 3], false), [(4, 10)]);
+        let mut whole = Vec::new();
+        facing_runs(&gap, [200.0; 3], 11, |a, b| whole.push((a, b)));
+        assert_eq!(whole, [(0, 10)]);
+        assert_eq!(runs(&chunk_of([0; 6]), [0.0; 3], true), []);
     }
 
     /// The raster pass's source parses and validates under naga.
