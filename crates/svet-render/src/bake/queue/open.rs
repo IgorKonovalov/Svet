@@ -230,12 +230,7 @@ impl BakeQueue {
 
     /// Notes what a ready candidate's checks found, for its listing: whether its place is
     /// `partial` or `provisional`, and whether the rule answers it with a zero record.
-    fn note_checked(
-        &mut self,
-        gpu: &Shadow,
-        c: [i32; 3],
-        (partial, provisional): (bool, bool),
-    ) {
+    fn note_checked(&mut self, gpu: &Shadow, c: [i32; 3], (partial, provisional): (bool, bool)) {
         if partial {
             self.partial_checked.insert(c);
         } else {
