@@ -178,13 +178,19 @@ merges main at each phase start and re-reads the paths; the tree wins.
   2. **Noisy, a ratio in one batch** (RTX, High, Phase 1's poses; Plan 0137's answer 2, 9 (a)): every
      class of the error against the reference (near under two pixels, the seam class `band`, near
      over two pixels, far) is at most 1.0 plus the spread of three base runs. Near under two pixels
-     should read about 1.0: the 0.75 bar was the cells', n/a under `band voxel`.
+     should read about 1.0: the 0.75 bar was the cells', n/a under `band voxel`. **Answer 2:** where
+     the far copies show (the vista, the slope's far) tip over main is porous's price, accepted on
+     the owner's eye and written into `nfr.md` at the close (vista: near 2-8 px 1.063, near < 2 px
+     1.151, band 2.321, far 1.238; slope far 1.038); the poses without them (canopy, r1, run1)
+     hold the bar and read 1.00.
   3. **Noisy, a ratio:** far dots a frame at R1's pose at most 1.25 times the reference image's own
      count (Plan 0137's answer 1, question 4); Plan 0136's count is logged beside it.
   4. **Noisy, a ratio** (`--profiler-dump`, interleaved twice, RTX and RADV RENOIR, Floor): `hit`,
      `temporal` and the frame each at most 1.0 plus the spread. `far raster` under `porous` against
      the base binary's envelope, in Phase 3's window shape: at most the ratio the owner saw plus the
      spread, 2.24 at High (5.29 against 2.36 ms) and 2.15 at Floor (3.84 against 1.79), RTX.
+     **Answer 4:** the bar is the paired tip-against-main reading, 2.27 at High (5.47 against
+     2.41 ms) and 2.28 at Floor (4.50 against 1.98), RTX, the window's shape: met.
   5. Every moved default golden is re-blessed once on lavapipe and named in the log. No new golden:
      `band_crowns.png` named the cells' crowns.
   6. **The tip's batch** (quiet, exclusive lock; forest, hills, ruins, cave; Floor and High; both
@@ -196,7 +202,10 @@ merges main at each phase start and re-reads the paths; the tree wins.
      ruins at 0136's run1, at rest and on its pan, three runs): the far's out-of-range share is at most
      1.25 times the same run's near's. Beside it, at rest on the rig, the far's and the near's error
      against the reference by term view (albedo, normal, key, sky). A miss is one stop for the
-     architect with that table: it names the term the far's part sits in.
+     architect with that table: it names the term the far's part sits in. **Answer 3:** the ratio
+     (3.46 at rest, 1.93 on the pan, the tip equal to main) is a logged reading; the bar is each
+     class's out-of-range share at most main's, met. The terms (sky, then albedo) are the
+     backlog's "The far's shimmer under the jitter".
   9. **Exact, CPU, quick tier** (taken on the recommendation, orchestrator, 2026-12-14):
      `far_field_source.rs`'s two downsample claims (`classic_far_copies_match_the_downsample`,
      `far_copies_match_the_downsample`) read the copies' own frame: the coarse path's plant cells
@@ -230,7 +239,9 @@ with none reads the face normal.
   (below). Against the 3 GB line, arithmetic: plus 228 MB on a world of 0.30 to 0.47 GB live, met. Against the far field's own
   0.5 GB bar (Plan 0033) the pool's reserve alone is 0.91 of it and porous's peak holds 363 MB of
   live quads, so the far field's live peak with its other bytes may pass 0.5 GB: the tip reads it,
-  and a pass goes to the owner at the close as a raise of that bar.
+  and a pass goes to the owner at the close as a raise of that bar. **Answer 5:** the far field's
+  budget is 0.65 GB reserved, live bytes at most that (the tip: 617 MB reserved, 488.5 MB live
+  at the forest); the close writes it into `nfr.md` and Plan 0033's line.
 - **RAM** (section 3, 4 GB, met at a peak of 0.97 to 2.57 GB): the store's CPU state reads 0.10 kB a
   live tile, 68 to 149 MB at the four big scenes. A reading with no line of its own; Phase 1 and the
   tip read the process peak with the store on beside off.
@@ -323,8 +334,14 @@ raises no cap.
 1. **2026-12-13 (owner, relayed by the orchestrator).** The plan is approved, in the batch of
    2026-12-13. 1 (b): what the stores let go runs here before the window, as first approved, and he
    accepts that the plan then runs past the lane's two days. No cap is raised (knob growth: none).
+2. **2026-12-15 (owner, relayed by the orchestrator), done-when 2:** (a), accept porous's price at
+   the vista and the slope with his eye as judge; the numbers go into `nfr.md`.
+3. **2026-12-15, done-when 8:** (a), the ratio is logged, the bar "each class at most main's"
+   (met), the far's sky and albedo terms go to the backlog's far-shimmer entry.
+4. **2026-12-15, done-when 4:** (a), 2.27 at High and 2.28 at Floor are the bar.
+5. **2026-12-15, the far field's VRAM:** (a), 0.65 GB reserved, live at most that.
 
-## Owner questions (1: answer 1)
+## Owner questions (1: answer 1; the misses: answers 2 to 5)
 
 Recommended option first.
 
@@ -338,6 +355,7 @@ Recommended option first.
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-15 | architect, on the owner's answers 2 to 5 | 5 | The misses read (answers 2 to 5): done-when 2's vista and slope misses are porous's price, accepted on the owner's eye; done-when 4's `far raster` bar is the paired 2.27 (High) and 2.28 (Floor); done-when 8's ratio is a reading and its bar "each class at most main's"; the far field's budget is 0.65 GB reserved. The far-shimmer backlog entry takes the term table. |
 | 2026-12-14 | architect, on the owner's picks; done-when 9 taken on the recommendation, orchestrator, 2026-12-14 | 5 | Porous at every level, `band voxel`, key mean on, 8 jitter phases: the pool is porous's census peak plus 25 % (19.0 M a level, 456 MB, before sizes and biomes), done-when 4's `far raster` line is the seen ratio plus the spread, done-whens 1, 2's 0.75 bar and 5's new golden are n/a, done-when 9's downsample claims read the copies' own frame, and done-when 10 is the owner's glance at the grown woods. |
 | 2026-12-14 | architect, taken on the recommendation, orchestrator, 2026-12-14 | 1 | Done-when 2's threshold is `look.far_normal`'s upper end (8 px by default), where `far_normal_weight` is 0: "over 6 pixels" crossed the mixed range, where the arms differ by design. The bar is unchanged: bit-identical wherever the cells do not act. |
 | 2026-12-14 | architect, taken on the recommendation, orchestrator, 2026-12-14 | 1 | Done-when 5's arms are two `--light-hooks` values in the `far-read` build, `bandvoxel` and `nostore`; no flag, row or field is added (the flag cap is full; rows and `Lighting` fields at their caps). Rejected: a `--far-read` word (a reading, not a state, and on every kind), a `--far-canopy` value (the trees' far copies, gone at the close), a settings row (over its cap). |
@@ -358,5 +376,9 @@ Recommended option first.
 ### Notes
 
 ### Close triggers
+
+- **The mirror column** (architect, 2026-12-15): the tip's forest mirror reads 487.8 MB and the
+  far's live 488.5 MB; the cave's 503.0 MB (no far field) says the mirror column leaves out the
+  far pool. Confirm before the close writes the world's total into `nfr.md` section 3.
 
 ## Followups

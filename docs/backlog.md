@@ -302,6 +302,14 @@ in motion the key is the store's value at the jittered hit. Plans 0136 and 0137 
 ADR-0112's read as it is. **What it takes:** Plan 0137's Phase 1 table for the far, by term.
 **Pick up:** when that table names the term. In Plan 0136's window (2026-12-12) the owner saw no
 shimmer and no dots at High, so nothing but the reading asks for it.
+**The table, Plan 0142 Phase 5 (2026-12-15):** at Plan 0142's tip, equal to main's, the ratio
+reads 3.46 at rest and 1.93 on run1's pan (the near 0.013 and 0.144 %, as in Plan 0136; the
+far at rest 0.045 against 0.039 then). At rest against the 64-frame reference the far's excess
+is the **sky** term (0.081 against 0.0148 for near under 2 px and 0.0055 for near 2 to 8 px),
+then **albedo** (0.033 against 0.019: sub-pixel far coverage under the jitter); its key and
+normals sit under the near's (Plan 0142's log, "Done-when 8"). The owner took Plan 0142's
+answer: the ratio is a reading, the bar "each class at most main's". A mechanism starts from
+the far hit's sky pair.
 
 ### A fallback's mean can take a store pixel's light (architect, 2026-12-07)
 
