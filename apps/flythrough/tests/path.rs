@@ -6,14 +6,15 @@ use std::collections::HashMap;
 
 use flythrough::castle;
 use flythrough::cave::CaveSource;
-use flythrough::outdoor::OutdoorSource;
+use flythrough::outdoor::{OutdoorSource, Spawn};
 use flythrough::path::{
-    CASTLE, CASTLE_SUN, CAVE, CameraPath, Controls, Drive, Keyframe, OUTDOOR, PATH_SEED, PATHS,
-    PathMode, PathPlayer, RUINS, SHOWCASE, Scene, TesterAction, TesterInput, key, tester_action,
+    CASTLE, CASTLE_SUN, CAVE, CameraPath, Controls, Drive, FAR_WAIT_MAX_S, Keyframe, OUTDOOR,
+    PATH_SEED, PATHS, PathMode, PathPlayer, RUINS, SHOWCASE, Scene, TesterAction, TesterInput,
+    WOODS, far_wait_over, key, tester_action,
 };
 use flythrough::report::{Recorder, RunReport, json};
 use flythrough::showcase::ShowcaseSource;
-use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity, Woods};
 use svet_app::{KeyCode, MouseButton, PadButton};
 use svet_world::{AIR, ChunkCoord, MaterialId, VoxelCoord, WorldSource, layout::Chunk};
 
@@ -253,6 +254,41 @@ fn the_outdoor_path_flies_in_air() {
     );
 }
 
+/// `--path woods`'s world, the hills of the path's seed with the grown woods of the biomes at
+/// the forest's density, read chunk by chunk through its source as the fly-through streams it:
+/// no sample of the path meets the ground, a trunk, a crown, a shrub or a log. The first key
+/// is the `edge` spawn's eye and facing, where the run's start-up streams and the entities'
+/// ring stands.
+#[test]
+fn the_woods_path_flies_in_air() {
+    let hills = OutdoorSource::new(PATH_SEED);
+    let (eye, _) = hills.spawn(Spawn::Edge);
+    let first = WOODS.keys[0];
+    assert_eq!(first.eye, eye.0.map(|v| v as f32 + 0.5));
+    assert_eq!((first.yaw_deg, first.pitch_deg), (90.0, -10.0));
+    let src = ForestSource::woods(hills, TreeDensity::Forest, Woods::Biomes, 4, Vec::new());
+    let chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
+    let bad = rock_on(&WOODS, |p| {
+        let v = VoxelCoord(p);
+        let mut chunks = chunks.borrow_mut();
+        let c = chunks.entry(v.chunk()).or_insert_with(|| {
+            let mut c = Chunk::default();
+            src.chunk(v.chunk(), &mut c);
+            c
+        });
+        c.brick(v.brick_slot()).get(v.index_in_brick())
+    });
+    assert!(
+        bad.is_empty(),
+        "the woods path meets the ground or a plant:\n{}",
+        bad.join("\n")
+    );
+    // The tour's loop closes: the last key is the pose over the ring the flight left.
+    let last = WOODS.keys.last().expect("keys");
+    assert_eq!(last.eye, WOODS.keys[2].eye);
+    assert_eq!(last.pitch_deg, WOODS.keys[2].pitch_deg);
+}
+
 /// `--path ruins`'s world, the ruins demo of the path's seed planted and overgrown
 /// (`ruins::vegetated`, what `--source ruins` streams), read chunk by chunk: no sample of the
 /// path meets rock, a ruin, water, a plant or a vine.
@@ -284,6 +320,24 @@ fn the_outdoor_path_is_a_minute_or_more() {
     assert!((60.0..=75.0).contains(&d), "the outdoor path flies {d} s");
 }
 
+/// The tester's scenes are every scene but the castle on the hills (its stamped source fills
+/// no far field), the woods among them, each once.
+#[test]
+fn the_tester_offers_every_scene_but_the_hills_castle() {
+    let names: Vec<&str> = Scene::TESTER.iter().map(|s| s.name()).collect();
+    assert_eq!(
+        names,
+        ["cave", "showcase", "castle", "outdoor", "woods", "ruins"]
+    );
+    for scene in Scene::ALL {
+        assert_eq!(
+            Scene::TESTER.contains(&scene),
+            scene != Scene::CastleSun,
+            "{scene:?}"
+        );
+    }
+}
+
 /// Each path names its scene, and the castle's cut keys hold the leg's last pose until the cut.
 #[test]
 fn every_scene_has_one_path_and_a_cut_holds_the_pose_before_it() {
@@ -303,6 +357,21 @@ fn every_scene_has_one_path_and_a_cut_holds_the_pose_before_it() {
         CASTLE.sample(CASTLE.keys[cut].t_s).eye,
         CASTLE.keys[cut].eye
     );
+}
+
+/// A tester benchmark's wait for the far field goes on until the field is filled, however
+/// soon after the first world frame, and ends as timed out at [`FAR_WAIT_MAX_S`]; before the
+/// first frame nothing is decided.
+#[test]
+fn the_far_wait_ends_when_filled_or_at_its_limit() {
+    assert_eq!(far_wait_over(false, None), None);
+    assert_eq!(far_wait_over(true, None), None);
+    assert_eq!(far_wait_over(false, Some(0.0)), None);
+    assert_eq!(far_wait_over(false, Some(FAR_WAIT_MAX_S - 0.1)), None);
+    assert_eq!(far_wait_over(true, Some(0.0)), Some(false));
+    assert_eq!(far_wait_over(true, Some(31.0)), Some(false));
+    assert_eq!(far_wait_over(false, Some(FAR_WAIT_MAX_S)), Some(true));
+    assert_eq!(far_wait_over(true, Some(FAR_WAIT_MAX_S + 5.0)), Some(false));
 }
 
 const MOVE: Controls = Controls {
@@ -544,6 +613,7 @@ fn run_json_carries_the_streaming_stages() {
         streaming: None,
         load_ms: None,
         load_stages: Vec::new(),
+        far_fill: None,
         queue: None,
         ended: "completed",
         settle: None,
@@ -696,6 +766,7 @@ fn the_sync_line_names_its_slowest_sync() {
         streaming: None,
         load_ms: None,
         load_stages: Vec::new(),
+        far_fill: None,
         queue: None,
         ended: "completed",
         settle: None,

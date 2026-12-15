@@ -76,7 +76,7 @@ impl Run {
             v.write_row(out);
         }
         if let Some(p) = &self.player {
-            hud::write_path_row(out, p, false);
+            hud::write_path_row(out, p, false, self.far_wait_s());
         }
         if let Some((pose, _)) = &self.pose {
             start_row(out);

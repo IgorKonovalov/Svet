@@ -1063,6 +1063,70 @@ fn a_benchmark_path_runs_with_the_lamp_off_and_its_report_says_so() {
     assert_eq!(v.get("mode").and_then(Value::as_str), Some("bench"));
 }
 
+/// A tester benchmark over a placed far field holds its start: the player's time and clock
+/// stay at 0 and the banner's row reads the wait, until the wait's result is filed
+/// (`Run::far_wait_step`, which a bare run with no stream never ends), from when the path
+/// advances a frame's step. A tour over the same far field, and a benchmark outside
+/// `--tester` or with no far field placed, start at once.
+#[test]
+fn a_tester_benchmark_holds_its_start_for_the_far_field() {
+    use crate::path::{Drive, OUTDOOR, PathMode, Scene};
+    use crate::report::FarFill;
+    let run_of = |mode: PathMode, tester: bool, far: bool| {
+        let scene = Scene::Outdoor;
+        let mut a: Vec<&str> = scene.flags().iter().chain(mode.flags()).copied().collect();
+        a.extend(["--path", scene.name(), "--path-mode", mode.name()]);
+        if tester {
+            a.push("--tester");
+        }
+        let mut run = bare_run(carved_rock());
+        run.args = parse_args_from(argv(&a)).unwrap_or_else(|e| panic!("{a:?}: {e}"));
+        run.player = Some(PathPlayer::new(&OUTDOOR, mode));
+        run.recorder = Some(Recorder::for_path(OUTDOOR.duration_s()));
+        run.far_placed = far;
+        run.frame = 1;
+        run
+    };
+    let input = Input::default();
+    let time = |run: &Run| match run.player.expect("a player").drive {
+        Drive::Path { t_s } => t_s,
+        d => panic!("{d:?}"),
+    };
+    let mut held = run_of(PathMode::Bench, true, true);
+    for _ in 0..30 {
+        assert_eq!(held.path_step(&input, 0.1), Some(Flow::Continue));
+    }
+    assert!(held.far_waits());
+    assert_eq!(time(&held), 0.0);
+    assert_eq!(held.player.expect("a player").clock_s, 0.0);
+    assert_eq!(held.fly.camera.position.to_array(), OUTDOOR.keys[0].eye);
+    held.recorder.as_mut().expect("a recorder").far_fill = Some(FarFill {
+        ms: 3000.0,
+        timed_out: false,
+        bytes: 1,
+    });
+    assert!(!held.far_waits());
+    held.path_step(&input, 0.1);
+    assert_eq!(time(&held), 0.1);
+    for (mode, tester, far) in [
+        (PathMode::Tour, true, true),
+        (PathMode::Bench, false, true),
+        (PathMode::Bench, true, false),
+    ] {
+        let mut run = run_of(mode, tester, far);
+        assert!(!run.far_waits(), "{mode:?} tester {tester} far {far}");
+        run.path_step(&input, 0.1);
+        assert_eq!(time(&run), 0.1, "{mode:?} tester {tester} far {far}");
+    }
+    let mut row = String::new();
+    let player = PathPlayer::new(&OUTDOOR, PathMode::Bench);
+    hud::write_path_row(&mut row, &player, false, Some(12.7));
+    assert_eq!(row, "far field filling 12 s, benchmark next");
+    row.clear();
+    hud::write_path_row(&mut row, &player, false, None);
+    assert_eq!(row, "benchmark 0 s / 74 s");
+}
+
 /// Under `--model`, the chooser hands the model to placement mode, a click places it, the
 /// right click leaves the mode, and `Right` and `Left` cycle the placed entity's clips and
 /// `Down` pauses it, each named in the banner; the HUD's mode block carries the entity's clip

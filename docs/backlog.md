@@ -909,7 +909,8 @@ by a stamped castle (and `--vox`) answers `ClipFill::Unsupported` (`Args::coarse
 `apps/flythrough/src/cli/parse.rs`), so `--far-field on` reserves its pool and never fills. **What
 it takes:** a coarse path through the stamp wrapper (the castle's prefab cells over the hills'
 own), a plan in the far-field area; then `castle-skyline` takes `--far-field on`, a still past the
-fill, and a judged tolerance. **Pick up:** second on the world lane, after one forest (the
+fill, and a judged tolerance, and the tester's menu takes the `castle-sun` scene back (out of
+`Scene::TESTER` since 2026-12-15; its path and air test stay). **Pick up:** second on the world lane, after one forest (the
 Sequence of 2026-12-15).
 
 ### The mountains: 1.5 km of relief, a new plan (owner, 2026-12-15)
@@ -1083,14 +1084,18 @@ the CPU side a per-chunk entity list and an LRU of models in the pool. **Thousan
 rasterised entities, which reverses ADR-0050: an ADR and a spike. **Pick up:** when a consumer
 needs more than 64 on screen.
 
-### The built-in walker and its scripted circle go with the library in the tester archive
+### The built-in walker and its scripted circle go, now the tester archive ships the library
 
-Parked 2026-11-18 (Plan 0079's Decision 5). `apps/flythrough/src/entities/walker.rs` and
-`Walkers::walk_pose` (its `f32` circle) exist only for a run with no entities library, which the
-tester archive is (`scripts/package-tester.sh` ships none). **What it takes:** the archive packs
-`apps/flythrough/assets/entities/`; `library::builtin`, the circle and the `with_walker` rows go;
-the tests move to the library's walker. A chore. **Pick up** with the next tester release that
-ships the library.
+Parked 2026-11-18 (Plan 0079's Decision 5); re-read 2026-12-15. `apps/flythrough/src/entities/walker.rs`
+and `Walkers::walk_pose` (its `f32` circle) exist only for a run with no entities library. The
+tester archive is no longer one: `scripts/package-tester.sh` packs `assets/entities/` (the
+release workflow greps `flythrough --library` for the spider), and the tester's `woods` scene
+places six of the library's selected entry. **Still owed:** the removal itself. `library::builtin`,
+the circle and the `with_walker` rows go, and the tests that stand on the built-in walker move
+to the library's `walker` rig: `grep -rn "with_walker\|walker::\|Pick::Builtin\|Source::Builtin\|walk_pose" apps crates`
+names the sites, too many files for a release chore. **Pick up:** its own chore, any time; what
+is left to decide is what a run with no library folder does (refuse `--entities`, or place
+nothing and say so).
 
 ## Tooling, tests and process
 
