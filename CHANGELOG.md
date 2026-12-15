@@ -5,6 +5,14 @@ One entry per release, written at its tag together with the version bump in `Car
 act on. Up to 0.96.0 an entry was written at each plan's close. Format: [Keep a Changelog](https://keepachangelog.com/),
 SemVer 0.x (any minor may break the API until 1.0).
 
+## [Unreleased]
+
+- **Removed (`svet-render`, `svet-runtime`):** public names nothing read:
+  `internals::MARCH_WGSL`, `internals::PALETTE_ENTRIES`, `internals::STORE_COARSE_READS`,
+  `debug::MarchTimer` (an alias: name `PassTimer`), `debug::gradient_strata`,
+  `EntityMirror::pool_free_bytes` and `pool_largest_free_bytes` (`EntityMirror::pool()`
+  gives the `VolumePool` that answers both) and `startup::Stages::load_progress`.
+
 ## [0.97.0] - 2026-12-15
 
 Everything merged since 0.96.0, one entry for the release. The far field, the lighting at the

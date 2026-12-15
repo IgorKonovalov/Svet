@@ -210,12 +210,6 @@ pub fn views_built(frame: &Frame) -> u64 {
     frame.binds.built().1 + frame.exposure.binds_built().1
 }
 
-/// The gradient pass's strata, one texel per 3 x 3 lighting pixels (rgba16float: lambda,
-/// the re-shaded and the last frame's direct luminance, 0); all 0 outside the gradient mode.
-pub fn gradient_strata(frame: &Frame) -> &wgpu::Texture {
-    &frame.targets.strata
-}
-
 /// The restarts of the temporal history so far: each [`Frame::reset_history`] (a size, an
 /// upscaler or a jitter change makes one) and each drop of the
 /// upscaler's history alone ([`Frame::reset_upscaler_history`], a change of view). An

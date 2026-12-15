@@ -10,7 +10,7 @@
 //! `glass_reflected`).
 //!
 //! **The pool** ([`Store`]), in `u32` words: words 0 to 2 unused (the frame's read counters,
-//! no value, brick reads and [`STORE_COARSE_READS`], are a buffer of their own that only the
+//! no value, brick reads and coarse reads, are a buffer of their own that only the
 //! counting temporal pass writes), the mirror window's origin (word 4) and size (word 8) in
 //! chunks, the flags (`STORE_FLAGS`), then from word `STORE_TABLE` one word per window chunk
 //! naming its block's first word (0 none), bit 31 (`TABLE_COARSE`) set on the live queue's
