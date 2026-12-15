@@ -761,7 +761,6 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         // The sky's term (ADR-0070) where no ray was cast: a face's baked visibility, else the
         // missing-light chain's, coloured by the sky now. An entity keeps its sky rays.
-        var sky_term = vec3<f32>(0.0);
         if (!on_entity && sky_on()) {
             var rv = store_sky_visibility(head, store_voxel(rec.p, nf), face);
             // A dig's face whose direction its cell shares with a face the dig kept: the held
@@ -793,7 +792,6 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 source = sky_source(head, store_voxel(rec.p, nf), face, rec.p, nf, rv.y > 0.0, sv.y > 0.0, sky_cast);
             }
             if (sv.y > 0.0 && !sky_cast) {
-                sky_term = sky_baked_term(head, store_voxel(rec.p, nf), face, sv.x, rec, nf);
                 seed = vec4<f32>(sv.x, 0.0, sv.x, f32(max(sky.sky_history, 1u)));
                 no_ray = true;
                 nr_voxel = store_voxel(rec.p, nf);
@@ -813,6 +811,10 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             // A face's pixel is never fresh here (no light, no shadow ray); a moved part's is.
             let fresh_w = select(0.0, 1.0, fresh);
             let pass_mark = select(0.0, KIND_PASSES, passes_filter(rec, vis, true));
+            var sky_term = vec3<f32>(0.0);
+            if (no_ray) {
+                sky_term = sky_baked_term(head, nr_voxel, nr_face, seed.x, rec, nr_nf);
+            }
             var lit = sample.xyz + sky_term * exposure_now();
             if (dig_held && (params.lighting & LIGHTING_FILTER_OFF) != 0u) {
                 lit = max(lit - sky_pair_term(sky_e, seed.x, vis.a, rec.n), vec3<f32>(0.0));
