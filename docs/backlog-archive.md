@@ -1097,7 +1097,7 @@ rendered horizon. **What it takes:** a fifth level (3.2 m cells, about 4.5 km; l
 VRAM per level against `docs/nfr.md` section 3, and a source with that relief (our hills are
 about +-20 m; Plan 0123 and the "Biomes" entry). **Pick up:** after Plan 0033's
 Phase 8 reading of the fourth level, and only when a scene has the relief. **Now wanted by
-[Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
+[Plan 0123](plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
 Part B (owner, 2026-12-02: 1.5 km of relief or more)**: its Phase 8b judges the mountains whole
 at five levels (far limit 4,096 m). The architect recommends a plan of its own, drafted at Plan
 0033's brief 0 verdict and landing after 0033 closes; Plan 0123's "Amended 2026-12-02 (owner)"

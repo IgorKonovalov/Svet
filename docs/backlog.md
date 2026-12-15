@@ -905,6 +905,19 @@ window on the grown forest (`sizes` against `biomes`), the pick made the default
 classic form and the unpicked modes removed with their flags and tests. **Pick up:** after
 Plan 0116's roots fix lands.
 
+### The mountains: 1.5 km of relief, a new plan (owner, 2026-12-15)
+
+Plan 0123 closed at Part A; its Part B (Phases 7 to 9 in
+[the closed plan](plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md),
+kept as notes) is a new two-day plan: a mountain source on `GradientNoise` and `Curve`,
+written against three clip levels and the shipped haze and mist, at most three arms a
+question, one owner window. **Unread:** whether the far raster's column tiles and the key
+horizon hold 1.5 km of relief; the column bound's wasted chunks (ADR-0102's Outcome).
+**Its close decides** `apps/terrain/src/erosion.rs` and `bound.rs`, which no scene calls: they
+leave there if unused. Also from 0123's followups: snow by altitude as a decoration rule;
+`check-determinism.mjs` over `apps/ruins` and `apps/terrain`. **Pick up:** at its turn on the
+world lane (`plans/README.md`, the Sequence).
+
 ### A range past 1 km: levels and radii by pixel footprint, more octaves (owner, 2026-12-08)
 
 The owner's reference is another voxel engine drawing 32 km with no visible shimmer. Plan 0033's
@@ -921,6 +934,9 @@ raster's pool: VRAM and the far raster's time per step against the control; the 
 march held on the canyon is what it may spend) and Rich's fourth level to about 2 km as a
 candidate setting, the owner's pick in a window. **Pick up:** a plan of its own after Plan 0033
 closes; its first phase reads that cost, from Phase 7's pick of the switch.
+**Takes Plan 0123's Phase 8b** (owner, 2026-12-15, at that plan's close at Part A): the
+mountains seen whole, the owner's window on 1.5 km of relief at the longer range, with the
+relief picked in `15,000..=20,000` voxels there. It needs the mountains' plan closed first.
 
 ### The far field's cut readings: the strip re-read, the exit line, the forest tables (owner, 2026-12-09)
 
@@ -939,8 +955,8 @@ forest's cost as a defect.
 From the micro voxel landscapes review (trait 2): 3 km mountains seen whole. Plan 0033 draws
 three levels to about 1 km; the fourth, once a Rich candidate, is the entry above's. **What it
 takes:** a fifth level (3.2 m cells, about 4.5 km), deeper mips, the VRAM per level against
-`docs/nfr.md` section 3. **Wanted by** Plan 0123 Part B (1.5 km of relief; its "Amended
-2026-12-02 (owner)" lists the needs and projects the VRAM). **Pick up:** a plan of its own,
+`docs/nfr.md` section 3. **Wanted by** the mountains' plan (the entry "The mountains" above; Plan
+0123's "Amended 2026-12-02 (owner)" lists the needs and projects the VRAM). **Pick up:** a plan of its own,
 drafted at Plan 0033's brief 0 verdict, landing after 0033 closes.
 
 ### Biomes beyond the planting (owner, 2026-12-02)
@@ -992,7 +1008,7 @@ the CPU, and a reloadable parameters file in the fly-through. The part to copy f
 noise-to-value remap through a polyline (a table of `(in, out)` points, integer-friendly) and a
 small visualizer that draws the curve while it is edited; terrace, plateau and cliff come from
 that one remap. **Pick up:** with Plan 0114's canyon or Plan 0113's rules by shape, which are the
-same idea. **Partly taken 2026-12-02 by [Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)** (approved): the remap as `svet_world::Curve`,
+same idea. **Partly taken 2026-12-02 by [Plan 0123](plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)** (approved): the remap as `svet_world::Curve`,
 its plot in the relief example, and decoration by slope in the mountain source. Left here: the
 `WorldSource` helper and the hot-reloaded parameters file.
 ### A foundation under a snapped structure

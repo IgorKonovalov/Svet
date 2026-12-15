@@ -2,7 +2,7 @@
 
 > **Status:** accepted (2026-12-05, at Plan 0123 Part A's review; see Outcome). Was: proposed (2026-12-04)
 > **Date:** 2026-12-04
-> **Related plan(s):** [Plan 0123](../plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
+> **Related plan(s):** [Plan 0123](../plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
 > (Phase 4c); builds on [ADR-0102](0102-the-engines-terrain-primitives-are-integer-gradient-noise-with-derivatives-and-a-fixed-point-curve.md)
 
 ## Context

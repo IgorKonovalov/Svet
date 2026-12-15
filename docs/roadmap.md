@@ -1045,10 +1045,10 @@ against the baked store: no probe or store term takes sun or sky light.
   (**closed 2026-12-06, a partial win**: the hills' generation 3x cheaper and an LOD load's
   chunk kept for its promotion, ADR-0111; 12 m/s holds, the 30 m/s shell waits on the far
   field, `docs/backlog.md`), then
-  [Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
-  (terrain primitives, ADR-0102 proposed: `GradientNoise` and `Curve` in `svet-world`; Part A
-  on main 2026-12-05, the ruins canyon carved by a basin eroded once from the seed, ADR-0110
-  accepted; Part B, 1.5 km of mountains, after Plan 0033's render half and Plan 0035's 5a).
+  [Plan 0123](plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
+  (terrain primitives; **closed 2026-12-15 at Part A**, ADR-0102 and ADR-0110 accepted:
+  `GradientNoise` and `Curve` in `svet-world`, the ruins canyon carved by a basin eroded once
+  from the seed; the mountains, 1.5 km of relief, are a new plan at their turn).
   `docs/plans/README.md` holds the order.
 - **The far field** ([Plan 0033](plans/done/0033-far-field-clipmap-to-a-kilometre.md), closed
   2026-12-11; ADR-0028, ADR-0095 and ADR-0112 accepted with Outcomes): three coarse clip levels

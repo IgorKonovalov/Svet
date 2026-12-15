@@ -82,7 +82,7 @@ names the machine.
   ([ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)) and a
   rasterised far field
   ([ADR-0095](../adrs/0095-the-far-fields-clip-levels-are-rasterised-as-meshes-into-a-depth-prepass-that-bounds-the-compute-march.md),
-  proposed). [Plan 0123](../plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
+  proposed). [Plan 0123](../plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
   (approved today, 1.5 km of relief) wants a fifth level, the backlog's "A horizon past 2 km".
 - **Gap:** reach, today; carried. Nothing here is beyond Plan 0033 at Floor: the frames show no
   relief that needs the fifth level (the tallest thing is a mesa).
