@@ -326,7 +326,7 @@ struct StoreWords<'a> {
 
 /// `bake::record`'s layout.
 const STORE_TABLE: usize = 16;
-const TABLE_COARSE: u32 = 1 << 31;
+const TABLE_FIRST: u32 = !(3 << 30);
 const BRICK_WORDS: usize = 11;
 const SUMMARY_AT: usize = 512;
 const VIS_WORD: usize = 7;
@@ -359,7 +359,7 @@ impl<'a> StoreWords<'a> {
             return 0;
         }
         let i = w[0] + self.size[0] * (w[1] + self.size[1] * w[2]);
-        (self.word(STORE_TABLE + i as usize) & !TABLE_COARSE) as usize
+        (self.word(STORE_TABLE + i as usize) & TABLE_FIRST) as usize
     }
 
     /// Cell `c`'s record's first word, 0 for none (`store_cell_record`).

@@ -33,16 +33,25 @@ const HIT_LIT_MAX: f32 = 127.0;
 // then each surface brick's record.
 // A block's summary record (`bake::SUMMARY_AT`): just past its 512-word directory.
 const STORE_SUMMARY_AT: u32 = 512u;
-// A block's landing word (`bake::LANDED_AT`): just past the summary, the frame its chunk's first
-// block landed plus one where the queue was given one (`bake::LANDED_AT`), 0 for none.
-const STORE_LANDED_AT: u32 = 523u;
+// A block's fade words (`bake::FADE_AT`, ADR-0108): the shader frame its list was applied in
+// plus one (0: no fade), the fade's shape (its frames in bits 0 to 4; STORE_FADE_VIS: the sky
+// visibilities ride it), the first word of the block it fades from, of the same layout (0:
+// none), and the missing-light chain's record (BRICK_WORDS words) a first block fades from,
+// read where the shape holds frames and the from word is 0.
+const STORE_FADE_AT: u32 = 523u;
+const STORE_FADE_SHAPE: u32 = 524u;
+const STORE_FADE_FROM: u32 = 525u;
+const STORE_FADE_CHAIN: u32 = 526u;
+const STORE_FADE_VIS: u32 = 32u;
 const STORE_ORIGIN: u32 = 4u;
 const STORE_SIZE: u32 = 8u;
 // The prelude's STORE_FLAGS is the flags word (`bake::STORE_FLAGS`): bit 1, the records' cells
 // are 4 voxels (eight a brick), else 8. A record is BRICK_WORDS a cell: six rgb9e5 direction
 // values in face order, then `material | direction mask << 16`. STORE_TABLE is the first
 // window chunk's word. TABLE_COARSE is a chunk table word's flag (`bake::TABLE_COARSE`): the
-// block is the live queue's coarse pass; the rest of the word is the block's first word.
+// block is the live queue's coarse pass. TABLE_FADING is another (`bake::TABLE_FADING`): the
+// block's landing fade runs, and only then does a tap read the block's fade words. TABLE_FIRST
+// is the word's other bits, the block's first word.
 
 // One of the 2 x 2 cells (world cells of 1 << `shift` voxels) around voxel `v`'s centre in the
 // plane of face `face` (its own cell's layer along the normal), and its bilinear weight by the
@@ -73,6 +82,32 @@ fn store_tap(v: vec3<i32>, face: u32, shift: u32, i: i32) -> StoreTap {
     let wa = select(1.0 - f[ta], f[ta], oa == 1);
     let wb = select(1.0 - f[tb], f[tb], ob == 1);
     return StoreTap(cell, wa * wb);
+}
+
+// The weight of a block's own words this frame in a fade stamped `at` (STORE_FADE_AT) of shape
+// `shape`: `(d + 1) / frames` with `d` the frames since the stamp's frame; 1 outside the
+// fade's frames (no stamp, the target from frame `frames - 1` on, and a frame behind the
+// stamp, whose `d` wraps large). `bake::fade_weight` is the same test.
+fn store_fade_weight(at: u32, shape: u32) -> f32 {
+    let frames = shape & 31u;
+    let d = params.frame - (at - 1u);
+    if (at == 0u || frames == 0u || d >= frames - 1u) {
+        return 1.0;
+    }
+    return f32(d + 1u) / f32(frames);
+}
+
+// The weight a fade stamped `at` of shape `shape` stood at in the frame before a block stamped
+// `landed` landed on it, where that block's from value stays (the second link):
+// `(landed - at) / frames`, 0 for one frame's two stamps; 1 where the fade had ended or there
+// is none. `bake::link_weight` is the same test.
+fn store_link_weight(at: u32, shape: u32, landed: u32) -> f32 {
+    let frames = shape & 31u;
+    let d = landed - at;
+    if (at == 0u || d >= frames) {
+        return 1.0;
+    }
+    return f32(d) / f32(frames);
 }
 
 // The octahedral coordinates in [-1, 1]^2 of unit `d`.

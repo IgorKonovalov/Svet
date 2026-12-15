@@ -1231,7 +1231,7 @@ headless, the RTX forest as above (RTX 3080 Laptop, Floor, 1920 x 1080, drain 1.
 first world frame at a still camera; exclusive perf lock per run, quiet at the start (load1 1.30
 to 1.43) but one bake thread run loaded (2.24); every row in
 [`docs/plans/logs/0101.md`](../plans/logs/0101.md), Phase 4 (c)).** `--queue-rule-reading` hashes
-the zeroed chunks' blocks (FNV-1a 64, every word but the landing word) and the whole store's.
+the zeroed chunks' blocks (FNV-1a 64, every word but the landing word, which left the block's head at Plan 0131's close; the hash now leaves out the head's 14 fade words) and the whole store's.
 Three lockstep runs and three with `--bake-thread on` read the same 3 589 zeroed chunks, every
 block hash equal chunk by chunk within each mode and across them, and the same whole-store hash
 over 9 494 blocks (a reading, no bar). One `--queue-rule-audit --bake-thread on` run differs on
@@ -1865,3 +1865,39 @@ main's mean of three; Plan 0142's answer 2 accepts the vista and the slope's far
 eye): vista near 2-8 px 1.063, near under 2 px 1.151, band 2.321, far 1.238; slope far 1.038,
 its other classes 1.00; canopy, R1 and run1 1.00 on every class. Far dots at R1's pose 0.95 of
 the reference image's own count (bar 1.25).
+
+## The landing fade in the light pass (Plan 0131)
+
+Main `51dc2fff` (the CPU fade) against the plan's tip, release with `--features profiler`, RTX
+3080 Laptop by `--adapter RTX`, Floor, `--bake-thread on`, interleaved base, tip, tip, base,
+each run its own exclusive hold, the dump the last 240 frames. **Every figure is of a loaded
+machine** (other lanes built through both batches: 1-minute load 2.9 to 9.6, CPU 84 to 97 C),
+so the milliseconds are read as differences inside a batch; the counts hold at any load. The
+rows, stamps and `profile-top.mjs` diffs are in
+[`docs/plans/logs/0131.md`](../plans/logs/0131.md), "The close" and "The close review's fix
+pass".
+
+The counts and the CPU, the quiet outdoor at 2560 x 1440 (`--path outdoor --path-mode bench`;
+tip `beeec1dc`, before the fix pass, which changes one table word a fade):
+
+| figure | main | tip |
+|---|---|---|
+| bytes applied over the run | 3.17 and 3.18 GB | 0.256 and 0.255 GB |
+| most bytes waiting after an apply | 46.1 and 56.9 MB | 0 |
+| the step's closing stage on the bake thread, total over the dump | 485 and 495 ms (`light queue: fades`) | 14.5 and 12.6 ms (`light queue: close`) |
+| `light queue: apply lists` p99, render thread | 1.68 and 1.97 ms | 0.77 and 0.71 ms |
+| frames over 33.3 ms of 4 283 | 307 and 307 | 310 and 318 |
+| the pool's high-water mark, `pool_full` | not printed | 79.0 and 79.2 MB, 0 |
+
+`gpu:light` + `gpu:temporal` p50, ms (tip `6790bed1`, the table word's `TABLE_FADING`):
+
+| line | main | tip | tip - main | of it `temporal` |
+|---|---|---|---|---|
+| a still camera after settle (`--settled-start --frames 600`) | 1.977 and 2.070 | 2.142 and 2.205 | +0.150 | +0.147 |
+| the outdoor run's end | 2.013 and 2.134 | 2.318 and 2.279 | +0.225 | +0.221 |
+
+Before the flag (tip `beeec1dc`) the same lines read +0.231 and +0.476; the outdoor's first
+30 s read -0.008 on the means (pairs +0.141 and -0.157) and the cave glide +0.03. The owner
+accepted the +0.15 ms (2026-12-15); the backlog's "The landing fade's code in the tap costs
+`gpu:temporal` 0.15 ms at rest" names the way back. Not read: RADV RENOIR (a night cell after
+the merge).

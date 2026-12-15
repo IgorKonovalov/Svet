@@ -1,8 +1,8 @@
 # ADR-0108: A landing fades in the light pass from fade words in the block's head, the old block kept in the pool until the fade ends
 
-> **Status:** proposed
+> **Status:** accepted (2026-12-15, at Plan 0131's close; see Outcome)
 > **Date:** 2026-12-03
-> **Related plan(s):** [Plan 0131](../plans/0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md).
+> **Related plan(s):** [Plan 0131](../plans/done/0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md).
 > Refines [ADR-0083](0083-the-live-bake-queue-runs-on-a-bake-thread-the-render-thread-applies-its-write-lists-and-issues-its-submits.md)
 > (the fade's clock) and keeps the fades of
 > [ADR-0053](0053-a-light-summary-per-block-and-a-two-level-parent-table-light-a-brick-with-no-value.md)
@@ -31,10 +31,12 @@ leave 15.5 to 18.3 MB waiting behind the 2 MiB apply cap, so the slab's light la
 frames late. `light queue: fades` is among the bake thread's largest scopes (Plan 0117's
 readings, `docs/plans/logs/0117.md`).
 
-The light pass already reads a per-block landing word: `LANDED_AT`, just past the summary, the
-frame the chunk's first block was applied in plus one, written by the render half at apply
-(`Lists::apply`), which `pair.wgsl`'s `source_faded` fades by. So the frame a block reaches the
-GPU is known to the shader, exactly, without the bake half's clock.
+The render half can stamp a word of a block at apply (`Lists::apply`): a landing word just
+past the summary held the frame the chunk's first block was applied in plus one, and
+`pair.wgsl`'s `source_faded` faded by it until Plan 0133 removed that reader. So the frame a
+block reaches the GPU can be known to the shader, exactly, without the bake half's clock. That
+landing word had no reader left and leaves the head with this decision; the fade's stamp takes
+its place.
 
 The owner's standing rules bind the answer: stable image first (no flicker, no pop), and no
 waiting for light (ADR-0076 rule 6). A fade that moves into the shader must show the same image
@@ -46,14 +48,20 @@ as today's to within the rounding today's CPU repack adds, and must never step.
 was given, with fade words in the block's head; the old block stays where it is in the pool
 until the fade has ended, and the bake half frees its place then. The `fades` stage goes.**
 
-- **The head's fade words.** After `LANDED_AT` the block head gains `FADE_AT` (the frame the
-  block's list was applied in, plus one, stamped by the render half at apply as the landing word
-  is; 0 for no fade), `FADE_SHAPE` (the fade's frames, 16 or 4, and whether the sky
+- **The head's fade words.** Just past the summary the block head holds `FADE_AT` (the
+  shader's frame, `Params.frame`, of the frame the block's list was applied in, plus one,
+  stamped by the render half at apply; 0 for no fade), `FADE_SHAPE` (the fade's frames, 16 or 4, and whether the sky
   visibilities ride it), `FADE_FROM` (the first word of the block it fades from; 0 when it
   fades from the chain record) and `FADE_CHAIN` (11 words: the missing-light chain's record a
   first block fades from, ADR-0053's `fallback_block` input). Fourteen words, 56 bytes a block.
+- **The table word's flag.** The chunk table word of a block whose fade runs carries
+  `TABLE_FADING` (bit 30, beside `TABLE_COARSE`; the block's first word is the other bits,
+  `TABLE_FIRST`, so a pool is under 2^30 words). It is written with the block's put and
+  cleared at the fade's end, when the bake half also writes the stamp and the shape 0. A tap
+  reads a block's fade words only under the flag: the table word is one every tap reads, a
+  block's head is not.
 - **The read.** Every value read of a record (direction values, key and sky visibility bytes,
-  the summary's) goes through one helper. Where the block's `FADE_AT` is set and `d = frame -
+  the summary's) goes through one helper. Where the table word holds `TABLE_FADING`, the block's `FADE_AT` is set and `d = frame -
   (FADE_AT - 1)` is below `frames - 1`, it returns `mix(from, to, (d + 1) / frames)`, with
   `from` the same word in the from block (same layout, so the same offset) or the chain
   record's direction, and the same flag tests `fade_mix` applies today (key bytes where both
@@ -66,19 +74,33 @@ until the fade has ended, and the bake half frees its place then. The `fades` st
   step that placed the block: a late list no longer takes one larger move.
 - **A landing on a running fade** starts from what is shown: its `FADE_FROM` names the running
   block, and the shader evaluates that block's own fade at the new block's `FADE_AT`, so the
-  chain is at most two links. A refinement or key landing that would make a third link waits on
-  the bake half until the oldest link's last frame (at most 16 frames; counted). A dig's job
+  chain is at most two links, the oldest link's place kept to the second link's last frame. A
+  refinement or key landing that would make a third link waits on the bake half until the
+  running second link's last frame, then lands as a one-link refade (at most 16 frames;
+  counted). A dig's job
   never waits: in that case the bake half writes the shown mix once (today's `fade_mix`) as the
   from block and starts from it.
-- **Freeing.** The render half reports the stamped `FADE_AT` back with the landing words
-  (`FrameMessage::landed`). The bake half frees a from place once a message's frame reaches
-  `FADE_AT - 1 + frames`, and frees every place of a chunk that leaves the mirror. Queue writes
+- **Freeing, in the shader's clock.** The render half reports the stamped `FADE_AT` back
+  (`FrameMessage::landed`), and every message carries its frame's shader frame. The bake half
+  ends a fade once that frame reaches `FADE_AT - 1 + frames` (the shader's own `d`, in wrapping
+  `u32`): it frees the from place, writes the block's stamp and shape 0 and the table word
+  without `TABLE_FADING`; the frame that list is applied in showed the block itself already.
+  It frees every place of a chunk that leaves the mirror. The message's own count is another counter and times no fade. A shader frame set
+  behind the one before it (a rig restarting the frame counter) ends every running fade: the
+  shader's wrapped `d` already shows the target, and the bake half clears each `FADE_AT` and
+  frees the from places in the same step, the clear ahead of any reuse. Queue writes
   are ordered with the frames already submitted, so a freed place reused by a later list is
   never read by a frame that still fades from it.
+- **A standing frame.** A step of the bake half whose shader frame is the last step's (the
+  start-up's pre-roll, a settle, a rig stepping the queue alone: no frame was shown between
+  them) puts its landings with no fade, as plain blocks with no fade words and no kept place,
+  and holds no third link. No frame showed what such a block replaces, and no step reaches a
+  fade's last frame while the frame stands. A fade already running keeps its stamp and goes
+  on when the frame moves. A run that shows a frame a step never meets the rule.
 - **Summaries and parents** are written once, at the target. A refade's summary reads fade
   like any record (the old block holds its own summary). The parent records step at a first
-  landing; whether they also fade, on the CPU and alone, is decided by Plan 0131's reading
-  (see Consequences).
+  landing; whether they also fade, on the CPU and alone, was left to Plan 0131's reading and
+  window (see Outcome: they step).
 
 ## Consequences
 
@@ -93,9 +115,12 @@ until the fade has ended, and the bake half frees its place then. The `fades` st
 
 ### Negative
 - **Pool bytes.** 56 bytes more a block (at most 2.7 % of a block, whose head alone is 2 096
-  bytes), and every refaded landing holds its old place 16 frames longer than today (a guess
-  of 0.7 to 1.0 MB at peak on the quiet outdoor, from 0.7 MB of shows a step over 16 shows; a
-  reading in Plan 0131's Phase 1). A full pool refuses new jobs a little sooner.
+  bytes), and every refaded landing holds its old place 16 frames longer than today. Read at
+  Plan 0131's Phase 1 on the quiet outdoor (RTX 3080 Laptop, `223433eb`): 4.89 to 5.47 MB at
+  peak, 147 to 169 KB a step on average. The guess here was 0.7 to 1.0 MB, from the mean step's
+  shows; the peak is a slab's burst. It is 2.1 % of the default 256 MiB pool, which is
+  allocated whole, so VRAM does not move; a full pool refuses new jobs sooner, and a pool sized
+  near its use feels it.
 - **A divergent read in the light pass.** A pixel on a fading block reads a second record (a
   third under a two-link chain) and one head word on every store read. The cost is in the
   `light` and `temporal` passes, worst while a slab lands, and heavier on RADV RENOIR.
@@ -134,6 +159,33 @@ The shader reads the missing-light chain itself instead of a copy in the head. R
 block's own summary joins the chain at landing, so the value it fades from would move under the
 fade.
 
+### Alternative F: fades started with the frame standing, ended by the message's count
+A landing in a step with no frame shown starts its fade as any other, and while the frame
+stands the bake half ends fades and releases held landings after `frames` steps by its own
+count. Rejected: it is the second clock this decision removes, every such landing writes its
+fade words and then a clear and keeps a place for 16 steps to show nothing, and a clear that
+loses the race with the first shown frame fades a pre-rolled block in at the reveal. Moving
+the shader frame in the pre-roll instead would move the frame-stamped passes' phase (jitter,
+noise) and with it every golden captured after a pre-roll.
+
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above.)_
+Accepted 2026-12-15 at Plan 0131's close. The readings are in `docs/plans/logs/0131.md`; what
+the implementation changed or settled:
+
+- **The parents step.** The owner's window (2026-12-15) saw no difference between the CPU fade,
+  the shader's and the shader's with the parent records rewritten on the CPU ("every mode is
+  practically the same"); the cheaper arm was picked and the other two removed.
+- **The table word's flag** was not in the proposal. The head read on every tap cost
+  `gpu:temporal` +0.23 ms at a still camera (RTX 3080 Laptop, Floor, 2560x1440, against main
+  `51dc2fff`, a loaded machine); clearing the stamp at the fade's end moved nothing, and
+  gating the head read by `TABLE_FADING` brought it to +0.15 ms. The fade's code behind the
+  flag is what is left; the owner accepted it ("Accept +0.15 ms, ship"). The Negative "one
+  head word on every store read" is therefore one bit of a word the tap already reads, and
+  the cost is at rest too, not only while a slab lands.
+- **The landing word left the head** (no pass read it), so the fade words start just past the
+  summary and a block's head is 13 words longer than before this decision, not 14.
+- **The bytes** on the quiet outdoor fell from 3.17 to 0.26 GB applied a run, nothing waiting
+  after an apply (46 to 57 MB before); the from places peaked at 5.4 to 5.6 MB and the pool's
+  high-water mark rose by about 5 MB; `pool_full` 0.
+- **Not read:** RADV RENOIR (a night cell after the merge).

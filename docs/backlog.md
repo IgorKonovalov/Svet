@@ -240,8 +240,6 @@ videos' first camera path, or when the owner asks for a trailer.
   `Leaf` and `Hang`; the wind of "Methods worth copying"; grass per region**:
   [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
   (approved, 2026-12-03).
-- **The landing fade rewrites every fading block each step for 16 frames** (2026-11-28):
-  [Plan 0131](plans/0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) with ADR-0108 (drafts, 2026-12-03).
 - **The target look (overgrown ruins in canyons)** and **vegetation in the far field**: ADR-0090,
   Plans 0115 and 0116 (approved; 0112, 0113 and 0114 closed).
 - **Shimmering dark streaks on distant sunlit walls** (owner, Plan 0134's window, 2026-12-05):
@@ -652,6 +650,18 @@ hold the readings). **Pick up:** that plan, next in the look queue after Plan 01
 0131 moves the landing fade into the light pass.
 
 ## Performance and the frame
+
+### The landing fade's code in the tap costs `gpu:temporal` 0.15 ms at rest (Plan 0131's close, 2026-12-15)
+
+With the fade in the light pass (ADR-0108) `gpu:light` + `gpu:temporal` read +0.150 ms at a
+still camera after settle and +0.225 ms at the outdoor run's end against main `51dc2fff` (RTX
+3080 Laptop, Floor, 2560x1440, a loaded machine; `docs/plans/logs/0131.md`, the fix pass).
+The head read is gated by the table word's `TABLE_FADING`; what is left is the fade's code in
+the tap behind the flag (compiled out it read +0.085). The owner accepted it ("Accept +0.15
+ms, ship"). **What it takes:** a second `temporal` pipeline (and `hit`'s glass read) with no
+fade code, chosen a frame while no table word is flagged, or the branch hoisted over the whole
+read; an interleaved still pair judges it. **Pick up:** with the next perf plan on the
+`temporal` pass (the Denoise line of `docs/nfr.md` section 2 is missed outdoors).
 
 ### The hit pass with no far field reads over its 3.0 ms line outdoors on the RTX (2026-12-05)
 
@@ -1166,6 +1176,28 @@ and only what they touch reruns. Also read: which readings a close really needs 
 merge, and which can follow it as a post-merge batch (the RENOIR cell went that way for Plan
 0131). **Pick up:** now, the next harness pass, before the next plan closes after 0131.
 
+### Found at Plan 0131's close, none of it the plan's (close review, 2026-12-15)
+
+Each was read on main `51dc2fff` and on the plan's tip the same night, with the same result;
+logs `live/close-*.log` in the plan-0131 lane.
+
+- **Six asserting tests fail on the RTX and pass on lavapipe** (`SVET_TEST_ADAPTER=rtx`; they
+  reach the RTX since the runner's `--adapter`): `gpu_entities::the_probes_and_the_bake_see_no_entity`
+  and `gpu_frame::world_rig_is_deterministic` (a `wgpu-core` panic, "Cannot get non-existent
+  resource PipelineCacheId"), `gpu_frame::frame_bytes_hold_the_store_and_no_emissive_history`
+  (the frame's bytes), `gpu_far_field`'s `clip::a_held_back_neighbor_shows_no_side`,
+  `clip::an_unmirrored_level_reads_as_haze` and `filter::the_composite_takes_its_own_texels_light`.
+  **Pick up:** before a phase's RTX run is trusted as a gate for those binaries.
+- **Seven soak goldens red on main** (lavapipe): `bloom_floor_hall.png` 24.18 % of pixels over
+  2/255 (1.06 % at the weekly soak of 2026-12-13), `bloom_rich_hall.png` 24.06 %,
+  `bloom_vein.png` 8.26 %, `far_field.png` 91.61 %, `far_field_default.png` 3.27 %,
+  `ore_beacon.png` 12.81 %, and `golden::the_hills_far_field_hits_every_level` (hits by level
+  `[17899, 8962, 5454, 2819]` against `[17899, 8960, 6128, 3560]`). The last five were green
+  on 2026-12-13. **Pick up:** the soak chore of the entry below.
+- **Two gate goldens differ from their committed files by bytes, within tolerance**:
+  `castle_gate.png` and `cutaway_level.png`, rewritten the same at main `adf93499` and at the
+  plan's tip (Plan 0131's log, Phase 6). A re-bless with the soak chore.
+
 ### Soak tests red on main (Plan 0142's close review, 2026-12-15)
 
 The close's area soak (lavapipe, shared perf lock) failed 9 tests, and each fails the same way
@@ -1192,6 +1224,11 @@ plan whose close runs its area soak over these binaries. Logs `live/close-soak-*
 plan-0142 lane.
 
 ### The README's images: what is left after the re-shoot of 2026-12-03
+
+Plan 0131's close (2026-12-15, `shoot-images.mjs --check` at its tip `beeec1dc`): `hall` is
+over its tolerance (cell share 0.004912 against 0.003), the other judged entries within; not
+read on main, and the hall's bloom goldens are red on main (above), so the plan is not shown
+to be its cause. Re-shoot `hall` with the next release's images.
 
 Plan 0093 closed on the owner's word; chore-lamp-readme re-shot every entry at v0.92.0. Left:
 the `flythrough` entries take `--pre-roll-stepped` and every `unjudged` entry is read again (one

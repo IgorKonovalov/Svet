@@ -149,6 +149,12 @@ struct Half {
     applied: Vec<Applied>,
     /// Each read-back's GPU milliseconds, 0.1 where unset.
     ms: Option<f64>,
+    /// The pool's bytes as the applied writes leave them, where a test keeps them.
+    pool: Option<Vec<u8>>,
+    /// Every read-back carries light: a face's samples each read its voxel's `x / 64`, and its
+    /// first round 8 more in all, so a chunk's values differ from its neighbour's and a
+    /// coarse block's from its refinement's. Off, every value reads 0.
+    glow: bool,
 }
 
 impl RenderHalf for Half {
@@ -165,7 +171,14 @@ impl RenderHalf for Half {
         if self.flights.is_empty() || (self.hold && self.flights.len() <= unread) {
             return None;
         }
-        let input = self.flights.pop_front()?;
+        let mut input = self.flights.pop_front()?;
+        if self.glow {
+            for w in &mut input {
+                let first = if w[4] == 0 { 8.0 } else { 0.0 };
+                let sum = w[5] as f32 * (w[0] as i32 as f32 / 64.0) + first;
+                w[6..12].fill(sum.to_bits());
+            }
+        }
         Some(ReadBack {
             words: input.iter().flatten().copied().collect(),
             mapped: true,
@@ -177,12 +190,12 @@ impl RenderHalf for Half {
     fn cap(&self) -> Option<usize> {
         self.lists.cap
     }
-    fn apply(&mut self, lists: Vec<WriteList>, frame: u64) -> Vec<([i32; 3], u32)> {
+    fn apply(&mut self, lists: Vec<WriteList>, frame: u64) -> Vec<Stamped> {
         self.named.extend(lists.iter().map(|l| l.frame));
         self.lists.take(lists);
         let mut out = Recorder {
             out: &mut self.applied,
-            pool: None,
+            pool: self.pool.as_mut(),
         };
         let landed = self.lists.apply(frame, &mut out).1;
         self.lists.confirm_all();
@@ -205,6 +218,8 @@ struct Rig {
     settings: StepSettings,
     /// The render half's mailbox.
     inbox: Inbox,
+    /// The shader's frame each message carries, ahead of the message's own (wrapping).
+    shader_ahead: u32,
     /// The sample cap each message's view sets (`QueueView::samples`); `None` prices it.
     samples: Option<u64>,
     /// What else each message's view and run carry: the camera, a streamed world's residency
@@ -279,7 +294,7 @@ impl Rig {
             key_step: queue.key_step,
             landing_fade: queue.landing_fade,
             dig_store_hold: queue.dig_store_hold,
-            landed_word: queue.landed_word,
+            shader_frame: 0,
             far_normal: queue.far_normal,
         };
         let writer = world_of(size);
@@ -294,6 +309,7 @@ impl Rig {
             half,
             settings: step_settings,
             inbox: Inbox::default(),
+            shader_ahead: 0,
             samples: None,
             view: RigView::default(),
         }
@@ -341,6 +357,7 @@ impl Rig {
             focal_px: None,
         };
         let frame = self.half.frame;
+        self.settings.shader_frame = (frame as u32).wrapping_add(self.shader_ahead);
         FrameMessage {
             frame,
             start: StepStart::now(),
@@ -999,10 +1016,25 @@ fn the_audit_counts_a_block_that_differs_from_the_zero_record() {
 }
 
 mod keys;
+use keys::sun as keys_sun;
+mod links;
 mod lister;
 mod routing;
 mod rule;
+mod shader_fade;
+mod shader_links;
 mod start;
 mod stretch;
 mod thread;
 mod whole;
+
+/// `words` with the head's fade words 0 (ADR-0108): the stamp, the shape, the from place and
+/// the chain's record are the landing's, not the record's, so two blocks of one bake compare
+/// equal whatever landing wrote them.
+pub(super) fn unfaded(words: &[u32]) -> Vec<u32> {
+    let mut w = words.to_vec();
+    if let Some(head) = w.get_mut(FADE_AT as usize..BLOCK_HEAD_WORDS as usize) {
+        head.fill(0);
+    }
+    w
+}

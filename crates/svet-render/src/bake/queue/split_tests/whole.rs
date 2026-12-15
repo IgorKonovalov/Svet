@@ -49,7 +49,7 @@ fn whole_rig() -> Rig {
             && r.queue.lp.open.is_empty()
             && r.queue.lp.pending.is_empty()
             && r.half.flights.is_empty()
-            && r.queue.fades.is_empty()
+            && r.queue.shader_fades.len() == 0
     });
     let classes = rig.queue.classes(rig.world.materials());
     let faces = rig.queue.list(&rig.world, ChunkCoord(LOW), &classes).0;
@@ -123,14 +123,13 @@ fn a_box_into_a_chunk_with_no_block_holds_records_under_depth() {
     rig.until("LOW's job lands", |r| {
         r.queue.stats.landings[LANDED_REFADED] > refaded
     });
-    let fade = rig
-        .queue
-        .fades
-        .get(&LOW)
-        .expect("the landing fades from the held block");
-    assert!(fade.dig, "a dig's fade");
-    assert_eq!(fade.frames, DIG_FADE);
-    assert_eq!(fade.from, held, "it fades from the held block");
+    assert!(rig.queue.shader_fades.dig(&LOW), "a dig's fade");
+    let block = &rig.store.words[&LOW];
+    assert_eq!(block[FADE_SHAPE as usize] & 31, DIG_FADE);
+    let kept = &rig.store.kept[&LOW];
+    assert_eq!(kept.len(), 1, "one link");
+    assert_eq!(block[FADE_FROM as usize], kept[0].place.0 as u32);
+    assert_eq!(kept[0].words, held, "it fades from the held block");
 }
 
 /// The ground rig's one chunk.
@@ -172,7 +171,7 @@ fn ground_rig(hold: bool) -> Rig {
                 && r.queue.lp.open.is_empty()
                 && r.queue.lp.pending.is_empty()
                 && r.half.flights.is_empty()
-                && r.queue.fades.is_empty()
+                && r.queue.shader_fades.len() == 0
         });
     }
     assert!(rig.queue.dig_store_hold, "the hold on (the default)");
@@ -210,7 +209,8 @@ fn summary_flags(block: &[u32]) -> (bool, bool) {
 /// Plan 0105 Phase 7a4a, step 1: the provisional block of a whole dig answers no
 /// sky from its summary until its job lands. On the ground rig (faces, no block), one box: after
 /// the edit the chunk's summary holds no fresh sky (no [`VIS_BAKED`], or [`SKY_STALE`]); it still
-/// holds none after a second box in the same chunk and after a [`Store::show`] of the block; a
+/// holds none after a second box in the same chunk and after the block is summarised again
+/// ([`Store::summarize`]); a
 /// brick the first box (dilated by one voxel) does not touch reads [`record_visibility`] `None`
 /// in six directions; once the chunk's job lands, its summary is fresh.
 #[test]
@@ -271,13 +271,12 @@ fn a_whole_digs_block_answers_no_sky_outside_its_bricks() {
         summary_flags(&block)
     );
 
-    // A show of the block rewrites its summary in the words it shows.
-    let (first, _) = rig.store.blocks[&GROUND];
+    // Summarising the block again rewrites its summary in the words given.
     let mut shown = block.clone();
-    rig.store.show(ChunkCoord(GROUND), first, &mut shown);
+    rig.store.summarize(GROUND, &mut shown);
     assert!(
         !fresh(&shown),
-        "after a show: the summary {:?}",
+        "summarised again: the summary {:?}",
         summary_flags(&shown)
     );
 
@@ -293,7 +292,7 @@ fn a_whole_digs_block_answers_no_sky_outside_its_bricks() {
         .expect("GROUND's landed block")
         .to_vec();
     // The rig's render half echoes no sky bake, so the landed cells hold no VIS_BAKED: the
-    // landed summary is its cells' own, not stale; and a show of words whose cells hold baked
+    // landed summary is its cells' own, not stale; and summarising words whose cells hold baked
     // visibilities, none stale (the first box's held block), now writes a fresh summary.
     let made = crate::bake::summary::block_summary(&landed, record_words(rig.queue.settings.cell))
         .unwrap_or_default();
@@ -305,10 +304,10 @@ fn a_whole_digs_block_answers_no_sky_outside_its_bricks() {
         summary_flags(&landed)
     );
     let mut shown = first_held;
-    rig.store.show(ChunkCoord(GROUND), first, &mut shown);
+    rig.store.summarize(GROUND, &mut shown);
     assert!(
         fresh(&shown),
-        "after the landing, a show of baked cells: the summary {:?}",
+        "after the landing, baked cells summarised: the summary {:?}",
         summary_flags(&shown)
     );
 }
