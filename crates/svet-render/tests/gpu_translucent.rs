@@ -1,6 +1,9 @@
 //! The translucent class: translucent voxels are air to the opaque walk and are composited by
 //! the bounded second walk, read back from one-pixel targets on closure worlds.
 
+mod support;
+
+use support::device;
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
     Camera, Frame, GpuWorld, LightSettings,
@@ -9,10 +12,6 @@ use svet_render::{
     wgpu,
 };
 use svet_world::*;
-
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    svet_render::test_support::any_device(16 << 20, wgpu::Features::empty())
-}
 
 /// Material 1: opaque grey, albedo 0.5. Material 2: translucent red, opacity 0.5.
 const GRAY: MaterialId = 1;

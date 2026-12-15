@@ -2,14 +2,13 @@
 //! the lamp's bounce needs it, the lamp an encode compares is the one its `FrameInput`
 //! carries, and the pass timers and the store's counters read back without waiting on the GPU.
 
+mod support;
+
+use support::device;
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{Camera, Frame, GpuWorld, LightSettings, glam::Vec3, settings::Lighting, wgpu};
 use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;
-
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    svet_render::test_support::any_device(16 << 20, wgpu::Features::empty())
-}
 
 /// As [`device`], with `TIMESTAMP_QUERY` where the adapter has it.
 fn timed_device() -> Option<(wgpu::Device, wgpu::Queue)> {
