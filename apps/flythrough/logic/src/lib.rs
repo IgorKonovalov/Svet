@@ -871,13 +871,13 @@ mod tests {
     /// overflowing.
     #[test]
     fn a_bench_origin_at_the_end_of_the_range_saturates() {
-        for (end, centre) in [(i64::MAX, i64::MAX), (i64::MIN, i64::MIN + FIXED_ONE / 2)] {
+        for (end, center) in [(i64::MAX, i64::MAX), (i64::MIN, i64::MIN + FIXED_ONE / 2)] {
             let ops = bench_ops([end; 3], 7);
             assert_eq!(ops.len(), BENCH_CARVES);
             for op in ops {
                 assert_eq!(
                     op,
-                    EditOp::sphere(Fixed3([centre; 3]), BENCH_RADIUS, Mode::Carve)
+                    EditOp::sphere(Fixed3([center; 3]), BENCH_RADIUS, Mode::Carve)
                 );
             }
         }
