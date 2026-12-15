@@ -956,3 +956,76 @@ fn a_format_2_save_still_replays() {
         bytes.len()
     );
 }
+
+/// A prefab table record whose size the bytes cannot hold is refused before anything is
+/// allocated for it: the vault file's size (three `u32` at byte 72) rewritten in place, and
+/// the same sizes read alone by both prefab decoders.
+#[test]
+fn a_prefab_record_with_a_hostile_size_is_refused() {
+    let (f, _) = vault_file();
+    let bytes = f.encode();
+    let with_size = |size: [u32; 3]| {
+        let mut bad = bytes.clone();
+        for (k, s) in size.iter().enumerate() {
+            bad[72 + 4 * k..76 + 4 * k].copy_from_slice(&s.to_le_bytes());
+        }
+        bad
+    };
+    let big = u32::MAX - 7;
+    let half = i32::MAX.unsigned_abs();
+    // One zero dimension: no brick is counted, so nothing else would bound the other two.
+    for size in [[0, big, big], [big, 0, 16], [16, 16, 0], [0, 0, 0]] {
+        assert_eq!(
+            LogFile::decode(&with_size(size)),
+            Err(WireError::PrefabSize { at: 0 }),
+            "{size:?}"
+        );
+    }
+    // A dimension past `i32::MAX`.
+    assert_eq!(
+        LogFile::decode(&with_size([half + 1, 16, 16])),
+        Err(WireError::PrefabSize { at: 0 })
+    );
+    // A grid whose brick count overflows `usize`, and one of one brick more than the bytes
+    // left after the size (8 712 of content, 34 and 47 of entries: 8 793).
+    assert_eq!(
+        LogFile::decode(&with_size([half, half, half])),
+        Err(WireError::Truncated { at: 0 })
+    );
+    assert_eq!(
+        LogFile::decode(&with_size([8 * 8_794, 8, 8])),
+        Err(WireError::Truncated { at: 0 })
+    );
+
+    // The decoders alone, on the 12 bytes of a size and nothing after.
+    let record = |size: [u32; 3]| size.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<_>>();
+    for size in [[0, big, big], [big, big, 0], [half + 1, 1, 1]] {
+        let b = record(size);
+        assert_eq!(
+            Prefab::decode(&mut Reader::new(&b)).map(|p| p.size()),
+            Err(WireError::PrefabSize { at: 0 }),
+            "{size:?}"
+        );
+        assert_eq!(
+            Prefab::decode_dense(&mut Reader::new(&b)).map(|p| p.size()),
+            Err(WireError::PrefabSize { at: 0 }),
+            "{size:?}"
+        );
+    }
+    let b = record([8, 8, 16]);
+    assert_eq!(
+        Prefab::decode(&mut Reader::new(&b)).map(|p| p.size()),
+        Err(WireError::Truncated { at: 0 })
+    );
+    assert_eq!(
+        Prefab::decode_dense(&mut Reader::new(&b)).map(|p| p.size()),
+        Err(WireError::Truncated { at: 0 })
+    );
+    // One brick with its tag byte present decodes: the smallest record there is.
+    let mut b = record([8, 8, 8]);
+    b.push(0);
+    assert_eq!(
+        Prefab::decode(&mut Reader::new(&b)).map(|p| p.size()),
+        Ok([8, 8, 8])
+    );
+}

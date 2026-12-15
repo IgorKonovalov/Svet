@@ -117,6 +117,12 @@ pub enum WireError {
         /// The entry's byte offset.
         at: usize,
     },
+    /// A prefab record in the entry at `at` whose size has a dimension of zero or past
+    /// `i32::MAX`.
+    PrefabSize {
+        /// The entry's byte offset.
+        at: usize,
+    },
     /// Reading or writing the underlying stream failed.
     Io(std::io::ErrorKind),
 }
@@ -138,6 +144,9 @@ impl std::fmt::Display for WireError {
             }
             Self::NonCanonical { at } => {
                 write!(f, "the entry at offset {at} has a shorter encoding")
+            }
+            Self::PrefabSize { at } => {
+                write!(f, "the prefab in the entry at offset {at} has a size out of range")
             }
             Self::Io(k) => write!(f, "i/o error: {k}"),
         }
