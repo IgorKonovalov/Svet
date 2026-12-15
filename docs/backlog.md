@@ -278,7 +278,6 @@ videos' first camera path, or when the owner asks for a trailer.
   `~/Work/svet-live-archive/chore-soak-fails/stills/`. Owner, 2026-12-07: judged with 0134's
   pending wall verdict, in the next window on outdoor light.
 - **Weather thickens the haze**: Plan 0036's Decision, the weather haze (amended 2026-12-02).
-- **The view's end: a haze fitted to the far limit**: Plan 0035's brief 5a in Phase 5 (amended 2026-12-02).
 - **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's Phases 3 and 4 (amended 2026-12-02).
 - **The view distance shown in metres**: Plan 0073's field table (its Phase 1; the menu of its
   Phase 3 was withdrawn 2026-12-11), drawn by the editor's inspector.
@@ -342,7 +341,7 @@ world (the `.rig` grammar), stars and the sky bodies by day under a thin sky (Pl
 second sun, rings and their shadow, several cloud decks and no ground (a gas giant; the owner
 sees it with huge storms, constant lightning lighting the clouds from inside, and tornadoes as
 vortex volumes in the cloud march). **When:**
-after Plans 0035 and 0037; the presets first, as data, nature-first and cheap (LUT-only).
+after the clouds' plans and the night sky's; the presets first, as data, nature-first and cheap (LUT-only).
 
 ### The haze too heavy and too near; humidity as its driver (owner, 2026-12-06)
 
@@ -353,8 +352,9 @@ line, 35 % of contrast gone at 100 m. It was chosen when the view ended near 32 
 would take:** first a stills sheet of the peak at 1000, 300, 100 and 30 on the low-sun hills and
 the canyon for the owner's eye (a flag, a small chore); then humidity as the haze's driver
 (relative humidity over the day, the aerosol's growth with it, a boundary-layer top the haze
-stays under, dawn pooling in valleys), placed in Plan 0036's `WeatherState.haze` or a 0035
-amendment. **When:** the humidity model at the architect's next 0035/0036 pass. **Done
+stays under, dawn pooling in valleys), placed in the weather's haze state or the clouds' first
+plan (Plan 0035 closed on its haze half, 2026-12-15). **When:** the humidity model at the
+draft of the clouds' first plan or of the weather's redraft, whichever comes first. **Done
 2026-12-06:** the sheet (`--aerial N` takes the peak); the owner picked x300 ("stunning"), now
 `HAZE_PEAK`, a visibility near 3 km. Humidity as the driver stays open.
 
@@ -488,7 +488,8 @@ Inside the castle's keep: "it would be nice in the future rays of light inside s
 structures"; outdoors, the micro voxel landscapes video shows faint shafts between trunks (its
 trait 4). A low-resolution in-scattering march along the view ray that samples the key light's
 shadow, stable while it converges. No plan carries it (Plan 0035 lists shafts out of scope).
-**Pick up:** as an arm of Plan 0035's cloud phases, or with Plan 0120's church.
+**Pick up:** as an arm of the clouds' first plan (Plan 0035 closed on its haze half,
+2026-12-15), or with the castle's root light fixes.
 2026-12-06, the same gap outdoors: with the sun behind a canyon wall the haze's sun glow shows
 over the wall as if the rock were not there, because the haze's in-scattering takes no shadow
 (the owner's still: plan-0033 `live/verdicts/sun-glow-through-mountain.png`). The shadowed
@@ -507,7 +508,7 @@ a valley-fog source by height above ground and terrain hollows, sampled at the M
 0035's `media` section and its shadow and sky reductions. The sky stays ADR-0030's. **What it
 takes:** an ADR beside ADR-0030 (volume against shell; froxels, a world-space grid or a clipmap;
 who writes it; cosmetic or replayed; the light through it; nothing in the bake). **Order:** after
-Plan 0035's brief 5a and 5b's cloud slot, and Plan 0036's haze term. Long form (the owner
+the clouds' plans (Plan 0035's brief 5b, moved out at its close) and the weather's haze term. Long form (the owner
 questions for the ADR, the risks) in the archive.
 
 ### Mirrors, lenses and a turning lighthouse (owner, 2026-12-03)
@@ -534,8 +535,9 @@ Phase 7). The recommended order, stable image first: (1) a spike at the owner's 
 hours that splits the dawn blotches and the window smear into their sources and reads the
 castle's glass as ADR-0047 rows; (2) the haze's in-scatter shadowed ("Light shafts" above,
 twice reported, its mechanism known); (3) the glass (next entry, an ADR); (4) the blotches'
-fix the spike names. One plan or two (2 can ride Plan 0035) is the draft's call.
-**Pick up:** a plan draft right after Plan 0033 closes (owner, 2026-12-08).
+fix the spike names. One plan or two (2 can ride the clouds' first plan) is the draft's call.
+**Pick up:** first on the look track, with the light-on-load spike of "Next up" (owner,
+2026-12-15; was: right after Plan 0033 closes).
 
 ### Glass lit by the sky behind it, not self-lit (owner, 2026-12-08)
 
@@ -754,7 +756,11 @@ From [the review](reviews/2026-11-26-work-off-the-render-thread.md):
 - **The cold first start:** at 4 threads the RTX's first frame is 37.3 s (the two `light`
   pipelines are 37 s of 49); left: the census acted on (what a default start needs before its
   first frame), the default-off arms built behind it, why `light` costs the NVIDIA compiler
-  19 s. Plan 0103's cache does not help a first start.
+  19 s. A pipeline cache does not help a first start.
+- **A pipeline cache the consumer keeps** (Plan 0103, retired unbuilt 2026-12-15, with
+  ADR-0087): the driver's disk cache already warms a second start. **Pick up:** a consumer
+  asks for it, or a second start is measured cold (as on 2026-11-16, NVIDIA's cache over its
+  size limit).
 - **Over the 3 s line** (`docs/nfr.md` section 7): the cave under `near` 4.5 s, the tunnel in
   the window 3.9 s, the hall on the RENOIR 3.5 s.
 - **The loading frames stutter** near 24 fps on the cave and castle (a step of 70 to 140 ms
@@ -887,6 +893,15 @@ uploads.
 
 ## World, streaming and structures
 
+### One forest: the grown trees picked at a window, classic removed (owner, 2026-12-04)
+
+[Engine review](reviews/2026-12-04-overcomplication-engine.md) finding 8, question 8 (a): two
+tree forms and three woods modes are live and none was picked. **What it takes:** an owner
+window on the grown forest (`sizes` against `biomes`), the pick made the default, then the
+classic form and the unpicked modes removed with their flags and tests. **Pick up:** first
+on the world lane, as one new plan with Plan 0116's Phase 8, once 0116 closes (its roots fix
+merges with branch `plan-0116`).
+
 ### A stamped castle's far field: the hills past the castle (owner, 2026-12-15)
 
 `castle-skyline` (docs/images/shots.json) shows flat haze past the near slopes: a source wrapped
@@ -894,15 +909,22 @@ by a stamped castle (and `--vox`) answers `ClipFill::Unsupported` (`Args::coarse
 `apps/flythrough/src/cli/parse.rs`), so `--far-field on` reserves its pool and never fills. **What
 it takes:** a coarse path through the stamp wrapper (the castle's prefab cells over the hills'
 own), a plan in the far-field area; then `castle-skyline` takes `--far-field on`, a still past the
-fill, and a judged tolerance. **Pick up:** after the pause, with the next far-field plan.
+fill, and a judged tolerance, and the tester's menu takes the `castle-sun` scene back (out of
+`Scene::TESTER` since 2026-12-15; its path and air test stay). **Pick up:** second on the world lane, after one forest (the
+Sequence of 2026-12-15).
 
-### One forest: the grown trees picked at a window, classic removed (owner, 2026-12-04)
+### The mountains: 1.5 km of relief, a new plan (owner, 2026-12-15)
 
-[Engine review](reviews/2026-12-04-overcomplication-engine.md) finding 8, question 8 (a): two
-tree forms and three woods modes are live and none was picked. **What it takes:** an owner
-window on the grown forest (`sizes` against `biomes`), the pick made the default, then the
-classic form and the unpicked modes removed with their flags and tests. **Pick up:** after
-Plan 0116's roots fix lands.
+Plan 0123 closed at Part A; its Part B (Phases 7 to 9 in
+[the closed plan](plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md),
+kept as notes) is a new two-day plan: a mountain source on `GradientNoise` and `Curve`,
+written against three clip levels and the shipped haze and mist, at most three arms a
+question, one owner window. **Unread:** whether the far raster's column tiles and the key
+horizon hold 1.5 km of relief; the column bound's wasted chunks (ADR-0102's Outcome).
+**Its close decides** `apps/terrain/src/erosion.rs` and `bound.rs`, which no scene calls: they
+leave there if unused. Also from 0123's followups: snow by altitude as a decoration rule;
+`check-determinism.mjs` over `apps/ruins` and `apps/terrain`. **Pick up:** at its turn on the
+world lane (`plans/README.md`, the Sequence).
 
 ### A range past 1 km: levels and radii by pixel footprint, more octaves (owner, 2026-12-08)
 
@@ -920,6 +942,9 @@ raster's pool: VRAM and the far raster's time per step against the control; the 
 march held on the canyon is what it may spend) and Rich's fourth level to about 2 km as a
 candidate setting, the owner's pick in a window. **Pick up:** a plan of its own after Plan 0033
 closes; its first phase reads that cost, from Phase 7's pick of the switch.
+**Takes Plan 0123's Phase 8b** (owner, 2026-12-15, at that plan's close at Part A): the
+mountains seen whole, the owner's window on 1.5 km of relief at the longer range, with the
+relief picked in `15,000..=20,000` voxels there. It needs the mountains' plan closed first.
 
 ### The far field's cut readings: the strip re-read, the exit line, the forest tables (owner, 2026-12-09)
 
@@ -938,8 +963,8 @@ forest's cost as a defect.
 From the micro voxel landscapes review (trait 2): 3 km mountains seen whole. Plan 0033 draws
 three levels to about 1 km; the fourth, once a Rich candidate, is the entry above's. **What it
 takes:** a fifth level (3.2 m cells, about 4.5 km), deeper mips, the VRAM per level against
-`docs/nfr.md` section 3. **Wanted by** Plan 0123 Part B (1.5 km of relief; its "Amended
-2026-12-02 (owner)" lists the needs and projects the VRAM). **Pick up:** a plan of its own,
+`docs/nfr.md` section 3. **Wanted by** the mountains' plan (the entry "The mountains" above; Plan
+0123's "Amended 2026-12-02 (owner)" lists the needs and projects the VRAM). **Pick up:** a plan of its own,
 drafted at Plan 0033's brief 0 verdict, landing after 0033 closes.
 
 ### Biomes beyond the planting (owner, 2026-12-02)
@@ -991,7 +1016,7 @@ the CPU, and a reloadable parameters file in the fly-through. The part to copy f
 noise-to-value remap through a polyline (a table of `(in, out)` points, integer-friendly) and a
 small visualizer that draws the curve while it is edited; terrace, plateau and cliff come from
 that one remap. **Pick up:** with Plan 0114's canyon or Plan 0113's rules by shape, which are the
-same idea. **Partly taken 2026-12-02 by [Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)** (approved): the remap as `svet_world::Curve`,
+same idea. **Partly taken 2026-12-02 by [Plan 0123](plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)** (approved): the remap as `svet_world::Curve`,
 its plot in the relief example, and decoration by slope in the mountain source. Left here: the
 `WorldSource` helper and the hot-reloaded parameters file.
 ### A foundation under a snapped structure
@@ -1009,6 +1034,11 @@ M. **Pick up before** the first consumer ships a save or a recorded log that mus
 engine upgrade.
 
 ## Entities
+
+### Entities in a tester scene (owner, 2026-12-15)
+
+Entities in a tester scene: the woods' spiders were judged creepy and misplaced (owner,
+2026-12-15); bring entities back placed on the ground in view, or one far away.
 
 ### The spiders' movement is sporadic, not smooth (owner, window 0133, 2026-12-12)
 
@@ -1059,14 +1089,17 @@ the CPU side a per-chunk entity list and an LRU of models in the pool. **Thousan
 rasterised entities, which reverses ADR-0050: an ADR and a spike. **Pick up:** when a consumer
 needs more than 64 on screen.
 
-### The built-in walker and its scripted circle go with the library in the tester archive
+### The built-in walker and its scripted circle go, now the tester archive ships the library
 
-Parked 2026-11-18 (Plan 0079's Decision 5). `apps/flythrough/src/entities/walker.rs` and
-`Walkers::walk_pose` (its `f32` circle) exist only for a run with no entities library, which the
-tester archive is (`scripts/package-tester.sh` ships none). **What it takes:** the archive packs
-`apps/flythrough/assets/entities/`; `library::builtin`, the circle and the `with_walker` rows go;
-the tests move to the library's walker. A chore. **Pick up** with the next tester release that
-ships the library.
+Parked 2026-11-18 (Plan 0079's Decision 5); re-read 2026-12-15. `apps/flythrough/src/entities/walker.rs`
+and `Walkers::walk_pose` (its `f32` circle) exist only for a run with no entities library. The
+tester archive is no longer one: `scripts/package-tester.sh` packs `assets/entities/` (the
+release workflow greps `flythrough --library` for the spider). **Still owed:** the removal itself. `library::builtin`,
+the circle and the `with_walker` rows go, and the tests that stand on the built-in walker move
+to the library's `walker` rig: `grep -rn "with_walker\|walker::\|Pick::Builtin\|Source::Builtin\|walk_pose" apps crates`
+names the sites, too many files for a release chore. **Pick up:** its own chore, any time; what
+is left to decide is what a run with no library folder does (refuse `--entities`, or place
+nothing and say so).
 
 ## Tooling, tests and process
 

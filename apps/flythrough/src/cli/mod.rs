@@ -40,13 +40,15 @@
 //! [--exposure auto|E]
 //! [--adaptation eye|symmetric|instant] [--adapt LIGHT,CONE,ROD,FLOOR] [--metering centre|average]
 //! [--exposure-comp EV]
-//! [--path cave|showcase|castle|castle-sun|outdoor|ruins] [--path-mode bench|tour] [--report DIR] [--tester]`.
+//! [--path cave|showcase|castle|castle-sun|outdoor|woods|ruins] [--path-mode bench|tour] [--report DIR] [--tester]`.
 //! `--path NAME` flies that scene's camera path (`flythrough::path`; the scene's own flags and
 //! seed 1 are required): `--path-mode bench` (the default) once by wall time (1/60 s a headless
 //! frame) with the lamp off unless `--lamp on` is given, then exits; `tour` loops it, the first move, look or dig hands the camera to the
 //! keys and `T` resumes the path from its nearest point. The banner shows the mode always
 //! (`benchmark 23 s / 37 s`). `--report DIR` writes `DIR/run.json` at exit
-//! (`flythrough::report`). `--tester` leaves movement, look, the dig, `F1` (a help panel), `T`
+//! (`flythrough::report`). Under `--tester` a benchmark over a far field holds its start, its
+//! clock and its recorded frames until the far field is whole or `path::FAR_WAIT_MAX_S` has
+//! passed (`far field filling 12 s, benchmark next`; the report's `far_fill`). `--tester` leaves movement, look, the dig, `F1` (a help panel), `T`
 //! and `Esc` and turns every other key off, the stats HUD among them. `--check-args` parses the
 //! arguments, prints `flythrough: arguments ok` and exits 0, opening nothing.
 //! `--help` prints every flag the parser reads, one row each from the flag table ([`flags`]),

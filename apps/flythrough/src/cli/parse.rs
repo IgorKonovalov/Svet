@@ -425,7 +425,16 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
         // The spawn and the trees place voxels the path is laid around;
         // `--sun` and `--time` move none and stay free.
         let o = &args.outdoor;
-        (o.spawn == Spawn::Outside && o.trees == TreeDensity::Sparse).then_some(Scene::Outdoor)
+        if o.spawn == Spawn::Edge {
+            // The woods' path is laid around the grown trees of the biomes at the sparse
+            // scale of their densities.
+            (o.trees == TreeDensity::Sparse
+                && o.tree_form() == crate::trees::TreeForm::Grown
+                && o.woods() == crate::trees::Woods::Biomes)
+                .then_some(Scene::Woods)
+        } else {
+            (o.spawn == Spawn::Outside && o.trees == TreeDensity::Sparse).then_some(Scene::Outdoor)
+        }
     } else if args.mode.is_ruins() {
         Some(Scene::Ruins)
     } else if args.mode.is_level()
@@ -463,14 +472,14 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
     Ok(())
 }
 
-/// The flags `--path` requires of `scene`: its [`Scene::flags`] less the `--sun` and `--time`
-/// pairs, which move no voxel.
+/// The flags `--path` requires of `scene`: its [`Scene::flags`] less the `--sun`, `--time`,
+/// `--entities` and `--entities-walk` pairs, which move no voxel.
 fn needed_flags(scene: Scene) -> String {
     let flags = scene.flags();
     let mut out = Vec::new();
     let mut i = 0;
     while i < flags.len() {
-        if flags[i] == "--sun" || flags[i] == "--time" {
+        if ["--sun", "--time", "--entities", "--entities-walk"].contains(&flags[i]) {
             i += 2;
             continue;
         }

@@ -82,7 +82,7 @@ names the machine.
   ([ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)) and a
   rasterised far field
   ([ADR-0095](../adrs/0095-the-far-fields-clip-levels-are-rasterised-as-meshes-into-a-depth-prepass-that-bounds-the-compute-march.md),
-  proposed). [Plan 0123](../plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
+  proposed). [Plan 0123](../plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
   (approved today, 1.5 km of relief) wants a fifth level, the backlog's "A horizon past 2 km".
 - **Gap:** reach, today; carried. Nothing here is beyond Plan 0033 at Floor: the frames show no
   relief that needs the fifth level (the tallest thing is a mesa).
@@ -99,7 +99,7 @@ names the machine.
   to two internal pixels wide where its level starts, so the plan's design is that the band is
   sub-pixel; its Phase 9 flight is where that is judged. Far canopies are the canopy envelope as
   solid `leaf` at levels 2 and 3 (its 2026-11-17 answer), which is the 6:12 carpet. Cloud
-  shadows on the ground are [Plan 0035](../plans/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md)'s.
+  shadows on the ground are [Plan 0035](../plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md)'s.
 - **Gap:** none new. The frames are a reference for Plan 0033's Phase 9 flight: an averaged far
   colour reads as calm, and the eye accepts a flat far band once haze sits over it.
 

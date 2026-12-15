@@ -489,7 +489,7 @@ fn session_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--path"],
-            "cave|showcase|castle|castle-sun|outdoor|ruins",
+            "cave|showcase|castle|castle-sun|outdoor|woods|ruins",
             "fly that scene's camera path",
             |p: &mut Parsing, v| {
                 p.args.path =

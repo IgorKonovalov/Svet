@@ -161,13 +161,16 @@ pub fn logged_command(exe: &Path, args: &[String]) -> String {
 pub enum Outcome {
     /// Exit 0 with a `run.json`: its wall p50 and p95 in ms, its `ended`, its `lamp` and its
     /// surface's format (each `None` when the file does not name it), and its `load_ms`
-    /// (schema 2; `None` in a schema 1 file or a run that ended before its first world frame).
+    /// (schema 2; `None` in a schema 1 file or a run that ended before its first world frame),
+    /// and its wait for the far field ahead of the flight, in ms, with whether the wait timed
+    /// out (schema 3's `far_fill`; `None` in an older file or a run that waited for none).
     Ok {
         p50: f64,
         p95: f64,
         ended: String,
         lamp: Option<bool>,
         load_ms: Option<f64>,
+        far_fill: Option<(f64, bool)>,
         surface: Option<String>,
     },
     /// A non-zero exit, a kill, or no readable `run.json`: why, and the log's last lines.
@@ -176,8 +179,8 @@ pub enum Outcome {
 
 impl Outcome {
     /// The run's row in the window and `tester.log`: `ok: wall p50 6.2 ms, p95 20.7 ms, lamp
-    /// off, load 7.4 s, surface Bgra8Unorm` (no lamp, load or surface part when `run.json`
-    /// names none) or
+    /// off, load 7.4 s, far 31 s, surface Bgra8Unorm` (no lamp, load, far or surface part when
+    /// `run.json` names none; `far 300 s (timed out)` for a wait that ended at its limit) or
     /// `failed: exit 101`.
     pub fn row(&self) -> String {
         match self {
@@ -187,6 +190,7 @@ impl Outcome {
                 ended,
                 lamp,
                 load_ms,
+                far_fill,
                 surface,
             } => {
                 let word = if ended == "completed" { "ok" } else { ended };
@@ -197,10 +201,14 @@ impl Outcome {
                 };
                 let load =
                     load_ms.map_or_else(String::new, |ms| format!(", load {:.1} s", ms / 1e3));
+                let far = far_fill.map_or_else(String::new, |(ms, timed_out)| {
+                    let out = if timed_out { " (timed out)" } else { "" };
+                    format!(", far {:.0} s{out}", ms / 1e3)
+                });
                 let surface = surface
                     .as_deref()
                     .map_or_else(String::new, |s| format!(", surface {s}"));
-                format!("{word}: wall p50 {p50:.1} ms, p95 {p95:.1} ms{lamp}{load}{surface}")
+                format!("{word}: wall p50 {p50:.1} ms, p95 {p95:.1} ms{lamp}{load}{far}{surface}")
             }
             Outcome::Failed { why, .. } => format!("failed: {why}"),
         }
@@ -262,8 +270,8 @@ pub fn run_child(mut cmd: Command, run_dir: &Path) -> io::Result<Outcome> {
     }
 }
 
-/// A `run.json`'s wall p50, p95, `ended`, `lamp`, `surface.format` and, from schema 2,
-/// `load_ms`.
+/// A `run.json`'s wall p50, p95, `ended`, `lamp`, `surface.format`, from schema 2 `load_ms`
+/// and from schema 3 `far_fill`'s `ms` and `timed_out`.
 pub fn read_run(path: &Path) -> Result<Outcome, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("no run.json ({e})"))?;
     let v = json::parse(&text).map_err(|e| format!("run.json does not parse: {e}"))?;
@@ -286,6 +294,10 @@ pub fn read_run(path: &Path) -> Result<Outcome, String> {
             _ => None,
         },
         load_ms: v.get("load_ms").and_then(Value::as_f64),
+        far_fill: v.get("far_fill").and_then(|f| {
+            let timed_out = f.get("timed_out") == Some(&Value::Bool(true));
+            Some((f.get("ms").and_then(Value::as_f64)?, timed_out))
+        }),
         surface: v
             .get("surface")
             .and_then(|s| s.get("format"))

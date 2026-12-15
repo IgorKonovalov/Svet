@@ -27,9 +27,9 @@ The menu
 Arrow keys move and change, Enter chooses; or press a row's number.
 
   1 scene           cave (a streamed cave), showcase (a lit hall), castle (in a
-                    cave), castle-sun (a fortress on the hills at noon), outdoor
-                    (hills and trees under the sky, then a cave), ruins (a canyon with
-                    a lake and overgrown ruins)
+                    cave), outdoor (hills and trees under the sky, then a cave),
+                    woods (a glade and a grove of giant trees), ruins (a canyon
+                    with a lake and overgrown ruins)
   2 mode            benchmark (a fixed flight, the same on every machine, then it closes)
                     or tour (the flight loops; move or look to fly yourself); the
                     headlamp is off in both
@@ -39,7 +39,8 @@ Arrow keys move and change, Enter chooses; or press a row's number.
                     full size; for a fast graphics card, not a laptop's built-in one)
                     or rich (floor with richer colour, for the same fast card)
   5 run             runs the scene in a second window
-  6 run all benchmarks   the six scenes one after the other (about 7 minutes)
+  6 run all benchmarks   the six scenes one after the other (about 11 minutes on a fast
+                    machine: 7 of flight, the rest loading; up to 25 on a slow one)
   7 save report     packs everything into one zip and shows where it is
   8 open report folder
   9 quit            (Esc does the same)
@@ -51,6 +52,15 @@ The run's window opens in front of the launcher (on some Linux desktops behind i
 a second window). It shows a loading screen first: a turning cube, a bar, the scene and what
 is loading; Esc ends the run there too. The launcher shows "running" until the run ends, then
 the run's row, with its load time ("load 7.4 s").
+
+In the outdoor, woods and ruins scenes a benchmark does not fly at once. The camera stands at
+the start while the distant land loads, and the top-left corner counts: "far field filling
+12 s, benchmark next". On a fast machine that takes from 10 seconds (outdoor) to 2 minutes
+(ruins); a slower one needs longer, and after 5 minutes the flight starts whatever has loaded.
+The wait is not part of the frame times: the flight and its clock start when it ends. The
+run's row shows it after the load time ("load 7.4 s, far 31 s"; "far 300 s (timed out)" if the
+5 minutes ran out). A tour starts at once, so in a tour you see the distance fill in as you
+fly.
 
 
 Keys in a run
@@ -86,7 +96,8 @@ folder is not writable). The launcher's window shows both paths.
   runs/NN-<scene>-<mode>/log.txt    everything the run printed
   runs/NN-<scene>-<mode>/run.json   the run's frame times (median, 95th and 99th percentile,
                 worst), the resolution, whether the headlamp was on, the adapter, the peak
-                memory, the load time and each loading stage's, and how it ended
+                memory, the load time and each loading stage's, a benchmark's wait for
+                the distant land (how long, and whether it timed out), and how it ended
 
 It holds no user name, no computer name, no file paths from your home folder and no serial
 numbers. Every file is plain text: open any of them before you send them.
@@ -97,6 +108,21 @@ Sending the report
 
 Attach the svet-report-....zip to an email or a message to the person who sent you this
 archive. If a run failed, the launcher shows its last lines in red; the zip has the whole log.
+
+
+Known issues
+------------
+
+We know about these; no need to report them, though a note on how bad they look helps.
+
+  While a scene is still loading, its light is not right yet. In the woods, trees under the
+  canopy near you can be black and trees in the middle distance pale, until the light
+  settles. In the ruins, shadows can lie in long parallel stripes across the slopes and the
+  lake, and the lake can look flat and dark. A benchmark's wait hides most of this; a tour
+  shows it.
+
+  Far away, near the edge of what is drawn, the land is built from larger blocks, and single
+  blocks can show as cubes.
 
 
 What it needs

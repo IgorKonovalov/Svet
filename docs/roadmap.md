@@ -1027,8 +1027,8 @@ against the baked store: no probe or store term takes sun or sky light.
   closed 2026-12-03, v0.90.0, the decoration pass's halo shaped by its rules' reads, ADR-0100), then
   [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)
   (planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs,
-  their far copies; ADR-0091; Phases 1 to 6, the near half, on main with Plan 0122; its far
-  half, 6b, 7 and 8 wait on Plan 0033's render half), then
+  their far copies; ADR-0091; Phases 1 to 6, the near half, on main with Plan 0122; Phase 6b
+  retired on window 0142b, and it closes once its branch merges), then
   [Plan 0122](plans/done/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md)
   (tree models from shrubs to 35-60 m giants and a first region map, ADR-0101; **closed
   2026-12-03, v0.91.0**, `--woods sizes` and `biomes` as settings beside the default `first`),
@@ -1045,10 +1045,10 @@ against the baked store: no probe or store term takes sun or sky light.
   (**closed 2026-12-06, a partial win**: the hills' generation 3x cheaper and an LOD load's
   chunk kept for its promotion, ADR-0111; 12 m/s holds, the 30 m/s shell waits on the far
   field, `docs/backlog.md`), then
-  [Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
-  (terrain primitives, ADR-0102 proposed: `GradientNoise` and `Curve` in `svet-world`; Part A
-  on main 2026-12-05, the ruins canyon carved by a basin eroded once from the seed, ADR-0110
-  accepted; Part B, 1.5 km of mountains, after Plan 0033's render half and Plan 0035's 5a).
+  [Plan 0123](plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
+  (terrain primitives; **closed 2026-12-15 at Part A**, ADR-0102 and ADR-0110 accepted:
+  `GradientNoise` and `Curve` in `svet-world`, the ruins canyon carved by a basin eroded once
+  from the seed; the mountains, 1.5 km of relief, are a new plan at their turn).
   `docs/plans/README.md` holds the order.
 - **The far field** ([Plan 0033](plans/done/0033-far-field-clipmap-to-a-kilometre.md), closed
   2026-12-11; ADR-0028, ADR-0095 and ADR-0112 accepted with Outcomes): three coarse clip levels
@@ -1101,20 +1101,27 @@ against the baked store: no probe or store term takes sun or sky light.
   the backlog's far-shimmer entry.
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
-  absorption, lit by the store, the direct target and the sky ray. After Plan 0033. Flat faces with analytic normals stay, which answers the owner's
+  absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two
+  short plans, the first on the ruins lake. Flat faces with analytic normals stay, which answers the owner's
   open item of 2026-11-01 on smooth liquids (owner, 2026-11-03).
-- **Aerial perspective and clouds** (Plan 0035; ADR-0030): an aerial-perspective volume over
-  the near and far field, a volumetric cloud shell marched in an amortised quarter-resolution
-  buffer, and a cloud shadow map on the sun sample in the light pass. It shares M8's composite
-  rule, not its volume. After Plan 0034.
-- **Weather** (Plan 0036; ADR-0031): rain, snow, wind, wet surfaces, snow cover and lightning
-  as cosmetic client state the game steps, rendered against a fall map traced through the
-  mirror and never written as voxels. Puddles reuse Plan 0034's reflection; the flash stays out
-  of the exposure meter and the light list. After Plan 0035.
-- **The night sky** (Plan 0037; ADR-0032, approved 2026-10-22): a seeded star field, the
-  moon's phases, sky bodies the game lists (a comet's tail, meteors), an aurora shell whose
-  glow lights the ground through a hemisphere map read by the sky ray, and a blue-shifted,
-  desaturated night tint driven by scene luminance. After Plan 0036.
+- **Aerial perspective** ([Plan 0035](plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
+  **closed 2026-12-15 on its haze half**): an aerial-perspective volume over the near and far
+  field in the composite, with a distance haze and a ground mist as lit media. It shares M8's
+  composite rule, not its volume.
+- **Clouds** (new plans, drafted at their turn; ADR-0030, proposed, redrafted with the
+  first): a volumetric cloud layer and its shadow on the key light. Plan 0035 built none of
+  it; its cloud phases are the drafts' notes.
+- **The night sky** (Plan 0037; ADR-0032, approved 2026-10-22; redrafted at its turn, split):
+  a seeded star field, the moon's phases, sky bodies the game lists (a comet's tail, meteors),
+  an aurora shell whose glow lights the ground, and a blue-shifted, desaturated night tint
+  driven by scene luminance. The stars half follows the clouds' first plan; the aurora and the
+  night light follow the clouds.
+- **Weather** (Plan 0036; ADR-0031; redrafted at its turn, split): rain, snow, wind, wet
+  surfaces, snow cover and lightning as cosmetic client state the game steps, never written as
+  voxels. Puddles reuse the water's reflection; the flash stays out of the exposure meter and
+  the light list. After the night sky (owner, 2026-11-17).
+- **The order of these** is `docs/plans/README.md`'s Sequence (2026-12-15): the plans of
+  2026-10-22 are redrafted as short plans, each one plan ahead of its turn.
 - **Flowing liquids** (ADR-0094, drafted 2026-12-01): a `Liquid` row of the cellular step, one
   logged op a tick in `svet-world`; its plan follows M10.
 - **Headless proof:** each plan's goldens on lavapipe (noon, sunset, night, cave mouth, far
