@@ -5,6 +5,26 @@ One entry per release, written at its tag together with the version bump in `Car
 act on. Up to 0.96.0 an entry was written at each plan's close. Format: [Keep a Changelog](https://keepachangelog.com/),
 SemVer 0.x (any minor may break the API until 1.0).
 
+## [Unreleased]
+
+- **Breaking (`svet-net`):** `Server::resimulate` takes a last parameter, `max_tick`, and
+  returns `Result<OpLog, ResimError>`. A save's last tick is a number in the file and its idle
+  ticks are in neither log, so the caller states the last tick it accepts (`u64::MAX` for logs
+  it wrote itself) and a later one is `ResimError::TickLimit` before any tick runs. Logs no
+  session wrote are refused instead of panicking: ticks that descend (`TickOrder`), a boundary
+  below the seq the re-run reached (`Differs`), seqs past `u32::MAX` (`SeqSpace`).
+- **Added (`svet-net`):** `ResimError` (non-exhaustive).
+- **Added (`svet-world`):** `WireError::PrefabSize`: `Prefab::decode`, `Prefab::decode_dense`
+  and through them `LogFile::decode` refuse a prefab record with a dimension of zero or past
+  `i32::MAX`. A match on `WireError` already needs a wildcard arm (it is non-exhaustive).
+- **Changed (`svet-net`):** a `Client` that takes the seq `u32::MAX` treats every later
+  announcement as a duplicate (seqs do not wrap) instead of overflowing; `Server::tick`
+  panics with its own message when a session's seqs are spent.
+- **Changed (`svet-world`, `svet-sim`):** `ChunkExtent::size` and `len` saturate for an
+  extent wider than `i32`; the support query gives a cell on the edge of the `i32` range no
+  neighbour past it; `sweep`, `sweep_with_stats` and `sweep_sphere` clamp each delta component
+  to 2^31 fixed units, the bound their documentation named.
+
 ## [0.97.0] - 2026-12-15
 
 Everything merged since 0.96.0, one entry for the release. The far field, the lighting at the
