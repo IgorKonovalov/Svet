@@ -450,6 +450,12 @@ pub struct BakeQueue {
     /// the frame plus one, or 0 for a block placed before the first frame (the pre-roll). A
     /// later landing of the chunk keeps its block's word.
     pub landed_word: Option<u32>,
+    /// Where a landing's fade runs (ADR-0108), a knob.
+    pub bake_fade: BakeFade,
+    /// The shader's frame of the step's message ([`StepSettings::shader_frame`]).
+    pub(super) shader_frame: u32,
+    /// The fades the light pass runs.
+    pub(in crate::bake) shader_fades: fade_clock::ShaderFades,
     /// The key-only re-bakes waiting and in a job.
     pub(super) keys: keys::KeyJobs,
     /// Whether a candidate the rule answers (`rule::buried`, no exposed emitter within the
@@ -732,6 +738,9 @@ impl BakeQueue {
             trace_held: false,
             held_trace: Vec::new(),
             landed_word: None,
+            bake_fade: BakeFade::default(),
+            shader_frame: 0,
+            shader_fades: Default::default(),
             keys: Default::default(),
             far_normal: [0.0; 2],
             zero_rule: true,

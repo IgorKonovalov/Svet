@@ -71,7 +71,18 @@ fn glass_store_cell(c: vec3<i32>, face: u32, shift: u32) -> vec4<f32> {
     if (((tail >> (16u + face)) & 1u) == 0u) {
         return vec4<f32>(0.0);
     }
-    return vec4<f32>(t9e5_unpack(glass_store[rec + face]) * emission_scale[tail & 0xFFFFu], 1.0);
+    var x = t9e5_unpack(glass_store[rec + face]);
+    // The block's landing fade (ADR-0108): store_read.wgsl's `store_fade` and `store_rgb` over
+    // this binding.
+    let fade_at = glass_store[block + STORE_FADE_AT];
+    let old = glass_store[block + STORE_FADE_FROM];
+    if (fade_at != 0u && old != 0u) {
+        let t = store_fade_weight(fade_at, glass_store[block + STORE_FADE_SHAPE]);
+        if (t < 1.0) {
+            x = mix(t9e5_unpack(glass_store[rec - block + old + face]), x, t);
+        }
+    }
+    return vec4<f32>(x * emission_scale[tail & 0xFFFFu], 1.0);
 }
 
 // temporal.wgsl's `store_brick_value` over `glass_store`, in rgb alone: face `face` of voxel `v`,

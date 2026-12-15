@@ -36,6 +36,14 @@ const STORE_SUMMARY_AT: u32 = 512u;
 // A block's landing word (`bake::LANDED_AT`): just past the summary, the frame its chunk's first
 // block landed plus one where the queue was given one (`bake::LANDED_AT`), 0 for none.
 const STORE_LANDED_AT: u32 = 523u;
+// A block's fade words (`bake::FADE_AT`, ADR-0108): the shader frame its list was applied in
+// plus one (0: no fade), the fade's shape (its frames in bits 0 to 4; STORE_FADE_VIS: the sky
+// visibilities ride it) and the first word of the block it fades from, of the same layout (0:
+// none).
+const STORE_FADE_AT: u32 = 524u;
+const STORE_FADE_SHAPE: u32 = 525u;
+const STORE_FADE_FROM: u32 = 526u;
+const STORE_FADE_VIS: u32 = 32u;
 const STORE_ORIGIN: u32 = 4u;
 const STORE_SIZE: u32 = 8u;
 // The prelude's STORE_FLAGS is the flags word (`bake::STORE_FLAGS`): bit 1, the records' cells
@@ -73,6 +81,19 @@ fn store_tap(v: vec3<i32>, face: u32, shift: u32, i: i32) -> StoreTap {
     let wa = select(1.0 - f[ta], f[ta], oa == 1);
     let wb = select(1.0 - f[tb], f[tb], ob == 1);
     return StoreTap(cell, wa * wb);
+}
+
+// The weight of a block's own words this frame in a fade stamped `at` (STORE_FADE_AT) of shape
+// `shape`: `(d + 1) / frames` with `d` the frames since the stamp's frame; 1 outside the
+// fade's frames (no stamp, the target from frame `frames - 1` on, and a frame behind the
+// stamp, whose `d` wraps large). `bake::fade_weight` is the same test.
+fn store_fade_weight(at: u32, shape: u32) -> f32 {
+    let frames = shape & 31u;
+    let d = params.frame - (at - 1u);
+    if (at == 0u || frames == 0u || d >= frames - 1u) {
+        return 1.0;
+    }
+    return f32(d + 1u) / f32(frames);
 }
 
 // The octahedral coordinates in [-1, 1]^2 of unit `d`.

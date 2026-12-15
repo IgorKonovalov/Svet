@@ -149,6 +149,8 @@ struct Half {
     applied: Vec<Applied>,
     /// Each read-back's GPU milliseconds, 0.1 where unset.
     ms: Option<f64>,
+    /// The pool's bytes as the applied writes leave them, where a test keeps them.
+    pool: Option<Vec<u8>>,
 }
 
 impl RenderHalf for Half {
@@ -177,12 +179,12 @@ impl RenderHalf for Half {
     fn cap(&self) -> Option<usize> {
         self.lists.cap
     }
-    fn apply(&mut self, lists: Vec<WriteList>, frame: u64) -> Vec<([i32; 3], u32)> {
+    fn apply(&mut self, lists: Vec<WriteList>, frame: u64) -> Vec<Stamped> {
         self.named.extend(lists.iter().map(|l| l.frame));
         self.lists.take(lists);
         let mut out = Recorder {
             out: &mut self.applied,
-            pool: None,
+            pool: self.pool.as_mut(),
         };
         let landed = self.lists.apply(frame, &mut out).1;
         self.lists.confirm_all();
@@ -205,6 +207,8 @@ struct Rig {
     settings: StepSettings,
     /// The render half's mailbox.
     inbox: Inbox,
+    /// The shader's frame each message carries, ahead of the message's own (wrapping).
+    shader_ahead: u32,
     /// The sample cap each message's view sets (`QueueView::samples`); `None` prices it.
     samples: Option<u64>,
     /// What else each message's view and run carry: the camera, a streamed world's residency
@@ -280,6 +284,7 @@ impl Rig {
             landing_fade: queue.landing_fade,
             dig_store_hold: queue.dig_store_hold,
             landed_word: queue.landed_word,
+            shader_frame: 0,
             far_normal: queue.far_normal,
         };
         let writer = world_of(size);
@@ -294,6 +299,7 @@ impl Rig {
             half,
             settings: step_settings,
             inbox: Inbox::default(),
+            shader_ahead: 0,
             samples: None,
             view: RigView::default(),
         }
@@ -341,6 +347,7 @@ impl Rig {
             focal_px: None,
         };
         let frame = self.half.frame;
+        self.settings.shader_frame = (frame as u32).wrapping_add(self.shader_ahead);
         FrameMessage {
             frame,
             start: StepStart::now(),
@@ -1004,6 +1011,7 @@ mod links;
 mod lister;
 mod routing;
 mod rule;
+mod shader_fade;
 mod start;
 mod stretch;
 mod thread;

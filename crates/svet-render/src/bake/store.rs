@@ -137,9 +137,10 @@ pub struct Store {
     pub(crate) out: Option<ListMaker>,
     /// Nesting of [`Store::begin_unit`]: the writes inside the outermost pair are one unit.
     pub(super) unit_depth: u32,
-    /// A first block's landing word is marked on the next block write ([`Store::put`] or
-    /// [`Store::show`]) while set.
-    pub(super) mark_landing: bool,
+    /// The places of the blocks the light pass fades from (ADR-0108), by the chunk whose block
+    /// names one in its `FADE_FROM`: first word and words, held out of the free list until the
+    /// fade ends ([`Store::end_fade`]), the chunk's next block is put, or the chunk goes.
+    pub(super) kept: BTreeMap<[i32; 3], (u64, u64)>,
     /// Chunks that took their first block as a whole dig's provisional block (Plan 0105 F2):
     /// [`Store::summarize`] marks their summary [`SKY_STALE`] until their job's block lands
     /// (the queue removes them there), so the light pass reads no sky from a summary made of
@@ -246,23 +247,67 @@ impl Store {
         }
     }
 
-    /// The landing word of a block write into a list: a first block's once after
-    /// [`Store::mark_landing`], else the word the copy carries ([`Landing`]).
-    fn landing_mark(&self, coord: [i32; 3]) -> Option<Landing> {
+    /// The fade stamp's mark of a block write into a list ([`Landing`]).
+    fn landing_mark(&self, coord: [i32; 3], stamp: Stamp) -> Option<Landing> {
         self.out.is_some().then_some(Landing {
             chunk: coord,
-            at: LANDED_AT as usize,
-            first: self.mark_landing,
+            at: FADE_AT as usize,
+            stamp,
         })
     }
 
-    /// Sets `c`'s landing word in the store's copy to what the render half wrote at apply.
-    pub(crate) fn landed(&mut self, c: [i32; 3], word: u32) {
-        if let Some(w) = self.words.get_mut(&c)
-            && let Some(v) = w.get_mut(LANDED_AT as usize)
+    /// Sets the fade stamp of `c`'s block at `first` in the store's copy to what the render
+    /// half wrote at apply.
+    pub(crate) fn landed(&mut self, c: [i32; 3], first: u64, word: u32) {
+        if self.blocks.get(&c).is_some_and(|b| b.0 == first)
+            && let Some(w) = self.words.get_mut(&c)
+            && let Some(v) = w.get_mut(FADE_AT as usize)
         {
             *v = word;
         }
+    }
+
+    /// Frees the place `c`'s block fades from, if one is kept.
+    fn free_kept(&mut self, c: &[i32; 3]) {
+        if let Some((first, words)) = self.kept.remove(c) {
+            self.free_place(first, words);
+        }
+    }
+
+    /// The bytes of the places kept for running fades.
+    pub(crate) fn kept_bytes(&self) -> u64 {
+        self.kept.values().map(|k| k.1).sum::<u64>() * 4
+    }
+
+    /// Ends the light pass's fade of `c`'s block: the place it fades from is freed, and with
+    /// `clear` the stamp is written 0 in the pool and the copy (one word), so no frame reads
+    /// that place again whatever the shader's frame.
+    pub(crate) fn end_fade(&mut self, c: [i32; 3], clear: bool) {
+        self.free_kept(&c);
+        let Some(&(first, _)) = self.blocks.get(&c).filter(|_| clear) else {
+            return;
+        };
+        if let Some(w) = self
+            .words
+            .get_mut(&c)
+            .and_then(|w| w.get_mut(FADE_AT as usize))
+        {
+            *w = 0;
+        }
+        let mark = self.landing_mark(c, Stamp::End);
+        let at = (first + FADE_AT) * 4;
+        self.emit(at, bytemuck::bytes_of(&0u32), W_POOL, mark);
+    }
+
+    /// The chunks whose block's copy holds a fade stamp, or fades from a kept place.
+    pub(crate) fn stamped_chunks(&self) -> Vec<[i32; 3]> {
+        self.words
+            .iter()
+            .filter(|(c, w)| {
+                w.get(FADE_AT as usize).is_some_and(|&a| a != 0) || self.kept.contains_key(*c)
+            })
+            .map(|(c, _)| *c)
+            .collect()
     }
 
     /// Sets `c`'s summary to `block`'s (`None`: no block) and writes the parent records above
@@ -343,7 +388,7 @@ impl Store {
             summary_render_ms: 0.0,
             out: None,
             unit_depth: 0,
-            mark_landing: false,
+            kept: BTreeMap::new(),
             held_whole: std::collections::BTreeSet::new(),
         }
     }
@@ -364,7 +409,8 @@ impl Store {
     pub fn stats(&self, missing: u32, brick_reads: u32, coarse_reads: u32) -> StoreStats {
         StoreStats {
             chunks: self.blocks.len() as u64,
-            bytes: (self.head_words + self.blocks.values().map(|b| b.1).sum::<u64>()) * 4,
+            bytes: (self.head_words + self.blocks.values().map(|b| b.1).sum::<u64>()) * 4
+                + self.kept_bytes(),
             missing,
             brick_reads,
             coarse_reads,
@@ -456,6 +502,7 @@ impl Store {
         self.piece = None;
         self.window = Some(window);
         self.free.clear();
+        self.kept.clear();
         self.coarse.clear();
         self.held_whole.clear();
         // Every chunk may have changed: the queue reads them all again.
@@ -499,6 +546,7 @@ impl Store {
                 self.free_place(first, words);
                 note_change(&mut self.books_touched, *c);
             }
+            self.free_kept(c);
             self.words.remove(c);
             self.coarse.remove(c);
         }
@@ -559,8 +607,15 @@ impl Store {
     /// Its summary is written into `words` first, and the parents follow it.
     pub(crate) fn show(&mut self, coord: ChunkCoord, first: u64, words: &mut [u32]) {
         self.begin_unit();
+        // The fade words are the block's own, whatever block the shown words were mixed from.
+        let fade = FADE_AT as usize..FADE_CHAIN as usize;
+        if let Some(b) = self.words.get(&coord.0).and_then(|b| b.get(fade.clone()))
+            && let Some(w) = words.get_mut(fade)
+        {
+            w.copy_from_slice(b);
+        }
         self.summarize(coord.0, words);
-        let mark = self.landing_mark(coord.0);
+        let mark = self.landing_mark(coord.0, Stamp::Keep);
         self.emit(first * 4, bytemuck::cast_slice(words), W_POOL, mark);
         self.end_unit();
     }
@@ -588,7 +643,8 @@ impl Store {
         if let Some(block) = self.words.get_mut(&coord.0) {
             block[at] = shown[at];
         }
-        self.emit(first * 4, bytemuck::cast_slice(&shown), W_POOL, None);
+        let mark = self.landing_mark(coord.0, Stamp::Keep);
+        self.emit(first * 4, bytemuck::cast_slice(&shown), W_POOL, mark);
         self.end_unit();
     }
 
@@ -601,11 +657,52 @@ impl Store {
         STORE_TABLE + index as u64
     }
 
-    /// Writes `block` as `coord`'s at `first`, and points the chunk table at it.
-    pub(super) fn put(&mut self, coord: ChunkCoord, first: u64, mut block: Vec<u32>) {
+    /// Writes `block` as `coord`'s at `first`, and points the chunk table at it. A place kept
+    /// for the block it replaces is freed: the new block names none.
+    pub(super) fn put(&mut self, coord: ChunkCoord, first: u64, block: Vec<u32>) {
+        self.put_stamped(coord, first, block, None);
+    }
+
+    /// [`Store::put`] of a block the light pass fades (ADR-0108) from the chunk's block before
+    /// it, of the same layout, over `shape` (`FADE_SHAPE`): that block's place is kept, not
+    /// freed, and named in the new block's `FADE_FROM`; the render half stamps `FADE_AT`.
+    pub(super) fn put_fading(
+        &mut self,
+        coord: ChunkCoord,
+        first: u64,
+        block: Vec<u32>,
+        shape: u32,
+    ) {
+        self.put_stamped(coord, first, block, Some(shape));
+    }
+
+    fn put_stamped(
+        &mut self,
+        coord: ChunkCoord,
+        first: u64,
+        mut block: Vec<u32>,
+        shape: Option<u32>,
+    ) {
         self.begin_unit();
+        self.free_kept(&coord.0);
+        // A block put over its own place has no other block to fade from.
+        let from = self.blocks.get(&coord.0).copied();
+        let from = from.filter(|f| shape.is_some() && f.0 != first);
+        let shape = from.and(shape).unwrap_or(0);
+        let head = [0, shape, from.map_or(0, |f| f.0 as u32)];
+        if let Some(w) = block.get_mut(FADE_AT as usize..FADE_CHAIN as usize) {
+            w.copy_from_slice(&head);
+        }
+        if let Some(from) = from {
+            self.kept.insert(coord.0, from);
+        }
         self.summarize(coord.0, &mut block);
-        let mark = self.landing_mark(coord.0);
+        let stamp = if from.is_some() {
+            Stamp::Start
+        } else {
+            Stamp::End
+        };
+        let mark = self.landing_mark(coord.0, stamp);
         self.emit(first * 4, bytemuck::cast_slice(&block), W_POOL, mark);
         self.emit(
             self.table_word(coord) * 4,
@@ -626,6 +723,7 @@ impl Store {
             self.begin_unit();
             self.touch(coord.0);
             self.free_place(first, words);
+            self.free_kept(&coord.0);
             self.words.remove(&coord.0);
             self.coarse.remove(&coord.0);
             self.held_whole.remove(&coord.0);

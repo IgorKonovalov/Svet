@@ -88,6 +88,8 @@ pub struct QueueSettings {
     pub dig_reach: bool,
     /// The sample tiers a brick direction by band, near, mid and far (ADR-0080).
     pub tiers: [u32; 3],
+    /// Where a landing's fade runs (ADR-0108).
+    pub fade: crate::bake::BakeFade,
 }
 
 impl Default for QueueSettings {
@@ -101,6 +103,7 @@ impl Default for QueueSettings {
             reach: ReachMode::default(),
             dig_reach: true,
             tiers: crate::bake::DEFAULT_TIERS,
+            fade: crate::bake::BakeFade::default(),
         }
     }
 }
@@ -493,6 +496,7 @@ impl RenderSettings {
         ("bake.reach", Live),
         ("bake.dig_reach", Live),
         ("bake.tiers", Live),
+        ("bake.fade", Live),
         ("bake_thread", Live),
         ("build.mirror_budget_bytes", Rebuild),
         ("build.record_chunks", Rebuild),
@@ -537,6 +541,7 @@ impl RenderSettings {
         ("set_bake_reach", &["bake.reach"]),
         ("set_bake_dig_reach", &["bake.dig_reach"]),
         ("set_bake_tiers", &["bake.tiers"]),
+        ("set_bake_fade", &["bake.fade"]),
         ("set_bake_thread", &["bake_thread"]),
         ("set_entity_mirror", &["build.entity_pool_bytes"]),
         ("set_far_field", &["build.far_draw"]),
@@ -803,6 +808,10 @@ impl RenderSettings {
             "bake.reach" => other(&mut s.bake.reach, ReachMode::Full, ReachMode::Partial),
             "bake.dig_reach" => flip(&mut s.bake.dig_reach),
             "bake.tiers" => s.bake.tiers[1] /= 2,
+            "bake.fade" => {
+                use crate::bake::BakeFade;
+                other(&mut s.bake.fade, BakeFade::Cpu, BakeFade::Shader)
+            }
             "build.mirror_budget_bytes" => s.build.mirror_budget_bytes /= 2,
             "build.record_chunks" => {
                 s.build.record_chunks = if s.build.record_chunks.is_some() {

@@ -109,6 +109,9 @@ pub struct QueueStats {
     /// Places the pool refused since the queue started: each a job or a provisional block left
     /// waiting for an eviction to free room.
     pub pool_full: u64,
+    /// The most bytes of the pool in use at a step's end since the queue started: the header,
+    /// the blocks, the places handed to jobs and those kept for running fades.
+    pub pool_high: u64,
     /// The last step's sample cap, and the samples its one submit planned (0 for none): a submit
     /// passes the cap by less than one entry's round.
     pub cap: u64,
@@ -650,11 +653,12 @@ pub struct RuleHashes {
     pub blocks: u64,
 }
 
-/// A block's hash ([`RuleHashes`]): its words but the landing word.
+/// A block's hash ([`RuleHashes`]): its words but the landing word and the fade words, which
+/// hold when and where the block landed, not its light.
 pub(crate) fn block_hash(words: &[u32]) -> u64 {
     let mut h = svet_world::hash::Fnv1a::default();
     for (i, w) in words.iter().enumerate() {
-        if i != LANDED_AT as usize {
+        if !(LANDED_AT as usize..BLOCK_HEAD_WORDS as usize).contains(&i) {
             h.write(&w.to_le_bytes());
         }
     }

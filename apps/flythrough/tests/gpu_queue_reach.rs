@@ -13,7 +13,7 @@ mod support;
 
 use support::SyncNow;
 use support::queue::*;
-use svet_render::test_support::LightSetters;
+use svet_render::test_support::{FrameSetters, LightSetters};
 
 use flythrough::cave::{ORE, ROCK};
 use std::collections::{BTreeMap, BTreeSet};
@@ -158,6 +158,142 @@ fn a_fade_moves_a_record_by_its_share_a_frame() {
             svet_render::internals::DIG_FADE,
         );
     }
+}
+
+/// One frame in the window's order: the queue's step, the encode at the same frame index (the
+/// shader frame the step stamps a fade by), then the advance. The frame's display shot and the
+/// step's stats.
+fn frame_shot(q: &mut Q) -> (Vec<u8>, QueueStats) {
+    let st = q.step();
+    let light = svet_render::LightSettings::default();
+    let params = q.frame.params(&q.gpu, &q.camera, &light);
+    let mut enc = q.device.create_command_encoder(&Default::default());
+    q.frame.encode(&mut enc, &q.gpu, &params, None);
+    q.queue.submit([enc.finish()]);
+    q.frame.advance();
+    let shot = svet_render::debug::read_rgba8(&q.device, &q.queue, q.frame.target());
+    (shot, st)
+}
+
+/// Plan 0131 Phase 2 (ADR-0108): the border box's coarse block refined in view under
+/// `fade: shader`, the frame rendered each step in the window's order. The steps draw a fixed
+/// count of samples, a 24th of chunk 1's refinement, so the refinement lands once the first
+/// block's fade has ended and the image has stood still for `rules::MEAN_FRAMES` frames. Over
+/// the 16 frames from the landing, every pixel the landing changes classes as `Fade` under
+/// rule 3 (`support/rules.rs`), none as `Flash`, `Dip`, `Overshoot` or `Slow`, and each
+/// channel of each pixel moves one way from its old value to its new: the light pass mixes
+/// the old block and the new by the block's fade words, the pool written once (the pool's
+/// block is the store's copy from the landing's step on). The image is still from the fade's
+/// last frame. The rig shows the light under the identity tone map.
+#[test]
+#[ignore = "sole: a refinement's landing fades in the light pass, the pool written once"]
+fn a_refinement_fades_in_the_light_pass() {
+    use support::rules::{F, MEAN_FRAMES, T_FADE, TraceClass, trace_classes};
+    use svet_render::internals::{LANDED_FALLBACK, LANDED_REFADED};
+    const C: [i32; 3] = [1, 0, 0];
+    // The camera stands over chunk 0's end of the box and looks down chunk 1's top.
+    let (world, _) = border_box();
+    let eye = [58.5, 30.5, 48.5];
+    let job = job_samples(world.world(), C, counts().brick_samples);
+    let Some(mut q) = rig(
+        world,
+        &Setup {
+            coarse: COARSE,
+            near: 0,
+            ..Setup::at(eye)
+        },
+    ) else {
+        return;
+    };
+    // The identity tone map at an exposure that clamps no pixel of the box: the display byte
+    // is the light's `pow(c, 1 / 2.2)`.
+    let mut lighting = q.frame.lighting();
+    lighting.tone_map = svet_render::settings::ToneMap::Identity;
+    lighting.exposure = svet_render::exposure::Exposure::Manual(3.0);
+    q.frame.set_lighting(lighting);
+    q.frame
+        .light_mut()
+        .set_bake_fade(svet_render::bake::BakeFade::Shader);
+    q.samples = Some(job / 24);
+    // The coarse block lands over the missing-light chain; its fade is the bake half's.
+    let mut st = q.step();
+    let first = st.landings;
+    for _ in 0..MAX_STEPS {
+        if st.landings[LANDED_FALLBACK] > first[LANDED_FALLBACK] && st.fading == 0 {
+            break;
+        }
+        st = q.step();
+    }
+    assert!(st.fading == 0 && q.target(C).is_some(), "the coarse block");
+    assert_eq!(st.landings[LANDED_REFADED], first[LANDED_REFADED]);
+    // Every frame's shot from here, and the frame the refinement lands in.
+    let mut shots = Vec::new();
+    let mut landing = None;
+    while landing.is_none_or(|l| shots.len() < l + F + 16) {
+        assert!(shots.len() < 80, "no refinement landed in 80 frames");
+        let (shot, st) = frame_shot(&mut q);
+        if landing.is_none() && st.landings[LANDED_REFADED] > first[LANDED_REFADED] {
+            landing = Some(shots.len());
+            assert_eq!(q.shown(C), q.target(C), "the pool holds the new block");
+        }
+        shots.push(shot);
+    }
+    let l = landing.expect("landed");
+    let st = q.q().stats();
+    assert_eq!(
+        st.landings[LANDED_REFADED],
+        first[LANDED_REFADED] + 1,
+        "one refinement"
+    );
+    assert_eq!(q.shown(C), q.target(C), "the pool was written once");
+    assert!(l >= MEAN_FRAMES, "the refinement lands at frame {l}");
+    for k in l - MEAN_FRAMES..l - 1 {
+        assert!(
+            shots[k] == shots[k + 1],
+            "still before the landing, frame {k}"
+        );
+    }
+    // The fade's last frame, 15 after the landing's, shows the new block.
+    for k in l + F - 1..shots.len() - 1 {
+        assert!(shots[k] == shots[k + 1], "still from the fade's last frame");
+    }
+    let (old, new) = (&shots[l - 1], &shots[l + F - 1]);
+    let pixels = old.len() / 4;
+    let region: Vec<bool> = (0..pixels)
+        .map(|i| old[i * 4..i * 4 + 3] != new[i * 4..i * 4 + 3])
+        .collect();
+    let changed = region.iter().filter(|r| **r).count();
+    let far = (0..pixels)
+        .filter(|&i| (0..3).any(|c| old[i * 4 + c].abs_diff(new[i * 4 + c]) >= 8))
+        .count();
+    println!(
+        "landing at frame {l}: {changed} of {pixels} pixels change, {far} by 8 levels or more"
+    );
+    assert!(far >= 12, "{far} pixels change by 8 levels or more");
+    let refs: Vec<&[u8]> = shots[l - MEAN_FRAMES..].iter().map(Vec::as_slice).collect();
+    let classes = trace_classes(&refs, &region, T_FADE, F);
+    let mut want = [0; 5];
+    want[TraceClass::Fade.index()] = changed;
+    assert_eq!(classes, want, "every changed pixel is one fade");
+    // Each channel moves one way from the old value to the new, and its largest one-frame
+    // move over its sixteenth share of the whole change is printed in display levels.
+    let mut most = 0.0f32;
+    for k in l - 1..l + F - 1 {
+        for i in (0..pixels).filter(|&i| region[i]) {
+            for c in 0..3 {
+                let at = i * 4 + c;
+                let (a, b) = (shots[k][at], shots[k + 1][at]);
+                assert!(
+                    if new[at] >= old[at] { b >= a } else { b <= a },
+                    "frame {} pixel {i} channel {c} turns back: {a} to {b}",
+                    k + 1 - l
+                );
+                let share = f32::from(old[at].abs_diff(new[at])) / F as f32;
+                most = most.max(f32::from(a.abs_diff(b)) - share);
+            }
+        }
+    }
+    println!("the largest one-frame move over its share: {most:.2} levels");
 }
 
 /// ADR-0053's arrival. Chunk 0 holds a small rock slab under an ore cube, chunk 1 a large rock

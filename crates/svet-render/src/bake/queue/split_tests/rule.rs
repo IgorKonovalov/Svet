@@ -402,7 +402,7 @@ fn the_rule_hashes_name_each_zeroed_block_and_skip_its_landing_word() {
     let landed = LANDED_AT as usize;
     let mut f = Fnv1a::default();
     for (i, w) in words.iter().enumerate() {
-        if i != landed {
+        if !(landed..BLOCK_HEAD_WORDS as usize).contains(&i) {
             f.write(&w.to_le_bytes());
         }
     }
@@ -418,21 +418,24 @@ fn the_rule_hashes_name_each_zeroed_block_and_skip_its_landing_word() {
     assert_eq!(
         h.chunks,
         vec![(C, f.finish())],
-        "C alone, its words but the landing word"
+        "C alone, its words but the landing word and the fade words"
     );
     assert_eq!(h.zeroed, set.finish());
     assert_eq!(h.blocks, 1, "only C has faces");
     assert_eq!(h.store, h.zeroed, "the store holds C's block alone");
 
-    rig.store.landed(C, words[landed] ^ 0x5a5a);
-    assert_ne!(
-        rig.store.words.get(&C).map(|w| w[landed]),
-        Some(words[landed])
+    rig.store.words.get_mut(&C).expect("C's block")[landed] ^= 0x5a5a;
+    let first = rig.store.blocks[&C].0;
+    rig.store.landed(C, first, 77);
+    assert_eq!(
+        rig.store.words.get(&C).map(|w| w[FADE_AT as usize]),
+        Some(77),
+        "the stamp of the block at its place"
     );
     assert_eq!(
         rig.queue.rule_hashes_of(&rig.store, 7),
         h,
-        "the landing word is not hashed"
+        "the landing word and the fade stamp are not hashed"
     );
     let last = words.len() - 1;
     assert_ne!(last, landed);

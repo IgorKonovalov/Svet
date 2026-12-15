@@ -117,6 +117,7 @@ impl BakeQueue {
             }
             if faces.faces() == 0 {
                 self.fades.remove(&c);
+                self.shader_fades.forget(&c);
                 store.remove(coord);
                 self.block_count.remove(&c);
                 self.faceless.insert(c);
@@ -149,6 +150,7 @@ impl BakeQueue {
                 },
             };
             self.fades.remove(&c);
+            self.shader_fades.forget(&c);
             if had.is_none() {
                 // A whole dig's first block: its summary is stale until the job's block lands.
                 store.held_whole.insert(c);
@@ -273,7 +275,8 @@ impl BakeQueue {
         // start a new fade from the shown values, so the records the running one moves would
         // leave their linear ramp of `DIG_FADE` frames for a slower one (ADR-0076 rule 3, one
         // fade a switch). Ring 1 never waits: a new edit's provisional block ends the fade.
-        let fading = |c: &[i32; 3]| fade_clock::dig_fading(&self.fades, c);
+        let fading =
+            |c: &[i32; 3]| fade_clock::dig_fading(&self.fades, c) || self.shader_fades.dig(c);
         let mut order: Vec<(bool, i64, [i32; 3])> = self
             .digs
             .iter()
@@ -358,6 +361,7 @@ impl BakeQueue {
                 store.remove(coord);
                 self.block_count.remove(&c);
                 self.fades.remove(&c);
+                self.shader_fades.forget(&c);
                 self.faceless.insert(c);
                 self.touched.insert(c);
                 self.digs.remove(&c);

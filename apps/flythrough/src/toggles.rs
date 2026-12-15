@@ -853,6 +853,21 @@ pub static TOGGLES: &[Toggle] = &[
     },
     Toggle {
         press: Press::Menu,
+        name: "fade",
+        group: Group::Queue,
+        needs: None,
+        number: None,
+        row: HudRow::Queue,
+        get: |m| format!("fade: {}", m.queue.fade.name()),
+        flip: |m, now| {
+            use svet_render::bake::BakeFade;
+            let i = BakeFade::ALL.iter().position(|&x| x == m.queue.fade);
+            m.queue.fade = BakeFade::ALL[(i.unwrap_or(0) + 1) % BakeFade::ALL.len()];
+            m.banner_at = now;
+        },
+    },
+    Toggle {
+        press: Press::Menu,
         name: "carry",
         group: Group::Lights,
         needs: None,

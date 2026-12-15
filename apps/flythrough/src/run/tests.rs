@@ -699,6 +699,42 @@ fn the_banner_names_the_reach() {
     }
 }
 
+/// `--bake-fade` parses `cpu` and `shader` and refuses the rest; a plain start reads `cpu`; the
+/// menu's `fade` entry switches the two, each press changing the mode block's queue row and
+/// the run's setting in the same frame.
+#[test]
+fn the_mode_row_names_the_fade() {
+    use svet_render::bake::BakeFade;
+    let mut run = bare_run(carved_rock());
+    let row = |run: &Run| {
+        let mut rows = String::new();
+        run.modes.write_rows(&mut rows);
+        rows
+    };
+    assert!(
+        row(&run).contains("; reach full; fade: cpu\n"),
+        "{}",
+        row(&run)
+    );
+    for want in [BakeFade::Shader, BakeFade::Cpu] {
+        enter(&mut run, "fade");
+        let rows = row(&run);
+        assert!(
+            rows.contains(&format!("; reach full; fade: {}\n", want.name())),
+            "{rows}"
+        );
+        assert_eq!(run.args.bake.fade, want);
+    }
+    let f = |args: &[&str]| parse_args_from(argv(args)).map(|a| a.bake.fade);
+    assert_eq!(f(&[]), Ok(BakeFade::Cpu));
+    for m in BakeFade::ALL {
+        assert_eq!(f(&["--bake-fade", m.name()]), Ok(m));
+    }
+    for bad in ["shader-parents", "on", "gpu", ""] {
+        assert!(f(&["--bake-fade", bad]).is_err(), "{bad}");
+    }
+}
+
 /// `--bake-slice WAITING,LANDED,DIG` parses its three numbers and refuses the rest; a plain
 /// start reads the profile's `1.5,1,3`, which the banner and the HUD's queue row name
 /// (Plan 0133 Phase 3).

@@ -64,7 +64,7 @@ pub(crate) trait RenderHalf {
     /// it.
     fn cap(&self) -> Option<usize>;
     /// Applies the step's write lists ([`Lists`]): the landing words written, by chunk.
-    fn apply(&mut self, lists: Vec<WriteList>, frame: u64) -> Vec<([i32; 3], u32)>;
+    fn apply(&mut self, lists: Vec<WriteList>, frame: u64) -> Vec<Stamped>;
 }
 
 /// A submit not read back yet: the buffer its results are copied to, mapped when `ready` reads 1.
@@ -227,7 +227,7 @@ impl RenderHalf for GpuHalf<'_> {
         self.lists.cap
     }
 
-    fn apply(&mut self, lists: Vec<WriteList>, frame: u64) -> Vec<([i32; 3], u32)> {
+    fn apply(&mut self, lists: Vec<WriteList>, frame: u64) -> Vec<Stamped> {
         self.lists.take(lists);
         let mut out = PoolApplier {
             queue: self.run.queue,

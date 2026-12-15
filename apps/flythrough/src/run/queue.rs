@@ -912,18 +912,21 @@ pub(crate) fn bake_lists_line(
 
 /// The landings over the run (a reading, the teardown's `landings:` line): the blocks landed by
 /// kind, the refaded ones that landed on a running fade by the fades running beneath them (not
-/// a dig's + a dig's), and the bytes of the blocks the running fades fade from (a step's mean
-/// and most). `None` before the queue's first step.
+/// a dig's + a dig's), the bytes of the blocks the running fades fade from (a step's mean
+/// and most), the most bytes of the pool in use and the places it refused. `None` before the
+/// queue's first step.
 pub(crate) fn landings_line(st: Option<&svet_render::bake::QueueStats>) -> Option<String> {
     let s = st.filter(|s| s.steps > 0)?;
     // `QueueStats::landings`' order.
     let [refaded, fallback, unfaded, bare] = s.landings;
     let [one, two, more] = s.fade_links.map(|[other, dig]| format!("{other}+{dig}"));
     Some(format!(
-        "landings: refaded {refaded}, fallback {fallback}, unfaded {unfaded}, bare {bare}, key-only {}; on a running fade {one} at one link, {two} at two, {more} at three or more (not a dig's + a dig's); from bytes {:.0} a step, most {}",
+        "landings: refaded {refaded}, fallback {fallback}, unfaded {unfaded}, bare {bare}, key-only {}; on a running fade {one} at one link, {two} at two, {more} at three or more (not a dig's + a dig's); from bytes {:.0} a step, most {}; pool most {} bytes in use, pool_full {}",
         s.keys_baked,
         s.from_bytes as f64 / s.steps as f64,
         s.from_bytes_max,
+        s.pool_high,
+        s.pool_full,
     ))
 }
 

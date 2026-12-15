@@ -285,15 +285,16 @@ fn no_record_held() -> bool {
 }
 
 // The record at word `rec`'s sky visibility for `face` in x, with a 1 in y; 0 where its mask
-// lacks the direction, it was baked with no sky (VIS_BAKED clear) or is SKY_STALE.
-fn record_sky(rec: u32, face: u32) -> vec2<f32> {
+// lacks the direction, it was baked with no sky (VIS_BAKED clear) or is SKY_STALE. `block` is
+// the record's block, whose fade the byte reads through (a summary; store_read.wgsl's
+// `store_byte`), or 0 (a parent record).
+fn record_sky(block: u32, rec: u32, face: u32) -> vec2<f32> {
     if (((store[rec + 6u] >> (16u + face)) & 1u) == 0u
         || (store[rec + VIS_WORD + 1u] & VIS_BAKED) == 0u
         || (store[rec + VIS_WORD + 1u] & SKY_STALE) != 0u) {
         return vec2<f32>(0.0);
     }
-    let byte = (store[rec + VIS_WORD + face / 4u] >> (8u * (face % 4u))) & 255u;
-    return vec2<f32>(f32(byte) / 255.0, 1.0);
+    return vec2<f32>(store_byte(store_fade(block), rec, VIS_WORD, face), 1.0);
 }
 
 // The first word of the level-`level` (1 or 2) parent record over chunk `c`
@@ -339,7 +340,7 @@ fn no_record_value(head: StoreHead, c: vec3<i32>, face: u32, p: vec3<f32>, nf: v
     for (var level = 1u; level <= 2u; level++) {
         let rec = parent_record_at(head, c, level);
         if (rec != 0u) {
-            let r = record_sky(rec, face);
+            let r = record_sky(0u, rec, face);
             if (r.y > 0.0) {
                 return vec2<f32>(min(r.x, cap), f32(SOURCE_LEVEL1 + level - 1u));
             }
@@ -414,13 +415,13 @@ fn store_dig_held(head: StoreHead, v: vec3<i32>, face: u32) -> vec2<f32> {
     if (edits.held == 0u || !in_held_box(v)) {
         return vec2<f32>(0.0);
     }
-    let rec = store_cell_record(head, v >> vec3<u32>(head.shift));
+    let at = store_cell_at(head, v >> vec3<u32>(head.shift));
+    let rec = at.x;
     if (rec == 0u || (store[rec + KEY_WORD + 1u] & KEY_BAKED) != 0u
         || ((store[rec + KEY_WORD] >> face) & 1u) == 0u) {
         return vec2<f32>(0.0);
     }
-    let byte = (store[rec + VIS_WORD + face / 4u] >> (8u * (face % 4u))) & 255u;
-    return vec2<f32>(f32(byte) / 255.0, 1.0);
+    return vec2<f32>(store_byte(store_fade(at.y), rec, VIS_WORD, face), 1.0);
 }
 
 // Whether a stale ring face's pair holds its record's estimate at the cap (`Params::history`

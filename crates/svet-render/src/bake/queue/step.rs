@@ -40,8 +40,8 @@ impl BakeQueue {
         // another (the placement, the summaries) is a scope nested where that time is spent.
         {
             profiling::scope!("light queue: setup");
-            for (c, w) in landed {
-                store.landed(c, w);
+            for stamp in landed {
+                self.shader_fades.stamped(store, stamp);
             }
             self.take_message(frame, settings, arrivals, world.materials());
             // A light key changed: the candidates the lights refused are checked at the next
@@ -63,6 +63,7 @@ impl BakeQueue {
         // Summary time spent outside a step (a one-shot bake, a dig's ring) is not this step's.
         store.take_summary_ms();
         store.out = Some(ListMaker::new(half.cap(), self.frame));
+        self.shader_fades.retire(store, self.shader_frame);
         let books = self.step_books(run, half, store, view, t0);
         let lists = {
             profiling::scope!("light queue: apply lists");
@@ -72,8 +73,8 @@ impl BakeQueue {
         books.map(|()| self.stats)
     }
 
-    /// The render half's apply (lockstep): the step's lists into the pool, a first block's
-    /// landing word the frame's, and the store's copy told what was written.
+    /// The render half's apply (lockstep): the step's lists into the pool, a fading block's
+    /// stamp the shader frame's, and the store's copy told what was written.
     fn apply_lists(
         &mut self,
         half: &mut dyn RenderHalf,
@@ -81,16 +82,10 @@ impl BakeQueue {
         lists: Vec<WriteList>,
         t0: StepStart,
     ) {
-        // The landing word is the frame plus one ([`BakeQueue::landed_word`]); with the switch
-        // off or in the pre-roll no write carries a mark.
-        let frame = self
-            .landed_word
-            .filter(|w| *w != 0)
-            .map_or(0, |w| u64::from(w) - 1);
         {
             profiling::scope!("light queue: apply lists");
-            for (c, w) in half.apply(lists, frame) {
-                store.landed(c, w);
+            for stamp in half.apply(lists, u64::from(self.shader_frame)) {
+                self.shader_fades.stamped(store, stamp);
             }
         }
         self.laps.lap(S_APPLY);
@@ -489,13 +484,13 @@ impl BakeQueue {
         // frees, and planned ahead of every other job.
         let ring1 = self.ring1_chunks();
         let (cell, clamp) = (self.settings.cell, self.settings.clamp);
-        let sky = run.sky & BAKE_SKY_ON != 0;
-        let key = run.key.map(|(d, _)| d);
+        let (sky, key) = (run.sky & BAKE_SKY_ON != 0, run.key.map(|(d, _)| d));
         let mut placement = Placement {
             gpu: run.mirror,
             stale: &mut self.stale,
             fades: &mut self.fades,
             fade_links: &mut self.fade_links,
+            shader_fades: (self.bake_fade == BakeFade::Shader).then_some(&mut self.shader_fades),
             stats: &mut self.stats,
             job_coarse: &mut self.job_coarse,
             job_count: &mut self.job_count,
@@ -710,6 +705,8 @@ impl BakeQueue {
                 }
             }
             self.advance_fades(store, record);
+            let used = store.capacity() - 4 * store.free_words();
+            self.stats.pool_high = self.stats.pool_high.max(used);
             let held = self
                 .fade_links
                 .held(self.frame, |c| store.blocks.contains_key(c));
@@ -724,7 +721,7 @@ impl BakeQueue {
                 }
             }
             self.stats.jobs = self.lp.chunks().count() as u64;
-            self.stats.fading = self.fades.len() as u64;
+            self.stats.fading = (self.fades.len() + self.shader_fades.len()) as u64;
             self.stats.coarse = store.coarse.len() as u64;
             self.stats.digs = (self.digs.len() + self.dig_open.len()) as u64;
             self.stats.reach = self.reach.len() as u64;
@@ -762,6 +759,8 @@ struct Placement<'a> {
     stale: &'a mut std::collections::HashMap<[i32; 3], u64>,
     fades: &'a mut BTreeMap<[i32; 3], Fade>,
     fade_links: &'a mut super::fade_clock::FadeLinks,
+    /// [`BakeQueue::shader_fades`] under [`BakeFade::Shader`]: a refade is the light pass's.
+    shader_fades: Option<&'a mut super::fade_clock::ShaderFades>,
     stats: &'a mut QueueStats,
     job_coarse: &'a mut std::collections::HashMap<[i32; 3], bool>,
     job_count: &'a mut std::collections::HashMap<[i32; 3], u32>,
@@ -799,12 +798,6 @@ struct Placement<'a> {
 }
 
 impl Placement<'_> {
-    /// Whether a first block's landing word is the apply frame's: the switch on and not the
-    /// pre-roll (whose word is 0).
-    fn marks_landing(&self) -> bool {
-        self.landed_word.is_some_and(|w| w != 0)
-    }
-
     /// Places chunk `coord`'s block read back at `first`, or releases it when the chunk went
     /// stale after its job's `stamp` (a change in a later frame message) or left the mirror.
     fn place(
@@ -931,13 +924,10 @@ impl Placement<'_> {
                     self.stats.landings[LANDED_FALLBACK] += 1;
                     let mut from = fallback_block(&block, &chain, self.record, self.landing_fade);
                     count_landing(&mut self.stats.landing_cells, &from, &block, self.record);
-                    // The block and what it shows land in one frame, their landing word that
-                    // frame's.
+                    // The block and what it shows land in one frame.
                     store.begin_unit();
-                    store.mark_landing = self.marks_landing();
                     store.put(coord, first, block);
                     store.show(coord, first, &mut from);
-                    store.mark_landing = false;
                     store.end_unit();
                     self.fade_links.clear(&coord.0);
                     self.fade_links.land(coord.0, self.frame, FADE, 0);
@@ -956,9 +946,7 @@ impl Placement<'_> {
                 }
                 None => {
                     self.stats.landings[LANDED_BARE] += 1;
-                    store.mark_landing = self.marks_landing();
                     store.put(coord, first, block);
-                    store.mark_landing = false;
                 }
             },
         }
@@ -1021,6 +1009,17 @@ impl Placement<'_> {
             self.stats.fade_links[beneath.min(3) - 1][usize::from(dug)] += 1;
         }
         count_landing(&mut self.stats.landing_cells, &from, &block, self.record);
+        let vis = self.landing_fade || (dug && self.dig_store_hold);
+        if let Some(fades) = self.shader_fades.as_deref_mut() {
+            // The light pass fades it (ADR-0108): one write at the job's place, the old block
+            // kept where it is. A fade the bake half ran on the old block stops where the pool
+            // shows it, which is what the new block fades from.
+            self.fades.remove(&coord.0);
+            let shape = frames | if vis { FADE_VIS } else { 0 };
+            store.put_fading(coord, first, block, shape);
+            fades.start(coord.0, first, frames, dug);
+            return;
+        }
         store.release(first, block.len() as u64);
         store.begin_unit();
         store.put(coord, f, block);
@@ -1040,7 +1039,7 @@ impl Placement<'_> {
                 start: self.frame,
                 frame: 0,
                 frames,
-                vis: self.landing_fade || (dug && self.dig_store_hold),
+                vis,
                 dig: dug,
             },
         );

@@ -20,22 +20,37 @@ pub(crate) struct Write {
     pub(crate) offset: u64,
     pub(crate) data: Vec<u8>,
     pub(crate) kind: usize,
-    /// The chunk whose landing word `data` holds, and where ([`Landing`]).
+    /// The chunk whose fade stamp `data` holds, and where ([`Landing`]).
     pub(crate) landing: Option<Landing>,
 }
 
-/// A block write's landing word: its chunk, the word's index into the write's data (in words),
-/// and whether the write is the chunk's first block. The render half writes the frame a first
-/// block's list is applied in, plus one, there ([`Lists::apply`]), so the shader's landing fade
-/// starts at the frame the block is first read. Any other block write of the chunk carries the
-/// bake half's copy of the word, which is stale until the word written reaches it: the render
-/// half writes its own word there until then.
+/// A block write's fade stamp (`FADE_AT`, ADR-0108): its chunk, the word's index into the
+/// write's data (in words), and what the render half does with it ([`Stamp`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Landing {
     pub(crate) chunk: [i32; 3],
     pub(crate) at: usize,
-    pub(crate) first: bool,
+    pub(crate) stamp: Stamp,
 }
+
+/// What [`Lists::apply`] does at a write's [`Landing`] word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stamp {
+    /// A block that starts a fade in the light pass: the render half writes the frame its list
+    /// is applied in, plus one, there, so the fade starts at the frame the block is first read,
+    /// and reports the word for the bake half's copy.
+    Start,
+    /// Another write of a block's words (a shown block, a dig's stale marks): it carries the
+    /// bake half's copy of the word, which is stale until the word written reaches it, so the
+    /// render half writes its own word there until then, at the place it stamped.
+    Keep,
+    /// A block placed with no fade, or a fade's end: written as made, and the render half
+    /// forgets the chunk's stamp.
+    End,
+}
+
+/// A stamp the render half wrote: the chunk, its block's first word and the word.
+pub(crate) type Stamped = ([i32; 3], u64, u32);
 
 /// Ordered writes the render half applies whole in one frame.
 #[derive(Clone, Debug, Default)]
@@ -188,9 +203,10 @@ pub(crate) struct Lists {
     /// made before it go whatever the cap, and so does a front list over it applied alone (0
     /// within it).
     pub(crate) over: usize,
-    /// The landing words written that the bake half's copy may not hold yet, by chunk: the word,
-    /// and the message's frame that carried it to the bake half (`None`: not sent yet).
-    pub(crate) unconfirmed: std::collections::HashMap<[i32; 3], (u32, Option<u64>)>,
+    /// The stamps written that the bake half's copy may not hold yet, by chunk: the block's
+    /// first word, the word, and the message's frame that carried it to the bake half (`None`:
+    /// not sent yet).
+    pub(crate) unconfirmed: std::collections::HashMap<[i32; 3], (u64, u32, Option<u64>)>,
     /// The newest message's frame a list applied so far was made from ([`WriteList::frame`]).
     pub(crate) newest: u64,
     /// Every [`Lists::apply`] so far, summed, and what waits after the last (a reading; the
@@ -237,14 +253,10 @@ impl Lists {
 
     /// Applies whole lists in order: every list up to and with the last edit's list waiting,
     /// whatever the cap; then the front list, whatever its size, when the frame has applied none;
-    /// then lists while the next fits in what the cap leaves. `frame` is the frame applying them:
-    /// a first block's landing word reads `frame + 1`. Returns the bytes applied and the landing
-    /// words written, by chunk; [`Lists::over`] reads the bytes past the cap.
-    pub(crate) fn apply(
-        &mut self,
-        frame: u64,
-        out: &mut dyn Applier,
-    ) -> (usize, Vec<([i32; 3], u32)>) {
+    /// then lists while the next fits in what the cap leaves. `frame` is the shader's frame of
+    /// the frame applying them: a [`Stamp::Start`] word reads `frame + 1`. Returns the bytes
+    /// applied and the stamps written; [`Lists::over`] reads the bytes past the cap.
+    pub(crate) fn apply(&mut self, frame: u64, out: &mut dyn Applier) -> (usize, Vec<Stamped>) {
         let mut bytes = 0usize;
         let mut landed = Vec::new();
         // The lists that go whatever the cap: up to and with the last edit's.
@@ -266,7 +278,7 @@ impl Lists {
             self.newest = self.newest.max(l.frame);
             // The bake half had read the words sent up to the list's message.
             self.unconfirmed
-                .retain(|_, (_, sent)| sent.is_none_or(|f| f > l.frame));
+                .retain(|_, (_, _, sent)| sent.is_none_or(|f| f > l.frame));
             let a = &mut self.applied;
             a.writes += l.writes.len() as u64;
             a.bytes += l.bytes as u64;
@@ -287,14 +299,14 @@ impl Lists {
         (bytes, landed)
     }
 
-    /// The landing words not sent to the bake half, for the message of `frame`
+    /// The stamps not sent to the bake half, for the message of `frame`
     /// ([`super::FrameMessage::landed`]).
-    pub(crate) fn report(&mut self, frame: u64) -> Vec<([i32; 3], u32)> {
+    pub(crate) fn report(&mut self, frame: u64) -> Vec<Stamped> {
         let mut out = Vec::new();
-        for (c, (w, sent)) in &mut self.unconfirmed {
+        for (c, (first, w, sent)) in &mut self.unconfirmed {
             if sent.is_none() {
                 *sent = Some(frame);
-                out.push((*c, *w));
+                out.push((*c, *first, *w));
             }
         }
         out.sort_unstable();
@@ -311,19 +323,30 @@ fn apply_list(
     l: WriteList,
     frame: u64,
     out: &mut dyn Applier,
-    landed: &mut Vec<([i32; 3], u32)>,
-    unconfirmed: &mut std::collections::HashMap<[i32; 3], (u32, Option<u64>)>,
+    landed: &mut Vec<Stamped>,
+    unconfirmed: &mut std::collections::HashMap<[i32; 3], (u64, u32, Option<u64>)>,
 ) -> u64 {
     let mut calls = 0;
-    let word = u32::try_from(frame + 1).unwrap_or(u32::MAX);
+    // The shader's frame is a wrapping `u32` (`Params.frame`).
+    let word = (frame as u32).wrapping_add(1);
     for mut w in l.writes {
-        if let Some(Landing { chunk, at, first }) = w.landing {
-            let put = if first {
-                landed.push((chunk, word));
-                unconfirmed.insert(chunk, (word, None));
-                Some(word)
-            } else {
-                unconfirmed.get(&chunk).map(|(w, _)| *w)
+        if let Some(Landing { chunk, at, stamp }) = w.landing {
+            // A stamped write is a block's words from its first.
+            let first = w.offset / 4;
+            let put = match stamp {
+                Stamp::Start => {
+                    landed.push((chunk, first, word));
+                    unconfirmed.insert(chunk, (first, word, None));
+                    Some(word)
+                }
+                Stamp::Keep => unconfirmed
+                    .get(&chunk)
+                    .filter(|u| u.0 == first)
+                    .map(|u| u.1),
+                Stamp::End => {
+                    unconfirmed.remove(&chunk);
+                    None
+                }
             };
             if let Some(v) = put
                 && let Some(d) = w.data.get_mut(at * 4..at * 4 + 4)
@@ -569,7 +592,7 @@ mod tests {
             landing: Some(Landing {
                 chunk: [1, 2, 3],
                 at: 2,
-                first: true,
+                stamp: Stamp::Start,
             }),
         });
         m.seal().expect("no cap");
@@ -585,7 +608,7 @@ mod tests {
         // Made at frame 5, first applied at frame 7 (the render half did not apply at 5 or 6).
         let (_, landed) = q.apply(7, &mut w);
         assert_eq!(w.0, vec![0, 0, 8, 0]);
-        assert_eq!(landed, vec![([1, 2, 3], 8)]);
+        assert_eq!(landed, vec![([1, 2, 3], 100, 8)]);
         // A refinement keeps its block's word: its write carries no landing mark, so the word
         // the bake half copied from the patched block (8) is what it writes at frame 9.
         let mut m = ListMaker::new(None, 9);
@@ -810,7 +833,7 @@ mod tests {
     fn a_fade_ahead_of_its_landing_list_keeps_the_applied_word() {
         const C: [i32; 3] = [4, 0, -1];
         const AT: usize = 1;
-        let block = |head: u32, first: bool| Write {
+        let block = |head: u32, stamp: Stamp| Write {
             offset: 800,
             data: [7u32, head, 7]
                 .iter()
@@ -820,7 +843,7 @@ mod tests {
             landing: Some(Landing {
                 chunk: C,
                 at: AT,
-                first,
+                stamp,
             }),
         };
         let word = |p: &Pool| p.word(804);
@@ -836,26 +859,26 @@ mod tests {
         };
         // Made from message 5 (the first block, the bake half's guess 6) and 6 (the fade's
         // show, the copy's word still 6).
-        q.take(list(5, block(6, true)));
-        q.take(list(6, block(6, false)));
+        q.take(list(5, block(6, Stamp::Start)));
+        q.take(list(6, block(6, Stamp::Keep)));
         let mut pool = Pool::default();
         // Frame 8 applies the first; the frame cap lets the second wait to frame 9.
         q.cap = Some(12);
         let (_, landed) = q.apply(8, &mut pool);
-        assert_eq!(landed, vec![(C, 9)]);
+        assert_eq!(landed, vec![(C, 200, 9)]);
         assert_eq!(word(&pool), 9, "after frame 8");
         // Frame 9's message carries the word to the bake half; the show made from message 6
         // is applied in frame 9 and keeps 9.
-        assert_eq!(q.report(9), vec![(C, 9)]);
+        assert_eq!(q.report(9), vec![(C, 200, 9)]);
         let (_, landed) = q.apply(9, &mut pool);
         assert!(landed.is_empty());
         assert_eq!(word(&pool), 9, "after frame 9");
         // A list made from message 10 read the word: what it carries is written as made.
-        q.take(list(10, block(9, false)));
+        q.take(list(10, block(9, Stamp::Keep)));
         q.apply(10, &mut pool);
         assert_eq!(word(&pool), 9);
         assert!(q.unconfirmed.is_empty(), "the word is the bake half's");
-        q.take(list(11, block(3, false)));
+        q.take(list(11, block(3, Stamp::Keep)));
         q.apply(11, &mut pool);
         assert_eq!(word(&pool), 3, "a later list's word is the bake half's own");
     }

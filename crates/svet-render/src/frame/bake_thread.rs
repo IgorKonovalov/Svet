@@ -57,8 +57,11 @@ impl Frame {
                     };
                     let _ = b.lists.apply(u64::from(self.state.frame), &mut out);
                 }
-                for (c, (w, _)) in b.lists.unconfirmed.drain() {
-                    b.store.landed(c, w);
+                let stamps: Vec<_> = b.lists.unconfirmed.drain().collect();
+                if let Some(q) = b.queue.as_mut() {
+                    for (c, (first, w, _)) in stamps {
+                        q.stamped(&mut b.store, (c, first, w));
+                    }
                 }
             }
         }

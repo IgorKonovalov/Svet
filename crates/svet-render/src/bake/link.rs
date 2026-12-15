@@ -73,7 +73,7 @@ impl RenderHalf for Recorder {
         self.cap
     }
 
-    fn apply(&mut self, lists: Vec<WriteList>, _frame: u64) -> Vec<([i32; 3], u32)> {
+    fn apply(&mut self, lists: Vec<WriteList>, _frame: u64) -> Vec<Stamped> {
         // The words written come back in a later message ([`FrameMessage::landed`]).
         self.lists.extend(lists);
         Vec::new()
@@ -768,12 +768,8 @@ pub(crate) fn render_frame(
     let frame = msg.frame;
     let holds_box = msg.arrivals.iter().any(|a| matches!(a, Arrival::Box(_)));
     link.waited = holds_box;
-    // A first block's landing word is this frame's plus one, as lockstep writes it.
-    let landed_at = msg
-        .settings
-        .landed_word
-        .filter(|w| *w != 0)
-        .map_or(0, |w| u64::from(w) - 1);
+    // A fading block's stamp is this frame's shader frame plus one, as lockstep writes it.
+    let landed_at = u64::from(msg.settings.shader_frame);
     let mut pending = Some(msg);
     let issued_at = |link: &mut ThreadLink, read_backs: &[ReadBack]| {
         for _ in read_backs {

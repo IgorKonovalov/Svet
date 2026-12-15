@@ -142,6 +142,7 @@ impl Frame {
             self.light_mut().set_bake_reach(b.reach);
             self.light_mut().set_bake_dig_reach(b.dig_reach);
             self.light_mut().set_bake_tiers(b.tiers);
+            self.light_mut().set_bake_fade(b.fade);
         }
         if any("bake_thread") {
             self.light_mut().set_bake_thread(s.bake_thread);

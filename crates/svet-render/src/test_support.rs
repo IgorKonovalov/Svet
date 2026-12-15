@@ -741,6 +741,8 @@ pub trait LightSetters {
     fn set_bake_tiers(&mut self, tiers: [u32; 3]);
     /// Whether a dig's ring reaches.
     fn set_bake_dig_reach(&mut self, reach_ring: bool);
+    /// Where a landing's fade runs.
+    fn set_bake_fade(&mut self, fade: crate::bake::BakeFade);
     /// What a pixel shows where the store holds no light yet.
     fn set_missing_light(&mut self, mode: crate::settings::MissingLight);
     /// Whether the bake runs on its own thread.
@@ -765,6 +767,9 @@ impl LightSetters for crate::LightStoreMut<'_> {
     }
     fn set_bake_dig_reach(&mut self, reach_ring: bool) {
         crate::LightStoreMut::set_bake_dig_reach(self, reach_ring);
+    }
+    fn set_bake_fade(&mut self, fade: crate::bake::BakeFade) {
+        crate::LightStoreMut::set_bake_fade(self, fade);
     }
     fn set_missing_light(&mut self, mode: crate::settings::MissingLight) {
         crate::LightStoreMut::set_missing_light(self, mode);

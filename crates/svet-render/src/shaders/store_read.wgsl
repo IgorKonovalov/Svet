@@ -46,32 +46,99 @@ fn store_table(head: StoreHead, c: vec3<i32>) -> u32 {
     return store[STORE_TABLE + u32(w.x + head.size.x * (w.y + head.size.y * w.z))];
 }
 
-// Cell `c`'s (world cells of 1 << `head.shift` voxels) record's first word; 0 where its brick
-// has no record. A brick's record is its cells' BRICK_WORDS records, `x + n (y + n z)` with n
-// cells a side, just before its run.
-fn store_cell_record(head: StoreHead, c: vec3<i32>) -> u32 {
+// A block's landing fade (ADR-0108): while it runs, a value read of one of the block's records
+// is the mix of the same record of the block it fades from and its own.
+struct StoreFade {
+    // The from block's first word less the block's, wrapping: a record's word there is its own
+    // plus this.
+    delta: u32,
+    // The weight of the block's own words (`store_fade_weight`); 1 with no fade running.
+    t: f32,
+    // The sky visibilities ride the fade.
+    vis: bool,
+};
+
+// The fade of the block at word `block`; none for 0 (a parent record has no block).
+fn store_fade(block: u32) -> StoreFade {
+    if (block == 0u) {
+        return StoreFade(0u, 1.0, false);
+    }
+    let at = store[block + STORE_FADE_AT];
+    if (at == 0u) {
+        return StoreFade(0u, 1.0, false);
+    }
+    let shape = store[block + STORE_FADE_SHAPE];
+    let old = store[block + STORE_FADE_FROM];
+    let t = store_fade_weight(at, shape);
+    if (t >= 1.0 || old == 0u) {
+        return StoreFade(0u, 1.0, false);
+    }
+    return StoreFade(old - block, t, (shape & STORE_FADE_VIS) != 0u);
+}
+
+// The value of the rgb9e5 word `w` of the record at `rec` through its block's fade; the word
+// itself outside a fade.
+fn store_rgb(fade: StoreFade, rec: u32, w: u32) -> vec3<f32> {
+    let to = rgb9e5_decode(store[rec + w]);
+    if (fade.t >= 1.0) {
+        return to;
+    }
+    return mix(rgb9e5_decode(store[rec + fade.delta + w]), to, fade.t);
+}
+
+// Direction `face`'s visibility byte, in [0, 1], of the record at `rec`'s word pair `word`
+// (VIS_WORD or KEY_WORD) through its block's fade, under `bake::fade_mix`'s tests: the key
+// bytes mix where both records hold KEY_BAKED, the sky bytes where the fade carries them and
+// both hold VIS_BAKED and neither SKY_STALE; else, and outside a fade, the record's own byte.
+fn store_byte(fade: StoreFade, rec: u32, word: u32, face: u32) -> f32 {
+    let at = word + face / 4u;
+    let shift = 8u * (face % 4u);
+    let to = f32((store[rec + at] >> shift) & 255u) / 255.0;
+    if (fade.t >= 1.0) {
+        return to;
+    }
+    let old = rec + fade.delta;
+    var mixes = false;
+    if (word == KEY_WORD) {
+        mixes = (store[old + KEY_WORD + 1u] & store[rec + KEY_WORD + 1u] & KEY_BAKED) != 0u;
+    } else {
+        let a = store[old + VIS_WORD + 1u];
+        let b = store[rec + VIS_WORD + 1u];
+        mixes = fade.vis && (a & b & VIS_BAKED) != 0u && ((a | b) & SKY_STALE) == 0u;
+    }
+    if (!mixes) {
+        return to;
+    }
+    return mix(f32((store[old + at] >> shift) & 255u) / 255.0, to, fade.t);
+}
+
+// Cell `c`'s (world cells of 1 << `head.shift` voxels) record's first word in x, 0 where its
+// brick has no record, and its block's first word in y. A brick's record is its cells'
+// BRICK_WORDS records, `x + n (y + n z)` with n cells a side, just before its run.
+fn store_cell_at(head: StoreHead, c: vec3<i32>) -> vec2<u32> {
     let per = 3u - head.shift;
     let b = c >> vec3<u32>(per);
     let block = store_table(head, b >> vec3<u32>(3u)) & ~TABLE_COARSE;
     if (block == 0u) {
-        return 0u;
+        return vec2<u32>(0u);
     }
     let s = b & vec3<i32>(7);
     let dir = store[block + u32(s.x + 8 * (s.y + 8 * s.z))];
     if (dir == 0u) {
-        return 0u;
+        return vec2<u32>(0u, block);
     }
     let n = 1 << per;
     let l = c & vec3<i32>(n - 1);
     let sub = u32(l.x + n * (l.y + n * l.z));
     let cells = u32(n * n * n);
-    return block + (dir >> 11u) - BRICK_WORDS * cells + BRICK_WORDS * sub;
+    return vec2<u32>(block + (dir >> 11u) - BRICK_WORDS * cells + BRICK_WORDS * sub, block);
 }
 
 // Cell `c`'s value for direction `face` times its material's emission scale now in rgb, with a
 // 1 in a; 0 where its brick has no record or the cell no face of that direction.
 fn store_cell(head: StoreHead, c: vec3<i32>, face: u32) -> vec4<f32> {
-    let rec = store_cell_record(head, c);
+    let at = store_cell_at(head, c);
+    let rec = at.x;
     if (rec == 0u) {
         return vec4<f32>(0.0);
     }
@@ -79,20 +146,20 @@ fn store_cell(head: StoreHead, c: vec3<i32>, face: u32) -> vec4<f32> {
     if (((tail >> (16u + face)) & 1u) == 0u) {
         return vec4<f32>(0.0);
     }
-    let x = rgb9e5_decode(store[rec + face]);
+    let x = store_rgb(store_fade(at.y), rec, face);
     return vec4<f32>(x * emission_scale[tail & 0xFFFFu], 1.0);
 }
 
 // Cell `c`'s sky visibility for direction `face` (ADR-0070) in x, with a 1 in y; 0 where its
 // record lacks the direction or was baked with no sky (VIS_BAKED clear).
 fn store_sky_cell(head: StoreHead, c: vec3<i32>, face: u32) -> vec2<f32> {
-    let rec = store_cell_record(head, c);
+    let at = store_cell_at(head, c);
+    let rec = at.x;
     if (rec == 0u || ((store[rec + 6u] >> (16u + face)) & 1u) == 0u
         || (store[rec + VIS_WORD + 1u] & VIS_BAKED) == 0u) {
         return vec2<f32>(0.0);
     }
-    let byte = (store[rec + VIS_WORD + face / 4u] >> (8u * (face % 4u))) & 255u;
-    return vec2<f32>(f32(byte) / 255.0, 1.0);
+    return vec2<f32>(store_byte(store_fade(at.y), rec, VIS_WORD, face), 1.0);
 }
 
 // Face `face` of voxel `v`'s sky visibility: the 2 x 2 cells' (`store_tap`) bilinear over
@@ -125,21 +192,21 @@ fn store_summary_sky(head: StoreHead, c: vec3<i32>, face: u32) -> vec2<f32> {
     if (block == 0u) {
         return vec2<f32>(0.0);
     }
-    return record_sky(block + STORE_SUMMARY_AT, face);
+    return record_sky(block, block + STORE_SUMMARY_AT, face);
 }
 
 // Cell `c`'s key light visibility for direction `face` (ADR-0079) in x, with a 1 in y; 0 where
 // its record lacks the direction, was baked with no key light (KEY_BAKED clear) or is
 // SKY_STALE (a dig's ring: the channels share the bit).
 fn store_key_cell(head: StoreHead, c: vec3<i32>, face: u32) -> vec2<f32> {
-    let rec = store_cell_record(head, c);
+    let at = store_cell_at(head, c);
+    let rec = at.x;
     if (rec == 0u || ((store[rec + 6u] >> (16u + face)) & 1u) == 0u
         || (store[rec + KEY_WORD + 1u] & KEY_BAKED) == 0u
         || (store[rec + VIS_WORD + 1u] & SKY_STALE) != 0u) {
         return vec2<f32>(0.0);
     }
-    let byte = (store[rec + KEY_WORD + face / 4u] >> (8u * (face % 4u))) & 255u;
-    return vec2<f32>(f32(byte) / 255.0, 1.0);
+    return vec2<f32>(store_byte(store_fade(at.y), rec, KEY_WORD, face), 1.0);
 }
 
 // Face `face` of voxel `v`'s key visibility: the 2 x 2 cells' bilinear over those that hold it,
@@ -313,13 +380,15 @@ fn store_mode() -> u32 {
 }
 
 // The record at word `rec`'s value for direction `face` times its material's emission scale now
-// in rgb, with a 1 in a; 0 where its mask lacks the direction.
-fn store_record(rec: u32, face: u32) -> vec4<f32> {
+// in rgb, with a 1 in a; 0 where its mask lacks the direction. `block` is the record's block,
+// whose fade the value reads through (a summary), or 0 (a parent record).
+fn store_record(block: u32, rec: u32, face: u32) -> vec4<f32> {
     let tail = store[rec + 6u];
     if (((tail >> (16u + face)) & 1u) == 0u) {
         return vec4<f32>(0.0);
     }
-    return vec4<f32>(rgb9e5_decode(store[rec + face]) * emission_scale[tail & 0xFFFFu], 1.0);
+    let x = store_rgb(store_fade(block), rec, face);
+    return vec4<f32>(x * emission_scale[tail & 0xFFFFu], 1.0);
 }
 
 // Chunk `c`'s summary's value for `face`; 0 where the chunk holds no block.
@@ -328,7 +397,7 @@ fn store_summary(head: StoreHead, c: vec3<i32>, face: u32) -> vec4<f32> {
     if (block == 0u) {
         return vec4<f32>(0.0);
     }
-    return store_record(block + STORE_SUMMARY_AT, face);
+    return store_record(block, block + STORE_SUMMARY_AT, face);
 }
 
 // The level-`level` (1 or 2) parent record over chunk `c` for `face` (`parent_record_at`); 0
@@ -338,7 +407,7 @@ fn store_parent(head: StoreHead, c: vec3<i32>, level: u32, face: u32) -> vec4<f3
     if (rec == 0u) {
         return vec4<f32>(0.0);
     }
-    return store_record(rec, face);
+    return store_record(0u, rec, face);
 }
 
 // The missing-light chain (ADR-0053) for face `face` of voxel `v`, which has no brick value:

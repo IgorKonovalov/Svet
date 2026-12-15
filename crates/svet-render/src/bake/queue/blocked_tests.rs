@@ -115,7 +115,7 @@ impl RenderHalf for Half {
     fn cap(&self) -> Option<usize> {
         None
     }
-    fn apply(&mut self, _: Vec<WriteList>, _: u64) -> Vec<([i32; 3], u32)> {
+    fn apply(&mut self, _: Vec<WriteList>, _: u64) -> Vec<Stamped> {
         Vec::new()
     }
 }
@@ -157,6 +157,7 @@ impl Rig {
             landing_fade: queue.landing_fade,
             dig_store_hold: queue.dig_store_hold,
             landed_word: queue.landed_word,
+            shader_frame: 0,
             far_normal: queue.far_normal,
         };
         Self {
