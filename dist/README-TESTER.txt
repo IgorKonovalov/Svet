@@ -34,10 +34,11 @@ Arrow keys move and change, Enter chooses; or press a row's number.
                     or tour (the flight loops; move or look to fly yourself); the
                     headlamp is off in both
   3 output          1280x720, 1920x1080, or your display's size
-  4 profile         floor, portable (720p class: fewer lights and layers),
-                    performance (drawn at half size and upscaled), high (drawn at
-                    full size; for a fast graphics card, not a laptop's built-in one)
-                    or rich (floor with richer colour, for the same fast card)
+  4 profile         floor (drawn at half size and upscaled), portable (720p class:
+                    fewer lights and layers), performance (as floor, at any output
+                    size), high (drawn at full size; for a fast graphics card, not a
+                    laptop's built-in one) or rich (floor with richer colour, for the
+                    same fast card)
   5 run             runs the scene in a second window
   6 run all benchmarks   the six scenes one after the other (about 11 minutes on a fast
                     machine: 7 of flight, the rest loading; up to 25 on a slow one)

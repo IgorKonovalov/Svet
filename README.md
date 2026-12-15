@@ -9,11 +9,11 @@ A Rust voxel engine for worlds you dig, ray-marched on the GPU.
 ![The Svet banner: the title "SVET", "a voxel engine in Rust" and "wgpu · ray marching · deterministic edits" over sunlit voxel hills with grass, round tree crowns and a blue sky](docs/images/banner.webp)
 
 Svet streams worlds of small voxels that you can dig, fill and build on. Compute shaders
-ray-march the voxels directly, with no meshes. The name is Slavic: *svet* means "light", and
-also "the world".
+ray-march the voxels directly; only the distant land, out to about a kilometre, is drawn as
+coarse meshes. The name is Slavic: *svet* means "light", and also "the world".
 
-The forest renders a median frame in 8.3 ms at 1920 x 1080 on an RTX 3080 Laptop GPU (the dev
-machine, not the baseline). That holds while the light in view is still baking.
+The forest, with the land drawn to that kilometre, renders a median frame in 12.4 ms at
+1920 x 1080 on an RTX 3080 Laptop GPU (the dev machine, not the baseline, read under load).
 
 It is a library, not a framework. A game picks the crates it needs and keeps its own loop and
 entities.
@@ -152,8 +152,8 @@ cargo run --release -p flythrough -- --source cave --dig-at 40 --eye 32,32,32,18
 
 ### Rendering
 
-- Ray marching in WGSL compute shaders, with no meshes.
-- Plain cubes by default, a smooth surface as an option.
+- Ray marching in WGSL compute shaders, with no meshes for the voxels near you.
+- Plain cubes by default, smoothed normals as an option.
 - Glass and other see-through materials.
 - FSR 2 upscaling, ported to WGSL.
 - Named quality profiles for 720p and 1080p output.
@@ -194,7 +194,10 @@ cargo run --release -p flythrough -- --source cave --lamp on --eye 32,32,32,180,
 - Sky light baked per chunk, like the light of glowing voxels.
 - Exposure follows the sky, so a tunnel at noon stays dark.
 - Aerial haze and a dawn ground mist, lit by the sun and the sky.
+- A far field: the land drawn to about a kilometre in three coarser levels.
 - A forest on rolling hills to fly through in the testbed.
+- Vegetation as world voxels: clumps and flower patches planted in the ruins, vines hung
+  under the hills' lips as an option (`--vines`).
 - A ruins demo world: an eroded canyon basin with a lake and overgrown ruins (`--source ruins`).
 
 ![Looking up through a forest of round voxel crowns on dark trunks at a blue afternoon sky](docs/images/canopy.webp)
@@ -233,6 +236,7 @@ cargo run --release -p flythrough -- --source ruins --shot lake --time 09:00
 - Creatures built from voxel models, with rigid parts on a rig.
 - Animation clips of keyframes, written as text beside the model.
 - Bodies that walk on floors, walls and ceilings.
+- A creature casts the sun's shadow on the world.
 - A text format for drawing voxel models.
 - A ray query that hits every creature identically on every platform.
 
@@ -306,16 +310,18 @@ cargo run --release -p flythrough -- --source outdoor --castle-shot approach --t
 
 <sub>The cave castle's crossing, lit only by its candles and its stained glass.</sub>
 
-Try it:
+Try it, with headphones; the menu's audio entries play a knock, a pulse and a hum:
 
 ```sh
-cargo run --release -p flythrough -- --castle-shot crossing --lamp off
+cargo run --release -p flythrough -- --castle-shot crossing --lamp off --audio
 ```
 
 ### Tooling
 
 - A testbed to fly, dig, and place lights, creatures and structures.
 - One searchable menu; every setting shows its live value.
+- An editor window around the testbed's view, and a line protocol an agent drives the same
+  run through.
 - A stats overlay with frame times, and each render pass's time on a GPU with timestamp
   queries.
 - Headless runs that write stills, run reports and golden images.
@@ -370,7 +376,6 @@ node scripts/shoot-images.mjs
 
 ## Wishlist
 
-- [A far field out to about a kilometre](docs/roadmap.md)
 - [Water and lava with waves, then liquids that flow](docs/roadmap.md)
 - [Clouds, weather and a night sky](docs/roadmap.md)
 - [Dust, fog and smoke in a coarse volume](docs/roadmap.md)
