@@ -998,7 +998,11 @@ fn a_prefab_record_with_a_hostile_size_is_refused() {
     );
 
     // The decoders alone, on the 12 bytes of a size and nothing after.
-    let record = |size: [u32; 3]| size.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<_>>();
+    let record = |size: [u32; 3]| {
+        size.iter()
+            .flat_map(|s| s.to_le_bytes())
+            .collect::<Vec<_>>()
+    };
     for size in [[0, big, big], [big, big, 0], [half + 1, 1, 1]] {
         let b = record(size);
         assert_eq!(
@@ -1028,4 +1032,25 @@ fn a_prefab_record_with_a_hostile_size_is_refused() {
         Prefab::decode(&mut Reader::new(&b)).map(|p| p.size()),
         Ok([8, 8, 8])
     );
+}
+
+/// A header's extent is any two corners (bytes 20 to 44). One spanning the whole `i32` range
+/// decodes, and its size and chunk count saturate instead of overflowing; reversed corners
+/// are an empty extent.
+#[test]
+fn a_header_extent_wider_than_i32_saturates() {
+    let mut bytes = file().encode();
+    for k in 0..3 {
+        bytes[20 + 4 * k..24 + 4 * k].copy_from_slice(&i32::MIN.to_le_bytes());
+        bytes[32 + 4 * k..36 + 4 * k].copy_from_slice(&i32::MAX.to_le_bytes());
+    }
+    let wide = LogFile::decode(&bytes).unwrap().extent;
+    assert_eq!(wide, ChunkExtent::new([i32::MIN; 3], [i32::MAX; 3]));
+    assert_eq!(wide.size(), [i32::MAX; 3]);
+    assert_eq!(wide.len(), usize::MAX);
+    assert!(!wide.is_empty());
+    let reversed = ChunkExtent::new([i32::MAX; 3], [i32::MIN; 3]);
+    assert_eq!((reversed.size(), reversed.len()), ([0; 3], 0));
+    assert_eq!(file().extent.size(), [5, 5, 5]);
+    assert_eq!(file().extent.len(), 125);
 }

@@ -146,7 +146,10 @@ impl std::fmt::Display for WireError {
                 write!(f, "the entry at offset {at} has a shorter encoding")
             }
             Self::PrefabSize { at } => {
-                write!(f, "the prefab in the entry at offset {at} has a size out of range")
+                write!(
+                    f,
+                    "the prefab in the entry at offset {at} has a size out of range"
+                )
             }
             Self::Io(k) => write!(f, "i/o error: {k}"),
         }

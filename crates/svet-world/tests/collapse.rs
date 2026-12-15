@@ -1220,3 +1220,30 @@ fn the_support_query_counts_its_candidates_and_flood_cells() {
     assert_eq!(regions[0].cells, slab_cells());
     assert_eq!(steps, 32);
 }
+
+/// A changed cell on the corner of the `i32` range (any caller may name one, a hosted logic
+/// included) has three neighbours, not six that wrap: the four candidates are air outside
+/// the extent, so nothing floods. With every cell load-bearing (`solid_min` 0) the flood
+/// from the corner runs along the range's edge to the cap and counts as supported.
+#[test]
+fn a_changed_cell_on_the_edge_of_the_range_has_no_neighbor_past_it() {
+    let writer = fixture();
+    let world = std::sync::Arc::clone(writer.world());
+    let grid = CoarseGrid::build(&world);
+    let corner = [CellCoord([i32::MAX, i32::MIN, i32::MAX])];
+    assert_eq!(
+        find_unsupported_with_stats(&world, &grid, &params(), &Anchors::default(), &corner),
+        (Vec::new(), 4)
+    );
+    let p = SupportSettings {
+        solid_min: 0,
+        max_region: 16,
+        ..params()
+    };
+    let (regions, steps) =
+        find_unsupported_with_stats(&world, &grid, &p, &Anchors::default(), &corner);
+    assert_eq!(regions, []);
+    // The first candidate's flood takes 17 cells and stops over the cap; the other three
+    // candidates are among them, settled.
+    assert_eq!(steps, 4 + 17);
+}
