@@ -97,6 +97,8 @@ pub struct Client {
     prefabs: PrefabRegistry,
     /// The seq the next announcement should carry.
     next_seq: u32,
+    /// Set once the seq `u32::MAX` was taken: no seq follows it.
+    seqs_ended: bool,
     /// Whether any announcement or `Start` arrived yet; a `Start` after one is stale.
     started: bool,
     duplicates: u64,
@@ -133,6 +135,7 @@ impl Client {
             desynced: false,
             prefabs: PrefabRegistry::new(),
             next_seq: 0,
+            seqs_ended: false,
             started: false,
             duplicates: 0,
             last_logic: None,
@@ -200,7 +203,7 @@ impl Client {
     }
 
     /// The seq the next announcement should carry: one past the last seq taken in order (or
-    /// past a gap's later seq).
+    /// past a gap's later seq); `u32::MAX` once that seq itself was taken, the last there is.
     pub fn next_seq(&self) -> u32 {
         self.next_seq
     }
@@ -212,14 +215,25 @@ impl Client {
 
     /// The seq rule for an announcement of `seq`; moves the expected seq past it unless it is
     /// a duplicate.
+    ///
+    /// Seqs do not wrap: the server's counter is a `u32` its op log requires to ascend, so
+    /// `u32::MAX` is the last seq a session can announce. Taking it ends the sequence
+    /// (`seqs_ended`), the expected seq stays at `u32::MAX`, and every later announcement is
+    /// a duplicate, whatever seq its bytes carry.
     fn slot(&mut self, seq: u32) -> Slot {
         self.started = true;
         let expected = self.next_seq;
-        if seq < expected {
+        if self.seqs_ended || seq < expected {
             self.duplicates += 1;
             return Slot::Duplicate;
         }
-        self.next_seq = seq + 1;
+        match seq.checked_add(1) {
+            Some(next) => self.next_seq = next,
+            None => {
+                self.next_seq = seq;
+                self.seqs_ended = true;
+            }
+        }
         if seq == expected {
             Slot::Next
         } else {
