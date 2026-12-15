@@ -361,10 +361,11 @@ const FLOOR: [i32; 3] = [3, 4, 1];
 /// The 7 x 7 x 7-chunk world of rock under air from z 320, with a cave of air over x [190, 290),
 /// y [150, 322), z [80, 230) under a roof 90 voxels thick (`roof`; else the cave is open to the
 /// sky, its air up to the surface), no emitter; the live queue at light radius 2 (a key ray's
-/// cap, `job.radius`, 128 voxels) over a sun at elevation 40. From [`FLOOR`]'s floor a key ray
-/// toward the sun rises 82 voxels and runs 93 along -y and 29 along +x within its cap, so every
-/// one ends in the cave's air: under the roof and under every column's top (319), or with no
-/// roof above the floor's columns' tops (79). `rule` sets the queue's zero rule.
+/// cap, `job.radius`, 128 voxels) over a sun at elevation 40, `key far baked`. From [`FLOOR`]'s
+/// floor a key ray toward the sun rises 82 voxels and runs 93 along -y and 29 along +x within
+/// its cap, so every one ends in the cave's air: under the roof and under every column's top
+/// (319), or with no roof above the floor's columns' tops (79). `rule` sets the queue's zero
+/// rule.
 fn tall_cave_rig(rule: bool, roof: bool) -> Option<support::queue::Q> {
     use support::queue::{Setup, box_op, rig, world_of};
     let (mut writer, _residency) = world_of([7, 7, 7], ROCK).into_writer();
@@ -379,6 +380,11 @@ fn tall_cave_rig(rule: bool, roof: bool) -> Option<support::queue::Q> {
     }
     let mut q = rig(writer, &Setup::at([224.0, 224.0, 400.0]))?;
     q.frame.set_sky(Some(sun_sky(40.0)));
+    // The bake draws key rays under `key far baked` alone (`bake_key_of`).
+    q.frame.set_lighting(svet_render::settings::Lighting {
+        key_far: svet_render::settings::KeyFar::Baked,
+        ..q.frame.settings().lighting
+    });
     q.frame
         .light_mut()
         .set_bake_queue(move |q| q.zero_rule = rule);
