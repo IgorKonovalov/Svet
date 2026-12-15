@@ -699,9 +699,10 @@ fn the_banner_names_the_reach() {
     }
 }
 
-/// `--bake-fade` parses `cpu` and `shader` and refuses the rest; a plain start reads `cpu`; the
-/// menu's `fade` entry switches the two, each press changing the mode block's queue row and
-/// the run's setting in the same frame.
+/// `--bake-fade` parses `cpu`, `shader` and `shader-parents` and refuses the rest; a plain
+/// start reads `cpu`; the menu's `fade` entry steps through the three, each press changing the
+/// mode block's queue row (`fade: cpu`, `fade: shader`, `fade: shader + parents`) and the
+/// run's setting in the same frame.
 #[test]
 fn the_mode_row_names_the_fade() {
     use svet_render::bake::BakeFade;
@@ -716,11 +717,16 @@ fn the_mode_row_names_the_fade() {
         "{}",
         row(&run)
     );
-    for want in [BakeFade::Shader, BakeFade::Cpu] {
+    let steps = [
+        (BakeFade::Shader, "shader"),
+        (BakeFade::ShaderParents, "shader + parents"),
+        (BakeFade::Cpu, "cpu"),
+    ];
+    for (want, label) in steps {
         enter(&mut run, "fade");
         let rows = row(&run);
         assert!(
-            rows.contains(&format!("; reach full; fade: {}\n", want.name())),
+            rows.contains(&format!("; reach full; fade: {label}\n")),
             "{rows}"
         );
         assert_eq!(run.args.bake.fade, want);
@@ -730,7 +736,7 @@ fn the_mode_row_names_the_fade() {
     for m in BakeFade::ALL {
         assert_eq!(f(&["--bake-fade", m.name()]), Ok(m));
     }
-    for bad in ["shader-parents", "on", "gpu", ""] {
+    for bad in ["shader + parents", "parents", "on", "gpu", ""] {
         assert!(f(&["--bake-fade", bad]).is_err(), "{bad}");
     }
 }

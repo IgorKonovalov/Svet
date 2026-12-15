@@ -19,7 +19,7 @@ fn refinement_held(fade: BakeFade) -> (Rig, (u64, u64)) {
     rig.shader_ahead = AHEAD;
     rig.half.pool = Some(Vec::new());
     rig.until("chunks 0 and 1 settle", |r| {
-        r.read().empty() && r.queue.fades.is_empty()
+        r.read().empty() && r.queue.fades.is_empty() && r.queue.shader_fades.len() == 0
     });
     rig.mirror.held = 3;
     rig.mirror.changed.push(ChunkCoord(FAR));
@@ -33,13 +33,14 @@ fn refinement_held(fade: BakeFade) -> (Rig, (u64, u64)) {
         rig.step();
     }
     assert!(rig.queue.fades.is_empty(), "the first block's fade ended");
+    assert_eq!(rig.queue.shader_fades.len(), 0, "in the light pass too");
     assert_eq!(landings(&rig)[LANDED_REFADED], before[LANDED_REFADED]);
     let old = rig.store.blocks[&FAR];
     (rig, old)
 }
 
 /// Whether no word of `first .. first + words` is held: inside a freed place or past the end.
-fn is_free(store: &Store, (first, words): (u64, u64)) -> bool {
+pub(super) fn is_free(store: &Store, (first, words): (u64, u64)) -> bool {
     first >= store.end_words
         || store
             .free
@@ -48,7 +49,7 @@ fn is_free(store: &Store, (first, words): (u64, u64)) -> bool {
 }
 
 /// The pool's word `at` as the applied writes left it.
-fn pool_word(rig: &Rig, at: u64) -> u32 {
+pub(super) fn pool_word(rig: &Rig, at: u64) -> u32 {
     let p = rig.half.pool.as_ref().expect("the rig keeps the pool");
     let at = at as usize * 4;
     u32::from_le_bytes(p[at..at + 4].try_into().expect("4 bytes"))
@@ -83,7 +84,7 @@ fn a_refade_is_one_block_write() {
             assert_eq!(pool_word(&rig, new.0 + FADE_AT), landed + 1);
             assert_eq!(pool_word(&rig, new.0 + FADE_SHAPE), FADE);
             assert_eq!(pool_word(&rig, new.0 + FADE_FROM), old.0 as u32);
-            assert_eq!(rig.store.kept.get(&FAR), Some(&old));
+            assert_eq!(rig.store.kept_places(&FAR), [old]);
         } else {
             assert_eq!(new, old, "at the old place");
             assert!(rig.store.kept.is_empty());
@@ -110,7 +111,7 @@ fn a_refade_is_one_block_write() {
         if shader {
             assert_eq!(blocks, [new.0], "one block write");
             assert_eq!(rest, [(W_TABLE, 4)], "and its table word");
-            assert_eq!(rig.store.kept.get(&FAR), Some(&old), "kept at frame 15");
+            assert_eq!(rig.store.kept_places(&FAR), [old], "kept at frame 15");
             assert!(!is_free(&rig.store, old));
             rig.step();
             assert_eq!(rig.queue.shader_frame, landed + FADE);
@@ -145,7 +146,9 @@ fn writes_len(blocks: &[u64], rest: &[(usize, usize)], mark: usize, rig: &Rig) -
 /// Plan 0131 Phase 2. A refade stamped at shader frame 100 (its word 101), then a message at
 /// shader frame 3, behind it: that step writes one word, 0, at the block's `FADE_AT` and
 /// nothing else of the block, the from place is free and the book holds no fade; the steps
-/// after it, the counter climbing back through the stamp's frames, free nothing again.
+/// after it, the counter climbing back through the stamp's frames, free nothing again. The
+/// step's other writes are the same word of the blocks whose fade had ended (chunk 1's first
+/// block, the light pass's too), one each.
 #[test]
 fn a_shader_frame_reset_ends_the_running_fades() {
     let (mut rig, old) = refinement_held(BakeFade::Shader);
@@ -156,7 +159,7 @@ fn a_shader_frame_reset_ends_the_running_fades() {
     let new = rig.store.blocks[&FAR];
     assert_eq!(pool_word(&rig, new.0 + FADE_AT), 101);
     rig.step();
-    assert_eq!(rig.store.kept.get(&FAR), Some(&old), "running at frame 101");
+    assert_eq!(rig.store.kept_places(&FAR), [old], "running at frame 101");
 
     rig.shader_ahead = 3u32.wrapping_sub(rig.half.frame as u32 + 1);
     let mark = rig.half.applied.len();
@@ -166,7 +169,13 @@ fn a_shader_frame_reset_ends_the_running_fades() {
         .iter()
         .map(|w| (w.offset, w.bytes))
         .collect();
-    assert_eq!(writes, [((new.0 + FADE_AT) * 4, 4)], "one word at FADE_AT");
+    let stamps = |c: &[i32; 3]| ((rig.store.blocks[c].0 + FADE_AT) * 4, 4);
+    let of_far: Vec<_> = writes.iter().filter(|w| **w == stamps(&FAR)).collect();
+    assert_eq!(of_far.len(), 1, "one word at FADE_AT: {writes:?}");
+    let ended: Vec<(u64, usize)> = rig.store.blocks.keys().map(stamps).collect();
+    assert!(writes.iter().all(|w| ended.contains(w)), "{writes:?}");
+    let cleared = writes.len();
+    assert!(cleared <= 3, "at most a word a block: {writes:?}");
     assert_eq!(pool_word(&rig, new.0 + FADE_AT), 0);
     assert_eq!(rig.store.words[&FAR][FADE_AT as usize], 0);
     assert!(rig.store.kept.is_empty());
@@ -181,7 +190,7 @@ fn a_shader_frame_reset_ends_the_running_fades() {
         rig.step();
     }
     assert_eq!(rig.queue.shader_frame, 117);
-    assert_eq!(rig.half.applied.len(), mark + 1, "no write since");
+    assert_eq!(rig.half.applied.len(), mark + cleared, "no write since");
     assert_eq!((rig.store.free.clone(), rig.store.end_words), (free, end));
 }
 
@@ -194,7 +203,7 @@ fn a_chunk_leaving_mid_fade_frees_both_places() {
     rig.step();
     let new = rig.store.blocks[&FAR];
     rig.step();
-    assert_eq!(rig.store.kept.get(&FAR), Some(&old));
+    assert_eq!(rig.store.kept_places(&FAR), [old]);
     assert!(!is_free(&rig.store, old) && !is_free(&rig.store, new));
     assert_eq!(rig.queue.shader_fades.len(), 1);
 

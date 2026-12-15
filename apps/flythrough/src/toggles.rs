@@ -858,7 +858,7 @@ pub static TOGGLES: &[Toggle] = &[
         needs: None,
         number: None,
         row: HudRow::Queue,
-        get: |m| format!("fade: {}", m.queue.fade.name()),
+        get: |m| format!("fade: {}", m.queue.fade.label()),
         flip: |m, now| {
             use svet_render::bake::BakeFade;
             let i = BakeFade::ALL.iter().position(|&x| x == m.queue.fade);

@@ -137,10 +137,12 @@ pub struct Store {
     pub(crate) out: Option<ListMaker>,
     /// Nesting of [`Store::begin_unit`]: the writes inside the outermost pair are one unit.
     pub(super) unit_depth: u32,
-    /// The places of the blocks the light pass fades from (ADR-0108), by the chunk whose block
-    /// names one in its `FADE_FROM`: first word and words, held out of the free list until the
-    /// fade ends ([`Store::end_fade`]), the chunk's next block is put, or the chunk goes.
-    pub(super) kept: BTreeMap<[i32; 3], (u64, u64)>,
+    /// The blocks the light pass fades from (ADR-0108), by the chunk whose block names the
+    /// first in its `FADE_FROM`: that block, then the one it was fading from when the chunk's
+    /// block landed on it (two links at most). Their places are held out of the free list
+    /// until the fade ends ([`Store::end_fade`]), a block that keeps neither is put, or the
+    /// chunk goes.
+    pub(super) kept: BTreeMap<[i32; 3], Vec<Kept>>,
     /// Chunks that took their first block as a whole dig's provisional block (Plan 0105 F2):
     /// [`Store::summarize`] marks their summary [`SKY_STALE`] until their job's block lands
     /// (the queue removes them there), so the light pass reads no sky from a summary made of
@@ -162,6 +164,27 @@ pub(crate) fn dropped_by_move(
     }
     let inside = |c: &[i32; 3]| (0..3).all(|k| (0..size[k]).contains(&(c[k] - window.min.0[k])));
     held.filter(|c| !inside(c)).collect()
+}
+
+/// A block kept in the pool for a running fade: its place (first word and words) and the
+/// bake half's copy of its words.
+pub(crate) struct Kept {
+    pub(crate) place: (u64, u64),
+    pub(crate) words: Vec<u32>,
+}
+
+/// What a block put fading ([`Store::put_fading`]) fades from.
+pub(crate) enum FadeFrom {
+    /// The chunk's block before it, whose copy is `words`. `linked`: that block's own fade
+    /// runs, so the block it fades from stays kept too and the light pass reads two links.
+    Block { words: Vec<u32>, linked: bool },
+    /// The missing-light chain's record, read before the block's summary joined the chain (a
+    /// first block). `parents`: the summary the chain's copy and the parents take in place of
+    /// the block's own, where the bake half moves them through the fade.
+    Chain {
+        record: [u32; BRICK_WORDS],
+        parents: Option<[u32; BRICK_WORDS]>,
+    },
 }
 
 impl Store {
@@ -257,29 +280,40 @@ impl Store {
     }
 
     /// Sets the fade stamp of `c`'s block at `first` in the store's copy to what the render
-    /// half wrote at apply.
+    /// half wrote at apply; a kept block's copy takes its own.
     pub(crate) fn landed(&mut self, c: [i32; 3], first: u64, word: u32) {
-        if self.blocks.get(&c).is_some_and(|b| b.0 == first)
-            && let Some(w) = self.words.get_mut(&c)
-            && let Some(v) = w.get_mut(FADE_AT as usize)
-        {
+        let copy = if self.blocks.get(&c).is_some_and(|b| b.0 == first) {
+            self.words.get_mut(&c)
+        } else {
+            let kept = self.kept.get_mut(&c);
+            kept.and_then(|k| k.iter_mut().find(|k| k.place.0 == first))
+                .map(|k| &mut k.words)
+        };
+        if let Some(v) = copy.and_then(|w| w.get_mut(FADE_AT as usize)) {
             *v = word;
         }
     }
 
-    /// Frees the place `c`'s block fades from, if one is kept.
+    /// Frees the places `c`'s block fades from, if any is kept.
     fn free_kept(&mut self, c: &[i32; 3]) {
-        if let Some((first, words)) = self.kept.remove(c) {
-            self.free_place(first, words);
+        for k in self.kept.remove(c).unwrap_or_default() {
+            self.free_place(k.place.0, k.place.1);
         }
     }
 
     /// The bytes of the places kept for running fades.
     pub(crate) fn kept_bytes(&self) -> u64 {
-        self.kept.values().map(|k| k.1).sum::<u64>() * 4
+        self.kept.values().flatten().map(|k| k.place.1).sum::<u64>() * 4
     }
 
-    /// Ends the light pass's fade of `c`'s block: the place it fades from is freed, and with
+    /// The places kept for `c`'s fade, the block it fades from first.
+    #[cfg(test)]
+    pub(crate) fn kept_places(&self, c: &[i32; 3]) -> Vec<(u64, u64)> {
+        let kept = self.kept.get(c);
+        kept.map_or_else(Vec::new, |k| k.iter().map(|k| k.place).collect())
+    }
+
+    /// Ends the light pass's fade of `c`'s block: the places it fades from are freed, and with
     /// `clear` the stamp is written 0 in the pool and the copy (one word), so no frame reads
     /// that place again whatever the shader's frame.
     pub(crate) fn end_fade(&mut self, c: [i32; 3], clear: bool) {
@@ -330,6 +364,15 @@ impl Store {
     pub(super) fn summarize(&mut self, c: [i32; 3], block: &mut [u32]) {
         profiling::scope!("light queue: summaries");
         let (t, calls_at) = (stopwatch(), calls().ms);
+        let s = self.write_summary(c, block);
+        self.set_summary(c, s);
+        self.summary_ms += seconds_since(t) * 1e3;
+        self.summary_render_ms += calls().ms - calls_at;
+    }
+
+    /// Writes `block`'s summary into its words and returns it; the chain's copy and the
+    /// parents are left as they are.
+    fn write_summary(&self, c: [i32; 3], block: &mut [u32]) -> Option<[u32; BRICK_WORDS]> {
         let record = record_words(self.cell);
         let s = block_summary(block, record);
         let at = SUMMARY_AT as usize;
@@ -342,9 +385,7 @@ impl Store {
         if self.held_whole.contains(&c) || any_cell_stale(block, record) {
             mark_summary_stale(block);
         }
-        self.set_summary(c, s);
-        self.summary_ms += seconds_since(t) * 1e3;
-        self.summary_render_ms += calls().ms - calls_at;
+        s
     }
 
     /// Notes that `c`'s block or its coarse mark changed.
@@ -663,17 +704,49 @@ impl Store {
         self.put_stamped(coord, first, block, None);
     }
 
-    /// [`Store::put`] of a block the light pass fades (ADR-0108) from the chunk's block before
-    /// it, of the same layout, over `shape` (`FADE_SHAPE`): that block's place is kept, not
-    /// freed, and named in the new block's `FADE_FROM`; the render half stamps `FADE_AT`.
+    /// Sets the chain's copy of `c`'s summary to `summary` and writes the parent records above
+    /// it that changed, the block's own words left as they are: a first landing's parents
+    /// through its fade ([`BakeFade::ShaderParents`]).
+    pub(crate) fn set_parents(&mut self, c: [i32; 3], summary: [u32; BRICK_WORDS]) {
+        profiling::scope!("light queue: summaries");
+        self.begin_unit();
+        self.set_summary(c, Some(summary));
+        self.end_unit();
+    }
+
+    /// [`Store::put`] of a block the light pass fades (ADR-0108) over `shape` (`FADE_SHAPE`)
+    /// from `from`: the chunk's block before it, of the same layout, whose place is kept, not
+    /// freed, and named in the new block's `FADE_FROM`; or the chain's record, written into
+    /// its `FADE_CHAIN`. The render half stamps `FADE_AT`.
     pub(super) fn put_fading(
         &mut self,
         coord: ChunkCoord,
         first: u64,
         block: Vec<u32>,
         shape: u32,
+        from: FadeFrom,
     ) {
-        self.put_stamped(coord, first, block, Some(shape));
+        self.put_stamped(coord, first, block, Some((shape, from)));
+    }
+
+    /// Writes `shown`, what the light pass shows of `coord`'s fading block, at the block's
+    /// place as a block with no fade, and frees the places it faded from: the block a dig's
+    /// job fades from where the light pass would read a third link (ADR-0108). The chain's
+    /// copy of the summary and the parents are left for the put that follows in the unit.
+    pub(super) fn flatten(&mut self, coord: ChunkCoord, shown: &mut [u32]) {
+        let Some(&(first, _)) = self.blocks.get(&coord.0) else {
+            return;
+        };
+        if let Some(w) = shown.get_mut(FADE_AT as usize..BLOCK_HEAD_WORDS as usize) {
+            w.fill(0);
+        }
+        self.write_summary(coord.0, shown);
+        self.free_kept(&coord.0);
+        let mark = self.landing_mark(coord.0, Stamp::End);
+        self.emit(first * 4, bytemuck::cast_slice(shown), W_POOL, mark);
+        if let Some(w) = self.words.get_mut(&coord.0) {
+            w.copy_from_slice(shown);
+        }
     }
 
     fn put_stamped(
@@ -681,27 +754,46 @@ impl Store {
         coord: ChunkCoord,
         first: u64,
         mut block: Vec<u32>,
-        shape: Option<u32>,
+        fade: Option<(u32, FadeFrom)>,
     ) {
         self.begin_unit();
-        self.free_kept(&coord.0);
         // A block put over its own place has no other block to fade from.
-        let from = self.blocks.get(&coord.0).copied();
-        let from = from.filter(|f| shape.is_some() && f.0 != first);
-        let shape = from.and(shape).unwrap_or(0);
-        let head = [0, shape, from.map_or(0, |f| f.0 as u32)];
-        if let Some(w) = block.get_mut(FADE_AT as usize..FADE_CHAIN as usize) {
+        let old = self.blocks.get(&coord.0).copied().filter(|f| f.0 != first);
+        let mut head = [0u32; (BLOCK_HEAD_WORDS - FADE_AT) as usize];
+        let mut stamp = Stamp::End;
+        let mut older = self.kept.remove(&coord.0).unwrap_or_default();
+        let mut shown = None;
+        match (fade, old) {
+            (Some((shape, FadeFrom::Block { words, linked })), Some(place)) => {
+                (head[1], head[2]) = (shape, place.0 as u32);
+                stamp = Stamp::Start;
+                // Two links at most: the block kept beneath a linked one stays, any other goes.
+                let keep = usize::from(linked).min(older.len());
+                let mut kept = vec![Kept { place, words }];
+                kept.extend(older.drain(..keep));
+                self.kept.insert(coord.0, kept);
+            }
+            (Some((shape, FadeFrom::Chain { record, parents })), None) => {
+                head[1] = shape;
+                head[3..].copy_from_slice(&record);
+                stamp = Stamp::Start;
+                shown = parents;
+            }
+            _ => {}
+        }
+        for k in older {
+            self.free_place(k.place.0, k.place.1);
+        }
+        if let Some(w) = block.get_mut(FADE_AT as usize..BLOCK_HEAD_WORDS as usize) {
             w.copy_from_slice(&head);
         }
-        if let Some(from) = from {
-            self.kept.insert(coord.0, from);
+        match shown {
+            Some(s) => {
+                self.write_summary(coord.0, &mut block);
+                self.set_parents(coord.0, s);
+            }
+            None => self.summarize(coord.0, &mut block),
         }
-        self.summarize(coord.0, &mut block);
-        let stamp = if from.is_some() {
-            Stamp::Start
-        } else {
-            Stamp::End
-        };
         let mark = self.landing_mark(coord.0, stamp);
         self.emit(first * 4, bytemuck::cast_slice(&block), W_POOL, mark);
         self.emit(

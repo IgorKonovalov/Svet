@@ -47,69 +47,145 @@ fn store_table(head: StoreHead, c: vec3<i32>) -> u32 {
 }
 
 // A block's landing fade (ADR-0108): while it runs, a value read of one of the block's records
-// is the mix of the same record of the block it fades from and its own.
+// is the mix of what the block fades from and its own. It fades from the same record of the
+// block it replaced, or (a first block) from the missing-light chain's record in its head. The
+// replaced block may have been fading itself when this one landed: its value is then its own
+// fade's, stopped at this block's stamp (a second link, the last).
 struct StoreFade {
-    // The from block's first word less the block's, wrapping: a record's word there is its own
-    // plus this.
-    delta: u32,
     // The weight of the block's own words (`store_fade_weight`); 1 with no fade running.
     t: f32,
+    // The first link, from the block: where its from record lies and whether the sky
+    // visibilities ride it.
+    link: StoreLink,
+    // The weight of the from block's own words in its value (`store_link_weight`); 1 with no
+    // second link.
+    t2: f32,
+    // The second link, from the from block.
+    link2: StoreLink,
+};
+
+// What a fading block's records fade from.
+struct StoreLink {
+    // The from block's first word less the block's, wrapping: a record's word there is its own
+    // plus this. Unused under `chain`.
+    delta: u32,
+    // The first word of the chain's record the block fades from; 0: from a block.
+    chain: u32,
     // The sky visibilities ride the fade.
     vis: bool,
 };
 
+// The link of the block at word `block` with shape `shape` to what it fades from.
+fn store_link(block: u32, shape: u32) -> StoreLink {
+    let old = store[block + STORE_FADE_FROM];
+    let chain = select(0u, block + STORE_FADE_CHAIN, old == 0u);
+    return StoreLink(old - block, chain, (shape & STORE_FADE_VIS) != 0u);
+}
+
 // The fade of the block at word `block`; none for 0 (a parent record has no block).
 fn store_fade(block: u32) -> StoreFade {
+    let none = StoreLink(0u, 0u, false);
     if (block == 0u) {
-        return StoreFade(0u, 1.0, false);
+        return StoreFade(1.0, none, 1.0, none);
     }
     let at = store[block + STORE_FADE_AT];
     if (at == 0u) {
-        return StoreFade(0u, 1.0, false);
+        return StoreFade(1.0, none, 1.0, none);
     }
     let shape = store[block + STORE_FADE_SHAPE];
-    let old = store[block + STORE_FADE_FROM];
     let t = store_fade_weight(at, shape);
-    if (t >= 1.0 || old == 0u) {
-        return StoreFade(0u, 1.0, false);
+    if (t >= 1.0) {
+        return StoreFade(1.0, none, 1.0, none);
     }
-    return StoreFade(old - block, t, (shape & STORE_FADE_VIS) != 0u);
+    let link = store_link(block, shape);
+    if (link.chain != 0u) {
+        return StoreFade(t, link, 1.0, none);
+    }
+    let old = block + link.delta;
+    let shape2 = store[old + STORE_FADE_SHAPE];
+    let t2 = store_link_weight(store[old + STORE_FADE_AT], shape2, at);
+    if (t2 >= 1.0) {
+        return StoreFade(t, link, 1.0, none);
+    }
+    return StoreFade(t, link, t2, store_link(old, shape2));
 }
 
-// The value of the rgb9e5 word `w` of the record at `rec` through its block's fade; the word
-// itself outside a fade.
-fn store_rgb(fade: StoreFade, rec: u32, w: u32) -> vec3<f32> {
-    let to = rgb9e5_decode(store[rec + w]);
+// The value the rgb9e5 word `face` of the record at `rec` fades from over `link`: the from
+// block's word, or the chain's record's where its mask holds the direction (0 where not:
+// `bake::fallback_block`).
+fn store_link_rgb(link: StoreLink, rec: u32, face: u32) -> vec3<f32> {
+    if (link.chain == 0u) {
+        return rgb9e5_decode(store[rec + link.delta + face]);
+    }
+    if (((store[link.chain + 6u] >> (16u + face)) & 1u) == 0u) {
+        return vec3<f32>(0.0);
+    }
+    return rgb9e5_decode(store[link.chain + face]);
+}
+
+// The value of the rgb9e5 word `face` (a direction) of the record at `rec` through its
+// block's fade; the word itself outside a fade.
+fn store_rgb(fade: StoreFade, rec: u32, face: u32) -> vec3<f32> {
+    let to = rgb9e5_decode(store[rec + face]);
     if (fade.t >= 1.0) {
         return to;
     }
-    return mix(rgb9e5_decode(store[rec + fade.delta + w]), to, fade.t);
+    var was = store_link_rgb(fade.link, rec, face);
+    if (fade.t2 < 1.0) {
+        was = mix(store_link_rgb(fade.link2, rec + fade.link.delta, face), was, fade.t2);
+    }
+    return mix(was, to, fade.t);
 }
 
-// Direction `face`'s visibility byte, in [0, 1], of the record at `rec`'s word pair `word`
-// (VIS_WORD or KEY_WORD) through its block's fade, under `bake::fade_mix`'s tests: the key
-// bytes mix where both records hold KEY_BAKED, the sky bytes where the fade carries them and
-// both hold VIS_BAKED and neither SKY_STALE; else, and outside a fade, the record's own byte.
-fn store_byte(fade: StoreFade, rec: u32, word: u32, face: u32) -> f32 {
+// The byte, in [0, 1] in x, that direction `face`'s visibility of the record at `rec`'s word
+// pair `word` (VIS_WORD or KEY_WORD) fades from over `link`, with a 1 in y where it mixes,
+// under `bake::fade_mix`'s tests: the key bytes where both records hold KEY_BAKED, the sky
+// bytes where the fade carries them and both hold VIS_BAKED and neither SKY_STALE. Over the
+// chain's record the sky bytes alone mix (`bake::fallback_block`).
+fn store_link_byte(link: StoreLink, rec: u32, word: u32, face: u32) -> vec2<f32> {
     let at = word + face / 4u;
     let shift = 8u * (face % 4u);
-    let to = f32((store[rec + at] >> shift) & 255u) / 255.0;
-    if (fade.t >= 1.0) {
-        return to;
+    var old = rec + link.delta;
+    if (link.chain != 0u) {
+        if (word == KEY_WORD) {
+            return vec2<f32>(0.0);
+        }
+        old = link.chain;
     }
-    let old = rec + fade.delta;
-    var mixes = false;
     if (word == KEY_WORD) {
-        mixes = (store[old + KEY_WORD + 1u] & store[rec + KEY_WORD + 1u] & KEY_BAKED) != 0u;
+        if ((store[old + KEY_WORD + 1u] & store[rec + KEY_WORD + 1u] & KEY_BAKED) == 0u) {
+            return vec2<f32>(0.0);
+        }
     } else {
         let a = store[old + VIS_WORD + 1u];
         let b = store[rec + VIS_WORD + 1u];
-        mixes = fade.vis && (a & b & VIS_BAKED) != 0u && ((a | b) & SKY_STALE) == 0u;
+        if (!link.vis || (a & b & VIS_BAKED) == 0u || ((a | b) & SKY_STALE) != 0u) {
+            return vec2<f32>(0.0);
+        }
     }
-    if (!mixes) {
+    return vec2<f32>(f32((store[old + at] >> shift) & 255u) / 255.0, 1.0);
+}
+
+// Direction `face`'s visibility byte, in [0, 1], of the record at `rec`'s word pair `word`
+// (VIS_WORD or KEY_WORD) through its block's fade (`store_link_byte`); outside a fade, and
+// where the bytes do not mix, the record's own byte.
+fn store_byte(fade: StoreFade, rec: u32, word: u32, face: u32) -> f32 {
+    let to = f32((store[rec + word + face / 4u] >> (8u * (face % 4u))) & 255u) / 255.0;
+    if (fade.t >= 1.0) {
         return to;
     }
-    return mix(f32((store[old + at] >> shift) & 255u) / 255.0, to, fade.t);
+    let was = store_link_byte(fade.link, rec, word, face);
+    if (was.y == 0.0) {
+        return to;
+    }
+    var x = was.x;
+    if (fade.t2 < 1.0) {
+        let was2 = store_link_byte(fade.link2, rec + fade.link.delta, word, face);
+        if (was2.y > 0.0) {
+            x = mix(was2.x, x, fade.t2);
+        }
+    }
+    return mix(x, to, fade.t);
 }
 
 // Cell `c`'s (world cells of 1 << `head.shift` voxels) record's first word in x, 0 where its

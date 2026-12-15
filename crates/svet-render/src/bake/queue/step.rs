@@ -1,5 +1,6 @@
 //! The queue's step: one frame's run over every stage.
 
+use super::fade_clock::ShaderFades;
 use super::lister::POOLED_LEVEL;
 use super::rule::zero_block;
 use super::*;
@@ -87,6 +88,8 @@ impl BakeQueue {
             for stamp in half.apply(lists, u64::from(self.shader_frame)) {
                 self.shader_fades.stamped(store, stamp);
             }
+            // After the stamps: in lockstep a dig's block is applied in its own step.
+            self.stats.digs_unapplied = self.shader_fades.digs_unapplied();
         }
         self.laps.lap(S_APPLY);
         self.stats.stages.ms = self.laps.ms;
@@ -463,11 +466,7 @@ impl BakeQueue {
         // for its oldest submit once the bound is out, so the CPU lists and plans while the GPU
         // draws.
         let bound = self.in_flight_bound();
-        let unread = if view.samples.is_some() {
-            bound - 1
-        } else {
-            bound
-        };
+        let unread = bound - usize::from(view.samples.is_some());
         let pooled = view.samples.is_none() && self.lists_off_the_loop();
         {
             profiling::scope!("light queue: poll submits");
@@ -485,12 +484,15 @@ impl BakeQueue {
         let ring1 = self.ring1_chunks();
         let (cell, clamp) = (self.settings.cell, self.settings.clamp);
         let (sky, key) = (run.sky & BAKE_SKY_ON != 0, run.key.map(|(d, _)| d));
+        self.hold_third_links();
         let mut placement = Placement {
             gpu: run.mirror,
             stale: &mut self.stale,
             fades: &mut self.fades,
             fade_links: &mut self.fade_links,
-            shader_fades: (self.bake_fade == BakeFade::Shader).then_some(&mut self.shader_fades),
+            shader_fades: (self.bake_fade != BakeFade::Cpu).then_some(&mut self.shader_fades),
+            parents: self.bake_fade == BakeFade::ShaderParents,
+            shader_frame: self.shader_frame,
             stats: &mut self.stats,
             job_coarse: &mut self.job_coarse,
             job_count: &mut self.job_count,
@@ -722,6 +724,8 @@ impl BakeQueue {
             }
             self.stats.jobs = self.lp.chunks().count() as u64;
             self.stats.fading = (self.fades.len() + self.shader_fades.len()) as u64;
+            self.stats.digs_unapplied = self.shader_fades.digs_unapplied();
+            self.stats.fade_held = self.lp.held_count;
             self.stats.coarse = store.coarse.len() as u64;
             self.stats.digs = (self.digs.len() + self.dig_open.len()) as u64;
             self.stats.reach = self.reach.len() as u64;
@@ -759,8 +763,14 @@ struct Placement<'a> {
     stale: &'a mut std::collections::HashMap<[i32; 3], u64>,
     fades: &'a mut BTreeMap<[i32; 3], Fade>,
     fade_links: &'a mut super::fade_clock::FadeLinks,
-    /// [`BakeQueue::shader_fades`] under [`BakeFade::Shader`]: a refade is the light pass's.
-    shader_fades: Option<&'a mut super::fade_clock::ShaderFades>,
+    /// [`BakeQueue::shader_fades`] where the light pass fades a landing ([`BakeFade::Shader`],
+    /// [`BakeFade::ShaderParents`]).
+    shader_fades: Option<&'a mut ShaderFades>,
+    /// The bake half moves a first landing's parents through its fade
+    /// ([`BakeFade::ShaderParents`]).
+    parents: bool,
+    /// [`BakeQueue::shader_frame`].
+    shader_frame: u32,
     stats: &'a mut QueueStats,
     job_coarse: &'a mut std::collections::HashMap<[i32; 3], bool>,
     job_count: &'a mut std::collections::HashMap<[i32; 3], u32>,
@@ -924,6 +934,10 @@ impl Placement<'_> {
                     self.stats.landings[LANDED_FALLBACK] += 1;
                     let mut from = fallback_block(&block, &chain, self.record, self.landing_fade);
                     count_landing(&mut self.stats.landing_cells, &from, &block, self.record);
+                    if self.shader_fades.is_some() {
+                        self.first_fading(store, coord, first, block, &from, chain);
+                        return;
+                    }
                     // The block and what it shows land in one frame.
                     store.begin_unit();
                     store.put(coord, first, block);
@@ -950,6 +964,47 @@ impl Placement<'_> {
                 }
             },
         }
+    }
+
+    /// A first block under `bake.fade`'s shader arms (ADR-0108), `from` its fallback block and
+    /// `chain` the chain's record: one write, the light pass fading it from the record in its
+    /// head. The parents take the block's summary at once, or follow the fade from the summary
+    /// of what it starts from. With the frame standing since the last step no frame showed
+    /// the chain's value here, and the block is put with no fade.
+    fn first_fading(
+        &mut self,
+        store: &mut Store,
+        coord: ChunkCoord,
+        first: u64,
+        block: Vec<u32>,
+        from: &[u32],
+        chain: [u32; 11],
+    ) {
+        let Some(fades) = self.shader_fades.as_deref_mut() else {
+            return;
+        };
+        if fades.stalled() {
+            store.put(coord, first, block);
+            return;
+        }
+        let shape = FADE | if self.landing_fade { FADE_VIS } else { 0 };
+        let ends = block_summary(from, self.record)
+            .zip(block_summary(&block, self.record))
+            .filter(|_| self.parents)
+            .map(|(a, b)| [a, b]);
+        let parents = ends.map(|[a, b]| {
+            let mut first = b;
+            mix_record(&mut first, &a, &b, 1.0 / FADE as f32, self.landing_fade);
+            first
+        });
+        let from = FadeFrom::Chain {
+            record: chain,
+            parents,
+        };
+        store.put_fading(coord, first, block, shape, from);
+        fades.start(coord.0, first, (shape, false, 1), ends);
+        self.fade_links.clear(&coord.0);
+        self.fade_links.land(coord.0, self.frame, FADE, 0);
     }
 
     /// The audit's compare of `block`, an audited job's (case `case`, its listed `faces`), with
@@ -1015,9 +1070,34 @@ impl Placement<'_> {
             // kept where it is. A fade the bake half ran on the old block stops where the pool
             // shows it, which is what the new block fades from.
             self.fades.remove(&coord.0);
+            if fades.stalled() {
+                // No frame was shown since the last step: the block is put as it is.
+                fades.forget(&coord.0);
+                store.release(f, from.len() as u64);
+                store.put(coord, first, block);
+                return;
+            }
             let shape = frames | if vis { FADE_VIS } else { 0 };
-            store.put_fading(coord, first, block, shape);
-            fades.start(coord.0, first, frames, dug);
+            let running = fades.links(&coord.0, f);
+            store.begin_unit();
+            let words = if running >= 2 {
+                // A third link (a dig's job, which never waits; a refinement or a key re-bake
+                // waits in the loop, `JobLoop::hold`): what the two links show is written once
+                // as a block with no fade, and the new block fades from that.
+                self.stats.fade_flattened += 1;
+                let shown =
+                    super::fade_clock::shown_now(store, &coord.0, self.shader_frame, self.record);
+                let mut shown = shown.unwrap_or(from);
+                store.flatten(coord, &mut shown);
+                shown
+            } else {
+                from
+            };
+            let linked = running == 1;
+            let from = FadeFrom::Block { words, linked };
+            store.put_fading(coord, first, block, shape, from);
+            store.end_unit();
+            fades.start(coord.0, first, (shape, dug, 1 + u8::from(linked)), None);
             return;
         }
         store.release(first, block.len() as u64);

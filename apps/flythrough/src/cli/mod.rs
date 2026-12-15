@@ -486,8 +486,8 @@ pub struct BakeArgs {
     /// `--reach full|partial`: whether a chunk whose reach crosses the streamer's full radius
     /// bakes from the chunks resident full (`svet_render::bake::ReachMode`); the menu's `reach` toggles it.
     pub(crate) reach: svet_render::bake::ReachMode,
-    /// `--bake-fade cpu|shader`: where a landing's fade runs (`svet_render::bake::BakeFade`,
-    /// ADR-0108); the `0` key and the menu's `fade` switch it.
+    /// `--bake-fade cpu|shader|shader-parents`: where a landing's fade runs
+    /// (`svet_render::bake::BakeFade`, ADR-0108); the menu's `fade` steps through them.
     pub(crate) fade: svet_render::bake::BakeFade,
     /// `--queue-order score|distance`: the live queue's order (ADR-0048's score by default, or
     /// the class and the distance first); the menu's `queue order` cycles score, score with the class as a tier,

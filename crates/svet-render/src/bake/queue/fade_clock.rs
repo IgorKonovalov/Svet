@@ -65,55 +65,79 @@ impl FadeLinks {
 }
 
 /// A fade the light pass runs (ADR-0108): the fading block's first word, its stamp (`FADE_AT`)
-/// once the render half has reported it, its frames, and whether it is a dig job's.
+/// once the render half has reported it, its shape (`FADE_SHAPE`), whether it is a dig job's,
+/// its links (2: the block it fades from was fading when it landed), and a first landing's
+/// summaries where the bake half moves the parents ([`BakeFade::ShaderParents`]).
 struct ShaderFade {
     block: u64,
     at: Option<u32>,
-    frames: u32,
+    shape: u32,
     dig: bool,
+    links: u8,
+    parents: Option<[[u32; BRICK_WORDS]; 2]>,
 }
 
 /// The bake half's book of the fades the light pass runs, by chunk: when each from place is
-/// freed, in the shader's frame clock, and which chunks a dig's ring 2 waits for. Not the
-/// image: the light pass reads the block's own fade words.
+/// freed, in the shader's frame clock, which chunks a dig's ring 2 waits for, and which hold
+/// a landing that would be a third link. Not the image: the light pass reads the block's own
+/// fade words.
 #[derive(Default)]
 pub(in crate::bake) struct ShaderFades {
     by: BTreeMap<[i32; 3], ShaderFade>,
     /// The shader frame of the last step.
     last: Option<u32>,
+    /// The step's shader frame is the last step's: no frame was shown between them (a
+    /// pre-roll, a rig stepping the queue alone).
+    stalled: bool,
 }
 
 impl ShaderFades {
-    /// `c`'s block at `block` was put fading ([`Store::put_fading`]) over `frames`.
-    pub(in crate::bake) fn start(&mut self, c: [i32; 3], block: u64, frames: u32, dig: bool) {
+    /// `c`'s block at `block` was put fading ([`Store::put_fading`]) with `shape`, on
+    /// `links - 1` running fades; `parents`: a first landing's summary where its fade starts
+    /// and its own, for the parents' rewrite.
+    pub(in crate::bake) fn start(
+        &mut self,
+        c: [i32; 3],
+        block: u64,
+        (shape, dig, links): (u32, bool, u8),
+        parents: Option<[[u32; BRICK_WORDS]; 2]>,
+    ) {
         let at = None;
         self.by.insert(
             c,
             ShaderFade {
                 block,
                 at,
-                frames,
+                shape,
                 dig,
+                links,
+                parents,
             },
         );
     }
 
     /// The render half stamped `c`'s block at `first` with `word`: the book's fade of that
-    /// block and the store's copy take it. A stamp of a block the book holds no fade for (one
-    /// replaced since, a fade a reset ended) is dropped.
+    /// block and the store's copy take it (a kept block's copy too). A stamp of a block the
+    /// book holds no fade for (one replaced since, a fade a reset ended) is dropped.
     pub(in crate::bake) fn stamped(&mut self, store: &mut Store, (c, first, word): Stamped) {
-        if let Some(f) = self.by.get_mut(&c).filter(|f| f.block == first) {
-            f.at = Some(word);
-            store.landed(c, first, word);
+        match self.by.get_mut(&c) {
+            Some(f) if f.block == first => {
+                f.at = Some(word);
+                store.landed(c, first, word);
+            }
+            Some(_) => store.landed(c, first, word),
+            None => {}
         }
     }
 
-    /// The step at shader frame `now`: a fade whose stamp's frame is `frames` behind `now`
+    /// The step at shader frame `now`: a fade whose stamp's frame is its frames behind `now`
     /// (the shader's own `d`, in wrapping `u32`: every frame up to the last showed the target)
-    /// ends, its from place freed. A fade whose block is not the store's at its place was
+    /// ends, its from places freed. A fade whose block is not the store's at its place was
     /// ended by the store. A frame behind the last step's (a rig's reset of the frame
     /// counter) ends every fade: each block's stamp is written 0, a block's whose fade ended
     /// before too, so the counter climbing back through a stamp's frames fades nothing again.
+    /// A first landing's parents move to the fade's weight at `now`, and to its summary at
+    /// the end.
     pub(in crate::bake) fn retire(&mut self, store: &mut Store, now: u32) {
         if self.last.is_some_and(|l| now.wrapping_sub(l) >= 1 << 31) {
             store.begin_unit();
@@ -121,18 +145,47 @@ impl ShaderFades {
                 store.end_fade(c, true);
             }
             store.end_unit();
-            self.by.clear();
+            for (c, f) in std::mem::take(&mut self.by) {
+                if let Some([_, to]) = f.parents.filter(|_| store.blocks.contains_key(&c)) {
+                    store.set_parents(c, to);
+                }
+            }
         }
+        self.stalled = self.last == Some(now);
         self.last = Some(now);
         self.by.retain(|c, f| {
-            let held =
-                store.blocks.get(c).is_some_and(|b| b.0 == f.block) && store.kept.contains_key(c);
+            // A block that fades from another keeps that block's place; one over the chain
+            // keeps none. A block the store put with no fade holds no shape.
+            let fades = |w: &Vec<u32>| {
+                w[FADE_SHAPE as usize] & 31 != 0
+                    && (w[FADE_FROM as usize] == 0 || store.kept.contains_key(c))
+            };
+            let held = store.blocks.get(c).is_some_and(|b| b.0 == f.block)
+                && store.words.get(c).is_some_and(fades);
+            if !held {
+                return false;
+            }
+            // The from places are freed a frame after the last that read them: the shader's
+            // `d` at the fade's frames.
+            let frames = f.shape & 31;
             let ended =
-                f.at.is_some_and(|at| now.wrapping_sub(at.wrapping_sub(1)) >= f.frames);
-            if held && ended {
+                f.at.is_some_and(|at| now.wrapping_sub(at.wrapping_sub(1)) >= frames);
+            if ended {
                 store.end_fade(*c, false);
             }
-            held && !ended
+            if let Some([from, to]) = f.parents {
+                // A block whose list is not applied yet stands at its first frame.
+                let t = match f.at {
+                    Some(at) => fade_weight(at, f.shape, now),
+                    None => Some(1.0 / frames as f32),
+                };
+                let mut shown = to;
+                if let Some(t) = t {
+                    mix_record(&mut shown, &from, &to, t, f.shape & FADE_VIS != 0);
+                }
+                store.set_parents(*c, shown);
+            }
+            !ended
         });
     }
 
@@ -146,9 +199,40 @@ impl ShaderFades {
         self.by.get(c).is_some_and(|f| f.dig)
     }
 
+    /// Whether no frame was shown since the last step ([`ShaderFades::retire`]): a block
+    /// landing now replaces what no frame showed, or what the next frame may as well not
+    /// show, and is put with no fade; a landing that would wait for a fade's last frame, which
+    /// no step reaches while the frame stands, does not wait.
+    pub(in crate::bake) fn stalled(&self) -> bool {
+        self.stalled
+    }
+
     /// Whether `c`'s block fades in the light pass.
     pub(in crate::bake) fn has(&self, c: &[i32; 3]) -> bool {
         self.by.contains_key(c)
+    }
+
+    /// The links of the fade `c`'s block at `block` runs: 0 for none, 1, or 2 (a landing on it
+    /// would be a third).
+    pub(in crate::bake) fn links(&self, c: &[i32; 3], block: u64) -> u8 {
+        let f = self.by.get(c).filter(|f| f.block == block);
+        f.map_or(0, |f| f.links)
+    }
+
+    /// The chunks whose fade runs on two links: a refinement or a key re-bake landing there
+    /// waits for the fade's last frame ([`JobLoop::hold`]).
+    pub(in crate::bake) fn full(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.by
+            .iter()
+            .filter(|(_, f)| f.links >= 2)
+            .map(|(c, _)| *c)
+    }
+
+    /// The dig jobs' fades whose list the render half has not reported applied: the encode's
+    /// dig hold counts its frames from the apply.
+    pub(in crate::bake) fn digs_unapplied(&self) -> u64 {
+        let digs = self.by.values().filter(|f| f.dig && f.at.is_none());
+        digs.count() as u64
     }
 
     /// The fades running.
@@ -157,7 +241,64 @@ impl ShaderFades {
     }
 }
 
+/// What the light pass shows of `c`'s fading block in the frame before a block stamped at the
+/// step's shader frame `now` plus one would land on it: the block's words, each record mixed
+/// with the block it fades from (itself mixed with its own, a second link; a first block's
+/// with the chain's record) at the weights the stamps give ([`link_weight`]). A block whose
+/// list is not applied yet shows what it fades from. `None` with no block.
+pub(in crate::bake) fn shown_now(
+    store: &Store,
+    c: &[i32; 3],
+    now: u32,
+    record: usize,
+) -> Option<Vec<u32>> {
+    let own = store.words.get(c)?;
+    let kept = store.kept.get(c).map_or(&[][..], |k| k.as_slice());
+    let landing = now.wrapping_add(1);
+    // `block`'s words over what it fades from, as a block landing at `new` reads them.
+    fn over(block: &[u32], rest: &[Kept], new: u32, record: usize) -> Vec<u32> {
+        let (at, shape) = (block[FADE_AT as usize], block[FADE_SHAPE as usize]);
+        let vis = shape & FADE_VIS != 0;
+        // Not applied yet: nothing of the block is shown.
+        let t = if at == 0 {
+            Some(0.0)
+        } else {
+            link_weight(at, shape, new)
+        };
+        let Some(t) = t.filter(|_| shape & 31 != 0) else {
+            return block.to_vec();
+        };
+        let from = match rest.split_first() {
+            Some((k, rest)) if block[FADE_FROM as usize] != 0 => {
+                // The from block's own fade stopped at this block's stamp.
+                let stop = if at == 0 { new } else { at };
+                over(&k.words, rest, stop, record)
+            }
+            _ if block[FADE_FROM as usize] == 0 => {
+                let chain = &block[FADE_CHAIN as usize..BLOCK_HEAD_WORDS as usize];
+                fallback_block(block, chain.try_into().expect("11 words"), record, vis)
+            }
+            _ => return block.to_vec(),
+        };
+        let mut shown = Vec::new();
+        fade_mix(&mut shown, &from, block, t, record, vis);
+        shown
+    }
+    Some(over(own, kept, landing, record))
+}
+
 impl BakeQueue {
+    /// The step's holds: a refinement or a key re-bake that would land as a third link waits
+    /// in the loop for its chunk's fade to end (ADR-0108); a dig's job never waits.
+    pub(super) fn hold_third_links(&mut self) {
+        self.lp.hold.clear();
+        if self.bake_fade != BakeFade::Cpu && !self.shader_fades.stalled() {
+            let full = self.shader_fades.full();
+            let full = full.filter(|c| !self.dig_open.contains_key(c));
+            self.lp.hold.extend(full);
+        }
+    }
+
     /// A stamp the render half wrote outside a step (a stopped bake thread's lists, applied at
     /// the hand-back), into the book and the store's copy.
     pub(crate) fn stamped(&mut self, store: &mut Store, stamp: Stamped) {

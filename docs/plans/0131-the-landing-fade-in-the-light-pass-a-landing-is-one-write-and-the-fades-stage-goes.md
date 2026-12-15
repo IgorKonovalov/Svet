@@ -432,8 +432,8 @@ readings log.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the base's readings and the counts | dev | done but the RADV RENOIR rounds (not run, by the amendment) and the quiet milliseconds; the readings in [the log](logs/0131.md) | `223433eb` |
-| 2: a refade is one write | dev | done but one clause of the GPU test's done-when: the one-frame bar `|new - old| / 16 + 2 / 255` is not met in display bytes (a reading, 2.25 levels over the share; the log's Phase 2 section and the Notes) | committed with this row |
-| 3: first landings, chains, the parents | dev | not started | |
+| 2: a refade is one write | dev | done; the one-frame clause of the GPU test's done-when, not met in display bytes at this commit, is asserted on the decoded light (the amendment's form) by Phase 3's commit and passes (the log's Phase 3 section) | `dae6afc4` |
+| 3: first landings, chains, the parents | dev | done; the third link's done-when is met under the amendment (the hold to the second link's last frame); one mechanism the plan does not name, the standing frame (the Notes); the readings in [the log](logs/0131.md), but two trace cells of six (the tunnel under `shader-parents` and `cpu`, not run: the machine's reboot; the log's resume notes) | committed with this row |
 | 4: the after readings | dev | not started | |
 | 5: the owner's window | human | not started | |
 | 6: the default, removal, tests, docs | dev | not started | |
@@ -521,6 +521,53 @@ readings log.
   goldens. A chunk's `ShaderFades` entry leaves the book one step after the chunk leaves the
   mirror (its places are freed in the step it leaves). The dig hold in `frame/encode.rs`
   still reads the CPU fade's clock.
+- **Phase 3, a mechanism the plan does not name: the standing frame.** Under the shader arms
+  a step whose shader frame equals the last step's puts its landings with no fade and holds
+  no third link (`ShaderFades::stalled`; `a_landing_with_the_frame_standing_is_put_with_no_fade`).
+  The fly-through's pre-roll and the rigs that step the queue without a frame advance the
+  message count and not the shader frame: with fades started there no fade ends (the kept
+  places and the third links wait for a frame that never comes), and every block of the
+  pre-roll would start its fade at the reveal, which `cpu` does not show. For the architect.
+- **Phase 3, the third link.** Met under the amendment: a refinement's or key re-bake's job
+  whose chunk holds two links is not closed (`JobLoop::hold`, its read-back kept open) until
+  the step at the second link's `FADE_AT + 15`, then lands as a one-link refade from the
+  second link's block; `QueueStats::fade_held` counts the jobs held. A dig's job on two links
+  writes what they show once as a block with no fade at the current place (`Store::flatten`,
+  `shown_now`) and fades from it; `QueueStats::fade_flattened` counts them. No unit test
+  drives the dig's arm; the exit line prints both counts.
+- **Phase 3 deviations, the mechanism.**
+  - The parents' arm does not summarize a mixed block each frame: it mixes the two ends'
+    summary records (`mix_record`, the cell body of `fade_mix`) by `fade_weight` at the
+    step's shader frame and writes the chunk's parent records from that (`Store::set_parents`);
+    before the stamp's report it writes the first sixteenth.
+  - `Store::kept` holds a list of places a chunk (two for two links), each with its words:
+    `Store::landed` patches a kept copy's `FADE_AT` as it does the block's, and `shown_now`
+    reads the copies.
+  - The older link's place is freed by the Phase 2 rule on the newest link's clock (the first
+    step whose shader frame is its `FADE_AT - 1 + frames` or later), which is the second
+    link's last frame plus one.
+  - The book drops an entry whose store copy holds no fade shape (a block put with no fade
+    over it).
+  - The dig hold in `frame/encode.rs` reads `QueueStats::digs_unapplied` (a dig's fade in the
+    book whose stamp has not come back) beside the open digs; `bake/held.rs` is not touched.
+  - `fade_weight`, the four fade word offsets and `link_weight` are public in `bake/record.rs`
+    (the GPU tests read them through the internals export of `lib.rs`).
+- **Phase 3, the tests' rigs.** `a_refinement_fades_in_the_light_pass` advances the frame at
+  each queue step before the coarse block (a standing frame would put it with no fade);
+  `a_first_block_fades_from_its_fallback` runs `cpu` and `shader`, each over the chain and
+  over black, and advances the frame a step. `a_shader_frame_reset_ends_the_running_fades`
+  takes the `FADE_AT` clears of other blocks whose fades had ended (one for its chunk, three
+  at most in the list). The split tests' fake read-backs carry light (`Half.glow`); they
+  were all zero.
+- **Phase 3, files outside the list** (crates the plan names): `bake/job_loop.rs` (the hold),
+  `bake/queue/stats.rs`, `lib.rs`, `bake/queue/split_tests.rs`,
+  `bake/queue/split_tests/shader_links.rs` (new), `apps/flythrough/src/{toggles.rs,hud/modes.rs}`,
+  `apps/flythrough/src/run/{queue.rs,tests.rs}`, `apps/flythrough/src/cli/mod.rs`,
+  `apps/flythrough/tests/gpu_outdoor.rs` and `gpu_outdoor/first_fade.rs` (new, the reading),
+  `docs/flythrough.md`. `pair.wgsl` and `temporal.wgsl` are not touched.
+- **Phase 3, noticed.** The parents and the summaries still read the new block alone in the
+  shader; under `shader` a first landing's parents step at the landing. The exit line adds
+  `third links held N, flattened N`.
 
 ### Close triggers
 

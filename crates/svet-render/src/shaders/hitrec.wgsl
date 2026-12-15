@@ -38,11 +38,13 @@ const STORE_SUMMARY_AT: u32 = 512u;
 const STORE_LANDED_AT: u32 = 523u;
 // A block's fade words (`bake::FADE_AT`, ADR-0108): the shader frame its list was applied in
 // plus one (0: no fade), the fade's shape (its frames in bits 0 to 4; STORE_FADE_VIS: the sky
-// visibilities ride it) and the first word of the block it fades from, of the same layout (0:
-// none).
+// visibilities ride it), the first word of the block it fades from, of the same layout (0:
+// none), and the missing-light chain's record (BRICK_WORDS words) a first block fades from,
+// read where the shape holds frames and the from word is 0.
 const STORE_FADE_AT: u32 = 524u;
 const STORE_FADE_SHAPE: u32 = 525u;
 const STORE_FADE_FROM: u32 = 526u;
+const STORE_FADE_CHAIN: u32 = 527u;
 const STORE_FADE_VIS: u32 = 32u;
 const STORE_ORIGIN: u32 = 4u;
 const STORE_SIZE: u32 = 8u;
@@ -94,6 +96,19 @@ fn store_fade_weight(at: u32, shape: u32) -> f32 {
         return 1.0;
     }
     return f32(d + 1u) / f32(frames);
+}
+
+// The weight a fade stamped `at` of shape `shape` stood at in the frame before a block stamped
+// `landed` landed on it, where that block's from value stays (the second link):
+// `(landed - at) / frames`, 0 for one frame's two stamps; 1 where the fade had ended or there
+// is none. `bake::link_weight` is the same test.
+fn store_link_weight(at: u32, shape: u32, landed: u32) -> f32 {
+    let frames = shape & 31u;
+    let d = landed - at;
+    if (at == 0u || d >= frames) {
+        return 1.0;
+    }
+    return f32(d) / f32(frames);
 }
 
 // The octahedral coordinates in [-1, 1]^2 of unit `d`.

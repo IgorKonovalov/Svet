@@ -266,11 +266,11 @@ pub const LANDED_AT: u64 = SUMMARY_AT + BRICK_WORDS as u64;
 /// A block's word holding the shader frame its list was applied in plus one where the light
 /// pass runs its landing fade (ADR-0108), 0 for none: stamped by the render half at apply
 /// (`Lists::apply`), never by the bake half, whose copy takes it from the report.
-pub(crate) const FADE_AT: u64 = LANDED_AT + 1;
+pub const FADE_AT: u64 = LANDED_AT + 1;
 
 /// A block's word holding its fade's shape: the frames in bits 0 to 4 ([`FADE`] or
-/// [`DIG_FADE`]) and [`FADE_VIS`]; 0 where the block was placed with no fade.
-pub(crate) const FADE_SHAPE: u64 = FADE_AT + 1;
+/// [`DIG_FADE`]) and `FADE_VIS`; 0 where the block was placed with no fade.
+pub const FADE_SHAPE: u64 = FADE_AT + 1;
 
 /// [`FADE_SHAPE`]'s bit: the sky visibilities ride the fade (`Lighting::landing_fade`, or a
 /// dig's held record).
@@ -278,11 +278,11 @@ pub(crate) const FADE_VIS: u32 = 1 << 5;
 
 /// A block's word holding the first word of the block it fades from, of the same layout, kept
 /// in the pool until the fade's last frame; 0 for none.
-pub(crate) const FADE_FROM: u64 = FADE_SHAPE + 1;
+pub const FADE_FROM: u64 = FADE_SHAPE + 1;
 
 /// A block's [`BRICK_WORDS`] words for the missing-light chain's record a first block fades
-/// from (ADR-0108); no block writes them yet.
-pub(crate) const FADE_CHAIN: u64 = FADE_FROM + 1;
+/// from (ADR-0108), read where the block's shape holds frames and [`FADE_FROM`] is 0.
+pub const FADE_CHAIN: u64 = FADE_FROM + 1;
 
 /// A block's words before its first brick record: the directory, the summary, the landing word
 /// and the fade words.
@@ -294,22 +294,39 @@ pub enum BakeFade {
     /// The bake half mixes every fading block each step and writes it again.
     #[default]
     Cpu,
-    /// The light pass mixes a block that replaces one of the same layout with the block it
-    /// replaced, by the block's fade words; a first block still fades on the bake half.
+    /// The light pass mixes a landed block with the block it replaced, or a first block with
+    /// the missing-light chain's record, by the block's fade words. A first landing's parent
+    /// records are written once, at the target.
     Shader,
+    /// [`BakeFade::Shader`], with the parent records over a first landing rewritten by the
+    /// bake half each frame of its fade.
+    ShaderParents,
 }
 
 named_enum!(BakeFade {
     Cpu => "cpu",
     Shader => "shader",
+    ShaderParents => "shader-parents",
 });
+
+impl BakeFade {
+    /// The name a mode row shows.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Cpu => "cpu",
+            Self::Shader => "shader",
+            Self::ShaderParents => "shader + parents",
+        }
+    }
+}
 
 impl std::str::FromStr for BakeFade {
     type Err = ParseSettingError;
 
     /// The arm named `s`.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::from_name(s).ok_or_else(|| ParseSettingError::new("bake fade", s, "cpu or shader"))
+        Self::from_name(s)
+            .ok_or_else(|| ParseSettingError::new("bake fade", s, "cpu, shader or shader-parents"))
     }
 }
 
@@ -318,11 +335,35 @@ impl std::str::FromStr for BakeFade {
 /// frame, in wrapping `u32`; `None` outside the fade's frames (no stamp, the target shown from
 /// frame `frames - 1` on, a frame behind the stamp). `hitrec.wgsl`'s `store_fade_weight` is
 /// the same test.
-#[cfg(test)]
-pub(crate) fn fade_weight(at: u32, shape: u32, frame: u32) -> Option<f32> {
+pub fn fade_weight(at: u32, shape: u32, frame: u32) -> Option<f32> {
     let frames = shape & 31;
     let d = frame.wrapping_sub(at.wrapping_sub(1));
     (at != 0 && frames != 0 && d < frames - 1).then(|| (d + 1) as f32 / frames as f32)
+}
+
+/// The weight a fade stamped `at` of shape `shape` stood at in the frame before a block
+/// stamped `new` landed on it, which is what that block fades from (a second link, ADR-0108):
+/// `(new - at) / frames`, 0 for one frame's two stamps; `None` where the fade had ended or
+/// there is none. `store_read.wgsl`'s `store_link_weight` is the same test.
+pub(crate) fn link_weight(at: u32, shape: u32, new: u32) -> Option<f32> {
+    let frames = shape & 31;
+    let d = new.wrapping_sub(at);
+    (at != 0 && d < frames).then(|| d as f32 / frames as f32)
+}
+
+/// What the light pass reads of a cell record: its six direction values, then its six key and
+/// six sky visibilities in bytes, unrounded.
+#[cfg(test)]
+pub(crate) type ShaderRead = ([[f32; 3]; 6], [[f32; 6]; 2]);
+
+/// A cell record's own words as the light pass reads them outside a fade.
+#[cfg(test)]
+pub(crate) fn shader_plain(r: &[u32]) -> ShaderRead {
+    let byte = |word: usize, f: usize| ((r[word + f / 4] >> (8 * (f % 4))) & 255) as f32;
+    (
+        std::array::from_fn(|f| rgb9e5_unpack(r[f])),
+        [KEY_WORD, VIS_WORD].map(|word| std::array::from_fn(|f| byte(word, f))),
+    )
 }
 
 /// What the light pass reads of the cell record `to` of a block whose fade stands at weight
@@ -332,25 +373,31 @@ pub(crate) fn fade_weight(at: u32, shape: u32, frame: u32) -> Option<f32> {
 /// `fade_mix`: the key bytes mix where both records hold [`KEY_BAKED`], the sky bytes under
 /// `vis` where both hold [`VIS_BAKED`] and neither is [`SKY_STALE`]; else they are `to`'s.
 #[cfg(test)]
-pub(crate) fn shader_mix(
+pub(crate) fn shader_mix(from: &[u32], to: &[u32], t: f32, vis: bool) -> ShaderRead {
+    shader_mix_over(shader_plain(from), from, to, t, vis)
+}
+
+/// [`shader_mix`] where the from record `from` reads `shown` (its own fade, stopped at the
+/// weight [`link_weight`] gives: the second link); `from`'s flags decide what mixes.
+#[cfg(test)]
+pub(crate) fn shader_mix_over(
+    shown: ShaderRead,
     from: &[u32],
     to: &[u32],
     t: f32,
     vis: bool,
-) -> ([[f32; 3]; 6], [[f32; 6]; 2]) {
+) -> ShaderRead {
     let mix = |a: f32, b: f32| a * (1.0 - t) + b * t;
-    let rgb = std::array::from_fn(|f| {
-        let (a, b) = (rgb9e5_unpack(from[f]), rgb9e5_unpack(to[f]));
-        [0, 1, 2].map(|k| mix(a[k], b[k]))
-    });
-    let byte = |r: &[u32], word: usize, f: usize| ((r[word + f / 4] >> (8 * (f % 4))) & 255) as f32;
+    let own = shader_plain(to);
+    let rgb = std::array::from_fn(|f| [0, 1, 2].map(|k| mix(shown.0[f][k], own.0[f][k])));
     let mixable = |w: u32| w & VIS_BAKED != 0 && w & SKY_STALE == 0;
     let key = from[KEY_WORD + 1] & to[KEY_WORD + 1] & KEY_BAKED != 0;
     let sky = vis && mixable(from[VIS_WORD + 1]) && mixable(to[VIS_WORD + 1]);
-    let bytes = [(KEY_WORD, key), (VIS_WORD, sky)].map(|(word, on)| {
+    let bytes = [key, sky];
+    let bytes = std::array::from_fn(|i| {
         std::array::from_fn(|f| {
-            let b = byte(to, word, f);
-            if on { mix(byte(from, word, f), b) } else { b }
+            let b = own.1[i][f];
+            if bytes[i] { mix(shown.1[i][f], b) } else { b }
         })
     });
     (rgb, bytes)

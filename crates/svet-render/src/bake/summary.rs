@@ -627,6 +627,23 @@ pub(super) fn fade_mix(
     record: usize,
     vis: bool,
 ) {
+    shown.clear();
+    shown.extend_from_slice(to);
+    for &dir in &to[..CHUNK_BRICKS] {
+        if dir == 0 {
+            continue;
+        }
+        let run = (dir >> 11) as usize;
+        for cell in (run - record..run).step_by(BRICK_WORDS) {
+            let r = cell..cell + BRICK_WORDS;
+            mix_record(&mut shown[r.clone()], &from[r.clone()], &to[r], t, vis);
+        }
+    }
+}
+
+/// [`fade_mix`] of one record ([`BRICK_WORDS`] words; `shown` holds `to`'s): a cell's, or a
+/// summary's.
+pub(super) fn mix_record(shown: &mut [u32], from: &[u32], to: &[u32], t: f32, vis: bool) {
     let lerp = |a: u32, b: u32| {
         let (x, y) = (rgb9e5_unpack(a), rgb9e5_unpack(b));
         rgb9e5_pack([0, 1, 2].map(|k| x[k] + (y[k] - x[k]) * t))
@@ -636,32 +653,22 @@ pub(super) fn fade_mix(
         let v = (x as f32 + (y as f32 - x as f32) * t).round() as u32;
         v.min(255) << at
     };
-    shown.clear();
-    shown.extend_from_slice(to);
-    for &dir in &to[..CHUNK_BRICKS] {
-        if dir == 0 {
-            continue;
-        }
-        let run = (dir >> 11) as usize;
-        for cell in (run - record..run).step_by(BRICK_WORDS) {
-            for w in cell..cell + 6 {
-                shown[w] = lerp(from[w], to[w]);
-            }
-            let k = cell + KEY_WORD;
-            if from[k + 1] & KEY_BAKED != 0 && to[k + 1] & KEY_BAKED != 0 {
-                shown[k] = (0..4).fold(0, |w, i| w | byte(from[k], to[k], 8 * i));
-                shown[k + 1] = (to[k + 1] & !0xFFFF)
-                    | byte(from[k + 1], to[k + 1], 0)
-                    | byte(from[k + 1], to[k + 1], 8);
-            }
-            let v = cell + VIS_WORD;
-            if vis && vis_mixable(from[v + 1]) && vis_mixable(to[v + 1]) {
-                shown[v] = (0..4).fold(0, |w, i| w | byte(from[v], to[v], 8 * i));
-                shown[v + 1] = (to[v + 1] & !0xFFFF)
-                    | byte(from[v + 1], to[v + 1], 0)
-                    | byte(from[v + 1], to[v + 1], 8);
-            }
-        }
+    for w in 0..6 {
+        shown[w] = lerp(from[w], to[w]);
+    }
+    let k = KEY_WORD;
+    if from[k + 1] & KEY_BAKED != 0 && to[k + 1] & KEY_BAKED != 0 {
+        shown[k] = (0..4).fold(0, |w, i| w | byte(from[k], to[k], 8 * i));
+        shown[k + 1] = (to[k + 1] & !0xFFFF)
+            | byte(from[k + 1], to[k + 1], 0)
+            | byte(from[k + 1], to[k + 1], 8);
+    }
+    let v = VIS_WORD;
+    if vis && vis_mixable(from[v + 1]) && vis_mixable(to[v + 1]) {
+        shown[v] = (0..4).fold(0, |w, i| w | byte(from[v], to[v], 8 * i));
+        shown[v + 1] = (to[v + 1] & !0xFFFF)
+            | byte(from[v + 1], to[v + 1], 0)
+            | byte(from[v + 1], to[v + 1], 8);
     }
 }
 
@@ -1110,7 +1117,12 @@ mod tests {
         let hitrec = include_str!("../shaders/hitrec.wgsl");
         assert!(hitrec.contains(&format!("const STORE_SUMMARY_AT: u32 = {SUMMARY_AT}u;")));
         assert!(hitrec.contains(&format!("const STORE_LANDED_AT: u32 = {LANDED_AT}u;")));
-        for (name, at) in [("AT", FADE_AT), ("SHAPE", FADE_SHAPE), ("FROM", FADE_FROM)] {
+        for (name, at) in [
+            ("AT", FADE_AT),
+            ("SHAPE", FADE_SHAPE),
+            ("FROM", FADE_FROM),
+            ("CHAIN", FADE_CHAIN),
+        ] {
             assert!(hitrec.contains(&format!("const STORE_FADE_{name}: u32 = {at}u;")));
         }
         assert!(hitrec.contains(&format!("const STORE_FADE_VIS: u32 = {FADE_VIS}u;")));

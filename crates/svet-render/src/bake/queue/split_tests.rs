@@ -151,6 +151,10 @@ struct Half {
     ms: Option<f64>,
     /// The pool's bytes as the applied writes leave them, where a test keeps them.
     pool: Option<Vec<u8>>,
+    /// Every read-back carries light: a face's samples each read its voxel's `x / 64`, and its
+    /// first round 8 more in all, so a chunk's values differ from its neighbour's and a
+    /// coarse block's from its refinement's. Off, every value reads 0.
+    glow: bool,
 }
 
 impl RenderHalf for Half {
@@ -167,7 +171,14 @@ impl RenderHalf for Half {
         if self.flights.is_empty() || (self.hold && self.flights.len() <= unread) {
             return None;
         }
-        let input = self.flights.pop_front()?;
+        let mut input = self.flights.pop_front()?;
+        if self.glow {
+            for w in &mut input {
+                let first = if w[4] == 0 { 8.0 } else { 0.0 };
+                let sum = w[5] as f32 * (w[0] as i32 as f32 / 64.0) + first;
+                w[6..12].fill(sum.to_bits());
+            }
+        }
         Some(ReadBack {
             words: input.iter().flatten().copied().collect(),
             mapped: true,
@@ -1012,6 +1023,7 @@ mod lister;
 mod routing;
 mod rule;
 mod shader_fade;
+mod shader_links;
 mod start;
 mod stretch;
 mod thread;

@@ -112,6 +112,15 @@ pub struct QueueStats {
     /// The most bytes of the pool in use at a step's end since the queue started: the header,
     /// the blocks, the places handed to jobs and those kept for running fades.
     pub pool_high: u64,
+    /// The landings that waited for their chunk's fade to end since the queue started: a
+    /// refinement or a key re-bake that would have been a third link (ADR-0108).
+    pub fade_held: u64,
+    /// The landings on two running links written as one block of what they showed since the
+    /// queue started (a dig's job, which never waits).
+    pub fade_flattened: u64,
+    /// The dig jobs' blocks fading in the light pass whose list the render half has not
+    /// reported applied (the encode's dig hold waits for them).
+    pub digs_unapplied: u64,
     /// The last step's sample cap, and the samples its one submit planned (0 for none): a submit
     /// passes the cap by less than one entry's round.
     pub cap: u64,

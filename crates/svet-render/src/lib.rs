@@ -84,8 +84,9 @@ pub mod internals {
         LANDING_VIS, LANDING_VIS_FLAG,
     };
     pub use crate::bake::record::{
-        BRICK_WORDS, KEY_BAKE_RAYS, KEY_SUN_AT, LANDED_AT, SKY_BAKE_RAYS, STORE_COARSE_READS,
-        SUMMARY_AT, record_dig_visibility, record_key_visibility, record_sky_stale, record_tier,
+        BRICK_WORDS, FADE_AT, FADE_CHAIN, FADE_FROM, FADE_SHAPE, KEY_BAKE_RAYS, KEY_SUN_AT,
+        LANDED_AT, SKY_BAKE_RAYS, STORE_COARSE_READS, SUMMARY_AT, fade_weight,
+        record_dig_visibility, record_key_visibility, record_sky_stale, record_tier,
         record_visibility, rgb9e5_unpack, tone_level, unpack_direction,
     };
     pub use crate::color::{COLOR_WGSL, color_probe_source};

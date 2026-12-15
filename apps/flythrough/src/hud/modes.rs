@@ -525,7 +525,7 @@ impl Modes {
                     "; missing light {}; reach {}; fade: {}",
                     q.missing_light.name(),
                     q.reach.name(),
-                    q.fade.name()
+                    q.fade.label()
                 );
             }
             HudRow::Controls => {
