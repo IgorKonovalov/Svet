@@ -12,7 +12,7 @@ const SUN_RADIUS: f32 = 0.004_65;
 
 /// The sun at `el` degrees up, in the x-z plane: a turn of one degree of elevation is one
 /// degree of arc.
-fn sun(el: f32) -> Option<([f32; 3], f32)> {
+pub(super) fn sun(el: f32) -> Option<([f32; 3], f32)> {
     let e = el.to_radians();
     Some(([e.cos(), 0.0, e.sin()], SUN_RADIUS))
 }

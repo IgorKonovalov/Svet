@@ -1,13 +1,15 @@
 # 0103: A pipeline cache for the renderer: bytes the consumer keeps
 
-> **Status:** draft, parked (owner, 2026-12-02: no significant gain for the added complexity)
-> **Why parked:** first parked 2026-11-24, re-parked after a brief approval. A reading taken 2026-11-24
-> ([logs/0103.md](logs/0103.md)) shows the driver's own disk cache already makes a second start
-> warm on both adapters (pipeline creation 0.36 to 0.54 s against 35.5 to 36.7 s cold on the
-> RTX and 11.7 to 12.4 s on the Radeon); the plan pays only where the driver's cache fails (a
-> forced 1 MB NVIDIA limit left the second start two thirds cold). Pick up if a consumer or a
-> tester reports cold second starts. Drafted 2026-11-24 with no interview; the guesses
-> and the open questions are under "Risks & open questions", each with a recommended option.
+> **Status:** abandoned 2026-12-15, never built. Retired by the owner's answer 7 (a) to
+> [the open plans review](../../reviews/2026-12-15-open-plans.md): the driver's own disk cache
+> already makes a second start warm on both adapters (pipeline creation 0.36 to 0.54 s against
+> 35.5 to 36.7 s cold on the RTX, [logs/0103.md](../logs/0103.md)), so the plan would gain 0.1
+> to 0.3 s a start, and no consumer asked. Nothing leaves the tree: the test hook
+> `debug::set_pipeline_cache` and `the_pipeline_cache_pays` predate it. ADR-0087 is withdrawn,
+> never accepted. The trigger to draft it again is one line in `docs/backlog.md`
+> ("Start-up"): a consumer asks, or a second start is measured cold. Was: draft, parked
+> 2026-11-24 and again 2026-12-02 (owner: no significant gain for the added complexity);
+> drafted 2026-11-24 with no interview.
 > **Order:** it edits `crates/svet-render/src/gpu_util.rs`, the constructors of the frame, the
 > overlay, the loading frame and the presenter, and the fly-through's start-up
 > (`apps/flythrough/src/run/`). It does not run beside Plan 0092 (hot reload, the same
@@ -15,12 +17,12 @@
 > 0100 do not touch these files.
 > **Created:** 2026-11-24
 > **Milestone:** cross-cutting: start-up, `docs/nfr.md` section 7 (M7's tooling in
-> [`docs/roadmap.md`](../roadmap.md) is the nearest home)
-> **Related ADRs:** [ADR-0087](../adrs/0087-the-renderers-pipeline-cache-is-the-drivers-through-wgpu-as-bytes-the-consumer-keeps.md)
+> [`docs/roadmap.md`](../../roadmap.md) is the nearest home)
+> **Related ADRs:** [ADR-0087](../../adrs/0087-the-renderers-pipeline-cache-is-the-drivers-through-wgpu-as-bytes-the-consumer-keeps.md)
 > (proposed with this plan),
-> [ADR-0055](../adrs/0055-render-settings-are-one-struct-with-an-apply-class-per-field-and-profiles-are-named-values.md)
+> [ADR-0055](../../adrs/0055-render-settings-are-one-struct-with-an-apply-class-per-field-and-profiles-are-named-values.md)
 > (the engine stays file-free),
-> [ADR-0059](../adrs/0059-loading-runs-as-time-sliced-steps-on-the-apps-frame-loop-behind-an-engine-loading-frame.md)
+> [ADR-0059](../../adrs/0059-loading-runs-as-time-sliced-steps-on-the-apps-frame-loop-behind-an-engine-loading-frame.md)
 > (the pipelines' worker)
 
 ## TL;DR

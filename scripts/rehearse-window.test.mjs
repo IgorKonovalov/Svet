@@ -155,6 +155,23 @@ test("a run's command keeps its flags, drops the rehearsal's own and adds them",
   assert.throws(() => commandOf({ name: "c", args: ["--dig-at", "3"], dig: "4" }, opts, "o"), /dig=/);
 });
 
+// A far-field window's still is of a settled world: `--settle` ends each run's start on state,
+// and a run that names its own settle flag keeps it alone.
+test("--settle ends each run's start on state unless the run settles itself", () => {
+  assert.equal(parseCli(["--adapter", "x", "--out", "o", "--list", "l", "--bin", "b", "--settle"]).settle, true);
+  assert.equal(parseCli(["--adapter", "x", "--out", "o", "--list", "l", "--bin", "b"]).settle, undefined);
+  const opts = { adapter: "llvmpipe", frames: 30, render: "320x180", settle: true };
+  const count = (args, flag) => args.filter((w) => w === flag).length;
+  const plain = commandOf({ name: "a", args: ["--source", "outdoor"], dig: null }, opts, "o");
+  assert.equal(count(plain, "--settle-far"), 1);
+  assert.ok(plain.indexOf("--settle-far") > plain.indexOf("--headless"), "after --headless, which it needs");
+  for (const own of ["--settle-far", "--settled-start"]) {
+    const args = commandOf({ name: "b", args: [own], dig: null }, opts, "o");
+    assert.equal(count(args, "--settle-far") + count(args, "--settled-start"), 1, own);
+  }
+  assert.equal(count(commandOf({ name: "c", args: [], dig: null }, { ...opts, settle: false }, "o"), "--settle-far"), 0);
+});
+
 test("the CLI wants an adapter, an output and one source of runs", () => {
   const ok = parseCli(["--adapter", "RTX", "--out", "o", "--runner", "r.sh", "--before", "2=1", "--named-ok", "--a,--b"]);
   assert.equal(ok.frames, 60);

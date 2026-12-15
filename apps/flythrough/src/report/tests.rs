@@ -44,22 +44,23 @@ fn report() -> RunReport {
         streaming: None,
         load_ms: None,
         load_stages: Vec::new(),
+        far_fill: None,
         queue: None,
         ended: "completed",
         settle: None,
     }
 }
 
-/// A schema 2 report round-trips its load time and its stages, in order.
+/// A report round-trips its load time and its stages, in order.
 #[test]
-fn a_schema_2_report_carries_its_load_time() {
+fn a_report_carries_its_load_time() {
     let mut rec = Recorder::for_path(30.0);
     rec.load_ms = Some(7412.0);
     rec.load_stages = vec![("streaming the near chunks", 310.5), ("pre-roll", 6120.0)];
     let mut r = report();
     rec.fill(&mut r);
     let v = parse(&r.to_json()).expect("the report parses");
-    assert_eq!(v.get("schema").and_then(Value::as_f64), Some(2.0));
+    assert_eq!(v.get("schema").and_then(Value::as_f64), Some(3.0));
     assert_eq!(v.get("load_ms").and_then(Value::as_f64), Some(7412.0));
     let stages: Vec<(String, f64)> = v
         .get("load_stages")
@@ -91,6 +92,39 @@ fn a_schema_2_report_carries_its_load_time() {
             .and_then(Value::as_array)
             .map(<[Value]>::len),
         Some(0)
+    );
+}
+
+/// A schema 3 report carries a tester benchmark's wait for the far field (its length, whether
+/// it timed out, the far bytes at its end), `null` for a run that waited for none.
+#[test]
+fn a_schema_3_report_carries_the_far_fill() {
+    let mut rec = Recorder::for_path(30.0);
+    let mut r = report();
+    rec.fill(&mut r);
+    let v = parse(&r.to_json()).expect("parses");
+    assert_eq!(v.get("far_fill"), Some(&Value::Null));
+    rec.far_fill = Some(FarFill {
+        ms: 31_250.0,
+        timed_out: false,
+        bytes: 187_654_321,
+    });
+    rec.fill(&mut r);
+    let v = parse(&r.to_json()).expect("parses");
+    let f = v.get("far_fill").expect("far_fill");
+    assert_eq!(f.get("ms").and_then(Value::as_f64), Some(31_250.0));
+    assert_eq!(f.get("timed_out"), Some(&Value::Bool(false)));
+    assert_eq!(f.get("bytes").and_then(Value::as_f64), Some(187_654_321.0));
+    rec.far_fill = Some(FarFill {
+        ms: 300_000.0,
+        timed_out: true,
+        bytes: 9,
+    });
+    rec.fill(&mut r);
+    let v = parse(&r.to_json()).expect("parses");
+    assert_eq!(
+        v.get("far_fill").and_then(|f| f.get("timed_out")),
+        Some(&Value::Bool(true))
     );
 }
 
@@ -130,7 +164,7 @@ fn the_report_reads_nearest_rank_percentiles_and_hitches() {
             .and_then(Value::as_f64)
             .unwrap_or_else(|| panic!("{path:?} is not a number"))
     };
-    assert_eq!(num(&["schema"]), 2.0);
+    assert_eq!(num(&["schema"]), 3.0);
     assert_eq!(num(&["wall_ms", "p50"]), 50.0);
     assert_eq!(num(&["wall_ms", "p95"]), 95.0);
     assert_eq!(num(&["wall_ms", "p99"]), 99.0);

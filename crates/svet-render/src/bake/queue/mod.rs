@@ -112,21 +112,6 @@ pub(super) struct Pushed {
     pub(super) full_blank: bool,
 }
 
-/// A block fading from what it showed to its target over `frames` ([`FADE`], or [`DIG_FADE`]
-/// for a dig job's), paced by the frame number (`fade_clock`): `start` is the frame its block
-/// was placed in, `frame` the frames of it the pool last showed.
-pub(super) struct Fade {
-    pub(super) first: u64,
-    pub(super) from: Vec<u32>,
-    pub(super) start: u64,
-    pub(super) frame: u32,
-    pub(super) frames: u32,
-    /// The sky visibilities ride this fade ([`BakeQueue::landing_fade`] as it started).
-    pub(super) vis: bool,
-    /// A dig job's landing (`refade` of a dug block): ring 2 of its chunk waits it out.
-    pub(super) dig: bool,
-}
-
 /// A chunk's dig bricks (slots), and whether one of them is in ring 1, and those that are
 /// (`ring1`: the bricks a box dilated by one voxel touches, re-baked by a job of their own
 /// ahead of the rest). `whole`: a chunk the edit's box touched that held no block (a stamp
@@ -299,7 +284,8 @@ pub struct BakeQueue {
     pub(super) prepared: std::collections::HashMap<[i32; 3], Arc<PreparedMasks>>,
     pub(super) prepared_bytes: usize,
     /// The newest message's frame the books have read ([`FrameMessage::frame`]): a job's stamp,
-    /// an edit's stale mark, the fades' clock and a write list's name.
+    /// an edit's stale mark, the clock of the fade counts ([`fade_clock::FadeLinks`]) and a write
+    /// list's name.
     pub(super) frame: u64,
     /// The camera's chunk at the last step.
     pub(super) eye: [i32; 3],
@@ -318,7 +304,8 @@ pub struct BakeQueue {
     pub(super) stale: std::collections::HashMap<[i32; 3], u64>,
     /// Candidates not ready at a check, the step that checked them and what refused them.
     pub(super) blocked: BlockedMarks,
-    pub(super) fades: BTreeMap<[i32; 3], Fade>,
+    /// The fades running by chunk, for the counts of [`QueueStats::fade_links`].
+    pub(super) fade_links: fade_clock::FadeLinks,
     pub(super) steps: u64,
     /// The step before which no candidate is sorted: set when none was ready.
     pub(super) quiet_until: u64,
@@ -330,8 +317,6 @@ pub struct BakeQueue {
     pub(super) mirror_seen: (Option<ChunkExtent>, usize),
     /// [`face_classes`] of the world's table, and each row's translucency it was made from.
     pub(super) classes: Option<(Vec<bool>, Arc<Vec<u8>>)>,
-    /// The block a fade shows this step, kept between steps.
-    pub(super) fade_scratch: Vec<u32>,
     /// Chunks that entered the view cone or the near shell with no full block: the step they
     /// entered at, and whether a block has landed since. It can hold most of the mirror's full
     /// chunks, so it is pruned to the chunks the mirror holds full at each census, not at every
@@ -443,11 +428,10 @@ pub struct BakeQueue {
     /// Set by the frame each step, always on: a dig's touched bricks take held
     /// records at the edit (`bake::held`), whose visibilities fade to the job's at its landing.
     pub dig_store_hold: bool,
-    /// Set by the frame each step, which gives `None` (no pass reads the word): `None` off
-    /// (every block's [`LANDED_AT`] word 0); else the word a chunk's first block writes there,
-    /// the frame plus one, or 0 for a block placed before the first frame (the pre-roll). A
-    /// later landing of the chunk keeps its block's word.
-    pub landed_word: Option<u32>,
+    /// The shader's frame of the step's message ([`StepSettings::shader_frame`]).
+    pub(super) shader_frame: u32,
+    /// The fades the light pass runs.
+    pub(in crate::bake) shader_fades: fade_clock::ShaderFades,
     /// The key-only re-bakes waiting and in a job.
     pub(super) keys: keys::KeyJobs,
     /// Whether a candidate the rule answers (`rule::buried`, no exposed emitter within the
@@ -677,13 +661,12 @@ impl BakeQueue {
             faceless: Default::default(),
             stale: Default::default(),
             blocked: Default::default(),
-            fades: BTreeMap::new(),
+            fade_links: Default::default(),
             steps: 0,
             quiet_until: 0,
             counted_idle: false,
             mirror_seen: (None, 0),
             classes: None,
-            fade_scratch: Vec::new(),
             entered: Default::default(),
             ages_first: Vec::new(),
             ages_full: Vec::new(),
@@ -728,7 +711,8 @@ impl BakeQueue {
             dig_store_hold: true,
             trace_held: false,
             held_trace: Vec::new(),
-            landed_word: None,
+            shader_frame: 0,
+            shader_fades: Default::default(),
             keys: Default::default(),
             far_normal: [0.0; 2],
             zero_rule: true,

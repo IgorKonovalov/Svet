@@ -768,7 +768,7 @@ impl Run {
             v.write_row(out);
         }
         if let Some(p) = &self.player {
-            hud::write_path_row(out, p, self.args.tester);
+            hud::write_path_row(out, p, self.args.tester, self.far_wait_s());
             if self.args.tester {
                 // The tester's one frame row (the stats HUD stays out of reach, ADR-0054):
                 // the wall frame window's fps, median and p99, once a frame is recorded.

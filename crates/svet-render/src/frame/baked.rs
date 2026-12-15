@@ -105,9 +105,8 @@ pub(super) struct BakeLink {
     pub(super) leftover: Option<crate::bake::FrameMessage>,
     /// A bake thread's panic read outside a step, for the next step to return.
     pub(super) failed: Option<crate::bake::BakeError>,
-    /// The readings [`LightStore::bake_render_laps`] and [`LightStore::bake_fade_frames`] return.
+    /// The reading [`LightStore::bake_render_laps`] returns.
     pub(super) render_laps: Vec<[f32; 8]>,
-    pub(super) fade_frames: [u64; 2],
     /// The edit's frames with the bake thread on: the wait for the dig's step in ms, the
     /// submits the frame issued and the bytes applied over the cap ([`LightStore::bake_dig_waits`]).
     pub(super) dig_waits: Vec<[f32; 3]>,
@@ -181,7 +180,6 @@ impl BakeLink {
             leftover: None,
             failed: None,
             render_laps: Vec::new(),
-            fade_frames: [0; 2],
             dig_waits: Vec::new(),
             last_issue: (0.0, 0),
             last_apply: (0.0, 0),
@@ -290,8 +288,7 @@ impl Frame {
                 key_step: lighting.key_step,
                 landing_fade: lighting.landing_fade,
                 dig_store_hold: true,
-                // No pass reads a first block's landing word (`bake::LANDED_AT`): it stays 0.
-                landed_word: None,
+                shader_frame: self.state.frame,
                 far_normal: self.state.look.far_normal,
             };
             let (sky, key) = (self.bake_sky(), self.bake_key());
@@ -349,11 +346,6 @@ impl Frame {
             timer.as_ref(),
         );
         let q = self.baked.queue.as_mut()?;
-        // The fade reading counts the sliced steps only, as the thread runs no other.
-        if q.stats().fading > 0 && sliced {
-            self.baked.fade_frames[0] += 1;
-            self.baked.fade_frames[1] += 1;
-        }
         let out = q.step(
             &mut self.baked.shadow,
             world,
@@ -636,7 +628,7 @@ impl<'a> LightStore<'a> {
             );
             bytemuck::pod_collect_to_vec(&bytes)
         };
-        let first = u64::from(self.read_table_word(coord)? & !crate::bake::TABLE_COARSE);
+        let first = u64::from(self.read_table_word(coord)? & crate::bake::TABLE_FIRST);
         if first == 0 {
             return None;
         }

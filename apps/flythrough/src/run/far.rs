@@ -239,6 +239,64 @@ impl Run {
         }
     }
 
+    /// Whether a tester benchmark holds its start for the far field: `--tester` flying a
+    /// benchmark over a placed far field whose wait has not ended.
+    pub(crate) fn far_waits(&self) -> bool {
+        self.args.tester
+            && self.far_placed
+            && self
+                .player
+                .is_some_and(|p| p.mode == crate::path::PathMode::Bench && !p.ended())
+            && self.recorder.as_ref().is_some_and(|r| r.far_fill.is_none())
+    }
+
+    /// The seconds a tester benchmark has waited for the far field, from the first world
+    /// frame; `None` when it does not wait or before that frame.
+    pub(crate) fn far_wait_s(&self) -> Option<f32> {
+        let first = self.stream.as_ref()?.tally.first_ms?;
+        self.far_waits()
+            .then(|| ((crate::app::ms_since(self.start) - first) / 1e3) as f32)
+    }
+
+    /// A tester benchmark's wait for the far field, a frame: the benchmark's flight, clock and
+    /// recorded frames start once every level's ball is generated and mirrored
+    /// ([`Run::far_fill_line`]) or the wait has lasted `path::FAR_WAIT_MAX_S`, so its frame
+    /// times read the flight over a whole far field and not the fill's work. The wait's end
+    /// prints a line and goes to the report (`far_fill`); a tour starts at once. Whether the
+    /// start is held this frame.
+    pub(crate) fn far_wait_step(&mut self) -> bool {
+        if !self.far_waits() {
+            return false;
+        }
+        let since = self.far_wait_s();
+        let Some(timed_out) = crate::path::far_wait_over(self.far_filled, since) else {
+            return true;
+        };
+        let fill = crate::report::FarFill {
+            ms: f64::from(since.unwrap_or(0.0)) * 1e3,
+            timed_out,
+            bytes: self
+                .gfx
+                .as_ref()
+                .and_then(|g| svet_render::debug::far_stats(&g.mirror))
+                .map_or(0, |f| super::hud_feed::far_live_bytes(&f)),
+        };
+        println!(
+            "benchmark: waited {:.1} s for the far field ({}), {} far bytes; the flight starts",
+            fill.ms / 1e3,
+            if timed_out {
+                "timed out, not whole"
+            } else {
+                "whole"
+            },
+            fill.bytes
+        );
+        if let Some(rec) = self.recorder.as_mut() {
+            rec.far_fill = Some(fill);
+        }
+        false
+    }
+
     /// Hands the far field's levels to the mirror, whose syncs from now on take the clip
     /// chunks the stream generates around the eye; the frame's switch with them.
     pub(crate) fn set_far(&mut self, gfx: &mut Gfx) {

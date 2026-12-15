@@ -47,6 +47,12 @@ pub fn far_raster_plane(frame: &Frame) -> Option<&wgpu::Texture> {
     frame.far.plane_target()
 }
 
+/// The shader's frame of the frame being encoded (`Params.frame`): the clock a landing's fade
+/// is stamped in, one more than this at the frame its list is applied in.
+pub fn shader_frame(frame: &Frame) -> u32 {
+    frame.state.frame
+}
+
 /// The light store's pool (`bake::Store`'s words: the header, the chunk table, the parent
 /// tables, the blocks) as the frame's passes read it: a blocking read of the whole buffer.
 pub fn read_store_pool(frame: &Frame) -> Vec<u32> {

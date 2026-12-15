@@ -1,15 +1,26 @@
 # 0035: Aerial perspective over the near and far field, and volumetric clouds that shadow the ground
 
-> **Status:** in-progress (2026-12-05)
+> **Status:** done (2026-12-15), closed on its haze half: the aerial perspective and the haze and mist media shipped; no cloud was built, and the clouds become new plans drafted at their turn
+> **Close (2026-12-15, the owner's answer 3 (a) to [the open plans review](../../reviews/2026-12-15-open-plans.md)):**
+> **shipped**, on main since 2026-12-05: the brief 5 set, which is the aerial-perspective volume in the composite, the
+> distance haze and the ground mist as lit media, the enclosed camera's weight, the media by the sun, the dawn golden
+> and the README's two dawn stills (briefs 5a, 5c, 5d, 5e, 5f and 5g; the part review of 2026-12-05 read 5a to 5f). The
+> haze's peak moved after this text: the owner picked 300 on 2026-12-06, the plan says 1000. **Moved out**, to the
+> clouds' plans (density and lit clouds with a window after the first lit arm, then the amortised march and the
+> shadow): Phases 1 to 4, brief 5b, Phases 6 to 9, the composite-slot amendment the part review asked for before
+> Phase 4, the `## Followups`, and the owner's two inputs in `docs/backlog.md` (humidity as the haze's driver, light
+> shafts as an arm). The cloud phases below are design notes for those drafts, not a contract: the review lists what
+> the tree no longer has under them. ADR-0030 stays proposed and is redrafted with the first of them. No close review
+> ran at this close; nothing was built or measured for it.
 > **Created:** 2026-10-22
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
-> **Related ADRs:** [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md)
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md)
+> **Related ADRs:** [ADR-0030](../../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md)
 > (proposed with this plan), ADR-0018, ADR-0026, ADR-0027, ADR-0028, ADR-0031, ADR-0044, ADR-0046, ADR-0055, ADR-0061,
 > ADR-0070, ADR-0076, ADR-0090
 > **Source:** the owner's interview of 2026-10-22; the roadmap's M8 note on fog, dust and smoke (long form in the log).
 > **Starts after:** the brief 5 set is first and merges to main before Plan 0033's render half; the cloud phases start
 > on main after Plan 0034 merges. `dev` re-reads every path at its base: the tree's names win.
-> **Written against:** [Plan 0032](done/0032-sun-and-sky-hillaire-atmosphere-time-of-day-and-an-outdoor-testbed.md)'s
+> **Written against:** [Plan 0032](0032-sun-and-sky-hillaire-atmosphere-time-of-day-and-an-outdoor-testbed.md)'s
 > section "Interface for Plans 0033 to 0037", Plan 0058's direct target, Plan 0086's Interface, and main 3b3986d0 (the
 > 2026-11-17 re-read). The probe volume (ADR-0043) takes no sky, sun or cloud term. Readings: `docs/plans/logs/0035.md`.
 
@@ -80,7 +91,7 @@ Facts the design uses:
   and far field alike, and the cloud pass applies the same to each cloud sample at its depth. Beyond 32 km a cloud reads
   the last slice. A primary miss is not touched: the sky-view LUT holds the whole path.
 - **Two lit media the owner tunes** (owner, 2026-12-04; targets and sources in
-  [the reference](../references/aerial-perspective-and-mist.md)). The far fit is removed: it replaced a far hit with the
+  [the reference](../../references/aerial-perspective-and-mist.md)). The far fit is removed: it replaced a far hit with the
   sky behind it, which is transparency. Both media are `c T + S` and are scene input on `Sky`, like the atmosphere (a
   game drives them by time of day and weather), not settings rows. They bind nothing new: the sky uniform's `haze` word
   and `mist` vector carry them, in its old padding.
@@ -275,7 +286,7 @@ read at the phase start. Each toggle is a menu entry; its contract is the word i
 that word, and the banner test drives the entry's `flip`.
 
 **The tree's names (re-read 2026-11-17 at main 3b3986d0; Plan 0045 split the old files, see "Where things moved" in
-[Plan 0045](done/0045-structure-pass-split-the-mega-files-share-the-fixtures.md)).**
+[Plan 0045](0045-structure-pass-split-the-mega-files-share-the-fixtures.md)).**
 
 - **Frame.** `frame/mod.rs` (`Frame`, `sky: SkyState`; `resize` and `set_resolution` go through `set_sizes`, where `Clouds` resizes), `frame/encode.rs` (`FRAME_PASSES`; 1193 of 1200 lines, `record` near the 150-line function cap), `frame/pipelines.rs` (`PASSES`, `LIGHT_MODULES`), `frame/compose.rs` (`shader_sources`, which `gpu_shader_portability.rs` walks, so that test needs no edit). The cloud state, pipelines, uniform and textures go in a new `frame/clouds.rs` on `frame/sky.rs`'s pattern (a `(label, modules, entry)` table, `OnceLock` pipelines, `prepare`, `dispatches`, `bytes`); `sky_aerial` joins `frame/sky.rs` (333 lines) or the same new module.
 - **No sampler exists.** No compute pass binds a sampler or a 3D texture: `gpu_util.rs`'s `Io` offers `Float` (2D, not filterable), `Uint`, `Store`, `Uniform`, `Storage`, `ReadStorage`, and the sky LUTs are read by a hand-written bilinear `lut_tap` over `textureLoad`. Phase 2 adds the `Io` and layout variants for a filtering sampler and 3D textures with mips (`rgba8unorm` is filterable in WebGPU core). `r32float` and `rg32float` are not filterable without a device feature the plan refuses: the shadow map's and the depth buffers' bilinear reads are by hand.
@@ -720,7 +731,7 @@ that was measured.
 
 References worth an annotated entry in `docs/references/` (not added by this plan): Schneider and Vos 2015 (Horizon
 Zero Dawn's cloudscapes), Schneider 2017 (Nubis), Hillaire 2016 (Frostbite's sky and clouds), Wrenninge, Kulla and
-Lundqvist 2013 (Oz). Hillaire 2020 and 2015 are in [the media reference](../references/aerial-perspective-and-mist.md).
+Lundqvist 2013 (Oz). Hillaire 2020 and 2015 are in [the media reference](../../references/aerial-perspective-and-mist.md).
 
 ## What this removes
 
@@ -742,7 +753,7 @@ An amendment rewrites its phase in place and leaves a row here; its reasoning is
 | 2026-11-17 | architect (re-read at 3b3986d0) | all, 6 | The tree's names and Files touched; settings and menu entries; `E_sky` reads `cloud_sky` (Plan 0086); bars 3, 4, 6 and 8 of Phase 6 restated; headroom 2.6 ms; the soak line 10 s; bar 5 of Phase 5 in a new file. |
 | 2026-11-17 | owner | Decision, 6 | Both questions answered as recommended: the shadow at the read, after the history (not inside `key_sample` before it); the clouds whole, scaled by profile (not Portable without clouds, not the clouds cut to a later plan). |
 | 2026-11-28 | architect (target look, ADR-0090) | 5 | Phase 5 split into briefs 5a (first), 5a-w and 5b; aerial on in every profile; Rich's candidates. |
-| 2026-12-02 | owner (video reviews) | 5a, 1, 7, 8 | "All recommended" on [the landscapes review](../reviews/2026-12-02-micro-voxel-landscapes-look.md)'s "the view's end" and [the clouds and weather review](../reviews/2026-12-02-micro-voxel-clouds-and-weather-look.md)'s question 2: the fog fitted to the far limit; the low cloud deck preset; smoke and valley fog to the backlog. |
+| 2026-12-02 | owner (video reviews) | 5a, 1, 7, 8 | "All recommended" on [the landscapes review](../../reviews/2026-12-02-micro-voxel-landscapes-look.md)'s "the view's end" and [the clouds and weather review](../../reviews/2026-12-02-micro-voxel-clouds-and-weather-look.md)'s question 2: the fog fitted to the far limit; the low cloud deck preset; smoke and valley fog to the backlog. |
 | 2026-12-04 | owner | 5a, 5c, 5a-w | The window's verdict on 5a: "it doesn't look right at all", far fit "all not good", "it's transparency, not haze". The far fit leaves; brief 5c adds a distance haze and a ground mist as lit media the owner tunes, against three photographs; bars 7 and 8 leave with the far fit. |
 | 2026-12-04 | owner | 5a-w, 5d | Run 2's verdict: the dawn mist and haze 1000 kept, "tied to time and optional"; the bug "haze is visible inside cave or over the walls". Brief 5d adds the enclosure weight, the sun curve, the defaults, and removes the unpicked presets. |
 | 2026-12-05 | orchestrator (stills by eye, the window waived) | 5d, 5e | 5d's cave, dawn and noon pass; the canyon fails against the owner's photo (a cold flat wash: the default mist) and the tunnel shows a checker (the hit's share times 8). Brief 5e keeps the default mist to the forest scene and makes the hit's share a ramp. |
@@ -760,22 +771,22 @@ An amendment rewrites its phase in place and leaves a row here; its reasoning is
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 5 brief 5a: aerial perspective, the media section, the far fit ([log](logs/0035.md)) | dev | done | e89c4842 |
-| 5 brief 5c: the two media, the far fit removed ([log](logs/0035.md)) | dev | done; deviations: the setting `aerial` one bool, the mist entry on the look page, `--mist`'s B over the scene's level and taken at start-up, the mist's light model, flythrough lines +115, the runner's haze arms retuned (log) | a13a8219 |
-| 5 brief 5a-w: the owner's look | human | run 1 rejected 5a's look (2026-12-04); run 2 (2026-12-04, [log](logs/0035.md)): haze kept at x1000; "mist in run 4, for forest was good" (dawn 30/km 8 m); not said: the lake mist, whether outdoor starts with a medium on | |
-| 5 brief 5d: the enclosed camera, the media by the sun, the defaults ([log](logs/0035.md)) | dev | done; the owner waived the window (2026-12-04), the orchestrator reviews the rehearsal's stills; deviations: the row names only non-default media, the share in the entries' words (banner rows), `hud/modes.rs` and `tests/menu.rs` touched, the box test's floor arm at its own exposure (log) | a4da0bc5 |
-| 5 brief 5e: the mist is the forest's, the hit's share is a ramp ([log](logs/0035.md)) | dev | done; X0 1/8 (the cap); the owner passed the stills (2026-12-05); deviations: the mist test in `cli/tests/outdoor.rs`, the tunnel test with the light history on and 4 sky rays, the crown pose faces the trunk (log) | 82a478d3 |
-| 5 brief 5f: the pick as a golden, the arms that expire, the budgets ([log](logs/0035.md)) | dev | done; main merged first (eedd278d); deviations: `toggles.rs` touched (the merge put it over the file-size cap), flythrough code lines -53 (under the guess), the tip's whole gpu run stopped past 20 min, the named binaries run (log) | committed with this row |
-| 5 brief 5g: the README's dawn pictures (on main) ([log](logs/0035.md)) | dev | done; the owner's picks sunrise 06:20, mist-forest `--spawn grove`; castle, lamp-cave, canopy, skylight, dig and chapel re-shot in the same hold; tolerances from six renders, four raised by the guide's rule (log) | committed with this row |
-| 1: The shell, a flat layer, and its front depth | dev | not started | |
-| 2: Seeded noise, the weather map, the density and the weather input | dev | not started | |
-| 3: Light: cone march, octaves, phase, ambient, moon | dev | not started | |
-| 4: Half resolution, update modes, reconstruction, camera in the layer | dev | not started | |
-| 5: Aerial perspective in the composite, the media rule and the meter | dev | not started | |
-| 6: Cloud shadow on the directional sample, the sky ray under clouds | dev | not started | |
-| 7: Presets, goldens, readings on both adapters | dev | not started | |
-| 8: The owner's windowed check | human | not started | |
-| 9: The picks as tests | dev | not started | |
+| 5 brief 5a: aerial perspective, the media section, the far fit ([log](../logs/0035.md)) | dev | done | e89c4842 |
+| 5 brief 5c: the two media, the far fit removed ([log](../logs/0035.md)) | dev | done; deviations: the setting `aerial` one bool, the mist entry on the look page, `--mist`'s B over the scene's level and taken at start-up, the mist's light model, flythrough lines +115, the runner's haze arms retuned (log) | a13a8219 |
+| 5 brief 5a-w: the owner's look | human | run 1 rejected 5a's look (2026-12-04); run 2 (2026-12-04, [log](../logs/0035.md)): haze kept at x1000; "mist in run 4, for forest was good" (dawn 30/km 8 m); not said: the lake mist, whether outdoor starts with a medium on | |
+| 5 brief 5d: the enclosed camera, the media by the sun, the defaults ([log](../logs/0035.md)) | dev | done; the owner waived the window (2026-12-04), the orchestrator reviews the rehearsal's stills; deviations: the row names only non-default media, the share in the entries' words (banner rows), `hud/modes.rs` and `tests/menu.rs` touched, the box test's floor arm at its own exposure (log) | a4da0bc5 |
+| 5 brief 5e: the mist is the forest's, the hit's share is a ramp ([log](../logs/0035.md)) | dev | done; X0 1/8 (the cap); the owner passed the stills (2026-12-05); deviations: the mist test in `cli/tests/outdoor.rs`, the tunnel test with the light history on and 4 sky rays, the crown pose faces the trunk (log) | 82a478d3 |
+| 5 brief 5f: the pick as a golden, the arms that expire, the budgets ([log](../logs/0035.md)) | dev | done; main merged first (eedd278d); deviations: `toggles.rs` touched (the merge put it over the file-size cap), flythrough code lines -53 (under the guess), the tip's whole gpu run stopped past 20 min, the named binaries run (log) | committed with this row |
+| 5 brief 5g: the README's dawn pictures (on main) ([log](../logs/0035.md)) | dev | done; the owner's picks sunrise 06:20, mist-forest `--spawn grove`; castle, lamp-cave, canopy, skylight, dig and chapel re-shot in the same hold; tolerances from six renders, four raised by the guide's rule (log) | committed with this row |
+| 1: The shell, a flat layer, and its front depth | dev | not built; moved to the clouds' plans at the close | |
+| 2: Seeded noise, the weather map, the density and the weather input | dev | not built; moved to the clouds' plans at the close | |
+| 3: Light: cone march, octaves, phase, ambient, moon | dev | not built; moved to the clouds' plans at the close | |
+| 4: Half resolution, update modes, reconstruction, camera in the layer | dev | not built; moved to the clouds' plans at the close | |
+| 5: Aerial perspective in the composite, the media rule and the meter | dev | the briefs above, done; brief 5b (the cloud slot) not built, moved to the clouds' plans at the close | |
+| 6: Cloud shadow on the directional sample, the sky ray under clouds | dev | not built; moved to the clouds' plans at the close | |
+| 7: Presets, goldens, readings on both adapters | dev | not built; moved to the clouds' plans at the close | |
+| 8: The owner's windowed check | human | not run; moved to the clouds' plans at the close | |
+| 9: The picks as tests | dev | not built; moved to the clouds' plans at the close | |
 
 ### Notes
 

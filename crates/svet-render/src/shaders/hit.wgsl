@@ -33,6 +33,21 @@
 
 @group(1) @binding(6) var<storage, read> glass_store: array<u32>;
 
+// What direction `face` of the record at `rec` of the fading block at `block` fades from
+// (store_read.wgsl's `store_link_rgb` over this binding): the same word of the block it
+// replaced, or the chain's record in its head where that holds the direction.
+fn glass_store_from(block: u32, rec: u32, face: u32) -> vec3<f32> {
+    let old = glass_store[block + STORE_FADE_FROM];
+    if (old != 0u) {
+        return t9e5_unpack(glass_store[rec - block + old + face]);
+    }
+    let chain = block + STORE_FADE_CHAIN;
+    if (((glass_store[chain + 6u] >> (16u + face)) & 1u) == 0u) {
+        return vec3<f32>(0.0);
+    }
+    return t9e5_unpack(glass_store[chain + face]);
+}
+
 // temporal.wgsl's `store_cell` over `glass_store`: cell `c`'s value for direction `face` times its
 // material's emission scale now in rgb, 1 in a; 0 where its brick has no record or the cell no
 // face of that direction.
@@ -53,7 +68,8 @@ fn glass_store_cell(c: vec3<i32>, face: u32, shift: u32) -> vec4<f32> {
     if (any(w < vec3<i32>(0)) || any(w >= size)) {
         return vec4<f32>(0.0);
     }
-    let block = glass_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))] & ~TABLE_COARSE;
+    let word = glass_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))];
+    let block = word & TABLE_FIRST;
     if (block == 0u) {
         return vec4<f32>(0.0);
     }
@@ -71,7 +87,26 @@ fn glass_store_cell(c: vec3<i32>, face: u32, shift: u32) -> vec4<f32> {
     if (((tail >> (16u + face)) & 1u) == 0u) {
         return vec4<f32>(0.0);
     }
-    return vec4<f32>(t9e5_unpack(glass_store[rec + face]) * emission_scale[tail & 0xFFFFu], 1.0);
+    var x = t9e5_unpack(glass_store[rec + face]);
+    // The block's landing fade (ADR-0108): store_read.wgsl's `store_fade` and `store_rgb` over
+    // this binding.
+    if ((word & TABLE_FADING) != 0u) {
+        let fade_at = glass_store[block + STORE_FADE_AT];
+        let t = store_fade_weight(fade_at, glass_store[block + STORE_FADE_SHAPE]);
+        if (t < 1.0) {
+            var was = glass_store_from(block, rec, face);
+            let old = glass_store[block + STORE_FADE_FROM];
+            if (old != 0u) {
+                let t2 = store_link_weight(glass_store[old + STORE_FADE_AT],
+                    glass_store[old + STORE_FADE_SHAPE], fade_at);
+                if (t2 < 1.0) {
+                    was = mix(glass_store_from(old, rec - block + old, face), was, t2);
+                }
+            }
+            x = mix(was, x, t);
+        }
+    }
+    return vec4<f32>(x * emission_scale[tail & 0xFFFFu], 1.0);
 }
 
 // temporal.wgsl's `store_brick_value` over `glass_store`, in rgb alone: face `face` of voxel `v`,

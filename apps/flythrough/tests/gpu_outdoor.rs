@@ -1692,3 +1692,4 @@ include!("gpu_outdoor/still.rs");
 include!("gpu_outdoor/bars.rs");
 include!("gpu_outdoor/rate.rs");
 include!("gpu_outdoor/far_return.rs");
+include!("gpu_outdoor/first_fade.rs");

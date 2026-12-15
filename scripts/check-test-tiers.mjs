@@ -42,11 +42,16 @@
 // `quick` and `ci-windows` profiles' default-filter `not binary(/^gpu_/)`, the `gpu` profile's
 // `binary(/^gpu_/)`, `gate` none, and `soak` and `full` `not test(/(^|::)reading::/)`.
 //
+// A test the config names (`test(=a::b::name)` in an override's filter, the quick tier's
+// heavy CPU group) must still be declared: some tracked `.rs` file under crates/ or apps/ holds
+// `fn name`. A renamed or removed test otherwise drops out of its group without a word.
+//
 // Usage:  node scripts/check-test-tiers.mjs [root]
 // Exit 0 = every device-opening test binary carries the prefix. Exit 1 = one line per finding:
 //   <file> -> opens a GPU device but its test binary `<id>` lacks the gpu_ prefix: rename it ...
 //   <file>:<line> -> an #[ignore] that is neither "soak", "sole: <mechanism>" nor inside `mod reading`: ...
 //   <file> -> names N SVET_* environment variables, over the cap of 4: ...
+//   .config/nextest.toml -> names the test `<name>`, which no tracked source declares: ...
 // The optional `root` scans another tree; scripts/fixtures/test-tiers is the seeded one, and
 // scripts/fixtures/README.md names its expected findings. Fixture trees are skipped by path
 // on an ordinary run.
@@ -228,6 +233,23 @@ for (const [profile, expected] of [
 
 // Every integration-test file: tests/*.rs of a crate or app.
 const files = trackedFiles();
+
+// Every test the config names exists: `fn <last path segment>` in a tracked source.
+{
+  const config = readFileSync(join(ROOT, CONFIG), "utf8").replace(/^\s*#.*$/gm, "");
+  const named = [...new Set([...config.matchAll(/\btest\(=([A-Za-z0-9_:]+)\)/g)].map((m) => m[1]))];
+  const sources = named.length
+    ? files.filter((p) => /^(crates|apps)\/.*\.rs$/.test(p)).map((p) => readFileSync(join(ROOT, p), "utf8"))
+    : [];
+  for (const name of named) {
+    const declared = new RegExp(`\\bfn\\s+${name.split("::").at(-1)}\\b`);
+    if (!sources.some((text) => declared.test(text))) {
+      findings.push(
+        `${CONFIG} -> names the test \`${name}\`, which no tracked source declares: drop it, or name the test it became`,
+      );
+    }
+  }
+}
 const testFiles = files.filter((p) => /^(crates|apps)\/[^/]+\/tests\/[^/]+\.rs$/.test(p));
 const manifests = new Map();
 const manifestOf = (dir) => {

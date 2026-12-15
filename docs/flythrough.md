@@ -290,6 +290,15 @@ the row adds a few glyphs to the overlay pass already there; that pass is inside
 times `run.json` reports and outside its GPU figure (the sum of the frame's passes, which
 leaves the overlay out).
 
+A benchmark over a far field (`outdoor`, `woods`, `ruins`) holds its start until the far field
+is whole: every level's ball generated and mirrored, the `far field: filled` line's rule. The
+camera stays at the path's first pose, the banner reads `far field filling 12 s, benchmark
+next`, and no frame is recorded; then the flight, its clock and its frame times start, and the
+run prints `benchmark: waited 31.2 s for the far field (whole), N far bytes; the flight
+starts`. A wait that reaches 300 s (`path::FAR_WAIT_MAX_S`) ends there and says `timed out,
+not whole`. `run.json` carries it as `far_fill`. A tour, and a benchmark without `--tester`,
+start at once. The tester's launcher offers `Scene::TESTER`: every scene but `castle-sun`.
+
 A packaged build reads its assets (`materials.txt`, `entities/`, `structures/`) from `assets/`
 beside the executable when that folder exists, as in the tester's archive; a dev build, with no
 such folder beside it under `target/`, reads `apps/flythrough/assets`. `--materials`,
@@ -396,8 +405,8 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--save PATH` | Write the session's log file on exit and print the world's hash (with `--level`) |
 | `--replay PATH` | Re-simulate a saved session before the first frame |
 | `--logic native\|wasm[=PATH]` | The server's logic: native [default], or a component (needs `--features wasm` and `scripts/build-guests.sh`) |
-| `--path cave\|showcase\|castle\|castle-sun\|outdoor\|ruins` | Fly that scene's camera path (the scene's own flags and seed 1 required; `castle` needs `--castle` in the cave; `castle-sun` needs `--source outdoor --castle` with the sparse trees and the default leaf fill, and takes any `--time`; `ruins` needs `--source ruins`; `outdoor` needs `--source outdoor` with the `outside` spawn, the sparse trees and the default leaf fill, and takes any `--sun` or `--time`) |
-| `--path-mode bench\|tour` | Fly the path once by wall time with the lamp off, then exit [bench]; or loop it |
+| `--path cave\|showcase\|castle\|castle-sun\|outdoor\|woods\|ruins` | Fly that scene's camera path (the scene's own flags and seed 1 required; `castle` needs `--castle` in the cave; `castle-sun` needs `--source outdoor --castle` with the sparse trees and the default leaf fill, and takes any `--time`; `ruins` needs `--source ruins`; `outdoor` needs `--source outdoor` with the `outside` spawn, the sparse trees and the default leaf fill, and takes any `--sun` or `--time`; `woods` needs `--source outdoor --spawn edge --trees sparse --tree-form grown --woods biomes`, and takes any `--sun`, `--time`, `--entities` or `--entities-walk`) |
+| `--path-mode bench\|tour` | Fly the path once by wall time with the lamp off, then exit [bench]; or loop it. Under `--tester` a benchmark over a far field first waits for the field to fill ([Tester mode](#tester-mode---tester)) |
 | `--report DIR` | Write `DIR/run.json` at exit (with `--path`, or with `--queue-rule-reading`: the queue's object alone, scene, path and mode `none`) |
 | `--tester` | Only movement, look, the dig, `F1`, `T` and `Esc` act |
 | `--pad on\|off` | Read a gamepad in a window [on; never headless or under the autopilot] |
@@ -674,9 +683,11 @@ window and the device, not before them.
 
 `Esc` or the window's close during loading ends the run through the ordinary teardown; a
 benchmark so ended reports `ended: "aborted"` with 0 frames. Under `--tester` the loading
-frame's title is the path's scene and mode (`castle - benchmark`). `run.json` is schema 2:
-`load_ms` (device ready to the first world frame) and `load_stages` (`[{name, ms}]`, each
-stage's step time); `settle` is how `--settled-start` ended (`settled`, `far unsettled`,
+frame's title is the path's scene and mode (`castle - benchmark`). `run.json` is schema 3:
+`load_ms` (device ready to the first world frame), `load_stages` (`[{name, ms}]`, each
+stage's step time) and `far_fill` (`{ms, timed_out, bytes}`: a tester benchmark's wait for the
+far field from the first world frame, whether it ended at its limit, and the mirror's far
+bytes live at its end; `null` for a run that waited for none); `settle` is how `--settled-start` ended (`settled`, `far unsettled`,
 `failed`), `null` without it.
 
 ### Render settings

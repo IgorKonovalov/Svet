@@ -937,12 +937,25 @@ pub fn start_row(out: &mut String) {
 }
 
 /// Appends a path run's mode row to `out` as a banner row: `benchmark 23 s / 37 s`, `tour -
-/// move or look to fly`, `free flight - T resumes the tour`; nothing once the run ended. Under
-/// `--tester` a second row names the help key.
-pub fn write_path_row(out: &mut String, player: &crate::path::PathPlayer, tester: bool) {
+/// move or look to fly`, `free flight - T resumes the tour`; nothing once the run ended. A
+/// tester benchmark that has waited `far_wait_s` seconds for the far field reads `far field
+/// filling 12 s, benchmark next`. Under `--tester` a second row names the help key.
+pub fn write_path_row(
+    out: &mut String,
+    player: &crate::path::PathPlayer,
+    tester: bool,
+    far_wait_s: Option<f32>,
+) {
     use crate::path::{Drive, PathMode};
     start_row(out);
     match (player.mode, player.drive) {
+        (PathMode::Bench, Drive::Path { .. }) if far_wait_s.is_some() => {
+            let _ = write!(
+                out,
+                "far field filling {:.0} s, benchmark next",
+                far_wait_s.unwrap_or(0.0).floor()
+            );
+        }
         (PathMode::Bench, Drive::Path { t_s }) => {
             let _ = write!(
                 out,

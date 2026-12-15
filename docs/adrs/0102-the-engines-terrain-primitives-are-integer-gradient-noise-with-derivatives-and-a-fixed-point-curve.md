@@ -1,8 +1,8 @@
 # ADR-0102: The engine's terrain primitives are integer gradient noise with analytic derivatives and a fixed-point curve; the filters built on them stay with the consumer
 
-> **Status:** proposed
+> **Status:** accepted (2026-12-15, at Plan 0123's close at Part A; see Outcome). Was: proposed (2026-12-02)
 > **Date:** 2026-12-02
-> **Related plan(s):** [Plan 0123](../plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
+> **Related plan(s):** [Plan 0123](../plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
 > (terrain primitives and their proof)
 
 ## Context
@@ -102,3 +102,26 @@ Gradient noise has zeros at the lattice points and its extremes in between.
 It would serve every future consumer at once. It lost on the rule that the engine owns
 mechanisms a second user has asked for. One scene has asked so far, and its parameters are
 still a look judged by eye, so it would be engine API before anything settled it.
+
+## Outcome (2026-12-15, Plan 0123's close at Part A)
+
+Built as `svet_world::noise::GradientNoise` and `svet_world::curve::Curve` (Plan 0123 Phases 1
+and 2); the recipes are `apps/terrain` (fBm, warp, the erosion filter, the column bound, the
+basin of ADR-0110). The decision held, with these readings and departures:
+
+- **The slope constant:** `GradientNoise::MAX_SLOPE` is 6.73 times the value range, where the
+  plan estimated about 5.2. It is published for 2D only; the 3D noise has no slope constant.
+- **The curve:** the tangent limiter is Fritsch-Carlson's `[0, 3]^2` square, held ends have
+  zero tangents, and a repeating curve's knots span under its period with a wrap segment from
+  the last knot to the first's image.
+- **The cost in 2D:** 28.79 ns a sample against `ValueNoise`'s 22.97 ns with corners hashed
+  per sample, 14.67 ns against 7.55 ns with corners once per cell (Ryzen 9 5900HS, loaded,
+  indicative; Plan 0123's log, Phase 1).
+- **The bound is looser than the Consequences hoped.** The hills' slope limit read 6.57 where
+  the plan guessed 2, a band 14 times the footprint's true span, because the limit sums every
+  octave's worst slope. "Most chunks answer `Uniform` without generating" is therefore
+  untested: no tall source was built. The mountains' plan reads it.
+- **The erosion filter proved no scene.** The owner's canyon window took the simulated basin
+  (ADR-0110) over the filter's `eroded` shape, which was deleted. `apps/terrain`'s `erosion.rs`
+  and `bound.rs` have no caller in a scene and stay until the mountains' plan closes.
+  Alternative D's rule stands: nothing was promoted into `svet-world`.

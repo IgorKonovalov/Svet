@@ -20,11 +20,6 @@ pub struct QueueStats {
     pub prepared: u64,
     /// Blocks fading.
     pub fading: u64,
-    /// The bytes the fades' shows wrote into the write lists since the queue started (each
-    /// fading block, its summary and parents, every step), and the most of them in one step.
-    pub fade_bytes: u64,
-    /// The most fade bytes written in one step.
-    pub fade_bytes_max: u64,
     /// The samples read back in the last step and their milliseconds on the GPU's timestamps
     /// (submit to readback where there are none).
     pub samples: u64,
@@ -109,6 +104,18 @@ pub struct QueueStats {
     /// Places the pool refused since the queue started: each a job or a provisional block left
     /// waiting for an eviction to free room.
     pub pool_full: u64,
+    /// The most bytes of the pool in use at a step's end since the queue started: the header,
+    /// the blocks, the places handed to jobs and those kept for running fades.
+    pub pool_high: u64,
+    /// The landings that waited for their chunk's fade to end since the queue started: a
+    /// refinement or a key re-bake that would have been a third link (ADR-0108).
+    pub fade_held: u64,
+    /// The landings on two running links written as one block of what they showed since the
+    /// queue started (a dig's job, which never waits).
+    pub fade_flattened: u64,
+    /// The dig jobs' blocks fading in the light pass whose list the render half has not
+    /// reported applied (the encode's dig hold waits for them).
+    pub digs_unapplied: u64,
     /// The last step's sample cap, and the samples its one submit planned (0 for none): a submit
     /// passes the cap by less than one entry's round.
     pub cap: u64,
@@ -230,6 +237,15 @@ pub struct QueueStats {
     /// started, by read ([`LANDING_DIRECTIONS`] to [`LANDING_TAIL`]); and every cell those
     /// landings hold, changed or not ([`LANDING_RECORDS`]).
     pub landing_cells: [u64; 7],
+    /// Of the refaded landings since the queue started, those that landed on a running fade,
+    /// by the fades running beneath them (one, two, three or more: `FadeLinks::land`) and by
+    /// kind (a dig job's second).
+    pub fade_links: [[u64; 2]; 3],
+    /// The bytes of the blocks refaded landings fade from, each counted from its landing to
+    /// its fade's last frame: summed over the steps, and the most in one step.
+    pub from_bytes: u64,
+    /// The most from bytes held in one step.
+    pub from_bytes_max: u64,
     /// The chunks in view (the view cone and the near shell) waiting for their light at the
     /// last census, by band and class, and the samples they still need ([`InViewWaiting`]).
     pub in_view: InViewWaiting,
@@ -617,7 +633,7 @@ fn tier_words(block: &[u32], record: usize) -> std::collections::HashSet<usize> 
 
 /// The hashes of the store's blocks a reading compares across runs (`BakeQueue::rule_hashes`,
 /// [`QueueRead::rule_hashes`]). A block's hash is FNV-1a 64 over its words as little-endian
-/// `u32`, the landing word ([`LANDED_AT`], the frame the chunk's first block landed in) left
+/// `u32`, the fade words ([`FADE_AT`] to the head's end: when and where the block landed) left
 /// out; a set's is FNV-1a 64 over its chunks ascending, each as its coordinate (three
 /// little-endian `i32`) then its block's hash (little-endian `u64`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -641,11 +657,12 @@ pub struct RuleHashes {
     pub blocks: u64,
 }
 
-/// A block's hash ([`RuleHashes`]): its words but the landing word.
+/// A block's hash ([`RuleHashes`]): its words but the fade words, which hold when and
+/// where the block landed, not its light.
 pub(crate) fn block_hash(words: &[u32]) -> u64 {
     let mut h = svet_world::hash::Fnv1a::default();
     for (i, w) in words.iter().enumerate() {
-        if i != LANDED_AT as usize {
+        if !(FADE_AT as usize..BLOCK_HEAD_WORDS as usize).contains(&i) {
             h.write(&w.to_le_bytes());
         }
     }

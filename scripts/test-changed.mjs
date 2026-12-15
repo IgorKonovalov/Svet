@@ -73,14 +73,39 @@
 // leaves the variable as the caller's environment has it (a machine that has no lavapipe on
 // purpose). The quick tier and `--clippy` open no device and take nothing.
 //
+// Which adapter: `--adapter rtx|lavapipe` (the gpu tier only). `lavapipe` is the run above,
+// the one a close, a gate and the soak take. `rtx` is a phase's fast run: it sets
+// `SVET_TEST_ADAPTER=rtx` and leaves `SVET_REQUIRE_SOFTWARE_ADAPTER` out, so the asserting
+// tests open their device on the RTX (`svet_render::test_support::software_device`; a machine
+// without one runs them on lavapipe and prints so). The goldens are blessed on lavapipe and
+// never compared elsewhere: an rtx run excludes every binary and test named `golden`
+// ([`GOLDENS`]), and the shared golden helpers skip a comparison inside any other test with a
+// printed line. A test that fails on the RTX is read again on lavapipe before it counts. An
+// rtx run holds the real adapter alone (lane rule 6's lock), a lavapipe one shares it.
+// Without the flag the gpu tier runs on the rtx, unless the caller's environment already
+// sets `SVET_REQUIRE_SOFTWARE_ADAPTER=1` (a wrapper that holds the shared lock): then on
+// lavapipe.
+// The gate, soak and full tiers are lavapipe's alone.
+//
+// Fail-fast is off: every test run passes `--no-fail-fast`, so one failure or timeout does not
+// hide the tests behind it (nextest's default stops the run at the first). `--fail-fast` or
+// `--max-fail` after `--` takes it back, and a build-only run (`--no-run`) gets no policy:
+// nextest refuses the two together.
+//
+// The guests: `svet-script-wasm`'s tests load the components `scripts/build-guests.sh` places
+// under `target/guests/`, and panic without them. A run that takes that package while the
+// directory holds no component says so in one line before it starts (a fresh worktree has
+// none); the tests still run and fail by name.
+//
 // Usage:  node scripts/test-changed.mjs [--profile quick|gpu|gate|soak|full] [--since <rev>]
-//                                       [--binaries gpu_a,gpu_b] [--clippy] [--sole] [--allow-skip]
+//                                       [--binaries gpu_a,gpu_b] [--adapter rtx|lavapipe]
+//                                       [--clippy] [--sole] [--allow-skip]
 //                                       [--dry-run] [-- <more nextest or clippy arguments>]
 //         node scripts/test-changed.mjs --list-sole
 // Exit: nextest's or clippy's exit code; 0 with a message when nothing changed that a crate
 //       covers; 2 on a usage error (an unknown argument, a flag missing its value,
-//       `--binaries` outside the gpu tier or with `--clippy`, or a name that is no gpu test
-//       binary of the workspace).
+//       `--binaries` or `--adapter` outside the gpu tier or with `--clippy`, an adapter that
+//       is neither name, or a name that is no gpu test binary of the workspace).
 // Tests: `node --test scripts/test-changed.test.mjs`.
 
 import { execFileSync, spawnSync } from "node:child_process";
@@ -374,7 +399,7 @@ export function soleTests(metadata, root = ROOT) {
 // The second run's arguments: the sole tests of the changed packages and their dependents
 // that the tier keeps (quick the CPU ones, gpu the gpu ones, gate both), `--run-ignored only`.
 // null when the tier has none in the set or runs ignored tests already (soak, full).
-export function soleCommand({ metadata, files, profile, sole, passthrough = [], root = ROOT }) {
+export function soleCommand({ metadata, files, profile, sole, adapter = "lavapipe", passthrough = [], root = ROOT }) {
   if (!["quick", "gpu", "gate"].includes(profile)) return null;
   const { everything, selected } = selectPackages(metadata, files, root);
   if (!everything && selected.size === 0) return null;
@@ -384,11 +409,46 @@ export function soleCommand({ metadata, files, profile, sole, passthrough = [], 
   );
   if (keep.length === 0) return null;
   const pkgs = [...new Set(keep.map((t) => t.pkg))].sort();
-  const expr = keep.map((t) => `(package(=${t.pkg}) & test(/(^|::)${t.name}$/))`).join(" | ");
+  const all = keep.map((t) => `(package(=${t.pkg}) & test(/(^|::)${t.name}$/))`).join(" | ");
+  const expr = adapter === "rtx" ? `(${all}) & not ${GOLDENS}` : all;
   return {
-    args: ["nextest", "run", ...pkgs.flatMap((p) => ["-p", p]), "--profile", profile, "--run-ignored", "only", "-E", expr, ...passthrough],
+    args: ["nextest", "run", ...pkgs.flatMap((p) => ["-p", p]), "--profile", profile, "--run-ignored", "only", "-E", expr, ...failFast(passthrough), ...passthrough],
     tests: keep,
   };
+}
+
+// The tests an rtx run leaves out: every binary and every test named `golden`. Their images
+// are blessed on lavapipe and compared there alone.
+export const GOLDENS = "(binary(/golden/) | test(/golden/))";
+
+// `--no-fail-fast` unless the caller's own nextest arguments set the policy, or build only
+// (`--no-run`, which nextest refuses beside a fail policy).
+function failFast(passthrough) {
+  const set = passthrough.some((a) => /^--(no-fail-fast|fail-fast|max-fail)(=|$)|^--no-run$/.test(a));
+  return set ? [] : ["--no-fail-fast"];
+}
+
+// The variable that names the hardware adapter the asserting GPU tests run on
+// (`svet_render::test_support::TEST_ADAPTER`).
+export const TEST_ADAPTER = "SVET_TEST_ADAPTER";
+
+// The adapter a run takes: the one asked for; else, for the gpu tier, the rtx unless the
+// caller's environment requires the software adapter; lavapipe for every other tier.
+export function pickAdapter({ profile, asked, env = process.env }) {
+  if (asked) return asked;
+  return profile === "gpu" && env[REQUIRE_SOFTWARE] !== "1" ? "rtx" : "lavapipe";
+}
+
+// Whether a test run with `args` takes `svet-script-wasm` while `<root>/target/guests` holds no
+// component: its tests would fail on the missing files, not on the change.
+export function guestsMissing(args, root = ROOT) {
+  const taken = args.includes("--workspace") || args.some((a, i) => a === "svet-script-wasm" && args[i - 1] === "-p");
+  if (!taken || args[0] !== "nextest") return false;
+  try {
+    return !readdirSync(resolve(root, "target/guests")).some((f) => f.endsWith(".wasm"));
+  } catch {
+    return true;
+  }
 }
 
 // The variable that turns a GPU test's missing software adapter from a skip into a failure
@@ -396,10 +456,22 @@ export function soleCommand({ metadata, files, profile, sole, passthrough = [], 
 export const REQUIRE_SOFTWARE = "SVET_REQUIRE_SOFTWARE_ADAPTER";
 
 // The environment the runs take: `env` with [`REQUIRE_SOFTWARE`] set to 1 for a tier that runs
-// GPU tests, unless `allowSkip` or `clippy`. Returns { env, required }.
-export function runEnv({ profile, clippy = false, allowSkip = false, env = process.env }) {
-  const required = !clippy && !allowSkip && ["gpu", "gate", "soak", "full"].includes(profile);
-  return { env: required ? { ...env, [REQUIRE_SOFTWARE]: "1" } : { ...env }, required };
+// GPU tests on lavapipe, unless `allowSkip` or `clippy`; on the rtx, [`TEST_ADAPTER`] set to
+// `rtx` and [`REQUIRE_SOFTWARE`] taken out (it outranks the other in the tests). A lavapipe
+// run takes [`TEST_ADAPTER`] out, so a caller's leftover cannot move a gate. Returns
+// { env, required }.
+export function runEnv({ profile, clippy = false, allowSkip = false, adapter = "lavapipe", env = process.env }) {
+  const gpu = !clippy && ["gpu", "gate", "soak", "full"].includes(profile);
+  const out = { ...env };
+  if (gpu && adapter === "rtx") {
+    delete out[REQUIRE_SOFTWARE];
+    out[TEST_ADAPTER] = "rtx";
+    return { env: out, required: false };
+  }
+  if (gpu) delete out[TEST_ADAPTER];
+  const required = gpu && !allowSkip;
+  if (required) out[REQUIRE_SOFTWARE] = "1";
+  return { env: out, required };
 }
 
 // The `pkg/feature` list of CI's workspace clippy step (`cargo clippy --workspace --all-targets
@@ -415,7 +487,7 @@ export function ciClippyFeatures(root = ROOT) {
 // nothing changed that a crate covers. `files` is a Set of repo-relative paths.
 // `picked` (gpu targets, with `binaries` only) are the binaries the change picks on top of the
 // named ones ([`binariesNaming`], [`binariesMapped`]).
-export function buildCommand({ metadata, files, profile = "quick", binaries, picked = [], clippy = false, passthrough = [], root = ROOT, clippyFeatures = ciClippyFeatures(root) }) {
+export function buildCommand({ metadata, files, profile = "quick", binaries, picked = [], clippy = false, adapter = "lavapipe", passthrough = [], root = ROOT, clippyFeatures = ciClippyFeatures(root) }) {
   const notes = [];
   const { everything, selected, read } = selectPackages(metadata, files, root);
   for (const r of read) notes.push(`${r.file} is read by ${r.pkg}`);
@@ -466,14 +538,20 @@ export function buildCommand({ metadata, files, profile = "quick", binaries, pic
   }
 
   const args = ["nextest", "run", ...packageArgs, "--profile", profile];
+  // An rtx run leaves the goldens out of whatever the change selects.
+  const kept = (expr) => (adapter !== "rtx" ? expr : expr ? `(${expr}) & not ${GOLDENS}` : `not ${GOLDENS}`);
+  if (adapter === "rtx") notes.push("on the rtx: the goldens are left out (lavapipe compares them)");
   if (binaryExpr) {
-    notes.push(`the named gpu binaries -> -E '${binaryExpr}'`);
-    args.push("-E", binaryExpr);
+    notes.push(`the named gpu binaries -> -E '${kept(binaryExpr)}'`);
+    args.push("-E", kept(binaryExpr));
   } else if (!everything) {
-    const expr = [...selected].sort().map((p) => `rdeps(${p})`).join(" | ");
+    const expr = kept([...selected].sort().map((p) => `rdeps(${p})`).join(" | "));
     notes.push(`tests -> -E '${expr}'`);
     args.push("-E", expr);
+  } else if (adapter === "rtx") {
+    args.push("-E", kept(""));
   }
+  args.push(...failFast(passthrough));
   const runIgnored = { soak: "only", full: "all" }[profile];
   if (runIgnored && !passthrough.some((a) => a.startsWith("--run-ignored"))) {
     args.push("--run-ignored", runIgnored);
@@ -547,6 +625,7 @@ function main(argv) {
   let soleOnly = false;
   let listSole = false;
   let allowSkip = false;
+  let asked;
   let binaries;
   const passthrough = [];
   // The value after a flag; a flag that ends the arguments is a usage error.
@@ -568,6 +647,8 @@ function main(argv) {
     else if (a.startsWith("--since=")) since = a.slice("--since=".length);
     else if (a === "--binaries") binaries = value(i++);
     else if (a.startsWith("--binaries=")) binaries = a.slice("--binaries=".length);
+    else if (a === "--adapter") asked = value(i++);
+    else if (a.startsWith("--adapter=")) asked = a.slice("--adapter=".length);
     else if (a === "--clippy") clippy = true;
     else if (a === "--sole") soleOnly = true;
     else if (a === "--list-sole") listSole = true;
@@ -582,6 +663,17 @@ function main(argv) {
     console.error("test-changed: --profile needs a tier name");
     process.exit(2);
   }
+  if (asked !== undefined) {
+    if (!["rtx", "lavapipe"].includes(asked)) {
+      console.error(`test-changed: --adapter takes rtx or lavapipe, not ${asked || "nothing"}`);
+      process.exit(2);
+    }
+    if (profile !== "gpu" || clippy) {
+      console.error(`test-changed: --adapter picks the gpu tier's adapter only, not ${clippy ? "--clippy" : `--profile ${profile}`}'s (lavapipe)`);
+      process.exit(2);
+    }
+  }
+  const adapter = clippy ? "lavapipe" : pickAdapter({ profile, asked });
   if (binaries !== undefined) {
     if (profile !== "gpu" || clippy) {
       console.error(`test-changed: --binaries narrows the gpu tier only, not ${clippy ? "--clippy" : `--profile ${profile}`}`);
@@ -640,25 +732,33 @@ function main(argv) {
 
   const runs = [];
   if (!soleOnly) {
-    const { args, notes } = buildCommand({ metadata, files, profile, binaries, picked, clippy, passthrough });
+    const { args, notes } = buildCommand({ metadata, files, profile, binaries, picked, clippy, adapter, passthrough });
     for (const n of notes) console.error(`test-changed: ${n}`);
     if (!args) process.exit(0);
     runs.push(args);
   }
-  const second = clippy ? null : soleCommand({ metadata, files, profile, sole, passthrough });
+  const second = clippy ? null : soleCommand({ metadata, files, profile, sole, adapter, passthrough });
   if (second) {
     console.error(`test-changed: the sole tests in reach: ${second.tests.map((t) => `${t.pkg}::${t.name}`).join(", ")}`);
     runs.push(second.args);
   } else if (soleOnly) {
     console.error(`test-changed: no sole test of the ${profile} tier in reach`);
   }
-  const { env, required } = runEnv({ profile, clippy, allowSkip });
+  const { env, required } = runEnv({ profile, clippy, allowSkip, adapter });
   if (required) {
     console.error(`test-changed: ${REQUIRE_SOFTWARE}=1: a GPU test without a software adapter fails (--allow-skip lets it skip)`);
   }
+  const onRtx = env[TEST_ADAPTER] === "rtx";
+  if (onRtx) {
+    console.error(`test-changed: ${TEST_ADAPTER}=rtx: the asserting GPU tests run on the RTX, one such run at a time (lane rule 6); --adapter lavapipe is the close's run`);
+  }
+  const shown = required ? `${REQUIRE_SOFTWARE}=1 ` : onRtx ? `${TEST_ADAPTER}=rtx ` : "";
+  if (runs.some((args) => guestsMissing(args))) {
+    console.error("test-changed: target/guests holds no component: svet-script-wasm's tests fail until `scripts/build-guests.sh` has run in this worktree");
+  }
   let status = 0;
   for (const args of runs) {
-    console.error(`test-changed: ${required ? `${REQUIRE_SOFTWARE}=1 ` : ""}cargo ${args.join(" ")}`);
+    console.error(`test-changed: ${shown}cargo ${args.join(" ")}`);
     if (dryRun) continue;
     const run = spawnSync("cargo", args, { cwd: ROOT, stdio: "inherit", env });
     if ((run.status ?? 1) !== 0 && status === 0) status = run.status ?? 1;

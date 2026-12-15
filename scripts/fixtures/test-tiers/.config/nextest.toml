@@ -23,3 +23,8 @@ default-filter = 'not test(/(^|::)reading::/)'
 # SEEDED: CI's Windows arm drifted from the quick tier's filter.
 [profile.ci-windows]
 default-filter = 'all()'
+
+# SEEDED: `gone_one` is declared nowhere; `slow_one` is cpu.rs's.
+[[profile.quick.overrides]]
+filter = 'test(=slow_one) | test(=old::gone_one)'
+test-group = 'lavapipe'

@@ -126,7 +126,7 @@ impl Menu {
 
     fn change(&mut self, back: bool) {
         match ROWS[self.selected] {
-            Row::Scene => self.scene = cycle(&Scene::ALL, self.scene, back),
+            Row::Scene => self.scene = cycle(&Scene::TESTER, self.scene, back),
             Row::Mode => self.mode = cycle(&MODES, self.mode, back),
             Row::Output => self.output = cycle(&Output::ALL, self.output, back),
             Row::Profile => self.profile = cycle(&Profile::ALL, self.profile, back),

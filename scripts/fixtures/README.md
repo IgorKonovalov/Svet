@@ -119,7 +119,7 @@ a date before 2026-12-11 the same line is printed as a warning and the run exits
 node scripts/check-test-tiers.mjs scripts/fixtures/test-tiers
 ```
 
-Expect **exit 1 and exactly seven findings**, then the count line `7 finding(s) across 9 test
+Expect **exit 1 and exactly eight findings**, then the count line `8 finding(s) across 9 test
 binaries` (seven test files, the `still` example and the `app` binary). The tree is two packages (`gfx`, `app`) and a `.config/nextest.toml` whose tiers select GPU binaries by
 `binary(/^gpu_/)` and keep readings out of soak and full by `test(/(^|::)reading::/)`:
 
@@ -130,6 +130,7 @@ binaries` (seven test files, the `still` example and the `app` binary). The tree
 | an example marked `test = true` whose test module opens a device | `apps/app/examples/still.rs` | `apps/app/examples/still.rs -> its tests open a GPU device but the example \`app::example/still\` lacks the gpu_ prefix: ...` |
 | a binary's module whose test module opens a device | `apps/app/src/draw.rs`, declared by `src/main.rs` | `apps/app/src/draw.rs -> its tests open a GPU device inside the binary \`app::bin/app\`, which cannot carry the gpu_ prefix: ...` |
 | a profile that drifted | `[profile.ci-windows]`'s default-filter is `all()` | `.config/nextest.toml -> [profile.ci-windows] does not have default-filter 'not binary(/^gpu_/)'` |
+| a named test no source declares | the quick override's filter names `test(=old::gone_one)` beside `test(=slow_one)`, which `cpu.rs` declares | `.config/nextest.toml -> names the test \`old::gone_one\`, which no tracked source declares: ...` |
 | an `#[ignore]` neither soak nor a reading | `apps/app/tests/cpu.rs`'s `stray`, `#[ignore = "slow"]` | `apps/app/tests/cpu.rs:12 -> an #[ignore] that is neither "soak", "sole: <mechanism>" nor inside \`mod reading\`: ...` |
 | a file over the env-name cap | `apps/app/tests/env_five.rs` names five distinct `SVET_*` literals through a wrapper `env`, the first twice | `apps/app/tests/env_five.rs -> names 5 SVET_* environment variables, over the cap of 4: ... (SVET_FIVE, SVET_FOUR, SVET_ONE, SVET_THREE, SVET_TWO)` |
 | a sole mark naming its mechanism | `cpu.rs`'s `only_one` (`#[ignore = "sole: the fixture's one mechanism"]`) | not reported |
@@ -141,7 +142,7 @@ binaries` (seven test files, the `still` example and the `app` binary). The tree
 | a CPU-only file | `apps/app/tests/cpu.rs` names every entry point in comments only, and a local `device` | not reported; comments are stripped before matching |
 
 The other profiles are green here (`quick` and `gpu` are the prefix filter and its negation,
-`gate` has none, `soak` and `full` leave out `reading::`), so the seven lines above are the whole
+`gate` has none, `soak` and `full` leave out `reading::`), so the eight lines above are the whole
 output.
 
 ## `test-clocks/`: for `check-test-clocks.mjs`
