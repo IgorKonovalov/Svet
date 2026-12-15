@@ -83,6 +83,12 @@ until the fade has ended, and the bake half frees its place then. The `fades` st
   frees the from places in the same step, the clear ahead of any reuse. Queue writes
   are ordered with the frames already submitted, so a freed place reused by a later list is
   never read by a frame that still fades from it.
+- **A standing frame.** A step of the bake half whose shader frame is the last step's (the
+  start-up's pre-roll, a settle, a rig stepping the queue alone: no frame was shown between
+  them) puts its landings with no fade, as plain blocks with no fade words and no kept place,
+  and holds no third link. No frame showed what such a block replaces, and no step reaches a
+  fade's last frame while the frame stands. A fade already running keeps its stamp and goes
+  on when the frame moves. A run that shows a frame a step never meets the rule.
 - **Summaries and parents** are written once, at the target. A refade's summary reads fade
   like any record (the old block holds its own summary). The parent records step at a first
   landing; whether they also fade, on the CPU and alone, is decided by Plan 0131's reading
@@ -144,6 +150,15 @@ coarse block refined in view would pop.
 The shader reads the missing-light chain itself instead of a copy in the head. Rejected: the
 block's own summary joins the chain at landing, so the value it fades from would move under the
 fade.
+
+### Alternative F: fades started with the frame standing, ended by the message's count
+A landing in a step with no frame shown starts its fade as any other, and while the frame
+stands the bake half ends fades and releases held landings after `frames` steps by its own
+count. Rejected: it is the second clock this decision removes, every such landing writes its
+fade words and then a clear and keeps a place for 16 steps to show nothing, and a clear that
+loses the race with the first shown frame fades a pre-rolled block in at the reveal. Moving
+the shader frame in the pre-roll instead would move the frame-stamped passes' phase (jitter,
+noise) and with it every golden captured after a pre-roll.
 
 ## Outcome
 
