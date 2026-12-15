@@ -610,7 +610,7 @@ fn visible(
 
 /// The quads under which a chunk is drawn whole, in one draw ([`facing_runs`]): the vertex
 /// work its far directions cost is under the main thread's cost of a second and third draw.
-const WHOLE_UNDER: u32 = 2048;
+const WHOLE_UNDER: u32 = 4096;
 
 /// Calls `draw` with each run of `d`'s quads to draw from `eye` (voxels), as `from..to` past
 /// the chunk's first quad: the directions that can face the eye, adjacent ones joined, at most
