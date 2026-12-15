@@ -226,6 +226,21 @@ bar unchanged. The owner adds that auto exposure moves too hard and should be so
 "Auto exposure moves too hard"); the wobble restatement stands either way, since it reads the
 light, not the eye.
 
+## Owner answers (2026-12-05)
+
+The chore attributed all three to `6e4cfba7` and restated two
+([its log](../plans/logs/chore-soak-forest.md)). The third, the fresh hole, failed at the one
+pose its step-2 criteria picked. The owner's answers:
+
+- **The fresh hole: the architect sets the rules its pose is chosen by**, in place of (b), a
+  looser bar, or (c), leaving it red. The rules are the log's "The fresh hole's pose rules":
+  five frame conditions read from the world and the queue, the pose picked by them alone, and
+  the frame asserted in a gate-tier CPU test and at the soak test's start, so a later
+  re-planting fails as "the pose no longer frames ...", not as a bar miss. Every bar stays.
+- **`.github/workflows/soak.yml` stays** (the manual soak dispatch).
+
+Route 3 (Plan 0131's tip check) still waits on the test going green.
+
 ## Bookkeeping in this branch
 
 - `docs/backlog.md`, "Plan 0128's leftovers": the entry for these three now points here.
