@@ -1,9 +1,10 @@
 # 0145: Stable light while the world loads
 
-> **Status:** draft 2026-12-15
+> **Status:** approved (owner, 2026-12-15)
+> **Owner answers:** approved 2026-12-15 with the recommended answers: `--no-record-hold` and its row and field leave in Phase 6; the caster order is a public sweep on `svet-world`'s `StreamView`; ADR-0118 and ADR-0119 accepted.
 > **Created:** 2026-12-15
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
-> **Related ADRs:** ADR-0118 and ADR-0119 (proposed, this plan's); ADR-0103, ADR-0116, ADR-0079, ADR-0108
+> **Related ADRs:** ADR-0118 and ADR-0119 (accepted, this plan's); ADR-0103, ADR-0116, ADR-0079, ADR-0108
 > **Runs:** look track, first; after Plan 0131 is on main (the same lines of `pair.wgsl` and `temporal.wgsl`).
 > **Source:** [the light-on-load spike](../reviews/2026-12-15-light-on-load-spike.md); the owner
 > took its six recommendations on 2026-12-15.

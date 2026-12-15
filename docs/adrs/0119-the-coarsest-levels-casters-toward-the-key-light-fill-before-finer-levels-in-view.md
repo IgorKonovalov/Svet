@@ -1,6 +1,6 @@
 # ADR-0119: The coarsest level's casters toward the key light fill before finer levels in view
 
-> **Status:** proposed
+> **Status:** accepted (owner, 2026-12-15, at Plan 0145's approval)
 > **Date:** 2026-12-15
 > **Related plan(s):** [Plan 0145](../plans/0145-stable-light-while-the-world-loads.md)
 > (Phase 3 builds and reads it)

@@ -1,6 +1,6 @@
 # ADR-0118: A covered face with no record traces its sky; the held value stays in the open
 
-> **Status:** proposed
+> **Status:** accepted (owner, 2026-12-15, at Plan 0145's approval)
 > **Date:** 2026-12-15
 > **Related plan(s):** [Plan 0145](../plans/0145-stable-light-while-the-world-loads.md)
 > (builds and measures it)

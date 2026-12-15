@@ -28,7 +28,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). 0133 closed 12-13: P2 is free, after one re-read against the smaller `temporal.wgsl`. |
 | [0143](0143-the-smoothed-sky-normal-computed-once.md) | The smoothed sky normal, computed once | approved 12-15 | M10. After the sky-fold chore and 0131 are on main; a spike picks the carrier. No knob. |
 | [0144](0144-far-raster-facing-draws-and-indexed-quads.md) | Far raster: facing draws and indexed quads | approved 12-15 | M10, ADR-0095. From main, beside 0143; no image change, no knob. |
-| [0145](0145-stable-light-while-the-world-loads.md) | Stable light while the world loads | draft 12-15 | M10, ADR-0118, 0119 (proposed). Look track, first; after 0131 is on main. No knob added. |
+| [0145](0145-stable-light-while-the-world-loads.md) | Stable light while the world loads | approved 12-15 | M10, ADR-0118, 0119 (accepted). Look track, first; after 0131 is on main. No knob added. |
 <!-- roster:end -->
 
 ## Sequence
