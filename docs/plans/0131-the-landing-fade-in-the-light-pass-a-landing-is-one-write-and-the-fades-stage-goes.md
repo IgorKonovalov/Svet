@@ -306,7 +306,7 @@ exclusive perf lock, quiet-gated. Base and tip are the same binary under `--bake
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the base's readings and the counts | dev | done but the RADV RENOIR rounds (queued) and the quiet milliseconds; the readings in [the log](logs/0131.md) | committed with this row |
+| 1: the base's readings and the counts | dev | done but the RADV RENOIR rounds (queued) and the quiet milliseconds; the readings in [the log](logs/0131.md) | `223433eb` |
 | 2: a refade is one write | dev | stopped before its start: the knob caps (the log's Phase 2 section) | |
 | 3: first landings, chains, the parents | dev | not started | |
 | 4: the after readings | dev | not started | |
