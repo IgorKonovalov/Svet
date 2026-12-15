@@ -65,7 +65,7 @@ fn kind(s: &Step) -> Kind {
 /// What makes two failures the same: the invariant and the kind of the failing step.
 fn key(f: &Failure, s: &Scenario) -> (Invariant, Option<Kind>) {
     let at = match f.invariant {
-        Invariant::Replay | Invariant::Resim => None,
+        Invariant::Replay | Invariant::Resim | Invariant::Corrupt => None,
         _ => f.step.checked_sub(1).and_then(|i| s.steps.get(i)).map(kind),
     };
     (f.invariant, at)
