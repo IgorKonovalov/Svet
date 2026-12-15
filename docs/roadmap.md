@@ -1027,8 +1027,8 @@ against the baked store: no probe or store term takes sun or sky light.
   closed 2026-12-03, v0.90.0, the decoration pass's halo shaped by its rules' reads, ADR-0100), then
   [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)
   (planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs,
-  their far copies; ADR-0091; Phases 1 to 6, the near half, on main with Plan 0122; its far
-  half, 6b, 7 and 8 wait on Plan 0033's render half), then
+  their far copies; ADR-0091; Phases 1 to 6, the near half, on main with Plan 0122; Phase 6b
+  retired on window 0142b, and it closes once its branch merges), then
   [Plan 0122](plans/done/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md)
   (tree models from shrubs to 35-60 m giants and a first region map, ADR-0101; **closed
   2026-12-03, v0.91.0**, `--woods sizes` and `biomes` as settings beside the default `first`),
@@ -1101,7 +1101,8 @@ against the baked store: no probe or store term takes sun or sky light.
   the backlog's far-shimmer entry.
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
-  absorption, lit by the store, the direct target and the sky ray. After Plan 0033. Flat faces with analytic normals stay, which answers the owner's
+  absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two
+  short plans, the first on the ruins lake. Flat faces with analytic normals stay, which answers the owner's
   open item of 2026-11-01 on smooth liquids (owner, 2026-11-03).
 - **Aerial perspective** ([Plan 0035](plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
   **closed 2026-12-15 on its haze half**): an aerial-perspective volume over the near and far
@@ -1110,14 +1111,17 @@ against the baked store: no probe or store term takes sun or sky light.
 - **Clouds** (new plans, drafted at their turn; ADR-0030, proposed, redrafted with the
   first): a volumetric cloud layer and its shadow on the key light. Plan 0035 built none of
   it; its cloud phases are the drafts' notes.
-- **Weather** (Plan 0036; ADR-0031): rain, snow, wind, wet surfaces, snow cover and lightning
-  as cosmetic client state the game steps, rendered against a fall map traced through the
-  mirror and never written as voxels. Puddles reuse Plan 0034's reflection; the flash stays out
-  of the exposure meter and the light list. After Plan 0035.
-- **The night sky** (Plan 0037; ADR-0032, approved 2026-10-22): a seeded star field, the
-  moon's phases, sky bodies the game lists (a comet's tail, meteors), an aurora shell whose
-  glow lights the ground through a hemisphere map read by the sky ray, and a blue-shifted,
-  desaturated night tint driven by scene luminance. After Plan 0036.
+- **The night sky** (Plan 0037; ADR-0032, approved 2026-10-22; redrafted at its turn, split):
+  a seeded star field, the moon's phases, sky bodies the game lists (a comet's tail, meteors),
+  an aurora shell whose glow lights the ground, and a blue-shifted, desaturated night tint
+  driven by scene luminance. The stars half follows the clouds' first plan; the aurora and the
+  night light follow the clouds.
+- **Weather** (Plan 0036; ADR-0031; redrafted at its turn, split): rain, snow, wind, wet
+  surfaces, snow cover and lightning as cosmetic client state the game steps, never written as
+  voxels. Puddles reuse the water's reflection; the flash stays out of the exposure meter and
+  the light list. After the night sky (owner, 2026-11-17).
+- **The order of these** is `docs/plans/README.md`'s Sequence (2026-12-15): the plans of
+  2026-10-22 are redrafted as short plans, each one plan ahead of its turn.
 - **Flowing liquids** (ADR-0094, drafted 2026-12-01): a `Liquid` row of the cellular step, one
   logged op a tick in `svet-world`; its plan follows M10.
 - **Headless proof:** each plan's goldens on lavapipe (noon, sunset, night, cave mouth, far

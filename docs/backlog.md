@@ -536,7 +536,8 @@ hours that splits the dawn blotches and the window smear into their sources and 
 castle's glass as ADR-0047 rows; (2) the haze's in-scatter shadowed ("Light shafts" above,
 twice reported, its mechanism known); (3) the glass (next entry, an ADR); (4) the blotches'
 fix the spike names. One plan or two (2 can ride the clouds' first plan) is the draft's call.
-**Pick up:** a plan draft right after Plan 0033 closes (owner, 2026-12-08).
+**Pick up:** first on the look track, with the light-on-load spike of "Next up" (owner,
+2026-12-15; was: right after Plan 0033 closes).
 
 ### Glass lit by the sky behind it, not self-lit (owner, 2026-12-08)
 
@@ -892,6 +893,15 @@ uploads.
 
 ## World, streaming and structures
 
+### One forest: the grown trees picked at a window, classic removed (owner, 2026-12-04)
+
+[Engine review](reviews/2026-12-04-overcomplication-engine.md) finding 8, question 8 (a): two
+tree forms and three woods modes are live and none was picked. **What it takes:** an owner
+window on the grown forest (`sizes` against `biomes`), the pick made the default, then the
+classic form and the unpicked modes removed with their flags and tests. **Pick up:** first
+on the world lane, as one new plan with Plan 0116's Phase 8, once 0116 closes (its roots fix
+merges with branch `plan-0116`).
+
 ### A stamped castle's far field: the hills past the castle (owner, 2026-12-15)
 
 `castle-skyline` (docs/images/shots.json) shows flat haze past the near slopes: a source wrapped
@@ -899,15 +909,8 @@ by a stamped castle (and `--vox`) answers `ClipFill::Unsupported` (`Args::coarse
 `apps/flythrough/src/cli/parse.rs`), so `--far-field on` reserves its pool and never fills. **What
 it takes:** a coarse path through the stamp wrapper (the castle's prefab cells over the hills'
 own), a plan in the far-field area; then `castle-skyline` takes `--far-field on`, a still past the
-fill, and a judged tolerance. **Pick up:** after the pause, with the next far-field plan.
-
-### One forest: the grown trees picked at a window, classic removed (owner, 2026-12-04)
-
-[Engine review](reviews/2026-12-04-overcomplication-engine.md) finding 8, question 8 (a): two
-tree forms and three woods modes are live and none was picked. **What it takes:** an owner
-window on the grown forest (`sizes` against `biomes`), the pick made the default, then the
-classic form and the unpicked modes removed with their flags and tests. **Pick up:** after
-Plan 0116's roots fix lands.
+fill, and a judged tolerance. **Pick up:** second on the world lane, after one forest (the
+Sequence of 2026-12-15).
 
 ### The mountains: 1.5 km of relief, a new plan (owner, 2026-12-15)
 
