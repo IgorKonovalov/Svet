@@ -26,8 +26,8 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) | Planted content: a scatter of any prefab, grown trees with roots and logs, far copies | in-progress | Phase 6b retired on window 0142b (ADR-0091 Alternative F not tried); closes after its branch merges. |
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | Amendment owed: cut at its spike, arm A before arm B. |
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). 0133 closed 12-13: P2 is free, after one re-read against the smaller `temporal.wgsl`. |
-| [0143](0143-the-smoothed-sky-normal-computed-once.md) | The smoothed sky normal, computed once | draft 12-15 | M10. After the sky-fold chore and 0131 are on main; a spike picks the carrier. No knob. |
-| [0144](0144-far-raster-facing-draws-and-indexed-quads.md) | Far raster: facing draws and indexed quads | draft 12-15 | M10, ADR-0095. From main, beside 0143; no image change, no knob. |
+| [0143](0143-the-smoothed-sky-normal-computed-once.md) | The smoothed sky normal, computed once | approved 12-15 | M10. After the sky-fold chore and 0131 are on main; a spike picks the carrier. No knob. |
+| [0144](0144-far-raster-facing-draws-and-indexed-quads.md) | Far raster: facing draws and indexed quads | approved 12-15 | M10, ADR-0095. From main, beside 0143; no image change, no knob. |
 <!-- roster:end -->
 
 ## Sequence

@@ -1,6 +1,7 @@
 # 0144: Far raster: facing draws and indexed quads
 
-> **Status:** draft (2026-12-15)
+> **Status:** approved (owner, 2026-12-15)
+> **Owner answers:** approved 2026-12-15 with the recommended answers: the spike's hooks ride `--light-hooks`; a phase under the allowance is reverted; 0143 stops if the direction reads cost more than the gradient; the carrier rule as written; the close review may start before the RENOIR night batch.
 > **Created:** 2026-12-15
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0095; none new

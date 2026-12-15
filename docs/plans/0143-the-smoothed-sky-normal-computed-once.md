@@ -1,6 +1,7 @@
 # 0143: The smoothed sky normal, computed once
 
-> **Status:** draft (2026-12-15)
+> **Status:** approved (owner, 2026-12-15)
+> **Owner answers:** approved 2026-12-15 with the recommended answers: the spike's hooks ride `--light-hooks`; a phase under the allowance is reverted; 0143 stops if the direction reads cost more than the gradient; the carrier rule as written; the close review may start before the RENOIR night batch.
 > **Created:** 2026-12-15
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0070, ADR-0082; none new unless the spike picks the store (then one)
