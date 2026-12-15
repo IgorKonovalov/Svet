@@ -125,7 +125,6 @@ fn the_queue_line_reports_in_view_waiting_by_band_and_a_drain_projection() {
         "{}",
         read.json()
     );
-
 }
 
 /// The rule hashes (Plan 0101 Phase 4 (c)) on the `bake queue:` line and in `run.json`'s

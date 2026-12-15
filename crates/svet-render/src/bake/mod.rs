@@ -105,10 +105,9 @@ pub use self::pipeline::BakeProbe;
 pub use self::pipeline::BakeSettings;
 pub use self::pre_roll::{PreRoll, PreRollConfig, PreRollError, PreRollState, PreRollSummary};
 pub use self::queue::{
-    BakeQueue, BakeRoundTrip, Band, Bands, CycleLine, DigTrace, DigTraceJob,
-    InViewWaiting, ListingCensus, QUEUE_BRICK_SAMPLES, QueueFed, QueueRead, QueueStats, QueueView,
-    ResidentFn, RuleHashes, RuleMissed, finality_blockers, in_view_census,
-    queue_settings, reach_crosses,
+    BakeQueue, BakeRoundTrip, Band, Bands, CycleLine, DigTrace, DigTraceJob, InViewWaiting,
+    ListingCensus, QUEUE_BRICK_SAMPLES, QueueFed, QueueRead, QueueStats, QueueView, ResidentFn,
+    RuleHashes, RuleMissed, finality_blockers, in_view_census, queue_settings, reach_crosses,
 };
 pub use self::store::{Store, StoreStats};
 pub use self::summary::ReachMode;
