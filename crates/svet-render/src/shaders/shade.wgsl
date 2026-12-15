@@ -77,7 +77,7 @@ fn sky_baked(v: vec3<i32>, face: u32) -> bool {
     if (any(w < vec3<i32>(0)) || any(w >= size)) {
         return false;
     }
-    let block = light_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))] & ~TABLE_COARSE;
+    let block = light_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))] & TABLE_FIRST;
     if (block == 0u) {
         return false;
     }
@@ -176,7 +176,7 @@ fn light_block(c: vec3<i32>) -> u32 {
     if (any(w < vec3<i32>(0)) || any(w >= size)) {
         return 0u;
     }
-    return light_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))] & ~TABLE_COARSE;
+    return light_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))] & TABLE_FIRST;
 }
 
 // Whether voxel `v`'s cell's record holds a visibility marked SKY_STALE (a dig's ring, whose

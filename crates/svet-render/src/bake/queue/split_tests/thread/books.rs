@@ -126,9 +126,9 @@ fn answers_by_the_older(stop: bool) {
     let mut t = ThreadRig::with_books(None, books_hook, |_| {});
     // Bound after the rig: a failed test drops it first, letting the hold go before the join.
     let gate = hold;
-    for s in 1..=2 {
-        t.frame_stepped(s);
-    }
+    // Step 1 opens the first jobs and step 2, message F's, lands their blocks: a step that
+    // writes lists (a step with no landing writes none).
+    t.frame_stepped(1);
     let masks = masks_of(&mut t.rig.queue, &t.world, B);
     t.rig.inbox.push_masks(&[(ChunkCoord(B), masks)]);
     let f = t.rig.half.frame + 1;

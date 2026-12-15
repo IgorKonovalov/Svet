@@ -84,9 +84,10 @@ pub mod internals {
         LANDING_VIS, LANDING_VIS_FLAG,
     };
     pub use crate::bake::record::{
-        BRICK_WORDS, KEY_BAKE_RAYS, KEY_SUN_AT, LANDED_AT, SKY_BAKE_RAYS, STORE_COARSE_READS,
-        SUMMARY_AT, record_dig_visibility, record_key_visibility, record_sky_stale, record_tier,
-        record_visibility, rgb9e5_unpack, tone_level, unpack_direction,
+        BRICK_WORDS, FADE_AT, FADE_CHAIN, FADE_FROM, FADE_SHAPE, KEY_BAKE_RAYS, KEY_SUN_AT,
+        SKY_BAKE_RAYS, STORE_COARSE_READS, SUMMARY_AT, fade_weight, record_dig_visibility,
+        record_key_visibility, record_sky_stale, record_tier, record_visibility, rgb9e5_unpack,
+        tone_level, unpack_direction,
     };
     pub use crate::color::{COLOR_WGSL, color_probe_source};
     pub use crate::device::headless_limits;
@@ -135,6 +136,8 @@ pub mod internals {
     /// The key light's column horizon (the march over the column map, read at the hit), composed
     /// into the temporal and the light passes.
     pub const KEY_HORIZON_WGSL: &str = include_str!("shaders/key_horizon.wgsl");
+    /// The temporal pass's reads of the light store, compiled before `temporal.wgsl`.
+    pub const STORE_READ_WGSL: &str = include_str!("shaders/store_read.wgsl");
     /// The temporal pass, compiled after the modules its pass names.
     pub const TEMPORAL_WGSL: &str = include_str!("shaders/temporal.wgsl");
     /// The variance estimate and the a-trous filter, compiled after the modules its pass names.

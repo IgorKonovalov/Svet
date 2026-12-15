@@ -14,7 +14,7 @@
 //! counting temporal pass writes), the mirror window's origin (word 4) and size (word 8) in
 //! chunks, the flags (`STORE_FLAGS`), then from word `STORE_TABLE` one word per window chunk
 //! naming its block's first word (0 none), bit 31 (`TABLE_COARSE`) set on the live queue's
-//! coarse blocks, then the two levels of the [`ParentTable`] (ADR-0053). A block is 512 directory
+//! coarse blocks and bit 30 (`TABLE_FADING`) on a block whose landing fade runs, then the two levels of the [`ParentTable`] (ADR-0053). A block is 512 directory
 //! words, a brick's `offset from the block's start << 11` just past its record (0 no surface),
 //! then at [`SUMMARY_AT`], just past the directory, the block's light summary (one record in the
 //! cell's format: each direction the mean over the cells that have it), then each surface

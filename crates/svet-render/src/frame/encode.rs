@@ -525,7 +525,9 @@ impl Frame {
             .baked
             .queue
             .as_ref()
-            .is_some_and(|q| q.stats().digs > 0);
+            // A dig's block fading in the light pass counts until its list is applied: its
+            // fade starts at the apply (ADR-0108).
+            .is_some_and(|q| q.stats().digs > 0 || q.stats().digs_unapplied > 0);
         h.dig_left = if digs || !h.edits.is_empty() {
             DIG_HOLD_FADE
         } else {

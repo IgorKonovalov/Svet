@@ -1,0 +1,320 @@
+# 0145: Stable light while the world loads
+
+> **Status:** approved (owner, 2026-12-15)
+> **Owner answers:** approved 2026-12-15 with the recommended answers: `--no-record-hold` and its row and field leave in Phase 6; the caster order is a public sweep on `svet-world`'s `StreamView`; ADR-0118 and ADR-0119 accepted.
+> **Created:** 2026-12-15
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
+> **Related ADRs:** ADR-0118 and ADR-0119 (accepted, this plan's); ADR-0103, ADR-0116, ADR-0079, ADR-0108
+> **Runs:** look track, first; after Plan 0131 is on main (the same lines of `pair.wgsl` and `temporal.wgsl`).
+> **Source:** [the light-on-load spike](../reviews/2026-12-15-light-on-load-spike.md); the owner
+> took its six recommendations on 2026-12-15.
+> **Readings** go in `docs/plans/logs/0145.md`.
+
+## TL;DR
+
+While a place loads, a pixel passes through three light models that do not agree, and the
+owner sees it: a giant's trunk black for 7 to 11 s, open hills that darken for about 90 frames
+after a chunk column lands, sun shadows that grow for 20 s on the ruins, black stripes on a
+cliff. This plan makes what shows meanwhile stable; it does not make the load shorter. Four
+changes, a test first: a headless GPU test that reproduces the dark step and names its source;
+a covered face with no record traces its sky (ADR-0118) and is never black; the coarsest
+level's casters toward the sun fill before finer levels in view (ADR-0119); a stand-in far
+record reads its sun term at its own cell's footprint; then the dark step's fix, by what the
+test found. No knob is added and one arm leaves. The first thing seen is Phase 1's table of
+the key slot's source and value per frame over a landing column.
+
+## Context & problem
+
+- **The readings** are the spike's section 1 (RTX 3080 Laptop, main `adf93499`, High,
+  `--pre-roll near`, the binary's second run): the giant's trunk (2,3,5) against (25,23,23)
+  settled; open hills (102,130,65), then (68,91,48) at 10.6 s, settled (98,125,63); the
+  ruins' ground under the lake (116,116,77) falling to (30,42,40) over 18 s; the left
+  cliff's row deviation 6 to 7 against 1 settled.
+- **The models** (the spike's section 2): A, a far record (its level's prefiltered sun term,
+  a sky pair from the binary column seed); B, a face with no record (ADR-0103's held value,
+  the column horizon for the sun); C, a face with a record.
+- **Four causes.** (1) B under a crown: both terms come from the column map, which reads a
+  crown as a roof; `--no-record-hold seeded` is never black there. (2) and (4 i) A on level
+  3 at close range: one value a column cell, read at a footprint far under the cell, so the
+  record's own class and its hard line show. (3) The sun missing over a landed chunk column
+  for about 90 frames: **not pinned**; not a missing record, not a terrain shadow. (4 ii) The
+  horizon walk ends lit at the first point no level holds, and the fill is in view first, so
+  a caster toward the sun and out of view is absent longest: read from code, not proven.
+- **Rule broken:** the owner's "no waiting for light" (a stable approximation while baking)
+  and ADR-0076 rule 6. Consumer requirement: the streaming world of `project-context.md`.
+- **Budgets:** `docs/nfr.md` section 2, Lighting (4.0 ms) and Denoise (2.0 ms, missed
+  outdoors today); section 5, the far field's rings.
+
+## Decision
+
+Fix each cause where it is made, and keep one look per state:
+
+- **Cause 1:** under its own column top a no-record face casts the sky ray, seeded from
+  ADR-0103's capped value; in the open it stays held (ADR-0118). We rejected a fixed floor or
+  a higher `COVER_CAP` (a constant cannot tell a crown from a cave roof) and keeping `held`
+  (a black trunk for 7 to 11 s).
+- **Cause 4 (ii):** the coarsest level's clip chunks that lie toward the key light from the
+  view fill before any finer level (ADR-0119). We rejected ending the horizon walk shadowed
+  at an absent tile: everything unfilled goes dark, the larger error.
+- **Causes 2 and 4 (i):** `lit_read` takes a stand-in record at a footprint no smaller than
+  its own cell. We rejected a constant on level 3's light: level 3 reads right on open
+  ground (102 against 98), so a constant darkens the hills to fix the woods.
+- **Cause 3:** fixed in Phase 5 by what Phase 1's test names; the two candidates are stated
+  there. No mechanism is committed before the reading.
+
+## Architecture diagram
+
+```mermaid
+flowchart LR
+    subgraph svet-world
+        V[StreamView: cone + key-light sweep] --> Q[Queue::take: coarsest in view, coarsest casters, finer in view]
+    end
+    subgraph svet-runtime
+        K[key light direction] --> V
+    end
+    subgraph svet-render
+        Q --> T[sun-term tiles, column maps]
+        T --> L[lit_read: footprint at least the record's cell]
+        N[no-record face] -->|open: held| P[sky pair]
+        N -->|covered: sky ray, seeded| P
+        L --> S[temporal: key slot]
+        P --> S
+    end
+```
+
+## Implementation phases
+
+Each phase is one dev brief and one commit, on main with Plan 0131 merged. GPU tests run per
+phase on the RTX by binary; lavapipe is the close's. Load strips are `flythrough --headless
+--adapter RTX --profile high --bake-thread on --pre-roll near`, the binary's second run, at
+the spike's three poses, patches as the spike read them. Strip figures are readings unless a
+phase says bar. Timing is ABBA on the RTX under the exclusive lock, `--profiler-dump`, self
+p50; the allowance is the larger of 0.1 ms and 5 % of the base's scope.
+
+### Phase 1: The dark step, reproduced in a test
+- **Owner skill:** dev
+- **What:** A lockstep GPU rig streams open ground under a high sun, lands one chunk column
+  after the far field is whole, and reads the key slot's source and value at that column's
+  pixels every frame (`debug::visibility_pair`, `readings::source_word`), with the
+  sun-term tile's state beside it. Exploration of cause 3: the table names the source.
+- **Files touched:** `apps/flythrough/tests/gpu_load_light.rs` (new binary `gpu_load_light`),
+  `crates/svet-render/src/frame/readings.rs` and `gpu_world/readings.rs` (a tile's state by
+  coordinate, if no reading has it), `docs/plans/logs/0145.md`.
+- **Done when:** `a_landed_column_keeps_its_sun` exists and is marked `#[ignore = "soak"]`
+  with its assertion written as Phase 5's claim (the key value at a pixel of the landed
+  column, lit when settled, is at no frame after the landing under its settled value less
+  0.1); on main it fails, and the log holds its per-frame table (frame, source word, key
+  value, tile state: absent, never computed, stale, computed) for 120 frames after the
+  landing, with one sentence naming which candidate the table shows: the tile between its
+  landing and its re-walk, the key slot's source switch, or neither. If the dip does not
+  reproduce in the rig, the phase reads the biomes strip's column with the same readings
+  and stops for the architect. About 20 s on lavapipe, a guess.
+
+### Phase 2: A covered face with no record traces its sky
+- **Owner skill:** dev
+- **What:** In the no-record sky path (`store_sky_fallback`, `no_record_value`), a face whose
+  lifted point is under its own column top returns no held value, so the light pass casts
+  the sky ray, seeded from the capped chain value as `seeded` does; an open face stays held.
+  `shade.wgsl`'s `sky_chained` follows.
+- **Files touched:** `crates/svet-render/src/shaders/pair.wgsl`, `temporal.wgsl` (or
+  `store_read.wgsl`, where Plan 0131 leaves the path), `shade.wgsl`,
+  `apps/flythrough/tests/gpu_no_record.rs`, `docs/plans/logs/0145.md`.
+- **Done when:**
+  - Exact property, `gpu_no_record`: new `a_trunk_under_a_porous_crown_is_lit_before_its_bake`
+    (a column under a crown of leaves with gaps, its chunk held out): from the 16th frame the
+    trunk faces' sky visibility is at least half their baked record's, and the source word
+    reads a ray, not held. About 8 s on lavapipe, a guess.
+  - Exact: the binary's three existing tests pass unchanged in claim:
+    `a_closed_box_s_unbaked_floor_reads_at_most_its_record_and_the_cover_cap` (a closed box
+    traces to 0), `a_floor_under_a_slab_shows_sky_before_its_chunk_bakes`,
+    `a_landing_reaches_its_record_by_frame_16`. An open face's value is bit-equal to the
+    base's (`held`).
+  - Noisy, one bar: sizes vista with the bake starved (`--bake-slice 0.1,0.1,0.1`), two ABBA
+    pairs against `--no-record-hold seeded` on the base: `gpu:light` plus `gpu:temporal` is
+    at most the seeded arm's plus the allowance (the whole-screen ray bounds the covered
+    share).
+  - Readings: the same sum against the base's `held`; the sizes strip's trunk patch per
+    still (the spike's bar, a reading here: never under half its settled value).
+
+### Phase 3: The coarsest level's casters before finer levels
+- **Owner skill:** dev
+- **What:** `StreamView` takes an optional sweep (a unit direction in Q14 and a reach in
+  voxels). A coarsest-level clip job outside the cone whose chunk lies in the cone swept
+  along the direction takes a class after the coarsest in view and before every finer
+  level; the mirror's order follows. `svet-runtime` sets it from the key light while it is up.
+- **Files touched:** `crates/svet-world/src/stream/clip.rs`, `stream/workers.rs`,
+  `stream/mod.rs`, `crates/svet-render/src/gpu_world/far/` (the mirror's order),
+  `crates/svet-runtime/src/` (the streaming radius' frame step), `apps/flythrough/tests/gpu_load_light.rs`,
+  `docs/consumer-guide.md` if it quotes `StreamView`.
+- **Done when:**
+  - Exact, `svet-world` unit tests (under 1 s each): with a view and a sweep set, `Queue::take`
+    pops every coarsest job in view, then every coarsest job in the sweep, before the first
+    finer job in view; with no sweep the pop order is today's, key for key; the sweep moves
+    no chunk's content (the residents' hash after the fill equals the base's).
+  - Exact, `gpu_load_light`: `a_caster_out_of_view_lands_before_the_finer_levels` (a ridge
+    behind the camera toward a low sun, the view on flat ground): the ridge's coarsest chunk
+    is mirrored before the first level-1 chunk in view, and the ground pixel in its shadow
+    reads shadowed from that frame on. About 15 s on lavapipe, a guess: born soak if over
+    the line.
+  - The start's stage still waits for the coarsest level in view only (ADR-0116): the first
+    frame's time on the ruins and the forest, one pair each, a reading.
+  - Readings: the lake strip's ground patch per still; seconds until level 1 is whole in
+    view, change against base, hills and ruins (the spike's guess: 1 to 3 s later on the
+    hills, more on the ruins).
+
+### Phase 4: A stand-in record reads at its cell's footprint
+- **Owner skill:** dev
+- **What:** In `lit_read` (`sun_term.wgsl`) the read's footprint is at least the cell of the
+  record's own level where that level stands in nearer than its switch distance, so the
+  own-class weight is 0 and the taps mix across columns. A record at its own ring keeps
+  today's read.
+- **Files touched:** `crates/svet-render/src/shaders/sun_term.wgsl`, `far_field.wgsl` if
+  the stand-in test needs the record's level passed, `crates/svet-render/tests/gpu_sun.rs`.
+- **Done when:**
+  - Exact property, `gpu_sun`: new `a_stand_in_cell_shows_no_column_stripe` (level 3 alone
+    mirrored, a cliff 30 m away across a shadow line): along a pixel row on the lit side no
+    two neighbours' key values differ by more than 0.05, where the base reads a step of 0.5
+    or more. About 8 s on lavapipe, a guess.
+  - Exact: no golden with every level whole changes (`gpu_far_field`, `gpu_outdoor_golden`,
+    `gpu_ruins`, the soak-marked ones by name). If one moves, the phase stops for the
+    architect and does not re-bless.
+  - Reading: the ruins' start strip, the left cliff's row deviation per still (the spike's
+    bar, a reading here: at most 1).
+
+### Phase 5: The dark step's fix
+- **Owner skill:** dev
+- **What:** The fix Phase 1 named, confirmed by the architect's amendment before this phase
+  starts. If the tile: a landed tile's pixels keep reading the coarser level's computed term
+  until its own walk is written. If the source switch: the key slot's switch rides the
+  landing's fade and never passes through an uncomputed source.
+- **Files touched:** by the finding: `crates/svet-render/src/gpu_world/sun_term.rs` and
+  `shaders/far_sun.wgsl`, `sun_term.wgsl`; or `shaders/temporal.wgsl`, `pair.wgsl`;
+  `apps/flythrough/tests/gpu_load_light.rs`.
+- **Done when:** `a_landed_column_keeps_its_sun` passes as written in Phase 1 (its ignore
+  stays `soak` only if it is over the line; otherwise it joins the gate); a twin with the
+  column in shadow reads no frame above its settled value plus 0.1; no golden changes;
+  reading: the biomes strip's open-hills patch per still.
+
+### Phase 6: Removals, the tip's readings, the docs
+- **Owner skill:** dev
+- **What:** The `seeded` arm leaves with `--no-record-hold`, its settings row and
+  `Lighting::no_record_hold`; Phase 1's tile reading stays only if a test reads it. One RTX
+  batch reads the frame against `docs/nfr.md`, and the three strips are shot once more at
+  the tip.
+- **Files touched:** `crates/svet-render/src/settings.rs`, `settings/fields.rs`,
+  `frame/settings/sky_light.rs`, `shaders/pair.wgsl`, `apps/flythrough/src/cli/outdoor.rs`,
+  `toggles.rs`, `hud/modes/sky_words.rs`, their tests, `docs/flythrough.md`, `docs/nfr.md`,
+  `scripts/budgets.json` (the counts fall; no raise), `docs/plans/logs/0145.md`.
+- **Done when:** `--no-record-hold` is refused; `node scripts/check-budgets.mjs` exits 0 at
+  the lowered counts; forest (sizes vista), hills and ruins at Floor and the forest at High,
+  ended on state (`--settle-far`): `gpu:light`, `gpu:temporal` and the GPU sum beside the
+  Lighting and Denoise lines with machine and commit, and the same three scopes at frame
+  120 of a `--pre-roll near` warm run, a reading; the three strips' patch tables at the tip
+  are in the log; `node scripts/loc.mjs`'s net against the base is in the log.
+
+### Phase 7: The owner's window, through a load
+- **Owner skill:** human
+- **What:** The owner watches a load from the first frame, on the binary's second run, at
+  High on the RTX: the grown woods from the vista (`--woods sizes`, then `biomes`) and the
+  ruins canyon (seed 1, window 0142a's pose). The new version only.
+- **Files touched:** none; stills to `~/Work/svet-live-archive/owner-stills/plan-0145/`.
+- **Done when:** the owner says of each run whether a trunk is black, the middle distance
+  darkens, shadows grow or stripes show while it loads; his words and stills are in the log.
+
+## Data shapes
+
+```rust
+// illustrative: svet-world, stream/clip.rs
+impl StreamView {
+    /// Also wants, for the coarsest level only, the cone's chunks moved up to `reach`
+    /// voxels along `toward` (Q14 unit). An order hint: it changes no chunk.
+    pub fn with_sweep(self, toward: [i32; 3], reach: u32) -> Self;
+}
+```
+
+`reach` is the runtime's: the world's top span over the key light's tangent, capped at the
+far limit. No store, record or uniform changes size.
+
+## Budgets
+
+- **Section 2, Lighting and Denoise.** Phase 2 adds rays at covered no-record pixels only:
+  0.15 to 0.25 ms is ADR-0103's reading of `seeded` on the whole screen (RTX, 1080p, half
+  tier), the upper bound; the covered share is a guess. At rest, with every record landed,
+  the expected change is 0. Phase 4 is one `max`. Measured by Phase 6's batch, RTX; one
+  RENOIR night batch at the close (Portable, forest and ruins, a reading).
+- **Section 5, streaming.** Phase 3 moves order, not work: finer levels in view land later
+  by the casters' time (a guess: 1 to 3 s on the hills, more on the ruins). Read in Phase 3.
+- **Section 7, start-up.** The first frame is not held for a caster; read in Phase 3.
+- **Section 3, memory:** none.
+
+## Risks & open questions
+
+- **Cause 3 is not pinned.** If Phase 1 shows neither candidate, Phase 5 is rewritten by
+  amendment on the table; Phases 2 to 4 do not wait on it.
+- **A low sun.** The sweep's reach grows as the sun falls; capped at the far limit it can
+  hold most of the coarsest level ahead of every finer one. Phase 3's reading at a low sun
+  (`--sun 10,180`) decides whether the reach needs a tighter cap; that is an amendment.
+- **Phase 4 and the rest image.** If the shader cannot tell a stand-in from a ring record,
+  the clamp softens far shadow lines at rest; the phase stops on a moved golden.
+- **The traced value flickers.** A ray on a young pixel is noise ADR-0103 chose `held` to
+  avoid. The seed and the pair's mean carry it today under `seeded`; the window judges.
+- **Determinism:** `StreamView` is an order hint; the Phase 3 hash test defends it.
+  **Threading:** the sweep is set on the frame thread as the view is. **GPU features:** none.
+- **Merge order:** Plan 0131 rewrites the no-record path's callers and splits
+  `temporal.wgsl` (1197 lines on main); the drift check re-reads Phases 2 and 5 after it.
+
+## What this plan does NOT do
+
+- The look at rest: a trunk under its own crown reads no sun once settled, and the lit
+  strip and dark band at the lake. Both are backlog entries under Look and light (2026-12-15).
+- Shorten the fill: the ruins hold a third of each level after 66 s; the backlog's "The
+  ruins' far levels fill for minutes", a far-field plan after Plan 0141.
+- Darken a pale level-3 trunk: the crown is missing from level 3's geometry; how long it
+  shows is the fill's.
+- Change `--pre-roll full` as the headless default, or the rehearsal harness (backlog,
+  Tooling).
+- The landing fade itself (Plan 0131), `COVER_CAP`'s value, the parents' two means.
+
+## What this removes
+
+- The `seeded` arm everywhere: `--no-record-hold`, `lighting.no_record_hold`,
+  `Lighting::no_record_hold`, `NoRecordHold`, its HUD word and tests (Phase 6). Its question
+  (what a ray reads under cover) is the default's answer now. `--no-record-sky binary` stays
+  as the tests' control.
+- The backlog's two entries this plan takes (the woods' light on load, the ruins' far
+  shading while loading).
+- Expected net: +250 to +400 lines, most of them tests; a guess, the close reads `loc.mjs`.
+
+**Knob growth:** none added. Net -1 flythrough flag, -1 render settings row, -1 `Lighting`
+field (Phase 6); the caps fall to the counts at the close.
+
+## Owner questions
+
+1. **`--no-record-hold` leaves in Phase 6.** Recommended: yes; the default now traces where
+   `seeded` was right and holds where `held` was.
+2. **The order is in `svet-world`'s public `StreamView`** (a sweep any consumer can set),
+   not a private call from the runtime. Recommended: yes; the streamer already takes the
+   view this way.
+
+## Amendments
+
+| date | who | phase | what changed |
+|---|---|---|---|
+
+## Implementation log
+
+| phase | owner | state | commit |
+|---|---|---|---|
+| 1: The dark step, reproduced in a test | dev | not started | |
+| 2: A covered face with no record traces its sky | dev | not started | |
+| 3: The coarsest level's casters before finer levels | dev | not started | |
+| 4: A stand-in record reads at its cell's footprint | dev | not started | |
+| 5: The dark step's fix | dev | not started | |
+| 6: Removals, the tip's readings, the docs | dev | not started | |
+| 7: The owner's window, through a load | human | not started | |
+
+### Notes
+
+### Close triggers
+
+## Followups

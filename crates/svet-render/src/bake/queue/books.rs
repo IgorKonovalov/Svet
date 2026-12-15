@@ -105,7 +105,7 @@ impl Books {
             shells: q.shells(),
             ages: (q.ages_first.clone(), q.ages_full.clone()),
             idle: q.lp.idle()
-                && q.fades.is_empty()
+                && q.shader_fades.len() == 0
                 && q.counted_idle
                 && q.stats.depth == 0
                 && q.digs.is_empty()

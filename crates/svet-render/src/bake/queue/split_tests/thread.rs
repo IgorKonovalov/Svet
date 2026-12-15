@@ -626,7 +626,7 @@ impl RenderHalf for Calls {
     fn cap(&self) -> Option<usize> {
         None
     }
-    fn apply(&mut self, _: Vec<WriteList>, _: u64) -> Vec<([i32; 3], u32)> {
+    fn apply(&mut self, _: Vec<WriteList>, _: u64) -> Vec<Stamped> {
         Vec::new()
     }
 }

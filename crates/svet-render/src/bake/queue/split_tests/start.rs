@@ -243,7 +243,7 @@ fn order_rig() -> Rig {
             && r.queue.lp.open.is_empty()
             && r.queue.lp.pending.is_empty()
             && r.half.flights.is_empty()
-            && r.queue.fades.is_empty()
+            && r.queue.shader_fades.len() == 0
     });
     assert!(
         rig.queue.provisional.contains(&CU),

@@ -57,8 +57,11 @@ impl Frame {
                     };
                     let _ = b.lists.apply(u64::from(self.state.frame), &mut out);
                 }
-                for (c, (w, _)) in b.lists.unconfirmed.drain() {
-                    b.store.landed(c, w);
+                let stamps: Vec<_> = b.lists.unconfirmed.drain().collect();
+                if let Some(q) = b.queue.as_mut() {
+                    for (c, (first, w, _)) in stamps {
+                        q.stamped(&mut b.store, (c, first, w));
+                    }
                 }
             }
         }
@@ -205,10 +208,6 @@ impl Frame {
                     .dig_waits
                     .push([l[5] as f32, link.issued_now as f32, b_over as f32]);
             }
-            if link.fading_before > 0 {
-                self.baked.fade_frames[0] += 1;
-                self.baked.fade_frames[1] += u64::from(link.took > 0);
-            }
         }
         Ok(stats)
     }
@@ -297,13 +296,6 @@ impl<'a> LightStore<'a> {
     /// cap (a reading).
     pub fn bake_frame_apply(self) -> (f64, usize) {
         self.frame.baked.last_apply
-    }
-
-    /// Of the live queue's frames whose newest books held a block fading, those that applied
-    /// a bake step's output (each step moves every fade): lockstep's step runs in its frame,
-    /// the bake thread's arrive when they arrive (a reading).
-    pub fn bake_fade_frames(self) -> [u64; 2] {
-        self.frame.baked.fade_frames
     }
 
     /// Whether the store holds a block for `coord` and whether it is the coarse pass's, in either
