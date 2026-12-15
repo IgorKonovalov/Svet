@@ -159,9 +159,6 @@ pub(in crate::bake) struct Listing {
     partial: bool,
     provisional: bool,
     ruled: bool,
-    missed: Option<(usize, bool)>,
-    /// The audit's case ([`BakeQueue::audit_checked`]).
-    audit: Option<usize>,
     /// Its faces, once back and not yet pushed (a box waited).
     listed: Option<(ChunkFaces, bool)>,
     /// The neighbours its listing read absent, a bit per face, once back.
@@ -296,8 +293,6 @@ impl BakeQueue {
                     partial: self.partial_checked.contains(&c),
                     provisional: self.provisional_checked.contains(&c),
                     ruled: self.ruled_checked.contains(&c),
-                    missed: self.rule_missed_checked.get(&c).copied(),
-                    audit: self.audit_checked.get(&c).copied(),
                     listed: None,
                     absent: 0,
                 },
@@ -402,12 +397,6 @@ impl BakeQueue {
                     set.insert(c);
                 }
             }
-            if let Some(m) = l.missed {
-                self.rule_missed_checked.insert(c, m);
-            }
-            if let Some(a) = l.audit {
-                self.audit_checked.insert(c, a);
-            }
             let listed = l.listed.expect("collected above");
             match self.push_listed(gpu, store, eye, l.class, ChunkCoord(c), listed) {
                 Ok(samples) => {
@@ -423,8 +412,6 @@ impl BakeQueue {
         self.partial_checked.clear();
         self.provisional_checked.clear();
         self.ruled_checked.clear();
-        self.rule_missed_checked.clear();
-        self.audit_checked.clear();
         self.stats.fill = self.fill.figures();
         Ok(())
     }

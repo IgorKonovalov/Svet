@@ -94,7 +94,7 @@ pub(crate) use self::summary::*;
 pub(crate) use self::writes::*;
 
 // The bake's public surface: the store, the live queue, its budget and order, the pre-roll,
-// the dig trace and the audits. The rest of the module is the crate's.
+// the dig trace. The rest of the module is the crate's.
 pub use self::budget::{ParseSettingError, Slice, THREAD_DEPTH, THREAD_SLOTS};
 pub use self::faces::ChunkWork;
 pub use self::job::DigReport;
@@ -105,9 +105,9 @@ pub use self::pipeline::BakeProbe;
 pub use self::pipeline::BakeSettings;
 pub use self::pre_roll::{PreRoll, PreRollConfig, PreRollError, PreRollState, PreRollSummary};
 pub use self::queue::{
-    AuditDiffer, BakeQueue, BakeRoundTrip, Band, Bands, CycleLine, DigTrace, DigTraceJob,
+    BakeQueue, BakeRoundTrip, Band, Bands, CycleLine, DigTrace, DigTraceJob,
     InViewWaiting, ListingCensus, QUEUE_BRICK_SAMPLES, QueueFed, QueueRead, QueueStats, QueueView,
-    ResidentFn, RuleAudit, RuleHashes, RuleMissed, finality_blockers, in_view_census,
+    ResidentFn, RuleHashes, RuleMissed, finality_blockers, in_view_census,
     queue_settings, reach_crosses,
 };
 pub use self::store::{Store, StoreStats};
