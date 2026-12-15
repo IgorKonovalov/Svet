@@ -34,7 +34,7 @@ macro_rules! mirror {
 /// The Rust side of WGSL struct `name` in the source labelled `label`, or `None` for a struct
 /// no Rust struct fills.
 fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
-    use crate::frame::{EditsUniform, Light, LightChangeUniform, LightsUniform};
+    use crate::frame::{EditsUniform, Light, LightsUniform};
     let raw = |rust, size| Mirror {
         rust,
         size,
@@ -76,14 +76,7 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             flags,
             floor = _pad
         }),
-        (_, "Lights") => mirror!(LightsUniform {
-            l,
-            old,
-            count,
-            old_count,
-            changed,
-            lamp
-        }),
+        (_, "Lights") => mirror!(LightsUniform { l, count, lamp }),
         (_, "ExposureState" | "ExUniform") => exposure_mirror(name),
         (_, "ProbeParams") => mirror!(crate::probes::ProbeUniform {
             origin,
@@ -124,23 +117,14 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             key_radius,
             key_e,
             sky_history,
-            prev_key_dir,
-            sky_scale,
-            prev_key_e,
-            prev_sky_scale,
             key_history,
             haze,
             mist
         }),
         (_, "Edits") => mirror!(EditsUniform { count, held, boxes }),
-        (_, "LightChange") => mirror!(LightChangeUniform {
-            change_rel,
-            change_abs
-        }),
         (_, "Fsr2InputTuning") => mirror!(crate::fsr2::InputUniform {
             near,
-            reactive_translucent,
-            reactive_light
+            reactive_translucent
         }),
         (_, "Fsr2Constants") => fsr2_constants(),
         (_, "BloomUniform") => mirror!(crate::frame::BloomUniform {

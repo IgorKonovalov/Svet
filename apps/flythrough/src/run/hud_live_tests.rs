@@ -26,7 +26,6 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("lod.r_full", "follows build.residency's full radius"),
     ("lod.forced_level", "none in the fly-through"),
     ("fsr2.reactive_translucent", "FSR 2's default"),
-    ("fsr2.reactive_light", "FSR 2's default"),
     (
         "probe_axis",
         "none in the fly-through: the volume follows the lamp's reach",

@@ -9,11 +9,11 @@
 use std::collections::HashMap;
 
 use flythrough::outdoor::{CAVE_DEPTH, CHAMBER_RADIUS, GRASS, OutdoorSource, TUNNEL_RADIUS};
-use flythrough::trees::{FarCanopy, ForestSource, LEAF_FILL, TreeDensity};
+use flythrough::trees::{CANOPY_RULE, FAR_RULE, ForestSource, LEAF_FILL, TreeDensity, grown};
 use svet_world::{
     AIR, ChunkCoord, ChunkExtent, MaterialId, WorldSource, layout::Chunk, lod::ChunkMips,
-    lod::ClipChunk, lod::ClipCoord, lod::ClipFill, lod::MipRule, lod::write_mips,
-    plant::PlantedSource, plant::Planting,
+    lod::ClipChunk, lod::ClipCoord, lod::ClipFill, lod::MipRule, lod::write_mips, plant::Item,
+    plant::Plant, plant::PlantedSource, plant::Planting,
 };
 
 /// Worker threads for the generation: a few, since the quick tier runs tests side by side.
@@ -840,22 +840,81 @@ fn plant_materials(forest: &ForestSource) -> Vec<MaterialId> {
     ms
 }
 
-/// Phase 5's bar over clip chunk `at` of `forest`: every cell outside the plants' boxes grown
-/// by one cell equals the downsample of the full detail under `Half`, and every plant cell of
-/// the downsample (a material [`plant_materials`] names) off the clip chunk's faces has a plant
-/// cell of the coarse path within one cell (26-neighbourhood). A plant's box is its turned
-/// prefab's, grown in x and y to its drape's reach and down by 64 voxels (the fill under a
-/// resting item). Returns the plant cells checked and the ones farther than a cell.
+/// `inner`'s plants with each item's far copies built here from its own prefab, in its own
+/// frame: under [`CANOPY_RULE`] (porous) for a tree, shrub or log, under [`FAR_RULE`] for the
+/// ground growth ([`grown::growth_items`]).
+#[derive(Clone)]
+struct Rebuilt<P> {
+    inner: P,
+    items: Vec<Item>,
+}
+
+impl<P: Planting> Rebuilt<P> {
+    fn new(inner: P, seed: u64) -> Self {
+        let growth: Vec<u64> = grown::growth_items(seed)
+            .iter()
+            .map(|i| i.prefab.id())
+            .collect();
+        let items = inner
+            .items()
+            .iter()
+            .map(|i| {
+                let rule = if growth.contains(&i.prefab.id()) {
+                    FAR_RULE
+                } else {
+                    CANOPY_RULE
+                };
+                i.clone().with_far(rule)
+            })
+            .collect();
+        Self { inner, items }
+    }
+}
+
+impl<P: Planting> Planting for Rebuilt<P> {
+    fn items(&self) -> &[Item] {
+        &self.items
+    }
+
+    fn plants_near(&self, xy_min: [i32; 2], xy_max: [i32; 2], out: &mut Vec<Plant>) {
+        self.inner.plants_near(xy_min, xy_max, out);
+    }
+
+    fn is_ground(&self, m: MaterialId) -> bool {
+        self.inner.is_ground(m)
+    }
+}
+
+/// Phase 5's bar over clip chunk `at` of `forest`, read in the copies' own frame (Plan 0142
+/// Phase 5, done-when 9): every cell outside the plants' boxes grown by one cell equals the
+/// downsample of the full detail under `Half`, and every cell of the coarse path equals the
+/// coarse path of the same plants whose far copies are built here from each item's own prefab
+/// ([`Rebuilt`]). A porous hole is hashed in the prefab's frame for a copy and in the world's
+/// for a downsample, so the plants are not read against the world's downsample; the porous
+/// rule's share is `svet-world`'s mip vectors' claim. A plant's box is its turned prefab's,
+/// grown in x and y to its drape's reach and down by 64 voxels (the fill under a resting
+/// item). Returns the plant cells of the rebuilt path (a material [`plant_materials`] names)
+/// and the cells where the two paths differ.
 fn far_copies_hold(forest: &ForestSource, at: ClipCoord) -> (usize, usize) {
     let hills = forest.base();
-    let planted = PlantedSource::new(Exact(hills), forest.planted().planting().clone());
-    let got = coarse(&planted, at, MipRule::Half);
-    let want = ClipChunk::Cells(Box::new(downsample(forest, at, MipRule::Half)));
+    let planting = forest.planted().planting();
+    let got = coarse(
+        &PlantedSource::new(Exact(hills), planting.clone()),
+        at,
+        MipRule::Half,
+    );
+    let rebuilt = Rebuilt::new(planting.clone(), hills.seed);
+    let want = coarse(
+        &PlantedSource::new(Exact(hills), rebuilt),
+        at,
+        MipRule::Half,
+    );
+    let down = ClipChunk::Cells(Box::new(downsample(forest, at, MipRule::Half)));
     let plant = plant_materials(forest);
     let e = at.cell_edge();
     let lo = at.min_voxel().map(|v| v as i32);
     let span = at.span() as i32;
-    let items = forest.planted().planting().items();
+    let items = planting.items();
     let boxes: Vec<[[i32; 3]; 2]> = forest
         .planted()
         .plants(
@@ -878,7 +937,7 @@ fn far_copies_hold(forest: &ForestSource, at: ClipCoord) -> (usize, usize) {
         })
         .collect();
     let base = at.chunk.0.map(|v| v * 64);
-    let (mut outside, mut checked, mut far) = (0usize, 0usize, Vec::new());
+    let (mut outside, mut checked, mut off) = (0usize, 0usize, Vec::new());
     for z in 0..64 {
         for y in 0..64 {
             for x in 0..64 {
@@ -890,37 +949,31 @@ fn far_copies_hold(forest: &ForestSource, at: ClipCoord) -> (usize, usize) {
                     .any(|[a, b]| (0..3).all(|k| a[k] <= w[k] && w[k] <= b[k]));
                 if !inside {
                     outside += 1;
-                    assert_eq!(g, d, "{at:?} cell {w:?}: outside every plant's box");
-                    continue;
+                    assert_eq!(
+                        g,
+                        down.cell(l),
+                        "{at:?} cell {w:?}: outside every plant's box"
+                    );
                 }
-                let face = l.iter().any(|&v| v == 0 || v == 63);
-                if face || !plant.contains(&d) {
-                    continue;
-                }
-                checked += 1;
-                let near = (-1..=1).any(|dz| {
-                    (-1..=1).any(|dy| {
-                        (-1..=1).any(|dx| plant.contains(&got.cell([x + dx, y + dy, z + dz])))
-                    })
-                });
-                if !near {
-                    far.push((w, d, g));
+                checked += usize::from(plant.contains(&d));
+                if g != d {
+                    off.push((w, d, g));
                 }
             }
         }
     }
     println!(
         "{at:?}: {outside} cells outside the boxes equal the downsample; {checked} plant cells \
-         of the downsample, {} with no plant cell of the coarse path within a cell",
-        far.len()
+         of the copies' own path, {} cells off it",
+        off.len()
     );
-    if !far.is_empty() {
+    if !off.is_empty() {
         println!(
-            "{at:?}: plant cells farther than a cell (cell, downsample, coarse): {:?}",
-            &far[..far.len().min(12)]
+            "{at:?}: cells off the copies' own path (cell, rebuilt, coarse): {:?}",
+            &off[..off.len().min(12)]
         );
     }
-    (checked, far.len())
+    (checked, off.len())
 }
 
 /// The level-1 clip chunks of [`far_copies_hold`]'s read: 2 x 2 in the gate column of bar 2's
@@ -941,13 +994,11 @@ fn far_bar_clips(hills: &OutdoorSource) -> Vec<ClipCoord> {
     ats
 }
 
-/// Plan 0116 Phase 5 bar 1: the hills with grown trees, over [`far_bar_clips`]: every cell
-/// outside the plants' boxes grown by a cell is the downsample's ([`far_copies_hold`] asserts
-/// it), and at each level at most 1 % of the downsample's plant cells lack a plant cell of the
-/// coarse path within a cell (the snap; the owner's share of 2026-12-02). A branch or tip blob
-/// thinner than a cell keeps a cell under the half rule or loses it depending on where the
-/// lattice cuts it, and the copy is reduced on its own lattice, not the world's, so a few
-/// such cells differ. The count per level is printed.
+/// Plan 0116 Phase 5 bar 1, read in the copies' own frame (Plan 0142 Phase 5, done-when 9):
+/// the hills with grown trees, over [`far_bar_clips`]: every cell outside the plants' boxes
+/// grown by a cell is the downsample's, and every cell of the coarse path is the rebuilt
+/// copies' ([`far_copies_hold`]), with no cell off at either level. The count per level is
+/// printed.
 #[test]
 fn far_copies_match_the_downsample() {
     let hills = OutdoorSource::new(1);
@@ -960,18 +1011,13 @@ fn far_copies_match_the_downsample() {
         l.1 += far;
     }
     for level in [1, 3] {
-        let (checked, far) = per_level[level];
-        println!(
-            "level {level}: {far} of {checked} plant cells of the downsample farther than a cell"
-        );
+        let (checked, off) = per_level[level];
+        println!("level {level}: {off} cells off the copies' own path, {checked} plant cells");
         assert!(
             checked > 500,
             "level {level}: {checked} plant cells checked"
         );
-        assert!(
-            far * 100 <= checked,
-            "level {level}: {far} of {checked} plant cells farther than a cell, over 1 %"
-        );
+        assert_eq!(off, 0, "level {level}: cells off the copies' own path");
     }
 }
 
@@ -1009,31 +1055,25 @@ fn giant_far_copies_match_the_downsample() {
         l.1 += far;
     }
     for level in [1, 3] {
-        let (checked, far) = per_level[level];
-        println!(
-            "level {level}: {far} of {checked} plant cells of the downsample farther than a cell"
-        );
+        let (checked, off) = per_level[level];
+        println!("level {level}: {off} cells off the copies' own path, {checked} plant cells");
         assert!(
             checked > 500,
             "level {level}: {checked} plant cells checked"
         );
-        assert!(
-            far * 100 <= checked,
-            "level {level}: {far} of {checked} plant cells farther than a cell, over 1 %"
-        );
+        assert_eq!(off, 0, "level {level}: cells off the copies' own path");
     }
 }
 
-/// The same bar over the classic trees' supplied envelope copies (fill 64 near, solid far).
+/// The same bar over the classic trees' copies (fill 64, porous at every level).
 #[test]
 fn classic_far_copies_match_the_downsample() {
     let hills = OutdoorSource::new(1);
     let classic = ForestSource::new(hills, TreeDensity::Forest, LEAF_FILL);
-    assert_eq!(classic.far_canopy(), FarCanopy::Envelope);
-    let (checked, far) = far_bar_clips(&hills)
+    let (checked, off) = far_bar_clips(&hills)
         .into_iter()
         .map(|at| far_copies_hold(&classic, at))
         .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
     assert!(checked > 1000, "{checked} plant cells checked");
-    assert_eq!(far, 0, "plant cells of the downsample farther than a cell");
+    assert_eq!(off, 0, "cells off the copies' own path");
 }

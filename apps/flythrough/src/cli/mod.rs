@@ -942,9 +942,6 @@ impl Args {
             })
             .with_probe_spacing(self.light.probe_spacing);
         m.lamp_color = self.light.lamp_color;
-        m.far_canopy = (self.mode.is_outdoor()
-            && self.outdoor.far_canopy != crate::trees::FarCanopy::Envelope)
-            .then(|| self.outdoor.far_canopy.name());
         m.ore = matches!(self.mode, RunMode::Cave | RunMode::Level).then_some(self.light.ore_kinds);
         m.beacon_lights = m.ore.map(|_| self.light.beacon_lights);
         m.beacon_share =

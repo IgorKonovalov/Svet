@@ -155,16 +155,14 @@ struct Light {
     _p2: u32,
 };
 
-// The frame's list (`LightsUniform`): slots 0..count this frame, slots 0..old_count of the
-// older frame the upscalers compare against, `changed` 1 when the two differ, `lamp` 1 when
-// slot 0 is the headlamp.
+// The frame's list (`LightsUniform`): slots 0..count this frame, `lamp` 1 when slot 0 is the
+// headlamp.
 struct Lights {
     l: array<Light, MAX_LIGHTS>,
-    old: array<Light, MAX_LIGHTS>,
     count: u32,
-    old_count: u32,
-    changed: u32,
     lamp: u32,
+    _p0: u32,
+    _p1: u32,
 };
 
 @group(0) @binding(14) var<uniform> lights: Lights;
@@ -380,21 +378,6 @@ fn light_term(li: Light, p: vec3<f32>, n: vec3<f32>) -> f32 {
 // The weight a light's colour gives its term in a luminance sum: exactly 1 for white.
 fn color_weight(c: vec3<f32>) -> f32 {
     return select(luminance(c), 1.0, all(c == vec3<f32>(1.0)));
-}
-
-// The list's summed `light_term` at `p`, normal `n`, unshadowed: this frame's (`old` false) or
-// the older frame's the upscalers compare against. Each term weighs its colour's luminance.
-fn lights_term(old: bool, p: vec3<f32>, n: vec3<f32>) -> f32 {
-    var sum = 0.0;
-    let count = select(lights.count, lights.old_count, old);
-    for (var i = 0u; i < count; i++) {
-        var li = lights.l[i];
-        if (old) {
-            li = lights.old[i];
-        }
-        sum += light_term(li, p, n) * color_weight(li.color);
-    }
-    return sum;
 }
 
 // The list's unshadowed irradiance on a glass face at `p`, normal `n`, rgb: each light's `PI *

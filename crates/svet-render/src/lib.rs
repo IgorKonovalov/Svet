@@ -53,15 +53,11 @@ pub mod debug {
     pub use crate::bake::stages::{Regime, STEP_STAGES, StepStages, StepTally, WRITE_KINDS};
     pub use crate::bake::summary::{LightSummaries, ParentTable};
     pub use crate::frame::readings::*;
-    pub use crate::frame::surface_bake::SurfaceBakeRun;
     pub use crate::frame::{CrackShares, MarchTimer, input_views};
     pub use crate::fsr2::Fsr2Stage;
     pub use crate::gpu_util::{compute_pipelines_created, pipeline_cache_data, set_pipeline_cache};
     pub use crate::gpu_world::readings::*;
     pub use crate::gpu_world::sun_term::SunTermCauses;
-    pub use crate::gpu_world::surface::{
-        LAYER_TILES, SurfaceStats, TILE_BYTES, TILES_ROW, decode_cell, tile_texel,
-    };
     pub use crate::gpu_world::{BELT_CHUNK_BYTES, BinStats, slot_image_maker};
     pub use crate::probes::{ProbeRead, ProbeVolume};
     pub use crate::readback::{
@@ -100,13 +96,13 @@ pub mod internals {
     pub use crate::exposure::contract::{EXPOSURE_WGSL, METER_LOG2_LIMIT, STATE_HELD};
     pub use crate::font8x8::{FONT, glyph};
     pub use crate::frame::{
-        BLOOM_WGSL, Bloom, CHANGE_ABS, CHANGE_REL, ShaderSource, composite_hdr_source,
-        far_raster_pipeline, haze_walk, media_probe_source, shader_sources,
+        BLOOM_WGSL, Bloom, ShaderSource, composite_hdr_source, far_raster_pipeline, haze_walk,
+        media_probe_source, shader_sources,
     };
     pub use crate::fsr2::{
-        FSR2_ACCUMULATE_WGSL, FSR2_DEPTH_CLIP_WGSL, FSR2_INPUT_WGSL, FSR2_LOCK_WGSL,
-        FSR2_LUMINANCE_PYRAMID_WGSL, FSR2_PASSES, FSR2_RCAS_WGSL, FSR2_RECONSTRUCT_WGSL,
-        FSR2_TONE_WGSL, Fsr2, fsr2_source, jitter_offset, jitter_phases,
+        DEFAULT_JITTER_PHASES, FSR2_ACCUMULATE_WGSL, FSR2_DEPTH_CLIP_WGSL, FSR2_INPUT_WGSL,
+        FSR2_LOCK_WGSL, FSR2_LUMINANCE_PYRAMID_WGSL, FSR2_PASSES, FSR2_RCAS_WGSL,
+        FSR2_RECONSTRUCT_WGSL, FSR2_TONE_WGSL, Fsr2, fsr2_source, jitter_offset, jitter_phases,
     };
     pub use crate::gpu_world::{
         ABSENT, BELT_KEEP_CHUNKS, BIN_COUNT, BINS, BITS_WORDS, CLASS_MASK, CLASS_SHIFT, CLASS_WIDE,

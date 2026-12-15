@@ -22,8 +22,7 @@ pub(crate) const MAX_SHARDS: u32 = 4;
 /// for a translucent face's reflected light (ADR-0047), and the entity mirror (ADR-0050).
 pub(crate) const OTHER_STORAGE_BUFFERS: u32 = 7;
 /// The header unit's words: the palette (16 `u16`), the two translucent words (one bit per
-/// 2^3 block), word 10 the surface cells' index (uploaded as 0, set by the surface bake,
-/// `surface::SURFACE_INDEX_WORD`), then words 11 to 15 held at 0.
+/// 2^3 block), then words 10 to 15 held at 0.
 pub(crate) const HEADER_PALETTE_WORD: usize = 0;
 /// The first of the header's two translucent words (one bit per 2^3 block).
 pub const HEADER_TRANSLUCENT_WORD: usize = 8;

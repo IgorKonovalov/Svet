@@ -1817,3 +1817,51 @@ On the RTX at Floor the light pass with the shadow is under the 4.0 ms line on e
 drawn. The RENOIR's figures are read as a ratio only: Portable's light pass at this pose is
 over the line with the row `off`. The runs' stamps and profiler dumps are named in
 `docs/plans/logs/0140.md`, Phase 4.
+
+## Porous far copies and the removals (Plan 0142)
+
+Plan 0142 Phase 5, the tip's batch: the trees' far copies porous at every level, the surface
+cells and FSR 2's light mask gone, 8 jitter phases at every scale. Base main `f575bdfc`, tip
+`5216b71c` (the commits after it change tests and documents only). ROG Zephyrus G15 GA503QS:
+RTX 3080 Laptop, and RADV RENOIR by `--adapter RADV`; exclusive perf lock a run; loads at the
+starts 0.1 to 11.6, so loaded and indicative; none CAPPED. Cells, parsers and stamps:
+`docs/plans/logs/0142.md`, Phase 5.
+
+**The frame by scene** (1920 x 1080, `--frames 3300`, census at frame 3000 past the far fill
+except the cave; the GPU thread's self p50 over the dump's last 240 frames, ms; FSR 2 the sum of
+its passes; the far pool live / top / capacity in millions of quads):
+
+| adapter, profile, scene | GPU sum | hit | light | temporal | far raster | FSR 2 | far pool | wall p50 |
+|---|---|---|---|---|---|---|---|---|
+| RTX Floor forest | 9.46 | 0.85 | 0.10 | 2.07 | 3.59 | 1.17 | 41.40 / 45.39 / 57.0 | 12.35 |
+| RTX Floor hills | 8.02 | 1.44 | 0.29 | 1.93 | 1.79 | 1.16 | 15.00 / 16.50 / 57.0 | 10.88 |
+| RTX Floor ruins | 9.11 | 1.73 | 0.47 | 2.69 | 1.91 | 1.08 | 18.69 / 20.44 / 57.0 | 18.50 |
+| RTX Floor cave | 3.18 | 0.67 | 0.09 | 0.21 | - | 1.16 | - | 13.44 |
+| RTX High forest | 21.79 | 2.95 | 0.35 | 8.06 | 4.54 | 2.17 | 41.40 / 45.39 / 57.0 | 25.15 |
+| RTX High hills | 19.10 | 4.63 | 0.51 | 6.64 | 2.20 | 2.21 | 15.00 / 16.50 / 57.0 | 22.05 |
+| RTX High ruins | 27.06 | 6.90 | 1.44 | 10.58 | 2.67 | 2.25 | 25.90 / 28.33 / 57.0 | 36.58 |
+| RTX High cave | 6.51 | 1.50 | 0.30 | 0.53 | - | 1.99 | - | 17.21 |
+| RADV Floor forest | 73.57 | 8.46 | 0.67 | 23.61 | 22.95 | 7.22 | 41.40 / 45.39 / 57.0 | 79.47 |
+| RADV Floor hills | 64.58 | 13.88 | 0.78 | 21.82 | 11.82 | 7.28 | 15.00 / 16.50 / 57.0 | 70.39 |
+| RADV Floor ruins | 83.51 | 17.89 | 1.92 | 32.36 | 14.63 | 7.28 | 25.90 / 28.33 / 57.0 | 89.43 |
+| RADV Floor cave | 23.79 | 5.50 | 0.66 | 2.06 | - | 7.19 | - | 27.66 |
+| RADV High forest | 180.06 | 26.77 | 2.62 | 83.02 | 23.29 | 15.16 | 41.40 / 45.39 / 57.0 | 186.32 |
+| RADV High hills | 165.76 | 42.03 | 2.95 | 70.76 | 12.11 | 15.13 | 15.00 / 16.50 / 57.0 | 172.00 |
+| RADV High ruins | 229.96 | 59.69 | 7.15 | 108.21 | 15.43 | 15.16 | 25.90 / 28.33 / 57.0 | 236.67 |
+| RADV High cave | 60.03 | 14.60 | 2.57 | 6.17 | - | 15.11 | - | 64.16 |
+
+The RTX Floor ruins cell censused at another stream state than the other three ruins cells.
+
+**Tip over main** (Floor, 1920 x 1080, interleaved twice; bar 1 plus the base runs' spread):
+the vista RTX `hit` 1.027 (bar 1.017), `temporal` 1.032 (1.017), GPU frame 1.277 (1.037),
+`far raster` 2.232; RADV `hit` 0.999, `temporal` 1.075 (1.025), GPU frame 1.136 (1.124),
+`far raster` 2.131; run1 in the ruins (no porous far copies) 1.00 to 1.05 on both. `far raster`
+in the owner's window shape (2530 x 1378, `--hud`, the forest's vista, RTX): High 5.519 and
+5.427 ms against 2.384 and 2.410, **2.28**; Floor 4.525 and 4.481 against 1.977 and 1.976,
+**2.28**. The owner's bar (answer 4): 2.27 and 2.28.
+
+**The error against the 64-frame reference** (RTX, High, `--far-read reference,30`, tip over
+main's mean of three; Plan 0142's answer 2 accepts the vista and the slope's far on the owner's
+eye): vista near 2-8 px 1.063, near under 2 px 1.151, band 2.321, far 1.238; slope far 1.038,
+its other classes 1.00; canopy, R1 and run1 1.00 on every class. Far dots at R1's pose 0.95 of
+the reference image's own count (bar 1.25).

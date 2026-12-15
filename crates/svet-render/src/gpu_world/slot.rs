@@ -363,21 +363,6 @@ impl GpuWorld {
                 self.lights.touch(coord);
             }
         }
-        {
-            let cells = self
-                .surface
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner);
-            if lod {
-                cells.note_lod(coord);
-            } else {
-                let mut mask = [0u64; 8];
-                for (i, _) in set.iter().enumerate().filter(|(_, up)| **up) {
-                    mask[i / 64] |= 1 << (i % 64);
-                }
-                cells.note_written(coord, mask);
-            }
-        }
         self.record_entries(coord, rec, lod, emits, new, enc, st);
         result?;
         st.chunks += 1;

@@ -24,7 +24,7 @@ use svet_world::grow::{
 use svet_world::hash::{hash3, mix64};
 use svet_world::{FIXED_ONE, MaterialId, fixed::FIXED_HALF, plant::Item};
 
-use super::FAR_RULE;
+use super::CANOPY_RULE;
 use crate::outdoor::{
     BARK, BARK_DARK, BARK_GRAY, BARK_PALE, BARK_RED, COLUMNAR_LEAVES, GIANT_BROAD_LEAVES,
     GIANT_CONIFER_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES,
@@ -502,7 +502,7 @@ pub fn grow(seed: u64, index: usize, v: usize, crowns: &Crowns) -> Item {
     let (skel, tips) = skeleton(seed, index, v, crowns);
     let g = rasterize_tips(&skel, row.bark, &tips);
     let item = Item::new(Arc::new(g.prefab), g.root, row.weight)
-        .with_far(FAR_RULE)
+        .with_far(CANOPY_RULE)
         .with_footing(row.footing);
     let d = draw(seed, index, v);
     match d.roots {

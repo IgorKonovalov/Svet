@@ -171,17 +171,38 @@ saw shadows drawn as long parallel stripes across slopes and the lake, and the l
 dark blue. Still: `owner-stills/plan-0142/0142a-img22.png` in the live archive. Window 0141a,
 on the ruins at Floor through a cold fill and a 2 km jump, showed no such fault. Not read
 yet: which pass draws the stripes (the near sun shadow before its light is baked, or the far
-key estimate), and whether 0142's arms are needed to reproduce it. **What it takes:** a
-still at the same pose and frame on main, then on 0142's arms, to tell the two apart.
+key estimate), and whether Plan 0142's build is needed to reproduce it (its arms left at its
+close; the run never switched the band). **What it takes:** a still at the same pose and frame
+on main before and after Plan 0142's merge, to tell the two apart. It may be
+the same cause as "The grown woods' light on load" (a coarse level's light too dark).
 
-### Plan 0137's merge costs gpu:hit +0.2 ms from 300 m up (RTX, Floor), unattributed between the surface cells and the porous copies (orchestrator, Plan 0141 Phase 3, 2026-12-14)
+### The grown woods' light on load: under the canopy near trees black until the light settles, the mid-distance pale (owner, window 0142b, 2026-12-14)
+
+In window 0142b (binary `37175e25`, `--tree-form grown --woods sizes|biomes --spawn vista`,
+High, RTX) the owner said the light is "clearly wrong on load": mid-distance trees pale and
+washed out with grey-white trunks, near trees very dark, and some trees completely black until
+they settle "after a while"; on the biomes run the middle distance darkens while loading after
+a fine start (img27) and settles at full load (img28). He named it a separate issue from the
+far copies. Stills: `owner-stills/plan-0142/0142b-img23.png` to `img28.png` in the live archive. Against the rule
+that a settle of about a minute is unacceptable (a stable approximation while baking). Not
+read yet: whether main shows it too (no still at that pose on main's binary was taken).
+**Hypothesis (owner):** one coarse level's light reads too dark while the finer levels load.
+**The proof:** a headless strip of stills every N frames through the load, on the grown woods
+(`--woods sizes` and `biomes`, from the vista) and on the ruins canyon's pose, with the level
+each band of pixels reads beside each still where the HUD or a view mode can show it. The ruins'
+odd shading while loading (the entry "The ruins' far shading looks wrong while loading", window
+0142a img22) may be the same cause; read both in one strip.
+
+### Plan 0137's merge costs gpu:hit +0.2 ms from 300 m up (RTX, Floor), unattributed (orchestrator, Plan 0141 Phase 3, 2026-12-14)
 
 From 300 m over the ruins' pose (z 3842.0), `gpu:hit` settled reads 0.906 to 0.920 ms after
 the merge of main (Plan 0137) into plan-0141, against 0.699 to 0.718 before it: three pairs,
 and no other GPU scope moves more than 0.04 ms. Plan 0141's Phase 5 alone reads level. At the
 owner's pose the move is about +0.14 ms, read in a frame that also ran the light queue.
-**What it takes:** a pair per Plan 0137 arm (surface cells, porous far copies) at the same
-pose, then the hit pass's added work named by `profile-top`. Pick it up before the next budget
+Plan 0142 removed the surface cells and made the far copies porous at every level; at its tip
+`hit` reads 1.03 of main at the forest's vista (RTX, Floor) and 1.00 at the ruins' run1.
+**What it takes:** a pair of main against Plan 0142's merge at this pose, then the hit pass's
+added work named by `profile-top`. Pick it up before the next budget
 pass on `hit`. Readings: `docs/plans/logs/0141.md`, Phase 3, the split from 300 m up.
 
 ### The hit pass keeps its far walk arm at night (Plan 0141's close review, 2026-12-14)
@@ -256,9 +277,6 @@ videos' first camera path, or when the owner asks for a trailer.
   with a dark rectangle on it, probably the column map's coarse horizon shadow; still in
   `~/Work/svet-live-archive/chore-soak-fails/stills/`. Owner, 2026-12-07: judged with 0134's
   pending wall verdict, in the next window on outdoor light.
-- **What the stores let go, each read with it off** (Plan 0137's old Phase 5, 2026-12-13):
-  [Plan 0142](plans/0142-band-reads-surface-cells-the-window-removals.md)'s Phase 2 (approved,
-  2026-12-13).
 - **Weather thickens the haze**: Plan 0036's Decision, the weather haze (amended 2026-12-02).
 - **The view's end: a haze fitted to the far limit**: Plan 0035's brief 5a in Phase 5 (amended 2026-12-02).
 - **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's Phases 3 and 4 (amended 2026-12-02).
@@ -284,6 +302,14 @@ in motion the key is the store's value at the jittered hit. Plans 0136 and 0137 
 ADR-0112's read as it is. **What it takes:** Plan 0137's Phase 1 table for the far, by term.
 **Pick up:** when that table names the term. In Plan 0136's window (2026-12-12) the owner saw no
 shimmer and no dots at High, so nothing but the reading asks for it.
+**The table, Plan 0142 Phase 5 (2026-12-15):** at Plan 0142's tip, equal to main's, the ratio
+reads 3.46 at rest and 1.93 on run1's pan (the near 0.013 and 0.144 %, as in Plan 0136; the
+far at rest 0.045 against 0.039 then). At rest against the 64-frame reference the far's excess
+is the **sky** term (0.081 against 0.0148 for near under 2 px and 0.0055 for near 2 to 8 px),
+then **albedo** (0.033 against 0.019: sub-pixel far coverage under the jitter); its key and
+normals sit under the near's (Plan 0142's log, "Done-when 8"). The owner took Plan 0142's
+answer: the ratio is a reading, the bar "each class at most main's". A mechanism starts from
+the far hit's sky pair.
 
 ### A fallback's mean can take a store pixel's light (architect, 2026-12-07)
 
@@ -353,26 +379,6 @@ a record of 0 (`gpu_no_record`'s boxes; `docs/plans/logs/0124.md`, "The amendmen
 leaves a dim room until its bake. **What it takes:** two means per direction, covered and
 open by the column top at the bake, read by the face's own cover: a record-format change with
 an ADR. **Pick up** if the owner sees the dim room, or picks (C) at Plan 0124's question 2.
-
-### Distant trees that do not wobble, and sunlit crowns that sparkle (owner, 2026-11-22, 2026-11-26)
-
-Sparse leaves at 15 to 60 m flip between jitter positions under FSR 2 in motion, and lit crowns
-show "dots sparkling" at the top left in motion (Plan 0104's close; clips under
-`live/anchor-0104/`). The owner rejected simpler models; he wants distant things not re-decided
-every frame. Three ways, none measured: no jitter in the far band (far rays through the pixel
-centre), partial coverage in the far voxel data, a cached or rasterised stand-in (Plan 0033).
-**A plan reads first:** a blind pair at the canopy start, defaults against the upscaler off, the
-same clip with the key light off. **Taken by Plan 0137** (the stores, built) **and Plan 0142** (the
-band's read and the owner's window; approved, 2026-12-13). Long forms in the archive.
-Window 0033k (2026-12-09): from the far field's level 1 (about 90 m) the crowns are smooth
-plastic domes against the near's leafy voxels, trunks pink (owner: "trees does not look right";
-the rest of the image "close to ideal"). Stills `owner-stills/plan-0033/0033k-trees-*.png`. The
-research's item 3 (leaf coverage a mip cell, hashed in world space, the cell's mean
-normal) is the fix; the first tree work after Plan 0033.
-Plan 0137 item 7d (2026-12-12): at the `canopy` shot standing still, the image before FSR 2
-cycles with its 8 jitter phases, mean luma 0.029 to 0.089 over the hits, the error in the
-leaves 2 to 8 px a voxel (75 % of their mean), the albedo, exposure and light queue flat
-(the log, item 7d).
 
 ### A second of settling after a turn: FSR 2's history (owner, 2026-11-26)
 
@@ -643,8 +649,9 @@ Main's far field, ruins at Portable (internal 853 x 480, two clip levels), the p
 gives for the forest. The frame holds 29 to 32 ms against a 16.7 ms pace. Plan 0139 holds the
 raster as a ratio to main and cuts none of it. **What it takes:** the entry above's lever
 (fewer quads past level 1) read on this pose first: quads drawn a level, and the raster's time
-against the count. **Pick up:** at Plan 0137's close, which reads `far raster` with the porous
-copies, or with the plan that takes "A range past 1 km".
+against the count. Plan 0142's porous copies raise `far raster` 2.13 to 2.28 times at the forest's vista (both
+adapters) and leave run1's level (its log, Phase 5). **Pick up:** with the plan that takes "A
+range past 1 km", or the next budget pass on the far raster.
 
 ### The far field's column tiles are its sync's largest cost while filling (Plan 0139 Phase 6, 2026-12-13)
 
@@ -1054,6 +1061,31 @@ ships the library.
 
 ## Tooling, tests and process
 
+### Soak tests red on main (Plan 0142's close review, 2026-12-15)
+
+The close's area soak (lavapipe, shared perf lock) failed 9 tests, and each fails the same way
+on main `9dff617c` read the same night: so the soak tier is red on main, none of it Plan 0142's.
+
+- `gpu_golden`: `performance_profile_golden` (main 25.16 % of pixels differ, the tip 28.06 %),
+  `high_profile_golden` (18.72 % both), `showcase_hall_golden_is_lit_by_its_four_ores` (21.02
+  %, the tip 22.85 %). Plan 0142's 8 jitter phases and the mask's light term move two of them
+  further; a re-bless is judged on the tree after its merge.
+- `gpu_sun`: `a_dig_at_depth_holds_no_light_over_its_landing` (cell [11, 11, 3] held 3 over a
+  landed 1), `a_stairs_record_reads_its_slope` and `a_shadowed_stairs_record_reads_its_rays`
+  (the record under its bars on every row), identical values on both trees.
+- `gpu_outdoor`: `flicker::a_dig_changes_nothing_outside_its_reach` asserts the history word
+  equal at N and N - 1, but since `0af9cb61` (2026-12-08) its bits 16 and up count still frames
+  (`HISTORY_STILL_SHIFT`), so it differs by one step on any still pair: the test, not the
+  mechanism. `flicker::a_fresh_hole_holds_its_value_until_its_light_lands` (the ring at D+0
+  1.09 % on main, 1.07 % at the tip, against 0.05 %). `the_underground_eye_reads_no_sky`
+  ("surface stored 184.9"; `docs/nfr/07-startup-and-build.md` logged it failing before).
+
+**What it takes:** a soak chore on main: the flicker test reads the history word with its still
+count masked; each other failure bisected to its commit (the weekly soak's last green run is
+the lower end) and fixed or re-blessed by that commit's owner. **Pick up:** before the next
+plan whose close runs its area soak over these binaries. Logs `live/close-soak-*.log` in the
+plan-0142 lane.
+
 ### The README's images: what is left after the re-shoot of 2026-12-03
 
 Plan 0093 closed on the owner's word; chore-lamp-readme re-shot every entry at v0.92.0. Left:
@@ -1091,6 +1123,12 @@ release.
 batch held the GPU): the `outdoor` and `ruins` entries draw the far field, which now fills
 in view first and draws no side beside an absent clip chunk; a still taken before its
 levels are whole may move. Read them with the same re-shoot.
+
+**Stale after Plan 0142** (close review, 2026-12-15; `--check` on the lane's tip with main
+merged, RTX, one exclusive hold of 522 s, load1 7.0 at the hold): 0 of 16 judged entries within
+tolerance (`walkers` and `ruins-canyon` unjudged), every one over by Plan 0136's move and Plan
+0142's on top of it: porous far crowns where the far field shows, and FSR 2's 8 jitter phases at
+every scale. The re-shoot goes with the next release; `live/close-shots-check.log` in the lane.
 
 **Re-shot after Plan 0033 merged** (orchestrator, 2026-12-11, main 2f3c9eec; the owner took all 16 moved
 stills): the far field ends the black band past the streamed extent, and `mist-forest`'s far slopes lose
@@ -1337,6 +1375,36 @@ ending in a window. **Pick up:** now;
 Small items a close review found, none blocking, each a reading or a fix when its area is next
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
+
+### Plan 0142's leftovers (close review, 2026-12-15)
+
+From [Plan 0142](plans/done/0142-band-reads-surface-cells-the-window-removals.md) (readings in
+`docs/plans/logs/0142.md`).
+
+- **The far pool's headroom rule (the owner's question at the close).** The pool ships at 57.0
+  million quads (19.0 a level): the census set's porous peak, 45.39 million at the forest's
+  spawn, plus a quarter. The grown woods under `biomes` read later at a pool top of 55.22
+  million, 96.9 % of it, and nothing was refused. The rule as written (a higher reading raises
+  the pool by the same quarter) would make it about 69 million, 552 MB, and the far field
+  about 0.71 GB reserved, over answer 5's 0.65 GB. (a) Raise the pool to about 69 million and
+  the far budget to about 0.72 GB reserved. (b) Keep 57 million and the rule becomes "the
+  census peak fits". **What it takes:** one constant (`run/far.rs` `CLIP_QUADS`, its doc
+  comment naming the `biomes` reading either way, and `on.clip_quads`'s assertion) and the
+  `docs/nfr.md` section 3 line, in a chore on the owner's pick.
+- **The far copies' placement against their full detail is no longer claimed.** Done-when 9
+  rewrote `far_field_source.rs`'s `far_copies_hold` to compare the coarse path with the same
+  plants' copies rebuilt from each prefab: both go through `PlantedSource`'s placement, so a
+  wrong turn or anchor of a copy would pass. The old claim (each plant cell of the world's
+  downsample has one of the coarse path within a cell) still holds under the half rule.
+  **What it takes:** a third path in the test, every item rebuilt under `FAR_RULE`, read
+  against the downsample within a cell as before. **Pick up:** the next change to
+  `svet-world`'s plant far copies or the fly-through's trees.
+- **Done-when 8's "each class at most main's" was read against main at rest only.** On run1's
+  pan the tip's out-of-range shares (near 0.144 to 0.145 %, band 0.494 to 0.504, far 0.278
+  to 0.279) sit inside the Phase 3 binary's `nostore` controls (0.144, 0.477 to 0.569, 0.279
+  to 0.281), the per-voxel band as shipped, but that binary is not main. **What it takes:**
+  main's run1 pan, three runs, beside the tip's. **Pick up:** with the far-shimmer entry's
+  next reading.
 
 ### Plan 0136's leftovers (close review, 2026-12-13)
 

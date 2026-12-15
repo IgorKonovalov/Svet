@@ -8,9 +8,8 @@ pub struct Fsr2Settings {
     pub sharpness: f32,
     /// The reactive mask's weight on a translucent layer's `1 - transmittance`.
     pub reactive_translucent: f32,
-    /// The reactive mask's value where the light at a hit changed.
-    pub reactive_light: f32,
-    /// The jitter sequence's phase count; `None` is FSR's own, [`jitter_phases`].
+    /// The jitter sequence's phase count; `None` is [`DEFAULT_JITTER_PHASES`] at every scale
+    /// (FSR's own, [`jitter_phases`], is 8 at scale 1 and 32 at 2).
     pub jitter_phases: Option<u32>,
     /// The tone pass adds a static blue-noise dither of one 8-bit level to the shaded view: the
     /// frame's blue-noise texel at the pixel (tiled), less a half, over 255. It reads no frame
@@ -19,11 +18,11 @@ pub struct Fsr2Settings {
 }
 
 impl Fsr2Settings {
-    /// The phase count for a `render_width` image shown `display_width` wide: the setting's,
-    /// at least 1, else [`jitter_phases`].
-    pub fn phases(&self, render_width: u32, display_width: u32) -> u32 {
+    /// The phase count for any image: the setting's, at least 1, else
+    /// [`DEFAULT_JITTER_PHASES`].
+    pub fn phases(&self) -> u32 {
         self.jitter_phases
-            .map_or_else(|| jitter_phases(render_width, display_width), |n| n.max(1))
+            .map_or(DEFAULT_JITTER_PHASES, |n| n.max(1))
     }
 }
 
@@ -32,7 +31,6 @@ impl Default for Fsr2Settings {
         Self {
             sharpness: 0.0,
             reactive_translucent: 1.0,
-            reactive_light: 1.0,
             jitter_phases: None,
             dither: false,
         }
@@ -63,6 +61,10 @@ impl UpscalerKind {
         matches!(self, Self::Fsr2(_))
     }
 }
+
+/// The jitter sequence's default phase count at every scale: FSR's own at scale 1, and at
+/// scale 2 (FSR's 32) a settled hold that moves less (Plan 0142's readings and pick).
+pub const DEFAULT_JITTER_PHASES: u32 = 8;
 
 /// FSR's jitter phase count for a `render_width` image shown `display_width` wide
 /// (`ffxFsr2GetJitterPhaseCount`): `int(8 (display / render)^2)`.

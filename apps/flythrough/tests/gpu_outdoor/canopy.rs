@@ -495,7 +495,7 @@ mod canopy {
             let Some((mut rig, cam)) = support::terms::forest_rig() else {
                 return;
             };
-            let phases = svet_render::settings::Fsr2Settings::default().phases(INTERNAL[0], OUT[0]);
+            let phases = svet_render::settings::Fsr2Settings::default().phases();
             println!("reading: the_canopy_ages on {}, {phases} jitter phases", rig.adapter);
             let t0 = std::time::Instant::now();
             let sky_cap = flythrough::default_lighting().sky_history;
@@ -550,7 +550,7 @@ mod canopy {
             let Some((mut rig, cam)) = support::terms::forest_rig() else {
                 return;
             };
-            let phases = svet_render::settings::Fsr2Settings::default().phases(INTERNAL[0], OUT[0]);
+            let phases = svet_render::settings::Fsr2Settings::default().phases();
             println!("reading: the_canopy_residual on {}, {phases} jitter phases", rig.adapter);
             // The lamp-lit floor: the headlamp alone, at its settled exposure.
             let e = settled_exposure(&mut rig, &cam, None);

@@ -27,9 +27,8 @@ pub(super) struct History {
     /// The view mode changed since the last encode: the upscaler's history holds another
     /// view's image.
     pub(super) view_changed: bool,
-    /// The light lists of the last encodes with history, newest last, at most
-    /// [`LAMP_FRAMES`]: what the upscalers compare the list now against.
-    pub(super) lists: std::collections::VecDeque<LightList>,
+    /// The light list of the last encode with history: the bouncing lights' moves are against it.
+    pub(super) last: Option<LightList>,
     /// The consumer's lights (the headlamp's slot left out) of the last encode with history.
     pub(super) listed: Option<Vec<Light>>,
     /// The static light of the last encode with history (`None` before the first).

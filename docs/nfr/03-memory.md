@@ -513,3 +513,27 @@ reads 164 342 312 B (100 137 616 B with the half tier and its hit buffer, before
 removals took 104 B more), asserted by
 `gpu_frame`'s `frame_bytes_hold_the_store_and_no_emissive_history`. Against section 3's 1.5 GB
 for everything but the world: 36 % at Floor, 61 % at High.
+
+## The far field's bytes with porous far copies (Plan 0142)
+
+Plan 0142 Phase 5 (`live/p5-vram.sh`, tip `5216b71c`, RTX 3080 Laptop, High, 1920 x 1080,
+`--hud`, census at frame 3000 after the far fill; exclusive perf lock a run, loads 0.8 to 2.6;
+quads from the census line, the column tiles and level tables from `FarStats`):
+
+| scene | filled after the first frame | live quads l1 / l2 / l3 (M) | pool live / top / capacity (M) | far live bytes | mirror | world live total |
+|---|---|---|---|---|---|---|
+| forest spawn | 11.8 s | 29.65 / 7.28 / 4.47 | 41.40 / 45.39 / 57.0 | 331.2 + 156.1 + 1.2 = 488.5 MB | 487.8 MB | 976.3 MB |
+| grown woods `biomes`, vista | 28.0 s | 17.66 / 19.39 / 13.24 | 50.29 / 55.22 / 57.0 | 402.3 + 156.1 + 1.2 = 559.6 MB | 487.5 MB | 1047.1 MB |
+
+Reserved: the quad pool's `mesh_bytes` 460 983 504 B (19.0 million quads a level at 8 B), the
+column tiles 156 070 268 B and the level tables 1 245 876 B, **618.3 MB** against the owner's
+0.65 GB (answer 5, 2026-12-15). `GpuWorld::mirror_bytes` counts the pool's live units, the
+mirrored records, the chunk table and the material rows and leaves the far quad pool, its
+columns and tables out, so the world's live total is the two summed; the cave, with no far
+field, reads 503.0 MB. Process peak 3.69 GB at the forest, 3.04 GB under `biomes`.
+
+The pool was sized from the census set's porous peak, 45.39 million quads at the forest's
+spawn (`83d9f029`), plus a quarter: 57.0 million. `biomes` read later at 55.22 million, 96.9 %
+of it; nothing was refused. Whether the pool rises by the same rule (to about 69 million and a
+far budget of about 0.72 GB reserved) or the rule becomes "the census peak fits" is the owner's
+question at Plan 0142's close.

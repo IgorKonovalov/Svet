@@ -136,9 +136,8 @@ pub(super) struct SkyState {
     /// The sky-view pass adds the multiple-scattering term ([`Frame::set_sky_multiscatter`]).
     multiscatter: bool,
     pipes: OnceLock<SkyPipes>,
-    /// The change rule's keys: the last encode with history's, and the one before it, which
-    /// the uniform's `prev_key_*` and `prev_sky_scale` hold.
-    keys: Mutex<(Option<SkyKey>, Option<SkyKey>)>,
+    /// The change rule's key: the last encode with history's.
+    keys: Mutex<Option<SkyKey>>,
     /// The last encode with history raised [`LIGHTING_SKY_CHANGED`].
     pub(super) changed: AtomicBool,
     /// The aerial perspective ([`crate::RenderSettings::aerial`]).
@@ -171,7 +170,7 @@ impl SkyState {
             dirty: AtomicBool::new(false),
             multiscatter: true,
             pipes: OnceLock::new(),
-            keys: Mutex::new((None, None)),
+            keys: Mutex::new(None),
             changed: AtomicBool::new(false),
             aerial: false,
             brute: None,
@@ -235,8 +234,8 @@ impl SkyState {
             .keys
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let jumped = k.0.is_some_and(|old| now.jumped_from(&old));
-        *k = (Some(now), k.0);
+        let jumped = k.is_some_and(|old| now.jumped_from(&old));
+        *k = Some(now);
         self.changed.store(jumped, Ordering::Relaxed);
         jumped
     }
@@ -260,16 +259,10 @@ impl SkyState {
         [camera_z, voxel_size]: [f32; 2],
         state: &FrameState,
     ) -> Option<[wgpu::BindGroup; 4]> {
-        let prev = self
-            .keys
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .1;
         let now = SkyKey::of(self.sky.as_ref());
         let u = SkyUniform::of(self.sky.as_ref(), camera_z, voxel_size, self.multiscatter)
             .with_keys(
                 &now,
-                prev.as_ref(),
                 state.lighting.sky_rays.min(MAX_SKY_RAYS),
                 state.lighting.sky_history.clamp(1, MAX_SKY_HISTORY),
                 state.lighting.key_history.clamp(1, MAX_SKY_HISTORY),

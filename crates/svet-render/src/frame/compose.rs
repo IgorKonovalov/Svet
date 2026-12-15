@@ -21,15 +21,12 @@ use crate::bake::{
 use crate::color::COLOR_WORDS;
 use crate::entities::ENTITY_STACK;
 use crate::exposure::STATE_HELD;
-use crate::gpu_world::surface::SURFACE_INDEX_WORD;
 use crate::gpu_world::{
     ABSENT, CLASS_SHIFT, CLASS_WIDE, EMPTY_BIT, ENTRY_WORD, FULL_BIT, HEADER_TRANSLUCENT_WORD,
     LOD_BIT, MATERIAL_MASK, RECORD_MASK, RECORD_WORDS, TRANSLUCENT_BIT, UNIT_MASK, UNIT_WORDS,
 };
 use crate::probes::{MOVED_BIT, TOUCHED_BIT};
-use crate::sky::{
-    SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_PREV_KEY, SKY_UNIFORM,
-};
+use crate::sky::{SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_UNIFORM};
 use svet_world::MaterialFlags;
 
 pub(crate) const COMMON_WGSL: &str = include_str!("../shaders/common.wgsl");
@@ -82,7 +79,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("ENTRY_WORD", ENTRY_WORD as u32),
     ("HEADER_WORD", UNIT_WORDS as u32),
     ("HEADER_TRANSLUCENT_WORD", HEADER_TRANSLUCENT_WORD as u32),
-    ("SURFACE_INDEX_WORD", SURFACE_INDEX_WORD),
     ("PAYLOAD_WORD", 2 * UNIT_WORDS as u32),
     ("MATERIAL_TRANSLUCENT", MaterialFlags::TRANSLUCENT.0),
     // `Params.flags` and `Params.lighting` (`frame/settings.rs`).
@@ -188,7 +184,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("SKY_UNIFORM", SKY_UNIFORM),
     ("SKY_MULTISCATTER", SKY_MULTISCATTER),
     ("SKY_KEY", SKY_KEY),
-    ("SKY_PREV_KEY", SKY_PREV_KEY),
     ("SKY_AERIAL", SKY_AERIAL),
     ("SKY_AERIAL_BRUTE", SKY_AERIAL_BRUTE),
     ("SKY_TRANSMITTANCE_W", super::sky::TRANSMITTANCE_SIZE[0]),
@@ -291,10 +286,6 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     ),
     ("bake.wgsl", include_str!("../shaders/bake.wgsl")),
     ("far_sun.wgsl", include_str!("../shaders/far_sun.wgsl")),
-    (
-        "surface_bake.wgsl",
-        include_str!("../shaders/surface_bake.wgsl"),
-    ),
     ("exposure.wgsl", include_str!("../shaders/exposure.wgsl")),
     (
         "fsr2/common.wgsl",
@@ -499,9 +490,6 @@ pub fn shader_sources() -> Vec<ShaderSource> {
         super::far_sun::far_sun_source(),
         "far_sun_mips",
     ));
-    for entry in ["surface_bake", "surface_index"] {
-        out.push(s(entry, super::surface_bake::surface_bake_source(), entry));
-    }
     out.push(s(
         "exposure",
         crate::exposure::exposure_source(),

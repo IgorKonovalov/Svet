@@ -179,7 +179,7 @@ key and sky rays' lift), `queue freeze` (on: the live queue takes no step, so no
 lands) and `key cover` (off, ray: the source that adds the sun back where the key light's
 column horizon reads shadow; `--key-cover`, a render setting). Two FSR 2 levers sit beside them, applied from the next frame and named in the
 upscaler's banner: `render scale` (1.5, 1, 2: FSR 2 at 1 is its antialiasing at native;
-`--internal-scale`) and `jitter phases` (FSR 2's own count, 8, 32; `--jitter-phases`).
+`--internal-scale`) and `jitter phases` (8, the default at every scale, or 32; `--jitter-phases`).
 
 The HUD's entities row reads `entities <n>/64 parts <m>/512 over <k> pool <used>/<total> KB`
 (then `tick <us>`, the movers' CPU a tick as the median over the last second, once a body has
@@ -472,7 +472,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--sharpen S` | FSR 2's sharpening, 0 to 1 [0.5] |
 | `--upscaler off\|fsr2` | The upscaler; `off` renders at the output size [fsr2, or off at scale 1 but under `--profile high`] |
 | `--pan DEG_PER_S` | Turn the camera at a constant yaw rate (the menu's `pan` entry stops and starts it) |
-| `--jitter-phases N` | FSR 2's jitter phase count, 1 to 1024 |
+| `--jitter-phases N` | FSR 2's jitter phase count, 1 to 1024 [8] |
 | `--dither on\|off` | FSR 2's static one-level dither [off] |
 | `--color-speckle off\|on\|A` | The voxels' colour, layer 1 (ADR-0090): a fixed per-voxel speckle of four shades, the albedo times `1 + A s` with `s` one of -1, -1/3, 1/3, 1 from a hash of the voxel; on the showcase's palette rows, the hills' grass, soil and rock and the cave's rock, ore and shell, none on another source; `on` at each row's pick (0.05 on the grass and the soil, 0.1 on the rest), `A` at amplitude `A` on every row, 0 to 0.3; the menu's `voxel color` row steps the layers, its `speckle amount` row steps `A` [the profile's: on] |
 | `--color-drift on\|off` | The voxels' colour, layer 2 (ADR-0090): the brightness scaled by `1 + A n`, `n` a value noise over cells of `--color-drift-cell` metres read at each voxel's centre and `A` `--color-drift-amount`, and the hue of the brighter half turned toward a dry yellow (up to 0.04 of a turn at the preset's amount; none on a grey row or one far from yellow), on the same preset rows [the profile's: on] |

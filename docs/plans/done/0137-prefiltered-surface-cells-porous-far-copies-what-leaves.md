@@ -5,7 +5,7 @@
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md), on the look track; the shading of every scene
 > **Related ADRs:** ADR-0114 (proposed with this plan); ADR-0042, 0079, 0082, 0086, 0091, 0095, 0112, 0113
 > **Runs:** stacked on Plan 0136; closes after 0136 merges. Split at day two (2026-12-13): the read, the
-> window and the removals are [Plan 0142](../0142-band-reads-surface-cells-the-window-removals.md).
+> window and the removals are [Plan 0142](0142-band-reads-surface-cells-the-window-removals.md).
 > **Source:** the owner, 2026-12-09 (the backlog's "Prefiltering beyond the far field", removed at approval);
 > [the research](../../references/prefiltering-across-the-engine.md); Plan 0033's close; Plan 0136's answer 2.
 > **Readings** go in `docs/plans/logs/0137.md`.

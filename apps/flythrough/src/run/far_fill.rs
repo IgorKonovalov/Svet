@@ -422,6 +422,21 @@ impl Run {
         );
     }
 
+    /// The fill reading's sun line at `t` s: the far hits with no computed sun cell, and the
+    /// hit pass's arm.
+    fn fill_sun_line(&self, gpu: &Gpu, levels: u8, t: f64) {
+        if let Some([hits, gaps]) = self.sun_gaps(gpu, levels) {
+            let walks = self
+                .gfx
+                .as_ref()
+                .is_some_and(|g| svet_render::debug::hit_walks(&g.frame));
+            let arm = if walks { "walk" } else { "bare" };
+            println!(
+                "far fill sun t {t:.1}: far hits {hits}, with no computed sun cell {gaps}, hit arm {arm}"
+            );
+        }
+    }
+
     /// The fill reading's step after drawn frame `frame`.
     pub(crate) fn fill_step(&mut self, gpu: &Gpu, from: u32, frame: u32, arm: Arm) {
         if frame < from {
@@ -514,16 +529,7 @@ impl Run {
         let fill = &mut self.far_reading.fill;
         if t - fill.line_at >= 1.0 {
             fill.line(t, levels, counts, st.as_ref(), far.as_ref());
-            if let Some([hits, gaps]) = self.sun_gaps(gpu, levels) {
-                let walks = self
-                    .gfx
-                    .as_ref()
-                    .is_some_and(|g| svet_render::debug::hit_walks(&g.frame));
-                let arm = if walks { "walk" } else { "bare" };
-                println!(
-                    "far fill sun t {t:.1}: far hits {hits}, with no computed sun cell {gaps}, hit arm {arm}"
-                );
-            }
+            self.fill_sun_line(gpu, levels, t);
         }
 
         let fill = &self.far_reading.fill;
