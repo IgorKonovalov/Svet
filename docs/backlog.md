@@ -1162,20 +1162,6 @@ to warm the pipelines, then passes `--pre-roll near` on the run it shoots; the o
 skill's window brief and `docs/development.md` say so in a line. Plan 0145's own strips name
 the flags in its phases and do not wait on this.
 
-### A close review that fixes its small findings at once (owner, 2026-12-15)
-
-From the last dev commit to the merge, closes took 20 to 60 minutes in late November and 1.4 to
-11.5 hours over Plans 0133 to 0142, typically 3 to 5 (git timestamps, read 2026-12-15). The
-long ones (0137, 0114) are a finding, then a fix agent started cold, then the checks rerun and
-sometimes a second review. The owner agreed the process changes. **What it takes:** an
-architect and orchestrate skill change, with a rejected alternative named: the reviewer sorts
-its findings into small (a comment, a doc row, a cap, a missing assertion: listed with
-file:line, never stopping the ceremony) and stopping (behaviour or a missed bar); a dev agent
-briefed beside the review applies the small ones on the same branch while the gate tier runs,
-and only what they touch reruns. Also read: which readings a close really needs before its
-merge, and which can follow it as a post-merge batch (the RENOIR cell went that way for Plan
-0131). **Pick up:** now, the next harness pass, before the next plan closes after 0131.
-
 ### Found at Plan 0131's close, none of it the plan's (close review, 2026-12-15)
 
 Each was read on main `51dc2fff` and on the plan's tip the same night, with the same result;
