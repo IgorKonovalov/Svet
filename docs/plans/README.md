@@ -14,48 +14,50 @@ and `vxe-<x>` reads as `svet-<x>`.
 <!-- roster:begin cap=320 -->
 | Plan | Title | Status | Live constraint |
 |------|-------|--------|-----------------|
-| [0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md) | Liquid surfaces: analytic waves, traced reflection and refraction, absorption under the surface | approved | M10, ADR-0029 (proposed). Re-read 2026-11-17 (the reflected hit reads 0086's baked sky). After Plan 0033. |
-| [0035](0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md) | Aerial perspective over the near and far field, and volumetric clouds that shadow the ground | in-progress | M10, ADR-0030 (proposed). Brief 5 set passed by the owner 12-05: 5f, part review, merge, 5g on main. Clouds after 0127. |
-| [0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) | Weather: rain, snow, wind, wet surfaces and snow cover, lightning | approved | M10, ADR-0031 (proposed). Re-read 2026-11-17, questions answered. After Plan 0037. |
-| [0037](0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) | The night sky: stars, the moon's phases, sky bodies, an aurora that lights the ground, a night tint | approved | M10, ADR-0032 (proposed). Re-read 2026-11-17: the night's light through `E_sky` (Phase 7 rewritten). After Plan 0035, before 0036. |
-| [0073](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) | A settings file for the fly-through and the tester (the menu withdrawn) | approved | ADR-0058. Apps only. Amended 2026-12-11: Phases 1, 2 and 4 stay; the editor of 0138 draws the fields. |
-| [0082](0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md) | Squash and stretch: a scale per axis per part in the pose and the clips, a slime in the library with a bounce | approved | M6, ADR-0064 (proposed). Approved 2026-11-16. After 0063, the clip chore, 0078 and 0079 P1-3. |
-| [0084](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md) | Staged structures: stages from a `.vox`'s layers, a stamp with a write policy and a region, a reveal over ticks, a demolish | approved | M7, ADR-0067. Approved 2026-11-16. After Plan 0083 closes. |
-| [0085](0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md) | Entity variants (hide, swap, remap) from the `.rig`, a clip that holds, a posed entity stamped into the world | approved | M6, ADR-0068, ADR-0069 (proposed). Approved 2026-11-16. After 0063, the chore, 0078 and 0082. |
-| [0090](0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md) | The pop counter: fixed scenes on lavapipe count the pixels that break each light rule, by source; a baseline that only falls | approved | Cross-cutting, ADR-0076 (proposed). Does not hold 0081. |
-| [0103](0103-a-pipeline-cache-for-the-renderer-bytes-the-consumer-keeps.md) | A pipeline cache for the renderer: the driver's cache through wgpu in an engine envelope, bytes the consumer keeps | draft, parked 12-02 | ADR-0087 (proposed). Parked: the driver's cache already warms a second start (logs/0103.md). |
-| [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) | The math hot paths, measured then cut: shader math and f16 by adapter | approved 11-27 | ADR-0088. After M10 (0033-0037) and 0091 (owner). P2 the owner's clock sweep; keep at >= 5 % on RENOIR. |
-| [0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) | Planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs, far copies | approved 12-01 | M10, ADR-0091. P1-6 on main; 3b roots' cost (Q1); 6 far, 6b, 7, 8 wait on 0033. |
-| [0123](0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md) | Terrain primitives: gradient noise and a curve, erosion in `apps/`, the canyon, then mountains | approved 12-02 | M10, ADR-0102, 0110. Part A on main 12-05; Part B after 0033's render half and 0035 5a. |
-| [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | M10. Look track; 0115 closed 12-08. Both arms (Q2 a). |
+| [0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md) | Liquid surfaces: analytic waves, traced reflection and refraction, absorption under the surface | approved | ADR-0029 (proposed). Redraft at its turn: water 1 (the ruins lake), then water 2. |
+| [0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) | Weather: rain, snow, wind, wet surfaces and snow cover, lightning | approved | ADR-0031 (proposed). Redraft at its turn, split, after the night sky. |
+| [0037](0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) | The night sky: stars, the moon's phases, sky bodies, an aurora that lights the ground, a night tint | approved | ADR-0032 (proposed). Redraft at its turn: stars first, aurora after clouds. |
+| [0073](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) | A settings file for the fly-through and the tester (the menu withdrawn) | approved | ADR-0058. Amendment owed: a rewrite to its three phases, after the settings split. |
+| [0082](0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md) | Squash and stretch: a scale per axis per part in the pose and the clips, a slime in the library with a bounce | approved | ADR-0064 (proposed). Amendment owed: coarse parts, paths, no lighting flags. |
+| [0084](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md) | Staged structures: stages from a `.vox`'s layers, a stamp with a write policy and a region, a reveal, a demolish | approved | ADR-0067. Amendment owed: the one into-air stamp. After 0085a. |
+| [0085](0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md) | Entity variants (hide, swap, remap) from the `.rig`, a clip that holds, a posed entity stamped into the world | approved | ADR-0068, 0069 (proposed). Redraft at its turn: 0085a variants, 0085b the bake. |
+| [0090](0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md) | The pop counter: fixed scenes on lavapipe count the pixels that break each light rule, by source; a baseline that only falls | approved | ADR-0076. Redraft at its turn: soak tier, bit-stable counts or retire. |
+| [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) | The math hot paths, measured then cut: shader math and f16 by adapter | approved 11-27 | ADR-0088. Amendment owed: ABBA ratio on the RTX, the RENOIR one batch at the close. |
+| [0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) | Planted content: a scatter of any prefab, grown trees with roots and logs, far copies | in-progress | Phase 6b retired on window 0142b (ADR-0091 Alternative F not tried); closes after its branch merges. |
+| [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | Amendment owed: cut at its spike, arm A before arm B. |
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). 0133 closed 12-13: P2 is free, after one re-read against the smaller `temporal.wgsl`. |
 <!-- roster:end -->
 
 ## Sequence
 
-The current order, as of 2026-12-07. A new sequence replaces this one; the earlier ones and the
-reasons an order changed are in `git log -p` on this file (the last full set is at `56022a4a`).
-The look track takes the GPU lock and the owner's windows, so it runs one plan at a time; the
-others are mostly headless and run beside it.
+The current order, as of 2026-12-15: the proposed Sequence of
+[the open plans review](../reviews/2026-12-15-open-plans.md) as the owner answered it, with the
+perf line of [the performance review](../reviews/2026-12-15-performance.md). A new sequence
+replaces this one; the earlier ones are in `git log -p` on this file. A track holds one ready
+plan and one being drafted: a plan further out is a roster row marked "redrafted at its turn"
+with its text kept as notes, and an owed amendment is written one plan ahead of its track's
+turn. The look track takes the GPU lock and the owner's windows, so it runs one plan at a time.
 
-1. **Now:** 0131 (its Phase 2 is free: 0133 closed 2026-12-13, ADR-0109 accepted). 0033 closed
-   2026-12-11 (ADR-0028, 0095 and 0112 accepted). 0132 closed 2026-12-05 (ADR-0106 accepted).
-2. **Next:** the settings split (below). 0129 closed 2026-12-05 (ADR-0107
-   accepted). 0135 closed 2026-12-06
-   (a partial win; ADR-0111 accepted).
-3. **Look track (serial, M10):** 0034 (0142 closed 2026-12-15, ADR-0114 accepted in part: porous
-   far crowns, no surface cells) → 0127 → 0035's cloud phases → 0037 → 0036 → 0110 (0115 closed 2026-12-08).
-4. **World lane beside it:** 0123 (Part B; 0141 closed 2026-12-14, 0139 closed 2026-12-13, ADR-0116 accepted; 0033's render half now closed; 0114
-   closed 2026-12-08). 0116's Phases 6, 6b, 7 and 8 can start, 0033's render half closed. 0120 closed
-   2026-12-09.
-5. **Tools lane, apps only:** 0073's file half (0138 closed 2026-12-12) → 0090.
-6. **Entities:** 0082 → 0085 (0140 closed 2026-12-13, ADR-0117 accepted); 0084 after 0085, or beside it when only one other lane is open.
+0. **Process, before any render lane:** the soak-green chore, then the harness pass, the
+   runner library and the dev chore.
+1. **Now:** 0131 (in flight). 0116 closes once a dev lane merges branch `plan-0116` (its
+   Phase 3b).
+2. **Look track (serial, one window each):** the light-on-load spike with the castle's root
+   light fixes → water 1 (0034 redrafted, the ruins lake) → 0127's spike → clouds 1 → the
+   stars half of 0037 → water 2, clouds 2, the aurora and the night light, the weather.
+3. **World lane:** one forest (0116's Phase 8 and the backlog's entry, one new plan) → the
+   stamped castle's far field → the mountains (0123's Part B, a new plan).
+4. **Tools lane:** the flag-removal chore → the settings split → 0073 → the editor's next
+   round. 0090 is redrafted once the soak is green and 0131 is closed.
+5. **Entities:** 0082 → 0085a (variants) → 0084 → 0085b (the bake and stamp).
+6. **Perf:** the sky term's fold chore (in flight) → the sky term's perf plan (the gradient
+   normal computed once, a spike first) and the far raster plan (the facing draw, indexed
+   quads), both being drafted → 0110, amended. Bloom's sampled reads are a chore after the
+   sky term's plan.
 
-Parked: 0103. Owed a draft: the settings split of the engine review of 2026-12-04
-([`../reviews/2026-12-04-overcomplication-engine.md`](../reviews/2026-12-04-overcomplication-engine.md),
-question 9; the backlog's "Shipped settings split from debug levers"), ripe since Plan 0133,
-the review's removal plan, closed; its slot is the owner's at the draft. Chores go between phases on
-whichever lane is idle.
+The new plans named here without a number (the spike and the root light fixes, the clouds, one
+forest, the castle's far field, the mountains, the settings split) take theirs at the draft;
+until then the backlog holds each, and the clouds' notes are closed Plan 0035's cloud phases. Chores go between phases on whichever lane is idle.
 
 ## Conventions
 

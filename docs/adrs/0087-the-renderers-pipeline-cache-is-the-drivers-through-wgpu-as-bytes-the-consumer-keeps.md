@@ -1,8 +1,12 @@
 # ADR-0087: The renderer's pipeline cache is the driver's, through wgpu, as bytes the consumer keeps
 
-> **Status:** proposed (2026-11-24, with Plan 0103)
+> **Status:** withdrawn 2026-12-15, never accepted: Plan 0103 was retired unbuilt (owner,
+> the open plans review's answer 7). The reading that parked it is Alternative D's case: the
+> driver's own disk cache already warms a second start on both adapters
+> (`docs/plans/logs/0103.md`). A consumer that asks, or a second start measured cold, reopens
+> the question with a new ADR. Was: proposed (2026-11-24, with Plan 0103)
 > **Date:** 2026-11-24
-> **Related plan(s):** [Plan 0103](../plans/0103-a-pipeline-cache-for-the-renderer-bytes-the-consumer-keeps.md)
+> **Related plan(s):** [Plan 0103](../plans/done/0103-a-pipeline-cache-for-the-renderer-bytes-the-consumer-keeps.md)
 
 ## Context
 

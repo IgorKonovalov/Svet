@@ -7,7 +7,7 @@
 > (builds the profile and its budget lines); the amendments of 2026-11-28 to Plans
 > [0033](../plans/done/0033-far-field-clipmap-to-a-kilometre.md),
 > [0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md),
-> [0035](../plans/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
+> [0035](../plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
 > [0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md),
 > [0037](../plans/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) and
 > [0081](../plans/done/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md)
