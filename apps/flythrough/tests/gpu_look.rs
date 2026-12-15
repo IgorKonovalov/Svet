@@ -71,7 +71,6 @@ fn the_default_look_leaves_the_goldens_byte_for_byte() {
         translucent_layers: 4,
         cutaway: false,
         far_normal: [0.0; 2],
-        far_sun_step: svet_render::settings::FarSunStep::Key,
     };
     assert_eq!(default, LookSettings::default());
     let world = carved_world();

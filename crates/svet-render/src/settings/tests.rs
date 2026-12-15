@@ -231,22 +231,6 @@ fn every_profile_draws_the_far_field() {
     }
 }
 
-/// Plan 0033 brief 7b's far sun step: every profile holds it at the key's, and it is a live row
-/// that steps through its names.
-#[test]
-fn every_profile_holds_the_far_sun_step_at_the_keys() {
-    use crate::frame::FarSunStep;
-    for p in Profile::ALL {
-        let s = RenderSettings::profile(p);
-        assert_eq!(s.look.far_sun_step, FarSunStep::Key, "{}", p.name());
-    }
-    assert_eq!(
-        RenderSettings::class_of("look.far_sun_step"),
-        Some(ApplyClass::Live)
-    );
-    assert_eq!(FarSunStep::ALL.map(FarSunStep::name), ["key", "disc"]);
-}
-
 /// Each field's test value changes that field alone.
 #[test]
 fn each_test_value_changes_its_field_alone() {

@@ -133,7 +133,7 @@ look presets and far normal, under `--far-field on` the `far field` row (look pa
 on, the `levels` view (each hit tinted by its level: levels 1, 2 and 3 red, green and blue) and
 off with no rebuild, its buffers placed at the start; the look row names the mode and the
 banner's own row reads `far field on, 3 levels to 1024 m`; the levels stream around the eye and their
-windows scroll with it), the `far sun step` row (look page; `Enter` steps key and disc: the angle the key turns before the far sun term is stale, `lighting.key_step` or the sun's disc radius; the look row names it with the far field placed and at `disc` always; temporary), the `bloom` row (`bloom: 3` on the look row; `Enter` steps off, 3,
+windows scroll with it), the `bloom` row (`bloom: 3` on the look row; `Enter` steps off, 3,
 5, and the notice says `render settings: bloom: 5`), with a sky set the `aerial` row (lighting page; `Enter` steps on and off, the entry reading `haze x300 at 0.99` with the share the sun leaves the haze, the lighting row `aerial off`) and the `mist` row (look page; `Enter` steps dawn and off, the entry reading `mist dawn 30/km 8 m at 0.99`, the lighting row `mist off`), the `voxel color` row (the voxels' colour layers on, `colour: off` or the layers joined by
 ` + `, as `colour: speckle + drift 48 m + ramp + grain`; `Enter` steps off, speckle, drift,
 ramp, speckle + drift, all three, keeping the grain and the octave), the `speckle amount` row

@@ -516,27 +516,7 @@ pub struct LookSettings {
     /// normal, a smoothstep between. `hi <= lo` (`[0.0, 0.0]`) is off: the face normal, with no
     /// neighbour read. The shadow ray keeps the face normal. No other normal mode reads it.
     pub far_normal: [f32; 2],
-    /// The sun step that stales the far sun term (a temporary arm of Plan 0033 brief 7b).
-    pub far_sun_step: FarSunStep,
 }
-
-/// The angle the key light turns from a far sun term cell's stamp before the cell is stale
-/// and its tile is queued for the term's refresh.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum FarSunStep {
-    /// [`Lighting::key_step`], the live bake's rule for re-baking a block's key visibility.
-    #[default]
-    Key,
-    /// The sun's disc radius (the sky's sun `angular_radius`) in `key_step`'s place, for the
-    /// far sun term's staleness alone: a cell is stale once the key has turned from its stamp
-    /// by the disc's radius. The bake keeps `key_step`.
-    Disc,
-}
-
-named_enum!(FarSunStep {
-    Key => "key",
-    Disc => "disc",
-});
 
 impl Default for LookSettings {
     fn default() -> Self {
@@ -546,7 +526,6 @@ impl Default for LookSettings {
             translucent_layers: 4,
             cutaway: false,
             far_normal: [0.0; 2],
-            far_sun_step: FarSunStep::Key,
         }
     }
 }

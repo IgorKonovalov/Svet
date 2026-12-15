@@ -464,7 +464,6 @@ impl RenderSettings {
         ("look.translucent_layers", Live),
         ("look.cutaway", Live),
         ("look.far_normal", Live),
-        ("look.far_sun_step", Live),
         ("color.speckle", Live),
         ("color.drift", Live),
         ("color.drift_cell_m", Live),
@@ -924,7 +923,7 @@ fn flip(b: &mut bool) {
 #[cfg(any(test, feature = "test-support"))]
 /// [`RenderSettings::with_test_value`] for the look's field `name`; false for no field.
 fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
-    use crate::frame::{FarSunStep, NormalMode, ViewMode};
+    use crate::frame::{NormalMode, ViewMode};
     match name {
         "normal_mode" => other(&mut l.normal_mode, NormalMode::Face, NormalMode::Trilinear8),
         "view" => other(&mut l.view, ViewMode::Shaded, ViewMode::Normals),
@@ -933,7 +932,6 @@ fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
         }
         "cutaway" => flip(&mut l.cutaway),
         "far_normal" => other(&mut l.far_normal, [0.0; 2], DEFAULT_FAR_NORMAL),
-        "far_sun_step" => other(&mut l.far_sun_step, FarSunStep::Key, FarSunStep::Disc),
         _ => return false,
     }
     true

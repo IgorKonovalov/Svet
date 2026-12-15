@@ -1,6 +1,6 @@
 //! The sun term's pass (ADR-0112, `far_sun.wgsl`): each frame the stale set's due tiles
 //! ([`crate::gpu_world::sun_term::SunTerms::due`], at most `FAR_SUN_TILES`) under the sky's key
-//! light, the step of `look.far_sun_step` and the far limit, their ids uploaded, one dispatch
+//! light, the key's step (`Lighting::key_step`) and the far limit, their ids uploaded, one dispatch
 //! over them and their stamps. The fly-through runs the queue to empty
 //! ([`Frame::drain_sun_terms`]) from `Run::place_far` at the pre-roll's end. The pass binds its
 //! own copies of the frame's parameters, the sky's uniform and the far uniform, written from the
@@ -231,17 +231,14 @@ fn kept_texture(device: &wgpu::Device) -> wgpu::Texture {
 
 impl Frame {
     /// The key light the sun term is computed under: the sky's key light's direction, the
-    /// step of `look.far_sun_step` (`Lighting::key_step`, or the disc's radius in degrees) and
-    /// the far limit, with the disc's radius in radians; `None` with no key light.
+    /// step that stales a cell (`Lighting::key_step`, the live bake's rule for a block's key
+    /// visibility) and the far limit, with the disc's radius in radians; `None` with no key
+    /// light.
     fn sun_key(&self) -> Option<(SunKey, f32)> {
         let (_, body) = self.sky.sky.as_ref()?.key_light()?;
-        let step_deg = match self.state.look.far_sun_step {
-            FarSunStep::Key => self.state.lighting.key_step,
-            FarSunStep::Disc => body.angular_radius.to_degrees(),
-        };
         let key = SunKey {
             dir: body.direction,
-            step_deg,
+            step_deg: self.state.lighting.key_step,
             far_limit: f64::from(self.far.switch_t[3]),
         };
         Some((key, body.angular_radius))

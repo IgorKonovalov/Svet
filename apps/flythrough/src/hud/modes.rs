@@ -465,12 +465,6 @@ impl Modes {
                     out.push_str(", ");
                     far.write(out);
                 }
-                // The far sun step while the far field is placed, and off its default always.
-                if self.far.is_some()
-                    || self.look.far_sun_step != svet_render::settings::FarSunStep::Key
-                {
-                    let _ = write!(out, ", far sun step {}", self.look.far_sun_step.name());
-                }
                 let _ = write!(out, ", view {}, ", self.look.view.name());
                 self.bloom.write_words(out);
                 // The colour layers while one is on (`color_words`); none at the default.
