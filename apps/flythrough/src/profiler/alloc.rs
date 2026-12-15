@@ -8,7 +8,8 @@
 //!
 //! The totals are the process's, so a reading between two [`totals`] calls holds every
 //! thread's allocations in between; a test that reads zero runs alone in its process (nextest
-//! runs each test in its own).
+//! runs each test in its own) and first waits out libtest's main thread, which books the
+//! running test after it has spawned the test's thread.
 
 use std::fmt;
 
