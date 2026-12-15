@@ -484,3 +484,9 @@ of 0085; 0090 leaves the "apps only" line; 0116 and 0123 leave the roster.
 pass on today's main; that the far raster holds 1.5 km of relief; lavapipe's run-to-run
 stability for 0090; the bodies of ADR-0029, 0030, 0031, 0032, 0068 beyond the lines quoted;
 what the `review-perf` and `chore-soak-green` worktrees will land.
+
+## Owner answers (2026-12-15)
+
+The owner took every recommendation: (a) to questions 1 to 12. Question 8's slot follows the
+performance review of the same day (`2026-12-15-performance.md`), whose answers put the sky
+term's perf plan and the far raster plan first on the perf line.

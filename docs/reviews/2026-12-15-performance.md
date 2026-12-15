@@ -175,3 +175,11 @@ Not found by reading: a cut in the hit pass (0.7 to 1.9 ms Floor, 2.4 to 6.9 Hig
    far-field window; (c) drop it. **Recommended: (a).**
 6. **Bloom (candidate 5).** (a) The sampled reads as a chore; (b) leave it. **Recommended:
    (a)**, after 1 and 2: it is the smaller gain.
+
+## 7. Owner answers (2026-12-15)
+
+The owner took every recommendation: (a) to questions 1 to 6. The sky term's fold is a chore
+now, and the gradient normal computed once is a short perf plan with a spike first; the far
+raster's facing draw and indexed quads are one small plan now; no `sky normal face` on
+Portable until RADV reads it; High stays at ratio 1; level 1's raster end waits for the far
+raster plan's reading; bloom's sampled reads are a chore after the sky term's plan.
