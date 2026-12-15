@@ -315,9 +315,14 @@ impl OpLog {
     }
 
     /// Appends `op` at `tick` with the seq after the last entry's (0 for an empty log), and
-    /// returns that seq.
+    /// returns that seq. Panics when the last entry's seq is `u32::MAX` (a decoded log may
+    /// end there): seqs never wrap, so the log is full.
     pub fn push(&mut self, tick: u64, op: impl Into<Op>) -> u32 {
-        let seq = self.entries.last().map_or(0, |e| e.seq() + 1);
+        let seq = self.entries.last().map_or(0, |e| {
+            e.seq()
+                .checked_add(1)
+                .expect("the op log's seqs are spent: the last entry's is u32::MAX")
+        });
         self.record(tick, seq, op);
         seq
     }

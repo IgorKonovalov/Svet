@@ -120,18 +120,20 @@ pub(crate) struct CellKey(pub(crate) CellCoord);
 pub(crate) type CellSet = HashSet<CellKey, BuildHasherDefault<CellHasher>>;
 pub(crate) type CellMap<V> = HashMap<CellKey, V, BuildHasherDefault<CellHasher>>;
 
-/// The six neighbours of `c` in flood order: -x, +x, -y, +y, -z, +z.
-fn neighbors(c: CellCoord) -> [CellCoord; 6] {
-    let [x, y, z] = c.0;
-    [
-        [x - 1, y, z],
-        [x + 1, y, z],
-        [x, y - 1, z],
-        [x, y + 1, z],
-        [x, y, z - 1],
-        [x, y, z + 1],
-    ]
-    .map(CellCoord)
+/// The neighbours of `c` in flood order: -x, +x, -y, +y, -z, +z. One past the `i32` range
+/// does not exist and is left out: the changed cells are the caller's (a hosted logic's
+/// among them), so `c` may lie on the edge of the range.
+fn neighbors(c: CellCoord) -> impl Iterator<Item = CellCoord> {
+    (0..6).filter_map(move |i| {
+        let mut n = c.0;
+        let k = i / 2;
+        n[k] = if i % 2 == 0 {
+            n[k].checked_sub(1)?
+        } else {
+            n[k].checked_add(1)?
+        };
+        Some(CellCoord(n))
+    })
 }
 
 /// A cell as the flood sees it.

@@ -70,7 +70,9 @@ fn echo_component_equals_native_echo_logic() {
         &PrefabRegistry::new(),
         wasm.ops(),
         wasm.inputs(),
-    );
+        u64::MAX,
+    )
+    .unwrap();
     assert_eq!(ops.encode(), native.ops().encode());
     assert_eq!(fresh.voxel_hash(), ECHO_HASH);
 }
@@ -201,7 +203,9 @@ fn echo_component_equals_native_echo_logic_on_every_kind() {
         &table,
         wasm.ops(),
         wasm.inputs(),
-    );
+        u64::MAX,
+    )
+    .unwrap();
     assert_eq!(ops.encode(), native.ops().encode());
     assert_eq!(fresh.voxel_hash(), SLAB_SESSION_HASH);
 }

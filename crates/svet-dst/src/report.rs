@@ -28,6 +28,9 @@ pub enum Invariant {
     /// and a replay of the same moves over the same ops on a fresh world reaches the same
     /// state at every move.
     Walker,
+    /// A damaged log file or prefab record is refused with a typed error or decodes to a
+    /// value that replays and re-simulates in bounded steps; nothing panics.
+    Corrupt,
 }
 
 impl Invariant {
@@ -41,6 +44,7 @@ impl Invariant {
             Self::Clients => "clients",
             Self::Resim => "resim",
             Self::Walker => "walker",
+            Self::Corrupt => "corrupt",
         }
     }
 }

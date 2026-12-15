@@ -239,6 +239,18 @@ fn voxel_count(size: [u32; 3]) -> Option<usize> {
         .try_fold(1usize, |n, &s| n.checked_mul(s as usize))
 }
 
+/// A prefab record's size, three little-endian `u32`. A dimension of zero or past `i32::MAX`
+/// is [`WireError::PrefabSize`]: a zero one would count no brick and no voxel, so the other
+/// two would be bounded by nothing the record holds, and no world coordinate reaches past
+/// `i32::MAX`.
+fn wire_size(r: &mut Reader<'_>) -> Result<[u32; 3], WireError> {
+    let size = [r.u32()?, r.u32()?, r.u32()?];
+    if size.iter().any(|&s| s == 0 || s > i32::MAX.unsigned_abs()) {
+        return Err(WireError::PrefabSize { at: r.entry() });
+    }
+    Ok(size)
+}
+
 impl Prefab {
     /// The grid of a prefab of `size`: `ceil(size / 8)` bricks per axis.
     fn grid_of(size: [u32; 3]) -> [u32; 3] {
@@ -693,18 +705,23 @@ impl Prefab {
     }
 
     /// Reads a prefab as [`Prefab::encode`] writes it (`LOG_FORMAT` 3). Bytes that end inside
-    /// it are [`WireError::Truncated`], a brick tag past 2 [`WireError::UnknownKind`]; the value
+    /// it (or a grid of more bricks than the bytes left) are [`WireError::Truncated`], a size
+    /// with a dimension of zero or past `i32::MAX` [`WireError::PrefabSize`], a brick tag past
+    /// 2 [`WireError::UnknownKind`]; the value
     /// is made canonical (a stored brick that is uniform collapses, masked-out and overhanging
     /// cells become unwritten air), so a caller that knows the id checks it against
     /// [`Prefab::id`].
     pub fn decode(r: &mut Reader<'_>) -> Result<Self, WireError> {
-        let size = [r.u32()?, r.u32()?, r.u32()?];
+        let size = wire_size(r)?;
         let grid = Self::grid_of(size);
-        let truncated = WireError::Truncated { at: r.entry() };
+        // Every brick is at least its tag byte, so a grid of more bricks than the bytes left
+        // ends inside the record; with no dimension zero, that also bounds each grid axis
+        // (and what `rows` allocates per brick row) by the bytes present.
         let n = grid
             .iter()
             .try_fold(1usize, |n, &g| n.checked_mul(g as usize))
-            .ok_or(truncated)?;
+            .filter(|&n| n <= r.remaining())
+            .ok_or(WireError::Truncated { at: r.entry() })?;
         let mut words = Vec::new();
         let mut stored = Vec::new();
         for _ in 0..n {
@@ -757,9 +774,10 @@ impl Prefab {
     /// Reads a prefab in the dense form of `LOG_FORMAT` 2: the size as three little-endian
     /// `u32`, the voxels as little-endian `u16` (x fastest), the mask words as little-endian
     /// `u64`. A size whose voxels or mask would run past the bytes is
-    /// [`WireError::Truncated`]; the value is made canonical as by [`Prefab::new`].
+    /// [`WireError::Truncated`], one with a dimension of zero or past `i32::MAX`
+    /// [`WireError::PrefabSize`]; the value is made canonical as by [`Prefab::new`].
     pub fn decode_dense(r: &mut Reader<'_>) -> Result<Self, WireError> {
-        let size = [r.u32()?, r.u32()?, r.u32()?];
+        let size = wire_size(r)?;
         let truncated = WireError::Truncated { at: r.entry() };
         let n = voxel_count(size).ok_or(truncated)?;
         let raw = r.take(n.checked_mul(2).ok_or(truncated)?)?;
