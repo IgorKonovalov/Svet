@@ -88,7 +88,7 @@ fn each_choice_gives_its_exact_flag_list() {
                 output: Output::Hd1080,
                 profile: Profile::Rich,
             },
-            "--source outdoor --spawn edge --trees forest --tree-form grown --woods biomes --sun 35,215 --entities 6 --entities-walk on --lamp off --tester --path woods --path-mode bench --render 1920x1080 --profile rich --report R",
+            "--source outdoor --spawn edge --trees sparse --tree-form grown --woods biomes --sun 35,215 --entities 6 --entities-walk on --lamp off --tester --path woods --path-mode bench --render 1920x1080 --profile rich --report R",
         ),
         (
             RunSpec {

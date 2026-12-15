@@ -26,8 +26,9 @@ pub const WARMUP_S: f32 = 2.0;
 
 /// The longest a tester benchmark over a far field holds its start for the field's fill, in
 /// seconds from the first world frame ([`far_wait_over`]). The RTX 3080 Laptop's 5900HS, hot
-/// and under four other lanes' builds, filled the hills' in 10 s, the woods' in 47 s and the
-/// ruins' in 121 s (headless, Floor, 1280 x 720), so the limit leaves a slower CPU the ruins'.
+/// and under four other lanes' builds, filled the hills' in 10 s, the woods' at the forest's
+/// density in 47 s (25 s at the scene's sparse, under a lighter load) and the ruins' in 121 s
+/// (headless, Floor, 1280 x 720), so the limit leaves a slower CPU the ruins'.
 pub const FAR_WAIT_MAX_S: f32 = 300.0;
 
 /// Whether a tester benchmark's wait for the far field is over, `since_first_s` seconds after
@@ -94,7 +95,7 @@ pub enum Scene {
     Outdoor,
     /// The grown woods by biome over the outdoor hills, on the border of a glade and a giant
     /// grove under a fixed afternoon sun, with six of the entities library's selected entry
-    /// wandering about the start (`--source outdoor --spawn edge --trees forest --tree-form
+    /// wandering about the start (`--source outdoor --spawn edge --trees sparse --tree-form
     /// grown --woods biomes --sun 35,215 --entities 6 --entities-walk on`).
     Woods,
     /// The ruins demo world, planted and overgrown (`--source ruins`).
@@ -157,7 +158,7 @@ impl Scene {
                 "--spawn",
                 "edge",
                 "--trees",
-                "forest",
+                "sparse",
                 "--tree-form",
                 "grown",
                 "--woods",

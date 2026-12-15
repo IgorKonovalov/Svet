@@ -46,20 +46,20 @@ fn the_outdoor_path_needs_its_scene_and_leaves_the_sun_free() {
 }
 
 /// `--path woods` needs the outdoor source at the `edge` spawn with the grown trees of the
-/// biomes at the forest's density (the voxels the path is laid around); the sun and the
+/// biomes at the sparse density (the voxels the path is laid around); the sun and the
 /// entities are free. The outdoor path stays refused in the woods, and the woods' path on the
-/// sparse hills or among another form's trees.
+/// hills at the forest's density or among another form's trees.
 #[test]
 fn the_woods_path_needs_its_trees_and_leaves_the_sun_and_the_entities_free() {
     let needs = "--path woods flies the woods scene; it needs --source outdoor --spawn edge \
-                 --trees forest --tree-form grown --woods biomes";
+                 --trees sparse --tree-form grown --woods biomes";
     let woods = [
         "--source",
         "outdoor",
         "--spawn",
         "edge",
         "--trees",
-        "forest",
+        "sparse",
         "--tree-form",
         "grown",
         "--woods",
@@ -95,7 +95,7 @@ fn the_woods_path_needs_its_trees_and_leaves_the_sun_and_the_entities_free() {
             "--spawn",
             "edge",
             "--trees",
-            "forest",
+            "sparse",
             "--tree-form",
             "grown",
             "--woods",
@@ -109,7 +109,7 @@ fn the_woods_path_needs_its_trees_and_leaves_the_sun_and_the_entities_free() {
             "--spawn",
             "edge",
             "--trees",
-            "sparse",
+            "forest",
             "--tree-form",
             "grown",
             "--woods",
@@ -123,7 +123,7 @@ fn the_woods_path_needs_its_trees_and_leaves_the_sun_and_the_entities_free() {
             "--spawn",
             "vista",
             "--trees",
-            "forest",
+            "sparse",
             "--tree-form",
             "grown",
             "--woods",
