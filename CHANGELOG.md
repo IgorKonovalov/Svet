@@ -12,6 +12,9 @@ SemVer 0.x (any minor may break the API until 1.0).
   `debug::MarchTimer` (an alias: name `PassTimer`), `debug::gradient_strata`,
   `EntityMirror::pool_free_bytes` and `pool_largest_free_bytes` (`EntityMirror::pool()`
   gives the `VolumePool` that answers both) and `startup::Stages::load_progress`.
+- **Added (`svet-render`):** `BakeError::Device`, the message of a device poll that failed
+  while a bake waited on a read-back. A one-shot bake and a lockstep queue step return it;
+  before, the wait ignored the error and polled again without end.
 
 ## [0.97.0] - 2026-12-15
 

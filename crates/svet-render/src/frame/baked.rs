@@ -355,7 +355,9 @@ impl Frame {
         );
         // In lockstep the step's lists are applied in its call: the message is answered.
         self.baked.inbox.answered(frame);
-        Some(out)
+        // A wait the device failed left its submits unread: the step's error, after its own.
+        let waited = self.baked.issuer.take_failure();
+        Some(out.and_then(|stats| waited.map(|()| stats)))
     }
 
     /// The bake's sky-ray bits ([`crate::bake::BakeRun::sky`]): none with no sky set, else on

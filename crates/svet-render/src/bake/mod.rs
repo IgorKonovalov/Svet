@@ -202,6 +202,9 @@ pub enum BakeError {
     LightsRefused(u64),
     /// The bake thread ended by a panic (ADR-0083): its message. The live queue ends with it.
     Thread(String),
+    /// The device failed the poll a read-back waited on: its message. The submits in flight
+    /// stay unread.
+    Device(String),
 }
 
 impl std::fmt::Display for BakeError {
@@ -214,6 +217,7 @@ impl std::fmt::Display for BakeError {
                 write!(f, "the light-sample buffer refused {n} chunks in reach")
             }
             Self::Thread(m) => write!(f, "the bake thread panicked: {m}"),
+            Self::Device(m) => write!(f, "the device failed the bake's poll: {m}"),
         }
     }
 }
