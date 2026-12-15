@@ -651,6 +651,19 @@ hold the readings). **Pick up:** that plan, next in the look queue after Plan 01
 
 ## Performance and the frame
 
+### Portable on the baseline iGPU misses its 33.3 ms line while the view loads (RENOIR, 2026-12-16)
+
+Plan 0131's post-merge RENOIR cell (main `5988e562`, outdoor, Portable 1280 x 720 from 640 x
+360, `--sun 10,180`, quiet machine): wall p50 36.84 ms while in view waits (line 33.3; the
+column read 24.0 forest and 28.4 hills at `cde2e966`, 2026-11-26), 32.99 ms over the whole
+path, 2,052 of 4,283 frames over 33.3 ms. The GPU frame p50 is 27.7 ms; `gpu:temporal` 7.1 ms,
+`gpu:far raster` 7.6 ms and `gpu:hit` 3.6 ms carry it. No base cell was read, so the landing
+fade's share of `temporal` here is unknown (its RTX cost is 0.15 ms at rest). Readings:
+`docs/plans/logs/0131.md`, "RENOIR, post-merge". **What it takes:** one RENOIR bisect cell per
+merge since `cde2e966` that moved `temporal` or the far raster (Plans 0136, 0137, 0142, 0131),
+in a night batch, then the perf plans (0143, 0144) read their RENOIR cells against this.
+**Pick up:** the next night batch; Plan 0144's close names its RENOIR effect on the far raster.
+
 ### Release `overflow-checks` in the headless crates: one reading of its cost (owner, 2026-12-15)
 
 [the weekly review of 2026-12-15](reviews/2026-12-15-weekly.md), finding 8, question 6 (b): the release profile sets no
