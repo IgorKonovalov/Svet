@@ -15,8 +15,8 @@
 > owner's answers.
 
 **Verdict:** no open plan is ready as written. Two are finished in substance and should close
-(0116, 0123 at Part A), one should retire (0103), four need an amendment (0073, 0082, 0084,
-0110), and the rest need a redraft, most as two or three short plans. The cause is the same
+(0116, 0123 at Part A), one should retire (0103), five need an amendment (0073, 0082, 0084,
+0110, 0127), and the rest need a redraft, most as two or three short plans. The cause is the same
 everywhere: plans approved four to eight weeks ahead of their turn, then overtaken by Plans
 0033, 0133, 0136, 0140 and 0142. The first owner question is therefore about the habit, not
 about a plan.
