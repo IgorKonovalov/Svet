@@ -89,7 +89,8 @@
 //
 // Fail-fast is off: every test run passes `--no-fail-fast`, so one failure or timeout does not
 // hide the tests behind it (nextest's default stops the run at the first). `--fail-fast` or
-// `--max-fail` after `--` takes it back.
+// `--max-fail` after `--` takes it back, and a build-only run (`--no-run`) gets no policy:
+// nextest refuses the two together.
 //
 // The guests: `svet-script-wasm`'s tests load the components `scripts/build-guests.sh` places
 // under `target/guests/`, and panic without them. A run that takes that package while the
@@ -420,9 +421,10 @@ export function soleCommand({ metadata, files, profile, sole, adapter = "lavapip
 // are blessed on lavapipe and compared there alone.
 export const GOLDENS = "(binary(/golden/) | test(/golden/))";
 
-// `--no-fail-fast` unless the caller's own nextest arguments set the policy.
+// `--no-fail-fast` unless the caller's own nextest arguments set the policy, or build only
+// (`--no-run`, which nextest refuses beside a fail policy).
 function failFast(passthrough) {
-  const set = passthrough.some((a) => /^--(no-fail-fast|fail-fast|max-fail)(=|$)/.test(a));
+  const set = passthrough.some((a) => /^--(no-fail-fast|fail-fast|max-fail)(=|$)|^--no-run$/.test(a));
   return set ? [] : ["--no-fail-fast"];
 }
 
