@@ -1327,7 +1327,9 @@ fn showcase_hall_golden_is_lit_by_its_four_ores() {
 
 /// `profile_<name>_hall.png`: the showcase's hall in `p`, held to the goldens' floor (0.1 %
 /// of pixels over 2/255), and differing from the floor profile's image at the same pose in
-/// more than that share, so the profile reached the frame.
+/// more than that share, so the profile reached the frame. A profile whose rows differ from
+/// the floor's in `output_hint` alone (the window's size, which this rig sets itself) has no
+/// row to reach the frame with: its image is the floor's within that share.
 fn profile_hall_golden(p: svet_render::Profile) {
     use svet_render::Profile;
     let table = flythrough::showcase_materials();
@@ -1343,12 +1345,23 @@ fn profile_hall_golden(p: svet_render::Profile) {
         p.name(),
         f * 100.0
     );
-    assert!(
-        f > 0.001,
-        "{}: {:.4} % differ from the floor",
-        p.name(),
-        f * 100.0
-    );
+    let floor_rows = svet_render::RenderSettings::profile(Profile::Floor);
+    let rows = floor_rows.changed_fields(&svet_render::RenderSettings::profile(p));
+    if rows == ["output_hint"] {
+        assert!(
+            f <= 0.001,
+            "{}: {:.4} % differ from the floor with no row of its own",
+            p.name(),
+            f * 100.0
+        );
+    } else {
+        assert!(
+            f > 0.001,
+            "{}: {:.4} % differ from the floor",
+            p.name(),
+            f * 100.0
+        );
+    }
 }
 
 #[test]
