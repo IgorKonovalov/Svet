@@ -7,6 +7,7 @@
 //   node scripts/rehearse-window.mjs --adapter NAME --out DIR (--runner live/sessionN.sh | --list FILE)
 //        [--bin PATH] [--frames N] [--render WxH] [--before RUN=BEFORE].. [--dig RUN=F,..]..
 //        [--floor SHARE] [--tolerance LEVELS] [--named-ok FLAG,..] [--timeout S] [--memory SIZE]
+//        [--settle]
 //   node scripts/rehearse-window.mjs --keys-only --runner live/sessionN.sh
 //
 // The runs come from a runner script (each `run "label" "hint" "$BIN" flags..` line, read by
@@ -19,6 +20,11 @@
 // --headless --adapter NAME --frames N [--render WxH unless the run sets one] [--dig-at F,..]
 // --still <out>/<run>.ppm --mode-text <out>/<run>.txt`, never windowed, the lock taken per run.
 // It refuses to start, and stops between runs, while a live-session runner is up.
+// `--settle` adds `--settle-far` to every run that names no settle flag of its own: the still
+// is then of a world that ended its start on state (full residency, an idle light queue, the
+// far field's levels filled), not of whatever `--frames N` had streamed, and a run that cannot
+// settle exits non-zero, which is a loud "no still". For the runs of a far-field window; a
+// world that never settles (the ruins' LOD shell) is rehearsed without it.
 //
 // Writes <out>/<run>.png, <out>/<run>.txt, <out>/<run>.log and <out>/index.md: per run its command
 // line, the still, the facts (all one colour, the share of pure black, clipped white and near
@@ -580,6 +586,7 @@ export function commandOf(run, opts, out) {
   const args = ownArgs(run);
   args.push("--headless", "--adapter", opts.adapter, "--frames", String(opts.frames));
   if (!args.includes("--render")) args.push("--render", opts.render);
+  if (opts.settle && !args.includes("--settle-far") && !args.includes("--settled-start")) args.push("--settle-far");
   if (run.dig) {
     if (args.includes("--dig-at")) throw new Error(`${run.name}: dig= with the run's own --dig-at`);
     args.push("--dig-at", run.dig);
@@ -637,7 +644,7 @@ function rehearseOne(run, opts) {
 const USAGE = `usage: node scripts/rehearse-window.mjs --adapter NAME --out DIR (--runner FILE | --list FILE)
   [--bin PATH] [--frames N (60)] [--render WxH (640x360)] [--before RUN=BEFORE].. [--dig RUN=F,..]..
   [--floor SHARE (0.001)] [--tolerance LEVELS (2)] [--named-ok FLAG,..] [--timeout S (600)]
-  [--memory SIZE (6G)] [--lock PATH (the perf lock)]
+  [--memory SIZE (6G)] [--lock PATH (the perf lock)] [--settle (each run ends its start on state: --settle-far)]
        node scripts/rehearse-window.mjs --keys-only --runner FILE [--bin PATH]`;
 
 export function parseCli(argv) {
@@ -675,6 +682,7 @@ export function parseCli(argv) {
       case "--timeout": opts.timeout = Number(v()); break;
       case "--memory": opts.memory = v(); break;
       case "--lock": opts.lock = v(); break;
+      case "--settle": opts.settle = true; break;
       case "--keys-only": opts.keysOnly = true; break;
       case "-h":
       case "--help": opts.help = true; break;
