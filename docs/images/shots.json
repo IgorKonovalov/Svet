@@ -281,7 +281,7 @@
       "still_at": 63,
       "tolerance": 0.03,
       "cap_bytes": 300000,
-      "shows": "The stats overlay with its pass list over the hall (Tooling)",
+      "shows": "The stats overlay's short rows over the hall: frame times, the five slowest GPU passes and the glance row (Tooling)",
       "candidates": [
         ["--shot", "hall"],
         ["--shot", "crystals"]

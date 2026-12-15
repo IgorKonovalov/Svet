@@ -1139,8 +1139,7 @@ settle) fills about 3000 frames in; its old still at 1199 was before the fill. T
 draw no far field (a castle run turns it off). The new files wait for the owner's look before
 their commit. `--check` on the new files: every judged row within but `hall` (0.003053 against
 0.003, a row not moved). Left: the noise sets (the tolerances are the old ones), `walkers`'
-tolerance, `ruins-canyon`'s re-judging, and `hud`'s `shows` line (the run now draws the short
-glance rows, not the pass list).
+tolerance and `ruins-canyon`'s re-judging.
 
 **Re-shot after Plan 0033 merged** (orchestrator, 2026-12-11, main 2f3c9eec; the owner took all 16 moved
 stills): the far field ends the black band past the streamed extent, and `mist-forest`'s far slopes lose
