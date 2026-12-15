@@ -887,6 +887,15 @@ uploads.
 
 ## World, streaming and structures
 
+### A stamped castle's far field: the hills past the castle (owner, 2026-12-15)
+
+`castle-skyline` (docs/images/shots.json) shows flat haze past the near slopes: a source wrapped
+by a stamped castle (and `--vox`) answers `ClipFill::Unsupported` (`Args::coarse_path` in
+`apps/flythrough/src/cli/parse.rs`), so `--far-field on` reserves its pool and never fills. **What
+it takes:** a coarse path through the stamp wrapper (the castle's prefab cells over the hills'
+own), a plan in the far-field area; then `castle-skyline` takes `--far-field on`, a still past the
+fill, and a judged tolerance. **Pick up:** after the pause, with the next far-field plan.
+
 ### One forest: the grown trees picked at a window, classic removed (owner, 2026-12-04)
 
 [Engine review](reviews/2026-12-04-overcomplication-engine.md) finding 8, question 8 (a): two
