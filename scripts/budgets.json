@@ -3,13 +3,13 @@
   "budgets": {
     "flythrough flags": {
       "base": 207,
-      "cap": 207,
-      "raised": "2026-12-12 Plan 0140's knob-growth line (--entity-sun-shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 212 and 225 to its count and that line, again 2026-12-13 at Plan 0136's close from 207 and 208 (--lighting left), and 2026-12-15 at Plan 0142's close from 206 and 208 to its count, 207 (--far-canopy left, the owner's +1 of 2026-12-13 for Plan 0137 returned)"
+      "cap": 208,
+      "raised": "2026-12-15 Plan 0131's knob-growth line (--bake-fade, which its Phase 6 removes with the cap back at 207), owner"
     },
     "render settings rows": {
       "base": 91,
-      "cap": 91,
-      "raised": "2026-12-12 Plan 0140's knob-growth line (lighting.entity_sun_shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 99 and 104 to its count and that line, again 2026-12-13 at Plan 0136's close from 92 and 93 (lighting.resolution left), and 2026-12-15 at Plan 0142's close from 91 and 92 to its count, 91 (fsr2.reactive_light left)"
+      "cap": 92,
+      "raised": "2026-12-15 Plan 0131's knob-growth line (bake.fade, which its Phase 6 removes with the cap back at 91), owner"
     },
     "Lighting fields": {
       "base": 36,

@@ -3,7 +3,8 @@
 > **Status:** in-progress (approved by the owner 2026-12-03, started 2026-12-15)
 > **Owner answers:** Q1 after 0124 merges, beside 0129; Q2 parent records step unless the
 > Phase 3 traces attribute breaks to them; Q3 the CPU fade removed after the window. Drafted
-> 2026-12-03 as the owner's next draft after the backlog review, Q5 (a).
+> 2026-12-03 as the owner's next draft after the backlog review, Q5 (a). **2026-12-15:** one
+> flag and one settings row carry both arms, each cap one higher until Phase 6 (Amendments).
 > **Created:** 2026-12-03, from the backlog's "The landing fade rewrites every fading block each
 > step for 16 frames" (2026-11-28; its long form in `docs/backlog-archive.md`), read at Plan
 > 0111 Phase 6e' (`docs/plans/logs/0111.md`) and Plan 0117 (`docs/plans/logs/0117.md`).
@@ -28,7 +29,8 @@ CPU each step and writes the whole block, its summary and its parents again for 
 the quiet outdoor that is 89 % of the bytes the bake thread applies, and a window move's slab
 waits 7 to 9 frames behind it. This plan moves the fade into the light pass: the block is
 written once with fade words in its head, the old block stays in the pool until the fade ends,
-the shader mixes the two by the frame the block was applied in, and the `fades` stage goes.
+the shader mixes the two by the frame the block was applied in (the shader's own frame
+counter), and the `fades` stage goes.
 The first thing seen is a CPU test on the recording render half: a refinement's landing is one
 block write, where today it is 18, and a GPU test showing the light pass's pixels move through
 the same 16-frame fade.
@@ -60,8 +62,8 @@ rules: a stable image first, and no waiting for light.
 ADR-0108: the block head gains fade words (`FADE_AT`, `FADE_SHAPE`, `FADE_FROM`, and an 11-word
 `FADE_CHAIN` record for a first landing); one read helper in the light pass mixes a record with
 its from record (or the chain record) by `(d + 1) / frames` while the block's fade runs; the
-render half stamps `FADE_AT` at apply and reports it back; the bake half keeps the old place
-until the fade's last frame and frees it then; a landing on a running fade chains at most two
+render half stamps `FADE_AT` at apply, in the shader's frame clock, and reports it back; the
+bake half keeps the old place until the fade's last frame by that clock and frees it then; a landing on a running fade chains at most two
 links. We rejected keeping the CPU rewrite at a lower cadence (it steps the image and keeps the
 stage), a double-width block (it doubles the record bytes for good), a separate fade buffer (a
 binding, a copy and a cap the kept place makes unneeded), and no fade (rule 3).
@@ -122,36 +124,72 @@ flowchart LR
 - **Owner skill:** dev
 - **What:** the fade words in the block head, the render half's `FADE_AT` stamp and its report,
   and the light pass's read helper, for the refade case only (a block replacing one of the same
-  layout: refinement, key re-bake, dig job, ring 3), behind a setting `bake_fade` on
-  `QueueSettings`: `cpu` (today, the default this phase) or `shader`. Under `shader`,
-  `refade` places the new block at its job's place with `FADE_FROM` naming the old block's,
-  points the table at it, writes nothing more for the fade, and the retire step frees the old
-  place once a message's frame reaches `FADE_AT - 1 + frames`. Every value read of a record in
-  `temporal.wgsl` (and `hit.wgsl`'s glass read) goes through the helper; flags and masks stay
-  direct reads of the new block. A first landing still fades on the CPU this phase.
+  layout: refinement, key re-bake, dig job, ring 3), behind one queue setting, the row
+  `bake.fade` (not a `Lighting` field: that count is at its cap): `cpu` (today, the default
+  this phase) or `shader`. Under `shader`, `refade` places the new block at its job's place
+  with `FADE_FROM` naming the old block's, points the table at it and writes nothing more for
+  the fade. A first landing still fades on the CPU this phase.
+  - **One clock, the shader's.** `StepSettings` carries the frame's shader frame
+    (`FrameState::frame`, what `Params.frame` holds for the frame being encoded) as
+    `shader_frame`. Both apply paths (lockstep's `apply_lists`, the thread's `render_frame`)
+    stamp `FADE_AT` as that frame plus one; `landed_word` stays `None` and `LANDED_AT` is not
+    touched. The bake half frees a from place at the first step whose message's shader frame
+    `f` has `f.wrapping_sub(FADE_AT - 1) >= frames`, the shader's own `d`. The message's frame
+    (`baked.messages`) orders lists and mail as today and times no fade.
+  - **A reset of the shader frame** (`Frame::set_frame_index`, `restart_as_new`: tests and
+    golden rigs). The shader's test is `d >= frames - 1` in wrapping `u32`, so a frame set
+    behind a stamp shows the target (`d` wraps large), as a frame set ahead does. A message
+    whose shader frame is behind the one before it (`f.wrapping_sub(last) >= 1 << 31`) ends
+    every running fade in that step: one word write of 0 at each fading block's `FADE_AT`, and
+    its from place freed in the same step, so the clear is ahead of any reuse of the place in
+    list order and the counter climbing back through a stamp's window fades nothing twice. A
+    block placed and not yet applied is stamped in the new clock.
+  - **The reads.** Every value read of a record goes through the helper: `store_read.wgsl`
+    (`store_cell_record`'s readers, `store_summary`, `store_summary_sky`), `pair.wgsl`
+    (`record_sky` over summaries and parent records, which takes the record's block from its
+    callers, and `store_dig_held`'s held visibility byte), `hitrec.wgsl` (`store_tap`) and
+    `hit.wgsl` (`glass_store_value`). Flags and masks stay direct reads of the new block
+    (`shade.wgsl`'s `light_store` is unchanged).
+  - **The pool's occupancy.** The exit line prints the pool's high-water mark (the most words
+    in use) and `pool_full` beside the from bytes.
 - **Files touched:** `crates/svet-render/src/bake/{record.rs,store.rs,writes.rs,summary.rs,link.rs}`,
-  `crates/svet-render/src/bake/queue/{mod.rs,step.rs,digs.rs,fade_clock.rs,message.rs}`,
-  `crates/svet-render/src/shaders/{hitrec.wgsl,temporal.wgsl,hit.wgsl}` (or `store_read.wgsl`),
-  the queue settings and their flag (`--bake-fade cpu|shader`) with the HUD's mode row,
-  `docs/flythrough.md`.
+  `crates/svet-render/src/bake/queue/{mod.rs,step.rs,digs.rs,fade_clock.rs,message.rs,stats.rs}`
+  and `split_tests/`, `crates/svet-render/src/frame/{baked.rs,bake_thread.rs}` (the message's
+  shader frame), `crates/svet-render/src/shaders/{hitrec.wgsl,store_read.wgsl,pair.wgsl,hit.wgsl}`
+  (`temporal.wgsl` only where a read stayed in it), `crates/svet-render/src/settings.rs` (the
+  row), `apps/flythrough/src/cli/*` (the flag `--bake-fade cpu|shader`), the HUD's mode row,
+  `apps/flythrough/src/run/queue.rs`, `docs/flythrough.md`. `scripts/budgets.json` is not
+  touched: its caps rose with the amendment.
 - **Done when:**
   - `a_refade_is_one_block_write` (CPU, recording render half, under 1 s): under `shader`, a
     coarse block's refinement adds, over the 16 frames from its landing, exactly one write of
     the block's length at its job's place, one table word and its summary and parent writes;
     under `cpu` the same rig counts 18 block writes (the landing unit's two and 16 shows; `dev`
-    confirms the count against the code and states it). The old place is in the free list from the
-    first message whose frame is `FADE_AT - 1 + 16`, and not before.
+    confirms the count against the code and states it). The rig runs the shader frame 1 000
+    ahead of the message count: the old place is in the free list from the first message whose
+    shader frame is `FADE_AT - 1 + 16`, and not before (a free by the message's frame fails).
+  - `a_shader_frame_reset_ends_the_running_fades` (CPU, same rig, under 1 s): a refade stamped
+    at shader frame 100, then a message at shader frame 3: that step's list holds one word
+    write of 0 at the block's `FADE_AT` and nothing else for the fade, the from place is in the
+    free list, and no later step frees it again.
   - `a_chunk_leaving_mid_fade_frees_both_places` (CPU, same rig, under 1 s).
   - `the_shader_mix_matches_fade_mix` (CPU, under 1 s): the Rust reference of the helper's
     mix, at `k / 16` for `k` 1 to 16 over three fixed block pairs, equals `fade_mix`'s words
     within one `rgb9e5` step a channel and one byte step a visibility, and equals the target
-    exactly at `k = 16`.
+    exactly at `k = 16`; at a shader frame behind the stamp (`d` wrapped) it is the target.
   - `gpu_queue_reach`: `a_refinement_fades_in_the_light_pass` (lavapipe, a guess of 4 to 8 s;
     soak-marked if over 10 s): the border box's coarse block refined in view under `shader`;
     over the 16 frames after the landing every pixel of the landing's region classes as `Fade`
     under `support/rules.rs`'s `trace_classes`, none as `Flash`, `Dip`, `Overshoot` or `Slow`,
-    and each pixel's one-frame change is at most `|new - old| / 16 + 2 / 255`.
+    and each pixel's one-frame change is at most `|new - old| / 16 + 2 / 255`. Exact: lockstep
+    on lavapipe is deterministic.
+  - **The pool (a property and a reading).** The quiet outdoor on the RTX, one run an arm, any
+    load (the figures are the queue's own counts; no profiler figure is read from these runs):
+    `pool_full` under `shader` is not above the `cpu` arm's (0 expected: Phase 1's from peak is
+    2.1 % of the 256 MiB pool). The log holds, per arm, the from bytes' peak and mean and the
+    pool's high-water mark. A `pool_full` above the control's stops the phase for the architect.
   - The HUD's mode row shows `fade: cpu` or `fade: shader`, and the key toggles it live.
+    `node scripts/check-budgets.mjs` reads the flags and the rows each at its cap.
 
 ### Phase 3: first landings, chained landings and the parents (exploration for the parents)
 - **Owner skill:** dev
@@ -162,11 +200,13 @@ flowchart LR
   most); a refinement or key landing that would make a third link waits on the bake half until
   the oldest link's last frame, and a dig's job in that case writes the shown mix once
   (`fade_mix`) as its from block. The `dig_fading` wait and the encode's dig hold read the
-  bake half's book of running fades. **The parents, two arms** (`bake_fade_parents`):
-  `step` (written once at the target) and `fade` (the parent records alone rewritten each frame
-  of a first landing's fade on the CPU, at most two records of 44 bytes a landing a frame).
+  bake half's book of running fades, in the shader's clock (Phase 2). **The parents are a third
+  value of the same setting, no second flag or row:** `--bake-fade cpu|shader|shader-parents`,
+  the row `bake.fade`. `shader` writes a first landing's parent records once, at the target
+  (they step); `shader-parents` is `shader` with the parent records alone rewritten each frame
+  of a first landing's fade on the CPU, at most two records of 44 bytes a landing a frame.
 - **Files touched:** as Phase 2, plus `crates/svet-render/src/bake/held.rs` and
-  `crates/svet-render/src/frame/encode.rs` (the dig hold's frames), `apps/flythrough/src/cli/*`.
+  `crates/svet-render/src/frame/encode.rs` (the dig hold's frames).
 - **Done when:**
   - `a_first_landing_is_one_block_write` (CPU, recording half, under 1 s): a first block over
     the chain adds one block write carrying a `FADE_CHAIN` equal to `store.light.chain`'s
@@ -176,40 +216,61 @@ flowchart LR
     at that frame, within one `rgb9e5` step, and moves monotonically to its target over 16
     frames; a third landing 2 frames later is held until the first link's last frame and is
     counted.
+  - `the_parents_arm_rewrites_the_parent_records_alone` (CPU, recording half, under 1 s):
+    under `shader-parents` a first landing adds, over its 16 frames, the one block write and
+    at most two 44-byte parent record writes a frame, no block or summary write; under
+    `shader` it adds none after the landing's.
   - `gpu_queue_reach`: `a_first_block_fades_from_its_fallback` keeps its claim under `shader`,
     rewritten to read the fade words and the reference mix instead of the pool's shown words
     (lavapipe, its time today).
-  - **Readings (exploration):** on the quiet outdoor and the cave glide, RTX, both parent arms:
-    `trace_classes` over the pixels of faces with no record within one chunk of a first
-    landing (the `support/defects.rs` region tools), the count of non-`Fade` traces per arm.
+  - The HUD's mode row shows `fade: cpu`, `fade: shader` or `fade: shader + parents`, and the
+    key steps through the three live; the flags and rows still read each at its cap.
+  - **Readings (exploration, no bar):** on the quiet outdoor and the cave glide, RTX only, any
+    load, `shader` and `shader-parents`: `trace_classes` over the pixels of faces with no
+    record within one chunk of a first landing (the `support/defects.rs` region tools), the
+    count of non-`Fade` traces per arm, and the held third-link landings. Both arms go to the
+    window.
 
 ### Phase 4: the after readings, keep or revert
 - **Owner skill:** dev
-- **What:** Phase 1's runs again under `shader` against `cpu`, alternated, quiet-gated, on the
-  same binary (the setting is the arm), with the parents' arm Phase 3's reading favours.
+- **What:** Phase 1's RTX runs again (the quiet outdoor, the cave glide), `cpu` against
+  `shader` on one binary (the setting is the arm; `shader-parents` too where Phase 3's table
+  shows the arms differ), in two parts. **Counts**, any load: one run an arm. **Timed**,
+  through the orchestrator's quiet wait under the exclusive lock: interleaved pairs (cpu,
+  shader, shader, cpu) with `--profiler-dump`, each timed figure a ratio or a difference
+  against the `cpu` arm of the same batch. Phase 1's milliseconds were read on a loaded
+  machine (load 7.8 to 19.9) and are indicative: no bar reads them. No RADV RENOIR cell here
+  (Budgets, the night batch).
 - **Files touched:** `docs/plans/logs/0131.md`.
-- **Done when:** the log holds every Phase 1 figure for both arms and each bar of Budgets is
-  marked met or missed with its numbers. A `profile-top.mjs --against` diff of one round of each
-  arm names the scopes that moved. On a miss the log says which bar and the lane stops for the
-  architect; nothing is tuned past the bars in this phase.
+- **Done when:** the log holds every Phase 1 figure for both arms and each row of Budgets
+  marked met, missed or read, with its numbers and the runs' load. A `profile-top.mjs
+  --against` diff of one round of each arm names the scopes that moved. On a missed bar the log
+  says which and the lane stops for the architect; nothing is tuned past the bars in this
+  phase.
 
 ### Phase 5: the owner's window
 - **Owner skill:** human
-- **What:** the owner flies the hills fast through window moves and digs in the cave, toggling
-  `fade: cpu` and `fade: shader` live, and looks for pops, a stepped fade, a band at a slab's
-  edge and the slab's lateness; then picks the parents' arm if Phase 3's reading left it open.
+- **What:** the owner flies the hills fast through window moves and digs in the cave, stepping
+  `fade: cpu`, `fade: shader` and `fade: shader + parents` live, and looks for pops, a stepped
+  fade, a band at a slab's edge and the slab's lateness; then picks `shader` or
+  `shader-parents`. `cpu` is in the window because the two paths must look the same: a
+  difference seen is the finding.
 - **Done when:** the verdict and the picks are in the readings log, quoted; `== owner note`
   lines in the run's log are read before the verdict is written.
 
 ### Phase 6: the default, the CPU fade's removal, tests and docs
 - **Owner skill:** dev
-- **What:** `shader` becomes the only path (owner question 3): `advance_fades`, the `fades`
-  stage and scope, `QueueStats::fade_bytes` and `fade_bytes_max`, and the exit line's fade
-  bytes go; `fade_mix` stays as the dig's third-link write and the tests' reference. Tests
+- **What:** the owner's pick of `shader` or `shader-parents` becomes the only path (owner
+  question 3): the flag `--bake-fade`, the row `bake.fade`, its HUD row and key, the unpicked
+  parents' code, `advance_fades`, the `fades` stage and scope, `QueueStats::fade_bytes` and
+  `fade_bytes_max`, and the exit line's fade bytes go; `fade_mix` stays as the dig's
+  third-link write and the tests' reference (and the parents' rewrite, if picked). The same
+  commit lowers `scripts/budgets.json`'s flags and rows caps to 207 and 91. Tests
   that read shown pool words read the fade words and the reference. Goldens are re-run.
 - **Files touched:** the Phase 2 and 3 files, `crates/svet-render/src/bake/stages.rs`,
   `crates/svet-render/src/bake/queue/{reads.rs,tests.rs,fade_clock.rs}`,
   `apps/flythrough/src/run/queue.rs`, `apps/flythrough/tests/{gpu_queue_reach.rs,gpu_bake_tiers.rs}`,
+  `crates/svet-render/src/settings.rs`, `apps/flythrough/src/cli/*`, `scripts/budgets.json`,
   `docs/nfr.md` and `docs/nfr/02-frame-budget.md`, `docs/flythrough.md`, `CHANGELOG.md`.
 - **Done when:**
   - `gpu_sun`'s `a_key_rebakes_landing_at_the_far_is_one_fade` and
@@ -224,16 +285,21 @@ flowchart LR
     renders 32 consecutive bit-identical frames under `shader`, in `gpu_queue_reach` (lavapipe,
     a guess of 3 to 6 s): a fade word outside its window changes nothing. `gpu_outdoor`'s
     soak bar `a_still_camera_keeps_its_history` is run once at the tip and passes unchanged.
-  - `rg -n "advance_fades|fade_bytes" crates apps` finds nothing; `stages.rs` names no
-    `fades` stage.
-  - The gate tier at the tip.
+  - `rg -n "advance_fades|fade_bytes|bake-fade|bake\.fade" crates apps` finds nothing;
+    `stages.rs` names no `fades` stage; `node scripts/check-budgets.mjs` reads the fly-through's
+    flags 207 of 207 and the render settings rows 91 of 91.
+  - The gate tier at the tip, and the tip's quiet batch: the RTX runs of Phase 1 once more for
+    the absolute milliseconds against `docs/nfr.md` (lane rule 7). **The night batch at the
+    close** (queued, never while the owner is at the desk): the outdoor at Portable on RADV
+    RENOIR, the tip only, ended on state, with one still; a reading for `docs/nfr.md` section
+    2's RADV column, no ratio pair and no bar. Phase 1's two queued base rounds are not run.
 
 ## Data shapes
 
 The head after `LANDED_AT` (word 523 at an 8-voxel cell), illustrative:
 
 ```text
-524 FADE_AT     apply frame + 1 (stamped by the render half), 0 none
+524 FADE_AT     the applying frame's shader frame + 1 (stamped by the render half), 0 none
 525 FADE_SHAPE  frames (bits 0..4: 16 or 4) | vis rides (bit 5)
 526 FADE_FROM   first word of the block faded from; 0 = from FADE_CHAIN
 527 FADE_CHAIN  11 words: the chain record a first block fades from
@@ -246,8 +312,8 @@ fn store_value(block: u32, rec: u32, w: u32) -> vec3<f32> {
     let to = rgb9e5_decode(store[rec + w]);
     let at = store[block + STORE_FADE_AT];
     let frames = store[block + STORE_FADE_SHAPE] & 31u;
-    let d = params.frame - (at - 1u);
-    if (at == 0u || d + 1u >= frames) { return to; }
+    let d = params.frame - (at - 1u);                  // wraps large on a frame behind the stamp
+    if (at == 0u || d >= frames - 1u) { return to; }
     let from_block = store[block + STORE_FADE_FROM];
     let from = select(chain_value(block, w), rgb9e5_decode(store[rec - block + from_block + w]),
                       from_block != 0u);
@@ -257,36 +323,50 @@ fn store_value(block: u32, rec: u32, w: u32) -> vec3<f32> {
 
 ## Budgets
 
-All against `docs/nfr.md` section 2 and the readings of Plan 0111 and Plan 0117; release, the
-exclusive perf lock, quiet-gated. Base and tip are the same binary under `--bake-fade cpu` and
-`shader`, alternated.
+All against `docs/nfr.md` section 2 and the readings of Plan 0111 and Plan 0117; release. Base
+and tip are the same binary under `--bake-fade cpu` and `shader`. A **count** is the queue's
+own and is read at any load; a **timed** figure is read in Phase 4's interleaved pairs on a
+quiet machine under the exclusive lock, against the `cpu` arm of the same batch, and no timed
+bar is tighter than the larger of 0.1 ms and 5 % of its scope (under that it is a reading; the
+tip's absolute figures judge). RTX 3080 Laptop only; RADV RENOIR is one night batch at the
+close, a reading. Phase 1's column: bytes and counts hold, milliseconds were loaded.
 
 | Figure | Base (reading) | Bar at the close | How |
 |---|---|---|---|
-| Bytes applied, quiet outdoor (RTX) | 3.61 GB, fade shows 3.21 | at most 0.5 GB (arithmetic about 0.20: 3.61 less 3.21 less the landing unit's second write) | the exit line's `bake lists:` |
-| Most bytes waiting after an apply (RTX) | 15.5 to 18.3 MB | at most 4 MiB, two frames of the 2 MiB cap (the slab lands within 2 frames) | the same line |
-| `light queue: fades` | 0.99 to 1.83 ms a frame | gone | `--profiler-dump` |
-| `bake thread: step` p50 and `light queue: summaries` p50 | Phase 1 | each lower than the base, by at least the base's `fades` p50 for the step | `profile-top.mjs --against` |
-| `light queue: apply lists` p99 (render thread) | 2.7 to 2.9 ms (Plan 0111) | at most half the base's (a guess from the bytes) | the same |
-| `light` + `temporal` GPU, a still camera after settle | Phase 1 | within the base's run-to-run spread, RTX and RENOIR | the same, the still-camera pose |
-| `light` + `temporal` GPU p50 over the outdoor's first 30 s (landings in view) | Phase 1 | at most +0.10 ms RTX at Floor, +0.40 ms RENOIR at Portable (guesses) | the same |
-| Frames over 33.3 ms, quiet outdoor | 0 to 2 (Plan 0111's tip) | not above the base | `run.json` |
-| The light store's bytes (`docs/nfr.md` section 3, 11.0 to 13.6 MB) | Phase 1, with the from bytes' peak | +56 bytes a block, plus the from peak Phase 1 read; the 1.5 GB line keeps its margin | the `store` line |
+| Bytes applied, quiet outdoor | 3.61 GB, fade shows 3.21 (Plan 0111); Phase 1: 3.06 to 3.25, shows 2.63 to 2.81 | at most 0.5 GB (the rest less the landing unit's second write) | count: the exit line's `bake lists:` |
+| Most bytes waiting after an apply | 15.5 to 18.3 MB quiet (Plan 0111); 44.0 to 47.0 MB loaded (Phase 1) | at most 4 MiB, two frames of the 2 MiB cap (the slab lands within 2 frames) | the same line, in the timed runs (it follows the frame time) |
+| `light queue: fades` | 0.99 to 1.83 ms a frame (Plan 0117) | no call under `shader`; gone at Phase 6 | `--profiler-dump` |
+| `bake thread: step` and `light queue: summaries` | Phase 1's p50s are 0.000 to 0.020 ms: the time is in a few long calls | a reading: each scope's total over the dump's frames, both arms | `profile-top.mjs --against` |
+| `light queue: apply lists` p99 (render thread) | 2.7 to 2.9 ms (Plan 0111); 5.5 to 11.4 loaded (Phase 1) | at most half the `cpu` arm's (a guess from the bytes) | timed |
+| `light` + `temporal` GPU, a still camera after settle | the `cpu` arm | within the larger of the `cpu` rounds' spread, 0.1 ms and 5 % | timed, the still-camera pose |
+| `light` + `temporal` GPU p50 over the outdoor's first 30 s (landings in view) | the `cpu` arm (Phase 1, whole run: 0.14 and 2.9 ms) | at most the larger of +0.10 ms and +5 % at Floor (a guess) | timed |
+| Frames over 33.3 ms, quiet outdoor | 0 to 2 (Plan 0111's tip); 344 to 623 loaded (Phase 1) | not above the `cpu` arm's | timed: `run.json` |
+| The pool's occupancy (the baked store, 11.0 to 13.6 MB in use, `docs/nfr.md` section 3) | from bytes at peak 4.89 to 5.47 MB, mean 147 to 169 KB a step (Phase 1; the ADR's guess was 0.7 to 1.0) | `pool_full` not above the `cpu` arm's; the high-water mark and the from peak are readings | count: the exit line (Phase 2, again at Phase 4) |
+| VRAM (the 1.5 GB line) | the pool is allocated whole, 256 MiB by default | unchanged: the plan allocates nothing; +56 bytes a block and the from places are occupancy inside the pool | arithmetic |
+| `light` + `temporal` GPU on RADV RENOIR at Portable | `docs/nfr.md` section 2's RADV column | a reading, the tip only | the night batch at the close |
 
 ## Risks & open questions
 
 - **The pool fills sooner.** From places live 16 frames longer; on a full pool new jobs are
-  refused earlier. Phase 1 reads the peak; a refusal count above the base's is a finding.
+  refused earlier. Phase 1 read the peak at 4.89 to 5.47 MB on the quiet outdoor, five to
+  seven times the ADR's guess: the peak is a slab's burst (the largest step's shows were 4.8
+  to 5.3 MB), not the mean step. That is 2.1 % of the default 256 MiB pool, and 40 to 50 % of
+  the 11.0 to 13.6 MB `docs/nfr.md` records for the store in use (another run), so the risk is
+  low at the default and real for a consumer who sizes the pool near its use: Phase 2 reads `pool_full` and the high-water mark
+  in both arms, and a refusal count above the control's stops the phase. Not read: a scene
+  denser than the outdoor, and a pool under 64 MiB.
 - **The third link's deferral delays light** by at most 16 frames, which rule 6 frowns on.
-  Phase 1 counts it; above 1 % of landings, the architect revisits (a three-link read, or the
-  dig's one-write freeze for every kind).
+  **Met:** Phase 1 read 7 of 8 464 refaded landings (0.08 %) on one outdoor run and none on
+  the other, under the 1 % line; the deferral stands as designed.
+- **A reset of the shader frame** ends the running fades at once (Phase 2): a step in the
+  image, in rigs that restart the frame counter and nowhere in a window run.
 - **The parents' step** at a first landing (ADR-0108's Negative): decided by Phase 3's reading
   and the window.
 - **Edits.** A dig's job (`DIG_FADE`, the dig hold's 17 frames in `frame/encode.rs`, ring 2's
   wait in `dig_fading`) ran on the CPU clock; on the apply-anchored clock the hold must cover
   the apply's lag. Phase 3's tests and the cave dig in the window check it.
-- **RENOIR.** The divergent second read is heaviest on the slow adapter during a slab; the bar
-  is a guess and the reading may move it to the architect.
+- **RENOIR.** The divergent second read is heaviest on the slow adapter during a slab. It is
+  read once, in the close's night batch, with no base cell beside it.
 - **No determinism risk:** `svet-render` only; `svet-world` is untouched.
 
 ## What this plan does NOT do
@@ -297,6 +377,29 @@ exclusive perf lock, quiet-gated. Base and tip are the same binary under `--bake
 - Any change to `FADE` or `DIG_FADE`, or to which landings fade.
 - A fade in screen-space history (ADR-0082 keeps none by default).
 - Windows runs (the owner's periodic Windows checks cover them).
+
+## What this removes
+
+`BakeQueue::advance_fades`, the `fades` stage and its scope, the per-step shows' summaries and
+parent rewrites, `QueueStats::fade_bytes` and `fade_bytes_max`, the exit line's fade bytes, and
+at Phase 6 the plan's own flag, settings row, HUD row and unpicked parents' arm. `fade_mix`
+stays (the dig's third-link write, the tests' reference).
+
+**Knob growth:** one fly-through flag (`--bake-fade cpu|shader|shader-parents`) and one render
+settings row (`bake.fade`) from Phase 2 to Phase 6, which removes both; no `Lighting` or
+`AutoExposure` field. Net at the close: none. The caps rise by one each with the amendment of
+2026-12-15 (flags 208, rows 92) and return to 207 and 91 in Phase 6's commit.
+
+## Amendments
+
+An amendment rewrites its phase in place and leaves a row here; its reasoning is in the
+readings log.
+
+| date | who | phase | what changed |
+|---|---|---|---|
+| 2026-12-15 | architect, on the owner's answer of 2026-12-15 | 2, 3, 6 | The knob caps were full: one flag `--bake-fade` (`cpu`, `shader`, `shader-parents`) and one row `bake.fade` carry Phase 2's arm and Phase 3's parents' arm (no `bake_fade_parents`); each cap one higher until Phase 6 returns the counts to 207 and 91. The knob-growth line is added. |
+| 2026-12-15 | architect, taken on the recommendation, orchestrator, 2026-12-15 | 2 | `FADE_AT` is stamped and the from place freed in the shader's frame clock, carried in `StepSettings`; a backward reset of that frame ends the running fades (a new exact test). The file list names `pair.wgsl` and `store_read.wgsl`. The pool's occupancy is read in both arms, `pool_full` not above the control's. |
+| 2026-12-15 | architect, on the owner's answers to the reviews of 2026-12-14 and 2026-12-15; taken on the recommendation, orchestrator, 2026-12-15 | 3, 4, 6, Budgets | Timed bars are ratios against the same batch's `cpu` arm, none tighter than 0.1 ms or 5 %; the step and summaries p50 bar is a reading (the p50s read 0); Phase 1's loaded milliseconds are indicative; no RADV RENOIR cell before the close's night batch, which is a reading. The third-link line is met (0.08 %). |
 
 ## Implementation log
 
