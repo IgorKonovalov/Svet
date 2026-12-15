@@ -99,7 +99,7 @@ names the machine.
   to two internal pixels wide where its level starts, so the plan's design is that the band is
   sub-pixel; its Phase 9 flight is where that is judged. Far canopies are the canopy envelope as
   solid `leaf` at levels 2 and 3 (its 2026-11-17 answer), which is the 6:12 carpet. Cloud
-  shadows on the ground are [Plan 0035](../plans/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md)'s.
+  shadows on the ground are [Plan 0035](../plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md)'s.
 - **Gap:** none new. The frames are a reference for Plan 0033's Phase 9 flight: an averaged far
   colour reads as calm, and the eye accepts a flat far band once haze sits over it.
 

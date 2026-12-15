@@ -1103,10 +1103,13 @@ against the baked store: no probe or store term takes sun or sky light.
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. After Plan 0033. Flat faces with analytic normals stay, which answers the owner's
   open item of 2026-11-01 on smooth liquids (owner, 2026-11-03).
-- **Aerial perspective and clouds** (Plan 0035; ADR-0030): an aerial-perspective volume over
-  the near and far field, a volumetric cloud shell marched in an amortised quarter-resolution
-  buffer, and a cloud shadow map on the sun sample in the light pass. It shares M8's composite
-  rule, not its volume. After Plan 0034.
+- **Aerial perspective** ([Plan 0035](plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
+  **closed 2026-12-15 on its haze half**): an aerial-perspective volume over the near and far
+  field in the composite, with a distance haze and a ground mist as lit media. It shares M8's
+  composite rule, not its volume.
+- **Clouds** (new plans, drafted at their turn; ADR-0030, proposed, redrafted with the
+  first): a volumetric cloud layer and its shadow on the key light. Plan 0035 built none of
+  it; its cloud phases are the drafts' notes.
 - **Weather** (Plan 0036; ADR-0031): rain, snow, wind, wet surfaces, snow cover and lightning
   as cosmetic client state the game steps, rendered against a fall map traced through the
   mirror and never written as voxels. Puddles reuse Plan 0034's reflection; the flash stays out

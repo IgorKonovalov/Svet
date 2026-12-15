@@ -11,8 +11,12 @@
 > reads the sky under clouds" becomes "the `E_sky` reduction reads the `cloud_sky` map"; where
 > the cloud shadow multiplies the key light's visibility relative to 0086's long history is
 > Plan 0035's owner question 1 (recommended: at the read, after the history). The body stands.
+> **Plan 0035 closed 2026-12-15 on its haze half:** no cloud was built, so nothing here was
+> tested. This ADR stays proposed and is redrafted with the clouds' first plan, against the
+> tree that plan meets (the now-and-then pair, `key_sample` and the eleven-frame blend it
+> leans on are gone: `docs/reviews/2026-12-15-open-plans.md`, section 0035).
 > **Date:** 2026-10-22
-> **Related plan(s):** [Plan 0035](../plans/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md)
+> **Related plan(s):** [Plan 0035](../plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md)
 
 ## Context
 

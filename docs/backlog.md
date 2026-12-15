@@ -278,7 +278,6 @@ videos' first camera path, or when the owner asks for a trailer.
   `~/Work/svet-live-archive/chore-soak-fails/stills/`. Owner, 2026-12-07: judged with 0134's
   pending wall verdict, in the next window on outdoor light.
 - **Weather thickens the haze**: Plan 0036's Decision, the weather haze (amended 2026-12-02).
-- **The view's end: a haze fitted to the far limit**: Plan 0035's brief 5a in Phase 5 (amended 2026-12-02).
 - **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's Phases 3 and 4 (amended 2026-12-02).
 - **The view distance shown in metres**: Plan 0073's field table (its Phase 1; the menu of its
   Phase 3 was withdrawn 2026-12-11), drawn by the editor's inspector.
@@ -342,7 +341,7 @@ world (the `.rig` grammar), stars and the sky bodies by day under a thin sky (Pl
 second sun, rings and their shadow, several cloud decks and no ground (a gas giant; the owner
 sees it with huge storms, constant lightning lighting the clouds from inside, and tornadoes as
 vortex volumes in the cloud march). **When:**
-after Plans 0035 and 0037; the presets first, as data, nature-first and cheap (LUT-only).
+after the clouds' plans and the night sky's; the presets first, as data, nature-first and cheap (LUT-only).
 
 ### The haze too heavy and too near; humidity as its driver (owner, 2026-12-06)
 
@@ -353,8 +352,9 @@ line, 35 % of contrast gone at 100 m. It was chosen when the view ended near 32 
 would take:** first a stills sheet of the peak at 1000, 300, 100 and 30 on the low-sun hills and
 the canyon for the owner's eye (a flag, a small chore); then humidity as the haze's driver
 (relative humidity over the day, the aerosol's growth with it, a boundary-layer top the haze
-stays under, dawn pooling in valleys), placed in Plan 0036's `WeatherState.haze` or a 0035
-amendment. **When:** the humidity model at the architect's next 0035/0036 pass. **Done
+stays under, dawn pooling in valleys), placed in the weather's haze state or the clouds' first
+plan (Plan 0035 closed on its haze half, 2026-12-15). **When:** the humidity model at the
+draft of the clouds' first plan or of the weather's redraft, whichever comes first. **Done
 2026-12-06:** the sheet (`--aerial N` takes the peak); the owner picked x300 ("stunning"), now
 `HAZE_PEAK`, a visibility near 3 km. Humidity as the driver stays open.
 
@@ -488,7 +488,8 @@ Inside the castle's keep: "it would be nice in the future rays of light inside s
 structures"; outdoors, the micro voxel landscapes video shows faint shafts between trunks (its
 trait 4). A low-resolution in-scattering march along the view ray that samples the key light's
 shadow, stable while it converges. No plan carries it (Plan 0035 lists shafts out of scope).
-**Pick up:** as an arm of Plan 0035's cloud phases, or with Plan 0120's church.
+**Pick up:** as an arm of the clouds' first plan (Plan 0035 closed on its haze half,
+2026-12-15), or with the castle's root light fixes.
 2026-12-06, the same gap outdoors: with the sun behind a canyon wall the haze's sun glow shows
 over the wall as if the rock were not there, because the haze's in-scattering takes no shadow
 (the owner's still: plan-0033 `live/verdicts/sun-glow-through-mountain.png`). The shadowed
@@ -507,7 +508,7 @@ a valley-fog source by height above ground and terrain hollows, sampled at the M
 0035's `media` section and its shadow and sky reductions. The sky stays ADR-0030's. **What it
 takes:** an ADR beside ADR-0030 (volume against shell; froxels, a world-space grid or a clipmap;
 who writes it; cosmetic or replayed; the light through it; nothing in the bake). **Order:** after
-Plan 0035's brief 5a and 5b's cloud slot, and Plan 0036's haze term. Long form (the owner
+the clouds' plans (Plan 0035's brief 5b, moved out at its close) and the weather's haze term. Long form (the owner
 questions for the ADR, the risks) in the archive.
 
 ### Mirrors, lenses and a turning lighthouse (owner, 2026-12-03)
@@ -534,7 +535,7 @@ Phase 7). The recommended order, stable image first: (1) a spike at the owner's 
 hours that splits the dawn blotches and the window smear into their sources and reads the
 castle's glass as ADR-0047 rows; (2) the haze's in-scatter shadowed ("Light shafts" above,
 twice reported, its mechanism known); (3) the glass (next entry, an ADR); (4) the blotches'
-fix the spike names. One plan or two (2 can ride Plan 0035) is the draft's call.
+fix the spike names. One plan or two (2 can ride the clouds' first plan) is the draft's call.
 **Pick up:** a plan draft right after Plan 0033 closes (owner, 2026-12-08).
 
 ### Glass lit by the sky behind it, not self-lit (owner, 2026-12-08)
