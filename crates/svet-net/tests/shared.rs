@@ -215,3 +215,34 @@ fn submissions_from_two_threads_are_logged_once_each_in_seq_order() {
     assert_eq!(fresh.voxel_hash(), server.world().voxel_hash());
     assert_ne!(fresh.voxel_hash(), solid3_world().voxel_hash());
 }
+
+/// The seq `u32::MAX` is the last one: a client takes it once, its expected seq stays there,
+/// and everything announced after it is a duplicate, the same seq again and a wrapped 0 alike.
+#[test]
+fn the_last_seq_ends_the_sequence_instead_of_wrapping() {
+    let (near, far) = mem_pair();
+    let mut client = Client::shared(Arc::new(solid3_world()), near);
+    let refused = |seq| {
+        Message::Refused {
+            tick: 1,
+            seq,
+            op: Op::Edit(origin_sphere(Mode::Carve)),
+            error: EditError::NotResident(ChunkCoord([9, 9, 9])),
+        }
+        .encode()
+    };
+    far.send(Message::Start { seq: u32::MAX }.encode().into());
+    far.send(refused(u32::MAX).into());
+    let events = client.poll();
+    assert!(
+        matches!(&events[..], [Event::Refused { seq: u32::MAX, .. }]),
+        "{events:?}"
+    );
+    assert_eq!((client.next_seq(), client.duplicates()), (u32::MAX, 0));
+
+    far.send(refused(u32::MAX).into());
+    far.send(refused(0).into());
+    far.send(Message::Boundary { tick: 2, seq: 7 }.encode().into());
+    assert_eq!(client.poll(), []);
+    assert_eq!((client.next_seq(), client.duplicates()), (u32::MAX, 3));
+}

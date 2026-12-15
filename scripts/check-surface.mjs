@@ -119,11 +119,11 @@ const PINS = {
     "RoomEstimate", "RoomTargets", "Sound", "StreamMonitor", "StreamReader", "StreamWriter",
     "TailLines", "Tap", "VoiceId", "VoiceStream", "occlusion", "reflections", "tuning",
   ],
-  // 18
+  // 19
   "svet-net": [
     "Channel", "Client", "ClientInput", "ClientWorld", "Endpoint", "Event", "Host", "Logic",
-    "LogicError", "NoLogic", "Server", "TickOutput", "TickReport", "WorldHost", "cells_in",
-    "max_changed_cells", "mem_pair", "message",
+    "LogicError", "NoLogic", "ResimError", "Server", "TickOutput", "TickReport", "WorldHost",
+    "cells_in", "max_changed_cells", "mem_pair", "message",
   ],
   // 24
   "svet-app": [
