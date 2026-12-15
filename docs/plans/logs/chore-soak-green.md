@@ -187,3 +187,73 @@ tree (the census file was never committed).
 
 The owner's answers 4 and 5 and the dig bar's re-read are lines in `docs/backlog.md`; the
 full soak and `docs/nfr/07-startup-and-build.md`'s "No run yet" are the orchestrator's.
+
+### The fresh hole: the architect's ruling (2026-12-15)
+
+No run was made for this ruling; every figure is one already logged or archived.
+
+**The band D+3 to D+5 is withdrawn, and Plan 0133's slice did not move it.**
+
+- The reference landing is another run's figure (sequence A at the queue's start), not an
+  input of the runs the bars read. Those runs' own landings are D+[1, 2, 1] at the old scene's
+  pass and at both fails of 2026-12-05 (the forest chore's step 1 table, archived in
+  `~/Work/svet-live-archive/chore-soak-forest/uncommitted-wip.patch`). The test uses the
+  reference once, as `l <= reference + 1`, and that holds today.
+- It separated the pass from the fails because all three figures crossed the re-planting
+  (`6e4cfba7`), over three frames. The rules took a correlate for a condition: the architect's
+  error.
+- It read D+1 at the spawn on 2026-12-04 and at rank 1 on 2026-12-05
+  (`f5-cand1.out` in the same archive), before Plan 0133 was on main. No eye of today's forest
+  has ever read inside the band.
+- F5's other two clauses (the store's word, the base's source) read the same at the pass and
+  both fails. So F5 binds nothing and leaves the frame, which is F1 and F3, the owner's pose.
+
+**Today's miss is not the pose's question.** The weekly soaks, at the spawn, sequence A:
+
+| soak | commit | white over 8 levels | ring black, dig 1 at D+0 / D+1 |
+|---|---|---|---|
+| 2026-12-06 | `4efd63bb` | 1.33 % | 0.41 % (the run's worst; the test stopped at the white) |
+| 2026-12-13 | `2a9c6c4c` (Plan 0033 in, Plan 0133 not) | 0.00 % | 1.12 / 0.88 % |
+| this chore | `f014ec40` (Plan 0133 in) | 0.00 % | 1.07 / 0.85 % |
+
+Both figures moved between `4efd63bb` and `2a9c6c4c`, before Plan 0133 merged; digs 2 and 3
+read 0.00 %. The merge that moved them is not read. A guess: Plan 0033's one sky ray
+(`33344db6`), which also left the dig hold's estimate at depth 3 over a landed 1; Plan 0120's
+lighting fixes lie in the same range.
+
+**What the test asserts: what it asserts now.** The claim and every bar stay. The ring at D+0
+is the held record's value in the edit's own frame, before any fade.
+
+**Not waiting for Plan 0131.** Its fade moves the frames from the landing on; it leaves
+`bake/held.rs` and the edit's write alone (its Phase 3 notes on `plan-0131`), so its close
+cannot turn a D+0 miss green, and the owner's answer of 2026-12-05 was not to leave the test
+red. Its tip check of this test (the triage's route 3) is still owed once the test is green.
+**No plan yet:** nothing read names the mechanism; the two reads below are a plan's spike at
+a chore's size.
+
+#### The dev brief (a chore: test code and readings, no engine code, no bar constant)
+
+1. **The pose is rank 1, `[-112, 784, 582]`** (F1 19.5 voxels, F3 14.9 %): the rules' step 2
+   with F5 gone. Steps 3 to 5 of "The fresh hole's pose rules" stand with F1 and F3 as the
+   asserted frame (`ABOVE_EYE`, `above_frame`, the gate-tier CPU test, the soak test's check
+   before any bar). The census is written again from the step 1 rig's text in the archived
+   patch; it was never committed.
+2. **The bars are read once at that pose,** by name, the `hole A` and `hole B` lines and each
+   dig's ring line logged here.
+   - Every bar passes: the test is green at `ABOVE_EYE`. Done.
+   - A bar misses: the test stays red, no constant edited, the lines to the architect. By the
+     rules that is the mechanism, not the planting.
+3. **The spawn's ring is attributed either way** (it is the look the default run shows): the
+   test by name, unchanged, at the spawn, on main's first-parent merges between `4efd63bb` and
+   `2a9c6c4c`, `c17b02e2` and `2f3c9eec` first; inside Plan 0033 the pair `dfb7bea0` and
+   `33344db6` (`live/bisect2.sh`'s). One table here: commit, white over 8, dig 1's ring at D+0
+   and D+1. A guess of four to six holds of about 10 minutes, lavapipe, the perf lock.
+
+**Done when:** the test passes by name with `git diff` showing no bar constant changed, or is
+red with step 2's lines logged; step 3's table names the first commit whose ring reads over
+0.10 %; the bite of the pose rules' done-when holds for F1 and F3.
+
+**Owner question, open** (it changes a plan's scope or a bar, so it is not decided here): who
+takes the held estimate's disagreement with the landed record, once step 3 names its commit.
+The backlog's line gives `gpu_sun`'s two-byte bar to "Plan 0131's dig-hold rewrite", and Plan
+0131 as amended does not touch the estimate.

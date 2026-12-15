@@ -167,6 +167,10 @@ soak mark. The owner's (b) or (c), or criteria the architect names, are its next
 
 ### The fresh hole's pose rules (architect, 2026-12-05; the dev brief)
 
+**Amended 2026-12-15:** F5 is withdrawn and the frame is F1 and F3; the ruling and the brief
+that replaces steps 1 and 2 are in [chore-soak-green's log](chore-soak-green.md), "The fresh
+hole: the architect's ruling".
+
 **The owner's answers (2026-12-05).** (1) The fresh-hole test is neither loosened nor left red:
 the architect sets the rules its pose is chosen by, below. (2) `.github/workflows/soak.yml`
 (the manual soak dispatch) stays.

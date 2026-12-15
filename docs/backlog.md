@@ -1078,17 +1078,22 @@ class table of [its log](plans/logs/chore-soak-green.md) names every test, the c
 moved it and the fix (goldens re-blessed, rigs and references restated, bars as written but
 the one below). Left:
 
-- **`flicker::a_fresh_hole_holds_its_value_until_its_light_lands` is red, on purpose.** The
-  pose rules (`chore-soak-forest`'s log) pick the pose whose reference dig lands at D+3 to
-  D+5; at the spawn and all eight ranked eyes it lands at D+1, D+2 or D+7 to D+9, so the rules
-  pick none on this tree. The white they were written about reads 0.00 %; the miss is the
-  ring's black (1.07 % against 0.05 %). No bar was loosened. **What it takes:** the
-  architect's ruling with the log's two landing tables (the band is the old scene's queue;
-  Plan 0133's bake slice moved it). **Pick up:** now; it fails every soak until then.
+- **`flicker::a_fresh_hole_holds_its_value_until_its_light_lands` is red; ruled 2026-12-15.**
+  The miss is the ring's black at the spawn (A dig 1, 1.07 % at D+0 against 0.05 %); the white
+  reads 0.00 %. The architect's ruling ([the chore's log](plans/logs/chore-soak-green.md),
+  "The fresh hole: the architect's ruling"): the pose rules' D+3 to D+5 band is withdrawn (the
+  reference landing is another run's figure and read D+1 before Plan 0133 merged), the miss
+  dates from between the soaks of 2026-12-06 and 2026-12-13, and it does not wait for Plan
+  0131, whose fade leaves the edit's held record alone. No bar was loosened. **What it
+  takes:** a dev chore on the log's brief: the pose at rank 1 with F1 and F3 asserted, the
+  bars read once there, and the spawn's ring attributed to a commit. **Pick up:** now; it
+  fails every soak until then. Plan 0131's tip check of this test is owed once it is green.
 - **`gpu_sun`'s `a_dig_at_depth_holds_no_light_over_its_landing` passes at two bytes, not
   one** (the owner, 2026-12-15): the hold's CPU estimate writes 3 where the landed record
   reads 1 since Plan 0033's one sky ray. **Pick up:** Plan 0131's dig-hold rewrite re-reads
-  this test and returns the bar to one byte, or says why not.
+  this test and returns the bar to one byte, or says why not. **Drift (architect, 2026-12-15):**
+  Plan 0131 as amended leaves `bake/held.rs` untouched, so this line has no owner; an owner
+  question in the ruling above.
 - **No full soak has run on the fixed tree** (the lane's 6G cap killed the one attempt). The
   orchestrator runs it; `docs/nfr/07-startup-and-build.md` takes its line.
 

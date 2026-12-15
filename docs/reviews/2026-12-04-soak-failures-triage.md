@@ -241,6 +241,21 @@ pose its step-2 criteria picked. The owner's answers:
 
 Route 3 (Plan 0131's tip check) still waits on the test going green.
 
+## The architect's ruling (2026-12-15)
+
+The rules picked no pose on today's tree: no eye reads the reference landing inside D+3 to
+D+5. The ruling is in [chore-soak-green's log](../plans/logs/chore-soak-green.md), "The fresh
+hole: the architect's ruling":
+
+- **F5 leaves the frame.** The reference landing is another run's figure, not an input of the
+  runs the bars read, and it read D+1 in today's forest before Plan 0133 merged. The frame is
+  F1 and F3; the pose is the ranked list's first.
+- **Every bar stays.** The miss today is the ring's black at the dig's own frame, which moved
+  between the soaks of 2026-12-06 and 2026-12-13. The dev reads the bars once at the pose and
+  attributes the spawn's ring to a commit.
+- **Route 3 still waits on green**, and the test does not wait for Plan 0131: its fade leaves
+  the edit's held record alone.
+
 ## Bookkeeping in this branch
 
 - `docs/backlog.md`, "Plan 0128's leftovers": the entry for these three now points here.
