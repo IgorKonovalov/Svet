@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0145.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0146.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -28,6 +28,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0131](0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) | The landing fade in the light pass: a landing is one write, and the `fades` stage goes | approved 12-03 | ADR-0108 (proposed). 0133 closed 12-13: P2 is free, after one re-read against the smaller `temporal.wgsl`. |
 | [0143](0143-the-smoothed-sky-normal-computed-once.md) | The smoothed sky normal, computed once | approved 12-15 | M10. After the sky-fold chore and 0131 are on main; a spike picks the carrier. No knob. |
 | [0144](0144-far-raster-facing-draws-and-indexed-quads.md) | Far raster: facing draws and indexed quads | approved 12-15 | M10, ADR-0095. From main, beside 0143; no image change, no knob. |
+| [0145](0145-stable-light-while-the-world-loads.md) | Stable light while the world loads | approved 12-15 | M10, ADR-0118, 0119 (accepted). Look track, first; after 0131 is on main. No knob added. |
 <!-- roster:end -->
 
 ## Sequence
@@ -44,8 +45,8 @@ turn. The look track takes the GPU lock and the owner's windows, so it runs one 
    runner library and the dev chore.
 1. **Now:** 0131 (in flight). 0116 closes once a dev lane merges branch `plan-0116` (its
    Phase 3b).
-2. **Look track (serial, one window each):** the light-on-load spike with the castle's root
-   light fixes → water 1 (0034 redrafted, the ruins lake) → 0127's spike → clouds 1 → the
+2. **Look track (serial, one window each):** 0145 (the light while loading; after 0131
+   merges) → the castle's root light fixes → water 1 (0034 redrafted, the ruins lake) → 0127's spike → clouds 1 → the
    stars half of 0037 → water 2, clouds 2, the aurora and the night light, the weather.
 3. **World lane:** one forest (0116's Phase 8 and the backlog's entry, one new plan) → the
    stamped castle's far field → the mountains (0123's Part B, a new plan).
@@ -57,7 +58,7 @@ turn. The look track takes the GPU lock and the owner's windows, so it runs one 
    quads), both being drafted → 0110, amended. Bloom's sampled reads are a chore after the
    sky term's plan.
 
-The new plans named here without a number (the spike and the root light fixes, the clouds, one
+The new plans named here without a number (the root light fixes, the clouds, one
 forest, the castle's far field, the mountains, the settings split) take theirs at the draft;
 until then the backlog holds each, and the clouds' notes are closed Plan 0035's cloud phases. Chores go between phases on whichever lane is idle.
 
