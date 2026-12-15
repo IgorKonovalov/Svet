@@ -387,7 +387,7 @@ mod reading {
     /// volumes' words, no device: the mirror's `write_buffer` copy is not in it); the median of
     /// 1000, in ms. The two models differ in the parts that hold an eye.
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     fn the_reload_pool_step_cost() {
         use svet_render::internals::VolumePool;
         use svet_render::settings::BuildSettings;
@@ -426,7 +426,7 @@ mod reading {
     /// (a chain, each part on the one before, every part keyed), each entity at its own tick;
     /// the median of 200 frames of all 64, in ms.
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     fn the_sample_and_compose_cost_at_64_sixteen_part_entities() {
         let parts: Vec<Part> = (0..16)
             .map(|k| Part {

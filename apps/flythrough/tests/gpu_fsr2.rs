@@ -1649,7 +1649,7 @@ mod reading {
     /// mean absolute difference per channel, and each image's distance from the render
     /// averaged in display bytes, with its mean signed difference.
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     fn fsr2_from_the_linear_supersampled_render_on_a_still_camera() {
         let (world, camera) = level();
         let Some((device, queue, gpu)) = level_rig(&world, &camera) else {
@@ -1736,7 +1736,7 @@ mod reading {
     /// band with the ore's row at grain 0.2, then every cave row at 0.2, against no colour row;
     /// FSR 2's two figures each, and the share of the last frame's pixels the grain moved.
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     fn the_grain_on_the_still_vein() {
         use flythrough::cave::{ORE, ROCK, SHELL};
         let row = svet_render::settings::MaterialColor {

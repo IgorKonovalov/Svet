@@ -24,9 +24,6 @@ pub(crate) const TABLE_FADING: u32 = 1 << 30;
 /// A chunk table word's bits holding its block's first word (a pool is under 2^30 words).
 pub(crate) const TABLE_FIRST: u32 = !(TABLE_COARSE | TABLE_FADING);
 
-/// The frame's read counters' word that counts the lighting pixels that read a coarse block.
-pub const STORE_COARSE_READS: u64 = 2;
-
 /// The words of a block's directory.
 pub(crate) const DIRECTORY_WORDS: u64 = CHUNK_BRICKS as u64;
 

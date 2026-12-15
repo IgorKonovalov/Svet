@@ -27,8 +27,6 @@ pub(crate) const HEADER_PALETTE_WORD: usize = 0;
 /// The first of the header's two translucent words (one bit per 2^3 block).
 pub const HEADER_TRANSLUCENT_WORD: usize = 8;
 
-/// Palette entries a slot's header holds.
-pub const PALETTE_ENTRIES: usize = 16;
 /// `u32` words of brick bits at the head of a chunk record: bit `b` of word `b / 32` is set
 /// when record entry `b` is not uniform air.
 pub const BITS_WORDS: usize = CHUNK_BRICKS / 32;

@@ -782,7 +782,7 @@ mod reading {
     /// meets it, and with none: the frame after 64 frames against the one after 512 (pixels
     /// over 2/255 in any channel, the largest step). Runs on `SVET_TEST_ADAPTER`.
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     fn reading_the_hall_at_64_against_512_frames() {
         use flythrough::showcase::{SHOTS, ShowcaseSource};
         use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow};
@@ -893,7 +893,7 @@ mod reading {
     /// within 24 voxels of the light, lit or not on the first frame's direct part, against the
     /// CPU's exact ray from the same shadow origin.
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     #[allow(clippy::too_many_lines, reason = "a reading's arms in one place")]
     fn reading_near_a_light_clamps_spread_and_shadows() {
         use svet_render::{
@@ -1094,7 +1094,7 @@ mod reading {
     /// ore's scale pulsing against steady, the texels of each stage that differ on the last
     /// frame, and of those how many the ore's baked light reaches.
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     #[allow(clippy::too_many_lines, reason = "a reading's arms in one place")]
     fn reading_the_vein_bounce_and_pulse() {
         use debug::{read_float, read_rgba8};
@@ -1275,7 +1275,7 @@ mod reading {
     /// the ore's baked light reaches (the accumulated emissive part non-zero at scale 1). FSR 2
     /// at 1.5 adds the reactive mask's marked texels.
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     fn reading_what_the_ore_pulse_changes() {
         use debug::{read_float, read_rgba8};
         use flythrough::cave::ORE;
@@ -1396,7 +1396,7 @@ mod reading {
     /// luminance, filtered blue and variance; and over every texel, the filter's relative
     /// difference split by whether the white run's first moment sits at the clamp.
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     fn reading_native_blue_against_white_on_the_ring_rig() {
         use debug::{read_float, read_rgba8};
         let Some(rig) = box_rig() else {
@@ -1498,7 +1498,7 @@ mod reading {
     /// 1.5, at manual exposure 1 and at the exposure auto settles to
     /// with the white light; each stage after 32 still frames against the white light's.
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     fn reading_a_saturated_light_near_a_wall_per_stage() {
         use svet_render::{
             debug::{read_float, read_rgba8},
@@ -1629,7 +1629,7 @@ mod reading {
     /// band, relative to the band's mean (output 192 x 108, no upscaler, and FSR 2 at 1.5 from
     /// 128 x 72), under each `YoungFilter`. Runs on `SVET_TEST_ADAPTER`.
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     fn reading_a_shadow_edge_after_a_disocclusion() {
         use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, settings::YoungFilter};
         let pillar = ([104i64, 26, 2], [108i64, 38, 30]);
