@@ -26,8 +26,9 @@ pub const WARMUP_S: f32 = 2.0;
 
 /// The longest a tester benchmark over a far field holds its start for the field's fill, in
 /// seconds from the first world frame ([`far_wait_over`]). The RTX 3080 Laptop's 5900HS, hot
-/// and under four other lanes' builds, filled the hills' in 10 s, the woods' in 47 s and the
-/// ruins' in 121 s (headless, Floor, 1280 x 720), so the limit leaves a slower CPU the ruins'.
+/// and under four other lanes' builds, filled the hills' in 10 s, the woods' at the forest's
+/// density in 47 s (25 s at the scene's sparse, under a lighter load) and the ruins' in 121 s
+/// (headless, Floor, 1280 x 720), so the limit leaves a slower CPU the ruins'.
 pub const FAR_WAIT_MAX_S: f32 = 300.0;
 
 /// Whether a tester benchmark's wait for the far field is over, `since_first_s` seconds after
@@ -93,9 +94,8 @@ pub enum Scene {
     /// outdoor --spawn outside --trees sparse --sun 10,180`).
     Outdoor,
     /// The grown woods by biome over the outdoor hills, on the border of a glade and a giant
-    /// grove under a fixed afternoon sun, with six of the entities library's selected entry
-    /// wandering about the start (`--source outdoor --spawn edge --trees forest --tree-form
-    /// grown --woods biomes --sun 35,215 --entities 6 --entities-walk on`).
+    /// grove under a fixed afternoon sun, with no entity (`--source outdoor --spawn edge
+    /// --trees sparse --tree-form grown --woods biomes --sun 35,215`).
     Woods,
     /// The ruins demo world, planted and overgrown (`--source ruins`).
     Ruins,
@@ -140,8 +140,8 @@ impl Scene {
     }
 
     /// The fly-through's flags that build this scene. The outdoor and woods scenes' `--sun`
-    /// and the castle-sun scene's `--time` fix their light, and the woods scene's entities
-    /// stand in no voxel, so a path through them does not require them (`--path`'s rule).
+    /// and the castle-sun scene's `--time` fix their light and move no voxel, so a path
+    /// through them does not require them (`--path`'s rule).
     pub fn flags(self) -> &'static [&'static str] {
         match self {
             Self::Cave => &["--source", "cave"],
@@ -157,17 +157,13 @@ impl Scene {
                 "--spawn",
                 "edge",
                 "--trees",
-                "forest",
+                "sparse",
                 "--tree-form",
                 "grown",
                 "--woods",
                 "biomes",
                 "--sun",
                 "35,215",
-                "--entities",
-                "6",
-                "--entities-walk",
-                "on",
             ],
             Self::Ruins => &["--source", "ruins"],
         }
@@ -367,11 +363,11 @@ const OUTDOOR_KEYS: &[Keyframe] = &[
 ];
 
 /// The grown woods by biome, a loop of about 5 to 6 m/s: 3 s at the `edge` spawn, 2 m over the
-/// glade's ground with the entities' ring about the eye; back and up to 9 m, looking down on
-/// the ring and its sun shadows; east into the giant grove at 20 to 30 m over the ground,
+/// glade's ground; back and up to 9 m, looking down on
+/// the start; east into the giant grove at 20 to 30 m over the ground,
 /// past the giants' crowns; up north-east to 70 m over the grove and round to the west, the
 /// far field to the horizon; down west over the glade to 15 m; back south-east round the
-/// giant west of the start to the pose over the ring, where the tour's loop closes. The keys
+/// giant west of the start to the pose over the start, where the tour's loop closes. The keys
 /// are read off the columns' tops (the hills' height and the plants' boxes on a 16-voxel
 /// grid) at 3 m or more over every top within 4 m of the line past the first three.
 pub const WOODS: CameraPath = CameraPath {

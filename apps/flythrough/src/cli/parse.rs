@@ -425,9 +425,9 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
         // `--sun` and `--time` move none and stay free.
         let o = &args.outdoor;
         if o.spawn == Spawn::Edge {
-            // The woods' path is laid around the grown trees of the biomes at their own
-            // densities.
-            (o.trees == TreeDensity::Forest
+            // The woods' path is laid around the grown trees of the biomes at the sparse
+            // scale of their densities.
+            (o.trees == TreeDensity::Sparse
                 && o.tree_form() == crate::trees::TreeForm::Grown
                 && o.woods() == crate::trees::Woods::Biomes)
                 .then_some(Scene::Woods)

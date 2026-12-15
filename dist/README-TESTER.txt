@@ -28,9 +28,8 @@ Arrow keys move and change, Enter chooses; or press a row's number.
 
   1 scene           cave (a streamed cave), showcase (a lit hall), castle (in a
                     cave), outdoor (hills and trees under the sky, then a cave),
-                    woods (a glade and a grove of giant trees, with six spiders
-                    walking about the start), ruins (a canyon with a lake and
-                    overgrown ruins)
+                    woods (a glade and a grove of giant trees), ruins (a canyon
+                    with a lake and overgrown ruins)
   2 mode            benchmark (a fixed flight, the same on every machine, then it closes)
                     or tour (the flight loops; move or look to fly yourself); the
                     headlamp is off in both

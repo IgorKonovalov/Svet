@@ -255,10 +255,9 @@ fn the_outdoor_path_flies_in_air() {
 }
 
 /// `--path woods`'s world, the hills of the path's seed with the grown woods of the biomes at
-/// the forest's density, read chunk by chunk through its source as the fly-through streams it:
+/// the sparse density, read chunk by chunk through its source as the fly-through streams it:
 /// no sample of the path meets the ground, a trunk, a crown, a shrub or a log. The first key
-/// is the `edge` spawn's eye and facing, where the run's start-up streams and the entities'
-/// ring stands.
+/// is the `edge` spawn's eye and facing, where the run's start-up streams.
 #[test]
 fn the_woods_path_flies_in_air() {
     let hills = OutdoorSource::new(PATH_SEED);
@@ -266,7 +265,7 @@ fn the_woods_path_flies_in_air() {
     let first = WOODS.keys[0];
     assert_eq!(first.eye, eye.0.map(|v| v as f32 + 0.5));
     assert_eq!((first.yaw_deg, first.pitch_deg), (90.0, -10.0));
-    let src = ForestSource::woods(hills, TreeDensity::Forest, Woods::Biomes, 4, Vec::new());
+    let src = ForestSource::woods(hills, TreeDensity::Sparse, Woods::Biomes, 4, Vec::new());
     let chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
     let bad = rock_on(&WOODS, |p| {
         let v = VoxelCoord(p);
@@ -283,7 +282,7 @@ fn the_woods_path_flies_in_air() {
         "the woods path meets the ground or a plant:\n{}",
         bad.join("\n")
     );
-    // The tour's loop closes: the last key is the pose over the ring the flight left.
+    // The tour's loop closes: the last key is the pose over the start the flight left.
     let last = WOODS.keys.last().expect("keys");
     assert_eq!(last.eye, WOODS.keys[2].eye);
     assert_eq!(last.pitch_deg, WOODS.keys[2].pitch_deg);
