@@ -18,6 +18,11 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("lighting.probe_move_blend", "the library's default"),
     ("lighting.bake_pool_bytes", "the library's default"),
     ("lighting.key_step", "the library's default"),
+    ("lighting.young_filter", "a menu entry's, luma at the start"),
+    ("lighting.sky_history", "the library's default"),
+    ("lighting.key_history", "the library's default"),
+    ("lighting.key_cap", "the library's default"),
+    ("lighting.landing_fade", "a menu entry's, off at the start"),
     ("look.cutaway", "a key's, off at the start"),
     (
         "look.far_sun_step",
@@ -117,7 +122,6 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     g.shadow_walk = l.shadow_walk;
     g.store_read = l.store_read;
     g.light_weights = l.light_weights;
-    g.young_filter = l.young_filter;
     g.entity_light = l.entity_light;
     g.filter = l.filter;
     g.atrous_iterations = l.atrous_iterations;
@@ -130,17 +134,13 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     g.radius = Some(s.build.light_radius);
     let o = &mut a.outdoor;
     o.sky_rays = Some(l.sky_rays);
-    o.sky_history = Some(l.sky_history);
-    o.key_history = Some(l.key_history);
     o.light_history_far = Some(l.light_history_far);
-    o.landing_fade = Some(l.landing_fade);
     o.penumbra = Some(l.penumbra);
     o.key_far = l.key_far;
     o.key_far_mix = l.key_far_mix;
     o.sky_normal = l.sky_normal;
     o.sky_bounce = l.sky_bounce;
     o.column_wait = l.column_wait;
-    o.key_cap = l.key_cap;
     o.key_cover = l.key_cover;
     o.entity_sun_shadow = l.entity_sun_shadow;
     o.no_record_sky = l.no_record_sky;

@@ -170,7 +170,7 @@
 //! the lamp (`F7`), the lamp's bounce, the exposure, the store read
 //! (`--store-read face|normal`, ADR-0049, default `normal`) and the light's filter
 //! weights (`--light-weights normal|face`, default `face`), the filter's weights at a
-//! young pixel (`--young-filter luma|edges`, default `luma`), where an entity's
+//! young pixel (default `luma`), where an entity's
 //! emissive light comes from (`--entity-light own|world`, default `world`), each printing the
 //! lighting modes;
 //! with the stats HUD shown,
@@ -362,8 +362,6 @@ pub struct LightingArgs {
     pub store_read: svet_render::settings::StoreRead,
     /// `--light-weights normal|face`: the normal the light's filters compare (the menu's `light weights`).
     pub light_weights: svet_render::settings::LightWeights,
-    /// `--young-filter luma|edges`: the a-trous weights at a young pixel (the menu's `young filter`).
-    pub young_filter: svet_render::settings::YoungFilter,
     /// `--entity-light own|world`: where an entity's emissive light comes from (the menu's `entity light`).
     pub entity_light: svet_render::EntityLight,
     /// `--filter on|off`: the a-trous filter runs.
@@ -511,11 +509,6 @@ pub struct BakeArgs {
     /// rule would answer at that opening, by what kept the rule from them
     /// (`svet_render::bake::RuleMissed`), on the `bake queue:` line and in `run.json`'s `queue`.
     pub(crate) queue_rule_reading: bool,
-    /// `--queue-rule-audit` (implies `--queue-rule-reading`): the live queue's rule writes no
-    /// record; every candidate it holds for at an opening takes a job, and each such job's
-    /// placed block is compared with the rule's zero record by case
-    /// (`svet_render::bake::RuleAudit`), on the `bake queue:` line and in `run.json`'s `queue`.
-    pub(crate) queue_rule_audit: bool,
     /// `--dig-reach on|off`: whether a dig that touched lit bricks re-bakes the chunks within the
     /// light radius (ring 3; on by default).
     pub(crate) dig_reach: bool,
@@ -726,10 +719,9 @@ pub struct Args {
     /// `--pad on|off`: read a gamepad in a window (on by default); never headless or under
     /// the autopilot.
     pub(crate) pad: bool,
-    /// `--dig-at F,..` and `--bench-at F,..`: a dig (the left click) or a bench input at each
-    /// of these frames, for a headless reading.
+    /// `--dig-at F,..`: a dig (the left click) at each of these frames, for a headless
+    /// reading.
     pub(crate) dig_at: Vec<u32>,
-    pub(crate) bench_at: Vec<u32>,
     /// `--glide V`: the camera moves along its heading at `V` voxels a second (1/60 s a headless
     /// frame), for a flight reading.
     pub(crate) glide: Option<f32>,
@@ -749,12 +741,9 @@ pub struct Args {
     pub keys: bool,
     /// `--profile NAME`: the render profile the other flags edit (`floor` by default).
     pub(crate) profile: svet_render::Profile,
-    /// `--light-cap N`: slots of the list of lights shaded, the headlamp's included
-    /// (`svet_render::Frame::set_light_cap`); the profile's by default.
+    /// Slots of the list of lights shaded, the headlamp's included
+    /// (`svet_render::Frame::set_light_cap`): the profile's.
     pub(crate) light_cap: u32,
-    /// `--light-samples N`: the mirror's light-sample buffer in samples
-    /// (`svet_render::GpuWorldConfig::light_samples`); `svet_render::GpuWorldConfig::DEFAULT_LIGHT_SAMPLES` without.
-    pub(crate) light_samples: Option<u32>,
     /// `--light-hooks`: the light passes' reading hooks (`svet_render::settings::LightHooks`); none
     /// without.
     pub(crate) light_hooks: svet_render::settings::LightHooks,
@@ -1059,29 +1048,16 @@ impl Args {
                 .outdoor
                 .sky_rays
                 .unwrap_or(svet_render::settings::Lighting::DEFAULT_SKY_RAYS),
-            sky_history: self
-                .outdoor
-                .sky_history
-                .unwrap_or(svet_render::settings::Lighting::DEFAULT_SKY_HISTORY),
-            key_history: self
-                .outdoor
-                .key_history
-                .unwrap_or(svet_render::settings::Lighting::DEFAULT_KEY_HISTORY),
             light_history_far: self
                 .outdoor
                 .light_history_far
                 .unwrap_or(crate::default_lighting().light_history_far),
-            landing_fade: self
-                .outdoor
-                .landing_fade
-                .unwrap_or(crate::default_lighting().landing_fade),
             penumbra: self.outdoor.penumbra.unwrap_or(crate::DEFAULT_PENUMBRA),
             key_far: self.outdoor.key_far,
             key_far_mix: self.outdoor.key_far_mix,
             sky_normal: self.outdoor.sky_normal,
             column_wait: self.outdoor.column_wait,
             sky_bounce: self.outdoor.sky_bounce,
-            key_cap: self.outdoor.key_cap,
             key_cover: self.outdoor.key_cover,
             entity_sun_shadow: self.outdoor.entity_sun_shadow,
             no_record_sky: self.outdoor.no_record_sky,

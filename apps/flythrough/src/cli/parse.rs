@@ -120,7 +120,6 @@ impl Args {
             logic: LogicChoice::Native,
             pad: true,
             dig_at: Vec::new(),
-            bench_at: Vec::new(),
             glide: None,
             path: None,
             path_mode: PathMode::Bench,
@@ -133,7 +132,6 @@ impl Args {
             settings: false,
             profile: svet_render::Profile::Floor,
             light_cap: svet_render::MAX_LIGHTS as u32,
-            light_samples: None,
             light_hooks: svet_render::settings::LightHooks::default(),
             output_hint: None,
             audio: AudioArgs {
@@ -167,7 +165,6 @@ impl Args {
                 color: super::color::ColorArgs {
                     layers: floor_color,
                     speckle_amount: None,
-                    drift_amount: crate::PRESET_DRIFT_AMOUNT,
                 },
                 bloom: super::settings::BloomArgs::of(&floor),
                 aerial: floor.aerial,
@@ -187,7 +184,6 @@ impl Args {
                 queue_withdraw: true,
                 queue_census: false,
                 queue_rule_reading: false,
-                queue_rule_audit: false,
                 dig_reach: true,
                 thread: None,
                 depth: svet_render::bake::THREAD_DEPTH,

@@ -245,32 +245,17 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
     .collect()
 }
 
-/// The shared rows of the young-pixel filter and the entities' emissive light.
+/// The shared row of the entities' emissive light.
 fn entity_filter_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<Flag<T>> {
-    vec![
-        Flag::value(
-            &["--young-filter"],
-            "luma|edges",
-            "the a-trous weights at a pixel younger than 4 frames: all, or plane and normal only (the menu's young filter)",
-            move |t, v| {
-                part(t).young_filter = v.named(
-                    svet_render::settings::YoungFilter::from_name,
-                    "luma or edges",
-                )?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--entity-light"],
-            "own|world",
-            "an entity's emissive light: its own sample, or the baked light of the world faces around it (the menu's entity light)",
-            move |t, v| {
-                part(t).entity_light =
-                    v.named(svet_render::EntityLight::from_name, "own or world")?;
-                Ok(())
-            },
-        ),
-    ]
+    vec![Flag::value(
+        &["--entity-light"],
+        "own|world",
+        "an entity's emissive light: its own sample, or the baked light of the world faces around it (the menu's entity light)",
+        move |t, v| {
+            part(t).entity_light = v.named(svet_render::EntityLight::from_name, "own or world")?;
+            Ok(())
+        },
+    )]
 }
 
 /// A comma-separated list of frame numbers.
@@ -350,15 +335,6 @@ fn run_flags() -> Vec<Flag<Parsing>> {
             "dig at each of these frames",
             |p: &mut Parsing, v| {
                 p.args.dig_at = frames(v)?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--bench-at"],
-            "F,..",
-            "a bench input at each of these frames",
-            |p: &mut Parsing, v| {
-                p.args.bench_at = frames(v)?;
                 Ok(())
             },
         ),

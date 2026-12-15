@@ -128,7 +128,7 @@ pub struct Modes {
     /// own pick (`--color-speckle A`; the menu's `speckle amount` row).
     pub speckle: Option<f32>,
     /// The drift's brightness amount on every one of [`Modes::color_rows`], the hue's turn
-    /// scaled with it (`--color-drift-amount`; the menu's `drift amount` row).
+    /// scaled with it (the menu's `drift amount` row).
     pub drift_amount: f32,
     /// The bloom's settings (`--bloom` and its knobs; the menu's `bloom` entry), on the look row.
     pub bloom: crate::cli::settings::BloomArgs,

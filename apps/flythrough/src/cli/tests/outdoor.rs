@@ -521,11 +521,6 @@ fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
 
     assert!(parse_args_from(argv(&["--source", "outdoor", "--calm"])).is_err());
     assert!(parse_args_from(argv(&["--source", "outdoor", "--light-history", "on"])).is_err());
-    let r = parse_args_from(argv(&["--source", "outdoor", "--landing-fade", "on"])).unwrap();
-    assert!(r.start_lighting().landing_fade);
-    let banner = r.start_modes(0.0).banner(0.0).unwrap().replace('\n', ", ");
-    assert!(banner.contains("landing fade on, "), "{banner}");
-    assert!(parse_args_from(argv(&["--landing-fade", "maybe"])).is_err());
 }
 
 /// No `--key-at` or `--key-horizon` flag stands (unknown arguments), and

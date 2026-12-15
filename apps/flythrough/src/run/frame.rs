@@ -239,9 +239,6 @@ impl Run {
         if self.args.dig_at.contains(&self.frame) {
             self.dig();
         }
-        if self.args.bench_at.contains(&self.frame) {
-            self.bench();
-        }
         self.switch |= self.args.switch_at.contains(&self.frame);
         if self.args.profiler_freeze_at == Some(self.frame) {
             self.freeze_with(crate::profiler::freeze::freeze());

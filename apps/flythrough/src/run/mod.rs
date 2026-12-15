@@ -565,7 +565,6 @@ impl Run {
         self.far_config(GpuWorldConfig {
             budget_bytes: self.mirror_budget(),
             light_radius: self.args.light.radius(),
-            light_samples: self.args.light_samples.unwrap_or(cfg.light_samples),
             ..cfg
         })
     }

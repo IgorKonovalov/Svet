@@ -10,7 +10,7 @@ use super::write_ms;
 /// second, and `drain_s`, the need over that rate (`None` while nothing is drawn and something
 /// waits). Under `--queue-rule-reading`, the jobs the rule would have answered
 /// ([`svet_render::bake::RuleMissed`]; `None` while the reading has counted nothing). Under
-/// `--queue-rule-audit`, the blocks compared with the rule's zero record and those that differ
+/// the queue's `rule_audit`, the blocks compared with the rule's zero record and those that differ
 /// by case ([`svet_render::bake::RuleAudit`]; `None` while the audit has compared nothing). Under
 /// `--queue-rule-reading`, the newest hashes of the zeroed chunks' blocks and of the store's
 /// ([`svet_render::bake::RuleHashes`]; `None` before the queue was first empty).
