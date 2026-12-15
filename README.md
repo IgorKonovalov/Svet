@@ -322,7 +322,7 @@ cargo run --release -p flythrough -- --castle-shot crossing --lamp off
 - A tester build for Linux and Windows that benchmarks fixed camera paths.
 - Shader hot reload: `--watch-shaders` rebuilds the pipelines when a WGSL file is saved.
 
-![Rows of white and yellow text over the dark showcase hall: frame times, the GPU passes and the light queue's figures, a frame-time strip at the lower left](docs/images/hud.webp)
+![Rows of red, white and yellow text over the dark showcase hall: frame times, the five slowest GPU passes with the rest summed, the glance row of frame, main, bake and GPU milliseconds, a frame-time strip at the lower left](docs/images/hud.webp)
 
 <sub>The stats overlay over the showcase hall.</sub>
 

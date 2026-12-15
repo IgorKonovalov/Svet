@@ -1130,6 +1130,17 @@ tolerance (`walkers` and `ruins-canyon` unjudged), every one over by Plan 0136's
 0142's on top of it: porous far crowns where the far field shows, and FSR 2's 8 jitter phases at
 every scale. The re-shoot goes with the next release; `live/close-shots-check.log` in the lane.
 
+**Re-shot after the land loads** (chore-readme-shots, 2026-12-15, main a9efef3c, RTX; the owner's
+word of 2026-12-14, "wait enough for land to load"): the outdoor and ruins rows take their still
+past the far field's fill and the light queue's first empty, by frame count (their notes give the
+frames read). A `--settled-start` outdoor run fills the far field inside the settle; its light
+queue empties about a thousand frames after frame 0. A ruins run (`--pre-roll-stepped`, no
+settle) fills about 3000 frames in; its old still at 1199 was before the fill. The castle rows
+draw no far field (a castle run turns it off). The new files wait for the owner's look before
+their commit. `--check` on the new files: every judged row within but `hall` (0.003053 against
+0.003, a row not moved). Left: the noise sets (the tolerances are the old ones), `walkers`'
+tolerance and `ruins-canyon`'s re-judging.
+
 **Re-shot after Plan 0033 merged** (orchestrator, 2026-12-11, main 2f3c9eec; the owner took all 16 moved
 stills): the far field ends the black band past the streamed extent, and `mist-forest`'s far slopes lose
 their stair steps. Seen in the side-by-side sheets: `sunrise` and `canopy` show a blocky patch pattern on
@@ -1381,16 +1392,6 @@ went to Plans 0128 and 0130.
 From [Plan 0142](plans/done/0142-band-reads-surface-cells-the-window-removals.md) (readings in
 `docs/plans/logs/0142.md`).
 
-- **The far pool's headroom rule (the owner's question at the close).** The pool ships at 57.0
-  million quads (19.0 a level): the census set's porous peak, 45.39 million at the forest's
-  spawn, plus a quarter. The grown woods under `biomes` read later at a pool top of 55.22
-  million, 96.9 % of it, and nothing was refused. The rule as written (a higher reading raises
-  the pool by the same quarter) would make it about 69 million, 552 MB, and the far field
-  about 0.71 GB reserved, over answer 5's 0.65 GB. (a) Raise the pool to about 69 million and
-  the far budget to about 0.72 GB reserved. (b) Keep 57 million and the rule becomes "the
-  census peak fits". **What it takes:** one constant (`run/far.rs` `CLIP_QUADS`, its doc
-  comment naming the `biomes` reading either way, and `on.clip_quads`'s assertion) and the
-  `docs/nfr.md` section 3 line, in a chore on the owner's pick.
 - **The far copies' placement against their full detail is no longer claimed.** Done-when 9
   rewrote `far_field_source.rs`'s `far_copies_hold` to compare the coarse path with the same
   plants' copies rebuilt from each prefab: both go through `PlantedSource`'s placement, so a

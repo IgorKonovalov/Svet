@@ -1092,8 +1092,8 @@ against the baked store: no probe or store term takes sun or sky light.
   closed 2026-12-14, built them; [Plan 0142](plans/done/0142-band-reads-surface-cells-the-window-removals.md),
   closed 2026-12-15, read them in the window; ADR-0114 accepted in part with an Outcome): the
   trees' far copies are porous at every level and read as trees to the owner (the envelope
-  left), the far quad pool is 19.0 million quads a level and the far field's budget 0.65 GB
-  reserved. The surface cells, their bake and the band's read left: the owner saw no shimmer
+  left), the far quad pool is 23.0 million quads a level and the far field's budget 0.72 GB
+  reserved (the owner's raise, 2026-12-15). The surface cells, their bake and the band's read left: the owner saw no shimmer
   under either arm and kept the per-voxel normal. FSR 2's reactive mask lost its light term
   and its jitter takes 8 phases at every scale; the stored key keeps its temporal mean. Porous
   costs 2.3 times the envelope's `far raster` and raises the vista's error against the

@@ -224,7 +224,11 @@ and every image reference in the markdown to its alt text. After a change to the
 look, refreshing the images is that command and a commit. To choose between looks, give a row
 `candidates` (2 to 9 flag sets merged over its own): `node scripts/shoot-images.mjs
 --candidates` renders each into `target/shots/candidates/` and tiles a row's candidates into
-one labelled sheet, with an `index.html` over all of them. The options, the check against the
+one labelled sheet, with an `index.html` over all of them. A row that shows outdoor land takes
+its still after the land has loaded and the light has settled, by frame count: in the row's log
+(`target/shots/<id>.log`) the `far field: filled ...` line (where the far field draws) and the
+first `bake queue: empty ...` line come before the `still:` line, with a margin, since both are
+wall-time events. The options, the check against the
 committed files and how a row's tolerance is read are in
 [the fly-through's guide](flythrough.md#shooting-the-readmes-images).
 

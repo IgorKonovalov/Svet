@@ -412,7 +412,8 @@ Clean: no blocker, no major. Settled at the close (the orchestrator's rulings, 2
   the pool to about 69 M and the far field to about 0.71 GB reserved, over answer 5. **Open owner
   question:** (a) raise the pool to about 69 M and the far budget to about 0.72 GB reserved, or
   (b) keep 57 M and the rule becomes "the census peak fits". A one-constant chore applies the
-  pick (`docs/backlog.md`, "Plan 0142's leftovers").
+  pick (`docs/backlog.md`, "Plan 0142's leftovers"). **Answered (the owner, 2026-12-15): (a),
+  the pool 69.0 M (23.0 M a level), the far budget 0.72 GB reserved.**
 - **Done-when 8's caveat is logged, not a finding.** Answer 3's bar holds at rest against main
   on the rig; main's pan was not read, and the tip's pan shares sit inside the Phase 3 binary's
   per-voxel controls. A reading of main's pan is in the backlog.

@@ -537,3 +537,12 @@ spawn (`83d9f029`), plus a quarter: 57.0 million. `biomes` read later at 55.22 m
 of it; nothing was refused. Whether the pool rises by the same rule (to about 69 million and a
 far budget of about 0.72 GB reserved) or the rule becomes "the census peak fits" is the owner's
 question at Plan 0142's close.
+
+**The owner's answer (2026-12-15): the pool rises by the rule.** The census peak is `biomes`'
+55.22 million quads (the forest's spawn 45.39); a quarter more is 69.0 million, 23.0 million a
+level. Reserved, read from the load's `FarStats` (RTX 3080 Laptop, High, 1920 x 1080, the
+forest's vista, headless, exclusive perf lock, load 3.05): `pool_quads` capacity 69 000 000,
+`mesh_bytes` 556 983 504 B (552.0 MB of quads at 8 B), the column tiles 156 070 268 B and the
+level tables 1 245 876 B, **714.3 MB** against the raised budget of 0.72 GB reserved (the
+quads alone with the columns and tables: 552.0 + 156.1 + 1.2 = 709.3 MB). The live bytes above
+were read with the pool at 57.0 million and are not read again.

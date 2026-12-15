@@ -127,12 +127,12 @@ pub(crate) fn stream_view(
 const FAR_BUDGET: u64 = 256 << 20;
 
 /// Quads the mirror's pool reserves a level, the three levels sharing one pool: the trees'
-/// porous copies (`trees::CANOPY_RULE`) take at most 45.39 million in the pool's ranges, at the
-/// forest's spawn at High (the vista 45.27, the grown form 25.83, the hills 13.46, the ruins
-/// 11.41; Plan 0142 Phase 5's census), so three levels hold that and a quarter more: 57
-/// million, 456 MB, past a 128 MiB storage binding (an adapter that binds no more holds the
-/// pool to its binding).
-const CLIP_QUADS: u32 = 19_000_000;
+/// porous copies (`trees::CANOPY_RULE`) take at most 55.22 million in the pool's ranges, under
+/// the grown woods' biomes from the vista at High (the forest's spawn 45.39, its vista 45.27,
+/// the grown form 25.83, the hills 13.46, the ruins 11.41; Plan 0142 Phase 5's census and its
+/// tip), so three levels hold that and a quarter more: 69 million, 552 MB, past a 128 MiB
+/// storage binding (an adapter that binds no more holds the pool to its binding).
+const CLIP_QUADS: u32 = 23_000_000;
 
 /// `Cells` clip chunks the mirror's records hold a level: brief 0's placement held 3241 to
 /// 3921 a level.
@@ -328,7 +328,7 @@ mod tests {
         assert_eq!(on.budget_bytes, budget + FAR_BUDGET);
         assert_eq!(on.clip_window, R_CLIP + 1);
         assert_eq!(on.clip_records, 3 * CLIP_RECORDS);
-        assert_eq!(on.clip_quads, 57_000_000, "the porous peak and a quarter");
+        assert_eq!(on.clip_quads, 69_000_000, "the porous peak and a quarter");
     }
 
     /// The menu's `far sun step` entry (Look page) steps its value with no restart, and the
