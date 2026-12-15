@@ -7,12 +7,14 @@ use svet_app::{Flow, Input};
 
 impl Run {
     /// Steps `--path`'s player by the frame's interval (1/60 s a headless frame, none on the
-    /// first frame, whose interval spans the startup): `Some(Exit)` once the run ended,
+    /// first frame, whose interval spans the startup, and none while a tester benchmark waits
+    /// for the far field, `Run::far_wait_step`): `Some(Exit)` once the run ended,
     /// `Some(Continue)` when the path placed the camera, `None` when the tester flies or there
     /// is no path.
     pub(crate) fn path_step(&mut self, input: &Input, dt: f32) -> Option<Flow> {
+        let waits = self.far_wait_step();
         let p = self.player.as_mut()?;
-        let step = if self.frame == 0 {
+        let step = if self.frame == 0 || waits {
             0.0
         } else if self.args.headless {
             1.0 / 60.0
@@ -89,6 +91,7 @@ impl Run {
             streaming: None,
             load_ms: None,
             load_stages: Vec::new(),
+            far_fill: None,
             queue: self.queue.stats.map(|st| self.queue.drain_of(&st)),
             ended: if self.failure.is_some() {
                 "failed"

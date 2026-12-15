@@ -34,6 +34,7 @@ impl Run {
     /// One frame of streaming: update, poll, apply events and sync into the frame's `enc`,
     /// timed together.
     pub(crate) fn stream_step(&mut self, enc: &mut wgpu::CommandEncoder) -> Result<(), String> {
+        let waits = self.far_waits();
         let (Some(stream), Some(gfx)) = (self.stream.as_mut(), self.gfx.as_mut()) else {
             return Ok(());
         };
@@ -84,7 +85,9 @@ impl Run {
             stream.tally.note_sync(s);
             stream.sync_line.push(s);
             self.hud.run.sync.push(s);
-            if let (Some(rec), Some(p)) = (self.recorder.as_mut(), self.player.as_ref()) {
+            if let (Some(rec), Some(p), false) =
+                (self.recorder.as_mut(), self.player.as_ref(), waits)
+            {
                 rec.push_sync(p.clock_s, s);
             }
         }
@@ -573,6 +576,7 @@ impl Run {
             return Flow::Exit;
         }
         self.configure_frame(gpu, dt, hud);
+        let far_waits = self.far_waits();
         let Some(gfx) = self.gfx.as_mut() else {
             return Flow::Exit;
         };
@@ -642,7 +646,9 @@ impl Run {
         let hud_ms = hud_timer.and_then(|t| t.try_read_ms());
         self.hud.run.push(cpu_ms, stream_ms, gpu_ms);
         self.queue.push_frame(self.frame, dt, cpu_ms);
+        // A benchmark's frames count from its flight: none while it waits for the far field.
         if self.frame > 0
+            && !far_waits
             && let (Some(rec), Some(p)) = (self.recorder.as_mut(), self.player.as_ref())
         {
             rec.push(p.clock_s, f64::from(dt) * 1e3, cpu_ms, gpu_ms);

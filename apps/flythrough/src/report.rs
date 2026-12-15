@@ -17,7 +17,7 @@ mod queue;
 pub use queue::{QueueDrain, drain_words, rule_hash_text};
 
 /// The `schema` field: bumped when a field changes meaning or goes away.
-pub const SCHEMA: u32 = 2;
+pub const SCHEMA: u32 = 3;
 
 /// Frames a second the recorder's series are sized for.
 pub const SIZED_FPS: f32 = 240.0;
@@ -139,6 +139,9 @@ pub struct RunReport {
     pub load_ms: Option<f64>,
     /// The loading stages in order and the step time each took, in ms (schema 2).
     pub load_stages: Vec<(&'static str, f64)>,
+    /// A tester benchmark's wait for the far field ahead of its flight (schema 3); `None`
+    /// (`null`) for a run that waited for none.
+    pub far_fill: Option<FarFill>,
     /// The live queue's in-view drain at the run's end; `None` without the live queue.
     pub queue: Option<QueueDrain>,
     /// `completed` or `aborted`; `failed` when the session ended on an error.
@@ -618,6 +621,8 @@ impl RunReport {
             o.push('}');
         }
         o.push(']');
+        field(&mut o, "far_fill");
+        write_or_null(&mut o, self.far_fill, |o, f| f.write_json(o));
         field(&mut o, "queue");
         write_or_null(&mut o, self.queue.as_ref(), |o, q| q.write_json(o));
         field(&mut o, "ended");
@@ -626,6 +631,32 @@ impl RunReport {
         write_or_null(&mut o, self.settle, write_json_string);
         o.push_str("\n}\n");
         o
+    }
+}
+
+/// A tester benchmark's wait for the far field (`Run::far_wait_step`): the flight and its
+/// clock start when the wait ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FarFill {
+    /// The first world frame to the wait's end, in ms.
+    pub ms: f64,
+    /// The wait ended at [`crate::path::FAR_WAIT_MAX_S`] with the far field not whole.
+    pub timed_out: bool,
+    /// The mirror's far field bytes live at the wait's end: its quads, level tables and
+    /// column tiles.
+    pub bytes: u64,
+}
+
+impl FarFill {
+    /// The wait as `{"ms": .., "timed_out": .., "bytes": ..}`.
+    fn write_json(self, o: &mut String) {
+        o.push_str("{\"ms\": ");
+        write_ms(o, self.ms);
+        let _ = write!(
+            o,
+            ", \"timed_out\": {}, \"bytes\": {}}}",
+            self.timed_out, self.bytes
+        );
     }
 }
 
@@ -699,6 +730,8 @@ pub struct Recorder {
     pub load_ms: Option<f64>,
     /// The loading stages and their step time, in ms.
     pub load_stages: Vec<(&'static str, f64)>,
+    /// The wait for the far field, once it ended ([`RunReport::far_fill`]).
+    pub far_fill: Option<FarFill>,
 }
 
 impl Recorder {
@@ -754,6 +787,7 @@ impl Recorder {
         r.streaming = self.sync.percentiles();
         r.load_ms = self.load_ms;
         r.load_stages.clone_from(&self.load_stages);
+        r.far_fill = self.far_fill;
     }
 }
 

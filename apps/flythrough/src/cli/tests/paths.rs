@@ -45,6 +45,110 @@ fn the_outdoor_path_needs_its_scene_and_leaves_the_sun_free() {
     );
 }
 
+/// `--path woods` needs the outdoor source at the `edge` spawn with the grown trees of the
+/// biomes at the forest's density (the voxels the path is laid around); the sun and the
+/// entities are free. The outdoor path stays refused in the woods, and the woods' path on the
+/// sparse hills or among another form's trees.
+#[test]
+fn the_woods_path_needs_its_trees_and_leaves_the_sun_and_the_entities_free() {
+    let needs = "--path woods flies the woods scene; it needs --source outdoor --spawn edge \
+                 --trees forest --tree-form grown --woods biomes";
+    let woods = [
+        "--source",
+        "outdoor",
+        "--spawn",
+        "edge",
+        "--trees",
+        "forest",
+        "--tree-form",
+        "grown",
+        "--woods",
+        "biomes",
+    ];
+    let with = |more: &[&'static str]| [&woods[..], more].concat();
+    for ok in [
+        with(&["--path", "woods"]),
+        with(&["--sun", "35,215", "--path", "woods"]),
+        with(&[
+            "--time",
+            "9:00",
+            "--entities",
+            "6",
+            "--entities-walk",
+            "on",
+            "--path",
+            "woods",
+        ]),
+    ] {
+        let a = parse_args_from(argv(&ok)).unwrap_or_else(|e| panic!("{ok:?}: {e}"));
+        assert_eq!(a.path.map(|p| p.name), Some("woods"));
+    }
+    let scene: Vec<&str> = crate::path::Scene::Woods.flags().to_vec();
+    let a = parse_args_from(argv(&[&scene[..], &["--path", "woods"]].concat()))
+        .expect("the scene's flags parse");
+    assert_eq!((a.entities, a.entities_walk), (6, true));
+    for refused in [
+        vec!["--source", "outdoor", "--spawn", "edge", "--path", "woods"],
+        vec![
+            "--source",
+            "outdoor",
+            "--spawn",
+            "edge",
+            "--trees",
+            "forest",
+            "--tree-form",
+            "grown",
+            "--woods",
+            "sizes",
+            "--path",
+            "woods",
+        ],
+        vec![
+            "--source",
+            "outdoor",
+            "--spawn",
+            "edge",
+            "--trees",
+            "sparse",
+            "--tree-form",
+            "grown",
+            "--woods",
+            "biomes",
+            "--path",
+            "woods",
+        ],
+        vec![
+            "--source",
+            "outdoor",
+            "--spawn",
+            "vista",
+            "--trees",
+            "forest",
+            "--tree-form",
+            "grown",
+            "--woods",
+            "biomes",
+            "--path",
+            "woods",
+        ],
+    ] {
+        assert_eq!(
+            parse_args_from(argv(&refused)).err().as_deref(),
+            Some(needs),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(
+        parse_args_from(argv(&with(&["--path", "outdoor"])))
+            .err()
+            .as_deref(),
+        Some(
+            "--path outdoor flies the outdoor scene; it needs --source outdoor --spawn outside \
+             --trees sparse"
+        )
+    );
+}
+
 /// `--path castle-sun` needs the castle on the hills with the default sparse trees (the bank around the cleared box keeps them); `--time` is free. The hall's castle path
 /// stays refused on the hills, and the hills' castle path in the hall.
 #[test]
