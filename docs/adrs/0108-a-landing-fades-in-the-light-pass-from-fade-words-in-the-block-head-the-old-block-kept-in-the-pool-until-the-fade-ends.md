@@ -67,8 +67,10 @@ until the fade has ended, and the bake half frees its place then. The `fades` st
   step that placed the block: a late list no longer takes one larger move.
 - **A landing on a running fade** starts from what is shown: its `FADE_FROM` names the running
   block, and the shader evaluates that block's own fade at the new block's `FADE_AT`, so the
-  chain is at most two links. A refinement or key landing that would make a third link waits on
-  the bake half until the oldest link's last frame (at most 16 frames; counted). A dig's job
+  chain is at most two links, the oldest link's place kept to the second link's last frame. A
+  refinement or key landing that would make a third link waits on the bake half until the
+  running second link's last frame, then lands as a one-link refade (at most 16 frames;
+  counted). A dig's job
   never waits: in that case the bake half writes the shown mix once (today's `fade_mix`) as the
   from block and starts from it.
 - **Freeing, in the shader's clock.** The render half reports the stamped `FADE_AT` back with

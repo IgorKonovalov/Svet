@@ -210,8 +210,10 @@ flowchart LR
   record in `FADE_CHAIN` and fades from it in the helper (ADR-0053's `fallback_block` rule,
   sky visibilities under the vis bit); a landing on a running fade sets `FADE_FROM` to the
   running block and the helper evaluates that block's fade at the new `FADE_AT` (two links at
-  most); a refinement or key landing that would make a third link waits on the bake half until
-  the oldest link's last frame, and a dig's job in that case writes the shown mix once
+  most; the oldest link's place is kept to the second link's last frame); a refinement or key
+  landing that would make a third link waits on the bake half until the running second
+  link's last frame, when the chunk's fade has ended and its kept places are freed, then
+  lands as a one-link refade; a dig's job in that case writes the shown mix once
   (`fade_mix`) as its from block. The `dig_fading` wait and the encode's dig hold read the
   bake half's book of running fades, in the shader's clock (Phase 2). **The parents are a third
   value of the same setting, no second flag or row:** `--bake-fade cpu|shader|shader-parents`,
@@ -227,8 +229,8 @@ flowchart LR
   - `a_landing_on_a_running_fade_starts_from_what_is_shown` (CPU, the Rust reference, under
     1 s): a refinement 5 frames into a first landing's fade starts from the first fade's value
     at that frame, within one `rgb9e5` step, and moves monotonically to its target over 16
-    frames; a third landing 2 frames later is held until the first link's last frame and is
-    counted.
+    frames; a third landing 2 frames later is held until the refinement's last frame (its
+    `FADE_AT` + 15), lands then as a one-link refade, and is counted.
   - `the_parents_arm_rewrites_the_parent_records_alone` (CPU, recording half, under 1 s):
     under `shader-parents` a first landing adds, over its 16 frames, the one block write and
     at most two 44-byte parent record writes a frame, no block or summary write; under
@@ -419,6 +421,7 @@ readings log.
 | 2026-12-15 | architect, taken on the recommendation, orchestrator, 2026-12-15 | 2 | `FADE_AT` is stamped and the from place freed in the shader's frame clock, carried in `StepSettings`; a backward reset of that frame ends the running fades (a new exact test). The file list names `pair.wgsl` and `store_read.wgsl`. The pool's occupancy is read in both arms, `pool_full` not above the control's. |
 | 2026-12-15 | architect, on the owner's answers to the reviews of 2026-12-14 and 2026-12-15; taken on the recommendation, orchestrator, 2026-12-15 | 3, 4, 6, Budgets | Timed bars are ratios against the same batch's `cpu` arm, none tighter than 0.1 ms or 5 %; the step and summaries p50 bar is a reading (the p50s read 0); Phase 1's loaded milliseconds are indicative; no RADV RENOIR cell before the close's night batch, which is a reading. The third-link line is met (0.08 %). |
 | 2026-12-15 | architect, taken on the recommendation, orchestrator, 2026-12-15 | 2, 3, 6 | The GPU test's one-frame bar is stated on the decoded light `(b / 255)^2.2` with the 8-bit rounding as its only tolerance, not in display bytes; Phase 3 writes the assertion and Phase 6 keeps it. Accepted as built, no scope change: the `fade` toggle is the menu's entry (no key), the GPU test is `sole:`-marked, the reset clears ended fades' stamps too. |
+| 2026-12-15 | orchestrator, taken on the recommendation, 2026-12-15 | 3 | A held third link is released at the running second link's last frame, not the first link's: with the from value frozen at the second landing, the second link reads the first until its own fade ends, so a release at the first link's last frame would need a third read level or step the image. The oldest link's place is kept to the second link's last frame. The hold stays at most 16 frames and counted; the shader stays at two links. |
 
 ## Implementation log
 
