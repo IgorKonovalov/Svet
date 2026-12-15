@@ -57,7 +57,7 @@ turn. The look track takes the GPU lock and the owner's windows, so it runs one 
 
 The new plans named here without a number (the spike and the root light fixes, the clouds, one
 forest, the castle's far field, the mountains, the settings split) take theirs at the draft;
-the backlog holds each until then. Chores go between phases on whichever lane is idle.
+until then the backlog holds each, and the clouds' notes are closed Plan 0035's cloud phases. Chores go between phases on whichever lane is idle.
 
 ## Conventions
 
