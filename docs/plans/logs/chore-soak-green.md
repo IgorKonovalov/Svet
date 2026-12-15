@@ -1,0 +1,118 @@
+# chore-soak-green: readings
+
+The soak tier read test by test after the weekly run of 2026-12-13 (`2a9c6c4c`, 18 of 185
+failed; `~/Work/svet-soak-logs/2026-12-13.log`) and Plan 0142's close (the backlog's "Soak tests
+red on main"). Base `f014ec40`. Every reading is lavapipe (llvmpipe, Mesa 26.2.5, LLVM 23.1.3),
+`SVET_REQUIRE_SOFTWARE_ADAPTER=1`, the shared perf lock unless a row says otherwise, on the dev
+box (GA503QS) with four lanes open: 1-minute load 11 to 28, so every time is loaded. Old trees
+ran in one scratch worktree under `live/` with its own target dir.
+
+## The failing tests, each on the base
+
+The 18 of the 2026-12-13 log and the three the close of Plan 0142 added, run by name.
+
+| test | 2026-12-13 (`2a9c6c4c`) | base `f014ec40` |
+|---|---|---|
+| `gpu_bloom_golden` `bloom_floor_hall_golden` | 1.0556 % | 24.1840 % |
+| `gpu_bloom_golden` `bloom_rich_hall_golden` | 1.0764 % | 24.0608 % |
+| `gpu_color_golden` `color_floor_hall_golden` | 0.9566 % | 23.2743 % |
+| `gpu_color_golden` `color_rich_hall_golden` | 0.8941 % | 30.4340 % |
+| `gpu_golden` `high_profile_golden` | 0.6875 % | 18.7205 % |
+| `gpu_golden` `performance_profile_golden` | 1.4705 % | 28.0608 % |
+| `gpu_castle_golden` `portable_profile_golden` | 1.6597 % | 6.3038 % |
+| `gpu_golden` `showcase_hall_golden_is_lit_by_its_four_ores` | passed | 22.8524 % |
+| `gpu_castle_golden` `castle_sun_nave_golden`, `castle_sun_ward_golden` | 14.04 %, 88.31 % | pass (re-blessed by Plan 0136, `5a7c09b2`) |
+| `gpu_outdoor_golden` `outdoor_forest_sunset_golden`, `outdoor_goldens_differ_by_time_of_day`, `planted_biomes_golden`, `the_cave_mouth_is_lit_from_outside` | 82.64 %, 86.31 %, SSIM 0.9763, 92.68 % | pass (re-blessed by Plan 0136, `5a7c09b2`) |
+| `gpu_sun` `a_dig_at_depth_holds_no_light_over_its_landing` | cell [11, 11, 3] held 3 over a landed 1 | the same |
+| `gpu_sun` `a_stairs_record_reads_its_slope` | passed | rays 3.1416 on every class, the record 0.8512 to 0.9553 of them |
+| `gpu_sun` `a_shadowed_stairs_record_reads_its_rays` | passed | rays 3.1416 or 0.0000 by bin, 14 bins out |
+| `gpu_outdoor` `flicker::a_dig_changes_nothing_outside_its_reach` | the history word one still step apart at N - 1 and N | not read in its old form (the code is the same) |
+| `gpu_outdoor` `flicker::a_fresh_hole_holds_its_value_until_its_light_lands` | A dig 1: the ring at D+0 1.12 % against 0.05 %, at D+1 0.88 % against 0.10 %, the worst frame 1.12 % against 0.10 % | A dig 1: the ring black at D+0 1.07 %, D+1 0.85 %; white 0.00 % at every level; 628.2 s |
+| `gpu_outdoor` `the_underground_eye_reads_no_sky` | `surface stored 184.859` (13 851 hits) | `surface stored 184.861` (55 327 hits), direct 1398.1; 471.7 s |
+| `gpu_wobble` `the_far_moves_no_worse_than_the_before` | hold +30: 94.63 % against 73.39 % + 1 | the test is gone: `c965f299` (Plan 0140 Phase 4) removed it with `KeyFar::Ray`, its before arm |
+
+## Attribution
+
+The short tests read at each code merge on main's first parent, the old goldens in place
+(`live/bisect.sh`, one shared hold a commit). Share of pixels over 2/255.
+
+| commit | bloom floor | bloom rich | color floor | color rich | high | performance | portable gate | showcase | dig at depth | stairs pair |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `c17b02e2` (before Plan 0033's merge) | pass | pass | pass | pass | pass | pass | pass | pass | pass | not run |
+| `2f3c9eec` (Plan 0033) | 1.0556 | 1.0764 | 0.9566 | 0.8941 | 0.6875 | 1.4705 | 1.6597 | pass | held 3 over 1 | not run |
+| `2a9c6c4c` (the 2026-12-13 soak) | 1.0556 | 1.0764 | 0.9566 | 0.8941 | 0.6875 | 1.4705 | 1.6597 | pass | held 3 over 1 | pass |
+| `318886a6` (Plan 0133) | 1.0556 | 1.0764 | 0.9566 | 0.8941 | 0.6875 | 1.4705 | 1.6597 | pass | held 3 over 1 | fail, rays 3.1416 |
+| `924f2ce3` (Plan 0136) | 22.0139 | 21.9288 | 21.1198 | 25.1267 | 18.7205 | 25.1563 | 5.9601 | 21.0156 | held 3 over 1 | fail |
+| `3404d1e5` (0140), `20d870e0` (0139), `a81a3c58` (0137), `f575bdfc` (0141) | as 0136 | as 0136 | as 0136 | as 0136 | as 0136 | as 0136 | as 0136 | as 0136 | held 3 over 1 | fail |
+| `a9efef3c` (Plan 0142) | 24.1840 | 24.0608 | 23.2743 | 30.4340 | 18.7205 | 28.0608 | 6.3038 | 22.8524 | held 3 over 1 | fail |
+
+Between `c17b02e2` and `2f3c9eec` on the first parent lie Plan 0033 and two CI fixture chores
+(`7ed79183`, `e0167833`: no render code). Inside Plan 0033 (`live/bisect2.sh`):
+
+| commit | dig at depth | the underground eye's surface reference |
+|---|---|---|
+| `dfb7bea0` (the parent of the sky ray's commit) | pass, the largest held over landed 0 bytes | stored 157.49, direct 1396.5 (13 851 hits), pass, 293.9 s |
+| `33344db6` (brief 11g: one sky ray for the bake and the light pass) | fail: [11, 11, 3] face 1 held 3, landed 1 | stored 184.859, direct 1396.5 (13 851 hits), fail, 407.0 s |
+| `2f3c9eec` (the merge) | the same | stored 184.859, fail, 292.9 s |
+
+## Per test: class and fix
+
+Class (a) a fault in the engine, (b) a reference a deliberate plan moved, (c) a test or rig
+that no longer matches the code.
+
+| test | class | what moved it | fix |
+|---|---|---|---|
+| the eight hall and gate goldens (the first table's eight rows) | b | Plan 0033's merge (about 1 %), Plan 0136 (the lighting at the render resolution, Floor at ratio 2), Plan 0142 (8 jitter phases; High at ratio 1 does not move) | re-blessed on the tip, `cc771821`; each read back at 0.0000 % |
+| `performance_profile_golden`'s second claim | c | Plan 0136: Performance differs from Floor in `output_hint` alone, so its image is the floor's (0.0000 % differ) and "differs from the floor" cannot hold | `e392dcde`: a profile with no row but `output_hint` must draw the floor's image; any other must differ, as before |
+| `a_stairs_record_reads_its_slope`, `a_shadowed_stairs_record_reads_its_rays` | c | Plan 0133 (`3306c664`, Phase 4's gate `sky_sample_read`: the light pass draws a sky sample only where the temporal pass takes a history; the rig's ray frame took none and read the pair's seed) | `2d2371c8`: the ray frame sets the far rest's history and the far normal's weight 1. Bars unchanged; the readings are Plan 0033 brief 11g's to the fourth digit (its A-2 table) |
+| `flicker::a_dig_changes_nothing_outside_its_reach` | c | Plan 0033: `0af9cb61` (the still count in the history word's bits 16 and up), `65947902` (the far rest's history on, so bit 0 is set) | `ed2fdfd6`: the flags equal at N and N - 1, the still count one over N - 1's, the upscaler's bit set, the light bit as its setting's. Passed, 770.4 s |
+| `the_underground_eye_reads_no_sky` | b | Plan 0033 brief 11g (`33344db6`): the bake's sky ray about the gradient normal, lifted a voxel; the hills' surface reference reads 184.86 where it read 157.49 | the reference re-derived (lane rule 2a), below |
+| `castle_sun_*`, the four `gpu_outdoor_golden` tests | b | already re-blessed by Plan 0136 (`5a7c09b2`) | none: pass on the base |
+| `the_far_moves_no_worse_than_the_before` | c | removed with its before arm by Plan 0140 Phase 4 (`c965f299`) | none |
+| `a_dig_at_depth_holds_no_light_over_its_landing` | open | Plan 0033 brief 11g (`33344db6`): the landed record at the shaft's foot fell (cell [11, 11, 3], face 1: landed byte 1) while the dig hold's CPU estimate (`bake/held.rs`, rays about the face's own direction) still writes 3; the bar is one byte | **not fixed, red.** A bar of two bytes loosens it; the estimate drawn as the bake's ray is a change in `bake/held.rs`. Reported for the owner |
+| `flicker::a_fresh_hole_holds_its_value_until_its_light_lands` | open | red since Plan 0116's re-planting (`6e4cfba7`; `docs/reviews/2026-12-04-soak-failures-triage.md`); its white miss is gone (0.00 % at every level, 1.33 % on 2026-12-06) and the ring's bars miss (0.41 % on 2026-12-06, 1.12 % on 2026-12-13, 1.07 % here, against 0.05, 0.10 and 0.10 %) | **not fixed, red.** The owner's ruling of 2026-12-05 (no looser bar; the architect's pose rules) is on the unmerged branch `chore-soak-forest` (`36da53aa`), with `3828cd6c`'s restatement of two other tests. Reported |
+
+A correction to `2d2371c8`'s message: it names `801b6b05` (Phase 6) as the commit the stairs
+fail from. The gate `sky_sample_read` is `3306c664`'s (Phase 4); the first failing commit inside
+Plan 0133's branch was not read.
+
+## The underground eye's surface reference (lane rule 2a)
+
+The claim and the 5 % bar stay; the stored reference moves from 157.49 to 184.86. The claim the
+test exists for (the underground parts under 0.001 and 0.02) passed in every run below: the
+near-eye baked visibility's mean 0.0000 in every face, the stored and direct parts 0.0000 in the
+six views at both sky-ray counts.
+
+| tree | form | surface stored | surface direct | hits | result |
+|---|---|---|---|---|---|
+| `dfb7bea0` (before brief 11g's commit) | old (157.49) | 157.49 | 1396.5 | 13 851 | passed, 293.9 s |
+| `33344db6` (brief 11g's commit) | old | 184.859 | 1396.5 | 13 851 | failed, 407.0 s |
+| `2f3c9eec` (Plan 0033's merge) | old | 184.859 | not reached | 13 851 | failed |
+| `2a9c6c4c` (the weekly soak, 2026-12-13) | old | 184.859 | not reached | 13 851 | failed, 298.7 s |
+| base `f014ec40` | old | 184.861 | 1398.1 | 55 327 | failed, 471.7 s |
+| base | new (184.86) | the tip's run (the same engine) | | | |
+| tip | old | the base's run (the same engine) | | | |
+| tip | new | 184.86 | 1398.1 | 55 327 | passed, 239.3 s |
+
+The value is the same to the fifth digit at the half lighting tier (13 851 hits, before Plan
+0136) and at the render resolution (55 327 hits), so it is settled. The direct part reads 1398.1
+against 1345 (+ 3.9 %, inside its 5 %): it moved before this chore read it
+(`docs/plans/logs/chore-underground-eye.md`) and is 1.1 points from its bar.
+
+## The hall row of the README's images
+
+`node scripts/shoot-images.mjs --check --only hall`, RTX 3080 Laptop, one exclusive hold of the
+perf lock a render, the release binary of this tip. Cell share at C 8, L 4.
+
+| what | against the committed still | load1 at the hold |
+|---|---|---|
+| the re-shoot's own check (chore-readme-shots, 2026-12-15) | 0.003053 | not logged |
+| six renders | 0.004336, 0.004248, 0.004336, 0.004336, 0.004248, 0.004336 | 11.4 to 14.1 |
+| a seventh, at the new tolerance | 0.004336 | 4.4 |
+| the release binary of `9dff617c` (before Plan 0142) | 0.005442 (0.0067 to 0.0069 against the six) | loaded |
+
+The six among themselves, 15 pairs: 0 to 0.000841 (three renders identical). Their pre-rolls
+differ (40 to 42 steps, 446 or 449 chunks baked, 43.4 M or 45.4 M samples; the settle 671 to
+5823 steps) without moving them apart. The 98 differing cells of 22 600 lie about the ores'
+glow. What separates the sessions is not read. Tolerance 0.009 (twice 0.004336, one
+significant figure, the manifest's rule), `0a0772f2`.

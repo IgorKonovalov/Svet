@@ -155,10 +155,12 @@ fn a_source_switch_leaves_nothing_behind_in_60_frames() {
 /// whole, the store baked whole): the near-eye baked visibility's mean per face is under 0.001 in
 /// every direction, and at both sky-ray counts the stored and direct parts' mean luminance at
 /// exposure 1 are under 0.02 in the six views, with the surface reference's within 5 % of
-/// 157.49 and 1345. The stored reference is the reading under the default smoothed sky normal
-/// (`SkyNormal::Smoothed`, Plan 0086 Phase 17), the same at `ceb9dd0e`, at Plan 0086's merge and
-/// at `db9c170a` on lavapipe, at both sky-ray counts; under `SkyNormal::Face` it reads 149.68,
-/// the diagnosis's 149.7 (`2fe4598c`). The direct reference is the diagnosis's.
+/// 184.86 and 1345. The stored reference is the reading under the default smoothed sky normal
+/// (`SkyNormal::Smoothed`) with the bake's sky ray drawn as the frame's, about the face's
+/// 27-count gradient normal and lifted a voxel (Plan 0033 brief 11g, `33344db6`): 184.86 on
+/// lavapipe from that commit to Plan 0142's merge, at both sky-ray counts and at both lighting
+/// resolutions; it read 157.49 before it (`docs/plans/logs/chore-soak-green.md`). The direct
+/// reference is the diagnosis's (`2fe4598c`).
 #[test]
 #[ignore = "soak"]
 fn the_underground_eye_reads_no_sky() {
@@ -172,7 +174,7 @@ fn the_underground_eye_reads_no_sky() {
         if name == "surface ref" {
             if *rays == 1 {
                 assert!(
-                    (stored / 157.49 - 1.0).abs() <= 0.05,
+                    (stored / 184.86 - 1.0).abs() <= 0.05,
                     "surface stored {stored}"
                 );
                 assert!(
