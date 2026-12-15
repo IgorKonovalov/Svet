@@ -371,9 +371,30 @@ Recommended option first.
 | 2: What the stores let go | dev | done: the hook `key_pass` and `--light-hooks keypass,noreactive` (far-read), clip S's arms; seven arms a table at rest (vista x3 far arms, canopy), on run1's pan and run2r's walk, clip S's turn, scopes, the two named tests: (a) moves tables (keep the mean), (b) inside the spread (its trail owed: the test asserts the mask), (c) moves both ways (8 phases favoured); window keys for (a) and (c) | f9a8b5ef (wip), 83d9f029 |
 | 3: The runner rehearsed | dev | done: `live/session0142a.sh` (forest x3 far arms, the ruins; band, key mean and jitter on the menu), rehearsal sheet with no loud line; the window's shape on the RTX at High and Floor: frame, `hit`, `far raster`, far quads (porous 3.5 times the envelope's level 1, its raster 2.2 times; bytes not printed) | 26be4473 |
 | 4: The owner's window | human | done: session 0142a; picks: porous at every level, the pool at porous's peak plus 25 %, `band voxel`, key mean kept, 8 jitter phases; the ruins' loading shade (img22) named to Plan 0141; his words in the log | the row's commit |
-| 5: The removals, the bars, the tip | dev | in progress: bars 2, 4 (far raster), 8 missed, architect reading pending; VRAM pending the biomes cell. Done: the removals, jitter 8, the 57 M pool, done-whens 9 and 10, 3 met, 5 (`fsr2.png` re-blessed), the settings-rows candidates arrangement at one jitter phase (bar 20 kept); readings and pending cells in the log | 2d7b8819, adcac728, c6d9404b, 37175e25, 41d3ad55, ae3fed2a, b7e520e3, the row's commit |
+| 5: The removals, the bars, the tip | dev | done: the cells, hooks, `--far-canopy`, the envelope and the mask's light term gone; 8 jitter phases; porous at every level, the pool 57.0 M; done-whens 3, 5 (`fsr2.png`), 9, 10 met; 2, 4 and 8 under answers 2 to 4; the far 618.3 MB reserved, 559.6 MB live at its peak (grown woods biomes) under answer 5's 0.65 GB; the settings-rows candidates arrangement at one jitter phase (bar 20 kept); readings in the log | 2d7b8819, adcac728, c6d9404b, 37175e25, 41d3ad55, ae3fed2a, b7e520e3, 11f8a9a0, the row's commit |
 
 ### Notes
+
+- `2d7b8819` does not build alone: two fly-through files missed its staging; `adcac728` adds
+  them.
+- Done-when 2's base is main (`f575bdfc`), not the Phase 3 binary.
+- `giant_far_copies_match_the_downsample` (soak-marked) runs under `--profile gpu
+  --ignore-default-filter --run-ignored all -E`; the lane hook denies `--profile soak`.
+- The ruins' vegetation and the extra items stay under the half rule; porous is the trees'
+  far copies only (`trees::CANOPY_RULE`).
+- `every_settings_row_changes_the_image_or_is_listed_inert`: `lighting.candidates`'s
+  `LIVE_UNDER` arrangement takes one jitter phase (8 phases 19 pixels, one 27; bar 20), taken on
+  the recommendation, orchestrator, 2026-12-14 (`b7e520e3`).
+- `docs/nfr/07-startup-and-build.md`'s slow-test table drops `fsr2_marks_a_dropped_list_light`,
+  removed with the mask's light term (`41d3ad55`); a file outside the phase's list.
+- The tip batch's census read ended the tip's runs at frame 31 (the read no longer waits for
+  the surface cells), so its window and tip sections were read again with the census at frame
+  3000; two cells were voided by the owner's GPU holds and rerun (the log).
+- Done-when 8's "each class at most main's" (answer 3): main's motion read was not taken; the tip
+  equals main at run1 on the reference rig.
+- The mirror column (close trigger): `mirror_bytes` leaves out the far pool, its columns and
+  tables; the world's live total is the two summed (the log).
+- Done-when 7 (the gate tier) is the close review's.
 
 ### Close triggers
 
