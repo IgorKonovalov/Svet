@@ -170,16 +170,6 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
             },
         ),
         Flag::value(
-            &["--atrous-iterations"],
-            "1|2|4",
-            "the a-trous iterations a frame runs while the filter is on (the menu steps them)",
-            move |t, v| {
-                part(t).atrous_iterations =
-                    v.parse_if(|n: &u32| [1, 2, 4].contains(n), "1, 2 or 4")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--light-floor"],
             "F",
             "a list light reaches sqrt(intensity / F) voxels; 0 is no reach (ADR-0044)",
@@ -214,28 +204,6 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
             move |t, v| {
                 part(t).probe_spacing =
                     v.parse_if(|n: &u32| (4..=64).contains(n), "4 to 64 voxels")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--probe-rays"],
-            "N",
-            "rays each updated probe traces, 1 to 64",
-            move |t, v| {
-                part(t).probe_rays = v.parse_if(
-                    |n: &u32| (1..=svet_render::settings::Lighting::MAX_PROBE_RAYS).contains(n),
-                    "1 to 64 rays",
-                )?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--probe-slices"],
-            "N",
-            "the probes refreshed a frame, one in N (8, 16 or 32)",
-            move |t, v| {
-                part(t).probe_slices =
-                    v.parse_if(|n: &u32| [8, 16, 32].contains(n), "8, 16 or 32")?;
                 Ok(())
             },
         ),
@@ -335,15 +303,6 @@ fn run_flags() -> Vec<Flag<Parsing>> {
             "dig at each of these frames",
             |p: &mut Parsing, v| {
                 p.args.dig_at = frames(v)?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--sync-budget"],
-            "MIB",
-            "the mirror's upload bytes a frame",
-            |p: &mut Parsing, v| {
-                p.args.sync_budget = v.parse::<u64>()? << 20;
                 Ok(())
             },
         ),
@@ -793,15 +752,6 @@ fn light_flags() -> Vec<Flag<Parsing>> {
             "the wander starts, as the menu's wander sets it: every body wanders, the built-in walkers walk their circle (off)",
             |p: &mut Parsing, v| {
                 p.args.entities_walk = v.on_off()?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--lights-bounce"],
-            "on|off",
-            "the --lights ring's lights feed the lamp's bounce channel (off)",
-            |p: &mut Parsing, v| {
-                p.args.light.lights_bounce = v.on_off()?;
                 Ok(())
             },
         ),

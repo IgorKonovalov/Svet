@@ -684,12 +684,6 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
             .probe_spacing,
         8
     );
-    let p = parse(&["--probe-rays", "32", "--probe-slices", "16"]).unwrap();
-    assert_eq!(
-        (p.start_lighting().rays(), p.start_lighting().slices()),
-        (32, 16)
-    );
-    assert!(parse(&["--probe-slices", "12"]).is_err());
     assert_eq!(
         (d.light.shadow_walk, d.light.history, d.light.radius()),
         (ShadowWalk::Coarse, HistoryKill::Edits, 4)
@@ -724,8 +718,6 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
             "--probe-spacing",
             "--probe-spacing takes 4 to 64 voxels, not x",
         ),
-        ("--probe-rays", "--probe-rays takes 1 to 64 rays, not x"),
-        ("--probe-slices", "--probe-slices takes 8, 16 or 32, not x"),
         ("--filter", "--filter takes on or off, not x"),
         ("--shadow-walk", "--shadow-walk takes full or coarse, not x"),
         ("--history", "--history takes edits or gradient, not x"),

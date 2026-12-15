@@ -23,6 +23,13 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("lighting.key_history", "the library's default"),
     ("lighting.key_cap", "the library's default"),
     ("lighting.landing_fade", "a menu entry's, off at the start"),
+    (
+        "lighting.atrous_iterations",
+        "a menu entry's, the library's at the start",
+    ),
+    ("lighting.probe_rays", "the library's default"),
+    ("lighting.probe_slices", "the library's default"),
+    ("build.sync_budget_bytes", "the fly-through's 2 MiB"),
     ("look.cutaway", "a key's, off at the start"),
     (
         "look.far_sun_step",
@@ -124,11 +131,8 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     g.light_weights = l.light_weights;
     g.entity_light = l.entity_light;
     g.filter = l.filter;
-    g.atrous_iterations = l.atrous_iterations;
     g.light_floor = l.light_floor;
     g.history = l.history;
-    g.probe_rays = l.probe_rays;
-    g.probe_slices = l.probe_slices;
     g.probe_spacing = s.probe_spacing;
     g.metering = s.metering;
     g.radius = Some(s.build.light_radius);
@@ -180,7 +184,6 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     b.thread = Some(s.bake_thread);
     b.missing_light = s.missing_light;
     a.mirror_budget = Some(s.build.mirror_budget_bytes);
-    a.sync_budget = s.build.sync_budget_bytes;
     a.sync_time = s.build.sync_budget_time;
     a.residency = s.build.residency;
     a.workers = s.build.workers;

@@ -333,7 +333,6 @@ Grouped as `--help` groups them. A default in brackets is the code's.
 | `--settled-start` | With `--headless` only (refused in a window): after the light pre-roll and before frame 0, step the stream until full residency (nothing queued or in flight, nothing pending on the mirror), then the stream and the live queue in lockstep at 40 ms a step until the queue has no job and nothing to refine on 3 steps in a row; ended by that state, however many steps it takes. Prints `settled: F full, L lod chunks, J jobs, C to refine, P provisional after S steps (R to residency, Q of the queue), T ms`; when no counter of the work (the streamer's, the mirror's, the far field's, the queue's) has moved for 30 s of wall time it prints `settled start: not settled, nothing moved ...` and the run exits non-zero without drawing a frame. `run.json`'s `settle` reads `settled`, `far unsettled` or `failed` |
 | `--settle-far` | `--settled-start` (so `--headless` only) that also waits for the far field under `--far-field on`: no clip job queued or in flight on the streamer and no clip chunk pending on the mirror; then prints `settled far: levels [N, N, N] of B, mirror (...)` with each level's resident clip chunks against its ball, `settled far: unsettled, ...` when a level is short of its ball with the streamer idle. When the far field's pool is full (its uploads deferred on 64 syncs in a row, nothing uploaded, the streamer idle) it prints `settled far: stalled ...`, stops waiting for the far field, settles the rest and prints `settled far: unsettled, N deferred (pool full), ...`; `run.json`'s `settle` reads `far unsettled` |
 | `--far-field on\|off` | The far field (ADR-0028, ADR-0095): clip levels of 20, 40 and 80 cm cells streamed around the eye and rasterised past the full-detail sphere to about 1 km (`--source outdoor` and `ruins`; two levels to 512 m at Portable). The banner's far row reads `far field on, 3 levels to 1024 m`; the stats HUD's `far levels` row each level's resident clip chunks against its ball, the clip chunks in view the mirror still waits for (`310 in view waiting`), the mirror's far bytes live and the edit overlay, yellow while a level is short. The start waits for the coarsest level in view, generated and mirrored (the stage `streaming the far ground`, after the pre-roll; ADR-0116), so the first frame has ground wherever the full tier has not landed, and prints `far ground: N of N clip chunks of level L in view generated and mirrored in T ms`. The finer levels fill behind the first frame, in view first, a coarser level showing where a finer clip chunk has not arrived [on in every profile where the source has a coarse path (`outdoor` and `ruins`, not with `--castle` or a `--vox` scene); off elsewhere] |
-| `--sync-budget MIB` | The mirror's upload bytes a frame |
 | `--sync-ms MS` | The streamed mirror's sync time a frame: selection and upload stop between chunks once it is spent, the rest pending nearest first (ADR-0089); the banner's `mirror sync 6 ms a frame` row [6; 0 is none] |
 | `--workers N` | The streamer's generation workers, at least 1; the bake's listing threads take what the workers and the render and bake threads leave, at least 1, and the start-up's `threads:` line prints the sum against the logical CPUs (`svet_render::ThreadPlan`) [half the logical cores] |
 | `--mirror-pack inline\|workers` | Where a streamed world's new mirror records are packed: on the render thread, or copied from the slot images the stream workers make (ADR-0056; the bytes are the same); the banner's and the HUD's `mirror pack workers` row; `U` flips it [workers] |
@@ -499,13 +498,10 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--light-weights normal\|face` | The normal the light's filters compare [face] |
 | `--entity-light own\|world` | An entity's emissive light: its own sample, or the baked light of the world faces around it (the menu's `entity light`) [world] |
 | `--filter on\|off` | The a-trous filter runs [on] |
-| `--atrous-iterations 1\|2\|4` | The a-trous iterations a frame runs while the filter is on; the menu steps them [4] |
 | `--light-radius N` | Chunks whose emitters light the frame, 0 to 64 [4; 19 on the showcase] |
 | `--light-floor F` | A list light reaches `sqrt(intensity / F)` voxels, `F` 0 or more; 0 is no reach (ADR-0044) [0.1] |
 | `--history edits\|gradient` | What kills the temporal history [edits] |
 | `--probe-spacing N` | Voxels between probes, 4 to 64 [16] |
-| `--probe-rays N` | Rays each updated probe traces, 1 to 64 [64] |
-| `--probe-slices N` | The probes refreshed a frame, one in N: 8, 16 or 32 [8] |
 | `--emissive-ore on\|off` | The ore glows and lights the cave [on] |
 | `--ore-kinds one\|three` | The cave's ore veins in one brightness, or dim, ore and rare beacons (default three): on the cave and the level, each vein takes one kind, the rows `ore dim` and `ore beacon` of the material file; the banner reads `ore one` or `ore three`, `run.json` records the kinds and their shares, and a `--save` writes cave version 1 or 2 (3 at another `--beacon-share`), which `--replay` follows [three] |
 | `--beacon-lights 0\|1\|2` | The nearest beacon veins that also light the cave as list lights, after the headlamp's slot: each a point light just out of its vein's face nearest the vein's peak, of intensity 18 (its term at 1 m the vein's baked term at 5 times the ore), rescanned within 64 m when the camera enters another chunk or a listed peak is dug; the banner reads `beacon lights N` on the cave and the level [0] |
@@ -514,7 +510,6 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--lamp-toggle N` | Switch the lamp every `N` frames |
 | `--entities N` | Start with `N` of the library's selected entry (voxel-model entities) on a 3 m ring around the spawn [0] |
 | `--lights N` | Start with `N` list lights on a 3 m ring around the spawn [0] |
-| `--lights-bounce on\|off` | The `--lights` ring's lights feed the lamp's bounce channel [off] |
 | `--entities-walk on\|off` | The wander starts, as the menu's `wander` sets it: every placed body wanders, the built-in walkers walk their circle [off] |
 | `--model PATH` | View a `.rig` and the `.vox` it names (the library is `apps/flythrough/assets/entities/<name>/<name>.rig`, [entities.md](entities.md)): it is the library's first entry, selected, so `` ` `` and `--entities N` place it (a rig of the library itself is that entry, not a second one); a saved change to either file reloads its instances only |
 | `--clip NAME` | The `--model` clip to play first [the rig's first] |
@@ -549,9 +544,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 | `--queue-weights A,R\|A,tier` | The score's angle and refine weights |
 | `--queue-withdraw on\|off` | Withdraw the jobs of chunks the camera passed |
 | `--bake-thread on\|off` | Run the live queue's sliced steps on the bake thread (ADR-0083; the pre-roll and the one-shot bakes stay lockstep); the banner's queue row and the HUD's queue row read `bake thread on` or `off`; a profile does not set it, every profile's being `off` [on in a window, off under `--headless`] |
-| `--bake-depth N` | The submits the bake thread's steps hold unread at most, 1 to 8 (a reading's knob; lockstep, the pre-roll and the one-shot bakes hold two whatever it is) [3] |
 | `--apply-mib N` | The MiB a frame applies of the bake thread's write lists at most, 1 to 16; the lists stay at most 1 MiB, a list over the cap at the front applies alone in its frame, an edit's with every list before it whatever the cap; the banner's `bake apply N MiB a frame` row names it (a reading's knob; lockstep applies every list the frame it is made) [2] |
-| `--bake-slots N` | The live queue's table slots the bake thread's steps open jobs into, 16 to 64 (a reading's knob; lockstep and the pre-roll keep 16 whatever it is) [16] |
 | `--queue-census` | Read the queue's view census at every opening, its listing once |
 | `--queue-rule-reading` | Count the jobs opened for chunks the zero rule would answer, and hash the zeroed chunks' blocks and the store's once the queue is empty and at the end (a reading) |
 | `--dig-reach on\|off` | A dig re-bakes the chunks within the light radius [on] |
@@ -578,8 +571,7 @@ caps` (the loop's samples left and the listing pool's estimates over the cap at 
 over their bounds, for chunks listed from the world and from prepared masks; 1 until 16 of a
 kind returned) and `pool guard G` (the openings stopped by the pool's limit of 64 candidates).
 Its `out of rounds N (K with no table slot free)` counts the submits whose plan ran out of
-rounds, and of them those planned with every table slot held (16 in lockstep, `--bake-slots`
-on the bake thread); `steps with every submit slot unread B of S` the steps that could send no
+rounds, and of them those planned with every table slot held (16, in lockstep and on the bake thread); `steps with every submit slot unread B of S` the steps that could send no
 submit for the bound in flight, of the steps taken; `steps neither blocked nor sent I` the steps
 that sent no submit with a submit slot free (out of rounds, every table slot held, or nothing to
 do), since the queue started; `jobs open at the draw p50 J max M` the jobs open after each

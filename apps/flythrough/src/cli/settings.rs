@@ -431,7 +431,7 @@ impl Args {
                     .unwrap_or_else(|| self.stream_mirror_budget()),
                 record_chunks: Some(crate::stream_record_chunks(self.residency)),
                 light_radius: self.light.radius(),
-                sync_budget_bytes: self.sync_budget,
+                sync_budget_bytes: crate::streaming::SYNC_BUDGET_MIB << 20,
                 sync_budget_time: self.sync_time,
                 residency: self.residency,
                 workers: self.workers,

@@ -504,7 +504,7 @@ impl Run {
         let streamed = self.stream.is_some();
         let mirror = if streamed {
             GpuWorldConfig {
-                sync_budget_bytes: self.args.sync_budget,
+                sync_budget_bytes: crate::streaming::SYNC_BUDGET_MIB << 20,
                 sync_budget_time: self.args.sync_time,
                 record_chunks: Some(crate::stream_record_chunks(self.args.residency)),
                 ..GpuWorldConfig::new(MirrorWindow::Follow {
