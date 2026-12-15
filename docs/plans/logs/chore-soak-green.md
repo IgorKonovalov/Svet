@@ -69,7 +69,9 @@ that no longer matches the code.
 | `the_underground_eye_reads_no_sky` | b | Plan 0033 brief 11g (`33344db6`): the bake's sky ray about the gradient normal, lifted a voxel; the hills' surface reference reads 184.86 where it read 157.49 | the reference re-derived (lane rule 2a), below |
 | `castle_sun_*`, the four `gpu_outdoor_golden` tests | b | already re-blessed by Plan 0136 (`5a7c09b2`) | none: pass on the base |
 | `the_far_moves_no_worse_than_the_before` | c | removed with its before arm by Plan 0140 Phase 4 (`c965f299`) | none |
-| `a_dig_at_depth_holds_no_light_over_its_landing` | open | Plan 0033 brief 11g (`33344db6`): the landed record at the shaft's foot fell (cell [11, 11, 3], face 1: landed byte 1) while the dig hold's CPU estimate (`bake/held.rs`, rays about the face's own direction) still writes 3; the bar is one byte | **not fixed, red.** A bar of two bytes loosens it; the estimate drawn as the bake's ray is a change in `bake/held.rs`. Reported for the owner |
+| `a_dig_at_depth_holds_no_light_over_its_landing` | a, the bar loosened | Plan 0033 brief 11g (`33344db6`): the landed record at the shaft's foot fell (cell [11, 11, 3], face 1: landed byte 1) while the dig hold's CPU estimate (`bake/held.rs`, rays about the face's own direction) still writes 3; the bar is one byte | `90edbd62`: the bar is two bytes (the owner, 2026-12-15). Passed, 19.4 s: 20 dug cells, the largest held over landed 2 bytes |
+| `gpu_bake_rule` `a_key_ray_that_ends_in_air_under_a_roof_is_not_lit` (new on 2026-12-15) | c | Plan 0133 Phase 4 (`3306c664`): the bake draws key rays under `key far baked` alone; the rig baked under the default key and read `{None: 64}` against `{Some(0): 64}` | `101dd6a0`: the rig sets `key far baked`. Bars unchanged; passed, 31.4 s |
+| `gpu_bloom_golden` `bloom_vein_golden` (new on 2026-12-15) | b | passes at `318886a6` (Plan 0133); 7.2986 % at `924f2ce3` (Plan 0136); 8.2552 % on the tip (`a9efef3c` not read: the hold was cancelled for the owner's window) | re-blessed, `fada9979`; read back at 0.0000 % |
 | `flicker::a_fresh_hole_holds_its_value_until_its_light_lands` | open | red since Plan 0116's re-planting (`6e4cfba7`; `docs/reviews/2026-12-04-soak-failures-triage.md`); its white miss is gone (0.00 % at every level, 1.33 % on 2026-12-06) and the ring's bars miss (0.41 % on 2026-12-06, 1.12 % on 2026-12-13, 1.07 % here, against 0.05, 0.10 and 0.10 %) | **not fixed, red.** The owner's ruling of 2026-12-05 (no looser bar; the architect's pose rules) is on the unmerged branch `chore-soak-forest` (`36da53aa`), with `3828cd6c`'s restatement of two other tests. Reported |
 
 A correction to `2d2371c8`'s message: it names `801b6b05` (Phase 6) as the commit the stairs
@@ -116,3 +118,81 @@ differ (40 to 42 steps, 446 or 449 chunks baked, 43.4 M or 45.4 M samples; the s
 5823 steps) without moving them apart. The 98 differing cells of 22 600 lie about the ores'
 glow. What separates the sessions is not read. Tolerance 0.009 (twice 0.004336, one
 significant figure, the manifest's rule), `0a0772f2`.
+
+## The full soak of 2026-12-15, cut off by the lane's cap
+
+`SVET_GATE_OK=1 SVET_REQUIRE_SOFTWARE_ADAPTER=1 perf-lock.sh shared env LANE_SLOT=gpu lane-run.sh
+4 6G cargo nextest run --workspace --profile soak --run-ignored only --no-fail-fast` on
+`dc022b73`, two test threads, started 11:33:22 at load 18.76. The scope died to its cap at
+11:42:57 (the kernel's OOM killer; 6G memory peak, 1G swap peak) with
+`gpu_emissive_stillness` `the_vein_wall_holds_still_with_bloom` and `gpu_dynamic_lights`
+`a_saturated_light_near_a_wall_draws_no_rings` running: `Summary [538.311s] 27/162 tests run:
+23 passed, 4 failed, 2226 skipped`, 135 not run. The two that failed on their own are the two
+rows above marked new. The cap was not raised; the orchestrator runs the tier at 16G.
+
+## The forest branch and the fresh hole (the owner's answers of 2026-12-15)
+
+`chore-soak-forest` merged, `51079ec7`. `gpu_wobble.rs` keeps this side (Plan 0140 Phase 4
+removed the test `3828cd6c` changed). `the_forest_after_a_turn` now runs at `TURN_EYE`; it
+passed at the spawn in the weekly soaks of 2026-12-06 and 2026-12-13, and **it has not been run
+at `TURN_EYE` on this tree** (its hold was queued when the lane stopped).
+
+The fresh hole today (base, the spawn): `hole A default: ring 1 lands D+[1, 2, 1] (reference
+D+1); before the landing white 0.00 % black 0.00 % (32 levels), after white 0.00 % black 0.04 %,
+ring white 0.00 % black 1.07 %`. The white the pose rules were written about is gone; the miss
+is the ring's black (D+0 1.07 % against 0.05 %, D+1 0.85 % against 0.10 %).
+
+The rules' one binding GPU condition, the reference dig's landing (D+4 in the old scene, band
+D+3 to D+5), read on `51079ec7` at the spawn and at the first three eyes of the forest
+chore's ranked list (`~/Work/svet-live-archive/chore-soak-forest/uncommitted-wip.patch` holds
+that chore's step 1 and step 2 tables, never committed), one hold, 427.6 s, bars not read:
+
+| eye | reference landings of A's three digs |
+|---|---|
+| the spawn | D+[1, 2, 1] |
+| `[-112, 784, 582]` (rank 1) | D+[1, 2, 1] |
+| `[-96, 768, 581]` (rank 2) | D+[9, 2, 1] |
+| `[-96, 784, 587]` (rank 3) | D+[1, 2, 1] |
+
+None is inside D+3 to D+5. Ranks 4 to 8 are not read. The CPU conditions (F1 to F4) were not
+read on this tree: the forest chore's census file (`tests/support/above_frame.rs`) was never
+committed and is not in the archive; `scratch_pose.rs` there is the older census.
+
+### Resume notes
+
+The lane stopped for a reboot on 2026-12-15 at about 15:00. The owner's five answers:
+
+1. **Dig at depth, two bytes: done**, `90edbd62`, passed on lavapipe. Left: the backlog line
+   that Plan 0131's dig-hold rewrite reads the bar again.
+2. **The forest branch: merged**, `51079ec7`. **The fresh hole: not restated, red.** Left:
+   - `the_forest_after_a_turn` by name at its merged pose (the command below with
+     `-E 'binary(gpu_outdoor) & test(=the_forest_after_a_turn)'`).
+   - the reference landing at ranks 4 to 8: apply `live/scratch-ref.patch` (a `SCRATCH_EYE`
+     override in `line_run` and the reading `dig_line::hold::reading::scratch_ref`; scratch,
+     not for a commit), then the command below with `--run-ignored only`, `SCRATCH_EYES=
+     '-144,784,579;-128,784,577;64,496,619;-112,800,587;-144,800,582'` and `-E
+     'binary(gpu_outdoor) & test(=dig_line::hold::reading::scratch_ref)'`.
+   - if no eye reads D+3 to D+5, the rules cannot pick a pose on this tree: their band is the
+     old scene's queue, the queue's code has moved since (Plan 0133's bake slice), and the
+     miss is no longer the white. That is the architect's, with these tables.
+   - else the rules' steps 2 to 5 (the pose constant, `above_frame`, the gate-tier CPU test,
+     the bite), none started.
+3. **The full soak: not run here** (the orchestrator's, at 16G). The scratch worktree
+   `live/bisect` and its target dir are removed.
+4. **Performance stays: the backlog line is not written** (under "Performance differs from
+   Floor in its output hint alone": the owner keeps the profile, `profile_hall_golden` asserts
+   the floor's image for it, `e392dcde`).
+5. **Hall: the backlog line is not written** (the spread 0.003053, 0.0043, 0.0054 across
+   sessions is unexplained; the tolerance is 0.009, `0a0772f2`).
+
+Also left: the backlog's "Soak tests red on main" (the fixed list is this log's class table;
+what is left is the fresh hole and tonight's run), `docs/nfr/07-startup-and-build.md`'s "No
+run yet" (the orchestrator's, after the run), and the tip checks: the quick tier over the
+changed crates, clippy, fmt, `node scripts/ci-cheap.mjs` (last read clean on `101dd6a0`; the
+merge and `90edbd62` are unread, and the merge changes `.config/nextest.toml`).
+
+The lavapipe command, from the worktree, `R=.claude/skills/orchestrate/references`:
+`SVET_REQUIRE_SOFTWARE_ADAPTER=1 $R/perf-lock.sh shared env LANE_SLOT=gpu $R/lane-run.sh 4 6G
+cargo nextest run -p flythrough --profile gpu --run-ignored all --no-fail-fast --status-level
+pass --final-status-level fail --success-output immediate -E '<filter>'`. A `timeout` in front
+of `perf-lock.sh` counts the wait for the lock, which ran to 20 minutes today.
