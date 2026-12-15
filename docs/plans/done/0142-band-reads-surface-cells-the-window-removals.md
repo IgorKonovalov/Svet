@@ -1,14 +1,14 @@
 # 0142: Band reads surface cells, the window, removals
 
-> **Status:** in-progress
+> **Status:** done (2026-12-15): porous far crowns at every level and `band voxel` shipped; the surface cells, the envelope and FSR 2's light mask are gone; the far pool's +25 % rule is an open owner question
 > **Created:** 2026-12-13
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), on the look track; the shading of every scene
-> **Related ADRs:** ADR-0114 (proposed; accepted at this plan's close); ADR-0042, 0079, 0082, 0086, 0091, 0095, 0112, 0113
-> **Runs:** after [Plan 0137](done/0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md) closes, which
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md), on the look track; the shading of every scene
+> **Related ADRs:** ADR-0114 (accepted in part at this plan's close, Outcome); ADR-0044 (a dated note: FSR 2's mask lost its light term); ADR-0042, 0079, 0082, 0086, 0091, 0095, 0112, 0113
+> **Runs:** after [Plan 0137](0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md) closes, which
 > follows Plan 0136's merge. On the look track, ahead of Plan 0034.
 > **Source:** Plan 0137's Phases 3, 5, 6, 7 and 8, moved by the two-day rule (owner, 2026-12-13). Plan
 > 0137's answers 1 to 3 stand here.
-> **Readings** go in `docs/plans/logs/0142.md`; Plan 0137's are in [`logs/0137.md`](logs/0137.md).
+> **Readings** go in `docs/plans/logs/0142.md`; Plan 0137's are in [`logs/0137.md`](../logs/0137.md).
 
 ## TL;DR
 
@@ -29,7 +29,7 @@ first thing seen is Phase 1's error table against the reference, cells beside vo
   pixel wide, each jittered sample meets another voxel, and its normal is recomputed there
   (`walk.wgsl` `gradient27_normal`, called from `hit.wgsl`, `sky_light.wgsl` and `temporal.wgsl`). The
   backlog's entries: trees that wobble, crowns that sparkle, shimmering streaks on distant sunlit walls.
-- **What Plan 0137 read** ([its log](logs/0137.md)). The error against the reference sits in near-window
+- **What Plan 0137 read** ([its log](../logs/0137.md)). The error against the reference sits in near-window
   pixels whose voxel is under two pixels, 13.1 % of the normals row on the forest's vista and 0.46 %
   on the bare slope (item 7b). At `canopy` the image before FSR 2 cycles with its 8 jitter phases, the
   error in leaves of 2 to 8 px a voxel (item 7d). At the seam the far field already gives the normal.
@@ -402,4 +402,44 @@ Recommended option first.
   far's live 488.5 MB; the cave's 503.0 MB (no far field) says the mirror column leaves out the
   far pool. Confirm before the close writes the world's total into `nfr.md` section 3.
 
+### Close notes (the close review, 2026-12-15, a fresh session)
+
+Clean: no blocker, no major. Settled at the close (the orchestrator's rulings, 2026-12-15):
+
+- **The far pool ships at 57.0 M quads as measured**, every reading taken at it, nothing
+  refused, the far field at 618.3 MB reserved and 559.6 MB live under answer 5's 0.65 GB. The
+  grown woods under `biomes` read a pool top of 55.22 M (96.9 %); the Budgets' rule would raise
+  the pool to about 69 M and the far field to about 0.71 GB reserved, over answer 5. **Open owner
+  question:** (a) raise the pool to about 69 M and the far budget to about 0.72 GB reserved, or
+  (b) keep 57 M and the rule becomes "the census peak fits". A one-constant chore applies the
+  pick (`docs/backlog.md`, "Plan 0142's leftovers").
+- **Done-when 8's caveat is logged, not a finding.** Answer 3's bar holds at rest against main
+  on the rig; main's pan was not read, and the tip's pan shares sit inside the Phase 3 binary's
+  per-voxel controls. A reading of main's pan is in the backlog.
+- **The mirror column** (the close trigger) is confirmed: `mirror_bytes` leaves out the far
+  field, so `docs/nfr.md` section 3 states the world's live total as the sum (976.3 MB at the
+  forest, 1047.1 MB under `biomes`) and the far field's budget as 0.65 GB reserved.
+
+Read at the close: net functional lines -1 624 (Rust code -1 457, WGSL -167; Rust tests -858,
+comments -344; `scripts/loc.mjs`, main `9dff617c` against the tip). `--far-canopy` and
+`fsr2.reactive_light` are gone: `scripts/budgets.json` falls to the counts, flags 207 and
+settings rows 91. No reference to `surface_bake`, the envelope, `FarCanopy`, the band's hooks or
+the `--light-hooks` arms is left in code or in `docs/flythrough.md` and `docs/consumer-guide.md`.
+The gate on the lane's tip with main merged (lavapipe required, shared perf lock, `12 16G`,
+load 1.3 to 2.8): 2076 run, 2076 passed, 313 skipped, 1344.4 s; clippy (CI's features), fmt,
+`cargo deny`, the doctests, svet-render's docs and `ci-cheap.mjs` clean. The area soak (the
+speed review's answer 2): 49 run, 40 passed; the 9 failures fail on main too
+(`docs/backlog.md`, "Soak tests red on main"). ADR-0114 is accepted in part with an Outcome;
+ADR-0044 takes a dated note for the mask's light term, a removal the plan's table named but its
+Related ADRs did not. The minors: the far copies' placement claim that done-when 9's rewrite
+dropped and the done-when 8 pan go to the backlog; the vista's `hit`, `temporal` and frame
+ratios over their bars at Floor (RTX 1.027, 1.032, 1.277; RADV `temporal` 1.075, frame 1.136),
+which no answer named, are porous's price beside answers 2 and 4 (run1, without porous copies,
+reads level) and stand in `docs/nfr.md` section 2.
+
 ## Followups
+
+- `docs/backlog.md`, "Plan 0142's leftovers (close review, 2026-12-15)" (the pool question, the
+  placement claim, done-when 8's pan) and "Soak tests red on main".
+- The owner's pick on the pool's rule, then a one-constant chore (`run/far.rs` `CLIP_QUADS`).
+- The README's images: see the backlog's "The README's images".

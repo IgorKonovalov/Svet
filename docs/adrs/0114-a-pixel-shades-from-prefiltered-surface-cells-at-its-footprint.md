@@ -1,9 +1,9 @@
 # ADR-0114: A pixel shades from prefiltered surface cells at its footprint; its sample decides only the hit
 
-> **Status:** proposed
+> **Status:** accepted in part 2026-12-15 (Plan 0142's close): porous far copies; the surface cells rejected. Outcome below
 > **Date:** 2026-12-11
 > **Related plan(s):** [Plan 0137](../plans/done/0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md),
-> [Plan 0142](../plans/0142-band-reads-surface-cells-the-window-removals.md)
+> [Plan 0142](../plans/done/0142-band-reads-surface-cells-the-window-removals.md)
 
 ## Context
 
@@ -124,3 +124,30 @@ already resolves.
 ### Alternative E: stand-ins for distant trees (cards, impostors)
 Plan 0116's Phase 6b tries cards past the seam and stays its own trial. In the band the owner
 rejected simpler models, and a card serves trees only.
+
+## Outcome
+
+**2026-12-15, Plan 0142's close.** Accepted in part: the far half stands, the near half is
+rejected on the owner's window.
+
+- **Porous matter keeps its coverage: built and shipped.** The trees', shrubs' and logs' far
+  copies are reduced under `MipRule::Porous` at every level (the fly-through's
+  `trees::CANOPY_RULE`); the ground growth, a consumer's extra items, rock and walls keep the
+  half rule. The envelope and the `--far-canopy` arms are gone. In window 0142a the owner read
+  porous far crowns as trees ("distant trees looks great") and the envelope's and porous-far's
+  as "not natural"; in window 0142b the grown woods' far crowns read as trees too. The far
+  quad pool is 19.0 million quads a level, 456 MB at three levels; the far field's budget is
+  0.65 GB reserved (the owner, 2026-12-15), read at 618.3 MB reserved and 559.6 MB live at
+  its peak (Plan 0142's log). The price: `far raster` 2.27 (High) and 2.28 (Floor) times the
+  envelope's on the RTX 3080 Laptop, and at the forest's vista every class of the error
+  against the reference above the envelope's (band 2.32 times), accepted on the owner's eye.
+- **Near window: surface cells, rejected.** Built by Plan 0137 and read by Plan 0142's Phase
+  1, then removed: the store, its bake (`surface_bake.wgsl`), its index word and the hit
+  pass's read. In the window the owner saw no shimmer under either arm ("band cells or voxels
+  doesn't change much - use what is cheaper"), and a fresh start shades by the face normal
+  for about 940 frames while the cells bake. The band keeps the per-voxel gradient normal, so
+  the Decision's "the per-pixel gradient leaves the hit and light passes" does not hold.
+- **The rule's other candidates.** The temporal mean of a store-lit key stays (removing it
+  moved the motion tables); FSR 2's reactive mask lost its light term (inside the control's
+  spread; a light change is FSR's rectification's); FSR 2's jitter takes 8 phases at every
+  scale.
