@@ -177,18 +177,31 @@ flowchart LR
     mix, at `k / 16` for `k` 1 to 16 over three fixed block pairs, equals `fade_mix`'s words
     within one `rgb9e5` step a channel and one byte step a visibility, and equals the target
     exactly at `k = 16`; at a shader frame behind the stamp (`d` wrapped) it is the target.
-  - `gpu_queue_reach`: `a_refinement_fades_in_the_light_pass` (lavapipe, a guess of 4 to 8 s;
-    soak-marked if over 10 s): the border box's coarse block refined in view under `shader`;
-    over the 16 frames after the landing every pixel of the landing's region classes as `Fade`
-    under `support/rules.rs`'s `trace_classes`, none as `Flash`, `Dip`, `Overshoot` or `Slow`,
-    and each pixel's one-frame change is at most `|new - old| / 16 + 2 / 255`. Exact: lockstep
-    on lavapipe is deterministic.
+  - `gpu_queue_reach`: `a_refinement_fades_in_the_light_pass` (lavapipe, read at 9.6 to
+    15.4 s; `sole:`-marked, the gate's only image test of the mechanism): the border box's
+    coarse block refined in view under `shader`, shown under the identity tone map at an
+    exposure that clamps no pixel; over the 16 frames after the landing every pixel of the
+    landing's region classes as `Fade` under `support/rules.rs`'s `trace_classes`, none as
+    `Flash`, `Dip`, `Overshoot` or `Slow`, and each channel moves one way. Exact: lockstep on
+    lavapipe is deterministic.
+  - **The one-frame bar, on the decoded light** (the mix is linear in the light, not in the
+    display byte). With `L(b) = (b / 255)^2.2` and `h(b) = L(b + 0.5) - L(b)` (the light half
+    a level of byte `b` hides; `L` is convex, so the upper half is the larger), in `f64`, for
+    every channel of every changed pixel and every pair of consecutive frames `b0`, `b1` from
+    the frame before the landing (`old`) to the fade's last (`new`):
+    `|L(b1) - L(b0)| <= |L(new) - L(old)| / 16 + h(b0) + h(b1) + (h(old) + h(new)) / 16 + 1e-5`.
+    The `h` terms are the 8-bit rounding of the four bytes read and nothing else; `1e-5` is
+    the `f32` mix and `pow`, a guess. No allowance in display levels. The assertion is written
+    in Phase 3; a miss means a pixel's light is not linear in the fade's weight and stops the
+    lane for the architect.
   - **The pool (a property and a reading).** The quiet outdoor on the RTX, one run an arm, any
     load (the figures are the queue's own counts; no profiler figure is read from these runs):
     `pool_full` under `shader` is not above the `cpu` arm's (0 expected: Phase 1's from peak is
     2.1 % of the 256 MiB pool). The log holds, per arm, the from bytes' peak and mean and the
     pool's high-water mark. A `pool_full` above the control's stops the phase for the architect.
-  - The HUD's mode row shows `fade: cpu` or `fade: shader`, and the key toggles it live.
+  - The HUD's mode row shows `fade: cpu` or `fade: shader`, and the menu's `fade` entry
+    toggles it live (no key: the digits are the belt's, and ADR-0061's key table is the
+    owner's).
     `node scripts/check-budgets.mjs` reads the flags and the rows each at its cap.
 
 ### Phase 3: first landings, chained landings and the parents (exploration for the parents)
@@ -220,11 +233,14 @@ flowchart LR
     under `shader-parents` a first landing adds, over its 16 frames, the one block write and
     at most two 44-byte parent record writes a frame, no block or summary write; under
     `shader` it adds none after the landing's.
+  - `gpu_queue_reach`: `a_refinement_fades_in_the_light_pass` asserts Phase 2's one-frame
+    bar on the decoded light, in that form and tolerance, in place of its printed display
+    reading, and passes.
   - `gpu_queue_reach`: `a_first_block_fades_from_its_fallback` keeps its claim under `shader`,
     rewritten to read the fade words and the reference mix instead of the pool's shown words
     (lavapipe, its time today).
   - The HUD's mode row shows `fade: cpu`, `fade: shader` or `fade: shader + parents`, and the
-    key steps through the three live; the flags and rows still read each at its cap.
+    menu's `fade` entry steps through the three live; the flags and rows still read each at its cap.
   - **Readings (exploration, no bar):** on the quiet outdoor and the cave glide, RTX only, any
     load, `shader` and `shader-parents`: `trace_classes` over the pixels of faces with no
     record within one chunk of a first landing (the `support/defects.rs` region tools), the
@@ -261,7 +277,7 @@ flowchart LR
 ### Phase 6: the default, the CPU fade's removal, tests and docs
 - **Owner skill:** dev
 - **What:** the owner's pick of `shader` or `shader-parents` becomes the only path (owner
-  question 3): the flag `--bake-fade`, the row `bake.fade`, its HUD row and key, the unpicked
+  question 3): the flag `--bake-fade`, the row `bake.fade`, its HUD row and menu entry, the unpicked
   parents' code, `advance_fades`, the `fades` stage and scope, `QueueStats::fade_bytes` and
   `fade_bytes_max`, and the exit line's fade bytes go; `fade_mix` stays as the dig's
   third-link write and the tests' reference (and the parents' rewrite, if picked). The same
@@ -281,6 +297,8 @@ flowchart LR
     A golden captured within a fade's frames may move by at most one `rgb9e5` step a channel
     (the f32 mix against the repacked one); the log lists each that moved with its frame
     relative to its last landing. A golden that moves more is a fault, not a re-bless.
+  - `a_refinement_fades_in_the_light_pass` keeps Phase 2's one-frame bar on the decoded light
+    asserted, under the only path.
   - **Stillness (rule 1).** A still camera on the border box after its landings have ended
     renders 32 consecutive bit-identical frames under `shader`, in `gpu_queue_reach` (lavapipe,
     a guess of 3 to 6 s): a fade word outside its window changes nothing. `gpu_outdoor`'s
@@ -400,6 +418,7 @@ readings log.
 | 2026-12-15 | architect, on the owner's answer of 2026-12-15 | 2, 3, 6 | The knob caps were full: one flag `--bake-fade` (`cpu`, `shader`, `shader-parents`) and one row `bake.fade` carry Phase 2's arm and Phase 3's parents' arm (no `bake_fade_parents`); each cap one higher until Phase 6 returns the counts to 207 and 91. The knob-growth line is added. |
 | 2026-12-15 | architect, taken on the recommendation, orchestrator, 2026-12-15 | 2 | `FADE_AT` is stamped and the from place freed in the shader's frame clock, carried in `StepSettings`; a backward reset of that frame ends the running fades (a new exact test). The file list names `pair.wgsl` and `store_read.wgsl`. The pool's occupancy is read in both arms, `pool_full` not above the control's. |
 | 2026-12-15 | architect, on the owner's answers to the reviews of 2026-12-14 and 2026-12-15; taken on the recommendation, orchestrator, 2026-12-15 | 3, 4, 6, Budgets | Timed bars are ratios against the same batch's `cpu` arm, none tighter than 0.1 ms or 5 %; the step and summaries p50 bar is a reading (the p50s read 0); Phase 1's loaded milliseconds are indicative; no RADV RENOIR cell before the close's night batch, which is a reading. The third-link line is met (0.08 %). |
+| 2026-12-15 | architect, taken on the recommendation, orchestrator, 2026-12-15 | 2, 3, 6 | The GPU test's one-frame bar is stated on the decoded light `(b / 255)^2.2` with the 8-bit rounding as its only tolerance, not in display bytes; Phase 3 writes the assertion and Phase 6 keeps it. Accepted as built, no scope change: the `fade` toggle is the menu's entry (no key), the GPU test is `sole:`-marked, the reset clears ended fades' stamps too. |
 
 ## Implementation log
 
