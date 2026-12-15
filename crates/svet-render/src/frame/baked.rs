@@ -116,12 +116,8 @@ pub(super) struct BakeLink {
     /// The last live-queue frame's apply in ms and its bytes over the cap
     /// ([`LightStore::bake_frame_apply`]).
     pub(super) last_apply: (f64, usize),
-    /// The bake thread's depth in flight ([`LightStoreMut::set_bake_depth`]).
-    pub(super) thread_depth: usize,
     /// The bytes a frame applies at most with the bake thread on ([`LightStoreMut::set_apply_cap`]).
     pub(super) apply_cap: usize,
-    /// The table slots the bake thread's steps open jobs into ([`LightStoreMut::set_bake_slots`]).
-    pub(super) thread_slots: usize,
     /// The reading [`LightStore::bake_round_trip`] returns.
     pub(super) round_trip: crate::bake::BakeRoundTrip,
 }
@@ -183,9 +179,7 @@ impl BakeLink {
             dig_waits: Vec::new(),
             last_issue: (0.0, 0),
             last_apply: (0.0, 0),
-            thread_depth: crate::bake::THREAD_DEPTH,
             apply_cap: crate::bake::DEFAULT_APPLY_CAP,
-            thread_slots: crate::bake::THREAD_SLOTS,
             round_trip: Default::default(),
         }
     }

@@ -167,7 +167,7 @@ pub(in crate::bake) struct Listing {
 
 impl BakeQueue {
     /// Starts the listing pool on `world`; the bake thread's openings list through it.
-    /// Its steps open jobs into the last [`BakeQueue::set_thread_slots`] table slots from here.
+    /// Its steps open jobs into the last [`crate::bake::THREAD_SLOTS`] table slots from here.
     /// The pool's threads are [`BakeQueue::set_lister_threads`]'s count.
     pub(crate) fn start_lister(&mut self, world: Arc<World>) -> std::io::Result<()> {
         self.lister = Some(Lister::start(world, self.lister_threads)?);
@@ -205,14 +205,16 @@ impl BakeQueue {
         }
     }
 
-    /// Sets the bake thread's depth ([`BakeQueue::in_flight_bound`]), at least 1.
+    /// A test's hook: sets the bake thread's depth ([`BakeQueue::in_flight_bound`]), at least 1.
+    #[cfg(test)]
     pub(crate) fn set_thread_depth(&mut self, depth: usize) {
         self.thread_depth = depth.max(1);
     }
 
-    /// Sets the table slots the bake thread's steps open jobs into, [`QUEUE_SLOTS`] to
-    /// [`QUEUE_RESERVE`] ([`crate::bake::THREAD_SLOTS`] by default); it takes hold at the pool's next
-    /// start. Lockstep, the pre-roll and the one-shot bakes keep theirs whatever it is.
+    /// A test's hook: sets the table slots the bake thread's steps open jobs into, [`QUEUE_SLOTS`]
+    /// to [`QUEUE_RESERVE`] ([`crate::bake::THREAD_SLOTS`] by default); it takes hold at the pool's
+    /// next start. Lockstep, the pre-roll and the one-shot bakes keep theirs whatever it is.
+    #[cfg(test)]
     pub(crate) fn set_thread_slots(&mut self, slots: usize) {
         self.thread_slots = slots.clamp(QUEUE_SLOTS, QUEUE_RESERVE);
     }

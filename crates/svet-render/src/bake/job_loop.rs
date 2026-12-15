@@ -8,7 +8,7 @@ use super::*;
 pub(super) const LOOP_SLOTS: usize = OPEN_JOBS - QUEUE_RESERVE;
 
 /// The live queue's reserve of slots, the last of [`OPEN_JOBS`]: the most its loop opens into
-/// ([`crate::bake::THREAD_SLOTS`] and the `--bake-slots` reading take at most this many).
+/// ([`crate::bake::THREAD_SLOTS`] takes at most this many).
 pub(crate) const QUEUE_RESERVE: usize = 64;
 
 /// Slots the live queue's open jobs take in lockstep and the pre-roll, the last 16 of

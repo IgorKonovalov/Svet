@@ -98,9 +98,8 @@ impl Frame {
             return;
         };
         // The bake thread's openings list through a kept pool and do not wait for it, and its
-        // steps hold its depth of submits unread and open jobs into its table slots.
-        queue.set_thread_depth(b.thread_depth);
-        queue.set_thread_slots(b.thread_slots);
+        // steps hold its depth of submits unread ([`crate::bake::THREAD_DEPTH`]) and open jobs
+        // into its table slots ([`crate::bake::THREAD_SLOTS`]).
         queue.set_lister_threads(self.threads.listers);
         if let Err(e) = queue.start_lister(shared.clone()) {
             self.end_failed(BakeError::Thread(format!("spawn: {e}")));
@@ -350,13 +349,6 @@ impl<'a> LightStoreMut<'a> {
         }
     }
 
-    /// The submits the bake thread's steps hold unread at most, at least 1 (a reading's knob;
-    /// [`crate::bake::THREAD_DEPTH`] by default). Lockstep, the pre-roll and the one-shot bakes hold
-    /// two whatever it is. It takes hold at the thread's next start.
-    pub fn set_bake_depth(&mut self, depth: usize) {
-        self.frame.baked.thread_depth = depth.max(1);
-    }
-
     /// The bytes a frame applies of the bake thread's write lists at most, at least 1
     /// ([`crate::bake::DEFAULT_APPLY_CAP`] by default). The lists the thread makes stay at most
     /// 1 MiB, several a frame; a list over the cap at the front applies alone in its frame, and
@@ -366,14 +358,6 @@ impl<'a> LightStoreMut<'a> {
         if self.frame.baked.thread.is_some() {
             self.frame.baked.lists.cap = Some(self.frame.baked.apply_cap);
         }
-    }
-
-    /// The live queue's table slots the bake thread's steps open jobs into, 16 to 64 (a
-    /// reading's knob; [`crate::bake::THREAD_SLOTS`] by default). Lockstep and the pre-roll keep the
-    /// last 16 whatever it is; at the thread's stop the loop returns to them, a job open in a
-    /// slot outside keeping it until it closes. It takes hold at the thread's next start.
-    pub fn set_bake_slots(&mut self, slots: usize) {
-        self.frame.baked.thread_slots = slots;
     }
 
     /// The world the bake thread lists its chunks from, read through its per-chunk locks: the

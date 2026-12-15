@@ -361,7 +361,7 @@ pub struct BakeQueue {
     pub(in crate::bake) fill: lister::Fill,
     /// The submits the bake thread's steps hold unread at most ([`BakeQueue::in_flight_bound`]).
     pub(in crate::bake) thread_depth: usize,
-    /// The table slots the bake thread's steps open jobs into ([`BakeQueue::set_thread_slots`]).
+    /// The table slots the bake thread's steps open jobs into ([`THREAD_SLOTS`]).
     pub(in crate::bake) thread_slots: usize,
     /// The listing pool's threads at its start ([`BakeQueue::set_lister_threads`]).
     pub(in crate::bake) lister_threads: usize,
