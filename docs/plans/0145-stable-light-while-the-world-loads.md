@@ -54,8 +54,9 @@ Fix each cause where it is made, and keep one look per state:
   a higher `COVER_CAP` (a constant cannot tell a crown from a cave roof) and keeping `held`
   (a black trunk for 7 to 11 s).
 - **Cause 4 (ii):** the coarsest level's clip chunks that lie toward the key light from the
-  view fill before any finer level (ADR-0119). We rejected ending the horizon walk shadowed
-  at an absent tile: everything unfilled goes dark, the larger error.
+  view fill before any finer level (ADR-0119), and the horizon walk falls through to the
+  next coarser level at a tile whose chunks are not all mirrored (its Outcome, 2026-12-16).
+  We rejected ending the walk shadowed at an absent tile: everything unfilled goes dark.
 - **Causes 2 and 4 (i):** `lit_read` takes a stand-in record at a footprint no smaller than
   its own cell. We rejected a constant on level 3's light: level 3 reads right on open
   ground (102 against 98), so a constant darkens the hills to fix the woods.
@@ -125,7 +126,7 @@ p50; the allowance is the larger of 0.1 ms and 5 % of the base's scope.
     a store face and a far record both tag the horizon, and `key_far_fade` is monotonic
     between two sources' values within 16 frames.
   - If the test passes in both orders, the phase stops for the architect with the strip's
-    reading and the table. About 20 s on lavapipe, a guess.
+    reading and the table. 740 s on lavapipe for the two orders (measured), so it stays soak.
   - A reading, no claim: what the column's pixels show before its first chunk lands (the
     log's run 4).
 
@@ -156,15 +157,28 @@ p50; the allowance is the larger of 0.1 ms and 5 % of the base's scope.
     still (the spike's bar, a reading here: never under half its settled value).
 
 ### Phase 3: The coarsest level's casters before finer levels
+Amended, taken on the owner's answer, 2026-12-16: the walk falls through at an absent tile.
 - **Owner skill:** dev
-- **What:** `StreamView` takes an optional sweep (a unit direction in Q14 and a reach in
-  voxels). A coarsest-level clip job outside the cone whose chunk lies in the cone swept
-  along the direction takes a class after the coarsest in view and before every finer
-  level; the mirror's order follows. `svet-runtime` sets it from the key light while it is up.
+- **What:** `StreamView` takes an optional sweep (a Q14 direction and a reach in voxels); a
+  coarsest-level clip job whose chunk lies in the cone swept along it goes after the
+  coarsest in view and before every finer level. The horizon walk falls through to the next
+  coarser level at a tile whose clip chunks are not all mirrored (ADR-0119's Outcome).
+- **The mark:** one `u32` per level tile in the chunk table buffer (`chunk_table`), after the
+  clip levels' entries: `far.table_base + 3 W^3 + (k - 1) W^2` plus the tile's wrapped slot.
+  It is non-zero while a chunk of that column of the window that the level's fill holds at
+  rest is `ABSENT`. `flush_far` writes it with the column's tile; `hold_clip_entry` dirties
+  the column on every hold (today only on one with a sheet); `free_clip` and a window move
+  already do (a z move too); `set_far` starts every mark set. The mark is part of the
+  version `SunTerms::written` compares, so its clearing stales the strip as a tops write does.
+- **The walk:** `level_box` passes over a level whose tile is marked when a coarser level's
+  window holds the point; the coarsest level is read as today. `span_tallest` and
+  `column_descend` read through `level_box` and need no rule of their own (the descent
+  already drops a box not under its size).
 - **Files touched:** `crates/svet-world/src/stream/clip.rs`, `stream/workers.rs`,
-  `stream/mod.rs`, `crates/svet-render/src/gpu_world/far/` (the mirror's order),
-  `crates/svet-runtime/src/` (the streaming radius' frame step), `apps/flythrough/tests/gpu_load_light.rs`,
-  `docs/consumer-guide.md` if it quotes `StreamView`.
+  `stream/mod.rs`, `crates/svet-render/src/gpu_world/far.rs` (the order and the marks),
+  `gpu_world/sun_term.rs`, `gpu_world/readings.rs` (the marks, a reading),
+  `shaders/key_horizon.wgsl`, `crates/svet-runtime/src/streaming.rs`, the fly-through's view
+  calls (the log's list), `apps/flythrough/tests/gpu_load_light.rs`, `docs/consumer-guide.md`.
 - **Done when:**
   - Exact, `svet-world` unit tests (under 1 s each): with a view and a sweep set, `Queue::take`
     pops every coarsest job in view, then every coarsest job in the sweep, before the first
@@ -173,8 +187,14 @@ p50; the allowance is the larger of 0.1 ms and 5 % of the base's scope.
   - Exact, `gpu_load_light`: `a_caster_out_of_view_lands_before_the_finer_levels` (a ridge
     behind the camera toward a low sun, the view on flat ground): the ridge's coarsest chunk
     is mirrored before the first level-1 chunk in view, and the ground pixel in its shadow
-    reads shadowed from that frame on. About 15 s on lavapipe, a guess: born soak if over
-    the line.
+    reads shadowed from that frame on; the control (no sweep) reads it lit at that frame.
+    Where the sun term's queue alone delays the shadow past that frame, the log names the
+    frames (mirrored, tile written, strip walked) and the phase stops for the architect; the
+    bar is not loosened in the lane. Born soak if over the line.
+  - Exact, no change at rest: after the fill every level tile's mark is clear (a test in
+    `gpu_load_light` on the hills rig, by the marks' reading), and the key slot of a fixed
+    view of that rig at rest hashes bit-equal to the commit before the fall-through; both
+    hashes in the log.
   - The start's stage still waits for the coarsest level in view only (ADR-0116): the first
     frame's time on the ruins and the forest, one pair each, a reading.
   - Readings: the lake strip's ground patch per still; seconds until level 1 is whole in
@@ -182,18 +202,25 @@ p50; the allowance is the larger of 0.1 ms and 5 % of the base's scope.
     hills, more on the ruins).
 
 ### Phase 4: A stand-in record reads at its cell's footprint
+Amended on the recommendation, 2026-12-16: a stand-in's taps take no face-normal offset.
 - **Owner skill:** dev
 - **What:** In `lit_read` (`sun_term.wgsl`) the read's footprint is at least the cell of the
   record's own level where that level stands in nearer than its switch distance, so the
-  own-class weight is 0 and the taps mix across columns. A record at its own ring keeps
-  today's read.
-- **Files touched:** `crates/svet-render/src/shaders/sun_term.wgsl`, `far_field.wgsl` if
-  the stand-in test needs the record's level passed, `crates/svet-render/tests/gpu_sun.rs`.
+  own-class weight is 0; such a read's taps sit at the hit, not half a cell back along the
+  face normal. A record at its own ring keeps today's read.
+- **Why the second change:** with the own class at 0, the taps' point is the only term of
+  the read that follows the face normal; it moves a quarter of the tap spacing where
+  neighbour pixels hit a stepped face's x and y sides (read from the code; the bar confirms
+  it). Not the cell's centre: one value per cell is a step at the cell's period.
+- **Files touched:** `crates/svet-render/src/shaders/sun_term.wgsl`, `far_field.wgsl`,
+  `hit.wgsl` and `temporal.wgsl` (the callers' `least`),
+  `apps/flythrough/tests/gpu_far_field/sun.rs`.
 - **Done when:**
-  - Exact property, `gpu_sun`: new `a_stand_in_cell_shows_no_column_stripe` (level 3 alone
-    mirrored, a cliff 30 m away across a shadow line): along a pixel row on the lit side no
-    two neighbours' key values differ by more than 0.05, where the base reads a step of 0.5
-    or more. About 8 s on lavapipe, a guess.
+  - Exact property, `gpu_far_field`: `a_stand_in_cell_shows_no_column_stripe` (level 3 alone
+    mirrored, a cliff 27 degrees off the grid across a shadow line): along a pixel row on the
+    lit side no two neighbours' key values differ by more than 0.05, where the base reads a
+    largest step of 0.195 and the footprint clamp alone 0.096 (RTX, measured). About 8 s on
+    lavapipe, a guess.
   - Exact: no golden with every level whole changes (`gpu_far_field`, `gpu_outdoor_golden`,
     `gpu_ruins`, the soak-marked ones by name). If one moves, the phase stops for the
     architect and does not re-bless.
@@ -226,18 +253,31 @@ Taken on the owner's answer, 2026-12-16. Runs after Phase 4, before Phase 5.
     floor and trunk patches.
 
 ### Phase 5: The dark step's fix
+Amended on the recommendation, 2026-12-16: Phase 1's rig named the stale near tile.
 - **Owner skill:** dev
-- **What:** The fix Phase 1 named, confirmed by the architect's amendment before this phase
-  starts, on the rig's table and not the strip alone. If the stale tile: a near tile whose
-  tops were written since its walk is not read against them; its pixels read the next
-  coarser computed layer, or the hit's walk, until its own walk is written.
-- **Files touched:** by the finding: `crates/svet-render/src/gpu_world/sun_term.rs`,
-  `gpu_world/columns.rs`, `shaders/far_sun.wgsl`, `sun_term.wgsl`;
-  `apps/flythrough/tests/gpu_load_light.rs`.
-- **Done when:** `a_landed_column_keeps_its_sun` passes as written in Phase 1, in both
-  orders (its ignore stays `soak` only if it is over the line; otherwise it joins the gate);
-  a twin with the column in shadow reads no frame above its settled value plus 0.1; no
-  golden changes; reading: the biomes strip's open-hills patch per still.
+- **What:** A near tile whose own tops are written is cleared to not computed at the write,
+  so no pixel reads its last walk against the new tops; the queue serves it among the never
+  computed. Until its walk is written, a near hit over a not-computed cell reads the
+  hit's walk over the live tops (`key_walk_visibility`), not a coarser layer.
+- **Why the walk:** a level-1 map cell is 4 voxels, and `store_own_visibility`'s up-face test
+  reads its top over a near hit beside a step as an overhang and returns 0 (read from the
+  code). The tile's 3 x 3 and its strip keep their store: their tops did not move. Level
+  tiles keep today's read; the rig shows no dip there. Phase 3's mark is not shared: the
+  store's computed bit already marks the near tile, so the order of the phases stands.
+- **Files touched:** `crates/svet-render/src/gpu_world/columns.rs` (`ColumnMap::flush`, where
+  `clear_store_tile` runs), `gpu_world/sun_term.rs` (the stamp back to never computed),
+  `shaders/sun_term.wgsl` (`store_own_visibility`), `apps/flythrough/tests/gpu_load_light.rs`.
+- **Done when:**
+  - Exact, `gpu_load_light`: `a_landed_column_keeps_its_sun` passes as Phase 1 wrote it, in
+    both orders, on the RTX; 740 s on lavapipe, so it stays soak and the close's area soak
+    runs it there. A twin with the column in shadow reads no frame above its settled value
+    plus 0.1.
+  - Exact: no golden changes (the goldens are at rest, where no tile is written).
+  - Noisy, one bar: the biomes strip as Phase 1 ran it (the binary's second run, stills every
+    8 frames from 8 to 328 and 699): no still has more than 3 % of its pixels (a quarter
+    scale, grey) darker than frame 699's by over 15 %; the base read 12.0 % at frame 144,
+    4.7 to 7.5 % to 168, and at most 2.5 % in every other still of two runs. A miss stops
+    the phase for the architect with the stills.
 
 ### Phase 6: Removals, the tip's readings, the docs
 - **Owner skill:** dev
@@ -296,12 +336,16 @@ far limit. No store, record or uniform changes size.
 - **Section 5, streaming.** Phase 3 moves order, not work: finer levels in view land later
   by the casters' time (a guess: 1 to 3 s on the hills, more on the ruins). Read in Phase 3.
 - **Section 7, start-up.** The first frame is not held for a caster; read in Phase 3.
-- **Section 3, memory:** none.
+- **Section 3, memory:** Phase 3's absent marks, 3 W^2 words in the chunk table (a few KB);
+  from the layout, not measured.
 
 ## Risks & open questions
 
 - **Cause 3 is not pinned.** If Phase 1 shows neither candidate, Phase 5 is rewritten by
   amendment on the table; Phases 2 to 4 do not wait on it.
+- **The sun term's queue after a landing.** Phase 3's probe saw the shadow 57 frames after
+  level 2's chunk landed. If that delay is the queue's and not the fall-through's, the
+  claim "from that frame on" stops Phase 3 for an amendment of the queue's order.
 - **A low sun.** The sweep's reach grows as the sun falls; capped at the far limit it can
   hold most of the coarsest level ahead of every finer one. Phase 3's reading at a low sun
   (`--sun 10,180`) decides whether the reach needs a tighter cap; that is an amendment.
@@ -353,6 +397,9 @@ field (Phase 6); the caps fall to the counts at the close.
 |---|---|---|---|
 | 2026-12-16 | architect, taken on the recommendation, orchestrator | 1, 5 | Phase 1 reads the strip first, and its rig lands the column in two parts with the sun term's pass held, since a whole column landing on an idle queue is walked in its landing frame and cannot dip; the source switch leaves the candidates. |
 | 2026-12-16 | architect, taken on the owner's answer, 2026-12-16 | 2b, Budgets | Phase 2b added (runs after Phase 4): a covered face where no ray is drawn stays held and skips the a-trous again. The Budgets line holds Phase 2's measured load and rest figures; the Lighting line applies at rest, the load-time figure is outside it. |
+| 2026-12-16 | architect, taken on the owner's answer, 2026-12-16 | 3, Budgets | Phase 3 carries the shader change ADR-0119's Outcome adds: the walk falls through to the next coarser level at a tile with an absent mark; the order's claim is unchanged, and no change at rest is checked bit-equal. |
+| 2026-12-16 | architect, on the recommendation (orchestrator) | 4 | A stand-in read's taps take no face-normal offset; the base's measured step (0.195) replaces the 0.5 the text expected; the test lives in `gpu_far_field`. |
+| 2026-12-16 | architect, on the recommendation (orchestrator) | 5, 1 | Phase 5's cause is the stale near tile Phase 1 read: a tile written by its own tops reads as not computed and its hits walk; the rig in both orders and the strip's bar; the rig stays soak (740 s on lavapipe). |
 
 ## Implementation log
 
