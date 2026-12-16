@@ -1526,7 +1526,7 @@ mod reading {
     /// last move until the texel mean of the live probe nearest the end is within 10 % of its
     /// value 256 frames later (frozen).
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     fn reading_the_bounce_lag_behind_a_light_in_flight() {
         let Some((device, queue, gpu)) = bounce_box() else {
             return;

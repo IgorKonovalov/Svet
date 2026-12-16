@@ -53,7 +53,7 @@ pub mod debug {
     pub use crate::bake::stages::{Regime, STEP_STAGES, StepStages, StepTally, WRITE_KINDS};
     pub use crate::bake::summary::{LightSummaries, ParentTable};
     pub use crate::frame::readings::*;
-    pub use crate::frame::{CrackShares, MarchTimer, input_views};
+    pub use crate::frame::{CrackShares, input_views};
     pub use crate::fsr2::Fsr2Stage;
     pub use crate::gpu_util::{compute_pipelines_created, pipeline_cache_data, set_pipeline_cache};
     pub use crate::gpu_world::readings::*;
@@ -85,9 +85,9 @@ pub mod internals {
     };
     pub use crate::bake::record::{
         BRICK_WORDS, FADE_AT, FADE_CHAIN, FADE_FROM, FADE_SHAPE, KEY_BAKE_RAYS, KEY_SUN_AT,
-        SKY_BAKE_RAYS, STORE_COARSE_READS, SUMMARY_AT, fade_weight, record_dig_visibility,
-        record_key_visibility, record_sky_stale, record_tier, record_visibility, rgb9e5_unpack,
-        tone_level, unpack_direction,
+        SKY_BAKE_RAYS, SUMMARY_AT, fade_weight, record_dig_visibility, record_key_visibility,
+        record_sky_stale, record_tier, record_visibility, rgb9e5_unpack, tone_level,
+        unpack_direction,
     };
     pub use crate::color::{COLOR_WGSL, color_probe_source};
     pub use crate::device::headless_limits;
@@ -109,24 +109,14 @@ pub mod internals {
         ABSENT, BELT_KEEP_CHUNKS, BIN_COUNT, BINS, BITS_WORDS, CLASS_MASK, CLASS_SHIFT, CLASS_WIDE,
         CLIP_UNIFORM_BIT, COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE, EMPTY_BIT, ENTRY_WORD, FULL_BIT,
         HEADER_TRANSLUCENT_WORD, LIGHT_SAMPLE_BYTES, LOD_BIT, LOD_LEVEL_ENTRY, LightSample,
-        MATERIAL_FLOATS, MATERIAL_MASK, PAGE_BYTES, PAGE_UNITS, PALETTE_ENTRIES, PLACEHOLDER_BYTES,
-        RECORD_BYTES, RECORD_MASK, RECORD_WORDS, ShardLayout, SyncClock, SyncPoint,
-        TRANSLUCENT_BIT, UNIT_BYTES, UNIT_MASK, UNIT_WORDS, bin_of, budget_for, class_code,
-        exposed_emitters, payload_units, slot_units, slots_per_page,
+        MATERIAL_FLOATS, MATERIAL_MASK, PAGE_BYTES, PAGE_UNITS, PLACEHOLDER_BYTES, RECORD_BYTES,
+        RECORD_MASK, RECORD_WORDS, ShardLayout, SyncClock, SyncPoint, TRANSLUCENT_BIT, UNIT_BYTES,
+        UNIT_MASK, UNIT_WORDS, bin_of, budget_for, class_code, exposed_emitters, payload_units,
+        slot_units, slots_per_page,
     };
     pub use crate::loading::contract::LOADING_WGSL;
     pub use crate::probes::{MAX_AGE, ProbeUniform, SLICES, TestProbe, WINDOW_FRAMES};
 
-    /// The hit pass's modules (`common`, `mirror`, `walk`, `hitrec`, `hit`), which
-    /// compile after the prelude of the constants Rust defines. [`shader_sources`] lists every
-    /// pass composed as its pipeline composes it.
-    pub const MARCH_WGSL: &str = concat!(
-        include_str!("shaders/common.wgsl"),
-        include_str!("shaders/mirror.wgsl"),
-        include_str!("shaders/walk.wgsl"),
-        include_str!("shaders/hitrec.wgsl"),
-        include_str!("shaders/hit.wgsl"),
-    );
     /// The light pass, compiled after the walk's modules and before `emissive.wgsl`.
     pub const LIGHT_WGSL: &str = include_str!("shaders/light.wgsl");
     /// The gradient pass, compiled after the light pass's modules.

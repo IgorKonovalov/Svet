@@ -24,6 +24,14 @@ SemVer 0.x (any minor may break the API until 1.0).
   extent wider than `i32`; the support query gives a cell on the edge of the `i32` range no
   neighbour past it; `sweep`, `sweep_with_stats` and `sweep_sphere` clamp each delta component
   to 2^31 fixed units, the bound their documentation named.
+- **Removed (`svet-render`, `svet-runtime`):** public names nothing read:
+  `internals::MARCH_WGSL`, `internals::PALETTE_ENTRIES`, `internals::STORE_COARSE_READS`,
+  `debug::MarchTimer` (an alias: name `PassTimer`), `debug::gradient_strata`,
+  `EntityMirror::pool_free_bytes` and `pool_largest_free_bytes` (`EntityMirror::pool()`
+  gives the `VolumePool` that answers both) and `startup::Stages::load_progress`.
+- **Added (`svet-render`):** `BakeError::Device`, the message of a device poll that failed
+  while a bake waited on a read-back. A one-shot bake and a lockstep queue step return it;
+  before, the wait ignored the error and polled again without end.
 
 ## [0.97.0] - 2026-12-15
 

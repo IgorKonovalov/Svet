@@ -2,6 +2,9 @@
 //! functions probed headless, and the composite with and without a colour row, read back on
 //! the software adapter.
 
+mod support;
+
+use support::device;
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
     Camera, Frame, GpuWorld, LightSettings,
@@ -10,10 +13,6 @@ use svet_render::{
     wgpu,
 };
 use svet_world::*;
-
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    svet_render::test_support::any_device(16 << 20, wgpu::Features::empty())
-}
 
 /// Runs `entry` (a WGSL compute entry point `probe`, 64 wide, over `color.wgsl`'s functions)
 /// on `input`, `vec4<f32>` words at group 1 binding 0, and returns `n` `f32`s from group 1

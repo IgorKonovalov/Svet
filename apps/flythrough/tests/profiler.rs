@@ -32,6 +32,26 @@ fn take_puffin() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Waits until no other thread allocates. The counting allocator's totals are the process's,
+/// and libtest's main thread books the running test (its map entry, its timeout entry) after
+/// it has spawned the test's thread: those allocations land before or after the test's first
+/// lines as the scheduler has it. A test that reads an exact count calls this first: the
+/// sleeps hand the core to the main thread, which then blocks until the test ends, and the
+/// wait ends when the totals stand still over [`QUIET_READS`] sleeps in a row.
+fn harness_settled() {
+    let mut quiet = 0;
+    let mut at = alloc::totals();
+    while quiet < QUIET_READS {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let now = alloc::totals();
+        quiet = if now == at { quiet + 1 } else { 0 };
+        at = now;
+    }
+}
+
+/// The 2 ms sleeps in a row over which [`harness_settled`] wants the totals unchanged.
+const QUIET_READS: u32 = 10;
+
 /// Work for a scope to time: a sum the optimizer cannot drop.
 fn work(n: u64) -> u64 {
     (0..black_box(n)).fold(0u64, |a, i| black_box(a.wrapping_mul(31).wrapping_add(i)))
@@ -805,6 +825,7 @@ fn the_hud_refresh_allocates_nothing_over_240_frames() {
         for _ in 0..2 {
             refresh(&mut frames, &mut s, shows, &ring, &frozen, &mut page);
         }
+        harness_settled();
         let before = alloc::totals();
         let mut pick = None;
         for _ in 0..240 {
@@ -965,6 +986,7 @@ fn the_live_page_reads_the_mean_of_the_last_60_frames() {
 /// A `Vec` of ten `u64`s between two frame closes reads as exactly one allocation of 80 bytes.
 #[test]
 fn a_vec_of_ten_reads_one_allocation() {
+    harness_settled();
     alloc::frame();
     let v: Vec<u64> = black_box(vec![7; 10]);
     alloc::frame();

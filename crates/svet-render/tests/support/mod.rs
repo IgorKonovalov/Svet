@@ -1,5 +1,6 @@
-//! The GPU mirror tests' shared fixtures: the device, the source worlds, the read-back of the
-//! mirror's buffers and the accounting asserts the `gpu_mirror_*` binaries share.
+//! The GPU tests' shared fixtures: the device every binary opens, and what the `gpu_mirror_*`
+//! binaries share, the source worlds, the read-back of the mirror's buffers and the
+//! accounting asserts.
 
 #![allow(dead_code, reason = "shared across test binaries; each uses a subset")]
 

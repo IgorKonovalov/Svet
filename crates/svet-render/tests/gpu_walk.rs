@@ -2,6 +2,9 @@
 //! one-pixel target, on closure worlds with axis-aligned rays from voxel centres so that
 //! every `t` of the walk is exact.
 
+mod support;
+
+use support::device;
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
     Camera, Frame, GpuWorld, LightSettings,
@@ -10,10 +13,6 @@ use svet_render::{
     wgpu,
 };
 use svet_world::*;
-
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    svet_render::test_support::any_device(16 << 20, wgpu::Features::empty())
-}
 
 const ROCK: MaterialId = 1;
 

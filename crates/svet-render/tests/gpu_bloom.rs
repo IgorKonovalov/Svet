@@ -4,7 +4,10 @@
 //! (`Bloom::output`, rgba16float) less the input; every input value is exact in binary16, so a
 //! term of zero reads exactly zero. Lavapipe, like every render test.
 
+mod support;
+
 use std::f32::consts::FRAC_PI_2;
+use support::device;
 use svet_render::test_support::{FrameOnce, FrameSetters};
 
 use svet_render::{
@@ -15,10 +18,6 @@ use svet_render::{
     wgpu,
 };
 use svet_world::*;
-
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    svet_render::test_support::any_device(16 << 20, wgpu::Features::empty())
-}
 
 /// A mirror of one chunk at the origin, air but for a rock wall at `y < 4` that fills the
 /// camera's view: the threshold pass passes only pixels whose hit record holds a surface, so

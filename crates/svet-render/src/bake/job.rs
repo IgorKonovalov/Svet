@@ -454,7 +454,11 @@ pub(super) fn run_jobs(
             progress,
         )
         .is_some()
-    {}
+    {
+        // A wait the device failed leaves its submit unread: the bake ends with the error.
+        half.issuer.take_failure()?;
+    }
+    half.issuer.take_failure()?;
     gpu.queue.submit([]);
     Ok(lp.report)
 }

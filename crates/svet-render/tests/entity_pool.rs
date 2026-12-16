@@ -303,7 +303,7 @@ mod reading {
     /// and the refusals a `clear` would have answered (`largest < needed <= free`) against
     /// those of a pool simply full.
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     fn the_waste_of_a_seeded_sequence() {
         let total = (BuildSettings::DEFAULT_ENTITY_POOL_BYTES / 4) as u32;
         let mut a = RangeAlloc::new(total);
