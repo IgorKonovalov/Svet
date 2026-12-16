@@ -428,12 +428,18 @@ fn lit_read(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, first: u32, dist: f32, ls
 // at the point by the shadow line (`store_line_frac`); an up face whose point lies over a map cell
 // under its column's top is inside the heightfield (an overhang's floor), 0; where no layer
 // holds a computed cell, the horizon walk at the hit (`key_walk_visibility`, key_horizon.wgsl).
+// A near hit (`first` 0) over a near cell not computed walks at once: its tile's tops were
+// written since its walk (`SunTerms::written`), and a coarser layer's up-face test reads a
+// level cell's top beside a step as an overhang.
 fn store_own_visibility(p: vec3<f32>, nf: vec3<f32>, first: u32) -> f32 {
     let x = vec2<i32>(floor((p - nf * (0.5 * f32(1u << first))).xy));
     let k = store_class(nf);
     for (var layer = first; layer <= max(far.levels, first); layer++) {
         let t = sun_tap(x, layer);
         if (!t.s.found) {
+            if (layer == 0u) {
+                return key_walk_visibility(p, nf, first);
+            }
             continue;
         }
         if (k == 0u && t.top > p.z + f32(COLUMN_CELL) * t.cell + 0.5) {

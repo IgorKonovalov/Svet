@@ -410,7 +410,7 @@ field (Phase 6); the caps fall to the counts at the close.
 | 2b: A covered face where no ray is drawn stays held | dev | stopped for the architect: the exact bars pass on the RTX (the near floor held, its values bit-equal to `3a888865`'s; the trunk test passes); `gpu:atrous` in the load cell reads 1.81 and 1.84 ms against 1.55, the Phase 4 tip 1.72 and 1.74 ([log](logs/0145.md)) | `wip`, committed with this row |
 | 3: The coarsest level's casters before finer levels | dev | done as amended: the caster's shadow from frame 0, the control lit; no tile marked at rest and the key slot's hash at rest equal to `474820ad`'s; the readings of the start, the lake strip and the fill's seconds not taken (see Notes) ([log](logs/0145.md)) | committed with this row |
 | 4: A stand-in record reads at its cell's footprint | dev | stopped for the architect again: with the taps at the hit the largest step is 0.111 (582 pairs over 0.05), the bar is 0.05 ([log](logs/0145.md)) | `wip` checkpoints, the last committed with this row |
-| 5: The dark step's fix | dev | not started | |
+| 5: The dark step's fix | dev | stopped for the architect: the exact bars pass on the RTX (the landed column keeps its sun in both orders, its shadowed twin stays dark); the biomes strip reads 10.4 % at frame 144 against 3 % (the base 12.0 %), a dark region in the middle distance ([log](logs/0145.md)) | `wip`, committed with this row |
 | 6: Removals, the tip's readings, the docs | dev | not started | |
 | 7: The owner's window, through a load | human | not started | |
 
@@ -470,6 +470,11 @@ field (Phase 6); the caps fall to the counts at the close.
 - **Phase 2b, files outside the list:** `crates/svet-render/src/shaders/walk.wgsl`
   (`sky_ray_drawn`, beside `far_normal_weight`), `temporal.wgsl` and `pair.wgsl` (the
   temporal pass's held read follows the light pass's, so the word and the value agree).
+
+- **Phase 5, the shadowed twin's sun** is the highest of 12, 9, 6, 4 and 3 degrees that
+  shadows the held column (9 degrees on these hills; 12 finds no azimuth), a rig detail.
+- **Phase 5, two unit tests' counts moved with the mechanism:** `sun_term.rs`'s written tile
+  leaves the stale set (40 to 39) and each test asserts it never computed instead.
 
 ### Close triggers
 

@@ -386,8 +386,9 @@ struct Scene {
 
 /// The hills with no trees from the vista's column, the column [`HELD_AHEAD`] chunks ahead
 /// held: the eye looks at the ground at the held column's centre, from the lowest lift whose
-/// line to it clears the hills between by 8 voxels.
-fn hills() -> Scene {
+/// line to it clears the hills between by 8 voxels. The sun is [`SUN`], or with `shadowed`
+/// [`shadowing_sun`]'s.
+fn hills(shadowed: bool) -> Scene {
     let hills = flythrough::outdoor::OutdoorSource::new(1);
     let [fx, fy] = flythrough::outdoor::FOREST;
     let held = [fx.div_euclid(64), fy.div_euclid(64) + HELD_AHEAD];
@@ -411,13 +412,18 @@ fn hills() -> Scene {
         .max()
         .expect("a column");
     println!("hills: the eye's lift {lift}, the held column's highest ground {top}");
+    let sun = if shadowed {
+        shadowing_sun(&hills, held)
+    } else {
+        SUN
+    };
     Scene {
         camera: camera_at(eye, ground),
         source: Box::new(hills),
         held,
         split: top.div_euclid(64),
         eye,
-        sun: SUN,
+        sun,
         ground_z: flythrough::outdoor::BASE_Z,
         // The held column takes a worker a chunk until it lands: 19 at most, and 8 more.
         workers: 27,
@@ -437,9 +443,53 @@ fn camera_at(eye: VoxelCoord, at: [i32; 3]) -> Camera {
     }
 }
 
-/// [`start`] on [`hills`].
+/// [`start`] on [`hills`] under [`SUN`].
 fn rig(coarsest: bool) -> Option<Rig> {
-    start(hills(), coarsest)
+    start(hills(false), coarsest)
+}
+
+/// The sun's elevations [`shadowing_sun`] tries, degrees, highest first.
+const SHADOW_ELEVATIONS: [f64; 5] = [12.0, 9.0, 6.0, 4.0, 3.0];
+
+/// A sun under which the hills shadow every corner and the centre of the held column's
+/// ground, 4 voxels inside its box: at the highest of [`SHADOW_ELEVATIONS`] that has one, the
+/// first azimuth, in steps of 5 degrees from +x, at which a march over the heights (2 voxels a step, to 4096) from
+/// each of those points finds the ground over the sun's line by 8 voxels or more.
+fn shadowing_sun(hills: &flythrough::outdoor::OutdoorSource, held: [i32; 2]) -> [f32; 3] {
+    let lo = held.map(|c| c * 64 + 4);
+    let hi = held.map(|c| c * 64 + 59);
+    let points = [
+        [lo[0], lo[1]],
+        [hi[0], lo[1]],
+        [lo[0], hi[1]],
+        [hi[0], hi[1]],
+        [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2],
+    ];
+    for (deg, step) in SHADOW_ELEVATIONS
+        .iter()
+        .flat_map(|&d| (0..72).map(move |s| (d, s)))
+    {
+        let e = deg.to_radians();
+        let a = f64::from(step * 5).to_radians();
+        let (dx, dy) = (a.cos(), a.sin());
+        let shadowed = points.iter().all(|p| {
+            let z0 = f64::from(hills.height(p[0], p[1])) + 1.0;
+            (1..2048).any(|i| {
+                let t = f64::from(i) * 2.0;
+                let x = (f64::from(p[0]) + dx * t).round() as i32;
+                let y = (f64::from(p[1]) + dy * t).round() as i32;
+                f64::from(hills.height(x, y)) >= z0 + t * e.tan() + 8.0
+            })
+        });
+        if shadowed {
+            println!(
+                "hills: the shadowing sun's elevation {deg} and azimuth {} degrees",
+                step * 5
+            );
+            return [(e.cos() * dx) as f32, (e.cos() * dy) as f32, e.sin() as f32];
+        }
+    }
+    panic!("rig fault: no sun of {SHADOW_ELEVATIONS:?} degrees shadows the held column");
 }
 
 /// The rig's frame: the lamp off, manual exposure 1, the sun `sun` over a sky whose zero
@@ -694,6 +744,53 @@ struct Landing {
     at: i64,
     px: usize,
     under: usize,
+    /// Of the pixels dark when settled (a key value under 0.5): the highest reading over its
+    /// pixel's settled value, its frame and pixel, and the readings over it by more than 0.1.
+    over: f32,
+    over_at: i64,
+    over_px: usize,
+    above: usize,
+}
+
+/// Prints pixel `px`'s rows: the frames before the landing and the table's from it.
+fn pixel_table(order: &str, before: &[Row], rows: &[Row], px: usize) {
+    println!("table, {order}: pixel {px}, per frame from the landing");
+    for r in before
+        .iter()
+        .chain(rows.iter().filter(|r| r.f < TABLE_FRAMES as i64))
+    {
+        let p = r.px[px];
+        println!(
+            "{:>4} | level {} | sky word {} | key {} {:.3} | direct {:.4} | hit ({:.1}, {:.1}, {:.1}) | near {}",
+            r.f,
+            p.level,
+            p.word,
+            p.key.0,
+            p.key.1,
+            p.direct,
+            p.p[0],
+            p.p[1],
+            p.p[2],
+            tile_word(r.tiles[0]),
+        );
+    }
+}
+
+/// The reading of pixels `of` farthest from their settled value in direction `sign` (1 over,
+/// -1 under) over `rows`: its difference, frame and pixel, and the readings past it by 0.1.
+fn farthest(rows: &[Row], of: &[usize], settled: &Row, sign: f32) -> (f32, i64, usize, usize) {
+    let (mut far, mut at, mut px) = (f32::NEG_INFINITY, 0, of.first().copied().unwrap_or(0));
+    let mut past = 0;
+    for r in rows {
+        for &i in of {
+            let d = sign * (r.px[i].key.1 - settled.px[i].key.1);
+            if d > far {
+                (far, at, px) = (d, r.f, i);
+            }
+            past += usize::from(d > 0.1);
+        }
+    }
+    (sign * far, at, px, past)
 }
 
 /// The hills ([`rig`]) streamed to rest with one column in view held at the source, the far
@@ -705,13 +802,14 @@ struct Landing {
 /// and the frames to rest are read. The table of the 8 frames before the landing and the
 /// [`TABLE_FRAMES`] from it is printed for the pixels lit when settled, and the lowest
 /// pixel's own rows after it.
-fn landed_column(top_first: bool) -> Option<Landing> {
-    let order = if top_first {
-        "the top part first"
-    } else {
-        "the lower chunks first"
+fn landed_column(top_first: bool, shadowed: bool) -> Option<Landing> {
+    let order = match (top_first, shadowed) {
+        (true, false) => "the top part first",
+        (false, false) => "the lower chunks first",
+        (true, true) => "in shadow, the top part first",
+        (false, true) => "in shadow, the lower chunks first",
     };
-    let mut rig = rig(false)?;
+    let mut rig = start(hills(shadowed), false)?;
     // The fill: every chunk but the held column's, the far field whole, the queue idle.
     let held_jobs = rig.held_missing();
     assert!(held_jobs > 0, "the held column holds no full chunk");
@@ -792,7 +890,17 @@ fn landed_column(top_first: bool) -> Option<Landing> {
         lit.len(),
         settled.f
     );
-    assert!(lit.len() >= 100, "rig fault: {} lit pixels", lit.len());
+    let dark: Vec<usize> = set
+        .iter()
+        .copied()
+        .filter(|&i| rig.in_held(settled.px[i].p, 0.0) && settled.px[i].key.1 < 0.5)
+        .collect();
+    println!("{order}: {} dark when settled", dark.len());
+    if shadowed {
+        assert!(dark.len() >= 100, "rig fault: {} dark pixels", dark.len());
+    } else {
+        assert!(lit.len() >= 100, "rig fault: {} lit pixels", lit.len());
+    }
     println!("table, {order}: the lit pixels, per frame from the landing");
     for r in before
         .iter()
@@ -807,55 +915,41 @@ fn landed_column(top_first: bool) -> Option<Landing> {
     for r in [&before[7], &rows[0], settled] {
         println!("{}", r.groups(&set));
     }
-    // The lowest reading against its pixel's settled value, over the frames from the landing.
-    let (mut worst, mut at, mut px) = (f32::INFINITY, 0, lit[0]);
-    for r in &rows {
-        for &i in &lit {
-            let d = r.px[i].key.1 - settled.px[i].key.1;
-            if d < worst {
-                (worst, at, px) = (d, r.f, i);
-            }
-        }
+    // The highest reading of a dark pixel against its settled value, from the landing.
+    let (over, over_at, over_px, above) = farthest(&rows, &dark, settled, 1.0);
+    println!(
+        "highest, {order}: pixel {over_px} at frame {over_at}: {over:+.3} against its settled value; {above} readings over it by 0.1"
+    );
+    if lit.is_empty() {
+        return Some(Landing {
+            worst: 0.0,
+            at: 0,
+            px: 0,
+            under: 0,
+            over,
+            over_at,
+            over_px,
+            above,
+        });
     }
+    // The lowest reading against its pixel's settled value, over the frames from the landing.
+    let (worst, at, px, under) = farthest(&rows, &lit, settled, -1.0);
     println!(
         "lowest, {order}: pixel {px} ({}, {}) at frame {at}: {worst:+.3} against its settled {:.3}",
         px % WIDTH as usize,
         px / WIDTH as usize,
         settled.px[px].key.1
     );
-    println!("table, {order}: pixel {px}, per frame from the landing");
-    for r in before
-        .iter()
-        .chain(rows.iter().filter(|r| r.f < TABLE_FRAMES as i64))
-    {
-        let p = r.px[px];
-        println!(
-            "{:>4} | level {} | sky word {} | key {} {:.3} | direct {:.4} | hit ({:.1}, {:.1}, {:.1}) | near {}",
-            r.f,
-            p.level,
-            p.word,
-            p.key.0,
-            p.key.1,
-            p.direct,
-            p.p[0],
-            p.p[1],
-            p.p[2],
-            tile_word(r.tiles[0]),
-        );
-    }
-    let under = rows
-        .iter()
-        .map(|r| {
-            lit.iter()
-                .filter(|&&i| r.px[i].key.1 < settled.px[i].key.1 - 0.1)
-                .count()
-        })
-        .sum();
+    pixel_table(order, &before, &rows, px);
     Some(Landing {
         worst,
         at,
         px,
         under,
+        over,
+        over_at,
+        over_px,
+        above,
     })
 }
 
@@ -872,7 +966,7 @@ fn landed_column(top_first: bool) -> Option<Landing> {
 fn a_landed_column_keeps_its_sun() {
     let mut lost = Vec::new();
     for top_first in [false, true] {
-        let Some(l) = landed_column(top_first) else {
+        let Some(l) = landed_column(top_first, false) else {
             return;
         };
         if l.worst < -0.1 {
@@ -889,6 +983,37 @@ fn a_landed_column_keeps_its_sun() {
     assert!(
         lost.is_empty(),
         "a lit pixel of the landed column lost its sun: {lost:?}"
+    );
+}
+
+/// Plan 0145 Phase 5's twin of [`a_landed_column_keeps_its_sun`]: the same landing in both
+/// orders under [`shadowing_sun`] (the hills shadow the column's ground). Of the column's
+/// pixels dark when settled (a key value under 0.5; at least 100), none reads, at any frame
+/// from the landing to the settled one, a key value over its settled value plus 0.1.
+///
+/// Soak: the hills' fill and bake to rest on lavapipe, twice.
+#[test]
+#[ignore = "soak"]
+fn a_landed_column_in_shadow_stays_dark() {
+    let mut lit = Vec::new();
+    for top_first in [false, true] {
+        let Some(l) = landed_column(top_first, true) else {
+            return;
+        };
+        if l.over > 0.1 {
+            lit.push(format!(
+                "{}: pixel {} at frame {} reads {:+.3} against its settled value; {} readings over it by 0.1",
+                if top_first { "the top part first" } else { "the lower chunks first" },
+                l.over_px,
+                l.over_at,
+                l.over,
+                l.above
+            ));
+        }
+    }
+    assert!(
+        lit.is_empty(),
+        "a dark pixel of the landed column lit up: {lit:?}"
     );
 }
 

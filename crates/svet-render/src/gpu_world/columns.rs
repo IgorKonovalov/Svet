@@ -129,10 +129,10 @@ impl ColumnMap {
         self.sheets
             .flush_with(min, size, |tile, col, fresh, texels| {
                 write_tile(queue, texture, tile, 0, texels);
-                if fresh {
+                // A tile whose tops changed is not computed until its walk is written again.
+                if sun.written(SunTile { layer: NEAR, col }, texels) || fresh {
                     clear_store_tile(queue, store, tile);
                 }
-                sun.written(SunTile { layer: NEAR, col }, texels);
             })
     }
 }
