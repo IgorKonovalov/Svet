@@ -262,7 +262,7 @@ fn shade_px(gid: vec3<u32>) {
                 walk_steps = 0u;
                 loads = 0u;
                 approach_on = approach;
-                sky_shadowed(o + ray_lift, d, key_ray_len());
+                sky_shadowed(o + ray_lift, d, KEY_RAY_LEN);
                 approach_on = false;
                 key = vec4<f32>(f32(walk_steps), f32(counted_loads()), f32(counted_pool_reads()), 1.0);
             }
@@ -310,7 +310,7 @@ fn shade_px(gid: vec3<u32>) {
                     // the share alone under its own tag where an entity takes any.
                     var share = 1.0;
                     if (c != 0.0) {
-                        share = entity_sun_factor(sky_origin(rec.p, ns), key_ray_len());
+                        share = entity_sun_factor(sky_origin(rec.p, ns), KEY_RAY_LEN);
                     }
                     if (c >= 0.0) {
                         vis = vec4<f32>(0.0, c * share, KEY_COVER, 0.0);

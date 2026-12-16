@@ -213,7 +213,7 @@ fn every_profile_holds_the_calm_picks() {
     let calm = (KeyFar::Column, KeyFarMix::Step, Penumbra::Disc);
     let l = Lighting::default();
     assert_eq!(picks(&l), calm);
-    assert_eq!((l.landing_fade, l.light_history_far), (false, false));
+    assert!(!l.light_history_far);
     assert_eq!(DEFAULT_FAR_NORMAL, [4.0, 8.0]);
     for p in Profile::ALL {
         let s = RenderSettings::profile(p);

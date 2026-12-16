@@ -62,20 +62,6 @@ pub(super) fn queue_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
-            &["--bake-depth"],
-            "N",
-            "the bake thread's submits in flight, 1 to 8",
-            |p: &mut Parsing, v| {
-                p.args.bake.depth = v
-                    .text
-                    .parse()
-                    .ok()
-                    .filter(|d| (1..=8).contains(d))
-                    .ok_or_else(|| v.takes("1 to 8"))?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--apply-mib"],
             "N",
             "the MiB a frame applies of the bake thread's write lists at most, 1 to 16",
@@ -86,20 +72,6 @@ pub(super) fn queue_flags() -> Vec<Flag<Parsing>> {
                     .ok()
                     .filter(|d| (1..=16).contains(d))
                     .ok_or_else(|| v.takes("1 to 16"))?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--bake-slots"],
-            "N",
-            "the bake thread's table slots, 16 to 64",
-            |p: &mut Parsing, v| {
-                p.args.bake.slots = v
-                    .text
-                    .parse()
-                    .ok()
-                    .filter(|d| (16..=64).contains(d))
-                    .ok_or_else(|| v.takes("16 to 64"))?;
                 Ok(())
             },
         ),
@@ -115,14 +87,6 @@ pub(super) fn queue_flags() -> Vec<Flag<Parsing>> {
             "count the jobs opened for chunks the zero rule would answer, and hash the zeroed chunks' blocks and the store's once the queue is empty and at the end (a reading)",
             |p: &mut Parsing| {
                 p.args.bake.queue_rule_reading = true;
-            },
-        ),
-        Flag::switch(
-            &["--queue-rule-audit"],
-            "the zero rule writes no record; compare each job it would answer with its record (a reading; implies --queue-rule-reading)",
-            |p: &mut Parsing| {
-                p.args.bake.queue_rule_reading = true;
-                p.args.bake.queue_rule_audit = true;
             },
         ),
     ]

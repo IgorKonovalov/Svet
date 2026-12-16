@@ -506,10 +506,7 @@ impl BakeQueue {
             steps: self.steps,
             frame: self.frame,
             record: record_words(self.settings.cell),
-            landing_fade: self.landing_fade,
             dig_store_hold: self.dig_store_hold,
-            audit_jobs: &mut self.audit_jobs,
-            zero: (cell, clamp, sky, key),
         };
         let mut sink =
             |store: &mut Store, coord: ChunkCoord, first: u64, block: Vec<u32>, stamp| {
@@ -778,17 +775,9 @@ struct Placement<'a> {
     /// [`BakeQueue::frame`]: the clock of the fade counts ([`BakeQueue::fade_links`]).
     frame: u64,
     record: usize,
-    /// [`BakeQueue::landing_fade`].
-    landing_fade: bool,
     /// [`BakeQueue::dig_store_hold`]: a dig's landing fades its sky visibilities too, from the
     /// held record.
     dig_store_hold: bool,
-    /// [`BakeQueue::audit_jobs`]: an audited job's placed block is compared with the rule's
-    /// zero record ([`QueueStats::rule_audit`]).
-    audit_jobs: &'a mut ChunkMap<(usize, ChunkFaces)>,
-    /// What the zero record is written under: the cell, the clamp, the sky and the key light's
-    /// direction ([`zero_block`]).
-    zero: (u32, bool, bool, Option<[f32; 3]>),
 }
 
 impl Placement<'_> {
@@ -810,7 +799,6 @@ impl Placement<'_> {
         let dug = self.dig_open.remove(&coord.0);
         let keyed = self.keys_open.remove(&coord.0);
         let stale = self.stale.remove(&coord.0).is_some_and(|at| at > stamp);
-        let audited = self.audit_jobs.remove(&coord.0);
         if stale || !self.gpu.is_mirrored(coord) {
             store.release(first, block.len() as u64);
             // The pool reads its candidacy again: a job opened and ended between two of its
@@ -850,9 +838,6 @@ impl Placement<'_> {
         // The job's block lands: a whole dig's summary is made from its baked cells again
         // ([`Store::held_whole`]).
         store.held_whole.remove(&coord.0);
-        if let Some((case, faces)) = audited.filter(|_| dug.is_none()) {
-            self.audit(coord, case, &faces, &block);
-        }
         if let Some(e) = self.entered.get_mut(&coord.0) {
             let age = u32::try_from(self.steps - e.0).unwrap_or(u32::MAX);
             if !e.1 {
@@ -910,7 +895,7 @@ impl Placement<'_> {
                 // before the block's own summary joins the chain (ADR-0053).
                 Some(chain) => {
                     self.stats.landings[LANDED_FALLBACK] += 1;
-                    let from = fallback_block(&block, &chain, self.record, self.landing_fade);
+                    let from = fallback_block(&block, &chain, self.record, false);
                     count_landing(&mut self.stats.landing_cells, &from, &block, self.record);
                     self.first_fading(store, coord, first, block, chain);
                 }
@@ -938,7 +923,7 @@ impl Placement<'_> {
             store.put(coord, first, block);
             return;
         }
-        let shape = FADE | if self.landing_fade { FADE_VIS } else { 0 };
+        let shape = FADE;
         store.put_fading(
             coord,
             first,
@@ -949,25 +934,6 @@ impl Placement<'_> {
         self.shader_fades.start(coord.0, first, (shape, false, 1));
         self.fade_links.clear(&coord.0);
         self.fade_links.land(coord.0, self.frame, FADE, 0);
-    }
-
-    /// The audit's compare of `block`, an audited job's (case `case`, its listed `faces`), with
-    /// the rule's zero record of those faces at the ruled tier (0); the tier bits are left out
-    /// where the job's first record holds another tier (ADR-0080 rule 2).
-    fn audit(&mut self, coord: ChunkCoord, case: usize, faces: &ChunkFaces, block: &[u32]) {
-        let (cell, clamp, sky, key) = self.zero;
-        let rule = zero_block(coord, faces, cell, clamp, sky, key, 0);
-        let tier = block
-            .iter()
-            .take(CHUNK_BRICKS)
-            .find(|&&d| d != 0)
-            .map_or(0, |&d| {
-                let run = (d >> 11) as usize;
-                record_tier(&block[run - self.record..])
-            });
-        self.stats
-            .rule_audit
-            .compare(coord.0, case, block, &rule, self.record, tier != 0);
     }
 
     /// The same layout (ADR-0108): the block is written once at its job's place `first` and
@@ -990,7 +956,7 @@ impl Placement<'_> {
             self.stats.fade_links[beneath.min(3) - 1][usize::from(dug)] += 1;
         }
         count_landing(&mut self.stats.landing_cells, &from, &block, self.record);
-        let vis = self.landing_fade || (dug && self.dig_store_hold);
+        let vis = dug && self.dig_store_hold;
         let fades = &mut *self.shader_fades;
         if fades.stalled() {
             // No frame was shown since the last step: the block is put as it is.

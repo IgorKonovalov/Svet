@@ -7,6 +7,26 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+- **Removed (`flythrough`):** eighteen flags nothing passed: `--bench-at`, `--young-filter`,
+  `--light-cap`, `--loading-fade`, `--sky-history`, `--key-history`, `--key-cap`,
+  `--light-samples`, `--landing-fade`, `--queue-rule-audit`, `--color-drift-amount`,
+  `--probe-rays`, `--probe-slices`, `--atrous-iterations`, `--lights-bounce`, `--sync-budget`,
+  `--bake-depth` and `--bake-slots`. With them go `run.json`'s `queue.rule_audit` object,
+  the `rule audit` clause of the `bake queue:` line and the debug page's `landing fade`
+  entry.
+- **Breaking (`svet-render`):** four lighting settings are gone, each fixed at what its default
+  was: `Lighting::probe_rays` and `probe_slices` (64 rays, one probe in 8; `Lighting::rays`,
+  `slices` and `MAX_PROBE_RAYS` are now the constants `Lighting::PROBE_RAYS` and
+  `PROBE_SLICES`), `Lighting::landing_fade` (off: a landing block's sky visibilities change
+  in the frame it lands; a dig's held record still fades them) and `Lighting::key_cap` (no
+  cap on a key ray or on the entities' sun walk). Their rows leave `RenderSettings::FIELDS`:
+  `lighting.probe_rays`, `lighting.probe_slices`, `lighting.landing_fade` and
+  `lighting.key_cap`. A struct literal that names one drops the field; no image moves.
+- **Removed (`svet-render`):** the live queue's rule audit (`bake::RuleAudit`,
+  `bake::AuditDiffer`, `BakeQueue::rule_audit`, `QueueStats::rule_audit`) and the bake
+  thread's two reading knobs, `LightStoreMut::set_bake_depth` and `set_bake_slots`; the
+  thread runs at `bake::THREAD_DEPTH` and `bake::THREAD_SLOTS`. `RuleMissed`'s counts by
+  exclusion read 0: the audit's branch was their last feed.
 - **Breaking (`svet-net`):** `Server::resimulate` takes a last parameter, `max_tick`, and
   returns `Result<OpLog, ResimError>`. A save's last tick is a number in the file and its idle
   ticks are in neither log, so the caller states the last tick it accepts (`u64::MAX` for logs

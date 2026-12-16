@@ -39,19 +39,6 @@ fn sections() -> Vec<Section<Parsing>> {
                 },
             ),
             Flag::value(
-                &["--light-cap"],
-                "N",
-                "slots of the list of lights shaded, the headlamp's included, 1 to 16 [the \
-                 profile's]",
-                |p: &mut Parsing, v| {
-                    p.args.light_cap = v.parse_if(
-                        |n: &u32| (1..=svet_render::MAX_LIGHTS as u32).contains(n),
-                        "1 to 16",
-                    )?;
-                    Ok(())
-                },
-            ),
-            Flag::value(
                 &["--bake-tiers"],
                 "NEAR,MID,FAR",
                 "the live queue's samples a brick direction by a chunk's band on screen (the \
@@ -85,21 +72,6 @@ fn sections() -> Vec<Section<Parsing>> {
                             _ => return Err(format!("--light-hooks: {name} is no hook")),
                         }
                     }
-                    Ok(())
-                },
-            ),
-            Flag::value(
-                &["--light-samples"],
-                "N",
-                "the mirror's light-sample buffer in samples, 1024 to 1048576 (a reading lever: \
-                 a smaller buffer fills and evicts) [1048576]",
-                |p: &mut Parsing, v| {
-                    p.args.light_samples = Some(v.parse_if(
-                        |n: &u32| {
-                            (1024..=svet_render::GpuWorldConfig::DEFAULT_LIGHT_SAMPLES).contains(n)
-                        },
-                        "1024 to 1048576",
-                    )?);
                     Ok(())
                 },
             ),
@@ -459,7 +431,7 @@ impl Args {
                     .unwrap_or_else(|| self.stream_mirror_budget()),
                 record_chunks: Some(crate::stream_record_chunks(self.residency)),
                 light_radius: self.light.radius(),
-                sync_budget_bytes: self.sync_budget,
+                sync_budget_bytes: crate::streaming::SYNC_BUDGET_MIB << 20,
                 sync_budget_time: self.sync_time,
                 residency: self.residency,
                 workers: self.workers,

@@ -907,8 +907,9 @@ Plans 0133, 0136 and 0140 point here); an arm leaves the list with its code.
   the strata target and `--history`).
 - **After 2026-12-22, the rows off their defaults** the two leftovers lists carried
   (`lighting.*`): `light_history_far` off, `sky_rays`, `sky_history`, `key_history`,
-  `candidates`, `sky_bounce`, `landing_fade`, `column_wait`, `key_cap`. For a number or a
-  switch what leaves is the row: the default becomes a constant.
+  `candidates`, `sky_bounce`, `column_wait`. For a number or a switch what leaves is the row:
+  the default becomes a constant. (`landing_fade` and `key_cap` left with the flag-removal
+  chore, 2026-12-15, beside `probe_rays` and `probe_slices`.)
 - **Does not expire:** `EntitySunShadow::Off`, the owner's switch for a slow adapter (Plan
   0140's answer 4 (a)).
 
@@ -1691,15 +1692,15 @@ not taken" above.
   first frame after a reset. Pick up with the next entities plan in the light pass.
 - **`LIGHTING_KEY_BAKED` is always set** since `KeyFar::Ray` left: the fold is in the chore
   of "Unpicked arms, each with the date it leaves by".
-- **No bar reads** the disc penumbra's width from a cast ray (shown at an entity hit alone),
-  `key_cap` on a cast ray or on the entities' sun walk, or a tree shadow's travel with the sun
+- **No bar reads** the disc penumbra's width from a cast ray (shown at an entity hit alone)
+  or a tree shadow's travel with the sun
   (the tests read the ray's geometry under `KeyFar::Ray` and left with it; the world's sun
   shadow is the column horizon's, read by `gpu_sun`'s `key.rs`). `lighting.key_far` is listed
   inert in the settings walk (the live queue): its one gate test of the image is
-  `a_records_landing_at_the_far_is_one_fade`. **What it takes:** a `key_cap` test on the walk
-  (a caster past the cap casts nothing) if the row stays past the settings split.
-- **This plan's arms** (`penumbra`'s `approach`, `key_history` and `key_cap` off their
-  defaults) are dated in "Unpicked arms, each with the date it leaves by".
+  `a_records_landing_at_the_far_is_one_fade`. The `key_cap` row left with the flag-removal
+  chore (2026-12-15), so no test of it is owed.
+- **This plan's arms** (`penumbra`'s `approach` and `key_history` off its default; `key_cap`
+  left with the flag-removal chore) are dated in "Unpicked arms, each with the date it leaves by".
 - **The budget batch was read loaded under the 3.30 GHz CPU cap** (`docs/nfr.md` section 2,
   indicative): re-read `off` and `hard` quiet and uncapped with the next light-pass batch.
 - **`shoot-images.mjs --check` was not run at the close** (the GPU turn was another lane's).

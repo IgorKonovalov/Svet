@@ -944,13 +944,6 @@ pub static TOGGLES: &[Toggle] = &[
         }
     ),
     diag!(
-        "landing fade",
-        |m| format!("landing fade {}", on(m.lighting.landing_fade)),
-        |m| {
-            m.lighting.landing_fade = !m.lighting.landing_fade;
-        }
-    ),
-    diag!(
         "light history far",
         |m| format!("light history far {}", on(m.lighting.light_history_far)),
         |m| {

@@ -25,7 +25,7 @@
 //!
 //! `flythrough [--seed N] [--level] [--pose vein|patch] [--source cave|level|showcase|outdoor|ruins] [--spawn outside|inside] [--time HH:MM] [--day-length S] [--sky on|off] [--shot NAME] [--vault] [--castle] [--castle-out PATH]
 //! [--castle-shot gate|nave|window|dungeon|crossing|apse|aisle|exterior|ward|ramp|wall|loggia] [--walk] [--render WxH] [--frames N] [--bench N]
-//! [--autopilot] [--census] [--sync-budget MIB] [--sync-ms MS] [--workers N] [--mirror-pack inline|workers] [--mirror-budget MIB] [--residency R_FULL,R_LOD]
+//! [--autopilot] [--census] [--sync-ms MS] [--workers N] [--mirror-pack inline|workers] [--mirror-budget MIB] [--residency R_FULL,R_LOD]
 //! [--headless] [--look PRESET] [--far-normal LO,HI] [--band-census] [--view VIEW]
 //! [--translucent-layers N] [--hud] [--save PATH] [--replay PATH] [--logic native|wasm[=PATH]]
 //! [--audio] [--audio-debug] [--room METRES] [--room-line] [--thin-rig] [--seam-rig] [--absorption A] [--mic]
@@ -34,7 +34,7 @@
 //! [--lamp-kelvin K|white] [--fade-reading]
 //! [--shadow-walk full|coarse] [--filter on|off] [--light-radius N]
 //! [--history edits|gradient]
-//! [--lamp-bounce on|off] [--probe-spacing N] [--probe-rays N] [--probe-slices N]
+//! [--lamp-bounce on|off] [--probe-spacing N]
 //! [--internal-scale 1|1.5|2] [--sharpen S] [--upscaler off|fsr2] [--pan DEG_PER_S]
 //! [--jitter-phases N] [--dither on|off] [--pace free|compositor]
 //! [--exposure auto|E]
@@ -90,7 +90,7 @@
 //! on while the camera's voxel is neither air nor translucent, so a camera in rock or outside
 //! the world sees each cavern's far wall through the rock; `X` cycles the three, and the
 //! autopilot never changes it); `--census` prints the world's brick census (`World::brick_census`) on exit,
-//! after any bench; `--sync-budget` sets the mirror's upload bytes per frame and `--sync-ms` its
+//! after any bench; `--sync-ms` sets the mirror's
 //! sync time per frame on a streamed world (default 6, ADR-0089; 0 is none); `--workers N` sets the streamer's
 //! generation workers (default half the logical cores, at least 1); `--mirror-pack
 //! inline|workers` packs a streamed world's new mirror records on the render thread or copies
@@ -163,14 +163,12 @@
 //! `--reuse-m-cap` are refused, naming Plan 0057; `--lamp-bounce off` turns the lamp's bounce
 //! from the probe volume off (on by default, ADR-0043's lamp channel; `--indirect on|off` is its
 //! alias); `--probe-spacing N` sets the voxels between its probes
-//! (default 16, 1.6 m; 4 to 64), `--probe-rays N` the rays each updated probe traces (default
-//! 64, 1 to 64) and `--probe-slices N` the share it refreshes a frame, one in N (8, the
-//! default, 16 or 32). In a window
+//! (default 16, 1.6 m; 4 to 64). In a window
 //! The menu's lighting page toggles the shadow walk, the history killer,
 //! the lamp (`F7`), the lamp's bounce, the exposure, the store read
 //! (`--store-read face|normal`, ADR-0049, default `normal`) and the light's filter
 //! weights (`--light-weights normal|face`, default `face`), the filter's weights at a
-//! young pixel (`--young-filter luma|edges`, default `luma`), where an entity's
+//! young pixel (default `luma`), where an entity's
 //! emissive light comes from (`--entity-light own|world`, default `world`), each printing the
 //! lighting modes;
 //! with the stats HUD shown,
@@ -362,14 +360,10 @@ pub struct LightingArgs {
     pub store_read: svet_render::settings::StoreRead,
     /// `--light-weights normal|face`: the normal the light's filters compare (the menu's `light weights`).
     pub light_weights: svet_render::settings::LightWeights,
-    /// `--young-filter luma|edges`: the a-trous weights at a young pixel (the menu's `young filter`).
-    pub young_filter: svet_render::settings::YoungFilter,
     /// `--entity-light own|world`: where an entity's emissive light comes from (the menu's `entity light`).
     pub entity_light: svet_render::EntityLight,
     /// `--filter on|off`: the a-trous filter runs.
     pub filter: bool,
-    /// `--atrous-iterations 1|2|4`: the a-trous iterations a frame runs (the menu's `filter iterations`).
-    pub atrous_iterations: u32,
     /// `--light-floor F`: the list lights' reach floor (ADR-0044).
     pub light_floor: f32,
     /// `--light-radius N`: chunks around the camera whose emitters light the frame; unset,
@@ -379,10 +373,6 @@ pub struct LightingArgs {
     pub history: HistoryKill,
     /// `--probe-spacing N`: voxels between the probe volume's probes.
     pub probe_spacing: u32,
-    /// `--probe-rays N`: rays each updated probe traces.
-    pub probe_rays: u32,
-    /// `--probe-slices N`: the volume refreshes one probe in N a frame.
-    pub probe_slices: u32,
     /// `--emissive-ore on|off`: the ore row emits `flythrough::ORE_EMISSION` (on by default).
     pub(crate) emissive_ore: bool,
     /// `--ore-kinds one|three`: the cave's and the level's ore as one row or as dim, ore and
@@ -403,9 +393,6 @@ pub struct LightingArgs {
     /// `--lights N`: start with `N` white list lights on a ring around the spawn's eye
     /// (`lights::TestLights::ring`); 0 by default.
     pub(crate) lights: u32,
-    /// `--lights-bounce on|off`: the `--lights` ring's lights take the bounce flag; off by
-    /// default.
-    pub(crate) lights_bounce: bool,
     /// `--fade-reading`: dig into the rock ahead, settle the ore light with the lamp off,
     /// then the lamp light with it on, switch it off and print how each light source at the
     /// screen centre fades (see `run::fade::FadeSample`).
@@ -511,11 +498,6 @@ pub struct BakeArgs {
     /// rule would answer at that opening, by what kept the rule from them
     /// (`svet_render::bake::RuleMissed`), on the `bake queue:` line and in `run.json`'s `queue`.
     pub(crate) queue_rule_reading: bool,
-    /// `--queue-rule-audit` (implies `--queue-rule-reading`): the live queue's rule writes no
-    /// record; every candidate it holds for at an opening takes a job, and each such job's
-    /// placed block is compared with the rule's zero record by case
-    /// (`svet_render::bake::RuleAudit`), on the `bake queue:` line and in `run.json`'s `queue`.
-    pub(crate) queue_rule_audit: bool,
     /// `--dig-reach on|off`: whether a dig that touched lit bricks re-bakes the chunks within the
     /// light radius (ring 3; on by default).
     pub(crate) dig_reach: bool,
@@ -524,17 +506,9 @@ pub struct BakeArgs {
     /// and off, lockstep, under `--headless` ([`Args::bake_thread`]). A profile does not set
     /// it: every profile's is off, the mode a headless consumer and the tests start from.
     pub(crate) thread: Option<bool>,
-    /// `--bake-depth N`: the submits the bake thread's steps hold unread at most, 1 to 8
-    /// (`svet_render::LightStoreMut::set_bake_depth`; default `svet_render::bake::THREAD_DEPTH`); lockstep
-    /// holds two whatever it is.
-    pub(crate) depth: usize,
     /// `--apply-mib N`: the MiB a frame applies of the bake thread's write lists at most, 1 to
     /// 16 (`svet_render::LightStoreMut::set_apply_cap`; default `svet_render::bake::DEFAULT_APPLY_CAP`).
     pub(crate) apply_mib: usize,
-    /// `--bake-slots N`: the live queue's table slots the bake thread's steps open jobs into,
-    /// 16 to 64 (`svet_render::LightStoreMut::set_bake_slots`; default `svet_render::bake::THREAD_SLOTS`);
-    /// lockstep keeps 16 whatever it is.
-    pub(crate) slots: usize,
     /// `--read-missing`: while a dig's rings 1 and 2 wait, the store's no-value count is read back
     /// each frame (blocking) for the `dig settled:` line.
     pub(crate) read_missing: bool,
@@ -682,7 +656,6 @@ pub struct Args {
     /// `--library`: print the library's entries (`crate::entities::library::library_text`)
     /// and exit 0.
     pub library: bool,
-    pub(crate) sync_budget: u64,
     /// `--sync-ms`: the streamed mirror's sync time per frame, 6 ms by default
     /// (`crate::streaming::SYNC_MS`); `None` (`--sync-ms 0`) for no limit.
     pub(crate) sync_time: Option<std::time::Duration>,
@@ -726,10 +699,9 @@ pub struct Args {
     /// `--pad on|off`: read a gamepad in a window (on by default); never headless or under
     /// the autopilot.
     pub(crate) pad: bool,
-    /// `--dig-at F,..` and `--bench-at F,..`: a dig (the left click) or a bench input at each
-    /// of these frames, for a headless reading.
+    /// `--dig-at F,..`: a dig (the left click) at each of these frames, for a headless
+    /// reading.
     pub(crate) dig_at: Vec<u32>,
-    pub(crate) bench_at: Vec<u32>,
     /// `--glide V`: the camera moves along its heading at `V` voxels a second (1/60 s a headless
     /// frame), for a flight reading.
     pub(crate) glide: Option<f32>,
@@ -749,12 +721,9 @@ pub struct Args {
     pub keys: bool,
     /// `--profile NAME`: the render profile the other flags edit (`floor` by default).
     pub(crate) profile: svet_render::Profile,
-    /// `--light-cap N`: slots of the list of lights shaded, the headlamp's included
-    /// (`svet_render::Frame::set_light_cap`); the profile's by default.
+    /// Slots of the list of lights shaded, the headlamp's included
+    /// (`svet_render::Frame::set_light_cap`): the profile's.
     pub(crate) light_cap: u32,
-    /// `--light-samples N`: the mirror's light-sample buffer in samples
-    /// (`svet_render::GpuWorldConfig::light_samples`); `svet_render::GpuWorldConfig::DEFAULT_LIGHT_SAMPLES` without.
-    pub(crate) light_samples: Option<u32>,
     /// `--light-hooks`: the light passes' reading hooks (`svet_render::settings::LightHooks`); none
     /// without.
     pub(crate) light_hooks: svet_render::settings::LightHooks,
@@ -1059,29 +1028,16 @@ impl Args {
                 .outdoor
                 .sky_rays
                 .unwrap_or(svet_render::settings::Lighting::DEFAULT_SKY_RAYS),
-            sky_history: self
-                .outdoor
-                .sky_history
-                .unwrap_or(svet_render::settings::Lighting::DEFAULT_SKY_HISTORY),
-            key_history: self
-                .outdoor
-                .key_history
-                .unwrap_or(svet_render::settings::Lighting::DEFAULT_KEY_HISTORY),
             light_history_far: self
                 .outdoor
                 .light_history_far
                 .unwrap_or(crate::default_lighting().light_history_far),
-            landing_fade: self
-                .outdoor
-                .landing_fade
-                .unwrap_or(crate::default_lighting().landing_fade),
             penumbra: self.outdoor.penumbra.unwrap_or(crate::DEFAULT_PENUMBRA),
             key_far: self.outdoor.key_far,
             key_far_mix: self.outdoor.key_far_mix,
             sky_normal: self.outdoor.sky_normal,
             column_wait: self.outdoor.column_wait,
             sky_bounce: self.outdoor.sky_bounce,
-            key_cap: self.outdoor.key_cap,
             key_cover: self.outdoor.key_cover,
             entity_sun_shadow: self.outdoor.entity_sun_shadow,
             no_record_sky: self.outdoor.no_record_sky,

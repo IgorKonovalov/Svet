@@ -585,22 +585,6 @@ fn the_outdoor_source_and_its_flags_parse() {
             "{bad}"
         );
     }
-    // --sky-history: the visibility pair's cap, 64 by default.
-    let r = parse_args_from(argv(&["--source", "outdoor", "--sky-history", "128"])).unwrap();
-    assert_eq!(r.start_lighting().sky_history, 128);
-    assert_eq!(
-        parse_args_from(argv(&["--source", "outdoor"]))
-            .unwrap()
-            .start_lighting()
-            .sky_history,
-        64
-    );
-    for bad in ["0", "1025", "x"] {
-        assert!(
-            parse_args_from(argv(&["--sky-history", bad])).is_err(),
-            "{bad}"
-        );
-    }
     for flag in ["--sun-radius", "--moon-radius"] {
         for bad in ["0", "11", "x"] {
             assert!(parse_args_from(argv(&[flag, bad])).is_err(), "{flag} {bad}");
@@ -700,12 +684,6 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
             .probe_spacing,
         8
     );
-    let p = parse(&["--probe-rays", "32", "--probe-slices", "16"]).unwrap();
-    assert_eq!(
-        (p.start_lighting().rays(), p.start_lighting().slices()),
-        (32, 16)
-    );
-    assert!(parse(&["--probe-slices", "12"]).is_err());
     assert_eq!(
         (d.light.shadow_walk, d.light.history, d.light.radius()),
         (ShadowWalk::Coarse, HistoryKill::Edits, 4)
@@ -715,17 +693,10 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
         d.start_modes(0.0).line(),
         "source cave, ore three, 5 % beacons, beacon lights 0, store read normal, weights face, shadow walk coarse, history edits, lamp off, lamp bounce on at 64 rays 1/8, probes 16, filter 4, young luma, entity light world, ore pulse off, exposure auto eye +0.00 EV"
     );
-    // `--young-filter` reaches the frame's lighting; luma by default.
+    // The young filter starts at luma.
     assert_eq!(
         d.start_lighting().young_filter,
         svet_render::settings::YoungFilter::Luma
-    );
-    assert_eq!(
-        parse(&["--young-filter", "edges"])
-            .unwrap()
-            .start_lighting()
-            .young_filter,
-        svet_render::settings::YoungFilter::Edges
     );
     assert_eq!(
         parse(&["--entity-light", "own"])
@@ -747,15 +718,9 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
             "--probe-spacing",
             "--probe-spacing takes 4 to 64 voxels, not x",
         ),
-        ("--probe-rays", "--probe-rays takes 1 to 64 rays, not x"),
-        ("--probe-slices", "--probe-slices takes 8, 16 or 32, not x"),
         ("--filter", "--filter takes on or off, not x"),
         ("--shadow-walk", "--shadow-walk takes full or coarse, not x"),
         ("--history", "--history takes edits or gradient, not x"),
-        (
-            "--young-filter",
-            "--young-filter takes luma or edges, not x",
-        ),
         ("--entity-light", "--entity-light takes own or world, not x"),
         (
             "--light-radius",

@@ -224,7 +224,6 @@ fn steady_frame(level: &stillness::VeinLevel, lighting: Lighting) -> Frame {
     let mut frame = Frame::new(&level.device, &level.queue, 64, 36);
     frame.set_lighting(Lighting {
         lamp_bounce: true,
-        probe_slices: 8,
         exposure: Exposure::Manual(VEIN_POSE.exposure),
         ..lighting
     });

@@ -185,7 +185,7 @@ impl BakeQueue {
                 // A pooled opening's checks count the candidates found not ready.
                 checked[if tiered { usize::from(class) } else { 0 }] -= 1;
             }
-            self.note_checked(gpu, view, eye, c, class, (partial, provisional));
+            self.note_checked(gpu, c, (partial, provisional));
             if class == 0 {
                 ready0 += 1;
             }
@@ -225,22 +225,12 @@ impl BakeQueue {
         self.partial_checked.clear();
         self.provisional_checked.clear();
         self.ruled_checked.clear();
-        self.rule_missed_checked.clear();
-        self.audit_checked.clear();
         Ok(())
     }
 
     /// Notes what a ready candidate's checks found, for its listing: whether its place is
     /// `partial` or `provisional`, and whether the rule answers it with a zero record.
-    fn note_checked(
-        &mut self,
-        gpu: &Shadow,
-        view: &QueueView,
-        eye: [i32; 3],
-        c: [i32; 3],
-        class: u8,
-        (partial, provisional): (bool, bool),
-    ) {
+    fn note_checked(&mut self, gpu: &Shadow, c: [i32; 3], (partial, provisional): (bool, bool)) {
         if partial {
             self.partial_checked.insert(c);
         } else {
@@ -261,28 +251,6 @@ impl BakeQueue {
             }
         } else {
             self.provisional_checked.remove(&c);
-        }
-        // The audit: the rule writes no record, and each candidate it holds for on the tops as
-        // they stand takes a job, noted with its case for the compare at its placement.
-        self.audit_checked.remove(&c);
-        if self.rule_audit && self.zero_rule {
-            if self.rule_holds(gpu, ChunkCoord(c), lr) {
-                let case = if provisional {
-                    AUDIT_PROVISIONAL
-                } else if partial {
-                    AUDIT_PARTIAL
-                } else if class != 0 {
-                    AUDIT_CLASS1
-                } else {
-                    AUDIT_FULL
-                };
-                self.audit_checked.insert(c, case);
-            }
-            self.ruled_checked.remove(&c);
-            if self.rule_reading {
-                self.note_rule_missed(gpu, view, eye, c, class, partial, provisional);
-            }
-            return;
         }
         // The rule is read on every ready candidate, on the tops and the emitters as the shadow
         // holds them, whatever its class, reach or the columns' finality (ADR-0085): its record

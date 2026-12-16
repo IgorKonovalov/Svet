@@ -45,7 +45,6 @@ impl QueueView {
 pub(crate) struct StepSettings {
     pub column_wait: bool,
     pub key_step: f32,
-    pub landing_fade: bool,
     pub dig_store_hold: bool,
     /// The shader's frame of the frame being encoded (`Params.frame`): the clock a fade in the
     /// light pass is stamped, read and freed in (ADR-0108). Another counter than the message's.
@@ -245,7 +244,6 @@ impl BakeQueue {
         self.frame = frame;
         self.column_wait = s.column_wait;
         self.key_step = s.key_step;
-        self.landing_fade = s.landing_fade;
         self.dig_store_hold = s.dig_store_hold;
         self.shader_frame = s.shader_frame;
         self.far_normal = s.far_normal;

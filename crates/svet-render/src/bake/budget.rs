@@ -148,7 +148,7 @@ pub const THREAD_DEPTH: usize = 3;
 /// The live queue's table slots on the bake thread (ADR-0083): 16, lockstep's count. A job's
 /// rounds are all planned at its opening and it holds its slot three to four steps to its last
 /// read-back, so at 16 a share of the plans run out of rounds with no slot free; more rows
-/// (`--bake-slots`, up to the reserve of 64) take that away but not the feed, which is bounded
+/// (up to the reserve of 64) take that away but not the feed, which is bounded
 /// by the step's time against the frame, and they read a later ring 1 on a dig (Plan 0099
 /// Phase 4c2). The count changes no record.
 pub const THREAD_SLOTS: usize = 16;

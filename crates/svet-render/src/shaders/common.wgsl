@@ -101,7 +101,7 @@ struct Params {
     // The views of the previous frame, for reprojection.
     prev_views: array<View, 2>,
     lighting2: u32,
-    key_cap: f32,
+    _pad9: u32,
     // The size of the frame's image (FSR 2's output); `size` without the upscaler.
     output_size: vec2<u32>,
     // The face look's far shading normal (`LookSettings::far_normal`), in pixels per voxel:

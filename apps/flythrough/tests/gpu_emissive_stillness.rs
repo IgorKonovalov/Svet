@@ -131,8 +131,7 @@ fn the_vein_wall_holds_still_with_bloom() {
 
 /// One variant of the sweep: a `;`-separated list in `STILL_SWEEP`, each a `,`-separated list
 /// of `key=value`: `pose` (patch, vein or both; default both), `cand` (candidates), `read`
-/// (the table's read, on or off), `kill` (edits or gradient), `size` (`WxH`), `probe_rays` and `probe_slices` (the probe
-/// volume's rays per update and slices). Unset keys keep `Lighting::default()`.
+/// (the table's read, on or off), `kill` (edits or gradient) and `size` (`WxH`). Unset keys keep `Lighting::default()`.
 fn variant(spec: &str) -> (Vec<Pose>, Lighting, [u32; 2]) {
     let mut lit = Lighting::default();
     let mut poses = vec![PATCH_POSE, VEIN_POSE];
@@ -149,8 +148,6 @@ fn variant(spec: &str) -> (Vec<Pose>, Lighting, [u32; 2]) {
             }
             "cand" => lit.candidates = v.parse().expect("cand"),
             "kill" => lit.history = HistoryKill::from_name(v).expect("kill"),
-            "probe_rays" => lit.probe_rays = v.parse().expect("probe_rays"),
-            "probe_slices" => lit.probe_slices = v.parse().expect("probe_slices"),
             "size" => {
                 let (w, h) = v.split_once('x').expect("WxH");
                 size = [w.parse().expect("W"), h.parse().expect("H")];
@@ -181,13 +178,8 @@ mod reading {
             let (poses, lit, size) = variant(spec);
             for pose in poses {
                 let name = format!(
-                    "{} [{spec}] {}x{} cand {} rays {} slices {}",
-                    pose.name,
-                    size[0],
-                    size[1],
-                    lit.candidates,
-                    lit.rays(),
-                    lit.slices()
+                    "{} [{spec}] {}x{} cand {}",
+                    pose.name, size[0], size[1], lit.candidates,
                 );
                 run(&mut level, &pose, lit, size).print(&name);
             }

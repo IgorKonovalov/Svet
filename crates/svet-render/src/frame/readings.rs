@@ -328,7 +328,7 @@ pub fn probe_dispatches(frame: &Frame) -> u32 {
 }
 
 /// Probe rays the last encode dispatched (update-list entries times
-/// [`Lighting::probe_rays`]); 0 with the channel or the lamp off, or the update off.
+/// [`Lighting::PROBE_RAYS`]); 0 with the channel or the lamp off, or the update off.
 pub fn traced_probe_rays(frame: &Frame) -> u64 {
     frame
         .probe
