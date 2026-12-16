@@ -373,8 +373,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (rv.y > 0.0) {
                 estimate = rv.x;
                 rec_face = true;
-            } else if (no_record_arm() != NO_RECORD_BINARY && !no_record_held()) {
-                // A seeded arm: the reset pair's seed is the arm's value.
+            } else if (no_record_arm() != NO_RECORD_BINARY && !no_record_holds(rec.p, nf)) {
+                // A seeded arm, or a covered face under a held one (ADR-0118): the reset
+                // pair's seed is the arm's value.
                 estimate = no_record_value(head, rec_voxel >> vec3<u32>(6u), face, rec.p, nf).x;
             }
             var sv = rv;

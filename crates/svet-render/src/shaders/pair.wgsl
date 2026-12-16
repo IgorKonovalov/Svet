@@ -284,6 +284,19 @@ fn no_record_held() -> bool {
     return (params.lighting2 & LIGHTING2_NO_RECORD_HELD) != 0u;
 }
 
+// Whether the no-record face at hit `p` with face normal `nf` holds its arm's value with no
+// sky ray (ADR-0118): under a held arm, and under `parents` only a face in the open. A covered
+// face (its hit lifted SEED_LIFT along `nf` under its own column's top, `no_record_value`'s
+// test for the cap) casts the sky ray, its pair seeded from the arm's capped value: the column
+// map reads a porous cover as a roof, and the ray finds its gaps. `binary` holds everywhere.
+// shade.wgsl's `sky_chained` makes the same test.
+fn no_record_holds(p: vec3<f32>, nf: vec3<f32>) -> bool {
+    if (!no_record_held()) {
+        return false;
+    }
+    return no_record_arm() == NO_RECORD_BINARY || !under_own_column(p + nf * SEED_LIFT);
+}
+
 // The record at word `rec`'s sky visibility for `face` in x, with a 1 in y; 0 where its mask
 // lacks the direction, it was baked with no sky (VIS_BAKED clear) or is SKY_STALE. `block` is
 // the table word, TABLE_COARSE off, of the record's block, whose fade the byte reads through

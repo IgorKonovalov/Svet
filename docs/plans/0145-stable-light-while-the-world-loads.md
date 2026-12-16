@@ -1,6 +1,6 @@
 # 0145: Stable light while the world loads
 
-> **Status:** approved (owner, 2026-12-15)
+> **Status:** in-progress (approved by the owner, 2026-12-15)
 > **Owner answers:** approved 2026-12-15 with the recommended answers: `--no-record-hold` and its row and field leave in Phase 6; the caster order is a public sweep on `svet-world`'s `StreamView`; ADR-0118 and ADR-0119 accepted.
 > **Created:** 2026-12-15
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
@@ -305,8 +305,8 @@ field (Phase 6); the caps fall to the counts at the close.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The dark step, reproduced in a test | dev | not started | |
-| 2: A covered face with no record traces its sky | dev | not started | |
+| 1: The dark step, reproduced in a test | dev | stopped for the architect: the dip does not reproduce in the rig or on the biomes strip ([log](logs/0145.md)) | `c9212129` (a `wip` checkpoint) |
+| 2: A covered face with no record traces its sky | dev | done; see Notes for the bar's pairs and the strip ([log](logs/0145.md)) | committed with this row |
 | 3: The coarsest level's casters before finer levels | dev | not started | |
 | 4: A stand-in record reads at its cell's footprint | dev | not started | |
 | 5: The dark step's fix | dev | not started | |
@@ -314,6 +314,35 @@ field (Phase 6); the caps fall to the counts at the close.
 | 7: The owner's window, through a load | human | not started | |
 
 ### Notes
+
+- **Phase 2, the trunk test reads a face, not a pixel.** `a_trunk_under_a_porous_crown_is_lit_before_its_bake`
+  holds each record cell of the trunk (8 voxels a side, its read pixels' mean) to half its
+  record's mean at frames 16 to 24, and every pixel's word to the ray's. Per pixel 87 of 648
+  readings are under half the pixel's own record (one binary sample a frame); the least face
+  reads 0.708 of its record.
+- **Phase 2, the trunk test turns the light history and the far normal's band on** (every
+  profile's values; the library's defaults are off and 0): with them off the pair shows its
+  seed and takes no sample.
+- **Phase 2, two assertions of the existing tests moved with ADR-0118.** The covered floor's
+  word is now the ray's (`SOURCE_NO_VALUE`, was `SOURCE_LEVEL2`) in
+  `a_floor_under_a_slab_shows_sky_before_its_chunk_bakes` and
+  `a_closed_box_s_unbaked_floor_reads_at_most_its_record_and_the_cover_cap`; every value
+  assertion is as it was (the rig takes no light history, so the pair shows its seed, the cap).
+  The slab test also holds the open floor past the slab to a held word.
+- **Phase 2, a file outside the list:** `crates/svet-render/src/frame/settings/sky_light.rs`
+  (`NoRecordHold::Held`'s doc line).
+- **Phase 2, the bar's second ABBA pair is void** (the CPU cap came on between its two runs);
+  its retake did not get the lock behind the lavapipe soak. The valid pair reads +0.525 ms
+  against an allowance of 0.576 ms. The reading against the base's `held` is +2.83 ms on the
+  two scopes' sum (11.15 against 8.32, RTX, High, the bake starved), where the Budgets
+  section expects 0.15 to 0.25 ms.
+- **Phase 2, the RTX run of `gpu_no_record` was not taken:** `lane-check.sh` waited on the
+  perf lock; the binary's four tests passed on lavapipe.
+- **Phase 2, the sizes strip does not tell the tip from the base in this session:** both read
+  the trunk's patch at its settled value from frame 1 (the first frame came at 55 s and 79 s on
+  a loaded, capped machine, against the spike's 6 to 12 s).
+- **`test-changed.mjs --clippy` stops on one finding of the Phase 1 checkpoint**,
+  `gpu_load_light.rs`'s `rig` at 154 lines against 150; Phase 1's file is left as it is.
 
 ### Close triggers
 

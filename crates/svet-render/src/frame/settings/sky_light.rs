@@ -174,7 +174,9 @@ pub(crate) const HORIZON_AZIMUTHS: u32 = 8;
 /// What a no-record face does with its [`NoRecordSky`] value.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NoRecordHold {
-    /// The value shown with no sky ray, until the face's record lands. The default.
+    /// The value shown with no sky ray, until the face's record lands; under
+    /// [`NoRecordSky::Parents`] a face under its own column's top casts the sky ray instead,
+    /// seeded from the value (ADR-0118). The default.
     #[default]
     Held,
     /// The sky ray cast, its reset pair seeded from the value at the column's seed weight (with

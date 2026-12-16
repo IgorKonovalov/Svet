@@ -136,10 +136,12 @@ fn key_from_store(rec: HitRecord, view: View) -> bool {
 // direction baked under a sky and is not stale, under the `neighbor` or `chain` mode, and its
 // chunk's own summary holds the direction baked under a sky and not SKY_STALE (no dig job is
 // queued for the chunk), or LIGHTING_HOOK_COLUMN_PRIOR holds the column's answer, or a held
-// no-record arm (`NoRecordHold::Held`) holds its value where the summary is not SKY_STALE. A
-// face neighbour's summary does not answer the sky for the default arm. temporal.wgsl's
-// `store_sky_fallback` reads the value by the same test.
-fn sky_chained(v: vec3<i32>, face: u32) -> bool {
+// no-record arm (`NoRecordHold::Held`) holds its value where the summary is not SKY_STALE:
+// under `binary` everywhere, under `parents` where the hit `p` lifted SEED_LIFT along the face
+// normal `nf` is not under its own column's top (ADR-0118; a covered face takes the sky rays).
+// A face neighbour's summary does not answer the sky for the default arm. store_read.wgsl's
+// `store_sky_fallback` reads the value by the same test (`no_record_holds`).
+fn sky_chained(v: vec3<i32>, face: u32, p: vec3<f32>, nf: vec3<f32>) -> bool {
     let mode = (light_store[STORE_FLAGS] >> 2u) & 3u;
     if (mode == 0u || mode == 2u || sky_stale(v)) {
         return false;
@@ -147,17 +149,22 @@ fn sky_chained(v: vec3<i32>, face: u32) -> bool {
     if ((params.lighting & LIGHTING_HOOK_COLUMN_PRIOR) != 0u) {
         return true;
     }
-    let held = (params.lighting2 & LIGHTING2_NO_RECORD_HELD) != 0u;
     let block = light_block(v >> vec3<u32>(6u));
-    if (block == 0u) {
-        return held;
+    if (block != 0u) {
+        let rec = block + STORE_SUMMARY_AT;
+        let vis = light_store[rec + VIS_WORD + 1u];
+        if ((vis & SKY_STALE) != 0u) {
+            return false;
+        }
+        if (((light_store[rec + 6u] >> (16u + face)) & 1u) != 0u && (vis & VIS_BAKED) != 0u) {
+            return true;
+        }
     }
-    let rec = block + STORE_SUMMARY_AT;
-    let vis = light_store[rec + VIS_WORD + 1u];
-    if ((vis & SKY_STALE) != 0u) {
+    if ((params.lighting2 & LIGHTING2_NO_RECORD_HELD) == 0u) {
         return false;
     }
-    return held || (((light_store[rec + 6u] >> (16u + face)) & 1u) != 0u && (vis & VIS_BAKED) != 0u);
+    let binary = ((params.lighting2 >> LIGHTING2_NO_RECORD_SHIFT) & 7u) == 0u;
+    return binary || !under_own_column(p + nf * SEED_LIFT);
 }
 
 // Chunk `c`'s block in the light pass's store binding; 0 for none or outside the table.
@@ -325,7 +332,7 @@ fn shade_px(gid: vec3<u32>) {
                     vis = vec4<f32>(0.0, kv * key_levels_visibility(rec.p, ns), 1.0, 0.0);
                 }
             }
-            let baked = reads_store(rec) && (sky_baked(sv, sf) || sky_chained(sv, sf))
+            let baked = reads_store(rec) && (sky_baked(sv, sf) || sky_chained(sv, sf, rec.p, ns))
                 && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u;
             if (!baked && sky_on() && sky.sky_rays > 0u) {
                 var open = 0.0;
