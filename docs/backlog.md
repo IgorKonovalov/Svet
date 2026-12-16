@@ -1306,7 +1306,8 @@ the one below). Left:
 
 The soak on `9bf69819` had 10 red and 3 timed out. Each was read alone on lavapipe and placed
 by commit in a scratch tree; the far goldens, `ore_beacon.png` and the path runs are fixed
-(the branch's commits say which commit moved each). Left:
+(the branch's commits say which commit moved each). The rest, done on the owner's answers
+of 2026-12-16 (the fresh hole stays red, above):
 
 - **`a_far_face_at_rest_keeps_the_open_filters_picture` and `_small` are retired** (the
   owner, 2026-12-16): red since Plan 0136's merge `924f2ce3`, they tested `far_rest`, which
@@ -1317,12 +1318,12 @@ by commit in a scratch tree; the far goldens, `ore_beacon.png` and the path runs
   `--far-field off` (it tests the near world): 116.6 s, its switched child 70.8 s of the
   400 s guard at a load of 23. The radius run takes 400 frames and asserts at least 300
   after full residency, which lands in the load: 830.0 s at a load of 34.
-- **The two long dst series outlast the soak's 1800 s kill alone**, which `8c1519f5` set from
-  the lavapipe tests only: `a_thousand_seeds_of_1024_steps_pass` 2205 s alone (1557 and 1908
-  s at the soaks of 12-06 and 12-13), `two_hundred_net_seeds_of_512_ticks_pass` 3577 s
-  alone (3280 and 3865 s at those soaks). One thread each, no regression; opt-level 2 on
-  `svet-dst`, `svet-net` and `svet-sim` saves nothing. **What it takes:** the owner's pick: a
-  split into shards of seeds, or a per-test kill. **Pick up:** now.
+- **The two long dst series outlasted the soak's 1800 s kill alone**, which `8c1519f5` set
+  from the lavapipe tests only (the batch 2205 s, the net 3577 s, one thread each, as at the
+  soaks of 12-06 and 12-13). The owner's answer, 2026-12-16: split into shards, every seed
+  kept, the seeds in the test's name. The net runs four shards of 50
+  (`net_seeds_154_to_203_of_512_ticks_pass` 956.4 s alone at a load of 24), the batch four of
+  250 (`seeds_758_to_1007_of_1024_steps_pass` 409.9 s at a load of 7.5).
 
 ### The README's images: what is left after the re-shoot of 2026-12-03
 

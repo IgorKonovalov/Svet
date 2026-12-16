@@ -88,11 +88,39 @@ fn a_dropped_region_cell_fails_naming_the_cell() {
     );
 }
 
-/// Seeds 8 to 1007 of 1 024 steps each.
-#[test]
-#[ignore = "soak"]
-fn a_thousand_seeds_of_1024_steps_pass() {
-    for seed in 8..1008 {
+/// Seeds 8 to 1007 of 1 024 steps each, in four shards of 250 so each stays under the soak's
+/// kill: about 2.2 s a seed alone on the dev reference, 2205 s for the 1 000 on one thread
+/// (2026-12-16), so about 550 s a shard. The shard is in the test's name.
+fn batch_shard(first: u64) {
+    for seed in first..first + 250 {
         pass(seed, 1024);
     }
+}
+
+/// Seeds 8 to 257 of [`batch_shard`].
+#[test]
+#[ignore = "soak"]
+fn seeds_8_to_257_of_1024_steps_pass() {
+    batch_shard(8);
+}
+
+/// Seeds 258 to 507 of [`batch_shard`].
+#[test]
+#[ignore = "soak"]
+fn seeds_258_to_507_of_1024_steps_pass() {
+    batch_shard(258);
+}
+
+/// Seeds 508 to 757 of [`batch_shard`].
+#[test]
+#[ignore = "soak"]
+fn seeds_508_to_757_of_1024_steps_pass() {
+    batch_shard(508);
+}
+
+/// Seeds 758 to 1007 of [`batch_shard`].
+#[test]
+#[ignore = "soak"]
+fn seeds_758_to_1007_of_1024_steps_pass() {
+    batch_shard(758);
 }
