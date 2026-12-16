@@ -346,8 +346,8 @@ fn store_key_visibility(head: StoreHead, v: vec3<i32>, face: u32, n: vec3<f32>) 
 // The no-record prior's sky visibility for face `face` of voxel `v` (hit `p`, lifted along `n`
 // for the column), whose own cell holds none: the chunk's own summary's while no dig job is
 // queued for the chunk (its summary not SKY_STALE); else, with LIGHTING_HOOK_COLUMN_PRIOR, the
-// column's answer held (`column_estimate`), or under a held arm (`no_record_held`) the arm's
-// value (`no_record_value`) where the chunk's summary is not stale; 0 in y for none (the light
+// column's answer held (`column_estimate`), or under the held hold (`no_record_held`) the
+// no-record value (`no_record_value`) where the chunk's summary is not stale; 0 in y for none (the light
 // pass casts the sky ray), and under the `black` and `parent` modes. shade.wgsl's
 // `sky_chained` is the same test.
 fn store_sky_fallback(head: StoreHead, v: vec3<i32>, face: u32, p: vec3<f32>, n: vec3<f32>) -> vec2<f32> {

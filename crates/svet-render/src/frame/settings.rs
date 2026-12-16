@@ -857,8 +857,6 @@ pub struct Lighting {
     /// An entity's key shadow on a world cube face ([`EntitySunShadow`]; default `Hard`): the
     /// light pass's entity-only walk toward the key light (ADR-0117).
     pub entity_sun_shadow: EntitySunShadow,
-    /// The sky visibility a face with no record shows ([`NoRecordSky`]; default `Parents`).
-    pub no_record_sky: NoRecordSky,
     /// Whether that value is held or seeds the sky ray ([`NoRecordHold`]; default `Held`). The
     /// question it answers: does a face with no record read truer from a held value or from
     /// its own sky ray's mean?
@@ -917,7 +915,6 @@ impl Default for Lighting {
             key_step: DEFAULT_KEY_STEP,
             key_cover: KeyCover::Off,
             entity_sun_shadow: EntitySunShadow::Hard,
-            no_record_sky: NoRecordSky::default(),
             no_record_hold: NoRecordHold::default(),
         }
     }

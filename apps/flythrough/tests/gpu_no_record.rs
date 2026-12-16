@@ -14,9 +14,8 @@ mod support;
 use flythrough::cave::ROCK;
 use support::queue::*;
 use svet_render::debug;
-use svet_render::settings::{Lighting, NoRecordHold, NoRecordSky};
+use svet_render::settings::{Lighting, NoRecordHold};
 use svet_render::sky::{Body, Sky};
-use svet_render::test_support::FrameSetters;
 use svet_world::{AIR, ChunkCoord, ChunkExtent, FnSource, World};
 
 /// The floor's top: rock under this `z` in every column.
@@ -149,16 +148,6 @@ fn release(q: &mut Q) {
     q.world.store().insert(ChunkCoord(HELD), chunk);
 }
 
-/// Sets the no-record arm and hold, keeping the rest of the frame's lighting.
-fn set_arm(q: &mut Q, sky: NoRecordSky, hold: NoRecordHold) {
-    let l = q.frame.lighting();
-    q.frame.set_lighting(Lighting {
-        no_record_sky: sky,
-        no_record_hold: hold,
-        ..l
-    });
-}
-
 /// One frame rendered; then per lighting pixel its hit and the visibility pair's mean and the
 /// moments' source word it wrote.
 fn render_read(q: &mut Q) -> Vec<([f32; 4], f32, u8)> {
@@ -194,77 +183,54 @@ fn no_record(w: u8) -> bool {
 }
 
 /// Plan 0124 Phase 7, `gpu_no_record` bar 1: the floor under the open slab, before its chunk
-/// bakes, shows a sky visibility of at least 0.05 at every read pixel under the picked arm,
-/// the default (`parents held`). Exactly [`debug::COVER_CAP`] within 2/255, word level 2: the
+/// bakes, shows a sky visibility of at least 0.05 at every read pixel under the default hold
+/// (`held`). Exactly [`debug::COVER_CAP`] within 2/255, word level 2: the
 /// level-2 parent, baked over the open ring, holds 1.0 for the up direction, and the floor is
-/// covered (under its own column's top), so the cap holds it. Under
-/// `binary` (the column test: the slab is the top of every column over the floor) it reads 0,
-/// with the value held (no sky ray) so the column's answer is what the pair holds. Each read
+/// covered (under its own column's top), so the cap holds it. The read
 /// is the fourth frame after a history reset, the queue not stepped.
 #[test]
 fn a_floor_under_a_slab_shows_sky_before_its_chunk_bakes() {
-    let d = Lighting::default();
     assert_eq!(
-        (d.no_record_sky, d.no_record_hold),
-        (NoRecordSky::Parents, NoRecordHold::Held),
-        "the picked arm is the default"
+        Lighting::default().no_record_hold,
+        NoRecordHold::Held,
+        "the picked hold is the default"
     );
     let Some(mut q) = held_rig(slab_world()) else {
         return;
     };
-    let mut seen = Vec::new();
-    let mut parents = Vec::new();
-    for (sky, hold) in [
-        (NoRecordSky::Parents, NoRecordHold::Held),
-        (NoRecordSky::Binary, NoRecordHold::Held),
-    ] {
-        set_arm(&mut q, sky, hold);
-        q.frame.reset_history();
-        let mut read = Vec::new();
-        for _ in 0..4 {
-            read = render_read(&mut q);
-        }
-        let px = floor_pixels(&read);
-        assert!(px.len() >= 20, "rig fault: {} floor pixels", px.len());
-        let e: Vec<f32> = px.iter().map(|&i| read[i].1).collect();
-        let words: Vec<u8> = px.iter().map(|&i| read[i].2).collect();
-        let (lo, hi) = e
-            .iter()
-            .fold((f32::MAX, f32::MIN), |(a, b), &v| (a.min(v), b.max(v)));
-        println!(
-            "{} {}: {} floor pixels, e {lo:.4} to {hi:.4}, words {:?}",
-            sky.name(),
-            hold.name(),
-            px.len(),
-            words.iter().fold([0usize; 12], |mut n, &w| {
-                n[usize::from(w).min(11)] += 1;
-                n
-            })
-        );
-        assert!(
-            words.iter().all(|&w| no_record(w)),
-            "{}: a read pixel holds a record: {words:?}",
-            sky.name()
-        );
-        seen.push((lo, hi));
-        if sky == NoRecordSky::Parents {
-            parents = e.into_iter().zip(words).collect();
-        }
+    q.frame.reset_history();
+    let mut read = Vec::new();
+    for _ in 0..4 {
+        read = render_read(&mut q);
     }
-    for (e, w) in parents {
-        assert_eq!(w, debug::SOURCE_LEVEL2, "the picked arm's word");
+    let px = floor_pixels(&read);
+    assert!(px.len() >= 20, "rig fault: {} floor pixels", px.len());
+    let e: Vec<f32> = px.iter().map(|&i| read[i].1).collect();
+    let words: Vec<u8> = px.iter().map(|&i| read[i].2).collect();
+    let (lo, hi) = e
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(a, b), &v| (a.min(v), b.max(v)));
+    println!(
+        "held: {} floor pixels, e {lo:.4} to {hi:.4}, words {:?}",
+        px.len(),
+        words.iter().fold([0usize; 12], |mut n, &w| {
+            n[usize::from(w).min(11)] += 1;
+            n
+        })
+    );
+    assert!(
+        words.iter().all(|&w| no_record(w)),
+        "a read pixel holds a record: {words:?}"
+    );
+    for (e, w) in e.into_iter().zip(words) {
+        assert_eq!(w, debug::SOURCE_LEVEL2, "the held value's word");
         assert!(
             (e - debug::COVER_CAP).abs() <= 2.0 / 255.0,
             "a covered floor pixel reads {e}, not the cover cap {}",
             debug::COVER_CAP
         );
     }
-    assert!(
-        seen[0].0 >= 0.05,
-        "the picked arm's least floor visibility {}",
-        seen[0].0
-    );
-    assert_eq!(seen[1], (0.0, 0.0), "binary's floor visibility");
+    assert!(lo >= 0.05, "the least floor visibility {lo}");
 }
 
 /// The start point's move inside a landing, in visibility (Plan 0124 Phase 7; the landing

@@ -19,23 +19,18 @@ impl Modes {
         }
     }
 
-    /// The no-record sky arm and its hold (`Lighting::no_record_sky`, `no_record_hold`) where
-    /// either is not the default: `no record sky binary, no record hold held, `; empty for the
-    /// default (the debug page's rows name it always).
+    /// The no-record hold (`Lighting::no_record_hold`) where it is not the default: `no record
+    /// hold seeded, `; empty for the default (the debug page's row names it always).
     pub fn write_no_record(&self, out: &mut String) {
         let (l, d) = (&self.lighting, svet_render::settings::Lighting::default());
-        if (l.no_record_sky, l.no_record_hold) != (d.no_record_sky, d.no_record_hold) {
+        if l.no_record_hold != d.no_record_hold {
             let _ = write!(out, "{}, ", no_record_words(l));
         }
     }
 }
 
-/// The no-record sky arm and hold in the flags' words, as the banner and the debug page's rows
-/// name them: `no record sky parents, no record hold held`.
+/// The no-record hold in the flag's words, as the banner and the debug page's row name it:
+/// `no record hold held`.
 pub(crate) fn no_record_words(l: &svet_render::settings::Lighting) -> String {
-    format!(
-        "no record sky {}, no record hold {}",
-        l.no_record_sky.name(),
-        l.no_record_hold.name()
-    )
+    format!("no record hold {}", l.no_record_hold.name())
 }

@@ -71,10 +71,7 @@ pub struct OutdoorArgs {
     /// `--entity-sun-shadow off|hard`: an entity's key shadow on a world face
     /// (`Lighting::entity_sun_shadow`).
     pub(crate) entity_sun_shadow: svet_render::settings::EntitySunShadow,
-    /// `--no-record-sky binary|chain|parents|horizon|floor`: the sky visibility a face with no
-    /// record shows (`Lighting::no_record_sky`).
-    pub(crate) no_record_sky: svet_render::settings::NoRecordSky,
-    /// `--no-record-hold held|seeded`: held with no sky ray, or the ray seeded from it
+    /// `--no-record-hold held|seeded`: a no-record face's sky value held with no sky ray, or the ray seeded from it
     /// (`Lighting::no_record_hold`).
     pub(crate) no_record_hold: svet_render::settings::NoRecordHold,
 }
@@ -571,24 +568,11 @@ fn key_face_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
-            &["--no-record-sky"],
-            "binary|parents",
-            "the sky visibility a face whose chunk holds no record shows (ADR-0103): the column \
-                 test's 0 or 1, or the parents' records then the graded column horizon \
-                 [parents]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.no_record_sky = v.named(
-                    svet_render::settings::NoRecordSky::from_name,
-                    "binary or parents",
-                )?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--no-record-hold"],
             "held|seeded",
-            "that value shown with no sky ray until the record lands, or the sky ray \
-                 cast and seeded from it [held]",
+            "the sky visibility a face whose chunk holds no record shows (ADR-0103: the \
+                 parents' records, then the graded column horizon), held with no sky ray \
+                 until the record lands, or the sky ray cast and seeded from it [held]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.no_record_hold = v.named(
                     svet_render::settings::NoRecordHold::from_name,

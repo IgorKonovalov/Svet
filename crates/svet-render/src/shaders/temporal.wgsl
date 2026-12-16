@@ -373,8 +373,8 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (rv.y > 0.0) {
                 estimate = rv.x;
                 rec_face = true;
-            } else if (no_record_arm() != NO_RECORD_BINARY && !no_record_held()) {
-                // A seeded arm: the reset pair's seed is the arm's value.
+            } else if (!no_record_held()) {
+                // The seeded hold: the reset pair's seed is the no-record value.
                 estimate = no_record_value(head, rec_voxel >> vec3<u32>(6u), face, rec.p, nf).x;
             }
             var sv = rv;
@@ -616,7 +616,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // light's term, sampled every frame where the key light is on, joins the direct part.
     // A record's value seeds a reset pair at SEED_AGE (FADE_F under
     // LIGHTING_HOOK_SEED_STALE_F where the face's record is stale, the ray cast at it), the
-    // column's or a seeded no-record arm's (`no_record_value`) at SEED_COLUMN.
+    // column's or the seeded no-record value (`no_record_value`) at SEED_COLUMN.
     let stale_f = rec_face && sky_cast && (params.lighting & LIGHTING_HOOK_SEED_STALE_F) != 0u;
     let seed_age = select(select(SEED_AGE, FADE_F, stale_f), SEED_COLUMN, !rec_face);
     if (estimate < 0.0) {
