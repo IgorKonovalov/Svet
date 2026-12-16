@@ -1316,30 +1316,24 @@ the one below). Left:
 
 The soak on `9bf69819` had 10 red and 3 timed out. Each was read alone on lavapipe and placed
 by commit in a scratch tree; the far goldens, `ore_beacon.png` and the path runs are fixed
-(the branch's commits say which commit moved each). Left:
+(the branch's commits say which commit moved each). The rest, done on the owner's answers
+of 2026-12-16 (the fresh hole stays red, above):
 
-- **`a_far_face_at_rest_keeps_the_open_filters_picture` and `_small` test a mechanism that
-  left.** Red since Plan 0136's merge `924f2ce3` (green at `318886a6`): ADR-0113 passes a far
-  pixel with no ray around the a-trous filter, and `far_rest` left with it, so frame 40's
-  far high-pass is 2.06 / 2.23 times frame 3's against the bar's 1.2; the history-off hashes
-  still match. No bar was moved. **What it takes:** the architect's word: retire both, or
-  restate the claim for the stored light at rest. **Pick up:** now; they fail every soak.
-- **Two outdoor soak runs outlast their kill since the far field is in the window.** Plan 0139's
-  load stage (`ffa9b21a`, "streaming the far ground") puts the whole far field on screen from
-  frame 0, and lavapipe rasterizes its quads at 0.8 to 1.4 s a frame at 320 x 180 (`far raster`;
-  24 ms at `3404d1e5`, where none was uploaded in 60 frames).
-  `a_source_switch_leaves_nothing_behind` passes alone, its outdoor child at 327 s of its 400 s
-  guard (39.5 s when the guard was set);
-  `the_outdoor_keeps_its_full_radius_after_full_residency` reaches full residency in the load
-  and runs 2400 frames at 1.54 s, about 62 min against the soak's 1800 s kill. **What it
-  takes:** the owner's pick (chore-soak-triage's report): the guard re-derived, the far field
-  off in the rig, or fewer frames with the claim restated. **Pick up:** now.
-- **The two long dst series outlast the soak's 1800 s kill alone**, which `8c1519f5` set from
-  the lavapipe tests only: `a_thousand_seeds_of_1024_steps_pass` 2205 s alone (1557 and 1908
-  s at the soaks of 12-06 and 12-13), `two_hundred_net_seeds_of_512_ticks_pass` 3577 s
-  alone (3280 and 3865 s at those soaks). One thread each, no regression; opt-level 2 on
-  `svet-dst`, `svet-net` and `svet-sim` saves nothing. **What it takes:** the owner's pick: a
-  split into shards of seeds, or a per-test kill. **Pick up:** now.
+- **`a_far_face_at_rest_keeps_the_open_filters_picture` and `_small` are retired** (the
+  owner, 2026-12-16): red since Plan 0136's merge `924f2ce3`, they tested `far_rest`, which
+  left with ADR-0113 (frame 40's far high-pass 2.06 / 2.23 times frame 3's against 1.2).
+- **Two outdoor soak runs outlasted their kill once the far field was in the window**
+  (Plan 0139's load stage `ffa9b21a` draws it from frame 0; lavapipe's `far raster` is 0.8 to
+  1.4 s a frame at 320 x 180). The owner's answers, 2026-12-16: the source switch runs with
+  `--far-field off` (it tests the near world): 116.6 s, its switched child 70.8 s of the
+  400 s guard at a load of 23. The radius run takes 400 frames and asserts at least 300
+  after full residency, which lands in the load: 830.0 s at a load of 34.
+- **The two long dst series outlasted the soak's 1800 s kill alone**, which `8c1519f5` set
+  from the lavapipe tests only (the batch 2205 s, the net 3577 s, one thread each, as at the
+  soaks of 12-06 and 12-13). The owner's answer, 2026-12-16: split into shards, every seed
+  kept, the seeds in the test's name. The net runs four shards of 50
+  (`net_seeds_154_to_203_of_512_ticks_pass` 956.4 s alone at a load of 24), the batch four of
+  250 (`seeds_758_to_1007_of_1024_steps_pass` 409.9 s at a load of 7.5).
 
 ### The README's images: what is left after the re-shoot of 2026-12-03
 
@@ -1707,15 +1701,15 @@ From [Plan 0136](plans/done/0136-full-resolution-lighting-and-the-filter-cut.md)
   `tests/support/settle/mod.rs`; `gpu_far_field.rs` `lit_pixels` still takes a `light` grid
   and names `composite.wgsl`'s `downsample`; `LightWeights`' doc says "under both" of one
   filter; `tests/support/media.rs` and `gpu_sun.rs` name a lighting tier; `hud/notice.rs`'s
-  `value_of` example is `lighting half`; `a_far_face_at_rest_keeps_the_open_filters_picture`'s
-  doc explains its bar by the filter's spatial variance, which a far face no longer meets. `svet_render::debug::light_hit_positions` is now
+  `value_of` example is `lighting half`. `svet_render::debug::light_hit_positions` is now
   `hit_positions` under a second name. **What it takes:** a chore, comments and one accessor.
 - **`light_history_far`'s question is open.** Its doc line asks whether the far rest needs
   the history with no spatial filter on its stored light; Plan 0133 left the question for
   this plan's filter and this plan read nothing for it (`far_rest`, the one reader in the
-  filter, left). **What it takes:** the far rest's rig (`gpu_far_field.rs`
-  `far_rest_reading`, which already renders the row on and off) read for what the eye would
-  see of the difference, at the render resolution. **Pick up:** with Plan 0137's Phase 1, which reads the far by term on this tip.
+  filter, left). **What it takes:** a rig that renders the row on and off at a far face at
+  rest (the stair rig `far_rest_reading` was retired with its tests on 2026-12-16; it is in
+  the history at `ecf76491`), read for what the eye would see of the difference, at the
+  render resolution. **Pick up:** with Plan 0137's Phase 1, which reads the far by term on this tip.
 - **The arms Plan 0133 listed** are dated in "Unpicked arms, each with the date it leaves
   by" (Performance and the frame). This plan adds no arm.
 - **Performance differs from Floor in its output hint alone** since Floor took ratio 2

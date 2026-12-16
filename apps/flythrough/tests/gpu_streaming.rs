@@ -7,17 +7,24 @@ mod support;
 
 use std::process::Command;
 
-/// The streamed outdoor at the default residency (16, 24) and 320 x 180 on lavapipe for 2400
-/// frames: it reaches full residency with `r_full 16` and at least 300 frames still to run (the
-/// first `sync:` line after it names a frame at most 2100), and prints no `radius:` line (the
-/// rule changed nothing). Soak: the frame full residency lands on follows the machine's load
-/// (near 590 at a load of 12, near 1080 at 30; Plan 0129's readings log).
+/// The run's frames.
+const FRAMES: u32 = 400;
+
+/// The streamed outdoor at the default residency (16, 24) and 320 x 180 on lavapipe for 400
+/// frames: it reaches full residency with `r_full 16` and at least 300 frames run after it,
+/// and it prints no `radius:` line (the rule changed nothing). The frame full residency lands
+/// on is 0 when its line comes before `first frame after` (the load's stages hold the first
+/// frame until the near and far ground are resident), else at most the frame the first
+/// `sync:` line after it names; the frames after it are counted from that bound. 400 frames
+/// and not more: lavapipe draws the far field, on screen from the load, at about 1.5 s a frame,
+/// and full residency lands in the load (83.8 s, chore-soak-triage's reading of 2026-12-16).
 #[test]
 #[ignore = "soak"]
 fn the_outdoor_keeps_its_full_radius_after_full_residency() {
     if !support::has_software_adapter() {
         return;
     }
+    let frames = FRAMES.to_string();
     let out = Command::new(env!("CARGO_BIN_EXE_flythrough"))
         .args([
             "--headless",
@@ -28,7 +35,7 @@ fn the_outdoor_keeps_its_full_radius_after_full_residency() {
             "--render",
             "320x180",
             "--frames",
-            "2400",
+            &frames,
         ])
         .output()
         .expect("the fly-through runs");
@@ -42,20 +49,29 @@ fn the_outdoor_keeps_its_full_radius_after_full_residency() {
         .unwrap_or_else(|| panic!("no `full residency` line in:\n{stdout}"));
     println!("{}", lines[at]);
     assert!(lines[at].ends_with(", r_full 16"), "{}", lines[at]);
-    let frame: u32 = lines[at..]
+    let landed = if lines[..at]
         .iter()
-        .find_map(|l| {
-            l.strip_prefix("sync: at ")?
-                .split_once(", frame ")?
-                .1
-                .split(',')
-                .next()
-        })
-        .and_then(|n| n.parse().ok())
-        .unwrap_or_else(|| panic!("no `sync:` line after full residency in:\n{stdout}"));
+        .any(|l| l.starts_with("first frame after "))
+    {
+        lines[at..]
+            .iter()
+            .find_map(|l| {
+                l.strip_prefix("sync: at ")?
+                    .split_once(", frame ")?
+                    .1
+                    .split(',')
+                    .next()
+            })
+            .and_then(|n| n.parse::<u32>().ok())
+            .unwrap_or_else(|| panic!("no `sync:` line after full residency in:\n{stdout}"))
+    } else {
+        0
+    };
+    let after = FRAMES.saturating_sub(landed);
+    println!("full residency by frame {landed}, {after} frames after it");
     assert!(
-        frame <= 2100,
-        "full residency by frame {frame}: under 300 frames after it"
+        after >= 300,
+        "full residency by frame {landed}: {after} frames after it, under 300"
     );
     let changes: Vec<&str> = lines
         .iter()
