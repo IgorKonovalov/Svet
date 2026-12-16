@@ -1,15 +1,16 @@
 //! Allocation counting per frame (feature `profiler`): [`Counting`] wraps `System` as the
 //! fly-through binary's `#[global_allocator]` and adds every allocation, on any thread, to two
 //! relaxed atomic totals (count and bytes; a `realloc` counts as one allocation of its new
-//! size). The frame loop calls [`frame`] once a frame, which keeps the totals' change since
-//! the previous call as the last frame's [`Allocs`]: the HUD's `allocs/frame` row reads it
-//! ([`last`]) and the collector files it on the frame it closes. Without the feature there is
-//! no allocator, [`frame`] does nothing and [`last`] reads `None`.
+//! size), and to the allocating thread's own pair. The frame loop calls [`frame`] once a
+//! frame, which keeps the totals' change since the previous call as the last frame's
+//! [`Allocs`]: the HUD's `allocs/frame` row reads it ([`last`]) and the collector files it on
+//! the frame it closes. Without the feature there is no allocator, [`frame`] does nothing and
+//! [`last`] reads `None`.
 //!
 //! The totals are the process's, so a reading between two [`totals`] calls holds every
-//! thread's allocations in between; a test that reads zero runs alone in its process (nextest
-//! runs each test in its own) and first waits out libtest's main thread, which books the
-//! running test after it has spawned the test's thread.
+//! thread's allocations in between, a test harness's own threads among them. An exact count
+//! of one thread's work reads that thread's pair: [`thread_totals`], and [`thread_last`], the
+//! calling thread's change between its last two [`frame`] calls.
 
 use std::fmt;
 
@@ -49,6 +50,18 @@ pub fn totals() -> Allocs {
     }
 }
 
+/// Every allocation the calling thread has made since it started; zeros without the feature.
+pub fn thread_totals() -> Allocs {
+    #[cfg(feature = "profiler")]
+    {
+        counting::thread_totals()
+    }
+    #[cfg(not(feature = "profiler"))]
+    {
+        Allocs::default()
+    }
+}
+
 /// Closes the frame's count: the totals' change since the previous call becomes [`last`].
 /// The frame loop calls it once a frame, before the profiler's frame closes. It allocates
 /// nothing.
@@ -57,11 +70,24 @@ pub fn frame() {
     counting::frame();
 }
 
-/// The last frame's allocations ([`frame`]); `None` without the feature.
+/// The last frame's allocations ([`frame`]), every thread's; `None` without the feature.
 pub fn last() -> Option<Allocs> {
     #[cfg(feature = "profiler")]
     {
         Some(counting::last())
+    }
+    #[cfg(not(feature = "profiler"))]
+    {
+        None
+    }
+}
+
+/// The calling thread's own allocations between its last two [`frame`] calls; `None` without
+/// the feature.
+pub fn thread_last() -> Option<Allocs> {
+    #[cfg(feature = "profiler")]
+    {
+        Some(counting::thread_last())
     }
     #[cfg(not(feature = "profiler"))]
     {
@@ -76,6 +102,7 @@ pub use counting::Counting;
 mod counting {
     use super::Allocs;
     use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static COUNT: AtomicU64 = AtomicU64::new(0);
@@ -86,6 +113,16 @@ mod counting {
     static LAST_COUNT: AtomicU64 = AtomicU64::new(0);
     static LAST_BYTES: AtomicU64 = AtomicU64::new(0);
 
+    const ZERO: Allocs = Allocs { count: 0, bytes: 0 };
+
+    thread_local! {
+        /// This thread's allocations, and its totals and change at its last [`frame`]. Const
+        /// initialised and without a destructor, so reaching them never allocates.
+        static THREAD: Cell<Allocs> = const { Cell::new(ZERO) };
+        static THREAD_MARK: Cell<Allocs> = const { Cell::new(ZERO) };
+        static THREAD_LAST: Cell<Allocs> = const { Cell::new(ZERO) };
+    }
+
     /// The system allocator, counting each allocation and its bytes. Install it with
     /// `#[global_allocator] static A: Counting = Counting;` (the fly-through binary does, under
     /// the feature); a binary that does not reads zeros.
@@ -94,10 +131,18 @@ mod counting {
     fn count(bytes: usize) {
         COUNT.fetch_add(1, Ordering::Relaxed);
         BYTES.fetch_add(bytes as u64, Ordering::Relaxed);
+        // `try_with` fails only while the thread's locals are torn down; that count is lost.
+        let _ = THREAD.try_with(|t| {
+            let a = t.get();
+            t.set(Allocs {
+                count: a.count.wrapping_add(1),
+                bytes: a.bytes.wrapping_add(bytes as u64),
+            });
+        });
     }
 
-    // SAFETY: every call forwards to `System` unchanged; the count is two relaxed atomic adds,
-    // which never allocate.
+    // SAFETY: every call forwards to `System` unchanged; the count is two relaxed atomic adds
+    // and a const-initialised thread-local `Cell`, none of which allocates.
     unsafe impl GlobalAlloc for Counting {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
             count(layout.size());
@@ -130,7 +175,15 @@ mod counting {
         }
     }
 
+    pub(super) fn thread_totals() -> Allocs {
+        THREAD.try_with(Cell::get).unwrap_or(ZERO)
+    }
+
     pub(super) fn frame() {
+        let mine = thread_totals();
+        let _ = THREAD_MARK.try_with(|m| {
+            let _ = THREAD_LAST.try_with(|l| l.set(mine.since(m.replace(mine))));
+        });
         let now = totals();
         let before = Allocs {
             count: MARK_COUNT.swap(now.count, Ordering::Relaxed),
@@ -139,6 +192,10 @@ mod counting {
         let d = now.since(before);
         LAST_COUNT.store(d.count, Ordering::Relaxed);
         LAST_BYTES.store(d.bytes, Ordering::Relaxed);
+    }
+
+    pub(super) fn thread_last() -> Allocs {
+        THREAD_LAST.try_with(Cell::get).unwrap_or(ZERO)
     }
 
     pub(super) fn last() -> Allocs {
