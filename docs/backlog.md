@@ -267,6 +267,15 @@ videos' first camera path, or when the owner asks for a trailer.
 
 ## Look and light
 
+### An absent column shows its neighbours' faces through the hole before it lands (Plan 0145 Phase 1, 2026-12-16)
+
+In Plan 0145's landing rig (`apps/flythrough/tests/gpu_load_light.rs`), before a chunk column
+inside level 1's start lands, its pixels hit level-0 faces outside the column's box: their
+direct light reads 0.45 of the landed value. A claim about the hit pass and the stand-ins'
+cover, not the sun term, so not in Plan 0145 (taken on the architect's recommendation,
+orchestrator, 2026-12-16). Readings: `docs/plans/logs/0145.md`, run 4. **Pick up:** if a window
+through a load shows a dark hole where a column is still absent.
+
 ### The far's shimmer under the jitter has no mechanism's owner (architect, Plan 0136 Phase 3, 2026-12-12)
 
 With the lighting at full resolution the far (past level 1's start) changes 1.96 % of its pixels a
