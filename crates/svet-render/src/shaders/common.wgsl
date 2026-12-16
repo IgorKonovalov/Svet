@@ -264,8 +264,7 @@ const VIEW_BITS: u32 = 7u;
 
 // Normal modes (flags bits 2..4) and views (flags bits 5..8).
 const NORMAL_FACE: u32 = 0u;
-const NORMAL_TRILINEAR8: u32 = 1u;
-const NORMAL_GRADIENT27: u32 = 2u;
+const NORMAL_GRADIENT27: u32 = 1u;
 const VIEW_SHADED: u32 = 0u;
 const VIEW_NORMALS: u32 = 1u;
 const VIEW_HITMASK: u32 = 2u;

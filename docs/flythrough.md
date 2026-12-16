@@ -463,7 +463,7 @@ it times or counts. Beside the scopes each frame carries counters the frame loop
 
 | Flag | Does |
 |------|------|
-| `--look PRESET` | The starting preset: `face` (honest cubes with the far normal; named here, with it off), `trilinear8`, `gradient27` [face] |
+| `--look PRESET` | The starting preset: `face` (honest cubes with the far normal; named here, with it off), `gradient27` [face] |
 | `--far-normal LO,HI` | Face mode's far normal band in pixels a voxel (every profile's 4..8, ADR-0082); the menu's `far normal` steps 4..8, 8..12, 2..6, 1..2, off [4,8] |
 | `--band-census` | Print the field surface's band census |
 | `--view VIEW` | `shaded`, `normals`, `hitmask`, `steps`, `cracks` or `albedo` [shaded] |

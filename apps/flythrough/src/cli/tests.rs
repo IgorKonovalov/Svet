@@ -905,7 +905,7 @@ fn the_default_look_is_face() {
     assert_eq!(c.look.preset, LookPreset::FACE);
     assert_eq!(
         parse_args_from(argv(&["--look", "plain"])).err().as_deref(),
-        Some("--look takes face, trilinear8, gradient27, not plain")
+        Some("--look takes face, gradient27, not plain")
     );
 }
 
@@ -918,8 +918,8 @@ fn look_presets_parse_by_name_with_their_parts() {
         look_line(&a.start_look(), &a.look.preset)
     };
     assert_eq!(
-        line(&["--look", "trilinear8"]),
-        "look trilinear8 (normals trilinear8, far normal off), view shaded"
+        line(&["--look", "gradient27"]),
+        "look gradient27 (normals gradient27, far normal off), view shaded"
     );
     for p in LookPreset::ALL {
         let a = parse_args_from(argv(&["--look", p.name])).unwrap();
@@ -930,11 +930,11 @@ fn look_presets_parse_by_name_with_their_parts() {
         parse_args_from(argv(&["--look", "contour-soft"]))
             .err()
             .as_deref(),
-        Some("--look takes face, trilinear8, gradient27, not contour-soft")
+        Some("--look takes face, gradient27, not contour-soft")
     );
     assert_eq!(
         parse_args_from(argv(&["--look", "field"])).err().as_deref(),
-        Some("--look takes face, trilinear8, gradient27, not field")
+        Some("--look takes face, gradient27, not field")
     );
     // The plane attribute's settings are gone: their flags are unknown arguments.
     for flag in [

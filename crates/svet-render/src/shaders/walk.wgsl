@@ -944,26 +944,6 @@ fn gradient27_normal(h: Hit, fallback: vec3<f32>) -> vec3<f32> {
     return normal_from_gradient(g, fallback);
 }
 
-// The gradient of the trilinearly interpolated occupancy of the 2 x 2 x 2 voxel centres
-// around the hit point `p`. Along the hit axis the stencil is exactly the hit voxel and the
-// voxel across the entry face, at weight 1/2 each, so a flat wall reads its face normal; on
-// the other axes it is the two voxel centres either side of `p`.
-fn trilinear8_normal(p: vec3<f32>, h: Hit, nf: vec3<f32>) -> vec3<f32> {
-    var base = vec3<i32>(floor(p - 0.5));
-    var f = p - 0.5 - vec3<f32>(base);
-    let k = h.axis;
-    base = select(base, vec3<i32>(min(h.voxel[k], h.voxel[k] + i32(nf[k]))), axis_mask(k));
-    f = select(f, vec3<f32>(0.5), axis_mask(k));
-    var c: array<f32, 8>;
-    for (var i = 0; i < 8; i++) {
-        c[i] = occupancy(base + vec3<i32>(i & 1, (i >> 1) & 1, i >> 2));
-    }
-    let gx = mix(mix(c[1] - c[0], c[3] - c[2], f.y), mix(c[5] - c[4], c[7] - c[6], f.y), f.z);
-    let gy = mix(mix(c[2] - c[0], c[3] - c[1], f.x), mix(c[6] - c[4], c[7] - c[5], f.x), f.z);
-    let gz = mix(mix(c[4] - c[0], c[5] - c[1], f.x), mix(c[6] - c[2], c[7] - c[3], f.x), f.y);
-    return normal_from_gradient(vec3<f32>(gx, gy, gz), nf);
-}
-
 // The weight of the far normal for a hit at distance `t` voxels in view `v`: 1 where a voxel
 // spans at most `far_lo` pixels across the view's width, 0 at `far_hi` and over, a smoothstep
 // between; 0 with the knob off.
@@ -983,11 +963,7 @@ fn surface_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit) -> vec3<f32> {
     if (h.axis < 0) {
         return nf;
     }
-    let mode = normal_mode();
-    if (mode == NORMAL_TRILINEAR8) {
-        return trilinear8_normal(o + d * h.t, h, nf);
-    }
-    if (mode == NORMAL_GRADIENT27) {
+    if (normal_mode() == NORMAL_GRADIENT27) {
         return gradient27_normal(h, nf);
     }
     let w = far_normal_weight(v, h.t);

@@ -949,12 +949,12 @@ fn the_start_banner_names_the_look_and_n_cycles() {
         seen.push(p.name);
         p = p.next();
     }
-    assert_eq!(seen, ["face", "trilinear8", "gradient27"]);
+    assert_eq!(seen, ["face", "gradient27"]);
 }
 
 /// The banner and the look line name the far normal in face mode only, the one mode that
-/// reads it: from the default `N` reads `far normal off` in trilinear8 and gradient27 and
-/// `far normal 4..8` back in face, and `--look trilinear8 --far-normal 2,6` starts off.
+/// reads it: from the default `N` reads `far normal off` in gradient27 and
+/// `far normal 4..8` back in face, and `--look gradient27 --far-normal 2,6` starts off.
 #[test]
 fn the_far_normal_is_named_in_face_mode_only() {
     let a = parse_args_from(argv(&[])).unwrap();
@@ -964,11 +964,7 @@ fn the_far_normal_is_named_in_face_mode_only() {
         .find(|t| t.name == "look")
         .expect("N is a toggle");
     let mut t = 5000.0;
-    for (name, far) in [
-        ("trilinear8", "off"),
-        ("gradient27", "off"),
-        ("face", "4..8"),
-    ] {
+    for (name, far) in [("gradient27", "off"), ("face", "4..8")] {
         (n.flip)(&mut modes, t);
         let (preset, look) = (modes.preset, modes.look);
         assert_eq!(look.far_normal, [4.0, 8.0], "{name}");
@@ -983,15 +979,15 @@ fn the_far_normal_is_named_in_face_mode_only() {
         );
         t += 5000.0;
     }
-    let other = parse_args_from(argv(&["--look", "trilinear8", "--far-normal", "2,6"])).unwrap();
+    let other = parse_args_from(argv(&["--look", "gradient27", "--far-normal", "2,6"])).unwrap();
     assert_eq!(other.start_look().far_normal, [2.0, 6.0]);
     assert_eq!(
         look_line(&other.start_look(), &other.look.preset),
-        "look trilinear8 (normals trilinear8, far normal off), view shaded"
+        "look gradient27 (normals gradient27, far normal off), view shaded"
     );
     let banner = other.start_modes(0.0).banner(0.0).unwrap();
     assert!(
-        banner.starts_with("look trilinear8, far normal off\n"),
+        banner.starts_with("look gradient27, far normal off\n"),
         "{banner}"
     );
 }

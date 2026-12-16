@@ -912,7 +912,7 @@ fn flip(b: &mut bool) {
 fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
     use crate::frame::{FarSunStep, NormalMode, ViewMode};
     match name {
-        "normal_mode" => other(&mut l.normal_mode, NormalMode::Face, NormalMode::Trilinear8),
+        "normal_mode" => other(&mut l.normal_mode, NormalMode::Face, NormalMode::Gradient27),
         "view" => other(&mut l.view, ViewMode::Shaded, ViewMode::Normals),
         "translucent_layers" => {
             l.translucent_layers = if l.translucent_layers == 2 { 4 } else { 2 }

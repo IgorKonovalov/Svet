@@ -339,7 +339,7 @@ fn the_banner_names_each_look_preset() {
         names.push(preset.name);
         t += BANNER_MS;
     }
-    assert_eq!(names, ["trilinear8", "gradient27", "face"]);
+    assert_eq!(names, ["gradient27", "face"]);
     assert_eq!(LookPreset::GRADIENT27.next(), LookPreset::FACE);
     let first = m.banner(t - BANNER_MS).unwrap();
     assert!(first.starts_with("look face, far normal off\n"), "{first}");
@@ -366,14 +366,14 @@ fn the_banner_names_the_view() {
     use svet_render::settings::ViewMode;
     let mut m = Modes::new(svet_render::settings::Lighting::default(), 0.0);
     let lighting = m.banner(0.0).expect("the banner shows at the start");
-    m.show_look(&crate::LookPreset::TRILINEAR8, [0.0; 2], 0.0);
+    m.show_look(&crate::LookPreset::GRADIENT27, [0.0; 2], 0.0);
     m.show_view(ViewMode::Cracks, 5000.0);
     assert_eq!(
         m.banner(5000.0).as_deref(),
         Some(
             format!(
                 "{}\n{lighting}",
-                wrap(&["look trilinear8", "far normal off", "view cracks"]).join("\n")
+                wrap(&["look gradient27", "far normal off", "view cracks"]).join("\n")
             )
             .as_str()
         )
@@ -382,7 +382,7 @@ fn the_banner_names_the_view() {
     m.show_view(ViewMode::Shaded, 9000.0);
     assert_eq!(
         m.banner(9000.0).as_deref(),
-        Some(format!("look trilinear8, far normal off\n{lighting}").as_str())
+        Some(format!("look gradient27, far normal off\n{lighting}").as_str())
     );
 }
 

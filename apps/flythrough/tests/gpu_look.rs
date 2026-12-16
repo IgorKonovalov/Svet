@@ -96,27 +96,22 @@ fn the_default_look_leaves_the_goldens_byte_for_byte() {
     assert_eq!(differing, 0, "lod.png: {differing} bytes differ");
 }
 
-/// Mode A: both smoothed normals cut the cavity's normal error and move no hit.
+/// Mode A: the smoothed normal cuts the cavity's normal error and moves no hit.
 #[test]
 #[ignore = "soak"]
 fn smoothed_normals_cut_the_normal_error_and_move_no_hit() {
-    let Some((face_error, face_silhouette)) = metrics(NormalMode::Face) else {
+    let Some((_, face_silhouette)) = metrics(NormalMode::Face) else {
         return;
     };
-    let (tri_error, tri_silhouette) = metrics(NormalMode::Trilinear8).unwrap();
     let (g27_error, g27_silhouette) = metrics(NormalMode::Gradient27).unwrap();
     assert!(g27_error <= 12.0, "gradient27 {g27_error:.2} degrees");
-    assert!(
-        tri_error <= face_error / 2.0,
-        "trilinear8 {tri_error:.2} degrees against face {face_error:.2}"
-    );
-    assert_eq!(tri_silhouette, face_silhouette);
     assert_eq!(g27_silhouette, face_silhouette);
 }
 
 #[test]
 fn smoothing_does_not_bend_a_flat_wall() {
-    for mode in [NormalMode::Trilinear8, NormalMode::Gradient27] {
+    {
+        let mode = NormalMode::Gradient27;
         let Some(n) = occluder_center_normal(mode) else {
             return;
         };
@@ -140,22 +135,18 @@ fn cave_render(look: LookSettings) -> Option<Vec<u8>> {
 
 #[test]
 fn smoothed_normal_goldens() {
-    for (name, mode) in [
-        ("look_trilinear8.png", NormalMode::Trilinear8),
-        ("look_gradient27.png", NormalMode::Gradient27),
-    ] {
-        let Some(img) = cave_render(look(mode, ViewMode::Shaded)) else {
-            return;
-        };
-        assert_golden(name, &img);
-        let (face, _, _) = read_png(&golden_path("headlamp.png"));
-        let f = fraction_differing(&img, &face, 8);
-        println!(
-            "{name} differs from headlamp.png at {:.2} % of pixels",
-            f * 100.0
-        );
-        assert!(f >= 0.01, "{name}: {:.2} %", f * 100.0);
-    }
+    let name = "look_gradient27.png";
+    let Some(img) = cave_render(look(NormalMode::Gradient27, ViewMode::Shaded)) else {
+        return;
+    };
+    assert_golden(name, &img);
+    let (face, _, _) = read_png(&golden_path("headlamp.png"));
+    let f = fraction_differing(&img, &face, 8);
+    println!(
+        "{name} differs from headlamp.png at {:.2} % of pixels",
+        f * 100.0
+    );
+    assert!(f >= 0.01, "{name}: {:.2} %", f * 100.0);
 }
 
 /// A material row is 64 B on the GPU, and the live mirror bytes are the slots' units, the

@@ -363,16 +363,12 @@ pub enum NormalMode {
     /// The normal of the voxel face the ray entered through.
     #[default]
     Face,
-    /// The gradient of the trilinearly interpolated occupancy of the 2 x 2 x 2 voxels around
-    /// the hit point pushed half a voxel into the surface.
-    Trilinear8,
     /// Central differences of occupancy over the 3 x 3 x 3 voxels around the hit voxel.
     Gradient27,
 }
 
 named_enum!(NormalMode {
     Face => "face",
-    Trilinear8 => "trilinear8",
     Gradient27 => "gradient27",
 });
 
