@@ -10,53 +10,35 @@
 
 ## TL;DR
 
-A narrated showcase of the engine's main features, about three minutes: eight segments, each
+A narrated showcase of the engine's main features, about 225 s: ten segments, each
 a shot, its duration, what is on screen, the spoken lines and a caption, drafted in
 [`docs/showcase-script.md`](../showcase-script.md) from the tree's readings for the owner to
 edit and speak. Scenery segments are takes: one new flag, `--take DIR`, renders a camera path
 offline at 60 fps of path time with every frame's streaming and light settled (ADR-0120), the
 same take from the same command, encoded by `scripts/record-clip.sh --input`. Segments that
 need the live pacing or the HUD's rows (a dig's counts, the frame time, a replay's hash) are
-window recordings with `scripts/record-screen.sh`, which exists. Clips live in
+window recordings with `scripts/record-screen.sh`, which gains `--audio` to keep the
+device's output for the audio segment. Clips live in
 `~/Work/svet-showcase/`. The first thing seen: a two-second ruins take as a 60 fps MP4, and the
 same take again with the same residency on every frame. No depth of field or motion blur.
 
-## Owner questions
+## Owner answers
 
-Recommended option first in each; the draft is written to the recommendations.
+The owner's answers, 2026-12-16; the plan and the script are written to them.
 
-1. **The segments** (the script's table; the owner's five first, about 195 s).
-   - a. The world (the ruins canyon), based on nature (the erosion basin, the sky, grown
-     trees), light (key light and sky, the far field, the crystals, loading after 0145),
-     edits as operations (a dig's per-material counts), determinism (a replay's hash twice,
-     the seeded simulation and its shrinker, Linux and Windows in CI), entities (rig clips),
-     performance (the stat row on the RTX and the iGPU; Tracy as one still, since its
-     timeline does not read at 1080p), a close on the castle generated in integers.
-     **Recommended.**
-   - b. (a) and the editor, 10 s recorded: ready as Plan 0138 shipped it (the owner's window:
-     "Editor is great, this is the way to go"); its backlog leftovers are frame readings, not
-     looks, so no polish is needed for a cameo.
-   - c. (a) and audio, 20 s: HRTF with material occlusion; needs the device's output captured
-     beside a recording, which nothing does today (a small script; the narration must leave
-     room for it).
-   - Left out of every arm, for length: collision and the controller, the logic component,
-     server and client, `.voxtext`, the headless goldens, the human-and-agent workflow; each
-     is a caption or a line inside a segment above if the owner wants it.
-2. **Takes against recordings.**
-   - a. Scenery as takes (every frame settled, ADR-0120: repeatable, converged, slow to
-     render); the dig, determinism, performance and loading segments as recordings, since a
-     take shows no HUD and no live pacing. **Recommended.**
-   - b. Everything recorded from windows, as a player sees it; one try a shot, no new flag.
-3. **The render size.**
-   - a. Takes rendered at 3840 x 2160 under `--profile rich` (FSR 2 at 2, internal 1920 x
-     1080), scaled to 1920 x 1080 by the encode: supersampled, the most stable image;
-     recordings at the window's 1920 x 1080. **Recommended.**
-   - b. Takes rendered at 1920 x 1080 under `--profile rich`, as the window draws it.
-   - c. Delivered at 3840 x 2160.
-4. **The woods' sun.**
-   - a. Fixed and low (`--sun 15,215`), the shot's light still. **Recommended.**
-   - b. A sweep from 07:00 to 10:00 over the shot (`--day-cycle`, a short `--day-length`):
-     the key light re-bakes every frame, wall time unknown until Phase 1's reading.
+1. **The segments:** the owner's answer, 2026-12-16: the eight of the script's draft (the
+   world, based on nature, light, edits as operations, determinism, entities, performance
+   with the stat row and one Tracy still, the close on the castle) plus the editor's cameo
+   (10 s, recorded; ready as Plan 0138 shipped it) and audio (20 s, a recording with the
+   device's output kept), about 225 s. Collision, the logic component, server and client,
+   `.voxtext`, the goldens and the workflow are at most a line or a caption.
+2. **Takes against recordings:** the owner's answer, 2026-12-16: mixed. Scenery as takes
+   (ADR-0120); the dig, determinism, performance, loading, editor and audio segments as
+   recordings.
+3. **The render size:** the owner's answer, 2026-12-16: takes at 3840 x 2160 under
+   `--profile rich` (FSR 2 at 2, internal 1920 x 1080), scaled to 1920 x 1080 by the encode;
+   recordings at the window's 1920 x 1080.
+4. **The woods' sun:** the owner's answer, 2026-12-16: fixed and low, `--sun 15,215`.
 
 ## Context & problem
 
@@ -140,23 +122,25 @@ flowchart LR
     gives 121 PNGs each and equal `take.residency` arrays; `record-clip.sh --input DIR
     --format mp4 --fps 60` gives an MP4 that `ffprobe` counts 121 frames. Logged as
     readings: the wall time per frame, the two takes' per-frame cell share (`shoot-images`'
-    measure), and one second of the woods under `--day-cycle --day-length 120` (question 4).
+    measure), and the wall time of one second of the woods at `--sun 15,215`.
 
 ### Phase 2: the shot paths and the take entries
 - **Owner skill:** dev
-- **What:** the picked segments' take shots (question 1) as `TAKES` tables, keys framed by
-  `--eye` stills, holds as repeated keys; each a `take` entry in `docs/images/shots.json`;
-  `shoot-images.mjs --takes [--only ID]` renders a take per lock hold, encodes it to the clips
-  folder and removes its frames (`--keep` keeps them). `--check` and the default run skip
-  takes.
+- **What:** the script's take shots as `TAKES` tables (keys framed by `--eye` stills) and
+  `take` entries in `docs/images/shots.json`, which `shoot-images.mjs --takes [--only ID]`
+  renders one per lock hold, encodes and deletes the frames of (`--check` skips takes); and
+  `record-screen.sh --audio`, the default output kept as AAC (a script option, no knob).
 - **Files touched:** `apps/flythrough/src/path.rs` (or `path/takes.rs`),
   `apps/flythrough/tests/path.rs`, `docs/images/shots.json`, `scripts/shoot-images.mjs`,
-  `scripts/shoot-images.test.mjs`, `docs/development.md`.
+  `scripts/shoot-images.test.mjs`, `scripts/record-screen.sh`, `scripts/record-clip.sh`,
+  `docs/development.md`.
 - **Done when:** `every_take_flies_in_air` (CPU, gate, under 5 s) checks every `TAKES` key and
   quarter-second sample against its scene at `PATH_SEED`, as the benchmark paths' tests do;
   `every_scene_has_one_path` still counts `PATHS` alone; `shoot-images.test.mjs` asserts a
   take entry's derived commands (the fly-through's `--take` line and `record-clip.sh`'s
   `--input ... --format mp4 --fps 60 --width 1920 --crf 16`) and that `--check` skips it.
+  `record-screen.sh --audio --dry-run` prints the recorder's `-a default_output` and an
+  encode with `-c:a aac` (without `--audio`, `-an` as today).
   The cheap preview is documented, not built: a shot flown as `--path ID --path-mode tour`
   in a window, or its take at `--profile portable --render 640x360`.
 
@@ -171,14 +155,15 @@ flowchart LR
 
 ### Phase 4: the takes, recordings and owed figures
 - **Owner skill:** dev
-- **What:** the script's takes rendered on the RTX (one per lock hold, question 3's size,
-  60 fps, crf 16, preset slow, 1920 x 1080); its rig clips by `record-clip.sh --fps 60`; its
+- **What:** the script's takes rendered on the RTX (one per lock hold, 3840 x 2160 under
+  `--profile rich`, encoded at 1920 x 1080, 60 fps, crf 16); its rig clips by `record-clip.sh --fps 60`; its
   recordings by `record-screen.sh` from one window per binary and source, the HUD's rows
   named in the script; its `owed` figures read at this commit.
 - **Files touched:** `docs/plans/logs/0146.md`, `docs/showcase-script.md` (the owed figures
   only); the clips are outside the repo.
 - **Done when:** `~/Work/svet-showcase/<date>/` holds one file per segment source, each take's
-  frame count equal to its `run.json`'s `take.frames`; no `owed` left in the script; the
+  frame count equal to its `run.json`'s `take.frames`, the audio recording with one AAC
+  stream (`ffprobe`); no `owed` left in the script; the
   log's table per take: frames, wall time, settle steps p50 and max, PNG bytes at peak, the
   MP4's bytes and mean bitrate. A take that fails its settle is named with its frame.
 
@@ -226,7 +211,7 @@ encode; Phase 4 reads the peak. The clips are tens of MB each (a guess, read in 
 ## Risks & open questions
 
 - **Light settling time.** Every frame waits for its light; a moving sun re-bakes the key
-  light every frame. Phase 1 reads the wall time per frame; question 4's sweep waits on it.
+  light every frame, so no take moves the sun (answer 4). Phase 1 reads the wall time per frame.
 - **Streaming hitches.** A take cannot show one (it waits), but a far-field pool that fills
   stalls a settle: `--settle-far` then settles the rest and says `far unsettled`; the take
   logs it per frame and Phase 4 names it.
@@ -235,7 +220,7 @@ encode; Phase 4 reads the peak. The clips are tens of MB each (a guess, read in 
   cell share, never a bar. The settle's wall-time stall bound (`SETTLE_STALL`, 30 s) can fail
   a slow frame under load: run takes alone under the lock.
 - **VRAM at 3840 x 2160** on the 8 GB RTX: if the frame does not fit beside the far field,
-  question 3 falls back to (b).
+  the takes fall back to 1920 x 1080 under `--profile rich`, an amendment.
 - **What a viewer sees** in a take is the converged look, not the live pacing; the script's
   narration says so where it matters, and the live segments are recordings (ADR-0120).
 - **A figure goes stale** between the script and the recording: Phase 4 re-reads every
@@ -247,7 +232,8 @@ encode; Phase 4 reads the peak. The clips are tens of MB each (a guess, read in 
   and trailer mode".
 - The endless crystal cave (the backlog's entry): the crystals shot uses the showcase hall.
 - The assembly, the voice, titles, music and transitions: the owner's video editor. Captions
-  are written in the script, not burned in by a script. Audio unless question 1 picks (c).
+  are written in the script, not burned in by a script. Audio beyond the audio segment's
+  recording.
 - A path file format or a keyframe editor: keys stay Rust tables (M7, the editor's rounds).
 - Windows takes, or a take under `--tester`.
 
@@ -255,10 +241,11 @@ encode; Phase 4 reads the peak. The clips are tens of MB each (a guess, read in 
 
 Nothing leaves: the take is a new output and replaces no mechanism. `--still-at` keeps the
 README's stills and loops; the `clip` example keeps a rig's clip in a bounded world, which a
-take does not draw; `record-screen.sh` keeps the live recordings question 2(b) would use.
+take does not draw; `record-screen.sh` makes the live segments' recordings.
 Phase 1's temporary ruins entry leaves in Phase 2.
 
-**Knob growth:** +1 flythrough flag (`--take`); no settings row, `Lighting` or `AutoExposure`
+**Knob growth:** +1 flythrough flag (`--take`); `record-screen.sh --audio` is a script
+option, which no cap counts; no settings row, `Lighting` or `AutoExposure`
 field.
 
 ## Amendments

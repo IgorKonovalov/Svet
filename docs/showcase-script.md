@@ -1,7 +1,7 @@
 # The showcase video: narration script
 
 The owner narrates; this file is his to edit (Plan 0146, Phase 3). The architect drafted it on
-2026-12-16 from the tree, written to the recommended answers of Plan 0146's owner questions.
+2026-12-16 from the tree, written to the owner's answers of 2026-12-16 (Plan 0146).
 Every figure cites its reading (machine, commit) or says `owed`: a figure the take or a
 recording must read before the video ships. Timings are a guess at 2.5 spoken words a second.
 
@@ -19,9 +19,11 @@ Captions are the owner's video editor's; the engine draws only its own HUD rows.
 | 5 | Determinism | 30 | recordings |
 | 6 | Entities | 15 | `record-clip.sh` |
 | 7 | Performance | 25 | recordings |
-| 8 | Close | 15 | take |
+| 8 | The editor | 10 | recording |
+| 9 | Audio | 20 | recording with sound |
+| 10 | Close | 15 | take |
 
-About 195 s. Optional segments (Plan 0146, question 1): the editor (10 s), audio (20 s).
+About 225 s. The audio segment's narration is short and leaves the sound room to be heard.
 
 ## 1. The world
 
@@ -125,7 +127,7 @@ About 195 s. Optional segments (Plan 0146, question 1): the editor (10 s), audio
 - **Needs:** two recordings; the stat row reads on video, Tracy's timeline does not at 1080p
   (small text, many lanes), so it is a still with a caption.
 
-## 8. Close
+## 10. Close
 
 - **Shot:** the hills' fortress: the processional way to the church's west front and into the
   nave (`castle-approach`).
@@ -133,11 +135,27 @@ About 195 s. Optional segments (Plan 0146, question 1): the editor (10 s), audio
   same sun. svet is a library: a game takes the parts it needs."
 - **Needs:** one take.
 
-## Optional segments
+## 8. The editor
 
-- **The editor** (`svet-editor --source ruins`, 10 s, a recording): "One window around the
-  view: the scene's contents, a thing's settings, and every click a line an agent can send."
-  Ready as it shipped (Plan 0138's window: "Editor is great, this is the way to go"); its
-  leftovers are readings, not looks.
-- **Audio** (20 s): HRTF over headphones, occlusion through the material table. Needs the
-  device's output captured beside a recording, which no script does today.
+- **Shot:** a recording of `svet-editor --source ruins`: a click in the hierarchy, a setting
+  changed in the inspector, the view answering.
+- **Spoken:** "For people, one editor window around the view. For agents, the same actions as
+  lines of text: every click is a line an agent could send."
+- **Caption:** `svet-editor: egui panels around the run (ADR-0115)`.
+- **Needs:** one recording; ready as Plan 0138 shipped it (the owner's window, 2026-12-12:
+  "Editor is great, this is the way to go"); its leftovers are readings, not looks.
+
+## 9. Audio
+
+- **Shot:** a recording in the streamed cave with `--audio`, the device's output kept
+  (`record-screen.sh --audio`, Plan 0146 Phase 2): a knock, then the camera behind a rock wall
+  and out again.
+- **On screen:** the cave; the knock's source.
+- **Spoken (over the first 6 s only):** "Sound is spatial: heard through head-related
+  filters, and muffled by the rock between you and it, read from the same materials."
+  Then the sound alone.
+- **Caption:** `HRTF on the device callback, occlusion through the material table`; "use
+  headphones".
+- **Needs:** the `--audio` option of `record-screen.sh`; the HRIR pack ships under
+  `crates/svet-audio/assets/`.
+
