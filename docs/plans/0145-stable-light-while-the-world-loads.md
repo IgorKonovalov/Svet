@@ -289,31 +289,56 @@ bar moves to Phase 6's rest batch.
   floor draws the ray at every pixel.
 
 ### Phase 5: The dark step's fix
-Amended on the recommendation, 2026-12-16: Phase 1's rig named the stale near tile.
+Amended on the recommendation, 2026-12-16: Phase 1's rig named the stale near tile. Amended
+again, taken on the recommendation, orchestrator, 2026-12-16: the strip's region is the same
+fault one layer out (stale clip-level tiles read by far-raster pixels; reading in
+`docs/plans/logs/0145.md`, Phase 5).
 - **Owner skill:** dev
-- **What:** A near tile whose own tops are written is cleared to not computed at the write,
-  so no pixel reads its last walk against the new tops; the queue serves it among the never
-  computed. Until its walk is written, a near hit over a not-computed cell reads the
-  hit's walk over the live tops (`key_walk_visibility`), not a coarser layer.
+- **What:** A sun-term tile whose texels change (its tops, or for a level tile its Phase 3
+  absent mark) is cleared to not computed at the write, near and level alike, with its store
+  texels, so no pixel reads its last walk against the new tops. The queue serves it among the
+  never computed.
+- **Reads while not computed:** a near hit over a not-computed cell reads the hit's walk over
+  the live tops (`key_walk_visibility`), not a coarser layer; a level hit reads the next
+  coarser computed layer or the walk (`lit_read`'s fall-through in `far_field.wgsl`
+  `far_hit_record`, and `FAR_WALK`, both there today).
 - **Why the walk:** a level-1 map cell is 4 voxels, and `store_own_visibility`'s up-face test
   reads its top over a near hit beside a step as an overhang and returns 0 (read from the
-  code). The tile's 3 x 3 and its strip keep their store: their tops did not move. Level
-  tiles keep today's read; the rig shows no dip there. Phase 3's mark is not shared: the
-  store's computed bit already marks the near tile, so the order of the phases stands.
-- **Files touched:** `crates/svet-render/src/gpu_world/columns.rs` (`ColumnMap::flush`, where
-  `clear_store_tile` runs), `gpu_world/sun_term.rs` (the stamp back to never computed),
+  code). A written tile's 3 x 3 and its strip keep their store: their tops did not move.
+  Phase 3's mark is not shared: the store's computed bit already marks the tile.
+- **Why level tiles too:** while the near tiles fill the pass's 128-tile cap (Phase 5 makes
+  them never computed, their strips stale more), a re-written level tile kept its stamp and
+  store and stayed stale 100 to 200 frames; the env-gated experiment that cleared it read at
+  most 1.0 % on the strip in three runs of four (control 16 to 23 %).
+- **Files touched:** `crates/svet-render/src/gpu_world/columns.rs` (`ColumnMap::flush`,
+  `clear_store_tile` made layer-aware for the level store's array layers),
+  `gpu_world/sun_term.rs` (`SunTerms::written_marked`: the stamp, stale bit and causes reset
+  for every layer, not only `NEAR`; its unit tests' counts), `gpu_world/far.rs` (`flush_far`
+  clears a level tile's store texels when its texels change), the level-3 store mips (the
+  second texture of `level_store_textures`, two mips over level 3: a cleared level-3 tile's
+  texels there are cleared too, or not read while the tile is not computed),
   `shaders/sun_term.wgsl` (`store_own_visibility`), `apps/flythrough/tests/gpu_load_light.rs`.
+  Optional: a level-1 twin of `a_landed_column_keeps_its_sun`, its clip chunks held by
+  `debug::hold_clip`.
 - **Done when:**
   - Exact, `gpu_load_light`: `a_landed_column_keeps_its_sun` passes as Phase 1 wrote it, in
     both orders, on the RTX; 740 s on lavapipe, so it stays soak and the close's area soak
     runs it there. A twin with the column in shadow reads no frame above its settled value
     plus 0.1.
   - Exact: no golden changes (the goldens are at rest, where no tile is written).
-  - Noisy, one bar: the biomes strip as Phase 1 ran it (the binary's second run, stills every
-    8 frames from 8 to 328 and 699): no still has more than 3 % of its pixels (a quarter
-    scale, grey) darker than frame 699's by over 15 %; the base read 12.0 % at frame 144,
-    4.7 to 7.5 % to 168, and at most 2.5 % in every other still of two runs. A miss stops
-    the phase for the architect with the stills.
+  - Noisy, one bar: the biomes strip as Phase 1 ran it (stills every 8 frames from 8 to 328
+    and 699): no still has more than 3 % of its pixels (a quarter scale, grey) darker than
+    frame 699's by over 15 %, **in each of the two runs of one batch** (the cold first run
+    and the second); expected at most 1 %. One run does not prove the fix: the unfixed
+    binary reads 2.5 to 23 % run to run.
+  - A miss stops the phase for the architect with the stills. If the miss is the cold run's
+    residual (the experiment's one run of four: 7.6 % at frame 56, 6.5 % at 64, then
+    clearing; not attributed), the dev first reads it with the patched `--far-read shadow`
+    (every 8 frames, each cell's hit level and the sun-term tile state per layer,
+    `debug::sun_term_state`) and stops with that reading. The bar is not loosened in the lane.
+  - Readings, no bar: `gpu:hit` through the fill (more pixels on `FAR_WALK` while level
+    tiles are not computed), and whether the never-computed-first queue now starves the near
+    tiles (passes served by layer, frames 128 to 330).
 
 ### Phase 6: Removals, the tip's readings, the docs
 - **Owner skill:** dev
@@ -377,6 +402,12 @@ far limit. No store, record or uniform changes size.
   one `max` and one more store sample where the outer column is empty. Measured at rest by
   Phase 6's batch, RTX; one RENOIR night batch at the close (Portable, forest and ruins, a
   reading).
+- **Phase 5, the strip's noise (RTX 3080 Laptop, a reading).** The strip's step moves with
+  how the near fill, the far fill and the sun queue interleave: the same unfixed binary has
+  read 2.5 to 23 % across runs, the level-reset experiment 0.4 to 1.0 % (the measure's floor)
+  in three runs of four and 7.6 % for two stills in one cold run. Hence the bar in each of
+  two runs. The level reset's `gpu:hit` cost through the fill (more `FAR_WALK` pixels) is not
+  measured; a guess of small, read in Phase 5.
 - **Section 5, streaming.** Phase 3 moves order, not work: finer levels in view land later
   by the casters' time (a guess: 1 to 3 s on the hills, more on the ruins). Read in Phase 3.
 - **Section 7, start-up.** The first frame is not held for a caster; read in Phase 3.
@@ -446,6 +477,7 @@ field (Phase 6); the caps fall to the counts at the close.
 | 2026-12-16 | architect, on the recommendation (orchestrator) | 5, 1 | Phase 5's cause is the stale near tile Phase 1 read: a tile written by its own tops reads as not computed and its hits walk; the rig in both orders and the strip's bar; the rig stays soak (740 s on lavapipe). |
 | 2026-12-16 | architect, taken on the owner's answer, 2026-12-16 | 4 | The store fix: `store_geometry` (`far_sun.wgsl`) takes the inner layer column where the outer has no surface (the code reading's cause of the 0.111 step; measured 0.008, mean 0.644). The test adds a level check (the lit mean in [0.594, 0.694]); a golden moved by the store fix is re-blessed only with a still pair naming it; the at-rest effect on stepped walls is stated. |
 | 2026-12-16 | architect, taken on the owner's answer, 2026-12-16 | 2b, 6, Budgets | 2b lands on its exact bars; its cold-load a-trous bar (missed: 1.81 and 1.84 against 1.55) becomes a reading, and the a-trous bar moves to Phase 6's rest batch against `9fce6d34`'s `held` (1.05 ms plus the allowance). The 2b deviations are recorded: `sky_ray_drawn` rather than the history bit, the test's far normal band [0.1, 0.2]. |
+| 2026-12-16 | architect, taken on the recommendation, orchestrator, 2026-12-16 | 5, Budgets | Phase 5's reset extends to level tiles: a level tile whose texels change goes never computed and its level-store texels (and level 3's store mips) are cleared; its hits fall through to the coarser layer or the walk. The plan's "level tiles keep today's read" goes. The strip's 3 % bar holds in each of two runs of one batch; a cold-run residual stops the dev with the `--far-read shadow` reading, never a looser bar. No bar loosened; inside the plan's goal. |
 
 ## Implementation log
 
