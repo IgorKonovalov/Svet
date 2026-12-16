@@ -7,6 +7,15 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+- **Breaking (`svet-render`):** two unpicked arms are gone. `NormalMode::Trilinear8` (the
+  2 x 2 x 2 gradient normal; `Face` and `Gradient27` stay). `settings::NoRecordSky` with
+  `Lighting::no_record_sky` and the row `lighting.no_record_sky`: a face with no sky record
+  shows its parents' records, then the graded horizon, what `Parents`, the default, read;
+  `Binary`, the column test, is gone. A struct literal that names the field drops it; no
+  image moves.
+- **Removed (`flythrough`):** `--look trilinear8` (and the preset in `N`'s cycle,
+  `LookPreset::TRILINEAR8`), and `--no-record-sky` with the debug page's `no record sky`
+  entry; the lighting row and the banner name the hold alone, `no record hold seeded`.
 - **Removed (`flythrough`):** eighteen flags nothing passed: `--bench-at`, `--young-filter`,
   `--light-cap`, `--loading-fade`, `--sky-history`, `--key-history`, `--key-cap`,
   `--light-samples`, `--landing-fade`, `--queue-rule-audit`, `--color-drift-amount`,

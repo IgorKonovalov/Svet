@@ -2,19 +2,19 @@
   "_about": "Knob caps read by scripts/check-budgets.mjs, set at the 2026-12-04 counts and set again at Plan 0133's close (2026-12-13) to the counts its removals left and at Plan 0136's close (2026-12-13) to its; line growth is read weekly with scripts/loc.mjs, not capped. A raise lifts cap and adds \"raised\": \"<date> <reason>, <who>\"; see the script header.",
   "budgets": {
     "flythrough flags": {
-      "base": 189,
-      "cap": 189,
-      "raised": "2026-12-12 Plan 0140's knob-growth line (--entity-sun-shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 212 and 225 to its count and that line, again 2026-12-13 at Plan 0136's close from 207 and 208 (--lighting left), and 2026-12-15 at Plan 0142's close from 206 and 208 to its count, 207 (--far-canopy left, the owner's +1 of 2026-12-13 for Plan 0137 returned); lowered 2026-12-15 by the flag-removal chore to its count"
+      "base": 188,
+      "cap": 188,
+      "raised": "2026-12-12 Plan 0140's knob-growth line (--entity-sun-shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 212 and 225 to its count and that line, again 2026-12-13 at Plan 0136's close from 207 and 208 (--lighting left), and 2026-12-15 at Plan 0142's close from 206 and 208 to its count, 207 (--far-canopy left, the owner's +1 of 2026-12-13 for Plan 0137 returned); lowered 2026-12-15 by the flag-removal chore to its count, and 2026-12-16 by the unpicked-arms chore to its count, 188 (--no-record-sky left)"
     },
     "render settings rows": {
-      "base": 87,
-      "cap": 87,
-      "raised": "2026-12-12 Plan 0140's knob-growth line (lighting.entity_sun_shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 99 and 104 to its count and that line, again 2026-12-13 at Plan 0136's close from 92 and 93 (lighting.resolution left), and 2026-12-15 at Plan 0142's close from 91 and 92 to its count, 91 (fsr2.reactive_light left), and 2026-12-15 by the flag-removal chore to its count, 87 (lighting.probe_rays, probe_slices, landing_fade and key_cap left)"
+      "base": 86,
+      "cap": 86,
+      "raised": "2026-12-12 Plan 0140's knob-growth line (lighting.entity_sun_shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 99 and 104 to its count and that line, again 2026-12-13 at Plan 0136's close from 92 and 93 (lighting.resolution left), and 2026-12-15 at Plan 0142's close from 91 and 92 to its count, 91 (fsr2.reactive_light left), and 2026-12-15 by the flag-removal chore to its count, 87 (lighting.probe_rays, probe_slices, landing_fade and key_cap left), and 2026-12-16 by the unpicked-arms chore to its count, 86 (lighting.no_record_sky left)"
     },
     "Lighting fields": {
-      "base": 33,
-      "cap": 33,
-      "raised": "2026-12-12 Plan 0140's knob-growth line (Lighting::entity_sun_shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 40 and 43 to its count and that line, and 2026-12-15 by the flag-removal chore from 36 and 37 to its count, 33"
+      "base": 32,
+      "cap": 32,
+      "raised": "2026-12-12 Plan 0140's knob-growth line (Lighting::entity_sun_shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 40 and 43 to its count and that line, and 2026-12-15 by the flag-removal chore from 36 and 37 to its count, 33, and 2026-12-16 by the unpicked-arms chore to its count, 32"
     },
     "AutoExposure fields": {
       "base": 11,
