@@ -388,12 +388,15 @@ fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, f
 // bilinear (`lit_layer`) in the finest layer whose map cell spans a lighting pixel at the hit
 // (`light_px_voxels`, no upscaler's mip bias), mixed toward the next coarser over the octave,
 // through level 3 and its two mips; a layer where no tap weighs reads the next coarser. The
-// record's face is a cell of layer `first` (a voxel near). The cosine is on `lsun`, the live
-// sun's direction (the shading normal does not depend on it). Where no layer weighs, `found`
-// is false and `lit` the cosine alone: a reader of `lit` multiplies it by the horizon walk at
-// the hit (`key_walk_visibility`, key_horizon.wgsl).
-fn lit_read(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, first: u32, dist: f32, lsun: vec3<f32>) -> LitRead {
-    let fp = light_px_voxels(dist);
+// record's face is a cell of layer `first` (a voxel near). The footprint is at least `least`
+// voxels: a record's own cell where its level stands in for a finer one that has not arrived
+// (far_field.wgsl), so the read weighs no own class and no line finer than the cell; 0
+// elsewhere. The cosine is on `lsun`, the live sun's direction (the shading normal does not
+// depend on it). Where no layer weighs, `found` is false and `lit` the cosine alone: a reader
+// of `lit` multiplies it by the horizon walk at the hit (`key_walk_visibility`,
+// key_horizon.wgsl).
+fn lit_read(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, first: u32, dist: f32, lsun: vec3<f32>, least: f32) -> LitRead {
+    let fp = max(light_px_voxels(dist), least);
     let face = f32(1u << first);
     let u = log2(fp / f32(COLUMN_CELL));
     let top = select(first, 5u, far.levels >= 3u);
