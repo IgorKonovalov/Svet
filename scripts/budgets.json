@@ -3,8 +3,8 @@
   "budgets": {
     "flythrough flags": {
       "base": 188,
-      "cap": 188,
-      "raised": "2026-12-12 Plan 0140's knob-growth line (--entity-sun-shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 212 and 225 to its count and that line, again 2026-12-13 at Plan 0136's close from 207 and 208 (--lighting left), and 2026-12-15 at Plan 0142's close from 206 and 208 to its count, 207 (--far-canopy left, the owner's +1 of 2026-12-13 for Plan 0137 returned); lowered 2026-12-15 by the flag-removal chore to its count, and 2026-12-16 by the unpicked-arms chore to its count, 188 (--no-record-sky left)"
+      "cap": 189,
+      "raised": "2026-12-12 Plan 0140's knob-growth line (--entity-sun-shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 212 and 225 to its count and that line, again 2026-12-13 at Plan 0136's close from 207 and 208 (--lighting left), and 2026-12-15 at Plan 0142's close from 206 and 208 to its count, 207 (--far-canopy left, the owner's +1 of 2026-12-13 for Plan 0137 returned); lowered 2026-12-15 by the flag-removal chore to its count, and 2026-12-16 by the unpicked-arms chore to its count, 188 (--no-record-sky left); cap raised 2026-12-16 to 189 by Plan 0146's knob-growth line (--take), owner"
     },
     "render settings rows": {
       "base": 85,

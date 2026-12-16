@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0146.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0147.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -28,6 +28,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0143](0143-the-smoothed-sky-normal-computed-once.md) | The smoothed sky normal, computed once | approved 12-15 | M10. Unblocked (0131 on main 12-15); a spike picks the carrier. No knob. |
 | [0144](0144-far-raster-facing-draws-and-indexed-quads.md) | Far raster: facing draws and indexed quads | in-progress | M10, ADR-0095. Phase 1 done, parked; the lane merges main, then Phase 2. No knob. |
 | [0145](0145-stable-light-while-the-world-loads.md) | Stable light while the world loads | in-progress | M10, ADR-0118, 0119. Phases 1, 2 done; 2b, 3 to 5 amended 12-16 on its branch. No knob. |
+| [0146](0146-a-video-showcase-offline-path-takes.md) | A video showcase: offline path takes | approved 12-16 | M7, ADR-0120. Starts after 0145 merges; script `docs/showcase-script.md`, ten segments; owner answered 12-16. Knob: +1 flag. |
 <!-- roster:end -->
 
 ## Sequence
