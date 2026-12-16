@@ -93,22 +93,41 @@ p50; the allowance is the larger of 0.1 ms and 5 % of the base's scope.
 
 ### Phase 1: The dark step, reproduced in a test
 - **Owner skill:** dev
-- **What:** A lockstep GPU rig streams open ground under a high sun, lands one chunk column
-  after the far field is whole, and reads the key slot's source and value at that column's
-  pixels every frame (`debug::visibility_pair`, `readings::source_word`), with the
-  sun-term tile's state beside it. Exploration of cause 3: the table names the source.
+- **What:** A strip first reads whether the step still shows on main. Then a lockstep GPU rig
+  lands one chunk column as a fill does, in two parts with the sun term's pass held between
+  them, and reads the key slot's source and value at that column's pixels every frame, with
+  the sun-term tile's state beside it. Exploration of cause 3.
 - **Files touched:** `apps/flythrough/tests/gpu_load_light.rs` (new binary `gpu_load_light`),
   `crates/svet-render/src/frame/readings.rs` and `gpu_world/readings.rs` (a tile's state by
   coordinate, if no reading has it), `docs/plans/logs/0145.md`.
-- **Done when:** `a_landed_column_keeps_its_sun` exists and is marked `#[ignore = "soak"]`
-  with its assertion written as Phase 5's claim (the key value at a pixel of the landed
-  column, lit when settled, is at no frame after the landing under its settled value less
-  0.1); on main it fails, and the log holds its per-frame table (frame, source word, key
-  value, tile state: absent, never computed, stale, computed) for 120 frames after the
-  landing, with one sentence naming which candidate the table shows: the tile between its
-  landing and its re-walk, the key slot's source switch, or neither. If the dip does not
-  reproduce in the rig, the phase reads the biomes strip's column with the same readings
-  and stops for the architect. About 20 s on lavapipe, a guess.
+- **Done when:**
+  - First, a reading: the biomes strip as the spike ran it (no `--far-read`, the binary's
+    second run, under `perf-lock.sh rtx` beside working lanes, as the spike's was), a still
+    every 8 frames from 8 to 330 and the last one, each opened beside the last. The log names
+    the frames that show a dark region the last frame lacks, or says none does; if none does,
+    the same strip on `adf93499` in the same batch says whether the spike's step still shows
+    there. The step is a region, not a patch mean: it has a stepped edge, ends on chunk
+    column edges and is absent at rest (`biomes-dense-f00228.png`).
+  - `a_landed_column_keeps_its_sun` is marked `#[ignore = "soak"]`, its assertion Phase 5's
+    claim: the key value at a pixel of the landed column, lit when settled, is at no frame
+    after the column's last chunk lands under its settled value less 0.1. The rig, with the
+    far field whole and at rest: a first part of the held column lands that leaves the
+    tile's tops under their settled heights, and the pass walks the tile; then
+    `debug::hold_sun_term` holds the pass (the stand-in for a fill's queue, which serves the
+    never computed, then the stale nearest first, at a fixed count a frame), the rest lands,
+    90 frames are read, the pass is released and 30 more are read. Both orders run: the
+    lower chunks first, and the top chunk first.
+  - On main the test fails, and the log holds its per-frame table (frame, source word, key
+    value, tile state: absent, never computed, stale, computed) for the 120 frames, per
+    order, with one sentence naming what the table shows: a stale tile's term (its last
+    walk's fraction and shadow line, `store_own_visibility`) read against tops written
+    since, or neither. The key slot's source switch is not a candidate: under the default
+    a store face and a far record both tag the horizon, and `key_far_fade` is monotonic
+    between two sources' values within 16 frames.
+  - If the test passes in both orders, the phase stops for the architect with the strip's
+    reading and the table. About 20 s on lavapipe, a guess.
+  - A reading, no claim: what the column's pixels show before its first chunk lands (the
+    log's run 4).
 
 ### Phase 2: A covered face with no record traces its sky
 - **Owner skill:** dev
@@ -184,16 +203,16 @@ p50; the allowance is the larger of 0.1 ms and 5 % of the base's scope.
 ### Phase 5: The dark step's fix
 - **Owner skill:** dev
 - **What:** The fix Phase 1 named, confirmed by the architect's amendment before this phase
-  starts. If the tile: a landed tile's pixels keep reading the coarser level's computed term
-  until its own walk is written. If the source switch: the key slot's switch rides the
-  landing's fade and never passes through an uncomputed source.
-- **Files touched:** by the finding: `crates/svet-render/src/gpu_world/sun_term.rs` and
-  `shaders/far_sun.wgsl`, `sun_term.wgsl`; or `shaders/temporal.wgsl`, `pair.wgsl`;
+  starts, on the rig's table and not the strip alone. If the stale tile: a near tile whose
+  tops were written since its walk is not read against them; its pixels read the next
+  coarser computed layer, or the hit's walk, until its own walk is written.
+- **Files touched:** by the finding: `crates/svet-render/src/gpu_world/sun_term.rs`,
+  `gpu_world/columns.rs`, `shaders/far_sun.wgsl`, `sun_term.wgsl`;
   `apps/flythrough/tests/gpu_load_light.rs`.
-- **Done when:** `a_landed_column_keeps_its_sun` passes as written in Phase 1 (its ignore
-  stays `soak` only if it is over the line; otherwise it joins the gate); a twin with the
-  column in shadow reads no frame above its settled value plus 0.1; no golden changes;
-  reading: the biomes strip's open-hills patch per still.
+- **Done when:** `a_landed_column_keeps_its_sun` passes as written in Phase 1, in both
+  orders (its ignore stays `soak` only if it is over the line; otherwise it joins the gate);
+  a twin with the column in shadow reads no frame above its settled value plus 0.1; no
+  golden changes; reading: the biomes strip's open-hills patch per still.
 
 ### Phase 6: Removals, the tip's readings, the docs
 - **Owner skill:** dev
@@ -300,6 +319,7 @@ field (Phase 6); the caps fall to the counts at the close.
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-16 | architect, taken on the recommendation, orchestrator | 1, 5 | Phase 1 reads the strip first, and its rig lands the column in two parts with the sun term's pass held, since a whole column landing on an idle queue is walked in its landing frame and cannot dip; the source switch leaves the candidates. |
 
 ## Implementation log
 
