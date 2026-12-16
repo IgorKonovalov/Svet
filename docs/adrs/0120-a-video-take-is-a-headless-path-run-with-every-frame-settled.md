@@ -1,6 +1,6 @@
 # ADR-0120: A video take is a headless path run with every frame settled
 
-> **Status:** proposed
+> **Status:** accepted 2026-12-16 (Plan 0146 approved)
 > **Date:** 2026-12-16
 > **Related plan(s):** [Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md)
 

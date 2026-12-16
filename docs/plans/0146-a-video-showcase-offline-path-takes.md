@@ -1,6 +1,6 @@
 # 0146: A video showcase: offline path takes
 
-> **Status:** draft 2026-12-16
+> **Status:** approved 2026-12-16 (owner; the lane starts after 0145 merges)
 > **Created:** 2026-12-16
 > **Milestone:** M7: Tooling in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0120 (proposed, this plan's); ADR-0054, ADR-0089
