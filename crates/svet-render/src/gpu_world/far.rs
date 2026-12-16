@@ -232,6 +232,21 @@ pub(crate) struct FarState {
     /// ([`GpuWorld::far_absent`]), and whether the table or the limit changed since it was read.
     absent: bool,
     absent_stale: bool,
+    /// The level windows' radius in clip chunks (`GpuWorldConfig::clip_window`).
+    radius: i32,
+    /// The streamer's clip ball radius ([`StreamEvents::clip_ball`]): the clip chunks a level
+    /// holds at rest are its ball about the window's centre and those the world holds.
+    ball: Option<i32>,
+    /// Per level tile (level `k`'s at `(k - 1) W^2` plus its wrapped column), its absent mark
+    /// as the GPU holds it after the next flush: 1 while a clip chunk of its column that the
+    /// level holds at rest is absent ([`GpuWorld::column_marked`]).
+    marks: Vec<u32>,
+    /// Marks changed since the last flush, by index; `marks_all` writes every one.
+    marks_dirty: Vec<u32>,
+    marks_all: bool,
+    /// Per level, whether every column's mark is read again at the next flush: the window
+    /// moved or the ball changed.
+    marks_stale: [bool; 3],
     stats: FarStats,
 }
 
@@ -240,7 +255,24 @@ impl FarState {
     fn pend(&mut self, at: ClipCoord) {
         if self.pending.insert(at) {
             self.arrived.push(at);
+            if !self.held.contains_key(&at) && !self.in_ball(at) {
+                self.dirty_columns
+                    .insert((at.level, [at.chunk.0[0], at.chunk.0[1]]));
+            }
         }
+    }
+
+    /// Whether clip chunk `at` lies in its level's ball at rest ([`FarState::ball`]) about
+    /// the level window's centre; false with no ball.
+    fn in_ball(&self, at: ClipCoord) -> bool {
+        let Some(r) = self.ball else {
+            return false;
+        };
+        let min = self.min[usize::from(at.level) - 1];
+        let d2: i64 = (0..3)
+            .map(|a| i64::from(at.chunk.0[a] - (min[a] + self.radius)).pow(2))
+            .sum();
+        d2 <= i64::from(r).pow(2)
     }
 
     /// Takes clip chunk `at` off the upload queue.
@@ -299,7 +331,7 @@ pub struct FarStats {
     pub pool_quads: [u64; 3],
     /// Bytes of the levels' column tiles with their mips, and of their prefiltered store.
     pub column_bytes: u64,
-    /// Bytes of the level tables.
+    /// Bytes of the level tables and of their tiles' absent marks.
     pub table_bytes: u64,
     /// Bytes of the quad pool and the chunk entries, reserved.
     pub mesh_bytes: u64,
@@ -474,6 +506,32 @@ impl GpuWorld {
         self.far = Some(far);
     }
 
+    /// The marked level tiles as the GPU holds them after the last flush
+    /// (`debug::far_marked_tiles`); a level not placed reads none.
+    pub(crate) fn far_marked_tiles(&self) -> [Vec<[i32; 2]>; 3] {
+        let mut out: [Vec<[i32; 2]>; 3] = Default::default();
+        let Some(f) = self.far.as_ref() else {
+            return out;
+        };
+        let w = clip_edge(&self.cfg);
+        for k in 1..=f.levels {
+            let l = usize::from(k) - 1;
+            if !f.placed[l] {
+                continue;
+            }
+            let min = f.min[l];
+            for y in min[1]..min[1] + w {
+                for x in min[0]..min[0] + w {
+                    if f.marks[mark_slot(k, [x, y], w) as usize] != 0 {
+                        out[l].push([x, y]);
+                    }
+                }
+            }
+            out[l].sort_unstable();
+        }
+        out
+    }
+
     /// Whether clip chunk `at` is mirrored: held, with no upload of it pending
     /// (`debug::clip_mirrored`).
     pub(crate) fn clip_mirrored(&self, at: ClipCoord) -> bool {
@@ -512,7 +570,7 @@ impl GpuWorld {
             s.pool_free = r.free_by_bin();
             s.mesh_bytes = p.quads.size() + p.chunks.size();
         }
-        s.table_bytes = f.table.len() as u64 * 4;
+        s.table_bytes = (f.table.len() + f.marks.len()) as u64 * 4;
         s.column_bytes =
             columns::mip_bytes(self.level_columns.width(), self.level_columns.height()) * 3
                 + self
@@ -584,6 +642,7 @@ impl GpuWorld {
         let cube = (w * w * w) as usize;
         self.level_columns = columns::level_texture(&self.device, w as u32);
         self.level_store = columns::level_store_textures(&self.device, w as u32);
+        let square = (w * w) as usize;
         let mut table = vec![ABSENT; 3 * cube];
         table.truncate(usize::from(levels) * cube);
         let table_dirty = (0..table.len() as u32).collect();
@@ -611,6 +670,12 @@ impl GpuWorld {
             table_dirty,
             absent: true,
             absent_stale: true,
+            radius: self.cfg.clip_window,
+            ball: None,
+            marks: vec![1; 3 * square],
+            marks_dirty: Vec::new(),
+            marks_all: true,
+            marks_stale: [true; 3],
             stats: FarStats::default(),
         });
     }
@@ -640,6 +705,10 @@ impl GpuWorld {
             return;
         };
         far.view = events.view;
+        if far.ball != events.clip_ball {
+            far.ball = events.clip_ball;
+            far.marks_stale = [true; 3];
+        }
         for (at, p) in &events.clip_prepared {
             if let Ok(m) = p.0.clone().downcast::<ClipMesh>() {
                 far.prepared.insert(*at, m);
@@ -656,6 +725,8 @@ impl GpuWorld {
         for &at in &events.clip_evicted {
             far.prepared.remove(&at);
             far.unpend(at);
+            far.dirty_columns
+                .insert((at.level, [at.chunk.0[0], at.chunk.0[1]]));
             self.free_clip(&mut far, at);
         }
         self.far = Some(far);
@@ -698,11 +769,11 @@ impl GpuWorld {
         }
         let l = usize::from(at.level) - 1;
         let col = [at.chunk.0[0], at.chunk.0[1]];
-        if let Some(s) = far.sheets[l].get_mut(&col)
-            && s.remove(&at.chunk.0[2]).is_some()
-        {
-            far.dirty_columns.insert((at.level, col));
+        if let Some(s) = far.sheets[l].get_mut(&col) {
+            s.remove(&at.chunk.0[2]);
         }
+        // The column's tops or its absent mark may change.
+        far.dirty_columns.insert((at.level, col));
         self.draw_uniform_beside(far, at);
     }
 
@@ -746,6 +817,7 @@ impl GpuWorld {
             let (old, was) = (far.min[l], far.placed[l]);
             far.min[l] = min;
             far.placed[l] = true;
+            far.marks_stale[l] = true;
             far.stats.moves[l] += u64::from(was);
             let leaving: Vec<ClipCoord> = far
                 .held
@@ -917,8 +989,9 @@ impl GpuWorld {
                 .entry(col)
                 .or_default()
                 .insert(at.chunk.0[2], s);
-            far.dirty_columns.insert((at.level, col));
         }
+        // The column's tops or its absent mark may change.
+        far.dirty_columns.insert((at.level, col));
         self.draw_uniform_beside(far, at);
     }
 
@@ -1040,6 +1113,7 @@ impl GpuWorld {
         }
         profiling::scope!("mirror sync: far columns");
         let w = clip_edge(&self.cfg);
+        self.restale_marks(far);
         let none = [COLUMN_NONE; SHEET_CELLS];
         let mut cols: Vec<(u8, [i32; 2])> = far.dirty_columns.drain().collect();
         cols.sort_unstable();
@@ -1062,13 +1136,88 @@ impl GpuWorld {
                 }
             }
             columns::write_level_tile(&self.queue, &self.level_columns, w, l as u32, col, &tile);
-            self.sun_terms()
-                .written(super::sun_term::SunTile { layer: k, col }, &tile);
+            let marked = self.column_marked(far, k, col);
+            let i = mark_slot(k, col, w);
+            if far.marks[i as usize] != u32::from(marked) {
+                far.marks[i as usize] = u32::from(marked);
+                far.marks_dirty.push(i);
+            }
+            self.sun_terms().written_marked(
+                super::sun_term::SunTile { layer: k, col },
+                &tile,
+                marked,
+            );
             far.stats.columns_written += 1;
             if self.far_time_spent(from) {
                 far.dirty_columns.extend(cols);
-                return;
+                break;
             }
+        }
+        self.write_marks(far);
+    }
+
+    /// Whether level `k`'s column `col` carries the absent mark: a clip chunk of the column
+    /// in the level's window that the level holds at rest (its ball, [`FarState::in_ball`],
+    /// or one waiting for an upload) has an absent entry. The horizon walk passes over a
+    /// marked tile for the next coarser level (`key_horizon.wgsl`'s `level_box`).
+    fn column_marked(&self, far: &FarState, k: u8, col: [i32; 2]) -> bool {
+        let w = clip_edge(&self.cfg);
+        let min = far.min[usize::from(k) - 1];
+        (min[2]..min[2] + w).any(|z| {
+            let at = ClipCoord::new(k, [col[0], col[1], z]);
+            far.table[slot_of(at, w) as usize] == ABSENT
+                && (far.in_ball(at) || far.pending.contains(&at))
+        })
+    }
+
+    /// Dirties each column of a level whose marks went stale ([`FarState::marks_stale`])
+    /// whose mark now reads otherwise than the GPU holds it, so the flush writes it with its
+    /// tile.
+    fn restale_marks(&self, far: &mut FarState) {
+        let w = clip_edge(&self.cfg);
+        for k in 1..=far.levels {
+            let l = usize::from(k) - 1;
+            if !std::mem::take(&mut far.marks_stale[l]) || !far.placed[l] {
+                continue;
+            }
+            let min = far.min[l];
+            for y in min[1]..min[1] + w {
+                for x in min[0]..min[0] + w {
+                    let m = u32::from(self.column_marked(far, k, [x, y]));
+                    if far.marks[mark_slot(k, [x, y], w) as usize] != m {
+                        far.dirty_columns.insert((k, [x, y]));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Writes the changed marks into the chunk table after the levels' entries, in runs
+    /// (every mark after [`GpuWorld::set_far`]).
+    fn write_marks(&self, far: &mut FarState) {
+        let base = u64::from(self.clip_table_base()) + 3 * (clip_edge(&self.cfg) as u64).pow(3);
+        if std::mem::take(&mut far.marks_all) {
+            far.marks_dirty.clear();
+            self.queue
+                .write_buffer(&self.up.table, base * 4, bytemuck::cast_slice(&far.marks));
+            return;
+        }
+        let mut d = std::mem::take(&mut far.marks_dirty);
+        d.sort_unstable();
+        d.dedup();
+        let mut i = 0;
+        while i < d.len() {
+            let mut j = i + 1;
+            while j < d.len() && d[j] == d[j - 1] + 1 {
+                j += 1;
+            }
+            let (a, b) = (d[i] as usize, d[j - 1] as usize + 1);
+            self.queue.write_buffer(
+                &self.up.table,
+                (base + a as u64) * 4,
+                bytemuck::cast_slice(&far.marks[a..b]),
+            );
+            i = j;
         }
     }
 
@@ -1171,6 +1320,13 @@ pub(crate) fn clip_quads(world: &World, at: ClipCoord) -> Option<usize> {
 /// The quads the pool's range for a mesh of `n` quads takes; none past its largest bin.
 pub(crate) fn range_quads(n: u32) -> Option<u32> {
     QuadRanges::bin(n).map(bin_quads)
+}
+
+/// Level `k`'s tile of column `col` among the absent marks: `(k - 1) W^2` plus the column
+/// wrapped per axis, as the tile's place in the level's column texture.
+fn mark_slot(k: u8, col: [i32; 2], w: i32) -> u32 {
+    let wr = col.map(|c| c.rem_euclid(w));
+    (u32::from(k) - 1) * (w * w) as u32 + (wr[0] + w * wr[1]) as u32
 }
 
 /// Clip chunk `at`'s draw and level table index: its level's window of `w^3` entries, its

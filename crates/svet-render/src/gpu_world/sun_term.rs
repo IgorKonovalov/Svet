@@ -249,6 +249,18 @@ impl SunTerms {
     /// texels the tile last held (by [`super::columns::texels_version`]) marks nothing: the
     /// pass would store the same bytes.
     pub(crate) fn written(&mut self, tile: SunTile, texels: &[i32; SHEET_CELLS]) {
+        self.written_marked(tile, texels, false);
+    }
+
+    /// [`SunTerms::written`] of a level tile with its absent mark (`GpuWorld::column_marked`):
+    /// the mark is part of the version compared, so a mark's change stales the strip as a
+    /// tops write does (the horizon walk reads a coarser level over a marked tile).
+    pub(crate) fn written_marked(
+        &mut self,
+        tile: SunTile,
+        texels: &[i32; SHEET_CELLS],
+        marked: bool,
+    ) {
         let tops = texels
             .iter()
             .filter(|&&t| t != COLUMN_NONE)
@@ -258,6 +270,11 @@ impl SunTerms {
         let l = &mut self.layers[usize::from(tile.layer)];
         if let Some(i) = l.resident(tile.col) {
             let v = super::columns::texels_version(texels);
+            let v = if marked {
+                (v ^ 0x9E37_79B9_7F4A_7C15).max(1)
+            } else {
+                v
+            };
             let k = usize::from(tile.layer != NEAR);
             self.causes.writes[k] += 1;
             if l.versions[i] == v {

@@ -207,6 +207,11 @@ pub struct StreamEvents {
     pub clip_patched: Vec<ClipCoord>,
     /// The view the clip jobs' order is keyed for ([`Streamer::set_view`]): a mirror's order.
     pub view: Option<StreamView>,
+    /// The clip levels' ball radius in clip chunks of each level ([`ClipResidency::r_clip`]),
+    /// `None` with no clip level streamed: a mirror's set of the clip chunks each level holds
+    /// at rest, the ball about the level's focus chunk (a focus full chunk shifted right by
+    /// the level).
+    pub clip_ball: Option<i32>,
 }
 
 impl StreamEvents {
@@ -225,6 +230,7 @@ impl StreamEvents {
         self.clip_evicted.append(&mut other.clip_evicted);
         self.clip_patched.append(&mut other.clip_patched);
         self.view = other.view;
+        self.clip_ball = other.clip_ball;
     }
 
     /// Whether nothing changed.
@@ -739,6 +745,11 @@ impl Streamer {
         let view = self.view();
         let mut ev = StreamEvents {
             view,
+            clip_ball: self
+                .clip
+                .as_ref()
+                .filter(|c| !c.unsupported)
+                .map(|c| c.cfg.r_clip),
             ..Default::default()
         };
         let mut absorbed = self.absorb_done(world, done, &mut ev);

@@ -214,6 +214,14 @@ pub fn far_stats(gpu: &GpuWorld) -> Option<FarStats> {
     gpu.far_stats()
 }
 
+/// The level tiles whose absent mark the GPU holds set after the last sync (a clip chunk
+/// of the column that the level holds at rest is not mirrored; the horizon walk reads the
+/// next coarser level there): per level 1 to 3, the marked columns in clip chunks of that
+/// level, ascending. Empty with no far field set.
+pub fn far_marked_tiles(gpu: &GpuWorld) -> [Vec<[i32; 2]>; 3] {
+    gpu.far_marked_tiles()
+}
+
 /// Whether clip chunk `at` is mirrored: held by the far field with no upload of it pending;
 /// false with no far field set.
 pub fn clip_mirrored(gpu: &GpuWorld, at: svet_world::lod::ClipCoord) -> bool {

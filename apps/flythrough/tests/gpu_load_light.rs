@@ -1051,9 +1051,11 @@ fn caster_run(top_span: f32) -> Option<CasterRun> {
 /// Plan 0145 Phase 3 (ADR-0119): a caster out of view lands before the finer levels. On
 /// [`ridge`] with the view swept toward the sun by the box's height, the ridge's level-3
 /// clip chunk is mirrored at a frame no later than the first level-1 clip chunk in view, and
-/// the ground pixels in its shadow (at least 100; lit, a key value of 0.9 or more, at the
-/// first frame) read a key value of 0.1 or less at every frame from that one on. With no
-/// sweep the ridge's chunk comes after the first level-1 chunk in view (the control).
+/// the ground pixels in its shadow (at least 100) read a key value of 0.1 or less at every
+/// frame from that one on. The control, with no sweep: the ridge's chunk comes after the
+/// first level-1 chunk in view, and the ground pixels read lit (a key value of 0.9 or more)
+/// at that frame. The ridge's chunk may land in the start's far ground stage, before the
+/// first frame (0).
 ///
 /// Soak: two streamed fills on lavapipe.
 #[test]
@@ -1063,11 +1065,6 @@ fn a_caster_out_of_view_lands_before_the_finer_levels() {
         return;
     };
     assert!(run.pixels >= 100, "rig fault: {} ground pixels", run.pixels);
-    assert!(
-        run.keys[0][0] >= 0.9,
-        "rig fault: the ground reads {:?} at the first frame",
-        run.keys[0]
-    );
     let ridge_at = run.ridge_at.expect("the ridge's clip chunk was mirrored");
     let level1_at = run.level1_at.expect("a level-1 chunk in view was mirrored");
     assert!(
@@ -1086,6 +1083,57 @@ fn a_caster_out_of_view_lands_before_the_finer_levels() {
     assert!(
         r.is_none_or(|r| r > l),
         "the control: with no sweep the ridge's chunk was mirrored at {r:?}, level 1 at {l}"
+    );
+    let at = control.keys.get(ridge_at).copied();
+    assert!(
+        at.is_some_and(|k| k[0] >= 0.9),
+        "the control: with no sweep the ground reads {at:?} at frame {ridge_at}"
+    );
+}
+
+/// The hills' fill to rest with the held column held: [`Rig::rest`] on [`rig`].
+fn hills_at_rest() -> Option<Rig> {
+    let mut rig = rig(false)?;
+    let held = rig.held_missing();
+    let frames = rig.rest(held, "the fill");
+    println!("fill: at rest after {frames} frames, {held} chunks held");
+    Some(rig)
+}
+
+/// A hash of the last frame's key slot (the visibility pair's g, its bits) over every pixel
+/// of the lighting grid, the pixels hashed, and their distinct values.
+fn key_hash(rig: &Rig) -> (u64, usize, usize) {
+    use std::hash::{Hash, Hasher};
+    let pair = debug::read_rgba16f(&rig.device, &rig.queue, debug::visibility_pair(&rig.frame));
+    let mut h = std::hash::DefaultHasher::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for p in &pair {
+        p[1].to_bits().hash(&mut h);
+        seen.insert(p[1].to_bits());
+    }
+    (h.finish(), pair.len(), seen.len())
+}
+
+/// Plan 0145 Phase 3 (ADR-0119's Outcome): at rest no level tile carries the absent mark, so
+/// the horizon walk reads the levels as it did before the fall-through. The hills filled to
+/// rest (every clip chunk of every level's ball mirrored): the marks' reading is empty for
+/// levels 1 to 3. The key slot's hash at rest is printed, the log's comparison with the
+/// commit before the fall-through.
+///
+/// Soak: the hills' fill and bake to rest on lavapipe.
+#[test]
+#[ignore = "soak"]
+fn the_filled_levels_carry_no_absent_mark() {
+    let Some(rig) = hills_at_rest() else {
+        return;
+    };
+    let (hash, n, distinct) = key_hash(&rig);
+    println!("key slot at rest: {hash:#018x} over {n} pixels, {distinct} distinct values");
+    let marked = debug::far_marked_tiles(&rig.gpu);
+    assert!(
+        marked.iter().all(Vec::is_empty),
+        "level tiles marked at rest: {:?}",
+        marked.map(|m| m.len())
     );
 }
 

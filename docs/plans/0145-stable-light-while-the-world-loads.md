@@ -407,7 +407,7 @@ field (Phase 6); the caps fall to the counts at the close.
 |---|---|---|---|
 | 1: The dark step, reproduced in a test | dev | done as amended: the strip shows a dark region on main at frames 144 to 168; the rig's lower-chunks-first order fails on the stale near tile (90 frames at min 0, mean 0.932), RTX and lavapipe ([log](logs/0145.md)) | `909e8539`, the log's |
 | 2: A covered face with no record traces its sky | dev | done; see Notes for the bar's pairs and the strip ([log](logs/0145.md)) | `f930ff1a` |
-| 3: The coarsest level's casters before finer levels | dev | stopped for the architect: the caster lands first, but the walk reads a finer level's absent tile as no top, so its shadow waits for the finer chunks ([log](logs/0145.md)) | `wip` checkpoints |
+| 3: The coarsest level's casters before finer levels | dev | done as amended: the caster's shadow from frame 0, the control lit; no tile marked at rest and the key slot's hash at rest equal to `474820ad`'s; the readings of the start, the lake strip and the fill's seconds not taken (see Notes) ([log](logs/0145.md)) | committed with this row |
 | 4: A stand-in record reads at its cell's footprint | dev | stopped for the architect: the clamp halves the stripe (0.195 to 0.096), the bar is 0.05 ([log](logs/0145.md)) | a `wip` checkpoint |
 | 5: The dark step's fix | dev | not started | |
 | 6: Removals, the tip's readings, the docs | dev | not started | |
@@ -451,6 +451,18 @@ field (Phase 6); the caps fall to the counts at the close.
 - **Phase 1's `rig` over clippy's 150 lines** is split: the frame's setup is `lit_frame`.
 - **Phase 4, the test is in `gpu_far_field` (`sun.rs`), not `gpu_sun`:** the far field's rig
   helpers are that binary's.
+- **Phase 3, a public field added:** `svet_world::StreamEvents::clip_ball` (the clip levels'
+  ball radius), taken on the recommendation by the orchestrator, 2026-12-16: the mark's set
+  "that the level's fill holds at rest" is the streamer's ball, which the mirror did not know.
+- **Phase 3, files outside the list:** `crates/svet-render/src/gpu_world/mod.rs` (the chunk
+  table's size), `shaders/common.wgsl` (the binding's doc line).
+- **Phase 3, the caster test's rig check moved:** "the ground reads lit at the first frame"
+  failed once the walk fell through (the ridge's chunk lands before the first frame, so the
+  ground is shadowed from frame 0); the lit check is the control's, at the frame the ridge's
+  chunk is mirrored, as the done-when words it.
+- **Phase 3, readings not taken this session:** the first frame's time on the ruins and the
+  forest, the lake strip, the seconds until level 1 is whole in view, the low sun's reach.
+  No fly-through binary was built for them.
 
 ### Close triggers
 
