@@ -1311,16 +1311,12 @@ by commit in a scratch tree; the far goldens, `ore_beacon.png` and the path runs
 - **`a_far_face_at_rest_keeps_the_open_filters_picture` and `_small` are retired** (the
   owner, 2026-12-16): red since Plan 0136's merge `924f2ce3`, they tested `far_rest`, which
   left with ADR-0113 (frame 40's far high-pass 2.06 / 2.23 times frame 3's against 1.2).
-- **Two outdoor soak runs outlast their kill since the far field is in the window.** Plan 0139's
-  load stage (`ffa9b21a`, "streaming the far ground") puts the whole far field on screen from
-  frame 0, and lavapipe rasterizes its quads at 0.8 to 1.4 s a frame at 320 x 180 (`far raster`;
-  24 ms at `3404d1e5`, where none was uploaded in 60 frames).
-  `a_source_switch_leaves_nothing_behind` passes alone, its outdoor child at 327 s of its 400 s
-  guard (39.5 s when the guard was set);
-  `the_outdoor_keeps_its_full_radius_after_full_residency` reaches full residency in the load
-  and runs 2400 frames at 1.54 s, about 62 min against the soak's 1800 s kill. **What it
-  takes:** the owner's pick (chore-soak-triage's report): the guard re-derived, the far field
-  off in the rig, or fewer frames with the claim restated. **Pick up:** now.
+- **Two outdoor soak runs outlasted their kill once the far field was in the window**
+  (Plan 0139's load stage `ffa9b21a` draws it from frame 0; lavapipe's `far raster` is 0.8 to
+  1.4 s a frame at 320 x 180). The owner's answers, 2026-12-16: the source switch runs with
+  `--far-field off` (it tests the near world): 116.6 s, its switched child 70.8 s of the
+  400 s guard at a load of 23. The radius run takes 400 frames and asserts at least 300
+  after full residency, which lands in the load: 830.0 s at a load of 34.
 - **The two long dst series outlast the soak's 1800 s kill alone**, which `8c1519f5` set from
   the lavapipe tests only: `a_thousand_seeds_of_1024_steps_pass` 2205 s alone (1557 and 1908
   s at the soaks of 12-06 and 12-13), `two_hundred_net_seeds_of_512_ticks_pass` 3577 s

@@ -90,7 +90,9 @@ fn last_line<'a>(out: &'a str, prefix: &str) -> &'a str {
 /// the cave's spawn chunk equal to a fresh `--source cave` run's, none of their voxels of the
 /// outdoor rows' ids, and the new server's op log empty at the switch. Both runs take
 /// `--ore-kinds one`: the cave's three kinds compose its dim and beacon rows at ids 5 and 6,
-/// the outdoor rows' ids, so with one kind a voxel of those ids is the outdoor's alone.
+/// the outdoor rows' ids, so with one kind a voxel of those ids is the outdoor's alone. Both
+/// take `--far-field off`: the claim is the near world's, and lavapipe draws the outdoor's far
+/// field, on screen from the load, at about 1 s a frame at 320 x 180.
 fn switch_leaves_nothing_behind(at: u32, frames: u32) {
     // A kill guard, not a claim: ten times the slowest child read loaded (39.5 s, a switched
     // run of the 600-frame test, six test runs on lavapipe beside a looping quick tier),
@@ -103,6 +105,8 @@ fn switch_leaves_nothing_behind(at: u32, frames: u32) {
         "--spawn-hash",
         "--ore-kinds",
         "one",
+        "--far-field",
+        "off",
     ];
     let Some(switched) = run(
         &[
