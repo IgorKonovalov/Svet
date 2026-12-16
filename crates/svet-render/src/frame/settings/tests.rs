@@ -22,15 +22,13 @@ fn the_sky_term_defaults_to_the_smoothed_normal() {
     );
 }
 
-/// Both `KeyFar` arms set `LIGHTING_KEY_BAKED`, `Column` its own bit beside it, and
-/// `KeyFarMix::Step` the step bit under either; no other bit moves. The default is `Column`
+/// `KeyFar::Column` sets its bit and `Baked` none, and `KeyFarMix::Step` the step bit under
+/// either; no other bit moves. The default is `Column`
 /// with `Step`; the names round-trip.
 #[test]
 fn the_key_far_arms_set_their_bits() {
-    use super::{
-        KeyFar, KeyFarMix, LIGHTING_KEY_BAKED, LIGHTING_KEY_COLUMN, LIGHTING_KEY_STEP, Lighting,
-    };
-    let keys = LIGHTING_KEY_BAKED | LIGHTING_KEY_STEP | LIGHTING_KEY_COLUMN;
+    use super::{KeyFar, KeyFarMix, LIGHTING_KEY_COLUMN, LIGHTING_KEY_STEP, Lighting};
+    let keys = LIGHTING_KEY_STEP | LIGHTING_KEY_COLUMN;
     let at = |key_far, key_far_mix| {
         Lighting {
             key_far,
@@ -40,17 +38,11 @@ fn the_key_far_arms_set_their_bits() {
         .flags()
     };
     let rest = at(KeyFar::Baked, KeyFarMix::Blend) & !keys;
-    assert_eq!(
-        at(KeyFar::Baked, KeyFarMix::Blend),
-        rest | LIGHTING_KEY_BAKED
-    );
-    assert_eq!(
-        at(KeyFar::Baked, KeyFarMix::Step),
-        rest | LIGHTING_KEY_BAKED | LIGHTING_KEY_STEP
-    );
+    assert_eq!(at(KeyFar::Baked, KeyFarMix::Blend), rest);
+    assert_eq!(at(KeyFar::Baked, KeyFarMix::Step), rest | LIGHTING_KEY_STEP);
     assert_eq!(
         at(KeyFar::Column, KeyFarMix::Blend),
-        rest | LIGHTING_KEY_BAKED | LIGHTING_KEY_COLUMN
+        rest | LIGHTING_KEY_COLUMN
     );
     assert_eq!(at(KeyFar::Column, KeyFarMix::Step), rest | keys);
     assert_eq!(

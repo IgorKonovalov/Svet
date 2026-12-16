@@ -93,8 +93,8 @@
 // ray's sample and the near cover, from the light pass; the record here) is times the clip
 // levels' horizon past the window (`key_levels_visibility`); the horizon, its near map cell's
 // store, holds the levels already. Over the handoff's band (`term_handoff`) a window hit's
-// visibility times its cosine mixes toward level 1's lit value. Under
-// LIGHTING_KEY_BAKED (ADR-0079) a cube face's far estimate is the store's fresh baked key
+// visibility times its cosine mixes toward level 1's lit value. A cube
+// face's far estimate (ADR-0079) is the store's fresh baked key
 // visibility (`store_key_visibility`: bilinear over the 2 x 2 cells, mixed over the shading
 // normal's directions as the smoothed sky term; never under LIGHTING_KEY_COLUMN), else the
 // column map's horizon toward the sun (`key_horizon_at`). Where the light pass cast no
@@ -288,7 +288,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     var nr_face = 0u;
     var nr_nf = vec3<f32>(0.0);
     // The store's key light visibility at a cube face (ADR-0079) in x, with a 1 in y where its
-    // cell holds a fresh one under LIGHTING_KEY_BAKED; 0 in y for none.
+    // cell holds a fresh one and LIGHTING_KEY_COLUMN is clear; 0 in y for none.
     var key_store = vec2<f32>(0.0);
     let fresh = sample.w > 0.5 && view_mode() != VIEW_STEPS;
     sample.w = 0.0;
@@ -349,7 +349,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (((params.lighting & LIGHTING_STORE_BY_NORMAL) != 0u || on_entity) && any(rec.n != nf)) {
             e = store_value_by_normal(head, voxel, face, value, rec.n);
         }
-        if (!on_entity && (params.lighting & (LIGHTING_KEY_BAKED | LIGHTING_KEY_COLUMN)) == LIGHTING_KEY_BAKED) {
+        if (!on_entity && (params.lighting & LIGHTING_KEY_COLUMN) == 0u) {
             key_store = store_key_visibility(head, store_voxel(rec.p, nf), face, rec.n);
         }
         // The sky's term (ADR-0070) where no ray was cast: a face's baked visibility, else the
@@ -687,10 +687,10 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // fade fades on toward the far estimate, the far source's own value holds it. Every
         // other mix resets (rule B).
         let fade_mix = (key_srcs & (1u << KEY_SRC_FADE)) != 0u && countOneBits(key_srcs) == 2u;
-        // The far estimate (ADR-0079) at a cube face under LIGHTING_KEY_BAKED: the record
+        // The far estimate (ADR-0079) at a cube face: the record
         // where fresh (not under LIGHTING_KEY_COLUMN), else the column map's horizon; read
         // where no ray was cast, inside the far normal's band, and to seed a reset mean.
-        let far_on = (params.lighting & LIGHTING_KEY_BAKED) != 0u && stored && !on_entity;
+        let far_on = stored && !on_entity;
         let w = far_normal_weight(params.views[view_of(gid.xy)], rec.t);
         var k_far = -1.0;
         var far_src = KEY_SRC_RECORD;

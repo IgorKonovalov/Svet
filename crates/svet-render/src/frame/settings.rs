@@ -307,13 +307,10 @@ pub(crate) const LIGHTING_HOOK_SEED_STALE_F: u32 = 1 << 30;
 /// gradient's normal at every distance ([`SkyNormal::Smoothed`]).
 pub(crate) const LIGHTING_SKY_SMOOTHED: u32 = 1 << 24;
 
-/// `Params::lighting` bit: where a voxel is small on screen the key light's visibility is the
-/// far estimate, with no ray: the store's where fresh, else the column map's horizon
-/// ([`KeyFar::Baked`], ADR-0079); with [`LIGHTING_KEY_COLUMN`] the horizon alone.
-pub(crate) const LIGHTING_KEY_BAKED: u32 = 1 << 11;
-
-/// `Params::lighting` bit, with [`LIGHTING_KEY_BAKED`]: the far estimate is the column map's
-/// horizon at every face, record or not ([`KeyFar::Column`]).
+/// `Params::lighting` bit: the key light's far estimate (where a voxel is small on screen its
+/// visibility with no ray, ADR-0079) is the column map's horizon at every face, record or not
+/// ([`KeyFar::Column`]); clear, the store's where fresh, else the horizon ([`KeyFar::Baked`]).
+/// Bit 11 (`1 << 11`) is free.
 pub(crate) const LIGHTING_KEY_COLUMN: u32 = 1 << 31;
 
 /// `Params::lighting` bit: inside the far normal's band the store's key visibility steps in at
@@ -1007,8 +1004,8 @@ impl Lighting {
                 0
             }
             | match self.key_far {
-                KeyFar::Baked => LIGHTING_KEY_BAKED,
-                KeyFar::Column => LIGHTING_KEY_BAKED | LIGHTING_KEY_COLUMN,
+                KeyFar::Baked => 0,
+                KeyFar::Column => LIGHTING_KEY_COLUMN,
             }
             | if self.key_far_mix == KeyFarMix::Step {
                 LIGHTING_KEY_STEP
