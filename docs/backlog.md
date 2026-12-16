@@ -1261,7 +1261,8 @@ logs `live/close-*.log` in the plan-0131 lane.
   `bloom_vein.png` 8.26 %, `far_field.png` 91.61 %, `far_field_default.png` 3.27 %,
   `ore_beacon.png` 12.81 %, and `golden::the_hills_far_field_hits_every_level` (hits by level
   `[17899, 8962, 5454, 2819]` against `[17899, 8960, 6128, 3560]`). The last five were green
-  on 2026-12-13. **Pick up:** the soak chore of the entry below.
+  on 2026-12-13. The bloom three were re-blessed by chore-soak-green, the last four by
+  chore-soak-triage (2026-12-16; the entry below).
 - **Two gate goldens differ from their committed files by bytes, within tolerance**:
   `castle_gate.png` and `cutaway_level.png`, rewritten the same at main `adf93499` and at the
   plan's tip (Plan 0131's log, Phase 6). A re-bless with the soak chore.
@@ -1300,6 +1301,35 @@ the one below). Left:
   bytes and is not owed to Plan 0131, which leaves `bake/held.rs` untouched.
 - **No full soak has run on the fixed tree** (the lane's 6G cap killed the one attempt). The
   orchestrator runs it; `docs/nfr/07-startup-and-build.md` takes its line.
+
+### The weekly soak of 2026-12-16 triaged (chore-soak-triage, 2026-12-16)
+
+The soak on `9bf69819` had 10 red and 3 timed out. Each was read alone on lavapipe and placed
+by commit in a scratch tree; the far goldens, `ore_beacon.png` and the path runs are fixed
+(the branch's commits say which commit moved each). Left:
+
+- **`a_far_face_at_rest_keeps_the_open_filters_picture` and `_small` test a mechanism that
+  left.** Red since Plan 0136's merge `924f2ce3` (green at `318886a6`): ADR-0113 passes a far
+  pixel with no ray around the a-trous filter, and `far_rest` left with it, so frame 40's
+  far high-pass is 2.06 / 2.23 times frame 3's against the bar's 1.2; the history-off hashes
+  still match. No bar was moved. **What it takes:** the architect's word: retire both, or
+  restate the claim for the stored light at rest. **Pick up:** now; they fail every soak.
+- **Two outdoor soak runs outlast their kill since the far field is in the window.** Plan 0139's
+  load stage (`ffa9b21a`, "streaming the far ground") puts the whole far field on screen from
+  frame 0, and lavapipe rasterizes its quads at 0.8 to 1.4 s a frame at 320 x 180 (`far raster`;
+  24 ms at `3404d1e5`, where none was uploaded in 60 frames).
+  `a_source_switch_leaves_nothing_behind` passes alone, its outdoor child at 327 s of its 400 s
+  guard (39.5 s when the guard was set);
+  `the_outdoor_keeps_its_full_radius_after_full_residency` reaches full residency in the load
+  and runs 2400 frames at 1.54 s, about 62 min against the soak's 1800 s kill. **What it
+  takes:** the owner's pick (chore-soak-triage's report): the guard re-derived, the far field
+  off in the rig, or fewer frames with the claim restated. **Pick up:** now.
+- **The two long dst series outlast the soak's 1800 s kill alone**, which `8c1519f5` set from
+  the lavapipe tests only: `a_thousand_seeds_of_1024_steps_pass` 2205 s alone (1557 and 1908
+  s at the soaks of 12-06 and 12-13), `two_hundred_net_seeds_of_512_ticks_pass` 3577 s
+  alone (3280 and 3865 s at those soaks). One thread each, no regression; opt-level 2 on
+  `svet-dst`, `svet-net` and `svet-sim` saves nothing. **What it takes:** the owner's pick: a
+  split into shards of seeds, or a per-test kill. **Pick up:** now.
 
 ### The README's images: what is left after the re-shoot of 2026-12-03
 
