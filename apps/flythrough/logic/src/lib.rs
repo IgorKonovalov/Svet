@@ -883,3 +883,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(feature = "component")]
+svet_script_wasm::export_logic!(DigLogic);
