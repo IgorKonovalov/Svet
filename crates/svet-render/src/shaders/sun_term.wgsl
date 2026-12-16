@@ -305,13 +305,16 @@ struct LitRead {
 };
 
 // One layer's bilinear read at a hit at `p` with face normal `nf` seen along `d`, the sun
-// toward `l`, a footprint `fp` voxels, the record's face `face` voxels on an edge. Per tap the
+// toward `l`, a footprint `fp` voxels, the record's face `face` voxels on an edge. The taps
+// sit half a cell of the layer back along `nf` from the hit, or at the hit with `at_hit` (a
+// stand-in record's read, `lit_read`). Per tap the
 // five classes' lit values and weights (area times the view's cosine) are summed, then one
 // divide; mixed toward the record's own face's class by `clamp(log2(face / fp), 0, 1)`. A tap
 // over no top or not computed weighs nothing; `found` false where none weighs.
-fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, face: f32, layer: u32) -> LitRead {
+fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, face: f32, layer: u32, at_hit: bool) -> LitRead {
     let e = f32(COLUMN_CELL << layer);
-    let x = (p - nf * (0.5 * f32(1u << min(layer, 3u)))).xy / e;
+    let back = select(0.5 * f32(1u << min(layer, 3u)), 0.0, at_hit);
+    let x = (p - nf * back).xy / e;
     let q = x - 0.5;
     let b = vec2<i32>(floor(q));
     let f = q - floor(q);
@@ -390,7 +393,9 @@ fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, f
 // through level 3 and its two mips; a layer where no tap weighs reads the next coarser. The
 // record's face is a cell of layer `first` (a voxel near). The footprint is at least `least`
 // voxels: a record's own cell where its level stands in for a finer one that has not arrived
-// (far_field.wgsl), so the read weighs no own class and no line finer than the cell; 0
+// (far_field.wgsl), so the read weighs no own class and no line finer than the cell, and its
+// taps sit at the hit, not back along the face normal (the only term of such a read that
+// follows the face normal, which jumps where neighbour pixels hit a stepped face's sides); 0
 // elsewhere. The cosine is on `lsun`, the live sun's direction (the shading normal does not
 // depend on it). Where no layer weighs, `found` is false and `lit` the cosine alone: a reader
 // of `lit` multiplies it by the horizon walk at the hit (`key_walk_visibility`,
@@ -402,13 +407,14 @@ fn lit_read(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, first: u32, dist: f32, ls
     let top = select(first, 5u, far.levels >= 3u);
     var l = min(u32(max(ceil(u), f32(first))), top);
     let w = select(clamp(u - f32(l) + 1.0, 0.0, 1.0), 0.0, l >= top);
-    var r = lit_layer(p, nf, d, lsun, fp, face, l);
+    let at_hit = least > 0.0;
+    var r = lit_layer(p, nf, d, lsun, fp, face, l, at_hit);
     while (!r.found && l < top) {
         l += 1u;
-        r = lit_layer(p, nf, d, lsun, fp, face, l);
+        r = lit_layer(p, nf, d, lsun, fp, face, l, at_hit);
     }
     if (w > 0.0 && l < top) {
-        let c = lit_layer(p, nf, d, lsun, fp, face, l + 1u);
+        let c = lit_layer(p, nf, d, lsun, fp, face, l + 1u, at_hit);
         if (c.found) {
             r.lit = mix(r.lit, c.lit, w);
             r.n = normalize(mix(r.n, c.n, w) + vec3<f32>(0.0, 0.0, 1.0e-6));

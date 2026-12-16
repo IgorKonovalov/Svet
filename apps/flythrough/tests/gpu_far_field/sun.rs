@@ -1856,6 +1856,12 @@ fn a_stand_in_cell_shows_no_column_stripe() {
         let line: Vec<String> = rows[y].iter().map(|p| format!("{:.2}", p.1)).collect();
         println!("row {y}: {}", line.join(" "));
     }
+    let around: Vec<String> = rows[worst.2 as usize]
+        .iter()
+        .filter(|p| p.0.abs_diff(worst.1) <= 12)
+        .map(|p| format!("{}:{:.3}", p.0, p.1))
+        .collect();
+    println!("the worst step's row {}: {}", worst.2, around.join(" "));
     assert!(
         pairs >= 2000,
         "rig fault: {pairs} neighbour pairs on the lit side"

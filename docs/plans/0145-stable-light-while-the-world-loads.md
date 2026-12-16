@@ -408,7 +408,7 @@ field (Phase 6); the caps fall to the counts at the close.
 | 1: The dark step, reproduced in a test | dev | done as amended: the strip shows a dark region on main at frames 144 to 168; the rig's lower-chunks-first order fails on the stale near tile (90 frames at min 0, mean 0.932), RTX and lavapipe ([log](logs/0145.md)) | `909e8539`, the log's |
 | 2: A covered face with no record traces its sky | dev | done; see Notes for the bar's pairs and the strip ([log](logs/0145.md)) | `f930ff1a` |
 | 3: The coarsest level's casters before finer levels | dev | done as amended: the caster's shadow from frame 0, the control lit; no tile marked at rest and the key slot's hash at rest equal to `474820ad`'s; the readings of the start, the lake strip and the fill's seconds not taken (see Notes) ([log](logs/0145.md)) | committed with this row |
-| 4: A stand-in record reads at its cell's footprint | dev | stopped for the architect: the clamp halves the stripe (0.195 to 0.096), the bar is 0.05 ([log](logs/0145.md)) | a `wip` checkpoint |
+| 4: A stand-in record reads at its cell's footprint | dev | stopped for the architect again: with the taps at the hit the largest step is 0.111 (582 pairs over 0.05), the bar is 0.05 ([log](logs/0145.md)) | `wip` checkpoints, the last committed with this row |
 | 5: The dark step's fix | dev | not started | |
 | 6: Removals, the tip's readings, the docs | dev | not started | |
 | 7: The owner's window, through a load | human | not started | |
