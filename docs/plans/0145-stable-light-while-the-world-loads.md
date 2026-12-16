@@ -200,6 +200,31 @@ p50; the allowance is the larger of 0.1 ms and 5 % of the base's scope.
   - Reading: the ruins' start strip, the left cliff's row deviation per still (the spike's
     bar, a reading here: at most 1).
 
+### Phase 2b: A covered face where no ray is drawn stays held
+Taken on the owner's answer, 2026-12-16. Runs after Phase 4, before Phase 5.
+- **Owner skill:** dev
+- **What:** Phase 2 sets `vis.a = 1` on every covered no-record face, so the a-trous filters
+  it even where `sky_sample_read` is false and no ray is drawn (nearer than about 24 m). In
+  `shade_px` such a face keeps the held answer: no `vis.a`, ADR-0113's pass-around, the held
+  value it shows now. A face that draws its ray is unchanged.
+- **Files touched:** `crates/svet-render/src/shaders/shade.wgsl` (`shade_px`, `sky_chained`'s
+  caller); `store_read.wgsl` (`no_record_holds`) only if the temporal pass's held read must
+  follow; `apps/flythrough/tests/gpu_no_record.rs`; `docs/plans/logs/0145.md`.
+- **Done when:**
+  - Exact, `gpu_no_record`: new `a_near_covered_face_with_no_ray_is_held` (the slab rig,
+    light history on, the covered floor nearer than the far normal's band): its word is
+    held, its `vis.a` 0, its value bit-equal to the Phase 4 tip's. The slab and box tests'
+    covered-floor word moves back to held where their rig draws no ray; their values do not
+    move. `a_trunk_under_a_porous_crown_is_lit_before_its_bake` passes unchanged.
+  - Noisy, one bar: the cold-load cell (RTX 3080 Laptop, High, sizes vista,
+    `--bake-slice 0.1,0.1,0.1`, 600 frames, self p50 of the last 240), two ABBA pairs against
+    the Phase 4 tip: `gpu:atrous` at most 1.55 ms in both pairs (base `held` 1.05, Phase 2
+    1.73 to 1.84); `gpu:light` at most the Phase 4 tip's plus the allowance. A miss stops
+    the phase for the architect with the readings; the bar is not loosened in the lane.
+  - A still pair at the same cell, frame 600, the Phase 4 tip beside this one: no visible
+    change near the camera; the log names the largest channel difference over the near
+    floor and trunk patches.
+
 ### Phase 5: The dark step's fix
 - **Owner skill:** dev
 - **What:** The fix Phase 1 named, confirmed by the architect's amendment before this phase
@@ -256,11 +281,18 @@ far limit. No store, record or uniform changes size.
 
 ## Budgets
 
-- **Section 2, Lighting and Denoise.** Phase 2 adds rays at covered no-record pixels only:
-  0.15 to 0.25 ms is ADR-0103's reading of `seeded` on the whole screen (RTX, 1080p, half
-  tier), the upper bound; the covered share is a guess. At rest, with every record landed,
-  the expected change is 0. Phase 4 is one `max`. Measured by Phase 6's batch, RTX; one
-  RENOIR night batch at the close (Portable, forest and ruins, a reading).
+- **Section 2, Lighting and Denoise.** Phase 2 adds rays at covered no-record pixels,
+  measured on the RTX 3080 Laptop, High, sizes vista, `f930ff1a` against `9fce6d34`'s `held`,
+  self p50 of the last 240 frames. At load (the bake starved, `--bake-slice 0.1,0.1,0.1`,
+  600 frames, two quiet ABBA pairs): `gpu:light` 2.32 to 2.38 -> 4.70 to 5.24 ms,
+  `gpu:atrous` 1.05 -> 1.73 to 1.84. At rest (`--settled-start`, 300 frames, two pairs under
+  `perf-lock.sh rtx`, indicative): light 2.26 to 2.40 -> 2.41 to 2.58, a-trous 1.05 -> 1.15,
+  temporal 4.35 to 4.50 -> 3.64 to 3.89. Taken on the owner's answer, 2026-12-16: the
+  Lighting line (4.0 ms) applies at rest, and the load-time figure is outside it. The plan's
+  guess of 0.15 to 0.25 ms (Plan 0124's G2, light plus temporal net, a castle) is withdrawn.
+  Phase 2b takes back part of the a-trous rise. Phase 4 is one `max`. Measured at rest by
+  Phase 6's batch, RTX; one RENOIR night batch at the close (Portable, forest and ruins, a
+  reading).
 - **Section 5, streaming.** Phase 3 moves order, not work: finer levels in view land later
   by the casters' time (a guess: 1 to 3 s on the hills, more on the ruins). Read in Phase 3.
 - **Section 7, start-up.** The first frame is not held for a caster; read in Phase 3.
@@ -320,6 +352,7 @@ field (Phase 6); the caps fall to the counts at the close.
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-16 | architect, taken on the recommendation, orchestrator | 1, 5 | Phase 1 reads the strip first, and its rig lands the column in two parts with the sun term's pass held, since a whole column landing on an idle queue is walked in its landing frame and cannot dip; the source switch leaves the candidates. |
+| 2026-12-16 | architect, taken on the owner's answer, 2026-12-16 | 2b, Budgets | Phase 2b added (runs after Phase 4): a covered face where no ray is drawn stays held and skips the a-trous again. The Budgets line holds Phase 2's measured load and rest figures; the Lighting line applies at rest, the load-time figure is outside it. |
 
 ## Implementation log
 
