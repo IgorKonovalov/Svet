@@ -90,10 +90,6 @@ const INERT: &[(&str, Why)] = &[
         "lighting.key_cover",
         Why::Absent("a cube face inside the far normal's near: none spans 6 pixels at 96 wide"),
     ),
-    (
-        "look.far_sun_step",
-        Why::Absent("a sun that turns between frames, which stales the far sun term"),
-    ),
     ("lod.r_full", Why::Absent("chunks past 16 from the camera")),
     ("lod.forced_level", Why::Absent("LOD mips in the mirror")),
     ("bake.slice", Why::Queue),

@@ -179,9 +179,17 @@ impl SlopeRig {
                 &mut |_| {},
             )
             .expect("the store fits");
+        // The light pass draws a sky sample only where the temporal pass takes a light
+        // history (shade.wgsl's `sky_sample_read`): the far rest's history on and the far
+        // normal's weight 1 at every pixel.
         let mut rays = frame(&device, &queue, VIEW, ShadowWalk::Full);
+        rays.set_look(svet_render::settings::LookSettings {
+            far_normal: [1000.0, 2000.0],
+            ..rays.look()
+        });
         rays.set_lighting(Lighting {
             sky_rays: svet_render::settings::MAX_SKY_RAYS,
+            light_history_far: true,
             ..rays.lighting()
         });
         rays.set_sky(Some(uniform));

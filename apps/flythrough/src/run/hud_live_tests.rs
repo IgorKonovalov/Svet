@@ -27,10 +27,6 @@ const NO_FLAG: &[(&str, &str)] = &[
     ),
     ("build.sync_budget_bytes", "the fly-through's 2 MiB"),
     ("look.cutaway", "a key's, off at the start"),
-    (
-        "look.far_sun_step",
-        "a menu entry's, key at the start (no flag: Plan 0033 brief 7b's temporary arm)",
-    ),
     ("lod.r_full", "follows build.residency's full radius"),
     ("lod.forced_level", "none in the fly-through"),
     ("fsr2.reactive_translucent", "FSR 2's default"),

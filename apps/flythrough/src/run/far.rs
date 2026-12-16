@@ -351,7 +351,6 @@ mod tests {
     use crate::hud::HudRow;
     use crate::hud::menu::{Activated, EntryKind, entries};
     use crate::test_support::{argv, bare_run, carved_rock};
-    use svet_render::settings::FarSunStep;
 
     /// Activates the menu's toggle `label` on `run`, its needs met.
     fn enter(run: &mut Run, label: &str) {
@@ -389,21 +388,15 @@ mod tests {
         assert_eq!(on.clip_quads, 69_000_000, "the porous peak and a quarter");
     }
 
-    /// The menu's `far sun step` entry (Look page) steps its value with no restart, and the
-    /// look row names it while the far field is placed and off its default always; no
-    /// `far footprint` entry or word is left (Plan 0033 Phase 10, answer 17). The run's switch
-    /// is [`switch_t`] at the live radii.
+    /// The look row names the placed far field's levels and reach; no `far footprint` or
+    /// `far sun step` entry or word is left (Plan 0033 Phase 10, answer 17; the step's arm
+    /// expired at Plan 0139's close). The run's switch is [`switch_t`] at the live radii.
     #[test]
-    fn the_far_sun_step_steps_and_shows_its_mode() {
+    fn the_look_row_names_the_placed_far_field() {
         let look = |run: &Run| run.modes.row(HudRow::Look);
 
         let mut run = bare_run(carved_rock());
-        assert!(entries().all(|e| e.label != "far footprint"));
-        assert!(!look(&run).contains("far sun step"), "{}", look(&run));
-        enter(&mut run, "far sun step");
-        assert_eq!(run.modes.look.far_sun_step, FarSunStep::Disc);
-        assert!(look(&run).contains(", far sun step disc"), "{}", look(&run));
-        enter(&mut run, "far sun step");
+        assert!(entries().all(|e| e.label != "far footprint" && e.label != "far sun step"));
         assert!(!look(&run).contains("far sun step"), "{}", look(&run));
 
         let a = crate::cli::parse_args_from(argv(&["--far-field", "on"])).expect("parses");
@@ -413,13 +406,14 @@ mod tests {
             R_CLIP,
             far_levels(run.args.profile),
         );
-        assert!(look(&run).contains("far field on, 3 levels to 1024 m, far sun step key"));
+        assert!(
+            look(&run).contains("far field on, 3 levels to 1024 m, view "),
+            "{}",
+            look(&run)
+        );
         assert!(!look(&run).contains("far footprint"), "{}", look(&run));
+        assert!(!look(&run).contains("far sun step"), "{}", look(&run));
         assert_eq!(run.live_switch(), base);
-        for want in ["disc", "key"] {
-            enter(&mut run, "far sun step");
-            assert!(look(&run).contains(&format!("far sun step {want}")));
-        }
     }
 
     /// Plan 0033 Phase 8 bar 2 (brief 4b): with the far field on, a pressure step forced by the

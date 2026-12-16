@@ -170,9 +170,18 @@ fn the_sky_ray_runs_only_where_stale() {
     }
 }
 
+/// The eye of [`the_forest_after_a_turn`], voxels: the forest spawn's facing and height over
+/// the ground (20 voxels) at the eye whose turned view (yaw +90 degrees, pitch -10, vfov 70 at
+/// 16:9) matches the spawn's in the forest the bar was read in (before the planted scatter,
+/// ADR-0101): there 3.3 % sky, 21.0 % tree, 4.2 % of the floor in the sun at `60,180` and
+/// 3.1 % of it on a sun edge; here 2.6, 22.8, 2.9 and 3.8 %. The spawn itself now reads 25.2 %
+/// of its floor in the sun.
+const TURN_EYE: [i32; 3] = [-64, 640, 591];
+
 /// Plan 0086 Phase 19 bar 4: `reading::forest_floor_run` with the turn (64 settle frames, a
 /// 90-degree yaw over 10 frames, 64 still frames) at `60,180` and `10,180` and the headlamp
-/// alone: the floor's p99 change per frame from the turn's first frame, its value at rest (the
+/// alone, at [`TURN_EYE`] along the spawn's heading (`support::terms::forest_rig_about`): the
+/// floor's p99 change per frame from the turn's first frame, its value at rest (the
 /// mean of the last 16 frames), and the frames after the turn ends until it stays within 2
 /// display levels of that. Under each sun the floor settles within the headlamp's frames plus
 /// 16 (the pair's mean at age 16 steps by 1/17). `SVET_TEST_ADAPTER` picks the adapter (unset:
@@ -180,9 +189,13 @@ fn the_sky_ray_runs_only_where_stale() {
 #[test]
 #[ignore = "soak"]
 fn the_forest_after_a_turn() {
-    let Some((mut rig, cam)) = support::terms::forest_rig() else {
+    use flythrough::outdoor::{OutdoorSource, Spawn};
+    let Some(mut rig) = support::terms::forest_rig_about(TURN_EYE) else {
         return;
     };
+    let d = OutdoorSource::new(1).spawn(Spawn::Forest).1.map(|v| v as f32);
+    let p = TURN_EYE.map(|v| v as f32 + 0.5);
+    let cam = flythrough::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]]);
     println!("the_forest_after_a_turn on {}", rig.adapter);
     let mut settles = Vec::new();
     for (name, sky) in [
