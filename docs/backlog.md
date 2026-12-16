@@ -905,7 +905,8 @@ Plans 0133, 0136 and 0140 point here); an arm leaves the list with its code.
 
 - **Now, no date:** `EntityLight::Own`. The chore of 2026-12-16 kept it: the lighting row's
   words `entity light world` are in `gpu_hud_golden`'s `mode_banner.png`, so the arm leaves
-  with that golden blessed again; no other golden moves with it (lavapipe, that day).
+  with that golden blessed again; no other golden moves with it (lavapipe, that day). The
+  removal as a patch, with the re-blessed banner: `~/Work/svet-live-archive/chore-arms/entity-light/`.
 - **With Plan 0145's Phase 6, not a date:** `NoRecordHold::Seeded` (its "What this removes").
 - **After 2026-12-22, the sky and key light** (`frame/settings/sky_light.rs`):
   `Penumbra::Approach`, `KeyFar::Baked` (the bake's key rays go with it; ADR-0082's
@@ -1219,6 +1220,15 @@ is left to decide is what a run with no library folder does (refuse `--entities`
 nothing and say so).
 
 ## Tooling, tests and process
+
+### The quick tier never builds the logic component (orchestrator, 2026-12-16)
+
+`c6311e8b` (the decoders chore) dropped `export_logic!` from `apps/flythrough/logic/src/lib.rs`;
+the component still compiled, with no `init` export, and only CI's `binary(component)` step
+saw it, red on both systems (run 49670742624); fixed by `chore-win-guest`. **What it takes:**
+`unused_crate_dependencies` on the `component` build, or the quick tier runs
+`binary(component)` after `scripts/build-guests.sh` when `apps/flythrough/logic` changes.
+**Pick up:** the next chore in the tooling area.
 
 ### A census of the reading tests, then a removal chore (owner, 2026-12-15)
 
