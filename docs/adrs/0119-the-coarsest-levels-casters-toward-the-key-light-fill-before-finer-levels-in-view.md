@@ -1,6 +1,6 @@
 # ADR-0119: The coarsest level's casters toward the key light fill before finer levels in view
 
-> **Status:** accepted (owner, 2026-12-15, at Plan 0145's approval)
+> **Status:** accepted (owner, 2026-12-15, at Plan 0145's approval); see Outcome (2026-12-16)
 > **Date:** 2026-12-15
 > **Related plan(s):** [Plan 0145](../plans/0145-stable-light-while-the-world-loads.md)
 > (Phase 3 builds and reads it)
@@ -60,3 +60,29 @@ the sun's angle.
 ### Alternative C: keep ADR-0116's order
 
 The status quo: shadows that grow while the owner watches (window 0142a).
+
+## Outcome
+
+**2026-12-16, Plan 0145 Phase 3, taken on the owner's answer.** The order holds and the
+consequence "no shader change" is falsified. What the phase read (`docs/plans/logs/0145.md`,
+RTX 3080 Laptop): the ridge's level-3 chunk is mirrored at frame 0 and the first level-1
+chunk in view at frame 35, but the ground in its shadow reads lit until frame 149, 57 frames
+after level 2's chunk over the ridge lands. `key_horizon.wgsl`'s `level_box` takes the finest
+level whose window holds a point, not whose chunk is mirrored there; an absent chunk writes no
+sheet, so its tile reads no top and the walk goes on lit at that level without reaching the
+coarser level that holds the caster. The Context's "ends at the first point no level holds"
+read a level as holding where its chunk is mirrored; the code reads its window.
+
+**The Decision gains a clause.** The horizon walk (`level_box`, and the far steps through
+`span_tallest` and `column_descend`) falls through to the next coarser level at a level tile
+whose clip chunks are not all mirrored, as the raster already draws a coarser level where a
+finer one has not arrived (ADR-0116). A tile carries an absent mark, written with its column
+tile and cleared when its last chunk lands; the coarsest level has nothing to fall to and is
+read as before. At rest every mark is clear and nothing changes. The consequence "no new
+state" becomes one mark word per level tile; the mark's change stales the sun term's strip as
+a tops write does.
+
+**Rejected with it:** the sweep taking every level's casters, not only the coarsest's, before
+finer levels in view (no shader change, but most of the fill ahead of the view at a low sun,
+the negative above, made larger); and landing the order alone with the shadow
+deferred to a later plan (the order with no effect on screen).
