@@ -51,7 +51,7 @@ struct RasterTargets {
 }
 
 /// What the last raster pass drew: clip chunks and quads per level, the quads those of the
-/// directions that can face the eye ([`facing_runs`]).
+/// directions that can face the eye (`facing_runs`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RasterDrawn {
     /// Clip chunks drawn, levels 1 to 3.
