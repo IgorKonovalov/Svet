@@ -325,10 +325,10 @@ field (Phase 6); the caps fall to the counts at the close.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The dark step, reproduced in a test | dev | stopped for the architect: the dip does not reproduce in the rig or on the biomes strip ([log](logs/0145.md)) | `c9212129` (a `wip` checkpoint) |
+| 1: The dark step, reproduced in a test | dev | done as amended: the strip shows a dark region on main at frames 144 to 168; the rig's lower-chunks-first order fails on the stale near tile (90 frames at min 0, mean 0.932), RTX and lavapipe ([log](logs/0145.md)) | `909e8539`, the log's |
 | 2: A covered face with no record traces its sky | dev | done; see Notes for the bar's pairs and the strip ([log](logs/0145.md)) | `f930ff1a` |
-| 3: The coarsest level's casters before finer levels | dev | in progress: the order, its CPU tests and the fly-through's sweep are written; the GPU test and the readings are left ([log](logs/0145.md), resume notes) | a `wip` checkpoint |
-| 4: A stand-in record reads at its cell's footprint | dev | not started | |
+| 3: The coarsest level's casters before finer levels | dev | stopped for the architect: the caster lands first, but the walk reads a finer level's absent tile as no top, so its shadow waits for the finer chunks ([log](logs/0145.md)) | `wip` checkpoints |
+| 4: A stand-in record reads at its cell's footprint | dev | stopped for the architect: the clamp halves the stripe (0.195 to 0.096), the bar is 0.05 ([log](logs/0145.md)) | a `wip` checkpoint |
 | 5: The dark step's fix | dev | not started | |
 | 6: Removals, the tip's readings, the docs | dev | not started | |
 | 7: The owner's window, through a load | human | not started | |
@@ -366,8 +366,11 @@ field (Phase 6); the caps fall to the counts at the close.
   `run/loading.rs`, `run/loading/pre_roll.rs`, `cli/outdoor.rs` and `outdoor.rs`; the
   runtime holds the helper (`streaming::key_light_sweep`). The mirror's order is in
   `gpu_world/far.rs` and `far/tests.rs`.
-- **`test-changed.mjs --clippy` stops on one finding of the Phase 1 checkpoint**,
-  `gpu_load_light.rs`'s `rig` at 154 lines against 150; Phase 1's file is left as it is.
+- **Phase 1, `a_landed_column_keeps_its_sun` is 740 s on lavapipe** (the plan's guess: 20 s):
+  two orders, each a fill of the hills to rest; it stays soak.
+- **Phase 1's `rig` over clippy's 150 lines** is split: the frame's setup is `lit_frame`.
+- **Phase 4, the test is in `gpu_far_field` (`sun.rs`), not `gpu_sun`:** the far field's rig
+  helpers are that binary's.
 
 ### Close triggers
 
