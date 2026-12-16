@@ -8,7 +8,7 @@ use super::*;
 pub(super) const LOOP_SLOTS: usize = OPEN_JOBS - QUEUE_RESERVE;
 
 /// The live queue's reserve of slots, the last of [`OPEN_JOBS`]: the most its loop opens into
-/// ([`crate::bake::THREAD_SLOTS`] and the `--bake-slots` reading take at most this many).
+/// ([`crate::bake::THREAD_SLOTS`] takes at most this many).
 pub(crate) const QUEUE_RESERVE: usize = 64;
 
 /// Slots the live queue's open jobs take in lockstep and the pre-roll, the last 16 of
@@ -142,6 +142,13 @@ pub(crate) struct JobLoop {
     /// Each pending or open job's stamp, by chunk: a change in a later message stales its
     /// result.
     pub(super) stamps: std::collections::HashMap<[i32; 3], u64>,
+    /// The chunks whose ended job stays open, its block not handed to the sink: a landing
+    /// there waits (ADR-0108's third link). The owner sets it each step.
+    pub(crate) hold: std::collections::HashSet<[i32; 3]>,
+    /// The chunks whose ended job waits under [`JobLoop::hold`].
+    pub(super) held: std::collections::HashSet<[i32; 3]>,
+    /// The ended jobs that waited since the loop started, each once.
+    pub held_count: u64,
     /// The samples the last [`JobLoop::dispatch`] planned: 0 when it dispatched nothing.
     pub last_samples: u64,
     /// The dispatches' plans that stopped at the sample cap, at the entries' batch, and out of
@@ -179,6 +186,9 @@ impl JobLoop {
             new_tables: Vec::new(),
             stamp: 0,
             stamps: Default::default(),
+            hold: Default::default(),
+            held: Default::default(),
+            held_count: 0,
             last_samples: 0,
             plan_stops: [0; 3],
             slotless_stops: 0,
@@ -295,6 +305,7 @@ impl JobLoop {
             }
             let job = self.open.remove(k);
             self.stamps.remove(&job.coord.0);
+            self.held.remove(&job.coord.0);
             out.push(Withdrawn {
                 coord: job.coord,
                 first_word: job.first_word,
@@ -704,6 +715,10 @@ impl JobLoop {
             self.close_ended(run, store, settings, sink);
             progress(&self.done);
         }
+        // A job that waited under the hold closes once it lifts, read-back or none.
+        if !self.held.is_empty() {
+            self.close_ended(run, store, settings, sink);
+        }
         out
     }
 
@@ -729,6 +744,12 @@ impl JobLoop {
         while k < self.open.len() {
             let j = &self.open[k];
             if j.live.is_empty() && j.states.iter().all(|s| s.queued == 0) {
+                if self.hold.contains(&j.coord.0) {
+                    self.held_count += u64::from(self.held.insert(j.coord.0));
+                    k += 1;
+                    continue;
+                }
+                self.held.remove(&j.coord.0);
                 let job = self.open.remove(k);
                 Self::release(&mut self.free, &self.rows, job.slot);
                 if let Some(ended) = self.ended.as_mut() {

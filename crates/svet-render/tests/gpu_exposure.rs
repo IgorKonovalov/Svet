@@ -2,6 +2,9 @@
 //! closed scenes whose walls have albedo 0 and emit a grey radiance, so every pixel's luminance
 //! is its wall's emission exactly. The lamp is off, indirect light off, the ACES tone map.
 
+mod support;
+
+use support::device;
 use svet_render::exposure::ExposureState;
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
@@ -12,10 +15,6 @@ use svet_render::{
     wgpu,
 };
 use svet_world::*;
-
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    svet_render::test_support::any_device(16 << 20, wgpu::Features::empty())
-}
 
 /// A material of albedo 0 emitting grey `l`.
 fn emitter(name: &str, l: f32) -> Material {

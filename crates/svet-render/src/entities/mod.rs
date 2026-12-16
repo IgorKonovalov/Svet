@@ -278,16 +278,6 @@ impl EntityMirror {
         self.pool.total_bytes()
     }
 
-    /// Bytes of the pool free, over every hole.
-    pub fn pool_free_bytes(&self) -> u64 {
-        self.pool.free_bytes()
-    }
-
-    /// Bytes of the pool's largest hole: the most one upload's new volumes can take.
-    pub fn pool_largest_free_bytes(&self) -> u64 {
-        self.pool.largest_free_bytes()
-    }
-
     /// The bytes [`EntityMirror::upload_model`] would write for `prefab`: its volume's words.
     pub fn volume_bytes(prefab: &Prefab) -> u64 {
         let table = MaterialTable::new();

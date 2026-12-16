@@ -251,11 +251,6 @@ impl Stages {
             fraction: self.progress.fraction(),
         }
     }
-
-    /// The bar's stages and counts, as the loading frame draws them.
-    pub fn load_progress(&self) -> &LoadProgress {
-        &self.progress
-    }
 }
 
 /// A build on a worker thread: start-up's pipelines, which take seconds when the driver

@@ -651,9 +651,9 @@ pub const NAMES: &[Name] = &[
         "the next bake submit planned and sent within the sample cap",
     ),
     scope(
-        "light queue: fades",
+        "light queue: close",
         LightQueue,
-        "the fades of newly baked blocks advanced",
+        "the step's counts and the landings released to the view",
     ),
     scope(
         "light queue: summaries",

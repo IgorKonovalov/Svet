@@ -126,7 +126,7 @@ impl Worker {
             match job {
                 Job::Run(spec) => self.run(spec),
                 Job::RunAll(output, profile) => {
-                    for scene in Scene::ALL {
+                    for scene in Scene::TESTER {
                         self.run(RunSpec {
                             scene,
                             mode: PathMode::Bench,

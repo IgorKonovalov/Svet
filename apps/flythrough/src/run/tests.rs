@@ -949,12 +949,12 @@ fn the_start_banner_names_the_look_and_n_cycles() {
         seen.push(p.name);
         p = p.next();
     }
-    assert_eq!(seen, ["face", "trilinear8", "gradient27"]);
+    assert_eq!(seen, ["face", "gradient27"]);
 }
 
 /// The banner and the look line name the far normal in face mode only, the one mode that
-/// reads it: from the default `N` reads `far normal off` in trilinear8 and gradient27 and
-/// `far normal 4..8` back in face, and `--look trilinear8 --far-normal 2,6` starts off.
+/// reads it: from the default `N` reads `far normal off` in gradient27 and
+/// `far normal 4..8` back in face, and `--look gradient27 --far-normal 2,6` starts off.
 #[test]
 fn the_far_normal_is_named_in_face_mode_only() {
     let a = parse_args_from(argv(&[])).unwrap();
@@ -964,11 +964,7 @@ fn the_far_normal_is_named_in_face_mode_only() {
         .find(|t| t.name == "look")
         .expect("N is a toggle");
     let mut t = 5000.0;
-    for (name, far) in [
-        ("trilinear8", "off"),
-        ("gradient27", "off"),
-        ("face", "4..8"),
-    ] {
+    for (name, far) in [("gradient27", "off"), ("face", "4..8")] {
         (n.flip)(&mut modes, t);
         let (preset, look) = (modes.preset, modes.look);
         assert_eq!(look.far_normal, [4.0, 8.0], "{name}");
@@ -983,15 +979,15 @@ fn the_far_normal_is_named_in_face_mode_only() {
         );
         t += 5000.0;
     }
-    let other = parse_args_from(argv(&["--look", "trilinear8", "--far-normal", "2,6"])).unwrap();
+    let other = parse_args_from(argv(&["--look", "gradient27", "--far-normal", "2,6"])).unwrap();
     assert_eq!(other.start_look().far_normal, [2.0, 6.0]);
     assert_eq!(
         look_line(&other.start_look(), &other.look.preset),
-        "look trilinear8 (normals trilinear8, far normal off), view shaded"
+        "look gradient27 (normals gradient27, far normal off), view shaded"
     );
     let banner = other.start_modes(0.0).banner(0.0).unwrap();
     assert!(
-        banner.starts_with("look trilinear8, far normal off\n"),
+        banner.starts_with("look gradient27, far normal off\n"),
         "{banner}"
     );
 }
@@ -1061,6 +1057,70 @@ fn a_benchmark_path_runs_with_the_lamp_off_and_its_report_says_so() {
     assert_eq!(v.get("lamp").and_then(Value::as_str), Some("off"), "{text}");
     assert_eq!(v.get("scene").and_then(Value::as_str), Some("cave"));
     assert_eq!(v.get("mode").and_then(Value::as_str), Some("bench"));
+}
+
+/// A tester benchmark over a placed far field holds its start: the player's time and clock
+/// stay at 0 and the banner's row reads the wait, until the wait's result is filed
+/// (`Run::far_wait_step`, which a bare run with no stream never ends), from when the path
+/// advances a frame's step. A tour over the same far field, and a benchmark outside
+/// `--tester` or with no far field placed, start at once.
+#[test]
+fn a_tester_benchmark_holds_its_start_for_the_far_field() {
+    use crate::path::{Drive, OUTDOOR, PathMode, Scene};
+    use crate::report::FarFill;
+    let run_of = |mode: PathMode, tester: bool, far: bool| {
+        let scene = Scene::Outdoor;
+        let mut a: Vec<&str> = scene.flags().iter().chain(mode.flags()).copied().collect();
+        a.extend(["--path", scene.name(), "--path-mode", mode.name()]);
+        if tester {
+            a.push("--tester");
+        }
+        let mut run = bare_run(carved_rock());
+        run.args = parse_args_from(argv(&a)).unwrap_or_else(|e| panic!("{a:?}: {e}"));
+        run.player = Some(PathPlayer::new(&OUTDOOR, mode));
+        run.recorder = Some(Recorder::for_path(OUTDOOR.duration_s()));
+        run.far_placed = far;
+        run.frame = 1;
+        run
+    };
+    let input = Input::default();
+    let time = |run: &Run| match run.player.expect("a player").drive {
+        Drive::Path { t_s } => t_s,
+        d => panic!("{d:?}"),
+    };
+    let mut held = run_of(PathMode::Bench, true, true);
+    for _ in 0..30 {
+        assert_eq!(held.path_step(&input, 0.1), Some(Flow::Continue));
+    }
+    assert!(held.far_waits());
+    assert_eq!(time(&held), 0.0);
+    assert_eq!(held.player.expect("a player").clock_s, 0.0);
+    assert_eq!(held.fly.camera.position.to_array(), OUTDOOR.keys[0].eye);
+    held.recorder.as_mut().expect("a recorder").far_fill = Some(FarFill {
+        ms: 3000.0,
+        timed_out: false,
+        bytes: 1,
+    });
+    assert!(!held.far_waits());
+    held.path_step(&input, 0.1);
+    assert_eq!(time(&held), 0.1);
+    for (mode, tester, far) in [
+        (PathMode::Tour, true, true),
+        (PathMode::Bench, false, true),
+        (PathMode::Bench, true, false),
+    ] {
+        let mut run = run_of(mode, tester, far);
+        assert!(!run.far_waits(), "{mode:?} tester {tester} far {far}");
+        run.path_step(&input, 0.1);
+        assert_eq!(time(&run), 0.1, "{mode:?} tester {tester} far {far}");
+    }
+    let mut row = String::new();
+    let player = PathPlayer::new(&OUTDOOR, PathMode::Bench);
+    hud::write_path_row(&mut row, &player, false, Some(12.7));
+    assert_eq!(row, "far field filling 12 s, benchmark next");
+    row.clear();
+    hud::write_path_row(&mut row, &player, false, None);
+    assert_eq!(row, "benchmark 0 s / 74 s");
 }
 
 /// Under `--model`, the chooser hands the model to placement mode, a click places it, the

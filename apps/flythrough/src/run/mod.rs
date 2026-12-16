@@ -504,7 +504,7 @@ impl Run {
         let streamed = self.stream.is_some();
         let mirror = if streamed {
             GpuWorldConfig {
-                sync_budget_bytes: self.args.sync_budget,
+                sync_budget_bytes: crate::streaming::SYNC_BUDGET_MIB << 20,
                 sync_budget_time: self.args.sync_time,
                 record_chunks: Some(crate::stream_record_chunks(self.args.residency)),
                 ..GpuWorldConfig::new(MirrorWindow::Follow {
@@ -565,7 +565,6 @@ impl Run {
         self.far_config(GpuWorldConfig {
             budget_bytes: self.mirror_budget(),
             light_radius: self.args.light.radius(),
-            light_samples: self.args.light_samples.unwrap_or(cfg.light_samples),
             ..cfg
         })
     }
@@ -638,20 +637,13 @@ impl Drop for Run {
             {
                 println!("frames: {line}");
             }
-            let [fading, stepped] = g.frame.light().bake_fade_frames();
-            if fading > 0 {
-                println!(
-                    "frames: fade steps: {stepped} of {fading} frames while a block faded ({:.4})",
-                    stepped as f64 / fading as f64
-                );
-            }
             if let Some(line) = queue::round_trip_line(&g.frame.light().bake_round_trip()) {
                 println!("frames: {line}");
             }
-            if let Some(line) = queue::bake_lists_line(
-                &g.frame.light().bake_lists_applied(),
-                self.queue.stats.as_ref(),
-            ) {
+            if let Some(line) = queue::bake_lists_line(&g.frame.light().bake_lists_applied()) {
+                println!("frames: {line}");
+            }
+            if let Some(line) = queue::landings_line(self.queue.stats.as_ref()) {
                 println!("frames: {line}");
             }
         }

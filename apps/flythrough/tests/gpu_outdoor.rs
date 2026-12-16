@@ -90,7 +90,9 @@ fn last_line<'a>(out: &'a str, prefix: &str) -> &'a str {
 /// the cave's spawn chunk equal to a fresh `--source cave` run's, none of their voxels of the
 /// outdoor rows' ids, and the new server's op log empty at the switch. Both runs take
 /// `--ore-kinds one`: the cave's three kinds compose its dim and beacon rows at ids 5 and 6,
-/// the outdoor rows' ids, so with one kind a voxel of those ids is the outdoor's alone.
+/// the outdoor rows' ids, so with one kind a voxel of those ids is the outdoor's alone. Both
+/// take `--far-field off`: the claim is the near world's, and lavapipe draws the outdoor's far
+/// field, on screen from the load, at about 1 s a frame at 320 x 180.
 fn switch_leaves_nothing_behind(at: u32, frames: u32) {
     // A kill guard, not a claim: ten times the slowest child read loaded (39.5 s, a switched
     // run of the 600-frame test, six test runs on lavapipe beside a looping quick tier),
@@ -103,6 +105,8 @@ fn switch_leaves_nothing_behind(at: u32, frames: u32) {
         "--spawn-hash",
         "--ore-kinds",
         "one",
+        "--far-field",
+        "off",
     ];
     let Some(switched) = run(
         &[
@@ -155,10 +159,12 @@ fn a_source_switch_leaves_nothing_behind_in_60_frames() {
 /// whole, the store baked whole): the near-eye baked visibility's mean per face is under 0.001 in
 /// every direction, and at both sky-ray counts the stored and direct parts' mean luminance at
 /// exposure 1 are under 0.02 in the six views, with the surface reference's within 5 % of
-/// 157.49 and 1345. The stored reference is the reading under the default smoothed sky normal
-/// (`SkyNormal::Smoothed`, Plan 0086 Phase 17), the same at `ceb9dd0e`, at Plan 0086's merge and
-/// at `db9c170a` on lavapipe, at both sky-ray counts; under `SkyNormal::Face` it reads 149.68,
-/// the diagnosis's 149.7 (`2fe4598c`). The direct reference is the diagnosis's.
+/// 184.86 and 1345. The stored reference is the reading under the default smoothed sky normal
+/// (`SkyNormal::Smoothed`) with the bake's sky ray drawn as the frame's, about the face's
+/// 27-count gradient normal and lifted a voxel (Plan 0033 brief 11g, `33344db6`): 184.86 on
+/// lavapipe from that commit to Plan 0142's merge, at both sky-ray counts and at both lighting
+/// resolutions; it read 157.49 before it (`docs/plans/logs/chore-soak-green.md`). The direct
+/// reference is the diagnosis's (`2fe4598c`).
 #[test]
 #[ignore = "soak"]
 fn the_underground_eye_reads_no_sky() {
@@ -172,7 +178,7 @@ fn the_underground_eye_reads_no_sky() {
         if name == "surface ref" {
             if *rays == 1 {
                 assert!(
-                    (stored / 157.49 - 1.0).abs() <= 0.05,
+                    (stored / 184.86 - 1.0).abs() <= 0.05,
                     "surface stored {stored}"
                 );
                 assert!(
@@ -1690,3 +1696,4 @@ include!("gpu_outdoor/still.rs");
 include!("gpu_outdoor/bars.rs");
 include!("gpu_outdoor/rate.rs");
 include!("gpu_outdoor/far_return.rs");
+include!("gpu_outdoor/first_fade.rs");

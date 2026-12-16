@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0118.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0121.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -121,12 +121,12 @@ the status.
 | [0100](0100-a-decoration-pass-reads-a-halo-shaped-by-what-its-rules-declare-and-chunks-share-no-cache-of-inner-voxels.md) | A decoration pass reads a halo shaped by what its rules declare, and chunks share no cache of inner voxels | accepted 2026-12-03 (Plan 0121), Outcome |
 | [0101](0101-regions-are-seeded-sites-on-a-warped-jittered-lattice-and-what-a-region-plants-is-the-consumers-mix.md) | Regions are seeded sites on a warped jittered lattice, and what a region plants is the consumer's mix | accepted 2026-12-03, Outcome (Plan 0122) |
 | [0102](0102-the-engines-terrain-primitives-are-integer-gradient-noise-with-derivatives-and-a-fixed-point-curve.md) | The engine's terrain primitives are integer gradient noise with derivatives and a fixed-point curve; filters stay with the consumer | accepted 2026-12-15 (Plan 0123, closed at Part A), Outcome |
-| [0103](0103-a-face-with-no-record-reads-its-sky-through-the-missing-light-chain-then-a-graded-column-horizon-held-and-faded.md) | A face with no record reads its sky through the missing-light chain, then a graded column horizon, held and faded | accepted (Plan 0124) |
+| [0103](0103-a-face-with-no-record-reads-its-sky-through-the-missing-light-chain-then-a-graded-column-horizon-held-and-faded.md) | A face with no record reads its sky through the missing-light chain, then a graded column horizon, held and faded | accepted (Plan 0124); see 0118 |
 | [0104](0104-the-streamer-loads-a-priority-footprint-first-within-the-full-tier.md) | The streamer loads a priority footprint first within the full tier: a box dilated by a reach, set by the caller | accepted (Plan 0124) |
 | [0105](0105-the-render-objects-hold-the-device-and-queue-they-were-built-with.md) | The render objects hold the device and queue they were built with | accepted 2026-12-03 (Plan 0125), with an Outcome; refines ADR-0057 |
 | [0106](0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) | The world is written through a writer it was moved into; each reader follows its changes by its own cursor | accepted 2026-12-05 (Plan 0132), with an Outcome; refines ADR-0002, ADR-0007 |
 | [0107](0107-the-engines-run-time-policy-lives-in-a-svet-runtime-crate-of-parts-the-game-calls-from-its-own-loop.md) | The engine's run-time policy lives in a `svet-runtime` crate of parts the game calls from its own loop | accepted 2026-12-05 (Plan 0129), with an Outcome |
-| [0108](0108-a-landing-fades-in-the-light-pass-from-fade-words-in-the-block-head-the-old-block-kept-in-the-pool-until-the-fade-ends.md) | A landing fades in the light pass from fade words in the block's head, the old block kept until the fade ends | proposed (Plan 0131) |
+| [0108](0108-a-landing-fades-in-the-light-pass-from-fade-words-in-the-block-head-the-old-block-kept-in-the-pool-until-the-fade-ends.md) | A landing fades in the light pass from fade words in the block's head, the old block kept until the fade ends | accepted 12-15 (Plan 0131) |
 | [0109](0109-the-light-pass-keeps-one-path-the-screen-history-the-field-look-and-the-per-second-bake-budget-leave-the-tree.md) | The light pass keeps one path: the screen history, the field look and the per-second bake budget leave the tree | accepted 2026-12-13 (Plan 0133), Outcome; supersedes 0052 and four clauses |
 | [0110](0110-a-bounded-simulated-basin-sampled-by-columns.md) | A bounded, simulated basin, sampled by columns | accepted 2026-12-05 (Plan 0123 Part A, Outcome) |
 | [0111](0111-an-lod-load-keeps-its-chunk-for-promotion.md) | An LOD load keeps its chunk for promotion | accepted at Plan 0135's close, 2026-12-06 (Outcome: the cap a `Streamer` setter) |
@@ -134,8 +134,11 @@ the status.
 | [0113](0113-lighting-runs-at-the-render-resolution-fsr-2-is-the-one-upscaler-and-prefiltered-light-passes-around-the-spatial-filter.md) | Lighting runs at the render resolution: FSR 2 is the one upscaler, and prefiltered light passes around the spatial filter | accepted 2026-12-13 (Plan 0136), Outcome |
 | [0114](0114-a-pixel-shades-from-prefiltered-surface-cells-at-its-footprint.md) | A pixel shades from prefiltered surface cells at its footprint; its sample decides only the hit | accepted in part 2026-12-15 (Plan 0142): porous far copies; surface cells rejected, Outcome |
 | [0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md) | The editor is one window: egui panels around the fly-through's run in one process, and the line protocol stays the agents' way in | accepted (Plan 0138; Outcome 2026-12-12) |
-| [0116](0116-the-far-field-fills-coarsest-level-first-and-in-view-first-and-draws-no-face-beside-an-absent-clip-chunk.md) | The far field fills coarsest level first and in view first, and draws no face beside an absent clip chunk | accepted 2026-12-13 (Plan 0139), Outcome |
+| [0116](0116-the-far-field-fills-coarsest-level-first-and-in-view-first-and-draws-no-face-beside-an-absent-clip-chunk.md) | The far field fills coarsest level first and in view first, and draws no face beside an absent clip chunk | accepted 12-13 (Plan 0139), Outcome; see 0119 |
 | [0117](0117-an-entity-shadows-a-world-face-by-an-entity-only-walk-toward-the-sun.md) | An entity shadows a world face by an entity-only walk toward the sun | accepted 2026-12-13 (Plan 0140), Outcome |
+| [0118](0118-a-covered-face-with-no-record-traces-its-sky-the-held-value-stays-in-the-open.md) | A covered face with no record traces its sky; the held value stays in the open | accepted 12-15 (Plan 0145); supersedes part of 0103 |
+| [0119](0119-the-coarsest-levels-casters-toward-the-key-light-fill-before-finer-levels-in-view.md) | The coarsest level's casters toward the key light fill before finer levels in view | accepted 12-15 (Plan 0145); supersedes part of 0116 |
+| [0120](0120-a-video-take-is-a-headless-path-run-with-every-frame-settled.md) | A video take is a headless path run with every frame settled | accepted (Plan 0146) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

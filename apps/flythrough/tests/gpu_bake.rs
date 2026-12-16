@@ -1240,7 +1240,7 @@ fn frame_diff(a: &StairFrame, b: &StairFrame) -> (usize, usize) {
 /// `t <= 64` holds the same accumulated (stored) value bit for bit with the store read `Normal`
 /// and `Face` (weights `Normal`), over at least 10 000 such pixels. With
 /// the far normal off the far camera's display and accumulation are bit-identical, read
-/// `Normal` against `Face`. Under `gradient27` and `trilinear8` (the normal leaves the face at
+/// `Normal` against `Face`. Under `gradient27` (the normal leaves the face at
 /// every distance) with the read on, every stored part of the far camera's frame is finite.
 #[test]
 fn the_store_read_by_normal_leaves_near_faces_alone() {
@@ -1298,7 +1298,8 @@ fn the_store_read_by_normal_leaves_near_faces_alone() {
     );
     assert_eq!(diff, (0, 0));
 
-    for mode in [NormalMode::Gradient27, NormalMode::Trilinear8] {
+    {
+        let mode = NormalMode::Gradient27;
         let f = stair_frame(&mut rig, &camera, &arm(StoreRead::Normal, [1.0, 2.0], mode));
         let nonfinite = f
             .accum

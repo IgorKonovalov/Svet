@@ -149,6 +149,12 @@ struct Half {
     applied: Vec<Applied>,
     /// Each read-back's GPU milliseconds, 0.1 where unset.
     ms: Option<f64>,
+    /// The pool's bytes as the applied writes leave them, where a test keeps them.
+    pool: Option<Vec<u8>>,
+    /// Every read-back carries light: a face's samples each read its voxel's `x / 64`, and its
+    /// first round 8 more in all, so a chunk's values differ from its neighbour's and a
+    /// coarse block's from its refinement's. Off, every value reads 0.
+    glow: bool,
 }
 
 impl RenderHalf for Half {
@@ -165,7 +171,14 @@ impl RenderHalf for Half {
         if self.flights.is_empty() || (self.hold && self.flights.len() <= unread) {
             return None;
         }
-        let input = self.flights.pop_front()?;
+        let mut input = self.flights.pop_front()?;
+        if self.glow {
+            for w in &mut input {
+                let first = if w[4] == 0 { 8.0 } else { 0.0 };
+                let sum = w[5] as f32 * (w[0] as i32 as f32 / 64.0) + first;
+                w[6..12].fill(sum.to_bits());
+            }
+        }
         Some(ReadBack {
             words: input.iter().flatten().copied().collect(),
             mapped: true,
@@ -177,12 +190,12 @@ impl RenderHalf for Half {
     fn cap(&self) -> Option<usize> {
         self.lists.cap
     }
-    fn apply(&mut self, lists: Vec<WriteList>, frame: u64) -> Vec<([i32; 3], u32)> {
+    fn apply(&mut self, lists: Vec<WriteList>, frame: u64) -> Vec<Stamped> {
         self.named.extend(lists.iter().map(|l| l.frame));
         self.lists.take(lists);
         let mut out = Recorder {
             out: &mut self.applied,
-            pool: None,
+            pool: self.pool.as_mut(),
         };
         let landed = self.lists.apply(frame, &mut out).1;
         self.lists.confirm_all();
@@ -205,6 +218,8 @@ struct Rig {
     settings: StepSettings,
     /// The render half's mailbox.
     inbox: Inbox,
+    /// The shader's frame each message carries, ahead of the message's own (wrapping).
+    shader_ahead: u32,
     /// The sample cap each message's view sets (`QueueView::samples`); `None` prices it.
     samples: Option<u64>,
     /// What else each message's view and run carry: the camera, a streamed world's residency
@@ -277,9 +292,8 @@ impl Rig {
         let step_settings = StepSettings {
             column_wait: queue.column_wait,
             key_step: queue.key_step,
-            landing_fade: queue.landing_fade,
             dig_store_hold: queue.dig_store_hold,
-            landed_word: queue.landed_word,
+            shader_frame: 0,
             far_normal: queue.far_normal,
         };
         let writer = world_of(size);
@@ -294,6 +308,7 @@ impl Rig {
             half,
             settings: step_settings,
             inbox: Inbox::default(),
+            shader_ahead: 0,
             samples: None,
             view: RigView::default(),
         }
@@ -341,6 +356,7 @@ impl Rig {
             focal_px: None,
         };
         let frame = self.half.frame;
+        self.settings.shader_frame = (frame as u32).wrapping_add(self.shader_ahead);
         FrameMessage {
             frame,
             start: StepStart::now(),
@@ -885,124 +901,30 @@ fn a_withdrawn_round_counts_in_what_the_estimate_reads() {
     }
 }
 
-/// The column top the audit's rig sets, at light radius 0 (each chunk's footprint its own
-/// column, inside the rig's window): over every chunk's reach box (z 0's tops at 63), so the
-/// rule holds for every chunk.
+/// The column top the rule's rigs set: over every chunk's reach box, so the rule holds for
+/// every chunk.
 const BURIED: i32 = 4096;
 
-/// Plan 0101 Phase 1, done-when (1). Under the audit the rule writes no record: each of the three
-/// buried chunks takes a job, and its block, read back with no light (the recording half echoes
-/// each entry's zero sums), equals the zero record for its faces: compared 3 under `full`, none
-/// differs. The same block with one sky word changed counts one that differs, kept with its
-/// chunk, its case and that word's index. A job whose result is placed stale (an edit's message
-/// after its stamp) counts in neither: across every step, the blocks compared are the listing
-/// jobs' blocks placed ([`QueueStats::baked`] less the digs').
-#[test]
-fn the_audit_counts_a_block_that_differs_from_the_zero_record() {
-    let audited = |rig: &Rig| {
-        let a = &rig.queue.stats.rule_audit;
-        (a.compared.iter().sum::<u64>(), a.differ.iter().sum::<u64>())
-    };
-    let mut rig = Rig::new(None);
-    rig.mirror.lowest = BURIED;
-    rig.mirror.lr = 0;
-    rig.queue.rule_audit = true;
-    rig.queue.rule_reading = true;
-    rig.until("every chunk holds a block", |r| {
-        (0..CHUNKS[0]).all(|x| r.store.block(ChunkCoord([x, 0, 0])).is_some())
-            && r.half.flights.is_empty()
-    });
-    let a = rig.queue.stats.rule_audit;
-    assert_eq!(a.compared, [3, 0, 0, 0], "{a:?}");
-    assert_eq!(a.differ, [0; 4], "{:?}", a.kept());
-    assert_eq!(rig.queue.stats.zeroed, 0, "the rule wrote no record");
-    assert!(rig.queue.zeroed.is_empty());
-
-    // The same block with one sky word changed: chunk A's zero record (equal to its job's block
-    // above), its first cell record's first visibility word set.
-    let classes = rig.queue.classes(rig.world.materials());
-    let faces = rig.queue.list(&rig.world, ChunkCoord(A), &classes).0;
-    let s = &rig.queue.settings;
-    let rule = super::rule::zero_block(ChunkCoord(A), &faces, s.cell, s.clamp, false, None, 0);
-    let run = (rule[..CHUNK_BRICKS]
-        .iter()
-        .find(|&&d| d != 0)
-        .expect("a surface brick")
-        >> 11) as usize;
-    let record = record_words(s.cell);
-    let word = run - record + VIS_WORD;
-    let mut job = rule.clone();
-    job[word] ^= 0x00FF;
-    let mut audit = RuleAudit::default();
-    audit.compare(A, AUDIT_PARTIAL, &rule, &rule, record, false);
-    audit.compare(A, AUDIT_PARTIAL, &job, &rule, record, false);
-    assert_eq!(audit.compared, [0, 0, 2, 0]);
-    assert_eq!(audit.differ, [0, 0, 1, 0]);
-    assert_eq!(
-        audit.kept(),
-        [AuditDiffer {
-            chunk: A,
-            case: AUDIT_PARTIAL as u8,
-            word: word as u32,
-            job: job[word],
-            rule: rule[word],
-        }]
-    );
-
-    // Stale: chunk A's job in flight, held, when an edit's message arrives.
-    let mut rig = Rig::new(None);
-    rig.mirror.lowest = BURIED;
-    rig.mirror.lr = 0;
-    rig.queue.rule_audit = true;
-    rig.until("chunk 0's job issued", |r| {
-        r.queue.lp.stamps.contains_key(&A) && !r.half.flights.is_empty()
-    });
-    assert!(rig.queue.audit_jobs.contains_key(&A), "an audited job");
-    rig.half.hold = true;
-    let stamp = rig.queue.lp.stamps[&A];
-    let (lo, hi) = NEAR_A;
-    rig.carve(lo, hi);
-    rig.step();
-    assert!(
-        rig.queue.stale.contains_key(&A),
-        "chunk 0 marked by the box"
-    );
-    rig.half.hold = false;
-    let placed = |r: &Rig| r.queue.stats.baked - r.queue.stats.digs_baked;
-    let mut released = false;
-    for _ in 0..400 {
-        if !rig.queue.lp.stamps.get(&A).is_some_and(|&s| s == stamp) {
-            break;
-        }
-        let (before, blocks) = (audited(&rig), placed(&rig));
-        rig.step();
-        let (after, now) = (audited(&rig), placed(&rig));
-        assert_eq!(
-            after.0 - before.0,
-            now - blocks,
-            "compared: the blocks placed, no other"
-        );
-        released |= rig.store.block(ChunkCoord(A)).is_none()
-            && !rig.queue.lp.stamps.get(&A).is_some_and(|&s| s == stamp);
-    }
-    assert!(released, "the stale block is released");
-    assert!(
-        !rig.queue.audit_jobs.contains_key(&A),
-        "its audit entry with it"
-    );
-    assert_eq!(
-        audited(&rig).0,
-        placed(&rig),
-        "a stale block counts in neither"
-    );
-    assert_eq!(audited(&rig).1, 0);
-}
-
 mod keys;
+use keys::sun as keys_sun;
+mod links;
 mod lister;
 mod routing;
 mod rule;
+mod shader_fade;
+mod shader_links;
 mod start;
 mod stretch;
 mod thread;
 mod whole;
+
+/// `words` with the head's fade words 0 (ADR-0108): the stamp, the shape, the from place and
+/// the chain's record are the landing's, not the record's, so two blocks of one bake compare
+/// equal whatever landing wrote them.
+pub(super) fn unfaded(words: &[u32]) -> Vec<u32> {
+    let mut w = words.to_vec();
+    if let Some(head) = w.get_mut(FADE_AT as usize..BLOCK_HEAD_WORDS as usize) {
+        head.fill(0);
+    }
+    w
+}

@@ -31,9 +31,6 @@ pub struct PassTimer {
     pub(super) blocking_reads: std::sync::atomic::AtomicU64,
 }
 
-/// The march pass's timer; the march and the HUD are timed alike.
-pub type MarchTimer = PassTimer;
-
 impl PassTimer {
     /// A timer of one pass, or `None` when the device lacks `Features::TIMESTAMP_QUERY` (the
     /// software adapter among them), so a caller there gets no timer rather than a validation

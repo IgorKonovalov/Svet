@@ -3,7 +3,10 @@
 //! over hazed hits, and the camera in a sealed box that sees neither medium.
 //! Lavapipe, like every render test.
 
+mod support;
+
 use std::f32::consts::FRAC_PI_2;
+use support::device;
 use svet_render::test_support::{FrameOnce, FrameSetters};
 
 use svet_render::sky::{Body, Mist, Sky, body_direction};
@@ -15,10 +18,6 @@ use svet_render::{
     wgpu,
 };
 use svet_world::*;
-
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    svet_render::test_support::any_device(16 << 20, wgpu::Features::empty())
-}
 
 /// A mirror of `chunks` of a world of voxels `voxel_m` metres on an edge, rock below z 16.
 fn floor(device: &wgpu::Device, queue: &wgpu::Queue, chunks: [i32; 3], voxel_m: f32) -> GpuWorld {

@@ -675,7 +675,6 @@ pub static TOGGLES: &[Toggle] = &[
         },
     },
     cycle::FAR_FIELD,
-    cycle::FAR_SUN_STEP,
     // The voxels' colour layers (ADR-0090), each named on the look row while on.
     color!("voxel color", hud::color_words, |m| {
         m.color = hud::next_color(m.color)
@@ -944,13 +943,6 @@ pub static TOGGLES: &[Toggle] = &[
         }
     ),
     diag!(
-        "landing fade",
-        |m| format!("landing fade {}", on(m.lighting.landing_fade)),
-        |m| {
-            m.lighting.landing_fade = !m.lighting.landing_fade;
-        }
-    ),
-    diag!(
         "light history far",
         |m| format!("light history far {}", on(m.lighting.light_history_far)),
         |m| {
@@ -995,11 +987,6 @@ pub static TOGGLES: &[Toggle] = &[
         "key cover",
         |m| format!("key cover {}", m.lighting.key_cover.name()),
         |m| m.lighting.key_cover = m.lighting.key_cover.next()
-    ),
-    diag!(
-        "no record sky",
-        |m| crate::hud::no_record_words(&m.lighting),
-        |m| m.lighting.no_record_sky = m.lighting.no_record_sky.next()
     ),
     diag!(
         "no record hold",

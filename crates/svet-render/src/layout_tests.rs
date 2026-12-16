@@ -213,7 +213,6 @@ fn frame_params() -> Mirror {
         prev_views,
         lighting2,
         output_size,
-        key_cap,
         sky_bounce,
         dither,
         far_seam,

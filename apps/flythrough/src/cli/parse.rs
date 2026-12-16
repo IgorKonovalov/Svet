@@ -13,7 +13,7 @@ use crate::outdoor::Spawn;
 use crate::path::{PATH_SEED, PathMode, Scene};
 use crate::setup::CrispRows;
 use crate::showcase::SHOTS;
-use crate::streaming::{SYNC_BUDGET_MIB, SYNC_MS};
+use crate::streaming::SYNC_MS;
 use crate::trees::TreeDensity;
 use crate::{LogicChoice, LookPreset, RESIDENCY};
 use svet_app::Pacing;
@@ -98,7 +98,6 @@ impl Args {
             library_dir: None,
             structures_dir: None,
             library: false,
-            sync_budget: SYNC_BUDGET_MIB << 20,
             sync_time: Some(std::time::Duration::from_millis(SYNC_MS)),
             workers: None,
             mirror_pack: svet_render::Packing::Workers,
@@ -120,7 +119,6 @@ impl Args {
             logic: LogicChoice::Native,
             pad: true,
             dig_at: Vec::new(),
-            bench_at: Vec::new(),
             glide: None,
             path: None,
             path_mode: PathMode::Bench,
@@ -133,7 +131,6 @@ impl Args {
             settings: false,
             profile: svet_render::Profile::Floor,
             light_cap: svet_render::MAX_LIGHTS as u32,
-            light_samples: None,
             light_hooks: svet_render::settings::LightHooks::default(),
             output_hint: None,
             audio: AudioArgs {
@@ -167,7 +164,6 @@ impl Args {
                 color: super::color::ColorArgs {
                     layers: floor_color,
                     speckle_amount: None,
-                    drift_amount: crate::PRESET_DRIFT_AMOUNT,
                 },
                 bloom: super::settings::BloomArgs::of(&floor),
                 aerial: floor.aerial,
@@ -187,12 +183,9 @@ impl Args {
                 queue_withdraw: true,
                 queue_census: false,
                 queue_rule_reading: false,
-                queue_rule_audit: false,
                 dig_reach: true,
                 thread: None,
-                depth: svet_render::bake::THREAD_DEPTH,
                 apply_mib: svet_render::bake::DEFAULT_APPLY_CAP >> 20,
-                slots: svet_render::bake::THREAD_SLOTS,
                 read_missing: false,
                 pre_roll_drain: None,
                 pre_roll: None,
@@ -424,7 +417,16 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
         // The spawn and the trees place voxels the path is laid around;
         // `--sun` and `--time` move none and stay free.
         let o = &args.outdoor;
-        (o.spawn == Spawn::Outside && o.trees == TreeDensity::Sparse).then_some(Scene::Outdoor)
+        if o.spawn == Spawn::Edge {
+            // The woods' path is laid around the grown trees of the biomes at the sparse
+            // scale of their densities.
+            (o.trees == TreeDensity::Sparse
+                && o.tree_form() == crate::trees::TreeForm::Grown
+                && o.woods() == crate::trees::Woods::Biomes)
+                .then_some(Scene::Woods)
+        } else {
+            (o.spawn == Spawn::Outside && o.trees == TreeDensity::Sparse).then_some(Scene::Outdoor)
+        }
     } else if args.mode.is_ruins() {
         Some(Scene::Ruins)
     } else if args.mode.is_level()
@@ -462,14 +464,14 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
     Ok(())
 }
 
-/// The flags `--path` requires of `scene`: its [`Scene::flags`] less the `--sun` and `--time`
-/// pairs, which move no voxel.
+/// The flags `--path` requires of `scene`: its [`Scene::flags`] less the `--sun`, `--time`,
+/// `--entities` and `--entities-walk` pairs, which move no voxel.
 fn needed_flags(scene: Scene) -> String {
     let flags = scene.flags();
     let mut out = Vec::new();
     let mut i = 0;
     while i < flags.len() {
-        if flags[i] == "--sun" || flags[i] == "--time" {
+        if ["--sun", "--time", "--entities", "--entities-walk"].contains(&flags[i]) {
             i += 2;
             continue;
         }

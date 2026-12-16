@@ -1,5 +1,5 @@
 //! `--color-speckle off|on|A`, `--color-drift on|off`, `--color-drift-cell M`,
-//! `--color-drift-octave on|off`, `--color-drift-amount A` and `--color-ramp on|off`, `--color-grain on|off`, `--color-grain-px LO,HI` and
+//! `--color-drift-octave on|off` and `--color-ramp on|off`, `--color-grain on|off`, `--color-grain-px LO,HI` and
 //! `--color-grain-cells C`: the voxels' colour layers (ADR-0090) over the scene's preset rows
 //! (`crate::color_preset`).
 
@@ -18,8 +18,6 @@ pub(crate) struct ColorArgs {
     /// `--color-speckle A`: the speckle's amplitude on every preset row; none for each row's
     /// own pick.
     pub(crate) speckle_amount: Option<f32>,
-    /// `--color-drift-amount A`: the drift's brightness amount on every preset row.
-    pub(crate) drift_amount: f32,
 }
 
 impl Args {
@@ -31,7 +29,6 @@ impl Args {
         m.color = self.color_layers();
         m.color_rows = self.color_rows();
         m.speckle = self.look.color.speckle_amount;
-        m.drift_amount = self.look.color.drift_amount;
     }
 
     /// The colour layers the flags turn on (`RenderSettings::color`).
@@ -92,7 +89,7 @@ pub(super) fn color_flags() -> Vec<Flag<Parsing>> {
             "the voxels' colour, layer 2: a world-space drift of hue and brightness over cells \
              of --color-drift-cell metres on the scene's preset rows (the showcase's palette, \
              the hills' grass, soil and rock, the cave's rock, ore and shell): brightness by \
-             --color-drift-amount, the brighter half's hue turned toward a dry yellow \
+             the menu's `drift amount`, the brighter half's hue turned toward a dry yellow \
              [the profile's: on]",
             |p: &mut Parsing, v| {
                 p.args.look.color.layers.drift = v.on_off()?;
@@ -123,24 +120,6 @@ pub(super) fn color_flags() -> Vec<Flag<Parsing>> {
              first; the menu's `drift octave` row turns it [the profile's: off]",
             |p: &mut Parsing, v| {
                 p.args.look.color.layers.drift_octave = v.on_off()?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--color-drift-amount"],
-            "A",
-            "the drift's brightness amount on every preset row, 0 to 1: the factor 1 + A n, n \
-             the noise (within +-0.31 over 90 % of the ground), the hue's turn scaled with it; \
-             the menu's `drift amount` row steps it [0.5]",
-            |p: &mut Parsing, v| {
-                let a: f32 = v
-                    .text
-                    .parse()
-                    .map_err(|_| format!("--color-drift-amount takes 0..1, not {}", v.text))?;
-                if !(0.0..=1.0).contains(&a) {
-                    return Err(format!("--color-drift-amount {a} is outside 0..1"));
-                }
-                p.args.look.color.drift_amount = a;
                 Ok(())
             },
         ),

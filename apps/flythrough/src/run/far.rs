@@ -239,6 +239,64 @@ impl Run {
         }
     }
 
+    /// Whether a tester benchmark holds its start for the far field: `--tester` flying a
+    /// benchmark over a placed far field whose wait has not ended.
+    pub(crate) fn far_waits(&self) -> bool {
+        self.args.tester
+            && self.far_placed
+            && self
+                .player
+                .is_some_and(|p| p.mode == crate::path::PathMode::Bench && !p.ended())
+            && self.recorder.as_ref().is_some_and(|r| r.far_fill.is_none())
+    }
+
+    /// The seconds a tester benchmark has waited for the far field, from the first world
+    /// frame; `None` when it does not wait or before that frame.
+    pub(crate) fn far_wait_s(&self) -> Option<f32> {
+        let first = self.stream.as_ref()?.tally.first_ms?;
+        self.far_waits()
+            .then(|| ((crate::app::ms_since(self.start) - first) / 1e3) as f32)
+    }
+
+    /// A tester benchmark's wait for the far field, a frame: the benchmark's flight, clock and
+    /// recorded frames start once every level's ball is generated and mirrored
+    /// ([`Run::far_fill_line`]) or the wait has lasted `path::FAR_WAIT_MAX_S`, so its frame
+    /// times read the flight over a whole far field and not the fill's work. The wait's end
+    /// prints a line and goes to the report (`far_fill`); a tour starts at once. Whether the
+    /// start is held this frame.
+    pub(crate) fn far_wait_step(&mut self) -> bool {
+        if !self.far_waits() {
+            return false;
+        }
+        let since = self.far_wait_s();
+        let Some(timed_out) = crate::path::far_wait_over(self.far_filled, since) else {
+            return true;
+        };
+        let fill = crate::report::FarFill {
+            ms: f64::from(since.unwrap_or(0.0)) * 1e3,
+            timed_out,
+            bytes: self
+                .gfx
+                .as_ref()
+                .and_then(|g| svet_render::debug::far_stats(&g.mirror))
+                .map_or(0, |f| super::hud_feed::far_live_bytes(&f)),
+        };
+        println!(
+            "benchmark: waited {:.1} s for the far field ({}), {} far bytes; the flight starts",
+            fill.ms / 1e3,
+            if timed_out {
+                "timed out, not whole"
+            } else {
+                "whole"
+            },
+            fill.bytes
+        );
+        if let Some(rec) = self.recorder.as_mut() {
+            rec.far_fill = Some(fill);
+        }
+        false
+    }
+
     /// Hands the far field's levels to the mirror, whose syncs from now on take the clip
     /// chunks the stream generates around the eye; the frame's switch with them.
     pub(crate) fn set_far(&mut self, gfx: &mut Gfx) {
@@ -293,7 +351,6 @@ mod tests {
     use crate::hud::HudRow;
     use crate::hud::menu::{Activated, EntryKind, entries};
     use crate::test_support::{argv, bare_run, carved_rock};
-    use svet_render::settings::FarSunStep;
 
     /// Activates the menu's toggle `label` on `run`, its needs met.
     fn enter(run: &mut Run, label: &str) {
@@ -331,21 +388,15 @@ mod tests {
         assert_eq!(on.clip_quads, 69_000_000, "the porous peak and a quarter");
     }
 
-    /// The menu's `far sun step` entry (Look page) steps its value with no restart, and the
-    /// look row names it while the far field is placed and off its default always; no
-    /// `far footprint` entry or word is left (Plan 0033 Phase 10, answer 17). The run's switch
-    /// is [`switch_t`] at the live radii.
+    /// The look row names the placed far field's levels and reach; no `far footprint` or
+    /// `far sun step` entry or word is left (Plan 0033 Phase 10, answer 17; the step's arm
+    /// expired at Plan 0139's close). The run's switch is [`switch_t`] at the live radii.
     #[test]
-    fn the_far_sun_step_steps_and_shows_its_mode() {
+    fn the_look_row_names_the_placed_far_field() {
         let look = |run: &Run| run.modes.row(HudRow::Look);
 
         let mut run = bare_run(carved_rock());
-        assert!(entries().all(|e| e.label != "far footprint"));
-        assert!(!look(&run).contains("far sun step"), "{}", look(&run));
-        enter(&mut run, "far sun step");
-        assert_eq!(run.modes.look.far_sun_step, FarSunStep::Disc);
-        assert!(look(&run).contains(", far sun step disc"), "{}", look(&run));
-        enter(&mut run, "far sun step");
+        assert!(entries().all(|e| e.label != "far footprint" && e.label != "far sun step"));
         assert!(!look(&run).contains("far sun step"), "{}", look(&run));
 
         let a = crate::cli::parse_args_from(argv(&["--far-field", "on"])).expect("parses");
@@ -355,13 +406,14 @@ mod tests {
             R_CLIP,
             far_levels(run.args.profile),
         );
-        assert!(look(&run).contains("far field on, 3 levels to 1024 m, far sun step key"));
+        assert!(
+            look(&run).contains("far field on, 3 levels to 1024 m, view "),
+            "{}",
+            look(&run)
+        );
         assert!(!look(&run).contains("far footprint"), "{}", look(&run));
+        assert!(!look(&run).contains("far sun step"), "{}", look(&run));
         assert_eq!(run.live_switch(), base);
-        for want in ["disc", "key"] {
-            enter(&mut run, "far sun step");
-            assert!(look(&run).contains(&format!("far sun step {want}")));
-        }
     }
 
     /// Plan 0033 Phase 8 bar 2 (brief 4b): with the far field on, a pressure step forced by the

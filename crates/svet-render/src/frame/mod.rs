@@ -12,7 +12,7 @@ use crate::gpu_util::*;
 use crate::gpu_world::GpuWorld;
 use crate::internals::{
     ATROUS_WGSL, COMPOSITE_WGSL, GRADIENT_WGSL, KEY_HORIZON_WGSL, LIGHT_WGSL, PAIR_WGSL,
-    PROBE_GATHER_WGSL, PROBE_UPDATE_WGSL, TEMPORAL_WGSL,
+    PROBE_GATHER_WGSL, PROBE_UPDATE_WGSL, STORE_READ_WGSL, TEMPORAL_WGSL,
 };
 use crate::light::LightSettings;
 use crate::probes::{DEFAULT_PROBE_SPACING, ProbeUniform, ProbeVolume};

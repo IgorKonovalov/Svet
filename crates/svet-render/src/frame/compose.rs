@@ -15,8 +15,8 @@ use std::fmt::Write as _;
 use super::sky::AERIAL_XY;
 use super::*;
 use crate::bake::{
-    BRICK_WORDS, KEY_BAKED, KEY_WORD, SKY_STALE, STORE_FLAGS, STORE_TABLE, TABLE_COARSE, VIS_BAKED,
-    VIS_WORD,
+    BRICK_WORDS, KEY_BAKED, KEY_WORD, SKY_STALE, STORE_FLAGS, STORE_TABLE, TABLE_COARSE,
+    TABLE_FADING, TABLE_FIRST, VIS_BAKED, VIS_WORD,
 };
 use crate::color::COLOR_WORDS;
 use crate::entities::ENTITY_STACK;
@@ -119,7 +119,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING2_HOOK_FAR_LIT", LIGHTING2_HOOK_FAR_LIT),
     ("LIGHTING2_HOOK_FAR_MATERIAL", LIGHTING2_HOOK_FAR_MATERIAL),
     ("LIGHTING2_HOOK_FAR_WINDOW_UP", LIGHTING2_HOOK_FAR_WINDOW_UP),
-    ("LIGHTING2_NO_RECORD_SHIFT", LIGHTING2_NO_RECORD_SHIFT),
     ("LIGHTING2_NO_RECORD_HELD", LIGHTING2_NO_RECORD_HELD),
     ("HORIZON_AZIMUTHS", HORIZON_AZIMUTHS),
     ("LIGHTING_HOOK_ANY_HISTORY", LIGHTING_HOOK_ANY_HISTORY),
@@ -135,7 +134,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_HOOK_POOL", LIGHTING_HOOK_POOL),
     ("LIGHTING_HOOK_SEED_STALE_F", LIGHTING_HOOK_SEED_STALE_F),
     ("LIGHTING_SKY_SMOOTHED", LIGHTING_SKY_SMOOTHED),
-    ("LIGHTING_KEY_BAKED", LIGHTING_KEY_BAKED),
     ("LIGHTING_KEY_STEP", LIGHTING_KEY_STEP),
     ("LIGHTING_KEY_COLUMN", LIGHTING_KEY_COLUMN),
     // The list of lights (`frame/lights.rs`).
@@ -166,6 +164,8 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("STORE_TABLE", STORE_TABLE as u32),
     ("BRICK_WORDS", BRICK_WORDS as u32),
     ("TABLE_COARSE", TABLE_COARSE),
+    ("TABLE_FADING", TABLE_FADING),
+    ("TABLE_FIRST", TABLE_FIRST),
     ("VIS_WORD", VIS_WORD as u32),
     ("VIS_BAKED", VIS_BAKED),
     ("SKY_STALE", SKY_STALE),
@@ -247,6 +247,10 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     (
         "key_horizon.wgsl",
         include_str!("../shaders/key_horizon.wgsl"),
+    ),
+    (
+        "store_read.wgsl",
+        include_str!("../shaders/store_read.wgsl"),
     ),
     ("temporal.wgsl", include_str!("../shaders/temporal.wgsl")),
     ("atrous.wgsl", include_str!("../shaders/atrous.wgsl")),

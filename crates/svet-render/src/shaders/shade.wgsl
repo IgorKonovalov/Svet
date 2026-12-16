@@ -77,7 +77,7 @@ fn sky_baked(v: vec3<i32>, face: u32) -> bool {
     if (any(w < vec3<i32>(0)) || any(w >= size)) {
         return false;
     }
-    let block = light_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))] & ~TABLE_COARSE;
+    let block = light_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))] & TABLE_FIRST;
     if (block == 0u) {
         return false;
     }
@@ -106,8 +106,8 @@ fn sky_sample_read(rec: HitRecord, view: View) -> bool {
 }
 
 // Whether the light pass leaves the key light's visibility at cube face hit `rec` of view
-// `view` to the temporal pass's far estimate, with no ray (ADR-0079): under LIGHTING_KEY_BAKED
-// (the record where fresh, else the column map's horizon; the horizon alone under
+// `view` to the temporal pass's far estimate, with no ray (ADR-0079: the record
+// where fresh, else the column map's horizon; the horizon alone under
 // LIGHTING_KEY_COLUMN), where the far normal's weight is 1 (at least one half under
 // LIGHTING_KEY_STEP). Also at every distance where a cast sample would be shown nowhere
 // (ADR-0082): a frame whose history is valid (`Params::history` bit 1; a pixel the far branch
@@ -119,7 +119,7 @@ fn sky_sample_read(rec: HitRecord, view: View) -> bool {
 // with no history taken). A frame whose history is invalid clears the bit, so it casts as it
 // would without this clause, and a slot the far's history reads next frame is never left by it.
 fn key_from_store(rec: HitRecord, view: View) -> bool {
-    if ((params.lighting & LIGHTING_KEY_BAKED) == 0u || !reads_store(rec)) {
+    if (!reads_store(rec)) {
         return false;
     }
     let no_history = (params.history & 2u) != 0u;
@@ -176,7 +176,7 @@ fn light_block(c: vec3<i32>) -> u32 {
     if (any(w < vec3<i32>(0)) || any(w >= size)) {
         return 0u;
     }
-    return light_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))] & ~TABLE_COARSE;
+    return light_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))] & TABLE_FIRST;
 }
 
 // Whether voxel `v`'s cell's record holds a visibility marked SKY_STALE (a dig's ring, whose
@@ -262,7 +262,7 @@ fn shade_px(gid: vec3<u32>) {
                 walk_steps = 0u;
                 loads = 0u;
                 approach_on = approach;
-                sky_shadowed(o + ray_lift, d, key_ray_len());
+                sky_shadowed(o + ray_lift, d, KEY_RAY_LEN);
                 approach_on = false;
                 key = vec4<f32>(f32(walk_steps), f32(counted_loads()), f32(counted_pool_reads()), 1.0);
             }
@@ -310,7 +310,7 @@ fn shade_px(gid: vec3<u32>) {
                     // the share alone under its own tag where an entity takes any.
                     var share = 1.0;
                     if (c != 0.0) {
-                        share = entity_sun_factor(sky_origin(rec.p, ns), key_ray_len());
+                        share = entity_sun_factor(sky_origin(rec.p, ns), KEY_RAY_LEN);
                     }
                     if (c >= 0.0) {
                         vis = vec4<f32>(0.0, c * share, KEY_COVER, 0.0);

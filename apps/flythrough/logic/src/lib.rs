@@ -342,7 +342,14 @@ pub fn bench_ops(origin: [i64; 3], seed: u64) -> Vec<EditOp> {
     while ops.len() < BENCH_CARVES {
         let d = [next(), next(), next()];
         if d.iter().map(|v| v * v).sum::<i64>() <= BENCH_SPREAD * BENCH_SPREAD {
-            let c = [0, 1, 2].map(|k| (origin[k] + d[k]) * FIXED_ONE + FIXED_ONE / 2);
+            // The origin is an input's, so any `i64` a save or a client wrote: saturated, a
+            // centre out of the world's range is one the world refuses.
+            let c = [0, 1, 2].map(|k| {
+                origin[k]
+                    .saturating_add(d[k])
+                    .saturating_mul(FIXED_ONE)
+                    .saturating_add(FIXED_ONE / 2)
+            });
             ops.push(EditOp::sphere(Fixed3(c), BENCH_RADIUS, Mode::Carve));
         }
     }
@@ -856,6 +863,23 @@ mod tests {
             "op 1 sculpted",
         ] {
             assert_eq!(DigEvent::decode(line), DigEvent::Line(line.to_owned()));
+        }
+    }
+
+    /// A bench origin at the end of `i64`, as a damaged save can hold, gives its hundred
+    /// carves at the saturated centre (half a voxel up from `i64::MIN`) instead of
+    /// overflowing.
+    #[test]
+    fn a_bench_origin_at_the_end_of_the_range_saturates() {
+        for (end, center) in [(i64::MAX, i64::MAX), (i64::MIN, i64::MIN + FIXED_ONE / 2)] {
+            let ops = bench_ops([end; 3], 7);
+            assert_eq!(ops.len(), BENCH_CARVES);
+            for op in ops {
+                assert_eq!(
+                    op,
+                    EditOp::sphere(Fixed3([center; 3]), BENCH_RADIUS, Mode::Carve)
+                );
+            }
         }
     }
 }

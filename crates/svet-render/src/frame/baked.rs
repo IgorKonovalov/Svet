@@ -105,9 +105,8 @@ pub(super) struct BakeLink {
     pub(super) leftover: Option<crate::bake::FrameMessage>,
     /// A bake thread's panic read outside a step, for the next step to return.
     pub(super) failed: Option<crate::bake::BakeError>,
-    /// The readings [`LightStore::bake_render_laps`] and [`LightStore::bake_fade_frames`] return.
+    /// The reading [`LightStore::bake_render_laps`] returns.
     pub(super) render_laps: Vec<[f32; 8]>,
-    pub(super) fade_frames: [u64; 2],
     /// The edit's frames with the bake thread on: the wait for the dig's step in ms, the
     /// submits the frame issued and the bytes applied over the cap ([`LightStore::bake_dig_waits`]).
     pub(super) dig_waits: Vec<[f32; 3]>,
@@ -117,12 +116,8 @@ pub(super) struct BakeLink {
     /// The last live-queue frame's apply in ms and its bytes over the cap
     /// ([`LightStore::bake_frame_apply`]).
     pub(super) last_apply: (f64, usize),
-    /// The bake thread's depth in flight ([`LightStoreMut::set_bake_depth`]).
-    pub(super) thread_depth: usize,
     /// The bytes a frame applies at most with the bake thread on ([`LightStoreMut::set_apply_cap`]).
     pub(super) apply_cap: usize,
-    /// The table slots the bake thread's steps open jobs into ([`LightStoreMut::set_bake_slots`]).
-    pub(super) thread_slots: usize,
     /// The reading [`LightStore::bake_round_trip`] returns.
     pub(super) round_trip: crate::bake::BakeRoundTrip,
 }
@@ -181,13 +176,10 @@ impl BakeLink {
             leftover: None,
             failed: None,
             render_laps: Vec::new(),
-            fade_frames: [0; 2],
             dig_waits: Vec::new(),
             last_issue: (0.0, 0),
             last_apply: (0.0, 0),
-            thread_depth: crate::bake::THREAD_DEPTH,
             apply_cap: crate::bake::DEFAULT_APPLY_CAP,
-            thread_slots: crate::bake::THREAD_SLOTS,
             round_trip: Default::default(),
         }
     }
@@ -288,10 +280,8 @@ impl Frame {
             let settings = crate::bake::StepSettings {
                 column_wait: lighting.column_wait,
                 key_step: lighting.key_step,
-                landing_fade: lighting.landing_fade,
                 dig_store_hold: true,
-                // No pass reads a first block's landing word (`bake::LANDED_AT`): it stays 0.
-                landed_word: None,
+                shader_frame: self.state.frame,
                 far_normal: self.state.look.far_normal,
             };
             let (sky, key) = (self.bake_sky(), self.bake_key());
@@ -349,11 +339,6 @@ impl Frame {
             timer.as_ref(),
         );
         let q = self.baked.queue.as_mut()?;
-        // The fade reading counts the sliced steps only, as the thread runs no other.
-        if q.stats().fading > 0 && sliced {
-            self.baked.fade_frames[0] += 1;
-            self.baked.fade_frames[1] += 1;
-        }
         let out = q.step(
             &mut self.baked.shadow,
             world,
@@ -363,7 +348,9 @@ impl Frame {
         );
         // In lockstep the step's lists are applied in its call: the message is answered.
         self.baked.inbox.answered(frame);
-        Some(out)
+        // A wait the device failed left its submits unread: the step's error, after its own.
+        let waited = self.baked.issuer.take_failure();
+        Some(out.and_then(|stats| waited.map(|()| stats)))
     }
 
     /// The bake's sky-ray bits ([`crate::bake::BakeRun::sky`]): none with no sky set, else on
@@ -636,7 +623,7 @@ impl<'a> LightStore<'a> {
             );
             bytemuck::pod_collect_to_vec(&bytes)
         };
-        let first = u64::from(self.read_table_word(coord)? & !crate::bake::TABLE_COARSE);
+        let first = u64::from(self.read_table_word(coord)? & crate::bake::TABLE_FIRST);
         if first == 0 {
             return None;
         }

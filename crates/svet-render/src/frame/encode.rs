@@ -249,7 +249,7 @@ impl Frame {
             _pad_face: 0.0,
             far_normal: self.state.look.far_normal,
             sky_bounce: self.state.lighting.sky_bounce.clamp(0.0, 1.0),
-            key_cap: self.state.lighting.key_cap.max(0.0),
+            _pad_key: 0.0,
             lighting2: self.state.lighting.flags2() | self.state.hooks.bits2(),
             window_size: e.size(),
             lamp: Light::headlamp(camera, light),
@@ -525,7 +525,9 @@ impl Frame {
             .baked
             .queue
             .as_ref()
-            .is_some_and(|q| q.stats().digs > 0);
+            // A dig's block fading in the light pass counts until its list is applied: its
+            // fade starts at the apply (ADR-0108).
+            .is_some_and(|q| q.stats().digs > 0 || q.stats().digs_unapplied > 0);
         h.dig_left = if digs || !h.edits.is_empty() {
             DIG_HOLD_FADE
         } else {
@@ -919,7 +921,7 @@ impl Frame {
                 let slices = if light_window {
                     crate::probes::WINDOW_SLICES
                 } else {
-                    self.state.lighting.slices()
+                    crate::probes::SLICES
                 };
                 let origin = volume.origin_for(p.views[0].origin);
                 let touched: Vec<[i32; 3]> = boxes
@@ -952,7 +954,7 @@ impl Frame {
                 updates = list.len() as u32;
             }
             self.probe.traced_rays.store(
-                u64::from(updates) * u64::from(self.state.lighting.rays()),
+                u64::from(updates) * u64::from(crate::probes::RAYS_PER_PROBE),
                 std::sync::atomic::Ordering::Relaxed,
             );
             self.write_probe_uniform(volume, p, updates);

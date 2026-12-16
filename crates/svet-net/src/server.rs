@@ -54,6 +54,60 @@ pub struct TickReport {
     pub restart: Option<LogicError>,
 }
 
+/// Why [`Server::resimulate`] refused its logs, which may come from a file: each is a log
+/// no session of this server wrote, or one longer than the caller accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ResimError {
+    /// An op log entry or an input at `tick`, which is below the tick of the entry before it:
+    /// a session logs both in tick order.
+    TickOrder {
+        /// The entry's tick.
+        tick: u64,
+    },
+    /// The logs' last tick is past `limit`, the last tick the caller accepts; no tick ran.
+    TickLimit {
+        /// The last logged tick.
+        tick: u64,
+        /// The caller's bound.
+        limit: u64,
+    },
+    /// The boundary logged at `tick` has a seq below the one the re-run had reached there: the
+    /// logic applied or requested more ops than the log holds for the ticks before, so the
+    /// log is not this logic's on this seed.
+    Differs {
+        /// The boundary's tick.
+        tick: u64,
+        /// The boundary's logged seq.
+        seq: u32,
+    },
+    /// At `tick` the seqs ran out: a boundary logged at `u32::MAX`, or ops requested past it.
+    SeqSpace {
+        /// The tick that needed a seq past `u32::MAX`.
+        tick: u64,
+    },
+}
+
+impl std::fmt::Display for ResimError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TickOrder { tick } => {
+                write!(f, "a log entry at tick {tick} follows a later tick")
+            }
+            Self::TickLimit { tick, limit } => {
+                write!(f, "the logs run to tick {tick}, past the limit of {limit}")
+            }
+            Self::Differs { tick, seq } => write!(
+                f,
+                "the boundary at tick {tick} has seq {seq}, below the seq the re-run reached"
+            ),
+            Self::SeqSpace { tick } => write!(f, "the seqs ran out at tick {tick}"),
+        }
+    }
+}
+
+impl std::error::Error for ResimError {}
+
 /// The server: owns the world, the logic and the op and input logs, and runs the tick loop
 /// that applies submitted ops and announces them to every attached client.
 pub struct Server {
@@ -71,6 +125,9 @@ pub struct Server {
     prefabs: PrefabRegistry,
     coarse: CoarseGrid,
     support: Support,
+    /// Set once an op or a boundary was handed a seq the op log cannot take (the counter
+    /// wrapped past `u32::MAX`); see [`TickHost::takes`].
+    seq_spent: bool,
 }
 
 /// The support query's configuration: its parameters and the explicit anchors, ascending.
@@ -112,9 +169,20 @@ struct TickHost<'a> {
     tick: u64,
     applied: u32,
     refused: u32,
+    seq_spent: bool,
 }
 
 impl TickHost<'_> {
+    /// Whether the op log takes an entry under `seq`: it ascends past the last one. It does
+    /// not once the seq counter has wrapped, which is recorded in `seq_spent` so the caller
+    /// reports it ([`Server::tick`] panics, [`Server::resimulate`] returns
+    /// [`ResimError::SeqSpace`]) instead of the log's own assertion firing mid-tick.
+    fn takes(&mut self, seq: u32) -> bool {
+        let fits = self.ops.entries().last().is_none_or(|e| seq > e.seq());
+        self.seq_spent |= !fits;
+        fits
+    }
+
     /// Applies `op` under `seq`, keeps the coarse grid current, logs the op when it applied,
     /// and announces the outcome.
     /// The announcement is encoded from the op and the result in place, and only when a
@@ -135,7 +203,7 @@ impl TickHost<'_> {
             };
             send_all(self.clients, bytes);
         }
-        if result.is_ok() {
+        if result.is_ok() && self.takes(seq) {
             self.ops.record(self.tick, seq, op);
         }
         result
@@ -227,7 +295,7 @@ impl Server {
         let next_seq = AtomicU32::new(0);
         let mut coarse = CoarseGrid::build(writer.world());
         let support = Support::default();
-        {
+        let seq_spent = {
             let mut host = TickHost {
                 writer: &mut writer,
                 prefabs: &prefabs,
@@ -239,9 +307,11 @@ impl Server {
                 tick: 0,
                 applied: 0,
                 refused: 0,
+                seq_spent: false,
             };
             logic.init(&mut host, seed);
-        }
+            host.seq_spent
+        };
         let init_error = logic.take_error();
         Self {
             writer,
@@ -256,6 +326,7 @@ impl Server {
             prefabs,
             coarse,
             support,
+            seq_spent,
         }
     }
 
@@ -318,7 +389,8 @@ impl Server {
         u32::try_from(self.clients.len() - 1).expect("client count fits u32")
     }
 
-    /// Runs one tick (see the module documentation) and advances the tick counter.
+    /// Runs one tick (see the module documentation) and advances the tick counter. Panics
+    /// when the session has used every seq: an op or a boundary needed one past `u32::MAX`.
     pub fn tick(&mut self) -> TickReport {
         let mut inputs = Vec::new();
         for (i, c) in self.clients.iter().enumerate() {
@@ -336,7 +408,13 @@ impl Server {
                 .unwrap_or_else(PoisonError::into_inner),
         );
         let boundary = (!pending.is_empty()).then(|| self.next_seq.fetch_add(1, Ordering::Relaxed));
-        self.step(inputs, pending, boundary)
+        let report = self.step(inputs, pending, boundary);
+        assert!(
+            !self.seq_spent,
+            "the server's seqs are spent: tick {} needed one past u32::MAX",
+            report.tick
+        );
+        report
     }
 
     /// One tick on `inputs`: the submitted ops `pending` under their seqs, the `boundary`
@@ -364,11 +442,14 @@ impl Server {
             tick,
             applied: 0,
             refused: 0,
+            seq_spent: false,
         };
         for (seq, op) in pending {
             let _ = host.apply_seq(seq, op);
         }
-        if let Some(seq) = boundary {
+        if let Some(seq) = boundary
+            && host.takes(seq)
+        {
             host.ops.record_boundary(tick, seq);
             broadcast(host.clients, &Message::Boundary { tick, seq });
         }
@@ -376,6 +457,7 @@ impl Server {
         let logic_error = logic.take_error();
         let restart = logic.take_restart();
         let (applied, refused) = (host.applied, host.refused);
+        self.seq_spent |= host.seq_spent;
         // Logged after the logic read them, so they move in instead of being copied.
         let input_count = u32::try_from(inputs.len()).expect("input count fits u32");
         for input in inputs {
@@ -411,6 +493,13 @@ impl Server {
     /// re-produced), records them and the boundary under their logged seqs, and continues the
     /// seq count after the boundary. Equal to the live op log when the logic is a pure
     /// function of its seed and inputs.
+    ///
+    /// The logs may be any that decode. A session's idle ticks are in neither log, so only
+    /// the last logged tick says how many ticks to run, and nothing in the logs bounds it:
+    /// `max_tick` is the last tick the caller accepts (its own bound on a session's length;
+    /// `u64::MAX` for logs it wrote itself), checked before any tick runs. Logs no session
+    /// wrote are refused with a [`ResimError`] instead of a panic; the world is then left
+    /// part-way through the re-run.
     pub fn resimulate(
         writer: WorldWriter,
         logic: Box<dyn Logic>,
@@ -418,15 +507,32 @@ impl Server {
         prefabs: &PrefabRegistry,
         ops: &OpLog,
         inputs: &InputLog,
-    ) -> OpLog {
-        let mut server = Self::with_prefabs(writer, prefabs.clone(), logic, seed);
+        max_tick: u64,
+    ) -> Result<OpLog, ResimError> {
         let logged = ops.entries();
         let entries = inputs.entries();
-        let (mut i, mut j) = (0, 0);
+        // Each tick below takes the run of entries at its own tick from where the last one
+        // stopped, which reads every entry only when ticks never descend. The op log's
+        // decoder orders seqs, not ticks.
+        let op_descends = logged.windows(2).find(|w| w[1].tick() < w[0].tick());
+        let input_descends = entries.windows(2).find(|w| w[1].tick < w[0].tick);
+        if let Some(tick) = op_descends
+            .map(|w| w[1].tick())
+            .or(input_descends.map(|w| w[1].tick))
+        {
+            return Err(ResimError::TickOrder { tick });
+        }
         let last = entries
             .last()
             .map(|e| e.tick)
             .max(logged.last().map(LogEntry::tick));
+        // The tick counter moves one past the last tick, so `u64::MAX` itself never runs.
+        let limit = max_tick.min(u64::MAX - 1);
+        if let Some(tick) = last.filter(|&t| t > limit) {
+            return Err(ResimError::TickLimit { tick, limit });
+        }
+        let mut server = Self::with_prefabs(writer, prefabs.clone(), logic, seed);
+        let (mut i, mut j) = (0, 0);
         while last.is_some_and(|last| server.tick <= last) {
             let tick = server.tick;
             let mut batch = Vec::new();
@@ -437,7 +543,6 @@ impl Server {
                 });
                 i += 1;
             }
-            // Entries ascend in seq and so in tick: this tick's are the run from `j`.
             let start = j;
             while logged.get(j).is_some_and(|e| e.tick() == tick) {
                 j += 1;
@@ -450,17 +555,27 @@ impl Server {
             let mut pending = Vec::new();
             if let Some(b) = boundary {
                 let next = *server.next_seq.get_mut();
+                if b < next {
+                    return Err(ResimError::Differs { tick, seq: b });
+                }
                 pending.extend(this_tick.iter().filter_map(|e| match e {
                     LogEntry::Op { seq, op, .. } if (next..b).contains(seq) => {
                         Some((*seq, op.clone()))
                     }
                     _ => None,
                 }));
-                *server.next_seq.get_mut() = b + 1;
+                // The seq after the boundary is the logic's first of this tick. A live
+                // server never logs a boundary at `u32::MAX` (its tick would have panicked
+                // first), so there is none to continue from.
+                *server.next_seq.get_mut() =
+                    b.checked_add(1).ok_or(ResimError::SeqSpace { tick })?;
             }
             server.step(batch, pending, boundary);
+            if server.seq_spent {
+                return Err(ResimError::SeqSpace { tick });
+            }
         }
-        server.ops
+        Ok(server.ops)
     }
 
     /// The authoritative world, for readers to share; it is written only through the
@@ -570,7 +685,9 @@ mod tests {
             &PrefabRegistry::new(),
             &log,
             &InputLog::new(),
-        );
+            u64::MAX,
+        )
+        .unwrap();
         assert_eq!(rebuilt.entries(), server.ops().entries());
         assert_eq!(world.voxel_hash(), server.world().voxel_hash());
     }

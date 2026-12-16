@@ -10,11 +10,11 @@
 //! `glass_reflected`).
 //!
 //! **The pool** ([`Store`]), in `u32` words: words 0 to 2 unused (the frame's read counters,
-//! no value, brick reads and [`STORE_COARSE_READS`], are a buffer of their own that only the
+//! no value, brick reads and coarse reads, are a buffer of their own that only the
 //! counting temporal pass writes), the mirror window's origin (word 4) and size (word 8) in
 //! chunks, the flags (`STORE_FLAGS`), then from word `STORE_TABLE` one word per window chunk
 //! naming its block's first word (0 none), bit 31 (`TABLE_COARSE`) set on the live queue's
-//! coarse blocks, then the two levels of the [`ParentTable`] (ADR-0053). A block is 512 directory
+//! coarse blocks and bit 30 (`TABLE_FADING`) on a block whose landing fade runs, then the two levels of the [`ParentTable`] (ADR-0053). A block is 512 directory
 //! words, a brick's `offset from the block's start << 11` just past its record (0 no surface),
 //! then at [`SUMMARY_AT`], just past the directory, the block's light summary (one record in the
 //! cell's format: each direction the mean over the cells that have it), then each surface
@@ -94,7 +94,7 @@ pub(crate) use self::summary::*;
 pub(crate) use self::writes::*;
 
 // The bake's public surface: the store, the live queue, its budget and order, the pre-roll,
-// the dig trace and the audits. The rest of the module is the crate's.
+// the dig trace. The rest of the module is the crate's.
 pub use self::budget::{ParseSettingError, Slice, THREAD_DEPTH, THREAD_SLOTS};
 pub use self::faces::ChunkWork;
 pub use self::job::DigReport;
@@ -105,10 +105,9 @@ pub use self::pipeline::BakeProbe;
 pub use self::pipeline::BakeSettings;
 pub use self::pre_roll::{PreRoll, PreRollConfig, PreRollError, PreRollState, PreRollSummary};
 pub use self::queue::{
-    AuditDiffer, BakeQueue, BakeRoundTrip, Band, Bands, CycleLine, DigTrace, DigTraceJob,
-    InViewWaiting, ListingCensus, QUEUE_BRICK_SAMPLES, QueueFed, QueueRead, QueueStats, QueueView,
-    ResidentFn, RuleAudit, RuleHashes, RuleMissed, finality_blockers, in_view_census,
-    queue_settings, reach_crosses,
+    BakeQueue, BakeRoundTrip, Band, Bands, CycleLine, DigTrace, DigTraceJob, InViewWaiting,
+    ListingCensus, QUEUE_BRICK_SAMPLES, QueueFed, QueueRead, QueueStats, QueueView, ResidentFn,
+    RuleHashes, RuleMissed, finality_blockers, in_view_census, queue_settings, reach_crosses,
 };
 pub use self::store::{Store, StoreStats};
 pub use self::summary::ReachMode;
@@ -202,6 +201,9 @@ pub enum BakeError {
     LightsRefused(u64),
     /// The bake thread ended by a panic (ADR-0083): its message. The live queue ends with it.
     Thread(String),
+    /// The device failed the poll a read-back waited on: its message. The submits in flight
+    /// stay unread.
+    Device(String),
 }
 
 impl std::fmt::Display for BakeError {
@@ -214,6 +216,7 @@ impl std::fmt::Display for BakeError {
                 write!(f, "the light-sample buffer refused {n} chunks in reach")
             }
             Self::Thread(m) => write!(f, "the bake thread panicked: {m}"),
+            Self::Device(m) => write!(f, "the device failed the bake's poll: {m}"),
         }
     }
 }

@@ -7,8 +7,8 @@ How the repository is laid out, how to build and check it, and how the work is r
 
 | Path | Owns |
 |------|------|
-| [`crates/svet-world`](../crates/svet-world) | Voxel storage, materials, edit ops and their results, queries, prefabs, collapse, streaming, the op log. Headless and deterministic: no GPU, no wall clock, no unseeded RNG. |
-| [`crates/svet-render`](../crates/svet-render) | `wgpu`: the GPU mirror, compute ray marching, the baked light and its live queue, lights, sky, denoise, FSR 2, exposure, entities, the overlay, render settings and profiles. All WGSL lives here. |
+| [`crates/svet-world`](../crates/svet-world) | Voxel storage, materials, edit ops and their results, queries, prefabs, collapse, streaming with the far field's clip levels, the op log, integer noise and curves, the decoration pass. Headless and deterministic: no GPU, no wall clock, no unseeded RNG. |
+| [`crates/svet-render`](../crates/svet-render) | `wgpu`: the GPU mirror, compute ray marching, the far field's raster, the baked light and its live queue, lights, sky and aerial perspective, denoise, FSR 2, exposure, bloom, entities, the overlay, render settings and profiles. All WGSL lives here. |
 | [`crates/svet-app`](../crates/svet-app) | Thin, optional `winit` shell: window, input, surface, frame loop, a splash before the world loads. `examples/minimal_window.rs` is the README's window. |
 | [`crates/svet-sim`](../crates/svet-sim) | Cylinder sweeps, the character controller and the surface mover. Depends on `svet-world` only. |
 | [`crates/svet-assets`](../crates/svet-assets) | `.vox` parsing and writing, palette entries as material rows, `.vox` scenes to prefabs and placements, `.rig` files to entity models and clips, voxels drawn as text. |
@@ -19,6 +19,7 @@ How the repository is laid out, how to build and check it, and how the work is r
 | [`crates/svet-runtime`](../crates/svet-runtime) | The frame's engine glue as parts a game calls from its own loop: the streaming radius, the light queue's step and drain, start-up stages, the entity pool's recovery, a fixed-step tick. Not deterministic: it reads the GPU mirror. |
 | [`crates/svet-dst`](../crates/svet-dst) | Deterministic simulation testing: seeded scenarios with invariants after every step and a shrinker to a `.dst` file. Dev-only, a default member. |
 | [`apps/flythrough`](../apps/flythrough) | The engine's own testbed binary; `logic/` is its dig logic, built natively or as a component; `assets/entities/` is the entities library. |
+| [`apps/editor`](../apps/editor) | `svet-editor`: one window of egui panels around the fly-through's run, and the line protocol an agent drives the same run through ([Editor](#editor)). |
 | [`apps/castle`](../apps/castle) | The generated castle: its parts as boxes and integer rules, each on a stage, written as a `.vox` scene of one model per tile and stage on the stage's layer; its material file, sites and named shots. The fly-through stamps it under `--castle`, in the cave's hall or on the outdoor hills. |
 | [`apps/ruins`](../apps/ruins) | The ruins demo world: a seeded canyon carved by erosion, with lakes, as a `WorldSource`, its material file, named shots, and the preview example (height, slope and a material slice as PNGs, no GPU). The fly-through opens it as `--source ruins`. |
 | [`apps/terrain`](../apps/terrain) | Terrain recipes on the engine's noise (ADR-0102): fBm sums with their gradients, warp, an erosion filter, the basin the ruins canyon samples (ADR-0110), and the relief example (a hillshade PNG, no GPU). |
@@ -103,37 +104,19 @@ modes (`--stream`, `--source`, `--veins`, `--surface`).
 
 ### Profiling
 
-The fly-through's frame profiler (ADR-0077, ADR-0099) has two builds; without either the
-engine's scopes compile to nothing. [`docs/profiling.md`](profiling.md) is the guide: Tracy's
-setup, what its tracks are, and how to find a slow frame.
-
-- **`--features profiler-tracy`: Tracy, the deep view.** The scopes, both GPU lanes, a
-  `frame ms` plot and a message per settings change stream to Tracy's viewer on localhost.
-- **`--features profiler`: puffin, for agents and the overlay.** `--profiler-dump DIR` writes
-  the last 240 frames as a Chrome trace and a text tree, which `node scripts/profile-top.mjs
-  DIR` ranks, and `run.json` gains `scopes_top`; the menu's `profiler page` shows the frame
-  graph in the window. The flags are in [the fly-through's guide](flythrough.md).
+The fly-through's frame profiler has two builds, `--features profiler-tracy` (Tracy, the deep
+view) and `--features profiler` (a dump for agents and the window's profiler page); without
+either the engine's scopes compile to nothing. [`docs/profiling.md`](profiling.md) is the
+guide: the setup, what each build gives, and how to find a slow frame.
 
 ### Editor
 
 `apps/editor` (`svet-editor`) is one window around the fly-through's run (ADR-0115): egui
 panels drawn with `egui-wgpu` on the engine's device, the run rendered offscreen at the scene
-panel's size in the middle. It takes the fly-through's flags. It names no entry of its own:
-the inspector panel on the right draws what the run's `tree` gives it (a switch as a checkbox,
-a cycle as a button showing its words, a number as `-`, a slider within its range and `+`, an
-action as a button, an unavailable entry greyed with its reason on hover): every group, one
-open at a time, with a search box over all of them on the menu palette's rule. The scene panel
-on the left lists the run's things (`scene`); a selected one opens its first group in the
-inspector. Each click is a protocol line answered over
-the run in process. The dock under the view has the files the run takes (a double click opens
-one), the console (every line a panel sent and its reply; a typed line, `Tab` completing the
-label from the tree), the notices and the readings pages; the glance row and an axis gizmo
-sit over the view; the status bar has the last notice, the `N off profile` badge and the last
-line sent. The main menu holds File
-(the files to open), the fly-through's actions by group, View (the maximised view) and Help
-(the keys); the toolbar the source, the profile, the view mode, the run's hold (play, pause, one
-tick) and the wheel's moves as buttons. `F11` gives the view the whole window. `Tab` or a click in the view gives the view
-the input (mouse look, the run's keys); `Esc` or `Tab` gives it back to the panels.
+panel's size in the middle. It takes the fly-through's flags and names no entry of its own:
+the inspector draws what the run's `tree` gives it and the scene panel what `scene` gives it,
+and each click is a protocol line answered by the run in process. What each panel holds and
+the view's keys are in [the fly-through's guide](flythrough.md#the-editor-and-its-protocol).
 
 `--inspect [ADDR]` opens the same protocol on a loopback port, on `flythrough` and on
 `svet-editor`, so an agent drives the run the owner is looking at:
@@ -179,7 +162,8 @@ the list; Windows runs the CPU tests and DX12 pipeline creation on WARP). Locall
 
 ```sh
 node scripts/test-changed.mjs --profile quick    # the crates a change touched, no GPU
-node scripts/test-changed.mjs --profile gpu --binaries gpu_one_frame   # named GPU binaries
+node scripts/test-changed.mjs --profile gpu --binaries gpu_one_frame   # named GPU binaries, on the RTX
+node scripts/test-changed.mjs --profile gpu --binaries gpu_one_frame --adapter lavapipe   # the same, goldens compared
 SVET_REQUIRE_SOFTWARE_ADAPTER=1 cargo nextest run --profile gate   # the gate tier, at a plan's tip and close
 cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check && cargo deny check
 ```
@@ -189,6 +173,16 @@ A GPU test that finds no software Vulkan adapter fails, naming itself, wherever
 tiers, and in the gate command above. Without it the test prints `skipped` and passes, a green
 run that tested nothing; `test-changed.mjs --allow-skip` asks for that on a machine without
 lavapipe.
+
+The gpu tier of `test-changed.mjs` takes `--adapter rtx|lavapipe`. `rtx`, its default, is the
+fast run while a change is in work: it sets `SVET_TEST_ADAPTER=rtx`, the asserting tests open
+their device on the hardware adapter of that name (on lavapipe, with a printed line, where
+there is none), and every binary and test named `golden` is left out, because the baselines
+are lavapipe's. A failure there is read again with `--adapter lavapipe` before it counts.
+`lavapipe` is the run that proves: a plan's close, the gate and the soak tiers take no other.
+Every test run of the script is `--no-fail-fast`, so one failure does not hide the tests
+behind it. The quick tier's heaviest CPU tests run one at a time in the `heavy-cpu` group of
+`.config/nextest.toml`.
 
 GPU tests run headless on a software Vulkan adapter (a pinned build of Mesa's lavapipe) on
 CI's Linux arm, where the golden baselines are blessed, so every feature has a test that needs
@@ -208,11 +202,11 @@ change, `--write-pins` rewrites its table. `check-spelling.mjs` reads code, not 
 (comments, rustdoc and `docs/` keep their spelling); `--public` reads only the public names.
 
 The soak tier (`#[ignore = "soak"]` and the `sole:` marks) is in no gate and not in CI's push
-run. It runs weekly on the dev box under the perf lock, its log kept under the main checkout's
-`live/soak/` and its reading in [`docs/nfr/07-startup-and-build.md`](nfr/07-startup-and-build.md#the-weekly-soak-on-the-dev-box);
-[`docs/nfr.md`](nfr.md) section 7 gives the exact commands (owner, 2026-12-01: a hosted 4-vCPU
-runner could not finish it). [`soak.yml`](../.github/workflows/soak.yml) has no schedule and
-runs the same tier on CI only when dispatched by hand from the Actions tab.
+run: a hosted 4-vCPU runner could not finish it. [`scripts/soak-night.sh`](../scripts/soak-night.sh)
+runs it weekly on the dev box under the perf lock, its log kept under `~/Work/svet-soak-logs`
+and its reading in [`docs/nfr/07-startup-and-build.md`](nfr/07-startup-and-build.md#the-weekly-soak-on-the-dev-box);
+[`docs/nfr.md`](nfr.md) section 7 has the steps. [`soak.yml`](../.github/workflows/soak.yml)
+has no schedule and runs the same tier on CI only when dispatched by hand from the Actions tab.
 
 ## The README's images
 
@@ -228,8 +222,8 @@ one labelled sheet, with an `index.html` over all of them. A row that shows outd
 its still after the land has loaded and the light has settled, by frame count: in the row's log
 (`target/shots/<id>.log`) the `far field: filled ...` line (where the far field draws) and the
 first `bake queue: empty ...` line come before the `still:` line, with a margin, since both are
-wall-time events. The options, the check against the
-committed files and how a row's tolerance is read are in
+wall-time events. The options, the check against the committed files and how a row's tolerance
+is read are in
 [the fly-through's guide](flythrough.md#shooting-the-readmes-images).
 
 ## How the project is run

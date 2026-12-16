@@ -96,9 +96,7 @@ pub(crate) struct Params {
     pub(crate) prev_views: [View; MAX_VIEWS],
     /// The light pass's second word of switches ([`Lighting::flags2`]).
     pub(crate) lighting2: u32,
-    /// [`Lighting::key_cap`]: the key ray's length in voxels, past which the face counts lit;
-    /// 0 for no cap.
-    pub(crate) key_cap: f32,
+    pub(crate) _pad_key: f32,
     /// The size of the frame's image: the output size with the upscaler, else `size`.
     pub(crate) output_size: [u32; 2],
     /// [`LookSettings::far_normal`].
@@ -309,13 +307,10 @@ pub(crate) const LIGHTING_HOOK_SEED_STALE_F: u32 = 1 << 30;
 /// gradient's normal at every distance ([`SkyNormal::Smoothed`]).
 pub(crate) const LIGHTING_SKY_SMOOTHED: u32 = 1 << 24;
 
-/// `Params::lighting` bit: where a voxel is small on screen the key light's visibility is the
-/// far estimate, with no ray: the store's where fresh, else the column map's horizon
-/// ([`KeyFar::Baked`], ADR-0079); with [`LIGHTING_KEY_COLUMN`] the horizon alone.
-pub(crate) const LIGHTING_KEY_BAKED: u32 = 1 << 11;
-
-/// `Params::lighting` bit, with [`LIGHTING_KEY_BAKED`]: the far estimate is the column map's
-/// horizon at every face, record or not ([`KeyFar::Column`]).
+/// `Params::lighting` bit: the key light's far estimate (where a voxel is small on screen its
+/// visibility with no ray, ADR-0079) is the column map's horizon at every face, record or not
+/// ([`KeyFar::Column`]); clear, the store's where fresh, else the horizon ([`KeyFar::Baked`]).
+/// Bit 11 (`1 << 11`) is free.
 pub(crate) const LIGHTING_KEY_COLUMN: u32 = 1 << 31;
 
 /// `Params::lighting` bit: inside the far normal's band the store's key visibility steps in at
@@ -368,16 +363,12 @@ pub enum NormalMode {
     /// The normal of the voxel face the ray entered through.
     #[default]
     Face,
-    /// The gradient of the trilinearly interpolated occupancy of the 2 x 2 x 2 voxels around
-    /// the hit point pushed half a voxel into the surface.
-    Trilinear8,
     /// Central differences of occupancy over the 3 x 3 x 3 voxels around the hit voxel.
     Gradient27,
 }
 
 named_enum!(NormalMode {
     Face => "face",
-    Trilinear8 => "trilinear8",
     Gradient27 => "gradient27",
 });
 
@@ -516,27 +507,7 @@ pub struct LookSettings {
     /// normal, a smoothstep between. `hi <= lo` (`[0.0, 0.0]`) is off: the face normal, with no
     /// neighbour read. The shadow ray keeps the face normal. No other normal mode reads it.
     pub far_normal: [f32; 2],
-    /// The sun step that stales the far sun term (a temporary arm of Plan 0033 brief 7b).
-    pub far_sun_step: FarSunStep,
 }
-
-/// The angle the key light turns from a far sun term cell's stamp before the cell is stale
-/// and its tile is queued for the term's refresh.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum FarSunStep {
-    /// [`Lighting::key_step`], the live bake's rule for re-baking a block's key visibility.
-    #[default]
-    Key,
-    /// The sun's disc radius (the sky's sun `angular_radius`) in `key_step`'s place, for the
-    /// far sun term's staleness alone: a cell is stale once the key has turned from its stamp
-    /// by the disc's radius. The bake keeps `key_step`.
-    Disc,
-}
-
-named_enum!(FarSunStep {
-    Key => "key",
-    Disc => "disc",
-});
 
 impl Default for LookSettings {
     fn default() -> Self {
@@ -546,7 +517,6 @@ impl Default for LookSettings {
             translucent_layers: 4,
             cutaway: false,
             far_normal: [0.0; 2],
-            far_sun_step: FarSunStep::Key,
         }
     }
 }
@@ -766,13 +736,6 @@ pub struct Lighting {
     /// whose updates are off, a test's preset, is still gathered). Off by default here; the
     /// fly-through turns it on.
     pub lamp_bounce: bool,
-    /// Rays each updated probe traces, clamped to 1 ..= 64 (default 64): fewer rays cost less
-    /// and blend a noisier estimate.
-    pub probe_rays: u32,
-    /// The probe volume refreshes one probe in this many each frame outside a light-change
-    /// window ([`crate::debug::probe_light_window`]), rounded up to a power of two in 8 ..= 32
-    /// (default 8): more slices cost less and lag longer.
-    pub probe_slices: u32,
     /// A probe blends as a running mean over this many visits since its restart, 1 ..=
     /// `probes::MAX_AGE` (default `DEFAULT_PROBE_FREEZE`), then stops tracing and blending
     /// until a restart: the channel's first fill (the lamp switched on, its parameters changed,
@@ -827,10 +790,6 @@ pub struct Lighting {
     /// entity hit, and at a cube face of the frame after a history reset. The question it
     /// answers: how long a mean does an entity's own key shadow need to hold still?
     pub key_history: u32,
-    /// A landing block's sky visibilities ride the store's fade with its other words (default
-    /// off): off, they change in the frame it lands. The question it answers: does a landing
-    /// block's sky light need the fade, or is the change in one frame not seen?
-    pub landing_fade: bool,
     /// The light passes read last frame's lighting where the far normal's weight is 1
     /// (`Params::history` bits 0 and 2; default off, on in every named profile), the light
     /// history's one switch: every nearer pixel is this frame's alone. There a pixel's stored
@@ -859,13 +818,6 @@ pub struct Lighting {
     /// record read, no ray). Read where the store holds a baked visibility. The question it
     /// answers: does a face the sky does not reach need a bounce floor, or is it dark by right?
     pub sky_bounce: f32,
-    /// The key light's shadow ray's length in voxels, past which a face counts lit (0, the
-    /// default: no cap; Plan 0096 Phase 6's lever (a), 1536 its first guess): a slow adapter's
-    /// light pass skips the ray's far march. Read by a key ray where one is cast (an entity
-    /// hit, the approach penumbra) and by the entities' sun walk ([`EntitySunShadow`]), whose
-    /// shadow ends that far from its caster. The question it answers: does a slow adapter
-    /// need the entities' sun walk cut short?
-    pub key_cap: f32,
     /// The live queue's column wait (ADR-0070's amendment of the second window; default off): on,
     /// a chunk bakes only once every column over its reach's footprint is final (holds every
     /// chunk the streamer will hold, [`crate::bake::QueueView::lod_radius`]); off, once no chunk of
@@ -884,8 +836,6 @@ pub struct Lighting {
     /// An entity's key shadow on a world cube face ([`EntitySunShadow`]; default `Hard`): the
     /// light pass's entity-only walk toward the key light (ADR-0117).
     pub entity_sun_shadow: EntitySunShadow,
-    /// The sky visibility a face with no record shows ([`NoRecordSky`]; default `Parents`).
-    pub no_record_sky: NoRecordSky,
     /// Whether that value is held or seeds the sky ray ([`NoRecordHold`]; default `Held`). The
     /// question it answers: does a face with no record read truer from a held value or from
     /// its own sky ray's mean?
@@ -922,8 +872,6 @@ impl Default for Lighting {
             atrous_iterations: ATROUS_ITERATIONS as u32,
             history: HistoryKill::default(),
             lamp_bounce: false,
-            probe_rays: crate::probes::RAYS_PER_PROBE,
-            probe_slices: crate::probes::SLICES,
             probe_freeze: DEFAULT_PROBE_FREEZE,
             lamp_reach: crate::probes::LAMP_REACH,
             probe_move_blend: crate::probes::DEFAULT_H_MOVE,
@@ -936,19 +884,16 @@ impl Default for Lighting {
             sky_rays: DEFAULT_SKY_RAYS,
             sky_history: DEFAULT_SKY_HISTORY,
             key_history: DEFAULT_KEY_HISTORY,
-            landing_fade: false,
             light_history_far: false,
             penumbra: Penumbra::Disc,
             key_far: KeyFar::Column,
             key_far_mix: KeyFarMix::Step,
             sky_normal: SkyNormal::Smoothed,
             sky_bounce: 0.0,
-            key_cap: 0.0,
             column_wait: false,
             key_step: DEFAULT_KEY_STEP,
             key_cover: KeyCover::Off,
             entity_sun_shadow: EntitySunShadow::Hard,
-            no_record_sky: NoRecordSky::default(),
             no_record_hold: NoRecordHold::default(),
         }
     }
@@ -965,20 +910,12 @@ impl Lighting {
         self.probe_freeze.clamp(1, crate::probes::MAX_AGE)
     }
 
-    /// The most rays [`Lighting::probe_rays`] takes: 64, the default.
-    pub const MAX_PROBE_RAYS: u32 = crate::probes::RAYS_PER_PROBE;
+    /// Rays each updated probe traces.
+    pub const PROBE_RAYS: u32 = crate::probes::RAYS_PER_PROBE;
 
-    /// [`Lighting::probe_rays`] as the probe passes take it.
-    pub fn rays(&self) -> u32 {
-        self.probe_rays.clamp(1, crate::probes::RAYS_PER_PROBE)
-    }
-
-    /// [`Lighting::probe_slices`] as the probe passes take it.
-    pub fn slices(&self) -> u32 {
-        self.probe_slices
-            .clamp(crate::probes::SLICES, crate::probes::MAX_SLICES)
-            .next_power_of_two()
-    }
+    /// The probe volume refreshes one probe in this many each frame outside a light-change
+    /// window ([`crate::debug::probe_light_window`]).
+    pub const PROBE_SLICES: u32 = crate::probes::SLICES;
 
     /// The bits of `Params::lighting`.
     pub fn flags(&self) -> u32 {
@@ -1039,8 +976,8 @@ impl Lighting {
                 0
             }
             | match self.key_far {
-                KeyFar::Baked => LIGHTING_KEY_BAKED,
-                KeyFar::Column => LIGHTING_KEY_BAKED | LIGHTING_KEY_COLUMN,
+                KeyFar::Baked => 0,
+                KeyFar::Column => LIGHTING_KEY_COLUMN,
             }
             | if self.key_far_mix == KeyFarMix::Step {
                 LIGHTING_KEY_STEP

@@ -698,15 +698,19 @@ mod dig_line {
         /// `flicker::a_fresh_hole_holds_its_value_until_its_light_lands`' bars: each dig's ring
         /// black share at 4 levels at D+0 and D+1 (%), A then B. B's dig 5 is Plan 0105 Phase
         /// 7a4a's group (Phase 7b3's reading 0.46 / 0.43 %); every other dig its reading rounded
-        /// up to 0.05 plus 0.05 (Phase 7b3b's, after its fix).
+        /// up to 0.05 plus 0.05 (Phase 7b3b's, after its fix). A's dig 1 is re-read by the same
+        /// rule on the forest as planted since: the owner loosened it on 2026-12-15, accepting
+        /// that the edit's held estimate sits under the landed record there (about 1 % of the
+        /// ring darker for the one to two frames until ring 1 lands).
         const RING_AT: [&[[f64; 2]]; 2] = [
-            // A, read 0.00 / 0.01, 0.00 / 0.02, 0.02 / 0.00.
-            &[[0.05, 0.10], [0.05, 0.10], [0.10, 0.05]],
+            // A, read 0.00 / 0.01, 0.00 / 0.02, 0.02 / 0.00; dig 1 re-read 1.07 / 0.85.
+            &[[1.15, 0.90], [0.05, 0.10], [0.10, 0.05]],
             // B, read 0.00 / 0.00, 0.04 / 0.04, 0.02 / 0.01, 0.17 / 0.08, 0.46 / 0.43, 0.00 / 0.00.
             &[[0.05, 0.05], [0.10, 0.10], [0.10, 0.10], [0.25, 0.15], [0.55, 0.50], [0.05, 0.05]],
         ];
-        /// The ring's worst frame at 4 levels (%), A and B (Phase 7b3's reading 0.03 and 1.21 %).
-        const RING_WORST: [f64; 2] = [0.10, 1.35];
+        /// The ring's worst frame at 4 levels (%), A and B (Phase 7b3's reading 0.03 and 1.21 %;
+        /// A re-read 1.07 %, dig 1's D+0, with [`RING_AT`]'s).
+        const RING_WORST: [f64; 2] = [1.15, 1.35];
         /// The hole's black share over 32 levels before its light lands (%), A and B (Phase
         /// 7b3's reading 0.00 and 1.37 %).
         const BLACK_32: [f64; 2] = [0.10, 1.55];

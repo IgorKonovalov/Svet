@@ -207,7 +207,9 @@ fn every_kind_applies_through_the_server_and_replays() {
         &file.prefabs,
         &file.ops,
         &file.inputs,
-    );
+        u64::MAX,
+    )
+    .unwrap();
     assert_eq!(resim.encode(), server.ops().encode());
     assert_eq!(fresh.voxel_hash(), world.voxel_hash());
 

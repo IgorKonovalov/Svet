@@ -13,9 +13,11 @@ mod flicker {
     /// itself; the still pairs printed);
     /// at N the lighting pixels outside the dilated box that cast the sky ray are no more than
     /// at N - 1 and those of age 0 no more than the most of the 8 still frames before, the
-    /// history bits as at N - 1 with the upscaler's (bit 1) set and the light history's (bit 0)
-    /// clear (it is set only where the far rest keeps the history,
-    /// `Lighting::light_history_far`), neither change bit raised and the restarts unchanged. The share
+    /// history word's flags (its low 16 bits) as at N - 1 with the upscaler's (bit 1) set and the
+    /// light history's (bit 0) as the setting's (bit 2: `Lighting::light_history_far`, on in the
+    /// fly-through's defaults, so a valid history sets it), the word's still count (bits 16 and
+    /// up, the frames since the view last changed) one over N - 1's, so the dig restarts
+    /// neither, neither change bit raised and the restarts unchanged. The share
     /// inside the dilated box is printed (Phase 21's bars hold there).
     #[test]
     #[ignore = "soak"]
@@ -52,8 +54,21 @@ mod flicker {
         );
         let age0 = still.iter().map(|r| r.age0_out).max().unwrap_or(0);
         assert!(n.age0_out <= age0, "age 0 outside: {} at N, at most {age0} still", n.age0_out);
-        assert_eq!(n.history, still[b - 1].history, "the history bits at N and N - 1");
-        assert_eq!(n.history & 0b11, 0b10, "the history bits 0 and 1 at N");
+        // `Params::history`: flags in the low 16 bits, the still frames' count above them.
+        let (flags, count) = (|h: u32| h & 0xFFFF, |h: u32| h >> 16);
+        let before = still[b - 1].history;
+        assert_eq!(flags(n.history), flags(before), "the history flags at N and N - 1");
+        assert_eq!(
+            count(n.history),
+            count(before) + 1,
+            "the still count at N against N - 1's"
+        );
+        assert_eq!(n.history & 0b10, 0b10, "the upscaler's history bit at N");
+        assert_eq!(
+            n.history & 1,
+            n.history >> 2 & 1,
+            "the light history's bit at N against the setting's"
+        );
         assert!(!n.flags_changed, "no change bit at N");
         assert_eq!(n.restarts, still[b - 1].restarts, "no restart at N");
     }

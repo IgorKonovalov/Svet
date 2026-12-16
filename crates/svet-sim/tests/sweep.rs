@@ -275,3 +275,23 @@ fn a_short_move_never_ends_inside_a_box() {
     }
     assert_eq!(ends, 24 * 2 * 49 * 49);
 }
+
+/// A delta past the sweep's bound is the bound: `i64::MAX` and `i64::MIN` along an axis move
+/// the body 2^31 fixed units through the open air over F1, as that delta itself does, for the
+/// capsule and for a sphere, instead of overflowing the region's chunk coordinates.
+#[test]
+fn a_delta_past_the_bound_is_clamped_to_it() {
+    let w = f1();
+    let top = 1i64 << 31;
+    for (far, at) in [(i64::MAX, top), (i64::MIN, -top)] {
+        let s = sweep(&w, &body_at(S), Fixed3([far, 0, 0]));
+        assert_eq!(s, sweep(&w, &body_at(S), Fixed3([at, 0, 0])));
+        assert_eq!((s.moved, s.contact), (Fixed3([at, 0, 0]), None));
+        let ball = Sphere {
+            center: Fixed3([S[0], S[1], 2048]),
+            radius: RADIUS,
+        };
+        let s = sweep_sphere(&w, &ball, Fixed3([0, far, 0]));
+        assert_eq!((s.moved, s.contact), (Fixed3([0, at, 0]), None));
+    }
+}

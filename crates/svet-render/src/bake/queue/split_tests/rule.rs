@@ -91,7 +91,7 @@ pub(super) fn settle(rig: &mut Rig, what: &str) {
             && r.queue.lp.open.is_empty()
             && r.queue.lp.pending.is_empty()
             && r.half.flights.is_empty()
-            && r.queue.fades.is_empty()
+            && r.queue.shader_fades.len() == 0
     });
 }
 
@@ -108,6 +108,23 @@ pub(super) fn zero_of_c(rig: &mut Rig) -> Vec<u32> {
     zero[at..at + BRICK_WORDS].copy_from_slice(&summary.unwrap_or_default());
     zero[KEY_SUN_AT as usize] = stamp;
     zero
+}
+
+/// The head of `C`'s block once its landing's fade ended ([`settle`]), which [`unfaded`]
+/// leaves out of a record's comparison: the stamp and the shape 0 (a tap stops at the stamp),
+/// no place kept, and the from words as the landing wrote them, a block's place or the
+/// chain's record, never both. Returns the from place, 0 for a landing over the chain or one
+/// put with no fade.
+pub(super) fn ended_head_of_c(rig: &Rig, what: &str) -> u64 {
+    let head = &rig.store.words[&C][FADE_AT as usize..BLOCK_HEAD_WORDS as usize];
+    assert_eq!(head[..2], [0, 0], "{what}: the stamp and the shape");
+    assert!(!rig.store.kept.contains_key(&C), "{what}: no place kept");
+    let (from, chain) = (u64::from(head[2]), &head[3..]);
+    assert!(
+        from == 0 || chain.iter().all(|&w| w == 0),
+        "{what}: from a block or from the chain: {head:?}"
+    );
+    from
 }
 
 pub(super) fn flags_of_c(rig: &Rig) -> [bool; 4] {
@@ -135,6 +152,7 @@ fn a_catch_up_the_rule_answers_writes_the_zero_record_without_a_job() {
     let first = rig.queue.stats.landings;
     assert_eq!(landings(&rig), 1, "{first:?}");
 
+    let job_place = rig.store.blocks[&C].0;
     rig.mirror.absent.remove(&WAITING);
     rig.mirror.tops.remove(&[1, 1]);
     rig.mirror.changed.push(ChunkCoord(WAITING));
@@ -150,9 +168,14 @@ fn a_catch_up_the_rule_answers_writes_the_zero_record_without_a_job() {
     assert_eq!(flags_of_c(&rig), [false; 4], "the zero record is final");
     let zero = zero_of_c(&mut rig);
     assert_eq!(
-        rig.store.words.get(&C),
-        Some(&zero),
+        rig.store.words.get(&C).map(|w| unfaded(w)),
+        Some(zero),
         "C's block is the zero record"
+    );
+    assert_eq!(
+        ended_head_of_c(&rig, "the catch-up"),
+        job_place,
+        "the zero record faded from the job's block"
     );
     let l = rig.queue.stats.landings;
     assert_eq!(landings(&rig), 2, "{l:?}");
@@ -378,31 +401,32 @@ fn a_ruled_chunk_lists_its_border_faces_when_the_neighbor_arrives() {
     assert_eq!(flags_of_c(&rig), [false; 4], "the four flags clear");
     let zero = zero_of_c(&mut rig);
     assert_eq!(
-        rig.store.words.get(&C),
-        Some(&zero),
+        rig.store.words.get(&C).map(|w| unfaded(w)),
+        Some(zero),
         "C's record is the zero record of its faces with N present"
     );
+    ended_head_of_c(&rig, "C listed again");
     assert!(rig.queue.zeroed.contains(&D), "D still zeroed");
     assert_eq!(rig.store.words.get(&D), Some(&d), "D not listed again");
 }
 
 /// Plan 0101 Phase 4 (c), the hash line's reading ([`RuleHashes`]). `C` is ruled on the rule's
 /// rig: the zeroed chunks' hashes name `C` alone, its hash FNV-1a 64 over its block's words but
-/// the landing word, the set's over its coordinate and that hash; a landing word changed moves no
+/// the 14 fade words, the set's over its coordinate and that hash; a fade word changed moves no
 /// hash, a record word changed moves `C`'s, the set's and the store's. The bake thread's answer
 /// is read once per newer request.
 #[test]
-fn the_rule_hashes_name_each_zeroed_block_and_skip_its_landing_word() {
+fn the_rule_hashes_name_each_zeroed_block_and_skip_its_fade_words() {
     use svet_world::hash::Fnv1a;
     let mut rig = rule_rig(3);
     settle(&mut rig, "C ruled");
     assert_eq!(jobs(&rig), 0, "C ruled with no job");
     assert!(rig.queue.zeroed.contains(&C));
     let words = rig.store.words.get(&C).expect("C's block").clone();
-    let landed = LANDED_AT as usize;
+    let landed = FADE_AT as usize;
     let mut f = Fnv1a::default();
     for (i, w) in words.iter().enumerate() {
-        if i != landed {
+        if !(landed..BLOCK_HEAD_WORDS as usize).contains(&i) {
             f.write(&w.to_le_bytes());
         }
     }
@@ -418,21 +442,24 @@ fn the_rule_hashes_name_each_zeroed_block_and_skip_its_landing_word() {
     assert_eq!(
         h.chunks,
         vec![(C, f.finish())],
-        "C alone, its words but the landing word"
+        "C alone, its words but the fade words"
     );
     assert_eq!(h.zeroed, set.finish());
     assert_eq!(h.blocks, 1, "only C has faces");
     assert_eq!(h.store, h.zeroed, "the store holds C's block alone");
 
-    rig.store.landed(C, words[landed] ^ 0x5a5a);
-    assert_ne!(
-        rig.store.words.get(&C).map(|w| w[landed]),
-        Some(words[landed])
+    rig.store.words.get_mut(&C).expect("C's block")[FADE_CHAIN as usize] ^= 0x5a5a;
+    let first = rig.store.blocks[&C].0;
+    rig.store.landed(C, first, 77);
+    assert_eq!(
+        rig.store.words.get(&C).map(|w| w[FADE_AT as usize]),
+        Some(77),
+        "the stamp of the block at its place"
     );
     assert_eq!(
         rig.queue.rule_hashes_of(&rig.store, 7),
         h,
-        "the landing word is not hashed"
+        "the fade words are not hashed"
     );
     let last = words.len() - 1;
     assert_ne!(last, landed);

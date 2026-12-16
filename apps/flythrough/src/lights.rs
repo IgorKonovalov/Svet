@@ -105,16 +105,6 @@ impl TestLights {
         }
     }
 
-    /// The lights with their [`Light::BOUNCE`] flag set when `bounce` (`--lights-bounce`).
-    pub fn bouncing_all(mut self, bounce: bool) -> Self {
-        if bounce {
-            for l in &mut self.lights {
-                l.light.flags |= Light::BOUNCE;
-            }
-        }
-        self
-    }
-
     /// The picked colour's name and value.
     pub fn picked(&self) -> (&'static str, [f32; 3]) {
         COLORS[self.color % COLORS.len()]

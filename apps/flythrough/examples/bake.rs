@@ -1354,7 +1354,7 @@ fn pass_readings(args: &Args) {
 /// 1 % (the CPU's `by_normal` over the bake's records), with it off its face's value within
 /// 1 % and both directions occur; done-when 2: `t <= 64` reads the same with the read on and
 /// off under `face`, the frame is bit-identical with the far normal off, and under
-/// `gradient27` and `trilinear8` every stored part is finite; done-when 2b: with the far
+/// `gradient27` every stored part is finite; done-when 2b: with the far
 /// normal off the face weights leave the frame bit-identical.
 /// Counts and failures go to `live/bake-count/staircase.txt`.
 fn staircase_read(args: &Args) {
@@ -1567,7 +1567,8 @@ fn stair_near(log: &mut Log, rig: &mut Rig, [camera, near_camera]: [&Camera; 2],
         none_on.display.iter().zip(&none_off.display).filter(|(a, b)| a != b).count(),
         none_on.accum.iter().zip(&none_off.accum).filter(|(a, b)| a != b).count(),
     ));
-    for mode in [NormalMode::Gradient27, NormalMode::Trilinear8] {
+    {
+        let mode = NormalMode::Gradient27;
         let f = rig_frame(
             rig,
             camera,

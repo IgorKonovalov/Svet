@@ -47,6 +47,12 @@ pub fn far_raster_plane(frame: &Frame) -> Option<&wgpu::Texture> {
     frame.far.plane_target()
 }
 
+/// The shader's frame of the frame being encoded (`Params.frame`): the clock a landing's fade
+/// is stamped in, one more than this at the frame its list is applied in.
+pub fn shader_frame(frame: &Frame) -> u32 {
+    frame.state.frame
+}
+
 /// The light store's pool (`bake::Store`'s words: the header, the chunk table, the parent
 /// tables, the blocks) as the frame's passes read it: a blocking read of the whole buffer.
 pub fn read_store_pool(frame: &Frame) -> Vec<u32> {
@@ -211,12 +217,6 @@ pub fn views_built(frame: &Frame) -> u64 {
     frame.binds.built().1 + frame.exposure.binds_built().1
 }
 
-/// The gradient pass's strata, one texel per 3 x 3 lighting pixels (rgba16float: lambda,
-/// the re-shaded and the last frame's direct luminance, 0); all 0 outside the gradient mode.
-pub fn gradient_strata(frame: &Frame) -> &wgpu::Texture {
-    &frame.targets.strata
-}
-
 /// The restarts of the temporal history so far: each [`Frame::reset_history`] (a size, an
 /// upscaler or a jitter change makes one) and each drop of the
 /// upscaler's history alone ([`Frame::reset_upscaler_history`], a change of view). An
@@ -335,7 +335,7 @@ pub fn probe_dispatches(frame: &Frame) -> u32 {
 }
 
 /// Probe rays the last encode dispatched (update-list entries times
-/// [`Lighting::probe_rays`]); 0 with the channel or the lamp off, or the update off.
+/// [`Lighting::PROBE_RAYS`]); 0 with the channel or the lamp off, or the update off.
 pub fn traced_probe_rays(frame: &Frame) -> u64 {
     frame
         .probe

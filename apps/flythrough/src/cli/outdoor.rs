@@ -22,10 +22,6 @@ pub struct OutdoorArgs {
     pub(crate) auto: bool,
     /// `--sky-rays N`: the sky rays a lighting pixel casts; unset, the renderer's default.
     pub(crate) sky_rays: Option<u32>,
-    /// `--sky-history N`: the visibility pair's cap in frames; unset, the renderer's default.
-    pub(crate) sky_history: Option<u32>,
-    /// `--key-history N`: the key light's mean's cap in frames; unset, the renderer's default.
-    pub(crate) key_history: Option<u32>,
     /// `--trees none|sparse|forest`: the trees stood on the hills.
     pub(crate) trees: TreeDensity,
     /// `--vines on|off`: the hills and the forest stream through the vines' decoration pass
@@ -53,18 +49,12 @@ pub struct OutdoorArgs {
     /// `--light-history-far on|off`: the light passes' screen history at the far normal's
     /// weight 1 alone (`Lighting::light_history_far`); unset, the renderer's default.
     pub(crate) light_history_far: Option<bool>,
-    /// `--landing-fade on|off`: a landing block's sky visibilities ride the store's fade
-    /// (`Lighting::landing_fade`); unset, the renderer's default.
-    pub(crate) landing_fade: Option<bool>,
     /// `--sky-normal face|smoothed`: the normal the baked sky term reads its visibilities by.
     pub(crate) sky_normal: svet_render::settings::SkyNormal,
     /// `--sky-bounce B`: the baked sky term's bounce floor, 0 to 1.
     pub(crate) sky_bounce: f32,
     /// `--column-wait on|off`: the live queue's column wait (`Lighting::column_wait`).
     pub(crate) column_wait: bool,
-    /// `--key-cap V|off`: the key ray's length in voxels past which a face counts lit
-    /// (`Lighting::key_cap`), 0 for none.
-    pub(crate) key_cap: f32,
     /// `--dump-black`: once a second while the store's black count is over 0, the lighting
     /// pixels with no record value printed by the chunk they hit (`Run::dump_black`).
     pub(crate) dump_black: bool,
@@ -81,10 +71,7 @@ pub struct OutdoorArgs {
     /// `--entity-sun-shadow off|hard`: an entity's key shadow on a world face
     /// (`Lighting::entity_sun_shadow`).
     pub(crate) entity_sun_shadow: svet_render::settings::EntitySunShadow,
-    /// `--no-record-sky binary|chain|parents|horizon|floor`: the sky visibility a face with no
-    /// record shows (`Lighting::no_record_sky`).
-    pub(crate) no_record_sky: svet_render::settings::NoRecordSky,
-    /// `--no-record-hold held|seeded`: held with no sky ray, or the ray seeded from it
+    /// `--no-record-hold held|seeded`: a no-record face's sky value held with no sky ray, or the ray seeded from it
     /// (`Lighting::no_record_hold`).
     pub(crate) no_record_hold: svet_render::settings::NoRecordHold,
 }
@@ -485,28 +472,6 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
-            &["--sky-history"],
-            "N",
-            "frames the sky rays' running mean holds at most, 1 to 1024 [64]",
-            |p: &mut Parsing, v| {
-                let max = svet_render::settings::MAX_SKY_HISTORY;
-                p.args.outdoor.sky_history =
-                    Some(v.parse_if(|n: &u32| (1..=max).contains(n), "1 to 1024")?);
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--key-history"],
-            "N",
-            "frames the key light's visibility mean holds at most, 1 to 1024 [256]",
-            |p: &mut Parsing, v| {
-                let max = svet_render::settings::MAX_SKY_HISTORY;
-                p.args.outdoor.key_history =
-                    Some(v.parse_if(|n: &u32| (1..=max).contains(n), "1 to 1024")?);
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--penumbra"],
             "disc|approach",
             "the key light's penumbra: a ray to a random point of its disc a frame and its \
@@ -557,16 +522,6 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
-            &["--landing-fade"],
-            "on|off",
-            "a landing block's sky visibilities ride the store's fade with its light; off, \
-                 they change in the frame it lands [off]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.landing_fade = Some(v.on_off()?);
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--sky-normal"],
             "face|smoothed",
             "the normal a face's baked sky light reads its visibilities by: the face's own, \
@@ -613,24 +568,11 @@ fn key_face_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
-            &["--no-record-sky"],
-            "binary|parents",
-            "the sky visibility a face whose chunk holds no record shows (ADR-0103): the column \
-                 test's 0 or 1, or the parents' records then the graded column horizon \
-                 [parents]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.no_record_sky = v.named(
-                    svet_render::settings::NoRecordSky::from_name,
-                    "binary or parents",
-                )?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--no-record-hold"],
             "held|seeded",
-            "that value shown with no sky ray until the record lands, or the sky ray \
-                 cast and seeded from it [held]",
+            "the sky visibility a face whose chunk holds no record shows (ADR-0103: the \
+                 parents' records, then the graded column horizon), held with no sky ray \
+                 until the record lands, or the sky ray cast and seeded from it [held]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.no_record_hold = v.named(
                     svet_render::settings::NoRecordHold::from_name,
@@ -645,33 +587,16 @@ fn key_face_flags() -> Vec<Flag<Parsing>> {
 /// The section's flags after the sky's light at a hit: the slow adapter's lever on the key
 /// ray (its cap) and the baked term's bounce floor.
 fn ray_lever_flags() -> Vec<Flag<Parsing>> {
-    vec![
-        Flag::value(
-            &["--key-cap"],
-            "V|off",
-            "the key light's shadow ray's length in voxels, past which a face counts lit (a \
-                 slow adapter's lever) [off]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.key_cap = if v.text == "off" {
-                    0.0
-                } else {
-                    v.parse_if(|c: &f32| *c >= 1.0, "a length of at least 1 voxel, or off")?
-                };
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--sky-bounce"],
-            "B",
-            "the baked sky light's bounce floor, 0 to 1: this share of a face's visibility is \
+    vec![Flag::value(
+        &["--sky-bounce"],
+        "B",
+        "the baked sky light's bounce floor, 0 to 1: this share of a face's visibility is \
                  its brick's six visibilities' mean about the normal [0]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.sky_bounce =
-                    v.parse_if(|b: &f32| (0.0..=1.0).contains(b), "0 to 1")?;
-                Ok(())
-            },
-        ),
-    ]
+        |p: &mut Parsing, v| {
+            p.args.outdoor.sky_bounce = v.parse_if(|b: &f32| (0.0..=1.0).contains(b), "0 to 1")?;
+            Ok(())
+        },
+    )]
 }
 
 /// The section's flags of the live queue's column wait and the black-pixel dump.

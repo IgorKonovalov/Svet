@@ -7,6 +7,161 @@ SemVer 0.x (any minor may break the API until 1.0).
 
 ## [Unreleased]
 
+- **Breaking (`svet-render`):** two unpicked arms are gone. `NormalMode::Trilinear8` (the
+  2 x 2 x 2 gradient normal; `Face` and `Gradient27` stay). `settings::NoRecordSky` with
+  `Lighting::no_record_sky` and the row `lighting.no_record_sky`: a face with no sky record
+  shows its parents' records, then the graded horizon, what `Parents`, the default, read;
+  `Binary`, the column test, is gone. A struct literal that names the field drops it; no
+  image moves.
+- **Removed (`flythrough`):** `--look trilinear8` (and the preset in `N`'s cycle,
+  `LookPreset::TRILINEAR8`), and `--no-record-sky` with the debug page's `no record sky`
+  entry; the lighting row and the banner name the hold alone, `no record hold seeded`.
+- **Removed (`flythrough`):** eighteen flags nothing passed: `--bench-at`, `--young-filter`,
+  `--light-cap`, `--loading-fade`, `--sky-history`, `--key-history`, `--key-cap`,
+  `--light-samples`, `--landing-fade`, `--queue-rule-audit`, `--color-drift-amount`,
+  `--probe-rays`, `--probe-slices`, `--atrous-iterations`, `--lights-bounce`, `--sync-budget`,
+  `--bake-depth` and `--bake-slots`. With them go `run.json`'s `queue.rule_audit` object,
+  the `rule audit` clause of the `bake queue:` line and the debug page's `landing fade`
+  entry.
+- **Breaking (`svet-render`):** four lighting settings are gone, each fixed at what its default
+  was: `Lighting::probe_rays` and `probe_slices` (64 rays, one probe in 8; `Lighting::rays`,
+  `slices` and `MAX_PROBE_RAYS` are now the constants `Lighting::PROBE_RAYS` and
+  `PROBE_SLICES`), `Lighting::landing_fade` (off: a landing block's sky visibilities change
+  in the frame it lands; a dig's held record still fades them) and `Lighting::key_cap` (no
+  cap on a key ray or on the entities' sun walk). Their rows leave `RenderSettings::FIELDS`:
+  `lighting.probe_rays`, `lighting.probe_slices`, `lighting.landing_fade` and
+  `lighting.key_cap`. A struct literal that names one drops the field; no image moves.
+- **Removed (`svet-render`):** the live queue's rule audit (`bake::RuleAudit`,
+  `bake::AuditDiffer`, `BakeQueue::rule_audit`, `QueueStats::rule_audit`) and the bake
+  thread's two reading knobs, `LightStoreMut::set_bake_depth` and `set_bake_slots`; the
+  thread runs at `bake::THREAD_DEPTH` and `bake::THREAD_SLOTS`. `RuleMissed`'s counts by
+  exclusion read 0: the audit's branch was their last feed.
+- **Breaking (`svet-net`):** `Server::resimulate` takes a last parameter, `max_tick`, and
+  returns `Result<OpLog, ResimError>`. A save's last tick is a number in the file and its idle
+  ticks are in neither log, so the caller states the last tick it accepts (`u64::MAX` for logs
+  it wrote itself) and a later one is `ResimError::TickLimit` before any tick runs. Logs no
+  session wrote are refused instead of panicking: ticks that descend (`TickOrder`), a boundary
+  below the seq the re-run reached (`Differs`), seqs past `u32::MAX` (`SeqSpace`).
+- **Added (`svet-net`):** `ResimError` (non-exhaustive).
+- **Added (`svet-world`):** `WireError::PrefabSize`: `Prefab::decode`, `Prefab::decode_dense`
+  and through them `LogFile::decode` refuse a prefab record with a dimension of zero or past
+  `i32::MAX`. A match on `WireError` already needs a wildcard arm (it is non-exhaustive).
+- **Changed (`svet-net`):** a `Client` that takes the seq `u32::MAX` treats every later
+  announcement as a duplicate (seqs do not wrap) instead of overflowing; `Server::tick`
+  panics with its own message when a session's seqs are spent.
+- **Changed (`svet-world`, `svet-sim`):** `ChunkExtent::size` and `len` saturate for an
+  extent wider than `i32`; the support query gives a cell on the edge of the `i32` range no
+  neighbour past it; `sweep`, `sweep_with_stats` and `sweep_sphere` clamp each delta component
+  to 2^31 fixed units, the bound their documentation named.
+- **Removed (`svet-render`, `svet-runtime`):** public names nothing read:
+  `internals::MARCH_WGSL`, `internals::PALETTE_ENTRIES`, `internals::STORE_COARSE_READS`,
+  `debug::MarchTimer` (an alias: name `PassTimer`), `debug::gradient_strata`,
+  `EntityMirror::pool_free_bytes` and `pool_largest_free_bytes` (`EntityMirror::pool()`
+  gives the `VolumePool` that answers both) and `startup::Stages::load_progress`.
+- **Added (`svet-render`):** `BakeError::Device`, the message of a device poll that failed
+  while a bake waited on a read-back. A one-shot bake and a lockstep queue step return it;
+  before, the wait ignored the error and polled again without end.
+
+## [0.97.0] - 2026-12-15
+
+Everything merged since 0.96.0, one entry for the release. The far field, the lighting at the
+render resolution and the aerial perspective move every outdoor image; the breaking lines
+below name the new call.
+
+- **Changed (`svet-render`, ADR-0108, Plan 0131):** a landing's fade runs in the light pass.
+  A baked block is written to the pool once, with fade words in its head (`FADE_AT`,
+  `FADE_SHAPE`, `FADE_FROM`, `FADE_CHAIN`; the landing word left, so a block's head is 13
+  words longer), and the pass mixes it with the block it replaced, kept in the pool until the
+  fade's last frame, or with the missing-light chain's record, by the shader's frame. A chunk
+  table word carries bit 30 (`TABLE_FADING`) while its block fades, so a pool is under 2^30
+  words. The bake thread rewrites no fading block: on the quiet outdoor the bytes applied
+  fall from 3.2 to 0.26 GB a run and nothing waits behind the apply cap. A consumer acts on
+  three things: a pool sized near its use holds the replaced blocks for a fade's frames
+  (`QueueStats::pool_high`, `pool_full`); a queue step taken with no frame shown since the
+  last (the same `Frame` frame index) lands its blocks with no fade; and the temporal pass
+  costs about 0.15 ms more at rest (RTX 3080 Laptop, Floor, 2560 x 1440).
+- **Breaking (`svet-render`, Plan 0131):** `QueueStats::fade_bytes` and `fade_bytes_max` are
+  gone, and the step's stage `fades` (`debug::STEP_STAGES`) is `close`: the step's counts and
+  the landings released to the view.
+- **Removed (`svet-render`, Plan 0131):** `LightStore::bake_fade_frames`,
+  `BakeQueue::landed_word` and `internals::LANDED_AT` (no pass read the landing word).
+- **Added (`svet-render`, Plan 0131):** `debug::shader_frame`, the shader's frame of the frame
+  being encoded: the clock a landing's fade is stamped in.
+- **Removed (`flythrough`, Plan 0131):** the flag `--bake-fade` and the settings row
+  `bake.fade` (both lived only inside the plan; the light pass's fade is the only path), and
+  the exit line's `fade steps:` reading. The profiler scope `light queue: fades` is
+  `light queue: close`, and the exit line `bake lists:` no longer ends in the fades' shown
+  bytes; a new `landings:` line carries the landings by kind, the from bytes and the pool's
+  high-water mark.
+- **Added (`svet-render`, `svet-world`, `svet-runtime`, Plans 0033, 0139, 0141):** the far
+  field, a clipmap of three coarse levels drawn to about 1 km. `BuildSettings::far_draw` (the
+  row `build.far_draw`, on in every profile, `Rebuild`), `Frame::set_far_field`,
+  `GpuWorldConfig::{clip_window, clip_records, clip_quads}`, the fly-through's
+  `--far-field on|off` and `--settle-far`. A game that streams clip levels tells the streamer
+  where it looks each frame, `Streamer::set_view(Some(StreamView::new(forward, cos_half)))`:
+  the coarsest level then fills in view first and is the far ground from the first frame;
+  with no view the full tier waits for the coarsest level's whole ball.
+  `StreamEvents::{clip_prepared, view}` feed the mirror, and `startup::far_ground` with
+  `Stage::Far` is the start that waits for that ground.
+- **Changed (`svet-render`, Plans 0137, 0142):** a far level's tree crowns are porous copies
+  at every level, and the band reads the voxel. Nothing to set.
+- **Breaking (`svet-render`, Plan 0142):** FSR 2's light term in the reactive mask is gone:
+  `Fsr2Settings::reactive_light` and the prepare pass's `emissive` and `lamp` inputs are
+  removed, `Fsr2Settings::phases()` takes no size, and the jitter sequence is
+  `DEFAULT_JITTER_PHASES` (8) at every scale unless `fsr2.jitter_phases` names one.
+- **Breaking (`svet-render`, Plan 0136):** the lighting runs at the render resolution in every
+  profile. `LightingResolution`, `RenderSettings::lighting_resolution` and its row are gone,
+  with the fly-through's `--lighting full|half` (`Lighting::far_light_wide` left with Plan
+  0033). The
+  Floor profile draws at `RenderScale::Two` (it was `OneHalf` under half-resolution light),
+  and the a-trous filter no longer runs on a store-lit pixel: every default golden moved.
+- **Added (`svet-render`, ADR-0030, Plan 0035):** the aerial perspective and its media.
+  `RenderSettings::aerial` (the row `aerial`, `Live`, on in every profile; a bare `Frame`
+  starts with it off), `Sky::haze` and `Sky::mist` (`sky::Mist`), the fly-through's
+  `--aerial on|off|N` (a haze peak, x300 by default) and `--mist off|dawn`. No cloud ships.
+- **Added (`svet-render`, ADR-0103, Plan 0124):** a face with no sky record shows a graded
+  answer and holds it until its record lands: `Lighting::no_record_sky` (`NoRecordSky`,
+  `Binary` or `Parents`, the default) and `Lighting::no_record_hold` (`NoRecordHold`, `Held`
+  by default, or `Seeded`), their rows, and the fly-through's `--no-record-sky` and
+  `--no-record-hold`. The streamer loads the near chunks' light footprint first:
+  `Streamer::set_priority` takes a `stream::Footprint`.
+- **Changed (`svet-render`, Plans 0134, 0141):** the far key's horizon lifts on stepped
+  walls, a far hit with no sun cell reads its horizon, and the haze draws where no far level
+  is mirrored. `LookSettings::far_sun_step` (`FarSunStep::Key`, the default, or `Disc`) sets
+  when a far sun cell is stale. The sky term of a pixel with no ray is computed once (no
+  image moves).
+- **Added (`svet-world`, ADR-0110, Plan 0123 Part A):** `noise::GradientNoise` (`sample2`,
+  `sample3`, both with derivatives, in integers) and `curve::Curve` (knots, `eval`, `range`).
+  The terrain recipes on them (fBm, warp, erosion, the simulated basin) are `apps/terrain`.
+- **Changed (`svet-world`, ADR-0111, Plan 0135):** generation keeps up with flight at 12 m/s:
+  the chunk a LOD-only load generated is kept for its promotion, with no second generation
+  (`stream::DEFAULT_KEEP_CAP_BYTES`, the streamer's `kept_chunks`, `kept_bytes` and
+  `promoted_from_keep` counts).
+- **Added (fly-through, Plan 0115):** vegetation forms as world voxels through the
+  decoration pass: clumps, flowers and vines (vines off by default, behind `--vines`).
+- **Added (`svet-app`, Plan 0138):** two `App` hooks an interface draws on:
+  `App::window_event` sees each window event first and returns `true` to keep it out of
+  `Input`, and `App::cursor` answers `Cursor::Grabbed` or `Cursor::Free` before every frame.
+- **Added (apps):** `apps/editor` (`svet-editor`, ADR-0115, Plan 0138: an egui window around
+  the fly-through's view, over `--inspect [ADDR]`); `apps/ruins` (`--source ruins`, Plan
+  0114); `apps/castle` (Plan 0120: `--source outdoor --castle` on the hills or `--castle` in
+  the cave, more `--castle-shot` names; the fly-through's own `castle.rs` is gone).
+- **Added (fly-through):** `--watch-shaders [DIR]` rebuilds the pipelines of a saved WGSL
+  module and keeps the old ones on an error (Plan 0092); an always-on frame meter, bottom
+  left; `--exit-after S`, `--flight-trace`; `--path` takes `castle-sun`, `woods` and `ruins`;
+  `--spawn` takes `vista`, `south` and `far-south`.
+- **Changed (tester):** the menu has a woods scene (the grown woods by biome at the sparse
+  density, no entity) and no castle-sun scene. Under `--tester` a benchmark over a far field
+  holds its start, clock and frames until every far level is generated and mirrored, or 300 s;
+  `run.json` is schema 3 with `far_fill { ms, timed_out, bytes }`, and the launcher's row
+  shows the wait after the load.
+- **Changed (`svet-render`, feature `test-support`):** `test_support::software_device` and
+  `any_adapter` open the hardware adapter `SVET_TEST_ADAPTER` names (`TEST_ADAPTER`; any part
+  of a Vulkan adapter's name) in lavapipe's place, and lavapipe with a printed line where no
+  adapter carries the name. `SVET_REQUIRE_SOFTWARE_ADAPTER=1` outranks it. A test that
+  compares against an image blessed on lavapipe asks `hardware_named()` and skips the
+  comparison. `scripts/test-changed.mjs --profile gpu` takes `--adapter rtx|lavapipe` (`rtx`
+  unless the software adapter is required) and every tier runs `--no-fail-fast`.
 - **Added (`svet-render`, ADR-0117, Plan 0140):** an entity casts the key light's shadow on
   a world face under the defaults. `Lighting::entity_sun_shadow` (`settings::EntitySunShadow`,
   `Off` or `Hard`; `Hard` by default and in every profile), the row

@@ -9,8 +9,9 @@ use super::*;
 /// near a change, the changes marked for the candidate pool); the edit boxes, the withdrawal,
 /// the digs' jobs, then the opening's candidate build, census, sort, reach and light checks and
 /// listing (each 0 on a step that does not open), the job tables, the device poll, the
-/// read-back's copy and the blocks' placement, the submit, the fades and the light summaries, and the render half's apply of the step's
-/// write lists (ADR-0083).
+/// read-back's copy and the blocks' placement, the submit, the step's close (its counts and the
+/// landings released to the view) and the light summaries, and the render half's apply of the
+/// step's write lists (ADR-0083).
 pub const STEP_STAGES: [&str; 22] = [
     "setup",
     "rewindow",
@@ -31,7 +32,7 @@ pub const STEP_STAGES: [&str; 22] = [
     "collect",
     "place",
     "submit",
-    "fades",
+    "close",
     "summaries",
     "apply",
 ];
@@ -74,7 +75,7 @@ pub(super) const S_PLACE: usize = 17;
 
 pub(super) const S_SUBMIT: usize = 18;
 
-pub(super) const S_FADES: usize = 19;
+pub(super) const S_CLOSE: usize = 19;
 
 pub(super) const S_SUMMARIES: usize = 20;
 

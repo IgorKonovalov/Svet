@@ -185,7 +185,9 @@ is drawn as today.
 
 - The unindexed draw and the six-corner table in `vs`; `DrawChunk::quads` as a field (the
   last end holds it).
-- Nothing else: the mesher and the pool stay. Expected net: +90 lines of Rust and WGSL and
+- At the close, the `far-read` rigs its readings do not use (the Amendments row of
+  2026-12-15).
+- Nothing else in the pass: the mesher and the pool stay. Expected net: +90 lines of Rust and WGSL and
   +80 of tests, a guess; the close reads `loc.mjs`.
 
 **Knob growth:** none. `debug::set_far_raster_all_faces` is a test's control, not a flag, a
@@ -195,6 +197,7 @@ settings row or a `Lighting` field.
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-15 | owner, weekly review Q3 (a) | 3, the close | The plan's readings use one `far-read` rig, the `steps` reading in `apps/flythrough/src/run/far_read.rs` (the quads drawn a level). Its close deletes the rest of the nine files of [the weekly review](../reviews/2026-12-15-weekly.md)'s finding 4 (`far_band.rs`, `far_classes.rs`, `far_dots.rs`, `far_fill.rs`, `far_motion.rs`, `far_seam.rs`, `far_shadow.rs`, `reference.rs`) with `far_read.rs`'s arms that call them, in a chore on the closing lane; a rig another open plan's log cites by then stays, named. |
 
 ## Implementation log
 
