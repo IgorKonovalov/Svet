@@ -1786,7 +1786,10 @@ fn cliff_lit_rows(px: &[KeyPx]) -> Vec<Vec<(u32, f32)>> {
 /// level 3's cells inside level 3's start (1408). From 260 voxels up, looking down at the
 /// cliff's face over the wall's shadow line through a 20 degree lens (a lighting pixel is 1.2
 /// voxels there, under the cell's 8), no two neighbouring pixels of a row on the lit side
-/// differ in key value by more than 0.05.
+/// differ in key value by more than 0.05, and the lit side's key mean is within 0.05 of 0.644,
+/// the cliff's wall read with the store's wall sample on its riser (the architect's code
+/// reading of Plan 0145 Phase 4, RTX): a read that darkens the stand-in (a footprint of two
+/// cells read 0.385) or keeps the up mean's normal on a riser (0.724) fails.
 ///
 /// Read on the tree before the phase (RTX, `0c5cbd72`): the largest step 0.195, 1813 of 45 493
 /// pairs over 0.05; with it, 0.096 and 862 (Plan 0145 Phase 4, the readings log).
@@ -1872,5 +1875,10 @@ fn a_stand_in_cell_shows_no_column_stripe() {
         worst.0,
         worst.1,
         worst.2
+    );
+    let mean = sum / n as f32;
+    assert!(
+        (0.594..=0.694).contains(&mean),
+        "the lit side's key mean {mean:.3}, not within 0.05 of 0.644"
     );
 }

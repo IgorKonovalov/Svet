@@ -455,7 +455,7 @@ field (Phase 6); the caps fall to the counts at the close.
 | 2: A covered face with no record traces its sky | dev | done; see Notes for the bar's pairs and the strip ([log](logs/0145.md)) | `f930ff1a` |
 | 2b: A covered face where no ray is drawn stays held | dev | done as amended: the near floor held, its values bit-equal to `3a888865`'s, the trunk test passes (RTX and lavapipe); the cold-load `gpu:atrous` 1.81 and 1.84 ms is a reading, the bar moves to Phase 6 ([log](logs/0145.md)) | `fe060252` |
 | 3: The coarsest level's casters before finer levels | dev | done as amended: the caster's shadow from frame 0, the control lit; no tile marked at rest and the key slot's hash at rest equal to `474820ad`'s; the readings of the start, the lake strip and the fill's seconds not taken (see Notes) ([log](logs/0145.md)) | committed with this row |
-| 4: A stand-in record reads at its cell's footprint | dev | stopped for the architect again: with the taps at the hit the largest step is 0.111 (582 pairs over 0.05), the bar is 0.05 ([log](logs/0145.md)) | `wip` checkpoints, the last committed with this row |
+| 4: A stand-in record reads at its cell's footprint | dev | stopped for the architect: with the store fix the largest step is 0.008 and the lit mean 0.644 (RTX, lavapipe passes); `far_field_default.png` (96.4 %) and `far_field.png` (93.2 %) are red, the first moved by Phase 2 (96.8 %) before the store fix's own 12.4 % ([log](logs/0145.md)) | `wip`, committed with this row |
 | 5: The dark step's fix | dev | stopped for the architect: the exact bars pass on the RTX (the landed column keeps its sun in both orders, its shadowed twin stays dark); the biomes strip reads 10.4 % at frame 144 against 3 % (the base 12.0 %), a dark region in the middle distance ([log](logs/0145.md)) | `wip`, committed with this row |
 | 6: Removals, the tip's readings, the docs | dev | not started | |
 | 7: The owner's window, through a load | human | not started | |
@@ -521,6 +521,9 @@ field (Phase 6); the caps fall to the counts at the close.
   shadows the held column (9 degrees on these hills; 12 finds no azimuth), a rig detail.
 - **Phase 5, two unit tests' counts moved with the mechanism:** `sun_term.rs`'s written tile
   leaves the stale set (40 to 39) and each test asserts it never computed instead.
+
+- **Phase 4, the ruins' strip measure is the log's own** (a patch's grey deviation along a
+  row): the spike's review gives no patch.
 
 ### Close triggers
 

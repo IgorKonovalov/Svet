@@ -192,7 +192,12 @@ fn store_geometry(layer: u32, c: vec2<i32>, own: f32) -> Store {
         var sum = vec3<f32>(0.0);
         var cnt = 0.0;
         for (var j = 0; j < n; j++) {
-            let q = vec3<i32>(first + along * (j & 1), zt - (j * h) / n);
+            var q = vec3<i32>(first + along * (j & 1), zt - (j * h) / n);
+            // A face off the grid sets its riser on the inner layer column in every other map
+            // cell row: where the outer column holds no surface the sample takes the inner.
+            if (!(layer_solid(layer, q) && !layer_solid(layer, q + out))) {
+                q -= out;
+            }
             if (layer_solid(layer, q) && !layer_solid(layer, q + out)) {
                 sum += layer_gradient(layer, q, face);
                 cnt += 1.0;
