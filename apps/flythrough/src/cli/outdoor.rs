@@ -232,6 +232,21 @@ impl super::Args {
             .flatten();
         lake.map_or(crate::outdoor::BASE_Z, |l| l.level + 1) as f32
     }
+
+    /// The scene's top span in voxels, the far fill's sweep toward the key light reaches by
+    /// it (ADR-0119; `svet_runtime::streaming::key_light_sweep`): the ruins canyon's raw
+    /// heights with its tallest structure, the outdoor hills' relief, and 0 (no sweep) for a
+    /// scene with no far field.
+    pub(crate) fn top_span(&self) -> f32 {
+        match self.mode {
+            RunMode::Ruins => {
+                let (lo, hi) = ruins::Canyon::new(self.seed).z_range();
+                (hi - lo + ruins::MAX_HEIGHT) as f32
+            }
+            m if m.is_outdoor() => crate::outdoor::TOP_SPAN as f32,
+            _ => 0.0,
+        }
+    }
 }
 
 /// The outdoor testbed's section.

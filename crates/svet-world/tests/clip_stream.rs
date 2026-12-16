@@ -597,6 +597,163 @@ fn the_first_fill_is_taken_in_one_order() {
     }
 }
 
+/// FNV-1a over a fill's calls in order: a tag byte (0 a chunk, the level a clip chunk), then
+/// the coordinate as three little-endian `i32`.
+fn calls_hash(calls: &[Call]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut eat = |b: u8| h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+    for call in calls {
+        let (tag, c) = match call {
+            Call::Chunk(c) => (0, c.0),
+            Call::Clip(a) => (a.level, a.chunk.0),
+        };
+        eat(tag);
+        c.iter().flat_map(|v| v.to_le_bytes()).for_each(&mut eat);
+    }
+    h
+}
+
+/// Plan 0145 Phase 3: with a view and no sweep the first fill is taken in the order it was
+/// before the sweep, call for call: the hash of the calls of a fill under lockstep on one
+/// worker, pinned on main `49813807`. A sweep set on the same view moves the order.
+#[test]
+fn with_no_sweep_the_fill_order_is_the_views() {
+    let at = [224, 224, 224];
+    let v = view(40.0, -10.0, 50.0);
+    let fill = |view: StreamView| {
+        let (source, mut s) = order_streamer(3);
+        let (_, mut res) = resident(World::new(&test_table()));
+        s.set_view(Some(view));
+        s.set_priority(Some(Footprint { half: 0, reach: 1 }));
+        s.update(&[VoxelCoord(at)]);
+        s.wait_idle(&mut res);
+        calls_hash(&source.calls.lock().unwrap())
+    };
+    assert_eq!(fill(v), 0x5621_5d54_e44c_d689, "the view's order moved");
+    assert_ne!(fill(v.with_sweep(toward(220.0, 20.0), 1500)), fill(v));
+}
+
+/// A unit vector in Q14 along `yaw` and `pitch` degrees.
+fn toward(yaw: f64, pitch: f64) -> [i32; 3] {
+    let (y, p) = (yaw.to_radians(), pitch.to_radians());
+    [p.cos() * y.cos(), p.cos() * y.sin(), p.sin()].map(|v| (v * 16384.0).round() as i32)
+}
+
+/// Plan 0145 Phase 3 (ADR-0119): with a view and a sweep set, the first fill under lockstep
+/// on one worker takes every clip chunk of the coarsest level in view, then every one of the
+/// coarsest level out of view and in the sweep (the casters), before the first finer clip
+/// chunk in view; each kind read from the geometry ([`StreamView::holds_clip`],
+/// [`StreamView::sweeps_clip`]), and each has chunks. A coarsest chunk out of view and out
+/// of the sweep comes after every finer chunk in view.
+#[test]
+fn a_sweep_takes_the_coarsest_casters_before_the_finer_levels() {
+    let at = [224, 224, 224];
+    let focus = VoxelCoord(at).chunk();
+    for (v, sun, reach) in [
+        (view(40.0, -10.0, 50.0), toward(220.0, 20.0), 1500),
+        (view(300.0, -30.0, 35.0), toward(100.0, 45.0), 600),
+    ] {
+        let swept = v.with_sweep(sun, reach);
+        let (source, mut s) = order_streamer(7);
+        let (_, mut res) = resident(World::new(&test_table()));
+        s.set_view(Some(swept));
+        s.update(&[VoxelCoord(at)]);
+        assert_eq!(s.wait_idle(&mut res).view, Some(swept));
+        let calls = source.calls.lock().unwrap().clone();
+        // Per kind the first and last place in the fill and the count: the coarsest in view,
+        // the casters, the finer in view, the coarsest out of both.
+        let mut kinds = [(usize::MAX, 0usize, 0usize); 4];
+        for (i, call) in calls.iter().enumerate() {
+            let Call::Clip(a) = *call else { continue };
+            let kind = match (a.level == 3, swept.holds_clip(focus, a)) {
+                (true, true) => 0,
+                (true, false) if swept.sweeps_clip(focus, a) => 1,
+                (false, true) => 2,
+                (true, false) => 3,
+                (false, false) => continue,
+            };
+            let k = &mut kinds[kind];
+            *k = (k.0.min(i), i, k.2 + 1);
+        }
+        let what = format!("{swept:?}: {kinds:?}");
+        assert!(kinds.iter().all(|k| k.2 > 0), "{what}: a kind has no chunk");
+        assert!(
+            kinds[0].1 < kinds[1].0,
+            "{what}: a caster before the view's"
+        );
+        assert!(
+            kinds[1].1 < kinds[2].0,
+            "{what}: a finer chunk before a caster"
+        );
+        assert!(
+            kinds[2].1 < kinds[3].0,
+            "{what}: an unseen chunk before a finer"
+        );
+    }
+}
+
+/// Plan 0145 Phase 3: `StreamView::sweeps_clip` against the geometry in floats. The cone is
+/// moved along the sweep in steps of 8 voxels up to the reach: a clip chunk whose bounding
+/// sphere, grown by the focus chunk's, meets the cone at some step is in the sweep; one whose
+/// sphere, grown by the test's own quarter span, is at every step 3 degrees clear of the cone
+/// and farther from its apex than twice the cone's set-back is not; both kinds occur at
+/// every level; and a view with no sweep sweeps nothing.
+#[test]
+fn a_sweep_holds_the_clip_chunks_its_moved_cone_meets() {
+    let focus = ChunkCoord([3, -2, 1]);
+    let eye = focus.0.map(|c| f64::from(c) * 64.0 + 32.0);
+    let cases: [([f64; 3], [f64; 2], u32); 3] = [
+        ([0.0, 0.0, 30.0], [180.0, 30.0], 2000),
+        ([327.0, -15.0, 50.0], [90.0, 10.0], 900),
+        ([110.0, 20.0, 25.0], [250.0, 60.0], 300),
+    ];
+    for ([yaw, pitch, half], [sun_yaw, sun_pitch], reach) in cases {
+        let v = view(yaw, pitch, half).with_sweep(toward(sun_yaw, sun_pitch), reach);
+        let dir = |yaw: f64, pitch: f64| {
+            let (y, p) = (yaw.to_radians(), pitch.to_radians());
+            [p.cos() * y.cos(), p.cos() * y.sin(), p.sin()]
+        };
+        let (f, u) = (dir(yaw, pitch), dir(sun_yaw, sun_pitch));
+        for level in 1..=3u8 {
+            let (mut held, mut clear) = (0, 0);
+            let base = focus.0.map(|c| c >> level);
+            for o in (0..19 * 19 * 19).map(|i| [i % 19 - 9, i / 19 % 19 - 9, i / 361 - 9]) {
+                let at = ClipCoord::new(level, [0, 1, 2].map(|k| base[k] + o[k]));
+                let (lo, span) = (at.min_voxel(), at.span() as f64);
+                let radius = (span + 64.0) * 3f64.sqrt() / 2.0;
+                let grown = radius + span / 4.0 + 2.0;
+                let (mut meets, mut all_clear) = (false, true);
+                for t in (0..=reach).step_by(8).map(f64::from) {
+                    let d = [0, 1, 2].map(|k| lo[k] as f64 + span / 2.0 - eye[k] - t * u[k]);
+                    let len = d.iter().map(|x| x * x).sum::<f64>().sqrt();
+                    let dot: f64 = (0..3).map(|k| d[k] * f[k]).sum();
+                    let angle = (dot / len.max(1e-9)).clamp(-1.0, 1.0).acos().to_degrees();
+                    let within = |r: f64| (r / len.max(r)).asin().to_degrees();
+                    meets |= len <= radius || angle <= half + within(radius);
+                    all_clear &= angle > half + within(grown) + 3.0
+                        && len > 2.0 * grown / half.to_radians().sin();
+                }
+                if meets {
+                    assert!(
+                        v.sweeps_clip(focus, at),
+                        "{v:?} {at:?}: meets the moved cone"
+                    );
+                    held += 1;
+                } else if all_clear {
+                    assert!(
+                        !v.sweeps_clip(focus, at),
+                        "{v:?} {at:?}: clear of the sweep"
+                    );
+                    clear += 1;
+                }
+            }
+            assert!(held > 0 && clear > 0, "{v:?} level {level}: {held} {clear}");
+        }
+    }
+    let plain = view(0.0, 0.0, 30.0);
+    assert!(!plain.sweeps_clip(focus, ClipCoord::new(3, [0, 0, 0])));
+}
+
 /// Plan 0139 Phase 3: the order follows a turn of the view only past the fixed step of 8
 /// degrees. The queue keyed for a view keeps it through a turn of 5 degrees and takes a view
 /// 20 degrees off, read as a mirror reads it ([`StreamEvents::view`]) from a streamer whose
@@ -703,10 +860,10 @@ fn a_view_holds_the_clip_chunks_its_cone_meets() {
 /// on 7 workers with a view set and turned at every step, the incremental queue and sweep
 /// checked against a rebuild, hold the same full chunks and clip chunks (the world's content
 /// hash and [`clip_hash`]) as with no view, after the first fill and after each of four
-/// focus steps.
+/// focus steps; and the same again with a sweep set on each view (Plan 0145 Phase 3).
 #[test]
 fn the_world_after_a_fill_is_the_same_with_and_without_a_view() {
-    let run = |with_view: bool| -> Vec<(u64, u64)> {
+    let run = |with_view: bool, sweep: bool| -> Vec<(u64, u64)> {
         let (world, mut res) = resident(World::new(&test_table()));
         let mut cfg = config(2, Some(clip(3, 6)), 7);
         cfg.residency.r_lod = 3;
@@ -718,7 +875,9 @@ fn the_world_after_a_fill_is_the_same_with_and_without_a_view() {
             .map(|step| {
                 at[0] += 128 * i32::from(step > 0);
                 if with_view {
-                    s.set_view(Some(view(70.0 * f64::from(step), -15.0, 55.0)));
+                    let v = view(70.0 * f64::from(step), -15.0, 55.0);
+                    let sun = toward(200.0 + 30.0 * f64::from(step), 25.0);
+                    s.set_view(Some(if sweep { v.with_sweep(sun, 1200) } else { v }));
                 }
                 s.update(&[VoxelCoord(at)]);
                 let ev = s.wait_idle(&mut res);
@@ -728,8 +887,13 @@ fn the_world_after_a_fill_is_the_same_with_and_without_a_view() {
             })
             .collect()
     };
-    let (plain, viewed) = (run(false), run(true));
+    let (plain, viewed) = (run(false, false), run(true, false));
     assert_eq!(plain, viewed);
+    assert_eq!(
+        plain,
+        run(true, true),
+        "a sweep moves no chunk's content (ADR-0119)"
+    );
     assert_ne!(plain[0], plain[4], "the steps moved the world");
 }
 

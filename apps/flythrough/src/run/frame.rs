@@ -35,12 +35,13 @@ impl Run {
     /// timed together.
     pub(crate) fn stream_step(&mut self, enc: &mut wgpu::CommandEncoder) -> Result<(), String> {
         let waits = self.far_waits();
+        let reach = (self.args.top_span(), self.live_switch()[3]);
         let (Some(stream), Some(gfx)) = (self.stream.as_mut(), self.gfx.as_mut()) else {
             return Ok(());
         };
         let cam = voxel_of(self.fly.camera.position);
-        let size = gfx.frame.output_size();
-        let view = super::far::stream_view(&self.fly.camera, size, super::far::VIEW_MARGIN_DEG);
+        let margin = super::far::VIEW_MARGIN_DEG;
+        let view = super::far::swept_view(&self.fly.camera, &gfx.frame, margin, reach);
         stream.streamer.set_view(Some(view));
         let t = now();
         scoped!("stream: request chunks", stream.streamer.update(&[cam]));

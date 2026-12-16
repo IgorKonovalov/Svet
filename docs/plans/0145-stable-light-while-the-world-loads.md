@@ -306,8 +306,8 @@ field (Phase 6); the caps fall to the counts at the close.
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: The dark step, reproduced in a test | dev | stopped for the architect: the dip does not reproduce in the rig or on the biomes strip ([log](logs/0145.md)) | `c9212129` (a `wip` checkpoint) |
-| 2: A covered face with no record traces its sky | dev | done; see Notes for the bar's pairs and the strip ([log](logs/0145.md)) | committed with this row |
-| 3: The coarsest level's casters before finer levels | dev | not started | |
+| 2: A covered face with no record traces its sky | dev | done; see Notes for the bar's pairs and the strip ([log](logs/0145.md)) | `f930ff1a` |
+| 3: The coarsest level's casters before finer levels | dev | in progress: the order, its CPU tests and the fly-through's sweep are written; the GPU test and the readings are left ([log](logs/0145.md), resume notes) | a `wip` checkpoint |
 | 4: A stand-in record reads at its cell's footprint | dev | not started | |
 | 5: The dark step's fix | dev | not started | |
 | 6: Removals, the tip's readings, the docs | dev | not started | |
@@ -341,6 +341,11 @@ field (Phase 6); the caps fall to the counts at the close.
 - **Phase 2, the sizes strip does not tell the tip from the base in this session:** both read
   the trunk's patch at its settled value from frame 1 (the first frame came at 55 s and 79 s on
   a loaded, capped machine, against the spike's 6 to 12 s).
+- **Phase 3, files outside the list:** the fly-through sets the streamer's view, not
+  `svet-runtime`, so the sweep is wired in `apps/flythrough/src/run/far.rs`, `run/frame.rs`,
+  `run/loading.rs`, `run/loading/pre_roll.rs`, `cli/outdoor.rs` and `outdoor.rs`; the
+  runtime holds the helper (`streaming::key_light_sweep`). The mirror's order is in
+  `gpu_world/far.rs` and `far/tests.rs`.
 - **`test-changed.mjs --clippy` stops on one finding of the Phase 1 checkpoint**,
   `gpu_load_light.rs`'s `rig` at 154 lines against 150; Phase 1's file is left as it is.
 

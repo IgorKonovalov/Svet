@@ -155,7 +155,10 @@ struct Held {
 
 /// A queued clip chunk's place in the upload order, the streamer's order of its clip jobs
 /// (ADR-0116): in view first, then the coarser level first, then in a finer level the ring
-/// before the fallback, then nearest the focus first.
+/// before the fallback, then nearest the focus first. A caster (ADR-0119: the coarsest level
+/// out of view, inside the view's sweep) counts as in view with the third term set, which the
+/// coarsest level leaves clear otherwise: after the coarsest level in view, before every
+/// finer level.
 type OrderKey = (bool, std::cmp::Reverse<u8>, bool, u64);
 
 /// What the upload order was keyed against: the focus chunk, the switch's bits, the view and
@@ -163,9 +166,11 @@ type OrderKey = (bool, std::cmp::Reverse<u8>, bool, u64);
 type OrderAt = ([i32; 3], [u32; 4], Option<StreamView>, u8);
 
 /// Clip chunk `at`'s [`OrderKey`]: outside the view by the streamer's own test (in view
-/// with no view set); fallback when it is finer than the coarsest level and its farthest
-/// corner lies inside its level's start (the coarsest level is the ground wherever it is, so
-/// it has no fallback term); by its centre's squared distance from the focus chunk's centre.
+/// with no view set), unless it is a caster (the coarsest level inside the view's sweep, the
+/// streamer's own test again); fallback when it is finer than the coarsest level and its
+/// farthest corner lies inside its level's start (the coarsest level is the ground wherever
+/// it is, so it has no fallback term, and its third term is the caster's); by its centre's
+/// squared distance from the focus chunk's centre.
 fn order_key(at: ClipCoord, (focus, switch, view, levels): OrderAt) -> OrderKey {
     let f = focus.map(|c| f64::from(c) * 64.0 + 32.0);
     let span = at.span() as f64;
@@ -175,9 +180,16 @@ fn order_key(at: ClipCoord, (focus, switch, view, levels): OrderAt) -> OrderKey 
         .sum();
     let far_corner = d2.sqrt() + span * 0.5 * 3f64.sqrt();
     let start = f64::from(f32::from_bits(switch[usize::from(at.level) - 1]));
-    let outside = view.is_some_and(|v| !v.holds_clip(svet_world::ChunkCoord(focus), at));
+    let focus = svet_world::ChunkCoord(focus);
+    let unseen = view.is_some_and(|v| !v.holds_clip(focus, at));
+    let caster = unseen && at.level >= levels && view.is_some_and(|v| v.sweeps_clip(focus, at));
     let fallback = at.level < levels && far_corner < start;
-    (outside, std::cmp::Reverse(at.level), fallback, d2 as u64)
+    (
+        unseen && !caster,
+        std::cmp::Reverse(at.level),
+        fallback || caster,
+        d2 as u64,
+    )
 }
 
 /// One level's clip chunk columns: each its clip chunks' sheets by chunk height.

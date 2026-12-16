@@ -170,8 +170,9 @@ impl Run {
         let camera = p.camera;
         let frame = &mut gfx.frame;
         let mirror = &mut gfx.mirror;
+        let reach = (self.args.top_span(), self.live_switch()[3]);
         if let Some(stream) = self.stream.as_mut() {
-            let view = crate::run::far::stream_view(&camera, frame.output_size(), 0.0);
+            let view = crate::run::far::swept_view(&camera, frame, 0.0, reach);
             stream.streamer.set_view(Some(view));
             stream.streamer.update(&[voxel_of(camera.position)]);
             // Each tick's time, as the frame loop records it: `track` reads a chunk's wanted
@@ -343,8 +344,9 @@ impl Run {
         let camera = f.camera;
         let (frame, mirror) = (&mut gfx.frame, &mut gfx.mirror);
         let mut busy = false;
+        let reach = (self.args.top_span(), self.live_switch()[3]);
         if let Some(stream) = self.stream.as_mut() {
-            let view = crate::run::far::stream_view(&camera, frame.output_size(), 0.0);
+            let view = crate::run::far::swept_view(&camera, frame, 0.0, reach);
             stream.streamer.set_view(Some(view));
             stream.streamer.update(&[voxel_of(camera.position)]);
             stream.tick_ms.push(ms_since(self.start));
