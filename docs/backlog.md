@@ -224,8 +224,8 @@ passed; read first whether the scatter already shares (`ForestSource` does).
 From iolite's video. ADR-0076 and "stable image first" rule out blur in play, so these are render
 settings off in every profile, on for a photo mode and camera-path renders (trailers, the
 README's images): depth of field from the depth target (focus and aperture as settings), motion
-blur from the motion vectors FSR 2 reads. **Ripe:** bloom is done; pick up with the showcase
-videos' first camera path, or when the owner asks for a trailer.
+blur from the motion vectors FSR 2 reads. **Ripe:** bloom is done; not in the first showcase
+plan (owner, 2026-12-16): pick up after it, or when the owner asks for a trailer.
 
 ## Taken by open plans and ADRs
 
