@@ -203,32 +203,61 @@ Amended, taken on the owner's answer, 2026-12-16: the walk falls through at an a
 
 ### Phase 4: A stand-in record reads at its cell's footprint
 Amended on the recommendation, 2026-12-16: a stand-in's taps take no face-normal offset.
+Amended, taken on the owner's answer, 2026-12-16: the store's wall sample takes the inner
+column, and the test checks the lit side's level.
 - **Owner skill:** dev
-- **What:** In `lit_read` (`sun_term.wgsl`) the read's footprint is at least the cell of the
-  record's own level where that level stands in nearer than its switch distance, so the
-  own-class weight is 0; such a read's taps sit at the hit, not half a cell back along the
-  face normal. A record at its own ring keeps today's read.
+- **What:** `lit_read` (`sun_term.wgsl`) reads a stand-in record (its level nearer than its
+  switch distance) at a footprint of at least its own cell, own class 0, taps at the hit; a
+  ring record keeps today's read. `store_geometry` (`far_sun.wgsl`) takes a wall's sample on
+  the inner layer column where the outer has no surface.
 - **Why the second change:** with the own class at 0, the taps' point is the only term of
   the read that follows the face normal; it moves a quarter of the tap spacing where
   neighbour pixels hit a stepped face's x and y sides (read from the code; the bar confirms
   it). Not the cell's centre: one value per cell is a step at the cell's period.
-- **Files touched:** `crates/svet-render/src/shaders/sun_term.wgsl`, `far_field.wgsl`,
-  `hit.wgsl` and `temporal.wgsl` (the callers' `least`),
-  `apps/flythrough/tests/gpu_far_field/sun.rs`.
+- **Why the store fix:** the architect's code reading of 2026-12-16 (the lane's
+  `live/p4-reading.md`; the dev copies its findings and figures into the log) found the last
+  step's cause. `store_geometry` sizes a cell's wall by the drop to its neighbour but samples
+  the wall's normal only on the outer layer column; on a face off the grid the riser sits on
+  the inner column in every other map-cell row, the sample finds nothing, and the wall keeps
+  the up mean's normal (0.795 on the cliff, against the real wall's 0.637). The hit's jump at
+  the stand-in's silhouette then reads the two cells' contrast as a step of 0.111. Measured
+  with the fix in a throwaway tree on `3a888865`: largest step 0.008, 0 of 45 493 pairs over
+  0.05, key mean 0.644 (against 0.724). A footprint floor of two cells also met the step
+  (0.016) but read the mean at 0.385, a darkening; rejected, and the level check below
+  exists to fail it.
+- **At rest:** the store is shared, so ring records and the near map read the corrected wall
+  too. A stepped wall off the grid shows its own facing's sun term in every map-cell row,
+  where today every other row shows the up mean's: those rows move to the wall's value,
+  darker where the up mean faced the sun better (the cliff, 0.795 to 0.637), brighter where
+  the sun grazes the top and faces the wall; the rows stop alternating. Walls on
+  the grid and open ground do not move (the outer column already holds their surface).
+- **Files touched:** `crates/svet-render/src/shaders/sun_term.wgsl`, `far_sun.wgsl`,
+  `far_field.wgsl`, `hit.wgsl` and `temporal.wgsl` (the callers' `least`),
+  `apps/flythrough/tests/gpu_far_field/sun.rs`, a moved golden's baseline (below),
+  `docs/plans/logs/0145.md`.
 - **Done when:**
   - Exact property, `gpu_far_field`: `a_stand_in_cell_shows_no_column_stripe` (level 3 alone
     mirrored, a cliff 27 degrees off the grid across a shadow line): along a pixel row on the
     lit side no two neighbours' key values differ by more than 0.05, where the base reads a
     largest step of 0.195 and the footprint clamp alone 0.096 (RTX, measured). About 8 s on
     lavapipe, a guess.
-  - Exact: no golden with every level whole changes (`gpu_far_field`, `gpu_outdoor_golden`,
-    `gpu_ruins`, the soak-marked ones by name). If one moves, the phase stops for the
-    architect and does not re-bless.
+  - Exact, the same test: the lit side's key mean is in [0.594, 0.694], within 0.05 of the
+    0.644 the code reading measured with the store fix (the test's comment cites it), so a
+    change that darkens the stand-in (the two-cell floor's 0.385) or keeps the fallback
+    (0.724) fails.
+  - Exact: no golden with every level whole changes, other than by the store fix
+    (`gpu_far_field`, `gpu_outdoor_golden`, `gpu_ruins`, the soak-marked ones by name). With
+    every level whole no read is a stand-in, so a move there is the store's: it is
+    re-blessed only with a still pair (base and tip, opened) in the log whose differences
+    are stepped walls' light and that names the store fix as the cause. A golden that moves
+    anywhere else stops the phase for the architect and is not re-blessed.
   - Reading: the ruins' start strip, the left cliff's row deviation per still (the spike's
     bar, a reading here: at most 1).
 
 ### Phase 2b: A covered face where no ray is drawn stays held
 Taken on the owner's answer, 2026-12-16. Runs after Phase 4, before Phase 5.
+Amended, taken on the owner's answer, 2026-12-16: 2b lands on its exact bars; the a-trous
+bar moves to Phase 6's rest batch.
 - **Owner skill:** dev
 - **What:** Phase 2 sets `vis.a = 1` on every covered no-record face, so the a-trous filters
   it even where `sky_sample_read` is false and no ray is drawn (nearer than about 24 m). In
@@ -243,14 +272,21 @@ Taken on the owner's answer, 2026-12-16. Runs after Phase 4, before Phase 5.
     held, its `vis.a` 0, its value bit-equal to the Phase 4 tip's. The slab and box tests'
     covered-floor word moves back to held where their rig draws no ray; their values do not
     move. `a_trunk_under_a_porous_crown_is_lit_before_its_bake` passes unchanged.
-  - Noisy, one bar: the cold-load cell (RTX 3080 Laptop, High, sizes vista,
+  - Reading, no bar: the cold-load cell (RTX 3080 Laptop, High, sizes vista,
     `--bake-slice 0.1,0.1,0.1`, 600 frames, self p50 of the last 240), two ABBA pairs against
-    the Phase 4 tip: `gpu:atrous` at most 1.55 ms in both pairs (base `held` 1.05, Phase 2
-    1.73 to 1.84); `gpu:light` at most the Phase 4 tip's plus the allowance. A miss stops
-    the phase for the architect with the readings; the bar is not loosened in the lane.
+    the Phase 4 tip: `gpu:atrous` and `gpu:light`. Taken (indicative, CPU capped): a-trous
+    1.81 and 1.84 against the tip's 1.72 and 1.74, light inside the allowance. The load-time
+    a-trous cost is far covered faces that draw their ray, which 2b does not touch; its bar
+    is Phase 6's, at rest.
   - A still pair at the same cell, frame 600, the Phase 4 tip beside this one: no visible
     change near the camera; the log names the largest channel difference over the near
     floor and trunk patches.
+- **Deviations, accepted:** the "no ray drawn" test is a `sky_ray_drawn` helper in
+  `walk.wgsl` (the light history's setting and the far normal's weight), not this frame's
+  history bit, which held every pixel at a history reset; the light and temporal passes both
+  read it, so `pair.wgsl`, `temporal.wgsl` and `walk.wgsl` join the files. The new test's far
+  normal band is [0.1, 0.2] pixels, not the profiles' [4, 8], under which the slab rig's
+  floor draws the ray at every pixel.
 
 ### Phase 5: The dark step's fix
 Amended on the recommendation, 2026-12-16: Phase 1's rig named the stale near tile.
@@ -295,6 +331,11 @@ Amended on the recommendation, 2026-12-16: Phase 1's rig named the stale near ti
   Lighting and Denoise lines with machine and commit, and the same three scopes at frame
   120 of a `--pre-roll near` warm run, a reading; the three strips' patch tables at the tip
   are in the log; `node scripts/loc.mjs`'s net against the base is in the log.
+  - Noisy, one bar (Phase 2b's, moved here on the owner's answer, 2026-12-16): at rest
+    (`--settled-start`, sizes vista, High, 300 frames, self p50 of the last 240, two ABBA
+    pairs under `perf-lock.sh rtx`) against the base `9fce6d34`'s `held`, `gpu:atrous` is at
+    most the base's plus the allowance in both pairs (the base read 1.05 ms, so about
+    1.15 ms; Phase 2 read 1.15). A miss stops the phase for the architect with the readings.
 
 ### Phase 7: The owner's window, through a load
 - **Owner skill:** human
@@ -330,7 +371,10 @@ far limit. No store, record or uniform changes size.
   temporal 4.35 to 4.50 -> 3.64 to 3.89. Taken on the owner's answer, 2026-12-16: the
   Lighting line (4.0 ms) applies at rest, and the load-time figure is outside it. The plan's
   guess of 0.15 to 0.25 ms (Plan 0124's G2, light plus temporal net, a castle) is withdrawn.
-  Phase 2b takes back part of the a-trous rise. Phase 4 is one `max`. Measured at rest by
+  Phase 2b holds near covered faces and takes back none of the load-time a-trous rise (far
+  covered faces draw their ray); the a-trous bar is at rest, Phase 6's: at most the base's
+  1.05 ms plus the allowance (0.1 ms), taken on the owner's answer, 2026-12-16. Phase 4 is
+  one `max` and one more store sample where the outer column is empty. Measured at rest by
   Phase 6's batch, RTX; one RENOIR night batch at the close (Portable, forest and ruins, a
   reading).
 - **Section 5, streaming.** Phase 3 moves order, not work: finer levels in view land later
@@ -400,6 +444,8 @@ field (Phase 6); the caps fall to the counts at the close.
 | 2026-12-16 | architect, taken on the owner's answer, 2026-12-16 | 3, Budgets | Phase 3 carries the shader change ADR-0119's Outcome adds: the walk falls through to the next coarser level at a tile with an absent mark; the order's claim is unchanged, and no change at rest is checked bit-equal. |
 | 2026-12-16 | architect, on the recommendation (orchestrator) | 4 | A stand-in read's taps take no face-normal offset; the base's measured step (0.195) replaces the 0.5 the text expected; the test lives in `gpu_far_field`. |
 | 2026-12-16 | architect, on the recommendation (orchestrator) | 5, 1 | Phase 5's cause is the stale near tile Phase 1 read: a tile written by its own tops reads as not computed and its hits walk; the rig in both orders and the strip's bar; the rig stays soak (740 s on lavapipe). |
+| 2026-12-16 | architect, taken on the owner's answer, 2026-12-16 | 4 | The store fix: `store_geometry` (`far_sun.wgsl`) takes the inner layer column where the outer has no surface (the code reading's cause of the 0.111 step; measured 0.008, mean 0.644). The test adds a level check (the lit mean in [0.594, 0.694]); a golden moved by the store fix is re-blessed only with a still pair naming it; the at-rest effect on stepped walls is stated. |
+| 2026-12-16 | architect, taken on the owner's answer, 2026-12-16 | 2b, 6, Budgets | 2b lands on its exact bars; its cold-load a-trous bar (missed: 1.81 and 1.84 against 1.55) becomes a reading, and the a-trous bar moves to Phase 6's rest batch against `9fce6d34`'s `held` (1.05 ms plus the allowance). The 2b deviations are recorded: `sky_ray_drawn` rather than the history bit, the test's far normal band [0.1, 0.2]. |
 
 ## Implementation log
 
