@@ -5,44 +5,53 @@
 > **Milestone:** M7: Tooling in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0120 (proposed, this plan's); ADR-0054, ADR-0089
 > **Runs:** after Plan 0145 (stable light while the world loads) merges; the takes are rendered
-> on its light. Tools lane; Phases 3 and 5 take the GPU lock.
+> on its light. Tools lane; Phases 4 and 6 take the GPU lock.
 > **Readings** go in `docs/plans/logs/0146.md`.
 
 ## TL;DR
 
-A showcase video of 60 to 90 s, cut from four to six camera paths rendered offline. One new
-flag, `--take DIR`, turns the fly-through's headless path run into a take: frame `n` is the
-path at `n / 60` s, every frame waits until its streaming and light have settled (ADR-0120),
-and every frame is written as a PNG that `scripts/record-clip.sh --input` encodes to MP4. The
-same command gives the same take. The shots are new keyframed paths beside the benchmark ones,
-listed as `take` entries in `docs/images/shots.json`; the clips live outside the repo, in
-`~/Work/svet-showcase/`. The first thing seen: a two-second take of the ruins as a 60 fps MP4,
-and the same take again with the same residency on every frame. No depth of field or motion
-blur (the backlog's entry stays there).
+A narrated showcase of the engine's main features, about three minutes: eight segments, each
+a shot, its duration, what is on screen, the spoken lines and a caption, drafted in
+[`docs/showcase-script.md`](../showcase-script.md) from the tree's readings for the owner to
+edit and speak. Scenery segments are takes: one new flag, `--take DIR`, renders a camera path
+offline at 60 fps of path time with every frame's streaming and light settled (ADR-0120), the
+same take from the same command, encoded by `scripts/record-clip.sh --input`. Segments that
+need the live pacing or the HUD's rows (a dig's counts, the frame time, a replay's hash) are
+window recordings with `scripts/record-screen.sh`, which exists. Clips live in
+`~/Work/svet-showcase/`. The first thing seen: a two-second ruins take as a 60 fps MP4, and the
+same take again with the same residency on every frame. No depth of field or motion blur.
 
 ## Owner questions
 
 Recommended option first in each; the draft is written to the recommendations.
 
-1. **The first cut's shots** (each a new path through an existing scene).
-   - a. Five shots, about 72 s: the ruins' canyon down to the lake (18 s); the ruins'
-     overlook, a slow rise to the far field's horizon (12 s); the woods' grove edge under a
-     low fixed sun (15 s); the hills' fortress, the processional way up to the church's west
-     front and into the nave (15 s); the showcase hall's crystal clusters in their seven hues
-     (12 s). **Recommended.**
-   - b. The five of (a) and a sixth, a dig in the cave with the headlamp (8 s), about 80 s.
-   - c. Three longer shots (the ruins, the fortress, the crystals), about 60 s.
-2. **What a frame shows.**
-   - a. Every frame settled (ADR-0120): repeatable, the converged look, slow to render; a
-     dig's light lands in its own frame. **Recommended.**
-   - b. The live pacing: each shot screen-recorded from a window with
-     `scripts/record-screen.sh`, as a player sees it; one try per take, not repeatable, no
-     new flag.
-3. **The render size.**
-   - a. Rendered at 3840 x 2160 under `--profile rich` (FSR 2 at 2, internal 1920 x 1080),
-     scaled to 1920 x 1080 by the encode: supersampled, the most stable image.
+1. **The segments** (the script's table; the owner's five first, about 195 s).
+   - a. The world (the ruins canyon), based on nature (the erosion basin, the sky, grown
+     trees), light (key light and sky, the far field, the crystals, loading after 0145),
+     edits as operations (a dig's per-material counts), determinism (a replay's hash twice,
+     the seeded simulation and its shrinker, Linux and Windows in CI), entities (rig clips),
+     performance (the stat row on the RTX and the iGPU; Tracy as one still, since its
+     timeline does not read at 1080p), a close on the castle generated in integers.
      **Recommended.**
-   - b. Rendered at 1920 x 1080 under `--profile rich`, as the window draws it.
+   - b. (a) and the editor, 10 s recorded: ready as Plan 0138 shipped it (the owner's window:
+     "Editor is great, this is the way to go"); its backlog leftovers are frame readings, not
+     looks, so no polish is needed for a cameo.
+   - c. (a) and audio, 20 s: HRTF with material occlusion; needs the device's output captured
+     beside a recording, which nothing does today (a small script; the narration must leave
+     room for it).
+   - Left out of every arm, for length: collision and the controller, the logic component,
+     server and client, `.voxtext`, the headless goldens, the human-and-agent workflow; each
+     is a caption or a line inside a segment above if the owner wants it.
+2. **Takes against recordings.**
+   - a. Scenery as takes (every frame settled, ADR-0120: repeatable, converged, slow to
+     render); the dig, determinism, performance and loading segments as recordings, since a
+     take shows no HUD and no live pacing. **Recommended.**
+   - b. Everything recorded from windows, as a player sees it; one try a shot, no new flag.
+3. **The render size.**
+   - a. Takes rendered at 3840 x 2160 under `--profile rich` (FSR 2 at 2, internal 1920 x
+     1080), scaled to 1920 x 1080 by the encode: supersampled, the most stable image;
+     recordings at the window's 1920 x 1080. **Recommended.**
+   - b. Takes rendered at 1920 x 1080 under `--profile rich`, as the window draws it.
    - c. Delivered at 3840 x 2160.
 4. **The woods' sun.**
    - a. Fixed and low (`--sun 15,215`), the shot's light still. **Recommended.**
@@ -68,6 +77,8 @@ Recommended option first in each; the draft is written to the recommendations.
   and the names do not match `record-clip.sh`'s. (3) The path time is summed from 1/60 s steps
   in `f32`, so frame `n`'s time drifts and the frame count of a path is not exact. (4) No
   shot paths: the benchmark paths are laid for frame-time readings, not for a picture.
+  (5) No script: the figures a narration would speak sit across `docs/nfr.md`, the ADRs and
+  the tests, each with its machine and commit, and some are stale or never read.
 - **The consumer** needs nothing here; this is the engine's own showcase (`project-context.md`
   is not touched). No `docs/nfr.md` figure moves.
 
@@ -81,8 +92,10 @@ and a `take` object in `run.json`. Shots are new `CameraPath` tables in a second
 `TAKES`, which `--path` also names, and `take` entries in `docs/images/shots.json` that
 `scripts/shoot-images.mjs --takes` renders and encodes. We rejected a separate render app
 (the streamed frame lives in `Run`), a live pacing made deterministic by work counts (it
-reschedules the live frame for an offline render) and screen recordings as the default (not
-repeatable); ADR-0120 has the long form.
+reschedules the live frame for an offline render) and screen recordings for every shot (not
+repeatable); ADR-0120 has the long form. A segment that needs the HUD's rows or the live
+pacing is a `record-screen.sh` recording. The script is a docs file the architect drafts and
+the owner edits; every spoken figure cites a reading or is re-read before it is spoken.
 
 ```mermaid
 flowchart LR
@@ -131,12 +144,11 @@ flowchart LR
 
 ### Phase 2: the shot paths and the take entries
 - **Owner skill:** dev
-- **What:** the picked shots (question 1) as `TAKES` tables, keys read from `--eye` stills,
-  holds as repeated keys, the scene's flags plus the shot's (`--sun`, `--lamp`); each a `take`
-  entry in `docs/images/shots.json` (flags, size, `--profile`, crf); `shoot-images.mjs
-  --takes [--only ID]` renders under one lock hold a take, encodes to the clips folder and
-  removes the frames once the MP4 is written (`--keep` keeps them). `--check` and the default run
-  skip takes.
+- **What:** the picked segments' take shots (question 1) as `TAKES` tables, keys framed by
+  `--eye` stills, holds as repeated keys; each a `take` entry in `docs/images/shots.json`;
+  `shoot-images.mjs --takes [--only ID]` renders a take per lock hold, encodes it to the clips
+  folder and removes its frames (`--keep` keeps them). `--check` and the default run skip
+  takes.
 - **Files touched:** `apps/flythrough/src/path.rs` (or `path/takes.rs`),
   `apps/flythrough/tests/path.rs`, `docs/images/shots.json`, `scripts/shoot-images.mjs`,
   `scripts/shoot-images.test.mjs`, `docs/development.md`.
@@ -148,35 +160,46 @@ flowchart LR
   The cheap preview is documented, not built: a shot flown as `--path ID --path-mode tour`
   in a window, or its take at `--profile portable --render 640x360`.
 
-### Phase 3: the first cut, rendered
-- **Owner skill:** dev
-- **What:** every picked take rendered on the RTX under the GPU lock (one take per hold), at
-  question 3's size, encoded at 60 fps, crf 16, preset slow, 1920 x 1080; the takes joined
-  in the shot list's order by ffmpeg's concat demuxer with no re-encode into `cut.mp4`.
-- **Files touched:** `docs/plans/logs/0146.md` (the clips are outside the repo).
-- **Done when:** `~/Work/svet-showcase/<date>/` holds one MP4 per take and `cut.mp4`, each
-  frame count equal to its `run.json`'s `take.frames`, the cut's duration their sum within
-  one frame; the log's table per take: frames, wall time, settle steps p50 and max, PNG bytes
-  at peak, the MP4's bytes and mean bitrate. A take that fails its settle (`settle: failed`)
-  is named with its frame, not retried silently.
-
-### Phase 4: the owner's verdict on the takes
+### Phase 3: the owner's edit of the script
 - **Owner skill:** human
-- **What:** the owner watches `cut.mp4` and each take in `mpv`, full screen. For a shot to
-  re-time, one fly-through window per world source (ruins, outdoor, showcase) flies its
-  path as a tour, the shots' names and their `T` key in the window's text.
-- **Files touched:** `docs/plans/logs/0146.md`.
-- **Done when:** the log carries a verdict per take (keep, re-time with the keys or poses the
-  owner names, drop) and the cut's order.
+- **What:** the owner edits `docs/showcase-script.md` (the architect's draft, committed with
+  this plan): the segments kept, the spoken lines in his words, the captions. Each figure he
+  keeps stays cited; a figure marked `owed` is read in Phase 4 before it is spoken.
+- **Files touched:** `docs/showcase-script.md`.
+- **Done when:** the script's table lists the final segments with their sources (take,
+  recording, clip), and every spoken figure cites a reading or a Phase 4 row.
 
-### Phase 5: the retakes and the cut
+### Phase 4: the takes, recordings and owed figures
 - **Owner skill:** dev
-- **What:** the re-timed shots' keys changed, their takes and the cut rendered again as in
-  Phase 3; dropped shots' tables and entries removed.
+- **What:** the script's takes rendered on the RTX (one per lock hold, question 3's size,
+  60 fps, crf 16, preset slow, 1920 x 1080); its rig clips by `record-clip.sh --fps 60`; its
+  recordings by `record-screen.sh` from one window per binary and source, the HUD's rows
+  named in the script; its `owed` figures read at this commit.
+- **Files touched:** `docs/plans/logs/0146.md`, `docs/showcase-script.md` (the owed figures
+  only); the clips are outside the repo.
+- **Done when:** `~/Work/svet-showcase/<date>/` holds one file per segment source, each take's
+  frame count equal to its `run.json`'s `take.frames`; no `owed` left in the script; the
+  log's table per take: frames, wall time, settle steps p50 and max, PNG bytes at peak, the
+  MP4's bytes and mean bitrate. A take that fails its settle is named with its frame.
+
+### Phase 5: the owner's verdict
+- **Owner skill:** human
+- **What:** the owner watches each clip in `mpv` against the script, full screen. For a take
+  to re-time, one fly-through window per world source flies its path as a tour, the shots'
+  names and their `T` key in the window's text.
+- **Files touched:** `docs/plans/logs/0146.md`.
+- **Done when:** the log carries a verdict per clip (keep, re-time with the keys or poses the
+  owner names, re-record, drop).
+
+### Phase 6: the retakes
+- **Owner skill:** dev
+- **What:** the re-timed shots' keys changed and their takes rendered again, the re-records
+  taken again, as in Phase 4; dropped shots' tables and entries removed.
 - **Files touched:** `apps/flythrough/src/path.rs`, `docs/images/shots.json`,
   `docs/plans/logs/0146.md`.
-- **Done when:** the air test passes over the changed keys; the new MP4s and `cut.mp4` meet
-  Phase 3's counts; the log names the final cut's file, duration and bytes.
+- **Done when:** the air test passes over the changed keys; the new clips meet Phase 4's
+  counts; the log lists the final clips by segment with their durations. The owner records
+  the narration and assembles the video in his own editor, outside this plan.
 
 ## Data shapes
 
@@ -198,7 +221,7 @@ and the size), `crf`, `width`, `note`; its file `~/Work/svet-showcase/<date>/<id
 No `docs/nfr.md` figure moves: `--take` is off by default and touches no live frame path. The
 flythrough flags cap rises by one (the knob-growth line). Disk, outside the repo: frames at
 3840 x 2160 are about 10 MB a PNG (a guess), about 9 GB for a 15 s take, removed after its
-encode; Phase 3 reads the peak. The clips are tens of MB each (a guess, read in Phase 3).
+encode; Phase 4 reads the peak. The clips are tens of MB each (a guess, read in Phase 4).
 
 ## Risks & open questions
 
@@ -206,22 +229,25 @@ encode; Phase 3 reads the peak. The clips are tens of MB each (a guess, read in 
   light every frame. Phase 1 reads the wall time per frame; question 4's sweep waits on it.
 - **Streaming hitches.** A take cannot show one (it waits), but a far-field pool that fills
   stalls a settle: `--settle-far` then settles the rest and says `far unsettled`; the take
-  logs it per frame and Phase 3 names it.
+  logs it per frame and Phase 4 names it.
 - **Determinism of a take.** Exact on the residency; the pixels carry the GPU's own
   run-to-run noise (the backlog's clip example departs in about a hundred pixels), read as the
   cell share, never a bar. The settle's wall-time stall bound (`SETTLE_STALL`, 30 s) can fail
   a slow frame under load: run takes alone under the lock.
 - **VRAM at 3840 x 2160** on the 8 GB RTX: if the frame does not fit beside the far field,
   question 3 falls back to (b).
-- **What a viewer sees** is the converged look, not the live pacing; the cut's caption says
-  "rendered offline from the real-time renderer" (ADR-0120's negative).
+- **What a viewer sees** in a take is the converged look, not the live pacing; the script's
+  narration says so where it matters, and the live segments are recordings (ADR-0120).
+- **A figure goes stale** between the script and the recording: Phase 4 re-reads every
+  spoken figure at the recording's commit.
 
 ## What this plan does NOT do
 
 - Depth of field and motion blur: the backlog's "Depth of field and motion blur, as a photo
   and trailer mode".
 - The endless crystal cave (the backlog's entry): the crystals shot uses the showcase hall.
-- Titles, music, transitions or the engine's audio: the cut is a concat; an editor adds them.
+- The assembly, the voice, titles, music and transitions: the owner's video editor. Captions
+  are written in the script, not burned in by a script. Audio unless question 1 picks (c).
 - A path file format or a keyframe editor: keys stay Rust tables (M7, the editor's rounds).
 - Windows takes, or a take under `--tester`.
 
@@ -246,9 +272,10 @@ field.
 |---|---|---|---|
 | 1: the take, walking skeleton | dev | not started | |
 | 2: the shot paths and the take entries | dev | not started | |
-| 3: the first cut, rendered | dev | not started | |
-| 4: the owner's verdict on the takes | human | not started | |
-| 5: the retakes and the cut | dev | not started | |
+| 3: the owner's edit of the script | human | not started | |
+| 4: the takes, recordings and owed figures | dev | not started | |
+| 5: the owner's verdict | human | not started | |
+| 6: the retakes | dev | not started | |
 
 ### Notes
 
