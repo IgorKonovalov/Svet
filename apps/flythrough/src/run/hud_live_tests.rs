@@ -139,7 +139,6 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     o.column_wait = l.column_wait;
     o.key_cover = l.key_cover;
     o.entity_sun_shadow = l.entity_sun_shadow;
-    o.no_record_sky = l.no_record_sky;
     o.no_record_hold = l.no_record_hold;
     if let svet_render::exposure::Exposure::Auto(auto) = l.exposure
         && base.exposure != l.exposure

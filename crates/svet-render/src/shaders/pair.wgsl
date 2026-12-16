@@ -204,7 +204,7 @@ const FADE_EPS: f32 = 1.0 / 255.0;
 // holds one marked stale (the ray cast); OWN_SUMMARY and COLUMN: no record, the prior's value
 // from the chunk's own summary or the column held (`store_sky_fallback`; no ray); NO_VALUE: no
 // record and no prior's value (the ray cast); MISMATCH: a prior's value where the ray was cast;
-// LEVEL1, LEVEL2 and HORIZON: a held arm's value from that step of its chain
+// LEVEL1, LEVEL2 and HORIZON: the held no-record value from that step of its chain
 // (`no_record_value`; no ray). Words 7 and 11 are unused.
 const SOURCE_NONE: u32 = 0u;
 const SOURCE_RECORD: u32 = 1u;
@@ -232,6 +232,9 @@ fn sky_source(head: StoreHead, v: vec3<i32>, face: u32, p: vec3<f32>, nf: vec3<f
         }
         if (store_summary_sky(head, v >> vec3<u32>(6u), face).y > 0.0) {
             return SOURCE_OWN_SUMMARY;
+        }
+        if ((params.lighting & LIGHTING_HOOK_COLUMN_PRIOR) != 0u) {
+            return SOURCE_COLUMN;
         }
         return u32(no_record_value(head, v >> vec3<u32>(6u), face, p, nf).y);
     }
@@ -269,17 +272,10 @@ fn passes_filter(rec: HitRecord, vis: vec4<f32>, stored: bool) -> bool {
     return true;
 }
 
-// The no-record sky arm (`Lighting::no_record_sky`, ADR-0103): `params.lighting2` bits 7 to 9.
-// Any other arm is `parents`.
-const NO_RECORD_BINARY: u32 = 0u;
 // The most a covered face's no-record value from summaries reads (`no_record_value`).
 const COVER_CAP: f32 = 0.15;
 
-fn no_record_arm() -> u32 {
-    return (params.lighting2 >> LIGHTING2_NO_RECORD_SHIFT) & 7u;
-}
-
-// Whether a no-record face holds its arm's value with no sky ray (`NoRecordHold::Held`).
+// Whether a no-record face holds its value (`no_record_value`) with no sky ray (`NoRecordHold::Held`).
 fn no_record_held() -> bool {
     return (params.lighting2 & LIGHTING2_NO_RECORD_HELD) != 0u;
 }
@@ -318,24 +314,19 @@ fn parent_record_at(head: StoreHead, c: vec3<i32>, level: u32) -> u32 {
 }
 
 // Whether chunk `c` holds a block whose summary is SKY_STALE (a dig's job queued): its faces
-// keep the sky ray under every arm.
+// keep the sky ray.
 fn summary_stale(head: StoreHead, c: vec3<i32>) -> bool {
     let block = store_table(head, c) & TABLE_FIRST;
     return block != 0u && (store[block + STORE_SUMMARY_AT + VIS_WORD + 1u] & SKY_STALE) != 0u;
 }
 
-// The no-record arm's sky visibility for face `face` of a voxel of chunk `c` (hit `p`, face
+// The no-record sky visibility (ADR-0103) for face `face` of a voxel of chunk `c` (hit `p`, face
 // normal `nf`) in x, its source word (`SOURCE_*`) in y, the chunk's own summary not consulted:
-// `binary` the column test (`column_estimate`); `parents` the level-1 and level-2 parents'
-// records, then the graded horizon (`horizon_sky`). A value from a parent's record is at most
+// the level-1 and level-2 parents' records, then the graded horizon (`horizon_sky`). A value from a parent's record is at most
 // COVER_CAP where the face is covered (its hit lifted SEED_LIFT along `nf` under its own
 // column's top, the test `horizon_sky` makes): a summary is one mean by direction over its
 // cell, so a roof's upper face and the floor under it count alike.
 fn no_record_value(head: StoreHead, c: vec3<i32>, face: u32, p: vec3<f32>, nf: vec3<f32>) -> vec2<f32> {
-    let arm = no_record_arm();
-    if (arm == NO_RECORD_BINARY) {
-        return vec2<f32>(column_estimate(p, nf), f32(SOURCE_COLUMN));
-    }
     let cap = select(1.0, COVER_CAP, under_own_column(p + nf * SEED_LIFT));
     for (var level = 1u; level <= 2u; level++) {
         let rec = parent_record_at(head, c, level);
@@ -445,7 +436,7 @@ fn light_history_at(gid: vec2<u32>, rec: HitRecord) -> bool {
 // weight `wr` < 1), read as the near face beside it: `light` the store's value (the chain's
 // where no record; by normal under LIGHTING_STORE_BY_NORMAL) and sky term (the record or its
 // fallback) at `1 - wr`, before the exposure; `sky` whether the sky term answered; `key` the
-// key record under LIGHTING_KEY_BAKED alone (`store_key_visibility`'s pair).
+// key record where LIGHTING_KEY_COLUMN is clear (`store_key_visibility`'s pair).
 struct RampStore {
     light: vec3<f32>,
     sky: bool,
@@ -478,7 +469,7 @@ fn ramp_store_light(rec: HitRecord, nf: vec3<f32>, wr: f32) -> RampStore {
             out.sky = true;
         }
     }
-    if ((params.lighting & (LIGHTING_KEY_BAKED | LIGHTING_KEY_COLUMN)) == LIGHTING_KEY_BAKED) {
+    if ((params.lighting & LIGHTING_KEY_COLUMN) == 0u) {
         out.key = store_key_visibility(head, voxel, face, rec.n);
     }
     return out;

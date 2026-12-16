@@ -989,11 +989,6 @@ pub static TOGGLES: &[Toggle] = &[
         |m| m.lighting.key_cover = m.lighting.key_cover.next()
     ),
     diag!(
-        "no record sky",
-        |m| crate::hud::no_record_words(&m.lighting),
-        |m| m.lighting.no_record_sky = m.lighting.no_record_sky.next()
-    ),
-    diag!(
         "no record hold",
         |m| crate::hud::no_record_words(&m.lighting),
         |m| m.lighting.no_record_hold = m.lighting.no_record_hold.next()

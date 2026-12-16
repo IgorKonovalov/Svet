@@ -307,13 +307,10 @@ pub(crate) const LIGHTING_HOOK_SEED_STALE_F: u32 = 1 << 30;
 /// gradient's normal at every distance ([`SkyNormal::Smoothed`]).
 pub(crate) const LIGHTING_SKY_SMOOTHED: u32 = 1 << 24;
 
-/// `Params::lighting` bit: where a voxel is small on screen the key light's visibility is the
-/// far estimate, with no ray: the store's where fresh, else the column map's horizon
-/// ([`KeyFar::Baked`], ADR-0079); with [`LIGHTING_KEY_COLUMN`] the horizon alone.
-pub(crate) const LIGHTING_KEY_BAKED: u32 = 1 << 11;
-
-/// `Params::lighting` bit, with [`LIGHTING_KEY_BAKED`]: the far estimate is the column map's
-/// horizon at every face, record or not ([`KeyFar::Column`]).
+/// `Params::lighting` bit: the key light's far estimate (where a voxel is small on screen its
+/// visibility with no ray, ADR-0079) is the column map's horizon at every face, record or not
+/// ([`KeyFar::Column`]); clear, the store's where fresh, else the horizon ([`KeyFar::Baked`]).
+/// Bit 11 (`1 << 11`) is free.
 pub(crate) const LIGHTING_KEY_COLUMN: u32 = 1 << 31;
 
 /// `Params::lighting` bit: inside the far normal's band the store's key visibility steps in at
@@ -366,16 +363,12 @@ pub enum NormalMode {
     /// The normal of the voxel face the ray entered through.
     #[default]
     Face,
-    /// The gradient of the trilinearly interpolated occupancy of the 2 x 2 x 2 voxels around
-    /// the hit point pushed half a voxel into the surface.
-    Trilinear8,
     /// Central differences of occupancy over the 3 x 3 x 3 voxels around the hit voxel.
     Gradient27,
 }
 
 named_enum!(NormalMode {
     Face => "face",
-    Trilinear8 => "trilinear8",
     Gradient27 => "gradient27",
 });
 
@@ -843,8 +836,6 @@ pub struct Lighting {
     /// An entity's key shadow on a world cube face ([`EntitySunShadow`]; default `Hard`): the
     /// light pass's entity-only walk toward the key light (ADR-0117).
     pub entity_sun_shadow: EntitySunShadow,
-    /// The sky visibility a face with no record shows ([`NoRecordSky`]; default `Parents`).
-    pub no_record_sky: NoRecordSky,
     /// Whether that value is held or seeds the sky ray ([`NoRecordHold`]; default `Held`). The
     /// question it answers: does a face with no record read truer from a held value or from
     /// its own sky ray's mean?
@@ -903,7 +894,6 @@ impl Default for Lighting {
             key_step: DEFAULT_KEY_STEP,
             key_cover: KeyCover::Off,
             entity_sun_shadow: EntitySunShadow::Hard,
-            no_record_sky: NoRecordSky::default(),
             no_record_hold: NoRecordHold::default(),
         }
     }
@@ -986,8 +976,8 @@ impl Lighting {
                 0
             }
             | match self.key_far {
-                KeyFar::Baked => LIGHTING_KEY_BAKED,
-                KeyFar::Column => LIGHTING_KEY_BAKED | LIGHTING_KEY_COLUMN,
+                KeyFar::Baked => 0,
+                KeyFar::Column => LIGHTING_KEY_COLUMN,
             }
             | if self.key_far_mix == KeyFarMix::Step {
                 LIGHTING_KEY_STEP

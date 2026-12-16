@@ -107,7 +107,7 @@
 //! mode, the body spawned in the spawn pocket. The fly-through starts in `face`
 //! (`LookPreset::DEFAULT`, honest cubes with the far normal at `[2, 6]`, ADR-0041), and prints
 //! that look first; `--look` picks
-//! the starting preset (`flythrough::LookPreset`: `face`, `trilinear8`, `gradient27`), a
+//! the starting preset (`flythrough::LookPreset`: `face`, `gradient27`), a
 //! normal mode. `--far-normal LO,HI` (`--look face` starts with it off) blends
 //! face mode's shading normal toward the 27-count gradient where a voxel spans fewer than `HI`
 //! pixels, all the way at `LO` (`LookSettings::far_normal`); the banner and the look line show it
@@ -1040,7 +1040,6 @@ impl Args {
             sky_bounce: self.outdoor.sky_bounce,
             key_cover: self.outdoor.key_cover,
             entity_sun_shadow: self.outdoor.entity_sun_shadow,
-            no_record_sky: self.outdoor.no_record_sky,
             no_record_hold: self.outdoor.no_record_hold,
             ..crate::default_lighting()
         })

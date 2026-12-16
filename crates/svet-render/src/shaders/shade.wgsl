@@ -106,8 +106,8 @@ fn sky_sample_read(rec: HitRecord, view: View) -> bool {
 }
 
 // Whether the light pass leaves the key light's visibility at cube face hit `rec` of view
-// `view` to the temporal pass's far estimate, with no ray (ADR-0079): under LIGHTING_KEY_BAKED
-// (the record where fresh, else the column map's horizon; the horizon alone under
+// `view` to the temporal pass's far estimate, with no ray (ADR-0079: the record
+// where fresh, else the column map's horizon; the horizon alone under
 // LIGHTING_KEY_COLUMN), where the far normal's weight is 1 (at least one half under
 // LIGHTING_KEY_STEP). Also at every distance where a cast sample would be shown nowhere
 // (ADR-0082): a frame whose history is valid (`Params::history` bit 1; a pixel the far branch
@@ -119,7 +119,7 @@ fn sky_sample_read(rec: HitRecord, view: View) -> bool {
 // with no history taken). A frame whose history is invalid clears the bit, so it casts as it
 // would without this clause, and a slot the far's history reads next frame is never left by it.
 fn key_from_store(rec: HitRecord, view: View) -> bool {
-    if ((params.lighting & LIGHTING_KEY_BAKED) == 0u || !reads_store(rec)) {
+    if (!reads_store(rec)) {
         return false;
     }
     let no_history = (params.history & 2u) != 0u;

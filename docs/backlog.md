@@ -903,9 +903,9 @@ after its date**, in a chore on the closing lane, unless a window used it since;
 review names the window or removes the arm. This entry is the one list (the leftovers of
 Plans 0133, 0136 and 0140 point here); an arm leaves the list with its code.
 
-- **Now, no date:** `NormalMode::Trilinear8`, `EntityLight::Own`, `NoRecordSky::Binary` and
-  the `LIGHTING_KEY_BAKED` fold (always set; `shade.wgsl` and `temporal.wgsl` test a
-  constant): one chore, goldens equal, started when `chore-flag-removal` is on main.
+- **Now, no date:** `EntityLight::Own`. The chore of 2026-12-16 kept it: the lighting row's
+  words `entity light world` are in `gpu_hud_golden`'s `mode_banner.png`, so the arm leaves
+  with that golden blessed again; no other golden moves with it (lavapipe, that day).
 - **With Plan 0145's Phase 6, not a date:** `NoRecordHold::Seeded` (its "What this removes").
 - **After 2026-12-22, the sky and key light** (`frame/settings/sky_light.rs`):
   `Penumbra::Approach`, `KeyFar::Baked` (the bake's key rays go with it; ADR-0082's
@@ -1720,8 +1720,6 @@ not taken" above.
   the ray's sample. Read from the code, not from a run. **What it takes:** the walk's share on
   the cast branch too (or the share multiplied into the seed), and a test that reads the
   first frame after a reset. Pick up with the next entities plan in the light pass.
-- **`LIGHTING_KEY_BAKED` is always set** since `KeyFar::Ray` left: the fold is in the chore
-  of "Unpicked arms, each with the date it leaves by".
 - **No bar reads** the disc penumbra's width from a cast ray (shown at an entity hit alone)
   or a tree shadow's travel with the sun
   (the tests read the ray's geometry under `KeyFar::Ray` and left with it; the world's sun

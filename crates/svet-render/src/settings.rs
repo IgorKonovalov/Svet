@@ -453,7 +453,6 @@ impl RenderSettings {
         ("lighting.key_step", Live),
         ("lighting.key_cover", Live),
         ("lighting.entity_sun_shadow", Live),
-        ("lighting.no_record_sky", Live),
         ("lighting.no_record_hold", Live),
         ("look.normal_mode", Live),
         ("look.view", Settle),
@@ -911,7 +910,7 @@ fn flip(b: &mut bool) {
 fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
     use crate::frame::{NormalMode, ViewMode};
     match name {
-        "normal_mode" => other(&mut l.normal_mode, NormalMode::Face, NormalMode::Trilinear8),
+        "normal_mode" => other(&mut l.normal_mode, NormalMode::Face, NormalMode::Gradient27),
         "view" => other(&mut l.view, ViewMode::Shaded, ViewMode::Normals),
         "translucent_layers" => {
             l.translucent_layers = if l.translucent_layers == 2 { 4 } else { 2 }
@@ -963,7 +962,6 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
             crate::frame::EntitySunShadow::Off,
             crate::frame::EntitySunShadow::Hard,
         ),
-        "no_record_sky" => l.no_record_sky = l.no_record_sky.next(),
         "no_record_hold" => l.no_record_hold = l.no_record_hold.next(),
         "filter" => flip(&mut l.filter),
         "atrous_iterations" => l.atrous_iterations = if l.atrous_iterations == 2 { 4 } else { 2 },
