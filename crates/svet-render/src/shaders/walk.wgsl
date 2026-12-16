@@ -975,6 +975,14 @@ fn far_normal_weight(v: View, t: f32) -> f32 {
     return 1.0 - smoothstep(params.far_lo, params.far_hi, px);
 }
 
+// Whether the light pass draws the sky ray at a hit `t` along view `v` on a frame whose light
+// history holds: the setting on (`Params::history` bit 2) and the far normal's weight 1.
+// shade.wgsl's `sky_sample_read` and pair.wgsl's `light_history_at` also need this frame's
+// history valid (bit 0); this test does not, so a reset frame holds the faces it holds after.
+fn sky_ray_drawn(v: View, t: f32) -> bool {
+    return (params.history & 4u) != 0u && far_normal_weight(v, t) >= 1.0;
+}
+
 // The shading normal of hit `h` of a ray of view `v` under the current normal mode. A ray that
 // starts inside rock (no entry face) keeps the face-mode normal in every mode. Face mode blends
 // toward the 27-count gradient by `far_normal_weight`; at weight 0 it reads no neighbour.

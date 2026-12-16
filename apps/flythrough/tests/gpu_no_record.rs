@@ -363,11 +363,12 @@ fn no_record(w: u8) -> bool {
 
 /// Plan 0124 Phase 7, `gpu_no_record` bar 1: the floor under the open slab, before its chunk
 /// bakes, shows a sky visibility of at least 0.05 at every read pixel under the picked arm,
-/// the default (`parents held`). The floor is covered (under its own column's top), so it
-/// takes the sky ray (ADR-0118), its word [`debug::SOURCE_NO_VALUE`], the pair seeded from
-/// the level-2 parent's value under [`debug::COVER_CAP`] (the parent, baked over the open
-/// ring, holds 1.0 for the up direction). The rig takes no light history (the library's
-/// default), so the pair shows its seed: exactly the cap within 2/255. The open floor past the
+/// the default (`parents held`). The floor is covered (under its own column's top), but the
+/// rig takes no light history (the library's default), so the light pass draws no sky ray
+/// there and the floor holds its value (Plan 0145 Phase 2b), its word
+/// [`debug::SOURCE_LEVEL2`]: the level-2 parent's value under [`debug::COVER_CAP`] (the
+/// parent, baked over the open ring, holds 1.0 for the up direction), exactly the cap within
+/// 2/255. The open floor past the
 /// slab keeps its held value and its held word. Under `binary` (the column test: the slab is the top of every column
 /// over the floor) it reads 0, with the value held (no sky ray) so the column's answer is
 /// what the pair holds. Each read is the fourth frame after a history reset, the queue not
@@ -442,8 +443,8 @@ fn a_floor_under_a_slab_shows_sky_before_its_chunk_bakes() {
     for (e, w) in parents {
         assert_eq!(
             w,
-            debug::SOURCE_NO_VALUE,
-            "the picked arm's word under cover"
+            debug::SOURCE_LEVEL2,
+            "the picked arm's word under cover with no ray drawn"
         );
         assert!(
             (e - debug::COVER_CAP).abs() <= 2.0 / 255.0,
@@ -457,6 +458,68 @@ fn a_floor_under_a_slab_shows_sky_before_its_chunk_bakes() {
         seen[0].0
     );
     assert_eq!(seen[1], (0.0, 0.0), "binary's floor visibility");
+}
+
+/// Plan 0145 Phase 2b: a near covered face with no ray drawn is held. The slab rig with the
+/// light history on and the far normal's band at [`NEAR_BAND`], so a sky ray is drawn only
+/// where the far normal's weight is 1, a voxel at most a tenth of a pixel wide: every floor
+/// pixel this rig reads is nearer than the band. (Under the profiles' band the light pass
+/// draws the ray at every one, and at half a pixel at the floor's far end.) At the fourth
+/// frame after a history reset every read floor pixel's word is
+/// [`debug::SOURCE_LEVEL2`] (held), its light pass's sample flag (the visibility samples' a)
+/// is 0, and its value is the cover cap within 2/255, as the pair's seed showed it before the
+/// phase. The values' hash is printed, the log's comparison with the tree before the phase.
+/// The far normal's band of [`a_near_covered_face_with_no_ray_is_held`], pixels a voxel spans.
+const NEAR_BAND: [f32; 2] = [0.1, 0.2];
+
+#[test]
+fn a_near_covered_face_with_no_ray_is_held() {
+    let Some(mut q) = held_rig(slab_world()) else {
+        return;
+    };
+    let l = q.frame.lighting();
+    q.frame.set_lighting(Lighting {
+        light_history_far: true,
+        ..l
+    });
+    q.frame.set_look(LookSettings {
+        far_normal: NEAR_BAND,
+        ..LookSettings::default()
+    });
+    q.frame.reset_history();
+    let mut read = Vec::new();
+    for _ in 0..4 {
+        read = render_read(&mut q);
+    }
+    let samples = debug::read_rgba8(&q.device, &q.queue, debug::visibility_samples(&q.frame));
+    let px = floor_pixels(&read);
+    assert!(px.len() >= 20, "rig fault: {} floor pixels", px.len());
+    let bits = px.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &i| {
+        (h ^ u64::from(read[i].1.to_bits())).wrapping_mul(0x0100_0000_01b3)
+    });
+    let words = px.iter().fold([0usize; 12], |mut n, &i| {
+        n[usize::from(read[i].2).min(11)] += 1;
+        n
+    });
+    let flagged = px.iter().filter(|&&i| samples[4 * i + 3] != 0).count();
+    let (vlo, vhi) = px.iter().fold((f32::MAX, f32::MIN), |(lo, hi), &i| {
+        (lo.min(read[i].1), hi.max(read[i].1))
+    });
+    println!(
+        "{} covered floor pixels: words {words:?}, {flagged} with a sample flag, their values \
+         {vlo:.5} to {vhi:.5}, hash {bits:016x}",
+        px.len()
+    );
+    for &i in &px {
+        assert_eq!(read[i].2, debug::SOURCE_LEVEL2, "pixel {i}'s word");
+        assert_eq!(samples[4 * i + 3], 0, "pixel {i}'s sample flag");
+        assert!(
+            (read[i].1 - debug::COVER_CAP).abs() <= 2.0 / 255.0,
+            "pixel {i} reads {}, not the cover cap {}",
+            read[i].1,
+            debug::COVER_CAP
+        );
+    }
 }
 
 /// The start point's move inside a landing, in visibility (Plan 0124 Phase 7; the landing
@@ -545,10 +608,10 @@ fn a_landing_reaches_its_record_by_frame_16() {
 
 /// Plan 0124 Phase 7, `gpu_no_record` bar 3: a closed box's inner floor, its chunk unbaked,
 /// shows at most its record + [`debug::COVER_CAP`] + 2/255 under the picked arm (the default)
-/// at every read pixel, each pixel's word [`debug::SOURCE_NO_VALUE`]: the floor is covered, so
-/// it takes the sky ray (ADR-0118), seeded from the parent's value (its mean over the box's
-/// floor and roof reads about 0.5) under the cap, and the rig, which takes no light history,
-/// shows the seed. The record is what the same pixel
+/// at every read pixel, each pixel's word [`debug::SOURCE_LEVEL2`]: the floor is covered, but
+/// the rig takes no light history, so no sky ray is drawn there and the floor holds the
+/// parent's value (its mean over the box's floor and roof reads about 0.5) under the cap
+/// (Plan 0145 Phase 2b). The record is what the same pixel
 /// shows once the held chunk is released and its record has landed 18 frames back. The box is
 /// [`room_world`]'s.
 #[test]
@@ -565,8 +628,8 @@ fn a_closed_box_s_unbaked_floor_reads_at_most_its_record_and_the_cover_cap() {
     assert!(px.len() >= 20, "rig fault: {} floor pixels", px.len());
     let unbaked: Vec<u8> = px.iter().map(|&i| read[i].2).collect();
     assert!(
-        unbaked.iter().all(|&w| w == debug::SOURCE_NO_VALUE),
-        "an unbaked floor pixel's word is not the ray's: {unbaked:?}"
+        unbaked.iter().all(|&w| w == debug::SOURCE_LEVEL2),
+        "an unbaked floor pixel's word is not the held parent's: {unbaked:?}"
     );
     let e: Vec<f32> = px.iter().map(|&i| read[i].1).collect();
     release(&mut q);

@@ -355,6 +355,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // The sky's term (ADR-0070) where no ray was cast: a face's baked visibility, else the
         // missing-light chain's, coloured by the sky now. An entity keeps its sky rays.
         if (!on_entity && sky_on()) {
+            // Whether the light pass draws the sky ray here (walk.wgsl's `sky_ray_drawn`): a
+            // covered no-record face holds its value where it draws none.
+            let drawn = sky_ray_drawn(params.views[view_of(gid.xy)], rec.t);
             var rv = store_sky_visibility(head, store_voxel(rec.p, nf), face);
             // A dig's face whose direction its cell shares with a face the dig kept: the held
             // dig value kept beside the record (`store_dig_held`), shown as a record's with no
@@ -373,14 +376,14 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (rv.y > 0.0) {
                 estimate = rv.x;
                 rec_face = true;
-            } else if (no_record_arm() != NO_RECORD_BINARY && !no_record_holds(rec.p, nf)) {
+            } else if (no_record_arm() != NO_RECORD_BINARY && !no_record_holds(rec.p, nf, drawn)) {
                 // A seeded arm, or a covered face under a held one (ADR-0118): the reset
                 // pair's seed is the arm's value.
                 estimate = no_record_value(head, rec_voxel >> vec3<u32>(6u), face, rec.p, nf).x;
             }
             var sv = rv;
             if (sv.y == 0.0) {
-                sv = store_sky_fallback(head, store_voxel(rec.p, nf), face, rec.p, nf);
+                sv = store_sky_fallback(head, store_voxel(rec.p, nf), face, rec.p, nf, drawn);
             }
             if (COUNT_STORE) {
                 source = sky_source(head, store_voxel(rec.p, nf), face, rec.p, nf, rv.y > 0.0, sv.y > 0.0, sky_cast);

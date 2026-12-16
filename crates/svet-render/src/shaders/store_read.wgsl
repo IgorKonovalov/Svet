@@ -347,11 +347,12 @@ fn store_key_visibility(head: StoreHead, v: vec3<i32>, face: u32, n: vec3<f32>) 
 // for the column), whose own cell holds none: the chunk's own summary's while no dig job is
 // queued for the chunk (its summary not SKY_STALE); else, with LIGHTING_HOOK_COLUMN_PRIOR, the
 // column's answer held (`column_estimate`), or where the face holds its arm's value
-// (`no_record_holds`: a held arm, the face in the open or the arm `binary`) the arm's
+// (`no_record_holds`: a held arm, the face in the open, where no sky ray is drawn (`drawn`
+// false), or the arm `binary`) the arm's
 // value (`no_record_value`) where the chunk's summary is not stale; 0 in y for none (the light
 // pass casts the sky ray), and under the `black` and `parent` modes. shade.wgsl's
 // `sky_chained` is the same test.
-fn store_sky_fallback(head: StoreHead, v: vec3<i32>, face: u32, p: vec3<f32>, n: vec3<f32>) -> vec2<f32> {
+fn store_sky_fallback(head: StoreHead, v: vec3<i32>, face: u32, p: vec3<f32>, n: vec3<f32>, drawn: bool) -> vec2<f32> {
     let mode = store_mode();
     if (mode == 0u || mode == MISSING_PARENT) {
         return vec2<f32>(0.0);
@@ -364,7 +365,7 @@ fn store_sky_fallback(head: StoreHead, v: vec3<i32>, face: u32, p: vec3<f32>, n:
     if ((params.lighting & LIGHTING_HOOK_COLUMN_PRIOR) != 0u) {
         return vec2<f32>(column_estimate(p, n), 1.0);
     }
-    if (no_record_holds(p, n) && !summary_stale(head, c)) {
+    if (no_record_holds(p, n, drawn) && !summary_stale(head, c)) {
         return vec2<f32>(no_record_value(head, c, face, p, n).x, 1.0);
     }
     return own;

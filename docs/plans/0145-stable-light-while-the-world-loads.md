@@ -407,6 +407,7 @@ field (Phase 6); the caps fall to the counts at the close.
 |---|---|---|---|
 | 1: The dark step, reproduced in a test | dev | done as amended: the strip shows a dark region on main at frames 144 to 168; the rig's lower-chunks-first order fails on the stale near tile (90 frames at min 0, mean 0.932), RTX and lavapipe ([log](logs/0145.md)) | `909e8539`, the log's |
 | 2: A covered face with no record traces its sky | dev | done; see Notes for the bar's pairs and the strip ([log](logs/0145.md)) | `f930ff1a` |
+| 2b: A covered face where no ray is drawn stays held | dev | stopped for the architect: the exact bars pass on the RTX (the near floor held, its values bit-equal to `3a888865`'s; the trunk test passes); `gpu:atrous` in the load cell reads 1.81 and 1.84 ms against 1.55, the Phase 4 tip 1.72 and 1.74 ([log](logs/0145.md)) | `wip`, committed with this row |
 | 3: The coarsest level's casters before finer levels | dev | done as amended: the caster's shadow from frame 0, the control lit; no tile marked at rest and the key slot's hash at rest equal to `474820ad`'s; the readings of the start, the lake strip and the fill's seconds not taken (see Notes) ([log](logs/0145.md)) | committed with this row |
 | 4: A stand-in record reads at its cell's footprint | dev | stopped for the architect again: with the taps at the hit the largest step is 0.111 (582 pairs over 0.05), the bar is 0.05 ([log](logs/0145.md)) | `wip` checkpoints, the last committed with this row |
 | 5: The dark step's fix | dev | not started | |
@@ -463,6 +464,12 @@ field (Phase 6); the caps fall to the counts at the close.
 - **Phase 3, readings not taken this session:** the first frame's time on the ruins and the
   forest, the lake strip, the seconds until level 1 is whole in view, the low sun's reach.
   No fly-through binary was built for them.
+
+- **Phase 2b, the new test's far normal band is [0.1, 0.2] pixels** (a rig detail): under
+  the profiles' [4, 8] the slab rig's floor draws the ray at every pixel.
+- **Phase 2b, files outside the list:** `crates/svet-render/src/shaders/walk.wgsl`
+  (`sky_ray_drawn`, beside `far_normal_weight`), `temporal.wgsl` and `pair.wgsl` (the
+  temporal pass's held read follows the light pass's, so the word and the value agree).
 
 ### Close triggers
 
