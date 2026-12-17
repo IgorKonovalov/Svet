@@ -486,9 +486,9 @@ field (Phase 6); the caps fall to the counts at the close.
 | 1: The dark step, reproduced in a test | dev | done as amended: the strip shows a dark region on main at frames 144 to 168; the rig's lower-chunks-first order fails on the stale near tile (90 frames at min 0, mean 0.932), RTX and lavapipe ([log](logs/0145.md)) | `909e8539`, the log's |
 | 2: A covered face with no record traces its sky | dev | done; see Notes for the bar's pairs and the strip ([log](logs/0145.md)) | `f930ff1a` |
 | 2b: A covered face where no ray is drawn stays held | dev | done as amended: the near floor held, its values bit-equal to `3a888865`'s, the trunk test passes (RTX and lavapipe); the cold-load `gpu:atrous` 1.81 and 1.84 ms is a reading, the bar moves to Phase 6 ([log](logs/0145.md)) | `fe060252` |
-| 3: The coarsest level's casters before finer levels | dev | done as amended: the caster's shadow from frame 0, the control lit; no tile marked at rest and the key slot's hash at rest equal to `474820ad`'s; the readings of the start, the lake strip and the fill's seconds not taken (see Notes) ([log](logs/0145.md)) | committed with this row |
-| 4: A stand-in record reads at its cell's footprint | dev | stopped for the architect: with the store fix the largest step is 0.008 and the lit mean 0.644 (RTX, lavapipe passes); `far_field_default.png` (96.4 %) and `far_field.png` (93.2 %) are red, the first moved by Phase 2 (96.8 %) before the store fix's own 12.4 % ([log](logs/0145.md)) | `wip`, committed with this row |
-| 5: The dark step's fix | dev | stopped for the architect: the exact bars pass on the RTX (the landed column keeps its sun in both orders, its shadowed twin stays dark); the biomes strip reads 10.4 % at frame 144 against 3 % (the base 12.0 %), a dark region in the middle distance ([log](logs/0145.md)) | `wip`, committed with this row |
+| 3: The coarsest level's casters before finer levels | dev | done as amended: the caster's shadow from frame 0, the control lit; no tile marked at rest and the key slot's hash at rest equal to `474820ad`'s; the readings of the start, the lake strip and the fill's seconds not taken (see Notes) ([log](logs/0145.md)) | `c2bbd257`, `909e8539`, `750b7bb9` |
+| 4: A stand-in record reads at its cell's footprint | dev | done as amended: with the taps at the hit and the store fix the largest step is 0.008 and the lit mean 0.644 (RTX and lavapipe); after merging main (`89799dc9`, `4eb98f8e`), `far_field.png` (with `far_levels.png`) and `far_field_default.png` re-blessed once on lavapipe with opened base/tip sheets naming Phase 2 and the store fix as the causes; other goldens pass unchanged ([log](logs/0145.md)) | `94d3f04d`, `3a888865`, `b2acf621`, committed with this row |
+| 5: The dark step's fix | dev | stopped for the architect: the exact bars pass on the RTX (the landed column keeps its sun in both orders, its shadowed twin stays dark); the biomes strip reads 10.4 % at frame 144 against 3 % (the base 12.0 %), a dark region in the middle distance ([log](logs/0145.md)) | `1e93c4ad` (`wip`) |
 | 6: Removals, the tip's readings, the docs | dev | not started | |
 | 7: The owner's window, through a load | human | not started | |
 
@@ -556,6 +556,9 @@ field (Phase 6); the caps fall to the counts at the close.
 
 - **Phase 4, the ruins' strip measure is the log's own** (a patch's grey deviation along a
   row): the spike's review gives no patch.
+- **Phase 4, `far_levels.png` re-blessed with `far_field.png`:** `golden::far_field_goldens`
+  checks both `far_field.png` and `far_levels.png` (the same shaded frame tinted by the
+  `levels` debug view, as in main's `a25bef89`).
 
 ### Close triggers
 
