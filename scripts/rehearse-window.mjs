@@ -52,7 +52,7 @@ export const LOCK = "/home/igor/Work/voxel-engine/.git/svet-perf.lock";
 /** The harness's perf-lock helper: an exclusive taker that has waited 5 s writes its PID to
  * `<lock>.xwant`, and shared (lavapipe) takers wait while it lives, so overlapping shared holds
  * cannot starve a real-adapter render. Absent outside the harness. */
-export const PERF_LOCK_HELPER = "/home/igor/Work/voxel-engine/.claude/skills/orchestrate/references/perf-lock.sh";
+export const PERF_LOCK_HELPER = "/home/igor/Work/voxel-engine/.agents/plugins/voxel-engine/skills/orchestrate/references/perf-lock.sh";
 
 /** The argv prefix that runs a command under `lock` exclusive: through `helper` when there is
  * one (the default: `PERF_LOCK_HELPER` if it exists), else a plain `flock -x`. */

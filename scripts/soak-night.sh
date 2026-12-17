@@ -8,7 +8,7 @@
 #   scripts/soak-night.sh [<ref>]        # default main
 #   SOAK_DRY=1 scripts/soak-night.sh     # sets up the worktree, prints the cargo commands
 #
-# 1. Creates, or moves, the worktree SOAK_TREE (default .claude/worktrees/soak-night beside the
+# 1. Creates, or moves, the worktree SOAK_TREE (default .agents/worktrees/soak-night beside the
 #    repository's .git) detached at <ref>: never on a branch, so no lane's branch moves. It does not
 #    commit, push or touch the main checkout's files; its own tree is a scratch checkout.
 # 2. Builds the logic components and the soak tier outside the lock, in a memory-capped user
@@ -26,7 +26,7 @@ set -uo pipefail
 REPO=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 REF=${1:-main}
 COMMON=$(cd "$REPO" && cd "$(git rev-parse --git-common-dir)" && pwd)
-TREE=${SOAK_TREE:-$(dirname "$COMMON")/.claude/worktrees/soak-night}
+TREE=${SOAK_TREE:-$(dirname "$COMMON")/.agents/worktrees/soak-night}
 LOGS=${SOAK_LOG_DIR:-$HOME/Work/svet-soak-logs}
 JOBS=${SOAK_JOBS:-8}
 MEM=${SOAK_MEM:-16G}
