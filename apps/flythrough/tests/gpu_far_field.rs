@@ -1580,9 +1580,9 @@ mod reading {
 
     /// Half the band about `s` that splits near, band and far at this scene's scale, voxels.
     const BAND: f32 = 16.0;
-    /// The luma change that counts, of 255 (`far_motion.rs`'s `STEP`).
+    /// The luma change that counts, of 255.
     const STEP: f64 = 4.0;
-    /// A dot's luma over every pixel of its 5 x 5 ring, of 255 (`far_dots.rs`'s `DOT_STEP`).
+    /// A dot's luma over every pixel of its 5 x 5 ring, of 255.
     const DOT: f64 = 48.0;
     /// The rest's frames, and the first pair counted.
     const FRAMES: usize = 32;
